@@ -95,6 +95,12 @@ func TestMutantsUnknown(t *testing.T) {
 		{"global_store", "store_escape"},
 		{"cached_singleton", "store_escape"},
 		{"loop_alloc", "loop"},
+		{"mutex_publication", "store_escape"},
+		{"worker_pool", "channel_reference_transfer"},
+		{"return_field", "store_escape"},
+		{"waitgroup_no_add", "parent_alias"},
+		{"linked_list_global", "store_escape"},
+		{"subslice_closure", "parent_alias"},
 		{"waitgroup_early_done", "parent_alias"},
 		{"waitgroup_grandchild", "parent_alias"},
 		{"channel_buffered", "channel_reference_transfer"},
@@ -140,6 +146,31 @@ func TestWaitGroupJoinedCandidate(t *testing.T) {
 	}
 	if s.Release == nil || !strings.Contains(s.Release.Function, "launchJoined") {
 		t.Fatalf("waitgroup_joined: release=%+v, want release in launchJoined (parent, after Wait)", s.Release)
+	}
+}
+
+func TestRecursivePassthroughCandidate(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "recursive_passthrough"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("recursive_passthrough: decision=%s reasons=%s", s.Decision, reasonCodes(s))
+	}
+	if s.Release == nil || !strings.Contains(s.Release.Function, "consume") {
+		t.Fatalf("recursive_passthrough: release=%+v, want release in consume", s.Release)
+	}
+}
+
+func TestLinkedListRegionCandidate(t *testing.T) {
+	rep := analyseFixture(t, "linked_list_region")
+	s := siteByFuncSuffix(t, rep, ".buildList")
+	if s.Decision != lifetime.DecisionRegionCandidate {
+		t.Fatalf("linked_list_region: decision=%s reasons=%s conditions=%+v", s.Decision, reasonCodes(s), s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("linked_list_region: region candidate must not emit a release point, got %+v", s.Release)
+	}
+	pending := strings.Join(s.PendingChecks, " ")
+	if !strings.Contains(pending, "traversal_termination") {
+		t.Fatalf("linked_list_region: pending=%q, want traversal_termination", pending)
 	}
 }
 

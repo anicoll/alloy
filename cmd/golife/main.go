@@ -107,6 +107,14 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 			if len(s.PendingChecks) > 0 {
 				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
 			}
+		} else if s.Decision == lifetime.DecisionRegionCandidate {
+			fmt.Fprintf(stdout, "decision  region_candidate (bounded loop cohort; no release point yet)\n")
+			for _, r := range s.Reasons {
+				fmt.Fprintf(stdout, "reason    %s: %s\n", r.Code, r.Detail)
+			}
+			if len(s.PendingChecks) > 0 {
+				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
+			}
 		} else {
 			fmt.Fprintf(stdout, "decision  unknown\n")
 			for _, r := range s.Reasons {
@@ -121,8 +129,8 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 			}
 		}
 	}
-	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d unknown\n",
-		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Unknown)
+	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d region candidate(s), %d unknown\n",
+		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Regions, rep.Summary.Unknown)
 	return 0
 }
 

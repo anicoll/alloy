@@ -396,48 +396,67 @@ func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction,
 
 // parentAliasOK replays the no-surviving-parent-alias condition by
 // scanning SSA uses directly (not the trace's spawn list alone).
+//
+// It is deliberately generalised over *every* tracked value in the
+// transferring parent, not just the transferred value: a parent that
+// spawns a closure capturing a subslice but then reads the base
+// slice (or loads through an IndexAddr created before the spawn)
+// still holds a usable alias of the same backing store.
 func parentAliasOK(g *flow.Graph, tr *flow.Trace) (bool, string) {
-	for _, s := range tr.Spawns {
-		waitInstr, joined := joinedBorrow(g, tr, s)
-		for _, u := range g.Uses[s.Value] {
-			if u.Func != s.Parent || u.Instr == s.Instr {
-				continue
-			}
-			if _, isPhi := u.Instr.(*ssa.Phi); isPhi {
-				continue // a phi is value plumbing; its result is checked as its own value
-			}
-			if !isAfter(u.Instr, s.Instr) {
-				continue // use completes before the transfer
-			}
-			if joined && isAfter(u.Instr, waitInstr) {
-				continue // use after a validated WaitGroup join
-			}
-			return false, fmt.Sprintf("parent %s keeps a usable alias of %s after spawning %s (use in %T)",
-				s.Parent.String(), flow.DescribeValue(s.Value), calleeName(s.Callee), u.Instr)
-		}
+	type transfer struct {
+		fn     *ssa.Function
+		instr  ssa.Instruction
+		wait   ssa.Instruction
+		joined bool
 	}
-	// Closure captures: the binding value may be used in the parent only
-	// to build the closure environment.
+	var transfers []transfer
+	seen := map[ssa.Instruction]bool{}
+	add := func(t transfer) {
+		if t.instr == nil || seen[t.instr] {
+			return
+		}
+		seen[t.instr] = true
+		transfers = append(transfers, t)
+	}
+	for _, s := range tr.Spawns {
+		wait, joined := joinedBorrow(g, tr, s)
+		add(transfer{fn: s.Parent, instr: s.Instr, wait: wait, joined: joined})
+	}
 	for _, c := range tr.Captures {
 		parent := g.FuncOf(c.Instr)
 		if parent == nil {
 			continue
 		}
-		for _, u := range g.Uses[c.Binding] {
-			if u.Func != parent {
+		instr := ssa.Instruction(c.Instr)
+		for _, u := range g.Uses[c.Closure] {
+			if _, isGo := u.Instr.(*ssa.Go); isGo {
+				instr = u.Instr // transfer completes at the go statement
+				break
+			}
+		}
+		add(transfer{fn: parent, instr: instr})
+	}
+	for _, t := range transfers {
+		for val := range tr.Values {
+			if val.Parent() != t.fn {
 				continue
 			}
-			if _, isClosure := u.Instr.(*ssa.MakeClosure); isClosure {
-				continue
+			for _, u := range g.Uses[val] {
+				if u.Func != t.fn || u.Instr == t.instr {
+					continue
+				}
+				if _, isPhi := u.Instr.(*ssa.Phi); isPhi {
+					continue // value plumbing; the phi result is scanned as its own value
+				}
+				if !isAfter(u.Instr, t.instr) {
+					continue // use completes before the transfer
+				}
+				if t.joined && isAfter(u.Instr, t.wait) {
+					continue // use after a validated WaitGroup join
+				}
+				return false, fmt.Sprintf("parent %s keeps a usable alias of %s after transfer in %s (use in %T)",
+					t.fn.String(), flow.DescribeValue(val), t.fn.String(), u.Instr)
 			}
-			if _, isPhi := u.Instr.(*ssa.Phi); isPhi {
-				continue
-			}
-			if !isAfter(u.Instr, c.Instr) {
-				continue // assignment/use completes before capture
-			}
-			return false, fmt.Sprintf("parent %s keeps a usable alias of captured value %s (use in %T)",
-				parent.String(), flow.DescribeValue(c.Binding), u.Instr)
 		}
 	}
 	return true, "no surviving parent alias after any spawn/capture transfer"

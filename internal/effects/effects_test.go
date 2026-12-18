@@ -72,6 +72,16 @@ func TestSummaries(t *testing.T) {
 	if len(rs.Params) == 0 || !rs.Params[0].Read || rs.Params[0].Retained {
 		t.Errorf("readSlice: param0 = %+v, want Read=true Retained=false", rs.Params)
 	}
+
+	ss := summaryFor(t, sums, ".sendSlice")
+	if len(ss.Params) == 0 || !ss.Params[0].SentReference {
+		t.Errorf("sendSlice: param0 = %+v, want SentReference=true", ss.Params)
+	}
+
+	rp := summaryFor(t, sums, ".recP")
+	if !rp.ReturnsArgAsResult(0, 0) {
+		t.Errorf("recP: result0 should derive from arg0 (recursive base case), got %+v", rp.ReturnsFromParam)
+	}
 }
 
 func TestDemoSummaries(t *testing.T) {
