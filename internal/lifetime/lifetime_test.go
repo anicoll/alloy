@@ -162,6 +162,280 @@ func TestGrandchildChainCandidate(t *testing.T) {
 	}
 }
 
+// TestWaitGroupCounterexample pins the issue #9 §1 counterexample: an
+// earlier-path Done makes the join proof fail, so the site is unknown.
+// The diagnostic must name the completion signal (the Done on the early
+// path) and the potentially surviving access (the read that can follow
+// it once Wait returns early).
+func TestWaitGroupCounterexampleUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_counter")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_counter: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	// The failing proof must point at the completion signal and at the
+	// access that can survive it, not merely at "something went wrong".
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		if !strings.Contains(d, "completion signal") ||
+			!strings.Contains(d, "(*sync.WaitGroup).Done") ||
+			!strings.Contains(d, "can be followed by a tracked access") ||
+			!strings.Contains(d, "load_scalar") {
+			t.Fatalf("waitgroup_counter: diagnostic must name the Done and the surviving access, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_counter: no failing terminal_release_point naming the completion signal; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_counter: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupConditionalWaitUnknown pins the conditional-Wait shape: on
+// the !flag path the parent reads without waiting, so Wait does not dominate
+// every parent access and the join proof must fail (unknown).
+func TestWaitGroupConditionalWaitUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_conditional_wait")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_conditional_wait: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	// A multi-block joining parent is not modelled in v1: the checker must
+	// fail closed rather than guess which access the Wait dominates.
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join release points are not modelled") {
+			continue
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_conditional_wait: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_conditional_wait: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupUnrelatedDoneUnknown pins the unrelated-signalling shape: an
+// unrelated goroutine signals Done on the same group, so its Done can fire
+// before the child reads and Wait can return while the child still accesses
+// the storage. The join proof must fail (unknown).
+func TestWaitGroupUnrelatedDoneUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_unrelated_done")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_unrelated_done: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	// The diagnostic must name the completion signal (the Done on the
+	// unrelated value) and the fact that its identity is not confined to the
+	// joined group, not merely "something went wrong".
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		if !strings.Contains(d, "identity is not confined") ||
+			!strings.Contains(d, "a Done on a value other than the joined group") {
+			t.Fatalf("waitgroup_unrelated_done: diagnostic must name the unrelated Done, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_unrelated_done: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_unrelated_done: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupMutexDonesUnknown pins the mutually-exclusive-Done shape: two
+// Done instructions on different branches, one of which fires before the
+// read. The join proof must check every Done's reachable aftermath, not just
+// the first clean-looking one, so the site is unknown.
+func TestWaitGroupMutexDonesUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_mutex_dones")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_mutex_dones: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		// The diagnostic must name the completion signal and the access that
+		// can survive it, not merely "something went wrong".
+		if !strings.Contains(d, "completion signal") ||
+			!strings.Contains(d, "(*sync.WaitGroup).Done") ||
+			!strings.Contains(d, "can be followed by a tracked access") ||
+			!strings.Contains(d, "load_scalar") {
+			t.Fatalf("waitgroup_mutex_dones: diagnostic must name the Done and the surviving access, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_mutex_dones: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_mutex_dones: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupReuseUnknown pins the WaitGroup-reuse shape: two Add calls on
+// the same group (two generations). The checker cannot match the group to a
+// single generation, so the join proof fails closed.
+func TestWaitGroupReuseUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_reuse")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_reuse: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		if !strings.Contains(d, "reuse across generations") {
+			t.Fatalf("waitgroup_reuse: diagnostic must name the reuse, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_reuse: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_reuse: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupVariableDeltaUnknown pins the variable-delta shape: the Add
+// delta is a variable, not a constant 1. The checker cannot reason about the
+// counter's value across the join, so the join proof fails closed.
+func TestWaitGroupVariableDeltaUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_variable_delta")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_variable_delta: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		if !strings.Contains(d, "variable deltas are not modelled") {
+			t.Fatalf("waitgroup_variable_delta: diagnostic must name the variable delta, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_variable_delta: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_variable_delta: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupAliasDoneUnknown pins the aliased-value shape: a Done is
+// signalled on a WaitGroup value other than the one joined at the spawn (a
+// helper's parameter aliasing the group). The checker cannot prove the alias
+// denotes the same group, so the identity proof fails closed.
+func TestWaitGroupAliasDoneUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_alias")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_alias: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		// The diagnostic must name the completion signal on the non-joined
+		// value, not merely "something went wrong".
+		if !strings.Contains(d, "identity is not confined") ||
+			!strings.Contains(d, "a Done on a value other than the joined group") {
+			t.Fatalf("waitgroup_alias: diagnostic must name the aliased Done, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_alias: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_alias: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
+// TestWaitGroupDeferredAccessUnknown pins the deferred-access shape: the child
+// defers the read itself, so the access runs on the deferred path after the
+// completion signal. The defer-stack order is not modelled, so the join proof
+// fails closed.
+func TestWaitGroupDeferredAccessUnknown(t *testing.T) {
+	rep := analyseFixture(t, "waitgroup_deferred_access")
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("waitgroup_deferred_access: decision=%s reasons=%s, want unknown", s.Decision, reasonCodes(s))
+	}
+	found := false
+	for _, c := range s.Conditions {
+		if c.OK || c.Code != "terminal_release_point" {
+			continue
+		}
+		d := c.Detail
+		if !strings.Contains(d, "join proof failed") {
+			continue
+		}
+		// The diagnostic must name the deferred call and the fact that the
+		// defer-stack order is not modelled, not merely "something went
+		// wrong".
+		if !strings.Contains(d, "defers a call other than the completion signal") ||
+			!strings.Contains(d, "defer-stack order is not modelled") {
+			t.Fatalf("waitgroup_deferred_access: diagnostic must name the deferred access, got %q", d)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("waitgroup_deferred_access: no failing terminal_release_point; conditions=%+v", s.Conditions)
+	}
+	if s.Release != nil {
+		t.Fatalf("waitgroup_deferred_access: unknown site must not emit a release point, got %+v", s.Release)
+	}
+}
+
 func TestWaitGroupDeferredDoneCandidate(t *testing.T) {
 	s := makeSliceSite(t, analyseFixture(t, "waitgroup_deferred_done"))
 	if s.Decision != lifetime.DecisionCandidate {
