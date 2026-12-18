@@ -234,6 +234,9 @@ func (g *Graph) AllocSitesIn(fn *ssa.Function) []*AllocSite {
 	return sites
 }
 
+// BlockInLoop reports whether b can reach itself (a back edge into b).
+func BlockInLoop(b *ssa.BasicBlock) bool { return blockInLoop(b) }
+
 // blockInLoop reports whether b can reach itself (a back edge into b).
 func blockInLoop(b *ssa.BasicBlock) bool {
 	if b == nil {
