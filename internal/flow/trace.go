@@ -1,0 +1,472 @@
+package flow
+
+import (
+	"fmt"
+	"go/token"
+	gotypes "go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Mode selects how far a provenance walk goes.
+type Mode int
+
+const (
+	// DeepMode follows values across call/return/go boundaries into
+	// modelled callees. Used for allocation-site traces.
+	DeepMode Mode = iota
+	// LocalMode stops at call boundaries, recording call edges instead.
+	// Used by effects summaries, which iterate those edges to a fixpoint.
+	LocalMode
+)
+
+// Blocker is one reason a trace cannot support a release: an escape, an
+// unmodelled use, or a limit. Any blocker makes the site unresolved.
+type Blocker struct {
+	Code   string
+	Detail string
+	Func   *ssa.Function
+	Instr  ssa.Instruction
+	Value  ssa.Value
+	Path   []string
+}
+
+// Access is a modelled dereference of tracked storage.
+type Access struct {
+	Kind  string // load_scalar, load_ref, store_elem, write_through, recv
+	Func  *ssa.Function
+	Instr ssa.Instruction
+	Value ssa.Value
+}
+
+// Spawn is a goroutine transfer of a tracked value.
+type Spawn struct {
+	Parent   *ssa.Function
+	Instr    ssa.Instruction
+	Callee   *ssa.Function
+	ArgIndex int
+	Value    ssa.Value
+}
+
+// CallEdge is a local-mode call boundary (or a deep-mode crossing).
+type CallEdge struct {
+	Kind     string // call, go, defer
+	Instr    ssa.Instruction
+	Caller   *ssa.Function
+	Callee   *ssa.Function // nil if dynamic/unmodelled
+	ArgIndex int
+	Value    ssa.Value
+	Result   ssa.Value // call result value, for kind=call
+}
+
+// ReturnEdge is a tracked value returned from a function.
+type ReturnEdge struct {
+	Func        *ssa.Function
+	ResultIndex int
+	Instr       *ssa.Return
+	Value       ssa.Value
+	Path        []string
+}
+
+// Capture is a tracked value bound into a closure environment.
+type Capture struct {
+	Closure      ssa.Value
+	ClosureFunc  *ssa.Function
+	Instr        *ssa.MakeClosure
+	Binding      ssa.Value
+	FreeVarIndex int
+	Path         []string
+}
+
+// Trace is the result of one provenance walk.
+type Trace struct {
+	Site     *AllocSite
+	Mode     Mode
+	Values   map[ssa.Value][]string
+	Blockers []Blocker
+	Accesses []Access
+	Spawns   []Spawn
+	Edges    []CallEdge
+	Returns  []ReturnEdge
+	Captures []Capture
+}
+
+// HasBlockerCode reports whether code was recorded.
+func (t *Trace) HasBlockerCode(code string) bool {
+	for _, b := range t.Blockers {
+		if b.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+// PathString renders a provenance path.
+func PathString(path []string) string { return strings.Join(path, " -> ") }
+
+// FirstBlocker returns the first blocker, if any (BFS order, so roughly
+// the shortest escape witness).
+func (t *Trace) FirstBlocker() *Blocker {
+	if len(t.Blockers) == 0 {
+		return nil
+	}
+	return &t.Blockers[0]
+}
+
+type walkItem struct {
+	v    ssa.Value
+	path []string
+}
+
+// TraceFrom walks provenance from starts (value -> initial path).
+// site may be nil for abstract origins (parameters).
+func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode Mode) *Trace {
+	const maxValues = 20000
+	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}}
+	var queue []walkItem
+	enqueue := func(v ssa.Value, base []string, step string) {
+		if v == nil {
+			return
+		}
+		if _, seen := tr.Values[v]; seen {
+			return
+		}
+		p := append(append([]string{}, base...), step)
+		tr.Values[v] = p
+		queue = append(queue, walkItem{v: v, path: p})
+	}
+	for v, p := range starts {
+		tr.Values[v] = p
+		queue = append(queue, walkItem{v: v, path: p})
+	}
+	// Deterministic start order is not guaranteed by the map above; the
+	// first path found wins, which is acceptable for a witness path.
+	for len(queue) > 0 {
+		if len(tr.Values) > maxValues {
+			tr.addBlocker(Blocker{Code: "analysis_limit_exceeded", Detail: fmt.Sprintf("provenance exceeded %d values", maxValues)})
+			break
+		}
+		it := queue[0]
+		queue = queue[1:]
+		v, path := it.v, it.path
+		for _, u := range g.Uses[v] {
+			g.step(tr, v, path, u, enqueue)
+		}
+	}
+	g.finalizeCaptures(tr)
+	return tr
+}
+
+func (tr *Trace) addBlocker(b Blocker) {
+	for _, e := range tr.Blockers {
+		if e.Code == b.Code && e.Instr == b.Instr {
+			return
+		}
+	}
+	tr.Blockers = append(tr.Blockers, b)
+}
+
+// finalizeCaptures blocks captures whose closure value is used anywhere
+// other than as the direct target of a go statement. A closure passed to
+// `go` transfers its captured provenance to the spawned function (the
+// free variables were enqueued in deep mode); any other use — stored,
+// returned, called synchronously, deferred — is an unresolved capture.
+func (g *Graph) finalizeCaptures(tr *Trace) {
+	seen := map[ssa.Value]bool{}
+	for _, c := range tr.Captures {
+		if seen[c.Closure] {
+			continue
+		}
+		seen[c.Closure] = true
+		uses := g.Uses[c.Closure]
+		allGo := len(uses) > 0
+		for _, u := range uses {
+			if _, ok := u.Instr.(*ssa.Go); !ok {
+				allGo = false
+			}
+		}
+		if !allGo {
+			tr.addBlocker(Blocker{
+				Code:   "closure_capture_escape",
+				Detail: fmt.Sprintf("tracked value captured by closure %s which is not solely spawned with go", c.ClosureFunc.String()),
+				Func:   g.FuncOf(c.Instr),
+				Instr:  c.Instr,
+				Value:  c.Binding,
+				Path:   c.Path,
+			})
+		}
+	}
+}
+
+type enqueuer func(v ssa.Value, base []string, step string)
+
+func calleeOf(c *ssa.CallCommon) *ssa.Function {
+	if mc, ok := c.Value.(*ssa.MakeClosure); ok {
+		if fn, ok := mc.Fn.(*ssa.Function); ok {
+			return fn
+		}
+		return nil
+	}
+	return c.StaticCallee()
+}
+
+func paramName(fn *ssa.Function, idx int) string {
+	if fn != nil && idx >= 0 && idx < len(fn.Params) {
+		if n := fn.Params[idx].Name(); n != "" {
+			return n
+		}
+	}
+	return fmt.Sprintf("arg%d", idx)
+}
+
+func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enqueuer) {
+	instr, fn := u.Instr, u.Func
+	switch ins := instr.(type) {
+	case *ssa.Return:
+		for i, r := range ins.Results {
+			if r == v {
+				tr.Returns = append(tr.Returns, ReturnEdge{Func: fn, ResultIndex: i, Instr: ins, Value: v, Path: path})
+				if tr.Mode == DeepMode {
+					g.expandReturn(tr, fn, i, path, enqueue, ins)
+				}
+			}
+		}
+	case *ssa.Call:
+		g.stepCall(tr, v, path, fn, ins, ins.Common(), "call", enqueue)
+	case *ssa.Go:
+		g.stepCall(tr, v, path, fn, ins, ins.Common(), "go", enqueue)
+	case *ssa.Defer:
+		tr.addBlocker(Blocker{Code: "deferred_use", Detail: "tracked value used by a deferred call (exceptional paths not modelled in v1)", Func: fn, Instr: instr, Value: v, Path: path})
+		g.stepCall(tr, v, path, fn, ins, ins.Common(), "defer", enqueue)
+	case *ssa.Send:
+		if ins.X == v && TypeHasPointer(v.Type()) {
+			tr.addBlocker(Blocker{Code: "send_reference", Detail: "reference value sent on a channel; a release before the send completes would be premature", Func: fn, Instr: instr, Value: v, Path: path})
+		}
+	case *ssa.Store:
+		g.stepStore(tr, v, path, fn, ins)
+	case *ssa.UnOp:
+		g.stepUnOp(tr, v, path, fn, ins, enqueue)
+	case *ssa.IndexAddr:
+		if ins.X == v {
+			enqueue(ins, path, "elemptr "+DescribeValue(ins))
+		}
+	case *ssa.FieldAddr:
+		if ins.X == v {
+			enqueue(ins, path, "fieldptr "+DescribeValue(ins))
+		}
+	case *ssa.Field:
+		if ins.X == v {
+			enqueue(ins, path, "field "+DescribeValue(ins))
+		}
+	case *ssa.Index:
+		if ins.X == v {
+			enqueue(ins, path, "elem "+DescribeValue(ins))
+		}
+	case *ssa.Slice:
+		if ins.X == v {
+			enqueue(ins, path, "subslice "+DescribeValue(ins))
+		}
+	case *ssa.SliceToArrayPointer:
+		if ins.X == v {
+			enqueue(ins, path, "slice-to-arrayptr "+DescribeValue(ins))
+		}
+	case *ssa.Phi:
+		enqueue(ins, path, "phi "+DescribeValue(ins))
+	case *ssa.Extract:
+		enqueue(ins, path, "extract "+DescribeValue(ins))
+	case *ssa.ChangeType:
+		if ins.X == v {
+			enqueue(ins, path, "changetype "+DescribeValue(ins))
+		}
+	case *ssa.TypeAssert:
+		if ins.X == v {
+			enqueue(ins, path, "typeassert "+DescribeValue(ins))
+		}
+	case *ssa.Convert:
+		if ins.X == v {
+			if _, ok := ins.Type().Underlying().(*gotypes.Interface); ok {
+				tr.addBlocker(Blocker{Code: "interface_box", Detail: "tracked value converted to an interface (boxed)", Func: fn, Instr: instr, Value: v, Path: path})
+			}
+			enqueue(ins, path, "convert "+DescribeValue(ins))
+		}
+	case *ssa.MakeInterface:
+		if ins.X == v {
+			tr.addBlocker(Blocker{Code: "interface_box", Detail: "tracked value boxed into an interface", Func: fn, Instr: instr, Value: v, Path: path})
+			enqueue(ins, path, "interface "+DescribeValue(ins))
+		}
+	case *ssa.MakeClosure:
+		cf, _ := ins.Fn.(*ssa.Function)
+		for i, b := range ins.Bindings {
+			if b == v {
+				tr.Captures = append(tr.Captures, Capture{Closure: ins, ClosureFunc: cf, Instr: ins, Binding: v, FreeVarIndex: i, Path: path})
+				if tr.Mode == DeepMode && cf != nil && i < len(cf.FreeVars) {
+					enqueue(cf.FreeVars[i], path, fmt.Sprintf("captured by %s", cf.String()))
+				}
+			}
+		}
+	case *ssa.MapUpdate:
+		if ins.Value == v {
+			tr.addBlocker(Blocker{Code: "store_to_map", Detail: "tracked value stored into a map", Func: fn, Instr: instr, Value: v, Path: path})
+		}
+	case *ssa.Lookup:
+		if ins.X == v {
+			enqueue(ins, path, "maplookup "+DescribeValue(ins))
+		}
+	case *ssa.Panic:
+		if ins.X == v {
+			tr.addBlocker(Blocker{Code: "panic_escape", Detail: "tracked value used as a panic value", Func: fn, Instr: instr, Value: v, Path: path})
+		}
+	case *ssa.Select:
+		tr.addBlocker(Blocker{Code: "select_participation", Detail: "tracked value participates in a select (transfer proof not modelled in v1)", Func: fn, Instr: instr, Value: v, Path: path})
+	case *ssa.BinOp, *ssa.If, *ssa.Jump, *ssa.DebugRef:
+		// scalar use of a tracked value's metadata/size; no dereference.
+	case *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan, *ssa.Alloc:
+		// tracked value used as a size/capacity operand.
+	default:
+		tr.addBlocker(Blocker{Code: "unmodelled_use", Detail: fmt.Sprintf("unmodelled use in %T", instr), Func: fn, Instr: instr, Value: v, Path: path})
+	}
+}
+
+func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string, enqueue enqueuer, ret *ssa.Return) {
+	found := false
+	for _, cs := range g.CallSites[fn] {
+		if cs.Kind != "call" {
+			continue
+		}
+		found = true
+		if rv := g.ResultValue(cs.Instr, idx); rv != nil {
+			enqueue(rv, path, fmt.Sprintf("result%d -> %s", idx, cs.Caller.String()))
+		}
+	}
+	if !found {
+		tr.addBlocker(Blocker{Code: "returned_to_unknown_caller", Detail: fmt.Sprintf("tracked value returned from %s but no modelled caller call site exists", fn.String()), Func: fn, Instr: ret, Path: path})
+	}
+}
+
+func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.Store) {
+	if ins.Addr == v {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "write_through", Func: fn, Instr: ins, Value: v})
+		return
+	}
+	if ins.Val != v {
+		return
+	}
+	addr := ins.Addr
+	base := RootOfAddr(addr)
+	if _, ok := tr.Values[addr]; ok {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		return
+	}
+	if _, ok := tr.Values[base]; ok {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		return
+	}
+	detail := "tracked value stored through an untracked address"
+	switch base.(type) {
+	case *ssa.Global:
+		detail = "tracked value stored into a global"
+	case *ssa.Parameter:
+		detail = "tracked value stored through a parameter"
+	case *ssa.Alloc:
+		detail = "tracked value stored into an address-taken local (not modelled in v1)"
+	case *ssa.Call:
+		detail = "tracked value stored into an object returned by an untracked call"
+	}
+	tr.addBlocker(Blocker{Code: "store_escape", Detail: detail, Func: fn, Instr: ins, Value: v, Path: path})
+}
+
+func (g *Graph) stepUnOp(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.UnOp, enqueue enqueuer) {
+	switch ins.Op {
+	case token.MUL: // load *p
+		if ins.X == v {
+			if TypeHasPointer(ins.Type()) {
+				tr.Accesses = append(tr.Accesses, Access{Kind: "load_ref", Func: fn, Instr: ins, Value: v})
+				enqueue(ins, path, "load_ref "+DescribeValue(ins))
+			} else {
+				tr.Accesses = append(tr.Accesses, Access{Kind: "load_scalar", Func: fn, Instr: ins, Value: v})
+			}
+		}
+	case token.AND: // &x
+		if ins.X == v {
+			enqueue(ins, path, "address-of "+DescribeValue(ins))
+		}
+	case token.ARROW: // <-ch
+		if ins.X == v {
+			tr.Accesses = append(tr.Accesses, Access{Kind: "recv", Func: fn, Instr: ins, Value: v})
+			enqueue(ins, path, "recv "+DescribeValue(ins))
+		}
+	default:
+		// arithmetic/copy ops on scalars: benign.
+	}
+}
+
+func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, instr ssa.Instruction, c *ssa.CallCommon, kind string, enqueue enqueuer) {
+	var resultVal ssa.Value
+	if kind == "call" {
+		resultVal = g.ResultValue(instr, 0)
+	}
+	// Tracked value is the callee itself (closure invoked directly).
+	if c.Value == v {
+		tr.Edges = append(tr.Edges, CallEdge{Kind: kind, Instr: instr, Caller: fn, Value: v, ArgIndex: -1, Result: resultVal})
+		return
+	}
+	// Builtins.
+	if b, ok := c.Value.(*ssa.Builtin); ok {
+		switch b.Name() {
+		case "append":
+			tr.addBlocker(Blocker{Code: "append_may_replace", Detail: "append may reuse or replace the backing store", Func: fn, Instr: instr, Value: v, Path: path})
+			if resultVal != nil {
+				enqueue(resultVal, path, "append result")
+			}
+		case "copy":
+			tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: "copy builtin not modelled in v1", Func: fn, Instr: instr, Value: v, Path: path})
+		case "clear":
+			tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: "clear builtin not modelled in v1", Func: fn, Instr: instr, Value: v, Path: path})
+		case "println", "print":
+			if TypeHasPointer(v.Type()) {
+				tr.addBlocker(Blocker{Code: "prints_reference", Detail: "tracked reference passed to print (pointer observability not modelled)", Func: fn, Instr: instr, Value: v, Path: path})
+			}
+		case "len", "cap", "real", "imag", "complex":
+			// scalar metadata use.
+		default:
+			tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: fmt.Sprintf("builtin %s not modelled in v1", b.Name()), Func: fn, Instr: instr, Value: v, Path: path})
+		}
+		return
+	}
+	argIdx := -1
+	for i, a := range c.Args {
+		if a == v {
+			argIdx = i
+			break
+		}
+	}
+	callee := calleeOf(c)
+	tr.Edges = append(tr.Edges, CallEdge{Kind: kind, Instr: instr, Caller: fn, Callee: callee, ArgIndex: argIdx, Value: v, Result: resultVal})
+	if kind == "go" && argIdx >= 0 {
+		tr.Spawns = append(tr.Spawns, Spawn{Parent: fn, Instr: instr, Callee: callee, ArgIndex: argIdx, Value: v})
+	}
+	if argIdx < 0 {
+		return
+	}
+	if tr.Mode == LocalMode {
+		return
+	}
+	// Deep mode: cross into the callee.
+	if c.IsInvoke() {
+		tr.addBlocker(Blocker{Code: "dynamic_call", Detail: "tracked value passed to a dynamically-dispatched (interface) call", Func: fn, Instr: instr, Value: v, Path: path})
+		return
+	}
+	if callee == nil || !g.inScope(callee) || len(callee.Blocks) == 0 {
+		name := "unmodelled function"
+		if callee != nil {
+			name = callee.String()
+		}
+		tr.addBlocker(Blocker{Code: "unmodelled_callee", Detail: fmt.Sprintf("tracked value passed to %s, whose body is not modelled", name), Func: fn, Instr: instr, Value: v, Path: path})
+		return
+	}
+	if argIdx < len(callee.Params) {
+		p := callee.Params[argIdx]
+		enqueue(p, path, fmt.Sprintf("%s arg%d -> %s.%s", kind, argIdx, callee.String(), paramName(callee, argIdx)))
+	}
+}
