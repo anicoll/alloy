@@ -79,17 +79,31 @@ type Capture struct {
 	Path         []string
 }
 
+// ChannelSend is a tracked reference value sent on a channel. The
+// walker records it as a blocker (channel_reference_transfer) until
+// the checker validates a closed single-sender/single-receiver
+// unbuffered transfer; receiver values are enqueued either way so
+// receiver accesses appear in the trace.
+type ChannelSend struct {
+	Func  *ssa.Function
+	Instr *ssa.Send
+	Chan  ssa.Value
+	Value ssa.Value
+	Path  []string
+}
+
 // Trace is the result of one provenance walk.
 type Trace struct {
-	Site     *AllocSite
-	Mode     Mode
-	Values   map[ssa.Value][]string
-	Blockers []Blocker
-	Accesses []Access
-	Spawns   []Spawn
-	Edges    []CallEdge
-	Returns  []ReturnEdge
-	Captures []Capture
+	Site         *AllocSite
+	Mode         Mode
+	Values       map[ssa.Value][]string
+	Blockers     []Blocker
+	Accesses     []Access
+	Spawns       []Spawn
+	Edges        []CallEdge
+	Returns      []ReturnEdge
+	Captures     []Capture
+	ChannelSends []ChannelSend
 }
 
 // HasBlockerCode reports whether code was recorded.
@@ -241,7 +255,17 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 		g.stepCall(tr, v, path, fn, ins, ins.Common(), "defer", enqueue)
 	case *ssa.Send:
 		if ins.X == v && TypeHasPointer(v.Type()) {
-			tr.addBlocker(Blocker{Code: "send_reference", Detail: "reference value sent on a channel; a release before the send completes would be premature", Func: fn, Instr: instr, Value: v, Path: path})
+			tr.ChannelSends = append(tr.ChannelSends, ChannelSend{Func: fn, Instr: ins, Chan: ins.Chan, Value: v, Path: path})
+			tr.addBlocker(Blocker{Code: "channel_reference_transfer", Detail: "reference value sent on a channel; ownership moves only under a validated single-sender/single-receiver unbuffered transfer", Func: fn, Instr: instr, Value: v, Path: path})
+			if tr.Mode == DeepMode {
+				if root, ok := g.ChannelRoot(ins.Chan); ok {
+					if _, isMake := root.(*ssa.MakeChan); isMake {
+						for _, rv := range g.ChannelRecvs(root) {
+							enqueue(rv.Value, path, "channel recv in "+rv.Func.String())
+						}
+					}
+				}
+			}
 		}
 	case *ssa.Store:
 		g.stepStore(tr, v, path, fn, ins, enqueue)

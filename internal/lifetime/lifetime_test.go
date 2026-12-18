@@ -92,10 +92,13 @@ func TestMutantsUnknown(t *testing.T) {
 		want    string // substring expected in reason codes
 	}{
 		{"parent_read", "parent_alias"},
-		{"slice_send", "send_reference"},
 		{"global_store", "store_escape"},
 		{"cached_singleton", "store_escape"},
 		{"loop_alloc", "loop"},
+		{"waitgroup_early_done", "parent_alias"},
+		{"waitgroup_grandchild", "parent_alias"},
+		{"channel_buffered", "channel_reference_transfer"},
+		{"select_send", "select_participation"},
 		{"deferred_read", "closure_capture_escape"},
 		{"append_escape", "append_may_replace"},
 		{"interface_send", "interface_box"},
@@ -114,6 +117,29 @@ func TestMutantsUnknown(t *testing.T) {
 				t.Fatalf("%s: unknown site must carry a witness path", tc.fixture)
 			}
 		})
+	}
+}
+
+// slice_send is no longer a mutant once channel transfer is proved:
+// the subslice crosses an unbuffered channel with a single receiver,
+// so ownership (and release) moves to the receiver in main.
+func TestChannelTransferCandidate(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "slice_send"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("slice_send: decision=%s reasons=%s conditions=%+v", s.Decision, reasonCodes(s), s.Conditions)
+	}
+	if s.Release == nil || !strings.Contains(s.Release.Function, ".main") {
+		t.Fatalf("slice_send: release=%+v, want release in main (receiver)", s.Release)
+	}
+}
+
+func TestWaitGroupJoinedCandidate(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "waitgroup_joined"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("waitgroup_joined: decision=%s reasons=%s conditions=%+v", s.Decision, reasonCodes(s), s.Conditions)
+	}
+	if s.Release == nil || !strings.Contains(s.Release.Function, "launchJoined") {
+		t.Fatalf("waitgroup_joined: release=%+v, want release in launchJoined (parent, after Wait)", s.Release)
 	}
 }
 
@@ -162,7 +188,7 @@ func TestDemoPatterns(t *testing.T) {
 	for _, r := range build.Releases {
 		releaseFuncs += r.Function + ";"
 	}
-	for _, want := range []string{"consume", "run", "sumConsume"} {
+	for _, want := range []string{"consume", "run", "sumConsume", "launchJoined", "channelPattern"} {
 		if !strings.Contains(releaseFuncs, want) {
 			t.Fatalf("demo build: releases in %q, want a release in %s", releaseFuncs, want)
 		}

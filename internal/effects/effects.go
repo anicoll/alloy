@@ -211,7 +211,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 				ps.Retained = true
 				addUnknown(b.Code)
 			}
-			if b.Code == "send_reference" {
+			if b.Code == "send_reference" || b.Code == "channel_reference_transfer" {
 				ps.SentReference = true
 				ps.Retained = true
 			}
