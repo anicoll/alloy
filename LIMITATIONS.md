@@ -35,7 +35,13 @@ modelled should be assumed unknown. Fixture names refer to `testdata/`
 | `Done` without `Add` | Unknown | `waitgroup_no_add` (join evidence requires the Add) |
 | Grandchild under a join (child spawns, then Done) | Unknown | `waitgroup_grandchild` (Wait does not join the grandchild) |
 | Deferred `Done` | Modelled | deferred calls run at return, after body accesses; treated as after-access |
-| Reused `WaitGroup` across generations | Declined (unknown) | Two spawns from one parent fail the unique-spawn/fork rules. Matching group *and generation* needs per-generation evidence the v1 checker does not track; a false join would be unsound, so it declines. |
+| Reused `WaitGroup` across generations | Declined (unknown) | Two `Add` calls on one group value cannot be matched to a single generation; the v1 checker does not track per-generation evidence, so a false join would be unsound and it declines (`waitgroup_reuse`). |
+| Mutually exclusive `Done` instructions | Declined (unknown) | Two `Done` calls on different branches, each with its own reachable aftermath; the join proof must check every `Done`, not just the first clean-looking one (`waitgroup_mutex_dones`). |
+| Variable or zero `Add` delta | Declined (unknown) | The `Add` delta is a variable (or `0`), not a constant `1`; the checker cannot reason about the counter's value across the join (`waitgroup_variable_delta`). |
+| `WaitGroup` accessed through an alias | Declined (unknown) | A `Done` is signalled on a `WaitGroup` value other than the one joined at the spawn (a helper's parameter aliasing the group); the checker cannot prove the alias denotes the same group (`waitgroup_alias`). |
+| Deferred access after deferred `Done` | Declined (unknown) | The child defers the read itself, so the access runs on the deferred path after the completion signal; the defer-stack order is not modelled (`waitgroup_deferred_access`). |
+| Unrelated goroutine signals `Done` on the group | Declined (unknown) | A `Done` from a third function (an unrelated signalling goroutine) is on a value the checker cannot prove denotes the joined group; the world-wide identity scan fails closed (`waitgroup_unrelated_done`). |
+| Conditional `Wait` (read without waiting on some path) | Declined (unknown) | A multi-block joining parent is not modelled in v1; the checker fails closed rather than guess which access the `Wait` dominates (`waitgroup_conditional_wait`). |
 | Multi-block joined parent | Declined (unknown) | Join terminals must be single-block in v1 (`releasePoints` wait mode); branchy parents need release points per exit after Wait. |
 | Unbuffered channel, single sender/receiver, closed set | Modelled | `slice_send` (release in receiver), demo channel pattern |
 | Reference send on buffered channel | Declined (unknown) | `channel_buffered`. Needs per-item obligations, proof the queue is drained/destroyed, and abandonment handling — a different proof, deferred by design (§04 staging). |

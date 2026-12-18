@@ -303,15 +303,127 @@ func commonHasArg(c *ssa.CallCommon, v ssa.Value) bool {
 	return false
 }
 
+// calleeTakesWaitGroup reports whether a function has a sync.WaitGroup
+// parameter: such a spawn is a candidate join, and a failed join proof
+// must fail closed rather than fall through to the plain chain rule.
+func calleeTakesWaitGroup(fn *ssa.Function) bool {
+	if fn == nil {
+		return false
+	}
+	for _, p := range fn.Params {
+		if p != nil && p.Type() != nil && strings.Contains(p.Type().String(), "sync.WaitGroup") {
+			return true
+		}
+	}
+	return false
+}
+
+// wgOp is one WaitGroup method call found anywhere in the modelled
+// world, with its argument rendered for diagnostics.
+type wgOp struct {
+	Name  string // Add, Done or Wait
+	Func  *ssa.Function
+	Instr ssa.Instruction
+	Arg   ssa.Value
+}
+
+
+
+// blocksReachableFrom returns the set of blocks reachable from start via
+// CFG successors (start included).
+func blocksReachableFrom(start *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
+	seen := map[*ssa.BasicBlock]bool{}
+	if start == nil {
+		return seen
+	}
+	stack := []*ssa.BasicBlock{start}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[cur] {
+			continue
+		}
+		seen[cur] = true
+		stack = append(stack, cur.Succs...)
+	}
+	return seen
+}
+
+// instrIndex returns the position of ins within its block, or -1.
+func instrIndex(b *ssa.BasicBlock, ins ssa.Instruction) int {
+	for i, x := range b.Instrs {
+		if x == ins {
+			return i
+		}
+	}
+	return -1
+}
+
+// trackedAccessFuncs is the set of functions performing at least one
+// modelled dereference of tracked storage in this trace.
+func trackedAccessFuncs(tr *flow.Trace) map[*ssa.Function]bool {
+	set := map[*ssa.Function]bool{}
+	for _, a := range tr.Accesses {
+		if a.Func != nil {
+			set[a.Func] = true
+		}
+	}
+	return set
+}
+
+// callClosure returns fn plus every function statically reachable from
+// it through modelled call sites (cycles terminate).
+func callClosure(g *flow.Graph, fn *ssa.Function) map[*ssa.Function]bool {
+	set := map[*ssa.Function]bool{}
+	if fn == nil {
+		return set
+	}
+	stack := []*ssa.Function{fn}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if set[cur] {
+			continue
+		}
+		set[cur] = true
+		for _, b := range cur.Blocks {
+			for _, ins := range b.Instrs {
+				call, isCall := ins.(*ssa.Call)
+				if !isCall {
+					continue
+				}
+				if callee := call.Common().StaticCallee(); callee != nil && !set[callee] {
+					stack = append(stack, callee)
+				}
+			}
+		}
+	}
+	return set
+}
+
 // joinedBorrow validates the WaitGroup joined-borrowing shape for one
-// spawn: parent Add(1)-before-spawn and Wait-after-spawn on the same
-// group value passed to the child; the child calls Done (plain, after
-// all its tracked accesses, or deferred) and neither spawns the
-// tracked value onward nor returns it. Returns the Wait instruction.
-func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction, bool) {
+// spawn. It establishes, per issue #9 §1:
+//
+//   - known group identity: the exact WaitGroup value passed at spawn is
+//     the only one operated on in the modelled world (any other Add/Done/
+//     Wait on a different or aliased value fails closed);
+//   - exactly one Add of constant delta 1, before publication;
+//   - exactly one Wait after publication, and no other WaitGroup traffic;
+//   - every feasible completion signal (Done) occurs after every relevant
+//     access: no tracked access is reachable from any Done through the
+//     child's CFG or its synchronous call closure;
+//   - no descendant retention: the child neither spawns onward, sends the
+//     value on a channel, nor returns it.
+//
+// Returns the Wait instruction and a diagnostic detail naming the
+// completion signal and any surviving access when the proof fails.
+func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction, string, bool) {
+	fail := func(format string, args ...any) (ssa.Instruction, string, bool) {
+		return nil, fmt.Sprintf(format, args...), false
+	}
 	goIns, ok := s.Instr.(*ssa.Go)
 	if !ok || s.Callee == nil || s.Parent == nil {
-		return nil, false
+		return fail("spawn is not a resolvable go statement")
 	}
 	args := goIns.Common().Args
 	wgIdx := -1
@@ -327,71 +439,229 @@ func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction,
 		}
 	}
 	if wgIdx < 0 {
-		return nil, false
+		return fail("no sync.WaitGroup argument found at the spawn of %s", s.Callee.String())
 	}
 	wgParam := s.Callee.Params[wgIdx]
-	// Child must not spawn the tracked value onward or send it.
+
+	// Known identity: the group is the exact value passed at the spawn. The
+	// parent operates on it through that value (wgVal); the child operates on
+	// it through its parameter (wgParam) — the same group value across the
+	// call boundary.
+	//
+	// The scan is world-wide, not confined to the spawn's parent and callee:
+	// a WaitGroup method call in any other function (an unrelated goroutine,
+	// a helper, a closure) could denote the same group through a pointer
+	// copy, and the checker cannot prove it is a different group without
+	// interprocedural tracking. Any such operation on a value that is not
+	// one of the two group SSA values defeats the identity proof (fail
+	// closed), which is what makes an unrelated signalling goroutine
+	// unsound rather than merely unmodelled.
+	// The scan is world-wide: a WaitGroup method call in any function — an
+	// unrelated goroutine, a helper, a closure — could denote the same group
+	// through a pointer copy, and the checker cannot prove it is a different
+	// group without interprocedural tracking. An operation on a value that is
+	// not one of the two group SSA values defeats the identity proof (fail
+	// closed), which is what makes an unrelated signalling goroutine unsound
+	// rather than merely unmodelled.
+	var adds, waits, plainDones, deferredDones []wgOp
+	for _, fn := range g.Functions {
+		if fn == nil || len(fn.Blocks) == 0 {
+			continue
+		}
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				switch x := ins.(type) {
+				case *ssa.Call:
+					c := x.Common()
+					if isWGCall(c, "Add") {
+						if !commonHasArg(c, wgVal) {
+							return fail("waitgroup identity is not confined: an Add on a value other than the spawned group occurs in %s", fn.String())
+						}
+						adds = append(adds, wgOp{Name: "Add", Func: fn, Instr: ins, Arg: wgVal})
+					}
+					if isWGCall(c, "Wait") {
+						if !commonHasArg(c, wgVal) {
+							return fail("waitgroup identity is not confined: a Wait on a value other than the spawned group occurs in %s", fn.String())
+						}
+						waits = append(waits, wgOp{Name: "Wait", Func: fn, Instr: ins, Arg: wgVal})
+					}
+					if isWGCall(c, "Done") {
+						if commonHasArg(c, wgParam) {
+							plainDones = append(plainDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgParam})
+						} else if commonHasArg(c, wgVal) {
+							plainDones = append(plainDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgVal})
+						} else {
+							return fail("waitgroup identity is not confined: a Done on a value other than the joined group occurs in %s", fn.String())
+						}
+					}
+				case *ssa.Defer:
+					c := x.Common()
+					if isWGCall(c, "Done") {
+						if commonHasArg(c, wgParam) {
+							deferredDones = append(deferredDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgParam})
+						} else if commonHasArg(c, wgVal) {
+							deferredDones = append(deferredDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgVal})
+						} else {
+							return fail("waitgroup identity is not confined: a deferred Done on a value other than the joined group occurs in %s", fn.String())
+						}
+					}
+				}
+			}
+		}
+	}
+	if len(adds) == 0 && len(waits) == 0 && len(plainDones) == 0 && len(deferredDones) == 0 {
+		return fail("no WaitGroup operations on the spawned group value %s", flow.DescribeValue(wgVal))
+	}
+
+	// Exactly one Add of constant delta 1 before publication. Variable or
+	// zero deltas, and reuse across generations (a second Add), are not
+	// modelled: matching a group to a generation needs per-generation
+	// evidence v1 does not track.
+	if len(adds) != 1 {
+		return fail("expected exactly one (*sync.WaitGroup).Add on %s in the modelled world, found %d (reuse across generations or unresolvable deltas are not modelled)", flow.DescribeValue(wgVal), len(adds))
+	}
+	addOp := adds[0]
+	if addOp.Func != s.Parent {
+		return fail("the single Add on %s is in %s, not the spawning parent %s", flow.DescribeValue(wgVal), addOp.Func.String(), s.Parent.String())
+	}
+	if isAfter(addOp.Instr, s.Instr) {
+		return fail("Add on %s does not provably precede the spawn in %s", flow.DescribeValue(wgVal), s.Parent.String())
+	}
+	addCall := addOp.Instr.(*ssa.Call).Common()
+	var deltaOK bool
+	for _, a := range addCall.Args {
+		if c, isConst := a.(*ssa.Const); isConst && c.Int64() == 1 {
+			deltaOK = true
+		}
+	}
+	if !deltaOK {
+		return fail("Add on %s does not have a constant delta of 1 (Add(0) and variable deltas are not modelled)", flow.DescribeValue(wgVal))
+	}
+
+	// Exactly one Wait after publication, in the parent.
+	if len(waits) != 1 {
+		return fail("expected exactly one (*sync.WaitGroup).Wait on %s, found %d", flow.DescribeValue(wgVal), len(waits))
+	}
+	waitOp := waits[0]
+	if waitOp.Func != s.Parent || !isAfter(waitOp.Instr, s.Instr) {
+		return fail("the single Wait on %s is not provably after the spawn in %s", flow.DescribeValue(wgVal), s.Parent.String())
+	}
+
+	// Child must not retain the value beyond the join: no onward spawn,
+	// no channel send, no return.
 	for _, sp := range tr.Spawns {
 		if sp.Parent == s.Callee {
-			return nil, false
+			return fail("child %s spawns a goroutine; an unjoined descendant may outlive the WaitGroup join", s.Callee.String())
 		}
 	}
 	for _, cs := range tr.ChannelSends {
 		if cs.Func == s.Callee {
-			return nil, false
+			return fail("child %s sends on a channel; ownership may escape the join", s.Callee.String())
 		}
 	}
 	if returnsTracked(tr, s.Callee) {
-		return nil, false
+		return fail("child %s returns tracked storage; ownership escapes the join", s.Callee.String())
 	}
-	// Child Done evidence.
-	doneOK := false
+
+	// Completion signals: every Done must occur after every relevant
+	// access. A single clean-looking Done is not enough when another path
+	// signals earlier (issue #9 §1 counterexample): each Done's reachable
+	// aftermath — through the child's CFG and its synchronous call closure
+	// — must be free of tracked accesses.
+	if len(plainDones) == 0 && len(deferredDones) == 0 {
+		return fail("child %s never signals Done on %s", s.Callee.String(), flow.DescribeValue(wgVal))
+	}
+	if len(plainDones) > 0 && len(deferredDones) > 0 {
+		return fail("child %s mixes plain and deferred Done on %s; their relative order is not modelled", s.Callee.String(), flow.DescribeValue(wgVal))
+	}
+
+	// The defer stack is not modelled in v1: a deferred call other than the
+	// completion signal itself runs at return, either after a plain Done or
+	// interleaved with a deferred Done in an order we cannot resolve
+	// statically. Any other deferred call defeats the proof (fail closed).
 	for _, b := range s.Callee.Blocks {
 		for _, ins := range b.Instrs {
-			switch x := ins.(type) {
-			case *ssa.Call:
-				if isWGCall(x.Common(), "Done") && commonHasArg(x.Common(), wgParam) {
-					after := true
-					for _, a := range tr.Accesses {
-						if a.Func == s.Callee && isAfter(a.Instr, ins) {
-							after = false // an access happens after Done
-						}
-					}
-					if after {
-						doneOK = true
-					}
-				}
-			case *ssa.Defer:
-				if isWGCall(x.Common(), "Done") && commonHasArg(x.Common(), wgParam) {
-					doneOK = true // deferred Done runs at return, after body accesses
-				}
-			}
-		}
-	}
-	if !doneOK {
-		return nil, false
-	}
-	// Parent Add before spawn, Wait after spawn, same group value.
-	addOK := false
-	var waitInstr ssa.Instruction
-	for _, b := range s.Parent.Blocks {
-		for _, ins := range b.Instrs {
-			call, isCall := ins.(*ssa.Call)
-			if !isCall {
+			d, isDefer := ins.(*ssa.Defer)
+			if !isDefer {
 				continue
 			}
-			if isWGCall(call.Common(), "Add") && commonHasArg(call.Common(), wgVal) && !isAfter(ins, s.Instr) {
-				addOK = true
+			if isWGCall(d.Common(), "Done") && commonHasArg(d.Common(), wgParam) {
+				continue // the completion signal itself
 			}
-			if isWGCall(call.Common(), "Wait") && commonHasArg(call.Common(), wgVal) && isAfter(ins, s.Instr) && waitInstr == nil {
-				waitInstr = ins
+			return fail("child %s defers a call other than the completion signal; the defer-stack order is not modelled", s.Callee.String())
+		}
+	}
+
+	accessFuncs := trackedAccessFuncs(tr)
+	if len(plainDones) > 0 {
+		for _, d := range plainDones {
+			detail, bad := doneAfterAllAccesses(g, tr, s.Callee, d.Instr, accessFuncs)
+			if bad {
+				return fail("completion signal (*sync.WaitGroup).Done at %s in %s can be followed by a tracked access: %s", g.Position(d.Instr), d.Func.String(), detail)
 			}
 		}
 	}
-	if !addOK || waitInstr == nil {
-		return nil, false
+	// A deferred Done runs at return, after every access in the body and
+	// every synchronous callee: no ordering check is needed beyond the
+	// defer-stack rule above.
+
+	return waitOp.Instr, fmt.Sprintf("joined borrow on %s: Add(1) before spawn, Done after all child accesses, Wait joins; release may follow the parent's post-Wait access", flow.DescribeValue(wgVal)), true
+}
+
+// doneAfterAllAccesses reports whether any tracked access can execute
+// after instruction d in function fn: through fn's own CFG (successor
+// blocks, or later instructions in d's block) and through every function
+// synchronously called from those blocks. It returns a diagnostic naming
+// the first offending access.
+func doneAfterAllAccesses(g *flow.Graph, tr *flow.Trace, fn *ssa.Function, d ssa.Instruction, accessFuncs map[*ssa.Function]bool) (string, bool) {
+	dBlock := d.Block()
+	if dBlock == nil {
+		return "Done instruction has no block", true
 	}
-	return waitInstr, true
+	reach := blocksReachableFrom(dBlock)
+	dIdx := instrIndex(dBlock, d)
+
+	// 1. Accesses in fn itself: same block after d, or any reachable block.
+	for _, a := range tr.Accesses {
+		if a.Func != fn || a.Instr == nil || a.Instr.Block() == nil {
+			continue
+		}
+		ab := a.Instr.Block()
+		if ab == dBlock {
+			if instrIndex(ab, a.Instr) > dIdx {
+				return fmt.Sprintf("%s at %s in the same block after Done", a.Kind, g.Position(a.Instr)), true
+			}
+			continue
+		}
+		if reach[ab] {
+			return fmt.Sprintf("%s at %s reachable from Done through %s's CFG", a.Kind, g.Position(a.Instr), fn.String()), true
+		}
+	}
+
+	// 2. Calls made from the aftermath: pull in each callee's closure and
+	//    check for tracked accesses anywhere inside it. A call after Done
+	//    may read the storage synchronously before returning.
+	for _, b := range fn.Blocks {
+		if !reach[b] {
+			continue
+		}
+		for _, ins := range b.Instrs {
+			call, isCall := ins.(*ssa.Call)
+			if !isCall || call.Common().Value == nil {
+				continue
+			}
+			callee := call.Common().StaticCallee()
+			if callee == nil {
+				continue // dynamic/unmodelled: no body to inspect; blockers cover escapes
+			}
+			for f := range callClosure(g, callee) {
+				if accessFuncs[f] {
+					return fmt.Sprintf("call at %s in %s reaches %s, which performs a tracked access", g.Position(ins), fn.String(), f.String()), true
+				}
+			}
+		}
+	}
+	return "", false
 }
 
 // parentAliasOK replays the no-surviving-parent-alias condition by
@@ -419,7 +689,7 @@ func parentAliasOK(g *flow.Graph, tr *flow.Trace) (bool, string) {
 		transfers = append(transfers, t)
 	}
 	for _, s := range tr.Spawns {
-		wait, joined := joinedBorrow(g, tr, s)
+		wait, _, joined := joinedBorrow(g, tr, s)
 		add(transfer{fn: s.Parent, instr: s.Instr, wait: wait, joined: joined})
 	}
 	for _, c := range tr.Captures {
@@ -543,7 +813,8 @@ func terminalFuncs(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace) ([]*ssa.
 			if spawns[0].Callee == nil {
 				return fmt.Sprintf("spawn target of %s is unmodelled", cur.String()), false
 			}
-			if waitInstr, joined := joinedBorrow(g, tr, spawns[0]); joined {
+			waitInstr, joinDetail, joined := joinedBorrow(g, tr, spawns[0])
+			if joined {
 				// Joined borrowing: the parent is the terminal owner,
 				// releasing after Wait (and any post-Wait access).
 				joinWaits[cur] = waitInstr
@@ -553,6 +824,15 @@ func terminalFuncs(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace) ([]*ssa.
 				}
 				return "", true
 			}
+			if calleeTakesWaitGroup(spawns[0].Callee) {
+				// The callee takes a WaitGroup but the join proof failed:
+				// some path can signal completion before an access, so
+				// Wait may return early and the storage may be reclaimed
+				// while the child still uses it. Fail closed.
+				return fmt.Sprintf("waitgroup join proof failed for spawn in %s: %s", cur.String(), joinDetail), false
+			}
+			// No WaitGroup at the spawn: a plain chain transfer into the
+			// callee, which owns the storage from here on.
 			return dfs(spawns[0].Callee, path)
 		}
 		if len(csends) == 1 {
