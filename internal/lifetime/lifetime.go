@@ -22,8 +22,17 @@ import (
 // Decision values for a site.
 const (
 	DecisionCandidate = "candidate"
-	DecisionUnknown   = "unknown"
+	// DecisionRegionCandidate marks a loop allocation site whose
+	// cohort has a bounded, closed lifetime through a single root
+	// but whose per-iteration/region release (e.g. freeing a linked
+	// list as one cohort at the root's last use) is not yet proved.
+	// No release point is emitted; pending checks list what remains.
+	DecisionRegionCandidate = "region_candidate"
+	DecisionUnknown         = "unknown"
 )
+
+// RegionPendingChecks lists what a region candidate has not proved.
+var RegionPendingChecks = []string{"region_or_per_iteration_lifetime", "traversal_termination", "panic_cleanup", "lowered_pointer_liveness"}
 
 // PendingChecks lists what a v1 candidate has not yet proved.
 var PendingChecks = []string{"panic_cleanup", "lowered_pointer_liveness"}
@@ -66,6 +75,7 @@ type SiteReport struct {
 type Summary struct {
 	Sites      int `json:"sites"`
 	Candidates int `json:"candidates"`
+	Regions    int `json:"regions"`
 	Unknown    int `json:"unknown"`
 }
 
@@ -106,9 +116,12 @@ func Analyse(prog *load.Program, version string) *Report {
 	sort.Slice(rep.Functions, func(i, j int) bool { return rep.Functions[i].Function < rep.Functions[j].Function })
 	for _, s := range rep.Sites {
 		rep.Summary.Sites++
-		if s.Decision == DecisionCandidate {
+		switch s.Decision {
+		case DecisionCandidate:
 			rep.Summary.Candidates++
-		} else {
+		case DecisionRegionCandidate:
+			rep.Summary.Regions++
+		default:
 			rep.Summary.Unknown++
 		}
 	}
@@ -158,6 +171,19 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		return sr
 	}
 
+	if isRegionCandidate(site, verdict) {
+		sr.Decision = DecisionRegionCandidate
+		sr.Path = verdict.Path
+		sr.PendingChecks = append([]string{}, RegionPendingChecks...)
+		for _, c := range verdict.Conditions {
+			if !c.OK {
+				sr.Reasons = append(sr.Reasons, Reason{Code: c.Code, Detail: c.Detail, Path: RenderPath(verdict.Path)})
+			}
+		}
+		sr.EscapePath = RenderPath(verdict.Path)
+		return sr
+	}
+
 	sr.Decision = DecisionUnknown
 	seen := map[string]bool{}
 	addReason := func(code, detail string, instr ssa.Instruction, path []string) {
@@ -192,6 +218,33 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		sr.Path = verdict.Path
 	}
 	return sr
+}
+
+// isRegionCandidate reports whether every proof condition holds
+// except the loop-site and terminal-release conditions, which is the
+// shape of a closed local cohort (e.g. a linked list built in a loop
+// and consumed through its head): a region candidate, not yet a
+// proved release.
+func isRegionCandidate(site *flow.AllocSite, verdict check.Verdict) bool {
+	if !site.InLoop {
+		return false
+	}
+	if site.Kind != "make_slice" && site.Kind != "alloc" {
+		return false
+	}
+	if len(verdict.Blockers) != 0 {
+		return false
+	}
+	for _, c := range verdict.Conditions {
+		if c.OK {
+			continue
+		}
+		if c.Code == "not_in_loop" || c.Code == "terminal_release_point" {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // RenderPath joins a witness path for text output.
