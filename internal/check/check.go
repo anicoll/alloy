@@ -28,10 +28,12 @@ type Condition struct {
 }
 
 // ReleasePoint is where the analysed program could reclaim storage:
-// after Instr in Func, once every tracked access in Func is complete.
+// after Instr in Func, once every tracked access on that path through
+// Func is complete. A function may need several (one per branch exit).
 type ReleasePoint struct {
 	Func        *ssa.Function
 	Instr       ssa.Instruction
+	Kind        string // access kind, or "exit" for a return-block release
 	AccessCount int
 }
 
@@ -39,7 +41,8 @@ type ReleasePoint struct {
 type Verdict struct {
 	Conditions []Condition
 	Candidate  bool
-	Release    *ReleasePoint
+	Release    *ReleasePoint  // primary (first) release point
+	Releases   []ReleasePoint // all release points (branch exits)
 	Terminal   *ssa.Function
 	Path       []string // provenance witness path to the terminal value
 }
@@ -109,16 +112,37 @@ func Check(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace, sums effects.Sum
 	}
 	add(cond("no_deferred_or_panic_use", exc == "", multiOr(exc, "no deferred or panic-path use of the tracked storage")))
 
-	// 5. Terminal function and release point after its last access.
-	terminal, termPath, termDetail, termOK := terminalFunc(g, site, tr)
-	v.Terminal = terminal
-	v.Path = termPath
-	var release *ReleasePoint
+	// 5. Terminal functions (one per transfer path from the producer)
+	//    and release points after each terminal's last access.
+	terminals, termDetail, termOK := terminalFuncs(g, site, tr)
+	if len(terminals) > 0 {
+		v.Terminal = terminals[0]
+		v.Path = tr.Values[terminalValue(tr, terminals[0])]
+	}
+	if v.Path == nil {
+		v.Path = tr.Values[site.Value] // witness fallback (e.g. fork/cycle failures)
+	}
+	var releases []ReleasePoint
 	if termOK {
-		release, termDetail, termOK = releasePoint(g, terminal, tr)
+		for _, tf := range terminals {
+			rels, det, ok := releasePoints(g, tf, tr)
+			if !ok {
+				termOK = false
+				termDetail = det
+				releases = nil
+				break
+			}
+			releases = append(releases, rels...)
+		}
+		if termOK {
+			termDetail = fmt.Sprintf("%d terminal function(s) %s; %d release point(s) cover every path", len(terminals), funcNames(terminals), len(releases))
+		}
 	}
 	add(cond("terminal_release_point", termOK, termDetail))
-	v.Release = release
+	v.Releases = releases
+	if len(releases) > 0 {
+		v.Release = &releases[0]
+	}
 
 	// 6. Channel transfers must be scalar-only (a reference send is a
 	//    blocker, but name the condition explicitly).
@@ -126,7 +150,7 @@ func Check(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace, sums effects.Sum
 	add(cond("scalar_channel_only", sendOK,
 		"no reference value is sent on a channel; only scalar copies may cross"))
 
-	v.Candidate = supported && !site.InLoop && len(tr.Blockers) == 0 && parentOK && termOK && release != nil
+	v.Candidate = supported && !site.InLoop && len(tr.Blockers) == 0 && parentOK && termOK && len(releases) > 0
 	for _, c := range v.Conditions {
 		if !c.OK {
 			v.Candidate = false
@@ -209,17 +233,29 @@ func calleeName(fn *ssa.Function) string {
 	return fn.String()
 }
 
-// terminalFunc follows the unique transfer chain: producer -> (callers
-// via returns) -> spawn target / spawned closure -> ... until a function
-// that neither forwards nor spawns the tracked storage.
-func terminalFunc(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace) (*ssa.Function, []string, string, bool) {
-	cur := site.Function
-	visited := map[*ssa.Function]bool{}
-	for {
-		if visited[cur] {
-			return cur, nil, fmt.Sprintf("transfer chain cycles through %s", cur.String()), false
+// terminalFuncs enumerates the transfer paths a dynamic instance can
+// take from the producing function: at each function it either spawns
+// the tracked storage (exactly once), captures it into a spawned
+// closure, returns it to a caller (branching over every caller —
+// distinct call sites are distinct dynamic instances), or stops
+// (terminal). A function that both spawns and returns the storage, or
+// spawns it more than once, forks ownership and fails. Every path's
+// terminal must release soundly (checked by the caller).
+func terminalFuncs(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace) ([]*ssa.Function, string, bool) {
+	var terminals []*ssa.Function
+	seenTerm := map[*ssa.Function]bool{}
+	steps := 0
+	var dfs func(cur *ssa.Function, path map[*ssa.Function]bool) (string, bool)
+	dfs = func(cur *ssa.Function, path map[*ssa.Function]bool) (string, bool) {
+		steps++
+		if steps > 10000 {
+			return "transfer path enumeration exceeded step bound", false
 		}
-		visited[cur] = true
+		if path[cur] {
+			return fmt.Sprintf("transfer path cycles through %s", cur.String()), false
+		}
+		path[cur] = true
+		defer delete(path, cur)
 
 		var spawns []flow.Spawn
 		for _, s := range tr.Spawns {
@@ -227,15 +263,19 @@ func terminalFunc(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace) (*ssa.Fun
 				spawns = append(spawns, s)
 			}
 		}
+		ret := returnsTracked(tr, cur)
+
 		if len(spawns) > 1 {
-			return cur, nil, fmt.Sprintf("%s spawns the tracked storage %d times (fan-out defeats a unique-owner release)", cur.String(), len(spawns)), false
+			return fmt.Sprintf("%s spawns the tracked storage %d times (fan-out defeats a unique-owner release)", cur.String(), len(spawns)), false
+		}
+		if len(spawns) == 1 && ret {
+			return fmt.Sprintf("%s both spawns and returns the tracked storage (ownership fork)", cur.String()), false
 		}
 		if len(spawns) == 1 {
 			if spawns[0].Callee == nil {
-				return cur, nil, fmt.Sprintf("spawn target of %s is unmodelled", cur.String()), false
+				return fmt.Sprintf("spawn target of %s is unmodelled", cur.String()), false
 			}
-			cur = spawns[0].Callee
-			continue
+			return dfs(spawns[0].Callee, path)
 		}
 
 		// Spawned closure capture transfers the obligation to the closure.
@@ -247,37 +287,57 @@ func terminalFunc(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace) (*ssa.Fun
 				closureFuncs = append(closureFuncs, c.ClosureFunc)
 			}
 		}
-		if len(closureFuncs) == 1 && !tr.HasBlockerCode("closure_capture_escape") {
-			cur = closureFuncs[0]
-			continue
-		}
 		if len(closureFuncs) > 1 {
-			return cur, nil, fmt.Sprintf("%s captures the tracked storage into %d closures", cur.String(), len(closureFuncs)), false
+			return fmt.Sprintf("%s captures the tracked storage into %d closures", cur.String(), len(closureFuncs)), false
+		}
+		if len(closureFuncs) == 1 && !tr.HasBlockerCode("closure_capture_escape") {
+			if ret {
+				return fmt.Sprintf("%s both captures (spawned closure) and returns the tracked storage (ownership fork)", cur.String()), false
+			}
+			return dfs(closureFuncs[0], path)
 		}
 
-		// Forwarding via return to a unique caller function.
-		if returnsTracked(tr, cur) {
-			callers := map[*ssa.Function]bool{}
+		if ret {
+			var callers []*ssa.Function
+			seenCaller := map[*ssa.Function]bool{}
 			for _, cs := range g.CallSites[cur] {
-				if cs.Kind == "call" {
-					callers[cs.Caller] = true
+				if cs.Kind == "call" && !seenCaller[cs.Caller] {
+					seenCaller[cs.Caller] = true
+					callers = append(callers, cs.Caller)
 				}
 			}
-			if len(callers) == 1 {
-				for caller := range callers {
-					cur = caller
+			if len(callers) == 0 {
+				return "tracked storage is returned to an unknown caller", false
+			}
+			for _, caller := range callers {
+				if det, ok := dfs(caller, path); !ok {
+					return det, false
 				}
-				continue
 			}
-			if len(callers) > 1 {
-				return cur, nil, fmt.Sprintf("%s returns the tracked storage to %d distinct callers (needs per-caller proof)", cur.String(), len(callers)), false
-			}
-			// No modelled caller: blockers already record this.
-			return cur, tr.Values[terminalValue(tr, cur)], "tracked storage is returned to an unknown caller", false
+			return "", true
 		}
 		// Neither spawns, captures nor returns it: terminal.
-		return cur, tr.Values[terminalValue(tr, cur)], "", true
+		if !seenTerm[cur] {
+			seenTerm[cur] = true
+			terminals = append(terminals, cur)
+		}
+		return "", true
 	}
+	if det, ok := dfs(site.Function, map[*ssa.Function]bool{}); !ok {
+		return terminals, det, false
+	}
+	if len(terminals) == 0 {
+		return terminals, "no terminal function reached", false
+	}
+	return terminals, "", true
+}
+
+func funcNames(fns []*ssa.Function) string {
+	names := make([]string, len(fns))
+	for i, fn := range fns {
+		names[i] = fn.String()
+	}
+	return strings.Join(names, ", ")
 }
 
 func returnsTracked(tr *flow.Trace, fn *ssa.Function) bool {
@@ -311,36 +371,108 @@ func terminalValue(tr *flow.Trace, fn *ssa.Function) ssa.Value {
 	return nil
 }
 
-// releasePoint chooses the instruction after the last tracked access in
-// the (single-block, v1) terminal function.
-func releasePoint(g *flow.Graph, fn *ssa.Function, tr *flow.Trace) (*ReleasePoint, string, bool) {
+// releasePoints computes a release after the last tracked access on
+// every path through the terminal function:
+//
+//   - a block containing accesses gets a release after its last access
+//     only if no *further* tracked access is reachable from it
+//     (access-terminal block); otherwise an early release could be
+//     followed by a later access on some path — rejected.
+//   - every return block must be covered: by a release in the block
+//     itself, by a release in a dominating block, or by an exit release
+//     at the return instruction.
+//
+// The single-block case is the common special case (one release after
+// the last load, before any blocking send that follows it).
+func releasePoints(g *flow.Graph, fn *ssa.Function, tr *flow.Trace) ([]ReleasePoint, string, bool) {
 	if fn == nil {
 		return nil, "no terminal function", false
 	}
-	if len(fn.Blocks) != 1 {
-		return nil, fmt.Sprintf("terminal function %s has %d blocks; branch release points are not modelled in v1", fn.String(), len(fn.Blocks)), false
-	}
-	var accesses []flow.Access
+	accessesByBlock := map[*ssa.BasicBlock][]flow.Access{}
+	total := 0
 	for _, a := range tr.Accesses {
-		if a.Func == fn {
-			accesses = append(accesses, a)
+		if a.Func == fn && a.Instr != nil && a.Instr.Block() != nil {
+			accessesByBlock[a.Instr.Block()] = append(accessesByBlock[a.Instr.Block()], a)
+			total++
 		}
 	}
-	if len(accesses) == 0 {
+	if total == 0 {
 		return nil, fmt.Sprintf("terminal function %s performs no tracked access to release after", fn.String()), false
 	}
-	// Order accesses by instruction position within the single block.
-	order := map[ssa.Instruction]int{}
-	for i, ins := range fn.Blocks[0].Instrs {
-		order[ins] = i
+	orderInBlock := func(b *ssa.BasicBlock, ins ssa.Instruction) int {
+		for i, x := range b.Instrs {
+			if x == ins {
+				return i
+			}
+		}
+		return -1
 	}
-	last := accesses[0]
-	for _, a := range accesses[1:] {
-		if order[a.Instr] > order[last.Instr] {
-			last = a
+	reachableAccessAfter := func(b *ssa.BasicBlock) bool {
+		seen := map[*ssa.BasicBlock]bool{}
+		stack := append([]*ssa.BasicBlock{}, b.Succs...)
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if len(accessesByBlock[cur]) > 0 {
+				return true
+			}
+			if seen[cur] {
+				continue
+			}
+			seen[cur] = true
+			stack = append(stack, cur.Succs...)
+		}
+		return false
+	}
+	var releases []ReleasePoint
+	releaseBlocks := map[*ssa.BasicBlock]bool{}
+	for _, b := range fn.Blocks {
+		accs := accessesByBlock[b]
+		if len(accs) == 0 {
+			continue
+		}
+		if reachableAccessAfter(b) {
+			return nil, fmt.Sprintf("tracked accesses in %s can be followed by further tracked accesses on another iteration/path; no single release point is modelled for this shape in v1", fn.String()), false
+		}
+		last := accs[0]
+		for _, a := range accs[1:] {
+			if orderInBlock(b, a.Instr) > orderInBlock(b, last.Instr) {
+				last = a
+			}
+		}
+		releases = append(releases, ReleasePoint{Func: fn, Instr: last.Instr, Kind: last.Kind, AccessCount: len(accs)})
+		releaseBlocks[b] = true
+	}
+	// Cover every return block.
+	for _, b := range fn.Blocks {
+		var ret *ssa.Return
+		for _, ins := range b.Instrs {
+			if r, ok := ins.(*ssa.Return); ok {
+				ret = r
+			}
+		}
+		if ret == nil {
+			continue
+		}
+		if releaseBlocks[b] {
+			continue
+		}
+		covered := false
+		for rb := range releaseBlocks {
+			if dominates(rb, b) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			releases = append(releases, ReleasePoint{Func: fn, Instr: ret, Kind: "exit", AccessCount: 0})
+			releaseBlocks[b] = true
 		}
 	}
-	return &ReleasePoint{Func: fn, Instr: last.Instr, AccessCount: len(accesses)}, "", true
+	if len(releases) == 0 {
+		return nil, fmt.Sprintf("no release point covers the exits of %s", fn.String()), false
+	}
+	return releases, fmt.Sprintf("%d release point(s) in %s cover every exit after the last access on its path", len(releases), fn.String()), true
 }
 
 // isAfter reports whether instruction a executes after instruction b

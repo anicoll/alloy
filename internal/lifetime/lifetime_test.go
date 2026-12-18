@@ -96,6 +96,10 @@ func TestMutantsUnknown(t *testing.T) {
 		{"global_store", "store_escape"},
 		{"cached_singleton", "store_escape"},
 		{"loop_alloc", "loop"},
+		{"deferred_read", "closure_capture_escape"},
+		{"append_escape", "append_may_replace"},
+		{"interface_send", "interface_box"},
+		{"spawn_return_fork", "terminal_release_point"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.fixture, func(t *testing.T) {
@@ -110,6 +114,72 @@ func TestMutantsUnknown(t *testing.T) {
 				t.Fatalf("%s: unknown site must carry a witness path", tc.fixture)
 			}
 		})
+	}
+}
+
+func TestBranchTwoExitsCandidate(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "branch_two_exits"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("branch_two_exits: decision=%s reasons=%s conditions=%+v", s.Decision, reasonCodes(s), s.Conditions)
+	}
+	if len(s.Releases) < 2 {
+		t.Fatalf("branch_two_exits: releases=%+v, want at least 2 (one per exit)", s.Releases)
+	}
+	for _, r := range s.Releases {
+		if !strings.Contains(r.Function, "consume") {
+			t.Fatalf("branch_two_exits: release in %s, want consume", r.Function)
+		}
+	}
+}
+
+func siteByFuncSuffix(t *testing.T, rep *lifetime.Report, suffix string) lifetime.SiteReport {
+	t.Helper()
+	for _, s := range rep.Sites {
+		if strings.HasSuffix(s.Function, suffix) {
+			return s
+		}
+	}
+	t.Fatalf("no site in func suffix %q (sites: %+v)", suffix, rep.Sites)
+	return lifetime.SiteReport{}
+}
+
+func TestDemoPatterns(t *testing.T) {
+	dir := filepath.Join(repoRoot(t), "cmd", "demo")
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := lifetime.Analyse(prog, "test")
+
+	// Canonical build feeds several patterns (spawn, closure, generic
+	// pass-through, method, multi-load); every transfer path must
+	// terminate in a release after its last access.
+	build := siteByFuncSuffix(t, rep, ".build")
+	if build.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("demo build: %s (%s)", build.Decision, reasonCodes(build))
+	}
+	releaseFuncs := ""
+	for _, r := range build.Releases {
+		releaseFuncs += r.Function + ";"
+	}
+	for _, want := range []string{"consume", "run", "sumConsume"} {
+		if !strings.Contains(releaseFuncs, want) {
+			t.Fatalf("demo build: releases in %q, want a release in %s", releaseFuncs, want)
+		}
+	}
+
+	// Generics: the instantiated buildG[byte] site, not the origin.
+	gen := siteByFuncSuffix(t, rep, "buildG[byte]")
+	if gen.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("demo buildG[byte]: %s (%s)", gen.Decision, reasonCodes(gen))
+	}
+	if siteByFuncSuffix(t, rep, ".pair").Decision != lifetime.DecisionCandidate {
+		t.Fatalf("demo pair (tuple return): want candidate")
+	}
+	// The deliberate escape stays unknown with a store witness.
+	esc := siteByFuncSuffix(t, rep, ".launchEscaped")
+	if esc.Decision != lifetime.DecisionUnknown || !strings.Contains(reasonCodes(esc), "store_escape") {
+		t.Fatalf("demo launchEscaped: decision=%s reasons=%s, want unknown/store_escape", esc.Decision, reasonCodes(esc))
 	}
 }
 

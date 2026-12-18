@@ -55,6 +55,7 @@ type SiteReport struct {
 	Decision      string            `json:"decision"`
 	Path          []string          `json:"path,omitempty"`
 	Release       *ReleaseReport    `json:"release,omitempty"`
+	Releases      []ReleaseReport   `json:"releases,omitempty"` // all branch-exit release points
 	Conditions    []check.Condition `json:"conditions"`
 	Reasons       []Reason          `json:"reasons,omitempty"`
 	PendingChecks []string          `json:"pending_checks,omitempty"`
@@ -132,15 +133,26 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 	if verdict.Candidate && verdict.Release != nil {
 		sr.Decision = DecisionCandidate
 		sr.Path = verdict.Path
-		sr.Release = &ReleaseReport{
-			Function: verdict.Release.Func.String(),
-			After:    verdict.Release.Instr.String(),
-			Position: g.Position(verdict.Release.Instr),
-		}
-		for _, a := range tr.Accesses {
-			if a.Instr == verdict.Release.Instr {
-				sr.Release.Kind = a.Kind
+		mk := func(rp check.ReleasePoint) ReleaseReport {
+			kind := rp.Kind
+			if kind == "" {
+				for _, a := range tr.Accesses {
+					if a.Instr == rp.Instr {
+						kind = a.Kind
+					}
+				}
 			}
+			return ReleaseReport{
+				Function: rp.Func.String(),
+				After:    rp.Instr.String(),
+				Kind:     kind,
+				Position: g.Position(rp.Instr),
+			}
+		}
+		primary := mk(*verdict.Release)
+		sr.Release = &primary
+		for _, rp := range verdict.Releases {
+			sr.Releases = append(sr.Releases, mk(rp))
 		}
 		sr.PendingChecks = append([]string{}, PendingChecks...)
 		return sr
