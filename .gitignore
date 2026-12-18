@@ -1,0 +1,5 @@
+/golife
+/cmd/golife/golife
+*.test
+coverage.out
+/tmp/
