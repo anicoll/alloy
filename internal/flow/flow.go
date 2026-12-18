@@ -192,38 +192,45 @@ func (g *Graph) ValuePosition(v ssa.Value) string {
 func (g *Graph) AllocSites() []*AllocSite {
 	var sites []*AllocSite
 	for _, fn := range g.Functions {
-		n := 0
-		for _, b := range fn.Blocks {
-			for _, instr := range b.Instrs {
-				var kind, object string
-				var val ssa.Value
-				switch a := instr.(type) {
-				case *ssa.MakeSlice:
-					kind, object, val = "make_slice", "slice backing store", a
-				case *ssa.Alloc:
-					kind, object, val = "alloc", "heap object ("+a.Type().String()+")", a
-				case *ssa.MakeMap:
-					kind, object, val = "make_map", "map backing store", a
-				case *ssa.MakeChan:
-					kind, object, val = "make_chan", "channel buffer", a
-				default:
-					continue
-				}
-				n++
-				sites = append(sites, &AllocSite{
-					ID:       fmt.Sprintf("%s#alloc%d@%s", fn.String(), n, g.Position(instr)),
-					Kind:     kind,
-					Object:   object,
-					Value:    val,
-					InLoop:   blockInLoop(b),
-					Instr:    instr,
-					Function: fn,
-					Position: g.Position(instr),
-				})
-			}
-		}
+		sites = append(sites, g.AllocSitesIn(fn)...)
 	}
 	sort.Slice(sites, func(i, j int) bool { return sites[i].ID < sites[j].ID })
+	return sites
+}
+
+// AllocSitesIn lists allocation sites in one function.
+func (g *Graph) AllocSitesIn(fn *ssa.Function) []*AllocSite {
+	var sites []*AllocSite
+	n := 0
+	for _, b := range fn.Blocks {
+		for _, instr := range b.Instrs {
+			var kind, object string
+			var val ssa.Value
+			switch a := instr.(type) {
+			case *ssa.MakeSlice:
+				kind, object, val = "make_slice", "slice backing store", a
+			case *ssa.Alloc:
+				kind, object, val = "alloc", "heap object ("+a.Type().String()+")", a
+			case *ssa.MakeMap:
+				kind, object, val = "make_map", "map backing store", a
+			case *ssa.MakeChan:
+				kind, object, val = "make_chan", "channel buffer", a
+			default:
+				continue
+			}
+			n++
+			sites = append(sites, &AllocSite{
+				ID:       fmt.Sprintf("%s#alloc%d@%s", fn.String(), n, g.Position(instr)),
+				Kind:     kind,
+				Object:   object,
+				Value:    val,
+				InLoop:   blockInLoop(b),
+				Instr:    instr,
+				Function: fn,
+				Position: g.Position(instr),
+			})
+		}
+	}
 	return sites
 }
 

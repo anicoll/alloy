@@ -1,0 +1,301 @@
+// Package effects computes per-function summaries: for each parameter,
+// whether it is read, written, returned, retained, spawned, sent by
+// reference or captured; and for each result, whether it is fresh
+// (allocated inside the function) or derived from a parameter.
+//
+// Summaries are computed from intra-procedural provenance walks
+// (flow.LocalMode) iterated to a fixed point over call edges. Anything
+// the walker could not classify makes the summary conservative:
+// retained=true and Known=false. Missing/dynamic callees are unknown.
+package effects
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/flow"
+)
+
+// ParamSummary summarises one parameter's tracked behaviour.
+type ParamSummary struct {
+	Index         int    `json:"index"`
+	Name          string `json:"name"`
+	Type          string `json:"type"`
+	IsPointer     bool   `json:"is_pointer"`
+	Read          bool   `json:"read,omitempty"`
+	Written       bool   `json:"written,omitempty"`
+	Returned      bool   `json:"returned,omitempty"`
+	Retained      bool   `json:"retained,omitempty"`
+	Spawned       bool   `json:"spawned,omitempty"`
+	SentReference bool   `json:"sent_reference,omitempty"`
+	Captured      bool   `json:"captured,omitempty"`
+}
+
+// Summary is the effect summary for one function.
+type Summary struct {
+	Function          string         `json:"function"`
+	Params            []ParamSummary `json:"params,omitempty"`
+	ReturnsFresh      bool           `json:"returns_fresh,omitempty"`
+	ReturnsFreshSites []string       `json:"returns_fresh_sites,omitempty"`
+	// ReturnsFromParam maps result index -> parameter indices it may derive from.
+	ReturnsFromParam map[int][]int `json:"returns_from_param,omitempty"`
+	Known            bool          `json:"known"`
+	UnknownReasons   []string      `json:"unknown_reasons,omitempty"`
+}
+
+// RetainedParam reports whether param i is retained by callee summaries.
+func (s *Summary) RetainedParam(i int) bool {
+	return s != nil && i >= 0 && i < len(s.Params) && s.Params[i].Retained
+}
+
+// SpawnedParam reports whether param i is spawned by this function.
+func (s *Summary) SpawnedParam(i int) bool {
+	return s != nil && i >= 0 && i < len(s.Params) && s.Params[i].Spawned
+}
+
+// ReturnsArgAsResult reports whether argIdx may flow to resultIdx.
+func (s *Summary) ReturnsArgAsResult(resultIdx, argIdx int) bool {
+	if s == nil {
+		return false
+	}
+	for _, a := range s.ReturnsFromParam[resultIdx] {
+		if a == argIdx {
+			return true
+		}
+	}
+	return false
+}
+
+// Summaries maps functions in scope to their summaries.
+type Summaries map[*ssa.Function]*Summary
+
+// ComputeAll iterates summaries to a fixed point (bounded rounds).
+func ComputeAll(g *flow.Graph) Summaries {
+	out := Summaries{}
+	for _, fn := range g.Functions {
+		out[fn] = &Summary{Function: fn.String(), Known: false, UnknownReasons: []string{"not yet analysed"}}
+	}
+	for round := 0; round < 12; round++ {
+		next := Summaries{}
+		for _, fn := range g.Functions {
+			next[fn] = computeOne(g, fn, out)
+		}
+		if summariesEqual(out, next) {
+			return next
+		}
+		out = next
+	}
+	return out
+}
+
+func summariesEqual(a, b Summaries) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for fn, sa := range a {
+		sb, ok := b[fn]
+		if !ok {
+			return false
+		}
+		ja, _ := json.Marshal(sa)
+		jb, _ := json.Marshal(sb)
+		if string(ja) != string(jb) {
+			return false
+		}
+	}
+	return true
+}
+
+var retainedCodes = map[string]bool{
+	"store_escape": true, "store_to_map": true, "interface_box": true,
+	"panic_escape": true, "closure_capture_escape": true,
+	"returned_to_unknown_caller": true,
+}
+
+var unknownCodes = map[string]bool{
+	"unmodelled_use": true, "unmodelled_builtin": true, "unmodelled_callee": true,
+	"dynamic_call": true, "append_may_replace": true, "analysis_limit_exceeded": true,
+	"deferred_use": true, "select_participation": true,
+}
+
+func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
+	sum := &Summary{Function: fn.String(), Known: true}
+	if len(fn.Blocks) == 0 {
+		sum.Known = false
+		sum.UnknownReasons = append(sum.UnknownReasons, "missing_body")
+		return sum
+	}
+	unknown := map[string]bool{}
+	addUnknown := func(code string) {
+		if !unknown[code] {
+			unknown[code] = true
+			sum.UnknownReasons = append(sum.UnknownReasons, code)
+		}
+		sum.Known = false
+	}
+
+	// Fresh returns: local walk from each allocation site in fn.
+	for _, site := range g.AllocSitesIn(fn) {
+		tr := g.TraceFrom(site, map[ssa.Value][]string{site.Value: {"alloc " + site.Object}}, flow.LocalMode)
+		for _, b := range tr.Blockers {
+			if unknownCodes[b.Code] {
+				addUnknown(b.Code)
+			}
+			if retainedCodes[b.Code] {
+				addUnknown("retained_alloc:" + b.Code)
+			}
+		}
+		if len(tr.Returns) > 0 {
+			sum.ReturnsFresh = true
+			sum.ReturnsFreshSites = append(sum.ReturnsFreshSites, site.ID)
+		}
+		// A locally-allocated value passed onward may still be retained
+		// by the callee; the per-site deep trace (lifetime) decides that.
+		// Record retention unknowns from call edges too.
+		for _, e := range tr.Edges {
+			if cs := prev[e.Callee]; cs == nil || !cs.Known {
+				if e.Callee != nil {
+					addUnknown("callee_unknown:" + e.Callee.String())
+				}
+			} else if cs.RetainedParam(e.ArgIndex) {
+				addUnknown("retained_by_callee:" + e.Callee.String())
+			}
+		}
+	}
+
+	// Parameter summaries.
+	sum.Params = make([]ParamSummary, len(fn.Params))
+	for i, p := range fn.Params {
+		ps := ParamSummary{Index: i, Name: p.Name(), Type: p.Type().String(), IsPointer: flow.TypeHasPointer(p.Type())}
+		if !ps.IsPointer {
+			sum.Params[i] = ps
+			continue
+		}
+		tr := traceParam(g, fn, p, i, prev, addUnknown)
+		for _, a := range tr.Accesses {
+			switch a.Kind {
+			case "load_scalar", "load_ref", "recv":
+				ps.Read = true
+			case "store_elem", "write_through":
+				ps.Read = true
+				ps.Written = true
+			}
+		}
+		for _, r := range tr.Returns {
+			ps.Returned = true
+			if sum.ReturnsFromParam == nil {
+				sum.ReturnsFromParam = map[int][]int{}
+			}
+			found := false
+			for _, x := range sum.ReturnsFromParam[r.ResultIndex] {
+				if x == i {
+					found = true
+				}
+			}
+			if !found {
+				sum.ReturnsFromParam[r.ResultIndex] = append(sum.ReturnsFromParam[r.ResultIndex], i)
+			}
+		}
+		if len(tr.Captures) > 0 {
+			ps.Captured = true
+			ps.Retained = true
+		}
+		for _, b := range tr.Blockers {
+			if retainedCodes[b.Code] {
+				ps.Retained = true
+			}
+			if unknownCodes[b.Code] {
+				ps.Retained = true
+				addUnknown(b.Code)
+			}
+			if b.Code == "send_reference" {
+				ps.SentReference = true
+				ps.Retained = true
+			}
+			if b.Code == "prints_reference" {
+				ps.Retained = true
+				addUnknown(b.Code)
+			}
+		}
+		// Call edges: apply previous-round callee summaries.
+		for _, e := range tr.Edges {
+			if e.Kind == "go" {
+				ps.Spawned = true
+			}
+			cs := prev[e.Callee]
+			if e.Callee == nil {
+				if e.ArgIndex >= 0 {
+					ps.Retained = true
+					addUnknown("dynamic_or_unknown_callee")
+				}
+				continue
+			}
+			if !cs.Known {
+				ps.Retained = true
+				addUnknown("callee_unknown:" + e.Callee.String())
+				continue
+			}
+			if cs.RetainedParam(e.ArgIndex) {
+				ps.Retained = true
+			}
+			if cs.SpawnedParam(e.ArgIndex) {
+				ps.Spawned = true
+			}
+			if cs.SentReferenceParam(e.ArgIndex) {
+				ps.SentReference = true
+				ps.Retained = true
+			}
+		}
+		sum.Params[i] = ps
+	}
+	if len(sum.UnknownReasons) > 1 {
+		sort.Strings(sum.UnknownReasons)
+	}
+	if sum.Known && len(sum.UnknownReasons) > 0 {
+		sum.Known = false
+	}
+	return sum
+}
+
+// SentReferenceParam reports whether param i is sent by reference.
+func (s *Summary) SentReferenceParam(i int) bool {
+	return s != nil && i >= 0 && i < len(s.Params) && s.Params[i].SentReference
+}
+
+// traceParam walks p locally, expanding starts with call results that a
+// previous-round callee summary says derive from the tracked argument.
+func traceParam(g *flow.Graph, fn *ssa.Function, p *ssa.Parameter, idx int, prev Summaries, addUnknown func(string)) *flow.Trace {
+	starts := map[ssa.Value][]string{p: {fmt.Sprintf("arg%d %s", idx, p.Name())}}
+	var tr *flow.Trace
+	for iter := 0; iter < 8; iter++ {
+		tr = g.TraceFrom(nil, starts, flow.LocalMode)
+		added := false
+		for _, e := range tr.Edges {
+			if e.Kind != "call" || e.Callee == nil || e.ArgIndex < 0 {
+				continue
+			}
+			cs := prev[e.Callee]
+			if cs == nil {
+				continue
+			}
+			for resultIdx := range cs.ReturnsFromParam {
+				if !cs.ReturnsArgAsResult(resultIdx, e.ArgIndex) {
+					continue
+				}
+				if rv := g.ResultValue(e.Instr, resultIdx); rv != nil {
+					if _, ok := starts[rv]; !ok {
+						starts[rv] = []string{fmt.Sprintf("arg%d via %s result%d", idx, e.Callee.String(), resultIdx)}
+						added = true
+					}
+				}
+			}
+		}
+		if !added {
+			break
+		}
+	}
+	return tr
+}
