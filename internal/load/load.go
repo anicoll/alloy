@@ -1,0 +1,139 @@
+// Package load fixes the world being analysed: toolchain, build tags,
+// packages, module versions and SSA. Load failures are never hidden.
+package load
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"runtime"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
+)
+
+// Options describes one reproducible analysis run.
+type Options struct {
+	Dir        string
+	Patterns   []string
+	BuildFlags []string
+	Tests      bool
+}
+
+// Program is a loaded, SSA-built world ready for flow analysis.
+type Program struct {
+	Options     Options
+	Packages    []*packages.Package // root (matched) packages
+	SSA         *ssa.Program
+	SSAPackages map[*packages.Package]*ssa.Package
+	Roots       []*ssa.Package
+	ModulePath  string // module of the first root package, "" if none
+	Fingerprint string
+	Build       BuildInfo
+}
+
+// BuildInfo is recorded in every report so a decision can be reproduced.
+type BuildInfo struct {
+	GoVersion  string    `json:"go_version"`
+	GOOS       string    `json:"goos"`
+	GOARCH     string    `json:"goarch"`
+	Patterns   []string  `json:"patterns"`
+	BuildFlags []string  `json:"build_flags,omitempty"`
+	Packages   []PkgInfo `json:"packages"`
+}
+
+// PkgInfo identifies one matched package.
+type PkgInfo struct {
+	Path          string `json:"path"`
+	Module        string `json:"module,omitempty"`
+	ModuleVersion string `json:"module_version,omitempty"`
+}
+
+// Load builds the SSA program for patterns in dir. Any package error
+// (type errors, missing files, bad build context) is returned, with all
+// errors joined, rather than silently analysing a partial program.
+func Load(opts Options) (*Program, error) {
+	if len(opts.Patterns) == 0 {
+		opts.Patterns = []string{"."}
+	}
+	cfg := &packages.Config{
+		Mode:  packages.LoadAllSyntax,
+		Dir:   opts.Dir,
+		Tests: opts.Tests,
+	}
+	if len(opts.BuildFlags) > 0 {
+		cfg.BuildFlags = opts.BuildFlags
+	}
+	pkgs, err := packages.Load(cfg, opts.Patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("load %v: %w", opts.Patterns, err)
+	}
+	if len(pkgs) == 0 {
+		return nil, fmt.Errorf("load %v: no packages matched", opts.Patterns)
+	}
+	var errs []string
+	for _, p := range pkgs {
+		for _, e := range p.Errors {
+			errs = append(errs, fmt.Sprintf("%s: %s", p.PkgPath, e))
+		}
+	}
+	if len(errs) > 0 {
+		sort.Strings(errs)
+		return nil, fmt.Errorf("load %v:\n%s", opts.Patterns, strings.Join(errs, "\n"))
+	}
+
+	prog, pkgInfo := ssautil.Packages(pkgs, ssa.InstantiateGenerics)
+	if prog == nil {
+		return nil, fmt.Errorf("load %v: ssautil.Packages returned no program", opts.Patterns)
+	}
+	prog.Build()
+
+	out := &Program{Options: opts, Packages: pkgs, SSA: prog, SSAPackages: map[*packages.Package]*ssa.Package{}, Roots: pkgInfo}
+	for i, p := range pkgs {
+		if i < len(pkgInfo) && pkgInfo[i] != nil {
+			out.SSAPackages[p] = pkgInfo[i]
+		}
+		if out.ModulePath == "" && p.Module != nil {
+			out.ModulePath = p.Module.Path
+		}
+	}
+	out.Build = buildInfo(opts, pkgs)
+	out.Fingerprint = fingerprint(out.Build)
+	return out, nil
+}
+
+func buildInfo(opts Options, pkgs []*packages.Package) BuildInfo {
+	bi := BuildInfo{
+		GoVersion:  runtime.Version(),
+		GOOS:       runtime.GOOS,
+		GOARCH:     runtime.GOARCH,
+		Patterns:   opts.Patterns,
+		BuildFlags: opts.BuildFlags,
+	}
+	for _, p := range pkgs {
+		pi := PkgInfo{Path: p.PkgPath}
+		if p.Module != nil {
+			pi.Module = p.Module.Path
+			pi.ModuleVersion = p.Module.Version
+		}
+		bi.Packages = append(bi.Packages, pi)
+	}
+	sort.Slice(bi.Packages, func(i, j int) bool { return bi.Packages[i].Path < bi.Packages[j].Path })
+	return bi
+}
+
+func fingerprint(bi BuildInfo) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "go=%s os=%s arch=%s\n", bi.GoVersion, bi.GOOS, bi.GOARCH)
+	fmt.Fprintf(&sb, "patterns=%s flags=%s\n", strings.Join(bi.Patterns, ","), strings.Join(bi.BuildFlags, " "))
+	for _, p := range bi.Packages {
+		fmt.Fprintf(&sb, "pkg=%s module=%s@%s\n", p.Path, p.Module, p.ModuleVersion)
+	}
+	sum := sha256.Sum256([]byte(sb.String()))
+	return hex.EncodeToString(sum[:])
+}
+
+// (Positions are rendered by callers via the SSA program's FileSet.)

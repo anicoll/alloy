@@ -1,0 +1,345 @@
+// Package flow builds the SSA-level graph used by golife: functions in
+// scope, a use index, call sites by callee, allocation sites, and a
+// provenance walker that follows one abstract value through copies,
+// slices, calls, returns, spawns and channel sends.
+//
+// The walker is deliberately fail-closed: any use it cannot classify is
+// recorded as a Blocker, and callers must treat a trace with blockers
+// as unresolved. It models values, not dynamic objects; a loop-carried
+// allocation site therefore represents many objects (see lifetime).
+package flow
+
+import (
+	"fmt"
+	gotypes "go/types"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/load"
+)
+
+// Graph is the SSA world restricted to the analysed module(s).
+type Graph struct {
+	Prog       *load.Program
+	Functions  []*ssa.Function // deterministic order
+	funcOf     map[ssa.Instruction]*ssa.Function
+	Uses       map[ssa.Value][]Use
+	CallSites  map[*ssa.Function][]CallSiteRef
+	ModulePath string
+}
+
+// Use is one instruction operand occurrence.
+type Use struct {
+	Instr ssa.Instruction
+	Func  *ssa.Function
+}
+
+// CallSiteRef is a call/go/defer instruction targeting a static callee.
+type CallSiteRef struct {
+	Instr  ssa.Instruction
+	Common *ssa.CallCommon
+	Kind   string // "call", "go", "defer"
+	Caller *ssa.Function
+}
+
+// AllocSite is one abstract allocation instruction.
+type AllocSite struct {
+	ID       string
+	Kind     string // make_slice, alloc, make_map, make_chan
+	Object   string // human description, e.g. "slice backing store"
+	Value    ssa.Value
+	Instr    ssa.Instruction
+	Function *ssa.Function
+	Position string
+	InLoop   bool
+}
+
+// Build constructs the graph for the loaded program. Scope is the root
+// packages plus same-module static callees and nested closures found in
+// them, discovered transitively. Calls outside that scope have no body
+// here and are treated as unmodelled by the walker.
+func Build(p *load.Program) *Graph {
+	g := &Graph{
+		Prog:       p,
+		funcOf:     map[ssa.Instruction]*ssa.Function{},
+		Uses:       map[ssa.Value][]Use{},
+		CallSites:  map[*ssa.Function][]CallSiteRef{},
+		ModulePath: p.ModulePath,
+	}
+	inScope := map[*ssa.Function]bool{}
+	var queue []*ssa.Function
+	add := func(fn *ssa.Function) {
+		if fn == nil || inScope[fn] {
+			return
+		}
+		inScope[fn] = true
+		queue = append(queue, fn)
+	}
+	for _, rp := range p.Roots {
+		for _, m := range rp.Members {
+			if fn, ok := m.(*ssa.Function); ok {
+				add(fn)
+			}
+		}
+	}
+	for len(queue) > 0 {
+		fn := queue[0]
+		queue = queue[1:]
+		g.Functions = append(g.Functions, fn)
+		if fn.Blocks == nil {
+			continue
+		}
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				g.funcOf[instr] = fn
+				for _, op := range instr.Operands(nil) {
+					if op != nil && *op != nil {
+						g.Uses[*op] = append(g.Uses[*op], Use{Instr: instr, Func: fn})
+					}
+				}
+				switch v := instr.(type) {
+				case *ssa.Call:
+					g.recordCall(v, v.Common(), "call", fn)
+					if callee := v.Common().StaticCallee(); callee != nil && g.inScope(callee) {
+						add(callee)
+					}
+				case *ssa.Go:
+					g.recordCall(v, v.Common(), "go", fn)
+					if callee := v.Common().StaticCallee(); callee != nil && g.inScope(callee) {
+						add(callee)
+					}
+				case *ssa.Defer:
+					g.recordCall(v, v.Common(), "defer", fn)
+					if callee := v.Common().StaticCallee(); callee != nil && g.inScope(callee) {
+						add(callee)
+					}
+				case *ssa.MakeClosure:
+					if cf, ok := v.Fn.(*ssa.Function); ok && g.inScope(cf) {
+						add(cf)
+					}
+				}
+			}
+		}
+	}
+	sort.Slice(g.Functions, func(i, j int) bool {
+		if g.Functions[i].Pkg == g.Functions[j].Pkg {
+			return g.Functions[i].String() < g.Functions[j].String()
+		}
+		pi, pj := pkgOf(g.Functions[i]), pkgOf(g.Functions[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return g.Functions[i].String() < g.Functions[j].String()
+	})
+	return g
+}
+
+func pkgOf(fn *ssa.Function) string {
+	if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg == nil {
+		return ""
+	}
+	return fn.Pkg.Pkg.Path()
+}
+
+func (g *Graph) inScope(fn *ssa.Function) bool {
+	if fn == nil {
+		return false
+	}
+	pp := pkgOf(fn)
+	if pp == "" {
+		return false
+	}
+	for _, rp := range g.Prog.Roots {
+		if rp.Pkg != nil && rp.Pkg.Path() == pp {
+			return true
+		}
+	}
+	if g.ModulePath != "" {
+		return pp == g.ModulePath || strings.HasPrefix(pp, g.ModulePath+"/")
+	}
+	return false
+}
+
+func (g *Graph) recordCall(instr ssa.Instruction, c *ssa.CallCommon, kind string, caller *ssa.Function) {
+	callee := c.StaticCallee()
+	if callee != nil {
+		g.CallSites[callee] = append(g.CallSites[callee], CallSiteRef{Instr: instr, Common: c, Kind: kind, Caller: caller})
+	}
+}
+
+// FuncOf returns the function containing instr in scope, or nil.
+func (g *Graph) FuncOf(instr ssa.Instruction) *ssa.Function { return g.funcOf[instr] }
+
+// Position renders an instruction position.
+func (g *Graph) Position(instr ssa.Instruction) string {
+	if instr == nil || instr.Pos() == 0 || g.Prog.SSA == nil || g.Prog.SSA.Fset == nil {
+		return ""
+	}
+	return g.Prog.SSA.Fset.Position(instr.Pos()).String()
+}
+
+// ValuePosition renders a value position.
+func (g *Graph) ValuePosition(v ssa.Value) string {
+	if v == nil || v.Pos() == 0 || g.Prog.SSA == nil || g.Prog.SSA.Fset == nil {
+		return ""
+	}
+	return g.Prog.SSA.Fset.Position(v.Pos()).String()
+}
+
+// AllocSites lists every allocation site in scope, in deterministic order.
+func (g *Graph) AllocSites() []*AllocSite {
+	var sites []*AllocSite
+	for _, fn := range g.Functions {
+		n := 0
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				var kind, object string
+				var val ssa.Value
+				switch a := instr.(type) {
+				case *ssa.MakeSlice:
+					kind, object, val = "make_slice", "slice backing store", a
+				case *ssa.Alloc:
+					kind, object, val = "alloc", "heap object ("+a.Type().String()+")", a
+				case *ssa.MakeMap:
+					kind, object, val = "make_map", "map backing store", a
+				case *ssa.MakeChan:
+					kind, object, val = "make_chan", "channel buffer", a
+				default:
+					continue
+				}
+				n++
+				sites = append(sites, &AllocSite{
+					ID:       fmt.Sprintf("%s#alloc%d@%s", fn.String(), n, g.Position(instr)),
+					Kind:     kind,
+					Object:   object,
+					Value:    val,
+					InLoop:   blockInLoop(b),
+					Instr:    instr,
+					Function: fn,
+					Position: g.Position(instr),
+				})
+			}
+		}
+	}
+	sort.Slice(sites, func(i, j int) bool { return sites[i].ID < sites[j].ID })
+	return sites
+}
+
+// blockInLoop reports whether b can reach itself (a back edge into b).
+func blockInLoop(b *ssa.BasicBlock) bool {
+	if b == nil {
+		return false
+	}
+	seen := map[*ssa.BasicBlock]bool{}
+	stack := append([]*ssa.BasicBlock{}, b.Succs...)
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == b {
+			return true
+		}
+		if seen[cur] {
+			continue
+		}
+		seen[cur] = true
+		stack = append(stack, cur.Succs...)
+	}
+	return false
+}
+
+// TypeHasPointer reports whether a value of type t can reference heap
+// storage (directly or through fields/elements). Function values count:
+// a closure references its environment.
+func TypeHasPointer(t gotypes.Type) bool {
+	return typeHasPointer(t, map[gotypes.Type]bool{})
+}
+
+func typeHasPointer(t gotypes.Type, seen map[gotypes.Type]bool) bool {
+	if t == nil {
+		return false
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.(type) {
+	case *gotypes.Basic:
+		return u.Kind() == gotypes.UnsafePointer
+	case *gotypes.Pointer, *gotypes.Slice, *gotypes.Map, *gotypes.Chan, *gotypes.Signature, *gotypes.Interface:
+		return true
+	case *gotypes.Named:
+		return typeHasPointer(u.Underlying(), seen)
+	case *gotypes.Alias:
+		return typeHasPointer(u.Underlying(), seen)
+	case *gotypes.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if typeHasPointer(u.Field(i).Type(), seen) {
+				return true
+			}
+		}
+	case *gotypes.Array:
+		return typeHasPointer(u.Elem(), seen)
+	case *gotypes.Tuple:
+		for i := 0; i < u.Len(); i++ {
+			if typeHasPointer(u.At(i).Type(), seen) {
+				return true
+			}
+		}
+	case *gotypes.Union:
+		for i := 0; i < u.Len(); i++ {
+			if typeHasPointer(u.Term(i).Type(), seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// DescribeValue renders a short human label for a value, favoring SSA's
+// own rendering ("parameter p : []byte", "build(n)", "*t0").
+func DescribeValue(v ssa.Value) string {
+	if v == nil {
+		return "?"
+	}
+	s := v.String()
+	if len(s) > 80 {
+		s = s[:80]
+	}
+	return s
+}
+
+// RootOfAddr walks IndexAddr/FieldAddr chains to the base value.
+func RootOfAddr(v ssa.Value) ssa.Value {
+	for {
+		switch a := v.(type) {
+		case *ssa.IndexAddr:
+			v = a.X
+		case *ssa.FieldAddr:
+			v = a.X
+		default:
+			return v
+		}
+	}
+}
+
+// ResultValue returns the SSA value carrying result idx of a call, or nil.
+func (g *Graph) ResultValue(instr ssa.Instruction, idx int) ssa.Value {
+	callVal, ok := instr.(ssa.Value)
+	if !ok {
+		return nil
+	}
+	if _, isTuple := callVal.Type().Underlying().(*gotypes.Tuple); isTuple {
+		for _, u := range g.Uses[callVal] {
+			if ex, ok := u.Instr.(*ssa.Extract); ok && ex.Index == idx {
+				return ex
+			}
+		}
+		return nil
+	}
+	if idx == 0 {
+		return callVal
+	}
+	return nil
+}
