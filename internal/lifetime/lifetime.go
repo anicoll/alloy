@@ -177,10 +177,11 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 			addReason(c.Code, c.Detail, nil, verdict.Path)
 		}
 	}
-	for _, b := range tr.Blockers {
+	for _, b := range verdict.Blockers {
 		addReason(b.Code, b.Detail, b.Instr, b.Path)
 	}
-	if b := tr.FirstBlocker(); b != nil {
+	if len(verdict.Blockers) > 0 {
+		b := &verdict.Blockers[0]
 		sr.EscapePath = flow.PathString(b.Path)
 		sr.Path = b.Path
 	} else if len(sr.Reasons) > 0 {

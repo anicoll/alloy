@@ -13,10 +13,16 @@
 //  6. generic pass-through identity between build and consume
 //  7. tuple return (slice is result 0, extracted in the caller)
 //  8. method spawn (receiver value, slice argument, scalar output)
-//  9. escaping store to a global (the deliberate unknown)
+//  9. WaitGroup joined borrowing (child reads, Done, parent reads after Wait)
+//
+// 10. unbuffered channel transfer (producer sends slice, receiver reads)
+// 11. escaping store to a global (the deliberate unknown)
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 // --- 1. canonical transfer -------------------------------------------------
 
@@ -115,7 +121,39 @@ func launchMethod(out chan<- byte) {
 	go w.run(b, out)
 }
 
-// --- 9. deliberate escape (must remain unknown) ---------------------------
+// --- 9. WaitGroup joined borrowing ----------------------------------------
+
+func borrowReader(p []byte, wg *sync.WaitGroup) {
+	v := p[0]
+	if v == 99 {
+		println(v)
+	}
+	wg.Done()
+}
+
+func launchJoined(out chan<- byte) {
+	b := build(4)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go borrowReader(b, &wg)
+	wg.Wait()
+	out <- b[0]
+}
+
+// --- 10. unbuffered channel transfer --------------------------------------
+
+func produce(out chan<- []byte) {
+	out <- build(4)
+}
+
+func channelPattern() byte {
+	ch := make(chan []byte)
+	go produce(ch)
+	p := <-ch
+	return p[0]
+}
+
+// --- 11. deliberate escape (must remain unknown) --------------------------
 
 var escapedSink []byte
 
@@ -128,7 +166,7 @@ func launchEscaped() {
 // --- driver ----------------------------------------------------------------
 
 func recv1(fn func(chan<- byte)) byte {
-	out := make(chan byte)
+	out := make(chan byte, 1) // buffered: launchJoined sends from the calling goroutine
 	fn(out)
 	return <-out
 }
@@ -146,6 +184,8 @@ func main() {
 	fmt.Println("pass-through:", recv1(launchIdentity))
 	fmt.Println("tuple:       ", recv1(launchPair))
 	fmt.Println("method:      ", recv1(launchMethod))
+	fmt.Println("joined:      ", recv1(launchJoined))
+	fmt.Println("channel:     ", channelPattern())
 	launchEscaped()
 	fmt.Println("escaped:     ", escapedSink[0], "(global; golife must say unknown)")
 }
