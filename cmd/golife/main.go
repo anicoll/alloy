@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	golife analyse [-format=json|text] [-tags=a,b] [patterns...]
+//	golife analyse [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
 //	golife version
 //
 // In analysis mode every unresolved site stays with stock Go: golife
@@ -16,7 +16,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 )
 
@@ -46,29 +46,12 @@ func run(args []string, stdout, stderr *os.File) int {
 	}
 }
 
-type siteJSON struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Object   string `json:"object"`
-	Function string `json:"function"`
-	Position string `json:"position"`
-	InLoop   bool   `json:"in_loop"`
-}
-
-type inventoryReport struct {
-	Tool          string         `json:"tool"`
-	SchemaVersion int            `json:"schema_version"`
-	Version       string         `json:"version"`
-	Fingerprint   string         `json:"fingerprint"`
-	Build         load.BuildInfo `json:"build"`
-	Sites         []siteJSON     `json:"sites"`
-}
-
 func runAnalyse(args []string, stdout, stderr *os.File) int {
 	fs := flag.NewFlagSet("analyse", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
+	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -80,7 +63,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	opts := load.Options{Patterns: patterns}
+	opts := load.Options{Patterns: patterns, Dir: *dir}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -89,27 +72,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife analyse: %v\n", err)
 		return 1
 	}
-	g := flow.Build(prog)
-	rep := inventoryReport{
-		Tool:          "golife",
-		SchemaVersion: 1,
-		Version:       toolVersion,
-		Fingerprint:   prog.Fingerprint,
-		Build:         prog.Build,
-	}
-	for _, s := range g.AllocSites() {
-		rep.Sites = append(rep.Sites, siteJSON{
-			ID:       s.ID,
-			Kind:     s.Kind,
-			Object:   s.Object,
-			Function: s.Function.String(),
-			Position: s.Position,
-			InLoop:   s.InLoop,
-		})
-	}
-	if rep.Sites == nil {
-		rep.Sites = []siteJSON{}
-	}
+	rep := lifetime.Analyse(prog, toolVersion)
 	if *format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -122,20 +85,36 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	fmt.Fprintf(stdout, "golife %s  fingerprint %s\n", toolVersion, prog.Fingerprint)
 	fmt.Fprintf(stdout, "go %s  %s/%s  patterns %s\n", prog.Build.GoVersion, prog.Build.GOOS, prog.Build.GOARCH, strings.Join(patterns, " "))
 	for _, s := range rep.Sites {
-		loop := ""
-		if s.InLoop {
-			loop = "  [in loop]"
+		fmt.Fprintf(stdout, "\nsite      %s\n", s.ID)
+		fmt.Fprintf(stdout, "object    %s (%s)\n", s.Object, s.Kind)
+		if len(s.Path) > 0 {
+			fmt.Fprintf(stdout, "path      %s\n", lifetime.RenderPath(s.Path))
 		}
-		fmt.Fprintf(stdout, "site      %s\n", s.ID)
-		fmt.Fprintf(stdout, "  object  %s (%s)\n", s.Object, s.Kind)
-		fmt.Fprintf(stdout, "  func    %s\n%s", s.Function, loopSuffix(loop))
+		if s.Decision == lifetime.DecisionCandidate && s.Release != nil {
+			fmt.Fprintf(stdout, "decision  candidate, unique transfer\n")
+			fmt.Fprintf(stdout, "release   after %s (%s) in %s", s.Release.After, s.Release.Kind, s.Release.Function)
+			if s.Release.Position != "" {
+				fmt.Fprintf(stdout, " @%s", s.Release.Position)
+			}
+			fmt.Fprintln(stdout)
+			if len(s.PendingChecks) > 0 {
+				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
+			}
+		} else {
+			fmt.Fprintf(stdout, "decision  unknown\n")
+			for _, r := range s.Reasons {
+				line := fmt.Sprintf("reason    %s: %s", r.Code, r.Detail)
+				if r.Position != "" {
+					line += " @" + r.Position
+				}
+				fmt.Fprintln(stdout, line)
+			}
+			if s.EscapePath != "" {
+				fmt.Fprintf(stdout, "escape    %s\n", s.EscapePath)
+			}
+		}
 	}
+	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d unknown\n",
+		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Unknown)
 	return 0
-}
-
-func loopSuffix(loop string) string {
-	if loop == "" {
-		return ""
-	}
-	return "  loop    allocation site is inside a loop\n"
 }

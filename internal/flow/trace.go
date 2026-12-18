@@ -244,7 +244,7 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 			tr.addBlocker(Blocker{Code: "send_reference", Detail: "reference value sent on a channel; a release before the send completes would be premature", Func: fn, Instr: instr, Value: v, Path: path})
 		}
 	case *ssa.Store:
-		g.stepStore(tr, v, path, fn, ins)
+		g.stepStore(tr, v, path, fn, ins, enqueue)
 	case *ssa.UnOp:
 		g.stepUnOp(tr, v, path, fn, ins, enqueue)
 	case *ssa.IndexAddr:
@@ -344,7 +344,7 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 	}
 }
 
-func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.Store) {
+func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.Store, enqueue enqueuer) {
 	if ins.Addr == v {
 		tr.Accesses = append(tr.Accesses, Access{Kind: "write_through", Func: fn, Instr: ins, Value: v})
 		return
@@ -362,6 +362,14 @@ func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Functio
 		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
 		return
 	}
+	// A store into a provably local variable slot (address-taken or
+	// closure-captured local) is modelled: the slot itself becomes a
+	// tracked value, so loads and captures of it are followed. If the
+	// slot address escapes anywhere, this falls through to a blocker.
+	if alloc, ok := addr.(*ssa.Alloc); ok && g.isVarSlot(alloc) {
+		enqueue(alloc, path, "local slot "+DescribeValue(alloc))
+		return
+	}
 	detail := "tracked value stored through an untracked address"
 	switch base.(type) {
 	case *ssa.Global:
@@ -374,6 +382,34 @@ func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Functio
 		detail = "tracked value stored into an object returned by an untracked call"
 	}
 	tr.addBlocker(Blocker{Code: "store_escape", Detail: detail, Func: fn, Instr: ins, Value: v, Path: path})
+}
+
+// isVarSlot reports whether alloc's address is used only as a local
+// variable slot: loads, stores through it, closure bindings, phis and
+// field/element addresses of the variable. Any other use (returned,
+// passed, sent, stored) means the address escapes.
+func (g *Graph) isVarSlot(alloc *ssa.Alloc) bool {
+	uses := g.Uses[alloc]
+	if len(uses) == 0 {
+		return false
+	}
+	for _, u := range uses {
+		switch ins := u.Instr.(type) {
+		case *ssa.UnOp:
+			if ins.Op != token.MUL { // load only; &slot escapes
+				return false
+			}
+		case *ssa.Store:
+			if ins.Addr != alloc {
+				return false
+			}
+		case *ssa.MakeClosure, *ssa.Phi, *ssa.DebugRef, *ssa.FieldAddr, *ssa.IndexAddr:
+			// allowed
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (g *Graph) stepUnOp(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.UnOp, enqueue enqueuer) {
