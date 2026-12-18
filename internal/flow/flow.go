@@ -74,12 +74,23 @@ func Build(p *load.Program) *Graph {
 		if fn == nil || inScope[fn] {
 			return
 		}
+		if fn.TypeParams() != nil && fn.Origin() == nil {
+			return // generic origin: instances are added via call sites
+		}
 		inScope[fn] = true
 		queue = append(queue, fn)
 	}
 	for _, rp := range p.Roots {
 		for _, m := range rp.Members {
 			if fn, ok := m.(*ssa.Function); ok {
+				// Generic origins have no dynamic instances of their
+				// own; their instantiations are discovered through
+				// static call sites. Including origins would report
+				// each generic allocation twice (once per instance,
+				// once unreachably).
+				if fn.TypeParams() != nil && fn.Origin() == nil {
+					continue
+				}
 				add(fn)
 			}
 		}
@@ -97,6 +108,13 @@ func Build(p *load.Program) *Graph {
 				for _, op := range instr.Operands(nil) {
 					if op != nil && *op != nil {
 						g.Uses[*op] = append(g.Uses[*op], Use{Instr: instr, Func: fn})
+						// Any in-scope function referenced as a value
+						// (nested func literals passed as arguments,
+						// generic instantiations) is reachable code:
+						// discover it even without a static call edge.
+						if fv, ok := (*op).(*ssa.Function); ok && g.inScope(fv) {
+							add(fv)
+						}
 					}
 				}
 				switch v := instr.(type) {
@@ -137,10 +155,14 @@ func Build(p *load.Program) *Graph {
 }
 
 func pkgOf(fn *ssa.Function) string {
-	if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg == nil {
-		return ""
+	// Generic instantiations have no Pkg of their own; their package
+	// is the origin function's package.
+	for ; fn != nil; fn = fn.Origin() {
+		if fn.Pkg != nil && fn.Pkg.Pkg != nil {
+			return fn.Pkg.Pkg.Path()
+		}
 	}
-	return fn.Pkg.Pkg.Path()
+	return ""
 }
 
 func (g *Graph) inScope(fn *ssa.Function) bool {

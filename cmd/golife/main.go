@@ -97,6 +97,13 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 				fmt.Fprintf(stdout, " @%s", s.Release.Position)
 			}
 			fmt.Fprintln(stdout)
+			for _, extra := range releasesTail(s) {
+				fmt.Fprintf(stdout, "release   after %s (%s) in %s", extra.After, extra.Kind, extra.Function)
+				if extra.Position != "" {
+					fmt.Fprintf(stdout, " @%s", extra.Position)
+				}
+				fmt.Fprintln(stdout)
+			}
 			if len(s.PendingChecks) > 0 {
 				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
 			}
@@ -117,4 +124,11 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d unknown\n",
 		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Unknown)
 	return 0
+}
+
+func releasesTail(s lifetime.SiteReport) []lifetime.ReleaseReport {
+	if len(s.Releases) <= 1 {
+		return nil
+	}
+	return s.Releases[1:]
 }

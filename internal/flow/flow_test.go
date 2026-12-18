@@ -37,12 +37,28 @@ func TestDemoAllocSites(t *testing.T) {
 		}
 	}
 	joined := strings.Join(kinds, "; ")
-	if !strings.Contains(joined, "make_slice@") || !strings.Contains(joined, "build") {
-		t.Fatalf("alloc sites = %v, want a make_slice in build", kinds)
+	// The demo intentionally exercises several patterns; assert the
+	// observable inventory (kinds in named functions), not an exact
+	// count that changes whenever a pattern is added.
+	for _, want := range []string{
+		"make_slice@", // build / pair / instantiated buildG[byte]
+		"make_chan@",  // recv1's channel
+		"alloc@",      // constant-size slices, captured slots, interface boxes
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("alloc sites = %v, want a site containing %q", kinds, want)
+		}
 	}
-	// demo forms: slice in build, chan in main, interface box alloc in main
-	// (fmt.Println(<-out) boxes the byte).
-	if len(sites) != 3 {
-		t.Fatalf("got %d sites %v, want 3 (make_slice, make_chan, alloc box)", len(sites), kinds)
+	for _, wantFn := range []string{"build", "pair", "buildG[byte]", "localSum", "launchEscaped"} {
+		if !strings.Contains(joined, wantFn) {
+			t.Fatalf("alloc sites = %v, want a site in %s", kinds, wantFn)
+		}
+	}
+	// Generic origins must not double-report their instantiations:
+	// no site may be attributed to the origin buildG itself.
+	for _, s := range sites {
+		if strings.HasSuffix(s.Function.String(), ".buildG") {
+			t.Fatalf("generic origin site reported (instantiation expected): %s", s.ID)
+		}
 	}
 }

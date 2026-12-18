@@ -233,7 +233,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 				}
 				continue
 			}
-			if !cs.Known {
+			if cs == nil || !cs.Known {
 				ps.Retained = true
 				addUnknown("callee_unknown:" + e.Callee.String())
 				continue
