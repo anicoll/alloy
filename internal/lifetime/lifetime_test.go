@@ -95,6 +95,9 @@ func TestMutantsUnknown(t *testing.T) {
 		{"global_store", "store_escape"},
 		{"cached_singleton", "store_escape"},
 		{"loop_alloc", "loop"},
+		{"library_unknown_caller", "returned_to_unknown_caller"},
+		{"map_store", "store_to_map"},
+		{"panic_value", "panic_escape"},
 		{"mutex_publication", "store_escape"},
 		{"worker_pool", "channel_reference_transfer"},
 		{"return_field", "store_escape"},
@@ -146,6 +149,23 @@ func TestWaitGroupJoinedCandidate(t *testing.T) {
 	}
 	if s.Release == nil || !strings.Contains(s.Release.Function, "launchJoined") {
 		t.Fatalf("waitgroup_joined: release=%+v, want release in launchJoined (parent, after Wait)", s.Release)
+	}
+}
+
+func TestGrandchildChainCandidate(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "grandchild_chain"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("grandchild_chain: decision=%s reasons=%s", s.Decision, reasonCodes(s))
+	}
+	if s.Release == nil || !strings.Contains(s.Release.Function, "grand") {
+		t.Fatalf("grandchild_chain: release=%+v, want release in grand", s.Release)
+	}
+}
+
+func TestWaitGroupDeferredDoneCandidate(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "waitgroup_deferred_done"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("waitgroup_deferred_done: decision=%s reasons=%s conditions=%+v", s.Decision, reasonCodes(s), s.Conditions)
 	}
 }
 
