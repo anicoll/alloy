@@ -1,0 +1,59 @@
+# alloy — inferred lifetimes for Go
+
+Can ordinary Go code keep goroutines, channels and pointer semantics while a
+compiler finds safe places to reclaim memory — with no ownership types, no
+explicit frees and no mandatory annotations?
+
+`alloy` is a feasibility proof first, not a compiler fork. The deliverable is
+`golife`, a standalone analyser (`go/packages` + `go/ssa`, pinned toolchain)
+that explains each decision: for every allocation site it reports the evidence
+path, the proposed release point (or the first reason a proof failed), and the
+pending checks. Unresolved sites always stay with stock Go's GC.
+
+## Hard target
+
+An allocation returned by a function, transferred to a goroutine, and
+reclaimed there after its last (scalar) use — see `cmd/demo`:
+
+```go
+func build(n int) []byte   { b := make([]byte, n); b[0] = 7; return b }
+func launch(n int, out chan<- byte) { b := build(n); go consume(b, out) }
+func consume(p []byte, out chan<- byte) { v := p[0]; out <- v }
+```
+
+One-line mutants must defeat the proof: a parent read after the `go`
+statement, sending `p[:1]` instead of the scalar byte, storing the pointer in
+a global, and similar escapes (paired fixtures under `testdata/`).
+
+## Usage
+
+```sh
+go run ./cmd/golife analyse ./cmd/demo            # human-readable diagnostics
+go run ./cmd/golife analyse -format=json ./cmd/demo
+go run ./cmd/demo                                 # stock Go, unchanged
+```
+
+The build fingerprint in every report pins Go version, GOOS/GOARCH, patterns,
+build tags and module versions so results are reproducible.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `cmd/golife` | CLI, diagnostics, stable JSON |
+| `cmd/demo` | the worked example above |
+| `internal/load` | build context, package and SSA loading, fingerprint |
+| `internal/flow` | control flow, call graph, alias/provenance sets |
+| `internal/effects` | parameter, result and capture summaries |
+| `internal/lifetime` | obligations and release candidates |
+| `internal/check` | independent proof checks for the subset |
+| `testdata` | small paired programs and expected facts |
+| `bench` | standalone synthetic workloads |
+
+## Status
+
+Feasibility experiment. No performance or coverage results have been measured.
+Analysis runs under stock Go; nothing here transforms or frees memory in the
+analysed program yet. See the design notes in the repository issues/PRs for
+the staged plan (sequential summaries → direct spawn transfer → channel
+fixtures → holdout measurement → go/no-go on backend work).
