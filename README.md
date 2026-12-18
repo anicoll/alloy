@@ -52,8 +52,25 @@ build tags and module versions so results are reproducible.
 
 ## Status
 
-Feasibility experiment. No performance or coverage results have been measured.
-Analysis runs under stock Go; nothing here transforms or frees memory in the
-analysed program yet. See the design notes in the repository issues/PRs for
-the staged plan (sequential summaries → direct spawn transfer → channel
-fixtures → holdout measurement → go/no-go on backend work).
+Feasibility experiment, analysis-only: nothing here transforms or frees
+memory in the analysed program, and no performance or coverage results
+have been measured. Current model (see [`LIMITATIONS.md`](LIMITATIONS.md)
+for the full modelled/declined inventory with reasoning):
+
+- **Candidates** (release after last use, pending panic-cleanup and
+  lowered-liveness checks): direct goroutine transfer, spawned-closure
+  capture, generics at instantiations, tuple returns, methods,
+  multi-load terminals, branch exits, WaitGroup joined borrowing,
+  single-sender/single-receiver unbuffered channel transfer,
+  recursive pass-throughs, sequential locals.
+- **Region candidates** (recorded separately, no release point):
+  closed local cohorts such as linked lists built in a loop.
+- **Unknown** (fail-closed, with witness): buffered channels, `select`,
+  mutex/atomic publication, worker pools, `append`, interface boxing,
+  map stores, deferred/panic escapes, parent aliases after transfer,
+  ownership forks, library callers, dynamic sharing.
+
+Staged plan: sequential summaries → direct spawn transfer → channel
+fixtures → holdout measurement → go/no-go on backend work. The first
+three stages are implemented and fixture-tested; measurement follows
+the protocol in [`bench/README.md`](bench/README.md).

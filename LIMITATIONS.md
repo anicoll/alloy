@@ -1,0 +1,120 @@
+# golife v1 — what is modelled, what is declined, and why
+
+`golife` is a fail-closed feasibility analyser. Every allocation site in
+scope gets exactly one of three decisions:
+
+- **`candidate`** — a release point is proposed and every checker
+  condition passes on the modelled subset. A candidate is *not* a
+  checked proof: `pending_checks` (`panic_cleanup`,
+  `lowered_pointer_liveness`) always remain in v1 (see §4).
+- **`region_candidate`** — a loop allocation site whose cohort has a
+  bounded, closed lifetime through a single root, but whose
+  per-iteration/region release is not proved. No release point is
+  emitted.
+- **`unknown`** — at least one condition or blocker failed; the report
+  names the first reason and a witness (escape) path.
+
+"Declined" below means the shape is deliberately reported `unknown`
+(or `region_candidate`) with a concrete reason. Anything not listed as
+modelled should be assumed unknown. Fixture names refer to `testdata/`
+(or `cmd/demo` patterns) where the behaviour is pinned by a test.
+
+## 1. Concurrency patterns (design §04)
+
+| Pattern | Status | Evidence / reason |
+|---|---|---|
+| `go f(args)` direct transfer, scalar output | Modelled | `target_transfer`, demo canonical |
+| `go` with closure capturing the value | Modelled (sole-use closure) | `closure_spawn`, demo |
+| Parent read after `go` | Unknown | `parent_read` (`no_parent_alias_after_spawn`) |
+| Parent read of base slice after spawning subslice closure | Unknown | `subslice_closure` (generalised alias scan over every tracked value in the parent) |
+| Spawn + return of same instance | Unknown (ownership fork) | `spawn_return_fork` |
+| Fan-out (same value spawned twice) | Unknown | `unique_spawn_transfer` |
+| Grandchild chain (child spawns grandchild, no join) | Modelled as chain | terminal follows each unique spawn; see `waitgroup_grandchild` for the joined contrast |
+| `WaitGroup` joined borrowing (Add → spawn → Done-after-accesses → Wait → parent read) | Modelled | `waitgroup_joined`, demo |
+| Early `Done` (before the read) | Unknown | `waitgroup_early_done` |
+| `Done` without `Add` | Unknown | `waitgroup_no_add` (join evidence requires the Add) |
+| Grandchild under a join (child spawns, then Done) | Unknown | `waitgroup_grandchild` (Wait does not join the grandchild) |
+| Deferred `Done` | Modelled | deferred calls run at return, after body accesses; treated as after-access |
+| Reused `WaitGroup` across generations | Declined (unknown) | Two spawns from one parent fail the unique-spawn/fork rules. Matching group *and generation* needs per-generation evidence the v1 checker does not track; a false join would be unsound, so it declines. |
+| Multi-block joined parent | Declined (unknown) | Join terminals must be single-block in v1 (`releasePoints` wait mode); branchy parents need release points per exit after Wait. |
+| Unbuffered channel, single sender/receiver, closed set | Modelled | `slice_send` (release in receiver), demo channel pattern |
+| Reference send on buffered channel | Declined (unknown) | `channel_buffered`. Needs per-item obligations, proof the queue is drained/destroyed, and abandonment handling — a different proof, deferred by design (§04 staging). |
+| `select` send/recv participation | Declined (unknown) | `select_send`. Send operands evaluate for losing arms; transfer only on the chosen arm plus cancellation/panic paths are not modelled. |
+| Mutex/atomic-pointer publication | Declined (unknown) | `mutex_publication`. Dynamic shared publication is excluded initially by design: mutual exclusion does not stop a reader retaining the pointer after unlocking, and load-then-retain races final release. Needs a retain-after-unlock proof. |
+| Reusable worker pool | Declined (unknown) | `worker_pool` (buffered channel + send loop + loop sites). Subsumes the buffered-channel and per-iteration proofs above. |
+| Data-race freedom | Assumed input | Per design §01: v1 assumes data-race-free input and does not claim Rust-like race prevention. Keeping a pointer alive does not serialise writes. |
+
+## 2. Storage, aliasing and control-flow shapes (design §02–§03)
+
+| Shape | Status | Evidence / reason |
+|---|---|---|
+| Fresh `make([]T, n)` returned, then transferred | Modelled | `target_transfer` |
+| Constant-size makes lowered to `Alloc`+`Slice` | Modelled | demo `localSum` (SSA site kinds differ from source) |
+| Multiple scalar loads before release | Modelled | demo multi-load (`sumConsume`) |
+| Release on both branch exits | Modelled | `branch_two_exits` (≥2 release points, `releases[]`) |
+| Generic functions | Modelled at instantiations | demo `buildG[byte]`; generic origins are excluded from the graph (no dynamic instances of their own) |
+| Tuple results (`Extract`) | Modelled | demo `pair` |
+| Methods (receiver + args) | Modelled | demo `worker.run` |
+| Recursive pass-through | Modelled | `recursive_passthrough`; effects fixed point (`recP` in `summaries`) |
+| Subslice / interior pointer accesses inside the terminal | Modelled | derivative values tracked; release after last access |
+| Local (non-returned) allocation | Modelled | demo `localSum` |
+| `append` on tracked storage | Declined (unknown) | `append_escape` — append may reuse or replace the backing store, so site identity is unstable across it. |
+| Storage into maps | Declined (unknown) | `map_store` — lifetime governed by map retention/eviction. |
+| Storage through untracked heap/fields (e.g. into a box, then loaded out) | Declined (unknown) | `return_field` — the intermediate address is not a modelled variable slot, so freshness is lost. Field *accesses* on tracked objects are modelled; fields as hiding places are not. |
+| Interface boxing / conversion, printing a reference | Declined (unknown) | `interface_send`; pointer observability is excluded from the v1 model (design §05 restricts it). |
+| Deferred closure reading the storage | Declined (unknown) | `deferred_read` — deferred accesses run on return/panic paths after any in-body release point. |
+| Storage used as panic value | Declined (unknown) | `panic_value` — escapes on the exceptional path (also boxed). |
+| Loop allocation sites (general) | **Region candidate** or unknown | `linked_list_region` vs `loop_alloc` (see §3). A loop site denotes many dynamic objects; v1 never emits a unique-owner release for it. |
+| Independent loop iterations (fresh per iteration, spawned each time) | Declined (unknown) | `loop_alloc`. A per-iteration proof needs slot-per-iteration lifetime plus cross-iteration happens-before for the reused variable slot; the design explicitly permits declining ("use a fresh per-iteration proof or decline"). Recorded here as declined, not modelled. |
+| Library producers with no modelled caller | Unknown | `library_unknown_caller` — callers are unknown in library mode; only conditional summaries could be exported, and results are not guessed. |
+| Unknown/dynamic callees, missing bodies, reflection-like calls | Unknown | `unmodelled_callee`/`dynamic_call` blockers retain reachable arguments (design §03.5). No reviewed-contract exceptions exist in v1. |
+| Cross-package callees outside the analysed module | Unknown | Graph scope is the root packages plus same-module static callees and referenced function values. Out-of-module bodies are unmodelled by design (whole-program world must be fixed first, §03.1). |
+| Channels returned from calls, channels in globals | Declined (unknown) | Channel identity resolution (`ChannelRoots`) follows params/changetype/phi/extract/freevars; a call-result or global channel is an opaque root and fails the closed-set proof. |
+
+## 3. Cycles and shared graphs
+
+| Shape | Status | Evidence / reason |
+|---|---|---|
+| Local doubly/singly linked list built in a loop, consumed only through its head | **Region candidate** | `linked_list_region`. Static site self-reference is only a warning; runtime acyclicity/boundedness is *not* proved — hence a separate decision with `traversal_termination` pending, never a release point. |
+| Same list also stored in a global (cross-request graph) | Unknown | `linked_list_global` (`store_escape`). An external survivor can pin the cohort indefinitely. |
+| Dynamic sharing (two live readers, refcount-shaped code) | Unknown | `parent_read`. Static ownership coverage ends here by design; a reference-counting experiment is a separate deliverable (below), and strong pointers are never auto-weakened to break cycles. |
+
+## 4. Proof obligations that remain pending on every candidate
+
+These are listed in every candidate report and are the reasons a
+candidate is not yet a checked proof:
+
+- **`panic_cleanup`** — a panic after allocation (e.g. `b[0]=7` with
+  `n==0`) needs a release on the exceptional path if allocation
+  succeeded; allocation *failure* acquires no obligation. v1 does not
+  insert or verify panic-path cleanups. (Analysis-only note: the
+  benchmark for the target uses positive sizes; the zero case is a
+  runtime panic in stock Go today.)
+- **`lowered_pointer_liveness`** — analysis SSA (`go/ssa`) differs
+  from the production compiler's lowered SSA. Every proposed release
+  must be revalidated after lowering (inlining, stack allocation,
+  register spills, stack maps). Until then, candidates are evidence,
+  not transformations.
+
+## 5. Not attempted in v1 (deferred, with entry criteria)
+
+| Item | Status / valid reasoning |
+|---|---|
+| Bounded model checking / small-step semantics (§05) | Not implemented. The executable spec in v1 is the checker (§03.7) plus seeded paired mutants: every seeded unsound shape in `testdata/` must defeat its proof, which is the same bug classes the model checker would inject. A semantics with generations and exhaustive bounded schedules is the planned next proof layer; until it exists, no site is labelled "checked", only "candidate". |
+| Shadow/instrumented releases under stock Go | Not implemented. Needs source-level instrumentation of the analysed subset; a clean trace would only cover one execution anyway (design §05), so it ranks below the static checker. |
+| Compiler/backend lowering (reusable buffer pool) | Not attempted. Entry criteria (design §07): checked sites must materially affect a workload *and* a hand-reused control must beat tuned stock Go by ≥10% CPU/op or ≥20% peak RSS with no tail regression. No measurement has met (or been expected to meet) that bar yet. Pointer-free data first; ordinary Go heap objects are never freed with a foreign allocator. |
+| Pointer-containing allocations in a backend | Deferred behind the pointer-free pool. Needs stack-map/write-barrier/relocation revalidation: a logically dead pointer may sit in a scanned slot. |
+| Strict (GC-free / lifetime-only) executable | Deferred to last by design. Requires a link-time manifest with zero unexplained allocation paths across runtime, dependencies and generated code (goroutine records, channels, maps, reflection, interfaces, timers, panic handling), with finalizers/weak refs/`unsafe`/assembly/foreign calls blocked until modelled. Disabling GC proves neither safety nor boundedness. |
+| Reference counting for dynamic acyclic sharing | Separate experiment, not in golife. Counts synchronisation, cascade and metadata costs; must not be conflated with the static-ownership results. |
+| Regions as a release mechanism | Only *recorded* (`region_candidate`). Actually freeing a cohort at root last-use needs the traversal/boundedness proof listed as pending. |
+| Holdout performance measurement (§06) | Protocol documented in `bench/README.md`; no holdout trial has been run for a decision. The current bench runner only establishes that workloads execute and allocate as expected. No speedup is claimed anywhere. |
+| Analysis limits | Provenance walks cap at 20,000 values (`analysis_limit_exceeded` → unknown). Field depth and calling contexts are not separately limited in v1; the cap is the backstop, and exceeding it fails closed. |
+
+## 6. How to extend the model soundly
+
+Add one rule at a time (design §07): a new pattern lands only with
+(a) a candidate fixture, (b) at least one mutant fixture that defeats
+the same proof for the right reason, and (c) a row above moving from
+"declined" to "modelled". Any false proof stops release generation
+for that rule immediately — no coverage percentage compensates for
+one unsound free.
