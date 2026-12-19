@@ -715,3 +715,13 @@ with a capacity; methods and function values as callees; cross-call reuse
 (capacity preallocation) is never applied: no loop establishes a growth
 bound, and preallocation changes capacity and aliasing a caller can observe.
 Strategy C is record only; Strategy D is never eligible.
+
+## 14. Persistent slot ownership (issue #76)
+
+`golife slots` analyses stores into container slots: `c.slots[i] = v`, map updates and deletes, where the element is a slice. It is analysis only; nothing is rewritten and nothing is deallocated.
+
+A container is a struct field or a package-level variable, identified by type and field name. **Fixed-size arrays are the supported subset**; slices (unknown slot count) and maps (unbounded identity) are recorded and blocked as `unbounded_slot_identity`. A store is eligible for per-slot reuse only if the stored value is a fresh allocation (`make`, `append(nil, ...)`) with no surviving reference, and every reader of the container, in the whole analysed program, is read-only and non-retaining. Readers are classified as read-only, returned alias, retained, published or unknown; one returned, retained, published or unknown reader blocks every store to that container, because the old value may survive through it. A reader in the same function whose value is used after the store (a surviving reader or interior alias) blocks the store. Capacity observation, a stored value that is not owned (`stored_value_borrowed`), pointer-containing elements, a container that escapes (its address or slice leaves) or is copied by value (the copy holds the same headers) also block.
+
+Concurrency: a store or reader reachable from a `go` statement (or any `go` with an unresolved target) blocks (`concurrent_access_possible`). Locks are recorded (`lock_protected`) but do not make a reader's lifetime bounded: a mutex protects retrieval of the header, not later use of the backing array, so a returning reader blocks the store even when both sides lock, and a reader that copies out under the lock does not. Channel ownership transfer, single-owner workers and immutable snapshots are not modelled; arbitrary lock-free readers and atomic publication stay unsupported.
+
+Not modelled: reflection and `unsafe` access to the container, struct copies through interfaces, containers reached only through dependency code (use `-scope`), values stored through a callee (`put(c, x)` where `put` does the store is analysed at the store, with the stored value borrowed from its parameter), and element types other than slices. An eviction (store of nil or map delete) is reported as an event with no reusable storage.
