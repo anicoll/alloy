@@ -176,8 +176,10 @@ Known limits, all reported rather than hidden:
   same object so far, so a violation can be hidden, never invented.
 - **Unobserved paths.** Only executed paths are checked. A violating access
   that never runs in the observed schedule is not seen.
-- **Unsupported constructs** are listed under GAPS: `select`, and `go` on a
-  named function. A `range` over a channel is handled only when the channel is syntactically known (§8.6).
+- **Unsupported constructs** are listed under GAPS: `select`, and `go` on
+  anything other than a function literal or a supported named call (§8.2).
+  A run with a gap ends with `Analysis incomplete`, never `Analysis complete`,
+  and `-format=json` reports `complete: false`. A `range` over a channel is handled only when the channel is syntactically known (§8.6).
 - **Coverage percentages are syntactic** (no type information), so they are
   approximate.
 - **Identity** follows storage ranges, so subslices share an identity; storage
@@ -228,10 +230,19 @@ Single root package, `package main`, instrumented source-to-source:
 - Releases: the analyser's proposed point (default), scope exit, `x = nil`.
 - Synchronization: `go func(){…}()`, `WaitGroup` `Done`/`Wait`, channel send,
   receive and `close`, `Mutex`/`RWMutex` lock and unlock.
+- Named goroutine calls: `go f(a, b)` where `f` is a top-level function of the
+  same file and each argument is a literal, a tracked variable or a channel
+  variable. It is lowered to a function literal whose arguments are copied in
+  the parent at the `go` statement (Go's own evaluation order), so the spawn,
+  the child's start and the transfer of tracked arguments are tracked like
+  any other goroutine (`testdata/native_sync/*/named_goroutine_*`). Declined,
+  with the reason in the gap: method calls (`go w.run(c)`), function values,
+  computed arguments and variadic spreads (`testdata/adversarial_gaps/go_*`).
+  Channel-typed parameters are synchronization objects, not tracked payloads.
 
 Everything else is outside the subset. The known cases are reported as gaps
-(`select`, `go` on a named function, identity through a call result, an
-ambiguous release plan); other constructs are simply unobserved, so a missing
+(`select`, `go` on a method, function value or computed argument, identity
+through a call result, an ambiguous release plan); other constructs are simply unobserved, so a missing
 event is not evidence that an access did not happen. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 

@@ -160,10 +160,11 @@ func TestTransformReportsUnsupportedConstructs(t *testing.T) {
 	src := []byte(`package main
 
 func work(c chan int) { c <- 1 }
+func id(c chan int) chan int { return c }
 
 func main() {
 	c := make(chan int, 1)
-	go work(c)
+	go work(id(c))
 	select {
 	case <-c:
 	}
@@ -199,5 +200,34 @@ func main() {
 	}
 	if res.Stats.AccessSites != 2 || res.Stats.AccessInstrumented < 1 {
 		t.Fatalf("unexpected access stats: %+v", res.Stats)
+	}
+}
+
+// TestNamedGoDeclineReasons: a go statement the lowering cannot make
+// faithful is left untouched and reported with its specific reason, so it
+// surfaces as a coverage gap rather than as untracked-but-silent execution.
+func TestNamedGoDeclineReasons(t *testing.T) {
+	cases := map[string]struct{ body, reason string }{
+		"method":   {"var w worker\n\tgo w.run(c)", "not a plain function name"},
+		"computed": {"go work(id(c))", "computed argument"},
+		"value":    {"f := work\n\tgo f(c)", "not a top-level function of this file"},
+		"plain":    {"go work(c)", ""},
+	}
+	for name, tc := range cases {
+		src := "package main\n\ntype worker struct{}\n\nfunc (worker) run(c chan int) { c <- 1 }\nfunc id(c chan int) chan int { return c }\nfunc work(c chan int) { c <- 1 }\n\nfunc main() {\n\tc := make(chan int, 1)\n\t" + tc.body + "\n\t<-c\n}\n"
+		res := Transform([]byte(src), DefaultOptions())
+		if len(res.Errors) > 0 {
+			t.Fatalf("%s: %v", name, res.Errors)
+		}
+		joined := strings.Join(res.Unsupported, "\n")
+		if tc.reason == "" {
+			if strings.Contains(joined, "go statement") || !strings.Contains(string(res.Code), "GoSpawn") {
+				t.Errorf("%s: supported call was not lowered: %v", name, res.Unsupported)
+			}
+			continue
+		}
+		if !strings.Contains(joined, tc.reason) {
+			t.Errorf("%s: want gap reason %q, got %v", name, tc.reason, res.Unsupported)
+		}
 	}
 }

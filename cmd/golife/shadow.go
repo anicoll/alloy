@@ -330,6 +330,12 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		return 1
 	}
 
+	if len(nativeGaps) > 0 {
+		// A gap is a construct the instrumentation did not model: an absent
+		// violation is then not evidence of safety for that construct.
+		fmt.Fprintf(stdout, "\nAnalysis incomplete — no violations observed, but %d coverage gap(s) leave parts of the program unverified\n", len(nativeGaps))
+		return 0
+	}
 	fmt.Fprintln(stdout, "\nAnalysis complete — no violations observed in instrumented execution")
 	return 0
 }

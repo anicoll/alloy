@@ -52,7 +52,7 @@ func TestNativeSyncCleanFixtures(t *testing.T) {
 		for i, variant := range []struct {
 			procs, chanCap int
 			seed           int
-		}{{1, 0, 0}, {2, 1, 7}, {4, 4, 13}} {
+		}{{1, 0, 0}, {2, 1, 7}, {4, 4, 13}, {8, 1, 21}} {
 			code := string(src)
 			size := 8 + rng.Intn(4096)
 			code = strings.ReplaceAll(code, "make([]byte, 64)", fmt.Sprintf("make([]byte, %d)", size))
@@ -91,11 +91,16 @@ func TestNativeSyncSeededFixtures(t *testing.T) {
 		"missing_alias_call":           "native shadow gap: ",
 		"conditional_skipped":          "use_after_free",
 		"abandoned_work":               "use_after_free",
+		// Synchronization matrix adversarial controls.
+		"close_before_access":           "use_after_free",
+		"buffered_premature_release":    "use_after_free",
+		"mutex_retained_after_unlock":   "use_after_free",
+		"named_goroutine_early_release": "use_after_free",
 	}
 	raceOK := exec.Command("go", "env", "CGO_ENABLED").Run() == nil
 	for name, code := range want {
 		dir := filepath.Join("..", "..", "testdata", "native_sync", "seeded", name)
-		for _, procs := range []int{1, 2, 4} {
+		for _, procs := range stableProcs {
 			for _, seed := range []int{0, 5} {
 				env := []string{fmt.Sprintf("GOMAXPROCS=%d", procs), fmt.Sprintf("ALLOY_PERTURB_SEED=%d", seed)}
 				t.Run(fmt.Sprintf("%s/P%d/s%d", name, procs, seed), func(t *testing.T) {
