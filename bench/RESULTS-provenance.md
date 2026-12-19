@@ -68,7 +68,7 @@ The improvement is where the mechanism is a reflection or json helper: the JSON 
 | Caller-provided destination reuse | 12.77 MB (92.6%), measured: `populated` allocates 1.02 MB | profile (both shapes) | yes in principle: a destination variable reused across loop iterations; needs the zero-vs-merge semantics of `Unmarshal` into a populated value to be safe (stale map entries and slice elements beyond the new length survive), so it needs a reset obligation, not a plain hoist |
 | Dependency-local optimisation (presize growth) | 6.21 MB (45.0%) dependency temporary | profile+heap_walk | no: inside `reflect` and `encoding/json` |
 | Backing-storage reuse of the result | 3 136 B/op retained slice storage | heap walk | covered by the caller-provided destination row |
-| Temporary allocation elimination | 0.03 MB (`reflect.New` temporaries) | profile+heap_walk | no |
+| Temporary allocation elimination | 0.06 MB (`reflect.New` temporaries) | profile+heap_walk | no |
 | Unknown ownership | 0.27 MB (1.9%) | profile | explicit |
 | Unsupported semantics | custom unmarshalers, interface fields | static | declined |
 
