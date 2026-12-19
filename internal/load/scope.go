@@ -165,14 +165,28 @@ func (p *Program) OriginOf(pkgPath string) Origin {
 	return Origin{Path: pkgPath, Class: OriginThirdParty}
 }
 
-// collectOrigins walks the import graph of the roots.
-func collectOrigins(roots []*packages.Package, mainModules map[string]bool) map[string]Origin {
+// PkgFacts is what a summary cache needs to know about a package.
+type PkgFacts struct {
+	Imports []string // import paths, sorted
+	Files   []string // compiled Go source files, sorted
+}
+
+// collectOrigins walks the import graph of the roots, recording each
+// package's origin and, for the cache, its imports and source files.
+func collectOrigins(roots []*packages.Package, mainModules map[string]bool, facts map[string]PkgFacts) map[string]Origin {
 	out := map[string]Origin{}
 	var walk func(p *packages.Package)
 	walk = func(p *packages.Package) {
 		if _, done := out[p.PkgPath]; done {
 			return
 		}
+		f := PkgFacts{Files: append([]string(nil), p.CompiledGoFiles...)}
+		for path := range p.Imports {
+			f.Imports = append(f.Imports, path)
+		}
+		sort.Strings(f.Imports)
+		sort.Strings(f.Files)
+		facts[p.PkgPath] = f
 		o := Origin{Path: p.PkgPath, Class: OriginStdlib}
 		if m := p.Module; m != nil {
 			o.Module, o.Version = m.Path, m.Version

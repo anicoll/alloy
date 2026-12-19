@@ -39,6 +39,9 @@ type Program struct {
 	Build       BuildInfo
 	// Origins classifies every package reachable from the roots.
 	Origins map[string]Origin
+	// Facts holds each reachable package's imports and source files; the
+	// summary cache derives its keys from them.
+	Facts map[string]PkgFacts
 	// Scope is the analysis extent; the zero value is the application
 	// scope. flow.Build records what it admitted and excluded in
 	// ScopeResult.
@@ -127,7 +130,8 @@ func Load(opts Options) (*Program, error) {
 			mains[p.Module.Path] = true
 		}
 	}
-	out.Origins = collectOrigins(pkgs, mains)
+	out.Facts = map[string]PkgFacts{}
+	out.Origins = collectOrigins(pkgs, mains, out.Facts)
 	out.Build = buildInfo(opts, pkgs)
 	out.Fingerprint = fingerprint(out.Build)
 	return out, nil
