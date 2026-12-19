@@ -4,15 +4,21 @@ Tool: `golife regions`, `golife reuse -regions`. Go 1.27 dev toolchain, Linux, o
 
 ## 1. Restricted region reuse (`bench/regioncohort`)
 
-Three pointer-free scratch buffers per operation (1 KiB, 513 B, 64 B), 200 000 operations.
+Three pointer-free scratch buffers per operation (1 KiB, 513 B, 64 B), 200 000 operations, all five variants built from the same source and giving identical checksums. Three alternating runs per variant; ranges are min to max. "Tuned" is stock at GOGC=400. "Manual" is `-mode hand`: the three buffers are allocated once and cleared per operation.
 
-| Variant | allocs/op | bytes/op | GC cycles | wall time (3 runs) |
-|---|---:|---:|---:|---|
-| Stock Go | 2.00 | 1600 | 84 | 292 / 293 / 300 ms |
-| Individual buffer reuse (`golife reuse`) | 0.00 | 0 | 0 | 226 / 221 / 228 ms |
-| Region slab (`golife reuse -regions`) | 0.00 | 0 | 0 | 220 / 226 / 218 ms |
+| Variant | allocs/op | wall time | batch p50 (100 ops) | batch p99 |
+|---|---:|---:|---:|---:|
+| Stock Go | 2.00 | 328 to 337 ms | 141 µs | 427 to 478 µs |
+| Tuned Go (GOGC=400) | 2.00 | 302 to 304 ms | 141 µs | 284 to 339 µs |
+| Manual reuse | 0 | 243 to 251 ms | 117 to 118 µs | 189 to 219 µs |
+| Individual buffer reuse (`golife reuse`) | 0 | 226 to 228 ms | 108 to 110 µs | 183 to 187 µs |
+| Region slab (`golife reuse -regions`) | 0 | 270 to 277 ms | 131 to 132 µs | 200 to 235 µs |
 
-Checksums are identical in all variants. The constant 64-byte buffer is already stack allocated, so two of three sites allocate in stock Go. Both transformations remove all allocations and about 24% of wall time. **The slab is indistinguishable from per-site reuse here**: it retains one slab instead of two buffers, which is a memory detail, not a measurable gain. The comparison cells "Compiler-inferred region reuse" versus "existing individual buffer reuse" therefore show no benefit of regions for pointer-free cohorts. Stock vs tuned (GOGC) vs hand reuse for this synthetic workload were not measured; the manual-reuse reference for the holdouts is in `RESULTS-v3.md`.
+The constant 64-byte buffer is already stack allocated, so two of three sites allocate in stock Go. Findings:
+
+- Both automatic transformations remove all allocations, and individual reuse is as fast as the hand-written reference (it avoids the manual variant's explicit `clear` of buffers the program then fully overwrites).
+- **The region slab is not better than individual reuse; in this build it is about 20% slower** (270 to 277 ms against 226 to 228 ms). An earlier build of the same workload, before the manual-reuse mode was added to the file, measured the two within noise (about 220 to 226 ms each), so the slab's cost is sensitive to compiler decisions around the carving code; either way it never wins. The slab still beats stock by 16 to 18% and tuned Go by about 10%.
+- Tuning the collector (GOGC=400) cuts stock p99 but does not approach the reuse variants.
 
 Retention: the slab is bounded by `MaxRetain` (1 MiB default; 1.6 KiB used here). Region release delay is 0 iterations by construction (reset at the next creation). Static retention gaps (source lines between a member's last use and the region release) are in `golife regions -format json` under `retention`.
 
@@ -52,14 +58,14 @@ The strategies the issue lists (per-slot storage reuse, ownership replacement on
 - Analysis cost: 0.45 s for `bench/jsonparse`, 4.5 s wall (8.4 s CPU) for the whole repository, including loading; peak memory was not measured.
 - Verified ownership closure: static only. Native region events (PR #63) and the behaviour test (PR #64) verify executed paths; no native region verdict for the benchmark programs was produced.
 - Retention and drain (`bench/regioncohort`, 200 000 operations, `getrusage` peak RSS, heap after a forced GC at completion): peak RSS 12 028 KB stock, 12 032 KB individual reuse, 12 084 KB region slab; live heap after completion 0.18 MB stock vs 0.17 MB for both reuse variants. The reuse variants retain at most their buffers or slab (about 1.6 KiB) and nothing accumulates after completion, so completed regions are reclaimed; the workload is too small for RSS to separate the variants.
-- Tuned Go (200 000 operations, wall time): stock at GOGC=100 / 400 / off 298 / 276 / 364 ms with 84 / 20 / 0 GC cycles; region slab 222 / 224 / 223 ms with 0 GC cycles in every setting. Tuning the collector narrows the gap (about 19% at GOGC=400) but does not close it, and GOGC=off is slower than stock because every operation then touches fresh memory. Individual reuse was within noise of the slab throughout (section 1), so the table is stock vs tuned vs the inferred reuse; a hand-written reuse variant of this synthetic workload was not written.
-- Tail latency (batches of 100 operations, three runs): stock p50 126 µs, p99 394 to 408 µs, max 615 to 681 µs; region slab p50 107 to 109 µs, p99 183 to 235 µs, max 381 to 569 µs. The slab roughly halves p99 here, consistent with removing GC cycles. Single machine, three runs, no confidence intervals.
+- Tuned Go: stock at GOGC=100 / 400 / off 298 / 276 / 364 ms (earlier build) with 84 / 20 / 0 GC cycles; the slab needed 0 GC cycles in every setting. Tuning narrows the gap but does not close it, and GOGC=off is slower than stock because every operation then touches fresh memory. The five-way comparison is in section 1.
+- Tail latency (batches of 100 operations, three runs per variant, single machine, no confidence intervals): see the p50 and p99 columns in section 1; the reuse variants cut p99 by 50 to 60% against stock, consistent with removing GC cycles.
 - Pointer-scannable live memory is zero by construction (all members are pointer-free).
 - Native verdict on this workload (PR #67): `golife run -shadow=native -plan=regions` observes the three members clean over 2000 generations of one region, with 3 `unknown_access` events from untracked values (instrumentation noise, as in earlier native runs).
 
 ## 5. Decision
 
-Region inference is worth keeping as an **analysis and diagnostic** (ownership roots, escaping children, retention hazards such as slot replacement), because it explains why storage reuse is or is not safe and found a real aliasing bug in the existing transformation. It is **not worth further investment as a pointer-free slab optimisation**: it matched per-site reuse and did not help either holdout.
+Region inference is worth keeping as an **analysis and diagnostic** (ownership roots, escaping children, retention hazards such as slot replacement), because it explains why storage reuse is or is not safe and found a real aliasing bug in the existing transformation. It is **not worth further investment as a pointer-free slab optimisation**: it was no better than per-site reuse (about 20% slower in the latest build) and did not help either holdout.
 
 Further work is justified only as two separate research issues, neither started here:
 
