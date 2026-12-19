@@ -171,19 +171,20 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 
 	// Create a go.mod file for the instrumented code.
 	// Use the absolute path of the alloy module for the replace directive.
-	absDir, err := filepath.Abs(dir)
+	// The alloy module is the one containing the nativeshadow package.
+	alloyRoot, err := findAlloyRoot()
 	if err != nil {
-		fmt.Fprintf(stderr, "golife run -shadow=native: abs path: %v\n", err)
+		fmt.Fprintf(stderr, "golife run -shadow=native: %v\n", err)
 		return 1
 	}
-	
+
 	goMod := `module alloy/shadow/native
 
 go 1.21
 
 require github.com/anicoll/alloy v0.0.0
 
-replace github.com/anicoll/alloy => ` + absDir
+replace github.com/anicoll/alloy => ` + alloyRoot
 
 	goModPath := filepath.Join(tmpDir, "go.mod")
 	if err := os.WriteFile(goModPath, []byte(goMod), 0644); err != nil {
@@ -221,26 +222,39 @@ replace github.com/anicoll/alloy => ` + absDir
 	fmt.Fprintln(stdout, strings.TrimSpace(output))
 
 	// Parse the output to see if there are any violations.
-	// The instrumented code should have printed violations as "Violation:" lines.
-	var violations []string
+	// The instrumented code prints violations as "ALLOY LIFETIME VIOLATION: code - message" lines.
+	var violations []model.ShadowViolation
 	for _, line := range strings.Split(output, "\n") {
-		if strings.Contains(line, "Violation:") {
-			violations = append(violations, line)
+		if strings.Contains(line, "ALLOY LIFETIME VIOLATION:") {
+			// Parse "ALLOY LIFETIME VIOLATION: code - message"
+			prefix := "ALLOY LIFETIME VIOLATION: "
+			if idx := strings.Index(line, prefix); idx >= 0 {
+				rest := line[idx+len(prefix):]
+				if dash := strings.Index(rest, " - "); dash >= 0 {
+					code := rest[:dash]
+					message := rest[dash+3:]
+					violations = append(violations, model.ShadowViolation{
+						Code:    code,
+						Message: message,
+					})
+				}
+			}
 		}
 	}
 
 	if len(violations) > 0 {
 		report := shadowOutput{ShadowReport: &model.ShadowReport{
-			Sound:    false,
-			Events:   []model.ShadowEvent{},
-			Violations: []model.ShadowViolation{},
-			Gaps:     []string{"native shadow: violations found"},
+			Sound:      false,
+			Complete:   false,
+			Violations: violations,
+			Gaps:       []string{"native shadow: violations found"},
 		}}
 		if format == "json" {
 			enc := json.NewEncoder(stdout)
 			enc.SetIndent("", "  ")
 			return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
 		}
+		renderShadow(stdout, report)
 		return 1
 	}
 
@@ -259,6 +273,35 @@ func pathBase(p string) string {
 		return p[i+1:]
 	}
 	return p
+}
+
+// findAlloyRoot locates the root directory of the alloy module.
+// It walks up from the current working directory looking for a go.mod
+// file that declares the module as github.com/anicoll/alloy.
+func findAlloyRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("get working directory: %w", err)
+	}
+
+	for {
+		goModPath := filepath.Join(dir, "go.mod")
+		data, err := os.ReadFile(goModPath)
+		if err == nil {
+			// Check if this go.mod declares the alloy module.
+			if strings.Contains(string(data), "module github.com/anicoll/alloy") {
+				return dir, nil
+			}
+		}
+
+		// Move to parent directory.
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			// Reached filesystem root without finding alloy module.
+			return "", fmt.Errorf("could not find alloy module root")
+		}
+		dir = parent
+	}
 }
 
 func executeTarget(dir string, patterns []string, timeout time.Duration) *targetExecution {
