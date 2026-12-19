@@ -8,7 +8,7 @@ import (
 
 type frameSpec struct{ fn, file string }
 
-// sample builds a sample whose locations are given leaf first; a location
+// prof builds a profile whose locations are given leaf first; a location
 // with several frames is an inline chain, innermost first.
 func prof(samples ...[][]frameSpec) *profile.Profile {
 	p := &profile.Profile{SampleType: []*profile.ValueType{{Type: "alloc_objects", Unit: "count"}, {Type: "alloc_space", Unit: "bytes"}}}
@@ -74,12 +74,16 @@ func TestClassesPartitionTheProfileAndSeparateRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]int64{ClassApplication: 200, ClassStdlib: 100, ClassThirdParty: 100, ClassRuntime: 100, ClassCompilerGenerated: 100, ClassUnresolved: 200}
+	got := map[string]int64{}
 	var sum int64
 	for _, g := range rep.ByClass {
-		if g.Bytes != want[g.Key] {
-			t.Errorf("class %s = %d bytes, want %d", g.Key, g.Bytes, want[g.Key])
-		}
+		got[g.Key] = g.Bytes
 		sum += g.Bytes
+	}
+	for class, bytes := range want {
+		if got[class] != bytes {
+			t.Errorf("class %s = %d bytes, want %d", class, got[class], bytes)
+		}
 	}
 	if sum != rep.Total.Bytes {
 		t.Errorf("classes sum to %d, total %d", sum, rep.Total.Bytes)
@@ -105,16 +109,14 @@ func TestWithoutResolverDependenciesAreUnresolvedNotGuessed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := map[string]int64{}
 	for _, g := range rep.ByClass {
-		switch g.Key {
-		case ClassUnresolved, ClassStdlib:
-			if g.Bytes != 100 {
-				t.Errorf("%s = %d, want 100", g.Key, g.Bytes)
-			}
-		case ClassThirdParty, ClassApplication:
-			if g.Bytes != 0 {
-				t.Errorf("%s = %d, want 0 without a resolver", g.Key, g.Bytes)
-			}
+		got[g.Key] = g.Bytes
+	}
+	want := map[string]int64{ClassUnresolved: 100, ClassStdlib: 100, ClassThirdParty: 0, ClassApplication: 0}
+	for class, bytes := range want {
+		if got[class] != bytes {
+			t.Errorf("%s = %d, want %d without a resolver", class, got[class], bytes)
 		}
 	}
 }
@@ -142,8 +144,14 @@ func TestInliningAndCallingContext(t *testing.T) {
 	if len(fill.InlinedInto) != 1 || fill.InlinedInto[0] != "net/http.(*conn).serve" {
 		t.Errorf("inlined into = %v", fill.InlinedInto)
 	}
-	if len(fill.Callers) != 2 {
-		t.Errorf("callers = %+v, want both the inlined-into and the physical caller", fill.Callers)
+	wantCallers := map[string]int64{"net/http.(*conn).serve": 100, "net/http.(*conn).readRequest": 100}
+	if len(fill.Callers) != len(wantCallers) {
+		t.Errorf("callers = %+v, want %v", fill.Callers, wantCallers)
+	}
+	for _, c := range fill.Callers {
+		if wantCallers[c.Function] != c.Bytes {
+			t.Errorf("caller %s = %d bytes, want %d", c.Function, c.Bytes, wantCallers[c.Function])
+		}
 	}
 }
 
