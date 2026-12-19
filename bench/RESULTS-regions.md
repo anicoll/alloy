@@ -65,7 +65,7 @@ The strategies the issue lists (per-slot storage reuse, ownership replacement on
 
 ## 5. Decision
 
-Region inference is worth keeping as an **analysis and diagnostic** (ownership roots, escaping children, retention hazards such as slot replacement), because it explains why storage reuse is or is not safe and found a real aliasing bug in the existing transformation. It is **not worth further investment as a pointer-free slab optimisation**: it matched per-site reuse and did not help either holdout.
+Region inference is worth keeping as an **analysis and diagnostic** (ownership roots, escaping children, retention hazards such as slot replacement), because it explains why storage reuse is or is not safe and found a real aliasing bug in the existing transformation. It is **not worth further investment as a pointer-free slab optimisation**: it was no better than per-site reuse (about 20% slower in the latest build) and did not help either holdout.
 
 Further work is justified only as two separate research issues, neither started here:
 
