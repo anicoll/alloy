@@ -163,6 +163,14 @@ type transformer struct {
 	// allocate, so their callers own (and Allocate) the result.
 	allocFuncs map[string]bool
 	planFunc   string
+	// chanVars names variables known to be channels (made with make(chan),
+	// declared or passed with a channel type).
+	chanVars map[string]bool
+	// funcBody is the function body block (released by emitScopeRelease);
+	// declStack tracks, per nested block, the tracked variables it declares
+	// so each is released where it goes out of scope.
+	funcBody  *ast.BlockStmt
+	declStack [][]string
 	// planByAlloc maps allocation line -> planned releases for this file.
 	planByAlloc map[int][]PlannedRelease
 	// planVars maps a variable to its pending planned releases in the
@@ -189,6 +197,7 @@ func (t *transformer) transform() {
 	t.countStaticSites()
 	t.indexPlan()
 	t.collectAllocFuncs()
+	t.collectChanVars()
 
 	// Add the import for the nativeshadow package.
 	t.addImport(t.opts.TrackerPkg)
@@ -281,6 +290,8 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.planVars = map[string][]PlannedRelease{}
 	t.planOwned = map[string]bool{}
 	t.planFunc = fn.Name.Name
+	t.funcBody = fn.Body
+	t.declStack = nil
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -455,6 +466,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	}
 
 	var newStmts []ast.Stmt
+	t.declStack = append(t.declStack, nil)
 
 	for _, stmt := range block.List {
 		planBefore, planAfter := t.planReleases(stmt)
@@ -508,6 +520,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					if ident, ok := lhs.(*ast.Ident); ok {
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
+						if s.Tok == token.DEFINE {
+							t.noteDecl(ident.Name)
+						}
 						t.bindPlan(s, ident.Name)
 
 						pos := t.positionString(s.Pos())
@@ -562,8 +577,50 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		newStmts = append(newStmts, planAfter...)
 	}
 
+	decls := t.declStack[len(t.declStack)-1]
+	t.declStack = t.declStack[:len(t.declStack)-1]
+	if block != t.funcBody {
+		newStmts = t.releaseBlockLocals(newStmts, decls, block.Rbrace)
+	}
 	block.List = newStmts
 	return block
+}
+
+// noteDecl records a tracked variable declared in the innermost block.
+func (t *transformer) noteDecl(name string) {
+	if len(t.declStack) > 0 {
+		t.declStack[len(t.declStack)-1] = append(t.declStack[len(t.declStack)-1], name)
+	}
+}
+
+// releaseBlockLocals releases, at the end of a nested block, the owned
+// allocations it declared (each loop iteration's instance is distinct), and
+// removes them from function scope so the function-level release does not
+// refer to a variable that is out of scope.
+func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, decls []string, end token.Pos) []ast.Stmt {
+	if len(decls) == 0 {
+		return stmts
+	}
+	var rel []ast.Stmt
+	for _, v := range decls {
+		if !t.alias[v] && !t.returned[v] && !t.planOwned[v] {
+			rel = append(rel, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
+				t.ident(v), t.stringLiteral(t.positionString(end)),
+			})})
+		}
+		delete(t.tracked, v)
+	}
+	if len(rel) == 0 {
+		return stmts
+	}
+	// Keep the releases reachable: before a trailing return/branch.
+	if n := len(stmts); n > 0 {
+		switch stmts[n-1].(type) {
+		case *ast.ReturnStmt, *ast.BranchStmt:
+			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
+		}
+	}
+	return append(stmts, rel...)
 }
 
 // rhsReadVars returns the names of tracked variables that are read in the
@@ -685,6 +742,14 @@ func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
 func (t *transformer) transformRangeStmt(stmt *ast.RangeStmt) ast.Stmt {
 	if stmt.Body != nil {
 		t.transformBlockStmt(stmt.Body)
+		// Every iteration of a range over a channel is a receive: acquire
+		// the channel's clock at the top of each iteration.
+		if id, ok := stmt.X.(*ast.Ident); ok && t.chanVars[id.Name] {
+			acq := &ast.ExprStmt{X: t.trackerCall("SyncAcquire", []ast.Expr{
+				t.ident(id.Name), t.stringLiteral(t.positionString(stmt.Pos())),
+			})}
+			stmt.Body.List = append([]ast.Stmt{acq}, stmt.Body.List...)
+		}
 	}
 	return stmt
 }
@@ -1324,6 +1389,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 				continue
 			}
 			t.tracked[name.Name] = true
+			t.noteDecl(name.Name)
 			t.bindPlan(vs, name.Name)
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
@@ -1523,4 +1589,47 @@ func (t *transformer) ruleStmts(name string) []ast.Stmt {
 		return nil
 	}
 	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("SetRule", []ast.Expr{t.ident(name), t.stringLiteral(ps[0].Rule)})}}
+}
+
+// collectChanVars finds variables that are channels: assigned from
+// make(chan ...) or declared / passed with a channel type. It is syntactic
+// and does not see channels that arrive through other expressions.
+func (t *transformer) collectChanVars() {
+	t.chanVars = map[string]bool{}
+	isChan := func(e ast.Expr) bool {
+		switch e := e.(type) {
+		case *ast.ChanType:
+			return true
+		case *ast.CallExpr:
+			if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "make" && isChanMake(e) {
+				return true
+			}
+		}
+		return false
+	}
+	ast.Inspect(t.file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if len(n.Lhs) == len(n.Rhs) {
+				for i, l := range n.Lhs {
+					if id, ok := l.(*ast.Ident); ok && isChan(n.Rhs[i]) {
+						t.chanVars[id.Name] = true
+					}
+				}
+			}
+		case *ast.ValueSpec:
+			for i, nm := range n.Names {
+				if (n.Type != nil && isChan(n.Type)) || (i < len(n.Values) && isChan(n.Values[i])) {
+					t.chanVars[nm.Name] = true
+				}
+			}
+		case *ast.Field:
+			if isChan(n.Type) {
+				for _, nm := range n.Names {
+					t.chanVars[nm.Name] = true
+				}
+			}
+		}
+		return true
+	})
 }
