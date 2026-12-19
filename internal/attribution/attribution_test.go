@@ -180,7 +180,9 @@ func TestInScopeSplitsAnalysedFromUnanalysedAndKeepsRuntimeApart(t *testing.T) {
 		[][]frameSpec{{{"runtime.allocm", "/r.go"}}},
 	)
 	rep, err := FromProfile(p, "t", Options{Resolver: testResolver(), GroupBy: []string{ByPackage},
-		InScope: func(pkg string) bool { return pkg == "example.com/app/parser" || pkg == "github.com/google/pprof/profile" }})
+		InScope: func(pkg string) bool {
+			return pkg == "example.com/app/parser" || pkg == "github.com/google/pprof/profile"
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
