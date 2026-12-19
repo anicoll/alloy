@@ -628,10 +628,10 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 	case *ssa.Call:
 		sig := in.Call.Signature()
 		resultName := ""
-		if sig != nil && sig.Results().Len() == 1 {
+		if sig != nil && sig.Results().Len() >= 1 {
+			// For tuple results this names the tuple value; Extract
+			// instructions below bind the single object component.
 			resultName = ft.nm.nameOf(in)
-		} else if sig != nil && sig.Results().Len() > 1 {
-			t.addUnsupported(fmt.Sprintf("%s: multiple call results", ft.fn.Name()))
 		}
 		ft.emitAll(ft.translateCommonCall(&in.Call, resultName, pos))
 	case *ssa.Go:
@@ -654,6 +654,20 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 		}
 		if results.Len() == 1 && len(in.Results) == 1 {
 			ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[0]), Pos: pos})
+			return
+		}
+		// Tuple return: the model binds a single returned object to
+		// the caller's result target, so only a tuple with exactly
+		// one object-typed component is modelled.
+		objIdx, objCount := -1, 0
+		for i, r := range in.Results {
+			if isObjectType(r.Type()) {
+				objCount++
+				objIdx = i
+			}
+		}
+		if objCount == 1 {
+			ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[objIdx]), Pos: pos})
 			return
 		}
 		t.addUnsupported(fmt.Sprintf("%s: multiple return values", ft.fn.Name()))
@@ -682,6 +696,24 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 			ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ft.valueRef(in.X), Pos: pos})
 			ft.objects[name] = true
 		}
+	case *ssa.Extract:
+		if isObjectType(in.Type()) {
+			bound := false
+			if call, ok := in.Tuple.(*ssa.Call); ok {
+				if callee := call.Call.StaticCallee(); callee != nil && t.funcSet[callee] {
+					if idx, ok2 := singleObjectResult(in.Tuple.Type()); ok2 && idx == in.Index {
+						name := ft.nm.nameOf(in)
+						ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ft.valueRef(in.Tuple), Pos: pos})
+						ft.objects[name] = true
+						bound = true
+					}
+				}
+			}
+			if !bound {
+				t.addUnsupported(fmt.Sprintf("%s: tuple extract of object from unmodelled or multi-object call", ft.fn.Name()))
+			}
+		}
+		// Scalar extracts have no ownership effect.
 	case *ssa.Jump, *ssa.BinOp, *ssa.IndexAddr, *ssa.FieldAddr, *ssa.DebugRef, *ssa.If:
 		// Pure control/scalar/address computation: no ownership effect.
 		// Branching blocks were already rejected by linearBlocks.
@@ -1019,6 +1051,26 @@ func isSyntheticAllocComment(c string) bool {
 		return true
 	}
 	return strings.HasPrefix(c, "$")
+}
+
+// singleObjectResult reports the index of the sole object-typed
+// component of a tuple type, if exactly one exists.
+func singleObjectResult(t types.Type) (int, bool) {
+	tup, ok := t.Underlying().(*types.Tuple)
+	if !ok {
+		return -1, false
+	}
+	idx, count := -1, 0
+	for i := 0; i < tup.Len(); i++ {
+		if isObjectType(tup.At(i).Type()) {
+			count++
+			idx = i
+		}
+	}
+	if count == 1 {
+		return idx, true
+	}
+	return -1, false
 }
 
 // Type predicates.
