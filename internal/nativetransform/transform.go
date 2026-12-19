@@ -64,6 +64,17 @@ type TransformResult struct {
 	// Unsupported lists constructs the instrumentation does not observe,
 	// so reports can name verification gaps instead of implying coverage.
 	Unsupported []string
+	// Stats is the approximate, syntactic instrumentation coverage.
+	Stats Stats
+}
+
+// Stats counts static sites and how many the instrumentation covered.
+// The counts are syntactic (no type information), so they are approximate.
+type Stats struct {
+	AllocSites         int `json:"alloc_sites"`
+	AllocInstrumented  int `json:"alloc_instrumented"`
+	AccessSites        int `json:"access_sites"`
+	AccessInstrumented int `json:"access_instrumented"`
 }
 
 // Transform parses and transforms Go source code into instrumented code.
@@ -95,6 +106,7 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 		Code:        buf.Bytes(),
 		Imports:     t.importList(),
 		Unsupported: t.unsupported,
+		Stats:       t.stats,
 	}
 }
 
@@ -112,6 +124,7 @@ type transformer struct {
 	// accesses but never released at scope exit.
 	alias       map[string]bool
 	spawnN      int
+	stats       Stats
 	unsupported []string
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
@@ -123,6 +136,8 @@ func (t *transformer) transform() {
 	// Initialize the tracking maps.
 	t.tracked = map[string]bool{}
 	t.globalTracked = map[string]bool{}
+
+	t.countStaticSites()
 
 	// Add the import for the nativeshadow package.
 	t.addImport(t.opts.TrackerPkg)
@@ -238,6 +253,7 @@ func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
 	t.addImport("fmt")
 
 	// Add event logging first: for _, ev := range __alloy_shadow.Events() { fmt.Printf("ALLOY EVENT: %d %d %s %d %s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos) }
+	block.List = append(block.List, &ast.ExprStmt{X: t.trackerCall("Finish", nil)})
 	t.addEventLogging(block)
 
 	// Then add violation reporting.
@@ -908,6 +924,12 @@ func (t *transformer) sortedTracked() []string {
 
 // trackerCall creates a call expression to the tracker method.
 func (t *transformer) trackerCall(method string, args []ast.Expr) ast.Expr {
+	switch method {
+	case "Allocate":
+		t.stats.AllocInstrumented++
+	case "LoadValue", "StoreValue":
+		t.stats.AccessInstrumented++
+	}
 	tracker := &ast.SelectorExpr{
 		X:   t.ident(t.opts.TrackerVar),
 		Sel: t.ident(method),
@@ -1145,4 +1167,34 @@ func isChanMake(call *ast.CallExpr) bool {
 
 func (t *transformer) noteUnsupported(n ast.Node, what string) {
 	t.unsupported = append(t.unsupported, t.positionString(n.Pos())+": "+what)
+}
+
+// countStaticSites counts allocation and access sites in the untransformed
+// file: make/new calls and outermost composite literals, and index, slice
+// and dereference expressions. Channel makes are excluded (see isChanMake).
+func (t *transformer) countStaticSites() {
+	inLit := 0
+	var walk func(n ast.Node) bool
+	walk = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if id, ok := n.Fun.(*ast.Ident); ok && ((id.Name == "make" && !isChanMake(n)) || id.Name == "new") {
+				t.stats.AllocSites++
+			}
+		case *ast.CompositeLit:
+			if inLit == 0 {
+				t.stats.AllocSites++
+			}
+			inLit++
+			for _, e := range n.Elts {
+				ast.Inspect(e, walk)
+			}
+			inLit--
+			return false
+		case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr:
+			t.stats.AccessSites++
+		}
+		return true
+	}
+	ast.Inspect(t.file, walk)
 }
