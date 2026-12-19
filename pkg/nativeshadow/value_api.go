@@ -52,6 +52,7 @@ func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
 		Seq: seq, Goroutine: 0, Kind: "alloc", ObjectID: id.ID, Generation: id.Gen,
 		State: StateLive.String(), Pos: pos, Detail: site,
 	})
+	tr.attachRegion(tr.objs[id.ID], site, pos)
 
 	return tr.objs[id.ID]
 }
@@ -156,6 +157,7 @@ func (tr *Tracker) release(id int, pos string) {
 		a.ReleasePos = pos
 		tr.siteRel[a.SiteID]++
 		tr.relCount[a.SiteID]++
+		tr.noteMemberRelease(a, pos)
 	}
 	seq := len(tr.events) + 1
 	tr.events = append(tr.events, Event{

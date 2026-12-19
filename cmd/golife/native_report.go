@@ -26,8 +26,10 @@ type nativeJSON struct {
 	PlanAmbiguous       int               `json:"plan_ambiguous"`
 	// PlanSites is the per-plan verdict in -plan=reclaim mode.
 	PlanSites []planSiteStatus `json:"plan_sites,omitempty"`
-	Complete  bool             `json:"complete"`
-	Overhead  *overheadReport  `json:"overhead,omitempty"`
+	// Regions summarises region events in -plan=regions mode.
+	Regions  *regionEvents   `json:"regions,omitempty"`
+	Complete bool            `json:"complete"`
+	Overhead *overheadReport `json:"overhead,omitempty"`
 }
 
 // overheadReport compares the original and instrumented program wall time.
@@ -159,4 +161,35 @@ func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations [
 		}
 	}
 	return sites
+}
+
+// regionEvents counts the logical region events of a run. Generations of a
+// region are its resets plus one.
+type regionEvents struct {
+	Created     int `json:"created"`
+	Allocations int `json:"allocations"`
+	Releases    int `json:"releases"`
+	Resets      int `json:"resets"`
+	Generations int `json:"generations"`
+}
+
+func summariseRegions(events []NativeEvent) *regionEvents {
+	r := &regionEvents{}
+	for _, e := range events {
+		switch e.Kind {
+		case "region_create":
+			r.Created++
+		case "region_allocate":
+			r.Allocations++
+		case "region_release":
+			r.Releases++
+		case "region_reset":
+			r.Resets++
+		}
+	}
+	if r.Created == 0 {
+		return nil
+	}
+	r.Generations = r.Created + r.Resets
+	return r
 }

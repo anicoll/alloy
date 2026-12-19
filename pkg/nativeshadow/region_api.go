@@ -33,16 +33,19 @@ type regionAlias struct {
 }
 
 type regionState struct {
-	next  int
-	byID  map[int]*Region
-	live  map[string]int
-	limit int
-	genOf map[string]int
+	siteRegion map[string]string  // allocation site -> region plan
+	auto       map[string]*Region // plan -> current automatic region
+	ended      map[int]bool       // region id -> every member of the generation is released
+	next       int
+	byID       map[int]*Region
+	live       map[string]int
+	limit      int
+	genOf      map[string]int
 }
 
 func (tr *Tracker) rs() *regionState {
 	if tr.regions == nil {
-		tr.regions = &regionState{next: 1, byID: map[int]*Region{}, live: map[string]int{}, genOf: map[string]int{}, limit: DefaultRegionLimit}
+		tr.regions = &regionState{next: 1, byID: map[int]*Region{}, live: map[string]int{}, genOf: map[string]int{}, limit: DefaultRegionLimit, siteRegion: map[string]string{}, auto: map[string]*Region{}, ended: map[int]bool{}}
 	}
 	return tr.regions
 }
@@ -71,6 +74,10 @@ func regionState0(r *Region) string {
 func (tr *Tracker) RegionCreate(plan, pos string) *Region {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
+	return tr.regionCreateLocked(plan, pos)
+}
+
+func (tr *Tracker) regionCreateLocked(plan, pos string) *Region {
 	tr.steps++
 	st := tr.rs()
 	r := &Region{ID: st.next, Plan: plan, Pos: pos, members: map[int]bool{}, borrowed: map[int]bool{}}
@@ -244,7 +251,7 @@ func (tr *Tracker) regionViolation(a *Allocation, id int, pos string) bool {
 	if r == nil {
 		return false
 	}
-	msg := fmt.Sprintf("access at %s to %s after region#%d (plan %s) ended generation %d (released at %s); access through a surviving child reference", pos, a.NameRef(), r.ID, r.Plan, a.RegionGen, a.ReleasePos)
+	msg := fmt.Sprintf("access at %s to %s (allocated at %s) after region#%d (plan %s) ended generation %d (released at %s); access through a surviving child reference", pos, a.NameRef(), a.AllocPos, r.ID, r.Plan, a.RegionGen, a.ReleasePos)
 	if !r.Released {
 		msg += fmt.Sprintf("; the region is now in generation %d and its storage backs different objects", r.Gen)
 	}
@@ -262,8 +269,67 @@ func (tr *Tracker) finishRegions() {
 	}
 	sort.Ints(ids)
 	for _, id := range ids {
-		if r := tr.regions.byID[id]; !r.Released {
+		if r := tr.regions.byID[id]; !r.Released && !tr.regions.ended[id] {
 			tr.recordViolation("region_outstanding", fmt.Sprintf("region#%d (plan %s, created at %s) was never released", r.ID, r.Plan, r.Pos), fmt.Sprintf("region#%d", r.ID), r.Pos, "no release point was reached before normal termination")
 		}
 	}
+}
+
+// MapRegion declares that allocations at site belong to the region plan. The
+// instrumented program calls it before the allocation: the tracker then
+// manages one region per plan, derived from the plan's own events. The first
+// allocation creates the region; each later allocation after every member of
+// the current generation was released (the plan's iteration boundary) starts
+// the next generation.
+func (tr *Tracker) MapRegion(site, plan string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.rs().siteRegion[site] = plan
+}
+
+// attachRegion joins a freshly registered allocation to its plan's region.
+func (tr *Tracker) attachRegion(a *Allocation, site, pos string) {
+	if tr.regions == nil {
+		return
+	}
+	plan, ok := tr.regions.siteRegion[site]
+	if !ok {
+		return
+	}
+	st := tr.regions
+	r := st.auto[plan]
+	switch {
+	case r == nil:
+		r = tr.regionCreateLocked(plan, pos)
+		st.auto[plan] = r
+	case st.ended[r.ID]:
+		delete(st.ended, r.ID)
+		r.Gen++
+		r.members = map[int]bool{}
+		r.borrowed = map[int]bool{}
+		r.aliases = nil
+		tr.regionEvent("region_reset", r, 0, pos, "next generation")
+	}
+	a.RegionID, a.RegionGen = r.ID, r.Gen
+	r.members[a.ID] = true
+	tr.regionEvent("region_allocate", r, a.ID, pos, a.SiteID)
+}
+
+// noteMemberRelease ends the region generation once all its members are
+// released.
+func (tr *Tracker) noteMemberRelease(a *Allocation, pos string) {
+	if tr.regions == nil || a.RegionID == 0 {
+		return
+	}
+	r := tr.regions.byID[a.RegionID]
+	if r == nil || r.Released || a.RegionGen != r.Gen || tr.regions.ended[r.ID] {
+		return
+	}
+	for id := range r.members {
+		if m := tr.objs[id]; m != nil && m.State == StateLive {
+			return
+		}
+	}
+	tr.regions.ended[r.ID] = true
+	tr.regionEvent("region_release", r, 0, pos, "generation ended")
 }

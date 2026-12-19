@@ -12,6 +12,7 @@ import (
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/region"
 )
 
 // nativePlan selects where native instrumentation places logical releases.
@@ -24,7 +25,7 @@ func (p nativePlan) valid() bool {
 	switch p.mode {
 	case "analyser", "scope":
 		return p.mutate == "" || p.mutate == "before"
-	case "reclaim":
+	case "reclaim", "regions":
 		return p.mutate == "" || p.mutate == "early" || p.mutate == "force"
 	}
 	return false
@@ -154,6 +155,58 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 		sites = append(sites, st)
 	}
 	return rel, sites
+}
+
+// buildRegionReleasePlan verifies region plans natively: every member of an
+// eligible iteration cohort is allocated and released at the iteration
+// boundary under one region identity, so the trace carries region events and
+// generations. Seeded mutations: "early" releases members before their last
+// use; "force" also plans loop buffers the analysis declined, grouping them
+// by loop, to show that an incorrect region plan is caught.
+func buildRegionReleasePlan(prog *load.Program, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
+	regions := region.Analyse(prog, toolVersion)
+	cohortOf := map[string]string{}
+	for _, p := range regions.Regions {
+		if p.Kind != region.KindCohort || p.Properties.Eligibility != region.Eligible {
+			continue
+		}
+		for _, m := range p.Members {
+			cohortOf[m.Position] = p.ID
+		}
+	}
+	rel, sites := buildReclaimReleasePlan(prog, mutate)
+	set := reclaim.Build(prog, toolVersion)
+	loopOf := map[string]string{}
+	posOf := map[string]string{}
+	for _, p := range set.Plans {
+		posOf[p.AllocationID] = p.Allocation.Position
+		if p.Lifetime.Loop != nil {
+			loopOf[p.AllocationID] = p.Allocation.Function + "#loop@" + p.Lifetime.Loop.Header
+		}
+	}
+	var outRel []nativetransform.PlannedRelease
+	keep := map[string]bool{}
+	for _, r := range rel {
+		pos := posOf[r.Site]
+		id := cohortOf[pos]
+		if id == "" && mutate == "force" {
+			id = loopOf[r.Site]
+		}
+		if id == "" {
+			continue
+		}
+		r.Region = id
+		r.Rule = "region_reuse [" + id + "]"
+		outRel = append(outRel, r)
+		keep[r.Site] = true
+	}
+	var outSites []planSiteStatus
+	for _, s := range sites {
+		if keep[s.AllocationID] {
+			outSites = append(outSites, s)
+		}
+	}
+	return outRel, outSites
 }
 
 // splitPosFull parses "/abs/file.go:line:col" into (path, line).

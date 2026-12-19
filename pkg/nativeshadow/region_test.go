@@ -160,3 +160,47 @@ func TestRegionEventsCarryIdentityAndGeneration(t *testing.T) {
 		}
 	}
 }
+
+func TestMappedSitesGetAutomaticRegionGenerations(t *testing.T) {
+	tr := NewTracker()
+	tr.MapRegion("s1", "plan")
+	tr.MapRegion("s2", "plan")
+	for gen := 0; gen < 3; gen++ {
+		a := make([]byte, 8)
+		b := make([]byte, 8)
+		tr.Allocate("s1", "p:1", a)
+		tr.Allocate("s2", "p:2", b)
+		tr.LoadValue(a, "p:3")
+		tr.LoadValue(b, "p:4")
+		tr.ReleaseValue(a, "p:5")
+		tr.ReleaseValue(b, "p:5")
+	}
+	if v := tr.Violations(); len(v) != 0 {
+		t.Fatalf("%+v", v)
+	}
+	tr.Finish()
+	if v := tr.Violations(); len(v) != 0 {
+		t.Fatalf("a region whose generation ended must not be outstanding: %+v", v)
+	}
+	resets := 0
+	for _, e := range tr.Events() {
+		if e.Kind == "region_reset" {
+			resets++
+		}
+	}
+	if resets != 2 {
+		t.Fatalf("three generations expected, resets=%d", resets)
+	}
+	// A stale reference to the previous generation is caught.
+	tr2 := NewTracker()
+	tr2.MapRegion("s1", "plan")
+	x := make([]byte, 8)
+	tr2.Allocate("s1", "p:1", x)
+	tr2.ReleaseValue(x, "p:2")
+	y := make([]byte, 8)
+	tr2.Allocate("s1", "p:3", y)
+	tr2.LoadValue(x, "p:4")
+	if !codes(tr2)["region_access_after_release"] {
+		t.Fatalf("%+v", tr2.Violations())
+	}
+}

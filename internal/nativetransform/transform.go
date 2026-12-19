@@ -69,6 +69,11 @@ type PlannedRelease struct {
 	// AtBlockEnd places the release at the closing brace of the block that
 	// ends on ReleaseLine, rather than after the statement spanning it.
 	AtBlockEnd bool
+	// Region names the region plan the allocation belongs to. The
+	// instrumented program declares the membership to the tracker, which
+	// then emits region events (create, allocate, release, reset) derived
+	// from the plan's own allocations and releases.
+	Region string
 }
 
 // DefaultOptions returns default transformation options.
@@ -535,6 +540,12 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 							t.stringLiteral(pos),
 							ident,
 						})
+						for _, rp := range t.planVars[ident.Name] {
+							if rp.Region != "" {
+								newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{t.stringLiteral(pos), t.stringLiteral(rp.Region)})})
+								break
+							}
+						}
 						newStmts = append(newStmts, &ast.ExprStmt{X: call})
 						newStmts = append(newStmts, t.ruleStmts(ident.Name)...)
 					}
