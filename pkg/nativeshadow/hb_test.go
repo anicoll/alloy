@@ -54,3 +54,23 @@ func TestReleaseUnorderedWithoutSync(t *testing.T) {
 		t.Fatalf("expected unsynchronized_release, got %+v", tr.Violations())
 	}
 }
+
+func TestFinishReportsOutstandingRelease(t *testing.T) {
+	tr := NewTracker()
+	kept := make([]byte, 32)
+	freed := make([]byte, 32)
+	tr.Allocate("s1", "a.go:1", kept)
+	tr.Allocate("s2", "a.go:2", freed)
+	tr.ReleaseValue(freed, "a.go:3")
+	tr.Finish()
+	tr.Finish() // idempotent
+	n := 0
+	for _, v := range tr.Violations() {
+		if v.Code == "outstanding_release" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want exactly 1 outstanding_release, got %d: %+v", n, tr.Violations())
+	}
+}

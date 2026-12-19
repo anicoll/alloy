@@ -27,6 +27,8 @@ type NativeReport struct {
 	Events     []NativeEvent     `json:"events"`
 	Violations []NativeViolation `json:"violations"`
 	Steps      int               `json:"steps"`
+	// Static is the approximate, syntactic instrumentation coverage.
+	Static nativetransform.Stats `json:"static_coverage"`
 }
 
 type NativeEvent struct {
@@ -146,16 +148,42 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		nativeCounts[ev.Kind]++
 	}
 
-	fmt.Fprintf(stdout, "Model events:\n")
-	fmt.Fprintf(stdout, "  allocations:  %d\n", modelCounts["alloc"])
-	fmt.Fprintf(stdout, "  accesses:    %d\n", modelCounts["access"]+modelCounts["access_after_release"])
-	fmt.Fprintf(stdout, "  releases:    %d\n", modelCounts["release"]+modelCounts["duplicate_release"])
-
-	fmt.Fprintf(stdout, "\nNative events:\n")
-	fmt.Fprintf(stdout, "  allocations:  %d\n", nativeCounts["alloc"])
-	fmt.Fprintf(stdout, "  accesses:    %d\n", nativeCounts["access"]+nativeCounts["access_after_release"])
-	fmt.Fprintf(stdout, "  releases:    %d\n", nativeCounts["release"]+nativeCounts["duplicate_release"])
-
+	count := func(codes ...string) int {
+		n := 0
+		for _, v := range nativeRep.Violations {
+			for _, c := range codes {
+				if v.Code == c {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	pct := func(a, b int) string {
+		if b == 0 {
+			return "n/a"
+		}
+		if a > b {
+			a = b
+		}
+		return fmt.Sprintf("%.1f%%", 100*float64(a)/float64(b))
+	}
+	st := nativeRep.Static
+	fmt.Fprintf(stdout, "Allocation sites (static)           %6d\n", st.AllocSites)
+	fmt.Fprintf(stdout, "Dynamic allocations observed        %6d\n", nativeCounts["alloc"])
+	fmt.Fprintf(stdout, "Logical releases                    %6d\n", nativeCounts["release"]+nativeCounts["duplicate_release"])
+	fmt.Fprintf(stdout, "Observed accesses                   %6d\n", nativeCounts["access"]+nativeCounts["access_after_release"])
+	fmt.Fprintf(stdout, "\nAccess after release                %6d\n", count("use_after_free"))
+	fmt.Fprintf(stdout, "Duplicate release                   %6d\n", count("double_release"))
+	fmt.Fprintf(stdout, "Unordered release                   %6d\n", count("unsynchronized_release"))
+	fmt.Fprintf(stdout, "Outstanding release at exit         %6d\n", count("outstanding_release"))
+	fmt.Fprintf(stdout, "Model discrepancies                 %6d\n", len(out.Diff.Discrepancies))
+	fmt.Fprintf(stdout, "\nInstrumented allocation coverage    %6s (approximate, syntactic)\n", pct(st.AllocInstrumented, st.AllocSites))
+	fmt.Fprintf(stdout, "Instrumented access coverage        %6s (approximate, syntactic)\n", pct(st.AccessInstrumented, st.AccessSites))
+	fmt.Fprintf(stdout, "Unsupported constructs              %6d\n", len(nativeGaps))
+	if st.AllocInstrumented < st.AllocSites {
+		fmt.Fprintf(stdout, "Unverified allocation sites         %6d\n", st.AllocSites-st.AllocInstrumented)
+	}
 	fmt.Fprintf(stdout, "\nViolation classes:\n  model:  %v\n  native: %v\n", out.Diff.ModelViolations, out.Diff.NativeViolations)
 	fmt.Fprintf(stdout, "Matched allocation sites: %d (model-only %d, native-only %d)\n",
 		len(out.Diff.MatchedPositions), len(out.Diff.ModelOnlyEvents), len(out.Diff.NativeOnlyEvents))
@@ -228,6 +256,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	var unsupported []string
+	var static nativetransform.Stats
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
 		result := nativetransform.Transform([]byte(src), transformOpts)
@@ -241,6 +270,10 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
 		unsupported = append(unsupported, result.Unsupported...)
+		static.AllocSites += result.Stats.AllocSites
+		static.AllocInstrumented += result.Stats.AllocInstrumented
+		static.AccessSites += result.Stats.AccessSites
+		static.AccessInstrumented += result.Stats.AccessInstrumented
 	}
 
 	if len(instrumentedFiles) == 0 {
@@ -400,6 +433,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		Events:     events,
 		Violations: violations,
 		Steps:      len(events),
+		Static:     static,
 	}, unsupported
 }
 

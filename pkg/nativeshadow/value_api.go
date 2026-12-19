@@ -9,6 +9,7 @@ package nativeshadow
 import (
 	"fmt"
 	"reflect"
+	"sort"
 )
 
 // Allocate registers a value's storage and returns its allocation.
@@ -145,4 +146,25 @@ func (tr *Tracker) SubSlice(value any, lo, hi int, pos string) any {
 	// Return the subslice (identity follows storage automatically).
 	// The actual subslicing is done by the caller; we just record the access.
 	return value
+}
+
+// Finish records outstanding release obligations: allocations still live
+// when the program terminates normally were never logically released.
+// It is idempotent and safe to call once at the end of main.
+func (tr *Tracker) Finish() {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	ids := make([]int, 0, len(tr.objs))
+	for id := range tr.objs {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		a := tr.objs[id]
+		if a != nil && a.State == StateLive {
+			tr.recordViolation("outstanding_release",
+				fmt.Sprintf("allocation %s from %s was never released", a.NameRef(), a.AllocPos),
+				a.NameRef(), a.AllocPos, "no release point was reached before normal termination")
+		}
+	}
 }

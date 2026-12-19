@@ -179,3 +179,25 @@ func main() {
 		t.Fatalf("want 2 unsupported constructs, got %v", res.Unsupported)
 	}
 }
+
+func TestTransformStaticCoverage(t *testing.T) {
+	src := []byte(`package main
+
+func main() {
+	b := make([]byte, 8)
+	b[0] = 1
+	_ = b[1]
+	_ = make(map[string]int)
+}
+`)
+	res := Transform(src, DefaultOptions())
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	if res.Stats.AllocSites != 2 || res.Stats.AllocInstrumented < 1 {
+		t.Fatalf("unexpected alloc stats: %+v", res.Stats)
+	}
+	if res.Stats.AccessSites != 2 || res.Stats.AccessInstrumented < 1 {
+		t.Fatalf("unexpected access stats: %+v", res.Stats)
+	}
+}
