@@ -115,6 +115,13 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 
 	// Transform each statement in the block and collect instrumentation.
 	var newStmts []ast.Stmt
+	
+	// Add tracker declaration at the start of the block.
+	// var __alloy_shadow = nativeshadow.NewTracker()
+	trackerDecl := t.makeTrackerDecl()
+	if trackerDecl != nil {
+		newStmts = append(newStmts, trackerDecl)
+	}
 	for _, stmt := range block.List {
 		// Check if this statement contains access operations that need tracking.
 		// If so, insert access tracking calls before the statement.
@@ -194,6 +201,41 @@ func (t *transformer) stringLiteral(s string) ast.Expr {
 		Kind:  token.STRING,
 		Value: strconv.Quote(s),
 	}
+}
+
+// makeTrackerDecl creates a variable declaration for the tracker.
+func (t *transformer) makeTrackerDecl() ast.Stmt {
+	// var __alloy_shadow = nativeshadow.NewTracker()
+	trackerVar := &ast.Ident{
+		Name: t.opts.TrackerVar,
+	}
+	
+	trackerPkg := &ast.Ident{
+		Name: "nativeshadow",
+	}
+	
+	newTracker := &ast.CallExpr{
+		Fun: &ast.SelectorExpr{
+			X:   trackerPkg,
+			Sel: &ast.Ident{
+				Name: "NewTracker",
+			},
+		},
+	}
+	
+	decl := &ast.DeclStmt{
+		Decl: &ast.GenDecl{
+			Tok: token.VAR,
+			Specs: []ast.Spec{
+				&ast.ValueSpec{
+					Names: []*ast.Ident{trackerVar},
+					Values: []ast.Expr{newTracker},
+				},
+			},
+		},
+	}
+	
+	return decl
 }
 
 // transformStmt transforms a statement.
