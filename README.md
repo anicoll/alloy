@@ -33,6 +33,7 @@ go run ./cmd/golife analyse -format=json ./cmd/demo
 go run ./cmd/golife coverage ./cmd/demo           # static ownership coverage
 go run ./cmd/golife coverage -profile=mem.prof ./cmd/demo # allocation-weighted coverage
 go run ./cmd/golife coverage -escape=auto ./cmd/demo      # fuse compiler escape diagnostics
+go run ./cmd/golife attribute -profile=mem.prof ./cmd/demo # where allocation cost lives: module/package/function, app vs stdlib vs dependencies vs runtime
 go run ./cmd/golife run -shadow ./cmd/demo        # logical shadow reclamation simulation
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
@@ -52,6 +53,7 @@ build tags and module versions so results are reproducible.
 | `internal/lifetime` | obligations and release candidates |
 | `internal/check` | independent proof checks for the subset |
 | `internal/coverage` | static and allocation-profile-weighted coverage |
+| `internal/attribution` | allocation profile grouped by class, module, package, function and location (issue #45) |
 | `internal/model` | independent bounded ownership model checker |
 | `internal/model/frontend` | SSA-to-model translation used by shadow mode |
 | `testdata` | small paired programs and expected facts |
