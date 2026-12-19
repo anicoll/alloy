@@ -297,6 +297,7 @@ type assessment struct {
 	carried      []string
 	outside      bool
 	spans        bool
+	replaced     []string
 	loopHeader   *ssa.BasicBlock
 	loopBlocks   map[*ssa.BasicBlock]bool
 	safetyNeeds  string
@@ -523,6 +524,12 @@ func (fa *funcAnalysis) assess(r *reg) (Plan, *assessment) {
 	for _, c := range cyclesOf(fa, r) {
 		p.Cycles = append(p.Cycles, c)
 	}
+	for k, ei := range fa.edges {
+		if ei.replaced && memberSet[k[0]] && memberSet[k[1]] {
+			a.replaced = append(a.replaced, fa.nodeID(k[1])+" overwrites a slot of "+fa.nodeID(k[0])+" on every iteration")
+		}
+	}
+	a.replaced = dedup(a.replaced)
 	// Loop confinement.
 	fa.confine(r, rootSet, memberSet, a, &p)
 	// Concurrency kinds.

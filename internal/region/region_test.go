@@ -290,3 +290,31 @@ func TestDeterministicOutput(t *testing.T) {
 		t.Fatal("region reports must be deterministic")
 	}
 }
+
+func TestSlotReplacementIsARetentionHazard(t *testing.T) {
+	_, by := analyse(t, "region_cache")
+	p := only(t, by, "overwrite")
+	pr := p.Properties
+	if pr.OwnershipClosure != region.Proven || pr.LifetimeSafety != region.Proven {
+		t.Fatalf("a cache-wide region is memory safe: %+v", pr)
+	}
+	if pr.BoundedRetention != region.Unknown || pr.ReclamationProgress != region.Unknown || pr.Eligibility != region.Declined {
+		t.Fatalf("but it would retain every historical value: %+v", pr)
+	}
+	found := false
+	for _, d := range p.Declines {
+		if d.Code == "slot_replacement" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the decline must name slot replacement: %+v", p.Declines)
+	}
+	for _, q := range by["accumulate"] {
+		for _, d := range q.Declines {
+			if d.Code == "slot_replacement" {
+				t.Fatalf("append-only accumulation is not slot replacement: %+v", q.Declines)
+			}
+		}
+	}
+}

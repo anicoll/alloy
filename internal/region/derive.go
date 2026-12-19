@@ -74,6 +74,12 @@ func (fa *funcAnalysis) derive(p *Plan, a *assessment, concurrent, unknownCall b
 		pr.BoundedRetention, pr.ReclamationProgress = Conditional, Conditional
 	}
 
+	// Slot replacement: a region that outlives its loop while the loop
+	// overwrites its entries would retain every historical value.
+	if len(a.replaced) > 0 {
+		pr.BoundedRetention, pr.ReclamationProgress = Unknown, Unknown
+	}
+
 	// Obligations.
 	ob := func(code, status, detail string) {
 		p.Obligations = append(p.Obligations, Obligation{Code: code, Status: status, Detail: detail})
@@ -142,6 +148,9 @@ func (fa *funcAnalysis) derive(p *Plan, a *assessment, concurrent, unknownCall b
 		default:
 			decline(p, CatExternalAlias, e.kind, e.detail, e.pos)
 		}
+	}
+	for _, r := range a.replaced {
+		decline(p, CatUnboundedRetain, "slot_replacement", r+": a region-wide release would retain every historical value; per-slot reuse or ownership replacement needs different machinery", "")
 	}
 	for _, c := range a.carried {
 		decline(p, CatLoopCarried, "loop_carried", c, "")

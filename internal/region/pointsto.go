@@ -10,6 +10,7 @@ import (
 
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/summary"
 )
 
@@ -85,6 +86,10 @@ type node struct {
 // edge provenance for cycle classification.
 type edgeInfo struct {
 	dynamic bool
+	// replaced: a loop stores fresh in-loop allocations into a holder that
+	// outlives the loop by overwriting a slot or map entry, so earlier
+	// values become garbage while a region would keep them.
+	replaced bool
 }
 
 type funcAnalysis struct {
@@ -419,6 +424,9 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 			}
 			if fa.dynamicBlock(ins.Block()) {
 				ei.dynamic = true
+			}
+			if fa.replacing(ins, h, v) {
+				ei.replaced = true
 			}
 		}
 	}
@@ -940,4 +948,19 @@ func sortedNodes(s nset) []*node {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 	return out
+}
+
+// replacing reports a loop store (not an append) of an in-loop allocation
+// into a holder allocated outside that loop.
+func (fa *funcAnalysis) replacing(ins ssa.Instruction, h, v *node) bool {
+	switch ins.(type) {
+	case *ssa.MapUpdate, *ssa.Store:
+	default:
+		return false
+	}
+	_, blocks, _ := iterlife.InnermostLoop(ins.Block())
+	if blocks == nil || h.block == nil || v.block == nil {
+		return false
+	}
+	return blocks[v.block] && !blocks[h.block]
 }
