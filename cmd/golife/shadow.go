@@ -300,6 +300,10 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Gaps:       []string{"native shadow: violations found"},
 		}}
 		renderShadow(stdout, report)
+		fmt.Fprintln(stdout, "\nExecution trace (observed order; G = goroutine index):")
+		for _, e := range events {
+			fmt.Fprintf(stdout, "  %d. G%d %s #%d %s\n", e.Seq, e.Goroutine, e.Kind, e.ObjectID, e.Pos)
+		}
 		return 1
 	}
 

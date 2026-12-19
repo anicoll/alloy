@@ -144,3 +144,19 @@ func TestNativeJSONReport(t *testing.T) {
 		t.Fatalf("expected one use_after_free: %+v", bad)
 	}
 }
+
+// TestNativeDiagnosticHasExecutionTrace: a violation is reported with the
+// observed event ordering.
+func TestNativeDiagnosticHasExecutionTrace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	dir := filepath.Join("..", "..", "testdata", "native_plan", "final_subslice_read")
+	out := runNative(t, bin, dir, nil, "-plan-mutate=before")
+	for _, want := range []string{"Execution trace", "release #1 main.go:10", "access_after_release #1 main.go:10"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}

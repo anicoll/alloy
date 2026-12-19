@@ -675,7 +675,12 @@ func emitFixture(root string, prog *load.Program, out verifyOutput) (string, err
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
 		return "", err
 	}
-	exp, err := json.MarshalIndent(out.Diff, "", "  ")
+	// Event ordering and violations make the diagnostic replayable.
+	exp, err := json.MarshalIndent(struct {
+		Differential     *DifferentialResult `json:"differential"`
+		NativeEvents     []NativeEvent       `json:"native_events"`
+		NativeViolations []NativeViolation   `json:"native_violations"`
+	}{out.Diff, out.Native.Events, out.Native.Violations}, "", "  ")
 	if err != nil {
 		return "", err
 	}
