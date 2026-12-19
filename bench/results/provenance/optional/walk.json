@@ -1,0 +1,46 @@
+{
+ "go_version": "go1.27.5",
+ "ops": 2000,
+ "tree": {
+  "root": {
+   "path": "optional",
+   "kind": "struct",
+   "bytes": 0,
+   "allocations": 0,
+   "children": [
+    {
+     "path": "optional.Name",
+     "kind": "pointer",
+     "bytes": 16,
+     "allocations": 1
+    },
+    {
+     "path": "optional.Name*",
+     "kind": "string",
+     "bytes": 6,
+     "allocations": 1
+    },
+    {
+     "path": "optional.Score",
+     "kind": "pointer",
+     "bytes": 8,
+     "allocations": 1
+    },
+    {
+     "path": "optional.Score*",
+     "kind": "scalar",
+     "bytes": 0,
+     "allocations": 0
+    },
+    {
+     "path": "optional.Tags",
+     "kind": "slice",
+     "bytes": 0,
+     "allocations": 0
+    }
+   ]
+  },
+  "total_bytes": 30,
+  "total_allocations": 3
+ }
+}

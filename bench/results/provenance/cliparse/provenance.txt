@@ -1,0 +1,50 @@
+golife provenance: 93274720 byte(s) allocated, 0 attributed to a verified helper (0.0%), 93240240 unknown; toolchain go1.27.5 supported=true
+ 21.96%   20480000 B  flag.(*FlagSet).Var                      unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+ 17.57%   16384480 B  flag.(*FlagSet).parseOne                 unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+ 13.18%   12289104 B  regexp.(*Regexp).doOnePass               unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  9.88%    9216000 B  regexp.(*Regexp).FindStringSubmatch      unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  8.78%    8192000 B  flag.(*FlagSet).Var                      unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  8.78%    8192000 B  flag.NewFlagSet                          unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  8.69%    8109104 B  main.main.func1                          application_allocation unknown                (no decode site)
+        why unknown: allocated by application code: the existing source-level analyses own this
+  4.39%    4096000 B  flag.(*FlagSet).Var                      unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  3.29%    3072000 B  strings.genSplit                         unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  2.20%    2048000 B  flag.(*FlagSet).String                   unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  1.09%    1021344 B  flag.(*FlagSet).Int                      unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.09%      82896 B  fmt.Sprint                               unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.05%      47216 B  sync.(*Pool).pinSlow                     unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.02%      17920 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.01%       9416 B  runtime/metrics.runtime_readMetrics      runtime_internal   runtime_internal       (no decode site)
+  0.01%       6912 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.00%       4400 B  fmt.init.func1                           unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%       2896 B  flag.(*FlagSet).Bool                     unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%       2208 B  regexp.newOnePassMachine                 unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%        288 B  fmt.(*buffer).writeString                unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%        208 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.00%        176 B  fmt.Sprintf                              unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%        128 B  github.com/anicoll/alloy/bench/internal/measure.totals unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%         24 B  runtime.mallocgcSmallScanNoHeaderSC1     runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  os.newFile                               unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%          0 B  runtime/pprof.lockProfiles               runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  runtime/pprof.writeHeapInternal          runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  syscall.ByteSliceFromString              unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper

@@ -61,6 +61,7 @@ type Helper struct {
 var Helpers = []Helper{
 	{"reflect.growslice", MechSliceGrowth, SinkSliceBacking, OwnCallerCandidate, 18, 27, "reflect.Value.grow: backing arrays of decoded slices, one per growth step"},
 	{"reflect.unsafe_NewArray", MechSliceGrowth, SinkSliceBacking, OwnCallerCandidate, 18, 27, "reflect.MakeSlice"},
+	{"reflect.MakeSlice", MechSliceGrowth, SinkSliceBacking, OwnCallerCandidate, 18, 27, "reflect.MakeSlice allocates the backing array itself"},
 	{"reflect.unsafe_New", MechTypedObject, SinkPointerTarget, OwnCallerCandidate, 18, 27, "reflect.New"},
 	{"reflect.makemap", MechMapStorage, SinkMapStorage, OwnCallerCandidate, 18, 27, "reflect.MakeMap(WithSize)"},
 	{"reflect.mapassign_faststr0", MechMapStorage, SinkMapStorage, OwnCallerCandidate, 20, 27, "reflect.Value.SetMapIndex with a string key; name seen from Go 1.20"},

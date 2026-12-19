@@ -1,0 +1,126 @@
+{
+ "go_version": "go1.27.5",
+ "ops": 2000,
+ "tree": {
+  "root": {
+   "path": "post",
+   "kind": "struct",
+   "bytes": 0,
+   "allocations": 0,
+   "children": [
+    {
+     "path": "post.ID",
+     "kind": "scalar",
+     "bytes": 0,
+     "allocations": 0
+    },
+    {
+     "path": "post.Title",
+     "kind": "string",
+     "bytes": 26,
+     "allocations": 1
+    },
+    {
+     "path": "post.Tags",
+     "kind": "slice",
+     "bytes": 64,
+     "allocations": 1,
+     "children": [
+      {
+       "path": "post.Tags[]",
+       "kind": "string",
+       "bytes": 27,
+       "allocations": 3
+      }
+     ]
+    },
+    {
+     "path": "post.Author",
+     "kind": "struct",
+     "bytes": 0,
+     "allocations": 0,
+     "children": [
+      {
+       "path": "post.Author.Name",
+       "kind": "string",
+       "bytes": 5,
+       "allocations": 1
+      },
+      {
+       "path": "post.Author.Tags",
+       "kind": "slice",
+       "bytes": 32,
+       "allocations": 1,
+       "children": [
+        {
+         "path": "post.Author.Tags[]",
+         "kind": "string",
+         "bytes": 15,
+         "allocations": 2
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "path": "post.Comments",
+     "kind": "slice",
+     "bytes": 3040,
+     "allocations": 1,
+     "children": [
+      {
+       "path": "post.Comments[]",
+       "kind": "struct",
+       "bytes": 0,
+       "allocations": 0,
+       "children": [
+        {
+         "path": "post.Comments[].Author",
+         "kind": "string",
+         "bytes": 320,
+         "allocations": 50
+        },
+        {
+         "path": "post.Comments[].Score",
+         "kind": "scalar",
+         "bytes": 0,
+         "allocations": 0
+        },
+        {
+         "path": "post.Comments[].Text",
+         "kind": "string",
+         "bytes": 39,
+         "allocations": 1,
+         "shared_bytes": 1911
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "path": "post.Metadata",
+     "kind": "map",
+     "bytes": 80,
+     "allocations": 1,
+     "estimated": true,
+     "children": [
+      {
+       "path": "post.Metadata[key]",
+       "kind": "string",
+       "bytes": 8,
+       "allocations": 2
+      },
+      {
+       "path": "post.Metadata[value]",
+       "kind": "string",
+       "bytes": 19,
+       "allocations": 2
+      }
+     ]
+    }
+   ]
+  },
+  "total_bytes": 3675,
+  "total_allocations": 66
+ }
+}

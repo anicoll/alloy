@@ -1,0 +1,44 @@
+golife provenance: 1106130448 byte(s) allocated, 0 attributed to a verified helper (0.0%), 1106102024 unknown; toolchain go1.27.5 supported=true
+ 60.80%  672548912 B  main.handle                              application_allocation unknown                (no decode site)
+        why unknown: allocated by application code: the existing source-level analyses own this
+ 30.32%  335360000 B  bufio.NewReaderSize                      unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  4.04%   44731296 B  net/textproto.readMIMEHeader             unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  2.31%   25600000 B  net/http.readRequestLimit                unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  1.04%   11520000 B  net/url.parse                            unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.58%    6400000 B  net/http.readTransfer                    unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.35%    3840000 B  bytes.NewReader                          unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.23%    2560000 B  net/textproto.(*Reader).ReadLine         unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.17%    1920000 B  io.LimitReader                           unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.12%    1280000 B  net/textproto.canonicalMIMEHeaderKey     unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.02%     234144 B  sync.(*Pool).pinSlow                     unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.01%      62720 B  fmt.Appendf                              unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%      38432 B  main.buildRequests                       application_allocation unknown                (no decode site)
+        why unknown: allocated by application code: the existing source-level analyses own this
+  0.00%      14288 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.00%       9416 B  runtime/metrics.runtime_readMetrics      runtime_internal   runtime_internal       (no decode site)
+  0.00%       4608 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.00%       4472 B  net/textproto.initCommonHeader           unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%       1920 B  net/textproto.NewReader                  unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%        128 B  github.com/anicoll/alloy/bench/internal/measure.totals unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%         96 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.00%         16 B  runtime.mallocgcSmallScanNoHeaderSC1     runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  os.newFile                               unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%          0 B  runtime/pprof.lockProfiles               runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  runtime/pprof.writeHeapInternal          runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  syscall.ByteSliceFromString              unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
