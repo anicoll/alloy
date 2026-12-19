@@ -155,3 +155,32 @@ the same proof for the right reason, and (c) a row above moving from
 "declined" to "modelled". Any false proof stops release generation
 for that rule immediately — no coverage percentage compensates for
 one unsound free.
+
+## 8. Native shadow instrumentation (`run -shadow=native`, `verify -differential`)
+
+What it observes: dynamic allocation instances, accesses through tracked
+variables and their aliases (`x := y`, `y[a:b]`, parameters, closure
+captures), logical releases (scope exit, `x = nil`), duplicate releases,
+outstanding releases at normal exit, and goroutine / `WaitGroup` / channel /
+mutex ordering through vector clocks. Physical deallocation stays disabled.
+
+Known limits, all reported rather than hidden:
+
+- **Perturbation.** Every tracker call takes one mutex, which adds real
+  synchronization the original program did not have and can change the
+  schedule. Verdicts do *not* depend on it: ordering is judged only from the
+  clocks built from the program's own `go`, `WaitGroup`, channel and mutex
+  operations, never from the tracker's lock. Repeated runs at several
+  `GOMAXPROCS` values (see `native_adversarial_test.go`) are the mitigation.
+- **Clock joins over-order.** An acquire merges everything released on the
+  same object so far, so a violation can be hidden, never invented.
+- **Unobserved paths.** Only executed paths are checked. A violating access
+  that never runs in the observed schedule is not seen.
+- **Unsupported constructs** are listed under GAPS: `select`, and `go` on a
+  named function. `range` over a channel is not detected (no type info).
+- **Coverage percentages are syntactic** (no type information), so they are
+  approximate.
+- **Identity** follows storage ranges, so subslices share an identity; storage
+  is pinned so addresses cannot be reused, which rules out stale identities.
+  Interior pointers and struct fields are covered only where the base is a
+  tracked variable.

@@ -13,7 +13,8 @@ import (
 // the deliberately incorrect release decisions in testdata/adversarial
 // independently of the ownership model, across GOMAXPROCS settings and
 // repeated runs. release_before_goroutine and closure_alias are omitted:
-// their violating access never executes in the observed schedule.
+// their violating access never executes in the observed schedule, so the
+// *_observed variants force it to run.
 func TestNativeAdversarialDetection(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs instrumented programs")
@@ -23,13 +24,15 @@ func TestNativeAdversarialDetection(t *testing.T) {
 		t.Fatalf("build golife: %v\n%s", err, out)
 	}
 	cases := map[string]string{
-		"release_before_read":  "use_after_free",
-		"surviving_subslice":   "use_after_free",
-		"early_waitgroup_done": "unsynchronized_release",
-		"channel_signal_class": "use_after_free",
-		"duplicate_release":    "double_release",
-		"deferred_chain":       "use_after_free",
-		"reuse_alloc":          "use_after_free",
+		"release_before_read":               "use_after_free",
+		"surviving_subslice":                "use_after_free",
+		"early_waitgroup_done":              "unsynchronized_release",
+		"channel_signal_class":              "use_after_free",
+		"duplicate_release":                 "double_release",
+		"deferred_chain":                    "use_after_free",
+		"reuse_alloc":                       "use_after_free",
+		"release_before_goroutine_observed": "use_after_free",
+		"closure_alias_observed":            "use_after_free",
 	}
 	for name, code := range cases {
 		for _, procs := range []int{1, 2, 4} {
