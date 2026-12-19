@@ -233,3 +233,28 @@ func TestChannelValueAtTermination(t *testing.T) {
 		t.Errorf("unreceived channel value: expected outstanding_obligation, got %+v", v.Errors)
 	}
 }
+
+// TestUnsupportedFailsClosed pins that a program containing shapes the
+// frontend could not model is never reported as sound, even when the
+// modelled paths contain no violation.
+func TestUnsupportedFailsClosed(t *testing.T) {
+	prog := model.Program{
+		Functions: []model.Func{
+			{
+				Name:   "main",
+				Params: []string{},
+				Instrs: []model.Instr{
+					{Op: model.OpAlloc, Name: "v"},
+				},
+			},
+		},
+		Unsupported: []string{"unsupported control flow"},
+	}
+	v := run(t, prog)
+	if v.Sound {
+		t.Fatal("unsupported shape: expected fail-closed verdict")
+	}
+	if len(v.Unsupported) == 0 {
+		t.Error("unsupported shape: expected the unsupported list to be reported")
+	}
+}

@@ -219,7 +219,7 @@ type Violation struct {
 
 // Verdict is the model checker's output.
 type Verdict struct {
-	Sound       bool        // true if no violations were found on the modelled paths
+	Sound       bool        // true if no violations were found and no unsupported shapes remained
 	Errors      []Violation // violations per violating schedule
 	Unsupported []string    // operations or shapes the frontend could not model
 	Bounds      Bounds      // verification bounds that were applied

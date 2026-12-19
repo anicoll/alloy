@@ -24,8 +24,8 @@ func main() {
 	}
 
 	prog, unsupported := frontend.Translate(src)
-	if len(unsupported) > 0 {
-		t.Logf("unsupported constructs: %v", unsupported)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
 	}
 
 	if prog == nil {
@@ -40,6 +40,9 @@ func main() {
 	v := model.Verify(prog, model.Options{})
 	if v.Sound {
 		t.Error("expected unsound verdict for unsafe consume pattern")
+	}
+	if len(v.Errors) == 0 {
+		t.Error("expected a replayable ownership violation for the unjoined spawn")
 	}
 }
 
@@ -66,8 +69,8 @@ func main() {
 	}
 
 	prog, unsupported := frontend.Translate(src)
-	if len(unsupported) > 0 {
-		t.Logf("unsupported constructs: %v", unsupported)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
 	}
 
 	if prog == nil {
@@ -77,7 +80,10 @@ func main() {
 	// The model should detect that waiting makes it safe
 	v := model.Verify(prog, model.Options{})
 	if !v.Sound {
-		t.Error("expected sound verdict for safe consume with wait")
+		t.Errorf("expected sound verdict for safe consume with wait, got errors: %+v", v.Errors)
+	}
+	if len(v.Errors) != 0 {
+		t.Errorf("expected no violations, got %+v", v.Errors)
 	}
 }
 
@@ -94,8 +100,8 @@ func main() {
 	}
 
 	prog, unsupported := frontend.Translate(src)
-	if len(unsupported) > 0 {
-		t.Logf("unsupported constructs: %v", unsupported)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
 	}
 
 	if prog == nil {
@@ -106,5 +112,39 @@ func main() {
 	v := model.Verify(prog, model.Options{})
 	if v.Sound {
 		t.Error("expected unsound verdict for unreceived channel value")
+	}
+	if len(v.Errors) == 0 {
+		t.Error("expected a replayable ownership violation for the channel send")
+	}
+}
+
+func TestTranslateUnsupportedBranchFailsClosed(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+func main() {
+	v := make([]byte, 10)
+	if len(v) > 0 {
+		println("branch")
+	}
+}`,
+	}
+
+	prog, unsupported := frontend.Translate(src)
+	if prog == nil {
+		t.Fatal("expected program, got nil")
+	}
+	if len(unsupported) == 0 {
+		t.Fatal("expected branching control flow to be reported as unsupported")
+	}
+	if len(prog.Unsupported) == 0 {
+		t.Fatal("expected program to record unsupported constructs")
+	}
+
+	// Unsupported shapes must fail closed rather than produce a sound verdict.
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Error("expected unsupported control flow to fail closed")
 	}
 }

@@ -293,9 +293,11 @@ func (m *machine) doReturn(g *goroutine, in Instr) {
 }
 
 func (m *machine) doPanic(g *goroutine, in Instr) {
-	// a panic unwinds the frame without discharging its obligations:
+	// a panic unwinds the goroutine without discharging its obligations:
 	// the panic path is not modelled, so any object still held is an
 	// outstanding obligation at termination.
+	g.Stack = nil
+	g.Done = true
 	m.tracePanic(g, in)
 }
 

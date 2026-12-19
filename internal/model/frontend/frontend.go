@@ -1,334 +1,1002 @@
-// Package frontend provides SSA translation for the ownership model checker.
+// Package frontend translates Go source into the ownership model's
+// instruction set using golang.org/x/tools/go/ssa.
 //
-// The frontend uses golang.org/x/tools/go/ssa to parse Go functions and
-// translate them into the model's instruction set. It handles the supported
-// operations (ALLOC, ALIAS, BORROW, READ, WRITE, MOVE, SPAWN, SEND, RECEIVE,
-// SIGNAL, WAIT, RELEASE, RETURN, PANIC, ADD, CALL) and flags unsupported
-// shapes in Program.Unsupported.
+// The translation is deliberately conservative. Each function is lowered to
+// a straight-line sequence of model instructions; allocations are proposed
+// for release at the end of the scope in which they were created, so the
+// model checks that proposal against every admitted goroutine schedule.
+// Constructs the model cannot express (branches, loops, dynamic calls,
+// unsupported builtins, non-constant channel capacities, ...) are recorded
+// in Program.Unsupported and the verdict fails closed.
 package frontend
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
+	"go/constant"
 	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
 
 	"github.com/anicoll/alloy/internal/model"
 )
 
 // Translate converts Go source code into a model.Program.
-//
-// The translation is deliberately conservative: any construct it cannot
-// model is recorded in Program.Unsupported, and the model will fail closed
-// on those programs.
 func Translate(src map[string]string) (*model.Program, []string) {
 	var unsupported []string
-
-	// Parse the source files
-	fset := token.NewFileSet()
-	pkgs := make(map[string]*ast.Package)
-	for filename, content := range src {
-		f, err := parser.ParseFile(fset, filename, content, 0)
-		if err != nil {
-			unsupported = append(unsupported, fmt.Sprintf("parse error in %s: %v", filename, err))
-			continue
-		}
-		pkgName := f.Name.Name
-		if _, exists := pkgs[pkgName]; !exists {
-			pkgs[pkgName] = &ast.Package{
-				Name:  pkgName,
-				Scope: f.Scope,
-				Files: map[string]*ast.File{},
-			}
-		}
-		pkgs[pkgName].Files[filename] = f
-	}
-
-	if len(pkgs) == 0 {
+	empty := func(msgs []string) (*model.Program, []string) {
 		return &model.Program{
 			Functions:   []model.Func{},
 			Channels:    []model.ChanDecl{},
 			Groups:      []model.GroupDecl{},
-			Unsupported: []string{"no packages parsed"},
-		}, unsupported
+			Unsupported: msgs,
+		}, msgs
 	}
 
-	// Build the program
+	tmpDir, err := os.MkdirTemp("", "go-model-frontend-*")
+	if err != nil {
+		return empty([]string{fmt.Sprintf("failed to create temp dir: %v", err)})
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// Write the source files deterministically.
+	names := make([]string, 0, len(src))
+	for name := range src {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, filename := range names {
+		path := filepath.Join(tmpDir, filename)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			unsupported = append(unsupported, fmt.Sprintf("mkdir %s: %v", filepath.Dir(path), err))
+			continue
+		}
+		if err := os.WriteFile(path, []byte(src[filename]), 0644); err != nil {
+			unsupported = append(unsupported, fmt.Sprintf("write %s: %v", filename, err))
+			continue
+		}
+	}
+
+	const goMod = "module test\n\ngo 1.21\n"
+	if err := os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goMod), 0644); err != nil {
+		unsupported = append(unsupported, fmt.Sprintf("write go.mod: %v", err))
+	}
+
+	cfg := &packages.Config{
+		Mode:  packages.LoadAllSyntax,
+		Dir:   tmpDir,
+		Tests: false,
+	}
+	pkgs, err := packages.Load(cfg, "./...")
+	if err != nil {
+		return empty(append(unsupported, fmt.Sprintf("packages.Load: %v", err)))
+	}
+	if len(pkgs) == 0 {
+		return empty(append(unsupported, "no packages matched"))
+	}
+	for _, pkg := range pkgs {
+		for _, e := range pkg.Errors {
+			unsupported = append(unsupported, e.Error())
+		}
+	}
+	if len(unsupported) > 0 {
+		sort.Strings(unsupported)
+		return empty(unsupported)
+	}
+
+	ssaProg, ssaPkgs := ssautil.Packages(pkgs, ssa.InstantiateGenerics)
+	if ssaProg == nil {
+		return empty(append(unsupported, "ssautil.Packages returned no program"))
+	}
+	ssaProg.Build()
+
+	tr := newTranslator(pkgs[0].Fset, ssaPkgs)
+	prog := tr.translate()
+	if len(tr.unsupported) > 0 {
+		prog.Unsupported = tr.unsupported
+	}
+	return prog, tr.unsupported
+}
+
+type identityKind int
+
+const (
+	identGroup identityKind = iota + 1
+	identChan
+)
+
+// identity is one program-level WaitGroup or channel identity. The model
+// resolves SINCE/WAIT/ADD/SEND/RECEIVE by this canonical name, so every SSA
+// value denoting the same identity must resolve to the same *identity.
+type identity struct {
+	kind identityKind
+	name string
+	cap  int // channel buffer capacity
+}
+
+// translator holds the cross-function state for one translation.
+type translator struct {
+	fset        *token.FileSet
+	rootPkgs    []*ssa.Package
+	funcs       []*ssa.Function
+	funcSet     map[*ssa.Function]bool
+	namers      map[*ssa.Function]*namer
+	idents      map[ssa.Value]*identity
+	byName      map[string]*identity
+	unsupported []string
+	seenUnsup   map[string]bool
+}
+
+func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
+	t := &translator{
+		fset:      fset,
+		rootPkgs:  rootPkgs,
+		funcSet:   map[*ssa.Function]bool{},
+		namers:    map[*ssa.Function]*namer{},
+		idents:    map[ssa.Value]*identity{},
+		byName:    map[string]*identity{},
+		seenUnsup: map[string]bool{},
+	}
+	for _, sp := range rootPkgs {
+		if sp == nil || sp.Pkg == nil {
+			continue
+		}
+		for _, name := range sortedMemberNames(sp) {
+			fn, ok := sp.Members[name].(*ssa.Function)
+			if !ok || fn.Blocks == nil {
+				continue
+			}
+			fname := fn.Name()
+			if fname == "init" || strings.HasPrefix(fname, "init#") {
+				continue
+			}
+			t.funcs = append(t.funcs, fn)
+			t.funcSet[fn] = true
+		}
+	}
+	sort.SliceStable(t.funcs, func(i, j int) bool {
+		if t.funcs[i].Name() != t.funcs[j].Name() {
+			return t.funcs[i].Name() < t.funcs[j].Name()
+		}
+		return t.funcs[i].Pos() < t.funcs[j].Pos()
+	})
+	for _, fn := range t.funcs {
+		t.namers[fn] = newNamer(fn)
+	}
+	return t
+}
+
+func sortedMemberNames(sp *ssa.Package) []string {
+	names := make([]string, 0, len(sp.Members))
+	for name := range sp.Members {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (t *translator) addUnsupported(msg string) {
+	if t.seenUnsup[msg] {
+		return
+	}
+	t.seenUnsup[msg] = true
+	t.unsupported = append(t.unsupported, msg)
+}
+
+func (t *translator) addIdentity(v ssa.Value, kind identityKind, base string, cap int) *identity {
+	if id, ok := t.idents[v]; ok && id != nil {
+		return id
+	}
+	name := base
+	if _, taken := t.byName[name]; taken {
+		for i := 2; ; i++ {
+			cand := fmt.Sprintf("%s#%d", base, i)
+			if _, used := t.byName[cand]; !used {
+				name = cand
+				break
+			}
+		}
+	}
+	id := &identity{kind: kind, name: name, cap: cap}
+	t.idents[v] = id
+	t.byName[name] = id
+	return id
+}
+
+func (t *translator) translate() *model.Program {
+	t.seedGlobals()
+	t.seedAllocsAndChans()
+	t.resolveParams()
+
 	prog := &model.Program{
 		Functions: []model.Func{},
 		Channels:  []model.ChanDecl{},
 		Groups:    []model.GroupDecl{},
 	}
-
-	// Extract channels and groups from declarations
-	for _, pkg := range pkgs {
-		extractDecls(pkg, prog, &unsupported)
+	declNames := make([]string, 0, len(t.byName))
+	for name := range t.byName {
+		declNames = append(declNames, name)
 	}
-
-	// Extract functions
-	for _, pkg := range pkgs {
-		extractFunctions(pkg, prog, &unsupported)
-	}
-
-	if len(unsupported) > 0 {
-		prog.Unsupported = unsupported
-	}
-
-	return prog, unsupported
-}
-
-func extractDecls(pkg *ast.Package, prog *model.Program, unsupported *[]string) {
-	for _, f := range pkg.Files {
-		for _, decl := range f.Decls {
-			switch d := decl.(type) {
-			case *ast.GenDecl:
-				for _, spec := range d.Specs {
-					switch s := spec.(type) {
-					case *ast.TypeSpec:
-						// Look for channel and group types
-						if s.Type != nil {
-							extractType(s.Type, prog, unsupported)
-						}
-					}
-				}
-			}
+	sort.Strings(declNames)
+	for _, name := range declNames {
+		id := t.byName[name]
+		switch id.kind {
+		case identGroup:
+			prog.Groups = append(prog.Groups, model.GroupDecl{Name: id.name})
+		case identChan:
+			prog.Channels = append(prog.Channels, model.ChanDecl{Name: id.name, Cap: id.cap})
 		}
 	}
+
+	hasMain := false
+	for _, fn := range t.funcs {
+		if fn.Name() == "main" {
+			hasMain = true
+		}
+		if mf := t.translateFunction(fn); mf != nil {
+			prog.Functions = append(prog.Functions, *mf)
+		}
+	}
+	if !hasMain {
+		t.addUnsupported("program has no main function")
+	}
+	prog.Unsupported = t.unsupported
+	return prog
 }
 
-func extractType(t ast.Expr, prog *model.Program, unsupported *[]string) {
-	// Look for channel types - they become ChanDecl
-	// This is a placeholder for future channel type extraction
-}
-
-func extractFunctions(pkg *ast.Package, prog *model.Program, unsupported *[]string) {
-	for _, f := range pkg.Files {
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
+func (t *translator) seedGlobals() {
+	for _, sp := range t.rootPkgs {
+		if sp == nil || sp.Pkg == nil {
+			continue
+		}
+		for _, name := range sortedMemberNames(sp) {
+			g, ok := sp.Members[name].(*ssa.Global)
 			if !ok {
 				continue
 			}
-
-			if fn.Body == nil {
+			elem := pointerElem(g.Type())
+			if elem == nil {
 				continue
 			}
-
-			// Build the function
-			mfunc := translateFunc(fn, unsupported)
-			if mfunc != nil {
-				prog.Functions = append(prog.Functions, *mfunc)
+			switch {
+			case isWaitGroupValue(elem):
+				t.addIdentity(g, identGroup, g.Name(), 0)
+			case isChanType(elem):
+				t.addIdentity(g, identChan, g.Name(), 0)
 			}
 		}
 	}
 }
 
-func translateFunc(fn *ast.FuncDecl, unsupported *[]string) *model.Func {
-	// Build the function name
-	funcName := fn.Name.Name
-	// Note: we now translate main and init functions as well
+func (t *translator) seedAllocsAndChans() {
+	for _, fn := range t.funcs {
+		nm := t.namers[fn]
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				switch in := instr.(type) {
+				case *ssa.Alloc:
+					elem := pointerElem(in.Type())
+					if elem == nil {
+						continue
+					}
+					base := fn.Name() + "." + nm.nameOf(in)
+					switch {
+					case isWaitGroupValue(elem):
+						t.addIdentity(in, identGroup, base, 0)
+					case isChanType(elem):
+						t.addIdentity(in, identChan, base, 0)
+					}
+				case *ssa.MakeChan:
+					cap := 0
+					if in.Size != nil {
+						if c, ok := constInt(in.Size); ok {
+							cap = c
+						}
+					}
+					base := fn.Name() + "." + nm.nameOf(in)
+					t.addIdentity(in, identChan, base, cap)
+				}
+			}
+		}
+	}
+}
 
-	// Collect parameters
-	var params []string
-	if fn.Type.Params != nil {
-		for _, field := range fn.Type.Params.List {
-			for _, name := range field.Names {
-				params = append(params, name.Name)
+// resolveParams propagates channel and WaitGroup identities across call and
+// spawn arguments so that a parameter uses the canonical identity name of
+// the value passed at every call site. Conflicting or unresolved identities
+// fail closed.
+func (t *translator) resolveParams() {
+	type paramUse struct {
+		param *ssa.Parameter
+		arg   ssa.Value
+	}
+	var uses []paramUse
+	for _, fn := range t.funcs {
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				var cc *ssa.CallCommon
+				switch in := instr.(type) {
+				case *ssa.Call:
+					cc = &in.Call
+				case *ssa.Go:
+					cc = &in.Call
+				case *ssa.Defer:
+					cc = &in.Call
+				default:
+					continue
+				}
+				callee := cc.StaticCallee()
+				if callee == nil || !t.funcSet[callee] {
+					continue
+				}
+				for i, arg := range cc.Args {
+					if i >= len(callee.Params) {
+						break
+					}
+					if _, ok := valueIdentityKind(callee.Params[i].Type()); !ok {
+						continue
+					}
+					uses = append(uses, paramUse{param: callee.Params[i], arg: arg})
+				}
 			}
 		}
 	}
 
-	// Translate the body
-	instrs := translateBlockStmt(fn.Body, unsupported)
-	if len(instrs) == 0 {
+	for changed := true; changed; {
+		changed = false
+		for _, use := range uses {
+			cand := t.identOf(use.arg)
+			if cand == nil {
+				continue
+			}
+			cur := t.idents[use.param]
+			switch {
+			case cur == nil:
+				t.idents[use.param] = cand
+				changed = true
+			case cur != cand:
+				t.addUnsupported(fmt.Sprintf("parameter %s of %s receives multiple synchronization identities",
+					use.param.Name(), use.param.Parent().Name()))
+			}
+		}
+	}
+
+	for _, fn := range t.funcs {
+		nm := t.namers[fn]
+		for _, p := range fn.Params {
+			kind, ok := valueIdentityKind(p.Type())
+			if !ok || t.idents[p] != nil {
+				continue
+			}
+			base := fn.Name() + "." + nm.nameOf(p)
+			t.addIdentity(p, kind, base, 0)
+		}
+	}
+}
+
+// identOf resolves the canonical synchronization identity denoted by v, if
+// any. It looks through loads/conversions and pointer identities.
+func (t *translator) identOf(v ssa.Value) *identity {
+	if v == nil {
 		return nil
+	}
+	if id, ok := t.idents[v]; ok {
+		return id
+	}
+	switch x := v.(type) {
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			return t.identOf(x.X)
+		}
+	case *ssa.ChangeType:
+		return t.identOf(x.X)
+	case *ssa.Convert:
+		return t.identOf(x.X)
+	case *ssa.ChangeInterface:
+		return t.identOf(x.X)
+	}
+	return nil
+}
+
+func (t *translator) isWaitGroupMethod(callee *ssa.Function) bool {
+	if callee == nil || callee.Signature == nil {
+		return false
+	}
+	recv := callee.Signature.Recv()
+	return recv != nil && isWaitGroupRef(recv.Type())
+}
+
+// linearBlocks returns the reachable blocks in execution order when control
+// flow is a single straight-line chain, and false if the function branches
+// or loops.
+func linearBlocks(fn *ssa.Function) ([]*ssa.BasicBlock, bool) {
+	if len(fn.Blocks) == 0 {
+		return nil, false
+	}
+	var out []*ssa.BasicBlock
+	seen := map[*ssa.BasicBlock]bool{}
+	b := fn.Blocks[0]
+	for b != nil {
+		if seen[b] {
+			return out, false // loop
+		}
+		seen[b] = true
+		out = append(out, b)
+		switch len(b.Succs) {
+		case 0:
+			return out, true
+		case 1:
+			b = b.Succs[0]
+		default:
+			return out, false // branch
+		}
+	}
+	return out, true
+}
+
+func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
+	blocks, ok := linearBlocks(fn)
+	if !ok {
+		t.addUnsupported(fmt.Sprintf("%s: non-straight-line control flow", fn.Name()))
+		return nil
+	}
+
+	ft := &fnTranslator{
+		t:             t,
+		fn:            fn,
+		nm:            t.namers[fn],
+		objects:       map[string]bool{},
+		sliceBaseName: map[*ssa.Alloc]string{},
+	}
+	for _, p := range fn.Params {
+		pname := ft.nm.nameOf(p)
+		ft.params = append(ft.params, pname)
+		if t.identOf(p) == nil && isObjectType(p.Type()) {
+			ft.objects[pname] = true
+		}
+	}
+
+	for _, b := range blocks {
+		for _, instr := range b.Instrs {
+			ft.translateInstr(instr)
+		}
+	}
+	if len(ft.defers) > 0 {
+		t.addUnsupported(fmt.Sprintf("%s: deferred call not executed", fn.Name()))
+	}
+
+	// Propose reclamation of every object allocated in this function at the
+	// end of its enclosing scope, in reverse allocation order.
+	for i := len(ft.localObjects) - 1; i >= 0; i-- {
+		ft.emit(model.Instr{
+			Op:  model.OpRelease,
+			Ptr: ft.localObjects[i],
+			Pos: t.posOf(fn.Pos()),
+		})
 	}
 
 	return &model.Func{
-		Name:   funcName,
-		Params: params,
-		Instrs: instrs,
+		Name:   fn.Name(),
+		Params: ft.params,
+		Instrs: ft.instrs,
+		Pos:    t.posOf(fn.Pos()),
 	}
 }
 
-func translateBlockStmt(block *ast.BlockStmt, unsupported *[]string) []model.Instr {
-	var instrs []model.Instr
-
-	for _, stmt := range block.List {
-		stmtInstrs := translateStmt(stmt, unsupported)
-		instrs = append(instrs, stmtInstrs...)
-	}
-
-	return instrs
+type fnTranslator struct {
+	t            *translator
+	fn           *ssa.Function
+	nm           *namer
+	params       []string
+	instrs       []model.Instr
+	objects      map[string]bool
+	localObjects []string
+	// sliceBaseName maps a make-slice backing Alloc to the first slice value
+	// emitted as an allocation (additional slices of the same backing store
+	// alias it).
+	sliceBaseName map[*ssa.Alloc]string
+	defers        []*ssa.Defer
 }
 
-func translateStmt(stmt ast.Stmt, unsupported *[]string) []model.Instr {
-	switch s := stmt.(type) {
-	case *ast.AssignStmt:
-		return translateAssignStmt(s, unsupported)
-
-	case *ast.ExprStmt:
-		// Handle function calls like wg.Add(1) as Add instruction
-		if call, ok := s.X.(*ast.CallExpr); ok {
-			if funCall, ok := call.Fun.(*ast.SelectorExpr); ok {
-				return translateCallExpr(funCall, call.Args, unsupported)
-			}
-		}
-
-	case *ast.GoStmt:
-		// go function() -> spawn
-		call := s.Call
-		if fun, ok := call.Fun.(*ast.Ident); ok {
-			return []model.Instr{{Op: model.OpSpawn, Callee: fun.Name}}
-		}
-
-	case *ast.DeferStmt:
-		// defer function() -> we'll handle this as a no-op for now
-		*unsupported = append(*unsupported, "defer statements not supported")
-		return nil
-
-	case *ast.SendStmt:
-		// chan <- value -> send
-		if ch, ok := s.Chan.(*ast.Ident); ok {
-			return []model.Instr{{Op: model.OpSend, Chan: ch.Name}}
-		}
-
-	case *ast.IncDecStmt:
-		// x++ or x-- 
-		if ident, ok := s.X.(*ast.Ident); ok {
-			// For now, treat as a write to the variable
-			return []model.Instr{{Op: model.OpWrite, Ptr: ident.Name}}
-		}
-
-	case *ast.ReturnStmt:
-		return []model.Instr{{Op: model.OpReturn}}
-
-	case *ast.IfStmt:
-		// Simple if statements - we'll mark as unsupported for now
-		*unsupported = append(*unsupported, "if statements not supported")
-		return nil
-
-	case *ast.ForStmt:
-		// For loops are not supported
-		*unsupported = append(*unsupported, "for loops not supported")
-		return nil
-
-	case *ast.RangeStmt:
-		// Range loops are not supported
-		*unsupported = append(*unsupported, "range loops not supported")
-		return nil
-
-	case *ast.DeclStmt:
-		// Variable declarations
-		if decl, ok := s.Decl.(*ast.GenDecl); ok {
-			if decl.Tok == token.VAR {
-				var instrs []model.Instr
-				for _, spec := range decl.Specs {
-					if v, ok := spec.(*ast.ValueSpec); ok {
-						if len(v.Names) > 0 {
-							// Variable declaration
-							for _, name := range v.Names {
-								instrs = append(instrs, model.Instr{
-									Op:   model.OpAlias, // This is effectively an alias
-									Name: name.Name,
-								})
-							}
-						}
-					}
-				}
-				return instrs
-			}
-		}
-
-	case *ast.TypeSwitchStmt:
-		// Type switch is not supported
-		*unsupported = append(*unsupported, "type switches not supported")
-		return nil
-
-	case *ast.SwitchStmt:
-		// Switch is not supported
-		*unsupported = append(*unsupported, "switch statements not supported")
-		return nil
-
-	case *ast.SelectStmt:
-		// Select is not supported
-		*unsupported = append(*unsupported, "select statements not supported")
-		return nil
-	}
-
-	return nil
+func (ft *fnTranslator) emit(in model.Instr) {
+	ft.instrs = append(ft.instrs, in)
 }
 
-func translateAssignStmt(assign *ast.AssignStmt, unsupported *[]string) []model.Instr {
-	var result []model.Instr
-
-	// Handle multiple assignments
-	for i, lhs := range assign.Lhs {
-		rhs := assign.Rhs[i]
-
-		// Handle channel receive
-		if unary, ok := rhs.(*ast.UnaryExpr); ok {
-			if unary.Op == token.ARROW {
-				// value := <-chan
-				if ch, ok := unary.X.(*ast.Ident); ok {
-					result = append(result, model.Instr{
-						Op:   model.OpReceive,
-						Chan: ch.Name,
-						Name: lhs.(*ast.Ident).Name,
-					})
-				}
-			}
-		}
-
-		// Handle regular assignment
-		if ident, ok := lhs.(*ast.Ident); ok {
-			if call, ok := rhs.(*ast.CallExpr); ok {
-				// function call
-				if fun, ok := call.Fun.(*ast.Ident); ok {
-					result = append(result, model.Instr{
-						Op:     model.OpCall,
-						Callee: fun.Name,
-					})
-				}
-			} else {
-				// Simple assignment
-				result = append(result, model.Instr{
-					Op:   model.OpAlias,
-					Name: ident.Name,
-				})
-			}
-		}
-	}
-
-	return result
+func (ft *fnTranslator) emitAll(list []model.Instr) {
+	ft.instrs = append(ft.instrs, list...)
 }
 
-func translateCallExpr(fun *ast.SelectorExpr, args []ast.Expr, unsupported *[]string) []model.Instr {
-	// Get the receiver(s)
-	x, ok := fun.X.(*ast.Ident)
-	if !ok {
-		return nil
+func (t *translator) posOf(p token.Pos) string {
+	if t.fset == nil || p == token.NoPos {
+		return ""
+	}
+	pos := t.fset.Position(p)
+	if !pos.IsValid() {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+}
+
+func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
+	t := ft.t
+	pos := t.posOf(instr.Pos())
+
+	switch in := instr.(type) {
+	case *ssa.Alloc:
+		elem := pointerElem(in.Type())
+		if isWaitGroupValue(elem) || isChanType(elem) {
+			return // synchronization identity, declared separately
+		}
+		if in.Comment == "makeslice" {
+			return // emitted as an object at its Slice
+		}
+		name := ft.nm.nameOf(in)
+		ft.emit(model.Instr{Op: model.OpAlloc, Name: name, Pos: pos})
+		ft.localObjects = append(ft.localObjects, name)
+		ft.objects[name] = true
+	case *ssa.Slice:
+		ft.translateSlice(in, pos)
+	case *ssa.MakeChan:
+		if in.Size != nil {
+			if _, ok := constInt(in.Size); !ok {
+				t.addUnsupported(fmt.Sprintf("%s: non-constant channel capacity", ft.fn.Name()))
+			}
+		}
+		// channel identity declared during seeding
+	case *ssa.Call:
+		sig := in.Call.Signature()
+		resultName := ""
+		if sig != nil && sig.Results().Len() == 1 {
+			resultName = ft.nm.nameOf(in)
+		} else if sig != nil && sig.Results().Len() > 1 {
+			t.addUnsupported(fmt.Sprintf("%s: multiple call results", ft.fn.Name()))
+		}
+		ft.emitAll(ft.translateCommonCall(&in.Call, resultName, pos))
+	case *ssa.Go:
+		ft.translateGo(in, pos)
+	case *ssa.Defer:
+		ft.defers = append(ft.defers, in)
+	case *ssa.RunDefers:
+		for i := len(ft.defers) - 1; i >= 0; i-- {
+			d := ft.defers[i]
+			ft.emitAll(ft.translateCommonCall(&d.Call, "", t.posOf(d.Pos())))
+		}
+		ft.defers = nil
+	case *ssa.Return:
+		results := ft.fn.Signature.Results()
+		if results.Len() == 0 {
+			// The model returns implicitly when the frame runs off the end of
+			// its instruction sequence, so a trailing void return adds no
+			// schedulable step and no instruction.
+			return
+		}
+		if results.Len() == 1 && len(in.Results) == 1 {
+			ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[0]), Pos: pos})
+			return
+		}
+		t.addUnsupported(fmt.Sprintf("%s: multiple return values", ft.fn.Name()))
+	case *ssa.Send:
+		cid := t.identOf(in.Chan)
+		if cid == nil {
+			t.addUnsupported(fmt.Sprintf("%s: send to unknown channel identity", ft.fn.Name()))
+			return
+		}
+		ft.emit(model.Instr{Op: model.OpSend, Chan: cid.name, Ptr: ft.valueRef(in.X), Pos: pos})
+	case *ssa.UnOp:
+		ft.translateUnOp(in, pos)
+	case *ssa.Store:
+		ft.translateStore(in, pos)
+	case *ssa.Panic:
+		ft.emit(model.Instr{Op: model.OpPanic, Pos: pos})
+	case *ssa.Jump, *ssa.BinOp, *ssa.IndexAddr, *ssa.FieldAddr, *ssa.DebugRef, *ssa.If:
+		// Pure control/scalar/address computation: no ownership effect.
+		// Branching blocks were already rejected by linearBlocks.
+	default:
+		t.addUnsupported(fmt.Sprintf("%s: unsupported instruction %T", ft.fn.Name(), instr))
+	}
+}
+
+func (ft *fnTranslator) translateSlice(s *ssa.Slice, pos string) {
+	if !isObjectType(s.Type()) {
+		return // string slicing etc.
+	}
+	if a, ok := s.X.(*ssa.Alloc); ok && a.Comment == "makeslice" {
+		name := ft.nm.nameOf(s)
+		if base, done := ft.sliceBaseName[a]; done {
+			ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: base, Pos: pos})
+		} else {
+			ft.emit(model.Instr{Op: model.OpAlloc, Name: name, Pos: pos})
+			ft.localObjects = append(ft.localObjects, name)
+			ft.sliceBaseName[a] = name
+		}
+		ft.objects[name] = true
+		return
+	}
+	base := ft.valueRef(s.X)
+	if base == "" {
+		ft.t.addUnsupported(fmt.Sprintf("%s: slice of unnamed value", ft.fn.Name()))
+		return
+	}
+	name := ft.nm.nameOf(s)
+	ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: base, Pos: pos})
+	ft.objects[name] = true
+}
+
+func (ft *fnTranslator) translateUnOp(op *ssa.UnOp, pos string) {
+	t := ft.t
+	switch op.Op {
+	case token.ARROW:
+		if op.CommaOk {
+			t.addUnsupported(fmt.Sprintf("%s: comma-ok receive", ft.fn.Name()))
+			return
+		}
+		cid := t.identOf(op.X)
+		if cid == nil {
+			t.addUnsupported(fmt.Sprintf("%s: receive from unknown channel identity", ft.fn.Name()))
+			return
+		}
+		name := ft.nm.nameOf(op)
+		ft.emit(model.Instr{Op: model.OpReceive, Chan: cid.name, Name: name, Pos: pos})
+		ft.objects[name] = true
+	case token.MUL:
+		if t.identOf(op.X) != nil {
+			return // load of a synchronization identity by pointer
+		}
+		base := ft.addrBaseName(op.X)
+		if base == "" {
+			return // scalar load through pointer
+		}
+		ft.emit(model.Instr{Op: model.OpRead, Ptr: base, Pos: pos})
+		if isObjectType(op.Type()) {
+			name := ft.nm.nameOf(op)
+			ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: base, Pos: pos})
+			ft.objects[name] = true
+		}
+	default:
+		// arithmetic/bitwise scalar ops have no ownership effect
+	}
+}
+
+func (ft *fnTranslator) translateStore(st *ssa.Store, pos string) {
+	t := ft.t
+	if t.identOf(st.Val) != nil {
+		t.addUnsupported(fmt.Sprintf("%s: store of synchronization identity into memory", ft.fn.Name()))
+		return
+	}
+	switch addr := st.Addr.(type) {
+	case *ssa.Alloc:
+		if t.identOf(addr) != nil {
+			t.addUnsupported(fmt.Sprintf("%s: store to synchronization object", ft.fn.Name()))
+			return
+		}
+		if !isObjectType(st.Val.Type()) {
+			return // scalar assignment
+		}
+		name := ft.nm.nameOf(addr)
+		ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ft.valueRef(st.Val), Pos: pos})
+		ft.objects[name] = true
+	case *ssa.IndexAddr, *ssa.FieldAddr:
+		base := ft.addrBaseName(st.Addr)
+		if base == "" {
+			if !isObjectType(st.Val.Type()) {
+				return // scalar store to untracked local
+			}
+			t.addUnsupported(fmt.Sprintf("%s: object store through untracked address", ft.fn.Name()))
+			return
+		}
+		ft.emit(model.Instr{Op: model.OpWrite, Ptr: base, Pos: pos})
+	case *ssa.Global:
+		if isObjectType(st.Val.Type()) {
+			t.addUnsupported(fmt.Sprintf("%s: store of object into global", ft.fn.Name()))
+		}
+	default:
+		if isObjectType(st.Val.Type()) {
+			t.addUnsupported(fmt.Sprintf("%s: store through unsupported address %T", ft.fn.Name(), st.Addr))
+		}
+	}
+}
+
+func (ft *fnTranslator) translateGo(g *ssa.Go, pos string) {
+	t := ft.t
+	callee := g.Call.StaticCallee()
+	if callee == nil {
+		t.addUnsupported(fmt.Sprintf("%s: dynamic go target", ft.fn.Name()))
+		ft.emit(model.Instr{Op: model.OpSpawn, Pos: pos})
+		return
+	}
+	if t.isWaitGroupMethod(callee) {
+		t.addUnsupported(fmt.Sprintf("%s: go statement on WaitGroup method", ft.fn.Name()))
+		ft.emit(model.Instr{Op: model.OpSpawn, Callee: callee.Name(), Pos: pos})
+		return
+	}
+	if !t.funcSet[callee] {
+		t.addUnsupported(fmt.Sprintf("%s: go statement on unmodelled function %s", ft.fn.Name(), callee.String()))
+	}
+	args := make([]string, 0, len(g.Call.Args))
+	for _, a := range g.Call.Args {
+		args = append(args, ft.valueRef(a))
+	}
+	ft.emit(model.Instr{Op: model.OpSpawn, Callee: callee.Name(), Args: args, Pos: pos})
+}
+
+func (ft *fnTranslator) translateCommonCall(cc *ssa.CallCommon, resultName, pos string) []model.Instr {
+	t := ft.t
+	if b, ok := cc.Value.(*ssa.Builtin); ok {
+		switch b.Name() {
+		case "println", "print", "len", "cap", "complex", "real", "imag", "min", "max":
+			return nil
+		case "panic":
+			return []model.Instr{{Op: model.OpPanic, Pos: pos}}
+		default:
+			t.addUnsupported(fmt.Sprintf("%s: unsupported builtin %s", ft.fn.Name(), b.Name()))
+			return nil
+		}
 	}
 
-	// Handle wg.Done() and wg.Wait()
-	if x.Name == "wg" {
-		switch fun.Sel.Name {
-		case "Done":
-			return []model.Instr{{Op: model.OpSignal, Ptr: "wg"}}
-		case "Wait":
-			return []model.Instr{{Op: model.OpWait, Ptr: "wg"}}
+	callee := cc.StaticCallee()
+	if callee == nil {
+		t.addUnsupported(fmt.Sprintf("%s: dynamic call", ft.fn.Name()))
+		return []model.Instr{{Op: model.OpCall, Callee: "<dynamic>", Name: resultName, Pos: pos}}
+	}
+
+	if t.isWaitGroupMethod(callee) && len(cc.Args) > 0 {
+		id := t.identOf(cc.Args[0])
+		if id == nil {
+			t.addUnsupported(fmt.Sprintf("%s: WaitGroup operation on unknown identity", ft.fn.Name()))
+			return nil
+		}
+		switch callee.Name() {
 		case "Add":
-			// wg.Add(1) - for now, just use the first argument as the count
-			if len(args) > 0 {
-				if ident, ok := args[0].(*ast.BasicLit); ok {
-					if ident.Value == "1" {
-						return []model.Instr{{Op: model.OpAdd, Ptr: "wg"}}
-					}
-				}
+			delta := 0
+			if len(cc.Args) < 2 {
+				t.addUnsupported(fmt.Sprintf("%s: WaitGroup.Add without delta", ft.fn.Name()))
+			} else if d, ok := constInt(cc.Args[1]); ok {
+				delta = d
+			} else {
+				t.addUnsupported(fmt.Sprintf("%s: non-constant WaitGroup.Add delta", ft.fn.Name()))
 			}
+			return []model.Instr{{Op: model.OpAdd, Ptr: id.name, Param: delta, Pos: pos}}
+		case "Done":
+			return []model.Instr{{Op: model.OpSignal, Ptr: id.name, Pos: pos}}
+		case "Wait":
+			return []model.Instr{{Op: model.OpWait, Ptr: id.name, Pos: pos}}
+		default:
+			t.addUnsupported(fmt.Sprintf("%s: unsupported WaitGroup method %s", ft.fn.Name(), callee.Name()))
+			return nil
 		}
 	}
 
-	// For now, mark other operations as unsupported
-	*unsupported = append(*unsupported, fmt.Sprintf("unsupported operation: %s.%s", x.Name, fun.Sel.Name))
+	if !t.funcSet[callee] {
+		t.addUnsupported(fmt.Sprintf("%s: call to unmodelled function %s", ft.fn.Name(), callee.String()))
+	}
+	args := make([]string, 0, len(cc.Args))
+	for _, a := range cc.Args {
+		args = append(args, ft.valueRef(a))
+	}
+	if resultName != "" {
+		if sig := cc.Signature(); sig != nil && sig.Results().Len() == 1 && isObjectType(sig.Results().At(0).Type()) {
+			ft.objects[resultName] = true
+		}
+	}
+	return []model.Instr{{Op: model.OpCall, Callee: callee.Name(), Name: resultName, Args: args, Pos: pos}}
+}
+
+func (ft *fnTranslator) valueRef(v ssa.Value) string {
+	if v == nil {
+		return ""
+	}
+	if id := ft.t.identOf(v); id != nil {
+		return id.name
+	}
+	if c, ok := v.(*ssa.Const); ok {
+		if c.Value != nil {
+			return c.Value.String()
+		}
+		return c.String()
+	}
+	return ft.nm.nameOf(v)
+}
+
+func (ft *fnTranslator) addrBaseName(addr ssa.Value) string {
+	switch a := addr.(type) {
+	case *ssa.IndexAddr:
+		return ft.addrBaseName(a.X)
+	case *ssa.FieldAddr:
+		return ft.addrBaseName(a.X)
+	case *ssa.Slice:
+		return ft.nm.nameOf(a)
+	case *ssa.Alloc:
+		return ft.nm.nameOf(a)
+	case *ssa.Parameter:
+		name := ft.nm.nameOf(a)
+		if ft.objects[name] {
+			return name
+		}
+	case *ssa.Global:
+		return "" // globals are not bound in frame environments
+	default:
+		if _, ok := a.(*ssa.Const); ok {
+			return ""
+		}
+		name := ft.nm.nameOf(a)
+		if ft.objects[name] {
+			return name
+		}
+	}
+	return ""
+}
+
+// namer assigns a stable, frame-unique name to each SSA value in a function,
+// preferring source parameter names and Alloc comments over SSA register
+// names.
+type namer struct {
+	names map[ssa.Value]string
+	used  map[string]int
+}
+
+func newNamer(fn *ssa.Function) *namer {
+	n := &namer{names: map[ssa.Value]string{}, used: map[string]int{}}
+	for i, p := range fn.Params {
+		base := p.Name()
+		if base == "" || base == "_" {
+			base = fmt.Sprintf("arg%d", i)
+		}
+		n.assign(p, base)
+	}
+	for _, b := range fn.Blocks {
+		for _, instr := range b.Instrs {
+			if a, ok := instr.(*ssa.Alloc); ok {
+				n.assign(a, allocBaseName(a))
+			}
+		}
+	}
+	for _, b := range fn.Blocks {
+		for _, instr := range b.Instrs {
+			v, ok := instr.(ssa.Value)
+			if !ok {
+				continue
+			}
+			if _, done := n.names[v]; done {
+				continue
+			}
+			base := v.Name()
+			if base == "" {
+				base = fmt.Sprintf("v%d", len(n.names))
+			}
+			n.assign(v, base)
+		}
+	}
+	return n
+}
+
+func (n *namer) assign(v ssa.Value, base string) string {
+	if got, ok := n.names[v]; ok {
+		return got
+	}
+	name := base
+	if count := n.used[base]; count > 0 {
+		name = fmt.Sprintf("%s#%d", base, count)
+	}
+	n.used[base]++
+	n.names[v] = name
+	return name
+}
+
+func (n *namer) nameOf(v ssa.Value) string {
+	if v == nil {
+		return ""
+	}
+	if name, ok := n.names[v]; ok {
+		return name
+	}
+	base := v.Name()
+	if base == "" {
+		base = fmt.Sprintf("v%d", len(n.names))
+	}
+	return n.assign(v, base)
+}
+
+func allocBaseName(a *ssa.Alloc) string {
+	c := a.Comment
+	if c != "" && token.IsIdentifier(c) && !isSyntheticAllocComment(c) {
+		return c
+	}
+	if name := a.Name(); name != "" {
+		return name
+	}
+	return "alloc"
+}
+
+func isSyntheticAllocComment(c string) bool {
+	switch c {
+	case "makeslice", "newobject", "varargs", "range", "rest", "defer", "zero":
+		return true
+	}
+	return strings.HasPrefix(c, "$")
+}
+
+// Type predicates.
+
+func isWaitGroupValue(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := n.Obj()
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "sync" && obj.Name() == "WaitGroup"
+}
+
+func isWaitGroupPtr(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	p, ok := types.Unalias(t).(*types.Pointer)
+	return ok && isWaitGroupValue(p.Elem())
+}
+
+func isWaitGroupRef(t types.Type) bool {
+	return isWaitGroupPtr(t) || isWaitGroupValue(t)
+}
+
+func isChanType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := types.Unalias(t).Underlying().(*types.Chan)
+	return ok
+}
+
+func valueIdentityKind(t types.Type) (identityKind, bool) {
+	if isWaitGroupRef(t) {
+		return identGroup, true
+	}
+	if isChanType(t) {
+		return identChan, true
+	}
+	return 0, false
+}
+
+func pointerElem(t types.Type) types.Type {
+	if t == nil {
+		return nil
+	}
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		return p.Elem()
+	}
 	return nil
+}
+
+func isObjectType(t types.Type) bool {
+	if t == nil || isWaitGroupRef(t) || isChanType(t) {
+		return false
+	}
+	switch types.Unalias(t).Underlying().(type) {
+	case *types.Slice, *types.Pointer, *types.Map, *types.Interface:
+		return true
+	}
+	return false
+}
+
+func constInt(v ssa.Value) (int, bool) {
+	if v == nil {
+		return 0, false
+	}
+	c, ok := v.(*ssa.Const)
+	if !ok || c.Value == nil {
+		return 0, false
+	}
+	i, ok := constant.Int64Val(c.Value)
+	if !ok {
+		return 0, false
+	}
+	return int(i), true
 }

@@ -227,12 +227,16 @@ func run(prog *Program, o Options) *Verdict {
 	}
 	m.trace = append(m.trace, "MAIN: enters main")
 	if len(m.world.gs) == 0 {
-		return &Verdict{Sound: true, Unsupported: m.prog.Unsupported, Bounds: m.bounds()}
+		return &Verdict{
+			Sound:       len(m.prog.Unsupported) == 0,
+			Unsupported: m.prog.Unsupported,
+			Bounds:      m.bounds(),
+		}
 	}
 	m.explore()
 	m.checkTermination()
 	v := &Verdict{
-		Sound:       len(m.viol) == 0,
+		Sound:       len(m.viol) == 0 && len(m.prog.Unsupported) == 0,
 		Errors:      m.viol,
 		Unsupported: m.prog.Unsupported,
 		Bounds:      m.bounds(),
@@ -343,6 +347,14 @@ func (m *machine) step(g *goroutine) {
 	m.steps++
 	m.trace = append(m.trace, fmt.Sprintf("G%d: %s", g.ID, m.render(in)))
 	m.apply(g, in)
+	// Reaching the end of a function body returns within the same step:
+	// no other instruction can be scheduled between the last modelled
+	// operation and the frame going out of scope, so a completion signal
+	// that is the last instruction discharges the frame before another
+	// goroutine can observe it.
+	if g.cur() == f && f.PC >= len(f.Fn.Instrs) {
+		m.doReturn(g, Instr{})
+	}
 }
 
 func (m *machine) render(in Instr) string {
