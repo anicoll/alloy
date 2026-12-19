@@ -126,7 +126,7 @@ func (tr *Tracker) release(id int, pos string) {
 	g := tr.checkReleaseOrdering(id, pos)
 	if a.State == StateReleased {
 		eventKind = "duplicate_release"
-		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d (allocated at %s; first released at %s; released again at %s)", id, a.AllocPos, a.ReleasePos, pos), a.NameRef(), pos,
+		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d (allocated at %s; first released at %s; released again at %s)", id, a.AllocPos, a.ReleasePos, pos)+tr.ruleSuffix(a), a.NameRef(), pos,
 			"object is released again at another point in the schedule")
 	}
 	if a.State != StateReleased {
@@ -178,4 +178,23 @@ func (tr *Tracker) Finish() {
 				a.NameRef(), a.AllocPos, "no release point was reached before normal termination")
 		}
 	}
+}
+
+// SetRule records the analyser candidate rule behind a value's planned
+// release, for diagnostics.
+func (tr *Tracker) SetRule(value any, rule string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if id := tr.registry.Lookup(value); id != nil {
+		if a, ok := tr.objs[id.ID]; ok && a != nil {
+			a.Rule = rule
+		}
+	}
+}
+
+func (tr *Tracker) ruleSuffix(a *Allocation) string {
+	if a == nil || a.Rule == "" {
+		return ""
+	}
+	return "; candidate rule: " + a.Rule
 }

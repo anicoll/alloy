@@ -65,6 +65,7 @@ type PlannedRelease struct {
 	AllocFunc   string
 	ReleaseFunc string
 	Site        string // analyser site id, for diagnostics
+	Rule        string // candidate rule: strategy and the conditions the analyser proved
 }
 
 // DefaultOptions returns default transformation options.
@@ -516,6 +517,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 							ident,
 						})
 						newStmts = append(newStmts, &ast.ExprStmt{X: call})
+						newStmts = append(newStmts, t.ruleStmts(ident.Name)...)
 					}
 				}
 			}
@@ -1325,6 +1327,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			t.bindPlan(vs, name.Name)
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
+			out = append(out, t.ruleStmts(name.Name)...)
 		}
 	}
 	return out
@@ -1510,4 +1513,14 @@ func (t *transformer) finishPlan(fn *ast.FuncDecl) {
 			t.planOwned[v] = false
 		}
 	}
+}
+
+// ruleStmts records the analyser's candidate rule on a planned allocation so
+// diagnostics can name the rule whose release was invalidated.
+func (t *transformer) ruleStmts(name string) []ast.Stmt {
+	ps := t.planVars[name]
+	if len(ps) == 0 || ps[0].Rule == "" {
+		return nil
+	}
+	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("SetRule", []ast.Expr{t.ident(name), t.stringLiteral(ps[0].Rule)})}}
 }

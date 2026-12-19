@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -160,3 +161,30 @@ func TestNativeDiagnosticHasExecutionTrace(t *testing.T) {
 		}
 	}
 }
+
+// TestDifferentialFlagsInvalidatedPlan: an incorrect proposed release is a
+// discrepancy against the analyser's plan, naming the candidate rule; the
+// inferred plan is not.
+func TestDifferentialFlagsInvalidatedPlan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	dir := filepath.Join("..", "..", "testdata", "native_plan", "final_subslice_read")
+
+	good, err := exec.Command(bin, "verify", "-differential", "-dir", dir, ".").CombinedOutput()
+	if err != nil || strings.Contains(string(good), "DISCREPANCIES") {
+		t.Fatalf("inferred plan should verify, got err=%v:\n%s", err, good)
+	}
+
+	bad, err := exec.Command(bin, "verify", "-differential", "-plan-mutate=before", "-dir", dir, ".").CombinedOutput()
+	if err == nil {
+		t.Fatalf("mutated plan should fail verification:\n%s", bad)
+	}
+	for _, want := range []string{"release_precedes_access", "a proposed release precedes a native access", "candidate rule: deterministic_reclamation_candidate"} {
+		if !strings.Contains(string(bad), want) {
+			t.Fatalf("missing %q in:\n%s", want, bad)
+		}
+	}
+}
+
