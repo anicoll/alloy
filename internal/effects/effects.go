@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // ParamSummary summarises one parameter's tracked behaviour.
@@ -43,15 +44,11 @@ type ParamSummary struct {
 	PanicExit bool `json:"panic_exit,omitempty"`
 }
 
-// Evidence classes for a summary (issue #45 §4). Only Inferred is produced
-// here; contracts and audited summaries are layered on top by callers and
-// must never be inferred from a function's name.
-const (
-	// EvidenceInferred: derived from the function body.
-	EvidenceInferred = "inferred"
-	// EvidenceUnknown: no body was available, so nothing is established.
-	EvidenceUnknown = "unknown"
-)
+// Evidence on a Summary uses the summary package's vocabulary (issue #45
+// §4): this package only produces EvidenceInferredStatic (derived from the
+// function body) and summary.EvidenceUnknown (no body). Contracts and audited
+// summaries are layered on top by callers and are never inferred from a
+// function's name.
 
 // Summary is the effect summary for one function.
 type Summary struct {
@@ -65,9 +62,9 @@ type Summary struct {
 	// ReturnsFromParam maps result index -> parameter indices it may derive from.
 	ReturnsFromParam map[int][]int `json:"returns_from_param,omitempty"`
 	// Evidence says where the summary comes from.
-	Evidence       string   `json:"evidence"`
-	Known          bool     `json:"known"`
-	UnknownReasons []string `json:"unknown_reasons,omitempty"`
+	Evidence       summary.Evidence `json:"evidence"`
+	Known          bool             `json:"known"`
+	UnknownReasons []string         `json:"unknown_reasons,omitempty"`
 }
 
 // RetainedParam reports whether param i is retained by callee summaries.
@@ -100,7 +97,7 @@ type Summaries map[*ssa.Function]*Summary
 func ComputeAll(g *flow.Graph) Summaries {
 	out := Summaries{}
 	for _, fn := range g.Functions {
-		out[fn] = &Summary{Function: fn.String(), Evidence: EvidenceUnknown, Known: false, UnknownReasons: []string{"not yet analysed"}}
+		out[fn] = &Summary{Function: fn.String(), Evidence: summary.EvidenceUnknown, Known: false, UnknownReasons: []string{"not yet analysed"}}
 	}
 	for round := 0; round < 12; round++ {
 		next := Summaries{}
@@ -146,10 +143,10 @@ var unknownCodes = map[string]bool{
 }
 
 func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
-	sum := &Summary{Function: fn.String(), Known: true, Evidence: EvidenceInferred}
+	sum := &Summary{Function: fn.String(), Known: true, Evidence: summary.EvidenceInferredStatic}
 	if len(fn.Blocks) == 0 {
 		sum.Known = false
-		sum.Evidence = EvidenceUnknown
+		sum.Evidence = summary.EvidenceUnknown
 		sum.UnknownReasons = append(sum.UnknownReasons, "missing_body")
 		return sum
 	}

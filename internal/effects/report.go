@@ -9,6 +9,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // Result ownership classes.
@@ -30,16 +31,16 @@ type ResultReport struct {
 
 // FuncReport is one function's reusable, package-qualified summary.
 type FuncReport struct {
-	Function string         `json:"function"`
-	Package  string         `json:"package"`
-	Module   string         `json:"module,omitempty"`
-	Version  string         `json:"module_version,omitempty"`
-	Class    string         `json:"class"`
-	Evidence string         `json:"evidence"`
-	Known    bool           `json:"known"`
-	Params   []ParamSummary `json:"params,omitempty"`
-	Results  []ResultReport `json:"results,omitempty"`
-	Unknown  []string       `json:"unknown,omitempty"`
+	Function string           `json:"function"`
+	Package  string           `json:"package"`
+	Module   string           `json:"module,omitempty"`
+	Version  string           `json:"module_version,omitempty"`
+	Class    string           `json:"class"`
+	Evidence summary.Evidence `json:"evidence"`
+	Known    bool             `json:"known"`
+	Params   []ParamSummary   `json:"params,omitempty"`
+	Results  []ResultReport   `json:"results,omitempty"`
+	Unknown  []string         `json:"unknown,omitempty"`
 }
 
 // Describe renders the analysed functions' summaries with their package,

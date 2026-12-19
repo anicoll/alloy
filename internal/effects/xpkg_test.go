@@ -9,6 +9,7 @@ import (
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // describe loads one testdata/xpkg app with the given scope and returns the
@@ -51,7 +52,7 @@ func must(t *testing.T, fns map[string]effects.FuncReport, name string) effects.
 func TestFreshReturnAndAliasReturnAreDistinguishedAcrossPackages(t *testing.T) {
 	fns, _ := describe(t, "app_alias", deps)
 	build := must(t, fns, "example.com/storage.Build")
-	if build.Class != load.OriginThirdParty || build.Evidence != effects.EvidenceInferred || build.Results[0].Ownership != effects.OwnerFresh {
+	if build.Class != load.OriginThirdParty || build.Evidence != summary.EvidenceInferredStatic || build.Results[0].Ownership != effects.OwnerFresh {
 		t.Errorf("Build = %+v, want an inferred fresh result from a dependency", build)
 	}
 	first := must(t, fns, "example.com/storage.First")
