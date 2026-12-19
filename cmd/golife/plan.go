@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
+	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/pkg/nativeshadow"
 )
 
@@ -32,6 +34,8 @@ func (p nativePlan) valid() bool {
 		return p.mutate == "" || p.mutate == "early" || p.mutate == "force"
 	case "generations":
 		return p.mutate == "" || p.mutate == "retire" || p.mutate == "retire-always"
+	case "slots":
+		return p.mutate == "" || p.mutate == "retire"
 	}
 	return false
 }
@@ -120,6 +124,50 @@ func buildAppendPlan(prog *load.Program, mutate string) []nativetransform.Planne
 		plan = append(plan, p)
 	}
 	return plan
+}
+
+// buildSlotPlan turns the slot analysis into the plan the native run
+// validates: each store's root and whether the replaced value may be
+// retired (only when the analysis found the store eligible), the statements
+// that read a slot into a variable, and the functions that return slot
+// content. mutate "retire" seeds an incorrect plan that claims every
+// replaced value dead whatever the analysis found.
+func buildSlotPlan(prog *load.Program, mutate string) ([]nativetransform.PlannedSlot, []nativetransform.PlannedSlotRead, []string) {
+	rep := slotgen.Analyse(prog, toolVersion)
+	perLine := map[string]int{}
+	for _, s := range rep.Sites {
+		if file, line, ok := splitPos(s.Position); ok {
+			perLine[fmt.Sprintf("%s:%d", file, line)]++
+		}
+	}
+	var slots []nativetransform.PlannedSlot
+	for _, s := range rep.Sites {
+		file, line, ok := splitPos(s.Position)
+		if !ok || (s.Op != "replace" && s.Op != "evict") || perLine[fmt.Sprintf("%s:%d", file, line)] != 1 {
+			continue
+		}
+		retire := len(s.Eligible) > 0 || (mutate == "retire" && s.Op == "replace")
+		slots = append(slots, nativetransform.PlannedSlot{File: file, Line: line, Root: s.Root, RetirePrevious: retire})
+	}
+	var reads []nativetransform.PlannedSlotRead
+	getters := map[string]bool{}
+	for _, r := range rep.Roots {
+		for _, rd := range r.Readers {
+			if file, line, ok := splitPos(rd.Position); ok {
+				reads = append(reads, nativetransform.PlannedSlotRead{File: file, Line: line, Root: r.ID})
+			}
+			if rd.Kind == slotgen.ReturnedAlias || rd.Kind == slotgen.Retained {
+				name := rd.Function[strings.LastIndex(rd.Function, ".")+1:]
+				getters[name] = true
+			}
+		}
+	}
+	var names []string
+	for n := range getters {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return slots, reads, names
 }
 
 // splitPos parses "/abs/file.go:line:col" into (base file, line).

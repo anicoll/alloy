@@ -56,6 +56,31 @@ type TransformOptions struct {
 	// `x = append(x, ...)` statement. Without it appends are still
 	// observed (in place, grown, replaced) but no claim is checked.
 	Appends []PlannedAppend
+	// Slots is the slot plan (issue #76): what the analysis claims about
+	// each `container[i] = v` statement. SlotReads names the statements that
+	// read a slot into a variable, and SlotGetters the functions whose
+	// result is slot content, so the variables they fill are observed as
+	// surviving readers. Without them stores are still observed.
+	Slots       []PlannedSlot
+	SlotReads   []PlannedSlotRead
+	SlotGetters []string
+}
+
+// PlannedSlot is the analysis's claim about one store into a container slot.
+type PlannedSlot struct {
+	File string
+	Line int
+	Root string
+	// RetirePrevious claims the replaced value is dead: the instrumentation
+	// retires it, so a surviving reader is caught at its next access.
+	RetirePrevious bool
+}
+
+// PlannedSlotRead is a statement that loads a slot into a variable.
+type PlannedSlotRead struct {
+	File string
+	Line int
+	Root string
 }
 
 // PlannedAppend is the analysis's claim about one append statement.
@@ -189,6 +214,7 @@ type transformer struct {
 	// so every other append can be reported as a gap.
 	appendHandled map[*ast.CallExpr]bool
 	appendSeq     int
+	slotSeq       int
 	allAppends    []*ast.CallExpr
 	// pendingGoTemps holds argument copies for a lowered named go call; the
 	// spawn's pre statements emit them before the go statement.
@@ -426,7 +452,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 		for _, field := range fn.Type.Params.List {
 			// Channels are synchronization objects, tracked by happens-before
 			// (see isChanMake), not heap payloads with an identity.
-			_, isChan := field.Type.(*ast.ChanType)
+			isChan := noStorageType(field.Type)
 			for _, name := range field.Names {
 				if name.Name != "_" && !isChan {
 					t.tracked[name.Name] = true
@@ -625,8 +651,15 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 				appendPre, appendPost = t.appendObservation(s, name, call)
 				newStmts = append(newStmts, appendPre...)
 			}
+			var slotPre, slotPost []ast.Stmt
+			if ps := t.plannedSlot(s); ps != nil {
+				slotPre, slotPost = t.slotStore(s, ps)
+				newStmts = append(newStmts, slotPre...)
+			}
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, appendPost...)
+			newStmts = append(newStmts, slotPost...)
+			newStmts = append(newStmts, t.slotRead(s)...)
 			t.noteAliases(s)
 
 			// For assignments, only inspect the RHS for reads (not the LHS,
@@ -1509,7 +1542,7 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		}
 		if lit.Type.Params != nil {
 			for _, f := range lit.Type.Params.List {
-				_, isChan := f.Type.(*ast.ChanType)
+				isChan := noStorageType(f.Type)
 				for _, nm := range f.Names {
 					if nm.Name != "_" && !isChan && !t.tracked[nm.Name] {
 						t.tracked[nm.Name] = true
@@ -1986,4 +2019,132 @@ func (t *transformer) collectChanVars() {
 		}
 		return true
 	})
+}
+
+// plannedSlot finds the slot plan for an assignment's line.
+func (t *transformer) plannedSlot(s *ast.AssignStmt) *PlannedSlot {
+	if s.Tok != token.ASSIGN || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+		return nil
+	}
+	if _, ok := s.Lhs[0].(*ast.IndexExpr); !ok {
+		return nil
+	}
+	line := t.fset.Position(s.Pos()).Line
+	for i := range t.opts.Slots {
+		if p := &t.opts.Slots[i]; p.File == t.opts.Filename && p.Line == line {
+			return p
+		}
+	}
+	return nil
+}
+
+// slotStore instruments `X[i] = v`: the index is evaluated once into a
+// temporary, the value the slot held is saved before the store, and the
+// replacement is reported after it. The stored variable is owned by the
+// slot from then on, so it is not released at the end of the function.
+func (t *transformer) slotStore(s *ast.AssignStmt, plan *PlannedSlot) (pre, post []ast.Stmt) {
+	ie := s.Lhs[0].(*ast.IndexExpr)
+	t.slotSeq++
+	idx := fmt.Sprintf("__alloy_slot%d", t.slotSeq)
+	old := fmt.Sprintf("__alloy_slotold%d", t.slotSeq)
+	pre = append(pre,
+		&ast.AssignStmt{Lhs: []ast.Expr{t.ident(idx)}, Tok: token.DEFINE, Rhs: []ast.Expr{ie.Index}},
+		&ast.AssignStmt{Lhs: []ast.Expr{t.ident(old)}, Tok: token.DEFINE, Rhs: []ast.Expr{&ast.IndexExpr{X: ie.X, Index: t.ident(idx)}}},
+	)
+	ie.Index = t.ident(idx)
+	retire := "false"
+	if plan.RetirePrevious {
+		retire = "true"
+	}
+	post = append(post, &ast.ExprStmt{X: t.trackerCall("SlotReplace", []ast.Expr{
+		t.stringLiteral(plan.Root),
+		&ast.CallExpr{Fun: t.ident("int"), Args: []ast.Expr{t.ident(idx)}},
+		t.ident(old),
+		&ast.IndexExpr{X: ie.X, Index: t.ident(idx)},
+		t.stringLiteral(t.positionString(s.Pos())),
+		t.ident(retire),
+	})})
+	rhs := s.Rhs[0]
+	if se, ok := rhs.(*ast.SliceExpr); ok {
+		rhs = se.X
+	}
+	if id, ok := rhs.(*ast.Ident); ok && t.tracked[id.Name] && !t.alias[id.Name] {
+		t.planOwned[id.Name] = true
+	}
+	return pre, post
+}
+
+// slotRead instruments a statement that loads a slot (or calls a function
+// whose result is slot content) into a variable: the variable becomes a
+// tracked alias, so its later accesses are checked, and the read is an event.
+func (t *transformer) slotRead(s *ast.AssignStmt) []ast.Stmt {
+	if (s.Tok != token.DEFINE && s.Tok != token.ASSIGN) || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+		return nil
+	}
+	id, ok := s.Lhs[0].(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return nil
+	}
+	root, index := "", ast.Expr(nil)
+	line := t.fset.Position(s.Pos()).Line
+	for _, r := range t.opts.SlotReads {
+		if r.File == t.opts.Filename && r.Line == line {
+			root = r.Root
+		}
+	}
+	switch rhs := s.Rhs[0].(type) {
+	case *ast.IndexExpr:
+		index = rhs.Index
+	case *ast.SliceExpr:
+		if ie, ok := rhs.X.(*ast.IndexExpr); ok {
+			index = ie.Index
+		}
+	case *ast.CallExpr:
+		name := ""
+		switch f := rhs.Fun.(type) {
+		case *ast.Ident:
+			name = f.Name
+		case *ast.SelectorExpr:
+			name = f.Sel.Name
+		}
+		for _, g := range t.opts.SlotGetters {
+			if g == name {
+				root = "getter:" + name
+				if len(rhs.Args) > 0 {
+					index = rhs.Args[0]
+				}
+			}
+		}
+	}
+	if root == "" {
+		return nil
+	}
+	t.tracked[id.Name] = true
+	t.alias[id.Name] = true
+	var idx ast.Expr = &ast.BasicLit{Kind: token.INT, Value: "-1"}
+	if lit, ok := index.(*ast.BasicLit); ok && lit.Kind == token.INT {
+		idx = lit
+	} else if iid, ok := index.(*ast.Ident); ok {
+		idx = &ast.CallExpr{Fun: t.ident("int"), Args: []ast.Expr{iid}}
+	}
+	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("SlotRead", []ast.Expr{
+		t.stringLiteral(root), idx, t.ident(id.Name), t.stringLiteral(t.positionString(s.Pos())),
+	})}}
+}
+
+// noStorageType reports parameter types that cannot carry a tracked
+// allocation: channels (synchronization objects) and predeclared scalar
+// types, which would otherwise be observed as untracked accesses.
+func noStorageType(e ast.Expr) bool {
+	switch x := e.(type) {
+	case *ast.ChanType:
+		return true
+	case *ast.Ident:
+		switch x.Name {
+		case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+			"float32", "float64", "complex64", "complex128", "bool", "string", "byte", "rune":
+			return true
+		}
+	}
+	return false
 }
