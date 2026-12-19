@@ -1,0 +1,673 @@
+{
+  "total": {
+    "objects": 1357037,
+    "bytes": 1106318552
+  },
+  "by_origin": {
+    "application": {
+      "objects": 80016,
+      "bytes": 672646688
+    },
+    "compiler_generated": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "runtime": {
+      "objects": 279,
+      "bytes": 41808
+    },
+    "stdlib": {
+      "objects": 1276742,
+      "bytes": 433630056
+    },
+    "third_party": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unresolved": {
+      "objects": 0,
+      "bytes": 0
+    }
+  },
+  "attributed": {
+    "objects": 640335,
+    "bytes": 1057302064
+  },
+  "unmatched": {
+    "objects": 716423,
+    "bytes": 48974680
+  },
+  "ladder": {
+    "automatically_transformed": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "explicit_contract_required": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "lifetime_inferred": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "transformation_eligible": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unsupported": {
+      "objects": 640335,
+      "bytes": 1057302064
+    }
+  },
+  "by_class": {
+    "application": {
+      "objects": 80015,
+      "bytes": 672646640
+    },
+    "caller_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "contract_dependent": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "cross_boundary_lifetime": {
+      "objects": 320318,
+      "bytes": 24975264
+    },
+    "dependency_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "non_transformable": {
+      "objects": 240002,
+      "bytes": 359680160
+    }
+  },
+  "by_class_sites": {
+    "application": 23,
+    "caller_transformable": 42,
+    "contract_dependent": 285,
+    "cross_boundary_lifetime": 615,
+    "dependency_transformable": 14618,
+    "non_transformable": 2798
+  },
+  "sites": [
+    {
+      "id": "github.com/anicoll/alloy/bench/httpreq.handle#alloc1@/home/anicoll/dev/alloy-wt/eval/bench/httpreq/main.go:34:15",
+      "function": "github.com/anicoll/alloy/bench/httpreq.handle",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/httpreq/main.go:34:15",
+      "package": "github.com/anicoll/alloy/bench/httpreq",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/httpreq",
+        "io"
+      ],
+      "blockers": [
+        "dynamic_call"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80003,
+      "bytes": 672549200
+    },
+    {
+      "id": "bufio.NewReaderSize#alloc2@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bufio/bufio.go:57:14",
+      "function": "bufio.NewReaderSize",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bufio/bufio.go:57:14",
+      "package": "bufio",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "bufio"
+      ],
+      "blockers": [
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80001,
+      "bytes": 327680112
+    },
+    {
+      "id": "net/http.readRequestLimit#alloc3@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/http/request.go:1105:11",
+      "function": "net/http.readRequestLimit",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/http/request.go:1105:11",
+      "package": "net/http",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "github.com/anicoll/alloy/bench/httpreq",
+        "net/http",
+        "net/textproto",
+        "vendor/golang.org/x/net/http/httpguts"
+      ],
+      "blockers": [
+        "interface_box",
+        "store_escape",
+        "unmodelled_builtin",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80000,
+      "bytes": 25600000
+    },
+    {
+      "id": "net/url.parse#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/url/url.go:443:12",
+      "function": "net/url.parse",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/url/url.go:443:12",
+      "package": "net/url",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "net/http",
+        "net/url",
+        "vendor/golang.org/x/net/http/httpproxy"
+      ],
+      "blockers": [
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80000,
+      "bytes": 11520000
+    },
+    {
+      "id": "bufio.NewReaderSize#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bufio/bufio.go:56:10",
+      "function": "bufio.NewReaderSize",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bufio/bufio.go:56:10",
+      "package": "bufio",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "bufio",
+        "github.com/anicoll/alloy/bench/httpreq",
+        "io",
+        "net/http",
+        "net/http/internal",
+        "net/textproto"
+      ],
+      "blockers": [
+        "interface_box",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80000,
+      "bytes": 7680000
+    },
+    {
+      "id": "net/http.readTransfer#alloc3@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/http/transfer.go:581:17",
+      "function": "net/http.readTransfer",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/http/transfer.go:581:17",
+      "package": "net/http",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "net/http"
+      ],
+      "blockers": [
+        "interface_box",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80000,
+      "bytes": 6400000
+    },
+    {
+      "id": "bytes.NewReader#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bytes/reader.go:159:50",
+      "function": "bytes.NewReader",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bytes/reader.go:159:50",
+      "package": "bytes",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "bufio",
+        "bytes",
+        "github.com/anicoll/alloy/bench/httpreq",
+        "io",
+        "net/http",
+        "net/http/internal",
+        "net/textproto"
+      ],
+      "blockers": [
+        "interface_box",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80000,
+      "bytes": 3840000
+    },
+    {
+      "id": "io.LimitReader#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/io/io.go:461:67",
+      "function": "io.LimitReader",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/io/io.go:461:67",
+      "package": "io",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "io",
+        "net/http"
+      ],
+      "blockers": [
+        "interface_box",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 80000,
+      "bytes": 1920000
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/httpreq.buildRequests#alloc2@/home/anicoll/dev/alloy-wt/eval/bench/httpreq/main.go:66:15",
+      "function": "github.com/anicoll/alloy/bench/httpreq.buildRequests",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/httpreq/main.go:66:15",
+      "package": "github.com/anicoll/alloy/bench/httpreq",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/httpreq"
+      ],
+      "blockers": [
+        "interface_box",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 9,
+      "bytes": 97280
+    },
+    {
+      "id": "net/textproto.NewReader#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/textproto/reader.go:38:16",
+      "function": "net/textproto.NewReader",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/textproto/reader.go:38:16",
+      "package": "net/textproto",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "bufio",
+        "bytes",
+        "encoding/json",
+        "encoding/json/jsontext",
+        "encoding/json/v2",
+        "flag",
+        "fmt",
+        "github.com/anicoll/alloy/bench/httpreq",
+        "internal/bytealg",
+        "internal/mediatype",
+        "internal/strconv",
+        "internal/stringslite",
+        "internal/sync",
+        "mime",
+        "net",
+        "net/http",
+        "net/netip",
+        "net/textproto",
+        "net/url",
+        "runtime",
+        "runtime/pprof",
+        "strconv",
+        "strings",
+        "sync",
+        "unicode",
+        "unicode/utf8",
+        "vendor/golang.org/x/net/http/httpproxy",
+        "vendor/golang.org/x/net/idna",
+        "vendor/golang.org/x/text/unicode/norm"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "closure_capture_escape",
+        "deferred_use",
+        "dynamic_call",
+        "interface_box",
+        "store_escape",
+        "store_to_map",
+        "unmodelled_callee",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 318,
+      "bytes": 15264
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/internal/measure.totals#alloc1@/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "function": "github.com/anicoll/alloy/bench/internal/measure.totals",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "package": "github.com/anicoll/alloy/bench/internal/measure",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/internal/measure",
+        "runtime/metrics"
+      ],
+      "blockers": [
+        "unmodelled_callee"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 128
+    },
+    {
+      "id": "net/textproto.initCommonHeader#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/textproto/reader.go:812:21",
+      "function": "net/textproto.initCommonHeader",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/net/textproto/reader.go:812:21",
+      "package": "net/textproto",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "net/textproto"
+      ],
+      "blockers": [
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 48
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/httpreq.buildRequests#alloc3@/home/anicoll/dev/alloy-wt/eval/bench/httpreq/main.go:71:46",
+      "function": "github.com/anicoll/alloy/bench/httpreq.buildRequests",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/httpreq/main.go:71:46",
+      "package": "github.com/anicoll/alloy/bench/httpreq",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "cmp",
+        "encoding/asn1",
+        "encoding/json",
+        "encoding/json/internal/jsonwire",
+        "encoding/json/jsontext",
+        "encoding/json/v2",
+        "flag",
+        "fmt",
+        "github.com/anicoll/alloy/bench/httpreq",
+        "internal/abi",
+        "internal/bytealg",
+        "internal/fmtsort",
+        "internal/godebug",
+        "internal/race",
+        "internal/runtime/maps",
+        "internal/strconv",
+        "internal/stringslite",
+        "internal/sync",
+        "math",
+        "net/http",
+        "reflect",
+        "runtime",
+        "strconv",
+        "strings",
+        "sync",
+        "sync/atomic",
+        "unicode",
+        "unicode/utf8",
+        "vendor/golang.org/x/net/idna",
+        "vendor/golang.org/x/text/unicode/norm"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "closure_capture_escape",
+        "deferred_use",
+        "dynamic_call",
+        "interface_box",
+        "store_escape",
+        "unmodelled_builtin",
+        "unmodelled_callee",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 2,
+      "bytes": 32
+    }
+  ],
+  "scope": {
+    "mode": "all",
+    "analysed_functions": 5449,
+    "analysed_packages": [
+      "bufio",
+      "bytes",
+      "cmp",
+      "compress/flate",
+      "compress/gzip",
+      "container/list",
+      "context",
+      "crypto",
+      "crypto/aes",
+      "crypto/cipher",
+      "crypto/des",
+      "crypto/dsa",
+      "crypto/ecdh",
+      "crypto/ecdsa",
+      "crypto/ed25519",
+      "crypto/elliptic",
+      "crypto/fips140",
+      "crypto/hkdf",
+      "crypto/hmac",
+      "crypto/hpke",
+      "crypto/internal/boring",
+      "crypto/internal/boring/bbig",
+      "crypto/internal/boring/sig",
+      "crypto/internal/constanttime",
+      "crypto/internal/entropy/v1.0.0",
+      "crypto/internal/fips140",
+      "crypto/internal/fips140/aes",
+      "crypto/internal/fips140/aes/gcm",
+      "crypto/internal/fips140/alias",
+      "crypto/internal/fips140/bigmod",
+      "crypto/internal/fips140/check",
+      "crypto/internal/fips140/drbg",
+      "crypto/internal/fips140/ecdh",
+      "crypto/internal/fips140/ecdsa",
+      "crypto/internal/fips140/ed25519",
+      "crypto/internal/fips140/edwards25519",
+      "crypto/internal/fips140/edwards25519/field",
+      "crypto/internal/fips140/hkdf",
+      "crypto/internal/fips140/hmac",
+      "crypto/internal/fips140/mldsa",
+      "crypto/internal/fips140/mlkem",
+      "crypto/internal/fips140/nistec",
+      "crypto/internal/fips140/nistec/fiat",
+      "crypto/internal/fips140/rsa",
+      "crypto/internal/fips140/sha256",
+      "crypto/internal/fips140/sha3",
+      "crypto/internal/fips140/sha512",
+      "crypto/internal/fips140/subtle",
+      "crypto/internal/fips140/tls12",
+      "crypto/internal/fips140/tls13",
+      "crypto/internal/fips140cache",
+      "crypto/internal/fips140deps/byteorder",
+      "crypto/internal/fips140deps/cpu",
+      "crypto/internal/fips140deps/godebug",
+      "crypto/internal/fips140deps/time",
+      "crypto/internal/fips140hash",
+      "crypto/internal/fips140only",
+      "crypto/internal/impl",
+      "crypto/internal/rand",
+      "crypto/internal/randutil",
+      "crypto/internal/sysrand",
+      "crypto/md5",
+      "crypto/mldsa",
+      "crypto/mlkem",
+      "crypto/rand",
+      "crypto/rc4",
+      "crypto/rsa",
+      "crypto/sha1",
+      "crypto/sha256",
+      "crypto/sha3",
+      "crypto/sha512",
+      "crypto/subtle",
+      "crypto/tls",
+      "crypto/tls/internal/fips140tls",
+      "crypto/x509",
+      "crypto/x509/pkix",
+      "encoding",
+      "encoding/asn1",
+      "encoding/base32",
+      "encoding/base64",
+      "encoding/binary",
+      "encoding/hex",
+      "encoding/json",
+      "encoding/json/internal",
+      "encoding/json/internal/jsonflags",
+      "encoding/json/internal/jsonopts",
+      "encoding/json/internal/jsonwire",
+      "encoding/json/jsontext",
+      "encoding/json/v2",
+      "encoding/pem",
+      "errors",
+      "flag",
+      "fmt",
+      "github.com/anicoll/alloy/bench/httpreq",
+      "github.com/anicoll/alloy/bench/internal/measure",
+      "hash",
+      "hash/crc32",
+      "internal/abi",
+      "internal/asan",
+      "internal/bisect",
+      "internal/bytealg",
+      "internal/byteorder",
+      "internal/chacha8rand",
+      "internal/coverage/rtcov",
+      "internal/cpu",
+      "internal/filepathlite",
+      "internal/fmtsort",
+      "internal/goarch",
+      "internal/godebug",
+      "internal/godebugs",
+      "internal/goexperiment",
+      "internal/goos",
+      "internal/mediatype",
+      "internal/msan",
+      "internal/nettrace",
+      "internal/oserror",
+      "internal/poll",
+      "internal/profilerecord",
+      "internal/race",
+      "internal/reflectlite",
+      "internal/runtime/atomic",
+      "internal/runtime/cgroup",
+      "internal/runtime/exithook",
+      "internal/runtime/gc",
+      "internal/runtime/gc/scan",
+      "internal/runtime/maps",
+      "internal/runtime/math",
+      "internal/runtime/pprof/label",
+      "internal/runtime/sys",
+      "internal/runtime/syscall/linux",
+      "internal/saferio",
+      "internal/singleflight",
+      "internal/strconv",
+      "internal/stringslite",
+      "internal/sync",
+      "internal/synctest",
+      "internal/syscall/execenv",
+      "internal/syscall/unix",
+      "internal/testlog",
+      "internal/trace/tracev2",
+      "internal/unsafeheader",
+      "io",
+      "io/fs",
+      "iter",
+      "log",
+      "log/internal",
+      "maps",
+      "math",
+      "math/big",
+      "math/bits",
+      "math/rand",
+      "math/rand/v2",
+      "mime",
+      "mime/multipart",
+      "mime/quotedprintable",
+      "net",
+      "net/http",
+      "net/http/httptrace",
+      "net/http/internal",
+      "net/http/internal/ascii",
+      "net/http/internal/http2",
+      "net/http/internal/httpcommon",
+      "net/http/internal/httpsfv",
+      "net/netip",
+      "net/textproto",
+      "net/url",
+      "os",
+      "path",
+      "path/filepath",
+      "reflect",
+      "runtime",
+      "runtime/cgo",
+      "runtime/metrics",
+      "runtime/pprof",
+      "slices",
+      "sort",
+      "strconv",
+      "strings",
+      "sync",
+      "sync/atomic",
+      "syscall",
+      "text/tabwriter",
+      "time",
+      "unicode",
+      "unicode/utf16",
+      "unicode/utf8",
+      "unique",
+      "unsafe",
+      "vendor/golang.org/x/crypto/chacha20",
+      "vendor/golang.org/x/crypto/chacha20poly1305",
+      "vendor/golang.org/x/crypto/cryptobyte",
+      "vendor/golang.org/x/crypto/cryptobyte/asn1",
+      "vendor/golang.org/x/crypto/internal/alias",
+      "vendor/golang.org/x/crypto/internal/poly1305",
+      "vendor/golang.org/x/net/dns/dnsmessage",
+      "vendor/golang.org/x/net/http/httpguts",
+      "vendor/golang.org/x/net/http/httpproxy",
+      "vendor/golang.org/x/net/http2/hpack",
+      "vendor/golang.org/x/net/idna",
+      "vendor/golang.org/x/sys/cpu",
+      "vendor/golang.org/x/text/secure/bidirule",
+      "vendor/golang.org/x/text/transform",
+      "vendor/golang.org/x/text/unicode/bidi",
+      "vendor/golang.org/x/text/unicode/norm",
+      "weak"
+    ]
+  }
+}

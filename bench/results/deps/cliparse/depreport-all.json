@@ -1,0 +1,303 @@
+{
+  "total": {
+    "objects": 1408310,
+    "bytes": 93273792
+  },
+  "by_origin": {
+    "application": {
+      "objects": 122819,
+      "bytes": 8109216
+    },
+    "compiler_generated": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "runtime": {
+      "objects": 94,
+      "bytes": 34496
+    },
+    "stdlib": {
+      "objects": 1285397,
+      "bytes": 85130080
+    },
+    "third_party": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unresolved": {
+      "objects": 0,
+      "bytes": 0
+    }
+  },
+  "attributed": {
+    "objects": 128043,
+    "bytes": 10246080
+  },
+  "unmatched": {
+    "objects": 1280173,
+    "bytes": 82993216
+  },
+  "ladder": {
+    "automatically_transformed": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "explicit_contract_required": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "lifetime_inferred": {
+      "objects": 64000,
+      "bytes": 3072000
+    },
+    "transformation_eligible": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unsupported": {
+      "objects": 64043,
+      "bytes": 7174080
+    }
+  },
+  "by_class": {
+    "application": {
+      "objects": 1,
+      "bytes": 128
+    },
+    "caller_transformable": {
+      "objects": 64000,
+      "bytes": 3072000
+    },
+    "contract_dependent": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "cross_boundary_lifetime": {
+      "objects": 18,
+      "bytes": 1728
+    },
+    "dependency_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "non_transformable": {
+      "objects": 64024,
+      "bytes": 7172224
+    }
+  },
+  "by_class_sites": {
+    "application": 20,
+    "caller_transformable": 17,
+    "contract_dependent": 99,
+    "cross_boundary_lifetime": 473,
+    "dependency_transformable": 9731,
+    "non_transformable": 2172
+  },
+  "sites": [
+    {
+      "id": "flag.NewFlagSet#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/flag/flag.go:1224:15",
+      "function": "flag.NewFlagSet",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/flag/flag.go:1224:15",
+      "package": "flag",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "flag",
+        "fmt",
+        "github.com/anicoll/alloy/bench/cliparse"
+      ],
+      "blockers": [
+        "closure_capture_escape",
+        "interface_box",
+        "store_escape",
+        "store_to_map",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 64000,
+      "bytes": 7168000
+    },
+    {
+      "id": "strings.genSplit#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/strings/strings.go:286:11",
+      "function": "strings.genSplit",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/strings/strings.go:286:11",
+      "package": "strings",
+      "origin": "stdlib",
+      "class": "caller_transformable",
+      "packages": [
+        "github.com/anicoll/alloy/bench/cliparse",
+        "strings"
+      ],
+      "proven_safe": false,
+      "bounded": true,
+      "category": "unknown",
+      "rung": "lifetime_inferred",
+      "objects": 64000,
+      "bytes": 3072000
+    },
+    {
+      "id": "fmt.init$1#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/fmt/print.go:141:30",
+      "function": "fmt.init$1",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/fmt/print.go:141:30",
+      "package": "fmt",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "fmt"
+      ],
+      "blockers": [
+        "interface_box",
+        "returned_to_unknown_caller"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 24,
+      "bytes": 4224
+    },
+    {
+      "id": "regexp.newOnePassMachine#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/regexp/exec.go:386:10",
+      "function": "regexp.newOnePassMachine",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/regexp/exec.go:386:10",
+      "package": "regexp",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "regexp",
+        "sync"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "interface_box",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 18,
+      "bytes": 1728
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/internal/measure.totals#alloc1@/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "function": "github.com/anicoll/alloy/bench/internal/measure.totals",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "package": "github.com/anicoll/alloy/bench/internal/measure",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/internal/measure",
+        "runtime/metrics"
+      ],
+      "blockers": [
+        "unmodelled_callee"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 128
+    }
+  ],
+  "scope": {
+    "mode": "all",
+    "analysed_functions": 4051,
+    "analysed_packages": [
+      "bufio",
+      "bytes",
+      "cmp",
+      "compress/flate",
+      "compress/gzip",
+      "context",
+      "encoding",
+      "encoding/base32",
+      "encoding/base64",
+      "encoding/binary",
+      "encoding/hex",
+      "encoding/json",
+      "encoding/json/internal",
+      "encoding/json/internal/jsonflags",
+      "encoding/json/internal/jsonopts",
+      "encoding/json/internal/jsonwire",
+      "encoding/json/jsontext",
+      "encoding/json/v2",
+      "errors",
+      "flag",
+      "fmt",
+      "github.com/anicoll/alloy/bench/cliparse",
+      "github.com/anicoll/alloy/bench/internal/measure",
+      "hash",
+      "hash/crc32",
+      "internal/abi",
+      "internal/asan",
+      "internal/bytealg",
+      "internal/byteorder",
+      "internal/chacha8rand",
+      "internal/coverage/rtcov",
+      "internal/cpu",
+      "internal/filepathlite",
+      "internal/fmtsort",
+      "internal/goarch",
+      "internal/godebugs",
+      "internal/goexperiment",
+      "internal/goos",
+      "internal/msan",
+      "internal/oserror",
+      "internal/poll",
+      "internal/profilerecord",
+      "internal/race",
+      "internal/reflectlite",
+      "internal/runtime/atomic",
+      "internal/runtime/cgroup",
+      "internal/runtime/exithook",
+      "internal/runtime/gc",
+      "internal/runtime/gc/scan",
+      "internal/runtime/maps",
+      "internal/runtime/math",
+      "internal/runtime/pprof/label",
+      "internal/runtime/sys",
+      "internal/runtime/syscall/linux",
+      "internal/strconv",
+      "internal/stringslite",
+      "internal/sync",
+      "internal/synctest",
+      "internal/syscall/execenv",
+      "internal/syscall/unix",
+      "internal/testlog",
+      "internal/trace/tracev2",
+      "internal/unsafeheader",
+      "io",
+      "io/fs",
+      "iter",
+      "math",
+      "math/bits",
+      "os",
+      "path",
+      "reflect",
+      "regexp",
+      "regexp/syntax",
+      "runtime",
+      "runtime/metrics",
+      "runtime/pprof",
+      "slices",
+      "sort",
+      "strconv",
+      "strings",
+      "sync",
+      "sync/atomic",
+      "syscall",
+      "text/tabwriter",
+      "time",
+      "unicode",
+      "unicode/utf16",
+      "unicode/utf8",
+      "unsafe"
+    ]
+  }
+}

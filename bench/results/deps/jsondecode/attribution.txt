@@ -1,0 +1,58 @@
+Allocation attribution
+Profile  /tmp/tmp.TGbE2iffmS/jsondecode.prof (69 samples)
+Total    80104 objects, 12.9 MiB
+
+By class
+  application             156.4 KiB    1.18%
+  stdlib                   12.7 MiB   98.61%
+  third_party                   0 B    0.00%
+  runtime                  27.6 KiB    0.21%
+  compiler_generated            0 B    0.00%
+  unresolved                    0 B    0.00%
+
+By module
+  std                                                              12.7 MiB   98.61%  stdlib
+  github.com/anicoll/alloy                                        156.4 KiB    1.18%  application
+  (runtime)                                                        27.6 KiB    0.21%  runtime
+
+By package
+  reflect                                                          12.0 MiB   92.63%  stdlib
+  encoding/json/v2                                                786.1 KiB    5.94%  stdlib
+  main                                                            156.2 KiB    1.18%  application
+  runtime                                                          18.5 KiB    0.14%  runtime
+  runtime/metrics                                                   9.2 KiB    0.07%  runtime
+  sync                                                              3.5 KiB    0.03%  stdlib
+  other                                                               528 B    0.00%  
+  (5 further rows folded into "other")
+
+By function
+  reflect.growslice                                                11.3 MiB   87.20%  stdlib
+      via reflect.Value.grow (11.3 MiB)
+  encoding/json/v2.makeString                                     781.4 KiB    5.91%  stdlib
+      via encoding/json/v2.makeStringArshaler.func2 (781.4 KiB)
+  reflect.mapassign_faststr0                                      562.5 KiB    4.25%  stdlib
+      via reflect.mapassign_faststr (562.5 KiB)
+  main.main.func1                                                 156.2 KiB    1.18%  application
+      via github.com/anicoll/alloy/bench/internal/measure.Run (156.2 KiB)
+  reflect.makemap                                                  93.8 KiB    0.71%  stdlib
+      via reflect.MakeMapWithSize (93.8 KiB)
+  reflect.unsafe_New                                               62.5 KiB    0.47%  stdlib
+      via reflect.New (62.5 KiB)
+  other                                                            36.4 KiB    0.28%  
+  (14 further rows folded into "other")
+
+By location
+  …ocal/share/mise/installs/go/1.27.5/src/runtime/slice.go:373     11.3 MiB   87.20%  stdlib
+      via reflect.Value.grow (11.3 MiB)
+  …e/mise/installs/go/1.27.5/src/encoding/json/v2/intern.go:52    781.4 KiB    5.91%  stdlib
+      via encoding/json/v2.makeStringArshaler.func2 (781.4 KiB)
+  ….local/share/mise/installs/go/1.27.5/src/runtime/map.go:260    562.5 KiB    4.25%  stdlib
+      via reflect.mapassign_faststr (562.5 KiB)
+  /home/anicoll/dev/alloy-wt/eval/bench/jsondecode/main.go:46     156.2 KiB    1.18%  application
+      via github.com/anicoll/alloy/bench/internal/measure.Run (156.2 KiB)
+  ….local/share/mise/installs/go/1.27.5/src/runtime/map.go:211     93.8 KiB    0.71%  stdlib
+      via reflect.MakeMapWithSize (93.8 KiB)
+  …al/share/mise/installs/go/1.27.5/src/runtime/malloc.go:2162     62.5 KiB    0.47%  stdlib
+      via reflect.New (62.5 KiB)
+  other                                                            36.4 KiB    0.28%  
+  (18 further rows folded into "other")

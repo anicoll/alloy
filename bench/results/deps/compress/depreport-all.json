@@ -1,0 +1,302 @@
+{
+  "total": {
+    "objects": 12092,
+    "bytes": 262500848
+  },
+  "by_origin": {
+    "application": {
+      "objects": 12009,
+      "bytes": 261818752
+    },
+    "compiler_generated": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "runtime": {
+      "objects": 73,
+      "bytes": 18800
+    },
+    "stdlib": {
+      "objects": 10,
+      "bytes": 663296
+    },
+    "third_party": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unresolved": {
+      "objects": 0,
+      "bytes": 0
+    }
+  },
+  "attributed": {
+    "objects": 12011,
+    "bytes": 261923712
+  },
+  "unmatched": {
+    "objects": 8,
+    "bytes": 558336
+  },
+  "ladder": {
+    "automatically_transformed": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "explicit_contract_required": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "lifetime_inferred": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "transformation_eligible": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unsupported": {
+      "objects": 12011,
+      "bytes": 261923712
+    }
+  },
+  "by_class": {
+    "application": {
+      "objects": 12002,
+      "bytes": 261588096
+    },
+    "caller_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "contract_dependent": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "cross_boundary_lifetime": {
+      "objects": 1,
+      "bytes": 270336
+    },
+    "dependency_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "non_transformable": {
+      "objects": 8,
+      "bytes": 65280
+    }
+  },
+  "by_class_sites": {
+    "application": 26,
+    "caller_transformable": 14,
+    "contract_dependent": 98,
+    "cross_boundary_lifetime": 465,
+    "dependency_transformable": 9682,
+    "non_transformable": 1966
+  },
+  "sites": [
+    {
+      "id": "github.com/anicoll/alloy/bench/compress.compress#alloc1@/home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:18:14",
+      "function": "github.com/anicoll/alloy/bench/compress.compress",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:18:14",
+      "package": "github.com/anicoll/alloy/bench/compress",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "compress/flate",
+        "github.com/anicoll/alloy/bench/compress"
+      ],
+      "blockers": [
+        "unmodelled_callee"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 12000,
+      "bytes": 261555200
+    },
+    {
+      "id": "compress/flate.NewWriter#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/compress/flate/deflate.go:827:6",
+      "function": "compress/flate.NewWriter",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/compress/flate/deflate.go:827:6",
+      "package": "compress/flate",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "compress/flate",
+        "compress/gzip",
+        "github.com/anicoll/alloy/bench/compress"
+      ],
+      "blockers": [
+        "closure_capture_escape",
+        "store_escape",
+        "unmodelled_callee"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 270336
+    },
+    {
+      "id": "bytes.growSlice#alloc2@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bytes/buffer.go:267:32",
+      "function": "bytes.growSlice",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/bytes/buffer.go:267:32",
+      "package": "bytes",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "bytes"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 8,
+      "bytes": 65280
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/compress.buildBlocks#alloc3@/home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:58:12",
+      "function": "github.com/anicoll/alloy/bench/compress.buildBlocks",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:58:12",
+      "package": "github.com/anicoll/alloy/bench/compress",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/compress"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 32768
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/internal/measure.totals#alloc1@/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "function": "github.com/anicoll/alloy/bench/internal/measure.totals",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "package": "github.com/anicoll/alloy/bench/internal/measure",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/internal/measure",
+        "runtime/metrics"
+      ],
+      "blockers": [
+        "unmodelled_callee"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 128
+    }
+  ],
+  "scope": {
+    "mode": "all",
+    "analysed_functions": 3876,
+    "analysed_packages": [
+      "bufio",
+      "bytes",
+      "cmp",
+      "compress/flate",
+      "compress/gzip",
+      "context",
+      "encoding",
+      "encoding/base32",
+      "encoding/base64",
+      "encoding/binary",
+      "encoding/hex",
+      "encoding/json",
+      "encoding/json/internal",
+      "encoding/json/internal/jsonflags",
+      "encoding/json/internal/jsonopts",
+      "encoding/json/internal/jsonwire",
+      "encoding/json/jsontext",
+      "encoding/json/v2",
+      "errors",
+      "flag",
+      "fmt",
+      "github.com/anicoll/alloy/bench/compress",
+      "github.com/anicoll/alloy/bench/internal/measure",
+      "hash",
+      "hash/crc32",
+      "internal/abi",
+      "internal/asan",
+      "internal/bytealg",
+      "internal/byteorder",
+      "internal/chacha8rand",
+      "internal/coverage/rtcov",
+      "internal/cpu",
+      "internal/filepathlite",
+      "internal/fmtsort",
+      "internal/goarch",
+      "internal/godebugs",
+      "internal/goexperiment",
+      "internal/goos",
+      "internal/msan",
+      "internal/oserror",
+      "internal/poll",
+      "internal/profilerecord",
+      "internal/race",
+      "internal/reflectlite",
+      "internal/runtime/atomic",
+      "internal/runtime/cgroup",
+      "internal/runtime/exithook",
+      "internal/runtime/gc",
+      "internal/runtime/gc/scan",
+      "internal/runtime/maps",
+      "internal/runtime/math",
+      "internal/runtime/pprof/label",
+      "internal/runtime/sys",
+      "internal/runtime/syscall/linux",
+      "internal/strconv",
+      "internal/stringslite",
+      "internal/sync",
+      "internal/synctest",
+      "internal/syscall/execenv",
+      "internal/syscall/unix",
+      "internal/testlog",
+      "internal/trace/tracev2",
+      "internal/unsafeheader",
+      "io",
+      "io/fs",
+      "iter",
+      "math",
+      "math/bits",
+      "os",
+      "path",
+      "reflect",
+      "runtime",
+      "runtime/metrics",
+      "runtime/pprof",
+      "slices",
+      "sort",
+      "strconv",
+      "strings",
+      "sync",
+      "sync/atomic",
+      "syscall",
+      "text/tabwriter",
+      "time",
+      "unicode",
+      "unicode/utf16",
+      "unicode/utf8",
+      "unsafe"
+    ]
+  }
+}

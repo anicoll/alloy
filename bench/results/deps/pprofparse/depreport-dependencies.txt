@@ -1,0 +1,65 @@
+Total allocated                  949618496 bytes, 9316762 objects
+  application                              9616 bytes   0.00%             3 objects
+  stdlib                              305699184 bytes  32.19%       2296507 objects
+  third_party                         643874528 bytes  67.80%       7020152 objects
+  runtime                                 35168 bytes   0.00%           100 objects
+  compiler_generated                          0 bytes   0.00%             0 objects
+  unresolved                                  0 bytes   0.00%             0 objects
+
+Attributed to a static site     465029200 bytes (48.97%), 6325812 objects
+Source allocation not matched   484554128 bytes (51.03%), 2990850 objects (outside the scope, ambiguous or no site)
+
+Attributed allocation by highest rung reached
+  automatically_transformed                   0 bytes   0.00%             0 objects
+  transformation_eligible                     0 bytes   0.00%             0 objects
+  lifetime_inferred                           0 bytes   0.00%             0 objects
+  explicit_contract_required             144000 bytes   0.02%          1500 objects
+  unsupported                         464885200 bytes  48.95%       6324312 objects
+
+Attributed allocation by where a transformation would live
+  application                               144 bytes   0.00%             2 objects
+  caller_transformable                        0 bytes   0.00%             0 objects
+  dependency_transformable                    0 bytes   0.00%             0 objects
+  cross_boundary_lifetime                     0 bytes   0.00%             0 objects
+  contract_dependent                     144000 bytes   0.02%          1500 objects
+  non_transformable                   464885056 bytes  48.95%       6324310 objects
+
+Static sites by class
+  application                    37
+  caller_transformable           0
+  dependency_transformable       16
+  cross_boundary_lifetime        0
+  contract_dependent             38
+  non_transformable              173
+
+Heaviest attributed sites
+     288000208 bytes  non_transformable          unsupported                github.com/google/pprof/profile.init$34 (third_party)
+      54004848 bytes  non_transformable          unsupported                github.com/google/pprof/profile.decodeInt64s (third_party)
+      44724000 bytes  non_transformable          unsupported                github.com/google/pprof/profile.init$34 (third_party)
+      28800000 bytes  non_transformable          unsupported                github.com/google/pprof/profile.init$36 (third_party)
+      17280000 bytes  non_transformable          unsupported                github.com/google/pprof/profile.init$37 (third_party)
+
+scope     dependencies  (132 function(s) in 3 package(s))
+excluded  stdlib   bufio (5 function(s) reached, not analysed)
+excluded  stdlib   bytes (6 function(s) reached, not analysed)
+excluded  stdlib   compress/gzip (5 function(s) reached, not analysed)
+excluded  stdlib   encoding/binary (1 function(s) reached, not analysed)
+excluded  stdlib   encoding/json (4 function(s) reached, not analysed)
+excluded  stdlib   errors (2 function(s) reached, not analysed)
+excluded  stdlib   flag (5 function(s) reached, not analysed)
+excluded  stdlib   fmt (4 function(s) reached, not analysed)
+excluded  stdlib   io (2 function(s) reached, not analysed)
+excluded  stdlib   math (2 function(s) reached, not analysed)
+excluded  stdlib   os (5 function(s) reached, not analysed)
+excluded  stdlib   path/filepath (2 function(s) reached, not analysed)
+excluded  stdlib   regexp (6 function(s) reached, not analysed)
+excluded  stdlib   runtime (5 function(s) reached, not analysed)
+excluded  stdlib   runtime/metrics (4 function(s) reached, not analysed)
+excluded  stdlib   runtime/pprof (3 function(s) reached, not analysed)
+excluded  stdlib   slices (3 function(s) reached, not analysed)
+excluded  stdlib   sort (3 function(s) reached, not analysed)
+excluded  stdlib   strconv (3 function(s) reached, not analysed)
+excluded  stdlib   strings (10 function(s) reached, not analysed)
+excluded  stdlib   sync (3 function(s) reached, not analysed)
+excluded  stdlib   syscall (2 function(s) reached, not analysed)
+excluded  stdlib   time (4 function(s) reached, not analysed)

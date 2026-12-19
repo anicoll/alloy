@@ -1,0 +1,478 @@
+{
+  "total": {
+    "objects": 5112291,
+    "bytes": 121293544
+  },
+  "by_origin": {
+    "application": {
+      "objects": 16001,
+      "bytes": 384128
+    },
+    "compiler_generated": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "runtime": {
+      "objects": 86,
+      "bytes": 33600
+    },
+    "stdlib": {
+      "objects": 5096204,
+      "bytes": 120875816
+    },
+    "third_party": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unresolved": {
+      "objects": 0,
+      "bytes": 0
+    }
+  },
+  "attributed": {
+    "objects": 1168057,
+    "bytes": 37642320
+  },
+  "unmatched": {
+    "objects": 3944148,
+    "bytes": 83617624
+  },
+  "ladder": {
+    "automatically_transformed": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "explicit_contract_required": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "lifetime_inferred": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "transformation_eligible": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "unsupported": {
+      "objects": 1168057,
+      "bytes": 37642320
+    }
+  },
+  "by_class": {
+    "application": {
+      "objects": 1,
+      "bytes": 128
+    },
+    "caller_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "contract_dependent": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "cross_boundary_lifetime": {
+      "objects": 784000,
+      "bytes": 28416000
+    },
+    "dependency_transformable": {
+      "objects": 0,
+      "bytes": 0
+    },
+    "non_transformable": {
+      "objects": 384056,
+      "bytes": 9226192
+    }
+  },
+  "by_class_sites": {
+    "application": 23,
+    "caller_transformable": 14,
+    "contract_dependent": 122,
+    "cross_boundary_lifetime": 610,
+    "dependency_transformable": 9765,
+    "non_transformable": 2143
+  },
+  "sites": [
+    {
+      "id": "(reflect.Value).call#alloc2@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:458:12",
+      "function": "(reflect.Value).call",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:458:12",
+      "package": "reflect",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "cmp",
+        "encoding/json",
+        "encoding/json/internal/jsonwire",
+        "encoding/json/jsontext",
+        "encoding/json/v2",
+        "flag",
+        "fmt",
+        "internal/abi",
+        "internal/bytealg",
+        "internal/fmtsort",
+        "internal/godebug",
+        "internal/race",
+        "internal/runtime/atomic",
+        "internal/runtime/maps",
+        "internal/strconv",
+        "internal/stringslite",
+        "internal/sync",
+        "math",
+        "reflect",
+        "runtime",
+        "strconv",
+        "strings",
+        "sync",
+        "sync/atomic",
+        "text/template",
+        "text/template/parse",
+        "unicode",
+        "unicode/utf8"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "closure_capture_escape",
+        "deferred_use",
+        "dynamic_call",
+        "interface_box",
+        "returned_to_unknown_caller",
+        "store_escape",
+        "unmodelled_builtin",
+        "unmodelled_callee",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 384000,
+      "bytes": 18432000
+    },
+    {
+      "id": "(reflect.Value).call#alloc8@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:608:13",
+      "function": "(reflect.Value).call",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:608:13",
+      "package": "reflect",
+      "origin": "stdlib",
+      "class": "cross_boundary_lifetime",
+      "packages": [
+        "cmp",
+        "encoding/json",
+        "encoding/json/internal/jsonwire",
+        "encoding/json/jsontext",
+        "encoding/json/v2",
+        "flag",
+        "fmt",
+        "internal/abi",
+        "internal/bytealg",
+        "internal/fmtsort",
+        "internal/godebug",
+        "internal/race",
+        "internal/runtime/atomic",
+        "internal/runtime/maps",
+        "internal/strconv",
+        "internal/stringslite",
+        "internal/sync",
+        "math",
+        "reflect",
+        "runtime",
+        "strconv",
+        "strings",
+        "sync",
+        "sync/atomic",
+        "text/template",
+        "text/template/parse",
+        "unicode",
+        "unicode/utf8"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "closure_capture_escape",
+        "deferred_use",
+        "dynamic_call",
+        "interface_box",
+        "returned_to_unknown_caller",
+        "store_escape",
+        "unmodelled_builtin",
+        "unmodelled_callee",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 400000,
+      "bytes": 9984000
+    },
+    {
+      "id": "reflect.MakeSlice#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:3100:2",
+      "function": "reflect.MakeSlice",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:3100:2",
+      "package": "reflect",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "reflect"
+      ],
+      "blockers": [
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 384000,
+      "bytes": 9216000
+    },
+    {
+      "id": "fmt.init$1#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/fmt/print.go:141:30",
+      "function": "fmt.init$1",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/fmt/print.go:141:30",
+      "package": "fmt",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "fmt"
+      ],
+      "blockers": [
+        "interface_box",
+        "returned_to_unknown_caller"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 41,
+      "bytes": 7216
+    },
+    {
+      "id": "text/template.init$1#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/text/template/funcs.go:68:11",
+      "function": "text/template.init$1",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/text/template/funcs.go:68:11",
+      "package": "text/template",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "text/template"
+      ],
+      "blockers": [
+        "returned_to_unknown_caller"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 4,
+      "bytes": 1496
+    },
+    {
+      "id": "text/template.builtins#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/text/template/funcs.go:40:16",
+      "function": "text/template.builtins",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/text/template/funcs.go:40:16",
+      "package": "text/template",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "text/template"
+      ],
+      "blockers": [
+        "store_escape",
+        "unmodelled_use"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 3,
+      "bytes": 1192
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/internal/measure.totals#alloc1@/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "function": "github.com/anicoll/alloy/bench/internal/measure.totals",
+      "position": "/home/anicoll/dev/alloy-wt/eval/bench/internal/measure/measure.go:78:23",
+      "package": "github.com/anicoll/alloy/bench/internal/measure",
+      "module": "github.com/anicoll/alloy",
+      "origin": "application",
+      "class": "application",
+      "packages": [
+        "github.com/anicoll/alloy/bench/internal/measure",
+        "runtime/metrics"
+      ],
+      "blockers": [
+        "unmodelled_callee"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 1,
+      "bytes": 128
+    },
+    {
+      "id": "reflect.funcLayout#alloc6@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/type.go:2888:24",
+      "function": "reflect.funcLayout",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/type.go:2888:24",
+      "package": "reflect",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "reflect"
+      ],
+      "blockers": [
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 4,
+      "bytes": 128
+    },
+    {
+      "id": "internal/abi.NewName#alloc3@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/internal/abi/type.go:727:11",
+      "function": "internal/abi.NewName",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/internal/abi/type.go:727:11",
+      "package": "internal/abi",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "internal/abi"
+      ],
+      "blockers": [
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 2,
+      "bytes": 96
+    },
+    {
+      "id": "reflect.newAbiDesc#alloc1@/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/abi.go:399:18",
+      "function": "reflect.newAbiDesc",
+      "position": "/home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/abi.go:399:18",
+      "package": "reflect",
+      "origin": "stdlib",
+      "class": "non_transformable",
+      "packages": [
+        "reflect"
+      ],
+      "blockers": [
+        "append_may_replace",
+        "store_escape"
+      ],
+      "proven_safe": false,
+      "bounded": false,
+      "category": "unknown",
+      "rung": "unsupported",
+      "objects": 2,
+      "bytes": 64
+    }
+  ],
+  "scope": {
+    "mode": "all",
+    "analysed_functions": 4361,
+    "analysed_packages": [
+      "bufio",
+      "bytes",
+      "cmp",
+      "compress/flate",
+      "compress/gzip",
+      "context",
+      "encoding",
+      "encoding/base32",
+      "encoding/base64",
+      "encoding/binary",
+      "encoding/hex",
+      "encoding/json",
+      "encoding/json/internal",
+      "encoding/json/internal/jsonflags",
+      "encoding/json/internal/jsonopts",
+      "encoding/json/internal/jsonwire",
+      "encoding/json/jsontext",
+      "encoding/json/v2",
+      "errors",
+      "flag",
+      "fmt",
+      "github.com/anicoll/alloy/bench/internal/measure",
+      "github.com/anicoll/alloy/bench/tmplrender",
+      "hash",
+      "hash/crc32",
+      "internal/abi",
+      "internal/asan",
+      "internal/bisect",
+      "internal/bytealg",
+      "internal/byteorder",
+      "internal/chacha8rand",
+      "internal/coverage/rtcov",
+      "internal/cpu",
+      "internal/filepathlite",
+      "internal/fmtsort",
+      "internal/goarch",
+      "internal/godebug",
+      "internal/godebugs",
+      "internal/goexperiment",
+      "internal/goos",
+      "internal/msan",
+      "internal/oserror",
+      "internal/poll",
+      "internal/profilerecord",
+      "internal/race",
+      "internal/reflectlite",
+      "internal/runtime/atomic",
+      "internal/runtime/cgroup",
+      "internal/runtime/exithook",
+      "internal/runtime/gc",
+      "internal/runtime/gc/scan",
+      "internal/runtime/maps",
+      "internal/runtime/math",
+      "internal/runtime/pprof/label",
+      "internal/runtime/sys",
+      "internal/runtime/syscall/linux",
+      "internal/strconv",
+      "internal/stringslite",
+      "internal/sync",
+      "internal/synctest",
+      "internal/syscall/execenv",
+      "internal/syscall/unix",
+      "internal/testlog",
+      "internal/trace/tracev2",
+      "internal/unsafeheader",
+      "io",
+      "io/fs",
+      "iter",
+      "maps",
+      "math",
+      "math/bits",
+      "net/netip",
+      "net/url",
+      "os",
+      "path",
+      "path/filepath",
+      "reflect",
+      "runtime",
+      "runtime/metrics",
+      "runtime/pprof",
+      "slices",
+      "sort",
+      "strconv",
+      "strings",
+      "sync",
+      "sync/atomic",
+      "syscall",
+      "text/tabwriter",
+      "text/template",
+      "text/template/parse",
+      "time",
+      "unicode",
+      "unicode/utf16",
+      "unicode/utf8",
+      "unique",
+      "unsafe",
+      "weak"
+    ]
+  }
+}

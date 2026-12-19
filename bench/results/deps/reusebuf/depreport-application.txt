@@ -1,0 +1,50 @@
+Total allocated                  1401473816 bytes, 320102 objects
+  application                        1401460448 bytes 100.00%        320036 objects
+  stdlib                                      0 bytes   0.00%             0 objects
+  third_party                                 0 bytes   0.00%             0 objects
+  runtime                                 13368 bytes   0.00%            66 objects
+  compiler_generated                          0 bytes   0.00%             0 objects
+  unresolved                                  0 bytes   0.00%             0 objects
+
+Attributed to a static site     1401460448 bytes (100.00%), 320036 objects
+Source allocation not matched   0 bytes (0.00%), 0 objects (outside the scope, ambiguous or no site)
+
+Attributed allocation by highest rung reached
+  automatically_transformed                   0 bytes   0.00%             0 objects
+  transformation_eligible                     0 bytes   0.00%             0 objects
+  lifetime_inferred                  1401261024 bytes  99.98%        320000 objects
+  explicit_contract_required                  0 bytes   0.00%             0 objects
+  unsupported                            199424 bytes   0.01%            36 objects
+
+Attributed allocation by where a transformation would live
+  application                        1401460448 bytes 100.00%        320036 objects
+  caller_transformable                        0 bytes   0.00%             0 objects
+  dependency_transformable                    0 bytes   0.00%             0 objects
+  cross_boundary_lifetime                     0 bytes   0.00%             0 objects
+  contract_dependent                          0 bytes   0.00%             0 objects
+  non_transformable                           0 bytes   0.00%             0 objects
+
+Static sites by class
+  application                    22
+  caller_transformable           0
+  dependency_transformable       0
+  cross_boundary_lifetime        0
+  contract_dependent             0
+  non_transformable              0
+
+Heaviest attributed sites
+    1401261024 bytes  application                lifetime_inferred          github.com/anicoll/alloy/bench/reusebuf.process (application)
+        199296 bytes  application                unsupported                github.com/anicoll/alloy/bench/reusebuf.buildMessages (application)
+           128 bytes  application                unsupported                github.com/anicoll/alloy/bench/internal/measure.totals (application)
+
+scope     application  (18 function(s) in 2 package(s))
+excluded  stdlib   encoding/json (4 function(s) reached, not analysed)
+excluded  stdlib   flag (5 function(s) reached, not analysed)
+excluded  stdlib   fmt (2 function(s) reached, not analysed)
+excluded  stdlib   os (5 function(s) reached, not analysed)
+excluded  stdlib   runtime (5 function(s) reached, not analysed)
+excluded  stdlib   runtime/metrics (4 function(s) reached, not analysed)
+excluded  stdlib   runtime/pprof (3 function(s) reached, not analysed)
+excluded  stdlib   sort (2 function(s) reached, not analysed)
+excluded  stdlib   syscall (2 function(s) reached, not analysed)
+excluded  stdlib   time (4 function(s) reached, not analysed)

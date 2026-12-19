@@ -1,0 +1,42 @@
+Total allocated                  1106318552 bytes, 1357037 objects
+  application                         672646688 bytes  60.80%         80016 objects
+  stdlib                              433630056 bytes  39.20%       1276742 objects
+  third_party                                 0 bytes   0.00%             0 objects
+  runtime                                 41808 bytes   0.00%           279 objects
+  compiler_generated                          0 bytes   0.00%             0 objects
+  unresolved                                  0 bytes   0.00%             0 objects
+
+Attributed to a static site     1057302064 bytes (95.57%), 640335 objects
+Source allocation not matched   48974680 bytes (4.43%), 716423 objects (outside the scope, ambiguous or no site)
+
+Attributed allocation by highest rung reached
+  automatically_transformed                   0 bytes   0.00%             0 objects
+  transformation_eligible                     0 bytes   0.00%             0 objects
+  lifetime_inferred                           0 bytes   0.00%             0 objects
+  explicit_contract_required                  0 bytes   0.00%             0 objects
+  unsupported                        1057302064 bytes  95.57%        640335 objects
+
+Attributed allocation by where a transformation would live
+  application                         672646640 bytes  60.80%         80015 objects
+  caller_transformable                        0 bytes   0.00%             0 objects
+  dependency_transformable                    0 bytes   0.00%             0 objects
+  cross_boundary_lifetime              24975264 bytes   2.26%        320318 objects
+  contract_dependent                          0 bytes   0.00%             0 objects
+  non_transformable                   359680160 bytes  32.51%        240002 objects
+
+Static sites by class
+  application                    23
+  caller_transformable           42
+  dependency_transformable       14618
+  cross_boundary_lifetime        615
+  contract_dependent             285
+  non_transformable              2798
+
+Heaviest attributed sites
+     672549200 bytes  application                unsupported                github.com/anicoll/alloy/bench/httpreq.handle (application)
+     327680112 bytes  non_transformable          unsupported                bufio.NewReaderSize (stdlib)
+      25600000 bytes  non_transformable          unsupported                net/http.readRequestLimit (stdlib)
+      11520000 bytes  cross_boundary_lifetime    unsupported                net/url.parse (stdlib)
+       7680000 bytes  cross_boundary_lifetime    unsupported                bufio.NewReaderSize (stdlib)
+
+scope     all  (5449 function(s) in 205 package(s))

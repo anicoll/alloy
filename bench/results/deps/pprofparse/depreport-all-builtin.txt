@@ -1,0 +1,42 @@
+Total allocated                  949618496 bytes, 9316762 objects
+  application                              9616 bytes   0.00%             3 objects
+  stdlib                              305699184 bytes  32.19%       2296507 objects
+  third_party                         643874528 bytes  67.80%       7020152 objects
+  runtime                                 35168 bytes   0.00%           100 objects
+  compiler_generated                          0 bytes   0.00%             0 objects
+  unresolved                                  0 bytes   0.00%             0 objects
+
+Attributed to a static site     611566608 bytes (64.40%), 6355813 objects
+Source allocation not matched   338016720 bytes (35.60%), 2960849 objects (outside the scope, ambiguous or no site)
+
+Attributed allocation by highest rung reached
+  automatically_transformed                   0 bytes   0.00%             0 objects
+  transformation_eligible                     0 bytes   0.00%             0 objects
+  lifetime_inferred                           0 bytes   0.00%             0 objects
+  explicit_contract_required             144000 bytes   0.02%          1500 objects
+  unsupported                         611422608 bytes  64.39%       6354313 objects
+
+Attributed allocation by where a transformation would live
+  application                               144 bytes   0.00%             2 objects
+  caller_transformable                        0 bytes   0.00%             0 objects
+  dependency_transformable                    0 bytes   0.00%             0 objects
+  cross_boundary_lifetime             141864000 bytes  14.94%         27000 objects
+  contract_dependent                     144000 bytes   0.02%          1500 objects
+  non_transformable                   469558464 bytes  49.45%       6327311 objects
+
+Static sites by class
+  application                    37
+  caller_transformable           19
+  dependency_transformable       9760
+  cross_boundary_lifetime        517
+  contract_dependent             103
+  non_transformable              2379
+
+Heaviest attributed sites
+     288000208 bytes  non_transformable          unsupported                github.com/google/pprof/profile.init$34 (third_party)
+      70368000 bytes  cross_boundary_lifetime    unsupported                io.ReadAll (stdlib)
+      61440000 bytes  cross_boundary_lifetime    unsupported                io.ReadAll (stdlib)
+      54004848 bytes  non_transformable          unsupported                github.com/google/pprof/profile.decodeInt64s (third_party)
+      44724000 bytes  non_transformable          unsupported                github.com/google/pprof/profile.init$34 (third_party)
+
+scope     all  (4227 function(s) in 91 package(s))
