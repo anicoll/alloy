@@ -18,6 +18,7 @@ The constant 64-byte buffer is already stack allocated, so two of three sites al
 
 - Both automatic transformations remove all allocations, and individual reuse is as fast as the hand-written reference (it avoids the manual variant's explicit `clear` of buffers the program then fully overwrites).
 - **The region slab is not better than individual reuse; in this build it is about 20% slower** (270 to 277 ms against 226 to 228 ms). An earlier build of the same workload, before the manual-reuse mode was added to the file, measured the two within noise (about 220 to 226 ms each), so the slab's cost is sensitive to compiler decisions around the carving code; either way it never wins. The slab still beats stock by 16 to 18% and tuned Go by about 10%.
+- Cause of the slab gap: not identified. Replacing the generated zeroing loops with `clear()` changes nothing (p50 131 to 132 µs for both), the slab grows once (2048 B) and then allocates nothing, so the cost is in the carving code or in code generation around it, not in zeroing or growth. Because the slab never wins and the decision is not to invest in it, no further investigation was done.
 - Tuning the collector (GOGC=400) cuts stock p99 but does not approach the reuse variants.
 
 Retention: the slab is bounded by `MaxRetain` (1 MiB default; 1.6 KiB used here). Region release delay is 0 iterations by construction (reset at the next creation). Static retention gaps (source lines between a member's last use and the region release) are in `golife regions -format json` under `retention`.
