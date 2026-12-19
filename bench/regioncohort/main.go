@@ -51,6 +51,9 @@ func main() {
 	got := run(*n, *size)
 	el := time.Since(start)
 	runtime.ReadMemStats(&m1)
-	fmt.Printf("n=%d  %v  checksum=%d allocs/op=%.2f bytes/op=%.1f gcs=%d\n", *n, el.Round(time.Microsecond), got,
-		float64(m1.Mallocs-m0.Mallocs)/float64(*n), float64(m1.TotalAlloc-m0.TotalAlloc)/float64(*n), m1.NumGC-m0.NumGC)
+	runtime.GC()
+	var m2 runtime.MemStats
+	runtime.ReadMemStats(&m2)
+	fmt.Printf("n=%d  %v  checksum=%d allocs/op=%.2f bytes/op=%.1f gcs=%d drainedHeap=%dB\n", *n, el.Round(time.Microsecond), got,
+		float64(m1.Mallocs-m0.Mallocs)/float64(*n), float64(m1.TotalAlloc-m0.TotalAlloc)/float64(*n), m1.NumGC-m0.NumGC, m2.HeapAlloc)
 }
