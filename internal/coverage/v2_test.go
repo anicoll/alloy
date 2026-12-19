@@ -95,11 +95,12 @@ func TestCoverageInliningUnmatchedKindsAndBounds(t *testing.T) {
 	if rep.UnmatchedBytes != 600 || rep.Profile.AllocBytes != 1000 {
 		t.Fatalf("totals wrong: unmatched=%d total=%d", rep.UnmatchedBytes, rep.Profile.AllocBytes)
 	}
-	// The site is unknown to the analyser, so candidate bytes are 0 but the
-	// upper bound must include every unattributed byte.
+	// The analyser now infers the loop buffer (iteration candidate), so its
+	// 400 matched bytes are the lower bound; the upper bound adds every
+	// unattributed byte.
 	b := rep.AllocatedByteBounds
-	if b == nil || b.Low != 0 || b.High != 0.6 {
-		t.Fatalf("bounds = %+v, want [0, 0.6]", b)
+	if b == nil || b.Low != 0.4 || b.High != 1.0 {
+		t.Fatalf("bounds = %+v, want [0.4, 1.0]", b)
 	}
 }
 

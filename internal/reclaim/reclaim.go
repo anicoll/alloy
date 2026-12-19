@@ -1,0 +1,388 @@
+// Package reclaim defines the reclamation plan: the single, machine-readable
+// description of what Alloy has concluded about one allocation and what a
+// backend may do with it. Analysis produces plans; the static checker, the
+// native validator, the bounded verifier and the transformation backend
+// consume them, so all of them speak about the same allocation identity.
+//
+// A plan separates four things that must not be conflated:
+//
+//   - what the analyser inferred (ownership, lifetime, releases, aliases),
+//   - what is still owed (obligations) and what is merely believed
+//     (assumptions, with their evidence),
+//   - what independent verification has observed (verification), and
+//   - why a transformation was declined (declines).
+//
+// Nothing in a plan is a proof by itself: a conditional plan depends on its
+// assumptions, and native or bounded verification results never discharge a
+// static obligation.
+package reclaim
+
+import (
+	gotypes "go/types"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/iterlife"
+	"github.com/anicoll/alloy/internal/lifetime"
+	"github.com/anicoll/alloy/internal/load"
+)
+
+// SchemaVersion is the plan JSON schema version.
+const SchemaVersion = 1
+
+// Strategy is what a backend may do with the allocation.
+type Strategy string
+
+// Strategies. Only BufferReuse is consumed by a backend today; the others
+// are reported so coverage can account for them and are never transformed.
+const (
+	RetainGC             Strategy = "retain_gc"
+	StackAllocation      Strategy = "stack_allocation"
+	BufferReuse          Strategy = "buffer_reuse"
+	RegionReuse          Strategy = "region_reuse"
+	DeterministicRelease Strategy = "deterministic_release"
+)
+
+// Ownership classifies who owns the allocation's objects.
+type Ownership string
+
+// Ownership kinds.
+const (
+	OwnedByIteration Ownership = "iteration_local"
+	OwnedByFunction  Ownership = "function_local"
+	OwnedByRegion    Ownership = "region_owned"
+	OwnedElsewhere   Ownership = "escaping_or_shared"
+	OwnedUnknown     Ownership = "unknown"
+	OwnedByStack     Ownership = "stack"
+)
+
+// LifetimeScope is the boundary that ends the allocation's objects.
+type LifetimeScope string
+
+// Lifetime scopes.
+const (
+	ScopeIteration LifetimeScope = "iteration"
+	ScopeFunction  LifetimeScope = "function"
+	ScopeRegion    LifetimeScope = "region"
+	ScopeUnbounded LifetimeScope = "unbounded"
+	ScopeUnknown   LifetimeScope = "unknown"
+)
+
+// Static verification status of the plan's lifetime claim.
+const (
+	StaticSatisfied   = "satisfied"   // all obligations discharged without assumptions
+	StaticConditional = "conditional" // discharged only under listed assumptions
+	StaticPending     = "pending"     // candidate with checks outstanding (older analyser decisions)
+	StaticFailed      = "failed"      // an obligation failed
+	StaticNone        = "none"        // no lifetime inferred
+)
+
+// Native and bounded verification statuses.
+const (
+	NotRun        = "not_run"
+	ObservedClean = "observed_clean" // executed paths showed no violation; not a proof
+	Violated      = "violated"
+)
+
+// Position locates an allocation.
+type Position struct {
+	Position string `json:"position"`
+	Function string `json:"function"`
+	Kind     string `json:"kind"`
+	Object   string `json:"object"`
+	Elem     string `json:"elem,omitempty"`
+}
+
+// Lifetime is the inferred lifetime boundary.
+type Lifetime struct {
+	Scope LifetimeScope  `json:"scope"`
+	Loop  *iterlife.Loop `json:"loop,omitempty"`
+}
+
+// ReleasePoint is where a logical object ends (or storage may be reused).
+type ReleasePoint struct {
+	Kind     string `json:"kind"` // iteration_end, last_use
+	Position string `json:"position,omitempty"`
+	Function string `json:"function,omitempty"`
+}
+
+// Verification records independent evidence, kept apart from the static
+// result.
+type Verification struct {
+	Static  string `json:"static"`
+	Native  string `json:"native"`
+	Bounded string `json:"bounded"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// Decline is one reason the plan does not authorise a transformation.
+type Decline struct {
+	Category string `json:"category"`
+	Code     string `json:"code"`
+	Detail   string `json:"detail,omitempty"`
+	Position string `json:"position,omitempty"`
+}
+
+// Plan is the reclamation plan for one allocation.
+type Plan struct {
+	AllocationID string   `json:"allocation_id"`
+	Allocation   Position `json:"allocation"`
+
+	Ownership Ownership `json:"ownership"`
+	Lifetime  Lifetime  `json:"lifetime"`
+	Strategy  Strategy  `json:"strategy"`
+
+	// Aliases are the values referring to the allocation's backing storage,
+	// tracked independently of slice headers.
+	Aliases     []iterlife.Alias      `json:"aliases,omitempty"`
+	Releases    []ReleasePoint        `json:"releases,omitempty"`
+	Obligations []iterlife.Obligation `json:"obligations,omitempty"`
+	Assumptions []iterlife.Assumption `json:"assumptions,omitempty"`
+	Calls       []iterlife.CallUse    `json:"calls,omitempty"`
+	Copies      []iterlife.CopyUse    `json:"copies,omitempty"`
+
+	Verification Verification `json:"verification"`
+	// Requirements are checks the transformation backend must enforce
+	// independently of the lifetime result.
+	Requirements []string  `json:"transformation_requirements,omitempty"`
+	Declines     []Decline `json:"declines,omitempty"`
+
+	// AnalyserDecision is the lifetime analyser's decision for the site.
+	AnalyserDecision string `json:"analyser_decision"`
+}
+
+// Eligible reports whether a backend may transform the plan, given whether
+// it accepts conditional (assumption-dependent) plans.
+func (p *Plan) Eligible(acceptConditional bool) bool {
+	if p.Strategy != BufferReuse {
+		return false
+	}
+	switch p.Verification.Static {
+	case StaticSatisfied:
+		return true
+	case StaticConditional:
+		return acceptConditional
+	}
+	return false
+}
+
+// Summary counts plans.
+type Summary struct {
+	Plans       int `json:"plans"`
+	BufferReuse int `json:"buffer_reuse"`
+	Conditional int `json:"conditional"`
+	Declined    int `json:"declined"`
+}
+
+// Set is the machine-readable output: every allocation's plan.
+type Set struct {
+	Tool          string         `json:"tool"`
+	SchemaVersion int            `json:"schema_version"`
+	Version       string         `json:"version"`
+	Fingerprint   string         `json:"fingerprint"`
+	Build         load.BuildInfo `json:"build"`
+	Plans         []Plan         `json:"plans"`
+	Summary       Summary        `json:"summary"`
+}
+
+// ByPosition indexes plans by allocation position.
+func (s *Set) ByPosition() map[string]*Plan {
+	m := map[string]*Plan{}
+	for i := range s.Plans {
+		m[s.Plans[i].Allocation.Position] = &s.Plans[i]
+	}
+	return m
+}
+
+// BackendRequirements are the semantic checks every BufferReuse backend
+// must enforce regardless of what the analyser proved.
+var BackendRequirements = []string{
+	"zero_initialisation",
+	"length_and_capacity",
+	"nil_versus_non_nil",
+	"single_evaluation_of_length",
+	"negative_length_panic",
+	"integer_conversion_and_overflow",
+	"bounded_retained_capacity",
+	"allocation_fallback",
+	"observable_identity",
+}
+
+// Build analyses prog and returns one plan per allocation site.
+func Build(prog *load.Program, version string) *Set {
+	rep := lifetime.Analyse(prog, version)
+	g := flow.Build(prog)
+	siteByID := map[string]*flow.AllocSite{}
+	for _, s := range g.AllocSites() {
+		siteByID[s.ID] = s
+	}
+	set := &Set{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build}
+	for _, sr := range rep.Sites {
+		set.Plans = append(set.Plans, FromSite(sr, siteByID[sr.ID]))
+	}
+	for _, p := range set.Plans {
+		set.Summary.Plans++
+		switch {
+		case p.Strategy == BufferReuse && p.Verification.Static == StaticConditional:
+			set.Summary.BufferReuse++
+			set.Summary.Conditional++
+		case p.Strategy == BufferReuse:
+			set.Summary.BufferReuse++
+		default:
+			set.Summary.Declined++
+		}
+	}
+	return set
+}
+
+// FromSite converts an analyser site verdict into a plan.
+func FromSite(sr lifetime.SiteReport, site *flow.AllocSite) Plan {
+	p := Plan{
+		AllocationID: sr.ID,
+		Allocation:   Position{Position: sr.Position, Function: sr.Function, Kind: sr.Kind, Object: sr.Object},
+		Lifetime:     Lifetime{Scope: ScopeUnknown},
+		Ownership:    OwnedUnknown,
+		Strategy:     RetainGC,
+		Verification: Verification{Static: StaticNone, Native: NotRun, Bounded: NotRun},
+
+		AnalyserDecision: sr.Decision,
+	}
+	if site != nil {
+		p.Allocation.Elem = elemType(site)
+	}
+	switch sr.Decision {
+	case lifetime.DecisionIterationCandidate:
+		iv := sr.Iteration
+		p.Ownership = OwnedByIteration
+		p.Lifetime = Lifetime{Scope: ScopeIteration, Loop: iv.Loop}
+		p.Aliases, p.Obligations, p.Assumptions, p.Calls, p.Copies = iv.Aliases, iv.Obligations, iv.Assumptions, iv.Calls, iv.Copies
+		for _, r := range iv.Releases {
+			p.Releases = append(p.Releases, ReleasePoint{Kind: r.Kind, Position: r.Position, Function: sr.Function})
+		}
+		p.Verification.Static = StaticSatisfied
+		if iv.Eligibility == iterlife.Conditional {
+			p.Verification.Static = StaticConditional
+			p.Verification.Detail = "eligible only under the listed trusted assumptions"
+		}
+		if site != nil && elemHasPointer(site) {
+			p.Declines = append(p.Declines, Decline{Category: iterlife.CatUnsupportedTransform, Code: "pointer_elements", Detail: "storage reuse is restricted to pointer-free elements", Position: sr.Position})
+			p.Strategy = RetainGC
+			break
+		}
+		p.Strategy = BufferReuse
+		p.Requirements = append([]string{}, BackendRequirements...)
+	case lifetime.DecisionCandidate:
+		p.Ownership, p.Lifetime.Scope = OwnedByFunction, ScopeFunction
+		p.Strategy = DeterministicRelease
+		p.Verification.Static = StaticPending
+		p.Verification.Detail = "candidate release with pending checks: " + strings.Join(sr.PendingChecks, ", ")
+		for _, r := range sr.Releases {
+			p.Releases = append(p.Releases, ReleasePoint{Kind: "last_use", Position: r.Position, Function: r.Function})
+		}
+		p.Declines = append(p.Declines, Decline{Category: iterlife.CatUnsupportedTransform, Code: "no_backend", Detail: "no transformation backend consumes deterministic-release candidates"})
+	case lifetime.DecisionRegionCandidate:
+		if sr.Iteration != nil && sr.Iteration.Eligibility == iterlife.Ineligible {
+			// A loop buffer whose iteration confinement failed must not be
+			// reused, whatever the region heuristic says.
+			p.Ownership = OwnedElsewhere
+			p.Lifetime = Lifetime{Scope: ScopeUnbounded, Loop: sr.Iteration.Loop}
+			p.Verification.Static = StaticFailed
+			p.Declines = declinesFor(sr)
+			break
+		}
+		p.Ownership, p.Lifetime.Scope = OwnedByRegion, ScopeRegion
+		p.Strategy = RegionReuse
+		p.Verification.Static = StaticPending
+		p.Declines = append(p.Declines, Decline{Category: iterlife.CatUnsupportedTransform, Code: "no_backend", Detail: "region reuse is reported only; no backend exists"})
+	default:
+		if sr.Strategy == lifetime.StrategyStackOrEliminated {
+			p.Ownership, p.Lifetime.Scope, p.Strategy = OwnedByStack, ScopeFunction, StackAllocation
+			break
+		}
+		p.Declines = declinesFor(sr)
+		if sr.Iteration != nil && sr.Iteration.Eligibility == iterlife.Ineligible {
+			p.Verification.Static = StaticFailed
+			p.Ownership = OwnedElsewhere
+			p.Lifetime = Lifetime{Scope: ScopeUnbounded, Loop: sr.Iteration.Loop}
+		}
+	}
+	sort.SliceStable(p.Declines, func(i, j int) bool { return p.Declines[i].Position < p.Declines[j].Position })
+	return p
+}
+
+// declinesFor maps a site's failures into decline categories: the
+// per-iteration reasons when a loop analysis ran, otherwise the general
+// analyser's blockers.
+func declinesFor(sr lifetime.SiteReport) []Decline {
+	var out []Decline
+	if sr.Iteration != nil {
+		for _, r := range sr.Iteration.Reasons {
+			out = append(out, Decline{Category: r.Category, Code: r.Code, Detail: r.Detail, Position: r.Position})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	seen := map[string]bool{}
+	for _, r := range sr.Reasons {
+		cat := categoryOfBlocker(r.Code)
+		if cat == "" || seen[r.Code+r.Position] {
+			continue
+		}
+		seen[r.Code+r.Position] = true
+		out = append(out, Decline{Category: cat, Code: r.Code, Detail: r.Detail, Position: r.Position})
+	}
+	return out
+}
+
+// categoryOfBlocker maps an analyser blocker/condition code to a decline
+// category. Pure bookkeeping conditions map to no category.
+func categoryOfBlocker(code string) string {
+	switch code {
+	case "unmodelled_callee", "dynamic_call", "unmodelled_builtin", "unmodelled_use", "analysis_limit_exceeded":
+		return iterlife.CatUnknownCallEffect
+	case "store_escape", "store_to_map", "interface_box", "append_may_replace", "returned_to_unknown_caller", "prints_reference":
+		return iterlife.CatUnresolvedBacking
+	case "closure_capture_escape", "channel_reference_transfer", "select_participation":
+		return iterlife.CatConcurrentAlias
+	case "deferred_use":
+		return iterlife.CatUnsupportedControlFlow
+	case "panic_escape":
+		return iterlife.CatUnresolvedPanicPath
+	case "not_in_loop":
+		return ""
+	}
+	return iterlife.CatUnresolvedBacking
+}
+
+// elem returns the element type of the allocated buffer, or nil.
+func elem(site *flow.AllocSite) gotypes.Type {
+	switch x := site.Instr.(type) {
+	case *ssa.MakeSlice:
+		if sl, ok := x.Type().Underlying().(*gotypes.Slice); ok {
+			return sl.Elem()
+		}
+	case *ssa.Alloc:
+		if p, ok := x.Type().Underlying().(*gotypes.Pointer); ok {
+			if arr, ok := p.Elem().Underlying().(*gotypes.Array); ok {
+				return arr.Elem()
+			}
+		}
+	}
+	return nil
+}
+
+func elemType(site *flow.AllocSite) string {
+	if t := elem(site); t != nil {
+		return t.String()
+	}
+	return ""
+}
+
+func elemHasPointer(site *flow.AllocSite) bool {
+	t := elem(site)
+	return t == nil || flow.TypeHasPointer(t)
+}

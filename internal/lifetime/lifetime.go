@@ -17,6 +17,7 @@ import (
 	"github.com/anicoll/alloy/internal/check"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/load"
 )
 
@@ -30,7 +31,17 @@ const (
 	// No release point is emitted; pending checks list what remains.
 	DecisionRegionCandidate = "region_candidate"
 	DecisionUnknown         = "unknown"
+	// DecisionIterationCandidate marks a loop allocation whose objects are
+	// proved confined to one iteration (internal/iterlife), so one physical
+	// buffer can back every iteration. Static or conditional eligibility is
+	// in SiteReport.Iteration; the backend still enforces its own
+	// transformation-specific checks (PendingChecks).
+	DecisionIterationCandidate = "iteration_candidate"
 )
+
+// IterationPendingChecks lists what an iteration candidate leaves to the
+// transformation backend.
+var IterationPendingChecks = []string{"transformation_backend_checks"}
 
 // RegionPendingChecks lists what a region candidate has not proved.
 var RegionPendingChecks = []string{"region_or_per_iteration_lifetime", "traversal_termination", "bounded_lifetime", "panic_cleanup", "lowered_pointer_liveness"}
@@ -46,6 +57,7 @@ const (
 	StrategyRegionCandidate        = "region_candidate"
 	StrategyTracingGC              = "tracing_gc_fallback"
 	StrategyStackOrEliminated      = "stack_or_eliminated"
+	StrategyBufferReuse            = "buffer_reuse_candidate"
 )
 
 func strategyFor(site *flow.AllocSite, decision string) string {
@@ -57,6 +69,8 @@ func strategyFor(site *flow.AllocSite, decision string) string {
 		return StrategyDeterministicCandidate
 	case DecisionRegionCandidate:
 		return StrategyRegionCandidate
+	case DecisionIterationCandidate:
+		return StrategyBufferReuse
 	default:
 		return StrategyTracingGC
 	}
@@ -68,6 +82,8 @@ func strategyFor(site *flow.AllocSite, decision string) string {
 const (
 	PropertyProven  = "proven"
 	PropertyUnknown = "unknown"
+	// PropertyConditional is proven only under listed trusted assumptions.
+	PropertyConditional = "conditional"
 )
 
 // Properties separates lifetime safety from retention and reclamation
@@ -94,6 +110,19 @@ func regionProperties() Properties {
 	return Properties{
 		LifetimeSafety:      PropertyProven,
 		OwnershipClosure:    PropertyProven,
+		BoundedRetention:    PropertyUnknown,
+		ReclamationProgress: PropertyUnknown,
+	}
+}
+
+func iterationProperties(conditional bool) Properties {
+	safety := PropertyProven
+	if conditional {
+		safety = PropertyConditional
+	}
+	return Properties{
+		LifetimeSafety:      safety,
+		OwnershipClosure:    safety,
 		BoundedRetention:    PropertyUnknown,
 		ReclamationProgress: PropertyUnknown,
 	}
@@ -145,7 +174,9 @@ type SiteReport struct {
 	Conditions          []check.Condition `json:"conditions"`
 	Reasons             []Reason          `json:"reasons,omitempty"`
 	PendingChecks       []string          `json:"pending_checks,omitempty"`
-	EscapePath          string            `json:"escape_path,omitempty"`
+	// Iteration is the per-iteration lifetime verdict for loop buffers.
+	Iteration  *iterlife.Verdict `json:"iteration,omitempty"`
+	EscapePath string            `json:"escape_path,omitempty"`
 }
 
 // Summary counts sites by decision.
@@ -153,6 +184,7 @@ type Summary struct {
 	Sites      int `json:"sites"`
 	Candidates int `json:"candidates"`
 	Regions    int `json:"regions"`
+	Iteration  int `json:"iteration_candidates,omitempty"`
 	Unknown    int `json:"unknown"`
 }
 
@@ -200,6 +232,8 @@ func Analyse(prog *load.Program, version string) *Report {
 			rep.Summary.Candidates++
 		case DecisionRegionCandidate:
 			rep.Summary.Regions++
+		case DecisionIterationCandidate:
+			rep.Summary.Iteration++
 		default:
 			rep.Summary.Unknown++
 		}
@@ -251,6 +285,17 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		sr.PendingChecks = append([]string{}, PendingChecks...)
 		sr.Strategy = strategyFor(site, sr.Decision)
 		return sr
+	}
+
+	if iv := iterlife.Analyse(g, site, sums); iv.Eligibility != iterlife.NotApplicable {
+		sr.Iteration = iv
+		if iv.Eligibility == iterlife.Static || iv.Eligibility == iterlife.Conditional {
+			sr.Decision = DecisionIterationCandidate
+			sr.Properties = iterationProperties(iv.Eligibility == iterlife.Conditional)
+			sr.PendingChecks = append([]string{}, IterationPendingChecks...)
+			sr.Strategy = strategyFor(site, sr.Decision)
+			return sr
+		}
 	}
 
 	if isRegionCandidate(site, verdict) {

@@ -364,3 +364,49 @@ counted neither as heap work nor separately; the report cannot assert it.
 Escape-diagnostic matching is by exact file:line:column and the escape pass is
 whole-build, so diagnostics for generic instantiations or inlined copies may
 be ambiguous or unmatched (reported, not guessed).
+
+## 11. Reclamation plans and per-iteration lifetimes (issue #44)
+
+`golife reclaim` prints one **reclamation plan** per allocation
+(`internal/reclaim`): allocation identity (the analyser's site ID), ownership,
+lifetime scope, strategy, aliases, release points, proof obligations,
+assumptions with their evidence, verification status, backend requirements and
+decline reasons. Lifetime inference, verification and transformation all refer
+to the same allocation ID.
+
+**Per-iteration lifetime (`internal/iterlife`).** A slice allocated in a loop
+is `iteration_candidate` when every derived reference is confined to one
+iteration of the innermost enclosing natural loop. Tracked: the backing
+allocation separately from its slice headers (`header`, `reslice`,
+`full_slice`, `element_address`, `merge`, `call_result` aliases), `copy`
+(destination and source, with a full-overwrite hint when `make(len(src))` is
+filled by `copy(dst, src)`), `len`, `cap`, `clear`, indexing, ranging,
+`string(b)` conversion, `append(x, b...)`, nil comparison, calls to functions
+whose parameter is inferred non-retaining, audited library summaries, and
+`Read`/`Write` method calls under a trusted contract. Rejected, with a category
+(`loop_carried_alias`, `unknown_call_effect`, `unresolved_backing_storage`,
+`concurrent_surviving_alias`, `unsupported_control_flow`,
+`unresolved_panic_path`, `observable_identity`): a reference reaching the loop
+header through a merge, storing, boxing, returning, sending, closure or
+goroutine capture, `defer`, `append(b, ...)` of the buffer itself, taking its
+address into other memory, conversions that may share storage, printing, and
+callees with no summary. Control flow handled: `continue`, `break`, labelled
+and nested loops, early return, conditional merges. A loop whose allocation
+lies on a cycle that bypasses the header (irreducible flow) fails closed.
+Panics and defers cannot make a *reuse* unsafe because nothing is freed; a
+deferred use of the buffer is rejected.
+
+**Proof boundary.** `static` eligibility rests on Alloy's own analysis and Go
+language rules. `conditional` eligibility additionally rests on listed trusted
+assumptions (today only `io_no_retain`: `Read`/`Write` implementations do not
+retain their slice argument) and is never reported as an unconditional proof.
+Native or bounded verification observes executed paths and **cannot** promote a
+conditional or unresolved obligation into a proof. The transformation backend
+keeps its own checks (zero-initialisation, length and capacity, nil-ness,
+evaluation order, panics, integer conversion, bounded retention, fallback).
+
+**Not covered:** pointer-containing elements (the plan declines reuse), results
+returned from callees beyond a followed `call_result` alias, interface-method
+calls other than the io shape, goroutine-shared buffers, and loops that are not
+reducible natural loops. `copy` modelling in the general tracer is limited to
+pointer-free elements.

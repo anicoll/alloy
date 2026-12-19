@@ -1,0 +1,140 @@
+// Package summary is the structured function-effect system used by
+// reclamation planning: for a function parameter it says whether the
+// callee may read, write, retain or return an alias of the argument, and
+// what evidence supports that claim.
+//
+// Evidence is kept distinct because it decides how a dependent
+// transformation may be reported:
+//
+//   - language:        defined by the Go specification (builtins).
+//   - inferred_static: derived by Alloy's own analysis of the callee body.
+//   - package_summary: an audited summary of a library function.
+//   - trusted_contract: a documented contract that cannot be checked
+//     (io.Reader/io.Writer must not retain the slice). A result that rests
+//     on it is conditional, never an unconditional static proof.
+//   - unknown:         nothing is known; callers must assume retention.
+package summary
+
+import "go/types"
+
+// Evidence says why an effect claim holds.
+type Evidence string
+
+// Evidence kinds.
+const (
+	EvidenceLanguage        Evidence = "language"
+	EvidenceInferredStatic  Evidence = "inferred_static"
+	EvidencePackageSummary  Evidence = "package_summary"
+	EvidenceTrustedContract Evidence = "trusted_contract"
+	EvidenceUnknown         Evidence = "unknown"
+)
+
+// ParamEffect is the effect of a call on one pointer-like argument.
+type ParamEffect struct {
+	Read        bool     `json:"read"`
+	Write       bool     `json:"write"`
+	Retain      bool     `json:"retain"`
+	ReturnAlias bool     `json:"return_alias"`
+	Evidence    Evidence `json:"evidence"`
+	Note        string   `json:"note,omitempty"`
+}
+
+// NonRetaining reports whether the effect forbids retention and aliasing
+// of the argument beyond the call.
+func (e ParamEffect) NonRetaining() bool {
+	return !e.Retain && !e.ReturnAlias && e.Evidence != EvidenceUnknown
+}
+
+// Unconditional reports whether the claim rests on proof or language
+// semantics rather than a trusted external contract.
+func (e ParamEffect) Unconditional() bool {
+	return e.Evidence == EvidenceLanguage || e.Evidence == EvidenceInferredStatic || e.Evidence == EvidencePackageSummary
+}
+
+// Builtin returns the effect of a builtin on argument idx of n, and
+// whether the builtin is modelled. Elements are assumed pointer-free: the
+// caller decides whether the element type is eligible.
+func Builtin(name string, idx, n int) (ParamEffect, bool) {
+	lang := func(r, w bool, note string) ParamEffect {
+		return ParamEffect{Read: r, Write: w, Evidence: EvidenceLanguage, Note: note}
+	}
+	switch name {
+	case "len", "cap":
+		return lang(false, false, "metadata only"), true
+	case "copy":
+		if idx == 0 {
+			return lang(false, true, "destination of copy; writes min(len(dst), len(src)) elements"), true
+		}
+		return lang(true, false, "source of copy; elements are copied, not aliased"), true
+	case "clear":
+		return lang(false, true, "zeroes every element"), true
+	case "append":
+		// append(dst, src...) copies src's elements; the first argument may be
+		// returned (aliased) or replaced and is not modelled.
+		if idx >= 1 && idx == n-1 {
+			return lang(true, false, "variadic source of append is copied element-wise"), true
+		}
+		return ParamEffect{}, false
+	}
+	return ParamEffect{}, false
+}
+
+// packageSummaries lists audited library functions that read their
+// []byte arguments without retaining or returning them.
+var packageSummaries = map[string]string{
+	"bytes.Equal": "compares contents", "bytes.Compare": "compares contents",
+	"bytes.Contains": "searches contents", "bytes.Count": "searches contents",
+	"bytes.HasPrefix": "compares contents", "bytes.HasSuffix": "compares contents",
+	"bytes.Index": "searches contents", "bytes.IndexByte": "searches contents",
+	"bytes.LastIndex": "searches contents", "bytes.LastIndexByte": "searches contents",
+	"bytes.EqualFold":         "compares contents",
+	"hash/crc32.ChecksumIEEE": "hashes contents", "hash/crc32.Checksum": "hashes contents",
+	"hash/crc32.Update": "hashes contents", "hash/adler32.Checksum": "hashes contents",
+	"unicode/utf8.Valid": "scans contents", "unicode/utf8.RuneCount": "scans contents",
+	"(encoding/binary.bigEndian).Uint16":    "reads bytes",
+	"(encoding/binary.bigEndian).Uint32":    "reads bytes",
+	"(encoding/binary.bigEndian).Uint64":    "reads bytes",
+	"(encoding/binary.littleEndian).Uint16": "reads bytes",
+	"(encoding/binary.littleEndian).Uint32": "reads bytes",
+	"(encoding/binary.littleEndian).Uint64": "reads bytes",
+}
+
+// Package returns the audited summary for a library function identified by
+// its SSA string (for example "bytes.Equal").
+func Package(fullName string) (ParamEffect, bool) {
+	note, ok := packageSummaries[fullName]
+	if !ok {
+		return ParamEffect{}, false
+	}
+	return ParamEffect{Read: true, Evidence: EvidencePackageSummary, Note: note}, true
+}
+
+// IOContract reports whether sig has the shape of io.Reader.Read or
+// io.Writer.Write, func(p []byte) (int, error), whose documentation
+// forbids retaining p. The result is a trusted contract, not a proof.
+func IOContract(name string, sig *types.Signature) (ParamEffect, bool) {
+	if name != "Read" && name != "Write" {
+		return ParamEffect{}, false
+	}
+	if sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 2 {
+		return ParamEffect{}, false
+	}
+	if s, ok := sig.Params().At(0).Type().(*types.Slice); !ok || !isByte(s.Elem()) {
+		return ParamEffect{}, false
+	}
+	if b, ok := sig.Results().At(0).Type().Underlying().(*types.Basic); !ok || b.Kind() != types.Int {
+		return ParamEffect{}, false
+	}
+	if !types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()) {
+		return ParamEffect{}, false
+	}
+	return ParamEffect{
+		Read: name == "Write", Write: name == "Read", Evidence: EvidenceTrustedContract,
+		Note: "io." + map[string]string{"Read": "Reader", "Write": "Writer"}[name] + " implementations must not retain p (documented contract, not checked)",
+	}, true
+}
+
+func isByte(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.Uint8
+}

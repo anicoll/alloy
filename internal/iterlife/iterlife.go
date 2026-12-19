@@ -1,0 +1,594 @@
+// Package iterlife proves, for an allocation inside a loop, whether every
+// object it creates is confined to a single iteration of that loop.
+//
+// A loop allocation site is conservatively unknown to the general analyser
+// because one static site may stand for several simultaneously live runtime
+// objects. This package answers the narrower question needed for storage
+// reuse: can any reference derived from an iteration's object still be
+// reachable when the next iteration begins? If not, one physical buffer can
+// back every iteration's logical object.
+//
+// The analysis works on SSA. It tracks the backing allocation separately
+// from the slice headers that refer to it (reslices, full slice
+// expressions, element addresses, merges), requires every use to be a
+// modelled non-retaining access, and fails closed on anything else. The
+// supported loop subset is documented in LIMITATIONS.md §11.
+package iterlife
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"sort"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/effects"
+	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/summary"
+)
+
+// Rejection categories (issue #44 §8).
+const (
+	CatLoopCarriedAlias       = "loop_carried_alias"
+	CatUnknownCallEffect      = "unknown_call_effect"
+	CatUnresolvedBacking      = "unresolved_backing_storage"
+	CatUnsupportedControlFlow = "unsupported_control_flow"
+	CatUnresolvedPanicPath    = "unresolved_panic_path"
+	CatUnverifiedContract     = "unverified_contract"
+	CatObservableIdentity     = "observable_identity"
+	CatConcurrentAlias        = "concurrent_surviving_alias"
+	CatUnsupportedTransform   = "unsupported_transformation"
+)
+
+// Eligibility values.
+const (
+	// Static: every obligation is discharged by proof or language rules.
+	Static = "static"
+	// Conditional: eligible only if the listed trusted assumptions hold.
+	Conditional = "conditional"
+	// Ineligible: some obligation failed; ordinary allocation is kept.
+	Ineligible = "ineligible"
+	// NotApplicable: the site is not a slice allocated inside a loop.
+	NotApplicable = "not_applicable"
+)
+
+// Obligation statuses.
+const (
+	Satisfied = "satisfied"
+	Assumed   = "assumed"
+	Failed    = "failed"
+)
+
+// Reason is one failed obligation, with a witness position.
+type Reason struct {
+	Category string `json:"category"`
+	Code     string `json:"code"`
+	Detail   string `json:"detail"`
+	Position string `json:"position,omitempty"`
+}
+
+// Obligation is one proof obligation and how it was discharged.
+type Obligation struct {
+	Code   string `json:"code"`
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Assumption is an unproved premise the eligibility depends on.
+type Assumption struct {
+	Code     string           `json:"code"`
+	Detail   string           `json:"detail"`
+	Function string           `json:"function,omitempty"`
+	Position string           `json:"position,omitempty"`
+	Evidence summary.Evidence `json:"evidence"`
+}
+
+// Alias is one value that refers to the site's backing storage.
+type Alias struct {
+	Kind     string `json:"kind"` // allocation, reslice, full_slice, element_address, merge, call_result
+	Position string `json:"position,omitempty"`
+	Value    string `json:"value"`
+}
+
+// CopyUse records a copy that reads or writes the buffer.
+type CopyUse struct {
+	Role     string `json:"role"` // dst or src
+	Position string `json:"position,omitempty"`
+	// FullOverwrite is set when the copy destination is the allocation
+	// itself and its source has exactly the allocation's length, so every
+	// element is written before any read in program order of the copy.
+	FullOverwrite bool `json:"full_overwrite,omitempty"`
+}
+
+// CallUse records a call that receives the buffer.
+type CallUse struct {
+	Callee   string           `json:"callee"`
+	ArgIndex int              `json:"arg_index"`
+	Position string           `json:"position,omitempty"`
+	Evidence summary.Evidence `json:"evidence"`
+	Note     string           `json:"note,omitempty"`
+}
+
+// Loop describes the loop whose iterations bound the lifetime.
+type Loop struct {
+	Header  string   `json:"header"`
+	Blocks  int      `json:"blocks"`
+	Latches []string `json:"latches,omitempty"`
+}
+
+// Release is the iteration boundary at which the logical object ends.
+type Release struct {
+	Kind     string `json:"kind"` // iteration_end
+	Position string `json:"position,omitempty"`
+}
+
+// Verdict is the per-iteration lifetime result for one allocation site.
+type Verdict struct {
+	SiteID      string       `json:"site_id"`
+	Eligibility string       `json:"eligibility"`
+	Loop        *Loop        `json:"loop,omitempty"`
+	Aliases     []Alias      `json:"aliases,omitempty"`
+	Copies      []CopyUse    `json:"copies,omitempty"`
+	Calls       []CallUse    `json:"calls,omitempty"`
+	Releases    []Release    `json:"releases,omitempty"`
+	Obligations []Obligation `json:"obligations,omitempty"`
+	Assumptions []Assumption `json:"assumptions,omitempty"`
+	Reasons     []Reason     `json:"reasons,omitempty"`
+}
+
+type analysis struct {
+	g     *flow.Graph
+	site  *flow.AllocSite
+	sums  effects.Summaries
+	loop  map[*ssa.BasicBlock]bool
+	hdr   *ssa.BasicBlock
+	set   map[ssa.Value]bool
+	queue []ssa.Value
+	v     *Verdict
+	seenR map[string]bool
+	seenA map[string]bool
+}
+
+// Analyse decides whether site's objects are confined to one iteration of
+// the innermost loop containing it.
+func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdict {
+	v := &Verdict{SiteID: site.ID, Eligibility: NotApplicable}
+	if !site.InLoop || !isBufferSite(site) {
+		return v
+	}
+	a := &analysis{g: g, site: site, sums: sums, set: map[ssa.Value]bool{}, v: v, seenR: map[string]bool{}, seenA: map[string]bool{}}
+	hdr, blocks, latches := innermostLoop(site.Instr.Block())
+	if hdr == nil {
+		v.Eligibility = Ineligible
+		a.reject(CatUnsupportedControlFlow, "irreducible_loop", "no natural loop (no header dominates a back edge) contains the allocation", site.Instr)
+		return v
+	}
+	a.loop, a.hdr = blocks, hdr
+	v.Loop = &Loop{Header: blockPos(g, hdr), Blocks: len(blocks)}
+	for _, l := range latches {
+		v.Loop.Latches = append(v.Loop.Latches, blockPos(g, l))
+		v.Releases = append(v.Releases, Release{Kind: "iteration_end", Position: blockPos(g, l)})
+	}
+	if hasBypassCycle(site.Instr.Block(), hdr) {
+		a.reject(CatUnsupportedControlFlow, "cycle_bypasses_header", "the allocation lies on a control-flow cycle that does not pass through the loop header", site.Instr)
+	}
+
+	a.add(site.Value, "allocation")
+	for len(a.queue) > 0 && len(v.Reasons) == 0 {
+		x := a.queue[0]
+		a.queue = a.queue[1:]
+		refs := x.Referrers()
+		if refs == nil {
+			continue
+		}
+		for _, ins := range *refs {
+			// A use outside the natural loop is on an exit path taken in the
+			// same iteration; values only reach a later iteration through a
+			// merge at the loop header, which use() rejects.
+			a.use(x, ins)
+		}
+	}
+	a.obligations()
+	switch {
+	case len(v.Reasons) > 0:
+		v.Eligibility = Ineligible
+	case len(v.Assumptions) > 0:
+		v.Eligibility = Conditional
+	default:
+		v.Eligibility = Static
+	}
+	sortVerdict(v)
+	return v
+}
+
+func (a *analysis) add(x ssa.Value, kind string) {
+	if a.set[x] {
+		return
+	}
+	a.set[x] = true
+	a.queue = append(a.queue, x)
+	a.v.Aliases = append(a.v.Aliases, Alias{Kind: kind, Position: a.g.ValuePosition(x), Value: flow.DescribeValue(x)})
+}
+
+func (a *analysis) reject(cat, code, detail string, at ssa.Instruction) {
+	key := code + "|" + a.g.Position(at)
+	if a.seenR[key] {
+		return
+	}
+	a.seenR[key] = true
+	a.v.Reasons = append(a.v.Reasons, Reason{Category: cat, Code: code, Detail: detail, Position: a.g.Position(at)})
+}
+
+func (a *analysis) assume(as Assumption) {
+	key := as.Code + "|" + as.Function + "|" + as.Position
+	if a.seenA[key] {
+		return
+	}
+	a.seenA[key] = true
+	a.v.Assumptions = append(a.v.Assumptions, as)
+}
+
+// use classifies one instruction that refers to the tracked value x.
+func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
+	switch ins := ins.(type) {
+	case *ssa.DebugRef:
+		return
+	case *ssa.Slice:
+		if ins.X != x {
+			a.reject(CatUnresolvedBacking, "alias_used_as_bound", "alias used as a slice bound", ins)
+			return
+		}
+		kind := "reslice"
+		switch {
+		case ins.X == a.site.Value:
+			kind = "header" // the slice header over the allocated array
+		case ins.Max != nil:
+			kind = "full_slice"
+		}
+		a.add(ins, kind)
+	case *ssa.IndexAddr:
+		if ins.X != x {
+			a.reject(CatUnresolvedBacking, "alias_used_as_index", "alias used as an index", ins)
+			return
+		}
+		a.add(ins, "element_address")
+	case *ssa.UnOp:
+		if ins.Op == token.MUL && ins.X == x {
+			return // load through an element address
+		}
+		a.reject(CatUnresolvedBacking, "unsupported_unop", "unsupported unary use of an alias", ins)
+	case *ssa.Store:
+		if ins.Addr == x && ins.Val != x {
+			return // write through an element address
+		}
+		if cell, ok := ins.Addr.(*ssa.Alloc); ok && ins.Val == x && capturedByClosure(cell) {
+			a.reject(CatConcurrentAlias, "closure_capture", "alias held in a variable captured by a closure that may outlive the iteration", ins)
+			return
+		}
+		a.reject(CatUnresolvedBacking, "alias_stored", "an alias is stored into memory that may outlive the iteration", ins)
+	case *ssa.Phi:
+		if ins.Block() == a.hdr {
+			for i, e := range ins.Edges {
+				if e == x && a.loop[ins.Block().Preds[i]] {
+					a.reject(CatLoopCarriedAlias, "back_edge_alias", "a reference derived from this iteration's allocation reaches the next iteration through a loop-header merge", ins)
+					return
+				}
+			}
+			return
+		}
+		a.add(ins, "merge")
+	case *ssa.BinOp:
+		if (ins.Op == token.EQL || ins.Op == token.NEQ) && isNil(ins.X) != isNil(ins.Y) {
+			return // nil comparison
+		}
+		a.reject(CatObservableIdentity, "alias_compared", "an alias is compared with a non-nil value", ins)
+	case *ssa.Convert:
+		if b, ok := ins.Type().Underlying().(*types.Basic); ok && b.Kind() == types.String {
+			return // string(b) copies the bytes
+		}
+		a.reject(CatObservableIdentity, "alias_converted", "alias converted to a type that may share storage", ins)
+	case *ssa.Call:
+		a.call(x, ins, ins.Common())
+	case *ssa.Go:
+		a.reject(CatConcurrentAlias, "goroutine_argument", "alias passed to a goroutine", ins)
+	case *ssa.Defer:
+		a.reject(CatUnsupportedControlFlow, "deferred_use", "alias passed to a deferred call", ins)
+	case *ssa.MakeClosure:
+		a.reject(CatConcurrentAlias, "closure_capture", "alias captured by a closure that may outlive the iteration", ins)
+	case *ssa.MakeInterface:
+		a.reject(CatUnresolvedBacking, "interface_box", "alias boxed into an interface value", ins)
+	case *ssa.Return:
+		a.reject(CatUnresolvedBacking, "returned", "alias returned from the function", ins)
+	case *ssa.Send:
+		a.reject(CatConcurrentAlias, "channel_send", "alias sent on a channel", ins)
+	case *ssa.Panic:
+		a.reject(CatUnresolvedPanicPath, "panic_value", "alias used as a panic value", ins)
+	default:
+		a.reject(CatUnresolvedBacking, "unmodelled_use", fmt.Sprintf("alias used by an unmodelled instruction (%T)", ins), ins)
+	}
+}
+
+func isNil(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.IsNil()
+}
+
+// call classifies a call that receives the tracked value as an argument.
+func (a *analysis) call(x ssa.Value, call *ssa.Call, c *ssa.CallCommon) {
+	pos := a.g.Position(call)
+	n := len(c.Args)
+	for i, arg := range c.Args {
+		if arg != x {
+			continue
+		}
+		if b, ok := c.Value.(*ssa.Builtin); ok {
+			eff, ok := summary.Builtin(b.Name(), i, n)
+			if !ok {
+				code, cat := "unmodelled_builtin", CatUnknownCallEffect
+				if b.Name() == "append" {
+					code, cat = "append_may_alias", CatUnresolvedBacking
+				}
+				if b.Name() == "print" || b.Name() == "println" {
+					code, cat = "prints_reference", CatObservableIdentity
+				}
+				a.reject(cat, code, "builtin "+b.Name()+" may retain, alias or expose the buffer", call)
+				continue
+			}
+			a.v.Calls = append(a.v.Calls, CallUse{Callee: b.Name(), ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
+			if b.Name() == "copy" {
+				a.recordCopy(call, c, i)
+			}
+			continue
+		}
+		a.userCall(call, c, i, pos)
+	}
+	if c.Value == x {
+		a.reject(CatUnknownCallEffect, "called_as_function", "alias is itself called", call)
+	}
+}
+
+func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string) {
+	if c.IsInvoke() {
+		sig, _ := c.Method.Type().(*types.Signature)
+		// For an invoke call the receiver is not in Args, so the argument
+		// index is the method parameter index.
+		if eff, ok := summary.IOContract(c.Method.Name(), sig); ok && i == 0 {
+			a.contract(call, c.Method.FullName(), eff, i, pos)
+			return
+		}
+		a.reject(CatUnknownCallEffect, "interface_method", "alias passed to interface method "+c.Method.Name()+" with no summary", call)
+		return
+	}
+	callee := c.StaticCallee()
+	if callee == nil {
+		a.reject(CatUnknownCallEffect, "dynamic_call", "alias passed to a call whose target is not statically known", call)
+		return
+	}
+	name := callee.String()
+	if s := a.sums[callee]; s != nil && i < len(s.Params) {
+		ps := s.Params[i]
+		if ps.Retained || ps.Spawned || ps.Captured || ps.SentReference {
+			a.reject(CatUnknownCallEffect, "callee_retains", fmt.Sprintf("callee %s may retain parameter %d", name, i), call)
+			return
+		}
+		if ps.Returned {
+			// The callee returns an alias of the argument: follow it.
+			followed := false
+			for r := range s.ReturnsFromParam {
+				if s.ReturnsArgAsResult(r, i) {
+					if rv := a.g.ResultValue(call, r); rv != nil {
+						a.add(rv, "call_result")
+						followed = true
+					}
+				}
+			}
+			if !followed {
+				a.reject(CatUnresolvedBacking, "returned_alias_lost", "callee returns an alias that could not be followed", call)
+				return
+			}
+		}
+		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: summary.EvidenceInferredStatic,
+			Note: "parameter is neither retained, spawned, captured nor sent"})
+		return
+	}
+	if eff, ok := summary.Package(name); ok {
+		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
+		return
+	}
+	// A concrete method with the Read/Write shape of an io contract.
+	if callee.Signature.Recv() != nil && i >= 1 {
+		if eff, ok := summary.IOContract(callee.Name(), callee.Signature); ok && i == 1 {
+			a.contract(call, name, eff, i, pos)
+			return
+		}
+	}
+	a.reject(CatUnknownCallEffect, "no_summary", fmt.Sprintf("callee %s has no body in scope and no summary", name), call)
+}
+
+func (a *analysis) contract(call *ssa.Call, fn string, eff summary.ParamEffect, i int, pos string) {
+	a.v.Calls = append(a.v.Calls, CallUse{Callee: fn, ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
+	a.assume(Assumption{
+		Code:     "io_no_retain",
+		Detail:   "implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked)",
+		Function: fn, Position: pos, Evidence: summary.EvidenceTrustedContract,
+	})
+}
+
+func (a *analysis) recordCopy(call *ssa.Call, c *ssa.CallCommon, idx int) {
+	role := "src"
+	if idx == 0 {
+		role = "dst"
+	}
+	cu := CopyUse{Role: role, Position: a.g.Position(call)}
+	if idx == 0 && len(c.Args) == 2 && c.Args[0] == a.site.Value {
+		if mk, ok := a.site.Instr.(*ssa.MakeSlice); ok {
+			if lc, ok := mk.Len.(*ssa.Call); ok {
+				if b, ok := lc.Call.Value.(*ssa.Builtin); ok && b.Name() == "len" && len(lc.Call.Args) == 1 && lc.Call.Args[0] == c.Args[1] {
+					cu.FullOverwrite = true
+				}
+			}
+		}
+	}
+	a.v.Copies = append(a.v.Copies, cu)
+}
+
+// obligations records how each lifetime obligation was discharged.
+func (a *analysis) obligations() {
+	v := a.v
+	failed := func(cats ...string) bool {
+		for _, r := range v.Reasons {
+			for _, c := range cats {
+				if r.Category == c {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	st := func(bad bool) string {
+		if bad {
+			return Failed
+		}
+		return Satisfied
+	}
+	v.Obligations = []Obligation{
+		{Code: "fresh_allocation_per_iteration", Status: Satisfied, Detail: "the make executes anew in every iteration"},
+		{Code: "no_loop_carried_alias", Status: st(failed(CatLoopCarriedAlias)), Detail: "no derived reference reaches the loop header or leaves the loop"},
+		{Code: "no_closure_or_goroutine_alias", Status: st(failed(CatConcurrentAlias)), Detail: "no derived reference is captured, sent or spawned"},
+		{Code: "no_retention_in_longer_lived_object", Status: st(failed(CatUnresolvedBacking)), Detail: "no derived reference is stored, boxed, returned or appended"},
+	}
+	callStatus := st(failed(CatUnknownCallEffect, CatUnverifiedContract, CatObservableIdentity))
+	detail := "every callee receiving the buffer is summarised as non-retaining"
+	if callStatus == Satisfied && len(v.Assumptions) > 0 {
+		callStatus, detail = Assumed, "relies on trusted contracts listed under assumptions"
+	}
+	v.Obligations = append(v.Obligations,
+		Obligation{Code: "no_retention_by_callee", Status: callStatus, Detail: detail},
+		Obligation{Code: "access_completes_before_reuse", Status: st(len(v.Reasons) > 0), Detail: "follows from confinement to the iteration: no derived reference survives the back edge"},
+		Obligation{Code: "panic_and_defer_paths", Status: st(failed(CatUnresolvedPanicPath, CatUnsupportedControlFlow)), Detail: "reuse frees nothing, so a panic or early exit only abandons the buffer to the garbage collector; deferred uses of the buffer are rejected"},
+	)
+}
+
+func sortVerdict(v *Verdict) {
+	sort.SliceStable(v.Reasons, func(i, j int) bool { return v.Reasons[i].Position < v.Reasons[j].Position })
+	sort.SliceStable(v.Calls, func(i, j int) bool { return v.Calls[i].Position < v.Calls[j].Position })
+	sort.SliceStable(v.Copies, func(i, j int) bool { return v.Copies[i].Position < v.Copies[j].Position })
+	sort.SliceStable(v.Assumptions, func(i, j int) bool { return v.Assumptions[i].Position < v.Assumptions[j].Position })
+}
+
+func blockPos(g *flow.Graph, b *ssa.BasicBlock) string {
+	for _, ins := range b.Instrs {
+		if p := g.Position(ins); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// innermostLoop finds the smallest natural loop containing b, returning its
+// header, member blocks and latch blocks (sources of back edges).
+func innermostLoop(b *ssa.BasicBlock) (*ssa.BasicBlock, map[*ssa.BasicBlock]bool, []*ssa.BasicBlock) {
+	fn := b.Parent()
+	type loop struct {
+		hdr     *ssa.BasicBlock
+		blocks  map[*ssa.BasicBlock]bool
+		latches []*ssa.BasicBlock
+	}
+	loops := map[*ssa.BasicBlock]*loop{}
+	for _, t := range fn.Blocks {
+		for _, h := range t.Succs {
+			if !h.Dominates(t) {
+				continue
+			}
+			l := loops[h]
+			if l == nil {
+				l = &loop{hdr: h, blocks: map[*ssa.BasicBlock]bool{h: true}}
+				loops[h] = l
+			}
+			l.latches = append(l.latches, t)
+			stack := []*ssa.BasicBlock{t}
+			for len(stack) > 0 {
+				x := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if l.blocks[x] {
+					continue
+				}
+				l.blocks[x] = true
+				stack = append(stack, x.Preds...)
+			}
+		}
+	}
+	var best *loop
+	for _, l := range loops {
+		if !l.blocks[b] {
+			continue
+		}
+		if best == nil || len(l.blocks) < len(best.blocks) {
+			best = l
+		}
+	}
+	if best == nil {
+		return nil, nil, nil
+	}
+	sort.Slice(best.latches, func(i, j int) bool { return best.latches[i].Index < best.latches[j].Index })
+	return best.hdr, best.blocks, best.latches
+}
+
+// isBufferSite reports whether site is a slice allocation: a MakeSlice, or
+// the constant-size form go/ssa lowers to a heap array allocation.
+func isBufferSite(site *flow.AllocSite) bool {
+	switch x := site.Instr.(type) {
+	case *ssa.MakeSlice:
+		return true
+	case *ssa.Alloc:
+		if !x.Heap {
+			return false
+		}
+		p, ok := x.Type().Underlying().(*types.Pointer)
+		if !ok {
+			return false
+		}
+		_, ok = p.Elem().Underlying().(*types.Array)
+		return ok
+	}
+	return false
+}
+
+// hasBypassCycle reports whether b can reach itself without passing through
+// hdr, i.e. whether a cycle exists that the loop header does not mediate
+// (an irreducible region), where header-merge reasoning would be unsound.
+func hasBypassCycle(b, hdr *ssa.BasicBlock) bool {
+	seen := map[*ssa.BasicBlock]bool{}
+	stack := append([]*ssa.BasicBlock{}, b.Succs...)
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if x == hdr || seen[x] {
+			continue
+		}
+		if x == b {
+			return true
+		}
+		seen[x] = true
+		stack = append(stack, x.Succs...)
+	}
+	return false
+}
+
+// capturedByClosure reports whether the variable cell is bound by a closure.
+func capturedByClosure(cell *ssa.Alloc) bool {
+	if cell.Referrers() == nil {
+		return false
+	}
+	for _, r := range *cell.Referrers() {
+		if mc, ok := r.(*ssa.MakeClosure); ok {
+			for _, b := range mc.Bindings {
+				if b == cell {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

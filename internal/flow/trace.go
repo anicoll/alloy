@@ -546,9 +546,27 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 				enqueue(resultVal, path, "append result")
 			}
 		case "copy":
-			tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: "copy builtin not modelled in v1", Func: fn, Instr: instr, Value: v, Path: path})
+			// copy moves element values only: with pointer-free elements it
+			// neither retains nor aliases the tracked backing store, and it
+			// reads the source and writes the destination. Reference
+			// elements would transfer references between stores, which is
+			// not modelled.
+			if elemHasPointer(v.Type()) || (len(c.Args) == 2 && elemHasPointer(c.Args[0].Type())) {
+				tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: "copy of reference-containing elements not modelled", Func: fn, Instr: instr, Value: v, Path: path})
+				return
+			}
+			if len(c.Args) == 2 && c.Args[0] == v {
+				tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: instr, Value: v})
+			}
+			if len(c.Args) == 2 && c.Args[1] == v {
+				tr.Accesses = append(tr.Accesses, Access{Kind: "load_scalar", Func: fn, Instr: instr, Value: v})
+			}
 		case "clear":
-			tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: "clear builtin not modelled in v1", Func: fn, Instr: instr, Value: v, Path: path})
+			if elemHasPointer(v.Type()) {
+				tr.addBlocker(Blocker{Code: "unmodelled_builtin", Detail: "clear of reference-containing elements not modelled", Func: fn, Instr: instr, Value: v, Path: path})
+				return
+			}
+			tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: instr, Value: v})
 		case "println", "print":
 			if TypeHasPointer(v.Type()) {
 				tr.addBlocker(Blocker{Code: "prints_reference", Detail: "tracked reference passed to print (pointer observability not modelled)", Func: fn, Instr: instr, Value: v, Path: path})
@@ -595,4 +613,18 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 		p := callee.Params[argIdx]
 		enqueue(p, path, fmt.Sprintf("%s arg%d -> %s.%s", kind, argIdx, callee.String(), paramName(callee, argIdx)))
 	}
+}
+
+// elemHasPointer reports whether t is a slice, array or map whose element
+// (or value) type contains pointers; other types are conservatively true.
+func elemHasPointer(t gotypes.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *gotypes.Slice:
+		return TypeHasPointer(u.Elem())
+	case *gotypes.Array:
+		return TypeHasPointer(u.Elem())
+	case *gotypes.Basic:
+		return u.Kind() != gotypes.String && u.Kind() != gotypes.UntypedString
+	}
+	return true
 }
