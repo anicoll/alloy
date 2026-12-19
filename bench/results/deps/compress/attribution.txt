@@ -1,0 +1,60 @@
+Allocation attribution
+Profile  /tmp/tmp.x8ZIA9z4JO/compress.prof (54 samples)
+Total    12092 objects, 250.3 MiB
+
+By class
+  application             249.7 MiB   99.74%
+  stdlib                  647.8 KiB    0.25%
+  third_party                   0 B    0.00%
+  runtime                  18.4 KiB    0.01%
+  compiler_generated            0 B    0.00%
+  unresolved                    0 B    0.00%
+
+By module
+  github.com/anicoll/alloy                                        249.7 MiB   99.74%  application
+  std                                                             647.8 KiB    0.25%  stdlib
+  (runtime)                                                        18.4 KiB    0.01%  runtime
+
+By package
+  main                                                            249.7 MiB   99.74%  application
+  compress/flate                                                  584.0 KiB    0.23%  stdlib
+  bytes                                                            63.8 KiB    0.02%  stdlib
+  runtime/metrics                                                   9.2 KiB    0.00%  runtime
+  runtime                                                           9.2 KiB    0.00%  runtime
+  github.com/anicoll/alloy/bench/internal/measure                     128 B    0.00%  application
+  other                                                                 0 B    0.00%  
+  (3 further rows folded into "other")
+
+By function
+  main.compress                                                   249.4 MiB   99.64%  application
+      via main.main.func1 (249.4 MiB)
+  compress/flate.(*fastGen).addBlock                              320.0 KiB    0.12%  stdlib
+      via compress/flate.(*fastEncL1).encode (320.0 KiB)
+  compress/flate.NewWriter                                        264.0 KiB    0.10%  stdlib
+      inlined into: [main.main] (264.0 KiB)
+      via main.main (264.0 KiB)
+  main.buildBlocks                                                257.2 KiB    0.10%  application
+      via main.main (257.2 KiB)
+  bytes.growSlice                                                  63.8 KiB    0.02%  stdlib
+      via bytes.(*Buffer).grow (63.8 KiB)
+  runtime/metrics.runtime_readMetrics                               9.2 KiB    0.00%  runtime
+      via runtime/metrics.Read (9.2 KiB)
+  other                                                             9.3 KiB    0.00%  
+  (7 further rows folded into "other")
+
+By location
+  /home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:18       249.4 MiB   99.64%  application
+      via main.main.func1 (249.4 MiB)
+  …ise/installs/go/1.27.5/src/compress/flate/deflatefast.go:90    320.0 KiB    0.12%  stdlib
+      via compress/flate.(*fastEncL1).encode (320.0 KiB)
+  …e/mise/installs/go/1.27.5/src/compress/flate/deflate.go:827    264.0 KiB    0.10%  stdlib
+      inlined into: [main.main] (264.0 KiB)
+      via main.main (264.0 KiB)
+  /home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:60       225.2 KiB    0.09%  application
+      via main.main (225.2 KiB)
+  …local/share/mise/installs/go/1.27.5/src/bytes/buffer.go:267     63.8 KiB    0.02%  stdlib
+      via bytes.(*Buffer).grow (63.8 KiB)
+  /home/anicoll/dev/alloy-wt/eval/bench/compress/main.go:58        32.0 KiB    0.01%  application
+      via main.main (32.0 KiB)
+  other                                                            18.5 KiB    0.01%  
+  (10 further rows folded into "other")

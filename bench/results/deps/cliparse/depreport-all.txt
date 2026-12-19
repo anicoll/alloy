@@ -1,0 +1,42 @@
+Total allocated                  93273792 bytes, 1408310 objects
+  application                           8109216 bytes   8.69%        122819 objects
+  stdlib                               85130080 bytes  91.27%       1285397 objects
+  third_party                                 0 bytes   0.00%             0 objects
+  runtime                                 34496 bytes   0.04%            94 objects
+  compiler_generated                          0 bytes   0.00%             0 objects
+  unresolved                                  0 bytes   0.00%             0 objects
+
+Attributed to a static site     10246080 bytes (10.98%), 128043 objects
+Source allocation not matched   82993216 bytes (88.98%), 1280173 objects (outside the scope, ambiguous or no site)
+
+Attributed allocation by highest rung reached
+  automatically_transformed                   0 bytes   0.00%             0 objects
+  transformation_eligible                     0 bytes   0.00%             0 objects
+  lifetime_inferred                     3072000 bytes   3.29%         64000 objects
+  explicit_contract_required                  0 bytes   0.00%             0 objects
+  unsupported                           7174080 bytes   7.69%         64043 objects
+
+Attributed allocation by where a transformation would live
+  application                               128 bytes   0.00%             1 objects
+  caller_transformable                  3072000 bytes   3.29%         64000 objects
+  dependency_transformable                    0 bytes   0.00%             0 objects
+  cross_boundary_lifetime                  1728 bytes   0.00%            18 objects
+  contract_dependent                          0 bytes   0.00%             0 objects
+  non_transformable                     7172224 bytes   7.69%         64024 objects
+
+Static sites by class
+  application                    20
+  caller_transformable           17
+  dependency_transformable       9731
+  cross_boundary_lifetime        473
+  contract_dependent             99
+  non_transformable              2172
+
+Heaviest attributed sites
+       7168000 bytes  non_transformable          unsupported                flag.NewFlagSet (stdlib)
+       3072000 bytes  caller_transformable       lifetime_inferred          strings.genSplit (stdlib)
+          4224 bytes  non_transformable          unsupported                fmt.init$1 (stdlib)
+          1728 bytes  cross_boundary_lifetime    unsupported                regexp.newOnePassMachine (stdlib)
+           128 bytes  application                unsupported                github.com/anicoll/alloy/bench/internal/measure.totals (application)
+
+scope     all  (4051 function(s) in 89 package(s))

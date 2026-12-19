@@ -1,0 +1,61 @@
+Allocation attribution
+Profile  /tmp/tmp.TGbE2iffmS/cliparse.prof (92 samples)
+Total    1408310 objects, 89.0 MiB
+
+By class
+  application               7.7 MiB    8.69%
+  stdlib                   81.2 MiB   91.27%
+  third_party                   0 B    0.00%
+  runtime                  33.7 KiB    0.04%
+  compiler_generated            0 B    0.00%
+  unresolved                    0 B    0.00%
+
+By module
+  std                                                              81.2 MiB   91.27%  stdlib
+  github.com/anicoll/alloy                                          7.7 MiB    8.69%  application
+  (runtime)                                                        33.7 KiB    0.04%  runtime
+
+By package
+  flag                                                             57.6 MiB   64.77%  stdlib
+  regexp                                                           20.5 MiB   23.06%  stdlib
+  main                                                              7.7 MiB    8.69%  application
+  strings                                                           2.9 MiB    3.29%  stdlib
+  fmt                                                              85.5 KiB    0.09%  stdlib
+  sync                                                             46.1 KiB    0.05%  stdlib
+  other                                                            33.8 KiB    0.04%  
+  (6 further rows folded into "other")
+
+By function
+  flag.(*FlagSet).Var                                              31.3 MiB   35.13%  stdlib
+      via flag.(*FlagSet).IntVar (19.5 MiB)
+      via flag.(*FlagSet).StringVar (7.8 MiB)
+  flag.(*FlagSet).parseOne                                         15.6 MiB   17.57%  stdlib
+      via flag.(*FlagSet).Parse (15.6 MiB)
+  regexp.(*Regexp).doOnePass                                       11.7 MiB   13.18%  stdlib
+      via regexp.(*Regexp).find (11.7 MiB)
+  regexp.(*Regexp).FindStringSubmatch                               8.8 MiB    9.88%  stdlib
+      via main.main.func1 (8.8 MiB)
+  flag.NewFlagSet                                                   7.8 MiB    8.78%  stdlib
+      inlined into: [main.main.func1] (7.8 MiB)
+      via main.main.func1 (7.8 MiB)
+  main.main.func1                                                   7.7 MiB    8.69%  application
+      via github.com/anicoll/alloy/bench/internal/measure.Run (7.7 MiB)
+  other                                                             6.0 MiB    6.77%  
+  (19 further rows folded into "other")
+
+By location
+  …/.local/share/mise/installs/go/1.27.5/src/flag/flag.go:1019     15.6 MiB   17.57%  stdlib
+      via flag.(*FlagSet).StringVar (7.8 MiB)
+      via flag.(*FlagSet).IntVar (3.9 MiB)
+  …/.local/share/mise/installs/go/1.27.5/src/flag/flag.go:1036     12.7 MiB   14.27%  stdlib
+      via flag.(*FlagSet).IntVar (12.7 MiB)
+  …/.local/share/mise/installs/go/1.27.5/src/flag/flag.go:1145     12.7 MiB   14.27%  stdlib
+      via flag.(*FlagSet).Parse (12.7 MiB)
+  ….local/share/mise/installs/go/1.27.5/src/regexp/exec.go:507     11.7 MiB   13.17%  stdlib
+      via regexp.(*Regexp).find (11.7 MiB)
+  …ocal/share/mise/installs/go/1.27.5/src/regexp/regexp.go:891      8.8 MiB    9.88%  stdlib
+      via main.main.func1 (8.8 MiB)
+  /home/anicoll/dev/alloy-wt/eval/bench/cliparse/main.go:34         7.7 MiB    8.69%  application
+      via github.com/anicoll/alloy/bench/internal/measure.Run (7.7 MiB)
+  other                                                            19.7 MiB   22.14%  
+  (29 further rows folded into "other")

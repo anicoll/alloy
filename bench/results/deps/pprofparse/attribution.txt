@@ -1,0 +1,61 @@
+Allocation attribution
+Profile  /tmp/tmp.x8ZIA9z4JO/pprofparse.prof (165 samples)
+Total    9316762 objects, 905.6 MiB
+
+By class
+  application               9.4 KiB    0.00%
+  stdlib                  291.5 MiB   32.19%
+  third_party             614.0 MiB   67.80%
+  runtime                  34.3 KiB    0.00%
+  compiler_generated            0 B    0.00%
+  unresolved                    0 B    0.00%
+
+By module
+  github.com/google/pprof@v0.0.0-20261016150608-1facf8f91b50      614.0 MiB   67.80%  third_party
+  std                                                             291.5 MiB   32.19%  stdlib
+  (runtime)                                                        34.3 KiB    0.00%  runtime
+  github.com/anicoll/alloy                                          9.4 KiB    0.00%  application
+
+By package
+  github.com/google/pprof/profile                                 614.0 MiB   67.80%  third_party
+  io                                                              127.3 MiB   14.05%  stdlib
+  slices                                                          103.7 MiB   11.45%  stdlib
+  compress/flate                                                   59.5 MiB    6.57%  stdlib
+  compress/gzip                                                     1.0 MiB    0.11%  stdlib
+  bytes                                                            70.3 KiB    0.01%  stdlib
+  other                                                            43.7 KiB    0.00%  
+  (7 further rows folded into "other")
+
+By function
+  github.com/google/pprof/profile.init.func34                     317.3 MiB   35.04%  third_party
+      via github.com/google/pprof/profile.decodeMessage (317.3 MiB)
+  github.com/google/pprof/profile.(*Profile).postDecode           131.4 MiB   14.51%  third_party
+      via github.com/google/pprof/profile.ParseUncompressed (131.4 MiB)
+  io.ReadAll                                                      127.3 MiB   14.05%  stdlib
+      via github.com/google/pprof/profile.ParseData (127.3 MiB)
+  slices.Grow[go.shape.[]uint64,go.shape.uint64]                  103.7 MiB   11.45%  stdlib
+      inlined into: [github.com/google/pprof/profile.decodeUint64s] (103.7 MiB)
+      via github.com/google/pprof/profile.decodeUint64s (103.7 MiB)
+  github.com/google/pprof/profile.init.func36                      54.6 MiB    6.02%  third_party
+      via github.com/google/pprof/profile.decodeMessage (54.6 MiB)
+  github.com/google/pprof/profile.decodeInt64s                     51.5 MiB    5.69%  third_party
+      via github.com/google/pprof/profile.init.func4 (51.5 MiB)
+  other                                                           119.9 MiB   13.24%  
+  (30 further rows folded into "other")
+
+By location
+  …of@v0.0.0-20261016150608-1facf8f91b50/profile/encode.go:174    274.7 MiB   30.33%  third_party
+      via github.com/google/pprof/profile.decodeMessage (274.7 MiB)
+  …of@v0.0.0-20261016150608-1facf8f91b50/profile/encode.go:320    105.5 MiB   11.65%  third_party
+      via github.com/google/pprof/profile.ParseUncompressed (105.5 MiB)
+  …ocal/share/mise/installs/go/1.27.5/src/slices/slices.go:428    103.7 MiB   11.45%  stdlib
+      inlined into: [github.com/google/pprof/profile.decodeUint64s] (103.7 MiB)
+      via github.com/google/pprof/profile.decodeUint64s (103.7 MiB)
+  …icoll/.local/share/mise/installs/go/1.27.5/src/io/io.go:746     67.1 MiB    7.41%  stdlib
+      via github.com/google/pprof/profile.ParseData (67.1 MiB)
+  …icoll/.local/share/mise/installs/go/1.27.5/src/io/io.go:734     58.6 MiB    6.47%  stdlib
+      via github.com/google/pprof/profile.ParseData (58.6 MiB)
+  …rof@v0.0.0-20261016150608-1facf8f91b50/profile/proto.go:319     51.5 MiB    5.69%  third_party
+      via github.com/google/pprof/profile.init.func4 (51.5 MiB)
+  other                                                           244.6 MiB   27.01%  
+  (50 further rows folded into "other")

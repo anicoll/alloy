@@ -1,0 +1,55 @@
+Total allocated                  1106318552 bytes, 1357037 objects
+  application                         672646688 bytes  60.80%         80016 objects
+  stdlib                              433630056 bytes  39.20%       1276742 objects
+  third_party                                 0 bytes   0.00%             0 objects
+  runtime                                 41808 bytes   0.00%           279 objects
+  compiler_generated                          0 bytes   0.00%             0 objects
+  unresolved                                  0 bytes   0.00%             0 objects
+
+Attributed to a static site     672646640 bytes (60.80%), 80015 objects
+Source allocation not matched   433630104 bytes (39.20%), 1276743 objects (outside the scope, ambiguous or no site)
+
+Attributed allocation by highest rung reached
+  automatically_transformed                   0 bytes   0.00%             0 objects
+  transformation_eligible                     0 bytes   0.00%             0 objects
+  lifetime_inferred                           0 bytes   0.00%             0 objects
+  explicit_contract_required                  0 bytes   0.00%             0 objects
+  unsupported                         672646640 bytes  60.80%         80015 objects
+
+Attributed allocation by where a transformation would live
+  application                         672646640 bytes  60.80%         80015 objects
+  caller_transformable                        0 bytes   0.00%             0 objects
+  dependency_transformable                    0 bytes   0.00%             0 objects
+  cross_boundary_lifetime                     0 bytes   0.00%             0 objects
+  contract_dependent                          0 bytes   0.00%             0 objects
+  non_transformable                           0 bytes   0.00%             0 objects
+
+Static sites by class
+  application                    23
+  caller_transformable           0
+  dependency_transformable       0
+  cross_boundary_lifetime        0
+  contract_dependent             0
+  non_transformable              0
+
+Heaviest attributed sites
+     672549200 bytes  application                unsupported                github.com/anicoll/alloy/bench/httpreq.handle (application)
+         97280 bytes  application                unsupported                github.com/anicoll/alloy/bench/httpreq.buildRequests (application)
+           128 bytes  application                unsupported                github.com/anicoll/alloy/bench/internal/measure.totals (application)
+            32 bytes  application                unsupported                github.com/anicoll/alloy/bench/httpreq.buildRequests (application)
+
+scope     dependencies  (18 function(s) in 2 package(s))
+excluded  stdlib   bufio (2 function(s) reached, not analysed)
+excluded  stdlib   bytes (2 function(s) reached, not analysed)
+excluded  stdlib   encoding/json (4 function(s) reached, not analysed)
+excluded  stdlib   flag (5 function(s) reached, not analysed)
+excluded  stdlib   fmt (3 function(s) reached, not analysed)
+excluded  stdlib   io (2 function(s) reached, not analysed)
+excluded  stdlib   net/http (2 function(s) reached, not analysed)
+excluded  stdlib   os (5 function(s) reached, not analysed)
+excluded  stdlib   runtime (5 function(s) reached, not analysed)
+excluded  stdlib   runtime/metrics (4 function(s) reached, not analysed)
+excluded  stdlib   runtime/pprof (3 function(s) reached, not analysed)
+excluded  stdlib   sort (2 function(s) reached, not analysed)
+excluded  stdlib   syscall (2 function(s) reached, not analysed)
+excluded  stdlib   time (4 function(s) reached, not analysed)
