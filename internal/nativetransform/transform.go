@@ -14,6 +14,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"strconv"
 )
 
 // TransformOptions controls the transformation behavior.
@@ -162,9 +163,40 @@ func (t *transformer) transformStmt(stmt ast.Stmt) ast.Stmt {
 
 // transformAssignStmt transforms an assignment statement.
 func (t *transformer) transformAssignStmt(stmt *ast.AssignStmt) ast.Stmt {
-	// TODO: Implement assignment transformation.
-	// For now, just return the statement unchanged.
+	// Check if this is an allocation (make, new, or composite literal).
+	for _, rhs := range stmt.Rhs {
+		if t.isAllocationExpr(rhs) {
+			// This is an allocation site. Insert a tracker.Allocate call after the assignment.
+			t.insertAllocationTracking(stmt)
+			break
+		}
+	}
 	return stmt
+}
+
+// isAllocationExpr checks if an expression is an allocation.
+func (t *transformer) isAllocationExpr(expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.CallExpr:
+		// Check for make() and new() calls.
+		if fun, ok := e.Fun.(*ast.Ident); ok {
+			if fun.Name == "make" || fun.Name == "new" {
+				return true
+			}
+		}
+	case *ast.CompositeLit:
+		// Check for composite literals like []byte{}, T{}, etc.
+		return true
+	}
+	return false
+}
+
+// insertAllocationTracking inserts a tracker.Allocate call after the given statement.
+func (t *transformer) insertAllocationTracking(stmt ast.Stmt) {
+	// For now, this is a placeholder.
+	// TODO: Implement the actual insertion of tracker.Allocate calls.
+	// This will insert: __alloy_shadow.Allocate("site", "file:line", value)
+	// after the given statement.
 }
 
 // transformExprStmt transforms an expression statement.
@@ -278,4 +310,38 @@ func (t *transformer) formatType(e ast.Expr) string {
 		return "?"
 	}
 	return buf.String()
+}
+
+// positionString returns a "file:line" string for the given position.
+func (t *transformer) positionString(pos token.Pos) string {
+	position := t.fset.Position(pos)
+	if !position.IsValid() {
+		return "?"
+	}
+	return fmt.Sprintf("%s:%d", position.Filename, position.Line)
+}
+
+// makeTrackerCall creates a call expression to the tracker method.
+func (t *transformer) makeTrackerCall(method string, args ...ast.Expr) ast.Expr {
+	// Create the tracker variable access.
+	tracker := &ast.SelectorExpr{
+		X:   ast.NewIdent(t.opts.TrackerVar),
+		Sel: ast.NewIdent(method),
+	}
+
+	// Create the call expression.
+	call := &ast.CallExpr{
+		Fun:  tracker,
+		Args: args,
+	}
+
+	return call
+}
+
+// makeStringLiteral creates a string literal expression.
+func (t *transformer) makeStringLiteral(s string) ast.Expr {
+	return &ast.BasicLit{
+		Kind:  token.STRING,
+		Value: strconv.Quote(s),
+	}
 }
