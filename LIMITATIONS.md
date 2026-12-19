@@ -212,3 +212,50 @@ allocation, release and access locations in the diagnostic.
 - Releases are matched by source line, so two statements on one line, or a
   plan point inside a compound statement header, can map to the wrong
   statement.
+
+### 8.2 Supported subset (native instrumentation)
+
+Single root package, `package main`, instrumented source-to-source:
+
+- Allocations: `make` of slices/maps, `new`, and composite literals bound to a
+  local or package variable by `:=`, `=` or `var x = …`, and functions in the
+  same file that return storage they allocate.
+- Identity: storage ranges, so `x := y`, `y[a:b]`, `&y[i]`, `&y.f`, function
+  parameters and closure captures of a tracked variable share the allocation.
+- Accesses: indexing, slicing, field selection and dereference of a tracked
+  variable, arguments passed to calls, values sent on channels and passed to
+  `go` statements.
+- Releases: the analyser's proposed point (default), scope exit, `x = nil`.
+- Synchronization: `go func(){…}()`, `WaitGroup` `Done`/`Wait`, channel send,
+  receive and `close`, `Mutex`/`RWMutex` lock and unlock.
+
+Everything else is outside the subset. The known cases are reported as gaps
+(`select`, `go` on a named function, identity through a call result, an
+ambiguous release plan); other constructs are simply unobserved, so a missing
+event is not evidence that an access did not happen. `-format=json` exposes
+`coverage_gaps` and `complete` for this reason.
+
+### 8.3 What a native observation establishes
+
+| Mechanism | Establishes | Does not establish |
+|---|---|---|
+| Static analysis (`analyse`) | the analyser's own conditions hold on the SSA it saw | that the SSA frontend modelled every access, alias or synchronization |
+| Bounded model checking (`model_check`) | no violation in the explored schedules of the modelled program, within the stated bounds | anything about constructs reported unsupported, or the unmodelled program |
+| Native shadow (`run -shadow=native`) | a violation **did occur** in an observed schedule of the real program, within instrumented coverage | that no violation exists: unexecuted paths, other schedules and uninstrumented constructs are unseen |
+| Differential (`verify -differential`) | the model and the real execution disagree (or agree within coverage) | universal correctness; agreement is not a proof |
+
+A clean native run is evidence, never a proof. A native violation is a
+concrete counterexample to the analyser's plan or to the model.
+
+### 8.4 Overhead
+
+Overhead is measured separately from verification. `run -shadow=native
+-overhead` times the uninstrumented and instrumented programs (median of 5
+runs, including process start and the event report at exit) and reports the
+ratio, also under `overhead` in `-format=json`. Per-call tracker cost is
+measured by `go test ./pkg/nativeshadow -bench .`; on a development machine
+it is on the order of ten microseconds per tracked access or release (the
+goroutine id is parsed from the stack and a mutex is taken), so
+instrumented runs of access-heavy programs are slower by orders of magnitude
+and the observed schedule differs from the original. Recorded accesses are
+kept for the whole run (memory grows with the number of accesses).

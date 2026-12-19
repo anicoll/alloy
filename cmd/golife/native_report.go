@@ -1,0 +1,127 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// nativeJSON is the machine-readable result of `run -shadow=native`.
+// complete is true only when the run finished and the instrumentation
+// reported no coverage gaps; it is not a soundness claim.
+type nativeJSON struct {
+	Mode                string            `json:"mode"`
+	AllocationsObserved int               `json:"allocations_observed"`
+	LogicalReleases     int               `json:"logical_releases"`
+	AccessesObserved    int               `json:"accesses_observed"`
+	Violations          int               `json:"violations"`
+	ViolationDetails    []NativeViolation `json:"violation_details,omitempty"`
+	CoverageGaps        int               `json:"coverage_gaps"`
+	Gaps                []string          `json:"gaps,omitempty"`
+	PlanValidated       int               `json:"plan_validated"`
+	PlanAmbiguous       int               `json:"plan_ambiguous"`
+	Complete            bool              `json:"complete"`
+	Overhead            *overheadReport   `json:"overhead,omitempty"`
+}
+
+// overheadReport compares the original and instrumented program wall time.
+// It is measured separately from verification and includes process start and
+// the instrumentation's own event printing at exit.
+type overheadReport struct {
+	Runs           int     `json:"runs"`
+	BaselineMillis float64 `json:"baseline_ms"`
+	NativeMillis   float64 `json:"instrumented_ms"`
+	Ratio          float64 `json:"ratio"`
+}
+
+// parseNativeOutput extracts events and violations from the instrumented
+// program's output.
+func parseNativeOutput(output string) ([]NativeEvent, []NativeViolation) {
+	var events []NativeEvent
+	var violations []NativeViolation
+	const evPrefix = "ALLOY EVENT: "
+	const vPrefix = "ALLOY LIFETIME VIOLATION: "
+	for _, line := range strings.Split(output, "\n") {
+		if idx := strings.Index(line, evPrefix); idx >= 0 {
+			f := strings.Fields(line[idx+len(evPrefix):])
+			if len(f) < 5 {
+				continue
+			}
+			var seq, g, id int
+			if _, err := fmt.Sscanf(f[0], "%d", &seq); err != nil {
+				continue
+			}
+			if _, err := fmt.Sscanf(f[1], "%d", &g); err != nil {
+				continue
+			}
+			if _, err := fmt.Sscanf(f[3], "%d", &id); err != nil {
+				continue
+			}
+			events = append(events, NativeEvent{Seq: seq, Goroutine: g, Kind: f[2], ObjectID: id, Pos: f[4]})
+		} else if idx := strings.Index(line, vPrefix); idx >= 0 {
+			rest := line[idx+len(vPrefix):]
+			if dash := strings.Index(rest, " - "); dash >= 0 {
+				violations = append(violations, NativeViolation{Code: rest[:dash], Message: rest[dash+3:]})
+			}
+		}
+	}
+	return events, violations
+}
+
+func countKinds(events []NativeEvent) (allocs, releases, accesses int) {
+	for _, e := range events {
+		switch e.Kind {
+		case "alloc":
+			allocs++
+		case "release", "duplicate_release":
+			releases++
+		case "access", "access_after_release":
+			accesses++
+		}
+	}
+	return
+}
+
+// measureOverhead builds the original sources and times them against the
+// instrumented binary. It returns the median of runs executions of each.
+func measureOverhead(tmpDir string, files map[string]string, instrumentedBin string, runs int) (*overheadReport, error) {
+	dir := filepath.Join(tmpDir, "orig")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(name)), []byte(src), 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module alloy/shadow/orig\n\ngo 1.21\n"), 0o644); err != nil {
+		return nil, err
+	}
+	bin := filepath.Join(dir, "baseline")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("build baseline: %v\n%s", err, out)
+	}
+	median := func(path string) float64 {
+		var ds []float64
+		for i := 0; i < runs; i++ {
+			start := time.Now()
+			_ = exec.Command(path).Run()
+			ds = append(ds, float64(time.Since(start).Microseconds())/1000)
+		}
+		sort.Float64s(ds)
+		return ds[len(ds)/2]
+	}
+	base := median(bin)
+	nat := median(instrumentedBin)
+	ratio := 0.0
+	if base > 0 {
+		ratio = nat / base
+	}
+	return &overheadReport{Runs: runs, BaselineMillis: base, NativeMillis: nat, Ratio: ratio}, nil
+}
