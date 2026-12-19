@@ -1,0 +1,56 @@
+// Command regioncohort is a synthetic workload of an iteration cohort: each
+// operation builds three short-lived, pointer-free scratch buffers that
+// share one iteration (issue #46 §8). It is the case `golife reuse -regions`
+// targets; the stock mode is the only mode, the transformed variants are
+// produced by golife.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"runtime"
+	"time"
+)
+
+func fill(b []byte, v byte) {
+	for i := range b {
+		b[i] = v + byte(i)
+	}
+}
+
+func sum(b []byte) int {
+	t := 0
+	for _, x := range b {
+		t += int(x)
+	}
+	return t
+}
+
+func run(n, size int) int {
+	total := 0
+	for r := 0; r < n; r++ {
+		a := make([]byte, size)
+		b := make([]byte, size/2+1)
+		c := make([]byte, 64)
+		fill(a, byte(r))
+		fill(b, byte(r+1))
+		fill(c, byte(r+2))
+		total += sum(a) + sum(b)*3 + sum(c)*5
+	}
+	return total
+}
+
+func main() {
+	n := flag.Int("n", 200000, "operations")
+	size := flag.Int("size", 1024, "size of the largest buffer")
+	flag.Parse()
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	start := time.Now()
+	got := run(*n, *size)
+	el := time.Since(start)
+	runtime.ReadMemStats(&m1)
+	fmt.Printf("n=%d  %v  checksum=%d allocs/op=%.2f bytes/op=%.1f gcs=%d\n", *n, el.Round(time.Microsecond), got,
+		float64(m1.Mallocs-m0.Mallocs)/float64(*n), float64(m1.TotalAlloc-m0.TotalAlloc)/float64(*n), m1.NumGC-m0.NumGC)
+}
