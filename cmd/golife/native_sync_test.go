@@ -89,6 +89,8 @@ func TestNativeSyncSeededFixtures(t *testing.T) {
 		"incorrect_goroutine_transfer": "use_after_free",
 		"missing_channel_sync":         "unsynchronized_release",
 		"missing_alias_call":           "native shadow gap: ",
+		"conditional_skipped":          "use_after_free",
+		"abandoned_work":               "use_after_free",
 	}
 	raceOK := exec.Command("go", "env", "CGO_ENABLED").Run() == nil
 	for name, code := range want {
