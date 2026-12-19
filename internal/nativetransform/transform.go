@@ -122,9 +122,15 @@ type transformer struct {
 	// alias records tracked names that borrow storage owned elsewhere
 	// (parameters, subslices, plain copies). They are observed for
 	// accesses but never released at scope exit.
-	alias       map[string]bool
-	spawnN      int
-	stats       Stats
+	alias  map[string]bool
+	spawnN int
+	stats  Stats
+	// allocFuncs names functions in this file that return storage they
+	// allocate, so their callers own (and Allocate) the result.
+	allocFuncs map[string]bool
+	// returned names tracked locals the current function returns: ownership
+	// moves to the caller, so they are not released at scope exit.
+	returned    map[string]bool
 	unsupported []string
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
@@ -138,6 +144,7 @@ func (t *transformer) transform() {
 	t.globalTracked = map[string]bool{}
 
 	t.countStaticSites()
+	t.collectAllocFuncs()
 
 	// Add the import for the nativeshadow package.
 	t.addImport(t.opts.TrackerPkg)
@@ -226,6 +233,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 	t.tracked = map[string]bool{}
 	t.alias = map[string]bool{}
+	t.returned = returnedIdents(fn.Body)
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -461,6 +469,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					}
 				}
 			}
+		case *ast.DeclStmt:
+			// var x = make(...) / var x = f() binds an allocation like :=.
+			newStmts = append(newStmts, t.transformStmt(s))
+			newStmts = append(newStmts, t.declAllocations(s)...)
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
 			// For compound statements, do not emit tracking for the compound
 			// statement itself. Instead, recurse into the body and instrument
@@ -722,8 +734,15 @@ func (t *transformer) isAllocationExpr(expr ast.Expr) bool {
 func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
 	var allocFound bool
 	ast.Inspect(stmt, func(n ast.Node) bool {
+		if _, ok := n.(*ast.FuncLit); ok {
+			return false
+		}
 		if call, ok := n.(*ast.CallExpr); ok {
 			if fun, ok := call.Fun.(*ast.Ident); ok {
+				if t.allocFuncs[fun.Name] {
+					allocFound = true
+					return false
+				}
 				if (fun.Name == "make" && !isChanMake(call)) || fun.Name == "new" {
 					allocFound = true
 					return false
@@ -896,7 +915,7 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 	// return/branch, otherwise at the end.
 	releaseStmts := make([]ast.Stmt, 0, len(t.tracked))
 	for _, v := range t.sortedTracked() {
-		if t.alias[v] {
+		if t.alias[v] || t.returned[v] {
 			continue
 		}
 		pos := t.positionString(block.End())
@@ -1037,6 +1056,24 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 			continue
 		}
 		var src ast.Expr = s.Rhs[i]
+		// &x[i] / &x.f: an interior pointer into x's storage.
+		if u, ok := src.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			src = u.X
+			for {
+				switch e := src.(type) {
+				case *ast.IndexExpr:
+					src = e.X
+					continue
+				case *ast.SelectorExpr:
+					src = e.X
+					continue
+				case *ast.ParenExpr:
+					src = e.X
+					continue
+				}
+				break
+			}
+		}
 		if se, ok := src.(*ast.SliceExpr); ok {
 			src = se.X
 		}
@@ -1214,4 +1251,93 @@ func (t *transformer) countStaticSites() {
 		return true
 	}
 	ast.Inspect(t.file, walk)
+}
+
+// declAllocations registers `var x = <allocation>` declarations.
+func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
+	gd, ok := d.Decl.(*ast.GenDecl)
+	if !ok || gd.Tok != token.VAR {
+		return nil
+	}
+	var out []ast.Stmt
+	for _, spec := range gd.Specs {
+		vs, ok := spec.(*ast.ValueSpec)
+		if !ok || len(vs.Values) != len(vs.Names) {
+			continue
+		}
+		for i, name := range vs.Names {
+			if name.Name == "_" || !t.exprAllocates(vs.Values[i]) {
+				continue
+			}
+			t.tracked[name.Name] = true
+			pos := t.stringLiteral(t.positionString(vs.Pos()))
+			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
+		}
+	}
+	return out
+}
+
+// exprAllocates reports whether e is, or directly calls, an allocation.
+func (t *transformer) exprAllocates(e ast.Expr) bool {
+	return t.stmtContainsAllocation(&ast.ExprStmt{X: e})
+}
+
+// collectAllocFuncs finds functions that return storage they allocate:
+// a returned make/new/literal, or a returned local assigned from one.
+func (t *transformer) collectAllocFuncs() {
+	t.allocFuncs = map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, d := range t.file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || t.allocFuncs[fn.Name.Name] {
+				continue
+			}
+			locals := map[string]bool{}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.AssignStmt:
+					if len(n.Lhs) == len(n.Rhs) {
+						for i, l := range n.Lhs {
+							if id, ok := l.(*ast.Ident); ok && t.exprAllocates(n.Rhs[i]) {
+								locals[id.Name] = true
+							}
+						}
+					}
+				case *ast.ReturnStmt:
+					for _, r := range n.Results {
+						if id, ok := r.(*ast.Ident); ok && locals[id.Name] || t.exprAllocates(r) {
+							if !t.allocFuncs[fn.Name.Name] {
+								t.allocFuncs[fn.Name.Name] = true
+								changed = true
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+}
+
+// returnedIdents lists identifiers returned directly by body (not by
+// nested function literals).
+func returnedIdents(body *ast.BlockStmt) map[string]bool {
+	out := map[string]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			for _, r := range n.Results {
+				if id, ok := r.(*ast.Ident); ok {
+					out[id.Name] = true
+				}
+			}
+		}
+		return true
+	})
+	return out
 }
