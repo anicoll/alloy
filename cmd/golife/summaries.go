@@ -5,7 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
@@ -22,6 +24,8 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	profilePath := fs.String("profile", "", "allocation profile, used by -top-allocation-packages")
 	only := fs.String("package", "", "only report functions in packages with this import path prefix")
+	cacheDir := fs.String("cache", "", "summary cache directory (\"default\" = the user cache dir); summaries are then computed per package, bottom-up")
+	contracts := fs.String("contracts", "", "identifier of the trusted-contract configuration in force; part of every cache key")
 	sf := bindScopeFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -48,7 +52,27 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 	g := flow.Build(prog)
-	reports := effects.Describe(g, effects.ComputeAll(g))
+	sums := effects.Summaries(nil)
+	var stats *effects.CacheStats
+	if *cacheDir != "" {
+		dir := *cacheDir
+		if dir == "default" {
+			base, err := os.UserCacheDir()
+			if err != nil {
+				fmt.Fprintf(stderr, "golife summaries: %v\n", err)
+				return 1
+			}
+			dir = filepath.Join(base, "golife", "summaries")
+		}
+		sums, stats, err = effects.ComputeCached(g, effects.CacheConfig{Dir: dir, ToolVersion: toolVersion, Contracts: *contracts})
+		if err != nil {
+			fmt.Fprintf(stderr, "golife summaries: %v\n", err)
+			return 1
+		}
+	} else {
+		sums = effects.ComputeAll(g)
+	}
+	reports := effects.Describe(g, sums)
 	if *only != "" {
 		kept := reports[:0]
 		for _, r := range reports {
@@ -66,7 +90,8 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 			Version   string               `json:"version"`
 			Functions []effects.FuncReport `json:"functions"`
 			Scope     *load.ScopeResult    `json:"scope"`
-		}{"golife summaries", toolVersion, reports, prog.ScopeResult}); err != nil {
+			Cache     *effects.CacheStats  `json:"cache,omitempty"`
+		}{"golife summaries", toolVersion, reports, prog.ScopeResult, stats}); err != nil {
 			fmt.Fprintf(stderr, "golife summaries: %v\n", err)
 			return 1
 		}
@@ -74,5 +99,19 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 	}
 	effects.WriteText(stdout, reports)
 	writeScope(stdout, prog.ScopeResult)
+	if stats != nil {
+		fmt.Fprintf(stdout, "\ncache     %d hit(s), %d miss(es) in %s; analyser memory (runtime Sys) %.1f MiB\n", stats.Hits, stats.Misses, stats.Elapsed().Round(time.Millisecond), float64(stats.PeakSysBytes)/(1<<20))
+		for _, e := range stats.Packages {
+			if !e.Hit {
+				fmt.Fprintf(stdout, "miss      %s (%s)\n", e.Package, e.Reason)
+			}
+		}
+		if stats.Bypassed != "" {
+			fmt.Fprintf(stdout, "bypassed  %s\n", stats.Bypassed)
+		}
+		for _, w := range stats.Widened {
+			fmt.Fprintf(stdout, "widened   %s (unknown: resource limit)\n", w)
+		}
+	}
 	return 0
 }
