@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -149,24 +150,86 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 		return 1
 	}
 
-	// For now, report that native mode is not yet fully functional.
-	// The instrumentation is generated but we can't yet build and run it.
-	fmt.Fprintf(stderr, "golife run -shadow=native: instrumentation generated but execution not yet implemented\n")
-	
-	// Return a placeholder report.
-	report := shadowOutput{ShadowReport: &model.ShadowReport{
-		Sound:   false,
-		Events:  []model.ShadowEvent{},
-		Gaps:    []string{"native shadow execution not yet implemented"},
-		Bounds:  model.Bounds{},
-	}}
-	
-	if format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
+	// Create a temporary directory for the instrumented code.
+	tmpDir, err := os.MkdirTemp("", "alloy-shadow-native-*")
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: temp dir: %v\n", err)
+		return 1
 	}
-	renderShadow(stdout, report)
+	defer os.RemoveAll(tmpDir)
+
+	// Write the instrumented files to the temp directory.
+	var instrumentedPaths []string
+	for i, code := range instrumentedFiles {
+		path := filepath.Join(tmpDir, fmt.Sprintf("instrumented_%d.go", i))
+		if err := os.WriteFile(path, []byte(code), 0644); err != nil {
+			fmt.Fprintf(stderr, "golife run -shadow=native: write: %v\n", err)
+			return 1
+		}
+		instrumentedPaths = append(instrumentedPaths, path)
+	}
+
+	// Create a go.mod file for the instrumented code.
+	goMod := `module alloy/shadow/native
+
+go 1.21
+
+require github.com/anicoll/alloy v0.0.0
+replace github.com/anicoll/alloy => ` + dir
+
+	goModPath := filepath.Join(tmpDir, "go.mod")
+	if err := os.WriteFile(goModPath, []byte(goMod), 0644); err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: go.mod: %v\n", err)
+		return 1
+	}
+
+	// Build the instrumented code.
+	buildCmd := exec.Command("go", append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, instrumentedPaths...)...)
+	buildCmd.Dir = tmpDir
+	buildOut, buildErr := buildCmd.CombinedOutput()
+	if buildErr != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: build failed: %v\n%s\n", buildErr, buildOut)
+		return 1
+	}
+
+	// Run the instrumented code.
+	runCmd := exec.Command(filepath.Join(tmpDir, "instrumented"))
+	runOut, runErr := runCmd.CombinedOutput()
+	if runErr != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: run failed: %v\n%s\n", runErr, runOut)
+		return 1
+	}
+
+	output := string(runOut)
+
+	// Parse the output to see if there are any violations.
+	// The instrumented code should have printed violations as "ALLOY LIFETIME VIOLATION" lines.
+	var violations []string
+	for _, line := range strings.Split(output, "\n") {
+		if strings.Contains(line, "ALLOY LIFETIME VIOLATION") {
+			violations = append(violations, line)
+		}
+	}
+
+	if len(violations) > 0 {
+		report := shadowOutput{ShadowReport: &model.ShadowReport{
+			Sound:    false,
+			Events:   []model.ShadowEvent{},
+			Violations: []model.ShadowViolation{},
+			Gaps:     []string{"native shadow: violations found"},
+		}}
+		if format == "json" {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
+		}
+		renderShadow(stdout, report)
+		return 1
+	}
+
+	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
+	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
+	fmt.Printf("Analysis complete — no violations observed in instrumented execution\n")
 	return 0
 }
 
