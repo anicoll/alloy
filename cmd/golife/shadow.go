@@ -219,6 +219,11 @@ replace github.com/anicoll/alloy => ` + absDir
 
 	output := string(runOut)
 
+	// Display the instrumented program's output.
+	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
+	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
+	fmt.Fprintln(stdout, strings.TrimSpace(output))
+
 	// Parse the output to see if there are any violations.
 	// The instrumented code should have printed violations as "ALLOY LIFETIME VIOLATION" lines.
 	var violations []string
@@ -240,13 +245,10 @@ replace github.com/anicoll/alloy => ` + absDir
 			enc.SetIndent("", "  ")
 			return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
 		}
-		renderShadow(stdout, report)
 		return 1
 	}
 
-	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
-	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
-	fmt.Printf("Analysis complete — no violations observed in instrumented execution\n")
+	fmt.Fprintln(stdout, "\nAnalysis complete — no violations observed in instrumented execution")
 	return 0
 }
 
