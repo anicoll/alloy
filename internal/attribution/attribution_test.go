@@ -171,3 +171,35 @@ func TestRejectsUnknownDimensionAndMissingSampleTypes(t *testing.T) {
 		t.Error("profile without alloc sample types accepted")
 	}
 }
+
+func TestInScopeSplitsAnalysedFromUnanalysedAndKeepsRuntimeApart(t *testing.T) {
+	p := prof(
+		[][]frameSpec{{{"example.com/app/parser.Parse", "/a.go"}}},
+		[][]frameSpec{{{"github.com/google/pprof/profile.Parse", "/m.go"}}},
+		[][]frameSpec{{{"bufio.(*Reader).fill", "/b.go"}}},
+		[][]frameSpec{{{"runtime.allocm", "/r.go"}}},
+	)
+	rep, err := FromProfile(p, "t", Options{Resolver: testResolver(), GroupBy: []string{ByPackage},
+		InScope: func(pkg string) bool {
+			return pkg == "example.com/app/parser" || pkg == "github.com/google/pprof/profile"
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := rep.Scope
+	if sc == nil || sc.Analysed.Bytes != 200 || sc.Unanalysed.Bytes != 100 || sc.NotSource.Bytes != 100 {
+		t.Fatalf("scope summary = %+v", sc)
+	}
+	for _, g := range rep.Groups[ByPackage] {
+		switch g.Key {
+		case "bufio":
+			if g.InScope == nil || *g.InScope {
+				t.Errorf("bufio should be marked out of scope: %+v", g)
+			}
+		case "runtime":
+			if g.InScope != nil {
+				t.Errorf("runtime must not carry a scope verdict: %+v", g)
+			}
+		}
+	}
+}

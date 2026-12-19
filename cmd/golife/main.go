@@ -67,6 +67,8 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
+	profilePath := fs.String("profile", "", "allocation profile, used by -top-allocation-packages")
+	sf := bindScopeFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -78,7 +80,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	opts := load.Options{Patterns: patterns, Dir: *dir}
+	opts := load.Options{Patterns: patterns, Dir: *dir, Dependencies: sf.needsDependencies()}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -87,11 +89,22 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife analyse: %v\n", err)
 		return 1
 	}
+	if err := sf.apply(prog, *dir, patterns, opts.BuildFlags, *profilePath); err != nil {
+		fmt.Fprintf(stderr, "golife analyse: %v\n", err)
+		return 2
+	}
 	rep := lifetime.Analyse(prog, toolVersion)
 	if *format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		var out any = rep
+		if sf.active() {
+			out = struct {
+				*lifetime.Report
+				Scope *load.ScopeResult `json:"scope"`
+			}{rep, prog.ScopeResult}
+		}
+		if err := enc.Encode(out); err != nil {
 			fmt.Fprintf(stderr, "golife analyse: %v\n", err)
 			return 1
 		}
@@ -163,6 +176,9 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 			mc.Sound, mc.Complete, len(mc.Violations), len(mc.Unsupported),
 			mc.Bounds.StepsTaken, mc.Bounds.Schedules, mc.Bounds.MaxGoroutines, mc.Bounds.MaxSteps)
 	}
+	if sf.active() {
+		writeScope(stdout, prog.ScopeResult)
+	}
 	return 0
 }
 
@@ -176,6 +192,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	escapePath := fs.String("escape", "", "compiler escape diagnostics file (go build -gcflags=-m output), or \"auto\" to run the compiler")
 	metricsPath := fs.String("runtime-metrics", "", "workload runtime totals JSON (alloc_bytes_total, alloc_objects_total) to relate to the profile")
 	transform := fs.Bool("transform", false, "classify sites rewritten by `golife reuse` as transformed")
+	sf := bindScopeFlags(fs)
 	trustIO := fs.Bool("trust-io-contract", false, "with -transform: accept the documented io no-retain contract (see golife reuse)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -188,7 +205,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	opts := load.Options{Patterns: patterns, Dir: *dir}
+	opts := load.Options{Patterns: patterns, Dir: *dir, Dependencies: sf.needsDependencies()}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -197,15 +214,34 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
 	}
+	if err := sf.apply(prog, *dir, patterns, opts.BuildFlags, *profilePath); err != nil {
+		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
+		return 2
+	}
 	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform, TrustIOContract: *trustIO})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
 	}
+	var scopeOut *scopeReport
+	if sf.active() {
+		var err error
+		if scopeOut, err = newScopeReport(prog, sf, *dir, patterns, opts.BuildFlags, *profilePath); err != nil {
+			fmt.Fprintf(stderr, "golife coverage: %v\n", err)
+			return 1
+		}
+	}
 	if *format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		var out any = rep
+		if scopeOut != nil {
+			out = struct {
+				*coverage.Report
+				Scope *scopeReport `json:"scope"`
+			}{rep, scopeOut}
+		}
+		if err := enc.Encode(out); err != nil {
 			fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 			return 1
 		}
@@ -280,6 +316,13 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 			for _, msg := range attr.EscapeDiagnostics {
 				fmt.Fprintf(stdout, "%s %s: %s\n", attr.Position, attr.Decision, msg)
 			}
+		}
+	}
+	if scopeOut != nil {
+		writeScope(stdout, scopeOut.Result)
+		if u := scopeOut.Allocation; u != nil && u.Scope != nil {
+			fmt.Fprintf(stdout, "unanalysed allocation  %d bytes (%.1f%% of profile) outside the scope; analysed %d bytes; runtime/generated/unresolved %d bytes\n",
+				u.Scope.Unanalysed.Bytes, 100*float64(u.Scope.Unanalysed.Bytes)/float64(max(u.Total.Bytes, 1)), u.Scope.Analysed.Bytes, u.Scope.NotSource.Bytes)
 		}
 	}
 	return 0

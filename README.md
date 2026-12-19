@@ -34,6 +34,8 @@ go run ./cmd/golife coverage ./cmd/demo           # static ownership coverage
 go run ./cmd/golife coverage -profile=mem.prof ./cmd/demo # allocation-weighted coverage
 go run ./cmd/golife coverage -escape=auto ./cmd/demo      # fuse compiler escape diagnostics
 go run ./cmd/golife attribute -profile=mem.prof ./cmd/demo # where allocation cost lives: module/package/function, app vs stdlib vs dependencies vs runtime
+go run ./cmd/golife analyse -scope=dependencies ./cmd/demo # also analyse third-party modules (all = + stdlib; -include=pkg,pkg/...)
+go run ./cmd/golife coverage -profile=mem.prof -top-allocation-packages=5 ./cmd/demo # widen scope to the 5 heaviest allocating packages
 go run ./cmd/golife run -shadow ./cmd/demo        # logical shadow reclamation simulation
 go run ./cmd/demo                                 # stock Go, unchanged
 ```

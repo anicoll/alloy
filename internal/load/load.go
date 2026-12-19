@@ -21,6 +21,10 @@ type Options struct {
 	Patterns   []string
 	BuildFlags []string
 	Tests      bool
+	// Dependencies builds SSA bodies for every dependency, not just the
+	// root packages. Without it imported functions have no bodies and are
+	// opaque to the analysis. It makes loading slower.
+	Dependencies bool
 }
 
 // Program is a loaded, SSA-built world ready for flow analysis.
@@ -33,6 +37,13 @@ type Program struct {
 	ModulePath  string // module of the first root package, "" if none
 	Fingerprint string
 	Build       BuildInfo
+	// Origins classifies every package reachable from the roots.
+	Origins map[string]Origin
+	// Scope is the analysis extent; the zero value is the application
+	// scope. flow.Build records what it admitted and excluded in
+	// ScopeResult.
+	Scope       Scope
+	ScopeResult *ScopeResult
 }
 
 // BuildInfo is recorded in every report so a decision can be reproduced.
@@ -67,6 +78,12 @@ func Load(opts Options) (*Program, error) {
 	if len(opts.BuildFlags) > 0 {
 		cfg.BuildFlags = opts.BuildFlags
 	}
+	if opts.Dependencies {
+		// Module identity is what separates application from dependency
+		// code; it is requested only here so default reports keep their
+		// existing fingerprint.
+		cfg.Mode |= packages.NeedModule
+	}
 	pkgs, err := packages.Load(cfg, opts.Patterns...)
 	if err != nil {
 		return nil, fmt.Errorf("load %v: %w", opts.Patterns, err)
@@ -85,7 +102,11 @@ func Load(opts Options) (*Program, error) {
 		return nil, fmt.Errorf("load %v:\n%s", opts.Patterns, strings.Join(errs, "\n"))
 	}
 
-	prog, pkgInfo := ssautil.Packages(pkgs, ssa.InstantiateGenerics)
+	build := ssautil.Packages
+	if opts.Dependencies {
+		build = ssautil.AllPackages
+	}
+	prog, pkgInfo := build(pkgs, ssa.InstantiateGenerics)
 	if prog == nil {
 		return nil, fmt.Errorf("load %v: ssautil.Packages returned no program", opts.Patterns)
 	}
@@ -100,6 +121,13 @@ func Load(opts Options) (*Program, error) {
 			out.ModulePath = p.Module.Path
 		}
 	}
+	mains := map[string]bool{}
+	for _, p := range pkgs {
+		if p.Module != nil {
+			mains[p.Module.Path] = true
+		}
+	}
+	out.Origins = collectOrigins(pkgs, mains)
 	out.Build = buildInfo(opts, pkgs)
 	out.Fingerprint = fingerprint(out.Build)
 	return out, nil
