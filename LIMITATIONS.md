@@ -676,3 +676,42 @@ of storage another goroutine can still reach is not separately diagnosed.
 Plans are matched by source line, so a line with two appends is observed but
 not planned. A returned slice is not released by the callee, so a generation
 ownership move through `return` is not validated natively.
+
+### 13.4 Growth-storage reuse (`golife reuse -growth`)
+
+The first automatic growth optimisation is Strategy B at loop scope: a
+`var buf []byte` declared in a loop body and grown only by
+`buf = append(buf, ...)` becomes one variable retained across iterations,
+declared before the loop (so it belongs to one call of the enclosing
+function), reset with `buf = buf[:0]` at the point of the original
+declaration, and dropped when its capacity exceeds the retention bound
+(`-max-retain`, default 1 MiB). All references are renamed, so an early
+`continue`, `break` or `return` needs no write-back. Nothing is freed; the
+collector is retained.
+
+Lifetime eligibility comes from `golife appends` in plan mode (the previous
+generation is dead, the grown slice does not escape, capacity is not
+observed, the storage is exclusive); the backend then adds its own checks,
+which also run in `-engine=legacy`. A buffer is rejected when it is: read by
+an `append` argument (`append(buf, buf...)`); captured by a function
+literal; stored, returned, sent, converted other than `string(buf)`, or
+passed to a callee that may retain it; **or when any use can observe what
+reuse changes**: `cap(buf)`, comparison with `nil`, or a reslice with an
+explicit upper bound (`buf[:n]` may expose stale bytes beyond the length).
+The same strict rules apply inside callees the buffer is passed to
+(`calleeObservesCap` in `internal/reuse/growth_test.go` shows a program whose
+output changes if they are dropped).
+
+What is preserved: contents, length, `string(buf)`, `range`, indexing and
+the single evaluation of every expression, because only the declaration and
+the name change. What is deliberately not preserved, because it is rejected
+when observable: capacity, nil-ness of the empty buffer after the first
+iteration.
+
+Not covered: element types other than `byte`; buffers not declared in a loop
+body (function-scope accumulators, buffers returned to callers); `make`
+with a capacity; methods and function values as callees; cross-call reuse
+(it would need shared state and a concurrency argument). Strategy A
+(capacity preallocation) is never applied: no loop establishes a growth
+bound, and preallocation changes capacity and aliasing a caller can observe.
+Strategy C is record only; Strategy D is never eligible.

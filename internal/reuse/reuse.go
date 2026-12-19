@@ -34,6 +34,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 )
@@ -67,6 +68,16 @@ type Options struct {
 	// share one reusable slab, carved per allocation and reset every
 	// iteration, instead of one retained buffer per allocation.
 	Regions *region.Report
+	// Growth enables the growth-storage transformation (issue #75): a
+	// `var buf []byte` declared in a loop body and only grown by
+	// `buf = append(buf, ...)` becomes one buffer retained across
+	// iterations, reset each iteration and dropped above MaxRetain.
+	Growth bool
+	// Appends, when set with Growth, makes the append analysis the source of
+	// lifetime eligibility (the previous storage generation is dead, the
+	// result does not escape, capacity is not observed). Without it the
+	// backend's own use rules decide alone.
+	Appends *appendgen.Report
 }
 
 // Site is one candidate allocation and what happened to it.
@@ -86,6 +97,8 @@ type Site struct {
 	Engine string `json:"engine,omitempty"`
 	// Region is the cohort region plan whose slab backs the allocation.
 	Region string `json:"region,omitempty"`
+	// Kind is "growth" for a growth-storage site; empty for a make site.
+	Kind string `json:"kind,omitempty"`
 }
 
 // Result is the outcome over a set of packages.
@@ -153,6 +166,12 @@ type analyzer struct {
 	// memoised parameter results that depended on it.
 	trusted   int
 	trustMemo map[paramKey]bool
+	// strictObserve rejects any use that can observe what reuse changes:
+	// capacity, nil-ness and reslicing beyond the length (growth analysis).
+	strictObserve bool
+	// skip lists statements checkUses must not inspect (the append
+	// assignments the growth analysis has already validated).
+	skip map[ast.Node]bool
 }
 
 // indexDecls records every function with a body in the loaded packages,
@@ -238,6 +257,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 
 		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
 			_ = loop
+			if a.opts.Growth {
+				for _, st := range a.growthSites(pkg, fd, body, insertAt, gotoFn, fresh, constName, text, &edits, &needConst) {
+					sites = append(sites, st)
+				}
+			}
 			type pending struct {
 				as     *ast.AssignStmt
 				call   *ast.CallExpr
@@ -550,6 +574,9 @@ func (a *analyzer) checkUses(pkg *packages.Package, root ast.Node, obj types.Obj
 			stack = stack[:len(stack)-1]
 			return true
 		}
+		if a.skip[n] {
+			return false
+		}
 		stack = append(stack, n)
 		if reason != "" {
 			return false
@@ -597,6 +624,9 @@ func (a *analyzer) useOK(pkg *packages.Package, id *ast.Ident, parent, grand ast
 		if p.X != id {
 			return "used as a slice bound"
 		}
+		if a.strictObserve && (p.High != nil || p.Max != nil) {
+			return "reslice up to a bound can expose reused capacity"
+		}
 		// The resliced view must itself be a direct argument of an
 		// allowed call or a range expression.
 		switch g := grand.(type) {
@@ -622,6 +652,9 @@ func (a *analyzer) useOK(pkg *packages.Package, id *ast.Ident, parent, grand ast
 			}
 			if o, ok := other.(*ast.Ident); ok && o.Name == "nil" {
 				if _, isNil := info.Uses[o].(*types.Nil); isNil {
+					if a.strictObserve {
+						return "nil-ness is observed"
+					}
 					return ""
 				}
 			}
@@ -681,7 +714,12 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 	if id, ok := call.Fun.(*ast.Ident); ok {
 		if b, ok := info.Uses[id].(*types.Builtin); ok {
 			switch b.Name() {
-			case "copy", "len", "cap", "clear":
+			case "cap":
+				if a.strictObserve {
+					return "capacity is observed"
+				}
+				return ""
+			case "copy", "len", "clear":
 				return ""
 			case "append":
 				if idx >= 1 && call.Ellipsis != token.NoPos && idx == len(call.Args)-1 {

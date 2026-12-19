@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/google/pprof/profile"
 	"os"
 
 	"github.com/anicoll/alloy/internal/appendgen"
@@ -19,6 +20,7 @@ func runAppends(args []string, stdout, stderr *os.File) int {
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
+	profilePath := fs.String("profile", "", "allocation profile (pprof, alloc_space): weigh each append site by the bytes its growth allocated")
 	sf := bindScopeFlags(fs, "application")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -45,16 +47,56 @@ func runAppends(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 	rep := appendgen.Analyse(prog, toolVersion)
+	var weighted *appendgen.Weighted
+	if *profilePath != "" {
+		f, err := os.Open(*profilePath)
+		if err != nil {
+			fmt.Fprintf(stderr, "golife appends: %v\n", err)
+			return 1
+		}
+		prof, err := profile.Parse(f)
+		f.Close()
+		if err != nil {
+			fmt.Fprintf(stderr, "golife appends: parse profile: %v\n", err)
+			return 1
+		}
+		weighted = appendgen.Weigh(rep, prof)
+	}
 	if *format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		var out any = rep
+		if weighted != nil {
+			out = struct {
+				*appendgen.Report
+				Weighted *appendgen.Weighted `json:"weighted"`
+			}{rep, weighted}
+		}
+		if err := enc.Encode(out); err != nil {
 			fmt.Fprintf(stderr, "golife appends: %v\n", err)
 			return 1
 		}
 		return 0
 	}
 	s := rep.Summary
+	if w := weighted; w != nil {
+		pct := func(n int64) float64 {
+			if w.TotalBytes == 0 {
+				return 0
+			}
+			return 100 * float64(n) / float64(w.TotalBytes)
+		}
+		fmt.Fprintf(stdout, "weighted by %s: %d bytes total; %.1f%% allocated by append growth (%d bytes)\n", w.SampleType, w.TotalBytes, pct(w.GrowthBytes), w.GrowthBytes)
+		fmt.Fprintf(stdout, "  attributed to an analysed append site: %.1f%% of all bytes; unattributed growth: %.1f%%\n", pct(w.MatchedBytes), pct(w.UnmatchedBytes))
+		fmt.Fprintf(stdout, "  at those sites: previous generation dead %.1f%%, retained or escaped %.1f%%; result escapes %.1f%%; capacity observable %.1f%%\n",
+			pct(w.PreviousDeadBytes), pct(w.PreviousRetainedByte), pct(w.ResultEscapesBytes), pct(w.CapObservableBytes))
+		fmt.Fprintf(stdout, "  eligible (overlapping): growth reuse %.1f%%, capacity preallocation %.1f%%, generation retirement %.1f%%\n",
+			pct(w.EligibleBytes[appendgen.GrowthReuse]), pct(w.EligibleBytes[appendgen.CapacityPreallocation]), pct(w.EligibleBytes[appendgen.GenerationRetirement]))
+		for _, u := range w.TopUnmatched {
+			fmt.Fprintf(stdout, "  unattributed: %d bytes at %s (%s)\n", u.Bytes, u.Position, u.Function)
+		}
+		fmt.Fprintln(stdout)
+	}
 	fmt.Fprintf(stdout, "golife appends: %d append(s): %d in place, %d replacing, %d may replace; %d in loops, %d loop-carried generation(s)\n",
 		s.Appends, s.InPlace, s.Replaces, s.MayReplace, s.InLoop, s.LoopCarriedGens)
 	fmt.Fprintf(stdout, "previous generation: %d dead, %d retained, %d escaped; capacity observable: %d\n",

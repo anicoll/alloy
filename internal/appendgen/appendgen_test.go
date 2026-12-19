@@ -290,3 +290,13 @@ func TestReportIsDeterministicAndSelfConsistent(t *testing.T) {
 		}
 	}
 }
+
+// string(b) copies the bytes: converting the grown slice does not make its
+// storage escape, so the accumulator stays eligible for reuse.
+func TestStringConversionCopiesAndDoesNotEscape(t *testing.T) {
+	_, by := analyse(t)
+	s := site(t, by, "stringified")
+	if has(s.Facts, appendgen.ResultEscapes) || !eligible(s, appendgen.GrowthReuse) {
+		t.Errorf("a copying conversion must not count as an escape: %+v", s)
+	}
+}
