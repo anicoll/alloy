@@ -12,6 +12,7 @@ import (
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
 )
 
@@ -46,6 +47,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	out := fs.String("out", "", "write rewritten files and a go build -overlay file to this directory")
 	maxRetain := fs.Int("max-retain", reuse.DefaultMaxRetain, "largest buffer length served from reused storage")
 	engine := fs.String("engine", "plan", "lifetime eligibility source: plan (analyser reclamation plans), legacy (built-in escape rules), or compare (transform with plan, report differences against legacy)")
+	regions := fs.Bool("regions", false, "let eligible pointer-free iteration cohorts share one per-iteration slab (golife regions)")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -76,6 +78,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		accept = []string{"io_no_retain"}
 	}
 	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept}
+	if *regions {
+		base.Regions = region.Analyse(prog, toolVersion)
+	}
 	var res, legacy *reuse.Result
 	if *engine != "plan" {
 		legacy, err = reuse.Transform(prog.Packages, base)
@@ -164,6 +169,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		if s.Transformed {
 			state = "TRANSFORMED"
 			note = "buffer reused across iterations"
+			if s.Region != "" {
+				note = "carved from the per-iteration slab of region " + s.Region
+			}
 			if s.ClearElided {
 				note += "; zeroing elided (fully overwritten by the next copy)"
 			}
