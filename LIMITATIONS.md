@@ -289,3 +289,45 @@ package and declines others explicitly.
   syntactically known to be a channel (assigned from `make(chan …)` or
   declared / passed with a channel type). A channel that arrives through any
   other expression is not recognised, and its range is not reported.
+
+## 9. Restricted automatic transformation (`golife reuse`, issue #20 §6)
+
+`golife reuse` is a source-to-source experiment, not a compiler backend. It
+rewrites one pattern:
+
+```go
+for ... { buf := make([]byte, n); ... }
+```
+
+into reuse of one buffer retained by the enclosing function, with
+`-out DIR` writing the rewritten files and a `go build -overlay` file. The
+stock garbage collector is retained and nothing is freed.
+
+The transformer proves its **own** conditions from syntax and types; it does
+not rely on the lifetime analyser, whose verdict for the same site is printed
+beside it (today usually `unknown`: `copy` is unmodelled and loop sites need a
+per-iteration proof). A buffer is eligible only when every use in the
+iteration is an index, a `range`, `len`/`cap`/`clear`, a `copy` operand, a
+comparison with `nil`, a `string(...)` conversion, `append(dst, buf...)`, or an
+argument (or direct reslice argument) of a non-retaining callee. Callees are
+the whitelisted library functions or functions with bodies whose parameter is
+itself proven non-escaping, to a bounded depth; cycles and interface or
+function-value calls are rejected. Everything else is rejected with its
+reason: reassignment, address-of, closure/goroutine/defer capture, storing,
+returning, sending, variadic or reflective passing, `make` with a capacity, a
+non-`int` length, or a function containing `goto`.
+
+Preserved: zero-initialisation (cleared on reuse, elided only when the next
+statement is `copy(buf, src)` with length `len(src)`), length, capacity
+(full slice expression), non-nil-ness, single evaluation of the length
+expression, and panic behaviour for negative lengths. Lengths above the
+retention bound (default 1 MiB) take the original `make` and are never
+retained.
+
+Not covered: element types other than `byte`; allocations outside a loop
+body; buffers reused across iterations by design (already reuse); loops whose
+body runs concurrently on a shared enclosing variable (the storage variable
+is per enclosing function call, but a loop body that is itself a goroutine
+entry is rejected only through the capture rules); a callee reached through a
+method value or generic dispatch. The soundness argument is the escape rules
+above and the differential tests in `internal/reuse`, not a mechanised proof.

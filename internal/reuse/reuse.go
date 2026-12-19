@@ -1,0 +1,669 @@
+// Package reuse is the restricted automatic transformation experiment of
+// issue #20 §6: a source-to-source rewrite that turns a per-iteration
+// byte-buffer allocation into reuse of one retained buffer.
+//
+// It rewrites only
+//
+//	for ... { buf := make([]byte, n); ... }
+//
+// where the transformer itself proves, from syntax and types, that buf
+// never outlives the iteration: it is only indexed, resliced into
+// non-retaining callees, copied, measured or ranged over. Everything else is
+// left as ordinary Go allocation and reported with the reason it was
+// rejected. The stock garbage collector is retained; nothing is freed.
+//
+// Semantics preserved: zero-initialisation (cleared on reuse unless the next
+// statement provably overwrites every byte), length, capacity (storage is
+// resliced with a full slice expression), non-nil-ness, the single
+// evaluation of the length expression, and the panic behaviour of invalid
+// lengths (those take the original make). Reuse is bounded: lengths above
+// MaxRetain fall back to a plain make and are never retained.
+package reuse
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/format"
+	"go/token"
+	"go/types"
+	"os"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// DefaultMaxRetain bounds the buffer a rewritten loop keeps alive.
+const DefaultMaxRetain = 1 << 20
+
+// Options configures the transformation.
+type Options struct {
+	// MaxRetain is the largest length served from reused storage.
+	MaxRetain int
+}
+
+// Site is one candidate allocation and what happened to it.
+type Site struct {
+	Position    string `json:"position"` // file:line:col of the make
+	Function    string `json:"function"`
+	Var         string `json:"var"`
+	Transformed bool   `json:"transformed"`
+	ClearElided bool   `json:"clear_elided,omitempty"`
+	Reason      string `json:"reason,omitempty"` // why rejected
+	StaticBytes int64  `json:"static_bytes,omitempty"`
+}
+
+// Result is the outcome over a set of packages.
+type Result struct {
+	// Files maps an original file path to its rewritten source. Only
+	// changed files are present.
+	Files map[string][]byte
+	Sites []Site
+}
+
+// Transform analyses the typed packages and rewrites eligible allocations.
+func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
+	if opts.MaxRetain <= 0 {
+		opts.MaxRetain = DefaultMaxRetain
+	}
+	res := &Result{Files: map[string][]byte{}}
+	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}}
+	a.indexDecls()
+	for _, pkg := range pkgs {
+		for i, file := range pkg.Syntax {
+			if i >= len(pkg.CompiledGoFiles) {
+				continue
+			}
+			path := pkg.CompiledGoFiles[i]
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			out, sites, err := a.transformFile(pkg, file, path, src)
+			if err != nil {
+				return nil, err
+			}
+			res.Sites = append(res.Sites, sites...)
+			if out != nil {
+				res.Files[path] = out
+			}
+		}
+	}
+	return res, nil
+}
+
+type funcDecl struct {
+	pkg  *packages.Package
+	decl *ast.FuncDecl
+}
+
+type paramKey struct {
+	fn  *types.Func
+	idx int
+}
+
+const (
+	memoUnknown = iota
+	memoInProgress
+	memoSafe
+	memoUnsafe
+)
+
+type analyzer struct {
+	pkgs  []*packages.Package
+	opts  Options
+	decls map[*types.Func]*funcDecl
+	memo  map[paramKey]int
+}
+
+// indexDecls records every function with a body in the loaded packages,
+// including dependencies, so callee bodies can be inspected.
+func (a *analyzer) indexDecls() {
+	seen := map[*packages.Package]bool{}
+	var visit func(p *packages.Package)
+	visit = func(p *packages.Package) {
+		if p == nil || seen[p] {
+			return
+		}
+		seen[p] = true
+		for _, f := range p.Syntax {
+			for _, d := range f.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil {
+					if obj, ok := p.TypesInfo.Defs[fd.Name].(*types.Func); ok {
+						a.decls[obj] = &funcDecl{pkg: p, decl: fd}
+					}
+				}
+			}
+		}
+		for _, imp := range p.Imports {
+			visit(imp)
+		}
+	}
+	for _, p := range a.pkgs {
+		visit(p)
+	}
+}
+
+// edit replaces src[start:end].
+type edit struct {
+	start, end int
+	text       string
+}
+
+func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path string, src []byte) ([]byte, []Site, error) {
+	fset := pkg.Fset
+	info := pkg.TypesInfo
+	var sites []Site
+	var edits []edit
+	used := map[string]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			used[id.Name] = true
+		}
+		return true
+	})
+	fresh := func(base string) string {
+		name := base
+		for i := 1; used[name]; i++ {
+			name = fmt.Sprintf("%s%d", base, i)
+		}
+		used[name] = true
+		return name
+	}
+	text := func(n ast.Node) string {
+		return string(src[fset.Position(n.Pos()).Offset:fset.Position(n.End()).Offset])
+	}
+
+	// Functions using goto cannot safely gain declarations before a loop.
+	hasGoto := func(body ast.Node) bool {
+		found := false
+		ast.Inspect(body, func(n ast.Node) bool {
+			if b, ok := n.(*ast.BranchStmt); ok && b.Tok == token.GOTO {
+				found = true
+			}
+			return !found
+		})
+		return found
+	}
+
+	needConst := false
+	constName := fresh("alloyReuseMaxRetain")
+
+	for _, d := range file.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
+		}
+		fnName := fd.Name.Name
+		gotoFn := hasGoto(fd.Body)
+
+		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
+			_ = loop
+			var storageName string
+			var insert strings.Builder
+			for i, st := range body.List {
+				as, ok := st.(*ast.AssignStmt)
+				if !ok || as.Tok != token.DEFINE || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
+					continue
+				}
+				call, ok := as.Rhs[0].(*ast.CallExpr)
+				if !ok {
+					continue
+				}
+				if !isBuiltin(info, call.Fun, "make") || len(call.Args) < 1 {
+					continue
+				}
+				if !isByteSlice(info.TypeOf(call)) {
+					continue
+				}
+				id, ok := as.Lhs[0].(*ast.Ident)
+				if !ok || id.Name == "_" {
+					continue
+				}
+				pos := fset.Position(call.Lparen) // the analyser anchors makes at the call's parenthesis
+				site := Site{Position: fmt.Sprintf("%s:%d:%d", pos.Filename, pos.Line, pos.Column), Function: fnName, Var: id.Name}
+				if len(call.Args) != 2 {
+					site.Reason = "make with a capacity argument is not supported"
+					sites = append(sites, site)
+					continue
+				}
+				if gotoFn {
+					site.Reason = "function contains goto"
+					sites = append(sites, site)
+					continue
+				}
+				if b, ok := basic(info.TypeOf(call.Args[1])); !ok || b.Kind() != types.Int && b.Kind() != types.UntypedInt {
+					site.Reason = "length expression is not of type int"
+					sites = append(sites, site)
+					continue
+				}
+				if tv, ok := info.Types[call.Args[1]]; ok && tv.Value != nil {
+					if v, exact := constant.Int64Val(constant.ToInt(tv.Value)); exact {
+						site.StaticBytes = v
+					}
+				}
+				obj := info.Defs[id]
+				if obj == nil {
+					continue
+				}
+				if why := a.escapes(pkg, body.List[i+1:], obj); why != "" {
+					site.Reason = why
+					sites = append(sites, site)
+					continue
+				}
+
+				if storageName == "" {
+					storageName = fresh("alloyReuseStorage")
+					fmt.Fprintf(&insert, "var %s []byte\n", storageName)
+				}
+				nName := fresh("alloyReuseN")
+				iName := fresh("alloyReuseI")
+				lenExpr := text(call.Args[1])
+
+				elide := false
+				if i+1 < len(body.List) {
+					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1], text)
+				}
+				var b strings.Builder
+				fmt.Fprintf(&b, "%s := %s\n", nName, lenExpr)
+				fmt.Fprintf(&b, "var %s []byte\n", id.Name)
+				fmt.Fprintf(&b, "if %s >= 0 && %s <= %s {\n", nName, nName, constName)
+				fmt.Fprintf(&b, "if %s == nil || cap(%s) < %s {\n%s = make([]byte, %s)\n}\n", storageName, storageName, nName, storageName, nName)
+				fmt.Fprintf(&b, "%s = %s[:%s:%s]\n", id.Name, storageName, nName, nName)
+				if !elide {
+					fmt.Fprintf(&b, "for %s := range %s {\n%s[%s] = 0\n}\n", iName, id.Name, id.Name, iName)
+				}
+				fmt.Fprintf(&b, "} else {\n%s = make([]byte, %s)\n}", id.Name, nName)
+				edits = append(edits, edit{fset.Position(as.Pos()).Offset, fset.Position(as.End()).Offset, b.String()})
+				needConst = true
+				site.Transformed = true
+				site.ClearElided = elide
+				sites = append(sites, site)
+			}
+			if storageName != "" {
+				edits = append(edits, edit{insertAt, insertAt, insert.String()})
+			}
+		}
+
+		// One traversal finds every loop (including those in function
+		// literals); a labeled loop is anchored at its label so the label
+		// still names the loop.
+		var stack []ast.Node
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			var body *ast.BlockStmt
+			switch l := n.(type) {
+			case *ast.ForStmt:
+				body = l.Body
+			case *ast.RangeStmt:
+				body = l.Body
+			default:
+				return true
+			}
+			anchor := n
+			if len(stack) >= 2 {
+				if ls, ok := stack[len(stack)-2].(*ast.LabeledStmt); ok {
+					anchor = ls
+				}
+			}
+			handleLoop(n.(ast.Stmt), body, fset.Position(anchor.Pos()).Offset)
+			return true
+		})
+	}
+
+	if len(edits) == 0 {
+		return nil, sites, nil
+	}
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
+	out := append([]byte{}, src...)
+	for _, e := range edits {
+		out = append(out[:e.start], append([]byte(e.text), out[e.end:]...)...)
+	}
+	if needConst {
+		out = fmt.Appendf(out, "\n\n// %s bounds the buffer retained by an alloy-generated reuse loop.\nconst %s = %d\n", constName, constName, a.opts.MaxRetain)
+	}
+	formatted, err := format.Source(out)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: formatting rewritten source: %w", path, err)
+	}
+	return formatted, sites, nil
+}
+
+// overwritesAll reports whether stmt is `copy(v, src)` where the make length
+// is exactly len(src) for a side-effect-free src, so every byte of v is
+// overwritten before it can be read.
+func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr, text func(ast.Node) string) bool {
+	es, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := es.X.(*ast.CallExpr)
+	if !ok || !isBuiltin(info, call.Fun, "copy") || len(call.Args) != 2 {
+		return false
+	}
+	dst, ok := call.Args[0].(*ast.Ident)
+	if !ok || info.Uses[dst] != v {
+		return false
+	}
+	if !pure(call.Args[1]) {
+		return false
+	}
+	lc, ok := length.(*ast.CallExpr)
+	if !ok || !isBuiltin(info, lc.Fun, "len") || len(lc.Args) != 1 {
+		return false
+	}
+	return text(lc.Args[0]) == text(call.Args[1])
+}
+
+// pure reports whether e is an identifier or selector chain (no calls).
+func pure(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return pure(e.X)
+	case *ast.ParenExpr:
+		return pure(e.X)
+	}
+	return false
+}
+
+func isBuiltin(info *types.Info, fun ast.Expr, name string) bool {
+	id, ok := fun.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	b, ok := info.Uses[id].(*types.Builtin)
+	return ok && b.Name() == name
+}
+
+func isByteSlice(t types.Type) bool {
+	s, ok := t.(*types.Slice)
+	if !ok {
+		return false
+	}
+	b, ok := s.Elem().Underlying().(*types.Basic)
+	return ok && b.Kind() == types.Uint8
+}
+
+func basic(t types.Type) (*types.Basic, bool) {
+	if t == nil {
+		return nil, false
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return b, ok
+}
+
+// nonRetaining lists library functions known not to retain or alias a
+// byte-slice argument beyond the call.
+var nonRetaining = map[string]bool{
+	"bytes.Equal": true, "bytes.Compare": true, "bytes.Contains": true,
+	"bytes.Count": true, "bytes.HasPrefix": true, "bytes.HasSuffix": true,
+	"bytes.Index": true, "bytes.IndexByte": true, "bytes.LastIndex": true,
+	"bytes.LastIndexByte": true, "bytes.EqualFold": true,
+	"hash/crc32.ChecksumIEEE": true, "hash/crc32.Update": true,
+	"hash/crc32.Checksum": true, "hash/adler32.Checksum": true,
+	"unicode/utf8.Valid": true, "unicode/utf8.RuneCount": true,
+}
+
+// escapes returns "" when every use of obj in stmts keeps it local, or the
+// reason it was rejected.
+func (a *analyzer) escapes(pkg *packages.Package, stmts []ast.Stmt, obj types.Object) string {
+	reason := ""
+	for _, s := range stmts {
+		if r := a.checkUses(pkg, s, obj, 0); r != "" {
+			reason = r
+			break
+		}
+	}
+	return reason
+}
+
+// checkUses inspects every reference to obj under root.
+func (a *analyzer) checkUses(pkg *packages.Package, root ast.Node, obj types.Object, depth int) string {
+	info := pkg.TypesInfo
+	var stack []ast.Node
+	reason := ""
+	ast.Inspect(root, func(n ast.Node) bool {
+		if n == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		stack = append(stack, n)
+		if reason != "" {
+			return false
+		}
+		id, ok := n.(*ast.Ident)
+		if !ok || info.Uses[id] != obj {
+			return true
+		}
+		// Captured by a closure, goroutine or defer?
+		for _, anc := range stack[:len(stack)-1] {
+			switch anc.(type) {
+			case *ast.FuncLit:
+				reason = "captured by a function literal"
+				return false
+			}
+		}
+		parent := stack[len(stack)-2]
+		var grand ast.Node
+		if len(stack) >= 3 {
+			grand = stack[len(stack)-3]
+		}
+		reason = a.useOK(pkg, id, parent, grand, stack, depth)
+		return reason == ""
+	})
+	return reason
+}
+
+func (a *analyzer) useOK(pkg *packages.Package, id *ast.Ident, parent, grand ast.Node, stack []ast.Node, depth int) string {
+	info := pkg.TypesInfo
+	switch p := parent.(type) {
+	case *ast.IndexExpr:
+		if p.X != id {
+			return "used as an index"
+		}
+		if u, ok := grand.(*ast.UnaryExpr); ok && u.Op == token.AND {
+			return "address of an element is taken"
+		}
+		return ""
+	case *ast.RangeStmt:
+		if p.X == id {
+			return ""
+		}
+		return "assigned by a range statement"
+	case *ast.SliceExpr:
+		if p.X != id {
+			return "used as a slice bound"
+		}
+		// The resliced view must itself be a direct argument of an
+		// allowed call or a range expression.
+		switch g := grand.(type) {
+		case *ast.CallExpr:
+			return a.callArgOK(pkg, g, p, depth)
+		case *ast.RangeStmt:
+			if g.X == p {
+				return ""
+			}
+		}
+		return "reslice is stored or escapes"
+	case *ast.CallExpr:
+		if p.Fun == id {
+			return "called as a function"
+		}
+		return a.callArgOK(pkg, p, id, depth)
+	case *ast.BinaryExpr:
+		// Comparing with nil observes nil-ness, which the rewrite preserves.
+		if p.Op == token.EQL || p.Op == token.NEQ {
+			other := p.X
+			if other == ast.Expr(id) {
+				other = p.Y
+			}
+			if o, ok := other.(*ast.Ident); ok && o.Name == "nil" {
+				if _, isNil := info.Uses[o].(*types.Nil); isNil {
+					return ""
+				}
+			}
+		}
+		return "compared with a non-nil value"
+	case *ast.AssignStmt:
+		for _, l := range p.Lhs {
+			if l == id {
+				return "reassigned"
+			}
+		}
+		return "assigned to another variable"
+	case *ast.ReturnStmt:
+		return "returned"
+	case *ast.SendStmt:
+		return "sent on a channel"
+	case *ast.CompositeLit, *ast.KeyValueExpr:
+		return "stored in a composite literal"
+	case *ast.UnaryExpr:
+		if p.Op == token.AND {
+			return "address taken"
+		}
+		return "unsupported unary use"
+	case *ast.StarExpr:
+		return "dereferenced"
+	case *ast.TypeAssertExpr, *ast.ParenExpr, *ast.SelectorExpr:
+		return "unsupported use"
+	case *ast.GoStmt, *ast.DeferStmt:
+		return "used by go/defer"
+	case *ast.ValueSpec:
+		return "assigned to another variable"
+	}
+	_ = info
+	return fmt.Sprintf("unsupported use (%T)", parent)
+}
+
+// callArgOK decides whether passing arg (the buffer or a reslice of it) as an
+// argument of call keeps it local.
+func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.Expr, depth int) string {
+	info := pkg.TypesInfo
+	idx := -1
+	for i, x := range call.Args {
+		if x == arg {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return "argument position unknown"
+	}
+	// Conversions: string(buf) copies.
+	if tv, ok := info.Types[call.Fun]; ok && tv.IsType() {
+		if b, ok := basic(tv.Type); ok && b.Kind() == types.String {
+			return ""
+		}
+		return "conversion may alias the buffer"
+	}
+	if id, ok := call.Fun.(*ast.Ident); ok {
+		if b, ok := info.Uses[id].(*types.Builtin); ok {
+			switch b.Name() {
+			case "copy", "len", "cap", "clear":
+				return ""
+			case "append":
+				if idx >= 1 && call.Ellipsis != token.NoPos && idx == len(call.Args)-1 {
+					return "" // elements are copied
+				}
+				return "appended by reference"
+			}
+			return "unsupported builtin " + b.Name()
+		}
+	}
+	fn := calleeFunc(info, call.Fun)
+	if fn == nil {
+		return "callee is not statically known"
+	}
+	if sig, ok := fn.Type().(*types.Signature); ok {
+		if sig.Variadic() && idx >= sig.Params().Len()-1 {
+			return "passed as a variadic argument"
+		}
+	}
+	if nonRetaining[fn.FullName()] || nonRetaining[strings.Replace(fn.FullName(), "(", "", 1)] {
+		return ""
+	}
+	if fn.Pkg() != nil && nonRetaining[fn.Pkg().Path()+"."+fn.Name()] {
+		return ""
+	}
+	if depth > 6 {
+		return "call chain too deep"
+	}
+	if a.paramSafe(fn, idx, depth+1) {
+		return ""
+	}
+	return "callee " + fn.Name() + " may retain the buffer"
+}
+
+func calleeFunc(info *types.Info, fun ast.Expr) *types.Func {
+	switch f := fun.(type) {
+	case *ast.Ident:
+		fn, _ := info.Uses[f].(*types.Func)
+		return fn
+	case *ast.SelectorExpr:
+		if sel, ok := info.Selections[f]; ok {
+			// A method call: only concrete (non-interface) methods.
+			if types.IsInterface(sel.Recv()) {
+				return nil
+			}
+			fn, _ := sel.Obj().(*types.Func)
+			return fn
+		}
+		fn, _ := info.Uses[f.Sel].(*types.Func)
+		return fn
+	case *ast.ParenExpr:
+		return calleeFunc(info, f.X)
+	}
+	return nil
+}
+
+// paramSafe reports whether parameter idx of fn never escapes its body.
+func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
+	key := paramKey{fn, idx}
+	switch a.memo[key] {
+	case memoSafe:
+		return true
+	case memoUnsafe, memoInProgress:
+		return false
+	}
+	decl := a.decls[fn]
+	if decl == nil || decl.decl.Body == nil {
+		a.memo[key] = memoUnsafe
+		return false
+	}
+	a.memo[key] = memoInProgress
+	var param *ast.Ident
+	n := 0
+	if decl.decl.Type.Params != nil {
+		for _, f := range decl.decl.Type.Params.List {
+			if len(f.Names) == 0 {
+				n++
+				continue
+			}
+			for _, nm := range f.Names {
+				if n == idx {
+					param = nm
+				}
+				n++
+			}
+		}
+	}
+	if param == nil || param.Name == "_" {
+		// An unnamed or blank parameter is never read.
+		a.memo[key] = memoSafe
+		return true
+	}
+	obj := decl.pkg.TypesInfo.Defs[param]
+	safe := obj != nil && a.checkUses(decl.pkg, decl.decl.Body, obj, depth) == ""
+	if safe {
+		a.memo[key] = memoSafe
+	} else {
+		a.memo[key] = memoUnsafe
+	}
+	return safe
+}

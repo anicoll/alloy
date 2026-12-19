@@ -1,0 +1,372 @@
+package reuse
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// compileAndRun builds dir (optionally with an overlay) and returns the
+// combined output of running it.
+func runProgram(t *testing.T, dir, overlay string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "prog")
+	args := []string{"build", "-o", bin}
+	if overlay != "" {
+		args = append(args, "-overlay", overlay)
+	}
+	args = append(args, ".")
+	build := exec.Command("go", args...)
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build failed: %v\n%s", err, out)
+	}
+	out, _ := exec.Command(bin).CombinedOutput()
+	return string(out)
+}
+
+func writeModule(t *testing.T, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module reusecase\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func transform(t *testing.T, dir string, opts Options) *Result {
+	t.Helper()
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.LoadAllSyntax, Dir: dir}, ".")
+	if err != nil || len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
+		t.Fatalf("load: %v %v", err, pkgs)
+	}
+	res, err := Transform(pkgs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// overlayFor writes the rewritten files and returns an overlay file.
+func overlayFor(t *testing.T, res *Result) string {
+	t.Helper()
+	rep := map[string]string{}
+	for p, src := range res.Files {
+		dst := filepath.Join(t.TempDir(), filepath.Base(p))
+		if err := os.WriteFile(dst, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rep[p] = dst
+	}
+	data, _ := json.Marshal(map[string]map[string]string{"Replace": rep})
+	path := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func siteByVar(res *Result, name string) *Site {
+	for i := range res.Sites {
+		if res.Sites[i].Var == name {
+			return &res.Sites[i]
+		}
+	}
+	return nil
+}
+
+const positive = `package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+var sink int
+
+func consume(b []byte) {
+	for _, c := range b {
+		sink += int(c)
+	}
+}
+
+// copy + consume: the example from the issue.
+func p1(messages [][]byte) {
+	for _, message := range messages {
+		pcopy := make([]byte, len(message))
+		copy(pcopy, message)
+		consume(pcopy)
+	}
+}
+
+// Zero-initialisation is observable: each fresh buffer must read as zero
+// even though the previous iteration filled the reused storage.
+func p2() {
+	for i := 0; i < 3; i++ {
+		pzero := make([]byte, 8)
+		s := 0
+		for _, c := range pzero {
+			s += int(c)
+		}
+		fmt.Println("zero", s)
+		for j := range pzero {
+			pzero[j] = 0xff
+		}
+	}
+}
+
+// len, cap and nil-ness, including the empty buffer.
+func p3() {
+	for _, n := range []int{4, 0, 9, 0} {
+		pshape := make([]byte, n)
+		fmt.Println("shape", len(pshape), cap(pshape), pshape == nil)
+	}
+}
+
+// An invalid length panics exactly like make.
+func p4() {
+	defer func() { fmt.Println("recovered:", recover()) }()
+	for _, n := range []int{3, -1, 2} {
+		pneg := make([]byte, n)
+		fmt.Println("neg", len(pneg))
+	}
+}
+
+// Lengths above the retention bound fall back to ordinary allocation.
+func p5() {
+	for _, n := range []int{10, 100, 10, 1000, 5} {
+		pbig := make([]byte, n)
+		pbig[n-1] = 7
+		fmt.Println("big", len(pbig), cap(pbig), pbig[n-1], pbig[0])
+	}
+}
+
+// Resliced views passed to non-retaining callees, string conversion,
+// bytes.Equal, range, and an element write.
+func p6() {
+	for i := 0; i < 3; i++ {
+		pview := make([]byte, 6)
+		pview[i] = byte('a' + i)
+		consume(pview[:3])
+		fmt.Println("view", string(pview[:3]) == string(pview[:3]), bytes.Equal(pview, pview), len(pview))
+	}
+}
+
+// A loop inside a function literal and a labeled loop.
+func p7() {
+	f := func() {
+		for i := 0; i < 2; i++ {
+			plit := make([]byte, 3)
+			plit[0] = byte(i)
+			consume(plit)
+		}
+	}
+	f()
+	f()
+outer:
+	for i := 0; i < 3; i++ {
+		plab := make([]byte, 2)
+		if i == 1 {
+			continue outer
+		}
+		consume(plab)
+	}
+}
+
+func main() {
+	p1([][]byte{[]byte("hello"), []byte("world!!"), []byte("x"), nil})
+	p2()
+	p3()
+	p4()
+	p5()
+	p6()
+	p7()
+	fmt.Println("sink", sink)
+}
+`
+
+func TestTransformPreservesBehaviour(t *testing.T) {
+	dir := writeModule(t, positive)
+	res := transform(t, dir, Options{MaxRetain: 16})
+	for _, v := range []string{"pcopy", "pzero", "pshape", "pneg", "pbig", "pview", "plit", "plab"} {
+		if s := siteByVar(res, v); s == nil || !s.Transformed {
+			t.Fatalf("expected %s transformed, got %+v", v, s)
+		}
+	}
+	if s := siteByVar(res, "pcopy"); !s.ClearElided {
+		t.Fatalf("zeroing should be elided for copy(buf, src) with len(src): %+v", s)
+	}
+	if s := siteByVar(res, "pzero"); s.ClearElided {
+		t.Fatalf("zeroing must not be elided when the buffer is read first")
+	}
+	want := runProgram(t, dir, "")
+	got := runProgram(t, dir, overlayFor(t, res))
+	if want != got {
+		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
+	}
+	if !strings.Contains(want, "recovered: runtime error: makeslice: len out of range") {
+		t.Fatalf("test program no longer exercises the panic path:\n%s", want)
+	}
+}
+
+const negative = `package main
+
+import "fmt"
+
+var global []byte
+var all [][]byte
+var keep []byte
+
+func retain(b []byte) { keep = b }
+
+type sink interface{ Put([]byte) }
+type store struct{}
+
+func (store) Put(b []byte) { keep = b }
+
+func use(b []byte) { fmt.Println(len(b)) }
+
+func n1() {
+	for i := 0; i < 2; i++ {
+		nglobal := make([]byte, 4)
+		global = nglobal
+	}
+}
+func n2() {
+	for i := 0; i < 2; i++ {
+		nappend := make([]byte, 4)
+		all = append(all, nappend)
+	}
+}
+func n3() []byte {
+	var r []byte
+	for i := 0; i < 2; i++ {
+		nret := make([]byte, 4)
+		r = nret
+		return r
+	}
+	return r
+}
+func n4() {
+	for i := 0; i < 2; i++ {
+		nclos := make([]byte, 4)
+		f := func() { use(nclos) }
+		f()
+	}
+}
+func n5() {
+	done := make(chan bool)
+	for i := 0; i < 2; i++ {
+		ngo := make([]byte, 4)
+		go func() { use(ngo); done <- true }()
+		<-done
+	}
+}
+func n6() {
+	for i := 0; i < 2; i++ {
+		ncallee := make([]byte, 4)
+		retain(ncallee)
+	}
+}
+func n7() {
+	var s sink = store{}
+	for i := 0; i < 2; i++ {
+		niface := make([]byte, 4)
+		s.Put(niface)
+	}
+}
+func n8() {
+	ch := make(chan []byte, 4)
+	for i := 0; i < 2; i++ {
+		nsend := make([]byte, 4)
+		ch <- nsend
+	}
+}
+func n9() {
+	for i := 0; i < 2; i++ {
+		nalias := make([]byte, 4)
+		x := nalias
+		use(x)
+	}
+}
+func n10() {
+	for i := 0; i < 2; i++ {
+		naddr := make([]byte, 4)
+		p := &naddr[1]
+		*p = 1
+	}
+}
+func n11() {
+	for i := 0; i < 2; i++ {
+		nreassign := make([]byte, 4)
+		nreassign = nreassign[:2]
+		use(nreassign)
+	}
+}
+func n12() {
+	for i := 0; i < 2; i++ {
+		ncap := make([]byte, 4, 8)
+		use(ncap)
+	}
+}
+func n13() {
+	for i := 0; i < 2; i++ {
+		nslice := make([]byte, 4)
+		global = nslice[1:]
+	}
+}
+func n14() {
+	for i := 0; i < 2; i++ {
+		nvar := make([]byte, 4)
+		use(nvar)
+		fmt.Println(nvar)
+	}
+}
+
+func main() {
+	n1(); n2(); n3(); n4(); n5(); n6(); n7(); n8(); n9(); n10(); n11(); n12(); n13(); n14()
+	fmt.Println(len(global), len(all), len(keep))
+}
+`
+
+func TestTransformRejectsEscapingBuffers(t *testing.T) {
+	dir := writeModule(t, negative)
+	res := transform(t, dir, Options{})
+	want := map[string]string{
+		"nglobal":   "assigned to another variable",
+		"nappend":   "appended by reference",
+		"nret":      "assigned to another variable",
+		"nclos":     "function literal",
+		"ngo":       "function literal",
+		"ncallee":   "may retain",
+		"niface":    "not statically known",
+		"nsend":     "sent on a channel",
+		"nalias":    "assigned to another variable",
+		"naddr":     "address",
+		"nreassign": "reassigned",
+		"ncap":      "capacity",
+		"nslice":    "reslice",
+		"nvar":      "variadic",
+	}
+	for v, why := range want {
+		s := siteByVar(res, v)
+		if s == nil {
+			t.Errorf("%s: no site reported", v)
+			continue
+		}
+		if s.Transformed || !strings.Contains(s.Reason, why) {
+			t.Errorf("%s: want rejected with %q, got %+v", v, why, s)
+		}
+	}
+	if len(res.Files) != 0 {
+		t.Fatalf("nothing should be rewritten, got %d files", len(res.Files))
+	}
+}

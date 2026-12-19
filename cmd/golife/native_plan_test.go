@@ -187,4 +187,3 @@ func TestDifferentialFlagsInvalidatedPlan(t *testing.T) {
 		}
 	}
 }
-
