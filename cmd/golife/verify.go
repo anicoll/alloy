@@ -311,18 +311,40 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Parse the output to see if there are any events.
-	// The instrumented code should have printed events as "ALLOY EVENT: seq kind object_id pos" lines.
+	// The instrumented code prints events as "ALLOY EVENT: seq goroutine kind object_id pos" lines.
 	var events []NativeEvent
 	for _, line := range strings.Split(output, "\n") {
 		if strings.Contains(line, "ALLOY EVENT:") {
-			// Parse "ALLOY EVENT: seq kind object_id pos"
-			// This is a placeholder; the actual implementation would parse the event.
-			events = append(events, NativeEvent{
-				Seq:       0,
-				Goroutine: 0,
-				Kind:      "unknown",
-				ObjectID:  0,
-			})
+			// Parse "ALLOY EVENT: seq goroutine kind object_id pos"
+			const prefix = "ALLOY EVENT: "
+			if idx := strings.Index(line, prefix); idx >= 0 {
+				rest := line[idx+len(prefix):]
+				fields := strings.Fields(rest)
+				if len(fields) >= 5 {
+					seq := 0
+					goroutine := 0
+					objectID := 0
+					// Parse seq, goroutine, and object_id as integers
+					if _, err := fmt.Sscanf(fields[0], "%d", &seq); err == nil {
+						if _, err := fmt.Sscanf(fields[1], "%d", &goroutine); err == nil {
+							if _, err := fmt.Sscanf(fields[3], "%d", &objectID); err == nil {
+								kind := fields[2]
+								pos := ""
+								if len(fields) >= 6 {
+									pos = fields[5]
+								}
+								events = append(events, NativeEvent{
+									Seq:       seq,
+									Goroutine: goroutine,
+									Kind:      kind,
+									ObjectID:  objectID,
+									Pos:       pos,
+								})
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 
