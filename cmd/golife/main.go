@@ -44,8 +44,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runCoverage(args[1:], stdout, stderr)
 	case "run":
 		return runShadow(args[1:], stdout, stderr)
+	case "verify":
+		return runVerify(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|run -shadow|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|run -shadow|verify|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
