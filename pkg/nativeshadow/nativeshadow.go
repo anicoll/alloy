@@ -245,8 +245,18 @@ func (tr *Tracker) recordAccess(id int, pos, kind string) {
 	eventKind := "access"
 	if a.State == StateReleased {
 		eventKind = "access_after_release"
-		tr.recordViolation("use_after_free", fmt.Sprintf("access to freed object %s (allocated at %s; released at %s; accessed at %s; generation %d)", a.NameRef(), a.AllocPos, a.ReleasePos, pos, a.Generation)+tr.ruleSuffix(a), a.NameRef(), pos,
-			"object is released after the last access that would need it")
+		hint := "object is released after the last access that would need it"
+		reuse := ""
+		if strings.Contains(a.Rule, "buffer_reuse") {
+			// Under a reuse plan the released object's storage backs the next
+			// generation of the same site: a late access would read or
+			// overwrite a different logical object.
+			latest := tr.siteGen[a.SiteID] - 1
+			reuse = fmt.Sprintf("; access after logical reuse: generation %d of its site (latest allocated: %d), storage would back a later generation", a.Generation, latest)
+			hint = "an alias survives the iteration boundary; the reuse plan is incorrect for this path"
+		}
+		tr.recordViolation("use_after_free", fmt.Sprintf("access to freed object %s (allocated at %s; released at %s; accessed at %s; generation %d)", a.NameRef(), a.AllocPos, a.ReleasePos, pos, a.Generation)+tr.ruleSuffix(a)+reuse, a.NameRef(), pos,
+			hint)
 	}
 	seq := len(tr.events) + 1
 	tr.events = append(tr.events, Event{

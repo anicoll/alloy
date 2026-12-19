@@ -1,6 +1,9 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -8,16 +11,23 @@ import (
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/nativetransform"
+	"github.com/anicoll/alloy/internal/reclaim"
 )
 
 // nativePlan selects where native instrumentation places logical releases.
 type nativePlan struct {
-	mode   string // "analyser": the analyser's proposed plan; "scope": scope exit and nil assignment only
-	mutate string // "" or "before": seeded incorrect plan
+	mode   string // "analyser": the analyser's proposed plan; "scope": scope exit and nil assignment only; "reclaim": reclamation plans (iteration-scoped buffer reuse)
+	mutate string // seeded incorrect plan: "before" (analyser mode) or "early" (reclaim mode)
 }
 
 func (p nativePlan) valid() bool {
-	return (p.mode == "analyser" || p.mode == "scope") && (p.mutate == "" || p.mutate == "before")
+	switch p.mode {
+	case "analyser", "scope":
+		return p.mutate == "" || p.mutate == "before"
+	case "reclaim":
+		return p.mutate == "" || p.mutate == "early" || p.mutate == "force"
+	}
+	return false
 }
 
 // buildReleasePlan runs the analyser and returns its proposed releases for
@@ -78,4 +88,140 @@ func ruleOf(s lifetime.SiteReport) string {
 		}
 	}
 	return s.Strategy + " [" + strings.Join(ok, ", ") + "]"
+}
+
+// planSiteStatus is the native verifier's verdict on one reclamation plan.
+// observed_clean means the executed paths showed no violation; it is not a
+// proof and never promotes a static obligation.
+type planSiteStatus struct {
+	AllocationID string   `json:"allocation_id"`
+	Position     string   `json:"position"`
+	Static       string   `json:"static"`
+	Assumptions  []string `json:"assumptions,omitempty"`
+	ReleaseLine  int      `json:"release_line,omitempty"`
+	Seeded       string   `json:"seeded_mutation,omitempty"`
+	Allocations  int      `json:"allocations_observed"`
+	Generations  int      `json:"generations_observed"`
+	Violations   int      `json:"violations"`
+	Native       string   `json:"native"` // not_executed, observed_clean, violated, not_instrumented
+	Reason       string   `json:"reason,omitempty"`
+
+	file string
+	line int
+}
+
+// buildReclaimReleasePlan turns buffer-reuse plans into native releases: the
+// logical object of each iteration ends at the end of the loop body (or, for
+// a seeded invalid plan with mutate "early", right after the statement
+// following the allocation). Plans whose body shape cannot be mapped are
+// reported as not instrumented rather than guessed.
+func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
+	set := reclaim.Build(prog, toolVersion)
+	var rel []nativetransform.PlannedRelease
+	var sites []planSiteStatus
+	for _, p := range set.Plans {
+		forced := mutate == "force" && p.Strategy != reclaim.BufferReuse && p.Lifetime.Loop != nil
+		if p.Strategy != reclaim.BufferReuse && !forced {
+			continue
+		}
+		fullFile, line, ok := splitPosFull(p.Allocation.Position)
+		st := planSiteStatus{AllocationID: p.AllocationID, Position: p.Allocation.Position, Static: p.Verification.Static, Seeded: mutate, Native: "not_instrumented"}
+		for _, a := range p.Assumptions {
+			st.Assumptions = append(st.Assumptions, a.Code)
+		}
+		if !ok {
+			st.Reason = "allocation position unavailable"
+			sites = append(sites, st)
+			continue
+		}
+		st.file, st.line = filepath.Base(fullFile), line
+		rl, why := iterationReleaseLine(fullFile, line, mutate == "early")
+		if rl == 0 {
+			st.Reason = why
+			sites = append(sites, st)
+			continue
+		}
+		st.ReleaseLine = rl
+		rule := "buffer_reuse [iteration plan, " + p.Verification.Static + "]"
+		if forced {
+			rule = "buffer_reuse [seeded: forced against the analyser verdict, " + p.Verification.Static + "]"
+		}
+		rel = append(rel, nativetransform.PlannedRelease{
+			File: st.file, AllocLine: line, ReleaseLine: rl,
+			AllocFunc: p.Allocation.Function, ReleaseFunc: p.Allocation.Function, Site: p.AllocationID, Rule: rule,
+		})
+		st.Native = "not_executed"
+		sites = append(sites, st)
+	}
+	return rel, sites
+}
+
+// splitPosFull parses "/abs/file.go:line:col" into (path, line).
+func splitPosFull(pos string) (string, int, bool) {
+	parts := strings.Split(pos, ":")
+	if len(parts) < 3 {
+		return "", 0, false
+	}
+	line, err := strconv.Atoi(parts[len(parts)-2])
+	if err != nil {
+		return "", 0, false
+	}
+	return strings.Join(parts[:len(parts)-2], ":"), line, true
+}
+
+// iterationReleaseLine finds the line after whose statement the iteration's
+// object may be released: the last statement of the loop body containing the
+// allocation, or (early) the statement right after the allocation's.
+func iterationReleaseLine(path string, allocLine int, early bool) (int, string) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, nil, 0)
+	if err != nil {
+		return 0, "cannot parse source: " + err.Error()
+	}
+	var body *ast.BlockStmt
+	ast.Inspect(f, func(n ast.Node) bool {
+		var b *ast.BlockStmt
+		switch l := n.(type) {
+		case *ast.ForStmt:
+			b = l.Body
+		case *ast.RangeStmt:
+			b = l.Body
+		default:
+			return true
+		}
+		if fset.Position(b.Lbrace).Line <= allocLine && allocLine <= fset.Position(b.Rbrace).Line {
+			body = b // innermost wins: visited after enclosing loops
+		}
+		return true
+	})
+	if body == nil {
+		return 0, "allocation is not directly inside a loop body"
+	}
+	idx := -1
+	for i, st := range body.List {
+		if fset.Position(st.Pos()).Line <= allocLine && allocLine <= fset.Position(st.End()).Line {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return 0, "allocation statement not found in the loop body"
+	}
+	simple := func(st ast.Stmt) bool {
+		switch st.(type) {
+		case *ast.ExprStmt, *ast.AssignStmt, *ast.IncDecStmt, *ast.DeclStmt, *ast.SendStmt:
+			return true
+		}
+		return false
+	}
+	last := len(body.List) - 1
+	if early {
+		if idx+1 >= last || !simple(body.List[idx+1]) {
+			return 0, "no later statement to release before (seeded early release would not be wrong)"
+		}
+		return fset.Position(body.List[idx+1].End()).Line, ""
+	}
+	if !simple(body.List[last]) {
+		return 0, "the loop body does not end in a simple statement; the scope-exit policy observes it instead"
+	}
+	return fset.Position(body.List[last].End()).Line, ""
 }
