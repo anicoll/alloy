@@ -34,6 +34,7 @@ func TestNativeAdversarialDetection(t *testing.T) {
 		"release_before_goroutine_observed": "use_after_free",
 		"closure_alias_observed":            "use_after_free",
 		"transfer_after_release":            "use_after_free",
+		"interior_pointer":                  "use_after_free",
 	}
 	for name, code := range cases {
 		for _, procs := range []int{1, 2, 4} {
@@ -76,5 +77,24 @@ func TestVerifyEmitsReplayableFixture(t *testing.T) {
 	replay, err := exec.Command(bin, "verify", "-differential", "-dir", fx, ".").CombinedOutput()
 	if err == nil || !strings.Contains(string(replay), "native_violation_unpredicted") {
 		t.Fatalf("fixture did not reproduce the discrepancy:\n%s", replay)
+	}
+}
+
+// TestNativeCleanFixturesHaveNoViolations guards against false positives:
+// identity flowing through var declarations and returned values must not
+// produce violations.
+func TestNativeCleanFixturesHaveNoViolations(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := filepath.Join(t.TempDir(), "golife")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build golife: %v\n%s", err, out)
+	}
+	for _, name := range []string{"native_identity_coverage"} {
+		out, _ := exec.Command(bin, "run", "-shadow=native", "-dir", filepath.Join("..", "..", "testdata", name), ".").CombinedOutput()
+		if strings.Contains(string(out), "LIFETIME VIOLATION") || !strings.Contains(string(out), "ALLOY EVENT") {
+			t.Fatalf("%s: expected a clean instrumented run, got:\n%s", name, out)
+		}
 	}
 }
