@@ -197,6 +197,8 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	escapePath := fs.String("escape", "", "compiler escape diagnostics file (go build -gcflags=-m output), or \"auto\" to run the compiler")
 	metricsPath := fs.String("runtime-metrics", "", "workload runtime totals JSON (alloc_bytes_total, alloc_objects_total) to relate to the profile")
 	transform := fs.Bool("transform", false, "classify sites rewritten by `golife reuse` as transformed")
+	pipeline := fs.Bool("pipeline", false, "add the allocation-weighted reclamation pipeline (baseline to automatically optimised) and per-category rejections")
+	nativePlans := fs.String("native-plans", "", "native plan verification JSON (run -shadow=native -plan=reclaim -format=json); implies -pipeline")
 	sf := bindScopeFlags(fs)
 	trustIO := fs.Bool("trust-io-contract", false, "with -transform: accept the documented io no-retain contract (see golife reuse)")
 	if err := fs.Parse(args); err != nil {
@@ -223,7 +225,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 2
 	}
-	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform, TrustIOContract: *trustIO})
+	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform, TrustIOContract: *trustIO, Pipeline: *pipeline, NativePlanPath: *nativePlans})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
@@ -304,6 +306,17 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	}
 	if r := rep.Runtime; r != nil {
 		fmt.Fprintf(stdout, "Runtime totals                  %d bytes, %d objects; profile/runtime bytes %.2f, objects %.2f\n", r.AllocBytes, r.AllocObjects, r.ProfileByteRatio, r.ProfileObjectRatio)
+	}
+	if pl := rep.Pipeline; pl != nil {
+		fmt.Fprintf(stdout, "\nReclamation pipeline (weighted by %s)\n", pl.Weighted)
+		for _, st := range pl.Stages {
+			fmt.Fprintf(stdout, "%-42s %5.1f%% sites=%d bytes=%d\n", st.Name, st.Share*100, st.Weight.Sites, st.Weight.Bytes)
+		}
+		fmt.Fprintln(stdout, "Not optimised, by primary reason")
+		for _, k := range pl.SortedRejections() {
+			w := pl.Rejections[k]
+			fmt.Fprintf(stdout, "  %-40s sites=%d bytes=%d\n", k, w.Sites, w.Bytes)
+		}
 	}
 	if len(rep.UnsupportedPatterns) > 0 {
 		fmt.Fprintln(stdout, "\nUnsupported patterns by allocated bytes")

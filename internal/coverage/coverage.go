@@ -131,6 +131,8 @@ type Report struct {
 	AllocatedByteCoverage *float64 `json:"allocated_byte_coverage,omitempty"`
 	CheckedByteCoverage   *float64 `json:"checked_byte_coverage,omitempty"`
 
+	Pipeline *Pipeline `json:"pipeline,omitempty"`
+
 	UnsupportedPatterns []PatternRank     `json:"unsupported_patterns,omitempty"`
 	SiteAttributions    []SiteAttribution `json:"site_attributions,omitempty"`
 }
@@ -182,6 +184,11 @@ type Options struct {
 	Transform bool
 	// TrustIOContract is passed to the transformer (see reuse.Options).
 	TrustIOContract bool
+	// Pipeline adds the allocation-weighted reclamation funnel built from the
+	// reclamation plans. NativePlanPath optionally supplies native plan
+	// verification (`run -shadow=native -plan=reclaim -format=json` output).
+	Pipeline       bool
+	NativePlanPath string
 }
 
 // Build runs the lifetime analyser over prog and, when profilePath is
@@ -289,6 +296,13 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 		}
 	}
 	rep.SiteAttributions = attributions
+	if opts.Pipeline || opts.NativePlanPath != "" {
+		pl, err := buildPipeline(prog, version, attributions, rep.Profile != nil, opts.NativePlanPath)
+		if err != nil {
+			return nil, err
+		}
+		rep.Pipeline = pl
+	}
 
 	if relevant > 0 {
 		covered := rep.SitesByCategory[CategoryCandidate] + rep.SitesByCategory[CategoryChecked] + rep.SitesByCategory[CategoryTransformed] + rep.SitesByCategory[CategoryIteration]
