@@ -31,8 +31,10 @@ type NativeReport struct {
 	Static nativetransform.Stats `json:"static_coverage"`
 	// PlanMapped / PlanAmbiguous count analyser-proposed releases that were
 	// validated natively and those excluded from validated coverage.
-	PlanMapped    int `json:"plan_mapped"`
-	PlanAmbiguous int `json:"plan_ambiguous"`
+	PlanMapped int `json:"plan_mapped"`
+	// PlanSites are the allocation positions (file:line) of analyser-planned releases.
+	PlanSites     []string `json:"plan_sites,omitempty"`
+	PlanAmbiguous int      `json:"plan_ambiguous"`
 }
 
 type NativeEvent struct {
@@ -102,6 +104,11 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	prog, err := load.Load(opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "golife verify: load packages: %v\n", err)
+		return 2
+	}
+
+	if len(prog.Packages) != 1 {
+		fmt.Fprintf(stderr, "golife verify: differential verification supports one root package, loaded %d (declined)\n", len(prog.Packages))
 		return 2
 	}
 
@@ -188,6 +195,9 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	fmt.Fprintf(stdout, "\nInstrumented allocation coverage    %6s (approximate, syntactic)\n", pct(st.AllocInstrumented, st.AllocSites))
 	fmt.Fprintf(stdout, "Instrumented access coverage        %6s (approximate, syntactic)\n", pct(st.AccessInstrumented, st.AccessSites))
 	fmt.Fprintf(stdout, "Analyser releases validated          %6d\n", nativeRep.PlanMapped)
+	if unval := st.AllocSites - nativeRep.PlanMapped; unval > 0 {
+		fmt.Fprintf(stdout, "Sites without a validated release   %6d (no analyser release proposed or plan ambiguous; not validating the analyser)\n", unval)
+	}
 	fmt.Fprintf(stdout, "Ambiguous release plans (excluded)  %6d\n", nativeRep.PlanAmbiguous)
 	fmt.Fprintf(stdout, "Unsupported constructs              %6d\n", len(nativeGaps))
 	if st.AllocInstrumented < st.AllocSites {
@@ -278,6 +288,10 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	}
 	var static nativetransform.Stats
 	planMapped, planAmbiguous := 0, 0
+	var planSites []string
+	for _, p := range releasePlan {
+		planSites = append(planSites, fmt.Sprintf("%s:%d", p.File, p.AllocLine))
+	}
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
 		transformOpts.Plan = releasePlan
@@ -426,7 +440,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		Violations: violations,
 		Steps:      len(events),
 		Static:     static,
-		PlanMapped: planMapped, PlanAmbiguous: planAmbiguous,
+		PlanMapped: planMapped, PlanAmbiguous: planAmbiguous, PlanSites: planSites,
 	}, unsupported
 }
 
@@ -440,6 +454,8 @@ func violationClass(code string) string {
 		return "duplicate_release"
 	case "unsynchronized_release", "concurrent_release":
 		return "unordered_release"
+	case "outstanding_release":
+		return "outstanding_release"
 	}
 	return ""
 }
@@ -539,8 +555,41 @@ func buildDifferential(model *model.ShadowReport, native *NativeReport, modelGap
 			}
 		case inNative:
 			result.NativeOnlyEvents = append(result.NativeOnlyEvents, pos+":alloc")
+			if modelDeclaredGap {
+				result.Explained = true
+			} else {
+				result.Discrepancies = append(result.Discrepancies, Discrepancy{
+					Category: "native_path_absent_from_model", Position: pos, Kind: "alloc", NativeCount: 1,
+					Detail: "native execution allocated here; the model never reached this site and declared no gap",
+				})
+			}
 		default:
 			result.ModelOnlyEvents = append(result.ModelOnlyEvents, pos+":alloc")
+		}
+	}
+
+	// Discrepancies against the analyser's own release plan: a violation on
+	// an allocation whose release the analyser proposed.
+	planned := map[string]bool{}
+	for _, s := range native.PlanSites {
+		planned[s] = true
+	}
+	for _, v := range native.Violations {
+		site := allocatedAt(v.Message)
+		if site == "" || !planned[site] {
+			continue
+		}
+		switch violationClass(v.Code) {
+		case "access_after_release", "duplicate_release":
+			result.Discrepancies = append(result.Discrepancies, Discrepancy{
+				Category: "release_precedes_access", Position: site, Kind: v.Code, NativeCount: 1,
+				Detail: "a proposed release precedes a native access: " + v.Message,
+			})
+		case "unordered_release":
+			result.Discrepancies = append(result.Discrepancies, Discrepancy{
+				Category: "model_assumed_synchronization_absent", Position: site, Kind: v.Code, NativeCount: 1,
+				Detail: "the plan assumes the release is ordered after every access, but no observed synchronization orders it: " + v.Message,
+			})
 		}
 	}
 
@@ -688,4 +737,20 @@ func emitFixture(root string, prog *load.Program, out verifyOutput) (string, err
 		return "", err
 	}
 	return dir, nil
+}
+
+// allocatedAt extracts the "allocated at file:line" position from a native
+// violation message.
+func allocatedAt(msg string) string {
+	const key = "allocated at "
+	i := strings.Index(msg, key)
+	if i < 0 {
+		return ""
+	}
+	rest := msg[i+len(key):]
+	end := strings.IndexAny(rest, ";) ")
+	if end < 0 {
+		return rest
+	}
+	return rest[:end]
 }

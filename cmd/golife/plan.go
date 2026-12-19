@@ -48,7 +48,7 @@ func buildReleasePlan(prog *load.Program) []nativetransform.PlannedRelease {
 			seen[rline] = true
 			plan = append(plan, nativetransform.PlannedRelease{
 				File: file, AllocLine: line, ReleaseLine: rline,
-				AllocFunc: s.Function, ReleaseFunc: r.Function, Site: s.ID,
+				AllocFunc: s.Function, ReleaseFunc: r.Function, Site: s.ID, Rule: ruleOf(s),
 			})
 		}
 	}
@@ -66,4 +66,16 @@ func splitPos(pos string) (string, int, bool) {
 		return "", 0, false
 	}
 	return filepath.Base(strings.Join(parts[:len(parts)-2], ":")), line, true
+}
+
+// ruleOf names the candidate rule: the strategy and the analyser conditions
+// that held for the site.
+func ruleOf(s lifetime.SiteReport) string {
+	var ok []string
+	for _, c := range s.Conditions {
+		if c.OK {
+			ok = append(ok, c.Code)
+		}
+	}
+	return s.Strategy + " [" + strings.Join(ok, ", ") + "]"
 }

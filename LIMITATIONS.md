@@ -259,3 +259,22 @@ goroutine id is parsed from the stack and a mutex is taken), so
 instrumented runs of access-heavy programs are slower by orders of magnitude
 and the observed schedule differs from the original. Recorded accesses are
 kept for the whole run (memory grows with the number of accesses).
+
+### 8.5 Differential discrepancy kinds
+
+`verify -differential` reports (exit 1) these as discrepancies, and treats
+them as *unverified* instead when the model declared a relevant gap:
+
+| Category | Meaning |
+|---|---|
+| `untracked_access` | native saw more accesses at an allocation site than the model (access omitted by the frontend) |
+| `native_violation_unpredicted` | native observed a violation class the model did not predict (includes `outstanding_release`) |
+| `native_path_absent_from_model` | native allocated at a site the model never reached |
+| `release_precedes_access` | a release the analyser proposed precedes a native access (names the candidate rule in the violation) |
+| `model_assumed_synchronization_absent` | the plan's release is not ordered after an access by any synchronization the run established |
+
+The model's shadow run does not emit synchronization events, so the last
+category is judged against the analyser's plan, not against a model trace.
+Model-predicted violations that native did not observe are listed as gaps
+(the path may be unexercised), not failures. `verify` supports one root
+package and declines others explicitly.
