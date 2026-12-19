@@ -335,13 +335,89 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 
 // buildDifferential compares the model and native reports.
 func buildDifferential(model *model.ShadowReport, native *NativeReport, modelGaps, nativeGaps []string) *DifferentialResult {
-	// For now, return a placeholder result.
-	// This will be replaced with the actual implementation.
-	return &DifferentialResult{
+	result := &DifferentialResult{
 		MatchedEvents:  0,
 		MismatchedSeqs: []int{},
 		ModelOnly:      []string{},
 		NativeOnly:     []string{},
 		Discrepancies:  []Discrepancy{},
 	}
+
+	// Build sets of events by sequence number for comparison.
+	modelSeqs := make(map[int]bool)
+	nativeSeqs := make(map[int]bool)
+
+	for _, ev := range model.Events {
+		modelSeqs[ev.Seq] = true
+	}
+
+	for _, ev := range native.Events {
+		nativeSeqs[ev.Seq] = true
+	}
+
+	// Find matched events (same sequence number in both).
+	for seq := range modelSeqs {
+		if nativeSeqs[seq] {
+			result.MatchedEvents++
+		}
+	}
+
+	// Find mismatched sequences (only in one).
+	for seq := range modelSeqs {
+		if !nativeSeqs[seq] {
+			result.MismatchedSeqs = append(result.MismatchedSeqs, seq)
+		}
+	}
+
+	// Find model-only events.
+	for _, ev := range model.Events {
+		if !nativeSeqs[ev.Seq] {
+			result.ModelOnly = append(result.ModelOnly, fmt.Sprintf("seq #%d %s", ev.Seq, ev.Kind))
+		}
+	}
+
+	// Find native-only events.
+	for _, ev := range native.Events {
+		if !modelSeqs[ev.Seq] {
+			result.NativeOnly = append(result.NativeOnly, fmt.Sprintf("seq #%d %s", ev.Seq, ev.Kind))
+		}
+	}
+
+	// Add explanations for gaps.
+	for _, g := range modelGaps {
+		result.Discrepancies = append(result.Discrepancies, Discrepancy{
+			Category: "model_gap",
+			Detail:   g,
+		})
+	}
+
+	for _, g := range nativeGaps {
+		result.Discrepancies = append(result.Discrepancies, Discrepancy{
+			Category: "native_gap",
+			Detail:   g,
+		})
+	}
+
+	if len(result.MismatchedSeqs) > 0 {
+		result.Discrepancies = append(result.Discrepancies, Discrepancy{
+			Category: "sequence_mismatch",
+			Detail:   fmt.Sprintf("%d seqs absent in one side", len(result.MismatchedSeqs)),
+		})
+	}
+
+	if len(result.ModelOnly) > 0 {
+		result.Discrepancies = append(result.Discrepancies, Discrepancy{
+			Category: "model_only",
+			Detail:   fmt.Sprintf("%d events only in model", len(result.ModelOnly)),
+		})
+	}
+
+	if len(result.NativeOnly) > 0 {
+		result.Discrepancies = append(result.Discrepancies, Discrepancy{
+			Category: "native_only",
+			Detail:   fmt.Sprintf("%d events only in native", len(result.NativeOnly)),
+		})
+	}
+
+	return result
 }
