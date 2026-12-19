@@ -71,8 +71,9 @@ change recovers, for the sites it accepts. `pprofparse` has no C or E.)
 
 Reading it:
 
-- Generated reuse lowers CPU/op by about 11–13% on two workloads
-  (`reusebuf`, `httpreq`), and p99 by 18–20%, without any tail regression. On
+- Generated reuse lowers CPU/op by about 11–13% on `reusebuf` (reproduced) and
+  by 7–11% on `httpreq` (see the reproduction check), and p99 by 11–20%,
+  without any tail regression. On
   `compress` the gain is small (1.6%): the work is dominated by the
   compressor, though bytes allocated still fall 44%.
 - **Peak RSS does not fall** (0.98–1.00). Reuse removes garbage but these
@@ -82,6 +83,20 @@ Reading it:
 - Tuned GC (B) recovers part of the CPU only where GC is a large share
   (`httpreq` −10.6%) and pays for it with +73% to +127% peak RSS. Generated
   reuse reaches the same CPU on `httpreq` at unchanged RSS.
+
+## Reproduction check
+
+The results were re-run from merged `main` with the same script. `reusebuf`
+reproduced (generated CPU/op 0.892 [0.876, 0.908] vs 0.874 recorded; peak RSS
+0.982). `httpreq` did **not**: generated CPU/op 0.929 [0.925, 0.937] on a
+12-pair, 5000-op rerun, and 0.941 [0.917, 0.960] on a 10-pair, 2000-op run,
+against 0.888 recorded. The recorded run's stock baseline was slower
+(262 µs/op vs 219 µs/op on rerun), so machine state, not the transformation,
+most likely inflated the original gain. Directional results held in every run:
+no tail regression, peak RSS unchanged, tuned GC +73% RSS. The recorded
+`httpreq` CPU figure should be read as an upper estimate; ~7% is the better
+one. Reruns are in `bench/results/v2/rerun/`. Consequence for the decision: it
+is the same (Continue research), on firmer ground.
 
 ## Correctness
 
@@ -114,17 +129,17 @@ tail regression.
 | Workload | CPU/op ≥10% lower | Peak RSS ≥20% lower | Tail regression |
 |---|---|---|---|
 | reusebuf (development) | median yes (12.6%); CI upper bound 0.901, just misses | no | no (better) |
-| httpreq | median yes (11.2%); CI upper bound 0.925 does not establish ≥10% | no | no (better) |
+| httpreq | recorded run 11.2%, **not reproduced**: reruns give 7.1% (CI [0.925, 0.937]) | no | no (better) |
 | compress | no (1.6%) | no | no |
 | pprofparse | not transformable | — | — |
 | jsonparse, mutablecache (holdout) | not transformable | — | — |
 
 **Outcome: Continue research. Do not invest in a compiler backend yet.**
 
-On medians two workloads pass the CPU threshold and nothing regresses the
-tail, but neither confidence interval excludes a gain under 10%, one of the
-two is the development workload, and both were written with a loop-local byte
-buffer in mind. The two frozen holdouts and the one public workload together
+On medians one workload (`reusebuf`, the development workload) reliably passes
+the CPU threshold and nothing regresses the tail; `httpreq` passed in the
+recorded run but not on rerun (see below), and both were written with a
+loop-local byte buffer in mind. The two frozen holdouts and the one public workload together
 show zero automatically recoverable cost, because the cost there is stored
 state, nested returns, or allocation inside dependencies. A backend is
 justified only if a broader sample shows the recoverable share is common; the
