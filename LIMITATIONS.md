@@ -410,3 +410,25 @@ returned from callees beyond a followed `call_result` alias, interface-method
 calls other than the io shape, goroutine-shared buffers, and loops that are not
 reducible natural loops. `copy` modelling in the general tracer is limited to
 pointer-free elements.
+
+### 11.1 Plan-driven reuse backend
+
+`golife reuse` defaults to `-engine=plan`: lifetime eligibility comes from the
+analyser's reclamation plans (`BufferReuse`, static or conditional), not from
+the transformer's own escape rules. `-engine=legacy` keeps the original
+self-contained rules as a comparison implementation and `-engine=compare`
+transforms with plans and lists sites each engine decides differently
+(`gained`: plan transforms and legacy declines; `lost`: the reverse). A
+conditional plan is declined unless every assumption it lists is accepted
+(`-trust-io-contract` accepts `io_no_retain`).
+
+The backend never trusts a plan for transformation semantics. It still checks,
+on its own: the allocation shape (`v := make([]byte, n)` directly in the loop
+body), integer length type, no `goto`, zero-initialisation (zeroing elided only
+when the next statement is `copy(v, src)` of length `len(src)`), length and
+capacity (full slice expression), nil-ness, single evaluation of `n`, the
+negative-length panic, bounded retention and the fallback to ordinary `make`.
+Plans tracking aliases make the plan engine accept a few shapes the legacy rules
+declined (local alias, element pointer, re-slicing into the same variable);
+differential tests show identical behaviour. The legacy engine is to be removed
+once the plan engine has run over a wider corpus without lost opportunities.

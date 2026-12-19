@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/reclaim"
 )
 
 // compileAndRun builds dir (optionally with an overlay) and returns the
@@ -468,5 +471,99 @@ func TestTrustIOContractIsOptInAndMarked(t *testing.T) {
 	got := runProgram(t, dir, overlayFor(t, on))
 	if want != got {
 		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
+	}
+}
+
+// planTransform runs the plan-driven engine over the module in dir.
+func planTransform(t *testing.T, dir string, accept ...string) *Result {
+	t.Helper()
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Transform(prog.Packages, Options{MaxRetain: 16, Plans: reclaim.Build(prog, "test"), AcceptAssumptions: accept})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// The plan-driven backend must preserve behaviour on the same program the
+// legacy transformer is tested with: lifetime eligibility comes from the
+// analyser's plans, while zero-init, len/cap, nil-ness, evaluation order,
+// panics and retention remain the backend's own.
+func TestPlanEngineTransformsAndPreservesBehaviour(t *testing.T) {
+	dir := writeModule(t, positive)
+	res := planTransform(t, dir)
+	for _, v := range []string{"pcopy", "pzero", "pshape", "pneg", "pbig", "pview", "plit", "plab"} {
+		s := siteByVar(res, v)
+		if s == nil || !s.Transformed {
+			t.Fatalf("plan engine should transform %s: %+v", v, s)
+		}
+		if s.Engine != "plan" || s.PlanID == "" {
+			t.Fatalf("%s must record the authorising plan: %+v", v, s)
+		}
+	}
+	if s := siteByVar(res, "pcopy"); !s.ClearElided {
+		t.Fatalf("the backend's own overwrite check must still elide zeroing: %+v", s)
+	}
+	if s := siteByVar(res, "pzero"); s.ClearElided {
+		t.Fatal("zeroing must remain when the buffer is read first")
+	}
+	want := runProgram(t, dir, "")
+	got := runProgram(t, dir, overlayFor(t, res))
+	if want != got {
+		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
+	}
+}
+
+// Escaping shapes must be declined when eligibility comes from plans. Three
+// shapes the legacy transformer conservatively declined are lifetime-safe
+// (a local alias, a pointer to one element, re-slicing back into the same
+// variable): the plan engine tracks them as aliases of one allocation and
+// gains them, which must not change behaviour.
+func TestPlanEngineDeclinesEscapingBuffersAndGainsAliasShapes(t *testing.T) {
+	dir := writeModule(t, negative)
+	res := planTransform(t, dir)
+	for _, v := range []string{"nglobal", "nappend", "nret", "nclos", "ngo", "ncallee", "niface", "nsend", "ncap", "nslice", "nvar"} {
+		s := siteByVar(res, v)
+		if s == nil {
+			t.Errorf("%s: no site reported", v)
+			continue
+		}
+		if s.Transformed {
+			t.Errorf("%s must not be transformed: %+v", v, s)
+		}
+	}
+	for _, v := range []string{"nalias", "naddr", "nreassign"} {
+		if s := siteByVar(res, v); s == nil || !s.Transformed {
+			t.Errorf("%s is lifetime-safe and should be gained by the plan engine: %+v", v, s)
+		}
+	}
+	want := runProgram(t, dir, "")
+	if got := runProgram(t, dir, overlayFor(t, res)); got != want {
+		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
+	}
+}
+
+// A conditional plan is declined unless its assumption is accepted, and an
+// accepted assumption is recorded on the site.
+func TestPlanEngineRequiresAcceptanceOfAssumptions(t *testing.T) {
+	dir := writeModule(t, contract)
+	off := planTransform(t, dir)
+	for _, v := range []string{"cw", "cread"} {
+		if s := siteByVar(off, v); s == nil || s.Transformed || !strings.Contains(s.Reason, "io_no_retain") {
+			t.Fatalf("%s must be declined for its unaccepted assumption: %+v", v, s)
+		}
+	}
+	on := planTransform(t, dir, "io_no_retain")
+	for _, v := range []string{"cw", "cread"} {
+		if s := siteByVar(on, v); s == nil || !s.Transformed || s.Assumption == "" {
+			t.Fatalf("%s should transform with the assumption recorded: %+v", v, s)
+		}
+	}
+	want := runProgram(t, dir, "")
+	if got := runProgram(t, dir, overlayFor(t, on)); got != want {
+		t.Fatalf("behaviour changed\n%s\n%s", want, got)
 	}
 }

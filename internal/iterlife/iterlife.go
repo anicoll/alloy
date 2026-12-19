@@ -396,6 +396,10 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
 		return
 	}
+	if eff, ok := summary.Contract(name, i); ok {
+		a.contract(call, name, eff, i, pos)
+		return
+	}
 	// A concrete method with the Read/Write shape of an io contract.
 	if callee.Signature.Recv() != nil && i >= 1 {
 		if eff, ok := summary.IOContract(callee.Name(), callee.Signature); ok && i == 1 {

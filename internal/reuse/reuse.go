@@ -29,9 +29,12 @@ import (
 	"go/types"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/anicoll/alloy/internal/reclaim"
 )
 
 // DefaultMaxRetain bounds the buffer a rewritten loop keeps alive.
@@ -47,6 +50,17 @@ type Options struct {
 	// retain it. This is a contract assumption, not a proof; sites that rely
 	// on it are marked in Site.Assumption.
 	TrustIOContract bool
+
+	// Plans, when set, makes the transformation consume analyser-generated
+	// reclamation plans for lifetime eligibility instead of the built-in
+	// legacy escape rules. Structural and semantic checks (shape of the
+	// allocation, length type, zero-initialisation, retention bound,
+	// fallback) remain the backend's own.
+	Plans *reclaim.Set
+	// AcceptAssumptions lists assumption codes a conditional plan may rely
+	// on (for example "io_no_retain"). A conditional plan with any other
+	// assumption is declined.
+	AcceptAssumptions []string
 }
 
 // Site is one candidate allocation and what happened to it.
@@ -60,6 +74,10 @@ type Site struct {
 	// Assumption names an unproved premise the transformation relies on.
 	Assumption  string `json:"assumption,omitempty"`
 	StaticBytes int64  `json:"static_bytes,omitempty"`
+	// PlanID is the reclamation plan that authorised the site (plan engine).
+	PlanID string `json:"plan_id,omitempty"`
+	// Engine is "plan" or "legacy": which component decided lifetime eligibility.
+	Engine string `json:"engine,omitempty"`
 }
 
 // Result is the outcome over a set of packages.
@@ -260,10 +278,25 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					continue
 				}
 				trustedBefore := a.trusted
-				if why := a.escapes(pkg, body.List[i+1:], obj); why != "" {
+				if a.opts.Plans != nil {
+					site.Engine = "plan"
+					why, plan, assumed := a.planEligible(fset, call)
+					if plan != nil {
+						site.PlanID = plan.AllocationID
+					}
+					if why != "" {
+						site.Reason = why
+						sites = append(sites, site)
+						continue
+					}
+					site.Assumption = assumed
+				} else if why := a.escapes(pkg, body.List[i+1:], obj); why != "" {
+					site.Engine = "legacy"
 					site.Reason = why
 					sites = append(sites, site)
 					continue
+				} else {
+					site.Engine = "legacy"
 				}
 
 				if storageName == "" {
@@ -291,7 +324,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				edits = append(edits, edit{fset.Position(as.Pos()).Offset, fset.Position(as.End()).Offset, b.String()})
 				needConst = true
 				site.Transformed = true
-				if a.trusted != trustedBefore {
+				if a.opts.Plans == nil && a.trusted != trustedBefore {
 					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
 				}
 				site.ClearElided = elide
@@ -722,4 +755,91 @@ func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
 		a.memo[key] = memoUnsafe
 	}
 	return safe
+}
+
+// planEligible decides lifetime eligibility from the reclamation plan whose
+// allocation lies inside the make call, returning a rejection reason (empty
+// when eligible), the plan, and the assumptions relied upon.
+func (a *analyzer) planEligible(fset *token.FileSet, call *ast.CallExpr) (string, *reclaim.Plan, string) {
+	plan := a.planFor(fset, call)
+	if plan == nil {
+		return "no reclamation plan covers this allocation", nil, ""
+	}
+	if plan.Strategy != reclaim.BufferReuse {
+		why := "plan strategy is " + string(plan.Strategy)
+		if len(plan.Declines) > 0 {
+			d := plan.Declines[0]
+			why = "plan declines: " + d.Category + "/" + d.Code
+			if d.Detail != "" {
+				why += " (" + d.Detail + ")"
+			}
+		}
+		return why, plan, ""
+	}
+	switch plan.Verification.Static {
+	case reclaim.StaticSatisfied:
+		return "", plan, ""
+	case reclaim.StaticConditional:
+		var assumed []string
+		for _, as := range plan.Assumptions {
+			if !a.accepts(as.Code) {
+				return "plan is conditional on assumption " + as.Code + ", which is not accepted", plan, ""
+			}
+			assumed = append(assumed, as.Detail)
+		}
+		return "", plan, strings.Join(dedupe(assumed), "; ")
+	}
+	return "plan's static verification is " + plan.Verification.Static, plan, ""
+}
+
+func (a *analyzer) accepts(code string) bool {
+	for _, c := range a.opts.AcceptAssumptions {
+		if c == code {
+			return true
+		}
+	}
+	return false
+}
+
+func dedupe(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// planFor finds the plan whose allocation position lies within the call.
+func (a *analyzer) planFor(fset *token.FileSet, call *ast.CallExpr) *reclaim.Plan {
+	start, end := fset.Position(call.Pos()), fset.Position(call.End())
+	for i := range a.opts.Plans.Plans {
+		p := &a.opts.Plans.Plans[i]
+		file, line, col, ok := splitPosition(p.Allocation.Position)
+		if !ok || file != start.Filename {
+			continue
+		}
+		if (line > start.Line || line == start.Line && col >= start.Column) && (line < end.Line || line == end.Line && col <= end.Column) {
+			return p
+		}
+	}
+	return nil
+}
+
+func splitPosition(pos string) (file string, line, col int, ok bool) {
+	i := strings.LastIndex(pos, ":")
+	if i < 0 {
+		return
+	}
+	j := strings.LastIndex(pos[:i], ":")
+	if j < 0 {
+		return
+	}
+	var err1, err2 error
+	line, err1 = strconv.Atoi(pos[j+1 : i])
+	col, err2 = strconv.Atoi(pos[i+1:])
+	return pos[:j], line, col, err1 == nil && err2 == nil
 }
