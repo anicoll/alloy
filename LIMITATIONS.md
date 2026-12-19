@@ -586,3 +586,64 @@ historical value. Evaluation and the investment decision are in
 ### 12.7 Dependency scope
 
 `golife regions` accepts the same scope flags as `golife analyse` (`-scope`, `-include`, `-max-functions`), so regions can be inferred through dependency bodies. Allocations the runtime makes on behalf of `reflect` (`growslice`, map writes) have no SSA allocation site and are not modelled as region members; `bench/RESULTS-regions.md` section 2 quantifies what that hides on the JSON holdout.
+
+## 13. Ownership-aware append analysis (issue #75)
+
+`golife appends` reports how the backing storage behind a growing slice
+evolves. It analyses and reports only: it rewrites nothing and nothing is
+deallocated. Fixtures: `testdata/appendgen`; behaviour tests:
+`internal/appendgen/appendgen_test.go`.
+
+### 13.1 What is modelled
+
+- **Generations are separate from headers.** A generation is one backing
+  allocation (`make`, a literal, or the allocation made by a replacing
+  append); slice headers are the values that refer to generations.
+- **In place, replacing, or unknown.** Length and capacity are tracked when
+  constant (`make([]T, 0, 8)`, literals, nil). `append` within a known
+  capacity keeps the generation (`append_in_place`); a known overflow, or
+  growth from nil/empty capacity, creates a new one
+  (`append_replaces_storage`); everything else keeps **both** possibilities
+  (`append_may_replace_storage`: the new generation and every operand
+  generation). Growth is never assumed to always or never reallocate.
+- **Loop-carried ownership.** An append in a loop is one abstract generation
+  standing for an unbounded number of dynamic ones; a `Previous` edge to
+  itself marks it `loop_carried` (the widening that keeps the state finite).
+  Supported subset: a slice variable carried through a loop-header phi.
+  A header redefined by the back edge is a new value, so it is not a surviving
+  alias of the generation grown in the previous iteration.
+- **Previous generation fate.** For a replacing or may-replace append:
+  `previous_generation_dead` (no header uses the old storage afterwards),
+  `previous_generation_retained` (a header, reslice or merge of it, including
+  the header an operand was resliced from, touches the storage after the
+  append) or `previous_generation_escaped` (published before or after it).
+  Surviving aliases are listed. A use in a call counts as non-retaining only
+  when the callee's effect summary says the parameter is not retained,
+  spawned, sent, captured, returned or stored.
+- **Observable capacity.** `cap()` of the operand, its aliases or the result
+  chain is `capacity_observable`; a result that leaves the function is
+  `result_escapes` (the caller can append to it and observe aliasing).
+- **Overlap.** `append(x, x...)` and `append(x[:0], x[2:]...)` are reported
+  `source_overlaps_destination`; no reuse or preallocation strategy is
+  eligible for them.
+- **Strategies (reported, never applied).** `capacity_preallocation` (A),
+  `growth_reuse` (B) and `generation_retirement` (C, record only). Each has
+  explicit blockers. `bounded_rotation` (D) is a research extension and is
+  never eligible. Preallocation additionally needs a growth bound, which no
+  loop currently establishes, so it is blocked by `growth_bound_unknown`.
+
+### 13.2 What is declined
+
+- Slices shared through a closure or an address-taken variable (the value is
+  reached through a load, so its generation is unknown): never eligible,
+  `generation_overlap_unknown`.
+- Parameters and call results: `borrowed` or `unknown` ownership, never
+  exclusive, so no reuse or retirement.
+- Lengths and capacities that are not constants stay unknown; there is no
+  symbolic reasoning, so an append after `make([]T, n)` is always
+  `may_replace`.
+- Reflection, `slices.Grow`, `slices.Clip`, `clear` and other helpers are not
+  modelled; their results are unknown generations.
+- Aliases held by untracked code (other packages without summaries, other
+  goroutines) are only seen through a call's summary: a call without a
+  known summary is treated as an escape.
