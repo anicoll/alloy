@@ -296,50 +296,79 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	var newStmts []ast.Stmt
 
 	for _, stmt := range block.List {
-		// Emit access tracking before the statement.
-		if reads := t.readVars(stmt); len(reads) > 0 {
-			for _, v := range reads {
-				pos := t.positionString(stmt.Pos())
-				call := t.trackerCall("LoadValue", []ast.Expr{
-					t.ident(v),
-					t.stringLiteral(pos),
-				})
-				newStmts = append(newStmts, &ast.ExprStmt{X: call})
-			}
-		}
-		if writes := t.writtenTracked(stmt); len(writes) > 0 {
-			for _, v := range writes {
-				pos := t.positionString(stmt.Pos())
-				call := t.trackerCall("StoreValue", []ast.Expr{
-					t.ident(v),
-					t.stringLiteral(pos),
-				})
-				newStmts = append(newStmts, &ast.ExprStmt{X: call})
-			}
-		}
+		// For assignments, emit tracking after the assignment so it records the actual access.
+		if _, ok := stmt.(*ast.AssignStmt); ok {
+			// Transform the statement first.
+			transformed := t.transformStmt(stmt)
+			newStmts = append(newStmts, transformed)
 
-		// Transform nested statements and the statement itself.
-		transformed := t.transformStmt(stmt)
-		newStmts = append(newStmts, transformed)
-
-		// If this statement contains an allocation, register the identity
-		// and mark the assigned variables as tracked.
-		if t.stmtContainsAllocation(stmt) {
-			for _, lhs := range t.assignTarget(stmt) {
-				if ident, ok := lhs.(*ast.Ident); ok {
-					// Mark this variable as tracked.
-					t.tracked[ident.Name] = true
-					
+			// Then emit tracking for reads and writes.
+			if reads := t.readVars(stmt); len(reads) > 0 {
+				for _, v := range reads {
 					pos := t.positionString(stmt.Pos())
-					site := pos
-					call := t.trackerCall("Allocate", []ast.Expr{
-						t.stringLiteral(site),
+					call := t.trackerCall("LoadValue", []ast.Expr{
+						t.ident(v),
 						t.stringLiteral(pos),
-						ident,
 					})
 					newStmts = append(newStmts, &ast.ExprStmt{X: call})
 				}
 			}
+			if writes := t.writtenTracked(stmt); len(writes) > 0 {
+				for _, v := range writes {
+					pos := t.positionString(stmt.Pos())
+					call := t.trackerCall("StoreValue", []ast.Expr{
+						t.ident(v),
+						t.stringLiteral(pos),
+					})
+					newStmts = append(newStmts, &ast.ExprStmt{X: call})
+				}
+			}
+
+			// If this statement contains an allocation, register the identity
+			// and mark the assigned variables as tracked.
+			if t.stmtContainsAllocation(stmt) {
+				for _, lhs := range t.assignTarget(stmt) {
+					if ident, ok := lhs.(*ast.Ident); ok {
+						// Mark this variable as tracked.
+						t.tracked[ident.Name] = true
+						
+						pos := t.positionString(stmt.Pos())
+						site := pos
+						call := t.trackerCall("Allocate", []ast.Expr{
+							t.stringLiteral(site),
+							t.stringLiteral(pos),
+							ident,
+						})
+						newStmts = append(newStmts, &ast.ExprStmt{X: call})
+					}
+				}
+			}
+		} else {
+			// For non-assignment statements, emit tracking before the statement.
+			if reads := t.readVars(stmt); len(reads) > 0 {
+				for _, v := range reads {
+					pos := t.positionString(stmt.Pos())
+					call := t.trackerCall("LoadValue", []ast.Expr{
+						t.ident(v),
+						t.stringLiteral(pos),
+					})
+					newStmts = append(newStmts, &ast.ExprStmt{X: call})
+				}
+			}
+			if writes := t.writtenTracked(stmt); len(writes) > 0 {
+				for _, v := range writes {
+					pos := t.positionString(stmt.Pos())
+					call := t.trackerCall("StoreValue", []ast.Expr{
+						t.ident(v),
+						t.stringLiteral(pos),
+					})
+					newStmts = append(newStmts, &ast.ExprStmt{X: call})
+				}
+			}
+
+			// Transform the statement.
+			transformed := t.transformStmt(stmt)
+			newStmts = append(newStmts, transformed)
 		}
 	}
 
