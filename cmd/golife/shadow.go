@@ -37,8 +37,8 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	shadow := fs.String("shadow", "model", "shadow mode: model (SSA) or native (instrumented)")
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
-	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases) or scope (scope exit / nil assignment only)")
-	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement")
+	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans) or scope (scope exit / nil assignment only)")
+	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim)")
 	overhead := fs.Bool("overhead", false, "native mode: also measure instrumentation overhead against the uninstrumented program")
 	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector")
 	if err := fs.Parse(args); err != nil {
@@ -145,8 +145,12 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
 	var releasePlan []nativetransform.PlannedRelease
-	if plan.mode == "analyser" {
+	var planSites []planSiteStatus
+	switch plan.mode {
+	case "analyser":
 		releasePlan = buildReleasePlan(prog)
+	case "reclaim":
+		releasePlan, planSites = buildReclaimReleasePlan(prog, plan.mutate)
 	}
 	var instrumentedFiles []string
 	var nativeGaps []string
@@ -154,7 +158,9 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
 		transformOpts.Plan = releasePlan
-		transformOpts.PlanMutate = plan.mutate
+		if plan.mode != "reclaim" {
+			transformOpts.PlanMutate = plan.mutate
+		}
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {
 			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", name, result.Errors[0])
@@ -265,8 +271,9 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			Complete: runErr == nil && len(nativeGaps) == 0,
-			Overhead: ovh,
+			PlanSites: resolvePlanSites(planSites, events, violations),
+			Complete:  runErr == nil && len(nativeGaps) == 0,
+			Overhead:  ovh,
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

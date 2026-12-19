@@ -304,6 +304,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 			}
 		}
 	}
+	t.prescanCarriedAliases(fn.Body)
 	t.transformBlockStmt(fn.Body)
 	t.finishPlan(fn)
 	t.emitScopeRelease(fn.Body)
@@ -545,6 +546,26 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// statement itself. Instead, recurse into the body and instrument
 			// each statement. This ensures that tracking calls are only emitted
 			// for accesses that actually execute.
+			if rs, ok := s.(*ast.RangeStmt); ok {
+				// Ranging over a tracked slice reads its storage.
+				x := rs.X
+				for {
+					switch e := x.(type) {
+					case *ast.SliceExpr:
+						x = e.X
+						continue
+					case *ast.ParenExpr:
+						x = e.X
+						continue
+					}
+					break
+				}
+				if id, ok := x.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+					newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ObserveValue", []ast.Expr{
+						t.ident(id.Name), t.stringLiteral(t.positionString(rs.Pos())),
+					})})
+				}
+			}
 			newStmts = append(newStmts, t.transformStmt(s))
 		default:
 			// For simple statements (ExprStmt, etc.), emit tracking before the
@@ -1160,6 +1181,56 @@ func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
 		}
 	}
 	return out
+}
+
+// prescanCarriedAliases tracks variables that are assigned (not declared) from
+// an allocated variable or a reslice of one. Such a variable is declared
+// before the assignment, so a single forward pass would only see it as an
+// alias after statements that already read it; in a loop those reads happen
+// in the next iteration, which is exactly where a surviving alias matters.
+func (t *transformer) prescanCarriedAliases(body *ast.BlockStmt) {
+	allocated := map[string]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		as, ok := n.(*ast.AssignStmt)
+		if !ok || len(as.Lhs) != len(as.Rhs) {
+			return true
+		}
+		for i, l := range as.Lhs {
+			if id, ok := l.(*ast.Ident); ok && id.Name != "_" && t.isAllocationExpr(as.Rhs[i]) {
+				allocated[id.Name] = true
+			}
+		}
+		return true
+	})
+	carried := map[string]bool{}
+	for changed := true; changed; {
+		changed = false
+		ast.Inspect(body, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok || as.Tok != token.ASSIGN || len(as.Lhs) != len(as.Rhs) {
+				return true
+			}
+			for i, l := range as.Lhs {
+				id, ok := l.(*ast.Ident)
+				if !ok || id.Name == "_" || allocated[id.Name] || carried[id.Name] {
+					continue
+				}
+				src := as.Rhs[i]
+				if se, ok := src.(*ast.SliceExpr); ok {
+					src = se.X
+				}
+				if sid, ok := src.(*ast.Ident); ok && (allocated[sid.Name] || carried[sid.Name]) {
+					carried[id.Name] = true
+					changed = true
+				}
+			}
+			return true
+		})
+	}
+	for name := range carried {
+		t.tracked[name] = true
+		t.alias[name] = true
+	}
 }
 
 // noteAliases marks `x := y`, `x := y[a:b]` and `x = y` (y tracked) as

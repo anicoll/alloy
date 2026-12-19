@@ -24,8 +24,10 @@ type nativeJSON struct {
 	Gaps                []string          `json:"gaps,omitempty"`
 	PlanValidated       int               `json:"plan_validated"`
 	PlanAmbiguous       int               `json:"plan_ambiguous"`
-	Complete            bool              `json:"complete"`
-	Overhead            *overheadReport   `json:"overhead,omitempty"`
+	// PlanSites is the per-plan verdict in -plan=reclaim mode.
+	PlanSites []planSiteStatus `json:"plan_sites,omitempty"`
+	Complete  bool             `json:"complete"`
+	Overhead  *overheadReport  `json:"overhead,omitempty"`
 }
 
 // overheadReport compares the original and instrumented program wall time.
@@ -124,4 +126,37 @@ func measureOverhead(tmpDir string, files map[string]string, instrumentedBin str
 		ratio = nat / base
 	}
 	return &overheadReport{Runs: runs, BaselineMillis: base, NativeMillis: nat, Ratio: ratio}, nil
+}
+
+// resolvePlanSites fills each reclamation plan's observed status from the
+// run: allocations and generations seen at its allocation line, and the
+// violations whose message names that allocation.
+func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations []NativeViolation) []planSiteStatus {
+	for i := range sites {
+		st := &sites[i]
+		if st.Native == "not_instrumented" {
+			continue
+		}
+		key := fmt.Sprintf("%s:%d", st.file, st.line)
+		for _, e := range events {
+			if e.Kind == "alloc" && strings.HasSuffix(e.Pos, key) {
+				st.Allocations++
+			}
+		}
+		st.Generations = st.Allocations
+		for _, v := range violations {
+			if strings.Contains(v.Message, "allocated at "+key) || strings.Contains(v.Message, "allocated at "+filepath.Dir(key)+"/"+key) || strings.Contains(v.Message, key+";") {
+				st.Violations++
+			}
+		}
+		switch {
+		case st.Allocations == 0:
+			st.Native = "not_executed"
+		case st.Violations > 0:
+			st.Native = "violated"
+		default:
+			st.Native = "observed_clean"
+		}
+	}
+	return sites
 }

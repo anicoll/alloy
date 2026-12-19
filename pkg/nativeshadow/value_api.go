@@ -62,6 +62,9 @@ func (tr *Tracker) LoadValue(value any, pos string) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
+	if noStorage(value) {
+		return // a nil or empty value has no storage to access
+	}
 	id := tr.registry.Lookup(value)
 	if id == nil {
 		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object"), "?", pos, "")
@@ -74,12 +77,31 @@ func (tr *Tracker) LoadValue(value any, pos string) {
 	}
 }
 
+// ObserveValue records a load like LoadValue but silently ignores storage the
+// registry never allocated (for example a parameter that arrived from
+// untracked code): it is used for accesses the instrumentation adds on a best
+// effort basis, where an untracked value is not evidence of a violation.
+func (tr *Tracker) ObserveValue(value any, pos string) {
+	if noStorage(value) {
+		return
+	}
+	tr.mu.Lock()
+	known := tr.registry.Lookup(value) != nil
+	tr.mu.Unlock()
+	if known {
+		tr.LoadValue(value, pos)
+	}
+}
+
 // StoreValue records a store through a value's storage.
 func (tr *Tracker) StoreValue(value any, pos string) {
 	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
+	if noStorage(value) {
+		return
+	}
 	id := tr.registry.Lookup(value)
 	if id == nil {
 		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object"), "?", pos, "")
@@ -197,4 +219,20 @@ func (tr *Tracker) ruleSuffix(a *Allocation) string {
 		return ""
 	}
 	return "; candidate rule: " + a.Rule
+}
+
+// noStorage reports whether value is a nil or zero-capacity slice, map,
+// pointer, channel or function: nothing can be accessed through it.
+func noStorage(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Slice:
+		return v.Cap() == 0
+	case reflect.Map, reflect.Pointer, reflect.Chan, reflect.Func, reflect.Interface:
+		return v.IsNil()
+	}
+	return false
 }
