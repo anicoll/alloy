@@ -35,6 +35,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/region"
 )
 
 // DefaultMaxRetain bounds the buffer a rewritten loop keeps alive.
@@ -61,6 +62,11 @@ type Options struct {
 	// on (for example "io_no_retain"). A conditional plan with any other
 	// assumption is declined.
 	AcceptAssumptions []string
+	// Regions, when set, lets iteration cohorts that the region analysis
+	// proved eligible (pointer-free, confined to one iteration, no escape)
+	// share one reusable slab, carved per allocation and reset every
+	// iteration, instead of one retained buffer per allocation.
+	Regions *region.Report
 }
 
 // Site is one candidate allocation and what happened to it.
@@ -78,6 +84,8 @@ type Site struct {
 	PlanID string `json:"plan_id,omitempty"`
 	// Engine is "plan" or "legacy": which component decided lifetime eligibility.
 	Engine string `json:"engine,omitempty"`
+	// Region is the cohort region plan whose slab backs the allocation.
+	Region string `json:"region,omitempty"`
 }
 
 // Result is the outcome over a set of packages.
@@ -230,8 +238,15 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 
 		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
 			_ = loop
-			var storageName string
-			var insert strings.Builder
+			type pending struct {
+				as     *ast.AssignStmt
+				call   *ast.CallExpr
+				id     *ast.Ident
+				elide  bool
+				site   Site
+				region string
+			}
+			var todo []*pending
 			for i, st := range body.List {
 				as, ok := st.(*ast.AssignStmt)
 				if !ok || as.Tok != token.DEFINE || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
@@ -298,39 +313,81 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				} else {
 					site.Engine = "legacy"
 				}
-
-				if storageName == "" {
-					storageName = fresh("alloyReuseStorage")
-					fmt.Fprintf(&insert, "var %s []byte\n", storageName)
+				if a.opts.Plans == nil && a.trusted != trustedBefore {
+					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
 				}
-				nName := fresh("alloyReuseN")
-				iName := fresh("alloyReuseI")
-				lenExpr := text(call.Args[1])
-
 				elide := false
 				if i+1 < len(body.List) {
 					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1], text)
 				}
+				site.ClearElided = elide
+				todo = append(todo, &pending{as: as, call: call, id: id, elide: elide, site: site, region: a.cohortOf(fset, call)})
+			}
+			if len(todo) == 0 {
+				return
+			}
+			// Sites of one eligible cohort share a slab; two sites must
+			// never share one retained buffer, so everything else gets its
+			// own storage variable.
+			cohortCount := map[string]int{}
+			for _, p := range todo {
+				if p.region != "" {
+					cohortCount[p.region]++
+				}
+			}
+			var insert strings.Builder
+			slab := map[string]string{}
+			offs := map[string]string{}
+			var bodyInsert strings.Builder
+			for _, p := range todo {
+				nName := fresh("alloyReuseN")
+				iName := fresh("alloyReuseI")
+				lenExpr := text(p.call.Args[1])
+				id := p.id
 				var b strings.Builder
 				fmt.Fprintf(&b, "%s := %s\n", nName, lenExpr)
 				fmt.Fprintf(&b, "var %s []byte\n", id.Name)
-				fmt.Fprintf(&b, "if %s >= 0 && %s <= %s {\n", nName, nName, constName)
-				fmt.Fprintf(&b, "if %s == nil || cap(%s) < int(%s) {\n%s = make([]byte, %s)\n}\n", storageName, storageName, nName, storageName, nName)
-				fmt.Fprintf(&b, "%s = %s[:%s:%s]\n", id.Name, storageName, nName, nName)
-				if !elide {
-					fmt.Fprintf(&b, "for %s := range %s {\n%s[%s] = 0\n}\n", iName, id.Name, id.Name, iName)
+				zero := func() {
+					if !p.elide {
+						fmt.Fprintf(&b, "for %s := range %s {\n%s[%s] = 0\n}\n", iName, id.Name, id.Name, iName)
+					}
 				}
-				fmt.Fprintf(&b, "} else {\n%s = make([]byte, %s)\n}", id.Name, nName)
-				edits = append(edits, edit{fset.Position(as.Pos()).Offset, fset.Position(as.End()).Offset, b.String()})
+				if p.region != "" && cohortCount[p.region] >= 2 {
+					if slab[p.region] == "" {
+						slab[p.region] = fresh("alloyRegionSlab")
+						offs[p.region] = fresh("alloyRegionOff")
+						fmt.Fprintf(&insert, "var %s []byte\n", slab[p.region])
+						fmt.Fprintf(&bodyInsert, "%s := 0\n", offs[p.region])
+					}
+					sl, off, mName := slab[p.region], offs[p.region], fresh("alloyRegionM")
+					fmt.Fprintf(&b, "if %s >= 0 && %s <= %s {\n", nName, nName, constName)
+					fmt.Fprintf(&b, "%s := int(%s)\n", mName, nName)
+					fmt.Fprintf(&b, "if %s+%s > %s {\n%s = make([]byte, %s)\n} else {\n", off, mName, constName, id.Name, nName)
+					fmt.Fprintf(&b, "if cap(%s) < %s+%s {\ngrown := 2 * cap(%s)\nif grown < %s {\ngrown = %s\n}\nif grown > %s {\ngrown = %s\n}\n%s = make([]byte, grown)\n%s = 0\n}\n",
+						sl, off, mName, sl, mName, mName, constName, constName, sl, off)
+					fmt.Fprintf(&b, "%s = %s[%s : %s+%s : %s+%s]\n%s += %s\n", id.Name, sl, off, off, mName, off, mName, off, mName)
+					zero()
+					fmt.Fprintf(&b, "}\n} else {\n%s = make([]byte, %s)\n}", id.Name, nName)
+					p.site.Region = p.region
+				} else {
+					storage := fresh("alloyReuseStorage")
+					fmt.Fprintf(&insert, "var %s []byte\n", storage)
+					fmt.Fprintf(&b, "if %s >= 0 && %s <= %s {\n", nName, nName, constName)
+					fmt.Fprintf(&b, "if %s == nil || cap(%s) < int(%s) {\n%s = make([]byte, %s)\n}\n", storage, storage, nName, storage, nName)
+					fmt.Fprintf(&b, "%s = %s[:%s:%s]\n", id.Name, storage, nName, nName)
+					zero()
+					fmt.Fprintf(&b, "} else {\n%s = make([]byte, %s)\n}", id.Name, nName)
+				}
+				edits = append(edits, edit{fset.Position(p.as.Pos()).Offset, fset.Position(p.as.End()).Offset, b.String()})
 				needConst = true
-				site.Transformed = true
-				if a.opts.Plans == nil && a.trusted != trustedBefore {
-					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
-				}
-				site.ClearElided = elide
-				sites = append(sites, site)
+				p.site.Transformed = true
+				sites = append(sites, p.site)
 			}
-			if storageName != "" {
+			if bodyInsert.Len() > 0 {
+				at := fset.Position(body.Lbrace).Offset + 1
+				edits = append(edits, edit{at, at, "\n" + bodyInsert.String()})
+			}
+			if insert.Len() > 0 {
 				edits = append(edits, edit{insertAt, insertAt, insert.String()})
 			}
 		}
@@ -842,4 +899,29 @@ func splitPosition(pos string) (file string, line, col int, ok bool) {
 	line, err1 = strconv.Atoi(pos[j+1 : i])
 	col, err2 = strconv.Atoi(pos[i+1:])
 	return pos[:j], line, col, err1 == nil && err2 == nil
+}
+
+// cohortOf returns the ID of the eligible cohort region whose members include
+// the allocation inside call, or "".
+func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
+	if a.opts.Regions == nil {
+		return ""
+	}
+	start, end := fset.Position(call.Pos()), fset.Position(call.End())
+	for i := range a.opts.Regions.Regions {
+		p := &a.opts.Regions.Regions[i]
+		if p.Kind != region.KindCohort || p.Properties.Eligibility != region.Eligible || p.Strategy != "region_reuse" {
+			continue
+		}
+		for _, m := range p.Members {
+			file, line, col, ok := splitPosition(m.Position)
+			if !ok || file != start.Filename {
+				continue
+			}
+			if (line > start.Line || line == start.Line && col >= start.Column) && (line < end.Line || line == end.Line && col <= end.Column) {
+				return p.ID
+			}
+		}
+	}
+	return ""
 }

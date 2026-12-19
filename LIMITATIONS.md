@@ -544,3 +544,21 @@ and lifetime safety can be proven while bounded retention and reclamation
 progress stay `unknown`, because a region-wide release would keep every
 historical value. Evaluation and the investment decision are in
 `bench/RESULTS-regions.md`.
+### 12.5 Restricted region reuse (`golife reuse -regions`)
+
+The first region transformation reuses pointer-free storage for an **iteration
+cohort**: two or more `make([]byte, n)` allocations in one loop body that the
+region analysis found eligible (confined to the iteration, no escape, every
+member pointer-free). Instead of one retained buffer per allocation, the loop
+gets one slab; each allocation is carved from it (`slab[off:off+m:off+m]`), the
+offset is reset at the start of every iteration, and carved storage is zeroed
+unless the next statement fully overwrites it. The slab grows by replacement
+(earlier carvings of the same iteration stay valid on the old slab), is bounded
+by the same `MaxRetain` as individual reuse, and any length outside the bound
+falls back to a plain `make`. Everything else keeps ordinary allocation, and the
+collector is untouched: nothing is freed and no pointer is ever stored in the slab.
+
+While adding this, the individual transformation was found to share one retained
+buffer between *all* rewritten allocations of a loop, which makes two buffers in
+one loop alias. Every non-cohort site now gets its own storage variable (a
+regression test covers both paths).
