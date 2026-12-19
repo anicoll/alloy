@@ -1065,7 +1065,15 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 		releaseStmts = append(releaseStmts, &ast.ExprStmt{X: call})
 	}
 
-	// Insert at the end of the block.
+	// A trailing return or branch must stay last: appending after it would
+	// leave the function without a terminating statement ("missing return").
+	if n := len(block.List); n > 0 && len(releaseStmts) > 0 {
+		switch block.List[n-1].(type) {
+		case *ast.ReturnStmt, *ast.BranchStmt:
+			block.List = append(append(append([]ast.Stmt{}, block.List[:n-1]...), releaseStmts...), block.List[n-1])
+			return
+		}
+	}
 	block.List = append(block.List, releaseStmts...)
 }
 
