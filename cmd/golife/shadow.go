@@ -170,12 +170,20 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 	}
 
 	// Create a go.mod file for the instrumented code.
+	// Use the absolute path of the alloy module for the replace directive.
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: abs path: %v\n", err)
+		return 1
+	}
+	
 	goMod := `module alloy/shadow/native
 
 go 1.21
 
 require github.com/anicoll/alloy v0.0.0
-replace github.com/anicoll/alloy => ` + dir
+
+replace github.com/anicoll/alloy => ` + absDir
 
 	goModPath := filepath.Join(tmpDir, "go.mod")
 	if err := os.WriteFile(goModPath, []byte(goMod), 0644); err != nil {
