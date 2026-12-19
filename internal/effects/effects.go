@@ -62,9 +62,14 @@ type Summary struct {
 	// ReturnsFromParam maps result index -> parameter indices it may derive from.
 	ReturnsFromParam map[int][]int `json:"returns_from_param,omitempty"`
 	// Evidence says where the summary comes from.
-	Evidence       summary.Evidence `json:"evidence"`
-	Known          bool             `json:"known"`
-	UnknownReasons []string         `json:"unknown_reasons,omitempty"`
+	Evidence summary.Evidence `json:"evidence"`
+	// RelyingOn lists the contracts (callee and evidence class) this
+	// summary's conclusions rest on, directly or through callees. A
+	// non-empty list makes the summary conditional: it is only as sound
+	// as those assumptions.
+	RelyingOn      []string `json:"relying_on,omitempty"`
+	Known          bool     `json:"known"`
+	UnknownReasons []string `json:"unknown_reasons,omitempty"`
 }
 
 // RetainedParam reports whether param i is retained by callee summaries.
@@ -159,6 +164,30 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 		sum.Known = false
 	}
 
+	// calleeSummary is prev[callee], or, for an unanalysed callee, a
+	// summary synthesised from an explicit contract. Reliance on a
+	// contract is recorded, never silent.
+	rely := map[string]bool{}
+	calleeSummary := func(callee *ssa.Function, argIdx int) *Summary {
+		if callee == nil {
+			return nil
+		}
+		cs := prev[callee]
+		if cs == nil && argIdx >= 0 {
+			if eff, ok := g.Prog.Contracts.Lookup(callee.String(), argIdx); ok && eff.NonRetaining() && eff.Evidence != summary.EvidenceUnknown {
+				cs = &Summary{Function: callee.String(), Evidence: eff.Evidence, Known: true, Params: make([]ParamSummary, len(callee.Params))}
+				cs.Params[min(argIdx, len(cs.Params)-1)] = ParamSummary{Index: argIdx, Read: eff.Read || eff.Write, Written: eff.Write}
+				cs.RelyingOn = []string{callee.String() + " [" + string(eff.Evidence) + "]"}
+			}
+		}
+		if cs != nil {
+			for _, r := range cs.RelyingOn {
+				rely[r] = true
+			}
+		}
+		return cs
+	}
+
 	// Fresh returns: local walk from each allocation site in fn.
 	for _, site := range g.AllocSitesIn(fn) {
 		tr := g.TraceFrom(site, map[ssa.Value][]string{site.Value: {"alloc " + site.Object}}, flow.LocalMode)
@@ -187,7 +216,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 		// by the callee; the per-site deep trace (lifetime) decides that.
 		// Record retention unknowns from call edges too.
 		for _, e := range tr.Edges {
-			if cs := prev[e.Callee]; cs == nil || !cs.Known {
+			if cs := calleeSummary(e.Callee, e.ArgIndex); cs == nil || !cs.Known {
 				if e.Callee != nil {
 					addUnknown("callee_unknown:" + e.Callee.String())
 				}
@@ -271,7 +300,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			if e.Kind == "go" {
 				ps.Spawned = true
 			}
-			cs := prev[e.Callee]
+			cs := calleeSummary(e.Callee, e.ArgIndex)
 			if e.Callee == nil {
 				if e.ArgIndex >= 0 {
 					ps.Retained = true
@@ -297,6 +326,10 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 		}
 		sum.Params[i] = ps
 	}
+	for r := range rely {
+		sum.RelyingOn = append(sum.RelyingOn, r)
+	}
+	sort.Strings(sum.RelyingOn)
 	sort.Ints(sum.ReturnsFreshResults)
 	if len(sum.UnknownReasons) > 1 {
 		sort.Strings(sum.UnknownReasons)

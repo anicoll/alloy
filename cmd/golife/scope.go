@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/anicoll/alloy/internal/attribution"
+	"github.com/anicoll/alloy/internal/contract"
 	"github.com/anicoll/alloy/internal/load"
 )
 
@@ -18,6 +19,7 @@ type scopeFlags struct {
 	include      *string
 	maxFunctions *int
 	topAllocPkgs *int
+	contracts    *string
 }
 
 func bindScopeFlags(fs *flag.FlagSet, defaultMode string) *scopeFlags {
@@ -25,13 +27,14 @@ func bindScopeFlags(fs *flag.FlagSet, defaultMode string) *scopeFlags {
 		mode:         fs.String("scope", defaultMode, "analysis scope: application, dependencies (third-party modules) or all (including the standard library)"),
 		include:      fs.String("include", "", "comma-separated packages to add to the scope (import path, or prefix/... for a subtree)"),
 		maxFunctions: fs.Int("max-functions", 0, "stop admitting new functions after N (rest are reported as widened to unknown); 0 = unbounded"),
+		contracts:    fs.String("contracts", "", "explicit external contracts: a contract file, or \"builtin\" for the audited summaries and documented io contracts; results that use one are marked conditional"),
 		topAllocPkgs: fs.Int("top-allocation-packages", 0, "add the N packages that allocate the most bytes in -profile to the scope"),
 	}
 }
 
 // active reports whether any flag widened the scope beyond the default.
 func (sf *scopeFlags) active() bool {
-	return *sf.mode != string(load.ScopeApplication) || *sf.include != "" || *sf.maxFunctions != 0 || *sf.topAllocPkgs != 0
+	return *sf.mode != string(load.ScopeApplication) || *sf.include != "" || *sf.maxFunctions != 0 || *sf.topAllocPkgs != 0 || *sf.contracts != ""
 }
 
 // needsDependencies reports whether dependency function bodies are needed.
@@ -76,6 +79,17 @@ func (sf *scopeFlags) apply(prog *load.Program, dir string, patterns, buildFlags
 		}
 	}
 	prog.Scope = scope
+	switch c := *sf.contracts; c {
+	case "":
+	case "builtin":
+		prog.Contracts = contract.Builtin()
+	default:
+		set, err := contract.Load(c)
+		if err != nil {
+			return err
+		}
+		prog.Contracts = set
+	}
 	return nil
 }
 

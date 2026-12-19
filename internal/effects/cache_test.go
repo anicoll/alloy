@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anicoll/alloy/internal/contract"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
@@ -259,5 +260,22 @@ func TestFunctionLimitBypassesTheCache(t *testing.T) {
 	}
 	if files, _ := filepath.Glob(filepath.Join(cache, "*.json")); len(files) != 0 {
 		t.Errorf("limited run wrote %d cache entries", len(files))
+	}
+}
+
+func TestContractConfigurationIsPartOfTheCacheKey(t *testing.T) {
+	root, cache := copyXpkg(t), t.TempDir()
+	cfg := effects.CacheConfig{Dir: cache, ToolVersion: "t"}
+	if _, _, err := effects.ComputeCached(graphFor(t, root, "app_borrow", deps), cfg); err != nil {
+		t.Fatal(err)
+	}
+	g := graphFor(t, root, "app_borrow", deps)
+	g.Prog.Contracts = contract.Builtin()
+	_, st, err := effects.ComputeCached(g, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Hits != 0 {
+		t.Errorf("%d entries computed without contracts were reused under the builtin contracts", st.Hits)
 	}
 }

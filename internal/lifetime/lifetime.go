@@ -8,6 +8,7 @@
 package lifetime
 
 import (
+	"fmt"
 	"go/token"
 	"sort"
 	"strings"
@@ -177,6 +178,9 @@ type SiteReport struct {
 	// Iteration is the per-iteration lifetime verdict for loop buffers.
 	Iteration  *iterlife.Verdict `json:"iteration,omitempty"`
 	EscapePath string            `json:"escape_path,omitempty"`
+	// ConditionalOn lists the explicit external contracts the decision
+	// rests on (callee, argument, evidence class). Empty means none.
+	ConditionalOn []string `json:"conditional_on,omitempty"`
 }
 
 // Summary counts sites by decision.
@@ -257,6 +261,7 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		Conditions: verdict.Conditions,
 	}
 	sr.RetentionRoot, sr.ProcessLifetimeRoot = retentionRoot(verdict)
+	sr.ConditionalOn = contractUses(tr)
 	if verdict.Candidate && verdict.Release != nil {
 		sr.Decision = DecisionCandidate
 		sr.Properties = candidateProperties()
@@ -438,3 +443,18 @@ func isRegionCandidate(site *flow.AllocSite, verdict check.Verdict) bool {
 
 // RenderPath joins a witness path for text output.
 func RenderPath(path []string) string { return strings.Join(path, " -> ") }
+
+// contractUses lists the contracts a trace relied on, once each.
+func contractUses(tr *flow.Trace) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range tr.Contracts {
+		k := fmt.Sprintf("%s arg%d [%s]", c.Callee, c.ArgIndex, c.Evidence)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

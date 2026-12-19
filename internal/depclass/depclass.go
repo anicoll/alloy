@@ -8,6 +8,7 @@
 package depclass
 
 import (
+	"fmt"
 	"sort"
 
 	"golang.org/x/tools/go/ssa"
@@ -69,6 +70,9 @@ type SiteClass struct {
 	// ProvenSafe: the analyser's own checker accepted a release point.
 	// Classification alone never implies this.
 	ProvenSafe bool `json:"proven_safe"`
+	// ConditionalOn lists the explicit contracts the trace relied on; such
+	// a site is never counted as unconditionally eligible.
+	ConditionalOn []string `json:"conditional_on,omitempty"`
 	// Bounded: the traced lifetime met no blocker, so where the value dies
 	// is established even if no release point was proven.
 	Bounded bool `json:"bounded"`
@@ -92,6 +96,15 @@ func classify(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) SiteC
 	verdict := check.Check(g, site, tr, sums)
 	sc.ProvenSafe = verdict.Candidate && verdict.Release != nil
 	sc.Bounded = len(verdict.Blockers) == 0
+	seenContract := map[string]bool{}
+	for _, c := range tr.Contracts {
+		k := fmt.Sprintf("%s arg%d [%s]", c.Callee, c.ArgIndex, c.Evidence)
+		if !seenContract[k] {
+			seenContract[k] = true
+			sc.ConditionalOn = append(sc.ConditionalOn, k)
+		}
+	}
+	sort.Strings(sc.ConditionalOn)
 
 	touched := map[string]bool{pkg: true}
 	touch := func(fn *ssa.Function) {

@@ -41,6 +41,8 @@ type FuncReport struct {
 	Params   []ParamSummary   `json:"params,omitempty"`
 	Results  []ResultReport   `json:"results,omitempty"`
 	Unknown  []string         `json:"unknown,omitempty"`
+	// RelyingOn lists the explicit contracts the summary is conditional on.
+	RelyingOn []string `json:"relying_on,omitempty"`
 }
 
 // Describe renders the analysed functions' summaries with their package,
@@ -55,7 +57,7 @@ func Describe(g *flow.Graph, sums Summaries) []FuncReport {
 		pkg := packageOf(fn)
 		o := g.Prog.OriginOf(pkg)
 		r := FuncReport{Function: fn.String(), Package: pkg, Module: o.Module, Version: o.Version, Class: o.Class,
-			Evidence: s.Evidence, Known: s.Known, Params: s.Params, Unknown: s.UnknownReasons}
+			Evidence: s.Evidence, Known: s.Known, Params: s.Params, Unknown: s.UnknownReasons, RelyingOn: s.RelyingOn}
 		res := fn.Signature.Results()
 		for i := 0; i < res.Len(); i++ {
 			rr := ResultReport{Index: i, Type: res.At(i).Type().String(), AliasOf: s.ReturnsFromParam[i]}
@@ -114,6 +116,9 @@ func WriteText(w io.Writer, rs []FuncReport) {
 			fmt.Fprintf(w, " (incomplete: %s)", strings.Join(r.Unknown, ", "))
 		}
 		fmt.Fprintln(w)
+		if len(r.RelyingOn) > 0 {
+			fmt.Fprintf(w, "relying on %s\n", strings.Join(r.RelyingOn, "; "))
+		}
 		for _, p := range r.Params {
 			if !p.IsPointer {
 				continue
