@@ -101,20 +101,59 @@ type transformer struct {
 	// tracked records, per function-literal scope stack, which variable
 	// names currently hold storage that was allocated in this function.
 	tracked map[string]bool
+	// globalTracked records which variable names are tracked at the package level.
+	// This includes global variables that are assigned from allocation expressions.
+	globalTracked map[string]bool
 }
 
 // transform performs the actual transformation.
 func (t *transformer) transform() {
+	// Initialize the tracking maps.
+	t.tracked = map[string]bool{}
+	t.globalTracked = map[string]bool{}
+
 	// Add the import for the nativeshadow package.
 	t.addImport(t.opts.TrackerPkg)
 
 	// Add the tracker variable declaration at the package level.
 	t.addTrackerDecl()
 
-	// Visit all declarations and insert tracking calls.
+	// First pass: identify all global variables that are assigned from allocation expressions.
+	t.collectGlobalTracked()
+
+	// Second pass: visit all declarations and insert tracking calls.
 	for _, decl := range t.file.Decls {
 		if d, ok := decl.(*ast.FuncDecl); ok {
 			t.transformFuncDecl(d)
+		}
+	}
+}
+
+// collectGlobalTracked scans all functions to identify global variables that are
+// assigned from allocation expressions.
+func (t *transformer) collectGlobalTracked() {
+	for _, decl := range t.file.Decls {
+		if decl, ok := decl.(*ast.FuncDecl); ok {
+			if decl.Body != nil {
+				t.scanBlockForGlobalTracked(decl.Body)
+			}
+		}
+	}
+}
+
+// scanBlockForGlobalTracked scans a block statement for global variable assignments.
+func (t *transformer) scanBlockForGlobalTracked(block *ast.BlockStmt) {
+	for _, stmt := range block.List {
+		if assignStmt, ok := stmt.(*ast.AssignStmt); ok {
+			// Check if this is an assignment from an allocation.
+			if t.stmtContainsAllocation(assignStmt) {
+				// Mark the assigned variables as globally tracked.
+				for _, lhs := range assignStmt.Lhs {
+					if ident, ok := lhs.(*ast.Ident); ok {
+						t.globalTracked[ident.Name] = true
+					}
+				}
+			}
 		}
 	}
 }
@@ -467,7 +506,8 @@ func (t *transformer) readVars(stmt ast.Stmt) []string {
 	var reads []string
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		if ident, ok := n.(*ast.Ident); ok {
-			if t.tracked[ident.Name] {
+			// Check both per-function and package-level tracking.
+			if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
 				reads = append(reads, ident.Name)
 			}
 		}
@@ -485,7 +525,7 @@ func (t *transformer) writtenTracked(stmt ast.Stmt) []string {
 			// For index/selector assignments, the tracked variable is
 			// the base of the access.
 			for _, lhs := range assignStmt.Lhs {
-				if base := t.accessBase(lhs); base != "" && t.tracked[base] {
+				if base := t.accessBase(lhs); base != "" && (t.tracked[base] || t.globalTracked[base]) {
 					writes = append(writes, base)
 				}
 			}
