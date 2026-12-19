@@ -333,10 +333,28 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 		case *ssa.UnOp:
 			if x.Op != token.MUL {
 				r.Escapes = true
+				r.note(a.g.Position(x), fmt.Sprintf("used by %T", x))
 				continue
 			}
 			if _, isArr := ft.Underlying().(*gotypes.Array); isArr {
-				r.Copied = true
+				// A loaded array that nothing uses (the range expression of
+				// `for i := range c.slots`) copies no slot headers anywhere.
+				live := false
+				for _, lr := range *x.Referrers() {
+					switch y := lr.(type) {
+					case *ssa.DebugRef:
+					case *ssa.Call:
+						if builtinName(&y.Call) != "len" {
+							live = true
+						}
+					default:
+						live = true
+					}
+				}
+				if live {
+					r.Copied = true
+					r.note(a.g.Position(x), "the array value is loaded and used (copied)")
+				}
 				continue
 			}
 			for _, lr := range *x.Referrers() {
@@ -347,14 +365,23 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 					case "len", "delete", "cap":
 					default:
 						r.Escapes = true
+						r.note(a.g.Position(y), "passed to builtin "+builtinName(&y.Call))
 					}
 				default:
 					r.Escapes = true
+					r.note(a.g.Position(y.(ssa.Instruction)), fmt.Sprintf("used by %T", y))
 				}
 			}
 		default:
 			r.Escapes = true
+			r.note(a.g.Position(ref), fmt.Sprintf("used by %T", ref))
 		}
+	}
+}
+
+func (r *rootInfo) note(pos, what string) {
+	if r.Evidence == "" {
+		r.Evidence = pos + ": " + what
 	}
 }
 
@@ -382,6 +409,7 @@ func (a *analysis) copies() {
 				}
 				for _, r := range byOwner[u.Type().String()] {
 					r.Copied = true
+					r.note(a.g.Position(u), "the enclosing struct is loaded by value")
 				}
 			}
 		}
@@ -495,6 +523,17 @@ func (a *analysis) classify(val ssa.Value, ref ssa.Instruction) use {
 		return use{kind: uTouch, ins: ref, why: "non-retaining call to " + callee.Name()}
 	case *ssa.Slice:
 		return use{kind: uDerive, ins: ref, derived: r}
+	case *ssa.BinOp:
+		// Comparing a slot value with nil reads only the header.
+		if r.Op == token.EQL || r.Op == token.NEQ {
+			if c, ok := r.X.(*ssa.Const); ok && c.IsNil() {
+				return use{kind: uLen, ins: ref}
+			}
+			if c, ok := r.Y.(*ssa.Const); ok && c.IsNil() {
+				return use{kind: uLen, ins: ref}
+			}
+		}
+		return use{kind: uUnknown, ins: ref, why: "comparison"}
 	case *ssa.IndexAddr:
 		for _, rr := range *r.Referrers() {
 			switch x := rr.(type) {

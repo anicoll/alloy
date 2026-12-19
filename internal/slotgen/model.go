@@ -97,6 +97,9 @@ type Root struct {
 	Stores  int      `json:"stores"`
 	Escapes bool     `json:"container_escapes,omitempty"`
 	Copied  bool     `json:"container_copied,omitempty"`
+	// Evidence names the first instruction that made the container escape
+	// or be copied, so a blocker can be traced to code.
+	Evidence string `json:"escape_evidence,omitempty"`
 }
 
 // Site is the analysis of one store into a slot (or one map update).

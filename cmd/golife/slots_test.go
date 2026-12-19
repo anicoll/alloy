@@ -31,7 +31,7 @@ func TestSlotsCommandReportsEligibilityAndBlockers(t *testing.T) {
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		t.Fatal(err)
 	}
-	if rep.Summary.Eligible != 7 || rep.Summary.Evictions != 2 || rep.Summary.Stores != 23 {
+	if rep.Summary.Eligible != 9 || rep.Summary.Evictions != 2 || rep.Summary.Stores != 26 {
 		t.Errorf("summary: %+v", rep.Summary)
 	}
 	for _, s := range rep.Sites {
