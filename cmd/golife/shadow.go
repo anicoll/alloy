@@ -13,6 +13,7 @@ import (
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/model"
 	"github.com/anicoll/alloy/internal/model/frontend"
+	"github.com/anicoll/alloy/internal/nativetransform"
 )
 
 type shadowOutput struct {
@@ -118,26 +119,52 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 		return 2
 	}
 
-	var gaps []string
+	pkg := prog.Packages[0]
+	
+	// Read all Go files in the package.
+	files := map[string]string{}
+	for _, path := range pkg.GoFiles {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintf(stderr, "golife run -shadow=native: read %s: %v\n", path, err)
+			return 1
+		}
+		files[pathBase(path)] = string(data)
+	}
 
-	// For now, native shadow mode is not yet fully implemented.
-	// Report this as a gap and fall back to model mode.
-	gaps = append(gaps, "native shadow instrumentation not yet fully implemented")
-	fmt.Fprintf(stderr, "golife run -shadow=native: native mode not yet available, falling back to model mode\n")
+	// Transform each file with instrumentation.
+	transformOpts := nativetransform.DefaultOptions()
+	var instrumentedFiles []string
+	for name, src := range files {
+		result := nativetransform.Transform([]byte(src), transformOpts)
+		if len(result.Errors) > 0 {
+			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", name, result.Errors[0])
+			return 1
+		}
+		instrumentedFiles = append(instrumentedFiles, string(result.Code))
+	}
 
-	// Fall back to model mode for now.
-	modelProg, _ := frontend.Translate(map[string]string{})
-	if len(modelProg.Functions) == 0 {
-		fmt.Fprintf(stderr, "golife run -shadow: no package loaded\n")
+	if len(instrumentedFiles) == 0 {
+		fmt.Fprintf(stderr, "golife run -shadow=native: no files to instrument\n")
 		return 1
 	}
 
-	rep := model.ShadowRun(modelProg, model.Options{})
-	report := shadowOutput{ShadowReport: rep}
+	// For now, report that native mode is not yet fully functional.
+	// The instrumentation is generated but we can't yet build and run it.
+	fmt.Fprintf(stderr, "golife run -shadow=native: instrumentation generated but execution not yet implemented\n")
+	
+	// Return a placeholder report.
+	report := shadowOutput{ShadowReport: &model.ShadowReport{
+		Sound:   false,
+		Events:  []model.ShadowEvent{},
+		Gaps:    []string{"native shadow execution not yet implemented"},
+		Bounds:  model.Bounds{},
+	}}
+	
 	if format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		return encodeOrErr(enc, report, stderr, "golife run -shadow")
+		return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
 	}
 	renderShadow(stdout, report)
 	return 0
