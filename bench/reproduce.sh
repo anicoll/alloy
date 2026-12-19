@@ -22,6 +22,8 @@ mkdir -p "$OUT"
 cd "$ROOT"
 OPS="${OPS:-20000}"
 SEED="${SEED:-1}"
+# e.g. REUSE_FLAGS=-trust-io-contract (the io no-retain contract is an assumption)
+REUSE_FLAGS="${REUSE_FLAGS:-}"
 ARGS="-ops=$OPS -seed=$SEED"
 
 go build -o "$OUT/golife" ./cmd/golife
@@ -29,11 +31,11 @@ go build -o "$OUT/stock" "./bench/$W"
 
 # D: analysis (exact allocation profile of a separate run, then coverage).
 "$OUT/stock" -mode=stock -ops=2000 -seed="$SEED" -memprofile="$OUT/mem.prof" -metrics-out="$OUT/metrics.json"
-"$OUT/golife" coverage -transform -escape=auto -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage.txt"
-"$OUT/golife" coverage -transform -escape=auto -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
+"$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage.txt"
+"$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
 
 # E: generated.
-"$OUT/golife" reuse -dir "bench/$W" -out "$OUT/gen" . | tee "$OUT/reuse-report.txt"
+"$OUT/golife" reuse $REUSE_FLAGS -dir "bench/$W" -out "$OUT/gen" . | tee "$OUT/reuse-report.txt"
 CONFIGS=(-config "A-stock=$OUT/stock -mode=stock $ARGS" -config "B-tuned-gc=env GOGC=${TUNED_GOGC:-400} $OUT/stock -mode=stock $ARGS")
 if [ -f "$OUT/gen/overlay.json" ]; then
   go build -overlay "$OUT/gen/overlay.json" -o "$OUT/generated" "./bench/$W"

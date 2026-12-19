@@ -177,6 +177,8 @@ type Options struct {
 	// Transform runs the restricted reuse transformer and classifies the
 	// sites it rewrites as transformed.
 	Transform bool
+	// TrustIOContract is passed to the transformer (see reuse.Options).
+	TrustIOContract bool
 }
 
 // Build runs the lifetime analyser over prog and, when profilePath is
@@ -239,7 +241,7 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
 	if opts.Transform {
-		transformed, err := transformedPositions(prog)
+		transformed, err := transformedPositions(prog, opts.TrustIOContract)
 		if err != nil {
 			return nil, err
 		}
@@ -351,8 +353,8 @@ func compilerKeepsOnStack(attr *SiteAttribution) bool {
 	return noEscape && !heap
 }
 
-func transformedPositions(prog *load.Program) (map[string]bool, error) {
-	res, err := reuse.Transform(prog.Packages, reuse.Options{})
+func transformedPositions(prog *load.Program, trustIO bool) (map[string]bool, error) {
+	res, err := reuse.Transform(prog.Packages, reuse.Options{TrustIOContract: trustIO})
 	if err != nil {
 		return nil, err
 	}
