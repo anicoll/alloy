@@ -1,0 +1,1 @@
+golife reclaim: 9 allocations, 0 buffer-reuse plans (0 conditional), 9 declined

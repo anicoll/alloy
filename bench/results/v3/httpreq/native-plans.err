@@ -1,0 +1,1 @@
+native shadow gap: main.go:63: identity propagation through call result assigned to r not tracked (argument seed)

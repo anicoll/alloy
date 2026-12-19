@@ -73,7 +73,7 @@ func nativePlanStatus(path string) (map[string]string, error) {
 }
 
 // buildPipeline classifies each heap site by how far its reclamation plan got.
-func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, profiled bool, nativePath string) (*Pipeline, error) {
+func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, profile *ProfileInfo, nativePath string) (*Pipeline, error) {
 	var native map[string]string
 	if nativePath != "" {
 		var err error
@@ -137,13 +137,17 @@ func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, 
 		rej[cat] = w
 	}
 	pl := &Pipeline{Weighted: "sites", Rejections: rej, NativeSource: nativePath}
+	profiled := profile != nil && profile.AllocBytes > 0
 	if profiled {
 		pl.Weighted = "bytes"
 	}
 	share := func(w Weight) float64 {
 		den, num := float64(baseline.Sites), float64(w.Sites)
 		if profiled {
-			den, num = float64(baseline.Bytes), float64(w.Bytes)
+			// The whole profile, so allocation the analysis could not
+			// attribute to a site (and stack-kept sites) keeps the baseline
+			// below 100% instead of vanishing from the denominator.
+			den, num = float64(profile.AllocBytes), float64(w.Bytes)
 		}
 		if den == 0 {
 			return 0
@@ -154,7 +158,7 @@ func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, 
 		name, detail string
 		w            Weight
 	}{
-		{"baseline", "heap allocation sites not kept on the stack by the compiler", baseline},
+		{"baseline", "attributed heap allocation not kept on the stack by the compiler (share is of the whole profile)", baseline},
 		{"statically_understood", "analyser reached a decision other than unknown", understood},
 		{"lifetime_inferred", "a reclamation strategy other than retain_gc was proposed", inferred},
 		{"static_obligations_satisfied", "every obligation discharged without assumptions", static},

@@ -1,0 +1,6 @@
+golife reuse: 1 transformed, 1 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/anicoll/dev/alloy-wt/cov-stages/bench/httpreq/main.go:34:15 in handle (body): buffer reused across iterations; ASSUMES implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked)
+            analyser: iteration_candidate 
+REJECTED    /home/anicoll/dev/alloy-wt/cov-stages/bench/httpreq/main.go:66:15 in buildRequests (body): plan declines: unresolved_backing_storage/interface_box (alias boxed into an interface value)
+            analyser: unknown not_in_loop, no_blockers, terminal_release_point, interface_box, store_escape
+overlay: /home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/httpreq/gen/overlay.json  (go build -overlay /home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/httpreq/gen/overlay.json)

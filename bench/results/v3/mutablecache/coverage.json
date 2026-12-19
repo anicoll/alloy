@@ -1,0 +1,296 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "e1605b6dba65c41e6d9c010152b5830aa5e0ad9765c3fb8f91c8f348232d5717",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "."
+    ],
+    "packages": [
+      {
+        "path": "github.com/anicoll/alloy/bench/mutablecache"
+      }
+    ]
+  },
+  "static_sites": 9,
+  "heap_sites": 9,
+  "excluded_non_heap_sites": 0,
+  "sites_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 9
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "ambiguous_objects": 0,
+  "ambiguous_bytes": 0,
+  "unmatched_objects": 0,
+  "unmatched_bytes": 0,
+  "candidate_site_coverage": 0,
+  "pipeline": {
+    "weighted_by": "sites",
+    "stages": [
+      {
+        "name": "baseline",
+        "detail": "heap allocation sites not kept on the stack by the compiler",
+        "weight": {
+          "sites": 9,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 1
+      },
+      {
+        "name": "statically_understood",
+        "detail": "analyser reached a decision other than unknown",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "lifetime_inferred",
+        "detail": "a reclamation strategy other than retain_gc was proposed",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "static_obligations_satisfied",
+        "detail": "every obligation discharged without assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "conditional_obligations",
+        "detail": "discharged only under listed trusted assumptions (not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_static",
+        "detail": "satisfied statically and observed clean in a native run (evidence, not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_conditional",
+        "detail": "conditional and observed clean in a native run (does not discharge assumptions)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "transformation_eligible",
+        "detail": "backend may transform without accepting assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "transformation_eligible_with_assumptions",
+        "detail": "backend may transform only if the user accepts the assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "automatically_optimised",
+        "detail": "rewritten by the transformer",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "rejections": {
+      "unresolved_backing_storage": {
+        "sites": 9,
+        "objects": 0,
+        "bytes": 0
+      }
+    }
+  },
+  "unsupported_patterns": [
+    {
+      "reason": "unmodelled_callee",
+      "sites": 4,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "closure_capture_escape",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "store_escape",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "store_to_map",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "terminal_release_point",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "unmodelled_use",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "(*github.com/anicoll/alloy/bench/mutablecache.handCache).put#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:56:20",
+      "function": "(*github.com/anicoll/alloy/bench/mutablecache.handCache).put",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:56:20",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.main#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:99:2",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:99:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.main#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:103:91",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:103:91",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.report#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:85:6",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.report",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:85:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.report#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:85:10",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.report",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:85:10",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.report#alloc3@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:95:50",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.report",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:95:50",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.runHandReuse#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:77:6",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.runHandReuse",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:77:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.runStock#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:39:15",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.runStock",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:39:15",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/mutablecache.runStock#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:42:12",
+      "function": "github.com/anicoll/alloy/bench/mutablecache.runStock",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:42:12",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    }
+  ]
+}

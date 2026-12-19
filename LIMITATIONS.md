@@ -432,3 +432,16 @@ Plans tracking aliases make the plan engine accept a few shapes the legacy rules
 declined (local alias, element pointer, re-slicing into the same variable);
 differential tests show identical behaviour. The legacy engine is to be removed
 once the plan engine has run over a wider corpus without lost opportunities.
+
+### 11.2 Pipeline reporting and native plan verification
+
+`golife coverage -pipeline [-native-plans file]` reports allocation weight
+through understood, inferred, statically satisfied, conditional, native-observed,
+eligible and transformed stages, with per-category rejections. Native
+observation (`golife run -shadow=native -plan=reclaim`) covers only executed
+paths, never promotes a static or conditional obligation, and is unavailable
+for packages the instrumenter cannot build (for example `bench/compress`).
+Proof boundary: statically satisfied means the analyser's obligations hold
+under the documented loop subset; conditional means they additionally rest on
+the listed assumptions; the backend's semantic checks are enforced separately.
+Results: `bench/RESULTS-v3.md`.

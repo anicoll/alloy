@@ -1,0 +1,482 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "674e5562e4a2193f833cfe4212667e399b0b14644e0760570121ac9f6717484c",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "."
+    ],
+    "packages": [
+      {
+        "path": "github.com/anicoll/alloy/bench/pprofparse"
+      }
+    ]
+  },
+  "profile": {
+    "path": "/tmp/claude-1000/s/251463798255/scratchpad/pprofparse.prof",
+    "samples": 174,
+    "alloc_objects": 12422094,
+    "alloc_bytes": 1266214256
+  },
+  "escape_info": {
+    "source": "auto (go build -gcflags=-m)",
+    "total": 39,
+    "escapes_to_heap": 20,
+    "leaking_param": 1,
+    "does_not_escape": 7,
+    "inline": 11,
+    "matched_diagnostics": 6,
+    "ambiguous_diagnostics": 0,
+    "unmatched_diagnostics": 33,
+    "matched_sites": 6
+  },
+  "static_sites": 21,
+  "heap_sites": 20,
+  "excluded_non_heap_sites": 1,
+  "sites_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 6,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 14
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 1,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 8,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "unmatched_by_kind": {
+    "other": {
+      "objects": 12422080,
+      "bytes": 1266211448
+    },
+    "runtime": {
+      "objects": 12,
+      "bytes": 2672
+    }
+  },
+  "runtime": {
+    "path": "bench/results/v3/pprofparse/metrics.json",
+    "alloc_bytes": 1265983264,
+    "alloc_objects": 12424458,
+    "profile_byte_ratio": 1.0001824605479144,
+    "profile_object_ratio": 0.9998097301306825,
+    "allocated_byte_coverage": 6.3191988610680405e-9,
+    "transformed_byte_coverage": 0
+  },
+  "transformed_byte_coverage": 0,
+  "allocated_byte_bounds": {
+    "low": 6.3180460669209204e-9,
+    "high": 1
+  },
+  "checked_byte_bounds": {
+    "low": 0,
+    "high": 0.9999999936819539
+  },
+  "transformed_byte_bounds": {
+    "low": 0,
+    "high": 0.9999999936819539
+  },
+  "ambiguous_objects": 1,
+  "ambiguous_bytes": 128,
+  "unmatched_objects": 12422092,
+  "unmatched_bytes": 1266214120,
+  "candidate_site_coverage": 0.3,
+  "dynamic_object_coverage": 8.050172539348036e-8,
+  "allocated_byte_coverage": 6.3180460669209204e-9,
+  "checked_byte_coverage": 0,
+  "pipeline": {
+    "weighted_by": "bytes",
+    "stages": [
+      {
+        "name": "baseline",
+        "detail": "attributed heap allocation not kept on the stack by the compiler (share is of the whole profile)",
+        "weight": {
+          "sites": 20,
+          "objects": 1,
+          "bytes": 8
+        },
+        "share": 6.3180460669209204e-9
+      },
+      {
+        "name": "statically_understood",
+        "detail": "analyser reached a decision other than unknown",
+        "weight": {
+          "sites": 6,
+          "objects": 1,
+          "bytes": 8
+        },
+        "share": 6.3180460669209204e-9
+      },
+      {
+        "name": "lifetime_inferred",
+        "detail": "a reclamation strategy other than retain_gc was proposed",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "static_obligations_satisfied",
+        "detail": "every obligation discharged without assumptions",
+        "weight": {
+          "sites": 6,
+          "objects": 1,
+          "bytes": 8
+        },
+        "share": 6.3180460669209204e-9
+      },
+      {
+        "name": "conditional_obligations",
+        "detail": "discharged only under listed trusted assumptions (not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_static",
+        "detail": "satisfied statically and observed clean in a native run (evidence, not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_conditional",
+        "detail": "conditional and observed clean in a native run (does not discharge assumptions)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "transformation_eligible",
+        "detail": "backend may transform without accepting assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "transformation_eligible_with_assumptions",
+        "detail": "backend may transform only if the user accepts the assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "automatically_optimised",
+        "detail": "rewritten by the transformer",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "rejections": {
+      "unknown_call_effect": {
+        "sites": 2,
+        "objects": 0,
+        "bytes": 0
+      },
+      "unresolved_backing_storage": {
+        "sites": 12,
+        "objects": 0,
+        "bytes": 0
+      },
+      "unsupported_transformation": {
+        "sites": 6,
+        "objects": 1,
+        "bytes": 8
+      }
+    }
+  },
+  "unsupported_patterns": [
+    {
+      "reason": "store_escape",
+      "sites": 9,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    },
+    {
+      "reason": "unmodelled_callee",
+      "sites": 4,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    },
+    {
+      "reason": "interface_box",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc10@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:28:37",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:28:37",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc11@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:32:27",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:32:27",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc12@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:32:101",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:32:101",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]profile.Line{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc13@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:32:102",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:32:102",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc14@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:33:26",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:33:26",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc15@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:34:38",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:34:38",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc16@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:37:23",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:37:23",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc17@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:37:38",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:37:38",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]int64{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc18@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:43:6",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:43:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "moved to heap: buf"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc19@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:39:68",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:39:68",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 1,
+      "bytes": 8
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:20:23",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:20:23",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc20@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:41:32",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:41:32",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:21:35",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:21:35",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]*profile.ValueType{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc3@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:21:36",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:21:36",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "\u0026profile.ValueType{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc4@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:21:76",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:21:76",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "\u0026profile.ValueType{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc5@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:22:33",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:22:33",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc6@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:26:26",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:26:26",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc7@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:26:99",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:26:99",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc8@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:26:141",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:26:141",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc9@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:27:23",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:27:23",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.main#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:60:2",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/pprofparse/main.go:60:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    }
+  ]
+}

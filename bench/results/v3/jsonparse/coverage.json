@@ -1,0 +1,400 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "55665a76860ed6a189963287a67cc2fc443977446dae010a5ff586db84d23f44",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "."
+    ],
+    "packages": [
+      {
+        "path": "github.com/anicoll/alloy/bench/jsonparse"
+      }
+    ]
+  },
+  "static_sites": 19,
+  "heap_sites": 14,
+  "excluded_non_heap_sites": 5,
+  "sites_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 1,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 13
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "ambiguous_objects": 0,
+  "ambiguous_bytes": 0,
+  "unmatched_objects": 0,
+  "unmatched_bytes": 0,
+  "candidate_site_coverage": 0.07142857142857142,
+  "pipeline": {
+    "weighted_by": "sites",
+    "stages": [
+      {
+        "name": "baseline",
+        "detail": "heap allocation sites not kept on the stack by the compiler",
+        "weight": {
+          "sites": 14,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 1
+      },
+      {
+        "name": "statically_understood",
+        "detail": "analyser reached a decision other than unknown",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0.07142857142857142
+      },
+      {
+        "name": "lifetime_inferred",
+        "detail": "a reclamation strategy other than retain_gc was proposed",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0.07142857142857142
+      },
+      {
+        "name": "static_obligations_satisfied",
+        "detail": "every obligation discharged without assumptions",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0.07142857142857142
+      },
+      {
+        "name": "conditional_obligations",
+        "detail": "discharged only under listed trusted assumptions (not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_static",
+        "detail": "satisfied statically and observed clean in a native run (evidence, not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_conditional",
+        "detail": "conditional and observed clean in a native run (does not discharge assumptions)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "transformation_eligible",
+        "detail": "backend may transform without accepting assumptions",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0.07142857142857142
+      },
+      {
+        "name": "transformation_eligible_with_assumptions",
+        "detail": "backend may transform only if the user accepts the assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "automatically_optimised",
+        "detail": "rewritten by the transformer",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "rejections": {
+      "eligible_not_transformed": {
+        "sites": 1,
+        "objects": 0,
+        "bytes": 0
+      },
+      "unknown_call_effect": {
+        "sites": 1,
+        "objects": 0,
+        "bytes": 0
+      },
+      "unresolved_backing_storage": {
+        "sites": 12,
+        "objects": 0,
+        "bytes": 0
+      }
+    }
+  },
+  "unsupported_patterns": [
+    {
+      "reason": "unmodelled_callee",
+      "sites": 6,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "store_escape",
+      "sites": 3,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "interface_box",
+      "sites": 2,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "append_may_replace",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "closure_capture_escape",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:38:2",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:38:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:38:11",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:38:11",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc3@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:41:18",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:41:18",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc4@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:42:17",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:42:17",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc5@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:44:18",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:44:18",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc6@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:46:30",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:46:30",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc7@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:49:42",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:49:42",
+      "decision": "region_candidate",
+      "category": "region_candidate",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc8@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:50:39",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:50:39",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.buildInput#alloc9@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:53:4",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.buildInput",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:53:4",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.checksum#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:70:9",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.checksum",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:70:9",
+      "decision": "region_candidate",
+      "category": "region_candidate",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.main#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:120:2",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:120:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.main#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:125:2",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:125:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.main#alloc3@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:127:92",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:127:92",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.report#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:106:6",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.report",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:106:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.report#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:106:10",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.report",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:106:10",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.report#alloc3@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:116:50",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.report",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:116:50",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.runHandReuse#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:92:17",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.runHandReuse",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:92:17",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.runHandReuse#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:93:6",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.runHandReuse",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:93:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/jsonparse.runStock#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:82:7",
+      "function": "github.com/anicoll/alloy/bench/jsonparse.runStock",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:82:7",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    }
+  ]
+}

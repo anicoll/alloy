@@ -1,0 +1,5 @@
+golife reuse: 0 transformed, 1 rejected (stock garbage collector retained; no memory is freed)
+REJECTED    /home/anicoll/dev/alloy-wt/cov-stages/bench/mutablecache/main.go:42:12 in runStock (v): plan declines: unresolved_backing_storage/unmodelled_use (alias used by an unmodelled instruction (*ssa.MapUpdate))
+            analyser: unknown not_in_loop, no_blockers, terminal_release_point, store_to_map
+
+comparison with the legacy transformer: 1 agree, 0 gained, 0 lost

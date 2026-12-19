@@ -297,7 +297,7 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	}
 	rep.SiteAttributions = attributions
 	if opts.Pipeline || opts.NativePlanPath != "" {
-		pl, err := buildPipeline(prog, version, attributions, rep.Profile != nil, opts.NativePlanPath)
+		pl, err := buildPipeline(prog, version, attributions, rep.Profile, opts.NativePlanPath)
 		if err != nil {
 			return nil, err
 		}

@@ -1,0 +1,6 @@
+flag provided but not defined: -ops
+Usage of bench/results/v3/mutablecache/stock:
+  -mode string
+    	stock, hand-reuse, or both (default "both")
+  -n int
+    	puts per mode (default 200000)

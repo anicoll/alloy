@@ -1,0 +1,3 @@
+golife reuse: 0 transformed, 0 rejected (stock garbage collector retained; no memory is freed)
+
+comparison with the legacy transformer: 0 agree, 0 gained, 0 lost

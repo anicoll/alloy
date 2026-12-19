@@ -1,0 +1,5 @@
+native shadow gap: main.go:53: identity propagation through call result assigned to r not tracked (argument seed)
+golife run -shadow=native: build failed: exit status 1
+# command-line-arguments
+./instrumented_0.go:98:1: missing return
+

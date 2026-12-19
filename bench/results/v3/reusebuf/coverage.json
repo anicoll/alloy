@@ -1,0 +1,321 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "5f55a2aae4e13105525bff4c75c78b5f8de78f3feed4796632a6120f37658205",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "."
+    ],
+    "packages": [
+      {
+        "path": "github.com/anicoll/alloy/bench/reusebuf"
+      }
+    ]
+  },
+  "profile": {
+    "path": "/tmp/claude-1000/s/251463798255/scratchpad/reusebuf.prof",
+    "samples": 75,
+    "alloc_objects": 128080,
+    "alloc_bytes": 560652632
+  },
+  "escape_info": {
+    "source": "auto (go build -gcflags=-m)",
+    "total": 24,
+    "escapes_to_heap": 5,
+    "leaking_param": 0,
+    "does_not_escape": 6,
+    "inline": 13,
+    "matched_diagnostics": 4,
+    "ambiguous_diagnostics": 0,
+    "unmatched_diagnostics": 20,
+    "matched_sites": 4
+  },
+  "static_sites": 6,
+  "heap_sites": 6,
+  "excluded_non_heap_sites": 0,
+  "sites_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 1,
+    "stack": 0,
+    "transformed": 1,
+    "unknown": 4
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 128000,
+    "unknown": 28
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 560485712,
+    "unknown": 157056
+  },
+  "unmatched_by_kind": {
+    "other": {
+      "objects": 49,
+      "bytes": 9544
+    },
+    "runtime": {
+      "objects": 3,
+      "bytes": 320
+    }
+  },
+  "runtime": {
+    "path": "bench/results/v3/reusebuf/metrics.json",
+    "alloc_bytes": 560756104,
+    "alloc_objects": 128219,
+    "profile_byte_ratio": 0.9998154777107874,
+    "profile_object_ratio": 0.9989159172977484,
+    "allocated_byte_coverage": 0.9995178081913487,
+    "transformed_byte_coverage": 0.9995178081913487
+  },
+  "transformed_byte_coverage": 0.9997022755437631,
+  "allocated_byte_bounds": {
+    "low": 0.9997022755437631,
+    "high": 0.9997198693254329
+  },
+  "checked_byte_bounds": {
+    "low": 0,
+    "high": 0.000017593781669788005
+  },
+  "transformed_byte_bounds": {
+    "low": 0.9997022755437631,
+    "high": 0.9997198693254329
+  },
+  "ambiguous_objects": 0,
+  "ambiguous_bytes": 0,
+  "unmatched_objects": 52,
+  "unmatched_bytes": 9864,
+  "candidate_site_coverage": 0.16666666666666666,
+  "dynamic_object_coverage": 0.9993753903810119,
+  "allocated_byte_coverage": 0.9997022755437631,
+  "checked_byte_coverage": 0,
+  "pipeline": {
+    "weighted_by": "bytes",
+    "stages": [
+      {
+        "name": "baseline",
+        "detail": "attributed heap allocation not kept on the stack by the compiler (share is of the whole profile)",
+        "weight": {
+          "sites": 6,
+          "objects": 128028,
+          "bytes": 560642768
+        },
+        "share": 0.9999824062183302
+      },
+      {
+        "name": "statically_understood",
+        "detail": "analyser reached a decision other than unknown",
+        "weight": {
+          "sites": 2,
+          "objects": 128000,
+          "bytes": 560485712
+        },
+        "share": 0.9997022755437631
+      },
+      {
+        "name": "lifetime_inferred",
+        "detail": "a reclamation strategy other than retain_gc was proposed",
+        "weight": {
+          "sites": 1,
+          "objects": 128000,
+          "bytes": 560485712
+        },
+        "share": 0.9997022755437631
+      },
+      {
+        "name": "static_obligations_satisfied",
+        "detail": "every obligation discharged without assumptions",
+        "weight": {
+          "sites": 1,
+          "objects": 128000,
+          "bytes": 560485712
+        },
+        "share": 0.9997022755437631
+      },
+      {
+        "name": "conditional_obligations",
+        "detail": "discharged only under listed trusted assumptions (not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_static",
+        "detail": "satisfied statically and observed clean in a native run (evidence, not proof)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "native_observed_conditional",
+        "detail": "conditional and observed clean in a native run (does not discharge assumptions)",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "transformation_eligible",
+        "detail": "backend may transform without accepting assumptions",
+        "weight": {
+          "sites": 1,
+          "objects": 128000,
+          "bytes": 560485712
+        },
+        "share": 0.9997022755437631
+      },
+      {
+        "name": "transformation_eligible_with_assumptions",
+        "detail": "backend may transform only if the user accepts the assumptions",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "name": "automatically_optimised",
+        "detail": "rewritten by the transformer",
+        "weight": {
+          "sites": 1,
+          "objects": 128000,
+          "bytes": 560485712
+        },
+        "share": 0.9997022755437631
+      }
+    ],
+    "rejections": {
+      "loop_carried_alias": {
+        "sites": 1,
+        "objects": 0,
+        "bytes": 0
+      },
+      "unresolved_backing_storage": {
+        "sites": 4,
+        "objects": 28,
+        "bytes": 157056
+      }
+    }
+  },
+  "unsupported_patterns": [
+    {
+      "reason": "store_escape",
+      "sites": 1,
+      "objects": 28,
+      "bytes": 157056,
+      "byte_share": 0.0002801306745671355
+    },
+    {
+      "reason": "unmodelled_callee",
+      "sites": 2,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    },
+    {
+      "reason": "closure_capture_escape",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "github.com/anicoll/alloy/bench/reusebuf.buildMessages#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:54:14",
+      "function": "github.com/anicoll/alloy/bench/reusebuf.buildMessages",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:54:14",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([][]byte, n) escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/reusebuf.buildMessages#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:56:12",
+      "function": "github.com/anicoll/alloy/bench/reusebuf.buildMessages",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:56:12",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 28,
+      "bytes": 157056,
+      "escape_diagnostics": [
+        "make([]byte, 64 + int((~r0) % uint64(8128))) escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/reusebuf.main#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:68:2",
+      "function": "github.com/anicoll/alloy/bench/reusebuf.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:68:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/reusebuf.main#alloc2@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:76:2",
+      "function": "github.com/anicoll/alloy/bench/reusebuf.main",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:76:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/reusebuf.process#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:30:17",
+      "function": "github.com/anicoll/alloy/bench/reusebuf.process",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:30:17",
+      "decision": "iteration_candidate",
+      "category": "transformed",
+      "heap": true,
+      "objects": 128000,
+      "bytes": 560485712,
+      "escape_diagnostics": [
+        "make([]byte, len(message)) does not escape"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/reusebuf.processHand#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:42:18",
+      "function": "github.com/anicoll/alloy/bench/reusebuf.processHand",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:42:18",
+      "decision": "region_candidate",
+      "category": "region_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([]byte, len(message)) escapes to heap"
+      ]
+    }
+  ]
+}
