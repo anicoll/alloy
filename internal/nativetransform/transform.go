@@ -166,7 +166,10 @@ type transformer struct {
 	// accesses but never released at scope exit.
 	alias  map[string]bool
 	spawnN int
-	stats  Stats
+	// pendingGoTemps holds argument copies for a lowered named go call; the
+	// spawn's pre statements emit them before the go statement.
+	pendingGoTemps []ast.Stmt
+	stats          Stats
 	// allocFuncs names functions in this file that return storage they
 	// allocate, so their callers own (and Allocate) the result.
 	allocFuncs map[string]bool
@@ -304,8 +307,11 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
 		for _, field := range fn.Type.Params.List {
+			// Channels are synchronization objects, tracked by happens-before
+			// (see isChanMake), not heap payloads with an identity.
+			_, isChan := field.Type.(*ast.ChanType)
 			for _, name := range field.Names {
-				if name.Name != "_" {
+				if name.Name != "_" && !isChan {
 					t.tracked[name.Name] = true
 					t.alias[name.Name] = true
 				}
@@ -1347,16 +1353,24 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		return &ast.ExprStmt{X: t.trackerCall(m, args)}
 	}
 	var spawn string
+	var goArgs []ast.Expr
+	if g, ok := stmt.(*ast.GoStmt); ok {
+		goArgs = g.Call.Args
+	}
 	if _, ok := stmt.(*ast.SelectStmt); ok {
 		t.noteUnsupported(stmt, "select: channel synchronization not tracked")
 	}
 	if g, ok := stmt.(*ast.GoStmt); ok {
 		if _, isLit := g.Call.Fun.(*ast.FuncLit); !isLit {
-			t.noteUnsupported(stmt, "go statement on a named function: spawn not tracked")
+			if reason := t.lowerNamedGo(g); reason != "" {
+				t.noteUnsupported(stmt, "go statement on a named function: spawn not tracked ("+reason+")")
+			}
 		}
 		if _, isLit := g.Call.Fun.(*ast.FuncLit); isLit {
 			t.spawnN++
 			spawn = fmt.Sprintf("__alloy_g%d", t.spawnN)
+			pre = append(pre, t.pendingGoTemps...)
+			t.pendingGoTemps = nil
 			pre = append(pre, &ast.AssignStmt{
 				Lhs: []ast.Expr{t.ident(spawn)}, Tok: token.DEFINE,
 				Rhs: []ast.Expr{t.trackerCall("GoSpawn", nil)},
@@ -1371,8 +1385,9 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		}
 		if lit.Type.Params != nil {
 			for _, f := range lit.Type.Params.List {
+				_, isChan := f.Type.(*ast.ChanType)
 				for _, nm := range f.Names {
-					if nm.Name != "_" && !t.tracked[nm.Name] {
+					if nm.Name != "_" && !isChan && !t.tracked[nm.Name] {
 						t.tracked[nm.Name] = true
 						t.alias[nm.Name] = true
 					}
@@ -1398,7 +1413,7 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 	case *ast.SendStmt:
 		transferred(s.Value)
 	case *ast.GoStmt:
-		for _, a := range s.Call.Args {
+		for _, a := range goArgs {
 			transferred(a)
 		}
 	}
@@ -1438,6 +1453,74 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		}
 	}
 	return pre, post
+}
+
+// lowerNamedGo rewrites `go f(a, b)` into a call of a function literal so
+// the spawn is tracked like any other goroutine:
+//
+//	__alloy_aN := a            // arguments evaluated in the parent, as Go does
+//	go func() { f(__alloy_aN, ...) }()
+//
+// It supports only a call of a top-level function declared in this file
+// (not shadowed by a tracked variable) whose arguments are literals,
+// tracked variables or channel variables. Anything else (method calls, function values,
+// computed arguments) is declined: it returns the reason and leaves the
+// statement untouched so the caller records a coverage gap.
+func (t *transformer) lowerNamedGo(g *ast.GoStmt) string {
+	fn, ok := g.Call.Fun.(*ast.Ident)
+	if !ok {
+		return "not a plain function name"
+	}
+	if t.tracked[fn.Name] || t.globalTracked[fn.Name] || !t.topLevelFunc(fn.Name) {
+		return "not a top-level function of this file"
+	}
+	if g.Call.Ellipsis.IsValid() {
+		return "variadic spread argument"
+	}
+	var temps []ast.Stmt
+	args := make([]ast.Expr, len(g.Call.Args))
+	for i, a := range g.Call.Args {
+		switch e := a.(type) {
+		case *ast.BasicLit:
+			args[i] = e
+		case *ast.Ident:
+			switch {
+			case e.Name == "nil" || e.Name == "true" || e.Name == "false":
+				args[i] = e
+			case t.tracked[e.Name] || t.globalTracked[e.Name] || t.chanVars[e.Name]:
+				tmp := fmt.Sprintf("__alloy_a%d_%d", t.spawnN+1, i)
+				temps = append(temps, &ast.AssignStmt{
+					Lhs: []ast.Expr{t.ident(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{e},
+				})
+				args[i] = t.ident(tmp)
+			default:
+				return "argument " + e.Name + " is not a tracked variable or channel"
+			}
+		default:
+			return "computed argument"
+		}
+	}
+	// The temporaries must be evaluated in the parent before the spawn.
+	t.pendingGoTemps = append(t.pendingGoTemps, temps...)
+	lit := &ast.FuncLit{
+		Type: &ast.FuncType{Params: &ast.FieldList{}},
+		Body: &ast.BlockStmt{List: []ast.Stmt{
+			&ast.ExprStmt{X: &ast.CallExpr{Fun: fn, Args: args}},
+		}},
+	}
+	g.Call = &ast.CallExpr{Fun: lit}
+	return ""
+}
+
+// topLevelFunc reports whether name is a function (not method) declared in
+// the file being transformed.
+func (t *transformer) topLevelFunc(name string) bool {
+	for _, d := range t.file.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // syncMethod recognises x.Done/Wait/Lock/Unlock/RLock/RUnlock() on an

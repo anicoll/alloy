@@ -37,14 +37,12 @@ func TestNativeAdversarialDetection(t *testing.T) {
 		"interior_pointer":                  "use_after_free",
 	}
 	for name, code := range cases {
-		for _, procs := range []int{1, 2, 4} {
-			for rep := 0; rep < 3; rep++ {
+		for _, procs := range stableProcs {
+			for rep := 0; rep < stressReps(2); rep++ {
 				t.Run(fmt.Sprintf("%s/P%d/%d", name, procs, rep), func(t *testing.T) {
-					cmd := exec.Command(bin, "run", "-shadow=native", "-dir", filepath.Join("..", "..", "testdata", "adversarial", name), ".")
-					cmd.Env = append(os.Environ(), fmt.Sprintf("GOMAXPROCS=%d", procs))
-					out, _ := cmd.CombinedOutput()
-					if !strings.Contains(string(out), "LIFETIME VIOLATION: "+code) {
-						t.Fatalf("expected %s violation, got:\n%s", code, out)
+					r := runNativeFixture(t, bin, fixtureDir("adversarial", name), procs)
+					if !r.has(code) {
+						t.Fatalf("intended violation not detected\n%s", r.diagnose(code+" violation"))
 					}
 				})
 			}
