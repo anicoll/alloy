@@ -108,6 +108,22 @@ func (c *Survivor) PutSurvivor(i int, input []byte) int {
 	return consume(old)
 }
 
+// ---- surviving reader across a call: the store happens in a callee.
+
+type Indirect struct{ slots [4][]byte }
+
+func (c *Indirect) PutIndirect(i int, input []byte) {
+	d := make([]byte, len(input))
+	copy(d, input)
+	c.slots[i] = d
+}
+
+func (c *Indirect) ReplaceIndirect(i int, input []byte) int {
+	old := c.slots[i]
+	c.PutIndirect(i, input)
+	return consume(old)
+}
+
 // ---- surviving interior alias: a subslice outlives the replacement.
 
 type Interior struct{ slots [4][]byte }
@@ -288,6 +304,9 @@ func main() {
 	r.PutReturned(0, []byte("r"))
 	var s Survivor
 	s.PutSurvivor(0, []byte("s"))
+	var ind Indirect
+	ind.PutIndirect(0, []byte("i"))
+	ind.ReplaceIndirect(0, []byte("j"))
 	var in Interior
 	in.PutInterior(0, []byte("ab"))
 	var l Locked

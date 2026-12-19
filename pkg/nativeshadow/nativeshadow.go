@@ -119,7 +119,9 @@ type Tracker struct {
 	seq      int
 	// genPrev maps a storage generation created by a growing append to the
 	// generation it replaced (0: it grew from nil or untracked storage).
-	genPrev    map[int]int
+	genPrev map[int]int
+	// slots is the dynamic state of every observed container slot.
+	slots      map[slotKey]*slotState
 	events     []Event
 	violations []Violation
 	seenKeys   map[string]bool

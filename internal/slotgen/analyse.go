@@ -52,6 +52,7 @@ type readerInfo struct {
 	Reader
 	fn  *ssa.Function
 	val ssa.Value
+	ins ssa.Instruction
 	// later are the touching uses, for the surviving-reader test.
 	touches []ssa.Instruction
 }
@@ -64,6 +65,7 @@ type analysis struct {
 	concurrent        map[*ssa.Function]bool
 	concurrentUnknown bool
 	locked            map[*ssa.Function]bool
+	callees           map[*ssa.Function][]*ssa.Function
 }
 
 // spawned finds the functions that can run on another goroutine.
@@ -72,6 +74,7 @@ func (a *analysis) spawned() {
 	a.locked = map[*ssa.Function]bool{}
 	callees := map[*ssa.Function][]*ssa.Function{}
 	var seeds []*ssa.Function
+	a.callees = callees
 	for _, fn := range a.g.Functions {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
@@ -385,6 +388,34 @@ func (a *analysis) copies() {
 	}
 }
 
+// reaches reports whether calling from may execute target, directly or
+// through static calls and closures.
+func (a *analysis) reaches(from, target *ssa.Function) bool {
+	seen := map[*ssa.Function]bool{}
+	var walk func(f *ssa.Function) bool
+	walk = func(f *ssa.Function) bool {
+		if f == target {
+			return true
+		}
+		if seen[f] {
+			return false
+		}
+		seen[f] = true
+		for _, c := range a.callees[f] {
+			if walk(c) {
+				return true
+			}
+		}
+		for _, anon := range f.AnonFuncs {
+			if walk(anon) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(from)
+}
+
 func builtinName(c *ssa.CallCommon) string {
 	if b, ok := c.Value.(*ssa.Builtin); ok {
 		return b.Name()
@@ -536,7 +567,7 @@ func (a *analysis) uses(root ssa.Value, skip map[ssa.Instruction]bool) []use {
 }
 
 func (a *analysis) reader(fn *ssa.Function, ins ssa.Instruction, r *rootInfo, val ssa.Value) {
-	rd := &readerInfo{fn: fn, val: val}
+	rd := &readerInfo{fn: fn, val: val, ins: ins}
 	rd.Function = fn.String()
 	rd.Position = a.g.Position(ins)
 	rd.Locked = a.locked[fn]
@@ -723,15 +754,9 @@ func (a *analysis) report(version string) *Report {
 				block(code, fmt.Sprintf("%s at %s: %s", rd.Function, rd.Position, rd.Detail))
 			}
 			for _, rd := range r.readers {
-				if rd.fn != s.fn {
-					continue
-				}
-				for _, t := range rd.touches {
-					if afterIns(s.ins, rd.val, t) {
-						facts[SurvivingReader] = true
-						block(SurvivingReader, fmt.Sprintf("the value read at %s is used after this store", rd.Position))
-						break
-					}
+				if surviving := a.survives(rd, s); surviving != "" {
+					facts[SurvivingReader] = true
+					block(SurvivingReader, fmt.Sprintf("the value read at %s is used after %s", rd.Position, surviving))
 				}
 			}
 			if r.capSeen || facts[CapObservable] {
@@ -790,6 +815,40 @@ func summarise(rep *Report) {
 			}
 		}
 	}
+}
+
+// survives reports how a value read from the container can still be used
+// after store s replaced it: directly, in the same function, or after a call
+// that may execute the store. It returns a description, or "" if it cannot.
+func (a *analysis) survives(rd *readerInfo, s *storeInfo) string {
+	if rd.fn == s.fn {
+		for _, t := range rd.touches {
+			if afterIns(s.ins, rd.val, t) {
+				return "this store"
+			}
+		}
+	}
+	for _, b := range rd.fn.Blocks {
+		for _, ins := range b.Instrs {
+			cc, ok := ins.(ssa.CallInstruction)
+			if !ok {
+				continue
+			}
+			callee := cc.Common().StaticCallee()
+			if callee == nil || !a.reaches(callee, s.fn) {
+				continue
+			}
+			if !afterIns(rd.ins, rd.val, ins) {
+				continue // the call does not follow the read
+			}
+			for _, t := range rd.touches {
+				if t != ins && afterIns(ins, rd.val, t) {
+					return "the call to " + callee.Name() + ", which may execute this store"
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func reachableFrom(start, cut *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
