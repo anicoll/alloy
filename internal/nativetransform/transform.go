@@ -66,6 +66,9 @@ type PlannedRelease struct {
 	ReleaseFunc string
 	Site        string // analyser site id, for diagnostics
 	Rule        string // candidate rule: strategy and the conditions the analyser proved
+	// AtBlockEnd places the release at the closing brace of the block that
+	// ends on ReleaseLine, rather than after the statement spanning it.
+	AtBlockEnd bool
 }
 
 // DefaultOptions returns default transformation options.
@@ -598,6 +601,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		newStmts = append(newStmts, planAfter...)
 	}
 
+	newStmts = t.planBlockEndReleases(newStmts, block)
 	decls := t.declStack[len(t.declStack)-1]
 	t.declStack = t.declStack[:len(t.declStack)-1]
 	if block != t.funcBody {
@@ -605,6 +609,46 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	}
 	block.List = newStmts
 	return block
+}
+
+// planBlockEndReleases emits planned releases whose proposed point is the
+// closing brace of this block: the plan for an iteration-scoped allocation
+// whose loop body ends in a compound statement (if, switch, nested loop),
+// which has no simple final statement to release after. They are placed at
+// the end of the block, before a trailing return or branch.
+func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStmt) []ast.Stmt {
+	if block.Rbrace == token.NoPos {
+		return stmts
+	}
+	end := t.fset.Position(block.Rbrace).Line
+	names := make([]string, 0, len(t.planVars))
+	for v := range t.planVars {
+		names = append(names, v)
+	}
+	sort.Strings(names)
+	var rel []ast.Stmt
+	for _, v := range names {
+		for _, p := range t.planVars[v] {
+			if t.planDone[p] || p.ReleaseLine != end || !p.AtBlockEnd {
+				continue
+			}
+			t.planDone[p] = true
+			t.planReport.Mapped++
+			rel = append(rel, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
+				t.ident(v), t.stringLiteral(t.positionString(block.Rbrace)),
+			})})
+		}
+	}
+	if len(rel) == 0 {
+		return stmts
+	}
+	if n := len(stmts); n > 0 {
+		switch stmts[n-1].(type) {
+		case *ast.ReturnStmt, *ast.BranchStmt:
+			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
+		}
+	}
+	return append(stmts, rel...)
 }
 
 // noteDecl records a tracked variable declared in the innermost block.
@@ -1623,7 +1667,7 @@ func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
 	sort.Strings(names)
 	for _, v := range names {
 		for _, p := range t.planVars[v] {
-			if t.planDone[p] || p.ReleaseLine < start || p.ReleaseLine > end {
+			if t.planDone[p] || p.AtBlockEnd || p.ReleaseLine < start || p.ReleaseLine > end {
 				continue
 			}
 			t.planDone[p] = true

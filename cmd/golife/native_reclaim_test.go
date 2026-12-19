@@ -49,6 +49,11 @@ func TestNativeVerifiesReclamationPlans(t *testing.T) {
 		t.Fatalf("valid plan must be observed clean: %+v", r)
 	}
 
+	r = runReclaimPlan(t, bin, "native_reclaim_ifend", "")
+	if r.Violations != 0 || len(r.PlanSites) != 1 || r.PlanSites[0].Native != "observed_clean" {
+		t.Fatalf("a loop body ending in an if statement must still get a verdict: %+v", r)
+	}
+
 	r = runReclaimPlan(t, bin, "native_reclaim_carried", "")
 	if len(r.PlanSites) != 0 {
 		t.Fatalf("the analyser must not plan reuse for the loop-carried alias: %+v", r.PlanSites)
