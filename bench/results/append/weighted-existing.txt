@@ -1,0 +1,80 @@
+reusebuf/application: weighted by alloc_space: 1401507480 bytes total; 0.0% allocated by append growth (0 bytes)
+reusebuf/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+reusebuf/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+reusebuf/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+reusebuf/application: 
+reusebuf/all: weighted by alloc_space: 1401507480 bytes total; 0.0% allocated by append growth (0 bytes)
+reusebuf/all:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+reusebuf/all:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+reusebuf/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+reusebuf/all: 
+httpreq/application: weighted by alloc_space: 1106243680 bytes total; 0.0% allocated by append growth (0 bytes)
+httpreq/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+httpreq/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+httpreq/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+httpreq/application: 
+httpreq/all: weighted by alloc_space: 1106243680 bytes total; 0.0% allocated by append growth (109744 bytes)
+httpreq/all:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+httpreq/all:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+httpreq/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+httpreq/all: 
+compress/application: weighted by alloc_space: 262344384 bytes total; 0.0% allocated by append growth (69632 bytes)
+compress/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+compress/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+compress/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+compress/application: 
+compress/all: weighted by alloc_space: 262344384 bytes total; 0.1% allocated by append growth (134912 bytes)
+compress/all:   attributed to an analysed append site: 0.1% of all bytes; unattributed growth: 0.0%
+compress/all:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.1%; capacity observable 0.0%
+compress/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+compress/all: 
+pprofparse/application: weighted by alloc_space: 949469168 bytes total; 0.0% allocated by append growth (0 bytes)
+pprofparse/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+pprofparse/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+pprofparse/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+pprofparse/application: 
+pprofparse/all: weighted by alloc_space: 949469168 bytes total; 40.6% allocated by append growth (385876864 bytes)
+pprofparse/all:   attributed to an analysed append site: 40.6% of all bytes; unattributed growth: 0.0%
+pprofparse/all:   at those sites: previous generation dead 40.6%, retained or escaped 0.0%; result escapes 40.6%; capacity observable 18.9%
+pprofparse/all:   eligible (overlapping): growth reuse 0.1%, capacity preallocation 0.0%, generation retirement 15.5%
+pprofparse/all: 
+jsondecode/application: weighted by alloc_space: 13546840 bytes total; 87.2% allocated by append growth (11808000 bytes)
+jsondecode/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 87.2%
+jsondecode/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+jsondecode/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+jsondecode/application:   unattributed: 11808000 bytes at /home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:2760 (reflect.Value.grow)
+jsondecode/all: weighted by alloc_space: 13546840 bytes total; 87.2% allocated by append growth (11808104 bytes)
+jsondecode/all:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 87.2%
+jsondecode/all:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+jsondecode/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+jsondecode/all:   unattributed: 11808000 bytes at /home/anicoll/.local/share/mise/installs/go/1.27.5/src/reflect/value.go:2760 (reflect.Value.grow)
+slogbench/application: weighted by alloc_space: 1835592 bytes total; 0.0% allocated by append growth (0 bytes)
+slogbench/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+slogbench/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+slogbench/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+slogbench/application: 
+slogbench/all: weighted by alloc_space: 1835592 bytes total; 0.1% allocated by append growth (2312 bytes)
+slogbench/all:   attributed to an analysed append site: 0.1% of all bytes; unattributed growth: 0.0%
+slogbench/all:   at those sites: previous generation dead 0.1%, retained or escaped 0.0%; result escapes 0.1%; capacity observable 0.0%
+slogbench/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.1%
+slogbench/all: 
+tmplrender/application: weighted by alloc_space: 121294376 bytes total; 0.0% allocated by append growth (0 bytes)
+tmplrender/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+tmplrender/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+tmplrender/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+tmplrender/application: 
+tmplrender/all: weighted by alloc_space: 121294376 bytes total; 0.0% allocated by append growth (2424 bytes)
+tmplrender/all:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+tmplrender/all:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+tmplrender/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+tmplrender/all: 
+cliparse/application: weighted by alloc_space: 93274608 bytes total; 0.0% allocated by append growth (0 bytes)
+cliparse/application:   attributed to an analysed append site: 0.0% of all bytes; unattributed growth: 0.0%
+cliparse/application:   at those sites: previous generation dead 0.0%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+cliparse/application:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+cliparse/application: 
+cliparse/all: weighted by alloc_space: 93274608 bytes total; 13.2% allocated by append growth (12288912 bytes)
+cliparse/all:   attributed to an analysed append site: 13.2% of all bytes; unattributed growth: 0.0%
+cliparse/all:   at those sites: previous generation dead 13.2%, retained or escaped 0.0%; result escapes 13.2%; capacity observable 0.0%
+cliparse/all:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 0.0%
+cliparse/all: 

@@ -145,10 +145,19 @@ func loopRetained(n int) int {
 	return t + sum(cur)
 }
 
+// stringified: string(b) copies, so converting does not keep the storage.
+func stringified(items [][]byte) int {
+	var r []byte
+	for _, item := range items {
+		r = append(r, item...)
+	}
+	return len(string(r))
+}
+
 func main() {
 	fmt.Println(inPlaceKnown(), firstFromNil(), growBeyondCap(), unknownLen(3),
 		loopAccumulate([][]byte{{1}, {2}}), len(resultReturned(nil)),
 		retainedAlias(make([]byte, 12)), escapedPrevious(), capObserved(),
 		selfAppend(3), shiftAppend(4), clipped(2), argEvaluatedFirst(2),
-		borrowed(nil), captured(), loopRetained(3))
+		borrowed(nil), captured(), loopRetained(3), stringified(nil))
 }

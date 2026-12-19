@@ -3,6 +3,7 @@ package appendgen
 import (
 	"fmt"
 	"go/token"
+	gotypes "go/types"
 	"sort"
 
 	"golang.org/x/tools/go/ssa"
@@ -97,6 +98,12 @@ func (f *funcAnalysis) classify(val ssa.Value, ref ssa.Instruction) use {
 			return use{kind: useEscape, ins: ref, why: "interior_pointer"}
 		}
 		return use{kind: useTouch, ins: ref, why: "element access"}
+	case *ssa.Convert:
+		// string(b) copies the bytes; any other conversion may alias them.
+		if basic, ok := r.Type().Underlying().(*gotypes.Basic); ok && basic.Kind() == gotypes.String {
+			return use{kind: useTouch, ins: ref, why: "string conversion copies"}
+		}
+		return use{kind: useEscape, ins: ref, why: "conversion may alias the storage"}
 	case *ssa.Return:
 		return use{kind: useEscape, ins: ref, why: "returned"}
 	case *ssa.Store:

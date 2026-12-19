@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/anicoll/alloy/internal/appendgen"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,6 +49,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	maxRetain := fs.Int("max-retain", reuse.DefaultMaxRetain, "largest buffer length served from reused storage")
 	engine := fs.String("engine", "plan", "lifetime eligibility source: plan (analyser reclamation plans), legacy (built-in escape rules), or compare (transform with plan, report differences against legacy)")
 	regions := fs.Bool("regions", false, "let eligible pointer-free iteration cohorts share one per-iteration slab (golife regions)")
+	growth := fs.Bool("growth", false, "also reuse growth buffers: a `var buf []byte` in a loop body only grown by append becomes one buffer retained across iterations (golife appends decides lifetime in plan mode)")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -81,6 +83,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if *regions {
 		base.Regions = region.Analyse(prog, toolVersion)
 	}
+	base.Growth = *growth
 	var res, legacy *reuse.Result
 	if *engine != "plan" {
 		legacy, err = reuse.Transform(prog.Packages, base)
@@ -93,6 +96,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if *engine != "legacy" {
 		planOpts := base
 		planOpts.Plans = reclaim.Build(prog, toolVersion)
+		if *growth {
+			planOpts.Appends = appendgen.Analyse(prog, toolVersion)
+		}
 		res, err = reuse.Transform(prog.Packages, planOpts)
 		if err != nil {
 			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
@@ -169,6 +175,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		if s.Transformed {
 			state = "TRANSFORMED"
 			note = "buffer reused across iterations"
+			if s.Kind == "growth" {
+				note = "growth buffer retained across iterations (reset each iteration, dropped above the retention bound)"
+			}
 			if s.Region != "" {
 				note = "carved from the per-iteration slab of region " + s.Region
 			}

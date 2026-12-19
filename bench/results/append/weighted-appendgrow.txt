@@ -1,0 +1,25 @@
+appendgrow/concat: weighted by alloc_space: 3795144 bytes total; 99.5% allocated by append growth (3776208 bytes)
+appendgrow/concat:   attributed to an analysed append site: 99.5% of all bytes; unattributed growth: 0.0%
+appendgrow/concat:   at those sites: previous generation dead 99.5%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+appendgrow/concat:   eligible (overlapping): growth reuse 99.5%, capacity preallocation 0.0%, generation retirement 99.5%
+appendgrow/concat: 
+appendgrow/encoder: weighted by alloc_space: 17297048 bytes total; 99.9% allocated by append growth (17272792 bytes)
+appendgrow/encoder:   attributed to an analysed append site: 99.9% of all bytes; unattributed growth: 0.0%
+appendgrow/encoder:   at those sites: previous generation dead 99.9%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+appendgrow/encoder:   eligible (overlapping): growth reuse 99.9%, capacity preallocation 0.0%, generation retirement 99.9%
+appendgrow/encoder: 
+appendgrow/logline: weighted by alloc_space: 499144 bytes total; 96.2% allocated by append growth (480000 bytes)
+appendgrow/logline:   attributed to an analysed append site: 96.2% of all bytes; unattributed growth: 0.0%
+appendgrow/logline:   at those sites: previous generation dead 96.2%, retained or escaped 0.0%; result escapes 0.0%; capacity observable 0.0%
+appendgrow/logline:   eligible (overlapping): growth reuse 96.2%, capacity preallocation 0.0%, generation retirement 96.2%
+appendgrow/logline: 
+appendgrow/loghelper: weighted by alloc_space: 243144 bytes total; 38.4% allocated by append growth (93440 bytes)
+appendgrow/loghelper:   attributed to an analysed append site: 38.4% of all bytes; unattributed growth: 0.0%
+appendgrow/loghelper:   at those sites: previous generation dead 38.4%, retained or escaped 0.0%; result escapes 38.4%; capacity observable 0.0%
+appendgrow/loghelper:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 13.2%
+appendgrow/loghelper: 
+appendgrow/retained: weighted by alloc_space: 3795144 bytes total; 99.5% allocated by append growth (3776208 bytes)
+appendgrow/retained:   attributed to an analysed append site: 99.5% of all bytes; unattributed growth: 0.0%
+appendgrow/retained:   at those sites: previous generation dead 99.5%, retained or escaped 0.0%; result escapes 99.5%; capacity observable 0.0%
+appendgrow/retained:   eligible (overlapping): growth reuse 0.0%, capacity preallocation 0.0%, generation retirement 99.5%
+appendgrow/retained: 
