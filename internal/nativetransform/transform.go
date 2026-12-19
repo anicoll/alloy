@@ -220,6 +220,9 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 
 // addViolationReporting adds code at the end of the block to report violations.
 func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
+	// Add the fmt import since we'll be using fmt.Printf.
+	t.addImport("fmt")
+
 	// Create code: for _, v := range __alloy_shadow.Violations() { fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message) }
 	
 	// Create the range statement: for _, v := range __alloy_shadow.Violations()
@@ -831,8 +834,13 @@ func (t *transformer) importList() []string {
 	return nil
 }
 
-// addImport adds an import to the file.
+// addImport adds an import to the file, but only if it's not already imported.
 func (t *transformer) addImport(path string) {
+	// Check if the import is already present.
+	if t.hasImport(path) {
+		return
+	}
+
 	// The import is added to the file's import declaration.
 	importSpec := &ast.ImportSpec{
 		Path: &ast.BasicLit{
@@ -850,4 +858,20 @@ func (t *transformer) addImport(path string) {
 
 	// Insert the import at the beginning of the file (after package declaration).
 	t.file.Decls = append([]ast.Decl{importDecl}, t.file.Decls...)
+}
+
+// hasImport checks whether the file already imports the given package.
+func (t *transformer) hasImport(path string) bool {
+	for _, decl := range t.file.Decls {
+		if decl, ok := decl.(*ast.GenDecl); ok && decl.Tok == token.IMPORT {
+			for _, spec := range decl.Specs {
+				if spec, ok := spec.(*ast.ImportSpec); ok {
+					if spec.Path.Value == strconv.Quote(path) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
