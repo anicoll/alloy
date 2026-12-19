@@ -58,6 +58,7 @@ func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
 
 // LoadValue records a load through a value's storage.
 func (tr *Tracker) LoadValue(value any, pos string) {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
@@ -75,6 +76,7 @@ func (tr *Tracker) LoadValue(value any, pos string) {
 
 // StoreValue records a store through a value's storage.
 func (tr *Tracker) StoreValue(value any, pos string) {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
@@ -92,6 +94,7 @@ func (tr *Tracker) StoreValue(value any, pos string) {
 
 // ReleaseValue marks the allocation for a value's storage as logically released.
 func (tr *Tracker) ReleaseValue(value any, pos string) {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	id := tr.registry.Lookup(value)
