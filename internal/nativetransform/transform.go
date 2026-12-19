@@ -1096,6 +1096,23 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		return false
 	})
 
+	// Ownership transfer: handing a tracked value to another goroutine or
+	// over a channel is an access of its storage at that point, so a
+	// transfer of a released value is caught as access-after-release.
+	transferred := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+			pre = append(pre, call("LoadValue", t.ident(id.Name), pos))
+		}
+	}
+	switch s := stmt.(type) {
+	case *ast.SendStmt:
+		transferred(s.Value)
+	case *ast.GoStmt:
+		for _, a := range s.Call.Args {
+			transferred(a)
+		}
+	}
+
 	// Synchronization effects of the statement itself.
 	switch s := stmt.(type) {
 	case *ast.SendStmt:

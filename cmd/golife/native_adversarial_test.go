@@ -33,6 +33,7 @@ func TestNativeAdversarialDetection(t *testing.T) {
 		"reuse_alloc":                       "use_after_free",
 		"release_before_goroutine_observed": "use_after_free",
 		"closure_alias_observed":            "use_after_free",
+		"transfer_after_release":            "use_after_free",
 	}
 	for name, code := range cases {
 		for _, procs := range []int{1, 2, 4} {
