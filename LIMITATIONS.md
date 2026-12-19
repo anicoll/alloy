@@ -76,7 +76,7 @@ modelled should be assumed unknown. Fixture names refer to `testdata/`
 | `append` on tracked storage | Declined (unknown) | `append_escape` — append may reuse or replace the backing store, so site identity is unstable across it. |
 | Storage into maps | Declined (unknown) | `map_store` — lifetime governed by map retention/eviction. |
 | Storage through untracked heap/fields (e.g. into a box, then loaded out) | Declined (unknown) | `return_field` — the intermediate address is not a modelled variable slot, so freshness is lost. Field *accesses* on tracked objects are modelled; fields as hiding places are not. |
-| Interface boxing / conversion, printing a reference | Declined (unknown) | `interface_send`; pointer observability is excluded from the v1 model (design §05 restricts it). |
+| Interface boxing / conversion, printing a reference | Declined (unknown) in the flow checker; modelled as an alias in the bounded model | `interface_send` — the flow checker treats a boxed reference as an escape (pointer observability is excluded from the v1 checker, design §05). The independent model (`internal/model`) binds the interface value to the same object as an alias, so a release while the interface is live is a surviving-alias violation. |
 | Deferred closure reading the storage | Declined (unknown) | `deferred_read` — deferred accesses run on return/panic paths after any in-body release point. |
 | Storage used as panic value | Declined (unknown) | `panic_value` — escapes on the exceptional path (also boxed). |
 | Loop allocation sites (general) | **Region candidate** or unknown | `linked_list_region` vs `loop_alloc` (see §3). A loop site denotes many dynamic objects; v1 never emits a unique-owner release for it. |
