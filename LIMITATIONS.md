@@ -184,3 +184,31 @@ Known limits, all reported rather than hidden:
   is pinned so addresses cannot be reused, which rules out stale identities.
   Interior pointers and struct fields are covered only where the base is a
   tracked variable.
+
+### 8.1 Validating the analyser's own release plan
+
+`golife run -shadow=native` (and `verify -differential`) default to
+`-plan=analyser`: for each candidate site the analyser proposes a release
+point, and the transformer places the logical release immediately after the
+statement containing that point, instead of at scope exit. A wrong earlier
+release in the plan then shows up as an access after logical release, with
+allocation, release and access locations in the diagnostic.
+
+- `-plan-mutate=before` seeds an incorrect plan by moving only the proposed
+  releases to immediately before their statement. The acceptance test
+  (`native_plan_test.go`) asserts the inferred plan is clean and the mutated
+  plan is reported.
+- `-plan=scope` keeps the older scope-exit / nil-assignment policy, which does
+  not validate the plan.
+- Access instrumentation is syntactic and never reads the plan or the
+  analyser's predicted accesses (asserted by a test).
+- **Ambiguous mappings are gaps, not coverage.** A proposed release in a
+  different function (callee, closure, goroutine body), or on a point that is
+  not a releasable simple statement, is reported as
+  `release plan …: excluded from validated coverage` and the allocation falls
+  back to the scope-exit policy. `verify` counts these separately from
+  validated releases.
+- Sites the analyser does not propose a release for are not validated at all.
+- Releases are matched by source line, so two statements on one line, or a
+  plan point inside a compound statement header, can map to the wrong
+  statement.

@@ -29,6 +29,10 @@ type NativeReport struct {
 	Steps      int               `json:"steps"`
 	// Static is the approximate, syntactic instrumentation coverage.
 	Static nativetransform.Stats `json:"static_coverage"`
+	// PlanMapped / PlanAmbiguous count analyser-proposed releases that were
+	// validated natively and those excluded from validated coverage.
+	PlanMapped    int `json:"plan_mapped"`
+	PlanAmbiguous int `json:"plan_ambiguous"`
 }
 
 type NativeEvent struct {
@@ -73,6 +77,8 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
+	planMode := fs.String("plan", "analyser", "native release plan: analyser or scope")
+	planMutate := fs.String("plan-mutate", "", "seed an incorrect plan; 'before' moves each proposed release before its statement")
 	emit := fs.String("emit-fixture", "", "on discrepancy, write a reproducible regression fixture under this directory")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -108,7 +114,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	}
 
 	// Run the native shadow (instrumented).
-	nativeRep, nativeGaps := runInstrumented(prog, *timeout, stderr)
+	nativeRep, nativeGaps := runInstrumented(prog, *timeout, nativePlan{mode: *planMode, mutate: *planMutate}, stderr)
 
 	// Build the differential result.
 	diff := buildDifferential(modelRep, nativeRep, modelGaps, nativeGaps)
@@ -181,6 +187,8 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	fmt.Fprintf(stdout, "Model discrepancies                 %6d\n", len(out.Diff.Discrepancies))
 	fmt.Fprintf(stdout, "\nInstrumented allocation coverage    %6s (approximate, syntactic)\n", pct(st.AllocInstrumented, st.AllocSites))
 	fmt.Fprintf(stdout, "Instrumented access coverage        %6s (approximate, syntactic)\n", pct(st.AccessInstrumented, st.AccessSites))
+	fmt.Fprintf(stdout, "Analyser releases validated          %6d\n", nativeRep.PlanMapped)
+	fmt.Fprintf(stdout, "Ambiguous release plans (excluded)  %6d\n", nativeRep.PlanAmbiguous)
 	fmt.Fprintf(stdout, "Unsupported constructs              %6d\n", len(nativeGaps))
 	if st.AllocInstrumented < st.AllocSites {
 		fmt.Fprintf(stdout, "Unverified allocation sites         %6d\n", st.AllocSites-st.AllocInstrumented)
@@ -242,7 +250,7 @@ func differentialModeLabel() string {
 }
 
 // runInstrumented executes the instrumented program and returns its events.
-func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File) (*NativeReport, []string) {
+func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan, stderr *os.File) (*NativeReport, []string) {
 	// Read all Go files in the package.
 	files := map[string]string{}
 	for _, pkg := range prog.Packages {
@@ -264,9 +272,16 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	var unsupported []string
+	var releasePlan []nativetransform.PlannedRelease
+	if plan.mode == "analyser" {
+		releasePlan = buildReleasePlan(prog)
+	}
 	var static nativetransform.Stats
+	planMapped, planAmbiguous := 0, 0
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
+		transformOpts.Plan = releasePlan
+		transformOpts.PlanMutate = plan.mutate
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {
 			fmt.Fprintf(stderr, "golife verify: transform %s: %v\n", name, result.Errors[0])
@@ -278,6 +293,9 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
 		unsupported = append(unsupported, result.Unsupported...)
+		unsupported = append(unsupported, result.Plan.Gaps...)
+		planMapped += result.Plan.Mapped
+		planAmbiguous += result.Plan.Ambiguous
 		static.AllocSites += result.Stats.AllocSites
 		static.AllocInstrumented += result.Stats.AllocInstrumented
 		static.AccessSites += result.Stats.AccessSites
@@ -442,6 +460,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		Violations: violations,
 		Steps:      len(events),
 		Static:     static,
+		PlanMapped: planMapped, PlanAmbiguous: planAmbiguous,
 	}, unsupported
 }
 

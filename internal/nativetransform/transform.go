@@ -43,6 +43,28 @@ type TransformOptions struct {
 	TrackerVar string
 	// Filename labels source positions (e.g. "worker.go"); empty leaves them bare.
 	Filename string
+	// Plan is the analyser's proposed release plan. When set, planned
+	// allocations are released at the proposed points instead of at scope
+	// exit, so the native trace validates the plan itself. Access
+	// instrumentation never consults it.
+	Plan []PlannedRelease
+	// PlanMutate moves only the proposed releases: "before" places each
+	// release immediately before the statement containing the proposed
+	// point instead of after it (a seeded incorrect plan).
+	PlanMutate string
+}
+
+// PlannedRelease is one analyser-proposed release: the allocation site and
+// the point after which the allocation may be released. Lines are in the
+// file named File (base name); Function is the analyser's function name for
+// both, so a plan whose release lies in another function is ambiguous.
+type PlannedRelease struct {
+	File        string
+	AllocLine   int
+	ReleaseLine int
+	AllocFunc   string
+	ReleaseFunc string
+	Site        string // analyser site id, for diagnostics
 }
 
 // DefaultOptions returns default transformation options.
@@ -66,6 +88,16 @@ type TransformResult struct {
 	Unsupported []string
 	// Stats is the approximate, syntactic instrumentation coverage.
 	Stats Stats
+	// Plan reports how the analyser's release plan mapped onto statements.
+	Plan PlanReport
+}
+
+// PlanReport summarises release-plan mapping. Ambiguous mappings are
+// excluded from validated coverage and fall back to scope-exit releases.
+type PlanReport struct {
+	Mapped    int      `json:"mapped"`
+	Ambiguous int      `json:"ambiguous"`
+	Gaps      []string `json:"gaps,omitempty"`
 }
 
 // Stats counts static sites and how many the instrumentation covered.
@@ -107,6 +139,7 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 		Imports:     t.importList(),
 		Unsupported: t.unsupported,
 		Stats:       t.stats,
+		Plan:        t.planReport,
 	}
 }
 
@@ -128,6 +161,15 @@ type transformer struct {
 	// allocFuncs names functions in this file that return storage they
 	// allocate, so their callers own (and Allocate) the result.
 	allocFuncs map[string]bool
+	planFunc   string
+	// planByAlloc maps allocation line -> planned releases for this file.
+	planByAlloc map[int][]PlannedRelease
+	// planVars maps a variable to its pending planned releases in the
+	// current function; planDone records emitted ones.
+	planVars   map[string][]PlannedRelease
+	planDone   map[PlannedRelease]bool
+	planOwned  map[string]bool
+	planReport PlanReport
 	// returned names tracked locals the current function returns: ownership
 	// moves to the caller, so they are not released at scope exit.
 	returned    map[string]bool
@@ -144,6 +186,7 @@ func (t *transformer) transform() {
 	t.globalTracked = map[string]bool{}
 
 	t.countStaticSites()
+	t.indexPlan()
 	t.collectAllocFuncs()
 
 	// Add the import for the nativeshadow package.
@@ -234,6 +277,9 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.tracked = map[string]bool{}
 	t.alias = map[string]bool{}
 	t.returned = returnedIdents(fn.Body)
+	t.planVars = map[string][]PlannedRelease{}
+	t.planOwned = map[string]bool{}
+	t.planFunc = fn.Name.Name
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -247,6 +293,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 		}
 	}
 	t.transformBlockStmt(fn.Body)
+	t.finishPlan(fn)
 	t.emitScopeRelease(fn.Body)
 
 	// If this is the main function, add violation reporting at the end.
@@ -409,6 +456,8 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	var newStmts []ast.Stmt
 
 	for _, stmt := range block.List {
+		planBefore, planAfter := t.planReleases(stmt)
+		newStmts = append(newStmts, planBefore...)
 		pre, post := t.syncAround(stmt)
 		newStmts = append(newStmts, pre...)
 		before := len(newStmts)
@@ -458,6 +507,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					if ident, ok := lhs.(*ast.Ident); ok {
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
+						t.bindPlan(s, ident.Name)
 
 						pos := t.positionString(s.Pos())
 						call := t.trackerCall("Allocate", []ast.Expr{
@@ -507,6 +557,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			newStmts = append(newStmts, t.transformStmt(s))
 		}
 		newStmts = append(newStmts, post...)
+		newStmts = append(newStmts, planAfter...)
 	}
 
 	block.List = newStmts
@@ -915,7 +966,7 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 	// return/branch, otherwise at the end.
 	releaseStmts := make([]ast.Stmt, 0, len(t.tracked))
 	for _, v := range t.sortedTracked() {
-		if t.alias[v] || t.returned[v] {
+		if t.alias[v] || t.returned[v] || t.planOwned[v] {
 			continue
 		}
 		pos := t.positionString(block.End())
@@ -1271,6 +1322,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 				continue
 			}
 			t.tracked[name.Name] = true
+			t.bindPlan(vs, name.Name)
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
 		}
@@ -1370,6 +1422,92 @@ func (t *transformer) noteCallPropagation(s ast.Stmt, rhs ast.Expr, lhs string) 
 		if id, ok := a.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
 			t.noteUnsupported(s, "identity propagation through call result assigned to "+lhs+" not tracked (argument "+id.Name+")")
 			return
+		}
+	}
+}
+
+// indexPlan selects this file's plan entries by allocation line.
+func (t *transformer) indexPlan() {
+	t.planByAlloc = map[int][]PlannedRelease{}
+	t.planDone = map[PlannedRelease]bool{}
+	for _, p := range t.opts.Plan {
+		if p.File == t.opts.Filename {
+			t.planByAlloc[p.AllocLine] = append(t.planByAlloc[p.AllocLine], p)
+		}
+	}
+}
+
+// bindPlan associates the planned releases of an allocation statement with
+// the variable it defines. Called where Allocate is emitted.
+func (t *transformer) bindPlan(stmt ast.Node, name string) {
+	line := t.fset.Position(stmt.Pos()).Line
+	for _, p := range t.planByAlloc[line] {
+		if p.AllocFunc != "" && p.ReleaseFunc != "" && p.AllocFunc != p.ReleaseFunc {
+			t.planGap(p, "release lies in a different function ("+p.ReleaseFunc+") than the allocation")
+			continue
+		}
+		t.planVars[name] = append(t.planVars[name], p)
+		t.planOwned[name] = true
+	}
+}
+
+func (t *transformer) planGap(p PlannedRelease, why string) {
+	t.planReport.Ambiguous++
+	t.planReport.Gaps = append(t.planReport.Gaps, fmt.Sprintf("release plan %s: %s; excluded from validated coverage", p.Site, why))
+}
+
+// planReleases returns the logical releases to place before and after stmt:
+// those whose proposed point lies on a simple statement spanning that line.
+// Compound statements are skipped so the release lands on the innermost
+// statement; each planned release is emitted once.
+func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
+	switch stmt.(type) {
+	case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt,
+		*ast.SelectStmt, *ast.BlockStmt, *ast.LabeledStmt, *ast.ReturnStmt, *ast.BranchStmt:
+		return nil, nil
+	}
+	start := t.fset.Position(stmt.Pos()).Line
+	end := t.fset.Position(stmt.End()).Line
+	names := make([]string, 0, len(t.planVars))
+	for v := range t.planVars {
+		names = append(names, v)
+	}
+	sort.Strings(names)
+	for _, v := range names {
+		for _, p := range t.planVars[v] {
+			if t.planDone[p] || p.ReleaseLine < start || p.ReleaseLine > end {
+				continue
+			}
+			t.planDone[p] = true
+			t.planReport.Mapped++
+			rel := &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
+				t.ident(v), t.stringLiteral(t.positionString(stmt.Pos())),
+			})}
+			if t.opts.PlanMutate == "before" {
+				before = append(before, rel)
+			} else {
+				after = append(after, rel)
+			}
+		}
+	}
+	return before, after
+}
+
+// finishPlan reports planned releases that never mapped to a statement and
+// hands those allocations back to the scope-exit policy so they stay
+// observed; they are excluded from validated coverage.
+func (t *transformer) finishPlan(fn *ast.FuncDecl) {
+	for v, ps := range t.planVars {
+		ok := true
+		for _, p := range ps {
+			if !t.planDone[p] {
+				ok = false
+				t.planDone[p] = true
+				t.planGap(p, "proposed release point does not fall on a releasable statement in "+fn.Name.Name)
+			}
+		}
+		if !ok {
+			t.planOwned[v] = false
 		}
 	}
 }

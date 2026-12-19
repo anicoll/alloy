@@ -37,6 +37,8 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	shadow := fs.String("shadow", "model", "shadow mode: model (SSA) or native (instrumented)")
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
+	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases) or scope (scope exit / nil assignment only)")
+	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement")
 	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -56,7 +58,12 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *shadow == "native" {
-		return runShadowNative(*dir, patterns, *timeout, *execute, *race, *format, stdout, stderr)
+		plan := nativePlan{mode: *planMode, mutate: *planMutate}
+		if !plan.valid() {
+			fmt.Fprintf(stderr, "golife run -shadow=native: invalid -plan/-plan-mutate\n")
+			return 2
+		}
+		return runShadowNative(*dir, patterns, *timeout, *execute, *race, plan, *format, stdout, stderr)
 	}
 
 	// Model mode (existing implementation).
@@ -108,7 +115,7 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 }
 
 // runShadowNative implements native shadow mode by instrumenting and running the target.
-func runShadowNative(dir string, patterns []string, timeout time.Duration, execute, race bool, format string, stdout, stderr *os.File) int {
+func runShadowNative(dir string, patterns []string, timeout time.Duration, execute, race bool, plan nativePlan, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
 	prog, err := load.Load(opts)
 	if err != nil {
@@ -122,7 +129,7 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 	}
 
 	pkg := prog.Packages[0]
-	
+
 	// Read all Go files in the package.
 	files := map[string]string{}
 	for _, path := range pkg.GoFiles {
@@ -136,15 +143,24 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
+	var releasePlan []nativetransform.PlannedRelease
+	if plan.mode == "analyser" {
+		releasePlan = buildReleasePlan(prog)
+	}
 	var instrumentedFiles []string
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
+		transformOpts.Plan = releasePlan
+		transformOpts.PlanMutate = plan.mutate
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {
 			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", name, result.Errors[0])
 			return 1
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
+		for _, g := range result.Plan.Gaps {
+			fmt.Fprintf(stderr, "native shadow gap: %s\n", g)
+		}
 		for _, u := range result.Unsupported {
 			fmt.Fprintf(stderr, "native shadow gap: %s\n", u)
 		}
