@@ -36,7 +36,8 @@ The strategies the issue lists (per-slot storage reuse, ownership replacement on
 - Region candidate coverage on this repository (`golife regions ./...`): 506 regions, 9 eligible (all pointer-free iteration cohorts), 497 declined, 1 with a static cycle.
 - Analysis cost: 0.45 s for `bench/jsonparse`, 4.5 s wall (8.4 s CPU) for the whole repository, including loading; peak memory was not measured.
 - Verified ownership closure: static only. Native region events (PR #63) and the behaviour test (PR #64) verify executed paths; no native region verdict for the benchmark programs was produced.
-- Not measured: peak RSS, pointer-scannable live memory, tail latency, drain experiments, and the stock-versus-tuned-versus-manual comparison for the region cohort workload.
+- Retention and drain (`bench/regioncohort`, 200 000 operations, `getrusage` peak RSS, heap after a forced GC at completion): peak RSS 12 028 KB stock, 12 032 KB individual reuse, 12 084 KB region slab; live heap after completion 0.18 MB stock vs 0.17 MB for both reuse variants. The reuse variants retain at most their buffers or slab (about 1.6 KiB) and nothing accumulates after completion, so completed regions are reclaimed; the workload is too small for RSS to separate the variants.
+- Not measured: pointer-scannable live memory (all members are pointer-free, so it is zero by construction), tail latency, and the stock-versus-tuned-versus-manual comparison for the region cohort workload.
 
 ## 5. Decision
 
