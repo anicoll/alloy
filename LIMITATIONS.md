@@ -177,7 +177,7 @@ Known limits, all reported rather than hidden:
 - **Unobserved paths.** Only executed paths are checked. A violating access
   that never runs in the observed schedule is not seen.
 - **Unsupported constructs** are listed under GAPS: `select`, and `go` on a
-  named function. `range` over a channel is not detected (no type info).
+  named function. A `range` over a channel is handled only when the channel is syntactically known (§8.6).
 - **Coverage percentages are syntactic** (no type information), so they are
   approximate.
 - **Identity** follows storage ranges, so subslices share an identity; storage
@@ -278,3 +278,14 @@ category is judged against the analyser's plan, not against a model trace.
 Model-predicted violations that native did not observe are listed as gaps
 (the path may be unexercised), not failures. `verify` supports one root
 package and declines others explicitly.
+
+### 8.6 Loops and range over channels
+
+- Each dynamic instance of a static allocation site gets its own identity
+  and generation. A variable declared inside a nested block (including a loop
+  body) is released at the end of that block, so every iteration's instance
+  is released on its own (`native_loop_test.go`).
+- `for … range ch` is treated as a receive on every iteration, when `ch` is
+  syntactically known to be a channel (assigned from `make(chan …)` or
+  declared / passed with a channel type). A channel that arrives through any
+  other expression is not recognised, and its range is not reported.
