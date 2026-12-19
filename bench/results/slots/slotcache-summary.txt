@@ -1,0 +1,88 @@
+checksum mismatches: []
+hot           20000 stock    ns/op      93-    102 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    188-   193KiB rss   4764-  4832KiB
+hot           20000 tuned    ns/op      90-    101 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    188-   188KiB rss   4792-  4956KiB
+hot           20000 hand     ns/op      45-     57 allocs/op 0.000 bytes/op     1.4 gcs    0-   0 live    188-   188KiB rss   3500-  3572KiB
+hot           20000 alloy    ns/op      47-     56 allocs/op 0.000 bytes/op     1.4 gcs    0-   0 live    188-   188KiB rss   3512-  3648KiB
+hot          200000 stock    ns/op      80-     89 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    188-   188KiB rss  13192- 13840KiB
+hot          200000 tuned    ns/op      91-     97 allocs/op 1.000 bytes/op    64.1 gcs    0-   0 live    188-   188KiB rss  20728- 20788KiB
+hot          200000 hand     ns/op      43-     47 allocs/op 0.000 bytes/op     0.1 gcs    0-   0 live    188-   188KiB rss   7992-  8048KiB
+hot          200000 alloy    ns/op      45-     47 allocs/op 0.000 bytes/op     0.1 gcs    0-   0 live    188-   188KiB rss   7916-  8040KiB
+hot         2000000 stock    ns/op      73-     76 allocs/op 1.000 bytes/op    64.0 gcs    2-   2 live    188-   188KiB rss  96836-100356KiB
+hot         2000000 tuned    ns/op      87-     88 allocs/op 1.000 bytes/op    64.0 gcs    0-   0 live    188-   188KiB rss 180580-180588KiB
+hot         2000000 hand     ns/op      40-     41 allocs/op 0.000 bytes/op     0.0 gcs    0-   0 live    188-   188KiB rss  50224- 50284KiB
+hot         2000000 alloy    ns/op      42-     42 allocs/op 0.000 bytes/op     0.0 gcs    0-   0 live    188-   188KiB rss  50284- 50364KiB
+lockedget    200000 stock    ns/op     117-    122 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   252KiB rss  13180- 13724KiB
+lockedget    200000 alloy    ns/op     117-    125 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   252KiB rss  13384- 13480KiB
+mapcache     200000 stock    ns/op      95-     98 allocs/op 1.000 bytes/op    64.4 gcs    2-   2 live    305-   305KiB rss  13424- 13800KiB
+mapcache     200000 hand     ns/op      80-     84 allocs/op 0.005 bytes/op     0.7 gcs    0-   0 live    305-   305KiB rss   8172-  8200KiB
+mapcache     200000 alloy    ns/op     105-    113 allocs/op 1.000 bytes/op    64.4 gcs    2-   2 live    305-   305KiB rss  13236- 13600KiB
+mapcache    2000000 stock    ns/op      87-     91 allocs/op 1.000 bytes/op    64.0 gcs    2-   2 live    305-   305KiB rss  97324- 97600KiB
+mapcache    2000000 hand     ns/op      75-     76 allocs/op 0.001 bytes/op     0.1 gcs    0-   0 live    305-   305KiB rss  50304- 50464KiB
+mapcache    2000000 alloy    ns/op      97-    101 allocs/op 1.000 bytes/op    64.0 gcs    2-   2 live    305-   311KiB rss  97144- 97736KiB
+oversized     20000 stock    ns/op     144-    146 allocs/op 1.000 bytes/op   102.3 gcs    0-   0 live    291-   291KiB rss   5532-  5568KiB
+oversized     20000 tuned    ns/op     143-    152 allocs/op 1.000 bytes/op   102.3 gcs    0-   0 live    291-   291KiB rss   5552-  5708KiB
+oversized     20000 hand     ns/op      90-    105 allocs/op 0.055 bytes/op    40.7 gcs    0-   0 live    950-   951KiB rss   4424-  4452KiB
+oversized     20000 alloy    ns/op      94-    101 allocs/op 0.055 bytes/op    40.7 gcs    0-   0 live    950-   950KiB rss   4292-  4468KiB
+oversized     20000 alloy4k  ns/op      91-    107 allocs/op 0.060 bytes/op    42.2 gcs    0-   0 live    291-   291KiB rss   4328-  4340KiB
+oversized    200000 stock    ns/op     121-    129 allocs/op 1.000 bytes/op   105.5 gcs    4-   4 live    291-   291KiB rss  13400- 13820KiB
+oversized    200000 tuned    ns/op     145-    151 allocs/op 1.000 bytes/op   105.5 gcs    1-   1 live    291-   291KiB rss  27532- 27888KiB
+oversized    200000 hand     ns/op      85-     87 allocs/op 0.008 bytes/op    27.3 gcs    1-   1 live   5451-  5451KiB rss  13360- 13504KiB
+oversized    200000 alloy    ns/op      88-     91 allocs/op 0.008 bytes/op    27.3 gcs    1-   1 live   5451-  5451KiB rss  13484- 13572KiB
+oversized    200000 alloy4k  ns/op      86-     93 allocs/op 0.015 bytes/op    42.5 gcs    1-   1 live    291-   291KiB rss  13024- 13396KiB
+oversized   2000000 stock    ns/op     110-    114 allocs/op 1.000 bytes/op   104.6 gcs    4-   4 live    284-   284KiB rss  97992- 98292KiB
+oversized   2000000 tuned    ns/op     133-    135 allocs/op 1.000 bytes/op   104.6 gcs    1-   1 live    283-   289KiB rss 240024-240676KiB
+oversized   2000000 hand     ns/op      68-     70 allocs/op 0.001 bytes/op     4.2 gcs    0-   0 live   8380-  8380KiB rss  58572- 58580KiB
+oversized   2000000 alloy    ns/op      69-     70 allocs/op 0.001 bytes/op     4.2 gcs    0-   0 live   8380-  8380KiB rss  58568- 58736KiB
+oversized   2000000 alloy4k  ns/op      78-     80 allocs/op 0.010 bytes/op    41.2 gcs    1-   1 live    283-   284KiB rss  96740- 96908KiB
+readheavy     20000 stock    ns/op     265-    298 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    252-   252KiB rss   4784-  4888KiB
+readheavy     20000 tuned    ns/op     264-    332 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    252-   252KiB rss   4788-  4872KiB
+readheavy     20000 hand     ns/op     227-    263 allocs/op 0.051 bytes/op     4.6 gcs    0-   0 live    252-   252KiB rss   3596-  3848KiB
+readheavy     20000 alloy    ns/op     219-    259 allocs/op 0.051 bytes/op     4.6 gcs    0-   0 live    252-   252KiB rss   3560-  3640KiB
+readheavy    200000 stock    ns/op     248-    258 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   252KiB rss  13304- 13628KiB
+readheavy    200000 tuned    ns/op     261-    269 allocs/op 1.000 bytes/op    64.1 gcs    0-   0 live    252-   252KiB rss  20728- 20976KiB
+readheavy    200000 hand     ns/op     215-    224 allocs/op 0.005 bytes/op     0.5 gcs    0-   0 live    252-   252KiB rss   8016-  8228KiB
+readheavy    200000 alloy    ns/op     214-    220 allocs/op 0.005 bytes/op     0.5 gcs    0-   0 live    252-   252KiB rss   7996-  8152KiB
+readheavy   2000000 stock    ns/op     243-    245 allocs/op 1.000 bytes/op    64.0 gcs    2-   2 live    252-   252KiB rss  97328- 98036KiB
+readheavy   2000000 tuned    ns/op     255-    258 allocs/op 1.000 bytes/op    64.0 gcs    0-   0 live    252-   252KiB rss 180576-180608KiB
+readheavy   2000000 hand     ns/op     216-    218 allocs/op 0.001 bytes/op     0.0 gcs    0-   0 live    252-   252KiB rss  50252- 50476KiB
+readheavy   2000000 alloy    ns/op     212-    214 allocs/op 0.001 bytes/op     0.0 gcs    0-   0 live    252-   252KiB rss  50148- 50260KiB
+retained     200000 stock    ns/op      70-     79 allocs/op 1.000 bytes/op    70.7 gcs    2-   2 live   1357-  1357KiB rss  13980- 14108KiB
+retained     200000 alloy    ns/op      71-     73 allocs/op 1.000 bytes/op    70.7 gcs    2-   2 live   1357-  1357KiB rss  14060- 14420KiB
+skewed        20000 stock    ns/op      94-     96 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    242-   242KiB rss   4816-  4956KiB
+skewed        20000 tuned    ns/op      92-    106 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    242-   242KiB rss   4800-  4828KiB
+skewed        20000 hand     ns/op      50-     50 allocs/op 0.044 bytes/op     4.2 gcs    0-   0 live    242-   242KiB rss   3620-  3660KiB
+skewed        20000 alloy    ns/op      49-     58 allocs/op 0.044 bytes/op     4.2 gcs    0-   0 live    242-   242KiB rss   3568-  3716KiB
+skewed       200000 stock    ns/op      82-     88 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   252KiB rss  13368- 13936KiB
+skewed       200000 tuned    ns/op      91-     94 allocs/op 1.000 bytes/op    64.1 gcs    0-   0 live    252-   257KiB rss  20728- 20868KiB
+skewed       200000 hand     ns/op      43-     45 allocs/op 0.005 bytes/op     0.5 gcs    0-   0 live    252-   252KiB rss   7988-  8140KiB
+skewed       200000 alloy    ns/op      46-     48 allocs/op 0.005 bytes/op     0.5 gcs    0-   0 live    252-   257KiB rss   7460-  8176KiB
+skewed      2000000 stock    ns/op      73-     75 allocs/op 1.000 bytes/op    64.0 gcs    2-   2 live    252-   252KiB rss  97564- 97692KiB
+skewed      2000000 tuned    ns/op      87-     89 allocs/op 1.000 bytes/op    64.0 gcs    0-   0 live    252-   252KiB rss 180572-180608KiB
+skewed      2000000 hand     ns/op      40-     41 allocs/op 0.001 bytes/op     0.0 gcs    0-   0 live    252-   257KiB rss  50240- 50392KiB
+skewed      2000000 alloy    ns/op      42-     42 allocs/op 0.001 bytes/op     0.0 gcs    0-   0 live    252-   252KiB rss  50284- 50396KiB
+uniform       20000 stock    ns/op      96-    122 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    252-   252KiB rss   4788-  4940KiB
+uniform       20000 tuned    ns/op      89-    119 allocs/op 1.000 bytes/op    65.4 gcs    0-   0 live    252-   252KiB rss   4788-  4892KiB
+uniform       20000 hand     ns/op      48-     59 allocs/op 0.051 bytes/op     4.6 gcs    0-   0 live    252-   252KiB rss   3592-  3864KiB
+uniform       20000 alloy    ns/op      55-     64 allocs/op 0.051 bytes/op     4.6 gcs    0-   0 live    252-   252KiB rss   3560-  3708KiB
+uniform      200000 stock    ns/op      81-     83 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   252KiB rss  13316- 13908KiB
+uniform      200000 tuned    ns/op      94-     99 allocs/op 1.000 bytes/op    64.1 gcs    0-   0 live    252-   257KiB rss  20748- 20968KiB
+uniform      200000 hand     ns/op      44-     45 allocs/op 0.005 bytes/op     0.5 gcs    0-   0 live    252-   257KiB rss   7972-  8120KiB
+uniform      200000 alloy    ns/op      45-     47 allocs/op 0.005 bytes/op     0.5 gcs    0-   0 live    252-   252KiB rss   8008-  8156KiB
+uniform     2000000 stock    ns/op      73-     76 allocs/op 1.000 bytes/op    64.0 gcs    2-   2 live    252-   252KiB rss  97236- 97460KiB
+uniform     2000000 tuned    ns/op      87-     89 allocs/op 1.000 bytes/op    64.0 gcs    0-   0 live    252-   252KiB rss 180576-180608KiB
+uniform     2000000 hand     ns/op      40-     42 allocs/op 0.001 bytes/op     0.0 gcs    0-   0 live    252-   252KiB rss  50356- 50404KiB
+uniform     2000000 alloy    ns/op      41-     42 allocs/op 0.001 bytes/op     0.0 gcs    0-   0 live    252-   252KiB rss  50248- 50432KiB
+variable      20000 stock    ns/op     211-    272 allocs/op 1.000 bytes/op   144.9 gcs    0-   0 live    334-   334KiB rss   6612-  6640KiB
+variable      20000 tuned    ns/op     209-    215 allocs/op 1.000 bytes/op   144.9 gcs    0-   0 live    334-   334KiB rss   6600-  6788KiB
+variable      20000 hand     ns/op     139-    166 allocs/op 0.182 bytes/op    37.7 gcs    0-   0 live    438-   438KiB rss   4388-  4496KiB
+variable      20000 alloy    ns/op     140-    155 allocs/op 0.182 bytes/op    37.7 gcs    0-   0 live    438-   438KiB rss   4380-  4436KiB
+variable     200000 stock    ns/op     170-    177 allocs/op 1.000 bytes/op   143.3 gcs    5-   5 live    332-   332KiB rss  13932- 14704KiB
+variable     200000 tuned    ns/op     186-    198 allocs/op 1.000 bytes/op   143.3 gcs    1-   1 live    332-   332KiB rss  28072- 28504KiB
+variable     200000 hand     ns/op     117-    119 allocs/op 0.028 bytes/op     6.3 gcs    0-   0 live    444-   444KiB rss   9260-  9316KiB
+variable     200000 alloy    ns/op     119-    128 allocs/op 0.028 bytes/op     6.3 gcs    0-   0 live    444-   444KiB rss   9268-  9348KiB
+variable    2000000 stock    ns/op     156-    157 allocs/op 1.000 bytes/op   143.1 gcs    6-   6 live    329-   330KiB rss  97888- 98464KiB
+variable    2000000 tuned    ns/op     176-    178 allocs/op 1.000 bytes/op   143.1 gcs    1-   1 live    329-   335KiB rss 240440-240740KiB
+variable    2000000 hand     ns/op     107-    108 allocs/op 0.003 bytes/op     0.7 gcs    0-   0 live    444-   444KiB rss  51660- 51684KiB
+variable    2000000 alloy    ns/op     110-    113 allocs/op 0.003 bytes/op     0.7 gcs    0-   0 live    444-   444KiB rss  51696- 51740KiB
+worker       200000 stock    ns/op     285-    320 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   253KiB rss  13608- 14076KiB
+worker       200000 alloy    ns/op     279-    305 allocs/op 1.000 bytes/op    64.1 gcs    2-   2 live    252-   253KiB rss  13728- 14000KiB

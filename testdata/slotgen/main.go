@@ -108,6 +108,53 @@ func (c *Survivor) PutSurvivor(i int, input []byte) int {
 	return consume(old)
 }
 
+// ---- ranging over the slots by index copies nothing; ranging by value
+// copies the headers.
+
+type Ranged struct{ slots [4][]byte }
+
+func (c *Ranged) PutRanged(i int, input []byte) {
+	d := make([]byte, len(input))
+	copy(d, input)
+	c.slots[i] = d
+}
+
+func (c *Ranged) CountRanged() int {
+	n := 0
+	for i := range c.slots {
+		n += len(c.slots[i])
+	}
+	return n
+}
+
+type ValueRanged struct{ slots [4][]byte }
+
+func (c *ValueRanged) PutValueRanged(i int, input []byte) {
+	d := make([]byte, len(input))
+	copy(d, input)
+	c.slots[i] = d
+}
+
+func (c *ValueRanged) CountValueRanged() int {
+	n := 0
+	for _, v := range c.slots {
+		n += len(v)
+	}
+	return n
+}
+
+// ---- a nil check of a slot reads only the header.
+
+type NilChecked struct{ slots [4][]byte }
+
+func (c *NilChecked) PutNilChecked(i int, input []byte) {
+	d := make([]byte, len(input))
+	copy(d, input)
+	c.slots[i] = d
+}
+
+func (c *NilChecked) HasNilChecked(i int) bool { return c.slots[i] != nil }
+
 // ---- surviving reader across a call: the store happens in a callee.
 
 type Indirect struct{ slots [4][]byte }
@@ -304,6 +351,12 @@ func main() {
 	r.PutReturned(0, []byte("r"))
 	var s Survivor
 	s.PutSurvivor(0, []byte("s"))
+	var nc NilChecked
+	nc.PutNilChecked(0, []byte("n"))
+	var rg Ranged
+	rg.PutRanged(0, []byte("r"))
+	var vr ValueRanged
+	vr.PutValueRanged(0, []byte("v"))
 	var ind Indirect
 	ind.PutIndirect(0, []byte("i"))
 	ind.ReplaceIndirect(0, []byte("j"))
@@ -334,5 +387,5 @@ func main() {
 	var p Pointers
 	p.PutPointers(0, 2)
 	PutTable(0, []byte("t"))
-	fmt.Println(f.SumFresh(1), a.LenAppended(0), SumTable(0), bo.LenBorrowed(0), len(r.GetReturned(0)), len(l.GetLocked(0)), len(lc.CopyOut(0)), cp.CapOf(0), m.SizeMapped(1), len(x.All()), len(co.Snapshot().slots))
+	fmt.Println(nc.HasNilChecked(0), rg.CountRanged(), vr.CountValueRanged(), f.SumFresh(1), a.LenAppended(0), SumTable(0), bo.LenBorrowed(0), len(r.GetReturned(0)), len(l.GetLocked(0)), len(lc.CopyOut(0)), cp.CapOf(0), m.SizeMapped(1), len(x.All()), len(co.Snapshot().slots))
 }

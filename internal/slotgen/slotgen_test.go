@@ -52,7 +52,7 @@ func hasFact(s slotgen.Site, f string) bool {
 // reason the fixture was built to provoke, and must not be eligible.
 func TestSlotStoresAreJudgedByTheirReaders(t *testing.T) {
 	_, by := analyse(t)
-	eligible := []string{"PutFresh", "PutFilled", "PutAppended", "PutTable", "PutAfterRead", "PutLockedCopy", "PutEvicting"}
+	eligible := []string{"PutNilChecked", "PutRanged", "PutFresh", "PutFilled", "PutAppended", "PutTable", "PutAfterRead", "PutLockedCopy", "PutEvicting"}
 	for _, fn := range eligible {
 		s, ok := by[fn]
 		if !ok || len(s.Eligible) != 1 || len(s.Blockers) != 0 || s.Value != slotgen.OwnedFresh {
@@ -152,7 +152,7 @@ func TestRootsReadersAndEvictions(t *testing.T) {
 	if !returned {
 		t.Errorf("a reader returning slot content is a returned alias: %+v", roots["slotgen.Returned.slots"])
 	}
-	if rep.Summary.Evictions != 2 || rep.Summary.Eligible != 7 {
+	if rep.Summary.Evictions != 2 || rep.Summary.Eligible != 9 {
 		t.Errorf("summary: %+v", rep.Summary)
 	}
 	// A fresh value fully written by copy or built by append(nil, ...) is
