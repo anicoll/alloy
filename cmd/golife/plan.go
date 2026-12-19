@@ -135,7 +135,7 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 			continue
 		}
 		st.file, st.line = filepath.Base(fullFile), line
-		rl, why := iterationReleaseLine(fullFile, line, mutate == "early")
+		rl, atEnd, why := iterationReleaseLine(fullFile, line, mutate == "early")
 		if rl == 0 {
 			st.Reason = why
 			sites = append(sites, st)
@@ -148,7 +148,7 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 		}
 		rel = append(rel, nativetransform.PlannedRelease{
 			File: st.file, AllocLine: line, ReleaseLine: rl,
-			AllocFunc: p.Allocation.Function, ReleaseFunc: p.Allocation.Function, Site: p.AllocationID, Rule: rule,
+			AllocFunc: p.Allocation.Function, ReleaseFunc: p.Allocation.Function, Site: p.AllocationID, Rule: rule, AtBlockEnd: atEnd,
 		})
 		st.Native = "not_executed"
 		sites = append(sites, st)
@@ -172,11 +172,11 @@ func splitPosFull(pos string) (string, int, bool) {
 // iterationReleaseLine finds the line after whose statement the iteration's
 // object may be released: the last statement of the loop body containing the
 // allocation, or (early) the statement right after the allocation's.
-func iterationReleaseLine(path string, allocLine int, early bool) (int, string) {
+func iterationReleaseLine(path string, allocLine int, early bool) (int, bool, string) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, nil, 0)
 	if err != nil {
-		return 0, "cannot parse source: " + err.Error()
+		return 0, false, "cannot parse source: " + err.Error()
 	}
 	var body *ast.BlockStmt
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -195,7 +195,7 @@ func iterationReleaseLine(path string, allocLine int, early bool) (int, string) 
 		return true
 	})
 	if body == nil {
-		return 0, "allocation is not directly inside a loop body"
+		return 0, false, "allocation is not directly inside a loop body"
 	}
 	idx := -1
 	for i, st := range body.List {
@@ -204,7 +204,7 @@ func iterationReleaseLine(path string, allocLine int, early bool) (int, string) 
 		}
 	}
 	if idx < 0 {
-		return 0, "allocation statement not found in the loop body"
+		return 0, false, "allocation statement not found in the loop body"
 	}
 	simple := func(st ast.Stmt) bool {
 		switch st.(type) {
@@ -216,12 +216,14 @@ func iterationReleaseLine(path string, allocLine int, early bool) (int, string) 
 	last := len(body.List) - 1
 	if early {
 		if idx+1 >= last || !simple(body.List[idx+1]) {
-			return 0, "no later statement to release before (seeded early release would not be wrong)"
+			return 0, false, "no later statement to release before (seeded early release would not be wrong)"
 		}
-		return fset.Position(body.List[idx+1].End()).Line, ""
+		return fset.Position(body.List[idx+1].End()).Line, false, ""
 	}
 	if !simple(body.List[last]) {
-		return 0, "the loop body does not end in a simple statement; the scope-exit policy observes it instead"
+		// A compound final statement (if, switch, nested loop): release at the
+		// end of the body, which every path that finishes the iteration reaches.
+		return fset.Position(body.Rbrace).Line, true, ""
 	}
-	return fset.Position(body.List[last].End()).Line, ""
+	return fset.Position(body.List[last].End()).Line, false, ""
 }

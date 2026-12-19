@@ -23,7 +23,7 @@ does not discharge any obligation.
 |---|---:|---:|---:|---:|---|---|---:|
 | reusebuf | 100% | 100% | 100% | 0% | 100% / – | clean (static) | 99.97% |
 | httpreq | 60.8% | 60.8% | 0% | 60.8% | 0% / 60.8% | clean (conditional) | 60.8% |
-| compress | 99.4% | 99.4% | 0% | 99.4% | 0% / 99.4% | not run (see limits) | 99.4% |
+| compress | 99.4% | 99.4% | 0% | 99.4% | 0% / 99.4% | clean (conditional) | 99.4% |
 | pprofparse | 0% | 0% | 0% | 0% | 0% / 0% | not run | 0% |
 
 httpreq's remaining 39.2% and pprofparse's allocation are unattributed
@@ -71,7 +71,7 @@ legacy because it runs the per-iteration analysis and builds plans.
 
 - reusebuf: 1280 generations of the buffer site, plan `observed_clean` (static: satisfied).
 - httpreq: 320 generations, `observed_clean` (static: conditional, assumption `io_no_retain`; the assumption is not discharged).
-- compress: not instrumentable: the instrumenter emits Go that does not compile (missing return) for this package; reported as a limitation.
+- compress: 80 generations of the buffer site, `observed_clean` (static: conditional, `io_no_retain`). The first v3 run could not verify it: the instrumenter placed a function-scope release after a trailing `return` (non-compiling output), and the loop body ends in an `if`, which had no release point. Both are fixed (release before the return; compound final statements release at the end of the body) and `native-plans.json` for compress was regenerated afterwards. A second plan site in `buildBlocks` (an `append` growth, not a `make`) is `not_executed`: the instrumenter has no allocation event there.
 - pprofparse: no buffer-reuse plan to verify.
 
 Each native run also reports three `unknown_access` events for accesses
@@ -99,7 +99,9 @@ Both retain ordinary Go allocation. Plan and legacy engines agree.
   The pipeline lists them as `eligible_not_transformed` rather than hiding them;
   the specific backend reason for these two sites was not investigated.
 - The conditional sites are only as good as the io no-retain contract.
-- Native evidence needs the instrumenter to support the package; compress is
-  not covered.
+- Native evidence needs the instrumenter to support the package's code shapes;
+  release at the end of the body covers loop bodies ending in compound
+  statements, but a `continue` before the end skips that release (the object
+  is then simply not observed as released, never a false violation).
 - Measurements are on four small synthetic workloads; the frozen holdout does
   not exercise the transformer.
