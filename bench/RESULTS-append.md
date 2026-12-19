@@ -20,7 +20,7 @@ Bytes are alloc_space. "Growth" is a leaf frame on an analysed append line, an e
 Findings:
 
 - **In the eight existing workloads, append growth in application code is about 0% of allocated bytes.** The application loop buffers in these workloads are `make`-based, not append-grown, so growth reuse has nothing to rewrite there.
-- **pprofparse**: 40.6% of bytes are append growth, all in `io.ReadAll` (`io.go:734`, `io.go:746`: 20.0% of bytes with the capacity observable for part) and the pprof `profile` decoder (`proto.go:319`, `encode.go:176`). In each the grown slice escapes to the caller (`result_escapes`), so only generation retirement (record only) is eligible (15.5%). Nothing is transformed automatically.
+- **pprofparse**: 40.6% of bytes are append growth, all in `io.ReadAll` (`io.go:734`, `io.go:746`: 13.8% of all bytes, the second with capacity observable) and the pprof `profile` decoder (`proto.go:319`, `encode.go:176`). In each the grown slice escapes to the caller (`result_escapes`), so only generation retirement (record only) is eligible (15.5%). Nothing is transformed automatically.
 - **cliparse**: 13.2% is `regexp/exec.go:507`, a result that escapes from a library; ineligible.
 - **jsondecode**: 87.2% of bytes grow through `reflect.Value.grow`; the analysis has no site there, so the bytes are reported as unattributed rather than guessed.
 - A consequence: the first automatic optimisation (growth reuse) pays off only where an application builds a short-lived buffer by append inside a loop, which none of the eight workloads does. That is what `bench/appendgrow` models.
@@ -53,7 +53,7 @@ Weighted coverage (`weighted-appendgrow.txt`): concat 99.5%, encoder 99.9%, logl
 
 Findings:
 
-- **On the three eligible workloads the automatic rewrite removes about 99% of allocations and matches the manual reference (it is 6% to 10% faster in these runs, probably because the manual reference carries a per-iteration switch).** Against tuned Go the gain is 25% (concat), 18% (encoder), about 40% (logline) of wall time, and p99 drops by 40% to 50%.
+- **On the three eligible workloads the automatic rewrite removes about 99% of allocations and matches the manual reference (0% to 10% faster in these runs: concat 9 to 10%, encoder 6 to 7%, logline within noise; the manual reference carries a per-iteration switch, which is a possible but untested cause).** Against tuned Go the wall-time gain is about 25% (concat), 17% (encoder) and 31% to 41% (logline); p99 drops by about 48% (concat), 23% to 34% (encoder) and 17% to 35% (logline).
 - Checksums are identical in every variant (`appendgrow-timings.txt`).
 - **loghelper is a coverage miss, not a refusal of correctness**: `buf = strconv.AppendInt(buf, ...)` reassigns the buffer through a callee, which the backend rejects ("reassigned"). The manual variant is 40% faster there, so this is the recoverable cost of the unsupported shape.
 - **retained is rejected and unchanged**: 0% difference, the negative control.
