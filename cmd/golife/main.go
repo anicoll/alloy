@@ -173,6 +173,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	escapePath := fs.String("escape", "", "compiler escape diagnostics file (go build -gcflags=-m output), or \"auto\" to run the compiler")
 	metricsPath := fs.String("runtime-metrics", "", "workload runtime totals JSON (alloc_bytes_total, alloc_objects_total) to relate to the profile")
 	transform := fs.Bool("transform", false, "classify sites rewritten by `golife reuse` as transformed")
+	trustIO := fs.Bool("trust-io-contract", false, "with -transform: accept the documented io no-retain contract (see golife reuse)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -193,7 +194,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
 	}
-	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform})
+	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform, TrustIOContract: *trustIO})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1

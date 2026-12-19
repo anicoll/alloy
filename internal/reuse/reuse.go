@@ -41,6 +41,12 @@ const DefaultMaxRetain = 1 << 20
 type Options struct {
 	// MaxRetain is the largest length served from reused storage.
 	MaxRetain int
+	// TrustIOContract accepts a buffer passed as the sole argument of a
+	// Read or Write method of signature func([]byte) (int, error), on the
+	// documented io.Reader / io.Writer rule that implementations must not
+	// retain it. This is a contract assumption, not a proof; sites that rely
+	// on it are marked in Site.Assumption.
+	TrustIOContract bool
 }
 
 // Site is one candidate allocation and what happened to it.
@@ -51,6 +57,8 @@ type Site struct {
 	Transformed bool   `json:"transformed"`
 	ClearElided bool   `json:"clear_elided,omitempty"`
 	Reason      string `json:"reason,omitempty"` // why rejected
+	// Assumption names an unproved premise the transformation relies on.
+	Assumption  string `json:"assumption,omitempty"`
 	StaticBytes int64  `json:"static_bytes,omitempty"`
 }
 
@@ -68,7 +76,7 @@ func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
 		opts.MaxRetain = DefaultMaxRetain
 	}
 	res := &Result{Files: map[string][]byte{}}
-	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}}
+	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}, trustMemo: map[paramKey]bool{}}
 	a.indexDecls()
 	for _, pkg := range pkgs {
 		for i, file := range pkg.Syntax {
@@ -115,6 +123,10 @@ type analyzer struct {
 	opts  Options
 	decls map[*types.Func]*funcDecl
 	memo  map[paramKey]int
+	// trusted counts applications of the io contract; trustMemo records
+	// memoised parameter results that depended on it.
+	trusted   int
+	trustMemo map[paramKey]bool
 }
 
 // indexDecls records every function with a body in the loaded packages,
@@ -233,8 +245,8 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					sites = append(sites, site)
 					continue
 				}
-				if b, ok := basic(info.TypeOf(call.Args[1])); !ok || b.Kind() != types.Int && b.Kind() != types.UntypedInt {
-					site.Reason = "length expression is not of type int"
+				if b, ok := basic(info.TypeOf(call.Args[1])); !ok || !retainableLengthKind(b.Kind()) {
+					site.Reason = "length expression is not of type int, int32, int64, uint, uint32 or uint64"
 					sites = append(sites, site)
 					continue
 				}
@@ -247,6 +259,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				if obj == nil {
 					continue
 				}
+				trustedBefore := a.trusted
 				if why := a.escapes(pkg, body.List[i+1:], obj); why != "" {
 					site.Reason = why
 					sites = append(sites, site)
@@ -269,7 +282,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				fmt.Fprintf(&b, "%s := %s\n", nName, lenExpr)
 				fmt.Fprintf(&b, "var %s []byte\n", id.Name)
 				fmt.Fprintf(&b, "if %s >= 0 && %s <= %s {\n", nName, nName, constName)
-				fmt.Fprintf(&b, "if %s == nil || cap(%s) < %s {\n%s = make([]byte, %s)\n}\n", storageName, storageName, nName, storageName, nName)
+				fmt.Fprintf(&b, "if %s == nil || cap(%s) < int(%s) {\n%s = make([]byte, %s)\n}\n", storageName, storageName, nName, storageName, nName)
 				fmt.Fprintf(&b, "%s = %s[:%s:%s]\n", id.Name, storageName, nName, nName)
 				if !elide {
 					fmt.Fprintf(&b, "for %s := range %s {\n%s[%s] = 0\n}\n", iName, id.Name, id.Name, iName)
@@ -278,6 +291,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				edits = append(edits, edit{fset.Position(as.Pos()).Offset, fset.Position(as.End()).Offset, b.String()})
 				needConst = true
 				site.Transformed = true
+				if a.trusted != trustedBefore {
+					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
+				}
 				site.ClearElided = elide
 				sites = append(sites, site)
 			}
@@ -369,6 +385,16 @@ func pure(e ast.Expr) bool {
 		return pure(e.X)
 	case *ast.ParenExpr:
 		return pure(e.X)
+	}
+	return false
+}
+
+// retainableLengthKind lists length types whose range always admits the
+// retention-bound constant, so the rewrite's comparisons compile.
+func retainableLengthKind(k types.BasicKind) bool {
+	switch k {
+	case types.Int, types.UntypedInt, types.Int32, types.Int64, types.Uint, types.Uint32, types.Uint64:
+		return true
 	}
 	return false
 }
@@ -576,6 +602,10 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 			return "unsupported builtin " + b.Name()
 		}
 	}
+	if a.opts.TrustIOContract && idx == 0 && len(call.Args) == 1 && isByteSliceIOMethod(info, call.Fun) {
+		a.trusted++
+		return ""
+	}
 	fn := calleeFunc(info, call.Fun)
 	if fn == nil {
 		return "callee is not statically known"
@@ -598,6 +628,27 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 		return ""
 	}
 	return "callee " + fn.Name() + " may retain the buffer"
+}
+
+// isByteSliceIOMethod reports whether fun is a method selector named Read or
+// Write with signature func([]byte) (int, error).
+func isByteSliceIOMethod(info *types.Info, fun ast.Expr) bool {
+	sel, ok := fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "Read" && sel.Sel.Name != "Write") {
+		return false
+	}
+	s, ok := info.Selections[sel]
+	if !ok {
+		return false
+	}
+	sig, ok := s.Type().(*types.Signature)
+	if !ok || sig.Params().Len() != 1 || sig.Results().Len() != 2 || !isByteSlice(sig.Params().At(0).Type()) {
+		return false
+	}
+	if b, ok := basic(sig.Results().At(0).Type()); !ok || b.Kind() != types.Int {
+		return false
+	}
+	return types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type())
 }
 
 func calleeFunc(info *types.Info, fun ast.Expr) *types.Func {
@@ -627,6 +678,9 @@ func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
 	key := paramKey{fn, idx}
 	switch a.memo[key] {
 	case memoSafe:
+		if a.trustMemo[key] {
+			a.trusted++
+		}
 		return true
 	case memoUnsafe, memoInProgress:
 		return false
@@ -637,6 +691,7 @@ func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
 		return false
 	}
 	a.memo[key] = memoInProgress
+	trustedBefore := a.trusted
 	var param *ast.Ident
 	n := 0
 	if decl.decl.Type.Params != nil {
@@ -661,6 +716,7 @@ func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
 	obj := decl.pkg.TypesInfo.Defs[param]
 	safe := obj != nil && a.checkUses(decl.pkg, decl.decl.Body, obj, depth) == ""
 	if safe {
+		a.trustMemo[key] = a.trusted != trustedBefore
 		a.memo[key] = memoSafe
 	} else {
 		a.memo[key] = memoUnsafe

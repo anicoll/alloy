@@ -40,6 +40,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	out := fs.String("out", "", "write rewritten files and a go build -overlay file to this directory")
 	maxRetain := fs.Int("max-retain", reuse.DefaultMaxRetain, "largest buffer length served from reused storage")
+	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -60,7 +61,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
 	}
-	res, err := reuse.Transform(prog.Packages, reuse.Options{MaxRetain: *maxRetain})
+	res, err := reuse.Transform(prog.Packages, reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
@@ -134,6 +135,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			note = "buffer reused across iterations"
 			if s.ClearElided {
 				note += "; zeroing elided (fully overwritten by the next copy)"
+			}
+			if s.Assumption != "" {
+				note += "; ASSUMES " + s.Assumption
 			}
 		}
 		fmt.Fprintf(stdout, "%s %s in %s (%s): %s\n", state, s.Position, s.Function, s.Var, note)

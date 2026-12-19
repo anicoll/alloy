@@ -180,3 +180,17 @@ func TestCoverageRuntimeMetricsRelateProfileToRuntimeTotals(t *testing.T) {
 		t.Fatalf("transformed coverage vs runtime = %v, want 0.9", r.TransformedByteCoverage)
 	}
 }
+
+// Real runtime profiles call a main package "main", not its import path.
+func TestCoverageMatchesMainPackageProfileNames(t *testing.T) {
+	prog, analysis := loadFixture(t, "reuse_loop_buffer")
+	s := sampleForSite(t, loopSite(t, analysis), 5, 500)
+	s.function = "main.process"
+	rep, err := coverage.Build(prog, "test", writeProfile(t, []sampleSpec{s}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.UnmatchedBytes != 0 {
+		t.Fatalf("a main.process sample must match its site, unmatched=%d", rep.UnmatchedBytes)
+	}
+}

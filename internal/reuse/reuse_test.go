@@ -370,3 +370,103 @@ func TestTransformRejectsEscapingBuffers(t *testing.T) {
 		t.Fatalf("nothing should be rewritten, got %d files", len(res.Files))
 	}
 }
+
+const contract = `package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+)
+
+type counter struct{ n, sum int }
+
+func (c *counter) Write(p []byte) (int, error) {
+	c.n += len(p)
+	for _, b := range p {
+		c.sum += int(b)
+	}
+	return len(p), nil
+}
+
+func w1(w io.Writer, blocks [][]byte) {
+	for _, blk := range blocks {
+		cw := make([]byte, len(blk))
+		copy(cw, blk)
+		w.Write(cw)
+	}
+}
+
+func w2(blocks [][]byte, out *bytes.Buffer) {
+	for _, blk := range blocks {
+		cconcrete := make([]byte, len(blk))
+		copy(cconcrete, blk)
+		out.Write(cconcrete)
+	}
+}
+
+func readAll(r io.Reader, sizes []int64) int {
+	total := 0
+	for _, n := range sizes {
+		cread := make([]byte, n)
+		got, _ := io.ReadFull(r, cread)
+		total += got + int(cread[len(cread)-1])
+	}
+	return total
+}
+
+func widths() {
+	for _, n := range []uint32{3, 0, 7} {
+		cu32 := make([]byte, n)
+		if n > 0 {
+			cu32[len(cu32)/2] = 9
+		}
+		fmt.Println("u32", len(cu32), cap(cu32))
+	}
+}
+
+func main() {
+	blocks := [][]byte{[]byte("abc"), []byte("defgh"), []byte("i")}
+	c := &counter{}
+	w1(c, blocks)
+	var buf bytes.Buffer
+	w2(blocks, &buf)
+	fmt.Println(c.n, c.sum, buf.String())
+	fmt.Println(readAll(bytes.NewReader([]byte("0123456789abcdef")), []int64{4, 5, 3}))
+	widths()
+}
+`
+
+func TestTrustIOContractIsOptInAndMarked(t *testing.T) {
+	dir := writeModule(t, contract)
+
+	off := transform(t, dir, Options{})
+	// bytes.Buffer.Write copies, which the transformer proves from its body.
+	if s := siteByVar(off, "cconcrete"); s == nil || !s.Transformed || s.Assumption != "" {
+		t.Fatalf("cconcrete is provable without the contract: %+v", s)
+	}
+	for _, v := range []string{"cw", "cread"} {
+		if s := siteByVar(off, v); s == nil || s.Transformed {
+			t.Fatalf("%s must be rejected without the contract: %+v", v, s)
+		}
+	}
+	if s := siteByVar(off, "cu32"); s == nil || !s.Transformed || s.Assumption != "" {
+		t.Fatalf("an unsigned-width length needs no assumption: %+v", s)
+	}
+
+	on := transform(t, dir, Options{TrustIOContract: true})
+	for _, v := range []string{"cw", "cread"} {
+		s := siteByVar(on, v)
+		if s == nil || !s.Transformed || s.Assumption == "" {
+			t.Fatalf("%s should be transformed and marked as assuming the contract: %+v", v, s)
+		}
+	}
+	if s := siteByVar(on, "cu32"); s.Assumption != "" {
+		t.Fatalf("an unrelated site must not be marked: %+v", s)
+	}
+	want := runProgram(t, dir, "")
+	got := runProgram(t, dir, overlayFor(t, on))
+	if want != got {
+		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
+	}
+}

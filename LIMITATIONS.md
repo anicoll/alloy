@@ -317,6 +317,13 @@ reason: reassignment, address-of, closure/goroutine/defer capture, storing,
 returning, sending, variadic or reflective passing, `make` with a capacity, a
 non-`int` length, or a function containing `goto`.
 
+`-trust-io-contract` additionally accepts a buffer passed to a `Read` or
+`Write` method of signature `func([]byte) (int, error)` on the documented
+`io.Reader`/`io.Writer` rule that implementations must not retain the slice.
+That is an assumption, not a proof: such sites are listed with the assumption
+in the report. Length expressions may be `int`, `int32`, `int64`, `uint`,
+`uint32` or `uint64`.
+
 Preserved: zero-initialisation (cleared on reuse, elided only when the next
 statement is `copy(buf, src)` with length `len(src)`), length, capacity
 (full slice expression), non-nil-ness, single evaluation of the length
