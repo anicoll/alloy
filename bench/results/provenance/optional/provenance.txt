@@ -1,0 +1,64 @@
+golife provenance: 182048 byte(s) allocated, 48040 attributed to a verified helper (26.4%), 115144 unknown; toolchain go1.27.5 supported=true
+ 52.73%      96000 B  main.decodeOptional                      application_allocation unknown                (no decode site)
+        why unknown: allocated by application code: the existing source-level analyses own this
+ 26.37%      48000 B  reflect.unsafe_New                       typed_object       caller_owned_candidate decodeOptional@main.go:126:7
+  7.75%      14112 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  4.68%       8528 B  reflect.compiledTypelinks                unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  2.67%       4864 B  encoding/json/v2.makeStringArshaler.func2 unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  2.53%       4608 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.55%       1008 B  encoding/json/v2.makeStructFields.func3  unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.50%        904 B  sync.(*Pool).pinSlow                     unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.39%        712 B  encoding/json/v2.makeStructFields        unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.24%        432 B  internal/sync.newEntryNode[go.shape.interface {},go.shape.interface {}] unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.21%        384 B  reflect.addReflectOff                    unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.19%        352 B  encoding/json/v2.makePointerArshaler     unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.18%        320 B  encoding/json/jsontext.init.func4        unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.18%        320 B  internal/sync.newIndirectNode[go.shape.interface {},go.shape.interface {}] unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.16%        288 B  encoding/json/v2.makeStructArshaler      unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.11%        208 B  encoding/json/v2.makeSliceArshaler       unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.11%        208 B  main.main                                application_allocation unknown                (no decode site)
+        why unknown: allocated by application code: the existing source-level analyses own this
+  0.11%        192 B  reflect.(*rtype).ptrTo                   unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.09%        160 B  internal/sync.newIndirectNode[go.shape.interface {},go.shape.interface {}] unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.07%        128 B  runtime.mallocgc                         runtime_internal   runtime_internal       (no decode site)
+  0.04%         80 B  encoding/json/v2.makeIntArshaler         unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.04%         72 B  encoding/json/v2.makeStringArshaler      unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.03%         48 B  internal/abi.NewName                     unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.02%         32 B  encoding/json/v2.parseFieldOptions       unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.01%         24 B  reflect.MakeSlice                        slice_growth       caller_owned_candidate decodeOptional@main.go:126:7
+  0.01%         16 B  encoding/json/jsontext.(*stateMachine).pushObject unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.01%         16 B  encoding/json/v2.makeString              string_bytes       caller_owned_candidate decodeOptional@main.go:126:7
+  0.01%         16 B  runtime.mallocgcSmallScanNoHeaderSC1     runtime_internal   runtime_internal       (no decode site)
+  0.01%         16 B  slices.Grow[go.shape.[]uint8,go.shape.uint8] unknown            unknown                decodeOptional@main.go:126:7
+        why unknown: unfamiliar allocation helper
+  0.00%          0 B  os.newFile                               unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+  0.00%          0 B  runtime/pprof.lockProfiles               runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  runtime/pprof.writeHeapInternal          runtime_internal   runtime_internal       (no decode site)
+  0.00%          0 B  syscall.ByteSliceFromString              unknown            unknown                (no decode site)
+        why unknown: unfamiliar allocation helper
+sink pointer_target    1.5 alloc/op  allocated        24 B/op  retained        24 B/op  superseded         0 B/op  x1.00
+sink slice_backing     0.0 alloc/op  allocated         0 B/op  retained         0 B/op  superseded         0 B/op  x0.00
+sink string_bytes      0.0 alloc/op  allocated         0 B/op  retained         6 B/op  superseded         0 B/op  x0.00
+field optional.Name                      pointer        16 B/op (heap walk)
+field optional.Score                     pointer         8 B/op (heap walk)
+field optional.Name*                     string         6 B/op (heap walk)

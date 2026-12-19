@@ -36,6 +36,10 @@ type SinkRow struct {
 	Sink string `json:"sink"`
 	// AllocatedPerOp is profile bytes of mechanisms feeding this sink.
 	AllocatedPerOp float64 `json:"allocated_per_op"`
+	// ObjectsPerOp is the number of allocations the profile counts for the
+	// sink: for slice backing, the growth generations (one per backing
+	// array allocated), of which the result keeps at most one per field.
+	ObjectsPerOp float64 `json:"objects_per_op"`
 	// RetainedPerOp is the storage the final object graph holds in this
 	// sink kind (heap walk).
 	RetainedPerOp float64 `json:"retained_per_op"`
@@ -304,9 +308,11 @@ func sinkOfKind(kind string) string {
 func compare(rep *ProfileReport, opts ProfileOptions) {
 	ops := float64(opts.Ops)
 	alloc := map[string]float64{}
+	objs := map[string]float64{}
 	for _, r := range rep.Rows {
 		if r.Verified && r.Sink != SinkNone {
 			alloc[r.Sink] += float64(r.Bytes) / ops
+			objs[r.Sink] += float64(r.Objects) / ops
 		}
 	}
 	retained := map[string]float64{}
@@ -337,7 +343,7 @@ func compare(rep *ProfileReport, opts ProfileOptions) {
 	}
 	sort.Strings(sinks)
 	for _, s := range sinks {
-		sr := SinkRow{Sink: s, AllocatedPerOp: alloc[s], RetainedPerOp: retained[s], Evidence: EvidenceHeapWalk}
+		sr := SinkRow{Sink: s, ObjectsPerOp: objs[s], AllocatedPerOp: alloc[s], RetainedPerOp: retained[s], Evidence: EvidenceHeapWalk}
 		if sr.AllocatedPerOp > sr.RetainedPerOp {
 			sr.SupersededPerOp = sr.AllocatedPerOp - sr.RetainedPerOp
 		}

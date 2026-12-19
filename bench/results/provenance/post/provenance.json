@@ -1,0 +1,419 @@
+{
+  "schema_version": 1,
+  "go_version": "go1.27.5",
+  "toolchain_supported": true,
+  "ops": 2000,
+  "total_bytes": 13793336,
+  "rows": [
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "reflect.growslice",
+      "via": "reflect.Value.grow",
+      "mechanism": "slice_growth",
+      "sink": "slice_backing",
+      "ownership": "caller_owned_candidate",
+      "evidence": "profile",
+      "version_verified": true,
+      "bytes": 11904000,
+      "objects": 24000,
+      "share": 0.8630254493909233,
+      "note": "reflect.Value.grow: backing arrays of decoded slices, one per growth step"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "encoding/json/v2.makeString",
+      "via": "encoding/json/v2.makeStringArshaler.func2",
+      "mechanism": "string_bytes",
+      "sink": "string_bytes",
+      "ownership": "caller_owned_candidate",
+      "evidence": "profile",
+      "version_verified": true,
+      "bytes": 864144,
+      "objects": 54006,
+      "share": 0.06264938373139028,
+      "note": "decoded string bytes (json/v2, Go 1.26)"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "reflect.mapassign_faststr0",
+      "via": "reflect.mapassign_faststr",
+      "mechanism": "map_storage",
+      "sink": "map_storage",
+      "ownership": "caller_owned_candidate",
+      "evidence": "profile",
+      "version_verified": true,
+      "bytes": 576000,
+      "objects": 2000,
+      "share": 0.041759295938270484,
+      "note": "reflect.Value.SetMapIndex with a string key; name seen from Go 1.20"
+    },
+    {
+      "helper": "main.decodePost",
+      "via": "main.main.func1",
+      "mechanism": "application_allocation",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 256000,
+      "objects": 2000,
+      "share": 0.01855968708367577,
+      "why": "allocated by application code: the existing source-level analyses own this"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "reflect.makemap",
+      "via": "reflect.MakeMapWithSize",
+      "mechanism": "map_storage",
+      "sink": "map_storage",
+      "ownership": "caller_owned_candidate",
+      "evidence": "profile",
+      "version_verified": true,
+      "bytes": 96000,
+      "objects": 2000,
+      "share": 0.006959882656378413,
+      "note": "reflect.MakeMap(WithSize)"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "reflect.unsafe_New",
+      "via": "reflect.New",
+      "mechanism": "typed_object",
+      "sink": "pointer_target",
+      "ownership": "caller_owned_candidate",
+      "evidence": "profile",
+      "version_verified": true,
+      "bytes": 64000,
+      "objects": 4000,
+      "share": 0.004639921770918942,
+      "note": "reflect.New"
+    },
+    {
+      "helper": "runtime.mallocgc",
+      "via": "runtime.newobject",
+      "mechanism": "runtime_internal",
+      "sink": "none",
+      "ownership": "runtime_internal",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 17024,
+      "objects": 22,
+      "share": 0.0012342191910644387
+    },
+    {
+      "helper": "runtime.mallocgc",
+      "via": "runtime.makeslice",
+      "mechanism": "runtime_internal",
+      "sink": "none",
+      "ownership": "runtime_internal",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 6912,
+      "objects": 6,
+      "share": 0.0005011115512592458
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "encoding/json/v2.makeStringArshaler.func2",
+      "via": "encoding/json/v2.makeStructArshaler.func3",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 4864,
+      "objects": 1,
+      "share": 0.0003526340545898396,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "sync.(*Pool).pinSlow",
+      "via": "sync.(*Pool).pin",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 3616,
+      "objects": 8,
+      "share": 0.0002621555800569202,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "encoding/json/jsontext.init.func4",
+      "via": "sync.(*Pool).Get",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 320,
+      "objects": 1,
+      "share": 0.00002319960885459471,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "helper": "main.main",
+      "via": "runtime.main",
+      "mechanism": "application_allocation",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 208,
+      "objects": 7,
+      "share": 0.000015079745755486562,
+      "why": "allocated by application code: the existing source-level analyses own this"
+    },
+    {
+      "helper": "runtime.mallocgc",
+      "via": "runtime.growslice",
+      "mechanism": "runtime_internal",
+      "sink": "none",
+      "ownership": "runtime_internal",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 144,
+      "objects": 2,
+      "share": 0.00001043982398456762
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "encoding/json/jsontext.(*stateMachine).pushArray",
+      "via": "encoding/json/jsontext.(*decoderState).ReadToken",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 48,
+      "objects": 2,
+      "share": 0.0000034799413281892067,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "helper": "runtime.mallocgcSmallScanNoHeaderSC1",
+      "via": "runtime.mallocgc",
+      "mechanism": "runtime_internal",
+      "sink": "none",
+      "ownership": "runtime_internal",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 24,
+      "objects": 3,
+      "share": 0.0000017399706640946034
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "encoding/json/jsontext.(*objectNameStack).push",
+      "via": "encoding/json/jsontext.(*decoderState).ReadToken",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 16,
+      "objects": 1,
+      "share": 0.0000011599804427297355,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "site": "decodePost@main.go:112:7",
+      "helper": "encoding/json/jsontext.(*stateMachine).pushObject",
+      "via": "encoding/json/jsontext.(*decoderState).ReadToken",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 16,
+      "objects": 1,
+      "share": 0.0000011599804427297355,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "helper": "os.newFile",
+      "via": "os.openFileNolog",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 0,
+      "objects": 0,
+      "share": 0,
+      "why": "unfamiliar allocation helper"
+    },
+    {
+      "helper": "runtime/pprof.lockProfiles",
+      "via": "runtime/pprof.Lookup",
+      "mechanism": "runtime_internal",
+      "sink": "none",
+      "ownership": "runtime_internal",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 0,
+      "objects": 0,
+      "share": 0
+    },
+    {
+      "helper": "runtime/pprof.writeHeapInternal",
+      "via": "runtime/pprof.writeAlloc",
+      "mechanism": "runtime_internal",
+      "sink": "none",
+      "ownership": "runtime_internal",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 0,
+      "objects": 0,
+      "share": 0
+    },
+    {
+      "helper": "syscall.ByteSliceFromString",
+      "via": "syscall.BytePtrFromString",
+      "mechanism": "unknown",
+      "sink": "none",
+      "ownership": "unknown",
+      "evidence": "profile",
+      "version_verified": false,
+      "bytes": 0,
+      "objects": 0,
+      "share": 0,
+      "why": "unfamiliar allocation helper"
+    }
+  ],
+  "sinks": [
+    {
+      "sink": "map_storage",
+      "allocated_per_op": 336,
+      "objects_per_op": 2,
+      "retained_per_op": 80,
+      "superseded_per_op": 256,
+      "growth_factor": 4.2,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "sink": "pointer_target",
+      "allocated_per_op": 32,
+      "objects_per_op": 2,
+      "retained_per_op": 0,
+      "superseded_per_op": 32,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "sink": "slice_backing",
+      "allocated_per_op": 5952,
+      "objects_per_op": 12,
+      "retained_per_op": 3136,
+      "superseded_per_op": 2816,
+      "growth_factor": 1.8979591836734695,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "sink": "string_bytes",
+      "allocated_per_op": 432.072,
+      "objects_per_op": 27.003,
+      "retained_per_op": 459,
+      "superseded_per_op": 0,
+      "growth_factor": 0.9413333333333334,
+      "evidence": "profile+heap_walk"
+    }
+  ],
+  "fields": [
+    {
+      "path": "post.Comments",
+      "kind": "slice",
+      "sink": "slice_backing",
+      "bytes_per_op": 3040,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Comments[].Author",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 320,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Metadata",
+      "kind": "map",
+      "sink": "map_storage",
+      "bytes_per_op": 80,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Tags",
+      "kind": "slice",
+      "sink": "slice_backing",
+      "bytes_per_op": 64,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Comments[].Text",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 39,
+      "shared_bytes": 1911,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Author.Tags",
+      "kind": "slice",
+      "sink": "slice_backing",
+      "bytes_per_op": 32,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Tags[]",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 27,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Title",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 26,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Metadata[value]",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 19,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Author.Tags[]",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 15,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Metadata[key]",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 8,
+      "evidence": "profile+heap_walk"
+    },
+    {
+      "path": "post.Author.Name",
+      "kind": "string",
+      "sink": "string_bytes",
+      "bytes_per_op": 5,
+      "evidence": "profile+heap_walk"
+    }
+  ],
+  "ownership_classes": {
+    "caller_owned_field": 7296144,
+    "dependency_temporary": 6208000,
+    "runtime_internal": 24104,
+    "unknown": 265088
+  },
+  "unknown_bytes": 265088,
+  "attributed_bytes": 13504144
+}

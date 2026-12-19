@@ -108,7 +108,7 @@ func TestPointersInterfacesMapsAndCycles(t *testing.T) {
 	if got := bytesAt(t, tr, "post.Parent"); got != int64(unsafe.Sizeof(post{})) {
 		t.Errorf("pointer target: %d", got)
 	}
-	if got := bytesAt(t, tr, "post.Parent.Title"); got != int64(len("inner-title")) {
+	if got := bytesAt(t, tr, "post.Parent*.Title"); got != int64(len("inner-title")) {
 		t.Errorf("a field behind a pointer is attributed by path: %d", got)
 	}
 	if got := bytesAt(t, tr, "post.Extra"); got != 3*int64(unsafe.Sizeof(0)) {

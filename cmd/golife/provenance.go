@@ -147,7 +147,7 @@ func provenanceProfile(static *provenance.Report, profPath, retainedPath, goVers
 		}
 	}
 	for _, s := range rep.Sinks {
-		fmt.Fprintf(stdout, "sink %-14s allocated %9.0f B/op  retained %9.0f B/op  superseded %9.0f B/op  x%.2f\n", s.Sink, s.AllocatedPerOp, s.RetainedPerOp, s.SupersededPerOp, s.GrowthFactor)
+		fmt.Fprintf(stdout, "sink %-14s %6.1f alloc/op  allocated %9.0f B/op  retained %9.0f B/op  superseded %9.0f B/op  x%.2f\n", s.Sink, s.ObjectsPerOp, s.AllocatedPerOp, s.RetainedPerOp, s.SupersededPerOp, s.GrowthFactor)
 	}
 	for i, f := range rep.Fields {
 		if i == 12 {

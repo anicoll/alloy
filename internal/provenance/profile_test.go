@@ -139,6 +139,9 @@ func TestJoinAttributesDecodeAllocations(t *testing.T) {
 	if sl == nil || sl.RetainedPerOp <= 0 {
 		t.Fatalf("slice sink: %+v", rep.Sinks)
 	}
+	if sl.ObjectsPerOp <= 4 {
+		t.Errorf("a decode grows several slices through several generations: %+v", sl)
+	}
 	if sl.AllocatedPerOp <= sl.RetainedPerOp || sl.SupersededPerOp <= 0 || sl.GrowthFactor <= 1 {
 		t.Errorf("reflection growth allocates superseded backing arrays: %+v", sl)
 	}
@@ -189,6 +192,9 @@ func TestLookupVersionRanges(t *testing.T) {
 	}
 	if _, ok := Lookup("reflect.growslice", "go1.30"); ok {
 		t.Error("a version above the verified range must be unknown")
+	}
+	if h, ok := Lookup("reflect.MakeSlice", "go1.27.5"); !ok || h.Sink != SinkSliceBacking {
+		t.Error("reflect.MakeSlice is the leaf allocating frame of a created slice")
 	}
 	if _, ok := Lookup("reflect.nosuch", "go1.27"); ok {
 		t.Error("an unfamiliar name must be unknown")

@@ -203,7 +203,9 @@ func (w *walker) visit(n *Node, v reflect.Value) {
 		}
 		el := v.Elem()
 		if w.claim(n, v.Pointer(), int64(el.Type().Size())) {
-			w.visit(n, el)
+			// What the target holds is attributed to the target's own
+			// node, so a pointer's bytes are the target object alone.
+			w.visit(w.node(n.Path+"*", kindOf(el.Type())), el)
 		}
 	case reflect.Interface:
 		if v.IsNil() {
