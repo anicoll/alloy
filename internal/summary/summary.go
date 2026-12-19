@@ -109,6 +109,30 @@ func Package(fullName string) (ParamEffect, bool) {
 	return ParamEffect{Read: true, Evidence: EvidencePackageSummary, Note: note}, true
 }
 
+// contractFuncs are library functions that only forward the byte slice at the
+// given argument index to Read or Write, so they inherit the io contract.
+var contractFuncs = map[string]int{
+	"io.ReadFull":     1,
+	"io.ReadAtLeast":  1,
+	"io.CopyBuffer":   2, // the scratch buffer is only handed to Read/Write
+	"bufio.ScanBytes": 0,
+	"io.ReadAll":      -1, // allocates internally; never takes a caller buffer
+}
+
+// Contract reports a function whose retention behaviour is exactly that of
+// the Read/Write methods it forwards the argument to. Like IOContract the
+// result is a trusted contract, not a proof.
+func Contract(fullName string, argIdx int) (ParamEffect, bool) {
+	idx, ok := contractFuncs[fullName]
+	if !ok || idx != argIdx {
+		return ParamEffect{}, false
+	}
+	return ParamEffect{
+		Read: true, Write: true, Evidence: EvidenceTrustedContract,
+		Note: fullName + " only passes the slice to io.Reader.Read / io.Writer.Write, which must not retain it (documented contract, not checked)",
+	}, true
+}
+
 // IOContract reports whether sig has the shape of io.Reader.Read or
 // io.Writer.Write, func(p []byte) (int, error), whose documentation
 // forbids retaining p. The result is a trusted contract, not a proof.

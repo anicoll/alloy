@@ -11,6 +11,7 @@ import (
 
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 )
 
@@ -28,6 +29,10 @@ type reuseOutput struct {
 	Rejected    int         `json:"rejected"`
 	Sites       []reuseSite `json:"sites"`
 	Overlay     string      `json:"overlay,omitempty"`
+	Engine      string      `json:"engine"`
+	// Comparison is set with -engine=compare: how the plan-driven backend
+	// differs from the legacy self-contained transformer.
+	Comparison *reuseComparison `json:"comparison,omitempty"`
 }
 
 // runReuse implements `golife reuse`: the restricted automatic
@@ -40,6 +45,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	out := fs.String("out", "", "write rewritten files and a go build -overlay file to this directory")
 	maxRetain := fs.Int("max-retain", reuse.DefaultMaxRetain, "largest buffer length served from reused storage")
+	engine := fs.String("engine", "plan", "lifetime eligibility source: plan (analyser reclamation plans), legacy (built-in escape rules), or compare (transform with plan, report differences against legacy)")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -61,10 +67,32 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
 	}
-	res, err := reuse.Transform(prog.Packages, reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO})
-	if err != nil {
-		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
-		return 1
+	if *engine != "plan" && *engine != "legacy" && *engine != "compare" {
+		fmt.Fprintf(stderr, "golife reuse: -engine must be plan, legacy or compare, got %q\n", *engine)
+		return 2
+	}
+	var accept []string
+	if *trustIO {
+		accept = []string{"io_no_retain"}
+	}
+	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept}
+	var res, legacy *reuse.Result
+	if *engine != "plan" {
+		legacy, err = reuse.Transform(prog.Packages, base)
+		if err != nil {
+			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
+			return 1
+		}
+		res = legacy
+	}
+	if *engine != "legacy" {
+		planOpts := base
+		planOpts.Plans = reclaim.Build(prog, toolVersion)
+		res, err = reuse.Transform(prog.Packages, planOpts)
+		if err != nil {
+			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
+			return 1
+		}
 	}
 
 	// The analyser's verdict per allocation site, for comparison.
@@ -72,7 +100,10 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	for _, s := range lifetime.Analyse(prog, toolVersion).Sites {
 		verdict[s.Position] = s
 	}
-	rep := reuseOutput{}
+	rep := reuseOutput{Engine: *engine}
+	if *engine == "compare" {
+		rep.Comparison = compareEngines(res, legacy)
+	}
 	for _, s := range res.Sites {
 		rs := reuseSite{Site: s}
 		if v, ok := verdict[s.Position]; ok {
@@ -145,8 +176,45 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stdout, "            analyser: %s %s\n", s.AnalyserDecision, strings.Join(s.AnalyserReasons, ", "))
 		}
 	}
+	if c := rep.Comparison; c != nil {
+		fmt.Fprintf(stdout, "\ncomparison with the legacy transformer: %d agree, %d gained, %d lost\n", c.Agree, len(c.Gained), len(c.Lost))
+		for _, g := range c.Gained {
+			fmt.Fprintf(stdout, "  gained  %s\n", g)
+		}
+		for _, l := range c.Lost {
+			fmt.Fprintf(stdout, "  lost    %s\n", l)
+		}
+	}
 	if rep.Overlay != "" {
 		fmt.Fprintf(stdout, "overlay: %s  (go build -overlay %s)\n", rep.Overlay, rep.Overlay)
 	}
 	return 0
+}
+
+// reuseComparison lists sites where the plan engine and the legacy engine
+// disagree, keyed by "position (reason)".
+type reuseComparison struct {
+	Agree  int      `json:"agree"`
+	Gained []string `json:"gained,omitempty"` // plan transforms, legacy rejects
+	Lost   []string `json:"lost,omitempty"`   // legacy transforms, plan declines
+}
+
+func compareEngines(plan, legacy *reuse.Result) *reuseComparison {
+	byPos := map[string]reuse.Site{}
+	for _, s := range legacy.Sites {
+		byPos[s.Position] = s
+	}
+	c := &reuseComparison{}
+	for _, p := range plan.Sites {
+		l, ok := byPos[p.Position]
+		switch {
+		case !ok || p.Transformed == l.Transformed:
+			c.Agree++
+		case p.Transformed:
+			c.Gained = append(c.Gained, fmt.Sprintf("%s (legacy: %s)", p.Position, l.Reason))
+		default:
+			c.Lost = append(c.Lost, fmt.Sprintf("%s (plan: %s)", p.Position, p.Reason))
+		}
+	}
+	return c
 }
