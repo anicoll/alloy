@@ -536,14 +536,6 @@ region, or a member also borrowed), `region_duplicate_release`,
 observed-clean run covers only the paths executed and never discharges a static
 obligation. Source instrumentation that emits these events for region plans is
 added together with the transformation that consumes them.
-### 12.6 Retention hazards and evaluation
-
-A loop that overwrites map entries or slots of a holder allocated outside the
-loop with fresh in-loop allocations is reported as `slot_replacement`: closure
-and lifetime safety can be proven while bounded retention and reclamation
-progress stay `unknown`, because a region-wide release would keep every
-historical value. Evaluation and the investment decision are in
-`bench/RESULTS-regions.md`.
 ### 12.5 Restricted region reuse (`golife reuse -regions`)
 
 The first region transformation reuses pointer-free storage for an **iteration
@@ -562,3 +554,12 @@ While adding this, the individual transformation was found to share one retained
 buffer between *all* rewritten allocations of a loop, which makes two buffers in
 one loop alias. Every non-cohort site now gets its own storage variable (a
 regression test covers both paths).
+
+### 12.6 Retention hazards and evaluation
+
+A loop that overwrites map entries or slots of a holder allocated outside the
+loop with fresh in-loop allocations is reported as `slot_replacement`: closure
+and lifetime safety can be proven while bounded retention and reclamation
+progress stay `unknown`, because a region-wide release would keep every
+historical value. Evaluation and the investment decision are in
+`bench/RESULTS-regions.md`.
