@@ -63,6 +63,9 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 	// Transform the AST.
 	t.transform()
 
+	// Add the import for the nativeshadow package.
+	t.addImport(opts.TrackerPkg)
+
 	// Render the transformed AST.
 	var buf bytes.Buffer
 	if err := format.Node(&buf, token.NewFileSet(), t.file); err != nil {
@@ -397,6 +400,31 @@ func (t *transformer) transformLabeledStmt(stmt *ast.LabeledStmt) ast.Stmt {
 // importList returns the list of imports that were added.
 func (t *transformer) importList() []string {
 	return t.addedImports
+}
+
+// addImport adds an import to the file.
+func (t *transformer) addImport(path string) {
+	// Add the import to the list.
+	t.addedImports = append(t.addedImports, path)
+	
+	// Add the import declaration to the file.
+	// We'll add it after the package declaration.
+	importSpec := &ast.ImportSpec{
+		Path: &ast.BasicLit{
+			Kind:  token.STRING,
+			Value: strconv.Quote(path),
+		},
+	}
+	
+	importDecl := &ast.GenDecl{
+		Tok: token.IMPORT,
+		Specs: []ast.Spec{
+			importSpec,
+		},
+	}
+	
+	// Insert the import at the beginning of the file (after package declaration).
+	t.file.Decls = append([]ast.Decl{importDecl}, t.file.Decls...)
 }
 
 // formatNode renders a node as code.
