@@ -1,0 +1,138 @@
+// Value-based API for the nativeshadow tracker.
+//
+// These methods resolve allocation identities from the underlying storage
+// of a value, rather than requiring the caller to thread an explicit ID.
+// This is the only sound mechanism in plain Go that doesn't require
+// changing function signatures (which would be observable via reflection).
+package nativeshadow
+
+import (
+	"fmt"
+)
+
+// Allocate registers a value's storage and returns its allocation.
+// If the storage is already tracked (alias), the existing allocation is returned.
+func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+
+	id := tr.registry.Allocate(site, pos, value)
+	if id == nil || id.ID == 0 {
+		// Zero-length or scalar: no storage identity to track.
+		return nil
+	}
+
+	// Update site generation tracking.
+	tr.siteGen[id.Site] = id.Gen
+	
+	// Update coverage tracking.
+	tr.allocCount[site]++
+
+	// Store the allocation in the tracker's state.
+	tr.objs[id.ID] = &Allocation{
+		ID:         id.ID,
+		Generation: id.Gen,
+		SiteID:     site,
+		State:      StateLive,
+		AllocPos:   pos,
+	}
+
+	// Record the allocation event.
+	seq := len(tr.events) + 1
+	tr.events = append(tr.events, Event{
+		Seq: seq, Goroutine: 0, Kind: "alloc", ObjectID: id.ID, Generation: id.Gen,
+		State: StateLive.String(), Pos: pos, Detail: site,
+	})
+
+	return tr.objs[id.ID]
+}
+
+// LoadValue records a load through a value's storage.
+func (tr *Tracker) LoadValue(value any, pos string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.steps++
+	id := tr.registry.Lookup(value)
+	if id == nil {
+		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object"), "?", pos, "")
+		return
+	}
+	tr.recordAccess(id.ID, pos, "load")
+	// Update coverage tracking.
+	if alloc, ok := tr.objs[id.ID]; ok {
+		tr.accCount[alloc.SiteID]++
+	}
+}
+
+// StoreValue records a store through a value's storage.
+func (tr *Tracker) StoreValue(value any, pos string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.steps++
+	id := tr.registry.Lookup(value)
+	if id == nil {
+		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object"), "?", pos, "")
+		return
+	}
+	tr.recordAccess(id.ID, pos, "store")
+	// Update coverage tracking.
+	if alloc, ok := tr.objs[id.ID]; ok {
+		tr.accCount[alloc.SiteID]++
+	}
+}
+
+// ReleaseValue marks the allocation for a value's storage as logically released.
+func (tr *Tracker) ReleaseValue(value any, pos string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.registry.Lookup(value)
+	if id == nil {
+		tr.recordViolation("unknown_release", fmt.Sprintf("release of untracked object"), "?", pos, "")
+		return
+	}
+	tr.release(id.ID, pos)
+	// Update coverage tracking.
+	if alloc, ok := tr.objs[id.ID]; ok {
+		tr.relCount[alloc.SiteID]++
+	}
+}
+
+// release is the internal release implementation.
+func (tr *Tracker) release(id int, pos string) {
+	tr.steps++
+	a, ok := tr.objs[id]
+	if !ok || a == nil {
+		tr.recordViolation("unknown_release", fmt.Sprintf("release of untracked object #%d", id), fmt.Sprintf("#%d", id), pos, "")
+		return
+	}
+	if a.State == StateReleased {
+		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d", id), a.NameRef(), pos,
+			"object is released again at another point in the schedule")
+		return
+	}
+	a.State = StateReleased
+	tr.siteRel[a.SiteID]++
+	tr.relCount[a.SiteID]++
+	seq := len(tr.events) + 1
+	tr.events = append(tr.events, Event{
+		Seq: seq, Goroutine: 0, Kind: "release", ObjectID: id, Generation: a.Generation,
+		State: StateReleased.String(), Pos: pos, Detail: a.SiteID,
+	})
+}
+
+// SubSlice records the creation of a subslice and returns the new subslice.
+// The identity follows the storage automatically (range-based lookup).
+func (tr *Tracker) SubSlice(value any, lo, hi int, pos string) any {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+
+	// Record the subslice creation as an access.
+	id := tr.registry.Lookup(value)
+	if id != nil {
+		tr.recordAccess(id.ID, pos, "subslice")
+	}
+
+	// Return the subslice (identity follows storage automatically).
+	// The actual subslicing is done by the caller; we just record the access.
+	return value
+}
