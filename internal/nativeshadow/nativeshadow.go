@@ -99,6 +99,7 @@ type Coverage struct {
 // accesses, releases and allocations in any order.
 type Tracker struct {
 	mu         sync.Mutex
+	registry   *Registry
 	objs       map[int]*Allocation
 	siteIDs    map[string]int
 	siteGen    map[string]int
@@ -122,9 +123,11 @@ type Tracker struct {
 // NewTracker creates a ready-to-use tracker.
 func NewTracker() *Tracker {
 	tr := &Tracker{
+		registry:   NewRegistry(),
 		objs:       map[int]*Allocation{},
 		siteIDs:    map[string]int{},
 		siteGen:    map[string]int{},
+		seenKeys:   map[string]bool{},
 		released:   map[int]string{},
 		accesses:   map[int][]string{},
 		siteAcc:    map[string]int{},
