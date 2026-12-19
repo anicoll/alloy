@@ -134,6 +134,8 @@ type SiteReport struct {
 	InLoop              bool              `json:"in_loop"`
 	Decision            string            `json:"decision"`
 	Strategy            string            `json:"strategy"`
+	Verification        string            `json:"verification,omitempty"`
+	VerificationDetail  string            `json:"verification_detail,omitempty"`
 	Properties          Properties        `json:"properties"`
 	RetentionRoot       string            `json:"retention_root,omitempty"`
 	ProcessLifetimeRoot bool              `json:"process_lifetime_root,omitempty"`
@@ -163,6 +165,7 @@ type Report struct {
 	Build         load.BuildInfo     `json:"build"`
 	Sites         []SiteReport       `json:"sites"`
 	Functions     []*effects.Summary `json:"functions,omitempty"`
+	ModelCheck    *ModelCheckReport  `json:"model_check,omitempty"`
 	Summary       Summary            `json:"summary"`
 }
 
@@ -189,6 +192,7 @@ func Analyse(prog *load.Program, version string) *Report {
 		}
 	}
 	sort.Slice(rep.Functions, func(i, j int) bool { return rep.Functions[i].Function < rep.Functions[j].Function })
+	rep.ModelCheck = applyModelCheck(prog, rep.Sites)
 	for _, s := range rep.Sites {
 		rep.Summary.Sites++
 		switch s.Decision {

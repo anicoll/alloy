@@ -80,6 +80,12 @@ for the full modelled/declined inventory with reasoning):
   map stores, deferred/panic escapes, parent aliases after transfer,
   ownership forks, library callers, dynamic sharing.
 
+Every `analyse` report also carries an independent bounded
+model-check summary (`model_check`) and per-site `verification`
+(`model_checked` only when the model checker is sound and complete
+for the modelled allocation; otherwise `model_unsupported`,
+`model_violation`, or `not_modelled`).
+
 Staged plan: sequential summaries → direct spawn transfer → channel
 fixtures → holdout measurement → go/no-go on backend work. The first
 three stages are implemented and fixture-tested; measurement follows

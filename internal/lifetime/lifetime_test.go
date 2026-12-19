@@ -573,6 +573,67 @@ func TestStrategyTaxonomyPreserved(t *testing.T) {
 	}
 }
 
+// TestModelCheckSoundMarksSiteChecked pins §2 integration: when the
+// independent bounded checker is sound and complete and the site is
+// matched to a modelled allocation, the site is model_checked.
+func TestModelCheckSoundMarksSiteChecked(t *testing.T) {
+	rep := analyseFixture(t, "model_checked_join")
+	if rep.ModelCheck == nil {
+		t.Fatal("model_checked_join: expected model_check report")
+	}
+	if !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
+		t.Fatalf("model_checked_join: model_check sound=%v complete=%v unsupported=%v violations=%+v",
+			rep.ModelCheck.Sound, rep.ModelCheck.Complete, rep.ModelCheck.Unsupported, rep.ModelCheck.Violations)
+	}
+	s := siteByFuncSuffix(t, rep, ".build")
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("model_checked_join: decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
+	}
+	if s.Verification != lifetime.VerificationModelChecked {
+		t.Fatalf("model_checked_join: verification=%q (%q), want model_checked", s.Verification, s.VerificationDetail)
+	}
+}
+
+// TestModelCheckViolationDowngradesCandidate pins fail-closed per-site
+// handling: a localised independent-model violation downgrades a
+// would-be candidate to unknown/tracing-GC with a named reason.
+func TestModelCheckViolationDowngradesCandidate(t *testing.T) {
+	rep := analyseFixture(t, "model_violation_local_spawn")
+	if rep.ModelCheck == nil || rep.ModelCheck.Sound {
+		t.Fatalf("model_violation_local_spawn: expected unsound model_check, got %+v", rep.ModelCheck)
+	}
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Verification != lifetime.VerificationModelViolation {
+		t.Fatalf("model_violation_local_spawn: verification=%q (%q), want model_violation", s.Verification, s.VerificationDetail)
+	}
+	if s.Decision != lifetime.DecisionUnknown || s.Strategy != lifetime.StrategyTracingGC {
+		t.Fatalf("model_violation_local_spawn: decision=%s strategy=%s, want unknown/tracing_gc_fallback", s.Decision, s.Strategy)
+	}
+	if s.Release != nil || !strings.Contains(reasonCodes(s), "model_checker_violation") {
+		t.Fatalf("model_violation_local_spawn: release=%+v reasons=%q, want no release + model_checker_violation", s.Release, reasonCodes(s))
+	}
+}
+
+// TestModelCheckUnsupportedFailsClosed pins that unsupported frontend
+// constructs never mark a site checked, while leaving the inference
+// candidate itself intact (unsupported != violated).
+func TestModelCheckUnsupportedFailsClosed(t *testing.T) {
+	rep := analyseFixture(t, "target_transfer")
+	if rep.ModelCheck == nil {
+		t.Fatal("target_transfer: expected model_check report")
+	}
+	if rep.ModelCheck.Sound {
+		t.Fatal("target_transfer: model_check must fail closed on unsupported constructs")
+	}
+	s := makeSliceSite(t, rep)
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("target_transfer: decision=%s, want candidate preserved", s.Decision)
+	}
+	if s.Verification != lifetime.VerificationModelUnsupported {
+		t.Fatalf("target_transfer: verification=%q, want model_unsupported", s.Verification)
+	}
+}
+
 // TestCandidatePropertiesProven pins that a modelled unique-owner
 // candidate proves all four §3 properties on its modelled paths
 // (subject to its separately listed pending checks).

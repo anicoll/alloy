@@ -97,6 +97,9 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "properties  lifetime_safety=%s ownership_closure=%s bounded_retention=%s reclamation_progress=%s\n",
 			s.Properties.LifetimeSafety, s.Properties.OwnershipClosure, s.Properties.BoundedRetention, s.Properties.ReclamationProgress)
 		fmt.Fprintf(stdout, "strategy    %s\n", s.Strategy)
+		if s.Verification != "" {
+			fmt.Fprintf(stdout, "verification %s: %s\n", s.Verification, s.VerificationDetail)
+		}
 		if s.ProcessLifetimeRoot {
 			fmt.Fprintf(stdout, "retention process-lifetime root: %s\n", s.RetentionRoot)
 		} else if s.RetentionRoot != "" {
@@ -146,6 +149,12 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	}
 	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d region candidate(s), %d unknown\n",
 		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Regions, rep.Summary.Unknown)
+	if rep.ModelCheck != nil {
+		mc := rep.ModelCheck
+		fmt.Fprintf(stdout, "model_check sound=%v complete=%v violations=%d unsupported=%d bounds={steps:%d schedules:%d max_goroutines:%d max_steps:%d}\n",
+			mc.Sound, mc.Complete, len(mc.Violations), len(mc.Unsupported),
+			mc.Bounds.StepsTaken, mc.Bounds.Schedules, mc.Bounds.MaxGoroutines, mc.Bounds.MaxSteps)
+	}
 	return 0
 }
 
