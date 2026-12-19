@@ -589,10 +589,30 @@ func keyOf(function, file string, line int) string {
 	return normalizeFunction(function) + "|" + file + "|" + strconv.Itoa(line)
 }
 
+// closureSuffix matches SSA's anonymous-function suffix, "$1" or "$1$2".
+var closureSuffix = regexp.MustCompile(`(\$[0-9]+)+`)
+
+// closureName rewrites SSA's "$1$2" into the profile's ".func1.2": the
+// compiler names the first-level closure of a function "func1" and nested
+// ones by a bare index.
+func closureName(suffix string) string {
+	parts := strings.Split(strings.TrimPrefix(suffix, "$"), "$")
+	var sb strings.Builder
+	for i, p := range parts {
+		if i == 0 {
+			sb.WriteString(".func" + p)
+		} else {
+			sb.WriteString("." + p)
+		}
+	}
+	return sb.String()
+}
+
 // normalizeFunction reconciles SSA Function.String forms such as
 // "pkg.T.Method" with pprof names such as "pkg.(*T).Method".
 func normalizeFunction(name string) string {
 	name = strings.TrimSpace(name)
+	name = closureSuffix.ReplaceAllStringFunc(name, closureName)
 	name = strings.ReplaceAll(name, ").", ".")
 	name = strings.TrimPrefix(name, "(")
 	name = strings.ReplaceAll(name, "(*", "(")
