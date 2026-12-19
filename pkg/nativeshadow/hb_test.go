@@ -74,3 +74,17 @@ func TestFinishReportsOutstandingRelease(t *testing.T) {
 		t.Fatalf("want exactly 1 outstanding_release, got %d: %+v", n, tr.Violations())
 	}
 }
+
+// Re-registering already tracked storage must not resurrect a released
+// identity (stale identity / generation safety).
+func TestReallocateDoesNotResurrectReleased(t *testing.T) {
+	tr := NewTracker()
+	buf := make([]byte, 32)
+	tr.Allocate("s", "a.go:1", buf)
+	tr.ReleaseValue(buf, "a.go:2")
+	tr.Allocate("s", "a.go:3", buf)
+	tr.LoadValue(buf, "a.go:4")
+	if !hbViolation(tr, "use_after_free") {
+		t.Fatalf("expected use_after_free after re-registration, got %+v", tr.Violations())
+	}
+}

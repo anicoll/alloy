@@ -46,3 +46,31 @@ func TestNativeAdversarialDetection(t *testing.T) {
 		}
 	}
 }
+
+// TestVerifyEmitsReplayableFixture checks that a differential discrepancy
+// writes a fixture that reproduces the same failure when verified again.
+func TestVerifyEmitsReplayableFixture(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := filepath.Join(t.TempDir(), "golife")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build golife: %v\n%s", err, out)
+	}
+	root := t.TempDir()
+	src := filepath.Join("..", "..", "testdata", "adversarial", "surviving_subslice")
+	out, err := exec.Command(bin, "verify", "-differential", "-emit-fixture", root, "-dir", src, ".").CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected a discrepancy (non-zero exit), got:\n%s", out)
+	}
+	fx := filepath.Join(root, "discrepancy_main")
+	for _, f := range []string{"surviving_subslice.go", "expected_differential.json"} {
+		if _, statErr := os.Stat(filepath.Join(fx, f)); statErr != nil {
+			t.Fatalf("fixture missing %s: %v\n%s", f, statErr, out)
+		}
+	}
+	replay, err := exec.Command(bin, "verify", "-differential", "-dir", fx, ".").CombinedOutput()
+	if err == nil || !strings.Contains(string(replay), "native_violation_unpredicted") {
+		t.Fatalf("fixture did not reproduce the discrepancy:\n%s", replay)
+	}
+}

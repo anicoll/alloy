@@ -73,6 +73,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
+	emit := fs.String("emit-fixture", "", "on discrepancy, write a reproducible regression fixture under this directory")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -210,6 +211,13 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	}
 
 	fmt.Fprintf(stdout, "\n✗ DIFFERENTIAL VERIFICATION FAILED\n")
+	if *emit != "" {
+		if path, err := emitFixture(*emit, prog, out); err != nil {
+			fmt.Fprintf(stderr, "golife verify: emit fixture: %v\n", err)
+		} else {
+			fmt.Fprintf(stdout, "regression fixture written: %s\n", path)
+		}
+	}
 	if len(out.Diff.Discrepancies) > 0 {
 		fmt.Fprintf(stdout, "\nDISCREPANCIES:\n")
 		for _, d := range out.Diff.Discrepancies {
@@ -652,4 +660,42 @@ func extractKind(key string) string {
 		return key[lastColon+1:]
 	}
 	return ""
+}
+
+// emitFixture writes the analysed package sources plus the differential
+// result as a regression fixture, so a discrepancy can be replayed with
+// `golife verify -differential -dir <fixture> .` and kept under testdata.
+func emitFixture(root string, prog *load.Program, out verifyOutput) (string, error) {
+	if len(prog.Packages) == 0 {
+		return "", fmt.Errorf("no package loaded")
+	}
+	name := "discrepancy_" + prog.Packages[0].Name
+	dir := filepath.Join(root, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	for _, pkg := range prog.Packages {
+		for _, path := range pkg.GoFiles {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			if err := os.WriteFile(filepath.Join(dir, filepath.Base(path)), data, 0o644); err != nil {
+				return "", err
+			}
+		}
+	}
+	// A standalone module so the fixture replays from any location.
+	mod := "module alloy/fixture/" + prog.Packages[0].Name + "\n\ngo 1.21\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
+		return "", err
+	}
+	exp, err := json.MarshalIndent(out.Diff, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "expected_differential.json"), append(exp, '\n'), 0o644); err != nil {
+		return "", err
+	}
+	return dir, nil
 }
