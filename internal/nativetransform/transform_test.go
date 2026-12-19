@@ -156,3 +156,26 @@ func example() {
 		t.Errorf("did not expect allocation tracking for non-allocation assignment:\n%s", code)
 	}
 }
+func TestTransformReportsUnsupportedConstructs(t *testing.T) {
+	src := []byte(`package main
+
+func work(c chan int) { c <- 1 }
+
+func main() {
+	c := make(chan int, 1)
+	go work(c)
+	select {
+	case <-c:
+	}
+}
+`)
+	opts := DefaultOptions()
+	opts.Filename = "x.go"
+	res := Transform(src, opts)
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	if len(res.Unsupported) != 2 {
+		t.Fatalf("want 2 unsupported constructs, got %v", res.Unsupported)
+	}
+}

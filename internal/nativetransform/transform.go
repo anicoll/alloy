@@ -61,6 +61,9 @@ type TransformResult struct {
 	Imports []string
 	// Errors lists any transformation errors.
 	Errors []error
+	// Unsupported lists constructs the instrumentation does not observe,
+	// so reports can name verification gaps instead of implying coverage.
+	Unsupported []string
 }
 
 // Transform parses and transforms Go source code into instrumented code.
@@ -89,8 +92,9 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 	}
 
 	return &TransformResult{
-		Code:    buf.Bytes(),
-		Imports: t.importList(),
+		Code:        buf.Bytes(),
+		Imports:     t.importList(),
+		Unsupported: t.unsupported,
 	}
 }
 
@@ -106,8 +110,9 @@ type transformer struct {
 	// alias records tracked names that borrow storage owned elsewhere
 	// (parameters, subslices, plain copies). They are observed for
 	// accesses but never released at scope exit.
-	alias  map[string]bool
-	spawnN int
+	alias       map[string]bool
+	spawnN      int
+	unsupported []string
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
 	globalTracked map[string]bool
@@ -1030,7 +1035,13 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		return &ast.ExprStmt{X: t.trackerCall(m, args)}
 	}
 	var spawn string
+	if _, ok := stmt.(*ast.SelectStmt); ok {
+		t.noteUnsupported(stmt, "select: channel synchronization not tracked")
+	}
 	if g, ok := stmt.(*ast.GoStmt); ok {
+		if _, isLit := g.Call.Fun.(*ast.FuncLit); !isLit {
+			t.noteUnsupported(stmt, "go statement on a named function: spawn not tracked")
+		}
 		if _, isLit := g.Call.Fun.(*ast.FuncLit); isLit {
 			t.spawnN++
 			spawn = fmt.Sprintf("__alloy_g%d", t.spawnN)
@@ -1130,4 +1141,8 @@ func isChanMake(call *ast.CallExpr) bool {
 	}
 	_, ok := call.Args[0].(*ast.ChanType)
 	return ok
+}
+
+func (t *transformer) noteUnsupported(n ast.Node, what string) {
+	t.unsupported = append(t.unsupported, t.positionString(n.Pos())+": "+what)
 }
