@@ -7,6 +7,7 @@
 package coverage
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -22,6 +23,7 @@ import (
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/reuse"
 )
 
 // Classification categories. checked is deliberately separate from
@@ -32,9 +34,15 @@ const (
 	CategoryChecked   = "checked"
 	CategoryRegion    = "region_candidate"
 	CategoryUnknown   = "unknown"
+	// CategoryStack: the stock compiler reports the allocation does not
+	// escape, so it is not heap work and offers no incremental opportunity.
+	CategoryStack = "stack"
+	// CategoryTransformed: `golife reuse` rewrote the site (its own proof,
+	// independent of the analyser's decision).
+	CategoryTransformed = "transformed"
 )
 
-var categories = []string{CategoryCandidate, CategoryChecked, CategoryRegion, CategoryUnknown}
+var categories = []string{CategoryCandidate, CategoryChecked, CategoryRegion, CategoryUnknown, CategoryStack, CategoryTransformed}
 
 // ProfileInfo describes the allocation profile used for dynamic and
 // byte weighting. AllocObjects/AllocBytes are the profile totals
@@ -66,6 +74,11 @@ type SiteAttribution struct {
 	Heap     bool   `json:"heap"`
 	Objects  int64  `json:"objects"`
 	Bytes    int64  `json:"bytes"`
+	// InlineCallers are the functions the site's code was inlined into
+	// (from pprof inline frames), and InlinedBytes the bytes whose sample
+	// carried such a chain.
+	InlineCallers []string `json:"inline_callers,omitempty"`
+	InlinedBytes  int64    `json:"inlined_bytes,omitempty"`
 	// EscapeDiagnostics are compiler `-gcflags=-m` messages matched
 	// to this site by exact file:line:col (empty without -escape).
 	EscapeDiagnostics []string `json:"escape_diagnostics,omitempty"`
@@ -89,6 +102,22 @@ type Report struct {
 	ObjectsByCategory map[string]int64 `json:"objects_by_category"`
 	BytesByCategory   map[string]int64 `json:"bytes_by_category"`
 
+	// UnmatchedByKind splits unmatched samples into compiler-generated
+	// wrappers, the Go runtime, and everything else.
+	UnmatchedByKind map[string]Cost `json:"unmatched_by_kind,omitempty"`
+	// InlinedBytes counts matched bytes whose samples carried inline frames.
+	InlinedBytes int64 `json:"inlined_bytes,omitempty"`
+
+	Runtime *RuntimeInfo `json:"runtime,omitempty"`
+
+	TransformedByteCoverage *float64 `json:"transformed_byte_coverage,omitempty"`
+	// Bounds bracket each byte coverage by the unattributed samples: the low
+	// end counts only matched bytes, the high end assumes every ambiguous and
+	// unmatched byte would have landed in the category.
+	AllocatedByteBounds   *Bounds `json:"allocated_byte_bounds,omitempty"`
+	CheckedByteBounds     *Bounds `json:"checked_byte_bounds,omitempty"`
+	TransformedByteBounds *Bounds `json:"transformed_byte_bounds,omitempty"`
+
 	AmbiguousObjects int64 `json:"ambiguous_objects"`
 	AmbiguousBytes   int64 `json:"ambiguous_bytes"`
 	UnmatchedObjects int64 `json:"unmatched_objects"`
@@ -103,6 +132,39 @@ type Report struct {
 	SiteAttributions    []SiteAttribution `json:"site_attributions,omitempty"`
 }
 
+// Cost is an object/byte pair.
+type Cost struct {
+	Objects int64 `json:"objects"`
+	Bytes   int64 `json:"bytes"`
+}
+
+// Bounds is an inclusive coverage interval.
+type Bounds struct {
+	Low  float64 `json:"low"`
+	High float64 `json:"high"`
+}
+
+// RuntimeMetrics are totals sampled from runtime/metrics around a
+// workload, an independent baseline for the sampled profile.
+type RuntimeMetrics struct {
+	AllocBytes   uint64 `json:"alloc_bytes_total"`
+	AllocObjects uint64 `json:"alloc_objects_total"`
+}
+
+// RuntimeInfo relates the sampled profile to runtime totals. A ratio far
+// from 1 means the profile's scaled estimate is a poor stand-in for the
+// real allocation volume.
+type RuntimeInfo struct {
+	Path               string  `json:"path"`
+	AllocBytes         uint64  `json:"alloc_bytes"`
+	AllocObjects       uint64  `json:"alloc_objects"`
+	ProfileByteRatio   float64 `json:"profile_byte_ratio,omitempty"`
+	ProfileObjectRatio float64 `json:"profile_object_ratio,omitempty"`
+	// Candidate/transformed byte coverage against the runtime total.
+	AllocatedByteCoverage   *float64 `json:"allocated_byte_coverage,omitempty"`
+	TransformedByteCoverage *float64 `json:"transformed_byte_coverage,omitempty"`
+}
+
 // Options selects the optional dynamic evidence fused into a
 // coverage report: an allocation profile and/or compiler escape
 // diagnostics (a captured -gcflags=-m file, or "auto" to run the
@@ -110,6 +172,11 @@ type Report struct {
 type Options struct {
 	ProfilePath string
 	EscapePath  string
+	// RuntimeMetricsPath is a JSON RuntimeMetrics file from the workload.
+	RuntimeMetricsPath string
+	// Transform runs the restricted reuse transformer and classifies the
+	// sites it rewrites as transformed.
+	Transform bool
 }
 
 // Build runs the lifetime analyser over prog and, when profilePath is
@@ -145,39 +212,23 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	}
 
 	attributions := make([]SiteAttribution, 0, len(analysis.Sites))
-	patterns := map[string]*PatternRank{}
 	for _, site := range analysis.Sites {
 		rep.StaticSites++
 		heap := isHeapSite(allocByID[site.ID])
-		category := categoryOf(site)
-		attr := SiteAttribution{
+		attributions = append(attributions, SiteAttribution{
 			ID: site.ID, Function: site.Function, Position: site.Position,
-			Decision: site.Decision, Category: category, Heap: heap,
-		}
-		attributions = append(attributions, attr)
+			Decision: site.Decision, Category: categoryOf(site), Heap: heap,
+		})
 		if !heap {
 			rep.ExcludedNonHeapSites++
-			continue
-		}
-		rep.HeapSites++
-		rep.SitesByCategory[category]++
-		if category == CategoryUnknown {
-			reason := dominantReason(site)
-			pr := patterns[reason]
-			if pr == nil {
-				pr = &PatternRank{Reason: reason}
-				patterns[reason] = pr
-			}
-			pr.Sites++
 		}
 	}
 
 	if profilePath != "" {
-		if err := rep.attributeProfile(profilePath, analysis.Sites, attributions, patterns); err != nil {
+		if err := rep.attributeProfile(profilePath, analysis.Sites, attributions); err != nil {
 			return nil, err
 		}
 	}
-
 	if opts.EscapePath != "" {
 		diags, source, err := loadEscapeDiagnostics(prog, opts.EscapePath)
 		if err != nil {
@@ -185,32 +236,80 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 		}
 		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
-
-	// Copy profile object/byte totals from attributions into categories.
+	if opts.Transform {
+		transformed, err := transformedPositions(prog)
+		if err != nil {
+			return nil, err
+		}
+		for i := range attributions {
+			if transformed[attributions[i].Position] {
+				attributions[i].Category = CategoryTransformed
+			}
+		}
+	}
+	// A site the compiler keeps on the stack is not heap work, whatever the
+	// analyser concluded; a transformed site stays transformed.
 	for i := range attributions {
 		attr := &attributions[i]
+		if attr.Category != CategoryTransformed && attr.Heap && compilerKeepsOnStack(attr) {
+			attr.Category = CategoryStack
+		}
+	}
+
+	patterns := map[string]*PatternRank{}
+	relevant := 0
+	for i, attr := range attributions {
 		if !attr.Heap {
 			continue
 		}
+		rep.HeapSites++
+		rep.SitesByCategory[attr.Category]++
 		rep.ObjectsByCategory[attr.Category] += attr.Objects
 		rep.BytesByCategory[attr.Category] += attr.Bytes
+		if attr.Category != CategoryStack {
+			relevant++
+		}
+		if attr.Category == CategoryUnknown {
+			reason := dominantReason(analysis.Sites[i])
+			pr := patterns[reason]
+			if pr == nil {
+				pr = &PatternRank{Reason: reason}
+				patterns[reason] = pr
+			}
+			pr.Sites++
+			pr.Objects += attr.Objects
+			pr.Bytes += attr.Bytes
+		}
 	}
 	rep.SiteAttributions = attributions
 
-	if rep.HeapSites > 0 {
-		cand := float64(rep.SitesByCategory[CategoryCandidate]+rep.SitesByCategory[CategoryChecked]) / float64(rep.HeapSites)
+	if relevant > 0 {
+		covered := rep.SitesByCategory[CategoryCandidate] + rep.SitesByCategory[CategoryChecked] + rep.SitesByCategory[CategoryTransformed]
+		cand := float64(covered) / float64(relevant)
 		rep.CandidateSiteCoverage = &cand
 	}
 	if rep.Profile != nil {
+		total := rep.Profile.AllocBytes
 		if rep.Profile.AllocObjects > 0 {
-			v := float64(rep.ObjectsByCategory[CategoryCandidate]+rep.ObjectsByCategory[CategoryChecked]) / float64(rep.Profile.AllocObjects)
+			v := float64(rep.ObjectsByCategory[CategoryCandidate]+rep.ObjectsByCategory[CategoryChecked]+rep.ObjectsByCategory[CategoryTransformed]) / float64(rep.Profile.AllocObjects)
 			rep.DynamicObjectCoverage = &v
 		}
-		if rep.Profile.AllocBytes > 0 {
-			v := float64(rep.BytesByCategory[CategoryCandidate]+rep.BytesByCategory[CategoryChecked]) / float64(rep.Profile.AllocBytes)
-			rep.AllocatedByteCoverage = &v
-			cv := float64(rep.BytesByCategory[CategoryChecked]) / float64(rep.Profile.AllocBytes)
-			rep.CheckedByteCoverage = &cv
+		if total > 0 {
+			cb := rep.BytesByCategory[CategoryCandidate] + rep.BytesByCategory[CategoryChecked] + rep.BytesByCategory[CategoryTransformed]
+			chk := rep.BytesByCategory[CategoryChecked]
+			tr := rep.BytesByCategory[CategoryTransformed]
+			unattributed := rep.AmbiguousBytes + rep.UnmatchedBytes
+			frac := func(n int64) *float64 { v := float64(n) / float64(total); return &v }
+			bound := func(n int64) *Bounds {
+				return &Bounds{Low: float64(n) / float64(total), High: float64(n+unattributed) / float64(total)}
+			}
+			rep.AllocatedByteCoverage, rep.CheckedByteCoverage, rep.TransformedByteCoverage = frac(cb), frac(chk), frac(tr)
+			rep.AllocatedByteBounds, rep.CheckedByteBounds, rep.TransformedByteBounds = bound(cb), bound(chk), bound(tr)
+		}
+	}
+	if opts.RuntimeMetricsPath != "" {
+		if err := rep.attachRuntime(opts.RuntimeMetricsPath); err != nil {
+			return nil, err
 		}
 	}
 
@@ -233,6 +332,62 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	})
 	rep.UnsupportedPatterns = ranks
 	return rep, nil
+}
+
+// compilerKeepsOnStack reports whether the compiler diagnostics for the
+// site say it does not escape and never say it does.
+func compilerKeepsOnStack(attr *SiteAttribution) bool {
+	noEscape, heap := false, false
+	for _, m := range attr.EscapeDiagnostics {
+		switch classifyEscape(m) {
+		case EscapeNoEscape:
+			noEscape = true
+		case EscapeHeap:
+			heap = true
+		}
+	}
+	return noEscape && !heap
+}
+
+func transformedPositions(prog *load.Program) (map[string]bool, error) {
+	res, err := reuse.Transform(prog.Packages, reuse.Options{})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, s := range res.Sites {
+		if s.Transformed {
+			out[s.Position] = true
+		}
+	}
+	return out, nil
+}
+
+func (rep *Report) attachRuntime(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var m RuntimeMetrics
+	if err := json.Unmarshal(data, &m); err != nil {
+		return fmt.Errorf("parse runtime metrics: %w", err)
+	}
+	if m.AllocBytes == 0 {
+		return fmt.Errorf("runtime metrics %s: alloc_bytes_total is missing or zero", path)
+	}
+	info := &RuntimeInfo{Path: path, AllocBytes: m.AllocBytes, AllocObjects: m.AllocObjects}
+	if rep.Profile != nil {
+		info.ProfileByteRatio = float64(rep.Profile.AllocBytes) / float64(m.AllocBytes)
+		if m.AllocObjects > 0 {
+			info.ProfileObjectRatio = float64(rep.Profile.AllocObjects) / float64(m.AllocObjects)
+		}
+		cb := rep.BytesByCategory[CategoryCandidate] + rep.BytesByCategory[CategoryChecked] + rep.BytesByCategory[CategoryTransformed]
+		a := float64(cb) / float64(m.AllocBytes)
+		t := float64(rep.BytesByCategory[CategoryTransformed]) / float64(m.AllocBytes)
+		info.AllocatedByteCoverage, info.TransformedByteCoverage = &a, &t
+	}
+	rep.Runtime = info
+	return nil
 }
 
 func categoryOf(site lifetime.SiteReport) string {
@@ -292,7 +447,7 @@ func dominantReason(site lifetime.SiteReport) string {
 	return "unknown"
 }
 
-func (rep *Report) attributeProfile(profilePath string, sites []lifetime.SiteReport, attributions []SiteAttribution, patterns map[string]*PatternRank) error {
+func (rep *Report) attributeProfile(profilePath string, sites []lifetime.SiteReport, attributions []SiteAttribution) error {
 	f, err := os.Open(profilePath)
 	if err != nil {
 		return err
@@ -323,7 +478,7 @@ func (rep *Report) attributeProfile(profilePath string, sites []lifetime.SiteRep
 		}
 		index[key] = append(index[key], i)
 	}
-	patternByReason := patterns
+	rep.UnmatchedByKind = map[string]Cost{}
 
 	for _, sample := range prof.Sample {
 		if objectsIdx >= len(sample.Value) || bytesIdx >= len(sample.Value) {
@@ -343,15 +498,19 @@ func (rep *Report) attributeProfile(profilePath string, sites []lifetime.SiteRep
 		case 0:
 			rep.UnmatchedObjects += objects
 			rep.UnmatchedBytes += bytes
+			kind := unmatchedKind(sample)
+			c := rep.UnmatchedByKind[kind]
+			c.Objects += objects
+			c.Bytes += bytes
+			rep.UnmatchedByKind[kind] = c
 		case 1:
 			attr := &attributions[matches[0]]
 			attr.Objects += objects
 			attr.Bytes += bytes
-			if attr.Category == CategoryUnknown {
-				if pr := patternByReason[dominantReason(sites[matches[0]])]; pr != nil {
-					pr.Objects += objects
-					pr.Bytes += bytes
-				}
+			if callers := inlineCallers(sample); len(callers) > 0 {
+				attr.InlinedBytes += bytes
+				rep.InlinedBytes += bytes
+				attr.InlineCallers = mergeSorted(attr.InlineCallers, callers)
 			}
 		default:
 			rep.AmbiguousObjects += objects
@@ -410,4 +569,65 @@ func normalizeFunction(name string) string {
 	name = strings.ReplaceAll(name, "(", "")
 	name = strings.ReplaceAll(name, ")", "")
 	return name
+}
+
+// inlineCallers returns the functions the sample's innermost frame was
+// inlined into. pprof lists a location's inline chain innermost first.
+func inlineCallers(sample *profile.Sample) []string {
+	for _, loc := range sample.Location {
+		if len(loc.Line) == 0 {
+			continue
+		}
+		var out []string
+		for _, line := range loc.Line[1:] {
+			if line.Function != nil {
+				out = append(out, normalizeFunction(line.Function.Name))
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func mergeSorted(a, b []string) []string {
+	seen := map[string]bool{}
+	for _, x := range a {
+		seen[x] = true
+	}
+	for _, x := range b {
+		if !seen[x] {
+			seen[x] = true
+			a = append(a, x)
+		}
+	}
+	sort.Strings(a)
+	return a
+}
+
+// Unmatched kinds. Compiler-generated wrappers and the runtime allocate on
+// the program's behalf but have no source allocation site of their own.
+const (
+	UnmatchedCompilerGenerated = "compiler_generated"
+	UnmatchedRuntime           = "runtime"
+	UnmatchedOther             = "other"
+)
+
+func unmatchedKind(sample *profile.Sample) string {
+	for _, loc := range sample.Location {
+		for _, line := range loc.Line {
+			if line.Function == nil {
+				continue
+			}
+			name, file := line.Function.Name, line.Function.Filename
+			switch {
+			case file == "<autogenerated>", strings.HasSuffix(name, "-fm"),
+				strings.Contains(name, ".gowrap"), strings.Contains(name, ".deferwrap"):
+				return UnmatchedCompilerGenerated
+			case strings.HasPrefix(name, "runtime."), strings.HasPrefix(name, "internal/runtime"):
+				return UnmatchedRuntime
+			}
+			return UnmatchedOther
+		}
+	}
+	return UnmatchedOther
 }

@@ -171,6 +171,8 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	profilePath := fs.String("profile", "", "allocation (pprof) profile to attribute to static sites")
 	escapePath := fs.String("escape", "", "compiler escape diagnostics file (go build -gcflags=-m output), or \"auto\" to run the compiler")
+	metricsPath := fs.String("runtime-metrics", "", "workload runtime totals JSON (alloc_bytes_total, alloc_objects_total) to relate to the profile")
+	transform := fs.Bool("transform", false, "classify sites rewritten by `golife reuse` as transformed")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -191,7 +193,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
 	}
-	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath})
+	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
@@ -223,12 +225,20 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 			ei.Source, ei.Total, ei.Heap, ei.Leaking, ei.NoEscape, ei.Inline, ei.MatchedSites, ei.Ambiguous, ei.Unmatched)
 	}
 	fmt.Fprintln(stdout, "\nClassification")
-	for _, category := range []string{coverage.CategoryCandidate, coverage.CategoryChecked, coverage.CategoryRegion, coverage.CategoryUnknown} {
+	for _, category := range []string{coverage.CategoryStack, coverage.CategoryCandidate, coverage.CategoryChecked, coverage.CategoryRegion, coverage.CategoryTransformed, coverage.CategoryUnknown} {
 		fmt.Fprintf(stdout, "%-24s sites=%d objects=%d bytes=%d\n", category,
 			rep.SitesByCategory[category], rep.ObjectsByCategory[category], rep.BytesByCategory[category])
 	}
 	fmt.Fprintf(stdout, "%-24s objects=%d bytes=%d\n", "ambiguous", rep.AmbiguousObjects, rep.AmbiguousBytes)
 	fmt.Fprintf(stdout, "%-24s objects=%d bytes=%d\n", "unmatched", rep.UnmatchedObjects, rep.UnmatchedBytes)
+	for _, k := range []string{coverage.UnmatchedCompilerGenerated, coverage.UnmatchedRuntime, coverage.UnmatchedOther} {
+		if c, ok := rep.UnmatchedByKind[k]; ok {
+			fmt.Fprintf(stdout, "  %-22s objects=%d bytes=%d\n", k, c.Objects, c.Bytes)
+		}
+	}
+	if rep.InlinedBytes > 0 {
+		fmt.Fprintf(stdout, "%-24s bytes=%d (matched samples carrying inline frames)\n", "inlined", rep.InlinedBytes)
+	}
 	if rep.CandidateSiteCoverage != nil {
 		fmt.Fprintf(stdout, "\nCandidate coverage              %.1f%% (static sites)\n", *rep.CandidateSiteCoverage*100)
 	}
@@ -240,6 +250,15 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	}
 	if rep.CheckedByteCoverage != nil {
 		fmt.Fprintf(stdout, "Checked-byte coverage           %.1f%% (bytes)\n", *rep.CheckedByteCoverage*100)
+	}
+	if rep.TransformedByteCoverage != nil {
+		fmt.Fprintf(stdout, "Transformed-byte coverage       %.1f%% (bytes)\n", *rep.TransformedByteCoverage*100)
+	}
+	if b := rep.AllocatedByteBounds; b != nil {
+		fmt.Fprintf(stdout, "Allocated-byte bounds           [%.1f%%, %.1f%%] (unattributed samples could move it)\n", b.Low*100, b.High*100)
+	}
+	if r := rep.Runtime; r != nil {
+		fmt.Fprintf(stdout, "Runtime totals                  %d bytes, %d objects; profile/runtime bytes %.2f, objects %.2f\n", r.AllocBytes, r.AllocObjects, r.ProfileByteRatio, r.ProfileObjectRatio)
 	}
 	if len(rep.UnsupportedPatterns) > 0 {
 		fmt.Fprintln(stdout, "\nUnsupported patterns by allocated bytes")
