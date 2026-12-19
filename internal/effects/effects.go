@@ -13,10 +13,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // ParamSummary summarises one parameter's tracked behaviour.
@@ -32,7 +34,21 @@ type ParamSummary struct {
 	Spawned       bool   `json:"spawned,omitempty"`
 	SentReference bool   `json:"sent_reference,omitempty"`
 	Captured      bool   `json:"captured,omitempty"`
+	// Published: the argument is stored into a global (GlobalPublished),
+	// through another parameter (StoredIntoParam), or into a map or
+	// interface value (Boxed). Retained is also set for each.
+	GlobalPublished bool `json:"global_published,omitempty"`
+	StoredIntoParam bool `json:"stored_into_param,omitempty"`
+	Boxed           bool `json:"boxed,omitempty"`
+	// PanicExit: the argument may be carried out of the function as a panic value.
+	PanicExit bool `json:"panic_exit,omitempty"`
 }
+
+// Evidence on a Summary uses the summary package's vocabulary (issue #45
+// §4): this package only produces EvidenceInferredStatic (derived from the
+// function body) and summary.EvidenceUnknown (no body). Contracts and audited
+// summaries are layered on top by callers and are never inferred from a
+// function's name.
 
 // Summary is the effect summary for one function.
 type Summary struct {
@@ -40,10 +56,15 @@ type Summary struct {
 	Params            []ParamSummary `json:"params,omitempty"`
 	ReturnsFresh      bool           `json:"returns_fresh,omitempty"`
 	ReturnsFreshSites []string       `json:"returns_fresh_sites,omitempty"`
+	// ReturnsFreshResults lists the result indices a fresh allocation of
+	// this function can reach (ReturnsFresh alone does not say which).
+	ReturnsFreshResults []int `json:"returns_fresh_results,omitempty"`
 	// ReturnsFromParam maps result index -> parameter indices it may derive from.
 	ReturnsFromParam map[int][]int `json:"returns_from_param,omitempty"`
-	Known            bool          `json:"known"`
-	UnknownReasons   []string      `json:"unknown_reasons,omitempty"`
+	// Evidence says where the summary comes from.
+	Evidence       summary.Evidence `json:"evidence"`
+	Known          bool             `json:"known"`
+	UnknownReasons []string         `json:"unknown_reasons,omitempty"`
 }
 
 // RetainedParam reports whether param i is retained by callee summaries.
@@ -76,7 +97,7 @@ type Summaries map[*ssa.Function]*Summary
 func ComputeAll(g *flow.Graph) Summaries {
 	out := Summaries{}
 	for _, fn := range g.Functions {
-		out[fn] = &Summary{Function: fn.String(), Known: false, UnknownReasons: []string{"not yet analysed"}}
+		out[fn] = &Summary{Function: fn.String(), Evidence: summary.EvidenceUnknown, Known: false, UnknownReasons: []string{"not yet analysed"}}
 	}
 	for round := 0; round < 12; round++ {
 		next := Summaries{}
@@ -122,9 +143,10 @@ var unknownCodes = map[string]bool{
 }
 
 func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
-	sum := &Summary{Function: fn.String(), Known: true}
+	sum := &Summary{Function: fn.String(), Known: true, Evidence: summary.EvidenceInferredStatic}
 	if len(fn.Blocks) == 0 {
 		sum.Known = false
+		sum.Evidence = summary.EvidenceUnknown
 		sum.UnknownReasons = append(sum.UnknownReasons, "missing_body")
 		return sum
 	}
@@ -146,6 +168,15 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			}
 			if retainedCodes[b.Code] {
 				addUnknown("retained_alloc:" + b.Code)
+			}
+		}
+		for _, r := range tr.Returns {
+			dup := false
+			for _, x := range sum.ReturnsFreshResults {
+				dup = dup || x == r.ResultIndex
+			}
+			if !dup {
+				sum.ReturnsFreshResults = append(sum.ReturnsFreshResults, r.ResultIndex)
 			}
 		}
 		if len(tr.Returns) > 0 {
@@ -207,6 +238,21 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			if retainedCodes[b.Code] {
 				ps.Retained = true
 			}
+			switch b.Code {
+			case "store_escape":
+				switch {
+				case strings.Contains(b.Detail, "into a global"):
+					ps.GlobalPublished = true
+				case strings.Contains(b.Detail, "through a parameter"):
+					ps.StoredIntoParam = true
+				}
+			case "store_to_map":
+				ps.StoredIntoParam = true
+			case "interface_box":
+				ps.Boxed = true
+			case "panic_escape":
+				ps.PanicExit = true
+			}
 			if unknownCodes[b.Code] {
 				ps.Retained = true
 				addUnknown(b.Code)
@@ -251,6 +297,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 		}
 		sum.Params[i] = ps
 	}
+	sort.Ints(sum.ReturnsFreshResults)
 	if len(sum.UnknownReasons) > 1 {
 		sort.Strings(sum.UnknownReasons)
 	}
