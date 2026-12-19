@@ -1,6 +1,7 @@
 package frontend_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/anicoll/alloy/internal/model"
@@ -336,6 +337,48 @@ func main() {
 	v := model.Verify(prog, model.Options{})
 	if !v.Sound {
 		t.Errorf("expected sound verdict for joined method spawn, got errors: %+v", v.Errors)
+	}
+}
+
+func TestTranslateCapturedChannelFailsClosed(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+func main() {
+	ch := make(chan []byte, 1)
+	v := make([]byte, 4)
+	ch <- v
+	go func() {
+		p := <-ch
+		_ = p[0]
+	}()
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if prog == nil {
+		t.Fatal("expected program, got nil")
+	}
+	// A channel captured by a closure is materialised through a memory
+	// slot the model does not track, so the identity is unresolved and
+	// the shape must fail closed rather than be silently mis-modelled.
+	if len(unsupported) == 0 {
+		t.Fatal("expected captured-channel shape to be reported as unsupported")
+	}
+	joined := ""
+	for _, u := range unsupported {
+		joined += u + " "
+	}
+	if !strings.Contains(joined, "store of synchronization identity into memory") {
+		t.Errorf("unsupported %q, want store of synchronization identity into memory", joined)
+	}
+	if !strings.Contains(joined, "receive from unknown channel identity") {
+		t.Errorf("unsupported %q, want receive from unknown channel identity", joined)
+	}
+	// An unsupported translation must not produce a sound verdict.
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Error("expected unsupported capture to fail closed, not report sound")
 	}
 }
 
