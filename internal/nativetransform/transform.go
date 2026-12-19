@@ -103,32 +103,158 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 
 	// Transform the function body.
-	t.transformStmt(fn.Body)
-}
-
-// transformStmt transforms a statement.
-func (t *transformer) transformStmt(stmt ast.Stmt) {
-	// TODO: Implement statement transformation.
-	// This will:
-	// 1. Find allocation sites (make, new, composite literals)
-	// 2. Insert tracker.Allocate calls at allocation sites
-	// 3. Insert tracker.LoadValue/StoreValue calls at access sites
-	// 4. Insert tracker.ReleaseValue calls at scope exit
+	t.transformBlockStmt(fn.Body)
 }
 
 // transformBlockStmt transforms a block statement.
-func (t *transformer) transformBlockStmt(stmt *ast.BlockStmt) {
-	// TODO: Implement block transformation.
+func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
+	if block == nil {
+		return nil
+	}
+
+	// Transform each statement in the block.
+	for i, stmt := range block.List {
+		block.List[i] = t.transformStmt(stmt)
+	}
+	return block
+}
+
+// transformStmt transforms a statement.
+func (t *transformer) transformStmt(stmt ast.Stmt) ast.Stmt {
+	switch s := stmt.(type) {
+	case *ast.AssignStmt:
+		return t.transformAssignStmt(s)
+	case *ast.ExprStmt:
+		return t.transformExprStmt(s)
+	case *ast.ReturnStmt:
+		return t.transformReturnStmt(s)
+	case *ast.IfStmt:
+		return t.transformIfStmt(s)
+	case *ast.ForStmt:
+		return t.transformForStmt(s)
+	case *ast.RangeStmt:
+		return t.transformRangeStmt(s)
+	case *ast.DeferStmt:
+		return t.transformDeferStmt(s)
+	case *ast.GoStmt:
+		return t.transformGoStmt(s)
+	case *ast.SendStmt:
+		return t.transformSendStmt(s)
+	case *ast.IncDecStmt:
+		return t.transformIncDecStmt(s)
+	case *ast.DeclStmt:
+		return t.transformDeclStmt(s)
+	case *ast.SwitchStmt:
+		return t.transformSwitchStmt(s)
+	case *ast.SelectStmt:
+		return t.transformSelectStmt(s)
+	case *ast.CaseClause:
+		return t.transformCaseClause(s)
+	case *ast.CommClause:
+		return t.transformCommClause(s)
+	case *ast.LabeledStmt:
+		return t.transformLabeledStmt(s)
+	case *ast.BlockStmt:
+		return t.transformBlockStmt(s)
+	}
+	return stmt
 }
 
 // transformAssignStmt transforms an assignment statement.
-func (t *transformer) transformAssignStmt(stmt *ast.AssignStmt) {
+func (t *transformer) transformAssignStmt(stmt *ast.AssignStmt) ast.Stmt {
 	// TODO: Implement assignment transformation.
+	// For now, just return the statement unchanged.
+	return stmt
 }
 
-// transformExpr transforms an expression.
-func (t *transformer) transformExpr(expr ast.Expr) {
-	// TODO: Implement expression transformation.
+// transformExprStmt transforms an expression statement.
+func (t *transformer) transformExprStmt(stmt *ast.ExprStmt) ast.Stmt {
+	// TODO: Implement expression statement transformation.
+	return stmt
+}
+
+// transformReturnStmt transforms a return statement.
+func (t *transformer) transformReturnStmt(stmt *ast.ReturnStmt) ast.Stmt {
+	// TODO: Implement return statement transformation.
+	return stmt
+}
+
+// transformIfStmt transforms an if statement.
+func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
+	// TODO: Implement if statement transformation.
+	return stmt
+}
+
+// transformForStmt transforms a for statement.
+func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
+	// TODO: Implement for statement transformation.
+	return stmt
+}
+
+// transformRangeStmt transforms a range statement.
+func (t *transformer) transformRangeStmt(stmt *ast.RangeStmt) ast.Stmt {
+	// TODO: Implement range statement transformation.
+	return stmt
+}
+
+// transformDeferStmt transforms a defer statement.
+func (t *transformer) transformDeferStmt(stmt *ast.DeferStmt) ast.Stmt {
+	// TODO: Implement defer statement transformation.
+	return stmt
+}
+
+// transformGoStmt transforms a go statement.
+func (t *transformer) transformGoStmt(stmt *ast.GoStmt) ast.Stmt {
+	// TODO: Implement go statement transformation.
+	return stmt
+}
+
+// transformSendStmt transforms a send statement.
+func (t *transformer) transformSendStmt(stmt *ast.SendStmt) ast.Stmt {
+	// TODO: Implement send statement transformation.
+	return stmt
+}
+
+// transformIncDecStmt transforms an increment/decrement statement.
+func (t *transformer) transformIncDecStmt(stmt *ast.IncDecStmt) ast.Stmt {
+	// TODO: Implement inc/dec statement transformation.
+	return stmt
+}
+
+// transformDeclStmt transforms a declaration statement.
+func (t *transformer) transformDeclStmt(stmt *ast.DeclStmt) ast.Stmt {
+	// TODO: Implement declaration statement transformation.
+	return stmt
+}
+
+// transformSwitchStmt transforms a switch statement.
+func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
+	// TODO: Implement switch statement transformation.
+	return stmt
+}
+
+// transformSelectStmt transforms a select statement.
+func (t *transformer) transformSelectStmt(stmt *ast.SelectStmt) ast.Stmt {
+	// TODO: Implement select statement transformation.
+	return stmt
+}
+
+// transformCaseClause transforms a case clause.
+func (t *transformer) transformCaseClause(stmt *ast.CaseClause) ast.Stmt {
+	// TODO: Implement case clause transformation.
+	return stmt
+}
+
+// transformCommClause transforms a communication clause.
+func (t *transformer) transformCommClause(stmt *ast.CommClause) ast.Stmt {
+	// TODO: Implement communication clause transformation.
+	return stmt
+}
+
+// transformLabeledStmt transforms a labeled statement.
+func (t *transformer) transformLabeledStmt(stmt *ast.LabeledStmt) ast.Stmt {
+	// TODO: Implement labeled statement transformation.
+	return stmt
 }
 
 // importList returns the list of imports that were added.
@@ -153,4 +279,3 @@ func (t *transformer) formatType(e ast.Expr) string {
 	}
 	return buf.String()
 }
-
