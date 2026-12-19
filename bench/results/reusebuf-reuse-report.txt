@@ -1,0 +1,6 @@
+golife reuse: 1 transformed, 1 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/anicoll/dev/alloy/bench/reusebuf/main.go:42:17 in process (buffer): buffer reused across iterations; zeroing elided (fully overwritten by the next copy)
+            analyser: unknown not_in_loop, no_blockers, terminal_release_point, unmodelled_builtin
+REJECTED    /home/anicoll/dev/alloy/bench/reusebuf/main.go:96:12 in buildMessages (m): assigned to another variable
+            analyser: unknown not_in_loop, no_blockers, terminal_release_point, store_escape
+overlay: /tmp/claude-1000/s/251463798255/scratchpad/reuse_bench2/gen/overlay.json  (go build -overlay /tmp/claude-1000/s/251463798255/scratchpad/reuse_bench2/gen/overlay.json)
