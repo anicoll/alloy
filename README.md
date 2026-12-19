@@ -30,6 +30,8 @@ a global, and similar escapes (paired fixtures under `testdata/`).
 ```sh
 go run ./cmd/golife analyse ./cmd/demo            # human-readable diagnostics
 go run ./cmd/golife analyse -format=json ./cmd/demo
+go run ./cmd/golife coverage ./cmd/demo           # static ownership coverage
+go run ./cmd/golife coverage -profile=mem.prof ./cmd/demo # allocation-weighted coverage
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
 
@@ -47,6 +49,8 @@ build tags and module versions so results are reproducible.
 | `internal/effects` | parameter, result and capture summaries |
 | `internal/lifetime` | obligations and release candidates |
 | `internal/check` | independent proof checks for the subset |
+| `internal/coverage` | static and allocation-profile-weighted coverage |
+| `internal/model` | independent bounded ownership model checker |
 | `testdata` | small paired programs and expected facts |
 | `bench` | standalone synthetic workloads |
 

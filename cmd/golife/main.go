@@ -3,6 +3,7 @@
 // Usage:
 //
 //	golife analyse [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
+//	golife coverage [-format=json|text] [-profile=mem.prof] [-tags=a,b] [-dir=d] [patterns...]
 //	golife version
 //
 // In analysis mode every unresolved site stays with stock Go: golife
@@ -16,6 +17,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 )
@@ -28,7 +30,7 @@ func main() {
 
 func run(args []string, stdout, stderr *os.File) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golife <analyse|version> [options] [patterns...]")
+		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|version> [options] [patterns...]")
 		return 2
 	}
 	switch args[0] {
@@ -37,8 +39,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return 0
 	case "analyse":
 		return runAnalyse(args[1:], stdout, stderr)
+	case "coverage":
+		return runCoverage(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
@@ -138,6 +142,91 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	}
 	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d region candidate(s), %d unknown\n",
 		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Regions, rep.Summary.Unknown)
+	return 0
+}
+
+func runCoverage(args []string, stdout, stderr *os.File) int {
+	fs := flag.NewFlagSet("coverage", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	format := fs.String("format", "text", "output format: text or json")
+	tags := fs.String("tags", "", "comma-separated build tags")
+	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
+	profilePath := fs.String("profile", "", "allocation (pprof) profile to attribute to static sites")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *format != "text" && *format != "json" {
+		fmt.Fprintf(stderr, "golife coverage: -format must be text or json, got %q\n", *format)
+		return 2
+	}
+	patterns := fs.Args()
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	opts := load.Options{Patterns: patterns, Dir: *dir}
+	if *tags != "" {
+		opts.BuildFlags = []string{"-tags=" + *tags}
+	}
+	prog, err := load.Load(opts)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
+		return 1
+	}
+	rep, err := coverage.Build(prog, toolVersion, *profilePath)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
+		return 1
+	}
+	if *format == "json" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintf(stderr, "golife coverage: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintln(stdout, "Alloy — Ownership Coverage")
+	fmt.Fprintf(stdout, "Allocation sites                 %d\n", rep.StaticSites)
+	fmt.Fprintf(stdout, "Heap allocation sites             %d\n", rep.HeapSites)
+	fmt.Fprintf(stdout, "Excluded non-heap sites           %d\n", rep.ExcludedNonHeapSites)
+	fmt.Fprintf(stdout, "Build                             %s %s/%s patterns %s\n",
+		rep.Build.GoVersion, rep.Build.GOOS, rep.Build.GOARCH, strings.Join(patterns, " "))
+	if rep.Profile != nil {
+		fmt.Fprintf(stdout, "Profile                           %s (%d samples, %d alloc objects, %d alloc bytes)\n",
+			rep.Profile.Path, rep.Profile.Samples, rep.Profile.AllocObjects, rep.Profile.AllocBytes)
+	} else {
+		fmt.Fprintln(stdout, "Profile                           none (static site coverage only)")
+	}
+	fmt.Fprintln(stdout, "\nClassification")
+	for _, category := range []string{coverage.CategoryCandidate, coverage.CategoryChecked, coverage.CategoryRegion, coverage.CategoryUnknown} {
+		fmt.Fprintf(stdout, "%-24s sites=%d objects=%d bytes=%d\n", category,
+			rep.SitesByCategory[category], rep.ObjectsByCategory[category], rep.BytesByCategory[category])
+	}
+	fmt.Fprintf(stdout, "%-24s objects=%d bytes=%d\n", "ambiguous", rep.AmbiguousObjects, rep.AmbiguousBytes)
+	fmt.Fprintf(stdout, "%-24s objects=%d bytes=%d\n", "unmatched", rep.UnmatchedObjects, rep.UnmatchedBytes)
+	if rep.CandidateSiteCoverage != nil {
+		fmt.Fprintf(stdout, "\nCandidate coverage              %.1f%% (static sites)\n", *rep.CandidateSiteCoverage*100)
+	}
+	if rep.DynamicObjectCoverage != nil {
+		fmt.Fprintf(stdout, "Dynamic allocation coverage     %.1f%% (objects)\n", *rep.DynamicObjectCoverage*100)
+	}
+	if rep.AllocatedByteCoverage != nil {
+		fmt.Fprintf(stdout, "Allocated-byte coverage         %.1f%% (bytes)\n", *rep.AllocatedByteCoverage*100)
+	}
+	if rep.CheckedByteCoverage != nil {
+		fmt.Fprintf(stdout, "Checked-byte coverage           %.1f%% (bytes)\n", *rep.CheckedByteCoverage*100)
+	}
+	if len(rep.UnsupportedPatterns) > 0 {
+		fmt.Fprintln(stdout, "\nUnsupported patterns by allocated bytes")
+		for _, p := range rep.UnsupportedPatterns {
+			if p.ByteShare != nil {
+				fmt.Fprintf(stdout, "%-32s %6.1f%% bytes=%d sites=%d\n", p.Reason, *p.ByteShare*100, p.Bytes, p.Sites)
+			} else {
+				fmt.Fprintf(stdout, "%-32s bytes=%d sites=%d\n", p.Reason, p.Bytes, p.Sites)
+			}
+		}
+	}
 	return 0
 }
 
