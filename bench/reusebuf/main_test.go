@@ -1,16 +1,22 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/anicoll/alloy/bench/internal/measure"
+)
 
 // All process variants must agree on the checksum over the same corpus.
 func TestModesAgree(t *testing.T) {
 	msgs := buildMessages(500, 3)
 	sum := func(f func([][]byte)) uint64 {
-		checksum = 0
+		measure.Reset()
 		f(msgs)
-		return checksum
+		return measure.Sum()
 	}
-	if a, b := sum(process), sum(processHand); a != b {
-		t.Fatalf("checksums differ: %d vs %d", a, b)
+	a := sum(process)
+	b := sum(processHand)
+	if a == 0 || a != b {
+		t.Fatalf("checksum contributions differ: %d vs %d", a, b)
 	}
 }
