@@ -212,8 +212,10 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	}
 
 	attributions := make([]SiteAttribution, 0, len(analysis.Sites))
-	for _, site := range analysis.Sites {
+	profileFunc := make([]string, len(analysis.Sites))
+	for i, site := range analysis.Sites {
 		rep.StaticSites++
+		profileFunc[i] = profileFunctionName(site.Function, allocByID[site.ID])
 		heap := isHeapSite(allocByID[site.ID])
 		attributions = append(attributions, SiteAttribution{
 			ID: site.ID, Function: site.Function, Position: site.Position,
@@ -225,7 +227,7 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	}
 
 	if profilePath != "" {
-		if err := rep.attributeProfile(profilePath, analysis.Sites, attributions); err != nil {
+		if err := rep.attributeProfile(profilePath, profileFunc, attributions); err != nil {
 			return nil, err
 		}
 	}
@@ -447,7 +449,7 @@ func dominantReason(site lifetime.SiteReport) string {
 	return "unknown"
 }
 
-func (rep *Report) attributeProfile(profilePath string, sites []lifetime.SiteReport, attributions []SiteAttribution) error {
+func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution) error {
 	f, err := os.Open(profilePath)
 	if err != nil {
 		return err
@@ -468,15 +470,22 @@ func (rep *Report) attributeProfile(profilePath string, sites []lifetime.SiteRep
 	rep.Profile = &ProfileInfo{Path: profilePath, Samples: len(prof.Sample)}
 
 	index := map[string][]int{}
-	for i, site := range sites {
+	for i := range siteFuncs {
 		if !attributions[i].Heap {
 			continue
 		}
-		key, ok := siteKey(site.Function, site.Position)
-		if !ok {
-			continue
+		// Index under the profile's name and the SSA name (synthetic
+		// profiles and non-main packages use the import path).
+		for _, name := range []string{siteFuncs[i], attributions[i].Function} {
+			key, ok := siteKey(name, attributions[i].Position)
+			if !ok {
+				continue
+			}
+			if len(index[key]) > 0 && index[key][len(index[key])-1] == i {
+				continue
+			}
+			index[key] = append(index[key], i)
 		}
-		index[key] = append(index[key], i)
 	}
 	rep.UnmatchedByKind = map[string]Cost{}
 
@@ -630,4 +639,18 @@ func unmatchedKind(sample *profile.Sample) string {
 		}
 	}
 	return UnmatchedOther
+}
+
+// profileFunctionName is the name a runtime profile uses for a site's
+// function. Profiles name a main package "main" whatever its import path,
+// while SSA uses the import path.
+func profileFunctionName(function string, site *flow.AllocSite) string {
+	if site == nil || site.Value == nil {
+		return function
+	}
+	fn := site.Value.Parent()
+	if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Name() != "main" {
+		return function
+	}
+	return strings.Replace(function, fn.Pkg.Pkg.Path(), "main", 1)
 }
