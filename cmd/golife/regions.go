@@ -19,8 +19,7 @@ func runRegions(args []string, stdout, stderr *os.File) int {
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
-	all := fs.Bool("all", false, "include regions that decline transformation (default: all regions are listed)")
-	_ = all
+	sf := bindScopeFlags(fs, "application")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -32,7 +31,7 @@ func runRegions(args []string, stdout, stderr *os.File) int {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	opts := load.Options{Patterns: patterns, Dir: *dir}
+	opts := load.Options{Patterns: patterns, Dir: *dir, Dependencies: sf.needsDependencies()}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -40,6 +39,10 @@ func runRegions(args []string, stdout, stderr *os.File) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "golife regions: %v\n", err)
 		return 1
+	}
+	if err := sf.apply(prog, *dir, patterns, opts.BuildFlags, ""); err != nil {
+		fmt.Fprintf(stderr, "golife regions: %v\n", err)
+		return 2
 	}
 	rep := region.Analyse(prog, toolVersion)
 	if *format == "json" {

@@ -571,3 +571,7 @@ and lifetime safety can be proven while bounded retention and reclamation
 progress stay `unknown`, because a region-wide release would keep every
 historical value. Evaluation and the investment decision are in
 `bench/RESULTS-regions.md`.
+
+### 12.7 Dependency scope
+
+`golife regions` accepts the same scope flags as `golife analyse` (`-scope`, `-include`, `-max-functions`), so regions can be inferred through dependency bodies. Allocations the runtime makes on behalf of `reflect` (`growslice`, map writes) have no SSA allocation site and are not modelled as region members; `bench/RESULTS-regions.md` section 2 quantifies what that hides on the JSON holdout.
