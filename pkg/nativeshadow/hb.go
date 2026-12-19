@@ -171,7 +171,7 @@ func (tr *Tracker) checkReleaseOrdering(id int, pos string) int {
 	for _, a := range tr.hb.acc[id] {
 		if a.g != g && !c.covers(a.g, a.at) {
 			tr.recordViolation("unsynchronized_release",
-				fmt.Sprintf("release of object #%d is not ordered after access by goroutine G%d at %s", id, a.g, a.pos),
+				fmt.Sprintf("release of object #%d at %s is not ordered after access by goroutine G%d at %s (allocated at %s)", id, pos, a.g, a.pos, tr.objs[id].AllocPos),
 				fmt.Sprintf("#%d", id), pos,
 				"no synchronization orders the release after the access; the access may follow the release in another schedule")
 			break

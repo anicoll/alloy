@@ -126,11 +126,12 @@ func (tr *Tracker) release(id int, pos string) {
 	g := tr.checkReleaseOrdering(id, pos)
 	if a.State == StateReleased {
 		eventKind = "duplicate_release"
-		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d", id), a.NameRef(), pos,
+		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d (allocated at %s; first released at %s; released again at %s)", id, a.AllocPos, a.ReleasePos, pos), a.NameRef(), pos,
 			"object is released again at another point in the schedule")
 	}
 	if a.State != StateReleased {
 		a.State = StateReleased
+		a.ReleasePos = pos
 		tr.siteRel[a.SiteID]++
 		tr.relCount[a.SiteID]++
 	}

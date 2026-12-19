@@ -1,0 +1,113 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/anicoll/alloy/internal/nativetransform"
+)
+
+var eventRe = regexp.MustCompile(`ALLOY EVENT: (\d+) \d+ (\S+) \d+ (\S*)`)
+
+type nativeEvent struct {
+	seq        int
+	kind, line string
+}
+
+func parseEvents(out string) []nativeEvent {
+	var evs []nativeEvent
+	for _, m := range eventRe.FindAllStringSubmatch(out, -1) {
+		n, _ := strconv.Atoi(m[1])
+		evs = append(evs, nativeEvent{n, m[2], m[3]})
+	}
+	return evs
+}
+
+// TestNativeValidatesAnalyserReleasePlan is the acceptance test from the
+// issue: native shadow must catch a mistake in the exact release plan the
+// analyser emits, not only in scope-exit / nil-assignment releases.
+func TestNativeValidatesAnalyserReleasePlan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	dir := filepath.Join("..", "..", "testdata", "native_plan", "final_subslice_read")
+
+	// 1. The inferred plan: release immediately after the final read (line
+	// 10, through a subslice), before the unrelated work, with no violation.
+	out := runNative(t, bin, dir, nil)
+	if strings.Contains(out, "LIFETIME VIOLATION") {
+		t.Fatalf("inferred plan must be clean, got:\n%s", out)
+	}
+	evs := parseEvents(out)
+	last := -1
+	for i, e := range evs {
+		if e.kind == "access" {
+			last = i
+		}
+	}
+	if last < 0 || last+1 >= len(evs) || evs[last].line != "main.go:10" ||
+		evs[last+1].kind != "release" || evs[last+1].line != "main.go:10" {
+		t.Fatalf("expected the release immediately after the final read at main.go:10, events: %+v", evs)
+	}
+	if len(evs) != last+2 {
+		t.Fatalf("no events (e.g. a scope-exit release) expected after the planned release: %+v", evs)
+	}
+
+	// 2. Move only the proposed release before that read: the same program
+	// must report an access after logical release, with all locations.
+	out = runNative(t, bin, dir, nil, "-plan-mutate=before")
+	want := "use_after_free - access to freed object #1 (allocated at main.go:6; released at main.go:10; accessed at main.go:10; generation 1)"
+	if !strings.Contains(out, want) {
+		t.Fatalf("expected %q in:\n%s", want, out)
+	}
+
+	// 3. The legacy scope policy is still available and does not validate
+	// the plan (release at scope exit, never mutated).
+	out = runNative(t, bin, dir, nil, "-plan=scope", "-plan-mutate=")
+	if strings.Contains(out, "LIFETIME VIOLATION") {
+		t.Fatalf("scope plan must be clean, got:\n%s", out)
+	}
+}
+
+// TestNativeAmbiguousPlanIsAGap: a proposed release outside the allocating
+// function cannot be mapped to a statement; it must be an explicit gap and
+// excluded from validated coverage, not silently dropped.
+func TestNativeAmbiguousPlanIsAGap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	out := runNative(t, bin, filepath.Join("..", "..", "testdata", "branch_two_exits"), nil)
+	if !strings.Contains(out, "native shadow gap: release plan") || !strings.Contains(out, "excluded from validated coverage") {
+		t.Fatalf("expected an ambiguous release-plan gap, got:\n%s", out)
+	}
+}
+
+// TestPlanDoesNotChangeAccessInstrumentation: access instrumentation must be
+// independent of the predicted plan.
+func TestPlanDoesNotChangeAccessInstrumentation(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "native_plan", "final_subslice_read", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func(code string) int {
+		return strings.Count(code, "LoadValue(") + strings.Count(code, "StoreValue(")
+	}
+	base := nativetransform.DefaultOptions()
+	base.Filename = "main.go"
+	plain := nativetransform.Transform(src, base)
+	planned := base
+	planned.Plan = []nativetransform.PlannedRelease{{File: "main.go", AllocLine: 6, ReleaseLine: 10, AllocFunc: "f", ReleaseFunc: "f"}}
+	withPlan := nativetransform.Transform(src, planned)
+	if plain.Errors != nil || withPlan.Errors != nil {
+		t.Fatal(plain.Errors, withPlan.Errors)
+	}
+	if count(string(plain.Code)) != count(string(withPlan.Code)) {
+		t.Fatalf("access instrumentation changed with the plan: %d vs %d", count(string(plain.Code)), count(string(withPlan.Code)))
+	}
+}

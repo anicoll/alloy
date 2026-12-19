@@ -244,7 +244,7 @@ func (tr *Tracker) recordAccess(id int, pos, kind string) {
 	eventKind := "access"
 	if a.State == StateReleased {
 		eventKind = "access_after_release"
-		tr.recordViolation("use_after_free", fmt.Sprintf("access to freed object %s", a.NameRef()), a.NameRef(), pos,
+		tr.recordViolation("use_after_free", fmt.Sprintf("access to freed object %s (allocated at %s; released at %s; accessed at %s; generation %d)", a.NameRef(), a.AllocPos, a.ReleasePos, pos, a.Generation), a.NameRef(), pos,
 			"object is released after the last access that would need it")
 	}
 	seq := len(tr.events) + 1
