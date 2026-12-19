@@ -100,6 +100,7 @@ func (h *hbState) tick() (int, vclock) {
 // GoSpawn is called by the parent immediately before a go statement. The
 // returned token carries the parent's clock to the child.
 func (tr *Tracker) GoSpawn() any {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	_, c := tr.hb.tick()
@@ -109,6 +110,7 @@ func (tr *Tracker) GoSpawn() any {
 
 // GoStart is called first in the child goroutine with the spawn token.
 func (tr *Tracker) GoStart(token any) {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	_, c := tr.hb.tick()
@@ -121,6 +123,7 @@ func (tr *Tracker) GoStart(token any) {
 // SyncRelease publishes the caller's clock on a synchronization object
 // (WaitGroup.Done, channel send/close, Mutex.Unlock).
 func (tr *Tracker) SyncRelease(obj any, pos string) {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	_, c := tr.hb.tick()
@@ -136,6 +139,7 @@ func (tr *Tracker) SyncRelease(obj any, pos string) {
 // SyncAcquire merges a synchronization object's clock into the caller
 // (WaitGroup.Wait, channel receive, Mutex.Lock).
 func (tr *Tracker) SyncAcquire(obj any, pos string) {
+	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	_, c := tr.hb.tick()

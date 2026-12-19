@@ -37,6 +37,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	shadow := fs.String("shadow", "model", "shadow mode: model (SSA) or native (instrumented)")
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
+	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -55,7 +56,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *shadow == "native" {
-		return runShadowNative(*dir, patterns, *timeout, *execute, *format, stdout, stderr)
+		return runShadowNative(*dir, patterns, *timeout, *execute, *race, *format, stdout, stderr)
 	}
 
 	// Model mode (existing implementation).
@@ -107,7 +108,7 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 }
 
 // runShadowNative implements native shadow mode by instrumenting and running the target.
-func runShadowNative(dir string, patterns []string, timeout time.Duration, execute bool, format string, stdout, stderr *os.File) int {
+func runShadowNative(dir string, patterns []string, timeout time.Duration, execute, race bool, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
 	prog, err := load.Load(opts)
 	if err != nil {
@@ -206,7 +207,11 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Build the instrumented code.
-	buildCmd := exec.Command("go", append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, instrumentedPaths...)...)
+	buildArgs := []string{"build", "-o", filepath.Join(tmpDir, "instrumented")}
+	if race {
+		buildArgs = append(buildArgs, "-race")
+	}
+	buildCmd := exec.Command("go", append(buildArgs, instrumentedPaths...)...)
 	buildCmd.Dir = tmpDir
 	buildOut, buildErr := buildCmd.CombinedOutput()
 	if buildErr != nil {

@@ -1055,6 +1055,7 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 		if !ok || id.Name == "_" || t.tracked[id.Name] {
 			continue
 		}
+		t.noteCallPropagation(s, s.Rhs[i], id.Name)
 		var src ast.Expr = s.Rhs[i]
 		// &x[i] / &x.f: an interior pointer into x's storage.
 		if u, ok := src.(*ast.UnaryExpr); ok && u.Op == token.AND {
@@ -1340,4 +1341,35 @@ func returnedIdents(body *ast.BlockStmt) map[string]bool {
 		return true
 	})
 	return out
+}
+
+// noteCallPropagation reports identity that may flow through a call result
+// (the callee might return a view of a tracked argument), which the
+// instrumentation cannot follow without type and callee information.
+func (t *transformer) noteCallPropagation(s ast.Stmt, rhs ast.Expr, lhs string) {
+	call, ok := rhs.(*ast.CallExpr)
+	if !ok {
+		return
+	}
+	switch f := call.Fun.(type) {
+	case *ast.Ident:
+		switch f.Name {
+		case "len", "cap", "make", "new", "copy", "string", "int", "byte", "uint8", "float64":
+			return
+		}
+		if t.allocFuncs[f.Name] {
+			return
+		}
+	case *ast.ArrayType, *ast.ParenExpr:
+		return
+	}
+	for _, a := range call.Args {
+		if sl, ok := a.(*ast.SliceExpr); ok {
+			a = sl.X
+		}
+		if id, ok := a.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+			t.noteUnsupported(s, "identity propagation through call result assigned to "+lhs+" not tracked (argument "+id.Name+")")
+			return
+		}
+	}
 }
