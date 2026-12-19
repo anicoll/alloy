@@ -296,16 +296,17 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	var newStmts []ast.Stmt
 
 	for _, stmt := range block.List {
-		// For assignments, emit tracking after the assignment so it records the actual access.
-		if _, ok := stmt.(*ast.AssignStmt); ok {
-			// Transform the statement first.
-			transformed := t.transformStmt(stmt)
-			newStmts = append(newStmts, transformed)
+		switch s := stmt.(type) {
+		case *ast.AssignStmt:
+			// For assignments, transform the statement first, then emit tracking
+			// after the assignment so it records the actual access.
+			newStmts = append(newStmts, t.transformStmt(s))
 
-			// Then emit tracking for reads and writes.
-			if reads := t.storageAccessVars(stmt); len(reads) > 0 {
+			// For assignments, only inspect the RHS for reads (not the LHS,
+			// which is a write target). Emit tracking for reads and writes.
+			if reads := t.rhsReadVars(s); len(reads) > 0 {
 				for _, v := range reads {
-					pos := t.positionString(stmt.Pos())
+					pos := t.positionString(s.Pos())
 					call := t.trackerCall("LoadValue", []ast.Expr{
 						t.ident(v),
 						t.stringLiteral(pos),
@@ -313,9 +314,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					newStmts = append(newStmts, &ast.ExprStmt{X: call})
 				}
 			}
-			if writes := t.writtenTracked(stmt); len(writes) > 0 {
+			if writes := t.writtenTracked(s); len(writes) > 0 {
 				for _, v := range writes {
-					pos := t.positionString(stmt.Pos())
+					pos := t.positionString(s.Pos())
 					call := t.trackerCall("StoreValue", []ast.Expr{
 						t.ident(v),
 						t.stringLiteral(pos),
@@ -326,16 +327,15 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 
 			// If this statement contains an allocation, register the identity
 			// and mark the assigned variables as tracked.
-			if t.stmtContainsAllocation(stmt) {
-				for _, lhs := range t.assignTarget(stmt) {
+			if t.stmtContainsAllocation(s) {
+				for _, lhs := range t.assignTarget(s) {
 					if ident, ok := lhs.(*ast.Ident); ok {
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
-						
-						pos := t.positionString(stmt.Pos())
-						site := pos
+
+						pos := t.positionString(s.Pos())
 						call := t.trackerCall("Allocate", []ast.Expr{
-							t.stringLiteral(site),
+							t.stringLiteral(pos),
 							t.stringLiteral(pos),
 							ident,
 						})
@@ -343,11 +343,18 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					}
 				}
 			}
-		} else {
-			// For non-assignment statements, emit tracking before the statement.
-			if reads := t.storageAccessVars(stmt); len(reads) > 0 {
+		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
+			// For compound statements, do not emit tracking for the compound
+			// statement itself. Instead, recurse into the body and instrument
+			// each statement. This ensures that tracking calls are only emitted
+			// for accesses that actually execute.
+			newStmts = append(newStmts, t.transformStmt(s))
+		default:
+			// For simple statements (ExprStmt, etc.), emit tracking before the
+			// statement, then transform the statement.
+			if reads := t.storageAccessVars(s); len(reads) > 0 {
 				for _, v := range reads {
-					pos := t.positionString(stmt.Pos())
+					pos := t.positionString(s.Pos())
 					call := t.trackerCall("LoadValue", []ast.Expr{
 						t.ident(v),
 						t.stringLiteral(pos),
@@ -355,9 +362,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					newStmts = append(newStmts, &ast.ExprStmt{X: call})
 				}
 			}
-			if writes := t.writtenTracked(stmt); len(writes) > 0 {
+			if writes := t.writtenTracked(s); len(writes) > 0 {
 				for _, v := range writes {
-					pos := t.positionString(stmt.Pos())
+					pos := t.positionString(s.Pos())
 					call := t.trackerCall("StoreValue", []ast.Expr{
 						t.ident(v),
 						t.stringLiteral(pos),
@@ -367,13 +374,35 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			}
 
 			// Transform the statement.
-			transformed := t.transformStmt(stmt)
-			newStmts = append(newStmts, transformed)
+			newStmts = append(newStmts, t.transformStmt(s))
 		}
 	}
 
 	block.List = newStmts
 	return block
+}
+
+// rhsReadVars returns the names of tracked variables that are read in the
+// right-hand side of an assignment (not the LHS, which is a write target).
+func (t *transformer) rhsReadVars(stmt ast.Stmt) []string {
+	assignStmt, ok := stmt.(*ast.AssignStmt)
+	if !ok || len(assignStmt.Lhs) == 0 {
+		return nil
+	}
+
+	// Only inspect the RHS for reads.
+	var vars []string
+	for _, rhs := range assignStmt.Rhs {
+		ast.Inspect(rhs, func(n ast.Node) bool {
+			if ident, ok := n.(*ast.Ident); ok {
+				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+					vars = append(vars, ident.Name)
+				}
+			}
+			return true
+		})
+	}
+	return vars
 }
 
 // transformStmt transforms a statement, recursing into nested blocks.
@@ -676,16 +705,37 @@ func (t *transformer) writtenTracked(stmt ast.Stmt) []string {
 	var writes []string
 	if assignStmt, ok := stmt.(*ast.AssignStmt); ok {
 		if assignStmt.Tok == token.ASSIGN || assignStmt.Tok == token.DEFINE {
-			// For index/selector assignments, the tracked variable is
-			// the base of the access.
+			// For index/selector/dereference assignments, the tracked variable
+			// is the base of the access. Bare identifiers on the LHS are
+			// rebinding, not storage writes, so they are not included.
 			for _, lhs := range assignStmt.Lhs {
-				if base := t.accessBase(lhs); base != "" && (t.tracked[base] || t.globalTracked[base]) {
+				if base := t.storageAccessBase(lhs); base != "" && (t.tracked[base] || t.globalTracked[base]) {
 					writes = append(writes, base)
 				}
 			}
 		}
 	}
 	return writes
+}
+
+// storageAccessBase returns the root identifier of an access expression,
+// but only if the expression is an actual storage access (index, selector,
+// or dereference). For a bare identifier, it returns "" because a bare
+// identifier on the LHS of an assignment is a rebinding, not a storage write.
+func (t *transformer) storageAccessBase(expr ast.Expr) string {
+	switch e := expr.(type) {
+	case *ast.IndexExpr:
+		return t.accessBase(e.X)
+	case *ast.IndexListExpr:
+		return t.accessBase(e.X)
+	case *ast.SelectorExpr:
+		return t.accessBase(e.X)
+	case *ast.StarExpr:
+		return t.accessBase(e.X)
+	case *ast.ParenExpr:
+		return t.storageAccessBase(e.X)
+	}
+	return ""
 }
 
 // accessBase returns the root identifier of an access expression.
