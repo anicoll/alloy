@@ -62,6 +62,15 @@ func ShadowRun(prog *Program, o Options) *ShadowReport {
 		Violations:  []ShadowViolation{},
 		Unsupported: append([]string{}, prog.Unsupported...),
 	}
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			if in.Op == OpBranch {
+				rep.Gaps = append(rep.Gaps, "branched control flow: shadow follows the true successor only (model verification explores both)")
+				goto branched
+			}
+		}
+	}
+branched:
 	m := &machine{prog: prog, opts: o, seen: map[string]bool{}}
 	m.world = newWorld(prog)
 	for _, g := range m.world.gs {
