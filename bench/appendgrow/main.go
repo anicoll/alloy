@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"runtime/pprof"
 	"sort"
 	"strconv"
 	"time"
@@ -169,11 +170,28 @@ func main() {
 	n := flag.Int("n", 200000, "operations")
 	workload := flag.String("workload", "concat", "concat, encoder, logline, loghelper or retained")
 	mode := flag.String("mode", "stock", "stock, or hand (manual reuse reference)")
+	memprofile := flag.String("memprofile", "", "write an exact (rate 1) allocation profile and skip measurement")
 	flag.Parse()
 	run := map[string]func(int) int{"concat": concat, "encoder": encoder, "logline": logline, "loghelper": loghelper, "retained": retained}[*workload]
 	if run == nil {
 		fmt.Fprintln(os.Stderr, "unknown workload")
 		os.Exit(2)
+	}
+	if *memprofile != "" {
+		runtime.MemProfileRate = 1
+		run(2000)
+		f, err := os.Create(*memprofile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		runtime.GC()
+		if err := pprof.Lookup("allocs").WriteTo(f, 0); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		f.Close()
+		return
 	}
 	var m0, m1 runtime.MemStats
 	runtime.GC()

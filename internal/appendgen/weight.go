@@ -49,6 +49,12 @@ type Weighted struct {
 	TopUnmatched  []Unmatched        `json:"top_unmatched,omitempty"`
 }
 
+var growFrames = map[string]bool{"runtime.growslice": true, "reflect.growslice": true}
+
+// growHelpers allocate through append growth on the caller's behalf; their
+// bytes are growth the analysis has no site for.
+var growHelpers = map[string]bool{"slices.Grow": true, "slices.Insert": true, "slices.Concat": true, "slices.Replace": true, "slices.AppendSeq": true}
+
 type posKey struct {
 	file string
 	line int64
@@ -75,8 +81,10 @@ func splitSitePosition(pos string) (string, int64, bool) {
 }
 
 // Weigh joins an allocation profile with a report. Bytes are attributed to
-// the frame that called runtime.growslice, which is the append statement
-// (or the helper containing it). It never converts objects into bytes.
+// the leaf frame when its line holds an analysed append (a make on the same
+// line would be miscounted), and to named growth helpers as unattributed.
+// Growth by other helpers is invisible to it. It never converts objects into
+// bytes.
 func Weigh(rep *Report, prof *profile.Profile) *Weighted {
 	idx := len(prof.SampleType) - 1
 	for i, st := range prof.SampleType {
@@ -115,20 +123,25 @@ func Weigh(rep *Report, prof *profile.Profile) *Weighted {
 				}
 			}
 		}
-		grow := -1
-		for i, f := range frames {
-			if f.fn == "runtime.growslice" {
-				grow = i
-				break
-			}
-		}
-		if grow < 0 || grow+1 >= len(frames) {
+		// The runtime trims runtime.growslice from allocation stacks, so
+		// the append statement is the leaf frame. Profiles that keep an
+		// explicit growslice frame (reflect.growslice, hand-built stacks)
+		// attribute to its caller instead.
+		if len(frames) == 0 {
 			continue
 		}
-		w.GrowthBytes += v
-		caller := frames[grow+1]
+		at := 0
+		explicit := false
+		if growFrames[frames[0].fn] && len(frames) > 1 {
+			at, explicit = 1, true
+		}
+		caller := frames[at]
 		key := posKey{caller.file, caller.line}
 		sites := byPos[key]
+		if !explicit && len(sites) == 0 && !growHelpers[caller.fn] {
+			continue // not growth we can recognise
+		}
+		w.GrowthBytes += v
 		if len(sites) == 0 {
 			u := unmatched[key]
 			if u == nil {

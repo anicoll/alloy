@@ -1,0 +1,65 @@
+## concat
+stock  283.27ms checksum=55566200000 allocs/op=6.00 bytes/op=1888.4 gcs=102 heapSys=7648KiB batchP50=116.687µs batchP99=435.882µs
+tuned  259.905ms checksum=55566200000 allocs/op=6.00 bytes/op=1888.3 gcs=24 heapSys=24160KiB batchP50=116.292µs batchP99=286.818µs
+hand   215.138ms checksum=55566200000 allocs/op=0.06 bytes/op=19.2 gcs=1 heapSys=7776KiB batchP50=104.364µs batchP99=171.768µs
+alloy  191.127ms checksum=55566200000 allocs/op=0.06 bytes/op=19.2 gcs=1 heapSys=7776KiB batchP50=92.861µs batchP99=143.702µs
+stock  274.741ms checksum=55566200000 allocs/op=6.00 bytes/op=1888.4 gcs=103 heapSys=11744KiB batchP50=116.055µs batchP99=404.737µs
+tuned  254.855ms checksum=55566200000 allocs/op=6.00 bytes/op=1888.3 gcs=24 heapSys=24096KiB batchP50=116.399µs batchP99=312.86µs
+hand   211.941ms checksum=55566200000 allocs/op=0.06 bytes/op=19.2 gcs=1 heapSys=11872KiB batchP50=101.96µs batchP99=175.354µs
+alloy  193.442ms checksum=55566200000 allocs/op=0.06 bytes/op=19.2 gcs=1 heapSys=11872KiB batchP50=92.809µs batchP99=163.429µs
+stock  277.123ms checksum=55566200000 allocs/op=6.00 bytes/op=1888.4 gcs=105 heapSys=11744KiB batchP50=116.304µs batchP99=399.913µs
+tuned  251.264ms checksum=55566200000 allocs/op=6.00 bytes/op=1888.3 gcs=24 heapSys=20000KiB batchP50=115.121µs batchP99=303.013µs
+hand   216.969ms checksum=55566200000 allocs/op=0.06 bytes/op=19.2 gcs=1 heapSys=7776KiB batchP50=102.024µs batchP99=189.963µs
+alloy  196.473ms checksum=55566200000 allocs/op=0.06 bytes/op=19.2 gcs=1 heapSys=7776KiB batchP50=92.936µs batchP99=166.435µs
+## encoder
+stock  1.496439s checksum=151507958000 allocs/op=9.47 bytes/op=9213.1 gcs=519 heapSys=11776KiB batchP50=677.047µs batchP99=1.229372ms
+tuned  1.364863s checksum=151507958000 allocs/op=9.47 bytes/op=9213.0 gcs=119 heapSys=19968KiB batchP50=638.876µs batchP99=1.119025ms
+hand   1.203406s checksum=151507958000 allocs/op=0.11 bytes/op=165.7 gcs=8 heapSys=7776KiB batchP50=581.185µs batchP99=813.801µs
+alloy  1.111301s checksum=151507958000 allocs/op=0.11 bytes/op=165.7 gcs=8 heapSys=11808KiB batchP50=539.512µs batchP99=764.503µs
+stock  1.512246s checksum=151507958000 allocs/op=9.47 bytes/op=9213.1 gcs=519 heapSys=11776KiB batchP50=681.439µs batchP99=1.259028ms
+tuned  1.373211s checksum=151507958000 allocs/op=9.47 bytes/op=9213.0 gcs=119 heapSys=19968KiB batchP50=641.676µs batchP99=1.1211ms
+hand   1.192244s checksum=151507958000 allocs/op=0.11 bytes/op=165.8 gcs=8 heapSys=7712KiB batchP50=580.301µs batchP99=806.747µs
+alloy  1.126108s checksum=151507958000 allocs/op=0.11 bytes/op=165.8 gcs=8 heapSys=7712KiB batchP50=541.643µs batchP99=858.132µs
+stock  1.523819s checksum=151507958000 allocs/op=9.47 bytes/op=9213.1 gcs=521 heapSys=11776KiB batchP50=689.052µs batchP99=1.295787ms
+tuned  1.368973s checksum=151507958000 allocs/op=9.47 bytes/op=9213.0 gcs=119 heapSys=19968KiB batchP50=639.185µs batchP99=1.138683ms
+hand   1.197554s checksum=151507958000 allocs/op=0.11 bytes/op=165.8 gcs=8 heapSys=11808KiB batchP50=580.496µs batchP99=814.89µs
+alloy  1.109413s checksum=151507958000 allocs/op=0.11 bytes/op=165.8 gcs=8 heapSys=11808KiB batchP50=539.421µs batchP99=740.256µs
+## logline
+stock  59.09ms checksum=6922200000 allocs/op=4.00 bytes/op=240.4 gcs=12 heapSys=11776KiB batchP50=24.968µs batchP99=101.977µs
+tuned  60.884ms checksum=6922200000 allocs/op=4.00 bytes/op=240.3 gcs=3 heapSys=20064KiB batchP50=25.692µs batchP99=82.15µs
+hand   39.587ms checksum=6922200000 allocs/op=0.04 bytes/op=2.7 gcs=0 heapSys=3680KiB batchP50=19.015µs batchP99=47.587µs
+alloy  41.994ms checksum=6922200000 allocs/op=0.04 bytes/op=2.7 gcs=0 heapSys=7776KiB batchP50=16.842µs batchP99=57.649µs
+stock  57.029ms checksum=6922200000 allocs/op=4.00 bytes/op=240.3 gcs=12 heapSys=11808KiB batchP50=24.871µs batchP99=93.423µs
+tuned  60.955ms checksum=6922200000 allocs/op=4.00 bytes/op=240.3 gcs=3 heapSys=20000KiB batchP50=25.761µs batchP99=78.249µs
+hand   40.647ms checksum=6922200000 allocs/op=0.04 bytes/op=2.7 gcs=0 heapSys=3680KiB batchP50=18.989µs batchP99=47.473µs
+alloy  36.471ms checksum=6922200000 allocs/op=0.04 bytes/op=2.7 gcs=0 heapSys=3680KiB batchP50=16.73µs batchP99=50.058µs
+stock  59.17ms checksum=6922200000 allocs/op=4.00 bytes/op=240.4 gcs=12 heapSys=7680KiB batchP50=24.987µs batchP99=92.229µs
+tuned  60.85ms checksum=6922200000 allocs/op=4.00 bytes/op=240.3 gcs=3 heapSys=20064KiB batchP50=25.885µs batchP99=70.227µs
+hand   39.239ms checksum=6922200000 allocs/op=0.04 bytes/op=2.7 gcs=0 heapSys=3680KiB batchP50=19.014µs batchP99=47.47µs
+alloy  35.937ms checksum=6922200000 allocs/op=0.04 bytes/op=2.7 gcs=0 heapSys=3680KiB batchP50=16.743µs batchP99=45.802µs
+## loghelper
+stock  33.582ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=6 heapSys=7712KiB batchP50=14.151µs batchP99=53.251µs
+tuned  37.427ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=1 heapSys=20064KiB batchP50=16.696µs batchP99=51.996µs
+hand   20.115ms checksum=2944324000 allocs/op=0.03 bytes/op=1.4 gcs=0 heapSys=7776KiB batchP50=9.474µs batchP99=27.548µs
+alloy  34.996ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=6 heapSys=11808KiB batchP50=14.534µs batchP99=52.862µs
+stock  33.731ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=6 heapSys=11808KiB batchP50=14.478µs batchP99=50.235µs
+tuned  36.275ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=1 heapSys=20064KiB batchP50=16.808µs batchP99=45.246µs
+hand   21.185ms checksum=2944324000 allocs/op=0.03 bytes/op=1.4 gcs=0 heapSys=7776KiB batchP50=9.477µs batchP99=32.688µs
+alloy  36.143ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=6 heapSys=11808KiB batchP50=14.556µs batchP99=58.465µs
+stock  34.056ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=6 heapSys=7712KiB batchP50=14.494µs batchP99=47.659µs
+tuned  37.38ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=1 heapSys=20064KiB batchP50=16.76µs batchP99=50.779µs
+hand   20.336ms checksum=2944324000 allocs/op=0.03 bytes/op=1.4 gcs=0 heapSys=7776KiB batchP50=9.472µs batchP99=33.435µs
+alloy  33.916ms checksum=2944324000 allocs/op=3.00 bytes/op=112.3 gcs=6 heapSys=7712KiB batchP50=14.504µs batchP99=53.637µs
+## retained
+stock  284.068ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.4 gcs=103 heapSys=7680KiB batchP50=116.695µs batchP99=416.251µs
+tuned  253.897ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.3 gcs=24 heapSys=20000KiB batchP50=116.509µs batchP99=313.692µs
+hand   522µs checksum=0 allocs/op=0.00 bytes/op=0.3 gcs=0 heapSys=3680KiB batchP50=182ns batchP99=248ns
+alloy  281.684ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.4 gcs=102 heapSys=11776KiB batchP50=116.43µs batchP99=425.502µs
+stock  281.924ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.4 gcs=102 heapSys=7680KiB batchP50=116.735µs batchP99=418.985µs
+tuned  265.208ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.3 gcs=24 heapSys=20064KiB batchP50=117.436µs batchP99=318.491µs
+hand   581µs checksum=0 allocs/op=0.00 bytes/op=0.3 gcs=0 heapSys=3680KiB batchP50=183ns batchP99=255ns
+alloy  273.211ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.4 gcs=103 heapSys=7712KiB batchP50=115.939µs batchP99=397.163µs
+stock  281.615ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.4 gcs=102 heapSys=11776KiB batchP50=116.73µs batchP99=434.353µs
+tuned  254.795ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.3 gcs=24 heapSys=20000KiB batchP50=115.631µs batchP99=318.199µs
+hand   525µs checksum=0 allocs/op=0.00 bytes/op=0.3 gcs=0 heapSys=3680KiB batchP50=182ns batchP99=232ns
+alloy  282.023ms checksum=55719799232 allocs/op=6.00 bytes/op=1888.4 gcs=103 heapSys=7616KiB batchP50=116.454µs batchP99=428.332µs

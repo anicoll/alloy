@@ -109,13 +109,13 @@ func TestAppendsCommandWeighsByProfile(t *testing.T) {
 	grow := &profile.Function{ID: 1, Name: "runtime.growslice", Filename: "runtime/slice.go"}
 	user := &profile.Function{ID: 2, Name: "appendgen.loopAccumulate", Filename: file}
 	other := &profile.Function{ID: 3, Name: "runtime.makeslice", Filename: "runtime/slice.go"}
-	l1 := &profile.Location{ID: 1, Line: []profile.Line{{Function: grow, Line: 1}}}
+	_ = grow
 	l2 := &profile.Location{ID: 2, Line: []profile.Line{{Function: user, Line: line}}}
 	l3 := &profile.Location{ID: 3, Line: []profile.Line{{Function: other, Line: 1}}}
 	prof.Function = []*profile.Function{grow, user, other}
-	prof.Location = []*profile.Location{l1, l2, l3}
+	prof.Location = []*profile.Location{l2, l3}
 	prof.Sample = []*profile.Sample{
-		{Location: []*profile.Location{l1, l2}, Value: []int64{2, 3000}},
+		{Location: []*profile.Location{l2}, Value: []int64{2, 3000}},
 		{Location: []*profile.Location{l3}, Value: []int64{1, 1000}},
 	}
 	path := filepath.Join(t.TempDir(), "p.pb.gz")
