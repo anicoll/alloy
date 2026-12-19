@@ -37,6 +37,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	shadow := fs.String("shadow", "model", "shadow mode: model (SSA) or native (instrumented)")
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
+	progArgs := fs.String("program-args", "", "native mode: space-separated arguments for the instrumented program (e.g. a smaller workload size)")
 	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans) or scope (scope exit / nil assignment only)")
 	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim)")
 	overhead := fs.Bool("overhead", false, "native mode: also measure instrumentation overhead against the uninstrumented program")
@@ -64,7 +65,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "golife run -shadow=native: invalid -plan/-plan-mutate\n")
 			return 2
 		}
-		return runShadowNative(*dir, patterns, *timeout, *execute, *race, *overhead, plan, *format, stdout, stderr)
+		return runShadowNative(strings.Fields(*progArgs), *dir, patterns, *timeout, *execute, *race, *overhead, plan, *format, stdout, stderr)
 	}
 
 	// Model mode (existing implementation).
@@ -116,7 +117,7 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 }
 
 // runShadowNative implements native shadow mode by instrumenting and running the target.
-func runShadowNative(dir string, patterns []string, timeout time.Duration, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
+func runShadowNative(progArgs []string, dir string, patterns []string, timeout time.Duration, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
 	prog, err := load.Load(opts)
 	if err != nil {
@@ -212,7 +213,13 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 		return 1
 	}
 
-	goMod := `module alloy/shadow/native
+	// A package inside the alloy module keeps its import path so it may import
+	// the module's internal packages (as the benchmark workloads do).
+	modulePath := "alloy/shadow/native"
+	if strings.HasPrefix(pkg.PkgPath, "github.com/anicoll/alloy/") {
+		modulePath = pkg.PkgPath + "_shadow" // distinct from the real package (go reports an ambiguous import otherwise)
+	}
+	goMod := `module ` + modulePath + `
 
 go 1.21
 
@@ -249,7 +256,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Run the instrumented code.
-	runCmd := exec.Command(filepath.Join(tmpDir, "instrumented"))
+	runCmd := exec.Command(filepath.Join(tmpDir, "instrumented"), progArgs...)
 	runOut, runErr := runCmd.CombinedOutput()
 
 	output := string(runOut)

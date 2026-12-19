@@ -1,0 +1,8 @@
+flag provided but not defined: -ops
+Usage of bench/results/v3/jsonparse/stock:
+  -comments int
+    	comments in the synthetic document (default 50)
+  -mode string
+    	stock, hand-reuse, or both (default "both")
+  -n int
+    	operations per mode (default 20000)

@@ -1,0 +1,53 @@
+Alloy — Ownership Coverage
+Allocation sites                 6
+Heap allocation sites             6
+Excluded non-heap sites           0
+Build                             go1.27.5 linux/amd64 patterns .
+Profile                           /tmp/claude-1000/s/251463798255/scratchpad/reusebuf.prof (75 samples, 128080 alloc objects, 560652632 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (24 total, 5 escapes to heap, 0 leaking, 6 no-escape, 13 inline; 4 matched sites, 0 ambiguous, 20 unmatched)
+
+Classification
+stack                    sites=0 objects=0 bytes=0
+candidate                sites=0 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=1 objects=0 bytes=0
+transformed              sites=1 objects=128000 bytes=560485712
+unknown                  sites=4 objects=28 bytes=157056
+ambiguous                objects=0 bytes=0
+unmatched                objects=52 bytes=9864
+  runtime                objects=3 bytes=320
+  other                  objects=49 bytes=9544
+
+Candidate coverage              16.7% (static sites)
+Dynamic allocation coverage     99.9% (objects)
+Allocated-byte coverage         100.0% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       100.0% (bytes)
+Allocated-byte bounds           [100.0%, 100.0%] (unattributed samples could move it)
+Runtime totals                  560756104 bytes, 128219 objects; profile/runtime bytes 1.00, objects 1.00
+
+Reclamation pipeline (weighted by bytes)
+baseline                                   100.0% sites=6 bytes=560642768
+statically_understood                      100.0% sites=2 bytes=560485712
+lifetime_inferred                          100.0% sites=1 bytes=560485712
+static_obligations_satisfied               100.0% sites=1 bytes=560485712
+conditional_obligations                      0.0% sites=0 bytes=0
+native_observed_static                       0.0% sites=0 bytes=0
+native_observed_conditional                  0.0% sites=0 bytes=0
+transformation_eligible                    100.0% sites=1 bytes=560485712
+transformation_eligible_with_assumptions     0.0% sites=0 bytes=0
+automatically_optimised                    100.0% sites=1 bytes=560485712
+Not optimised, by primary reason
+  unresolved_backing_storage               sites=4 bytes=157056
+  loop_carried_alias                       sites=1 bytes=0
+
+Unsupported patterns by allocated bytes
+store_escape                        0.0% bytes=157056 sites=1
+unmodelled_callee                   0.0% bytes=0 sites=2
+closure_capture_escape              0.0% bytes=0 sites=1
+
+Compiler escape diagnostics by site
+/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:54:14 unknown: make([][]byte, n) escapes to heap
+/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:56:12 unknown: make([]byte, 64 + int((~r0) % uint64(8128))) escapes to heap
+/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:30:17 iteration_candidate: make([]byte, len(message)) does not escape
+/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:42:18 region_candidate: make([]byte, len(message)) escapes to heap

@@ -1,0 +1,3 @@
+golife reclaim: 19 allocations, 1 buffer-reuse plans (0 conditional), 18 declined
+buffer_reuse   /home/anicoll/dev/alloy-wt/cov-stages/bench/jsonparse/main.go:53:4 in github.com/anicoll/alloy/bench/jsonparse.buildInput [iteration_local, iteration lifetime, static satisfied]
+    backend must enforce: zero_initialisation, length_and_capacity, nil_versus_non_nil, single_evaluation_of_length, negative_length_panic, integer_conversion_and_overflow, bounded_retained_capacity, allocation_fallback, observable_identity

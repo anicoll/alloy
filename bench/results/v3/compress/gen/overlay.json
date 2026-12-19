@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "/home/anicoll/dev/alloy-wt/cov-stages/bench/compress/main.go": "/home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/compress/gen/0_main.go"
+  }
+}

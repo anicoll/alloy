@@ -1,0 +1,40 @@
+{
+  "mode": "native",
+  "allocations_observed": 5377,
+  "logical_releases": 5377,
+  "accesses_observed": 16883426,
+  "violations": 3,
+  "violation_details": [
+    {
+      "code": "unknown_access",
+      "message": "access to untracked object"
+    },
+    {
+      "code": "unknown_access",
+      "message": "access to untracked object"
+    },
+    {
+      "code": "unknown_access",
+      "message": "access to untracked object"
+    }
+  ],
+  "coverage_gaps": 1,
+  "gaps": [
+    "main.go:53: identity propagation through call result assigned to r not tracked (argument seed)"
+  ],
+  "plan_validated": 1,
+  "plan_ambiguous": 0,
+  "plan_sites": [
+    {
+      "allocation_id": "github.com/anicoll/alloy/bench/reusebuf.process#alloc1@/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:30:17",
+      "position": "/home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:30:17",
+      "static": "satisfied",
+      "release_line": 33,
+      "allocations_observed": 1280,
+      "generations_observed": 1280,
+      "violations": 0,
+      "native": "observed_clean"
+    }
+  ],
+  "complete": false
+}
