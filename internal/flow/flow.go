@@ -69,6 +69,9 @@ func Build(p *load.Program) *Graph {
 		ModulePath: p.ModulePath,
 	}
 	inScope := map[*ssa.Function]bool{}
+	excluded := map[*ssa.Function]bool{}
+	scopeRes := load.NewScopeResult(p.Scope)
+	rootsDone := false
 	var queue []*ssa.Function
 	add := func(fn *ssa.Function) {
 		if fn == nil || inScope[fn] {
@@ -77,8 +80,31 @@ func Build(p *load.Program) *Graph {
 		if fn.TypeParams() != nil && fn.Origin() == nil {
 			return // generic origin: instances are added via call sites
 		}
+		if rootsDone && p.Scope.MaxFunctions > 0 && len(inScope) >= p.Scope.MaxFunctions {
+			if !excluded[fn] {
+				excluded[fn] = true
+				scopeRes.LimitHit = true
+				scopeRes.Exclude(p.OriginOf(pkgOf(fn)), true)
+			}
+			return
+		}
 		inScope[fn] = true
 		queue = append(queue, fn)
+	}
+	// reach adds fn when it is in scope and otherwise records it as
+	// reachable but unanalysed, so exclusions are reported, not silent.
+	reach := func(fn *ssa.Function) {
+		if fn == nil {
+			return
+		}
+		if g.inScope(fn) {
+			add(fn)
+			return
+		}
+		if pkg := pkgOf(fn); pkg != "" && !excluded[fn] && !(fn.TypeParams() != nil && fn.Origin() == nil) {
+			excluded[fn] = true
+			scopeRes.Exclude(p.OriginOf(pkg), false)
+		}
 	}
 	for _, rp := range p.Roots {
 		for _, m := range rp.Members {
@@ -95,6 +121,7 @@ func Build(p *load.Program) *Graph {
 			}
 		}
 	}
+	rootsDone = true
 	for len(queue) > 0 {
 		fn := queue[0]
 		queue = queue[1:]
@@ -112,35 +139,36 @@ func Build(p *load.Program) *Graph {
 						// (nested func literals passed as arguments,
 						// generic instantiations) is reachable code:
 						// discover it even without a static call edge.
-						if fv, ok := (*op).(*ssa.Function); ok && g.inScope(fv) {
-							add(fv)
+						if fv, ok := (*op).(*ssa.Function); ok {
+							reach(fv)
 						}
 					}
 				}
 				switch v := instr.(type) {
 				case *ssa.Call:
 					g.recordCall(v, v.Common(), "call", fn)
-					if callee := v.Common().StaticCallee(); callee != nil && g.inScope(callee) {
-						add(callee)
-					}
+					reach(v.Common().StaticCallee())
 				case *ssa.Go:
 					g.recordCall(v, v.Common(), "go", fn)
-					if callee := v.Common().StaticCallee(); callee != nil && g.inScope(callee) {
-						add(callee)
-					}
+					reach(v.Common().StaticCallee())
 				case *ssa.Defer:
 					g.recordCall(v, v.Common(), "defer", fn)
-					if callee := v.Common().StaticCallee(); callee != nil && g.inScope(callee) {
-						add(callee)
-					}
+					reach(v.Common().StaticCallee())
 				case *ssa.MakeClosure:
-					if cf, ok := v.Fn.(*ssa.Function); ok && g.inScope(cf) {
-						add(cf)
+					if cf, ok := v.Fn.(*ssa.Function); ok {
+						reach(cf)
 					}
 				}
 			}
 		}
 	}
+	analysed := map[string]bool{}
+	for _, fn := range g.Functions {
+		analysed[pkgOf(fn)] = true
+	}
+	scopeRes.Analysed = len(g.Functions)
+	scopeRes.Finish(analysed)
+	p.ScopeResult = scopeRes
 	sort.Slice(g.Functions, func(i, j int) bool {
 		if g.Functions[i].Pkg == g.Functions[j].Pkg {
 			return g.Functions[i].String() < g.Functions[j].String()
@@ -178,10 +206,10 @@ func (g *Graph) inScope(fn *ssa.Function) bool {
 			return true
 		}
 	}
-	if g.ModulePath != "" {
-		return pp == g.ModulePath || strings.HasPrefix(pp, g.ModulePath+"/")
+	if g.ModulePath != "" && (pp == g.ModulePath || strings.HasPrefix(pp, g.ModulePath+"/")) {
+		return true
 	}
-	return false
+	return g.Prog.Scope.Allows(g.Prog.OriginOf(pp))
 }
 
 func (g *Graph) recordCall(instr ssa.Instruction, c *ssa.CallCommon, kind string, caller *ssa.Function) {

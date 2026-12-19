@@ -12,6 +12,12 @@ func WriteText(w io.Writer, rep *Report) {
 	for _, g := range rep.ByClass {
 		fmt.Fprintf(w, "  %-20s %12s %7.2f%%\n", g.Key, human(g.Bytes), g.Share*100)
 	}
+	if sc := rep.Scope; sc != nil {
+		fmt.Fprintf(w, "\nAnalysis scope\n  analysed packages     %12s %7.2f%%\n  unanalysed packages   %12s %7.2f%%\n  runtime/generated/unresolved %s %7.2f%%\n",
+			human(sc.Analysed.Bytes), share(sc.Analysed.Bytes, rep.Total.Bytes)*100,
+			human(sc.Unanalysed.Bytes), share(sc.Unanalysed.Bytes, rep.Total.Bytes)*100,
+			human(sc.NotSource.Bytes), share(sc.NotSource.Bytes, rep.Total.Bytes)*100)
+	}
 	for _, d := range GroupDimensions {
 		rows, ok := rep.Groups[d]
 		if !ok || d == ByClass {
@@ -24,6 +30,9 @@ func WriteText(w io.Writer, rep *Report) {
 				label += "@" + g.Version
 			}
 			cls := g.Class
+			if g.InScope != nil && !*g.InScope {
+				cls += " (not analysed)"
+			}
 			fmt.Fprintf(w, "  %-60s %12s %7.2f%%  %s\n", tail(label, 60), human(g.Bytes), g.Share*100, cls)
 			if g.InlinedBytes > 0 {
 				fmt.Fprintf(w, "      inlined into: %v (%s)\n", g.InlinedInto, human(g.InlinedBytes))

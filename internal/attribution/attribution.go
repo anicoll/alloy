@@ -92,6 +92,18 @@ type Group struct {
 	// Callers are the physical calling functions, heaviest first (function
 	// and location rows only).
 	Callers []CallerCost `json:"callers,omitempty"`
+	// InScope says whether the package is inside the analysis scope
+	// (package rows, when Options.InScope is set).
+	InScope *bool `json:"in_scope,omitempty"`
+}
+
+// ScopeSummary splits source-level allocation by analysis scope. Runtime,
+// compiler-generated and unresolved allocation has no source-level
+// opportunity and is kept apart as NotSource.
+type ScopeSummary struct {
+	Analysed   Cost `json:"analysed"`
+	Unanalysed Cost `json:"unanalysed"`
+	NotSource  Cost `json:"not_source"`
 }
 
 // CallerCost is the cost reached through one calling function.
@@ -114,6 +126,9 @@ type Report struct {
 	// Omitted counts rows dropped by Options.Top per dimension, so the
 	// remainder is never silently lost: the "other" row carries its cost.
 	Omitted map[string]int `json:"omitted,omitempty"`
+	// Scope is set when Options.InScope is given: how much source-level
+	// allocation lies inside and outside the analysed packages.
+	Scope *ScopeSummary `json:"scope,omitempty"`
 }
 
 // Options controls Build.
@@ -125,6 +140,8 @@ type Options struct {
 	Top int
 	// Resolver places packages in modules; may be nil.
 	Resolver *Resolver
+	// InScope, when set, reports which packages the analysis covers.
+	InScope func(pkg string) bool
 }
 
 type acc struct {
@@ -187,6 +204,19 @@ func FromProfile(prof *profile.Profile, name string, opts Options) (*Report, err
 		fr := leaf(s)
 		pl := place(fr, opts.Resolver)
 
+		if opts.InScope != nil {
+			if rep.Scope == nil {
+				rep.Scope = &ScopeSummary{}
+			}
+			switch {
+			case pl.class == ClassRuntime || pl.class == ClassCompilerGenerated || pl.class == ClassUnresolved:
+				rep.Scope.NotSource.add(objects, bytes)
+			case opts.InScope(pl.pkg):
+				rep.Scope.Analysed.add(objects, bytes)
+			default:
+				rep.Scope.Unanalysed.add(objects, bytes)
+			}
+		}
 		touch(classTable, pl.class, pl, fr, objects, bytes, false)
 		for _, d := range dims {
 			key := ""
@@ -232,6 +262,10 @@ func FromProfile(prof *profile.Profile, name string, opts Options) (*Report, err
 		for _, a := range tables[d] {
 			g := a.finish()
 			g.Share = share(g.Bytes, rep.Total.Bytes)
+			if d == ByPackage && opts.InScope != nil && g.Class != ClassRuntime && g.Class != ClassCompilerGenerated && g.Class != ClassUnresolved {
+				in := opts.InScope(g.Key)
+				g.InScope = &in
+			}
 			rows = append(rows, g)
 		}
 		sort.Slice(rows, func(i, j int) bool {
