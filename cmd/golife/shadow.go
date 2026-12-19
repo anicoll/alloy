@@ -38,8 +38,8 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
 	progArgs := fs.String("program-args", "", "native mode: space-separated arguments for the instrumented program (e.g. a smaller workload size)")
-	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans), regions (validate iteration cohort region plans, emitting region events) or scope (scope exit / nil assignment only)")
-	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim)")
+	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans), regions (validate iteration cohort region plans, emitting region events), generations (validate append storage-generation plans) or scope (scope exit / nil assignment only)")
+	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim), 'retire' claims every replaced generation dead and 'retire-always' retires the old header's storage after every append (generations)")
 	overhead := fs.Bool("overhead", false, "native mode: also measure instrumentation overhead against the uninstrumented program")
 	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector")
 	if err := fs.Parse(args); err != nil {
@@ -146,6 +146,7 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
 	var releasePlan []nativetransform.PlannedRelease
+	var appendPlan []nativetransform.PlannedAppend
 	var planSites []planSiteStatus
 	switch plan.mode {
 	case "analyser":
@@ -154,6 +155,8 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 		releasePlan, planSites = buildReclaimReleasePlan(prog, plan.mutate)
 	case "regions":
 		releasePlan, planSites = buildRegionReleasePlan(prog, plan.mutate)
+	case "generations":
+		appendPlan = buildAppendPlan(prog, plan.mutate)
 	}
 	var instrumentedFiles []string
 	var nativeGaps []string
@@ -161,7 +164,8 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
 		transformOpts.Plan = releasePlan
-		if plan.mode != "reclaim" && plan.mode != "regions" {
+		transformOpts.Appends = appendPlan
+		if plan.mode != "reclaim" && plan.mode != "regions" && plan.mode != "generations" {
 			transformOpts.PlanMutate = plan.mutate
 		}
 		result := nativetransform.Transform([]byte(src), transformOpts)
@@ -280,10 +284,11 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			PlanSites: resolvePlanSites(planSites, events, violations),
-			Regions:   summariseRegions(events),
-			Complete:  runErr == nil && len(nativeGaps) == 0,
-			Overhead:  ovh,
+			PlanSites:   resolvePlanSites(planSites, events, violations),
+			Regions:     summariseRegions(events),
+			Generations: summariseGenerations(events),
+			Complete:    runErr == nil && len(nativeGaps) == 0,
+			Overhead:    ovh,
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

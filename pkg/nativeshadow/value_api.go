@@ -138,14 +138,18 @@ func (tr *Tracker) ReleaseValue(value any, pos string) {
 }
 
 // release is the internal release implementation.
-func (tr *Tracker) release(id int, pos string) {
+func (tr *Tracker) release(id int, pos string) { tr.releaseAs(id, pos, "release") }
+
+// releaseAs releases like release, recording the event under the given kind
+// (a retired storage generation is reported as generation_retire).
+func (tr *Tracker) releaseAs(id int, pos, kind string) {
 	tr.steps++
 	a, ok := tr.objs[id]
 	if !ok || a == nil {
 		tr.recordViolation("unknown_release", fmt.Sprintf("release of untracked object #%d", id), fmt.Sprintf("#%d", id), pos, "")
 		return
 	}
-	eventKind := "release"
+	eventKind := kind
 	g := tr.checkReleaseOrdering(id, pos)
 	if a.State == StateReleased {
 		eventKind = "duplicate_release"

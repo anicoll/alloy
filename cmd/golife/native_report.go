@@ -27,9 +27,11 @@ type nativeJSON struct {
 	// PlanSites is the per-plan verdict in -plan=reclaim mode.
 	PlanSites []planSiteStatus `json:"plan_sites,omitempty"`
 	// Regions summarises region events in -plan=regions mode.
-	Regions  *regionEvents   `json:"regions,omitempty"`
-	Complete bool            `json:"complete"`
-	Overhead *overheadReport `json:"overhead,omitempty"`
+	Regions *regionEvents `json:"regions,omitempty"`
+	// Generations summarises dynamic backing-storage evolution (issue #75).
+	Generations *generationEvents `json:"generations,omitempty"`
+	Complete    bool              `json:"complete"`
+	Overhead    *overheadReport   `json:"overhead,omitempty"`
 }
 
 // overheadReport compares the original and instrumented program wall time.
@@ -74,6 +76,37 @@ func parseNativeOutput(output string) ([]NativeEvent, []NativeViolation) {
 		}
 	}
 	return events, violations
+}
+
+// generationEvents counts what appends did to backing storage at run time.
+type generationEvents struct {
+	AppendsInPlace int `json:"appends_in_place"`
+	AppendsGrown   int `json:"appends_grown"`
+	// Generations is the number of backing allocations created by growth;
+	// Retired how many of them (or their predecessors) the plan retired.
+	Generations int `json:"generations"`
+	Retired     int `json:"retired"`
+}
+
+// summariseGenerations returns nil when the run observed no append.
+func summariseGenerations(events []NativeEvent) *generationEvents {
+	var g generationEvents
+	for _, e := range events {
+		switch e.Kind {
+		case "append_in_place":
+			g.AppendsInPlace++
+		case "append_grow":
+			g.AppendsGrown++
+		case "generation_replace":
+			g.Generations++
+		case "generation_retire":
+			g.Retired++
+		}
+	}
+	if g == (generationEvents{}) {
+		return nil
+	}
+	return &g
 }
 
 func countKinds(events []NativeEvent) (allocs, releases, accesses int) {

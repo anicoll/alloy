@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -8,11 +9,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
+	"github.com/anicoll/alloy/pkg/nativeshadow"
 )
 
 // nativePlan selects where native instrumentation places logical releases.
@@ -27,6 +30,8 @@ func (p nativePlan) valid() bool {
 		return p.mutate == "" || p.mutate == "before"
 	case "reclaim", "regions":
 		return p.mutate == "" || p.mutate == "early" || p.mutate == "force"
+	case "generations":
+		return p.mutate == "" || p.mutate == "retire" || p.mutate == "retire-always"
 	}
 	return false
 }
@@ -62,6 +67,57 @@ func buildReleasePlan(prog *load.Program) []nativetransform.PlannedRelease {
 				AllocFunc: s.Function, ReleaseFunc: r.Function, Site: s.ID, Rule: ruleOf(s),
 			})
 		}
+	}
+	return plan
+}
+
+// buildAppendPlan turns the append analysis into the generation plan the
+// native run validates: each site's class and whether the replaced
+// generation may be retired. mutate seeds an incorrect plan: "retire" claims
+// every replacing append's previous generation dead, ignoring the analysis;
+// "retire-always" also retires after in-place appends, unconditionally.
+// Lines holding more than one append are left unplanned (observed only).
+func buildAppendPlan(prog *load.Program, mutate string) []nativetransform.PlannedAppend {
+	rep := appendgen.Analyse(prog, toolVersion)
+	perLine := map[string]int{}
+	type key struct {
+		file string
+		line int
+	}
+	keyOf := func(pos string) (key, bool) {
+		file, line, ok := splitPos(pos)
+		return key{file, line}, ok
+	}
+	for _, s := range rep.Sites {
+		if k, ok := keyOf(s.Position); ok {
+			perLine[fmt.Sprintf("%s:%d", k.file, k.line)]++
+		}
+	}
+	var plan []nativetransform.PlannedAppend
+	for _, s := range rep.Sites {
+		k, ok := keyOf(s.Position)
+		if !ok || perLine[fmt.Sprintf("%s:%d", k.file, k.line)] != 1 {
+			continue
+		}
+		p := nativetransform.PlannedAppend{File: k.file, Line: k.line}
+		switch s.Class {
+		case appendgen.AppendInPlace:
+			p.Class = nativeshadow.ExpectInPlace
+		case appendgen.AppendReplaces:
+			p.Class = nativeshadow.ExpectReplaces
+		}
+		for _, e := range s.Eligible {
+			if e == appendgen.GenerationRetirement {
+				p.RetirePrevious = true
+			}
+		}
+		switch mutate {
+		case "retire":
+			p.RetirePrevious = s.Class != appendgen.AppendInPlace
+		case "retire-always":
+			p.RetirePrevious, p.Unconditional = true, true
+		}
+		plan = append(plan, p)
 	}
 	return plan
 }

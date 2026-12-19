@@ -52,6 +52,25 @@ type TransformOptions struct {
 	// release immediately before the statement containing the proposed
 	// point instead of after it (a seeded incorrect plan).
 	PlanMutate string
+	// Appends is the generation plan: what the analysis claims about each
+	// `x = append(x, ...)` statement. Without it appends are still
+	// observed (in place, grown, replaced) but no claim is checked.
+	Appends []PlannedAppend
+}
+
+// PlannedAppend is the analysis's claim about one append statement.
+type PlannedAppend struct {
+	File string
+	Line int
+	// Class is the expected storage behaviour (append_in_place,
+	// append_replaces_storage); empty for append_may_replace_storage.
+	Class string
+	// RetirePrevious claims the replaced generation is dead: the
+	// instrumentation retires it when the append moved to new storage.
+	RetirePrevious bool
+	// Unconditional retires the generation behind the old header whatever
+	// the append did: a seeded incorrect plan.
+	Unconditional bool
 }
 
 // PlannedRelease is one analyser-proposed release: the allocation site and
@@ -166,6 +185,11 @@ type transformer struct {
 	// accesses but never released at scope exit.
 	alias  map[string]bool
 	spawnN int
+	// appendHandled records the append calls the instrumentation observes,
+	// so every other append can be reported as a gap.
+	appendHandled map[*ast.CallExpr]bool
+	appendSeq     int
+	allAppends    []*ast.CallExpr
 	// pendingGoTemps holds argument copies for a lowered named go call; the
 	// spawn's pre statements emit them before the go statement.
 	pendingGoTemps []ast.Stmt
@@ -206,6 +230,7 @@ func (t *transformer) transform() {
 	t.globalTracked = map[string]bool{}
 
 	t.countStaticSites()
+	t.collectAppends()
 	t.indexPlan()
 	t.collectAllocFuncs()
 	t.collectChanVars()
@@ -225,6 +250,98 @@ func (t *transformer) transform() {
 			t.transformFuncDecl(d)
 		}
 	}
+	t.reportUntrackedAppends()
+}
+
+// collectAppends lists every builtin append call before the tree changes.
+func (t *transformer) collectAppends() {
+	t.appendHandled = map[*ast.CallExpr]bool{}
+	ast.Inspect(t.file, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "append" && len(c.Args) >= 1 {
+				t.allAppends = append(t.allAppends, c)
+			}
+		}
+		return true
+	})
+}
+
+// reportUntrackedAppends records a gap for each append whose storage
+// generations the instrumentation does not observe, so a clean native run is
+// never read as covering them.
+func (t *transformer) reportUntrackedAppends() {
+	for _, c := range t.allAppends {
+		if !t.appendHandled[c] {
+			t.noteUnsupported(c, "append: storage generation not tracked (only `x = append(x, ...)` on a variable is observed)")
+		}
+	}
+}
+
+// appendAssign recognises `x = append(x, ...)` on a plain variable.
+func appendAssign(s *ast.AssignStmt) (string, *ast.CallExpr, bool) {
+	if s.Tok != token.ASSIGN || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+		return "", nil, false
+	}
+	lhs, ok := s.Lhs[0].(*ast.Ident)
+	if !ok {
+		return "", nil, false
+	}
+	call, ok := s.Rhs[0].(*ast.CallExpr)
+	if !ok {
+		return "", nil, false
+	}
+	fn, ok := call.Fun.(*ast.Ident)
+	if !ok || fn.Name != "append" || len(call.Args) < 1 {
+		return "", nil, false
+	}
+	first, ok := call.Args[0].(*ast.Ident)
+	if !ok || first.Name != lhs.Name {
+		return "", nil, false
+	}
+	return lhs.Name, call, true
+}
+
+// plannedAppend finds the generation plan for the statement's line.
+func (t *transformer) plannedAppend(s ast.Stmt) *PlannedAppend {
+	line := t.fset.Position(s.Pos()).Line
+	for i := range t.opts.Appends {
+		if p := &t.opts.Appends[i]; p.File == t.opts.Filename && p.Line == line {
+			return p
+		}
+	}
+	return nil
+}
+
+// appendObservation instruments one `x = append(x, ...)`: the old header is
+// saved before the statement and compared with the result after it.
+func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *ast.CallExpr) (pre, post []ast.Stmt) {
+	t.appendHandled[call] = true
+	t.appendSeq++
+	old := fmt.Sprintf("__alloy_app%d", t.appendSeq)
+	pos := t.stringLiteral(t.positionString(s.Pos()))
+	pre = append(pre, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(old)}, Tok: token.DEFINE, Rhs: []ast.Expr{t.ident(name)}})
+	class := ""
+	plan := t.plannedAppend(s)
+	if plan != nil {
+		class = plan.Class
+	}
+	owned := "true"
+	if t.alias[name] {
+		owned = "false"
+	}
+	post = append(post, &ast.ExprStmt{X: t.trackerCall("ObserveAppend", []ast.Expr{
+		t.ident(old), t.ident(name), t.stringLiteral(class), pos, t.ident(owned),
+	})})
+	if plan != nil && plan.RetirePrevious {
+		m := "RetireIfReplaced"
+		args := []ast.Expr{t.ident(old), t.ident(name), pos}
+		if plan.Unconditional {
+			m, args = "RetireGeneration", []ast.Expr{t.ident(old), pos}
+		}
+		post = append(post, &ast.ExprStmt{X: t.trackerCall(m, args)})
+	}
+	t.tracked[name] = true
+	return pre, post
 }
 
 // collectGlobalTracked scans all functions to identify global variables that are
@@ -502,7 +619,14 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			}
 			// For assignments, transform the statement first, then emit tracking
 			// after the assignment so it records the actual access.
+			var appendPost []ast.Stmt
+			if name, call, ok := appendAssign(s); ok {
+				var appendPre []ast.Stmt
+				appendPre, appendPost = t.appendObservation(s, name, call)
+				newStmts = append(newStmts, appendPre...)
+			}
 			newStmts = append(newStmts, t.transformStmt(s))
+			newStmts = append(newStmts, appendPost...)
 			t.noteAliases(s)
 
 			// For assignments, only inspect the RHS for reads (not the LHS,
@@ -1598,6 +1722,19 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 	var out []ast.Stmt
 	for _, spec := range gd.Specs {
 		vs, ok := spec.(*ast.ValueSpec)
+		if ok && len(vs.Values) == 0 {
+			// `var s []T` starts nil but may grow by append: the variable
+			// owns whatever storage it ends up with, released at scope exit.
+			if at, isSlice := vs.Type.(*ast.ArrayType); isSlice && at.Len == nil {
+				for _, name := range vs.Names {
+					if name.Name != "_" {
+						t.tracked[name.Name] = true
+						t.noteDecl(name.Name)
+					}
+				}
+			}
+			continue
+		}
 		if !ok || len(vs.Values) != len(vs.Names) {
 			continue
 		}
