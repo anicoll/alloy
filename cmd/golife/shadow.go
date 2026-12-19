@@ -191,6 +191,15 @@ replace github.com/anicoll/alloy => ` + absDir
 		return 1
 	}
 
+	// Run go mod tidy to ensure dependencies are correct.
+	tidyCmd := exec.Command("go", "mod", "tidy")
+	tidyCmd.Dir = tmpDir
+	tidyOut, tidyErr := tidyCmd.CombinedOutput()
+	if tidyErr != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: go mod tidy failed: %v\n%s\n", tidyErr, tidyOut)
+		return 1
+	}
+
 	// Build the instrumented code.
 	buildCmd := exec.Command("go", append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, instrumentedPaths...)...)
 	buildCmd.Dir = tmpDir
