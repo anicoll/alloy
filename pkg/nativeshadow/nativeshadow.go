@@ -18,12 +18,19 @@ type State int
 const (
 	StateLive     State = iota // allocated, not yet logically released
 	StateReleased              // logically released at a release point
+	// StateSuperseded: the storage was replaced by a growing append and no
+	// release was claimed for it. It stays accessible through surviving
+	// headers and is left to the collector; it is not an outstanding release.
+	StateSuperseded
 )
 
 // String renders the state for diagnostics.
 func (s State) String() string {
-	if s == StateReleased {
+	switch s {
+	case StateReleased:
 		return "released"
+	case StateSuperseded:
+		return "superseded"
 	}
 	return "live"
 }
@@ -103,13 +110,16 @@ type Coverage struct {
 // concurrent use by multiple goroutines: the stock runtime may schedule
 // accesses, releases and allocations in any order.
 type Tracker struct {
-	mu         sync.Mutex
-	registry   *Registry
-	objs       map[int]*Allocation
-	siteIDs    map[string]int
-	siteGen    map[string]int
-	nextID     int
-	seq        int
+	mu       sync.Mutex
+	registry *Registry
+	objs     map[int]*Allocation
+	siteIDs  map[string]int
+	siteGen  map[string]int
+	nextID   int
+	seq      int
+	// genPrev maps a storage generation created by a growing append to the
+	// generation it replaced (0: it grew from nil or untracked storage).
+	genPrev    map[int]int
 	events     []Event
 	violations []Violation
 	seenKeys   map[string]bool

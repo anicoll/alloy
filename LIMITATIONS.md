@@ -647,3 +647,32 @@ deallocated. Fixtures: `testdata/appendgen`; behaviour tests:
 - Aliases held by untracked code (other packages without summaries, other
   goroutines) are only seen through a call's summary: a call without a
   known summary is treated as an escape.
+
+### 13.3 Native observation of storage generations
+
+`golife run -shadow=native` follows `x = append(x, ...)` on a variable and
+reports what the append did, independently of the static class: `append_in_place`,
+`append_grow` and `generation_replace` (naming the generation it replaced).
+A replaced generation is `superseded`: surviving headers may keep using it
+without a violation, and it is not an outstanding release. Allocations now
+register the whole backing array (capacity), so an empty slice made with
+capacity and an append within capacity resolve to the same identity.
+
+`-plan=generations` validates the analysis' claims. A site's class is checked
+against what happened (`append_class_mismatch`), and where the analysis finds
+the previous generation dead the replaced generation is retired
+(`generation_retire`) only if the append moved storage. The first access
+through a surviving header after a retirement is a `use_after_free`.
+Seeded incorrect plans: `-plan-mutate=retire` (every replacing append's
+previous generation claimed dead, ignoring surviving aliases) and
+`retire-always` (also retires after in-place appends: a wrong in-place
+assumption). Fixtures: `testdata/native_append`.
+
+Limits: only `x = append(x, ...)` with the same plain variable on both sides
+is observed; every other append is reported as a gap
+(`append: storage generation not tracked`, `testdata/adversarial_gaps/append_shape`).
+Appends on a variable captured by another goroutine are observed but replacement
+of storage another goroutine can still reach is not separately diagnosed.
+Plans are matched by source line, so a line with two appends is observed but
+not planned. A returned slice is not released by the callee, so a generation
+ownership move through `return` is not validated natively.

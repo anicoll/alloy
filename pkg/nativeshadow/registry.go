@@ -69,9 +69,9 @@ func (r *Registry) Allocate(site, pos string, value any) *identity {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	rng := storageRangeOf(value)
+	rng := backingRangeOf(value)
 	if rng.len == 0 {
-		// Zero-length or scalar: no storage identity to track.
+		// Zero-capacity or scalar: no storage identity to track.
 		return &identity{ID: 0, Gen: 0, Site: site, State: StateLive}
 	}
 
@@ -122,6 +122,37 @@ func (r *Registry) lookupUnsafe(value any) *identity {
 	for i := len(r.allocs) - 1; i >= 0; i-- {
 		s := r.allocs[i]
 		if s.rng.contains(rng.base, rng.len) {
+			return s.id
+		}
+	}
+	return nil
+}
+
+// backingRangeOf is the range an allocation registers: for a slice the whole
+// backing array up to its capacity, so a later append within capacity (and a
+// slice that starts empty) resolves to the same identity. Lookups still use
+// storageRangeOf, the range a header can actually reach.
+func backingRangeOf(value any) storageRange {
+	if value != nil {
+		if v := reflect.ValueOf(value); v.Kind() == reflect.Slice && !v.IsNil() {
+			return storageRange{base: v.Pointer(), len: v.Cap() * int(v.Type().Elem().Size())}
+		}
+	}
+	return storageRangeOf(value)
+}
+
+// lookupBase resolves the identity whose storage contains the address.
+func (r *Registry) lookupBase(base uintptr) *identity {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if base == 0 {
+		return nil
+	}
+	if s, ok := r.byBase[base]; ok {
+		return s.id
+	}
+	for i := len(r.allocs) - 1; i >= 0; i-- {
+		if s := r.allocs[i]; s.rng.contains(base, 1) {
 			return s.id
 		}
 	}
