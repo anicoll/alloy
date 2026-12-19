@@ -66,6 +66,9 @@ type SiteAttribution struct {
 	Heap     bool   `json:"heap"`
 	Objects  int64  `json:"objects"`
 	Bytes    int64  `json:"bytes"`
+	// EscapeDiagnostics are compiler `-gcflags=-m` messages matched
+	// to this site by exact file:line:col (empty without -escape).
+	EscapeDiagnostics []string `json:"escape_diagnostics,omitempty"`
 }
 
 // Report is the machine-readable coverage report (schema v1).
@@ -76,6 +79,7 @@ type Report struct {
 	Fingerprint   string         `json:"fingerprint"`
 	Build         load.BuildInfo `json:"build"`
 	Profile       *ProfileInfo   `json:"profile,omitempty"`
+	EscapeInfo    *EscapeInfo    `json:"escape_info,omitempty"`
 
 	StaticSites          int `json:"static_sites"`
 	HeapSites            int `json:"heap_sites"`
@@ -99,9 +103,24 @@ type Report struct {
 	SiteAttributions    []SiteAttribution `json:"site_attributions,omitempty"`
 }
 
+// Options selects the optional dynamic evidence fused into a
+// coverage report: an allocation profile and/or compiler escape
+// diagnostics (a captured -gcflags=-m file, or "auto" to run the
+// compiler).
+type Options struct {
+	ProfilePath string
+	EscapePath  string
+}
+
 // Build runs the lifetime analyser over prog and, when profilePath is
 // non-empty, attributes that allocation profile to its heap sites.
 func Build(prog *load.Program, version, profilePath string) (*Report, error) {
+	return BuildWithOptions(prog, version, Options{ProfilePath: profilePath})
+}
+
+// BuildWithOptions is Build with optional escape-diagnostic fusion.
+func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report, error) {
+	profilePath := opts.ProfilePath
 	analysis := lifetime.Analyse(prog, version)
 	graph := flow.Build(prog)
 	allocByID := map[string]*flow.AllocSite{}
@@ -157,6 +176,14 @@ func Build(prog *load.Program, version, profilePath string) (*Report, error) {
 		if err := rep.attributeProfile(profilePath, analysis.Sites, attributions, patterns); err != nil {
 			return nil, err
 		}
+	}
+
+	if opts.EscapePath != "" {
+		diags, source, err := loadEscapeDiagnostics(prog, opts.EscapePath)
+		if err != nil {
+			return nil, err
+		}
+		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
 
 	// Copy profile object/byte totals from attributions into categories.

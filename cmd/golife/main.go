@@ -3,7 +3,7 @@
 // Usage:
 //
 //	golife analyse [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
-//	golife coverage [-format=json|text] [-profile=mem.prof] [-tags=a,b] [-dir=d] [patterns...]
+//	golife coverage [-format=json|text] [-profile=mem.prof] [-escape=auto|file] [-tags=a,b] [-dir=d] [patterns...]
 //	golife run -shadow [-exec] [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
 //	golife version
 //
@@ -165,6 +165,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	profilePath := fs.String("profile", "", "allocation (pprof) profile to attribute to static sites")
+	escapePath := fs.String("escape", "", "compiler escape diagnostics file (go build -gcflags=-m output), or \"auto\" to run the compiler")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -185,7 +186,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
 	}
-	rep, err := coverage.Build(prog, toolVersion, *profilePath)
+	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
@@ -210,6 +211,11 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 			rep.Profile.Path, rep.Profile.Samples, rep.Profile.AllocObjects, rep.Profile.AllocBytes)
 	} else {
 		fmt.Fprintln(stdout, "Profile                           none (static site coverage only)")
+	}
+	if rep.EscapeInfo != nil {
+		ei := rep.EscapeInfo
+		fmt.Fprintf(stdout, "Escape diagnostics              %s (%d total, %d escapes to heap, %d leaking, %d no-escape, %d inline; %d matched sites, %d ambiguous, %d unmatched)\n",
+			ei.Source, ei.Total, ei.Heap, ei.Leaking, ei.NoEscape, ei.Inline, ei.MatchedSites, ei.Ambiguous, ei.Unmatched)
 	}
 	fmt.Fprintln(stdout, "\nClassification")
 	for _, category := range []string{coverage.CategoryCandidate, coverage.CategoryChecked, coverage.CategoryRegion, coverage.CategoryUnknown} {
@@ -237,6 +243,14 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 				fmt.Fprintf(stdout, "%-32s %6.1f%% bytes=%d sites=%d\n", p.Reason, *p.ByteShare*100, p.Bytes, p.Sites)
 			} else {
 				fmt.Fprintf(stdout, "%-32s bytes=%d sites=%d\n", p.Reason, p.Bytes, p.Sites)
+			}
+		}
+	}
+	if rep.EscapeInfo != nil {
+		fmt.Fprintln(stdout, "\nCompiler escape diagnostics by site")
+		for _, attr := range rep.SiteAttributions {
+			for _, msg := range attr.EscapeDiagnostics {
+				fmt.Fprintf(stdout, "%s %s: %s\n", attr.Position, attr.Decision, msg)
 			}
 		}
 	}
