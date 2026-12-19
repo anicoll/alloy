@@ -32,6 +32,7 @@ go run ./cmd/golife analyse ./cmd/demo            # human-readable diagnostics
 go run ./cmd/golife analyse -format=json ./cmd/demo
 go run ./cmd/golife coverage ./cmd/demo           # static ownership coverage
 go run ./cmd/golife coverage -profile=mem.prof ./cmd/demo # allocation-weighted coverage
+go run ./cmd/golife coverage -escape=auto ./cmd/demo      # fuse compiler escape diagnostics
 go run ./cmd/golife run -shadow ./cmd/demo        # logical shadow reclamation simulation
 go run ./cmd/demo                                 # stock Go, unchanged
 ```

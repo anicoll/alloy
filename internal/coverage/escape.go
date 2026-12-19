@@ -1,0 +1,197 @@
+package coverage
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/anicoll/alloy/internal/lifetime"
+	"github.com/anicoll/alloy/internal/load"
+)
+
+// Escape diagnostic kinds recognised from `go build -gcflags=-m`.
+const (
+	EscapeHeap     = "escapes_to_heap"
+	EscapeLeaking  = "leaking_param"
+	EscapeNoEscape = "does_not_escape"
+	EscapeInline   = "inline"
+)
+
+// EscapeDiagnostic is one parsed compiler escape/inlining line.
+type EscapeDiagnostic struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Col     int    `json:"col"`
+	Message string `json:"message"`
+	Kind    string `json:"kind"`
+}
+
+// EscapeInfo summarises the compiler diagnostics fused into a
+// coverage report. Counts are over parsed diagnostics; matched /
+// ambiguous / unmatched describe attribution to static sites.
+type EscapeInfo struct {
+	Source       string `json:"source"` // file path, or "auto (go build -gcflags=-m)"
+	Total        int    `json:"total"`
+	Heap         int    `json:"escapes_to_heap"`
+	Leaking      int    `json:"leaking_param"`
+	NoEscape     int    `json:"does_not_escape"`
+	Inline       int    `json:"inline"`
+	Matched      int    `json:"matched_diagnostics"`
+	Ambiguous    int    `json:"ambiguous_diagnostics"`
+	Unmatched    int    `json:"unmatched_diagnostics"`
+	MatchedSites int    `json:"matched_sites"`
+}
+
+var escapeLineRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+): (.*)$`)
+
+// ParseEscapeDiagnostics parses `go build -gcflags=-m` output,
+// keeping escape-relevant and inlining lines. Package headers (# ...)
+// and other compiler notes are ignored.
+func ParseEscapeDiagnostics(r io.Reader) ([]EscapeDiagnostic, error) {
+	var out []EscapeDiagnostic
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := escapeLineRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		msg := strings.TrimSpace(m[4])
+		kind := classifyEscape(msg)
+		if kind == "" {
+			continue
+		}
+		ln, err1 := strconv.Atoi(m[2])
+		col, err2 := strconv.Atoi(m[3])
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		out = append(out, EscapeDiagnostic{
+			File: filepath.Base(m[1]), Line: ln, Col: col, Message: msg, Kind: kind,
+		})
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func classifyEscape(msg string) string {
+	switch {
+	case strings.HasPrefix(msg, "can inline"), strings.HasPrefix(msg, "inlining call"):
+		return EscapeInline
+	case strings.Contains(msg, "does not escape"):
+		return EscapeNoEscape
+	case strings.Contains(msg, "leaking param"):
+		return EscapeLeaking
+	case strings.Contains(msg, "escapes to heap"), strings.Contains(msg, "moved to heap"):
+		return EscapeHeap
+	}
+	return ""
+}
+
+// loadEscapeDiagnostics reads diagnostics from a captured file, or
+// runs the compiler when source is "auto".
+func loadEscapeDiagnostics(prog *load.Program, source string) ([]EscapeDiagnostic, string, error) {
+	if source != "auto" {
+		f, err := os.Open(source)
+		if err != nil {
+			return nil, "", err
+		}
+		defer f.Close()
+		diags, err := ParseEscapeDiagnostics(f)
+		return diags, source, err
+	}
+	diags, err := runCompilerEscape(prog)
+	return diags, "auto (go build -gcflags=-m)", err
+}
+
+func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
+	tmpDir, err := os.MkdirTemp("", "golife-escape-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+	outBin := filepath.Join(tmpDir, "prog")
+	args := append([]string{"build"}, prog.Options.BuildFlags...)
+	args = append(args, "-gcflags=-m", "-o", outBin)
+	args = append(args, prog.Options.Patterns...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = prog.Options.Dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		// Diagnostics are emitted even when the build ultimately
+		// fails (e.g. -o unsuitable for the package kind); surface
+		// them if we got any, otherwise report the failure.
+		diags, perr := ParseEscapeDiagnostics(bytes.NewReader(stderr.Bytes()))
+		if perr != nil || len(diags) == 0 {
+			return nil, fmt.Errorf("compiler escape run: %v: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		return diags, nil
+	}
+	return ParseEscapeDiagnostics(bytes.NewReader(stderr.Bytes()))
+}
+
+var sitePosRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+)$`)
+
+func fullPosKey(position string) (string, bool) {
+	m := sitePosRe.FindStringSubmatch(strings.TrimSpace(position))
+	if m == nil {
+		return "", false
+	}
+	return filepath.Base(m[1]) + ":" + m[2] + ":" + m[3], true
+}
+
+func diagKey(d EscapeDiagnostic) string {
+	return d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Col)
+}
+
+// attributeEscapeDiagnostics attaches matching diagnostics to site
+// attributions (exact file:line:col) and fills rep.EscapeInfo.
+func (rep *Report) attributeEscapeDiagnostics(source string, diags []EscapeDiagnostic, sites []lifetime.SiteReport, attributions []SiteAttribution) {
+	info := &EscapeInfo{Source: source, Total: len(diags)}
+	index := map[string][]int{}
+	for i := range sites {
+		if key, ok := fullPosKey(sites[i].Position); ok {
+			index[key] = append(index[key], i)
+		}
+	}
+	matchedSites := map[int]bool{}
+	for _, d := range diags {
+		switch d.Kind {
+		case EscapeHeap:
+			info.Heap++
+		case EscapeLeaking:
+			info.Leaking++
+		case EscapeNoEscape:
+			info.NoEscape++
+		case EscapeInline:
+			info.Inline++
+		}
+		matches := index[diagKey(d)]
+		switch len(matches) {
+		case 0:
+			info.Unmatched++
+		case 1:
+			info.Matched++
+			matchedSites[matches[0]] = true
+			attributions[matches[0]].EscapeDiagnostics = append(attributions[matches[0]].EscapeDiagnostics, d.Message)
+		default:
+			info.Ambiguous++
+		}
+	}
+	info.MatchedSites = len(matchedSites)
+	rep.EscapeInfo = info
+}
