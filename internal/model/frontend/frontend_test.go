@@ -93,8 +93,9 @@ func TestTranslateChannel(t *testing.T) {
 package main
 
 func main() {
-	ch := make(chan int, 1)
-	ch <- 42
+	v := make([]byte, 4)
+	ch := make(chan []byte, 1)
+	ch <- v
 	// Channel has a value but no receiver
 }`,
 	}
@@ -264,6 +265,77 @@ func main() {
 	v := model.Verify(prog, model.Options{})
 	if !v.Sound {
 		t.Errorf("expected sound verdict for joined tuple-pair spawn (extract alias must bind), got errors: %+v", v.Errors)
+	}
+}
+
+func TestTranslateGenericsJoined(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+func buildG[T any](n int, v T) []T {
+	b := make([]T, n)
+	b[0] = v
+	return b
+}
+
+func readerG[T any](p []T, wg *sync.WaitGroup) {
+	_ = p[0]
+	wg.Done()
+}
+
+func main() {
+	var wg sync.WaitGroup
+	v := buildG[byte](4, 11)
+	wg.Add(1)
+	go readerG(v, &wg)
+	wg.Wait()
+	_ = v[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if !v.Sound {
+		t.Errorf("expected sound verdict for joined generic spawn, got errors: %+v", v.Errors)
+	}
+}
+
+func TestTranslateMethodSpawnJoined(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+type worker struct{}
+
+func (worker) run(p []byte, wg *sync.WaitGroup) {
+	_ = p[0]
+	wg.Done()
+}
+
+func main() {
+	var wg sync.WaitGroup
+	var w worker
+	v := make([]byte, 10)
+	wg.Add(1)
+	go w.run(v, &wg)
+	wg.Wait()
+	_ = v[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if !v.Sound {
+		t.Errorf("expected sound verdict for joined method spawn, got errors: %+v", v.Errors)
 	}
 }
 

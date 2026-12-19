@@ -152,6 +152,11 @@ func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
 			if !ok || fn.Blocks == nil {
 				continue
 			}
+			// Generic origins have no dynamic instances; their
+			// instantiations are discovered via call sites below.
+			if fn.TypeParams() != nil && fn.Origin() == nil {
+				continue
+			}
 			fname := fn.Name()
 			if fname == "init" || strings.HasPrefix(fname, "init#") {
 				continue
@@ -160,27 +165,39 @@ func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
 			t.funcSet[fn] = true
 		}
 	}
-	// Discover anonymous closure functions referenced by MakeClosure
-	// instructions in modelled functions (transitively). Only closures
-	// actually created in modelled code enter the func set; range
-	// iterator synthetics that are never created as values stay out.
+	// Discover further modelled functions reachable from the initial
+	// set: closure bodies referenced by MakeClosure, generic
+	// instantiations and methods referenced as static callees (none
+	// of which are package members). Discovery is transitive.
 	queue := append([]*ssa.Function{}, t.funcs...)
 	for len(queue) > 0 {
 		fn := queue[0]
 		queue = queue[1:]
+		add := func(cf *ssa.Function) {
+			if cf == nil || cf.Blocks == nil || t.funcSet[cf] {
+				return
+			}
+			if cf.TypeParams() != nil && cf.Origin() == nil {
+				return // generic origin; instantiations are discovered instead
+			}
+			t.funcs = append(t.funcs, cf)
+			t.funcSet[cf] = true
+			queue = append(queue, cf)
+		}
 		for _, b := range fn.Blocks {
 			for _, instr := range b.Instrs {
-				mc, ok := instr.(*ssa.MakeClosure)
-				if !ok {
-					continue
+				switch in := instr.(type) {
+				case *ssa.MakeClosure:
+					if cf, ok := in.Fn.(*ssa.Function); ok {
+						add(cf)
+					}
+				case *ssa.Call:
+					add(in.Call.StaticCallee())
+				case *ssa.Go:
+					add(in.Call.StaticCallee())
+				case *ssa.Defer:
+					add(in.Call.StaticCallee())
 				}
-				cf, ok := mc.Fn.(*ssa.Function)
-				if !ok || cf == nil || cf.Blocks == nil || t.funcSet[cf] {
-					continue
-				}
-				t.funcs = append(t.funcs, cf)
-				t.funcSet[cf] = true
-				queue = append(queue, cf)
 			}
 		}
 	}
@@ -763,6 +780,9 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 			t.addUnsupported(fmt.Sprintf("%s: send to unknown channel identity", ft.fn.Name()))
 			return
 		}
+		if !isObjectType(in.X.Type()) {
+			return // scalar send: no ownership transfer to model
+		}
 		ft.emit(model.Instr{Op: model.OpSend, Chan: cid.name, Ptr: ft.valueRef(in.X), Pos: pos})
 	case *ssa.UnOp:
 		ft.translateUnOp(in, pos)
@@ -907,6 +927,9 @@ func (ft *fnTranslator) translateUnOp(op *ssa.UnOp, pos string) {
 		if cid == nil {
 			t.addUnsupported(fmt.Sprintf("%s: receive from unknown channel identity", ft.fn.Name()))
 			return
+		}
+		if !isObjectType(op.Type()) {
+			return // scalar receive: no ownership transfer to model
 		}
 		name := ft.nm.nameOf(op)
 		ft.emit(model.Instr{Op: model.OpReceive, Chan: cid.name, Name: name, Pos: pos})
