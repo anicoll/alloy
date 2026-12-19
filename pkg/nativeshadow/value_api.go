@@ -24,6 +24,13 @@ func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
 		return nil
 	}
 
+	// Storage already tracked (alias or re-registration): keep the existing
+	// allocation and its state. Re-registering must not resurrect a
+	// released identity.
+	if existing, ok := tr.objs[id.ID]; ok && existing != nil {
+		return existing
+	}
+
 	// Update site generation tracking.
 	tr.siteGen[id.Site] = id.Gen
 
