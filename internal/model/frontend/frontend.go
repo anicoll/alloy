@@ -821,6 +821,14 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 			ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ft.valueRef(in.X), Pos: pos})
 			ft.objects[name] = true
 		}
+	case *ssa.MakeInterface:
+		ft.translateBoxing(in.X, in, pos)
+	case *ssa.ChangeInterface:
+		ft.translateBoxing(in.X, in, pos)
+	case *ssa.Convert:
+		ft.translateBoxing(in.X, in, pos)
+	case *ssa.TypeAssert:
+		ft.translateBoxing(in.X, in, pos)
 	case *ssa.Extract:
 		if isObjectType(in.Type()) {
 			bound := false
@@ -906,6 +914,25 @@ func (ft *fnTranslator) translateReturn(in *ssa.Return, pos string, branched boo
 		return
 	}
 	t.addUnsupported(fmt.Sprintf("%s: multiple return values", ft.fn.Name()))
+}
+
+// translateBoxing models boxing a reference into (or out of) an
+// interface: the interface value denotes the same object, so the model
+// binds the new name to it as an alias. A synchronization identity
+// (channel, WaitGroup) boxed into an interface is not tracked; a scalar
+// box has no ownership effect.
+func (ft *fnTranslator) translateBoxing(src, result ssa.Value, pos string) {
+	t := ft.t
+	if t.identOf(src) != nil {
+		t.addUnsupported(fmt.Sprintf("%s: boxing of synchronization identity into an interface", ft.fn.Name()))
+		return
+	}
+	if isObjectType(src.Type()) {
+		name := ft.nm.nameOf(result)
+		ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ft.valueRef(src), Pos: pos})
+		ft.objects[name] = true
+	}
+	// Scalar boxes have no ownership effect.
 }
 
 func (ft *fnTranslator) translateSlice(s *ssa.Slice, pos string) {

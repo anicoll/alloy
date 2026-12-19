@@ -492,3 +492,67 @@ func main() {
 		t.Error("expected unsupported loop control flow to fail closed")
 	}
 }
+
+func TestTranslateInterfaceBoxedReference(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+func use(v any) {
+	_ = v
+}
+
+func main() {
+	v := make([]byte, 4)
+	var i any
+	i = v
+	use(i)
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	if prog == nil {
+		t.Fatal("expected program, got nil")
+	}
+	// Boxing a reference into an interface is modelled as an alias: the
+	// interface denotes the same object, so releasing the object while
+	// the interface is live is a surviving-alias violation.
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Error("expected unsound verdict: the interface holds a surviving alias of the object")
+	}
+	if len(v.Errors) == 0 {
+		t.Error("expected a replayable ownership violation for the boxed reference")
+	}
+}
+
+func TestTranslateInterfaceBoxedIdentityFailsClosed(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+func main() {
+	var wg sync.WaitGroup
+	var i any
+	i = &wg
+	_ = i
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if prog == nil {
+		t.Fatal("expected program, got nil")
+	}
+	// Boxing a synchronization identity (WaitGroup) into an interface is
+	// not tracked, so the translation must fail closed.
+	joined := ""
+	for _, u := range unsupported {
+		joined += u + " "
+	}
+	if !strings.Contains(joined, "boxing of synchronization identity into an interface") {
+		t.Errorf("unsupported %q, want boxing of synchronization identity into an interface", joined)
+	}
+}
