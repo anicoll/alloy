@@ -1,3 +1,5 @@
+> **Superseded by `bench/RESULTS-v2.md`.** The peak-RSS reduction reported here (−50%) did not reproduce on the frozen v2 workloads and is withdrawn; the numbers below are kept as the first end-to-end run. The raw files cited below were replaced by `bench/results/v2/`.
+
 # Backend example: automatic byte-buffer reuse (issue #20 §6–§8)
 
 `golife reuse` rewrites a loop-body `buf := make([]byte, n)` into reuse of one

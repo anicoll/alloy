@@ -41,7 +41,7 @@ if [ -f "$OUT/gen/overlay.json" ]; then
   go build -overlay "$OUT/gen/overlay.json" -o "$OUT/generated" "./bench/$W"
   CONFIGS+=(-config "E-generated=$OUT/generated -mode=stock $ARGS")
 fi
-if grep -q 'hand-reuse' "bench/$W/main.go"; then
+if grep -q 'case "hand-reuse"' "bench/$W/main.go"; then
   CONFIGS+=(-config "C-hand-reuse=$OUT/stock -mode=hand-reuse $ARGS")
 fi
 
