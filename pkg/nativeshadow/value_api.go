@@ -187,6 +187,7 @@ func (tr *Tracker) SubSlice(value any, lo, hi int, pos string) any {
 func (tr *Tracker) Finish() {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
+	tr.finishRegions()
 	ids := make([]int, 0, len(tr.objs))
 	for id := range tr.objs {
 		ids = append(ids, id)
