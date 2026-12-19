@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/anicoll/alloy/internal/appendgen"
+	"github.com/anicoll/alloy/internal/slotgen"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,6 +51,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	engine := fs.String("engine", "plan", "lifetime eligibility source: plan (analyser reclamation plans), legacy (built-in escape rules), or compare (transform with plan, report differences against legacy)")
 	regions := fs.Bool("regions", false, "let eligible pointer-free iteration cohorts share one per-iteration slab (golife regions)")
 	growth := fs.Bool("growth", false, "also reuse growth buffers: a `var buf []byte` in a loop body only grown by append becomes one buffer retained across iterations (golife appends decides lifetime in plan mode)")
+	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -70,6 +72,10 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
+	}
+	if *slots && *engine == "legacy" {
+		fmt.Fprintln(stderr, "golife reuse: -slots needs the slot analysis, so it cannot be used with -engine=legacy")
+		return 2
 	}
 	if *engine != "plan" && *engine != "legacy" && *engine != "compare" {
 		fmt.Fprintf(stderr, "golife reuse: -engine must be plan, legacy or compare, got %q\n", *engine)
@@ -98,6 +104,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		planOpts.Plans = reclaim.Build(prog, toolVersion)
 		if *growth {
 			planOpts.Appends = appendgen.Analyse(prog, toolVersion)
+		}
+		if *slots {
+			planOpts.Slots = slotgen.Analyse(prog, toolVersion)
 		}
 		res, err = reuse.Transform(prog.Packages, planOpts)
 		if err != nil {
@@ -175,6 +184,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		if s.Transformed {
 			state = "TRANSFORMED"
 			note = "buffer reused across iterations"
+			if s.Kind == "slot" {
+				note = "slot value reuses the previous entry's storage (bounded, zeroed unless overwritten)"
+			}
 			if s.Kind == "growth" {
 				note = "growth buffer retained across iterations (reset each iteration, dropped above the retention bound)"
 			}

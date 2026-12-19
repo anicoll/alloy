@@ -37,6 +37,7 @@ import (
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 // DefaultMaxRetain bounds the buffer a rewritten loop keeps alive.
@@ -78,6 +79,12 @@ type Options struct {
 	// result does not escape, capacity is not observed). Without it the
 	// backend's own use rules decide alone.
 	Appends *appendgen.Report
+	// Slots, when set, enables per-slot reuse (issue #76): a fresh
+	// `make([]byte, n)` stored into a fixed-size container slot reuses the
+	// slot's previous storage when the slot analysis finds the store
+	// eligible. The analysis is the only authority; there is no legacy
+	// engine for this.
+	Slots *slotgen.Report
 }
 
 // Site is one candidate allocation and what happened to it.
@@ -254,6 +261,10 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 		}
 		fnName := fd.Name.Name
 		gotoFn := hasGoto(fd.Body)
+
+		if a.opts.Slots != nil && !gotoFn {
+			sites = append(sites, a.slotSites(pkg, fd, fresh, constName, text, &edits, &needConst)...)
+		}
 
 		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
 			_ = loop
