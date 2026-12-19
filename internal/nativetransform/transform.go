@@ -211,6 +211,79 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 	t.transformBlockStmt(fn.Body)
 	t.emitScopeRelease(fn.Body)
+	
+	// If this is the main function, add violation reporting at the end.
+	if fn.Name.Name == "main" {
+		t.addViolationReporting(fn.Body)
+	}
+}
+
+// addViolationReporting adds code at the end of the block to report violations.
+func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
+	// Create code: for _, v := range __alloy_shadow.Violations() { fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message) }
+	
+	// Create the range statement: for _, v := range __alloy_shadow.Violations()
+	trackerVar := t.ident(t.opts.TrackerVar)
+	violationsMethod := &ast.SelectorExpr{
+		X:   trackerVar,
+		Sel: t.ident("Violations"),
+	}
+	violationsCall := &ast.CallExpr{
+		Fun: violationsMethod,
+	}
+	
+	rangeStmt := &ast.RangeStmt{
+		Key:   t.ident("_"),
+		Value: t.ident("v"),
+		Tok:   token.DEFINE,
+		X:     violationsCall,
+	}
+	
+	// Create the body: fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message)
+	printStmt := t.createPrintStatement()
+	rangeStmt.Body = &ast.BlockStmt{
+		List: []ast.Stmt{printStmt},
+	}
+	
+	// Add the range statement to the end of the block.
+	block.List = append(block.List, rangeStmt)
+}
+
+// createPrintStatement creates a fmt.Printf statement to report a violation.
+func (t *transformer) createPrintStatement() ast.Stmt {
+	// fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message)
+	fmtPkg := t.ident("fmt")
+	printfMethod := &ast.SelectorExpr{
+		X:   fmtPkg,
+		Sel: t.ident("Printf"),
+	}
+	
+	// Create the format string: "ALLOY LIFETIME VIOLATION: %s - %s\n"
+	formatStr := t.stringLiteral("ALLOY LIFETIME VIOLATION: %s - %s\n")
+	
+	// Create args: v.Code, v.Message
+	vIdent := t.ident("v")
+	codeField := &ast.SelectorExpr{
+		X:   vIdent,
+		Sel: t.ident("Code"),
+	}
+	msgField := &ast.SelectorExpr{
+		X:   vIdent,
+		Sel: t.ident("Message"),
+	}
+	
+	args := []ast.Expr{codeField, msgField}
+	
+	// Create the call expression.
+	printCall := &ast.CallExpr{
+		Fun:  printfMethod,
+		Args: append([]ast.Expr{formatStr}, args...),
+	}
+	
+	// Create the statement.
+	return &ast.ExprStmt{
+		X: printCall,
+	}
 }
 
 // transformBlockStmt transforms a block statement, instrumenting each
