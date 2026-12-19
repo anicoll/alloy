@@ -129,7 +129,25 @@ candidate is not yet a checked proof:
 | "No tracing" vs "no lifetime bookkeeping" binaries (§01) | Distinct deliverables, neither attempted. A tracing-free binary still needs lifetime bookkeeping (this analysis, lowered); a bookkeeping-free binary is the strict-mode end state. Conflating them would hide the checker/bookkeeping costs measured in §06. |
 | Analysis limits | Provenance walks cap at 20,000 values (`analysis_limit_exceeded` → unknown). Field depth and calling contexts are not separately limited in v1; the cap is the backstop, and exceeding it fails closed. |
 
-## 6. How to extend the model soundly
+## 6. Ownership strategies are preserved distinctly
+
+Every site report carries a `strategy` alongside its decision and
+§3 properties, following the §7 selection order as far as v1 evidence
+allows:
+
+| Strategy | Meaning in golife reports |
+|---|---|
+| `stack_or_eliminated` | SSA allocation is not heap-allocated (`Alloc.Heap == false`); no heap reclamation question arises. |
+| `deterministic_reclamation_candidate` | Unique-owner release point proposed after the last modelled access. Still a candidate: `panic_cleanup` and `lowered_pointer_liveness` pending, never an executed free in v1. |
+| `region_candidate` | Closed loop cohort retained safely with closure proved; bounded retention/reclamation unknown and no release point. |
+| `tracing_gc_fallback` | Unknown: stock Go tracing GC retains the allocation. This is an explicit safe fallback, not a failed candidate relabelled as reclamation. |
+
+Runtime reference counting remains a separate, unimplemented
+experiment for suitable acyclic sharing; it is never inferred from a
+region candidate. Zero-runtime-bookkeeping execution is a future
+strict-mode outcome only—no v1 site is labelled with it.
+
+## 7. How to extend the model soundly
 
 Add one rule at a time (design §07): a new pattern lands only with
 (a) a candidate fixture, (b) at least one mutant fixture that defeats

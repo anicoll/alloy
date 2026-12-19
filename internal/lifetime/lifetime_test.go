@@ -555,6 +555,24 @@ func TestLongLivedCollectionProcessRoot(t *testing.T) {
 	}
 }
 
+// TestStrategyTaxonomyPreserved pins issue #9 §7: deterministic,
+// region and tracing-GC fallback outcomes are reported as distinct
+// strategies and are never relabelled as one another.
+func TestStrategyTaxonomyPreserved(t *testing.T) {
+	cand := makeSliceSite(t, analyseFixture(t, "target_transfer"))
+	if cand.Strategy != lifetime.StrategyDeterministicCandidate {
+		t.Fatalf("candidate strategy=%q, want %q", cand.Strategy, lifetime.StrategyDeterministicCandidate)
+	}
+	region := siteByFuncSuffix(t, analyseFixture(t, "cyclic_graph_local"), ".buildCycle")
+	if region.Strategy != lifetime.StrategyRegionCandidate {
+		t.Fatalf("region strategy=%q, want %q", region.Strategy, lifetime.StrategyRegionCandidate)
+	}
+	unknown := makeSliceSite(t, analyseFixture(t, "global_store"))
+	if unknown.Strategy != lifetime.StrategyTracingGC {
+		t.Fatalf("unknown strategy=%q, want %q", unknown.Strategy, lifetime.StrategyTracingGC)
+	}
+}
+
 // TestCandidatePropertiesProven pins that a modelled unique-owner
 // candidate proves all four §3 properties on its modelled paths
 // (subject to its separately listed pending checks).

@@ -96,6 +96,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "object    %s (%s)\n", s.Object, s.Kind)
 		fmt.Fprintf(stdout, "properties  lifetime_safety=%s ownership_closure=%s bounded_retention=%s reclamation_progress=%s\n",
 			s.Properties.LifetimeSafety, s.Properties.OwnershipClosure, s.Properties.BoundedRetention, s.Properties.ReclamationProgress)
+		fmt.Fprintf(stdout, "strategy    %s\n", s.Strategy)
 		if s.ProcessLifetimeRoot {
 			fmt.Fprintf(stdout, "retention process-lifetime root: %s\n", s.RetentionRoot)
 		} else if s.RetentionRoot != "" {

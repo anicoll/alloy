@@ -63,12 +63,13 @@ memory in the analysed program, and no performance or coverage results
 have been measured. Current model (see [`LIMITATIONS.md`](LIMITATIONS.md)
 for the full modelled/declined inventory with reasoning):
 
-- **Candidates** (release after last use, pending panic-cleanup and
-  lowered-liveness checks): direct goroutine transfer, spawned-closure
-  capture, generics at instantiations, tuple returns, methods,
-  multi-load terminals, branch exits, WaitGroup joined borrowing,
-  single-sender/single-receiver unbuffered channel transfer,
-  recursive pass-throughs, sequential locals.
+- **Candidate** (release after last use, pending panic-cleanup and
+  lowered-liveness checks; strategy
+  `deterministic_reclamation_candidate`): direct goroutine transfer,
+  spawned-closure capture, generics at instantiations, tuple returns,
+  methods, multi-load terminals, branch exits, WaitGroup joined
+  borrowing, single-sender/single-receiver unbuffered channel
+  transfer, recursive pass-throughs, sequential locals.
 - **Region candidates** (recorded separately, no release point):
   closed local cohorts such as linked lists built in a loop. Reports
   also separate the §3 properties (`lifetime_safety`,

@@ -38,6 +38,30 @@ var RegionPendingChecks = []string{"region_or_per_iteration_lifetime", "traversa
 // PendingChecks lists what a v1 candidate has not yet proved.
 var PendingChecks = []string{"panic_cleanup", "lowered_pointer_liveness"}
 
+// Strategy values preserved distinctly in every report (issue #9 §7).
+// A candidate strategy is a proposed deterministic release, not an
+// executed free; unknown sites explicitly fall back to tracing GC.
+const (
+	StrategyDeterministicCandidate = "deterministic_reclamation_candidate"
+	StrategyRegionCandidate        = "region_candidate"
+	StrategyTracingGC              = "tracing_gc_fallback"
+	StrategyStackOrEliminated      = "stack_or_eliminated"
+)
+
+func strategyFor(site *flow.AllocSite, decision string) string {
+	if alloc, ok := site.Value.(*ssa.Alloc); ok && !alloc.Heap {
+		return StrategyStackOrEliminated
+	}
+	switch decision {
+	case DecisionCandidate:
+		return StrategyDeterministicCandidate
+	case DecisionRegionCandidate:
+		return StrategyRegionCandidate
+	default:
+		return StrategyTracingGC
+	}
+}
+
 // Property values recorded independently for every site (issue #9 §3).
 // "proven" is always relative to the modelled subset and the site's
 // pending checks; a candidate is not a general soundness proof.
@@ -109,6 +133,7 @@ type SiteReport struct {
 	Position            string            `json:"position,omitempty"`
 	InLoop              bool              `json:"in_loop"`
 	Decision            string            `json:"decision"`
+	Strategy            string            `json:"strategy"`
 	Properties          Properties        `json:"properties"`
 	RetentionRoot       string            `json:"retention_root,omitempty"`
 	ProcessLifetimeRoot bool              `json:"process_lifetime_root,omitempty"`
@@ -220,6 +245,7 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 			sr.Releases = append(sr.Releases, mk(rp))
 		}
 		sr.PendingChecks = append([]string{}, PendingChecks...)
+		sr.Strategy = strategyFor(site, sr.Decision)
 		return sr
 	}
 
@@ -234,11 +260,13 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 			}
 		}
 		sr.EscapePath = RenderPath(verdict.Path)
+		sr.Strategy = strategyFor(site, sr.Decision)
 		return sr
 	}
 
 	sr.Decision = DecisionUnknown
 	sr.Properties = unknownProperties()
+	sr.Strategy = strategyFor(site, sr.Decision)
 	seen := map[string]bool{}
 	addReason := func(code, detail string, instr ssa.Instruction, path []string) {
 		pos := ""
