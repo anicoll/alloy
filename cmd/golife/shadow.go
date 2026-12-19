@@ -212,10 +212,6 @@ replace github.com/anicoll/alloy => ` + absDir
 	// Run the instrumented code.
 	runCmd := exec.Command(filepath.Join(tmpDir, "instrumented"))
 	runOut, runErr := runCmd.CombinedOutput()
-	if runErr != nil {
-		fmt.Fprintf(stderr, "golife run -shadow=native: run failed: %v\n%s\n", runErr, runOut)
-		return 1
-	}
 
 	output := string(runOut)
 
@@ -225,10 +221,10 @@ replace github.com/anicoll/alloy => ` + absDir
 	fmt.Fprintln(stdout, strings.TrimSpace(output))
 
 	// Parse the output to see if there are any violations.
-	// The instrumented code should have printed violations as "ALLOY LIFETIME VIOLATION" lines.
+	// The instrumented code should have printed violations as "Violation:" lines.
 	var violations []string
 	for _, line := range strings.Split(output, "\n") {
-		if strings.Contains(line, "ALLOY LIFETIME VIOLATION") {
+		if strings.Contains(line, "Violation:") {
 			violations = append(violations, line)
 		}
 	}
@@ -245,6 +241,12 @@ replace github.com/anicoll/alloy => ` + absDir
 			enc.SetIndent("", "  ")
 			return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
 		}
+		return 1
+	}
+
+	// If the program failed to run (and no violations were found), report the error.
+	if runErr != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: run failed: %v\n", runErr)
 		return 1
 	}
 
