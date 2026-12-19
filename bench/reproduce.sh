@@ -38,7 +38,7 @@ go build -o "$OUT/stock" "./bench/$W"
 "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -pipeline -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
 # Native verification of the reclamation plans (evidence only; may be unavailable
 # for packages the single-package native runner cannot build).
-if "$OUT/golife" run -shadow=native -plan=reclaim -format=json -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err"; then :; else echo "native plan verification reported violations or failed; see native-plans.err" >&2; fi
+if timeout "${NATIVE_TIMEOUT:-900}" "$OUT/golife" run -shadow=native -plan=reclaim -format=json -program-args="${NATIVE_ARGS:--ops=20}" -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err"; then :; else echo "native plan verification reported violations or failed; see native-plans.err" >&2; fi
 if [ -s "$OUT/native-plans.json" ]; then
   "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage-native.txt" || true
 fi
