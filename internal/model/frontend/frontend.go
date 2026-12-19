@@ -542,6 +542,13 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 		ft.objects[name] = true
 	case *ssa.Slice:
 		ft.translateSlice(in, pos)
+	case *ssa.MakeSlice:
+		if isObjectType(in.Type()) {
+			name := ft.nm.nameOf(in)
+			ft.emit(model.Instr{Op: model.OpAlloc, Name: name, Pos: pos})
+			ft.localObjects = append(ft.localObjects, name)
+			ft.objects[name] = true
+		}
 	case *ssa.MakeChan:
 		if in.Size != nil {
 			if _, ok := constInt(in.Size); !ok {

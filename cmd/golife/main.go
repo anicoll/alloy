@@ -4,6 +4,7 @@
 //
 //	golife analyse [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
 //	golife coverage [-format=json|text] [-profile=mem.prof] [-tags=a,b] [-dir=d] [patterns...]
+//	golife run -shadow [-exec] [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
 //	golife version
 //
 // In analysis mode every unresolved site stays with stock Go: golife
@@ -30,7 +31,7 @@ func main() {
 
 func run(args []string, stdout, stderr *os.File) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|version> [options] [patterns...]")
+		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|run -shadow|version> [options] [patterns...]")
 		return 2
 	}
 	switch args[0] {
@@ -41,8 +42,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runAnalyse(args[1:], stdout, stderr)
 	case "coverage":
 		return runCoverage(args[1:], stdout, stderr)
+	case "run":
+		return runShadow(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|run -shadow|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
