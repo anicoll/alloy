@@ -147,8 +147,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 
 		// If this statement contains an allocation, insert tracking after it.
 		if t.stmtContainsAllocation(stmt) {
-			// Create tracking call: __alloy_shadow.Allocate("pos", value)
+			// Create tracking call: __alloy_shadow.Allocate("site", "pos", value)
 			pos := t.positionString(stmt.Pos())
+			site := t.positionString(stmt.Pos()) // Use same position for site as pos for now
 			var lhss []ast.Expr
 			if assignStmt, ok := stmt.(*ast.AssignStmt); ok {
 				for _, lhs := range assignStmt.Lhs {
@@ -157,7 +158,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			}
 			
 			if len(lhss) > 0 {
-				args := []ast.Expr{t.makeStringLiteral(pos)}
+				args := []ast.Expr{
+					t.makeStringLiteral(site),
+					t.makeStringLiteral(pos),
+				}
 				args = append(args, lhss...)
 				allocCall := t.makeTrackerCall("Allocate", args...)
 				allocStmt := &ast.ExprStmt{X: allocCall}
