@@ -160,6 +160,30 @@ func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
 			t.funcSet[fn] = true
 		}
 	}
+	// Discover anonymous closure functions referenced by MakeClosure
+	// instructions in modelled functions (transitively). Only closures
+	// actually created in modelled code enter the func set; range
+	// iterator synthetics that are never created as values stay out.
+	queue := append([]*ssa.Function{}, t.funcs...)
+	for len(queue) > 0 {
+		fn := queue[0]
+		queue = queue[1:]
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				mc, ok := instr.(*ssa.MakeClosure)
+				if !ok {
+					continue
+				}
+				cf, ok := mc.Fn.(*ssa.Function)
+				if !ok || cf == nil || cf.Blocks == nil || t.funcSet[cf] {
+					continue
+				}
+				t.funcs = append(t.funcs, cf)
+				t.funcSet[cf] = true
+				queue = append(queue, cf)
+			}
+		}
+	}
 	sort.SliceStable(t.funcs, func(i, j int) bool {
 		if t.funcs[i].Name() != t.funcs[j].Name() {
 			return t.funcs[i].Name() < t.funcs[j].Name()
@@ -313,7 +337,8 @@ func (t *translator) seedAllocsAndChans() {
 // fail closed.
 func (t *translator) resolveParams() {
 	type paramUse struct {
-		param *ssa.Parameter
+		param ssa.Value
+		label string
 		arg   ssa.Value
 	}
 	var uses []paramUse
@@ -331,18 +356,18 @@ func (t *translator) resolveParams() {
 				default:
 					continue
 				}
-				callee := cc.StaticCallee()
+				callee, effArgs, effParams := effectiveCallee(cc)
 				if callee == nil || !t.funcSet[callee] {
 					continue
 				}
-				for i, arg := range cc.Args {
-					if i >= len(callee.Params) {
+				for i, arg := range effArgs {
+					if i >= len(effParams) {
 						break
 					}
-					if _, ok := valueIdentityKind(callee.Params[i].Type()); !ok {
+					if _, ok := valueIdentityKind(effParams[i].Type()); !ok {
 						continue
 					}
-					uses = append(uses, paramUse{param: callee.Params[i], arg: arg})
+					uses = append(uses, paramUse{param: effParams[i], label: callee.Name() + "." + effParams[i].Name(), arg: arg})
 				}
 			}
 		}
@@ -361,21 +386,27 @@ func (t *translator) resolveParams() {
 				t.idents[use.param] = cand
 				changed = true
 			case cur != cand:
-				t.addUnsupported(fmt.Sprintf("parameter %s of %s receives multiple synchronization identities",
-					use.param.Name(), use.param.Parent().Name()))
+				t.addUnsupported(fmt.Sprintf("parameter %s receives multiple synchronization identities", use.label))
 			}
 		}
 	}
 
 	for _, fn := range t.funcs {
 		nm := t.namers[fn]
+		values := make([]ssa.Value, 0, len(fn.FreeVars)+len(fn.Params))
+		for _, fv := range fn.FreeVars {
+			values = append(values, fv)
+		}
 		for _, p := range fn.Params {
-			kind, ok := valueIdentityKind(p.Type())
-			if !ok || t.idents[p] != nil {
+			values = append(values, p)
+		}
+		for _, v := range values {
+			kind, ok := valueIdentityKind(v.Type())
+			if !ok || t.idents[v] != nil {
 				continue
 			}
-			base := fn.Name() + "." + nm.nameOf(p)
-			t.addIdentity(p, kind, base, 0)
+			base := fn.Name() + "." + nm.nameOf(v)
+			t.addIdentity(v, kind, base, 0)
 		}
 	}
 }
@@ -402,6 +433,37 @@ func (t *translator) identOf(v ssa.Value) *identity {
 		return t.identOf(x.X)
 	}
 	return nil
+}
+
+// effectiveCallee resolves a call-like instruction to its callee and
+// effective argument/parameter values. For a closure value the
+// MakeClosure bindings precede the explicit arguments and the
+// callee's free variables precede its parameters, matching the
+// ordering used for model Func.Params.
+func effectiveCallee(cc *ssa.CallCommon) (*ssa.Function, []ssa.Value, []ssa.Value) {
+	if mc, ok := cc.Value.(*ssa.MakeClosure); ok {
+		if cf, ok := mc.Fn.(*ssa.Function); ok && cf != nil {
+			args := append(append([]ssa.Value{}, mc.Bindings...), cc.Args...)
+			params := make([]ssa.Value, 0, len(cf.FreeVars)+len(cf.Params))
+			for _, fv := range cf.FreeVars {
+				params = append(params, fv)
+			}
+			for _, p := range cf.Params {
+				params = append(params, p)
+			}
+			return cf, args, params
+		}
+		return nil, cc.Args, nil
+	}
+	callee := cc.StaticCallee()
+	if callee == nil {
+		return nil, cc.Args, nil
+	}
+	params := make([]ssa.Value, 0, len(callee.Params))
+	for _, p := range callee.Params {
+		params = append(params, p)
+	}
+	return callee, cc.Args, params
 }
 
 func (t *translator) isWaitGroupMethod(callee *ssa.Function) bool {
@@ -453,6 +515,13 @@ func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 		nm:            t.namers[fn],
 		objects:       map[string]bool{},
 		sliceBaseName: map[*ssa.Alloc]string{},
+	}
+	for _, fv := range fn.FreeVars {
+		fvname := ft.nm.nameOf(fv)
+		ft.params = append(ft.params, fvname)
+		if t.identOf(fv) == nil && isObjectType(fv.Type()) {
+			ft.objects[fvname] = true
+		}
 	}
 	for _, p := range fn.Params {
 		pname := ft.nm.nameOf(p)
@@ -601,6 +670,18 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 		ft.translateStore(in, pos)
 	case *ssa.Panic:
 		ft.emit(model.Instr{Op: model.OpPanic, Pos: pos})
+	case *ssa.MakeClosure:
+		if cf, ok := in.Fn.(*ssa.Function); !ok || cf == nil || !t.funcSet[cf] {
+			t.addUnsupported(fmt.Sprintf("%s: closure over unmodelled function", ft.fn.Name()))
+		}
+		// No instruction: direct go/call/defer of this closure value
+		// resolves its bindings at the call site (effectiveCallee).
+	case *ssa.ChangeType:
+		if t.identOf(in.X) == nil && isObjectType(in.Type()) {
+			name := ft.nm.nameOf(in)
+			ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ft.valueRef(in.X), Pos: pos})
+			ft.objects[name] = true
+		}
 	case *ssa.Jump, *ssa.BinOp, *ssa.IndexAddr, *ssa.FieldAddr, *ssa.DebugRef, *ssa.If:
 		// Pure control/scalar/address computation: no ownership effect.
 		// Branching blocks were already rejected by linearBlocks.
@@ -711,7 +792,7 @@ func (ft *fnTranslator) translateStore(st *ssa.Store, pos string) {
 
 func (ft *fnTranslator) translateGo(g *ssa.Go, pos string) {
 	t := ft.t
-	callee := g.Call.StaticCallee()
+	callee, effArgs, _ := effectiveCallee(&g.Call)
 	if callee == nil {
 		t.addUnsupported(fmt.Sprintf("%s: dynamic go target", ft.fn.Name()))
 		ft.emit(model.Instr{Op: model.OpSpawn, Pos: pos})
@@ -725,8 +806,8 @@ func (ft *fnTranslator) translateGo(g *ssa.Go, pos string) {
 	if !t.funcSet[callee] {
 		t.addUnsupported(fmt.Sprintf("%s: go statement on unmodelled function %s", ft.fn.Name(), callee.String()))
 	}
-	args := make([]string, 0, len(g.Call.Args))
-	for _, a := range g.Call.Args {
+	args := make([]string, 0, len(effArgs))
+	for _, a := range effArgs {
 		args = append(args, ft.valueRef(a))
 	}
 	ft.emit(model.Instr{Op: model.OpSpawn, Callee: callee.Name(), Args: args, Pos: pos})
@@ -746,7 +827,7 @@ func (ft *fnTranslator) translateCommonCall(cc *ssa.CallCommon, resultName, pos 
 		}
 	}
 
-	callee := cc.StaticCallee()
+	callee, effArgs, _ := effectiveCallee(cc)
 	if callee == nil {
 		t.addUnsupported(fmt.Sprintf("%s: dynamic call", ft.fn.Name()))
 		return []model.Instr{{Op: model.OpCall, Callee: "<dynamic>", Name: resultName, Pos: pos}}
@@ -782,8 +863,8 @@ func (ft *fnTranslator) translateCommonCall(cc *ssa.CallCommon, resultName, pos 
 	if !t.funcSet[callee] {
 		t.addUnsupported(fmt.Sprintf("%s: call to unmodelled function %s", ft.fn.Name(), callee.String()))
 	}
-	args := make([]string, 0, len(cc.Args))
-	for _, a := range cc.Args {
+	args := make([]string, 0, len(effArgs))
+	for _, a := range effArgs {
 		args = append(args, ft.valueRef(a))
 	}
 	if resultName != "" {
@@ -825,6 +906,11 @@ func (ft *fnTranslator) addrBaseName(addr ssa.Value) string {
 		if ft.objects[name] {
 			return name
 		}
+	case *ssa.FreeVar:
+		name := ft.nm.nameOf(a)
+		if ft.objects[name] {
+			return name
+		}
 	case *ssa.Global:
 		return "" // globals are not bound in frame environments
 	default:
@@ -849,6 +935,13 @@ type namer struct {
 
 func newNamer(fn *ssa.Function) *namer {
 	n := &namer{names: map[ssa.Value]string{}, used: map[string]int{}}
+	for i, fv := range fn.FreeVars {
+		base := fv.Name()
+		if base == "" || base == "_" {
+			base = fmt.Sprintf("freevar%d", i)
+		}
+		n.assign(fv, base)
+	}
 	for i, p := range fn.Params {
 		base := p.Name()
 		if base == "" || base == "_" {
