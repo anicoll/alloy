@@ -80,3 +80,76 @@ func TestNativeVerifiesReclamationPlans(t *testing.T) {
 		}
 	}
 }
+
+type regionPlanRun struct {
+	Violations int `json:"violations"`
+	Details    []struct {
+		Code, Message string
+	} `json:"violation_details"`
+	Regions *struct {
+		Created, Allocations, Releases, Resets, Generations int
+	} `json:"regions"`
+	PlanSites []struct {
+		Native string `json:"native"`
+	} `json:"plan_sites"`
+}
+
+func runRegionPlan(t *testing.T, bin, fixture, mutate string) regionPlanRun {
+	t.Helper()
+	args := []string{"run", "-shadow=native", "-plan=regions", "-format=json"}
+	if mutate != "" {
+		args = append(args, "-plan-mutate="+mutate)
+	}
+	args = append(args, "-dir", filepath.Join("..", "..", "testdata", fixture), ".")
+	out, _ := exec.Command(bin, args...).Output()
+	var r regionPlanRun
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("%s: bad JSON: %v\n%s", fixture, err, out)
+	}
+	return r
+}
+
+// TestNativeVerifiesRegionPlans: the source instrumenter emits region
+// identities and generations for an eligible cohort, a valid plan is observed
+// clean, and seeded incorrect region plans (early release, a forced region
+// over a loop-carried alias) are detected as access after region release.
+func TestNativeVerifiesRegionPlans(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	r := runRegionPlan(t, bin, "native_region_ok", "")
+	if r.Violations != 0 || len(r.PlanSites) != 3 {
+		t.Fatalf("valid region plan must cover the three members and be clean: %+v", r)
+	}
+	for _, s := range r.PlanSites {
+		if s.Native != "observed_clean" {
+			t.Fatalf("member not observed clean: %+v", r.PlanSites)
+		}
+	}
+	if g := r.Regions; g == nil || g.Created != 1 || g.Allocations != 15 || g.Resets != 4 || g.Generations != 5 || g.Releases < 5 {
+		t.Fatalf("one region, five generations of three members expected: %+v", g)
+	}
+
+	for _, c := range []struct{ fixture, mutate string }{
+		{"native_region_ok", "early"},
+		{"native_reclaim_carried", "force"},
+	} {
+		r := runRegionPlan(t, bin, c.fixture, c.mutate)
+		found := false
+		for _, d := range r.Details {
+			if d.Code == "region_access_after_release" {
+				found = true
+			}
+		}
+		violated := false
+		for _, s := range r.PlanSites {
+			if s.Native == "violated" {
+				violated = true
+			}
+		}
+		if !found || !violated {
+			t.Errorf("%s/%s: seeded invalid region plan not detected: %+v", c.fixture, c.mutate, r)
+		}
+	}
+}

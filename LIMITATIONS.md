@@ -534,8 +534,16 @@ region, or a member also borrowed), `region_duplicate_release`,
 `region_accumulation` (more live regions of one plan than the limit) and
 `region_outstanding` (never released at exit). As with every native result, an
 observed-clean run covers only the paths executed and never discharges a static
-obligation. Source instrumentation that emits these events for region plans is
-added together with the transformation that consumes them.
+obligation. Source instrumentation emits them for region plans:
+`golife run -shadow=native -plan=regions` plans every member of an eligible
+iteration cohort with one region identity (the instrumented program declares
+membership with `MapRegion`; the tracker derives create, allocate, release and
+reset events and generations from the plan's own allocations and releases).
+Seeded incorrect region plans are `-plan-mutate=early` (members released before
+their last use) and `-plan-mutate=force` (a region forced over a loop whose
+alias survives the back edge); both are reported as
+`region_access_after_release` (`TestNativeVerifiesRegionPlans`). Region
+verification covers byte-buffer cohorts in the supported instrumentation subset.
 ### 12.5 Restricted region reuse (`golife reuse -regions`)
 
 The first region transformation reuses pointer-free storage for an **iteration
