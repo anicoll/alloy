@@ -65,8 +65,9 @@ type environment struct {
 }
 
 var metricOrder = []string{
-	"cpu_ns_per_op", "wall_ns_per_op", "ops_per_sec", "allocs_per_op", "bytes_per_op",
-	"peak_rss_kb", "live_heap_bytes", "gc_cycles", "gc_pause_total_ns", "gc_cpu_sec",
+	"cpu_ns_per_op", "wall_ns_per_op", "ops_per_sec", "p50_ns", "p99_ns", "p999_ns",
+	"allocs_per_op", "bytes_per_op", "peak_rss_kb", "heap_inuse_bytes", "live_heap_bytes",
+	"gc_cycles", "gc_pause_total_ns", "gc_cpu_sec",
 }
 
 func main() {
