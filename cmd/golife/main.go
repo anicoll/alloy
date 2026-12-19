@@ -34,7 +34,7 @@ func main() {
 
 func run(args []string, stdout, stderr *os.File) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|summaries|depreport|run -shadow|verify|reuse|reclaim|regions|appends|slots|version> [options] [patterns...]")
+		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|summaries|depreport|run -shadow|verify|reuse|reclaim|regions|appends|slots|provenance|version> [options] [patterns...]")
 		return 2
 	}
 	switch args[0] {
@@ -65,8 +65,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runSlots(args[1:], stdout, stderr)
 	case "appends":
 		return runAppends(args[1:], stdout, stderr)
+	case "provenance":
+		return runProvenance(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|summaries|depreport|run -shadow|verify|reuse|reclaim|regions|appends|slots|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|summaries|depreport|run -shadow|verify|reuse|reclaim|regions|appends|slots|provenance|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
