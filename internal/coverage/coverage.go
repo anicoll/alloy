@@ -33,6 +33,9 @@ const (
 	CategoryCandidate = "candidate"
 	CategoryChecked   = "checked"
 	CategoryRegion    = "region_candidate"
+	// CategoryIteration: a loop allocation proved confined to one iteration
+	// (statically or under listed assumptions); see internal/iterlife.
+	CategoryIteration = "iteration_candidate"
 	CategoryUnknown   = "unknown"
 	// CategoryStack: the stock compiler reports the allocation does not
 	// escape, so it is not heap work and offers no incremental opportunity.
@@ -42,7 +45,7 @@ const (
 	CategoryTransformed = "transformed"
 )
 
-var categories = []string{CategoryCandidate, CategoryChecked, CategoryRegion, CategoryUnknown, CategoryStack, CategoryTransformed}
+var categories = []string{CategoryCandidate, CategoryChecked, CategoryRegion, CategoryIteration, CategoryUnknown, CategoryStack, CategoryTransformed}
 
 // ProfileInfo describes the allocation profile used for dynamic and
 // byte weighting. AllocObjects/AllocBytes are the profile totals
@@ -288,18 +291,18 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	rep.SiteAttributions = attributions
 
 	if relevant > 0 {
-		covered := rep.SitesByCategory[CategoryCandidate] + rep.SitesByCategory[CategoryChecked] + rep.SitesByCategory[CategoryTransformed]
+		covered := rep.SitesByCategory[CategoryCandidate] + rep.SitesByCategory[CategoryChecked] + rep.SitesByCategory[CategoryTransformed] + rep.SitesByCategory[CategoryIteration]
 		cand := float64(covered) / float64(relevant)
 		rep.CandidateSiteCoverage = &cand
 	}
 	if rep.Profile != nil {
 		total := rep.Profile.AllocBytes
 		if rep.Profile.AllocObjects > 0 {
-			v := float64(rep.ObjectsByCategory[CategoryCandidate]+rep.ObjectsByCategory[CategoryChecked]+rep.ObjectsByCategory[CategoryTransformed]) / float64(rep.Profile.AllocObjects)
+			v := float64(rep.ObjectsByCategory[CategoryCandidate]+rep.ObjectsByCategory[CategoryChecked]+rep.ObjectsByCategory[CategoryTransformed]+rep.ObjectsByCategory[CategoryIteration]) / float64(rep.Profile.AllocObjects)
 			rep.DynamicObjectCoverage = &v
 		}
 		if total > 0 {
-			cb := rep.BytesByCategory[CategoryCandidate] + rep.BytesByCategory[CategoryChecked] + rep.BytesByCategory[CategoryTransformed]
+			cb := rep.BytesByCategory[CategoryCandidate] + rep.BytesByCategory[CategoryChecked] + rep.BytesByCategory[CategoryTransformed] + rep.BytesByCategory[CategoryIteration]
 			chk := rep.BytesByCategory[CategoryChecked]
 			tr := rep.BytesByCategory[CategoryTransformed]
 			unattributed := rep.AmbiguousBytes + rep.UnmatchedBytes
@@ -385,7 +388,7 @@ func (rep *Report) attachRuntime(path string) error {
 		if m.AllocObjects > 0 {
 			info.ProfileObjectRatio = float64(rep.Profile.AllocObjects) / float64(m.AllocObjects)
 		}
-		cb := rep.BytesByCategory[CategoryCandidate] + rep.BytesByCategory[CategoryChecked] + rep.BytesByCategory[CategoryTransformed]
+		cb := rep.BytesByCategory[CategoryCandidate] + rep.BytesByCategory[CategoryChecked] + rep.BytesByCategory[CategoryTransformed] + rep.BytesByCategory[CategoryIteration]
 		a := float64(cb) / float64(m.AllocBytes)
 		t := float64(rep.BytesByCategory[CategoryTransformed]) / float64(m.AllocBytes)
 		info.AllocatedByteCoverage, info.TransformedByteCoverage = &a, &t
@@ -403,6 +406,8 @@ func categoryOf(site lifetime.SiteReport) string {
 		return CategoryCandidate
 	case lifetime.DecisionRegionCandidate:
 		return CategoryRegion
+	case lifetime.DecisionIterationCandidate:
+		return CategoryIteration
 	default:
 		return CategoryUnknown
 	}

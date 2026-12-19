@@ -7,6 +7,7 @@
 //	golife coverage [-format=json|text] [-profile=mem.prof] [-escape=auto|file] [-tags=a,b] [-dir=d] [patterns...]
 //	golife run -shadow [-exec] [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
 //	golife reuse [-out dir] [-format=json|text] [-dir=d] [patterns...]
+//	golife reclaim [-format=json|text] [-all] [-dir=d] [patterns...]
 //	golife version
 //
 // In analysis mode every unresolved site stays with stock Go: golife
@@ -33,7 +34,7 @@ func main() {
 
 func run(args []string, stdout, stderr *os.File) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|run -shadow|verify|reuse|version> [options] [patterns...]")
+		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|run -shadow|verify|reuse|reclaim|version> [options] [patterns...]")
 		return 2
 	}
 	switch args[0] {
@@ -52,8 +53,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runVerify(args[1:], stdout, stderr)
 	case "reuse":
 		return runReuse(args[1:], stdout, stderr)
+	case "reclaim":
+		return runReclaim(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|run -shadow|verify|reuse|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|run -shadow|verify|reuse|reclaim|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
