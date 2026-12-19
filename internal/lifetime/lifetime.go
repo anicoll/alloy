@@ -8,6 +8,7 @@
 package lifetime
 
 import (
+	"go/token"
 	"sort"
 	"strings"
 
@@ -32,10 +33,56 @@ const (
 )
 
 // RegionPendingChecks lists what a region candidate has not proved.
-var RegionPendingChecks = []string{"region_or_per_iteration_lifetime", "traversal_termination", "panic_cleanup", "lowered_pointer_liveness"}
+var RegionPendingChecks = []string{"region_or_per_iteration_lifetime", "traversal_termination", "bounded_lifetime", "panic_cleanup", "lowered_pointer_liveness"}
 
 // PendingChecks lists what a v1 candidate has not yet proved.
 var PendingChecks = []string{"panic_cleanup", "lowered_pointer_liveness"}
+
+// Property values recorded independently for every site (issue #9 §3).
+// "proven" is always relative to the modelled subset and the site's
+// pending checks; a candidate is not a general soundness proof.
+const (
+	PropertyProven  = "proven"
+	PropertyUnknown = "unknown"
+)
+
+// Properties separates lifetime safety from retention and reclamation
+// effectiveness. In particular, a region candidate can prove safe
+// retention and ownership closure while bounded retention and
+// reclamation progress remain unknown.
+type Properties struct {
+	LifetimeSafety      string `json:"lifetime_safety"`
+	OwnershipClosure    string `json:"ownership_closure"`
+	BoundedRetention    string `json:"bounded_retention"`
+	ReclamationProgress string `json:"reclamation_progress"`
+}
+
+func candidateProperties() Properties {
+	return Properties{
+		LifetimeSafety:      PropertyProven,
+		OwnershipClosure:    PropertyProven,
+		BoundedRetention:    PropertyProven,
+		ReclamationProgress: PropertyProven,
+	}
+}
+
+func regionProperties() Properties {
+	return Properties{
+		LifetimeSafety:      PropertyProven,
+		OwnershipClosure:    PropertyProven,
+		BoundedRetention:    PropertyUnknown,
+		ReclamationProgress: PropertyUnknown,
+	}
+}
+
+func unknownProperties() Properties {
+	return Properties{
+		LifetimeSafety:      PropertyUnknown,
+		OwnershipClosure:    PropertyUnknown,
+		BoundedRetention:    PropertyUnknown,
+		ReclamationProgress: PropertyUnknown,
+	}
+}
 
 // Reason is one failed condition or blocker, with its witness.
 type Reason struct {
@@ -55,20 +102,23 @@ type ReleaseReport struct {
 
 // SiteReport is the per-allocation-site verdict.
 type SiteReport struct {
-	ID            string            `json:"id"`
-	Kind          string            `json:"kind"`
-	Object        string            `json:"object"`
-	Function      string            `json:"function"`
-	Position      string            `json:"position,omitempty"`
-	InLoop        bool              `json:"in_loop"`
-	Decision      string            `json:"decision"`
-	Path          []string          `json:"path,omitempty"`
-	Release       *ReleaseReport    `json:"release,omitempty"`
-	Releases      []ReleaseReport   `json:"releases,omitempty"` // all branch-exit release points
-	Conditions    []check.Condition `json:"conditions"`
-	Reasons       []Reason          `json:"reasons,omitempty"`
-	PendingChecks []string          `json:"pending_checks,omitempty"`
-	EscapePath    string            `json:"escape_path,omitempty"`
+	ID                  string            `json:"id"`
+	Kind                string            `json:"kind"`
+	Object              string            `json:"object"`
+	Function            string            `json:"function"`
+	Position            string            `json:"position,omitempty"`
+	InLoop              bool              `json:"in_loop"`
+	Decision            string            `json:"decision"`
+	Properties          Properties        `json:"properties"`
+	RetentionRoot       string            `json:"retention_root,omitempty"`
+	ProcessLifetimeRoot bool              `json:"process_lifetime_root,omitempty"`
+	Path                []string          `json:"path,omitempty"`
+	Release             *ReleaseReport    `json:"release,omitempty"`
+	Releases            []ReleaseReport   `json:"releases,omitempty"` // all branch-exit release points
+	Conditions          []check.Condition `json:"conditions"`
+	Reasons             []Reason          `json:"reasons,omitempty"`
+	PendingChecks       []string          `json:"pending_checks,omitempty"`
+	EscapePath          string            `json:"escape_path,omitempty"`
 }
 
 // Summary counts sites by decision.
@@ -143,8 +193,10 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		InLoop:     site.InLoop,
 		Conditions: verdict.Conditions,
 	}
+	sr.RetentionRoot, sr.ProcessLifetimeRoot = retentionRoot(verdict)
 	if verdict.Candidate && verdict.Release != nil {
 		sr.Decision = DecisionCandidate
+		sr.Properties = candidateProperties()
 		sr.Path = verdict.Path
 		mk := func(rp check.ReleasePoint) ReleaseReport {
 			kind := rp.Kind
@@ -173,6 +225,7 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 
 	if isRegionCandidate(site, verdict) {
 		sr.Decision = DecisionRegionCandidate
+		sr.Properties = regionProperties()
 		sr.Path = verdict.Path
 		sr.PendingChecks = append([]string{}, RegionPendingChecks...)
 		for _, c := range verdict.Conditions {
@@ -185,6 +238,7 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 	}
 
 	sr.Decision = DecisionUnknown
+	sr.Properties = unknownProperties()
 	seen := map[string]bool{}
 	addReason := func(code, detail string, instr ssa.Instruction, path []string) {
 		pos := ""
@@ -218,6 +272,64 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		sr.Path = verdict.Path
 	}
 	return sr
+}
+
+// retentionRoot identifies a known root retaining the allocation from
+// the checker's effective blockers. Only a package-level variable (or a
+// collection reached through one) is reported as a process-lifetime
+// root; other escapes retain their descriptive root without that claim.
+func retentionRoot(verdict check.Verdict) (string, bool) {
+	fallback := ""
+	for _, b := range verdict.Blockers {
+		switch b.Code {
+		case "store_escape":
+			store, ok := b.Instr.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			if global, ok := rootOfValue(store.Addr).(*ssa.Global); ok {
+				return "package-level variable " + global.Name(), true
+			}
+			if fallback == "" {
+				fallback = b.Detail
+			}
+		case "store_to_map":
+			update, ok := b.Instr.(*ssa.MapUpdate)
+			if !ok {
+				continue
+			}
+			if global, ok := rootOfValue(update.Map).(*ssa.Global); ok {
+				return "package-level map " + global.Name(), true
+			}
+			if fallback == "" {
+				fallback = b.Detail
+			}
+		}
+	}
+	return fallback, false
+}
+
+// rootOfValue follows loads and transparent conversions to the value
+// ultimately stored through or read.
+func rootOfValue(v ssa.Value) ssa.Value {
+	for v != nil {
+		switch x := v.(type) {
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return v
+			}
+			v = x.X
+		case *ssa.ChangeType:
+			v = x.X
+		case *ssa.ChangeInterface:
+			v = x.X
+		case *ssa.Convert:
+			v = x.X
+		default:
+			return flow.RootOfAddr(v)
+		}
+	}
+	return nil
 }
 
 // isRegionCandidate reports whether every proof condition holds

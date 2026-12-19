@@ -386,6 +386,16 @@ func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Functio
 		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
 		return
 	}
+	// A store through a loop phi is still internal to the tracked
+	// cohort when every phi input is nil, the tracked site value, or
+	// recursively such a phi. This covers cyclic graphs whose closing
+	// edge is stored through the head/tail phi after the build loop;
+	// a phi also merging an external pointer remains an escape.
+	if tr.isTrackedStoreBase(base) {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		enqueue(base, path, "store base "+DescribeValue(base))
+		return
+	}
 	// A store into a provably local variable slot (address-taken or
 	// closure-captured local) is modelled: the slot itself becomes a
 	// tracked value, so loads and captures of it are followed. If the
@@ -406,6 +416,62 @@ func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Functio
 		detail = "tracked value stored into an object returned by an untracked call"
 	}
 	tr.addBlocker(Blocker{Code: "store_escape", Detail: detail, Func: fn, Instr: ins, Value: v, Path: path})
+}
+
+// isTrackedStoreBase reports whether v denotes storage internal to
+// the tracked cohort: a tracked value, a nil edge, or a phi (possibly
+// nested or cyclic) all of whose inputs are internal.
+func (tr *Trace) isTrackedStoreBase(v ssa.Value) bool {
+	seen := map[ssa.Value]bool{}
+	var rec func(v ssa.Value) bool
+	rec = func(v ssa.Value) bool {
+		if v == nil {
+			return false
+		}
+		if _, ok := tr.Values[v]; ok {
+			return true
+		}
+		if c, ok := v.(*ssa.Const); ok && c.IsNil() {
+			return true
+		}
+		if tr.Site != nil && v == tr.Site.Value {
+			return true
+		}
+		if seen[v] {
+			return true // loop phi already being proved internal
+		}
+		seen[v] = true
+		switch x := v.(type) {
+		case *ssa.Phi:
+			if len(x.Edges) == 0 {
+				return false
+			}
+			for _, e := range x.Edges {
+				if !rec(e) {
+					return false
+				}
+			}
+			return true
+		case *ssa.ChangeType:
+			return rec(x.X)
+		case *ssa.ChangeInterface:
+			return rec(x.X)
+		case *ssa.Convert:
+			return rec(x.X)
+		case *ssa.UnOp:
+			if x.Op == token.MUL {
+				return rec(x.X)
+			}
+		case *ssa.IndexAddr:
+			return rec(x.X)
+		case *ssa.FieldAddr:
+			return rec(x.X)
+		case *ssa.Slice:
+			return rec(x.X)
+		}
+		return false
+	}
+	return rec(v)
 }
 
 // isVarSlot reports whether alloc's address is used only as a local

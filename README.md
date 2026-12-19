@@ -64,7 +64,10 @@ for the full modelled/declined inventory with reasoning):
   single-sender/single-receiver unbuffered channel transfer,
   recursive pass-throughs, sequential locals.
 - **Region candidates** (recorded separately, no release point):
-  closed local cohorts such as linked lists built in a loop.
+  closed local cohorts such as linked lists built in a loop. Reports
+  also separate the §3 properties (`lifetime_safety`,
+  `ownership_closure`, `bounded_retention`, `reclamation_progress`)
+  and identify package-level process-lifetime retention roots.
 - **Unknown** (fail-closed, with witness): buffered channels, `select`,
   mutex/atomic publication, worker pools, `append`, interface boxing,
   map stores, deferred/panic escapes, parent aliases after transfer,

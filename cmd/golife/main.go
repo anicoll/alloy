@@ -87,6 +87,13 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	for _, s := range rep.Sites {
 		fmt.Fprintf(stdout, "\nsite      %s\n", s.ID)
 		fmt.Fprintf(stdout, "object    %s (%s)\n", s.Object, s.Kind)
+		fmt.Fprintf(stdout, "properties  lifetime_safety=%s ownership_closure=%s bounded_retention=%s reclamation_progress=%s\n",
+			s.Properties.LifetimeSafety, s.Properties.OwnershipClosure, s.Properties.BoundedRetention, s.Properties.ReclamationProgress)
+		if s.ProcessLifetimeRoot {
+			fmt.Fprintf(stdout, "retention process-lifetime root: %s\n", s.RetentionRoot)
+		} else if s.RetentionRoot != "" {
+			fmt.Fprintf(stdout, "retention root: %s\n", s.RetentionRoot)
+		}
 		if len(s.Path) > 0 {
 			fmt.Fprintf(stdout, "path      %s\n", lifetime.RenderPath(s.Path))
 		}

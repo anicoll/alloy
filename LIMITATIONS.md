@@ -14,6 +14,15 @@ scope gets exactly one of three decisions:
 - **`unknown`** — at least one condition or blocker failed; the report
   names the first reason and a witness (escape) path.
 
+Every site also reports the four §3 properties independently
+(`lifetime_safety`, `ownership_closure`, `bounded_retention`,
+`reclamation_progress`, each `proven` or `unknown` relative to the
+modelled subset). A region candidate proves safe retention and
+ownership closure while bounded retention and reclamation progress
+remain unknown; it never emits a release point. Sites retained by a
+package-level variable or collection identify that
+`retention_root` and set `process_lifetime_root`.
+
 "Declined" below means the shape is deliberately reported `unknown`
 (or `region_candidate`) with a concrete reason. Anything not listed as
 modelled should be assumed unknown. Fixture names refer to `testdata/`
@@ -81,8 +90,10 @@ modelled should be assumed unknown. Fixture names refer to `testdata/`
 
 | Shape | Status | Evidence / reason |
 |---|---|---|
-| Local doubly/singly linked list built in a loop, consumed only through its head | **Region candidate** | `linked_list_region`. Static site self-reference is only a warning; runtime acyclicity/boundedness is *not* proved — hence a separate decision with `traversal_termination` pending, never a release point. |
-| Same list also stored in a global (cross-request graph) | Unknown | `linked_list_global` (`store_escape`). An external survivor can pin the cohort indefinitely. |
+| Local doubly/singly linked list built in a loop, consumed only through its head | **Region candidate** | `linked_list_region`. Static site self-reference is only a warning; runtime acyclicity/boundedness is *not* proved — hence a separate decision with `traversal_termination` and `bounded_lifetime` pending, safe retention/closure proved but bounded retention/reclamation unknown, never a release point. |
+| Local cyclic graph built in a loop, consumed only through a local head | **Region candidate** | `cyclic_graph_local`. Same property split as the linked list; the cycle does not create a release candidate without traversal/boundedness evidence. |
+| Same list/cyclic graph also stored in a global (cross-request graph) | Unknown | `linked_list_global`, `cyclic_graph_global` (`store_escape`). An external survivor can pin the cohort indefinitely; the report identifies the package-level process-lifetime root. |
+| Long-lived package-level cache or collection | Unknown | `long_lived_cache`, `long_lived_collection`. Retention is governed by the package-level map/collection, is reported as a process-lifetime root, and proves neither bounded retention nor reclamation progress. |
 | Dynamic sharing (two live readers, refcount-shaped code) | Unknown | `parent_read`. Static ownership coverage ends here by design; a reference-counting experiment is a separate deliverable (below), and strong pointers are never auto-weakened to break cycles. |
 
 ## 4. Proof obligations that remain pending on every candidate
@@ -106,7 +117,7 @@ candidate is not yet a checked proof:
 
 | Item | Status / valid reasoning |
 |---|---|
-| Bounded model checking / small-step semantics (§05) | Not implemented. The executable spec in v1 is the checker (§03.7) plus seeded paired mutants: every seeded unsound shape in `testdata/` must defeat its proof, which is the same bug classes the model checker would inject. A semantics with generations and exhaustive bounded schedules is the planned next proof layer; until it exists, no site is labelled "checked", only "candidate". |
+| Bounded model checking / small-step semantics (§05) | Implemented standalone in `internal/model` (bounded interleavings, generations, seeded counterexamples, bounds/unsupported reporting). The SSA frontend currently models a straight-line subset and the checker is not yet wired into `golife` reports, so no site is labelled "checked" from it; candidates remain candidates until the pending checks above are discharged. |
 | Shadow/instrumented releases under stock Go | Not implemented. Needs source-level instrumentation of the analysed subset; a clean trace would only cover one execution anyway (design §05), so it ranks below the static checker. |
 | Compiler/backend lowering (reusable buffer pool) | Not attempted. Entry criteria (design §07): checked sites must materially affect a workload *and* a hand-reused control must beat tuned stock Go by ≥10% CPU/op or ≥20% peak RSS with no tail regression. No measurement has met (or been expected to meet) that bar yet. Pointer-free data first; ordinary Go heap objects are never freed with a foreign allocator. |
 | Pointer-containing allocations in a backend | Deferred behind the pointer-free pool. Needs stack-map/write-barrier/relocation revalidation: a logically dead pointer may sit in a scanned slot. |
