@@ -1,0 +1,50 @@
+package main
+
+import (
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+type regionsOut struct {
+	Summary struct{ Regions, Eligible, Declined int }
+	Regions []struct {
+		ID         string
+		Kind       string
+		Strategy   string
+		Properties struct {
+			Eligibility string `json:"transformation_eligibility"`
+		}
+	}
+}
+
+func TestRegionsCommandReportsCohort(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the CLI")
+	}
+	bin := buildGolife(t)
+	out, err := exec.Command(bin, "regions", "-format=json", "-dir", filepath.Join("..", "..", "testdata", "region_cohort"), ".").Output()
+	if err != nil {
+		t.Fatalf("golife regions: %v", err)
+	}
+	var r regionsOut
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("bad JSON: %v\n%s", err, out)
+	}
+	cohorts := 0
+	for _, p := range r.Regions {
+		if p.Kind == "iteration_cohort" {
+			cohorts++
+			if p.Properties.Eligibility != "eligible" || p.Strategy != "region_reuse" {
+				t.Fatalf("cohort should be eligible: %+v", p)
+			}
+		}
+	}
+	if cohorts != 1 || r.Summary.Regions == 0 {
+		t.Fatalf("expected one cohort: %+v", r.Summary)
+	}
+	if _, err := exec.Command(bin, "regions", "-format=xml").CombinedOutput(); err == nil {
+		t.Fatal("an unknown format must be rejected")
+	}
+}

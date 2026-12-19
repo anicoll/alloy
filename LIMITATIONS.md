@@ -445,3 +445,72 @@ Proof boundary: statically satisfied means the analyser's obligations hold
 under the documented loop subset; conditional means they additionally rest on
 the listed assumptions; the backend's semantic checks are enforced separately.
 Results: `bench/RESULTS-v3.md`.
+
+## 12. Aggregate ownership and regions (issue #46)
+
+`golife regions` infers groups of allocations that share one bounded lifetime
+(`internal/region`). It reports plans only; the stock garbage collector stays
+in charge and nothing is freed.
+
+### 12.1 What is modelled
+
+A flow-insensitive, field-insensitive points-to pass per function builds an
+ownership graph over allocation sites (heap objects, slice and map backing
+stores, the backing array an `append` may grow, the fresh result of an in-scope
+producer call). Loads are filtered by Go static types, so a `[]*Comment` field
+is not confused with a `[]byte` field of the same struct. Strongly connected
+components of the graph are used to find ownership roots and cycles; roots are
+components with no owning component. Each region reports roots, members (with
+whether a site can create many objects), borrowed storage, external aliases
+(returned, stored in globals or through parameters, captured, sent, handed to
+goroutines, retained by or unknown to callees), cycles, lifetime scope, release
+points, obligations, assumptions and declines.
+
+Producers and consumers: a function returning a fresh aggregate is a producer
+(`returned_aggregate`; lifetime decided by callers). A caller holding the result
+is a consumer region that inherits the producer's members. Producer and
+parameter-effect summaries are computed by this analysis to a fixed point (the
+general effect summaries are `unknown` for any function that stores into its own
+allocations).
+
+Five properties are reported independently: ownership closure, lifetime safety,
+bounded retention, reclamation progress and transformation eligibility. A region
+held by a global is memory safe (`lifetime_safety=proven`) with
+`bounded_retention=unknown`: safety alone never makes a region eligible.
+
+### 12.2 Conservative decisions
+
+- A static cycle is only a discovery signal. Closure comes from the same escape
+  and alias checks as any region; cycles whose edges are created under loops or
+  conditions are marked `runtime_topology` (a may-cycle).
+- A member reachable from two ownership roots (including a child shared with a
+  returned map) declines both regions (`spans_regions`).
+- An escaping child (returned, global, map, closure, goroutine, unknown or
+  interface callee, interior pointer, subslice) leaves ownership closure
+  `unknown`. Children are never copied or moved.
+- Any region touched by a goroutine, channel or closure is `concurrent_alias`:
+  joined fork-join regions are not proven in this iteration.
+- Strings are not tracked: string storage is immutable and is not an allocation
+  site here, so a string aliasing region memory is not modelled.
+- Field-insensitivity may merge unrelated fields of one type; this can only add
+  members and escapes, never remove them.
+- Per-iteration scope requires every member to be allocated in the loop and no
+  member to be held by a variable declared outside it, used after it, or carried
+  by a header phi.
+- Static retention gaps are source-line distances between a member's last use
+  and the region release; dynamic values come from native verification.
+
+### 12.3 Runtime pointer visibility and GC compatibility
+
+The restricted experiment reuses **pointer-free** storage only (byte buffers,
+scalar records). Such storage is never scanned by the collector, so reusing it
+cannot hide or resurrect a pointer, and the collector's view of live pointers
+is unchanged. Reuse is a reset at the next region creation; nothing is freed,
+so a panic, early return or defer leaves storage to the collector.
+
+Pointer-containing regions are declined (`pointer_containing_region`). Reusing
+them would require a typed slab whose element type has the same pointer layout
+(so the collector scans it exactly) and a zeroing pass before reuse so stale
+pointers do not retain garbage or violate zero-initialisation. No pointer is
+ever placed in unscanned byte storage, and no manual allocator is introduced.
+That strategy is a separate research item (see the decision record).

@@ -490,6 +490,12 @@ func blockPos(g *flow.Graph, b *ssa.BasicBlock) string {
 	return ""
 }
 
+// InnermostLoop is the exported form of innermostLoop for analyses that need
+// loop membership of an allocation block.
+func InnermostLoop(b *ssa.BasicBlock) (*ssa.BasicBlock, map[*ssa.BasicBlock]bool, []*ssa.BasicBlock) {
+	return innermostLoop(b)
+}
+
 // innermostLoop finds the smallest natural loop containing b, returning its
 // header, member blocks and latch blocks (sources of back edges).
 func innermostLoop(b *ssa.BasicBlock) (*ssa.BasicBlock, map[*ssa.BasicBlock]bool, []*ssa.BasicBlock) {
