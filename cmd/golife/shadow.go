@@ -137,6 +137,7 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	for name, src := range files {
+		transformOpts.Filename = filepath.Base(name)
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {
 			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", name, result.Errors[0])

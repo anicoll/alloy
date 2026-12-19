@@ -83,7 +83,7 @@ type Report struct {
 	Violations  []Violation `json:"violations,omitempty"`
 	Unsupported []string    `json:"unsupported,omitempty"`
 	Gaps        []string    `json:"gaps,omitempty"`
-	Coverage   Coverage    `json:"coverage"`
+	Coverage    Coverage    `json:"coverage"`
 }
 
 // Coverage records how much of the program the instrumentation reached.
@@ -118,6 +118,7 @@ type Tracker struct {
 	steps      int
 	releasePos map[int]string
 	accessPos  map[int][]string
+	hb         *hbState
 }
 
 // NewTracker creates a ready-to-use tracker.
@@ -137,6 +138,7 @@ func NewTracker() *Tracker {
 		accCount:   map[string]int{},
 		releasePos: map[int]string{},
 		accessPos:  map[int][]string{},
+		hb:         newHB(),
 	}
 	return tr
 }
@@ -194,19 +196,23 @@ func (tr *Tracker) Release(id int, pos string) {
 		tr.recordViolation("unknown_release", fmt.Sprintf("release of untracked object #%d", id), fmt.Sprintf("#%d", id), pos, "")
 		return
 	}
+	eventKind := "release"
+	g := tr.checkReleaseOrdering(id, pos)
 	if a.State == StateReleased {
+		eventKind = "duplicate_release"
 		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d", id), a.NameRef(), pos,
 			"object is released again at another point in the schedule")
-		return
 	}
-	a.State = StateReleased
-	tr.released[id] = pos
-	tr.relCount[a.SiteID]++
-	tr.siteRel[a.SiteID]++
+	if a.State != StateReleased {
+		a.State = StateReleased
+		tr.released[id] = pos
+		tr.relCount[a.SiteID]++
+		tr.siteRel[a.SiteID]++
+	}
 	seq := len(tr.events) + 1
 	tr.events = append(tr.events, Event{
-		Seq: seq, Goroutine: 0, Kind: "release", ObjectID: id, Generation: a.Generation,
-		State: StateReleased.String(), Pos: pos, Detail: a.SiteID,
+		Seq: seq, Goroutine: g, Kind: eventKind, ObjectID: id, Generation: a.Generation,
+		State: a.State.String(), Pos: pos, Detail: a.SiteID,
 	})
 }
 
@@ -232,16 +238,18 @@ func (tr *Tracker) recordAccess(id int, pos, kind string) {
 		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object #%d", id), fmt.Sprintf("#%d", id), pos, "")
 		return
 	}
+	g := tr.noteAccess(id, pos)
 	tr.accesses[id] = append(tr.accesses[id], pos)
 	tr.accCount[a.SiteID]++
+	eventKind := "access"
 	if a.State == StateReleased {
+		eventKind = "access_after_release"
 		tr.recordViolation("use_after_free", fmt.Sprintf("access to freed object %s", a.NameRef()), a.NameRef(), pos,
 			"object is released after the last access that would need it")
-		return
 	}
 	seq := len(tr.events) + 1
 	tr.events = append(tr.events, Event{
-		Seq: seq, Goroutine: 0, Kind: "access", ObjectID: id, Generation: a.Generation,
+		Seq: seq, Goroutine: g, Kind: eventKind, ObjectID: id, Generation: a.Generation,
 		State: a.State.String(), Pos: pos, Detail: a.SiteID + " " + kind,
 	})
 }
