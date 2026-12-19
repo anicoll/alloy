@@ -41,9 +41,29 @@ func run(n, size int) int {
 	return total
 }
 
+// runHand is the manual reuse reference: the three scratch buffers are
+// allocated once and cleared per operation (zero-initialisation preserved).
+func runHand(n, size int) int {
+	a := make([]byte, size)
+	b := make([]byte, size/2+1)
+	c := make([]byte, 64)
+	total := 0
+	for r := 0; r < n; r++ {
+		clear(a)
+		clear(b)
+		clear(c)
+		fill(a, byte(r))
+		fill(b, byte(r+1))
+		fill(c, byte(r+2))
+		total += sum(a) + sum(b)*3 + sum(c)*5
+	}
+	return total
+}
+
 func main() {
 	n := flag.Int("n", 200000, "operations")
 	size := flag.Int("size", 1024, "size of the largest buffer")
+	mode := flag.String("mode", "stock", "stock, or hand (manual reuse reference)")
 	flag.Parse()
 	var m0, m1 runtime.MemStats
 	runtime.GC()
@@ -55,7 +75,11 @@ func main() {
 	start := time.Now()
 	for done := 0; done < *n; done += batch {
 		t0 := time.Now()
-		got += run(batch, *size)
+		if *mode == "hand" {
+			got += runHand(batch, *size)
+		} else {
+			got += run(batch, *size)
+		}
 		lat = append(lat, time.Since(t0))
 	}
 	el := time.Since(start)
