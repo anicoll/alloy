@@ -25,7 +25,7 @@ func example() {
 	code := string(result.Code)
 
 	// The generated code should have a tracker declaration.
-	if !strings.Contains(code, "__alloy_shadow :=") {
+	if !strings.Contains(code, "var __alloy_shadow = nativeshadow.NewTracker()") {
 		t.Errorf("expected tracker declaration in output:\n%s", code)
 	}
 
@@ -35,7 +35,7 @@ func example() {
 	}
 
 	// The generated code should have an import for the nativeshadow package.
-	if !strings.Contains(code, `nativeshadow "github.com/anicoll/alloy/pkg/nativeshadow"`) {
+	if !strings.Contains(code, `"github.com/anicoll/alloy/pkg/nativeshadow"`) {
 		t.Errorf("expected nativeshadow import in output:\n%s", code)
 	}
 }
