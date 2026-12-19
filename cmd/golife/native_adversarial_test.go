@@ -74,6 +74,10 @@ func TestVerifyEmitsReplayableFixture(t *testing.T) {
 			t.Fatalf("fixture missing %s: %v\n%s", f, statErr, out)
 		}
 	}
+	exp, _ := os.ReadFile(filepath.Join(fx, "expected_differential.json"))
+	if !strings.Contains(string(exp), "native_events") || !strings.Contains(string(exp), "access_after_release") {
+		t.Fatalf("fixture lacks the event ordering:\n%s", exp)
+	}
 	replay, err := exec.Command(bin, "verify", "-differential", "-dir", fx, ".").CombinedOutput()
 	if err == nil || !strings.Contains(string(replay), "native_violation_unpredicted") {
 		t.Fatalf("fixture did not reproduce the discrepancy:\n%s", replay)
