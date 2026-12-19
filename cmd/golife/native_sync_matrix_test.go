@@ -126,11 +126,12 @@ func TestUnsupportedGoShapesFailClosed(t *testing.T) {
 	}
 }
 
-// TestUnsynchronisedChannelSignalIsNotAcceptedAsSafe keeps the original
-// racy channel_signal_class program. Which violation class it reports
-// depends on whether main exits before the worker finishes, so the test does
-// not pin a class; it pins that the program is never treated as clean.
-func TestUnsynchronisedChannelSignalIsNotAcceptedAsSafe(t *testing.T) {
+// TestUnsynchronisedFixturesAreNotAcceptedAsSafe keeps the original racy
+// channel_signal_class and early_waitgroup_done programs. Which violation
+// class they report depends on whether main exits before the worker
+// finishes, so the test does not pin a class; it pins that the programs are
+// never treated as clean and never report an unrelated class.
+func TestUnsynchronisedFixturesAreNotAcceptedAsSafe(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs instrumented programs")
 	}
