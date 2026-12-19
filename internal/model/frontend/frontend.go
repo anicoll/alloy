@@ -505,10 +505,43 @@ func linearBlocks(fn *ssa.Function) ([]*ssa.BasicBlock, bool) {
 func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 	blocks, ok := linearBlocks(fn)
 	if !ok {
-		t.addUnsupported(fmt.Sprintf("%s: non-straight-line control flow", fn.Name()))
-		return nil
+		if hasLoop(fn) {
+			t.addUnsupported(fmt.Sprintf("%s: non-straight-line control flow", fn.Name()))
+			return nil
+		}
+		return t.translateBranched(fn)
 	}
 
+	ft := t.newFnTranslator(fn)
+
+	for _, b := range blocks {
+		for _, instr := range b.Instrs {
+			ft.translateInstr(instr)
+		}
+	}
+	if len(ft.defers) > 0 {
+		t.addUnsupported(fmt.Sprintf("%s: deferred call not executed", fn.Name()))
+	}
+
+	// Propose reclamation of every object allocated in this function at the
+	// end of its enclosing scope, in reverse allocation order.
+	for i := len(ft.localObjects) - 1; i >= 0; i-- {
+		ft.emit(model.Instr{
+			Op:  model.OpRelease,
+			Ptr: ft.localObjects[i],
+			Pos: t.posOf(fn.Pos()),
+		})
+	}
+
+	return &model.Func{
+		Name:   fn.Name(),
+		Params: ft.params,
+		Instrs: ft.instrs,
+		Pos:    t.posOf(fn.Pos()),
+	}
+}
+
+func (t *translator) newFnTranslator(fn *ssa.Function) *fnTranslator {
 	ft := &fnTranslator{
 		t:             t,
 		fn:            fn,
@@ -530,18 +563,97 @@ func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 			ft.objects[pname] = true
 		}
 	}
+	return ft
+}
 
-	for _, b := range blocks {
+// reachableBlocks returns blocks reachable from the entry block.
+func reachableBlocks(fn *ssa.Function) map[*ssa.BasicBlock]bool {
+	seen := map[*ssa.BasicBlock]bool{}
+	if len(fn.Blocks) == 0 {
+		return seen
+	}
+	stack := []*ssa.BasicBlock{fn.Blocks[0]}
+	for len(stack) > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[b] {
+			continue
+		}
+		seen[b] = true
+		stack = append(stack, b.Succs...)
+	}
+	return seen
+}
+
+// hasLoop reports whether any block in fn can reach itself.
+func hasLoop(fn *ssa.Function) bool {
+	for _, b := range fn.Blocks {
+		seen := map[*ssa.BasicBlock]bool{}
+		stack := append([]*ssa.BasicBlock{}, b.Succs...)
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if cur == b {
+				return true
+			}
+			if seen[cur] {
+				continue
+			}
+			seen[cur] = true
+			stack = append(stack, cur.Succs...)
+		}
+	}
+	return false
+}
+
+// translateBranched translates an acyclic multi-block function: each
+// reachable block is laid out in slice order and Jump/If terminators
+// become OpJump/OpBranch with patched instruction-index targets.
+// Loops remain unsupported (hasLoop gate in translateFunction).
+func (t *translator) translateBranched(fn *ssa.Function) *model.Func {
+	ft := t.newFnTranslator(fn)
+	reachable := reachableBlocks(fn)
+	blockStart := map[*ssa.BasicBlock]int{}
+	type patch struct {
+		idx       int
+		succ      *ssa.BasicBlock
+		succFalse *ssa.BasicBlock
+		branch    bool
+	}
+	var patches []patch
+
+	for _, b := range fn.Blocks {
+		if !reachable[b] {
+			continue
+		}
+		blockStart[b] = len(ft.instrs)
 		for _, instr := range b.Instrs {
-			ft.translateInstr(instr)
+			pos := t.posOf(instr.Pos())
+			switch in := instr.(type) {
+			case *ssa.Jump:
+				idx := len(ft.instrs)
+				ft.emit(model.Instr{Op: model.OpJump, Pos: pos})
+				patches = append(patches, patch{idx: idx, succ: in.Block().Succs[0], succFalse: in.Block().Succs[0]})
+			case *ssa.If:
+				idx := len(ft.instrs)
+				ft.emit(model.Instr{Op: model.OpBranch, Pos: pos})
+				patches = append(patches, patch{idx: idx, succ: in.Block().Succs[0], succFalse: in.Block().Succs[1], branch: true})
+			case *ssa.Return:
+				ft.translateReturn(in, pos, true)
+			default:
+				ft.translateInstr(instr)
+			}
+		}
+	}
+	for _, p := range patches {
+		ft.instrs[p.idx].Target = blockStart[p.succ]
+		if p.branch {
+			ft.instrs[p.idx].TargetFalse = blockStart[p.succFalse]
 		}
 	}
 	if len(ft.defers) > 0 {
 		t.addUnsupported(fmt.Sprintf("%s: deferred call not executed", fn.Name()))
 	}
-
-	// Propose reclamation of every object allocated in this function at the
-	// end of its enclosing scope, in reverse allocation order.
 	for i := len(ft.localObjects) - 1; i >= 0; i-- {
 		ft.emit(model.Instr{
 			Op:  model.OpRelease,
@@ -549,7 +661,6 @@ func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 			Pos: t.posOf(fn.Pos()),
 		})
 	}
-
 	return &model.Func{
 		Name:   fn.Name(),
 		Params: ft.params,
@@ -645,32 +756,7 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 		}
 		ft.defers = nil
 	case *ssa.Return:
-		results := ft.fn.Signature.Results()
-		if results.Len() == 0 {
-			// The model returns implicitly when the frame runs off the end of
-			// its instruction sequence, so a trailing void return adds no
-			// schedulable step and no instruction.
-			return
-		}
-		if results.Len() == 1 && len(in.Results) == 1 {
-			ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[0]), Pos: pos})
-			return
-		}
-		// Tuple return: the model binds a single returned object to
-		// the caller's result target, so only a tuple with exactly
-		// one object-typed component is modelled.
-		objIdx, objCount := -1, 0
-		for i, r := range in.Results {
-			if isObjectType(r.Type()) {
-				objCount++
-				objIdx = i
-			}
-		}
-		if objCount == 1 {
-			ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[objIdx]), Pos: pos})
-			return
-		}
-		t.addUnsupported(fmt.Sprintf("%s: multiple return values", ft.fn.Name()))
+		ft.translateReturn(in, pos, false)
 	case *ssa.Send:
 		cid := t.identOf(in.Chan)
 		if cid == nil {
@@ -714,12 +800,73 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 			}
 		}
 		// Scalar extracts have no ownership effect.
+	case *ssa.Phi:
+		if isObjectType(in.Type()) {
+			name := ft.nm.nameOf(in)
+			ref := ""
+			okPhi := true
+			for _, e := range in.Edges {
+				if c, isConst := e.(*ssa.Const); isConst && c.IsNil() {
+					continue
+				}
+				r := ft.valueRef(e)
+				if r == "" {
+					okPhi = false
+					break
+				}
+				if ref == "" {
+					ref = r
+				} else if ref != r {
+					okPhi = false
+					break
+				}
+			}
+			if okPhi && ref != "" {
+				ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: ref, Pos: pos})
+				ft.objects[name] = true
+			} else {
+				t.addUnsupported(fmt.Sprintf("%s: phi merging distinct object values", ft.fn.Name()))
+			}
+		}
+		// Scalar phis have no ownership effect.
 	case *ssa.Jump, *ssa.BinOp, *ssa.IndexAddr, *ssa.FieldAddr, *ssa.DebugRef, *ssa.If:
 		// Pure control/scalar/address computation: no ownership effect.
 		// Branching blocks were already rejected by linearBlocks.
 	default:
 		t.addUnsupported(fmt.Sprintf("%s: unsupported instruction %T", ft.fn.Name(), instr))
 	}
+}
+
+func (ft *fnTranslator) translateReturn(in *ssa.Return, pos string, branched bool) {
+	t := ft.t
+	results := ft.fn.Signature.Results()
+	if results.Len() == 0 {
+		// Linear functions return implicitly by running off the end;
+		// branched functions need an explicit return per exit block.
+		if branched {
+			ft.emit(model.Instr{Op: model.OpReturn, Pos: pos})
+		}
+		return
+	}
+	if results.Len() == 1 && len(in.Results) == 1 {
+		ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[0]), Pos: pos})
+		return
+	}
+	// Tuple return: the model binds a single returned object to
+	// the caller's result target, so only a tuple with exactly
+	// one object-typed component is modelled.
+	objIdx, objCount := -1, 0
+	for i, r := range in.Results {
+		if isObjectType(r.Type()) {
+			objCount++
+			objIdx = i
+		}
+	}
+	if objCount == 1 {
+		ft.emit(model.Instr{Op: model.OpReturn, Ptr: ft.valueRef(in.Results[objIdx]), Pos: pos})
+		return
+	}
+	t.addUnsupported(fmt.Sprintf("%s: multiple return values", ft.fn.Name()))
 }
 
 func (ft *fnTranslator) translateSlice(s *ssa.Slice, pos string) {

@@ -267,15 +267,95 @@ func main() {
 	}
 }
 
-func TestTranslateUnsupportedBranchFailsClosed(t *testing.T) {
+func TestTranslateConditionalEarlyDoneUnsound(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+func child(p []byte, wg *sync.WaitGroup, early bool) {
+	if early {
+		wg.Done()
+	}
+	println(p[0])
+	if !early {
+		wg.Done()
+	}
+}
+
+func main() {
+	var wg sync.WaitGroup
+	v := make([]byte, 10)
+	wg.Add(1)
+	go child(v, &wg, true)
+	wg.Wait()
+	_ = v[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Fatal("expected unsound verdict: early Done lets parent release before child read")
+	}
+	found := false
+	for _, e := range v.Errors {
+		if e.Code == "use_after_free" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("expected use_after_free, got %+v", v.Errors)
+	}
+}
+
+func TestTranslateConditionalAccessSound(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+func child(p []byte, wg *sync.WaitGroup) {
+	if len(p) > 0 {
+		println(p[0])
+	} else {
+		println("empty")
+	}
+	wg.Done()
+}
+
+func main() {
+	var wg sync.WaitGroup
+	v := make([]byte, 10)
+	wg.Add(1)
+	go child(v, &wg)
+	wg.Wait()
+	_ = v[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if !v.Sound {
+		t.Errorf("expected sound verdict for access-before-Done on both branches, got errors: %+v", v.Errors)
+	}
+}
+
+func TestTranslateUnsupportedLoopFailsClosed(t *testing.T) {
 	src := map[string]string{
 		"main.go": `
 package main
 
 func main() {
 	v := make([]byte, 10)
-	if len(v) > 0 {
-		println("branch")
+	for i := 0; i < len(v); i++ {
+		println(v[i])
 	}
 }`,
 	}
@@ -285,7 +365,7 @@ func main() {
 		t.Fatal("expected program, got nil")
 	}
 	if len(unsupported) == 0 {
-		t.Fatal("expected branching control flow to be reported as unsupported")
+		t.Fatal("expected loop control flow to be reported as unsupported")
 	}
 	if len(prog.Unsupported) == 0 {
 		t.Fatal("expected program to record unsupported constructs")
@@ -294,6 +374,6 @@ func main() {
 	// Unsupported shapes must fail closed rather than produce a sound verdict.
 	v := model.Verify(prog, model.Options{})
 	if v.Sound {
-		t.Error("expected unsupported control flow to fail closed")
+		t.Error("expected unsupported loop control flow to fail closed")
 	}
 }

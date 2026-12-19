@@ -204,12 +204,15 @@ type machine struct {
 
 	order []int // goroutine ID order
 
-	steps  int
-	trace  []string
-	seen   map[string]bool
-	viol   []Violation
-	cyc    bool
+	steps int
+	trace []string
+	seen  map[string]bool
+	viol  []Violation
+	cyc   bool
 	trunc bool
+	// branchChoice selects the successor of an OpBranch while
+	// stepping it during exploration (-1/0: Target, 1: TargetFalse).
+	branchChoice int
 }
 
 func run(prog *Program, o Options) *Verdict {
@@ -247,7 +250,7 @@ func run(prog *Program, o Options) *Verdict {
 
 func (m *machine) bounds() Bounds {
 	return Bounds{
-		MaxGoroutines:    m.opts.MaxGoroutines,
+		MaxGoroutines:   m.opts.MaxGoroutines,
 		MaxChannelDepth: int(m.opts.MaxChannelDepth),
 		MaxSteps:        m.opts.MaxSteps,
 		MaxAlloc:        m.opts.MaxAlloc,
@@ -286,6 +289,22 @@ func (m *machine) explore() {
 	for _, id := range ids {
 		g := m.world.gs[id]
 		if g == nil || m.blocked(g) {
+			continue
+		}
+		// A conditional branch inside one goroutine is also a choice
+		// point: explore both successors as distinct schedules.
+		if f := g.cur(); f != nil && f.PC >= 0 && f.PC < len(f.Fn.Instrs) && f.Fn.Instrs[f.PC].Op == OpBranch {
+			for _, choice := range []int{0, 1} {
+				s := m.world.snapshot()
+				m.branchChoice = choice
+				m.step(g)
+				m.branchChoice = 0
+				m.explore()
+				m.world.restore(s)
+				if m.trunc {
+					return
+				}
+			}
 			continue
 		}
 		s := m.world.snapshot()
@@ -347,6 +366,23 @@ func (m *machine) step(g *goroutine) {
 	m.steps++
 	m.trace = append(m.trace, fmt.Sprintf("G%d: %s", g.ID, m.render(in)))
 	m.apply(g, in)
+	// Jump/Return are epsilon transitions: no other goroutine can be
+	// scheduled between a modelled operation and the control transfer
+	// (or frame exit) that immediately follows it. This keeps a
+	// Done followed by block-exit jumps/return atomic with the frame
+	// discharge, matching end-of-body return below.
+	for guard := 0; guard < 10000; guard++ {
+		f2 := g.cur()
+		if f2 == nil || f2.PC < 0 || f2.PC >= len(f2.Fn.Instrs) {
+			break
+		}
+		nxt := f2.Fn.Instrs[f2.PC]
+		if nxt.Op != OpJump && nxt.Op != OpReturn {
+			break
+		}
+		f2.PC++
+		m.apply(g, nxt)
+	}
 	// Reaching the end of a function body returns within the same step:
 	// no other instruction can be scheduled between the last modelled
 	// operation and the frame going out of scope, so a completion signal
@@ -391,6 +427,10 @@ func (m *machine) render(in Instr) string {
 		return fmt.Sprintf("%s.Add(%d)", in.Ptr, in.Param)
 	case OpCall:
 		return fmt.Sprintf("%s := %s(%s)", in.Name, in.Callee, strings.Join(in.Args, ", "))
+	case OpJump:
+		return fmt.Sprintf("jump -> %d", in.Target)
+	case OpBranch:
+		return fmt.Sprintf("branch -> %d / %d", in.Target, in.TargetFalse)
 	}
 	return in.Op.String()
 }
@@ -430,6 +470,18 @@ func (m *machine) apply(g *goroutine, in Instr) {
 		m.doAdd(g, in)
 	case OpCall:
 		m.doCall(g, in)
+	case OpJump:
+		if f := g.cur(); f != nil {
+			f.PC = in.Target
+		}
+	case OpBranch:
+		if f := g.cur(); f != nil {
+			if m.branchChoice == 1 {
+				f.PC = in.TargetFalse
+			} else {
+				f.PC = in.Target
+			}
+		}
 	}
 }
 

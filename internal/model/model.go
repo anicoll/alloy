@@ -16,22 +16,24 @@ import "fmt"
 type Op int
 
 const (
-	OpAlloc Op = iota // object created (make/new); binds a name to a fresh identity
-	OpAlias           // a second name bound to an existing identity (assignment)
-	OpBorrow          // a pointer handed to another function or goroutine
-	OpRead            // load through a name
-	OpWrite          // store through a name
-	OpMove           // ownership transferred by assignment: the source name is dropped
-	OpSpawn          // go statement: a new goroutine starts at the callee's entry
-	OpSend           // channel send: the tracked value leaves this goroutine
-	OpReceive        // channel receive: the tracked value enters this goroutine
-	OpSignal         // completion signal (wg.Done)
-	OpWait           // join (wg.Wait)
-	OpRelease        // the proposed reclamation point: the object is freed here
-	OpReturn         // function return: bindings go out of scope
-	OpPanic          // exceptional termination (deferred and panic paths)
-	OpAdd            // arm a WaitGroup counter (wg.Add): an obligation is created
-	OpCall           // direct call: enter the callee on the current goroutine
+	OpAlloc   Op = iota // object created (make/new); binds a name to a fresh identity
+	OpAlias             // a second name bound to an existing identity (assignment)
+	OpBorrow            // a pointer handed to another function or goroutine
+	OpRead              // load through a name
+	OpWrite             // store through a name
+	OpMove              // ownership transferred by assignment: the source name is dropped
+	OpSpawn             // go statement: a new goroutine starts at the callee's entry
+	OpSend              // channel send: the tracked value leaves this goroutine
+	OpReceive           // channel receive: the tracked value enters this goroutine
+	OpSignal            // completion signal (wg.Done)
+	OpWait              // join (wg.Wait)
+	OpRelease           // the proposed reclamation point: the object is freed here
+	OpReturn            // function return: bindings go out of scope
+	OpPanic             // exceptional termination (deferred and panic paths)
+	OpAdd               // arm a WaitGroup counter (wg.Add): an obligation is created
+	OpCall              // direct call: enter the callee on the current goroutine
+	OpJump              // unconditional intra-function jump to Target instruction index
+	OpBranch            // conditional intra-function branch: Target (true) or TargetFalse (false); the scheduler explores both
 )
 
 // String renders the op for diagnostics.
@@ -69,6 +71,10 @@ func (o Op) String() string {
 		return "ADD"
 	case OpCall:
 		return "CALL"
+	case OpJump:
+		return "JUMP"
+	case OpBranch:
+		return "BRANCH"
 	}
 	return "UNKNOWN_OP"
 }
@@ -77,8 +83,8 @@ func (o Op) String() string {
 type State int
 
 const (
-	StateLive State = iota // allocated, not yet released
-	StateReleased           // freed at a release point
+	StateLive     State = iota // allocated, not yet released
+	StateReleased              // freed at a release point
 )
 
 // String renders the state for diagnostics.
@@ -111,12 +117,12 @@ type Channel struct {
 // state, the goroutine that currently owns it, how many alias names are
 // bound to the identity, and how many borrows are outstanding.
 type Object struct {
-	ID         int  // allocation identity, unique per dynamic allocation
-	Generation int  // creating goroutine generation; reused addresses must not validate stale IDs
+	ID         int   // allocation identity, unique per dynamic allocation
+	Generation int   // creating goroutine generation; reused addresses must not validate stale IDs
 	State      State // live or released
-	Owner      int  // goroutine ID currently holding ownership (-1: no owner)
-	Aliases    int  // number of alias names bound to the identity
-	Borrows   int  // outstanding borrow count (BORROW without matching discharge)
+	Owner      int   // goroutine ID currently holding ownership (-1: no owner)
+	Aliases    int   // number of alias names bound to the identity
+	Borrows    int   // outstanding borrow count (BORROW without matching discharge)
 }
 
 // NameRef renders the object identity for diagnostics ("#17").
@@ -129,14 +135,16 @@ func (o *Object) NameRef() string {
 
 // Instr is one modelled ownership operation with its operands.
 type Instr struct {
-	Op     Op
-	Pos    string   // source position, rendered for diagnostics
-	Ptr    string   // operand name: the value being accessed, signalled or released
-	Name   string   // binding target name (Alloc/Alias/Move/Receive)
-	Chan   string   // channel identity name (Send/Receive)
-	Param  int      // channel capacity at creation (Alloc of a channel)
-	Callee string   // callee function name (Spawn), resolved by the frontend
-	Args   []string // positional argument names (Spawn)
+	Op          Op
+	Pos         string   // source position, rendered for diagnostics
+	Ptr         string   // operand name: the value being accessed, signalled or released
+	Name        string   // binding target name (Alloc/Alias/Move/Receive)
+	Chan        string   // channel identity name (Send/Receive)
+	Param       int      // channel capacity at creation (Alloc of a channel)
+	Callee      string   // callee function name (Spawn), resolved by the frontend
+	Args        []string // positional argument names (Spawn)
+	Target      int      // true-branch / jump target instruction index (Jump/Branch)
+	TargetFalse int      // false-branch target instruction index (Branch)
 }
 
 // Func is one function entry in the program: a flat instruction
@@ -176,7 +184,7 @@ type Program struct {
 
 // Options bounds the verification.
 type Options struct {
-	MaxGoroutines    int // goroutine cap; 0 = default
+	MaxGoroutines   int // goroutine cap; 0 = default
 	MaxChannelDepth int // channel buffer cap; 0 = default
 	MaxSteps        int // execution steps per schedule; 0 = default
 	MaxAlloc        int // identity allocations per schedule; 0 = default
@@ -200,20 +208,20 @@ func (o Options) withDefaults() Options {
 
 // Bounds records the bounds used for one verification run.
 type Bounds struct {
-	MaxGoroutines    int `json:"max_goroutines"`
+	MaxGoroutines   int `json:"max_goroutines"`
 	MaxChannelDepth int `json:"max_channel_depth"`
 	MaxSteps        int `json:"max_steps"`
 	MaxAlloc        int `json:"max_alloc"`
 	StepsTaken      int `json:"steps_taken"`
-	Schedules     int `json:"schedules"`
+	Schedules       int `json:"schedules"`
 }
 
 // Violation is one found safety violation, with the replayable trace.
 type Violation struct {
-	Code string   // use_after_free, double_release, outstanding_obligation, ...
-	Msg  string   // human readable description
-	Obj  string   // object ID or name of the implicated object
-	Hint string   // what again would need to be checked
+	Code  string   // use_after_free, double_release, outstanding_obligation, ...
+	Msg   string   // human readable description
+	Obj   string   // object ID or name of the implicated object
+	Hint  string   // what again would need to be checked
 	Trace []string // the replayable execution trace
 }
 
