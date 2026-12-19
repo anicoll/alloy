@@ -28,7 +28,7 @@ type TransformOptions struct {
 // DefaultOptions returns default transformation options.
 func DefaultOptions() TransformOptions {
 	return TransformOptions{
-		TrackerPkg: "github.com/anicoll/alloy/internal/nativeshadow",
+		TrackerPkg: "github.com/anicoll/alloy/pkg/nativeshadow",
 		TrackerVar: "__alloy_shadow",
 	}
 }
