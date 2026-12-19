@@ -348,43 +348,62 @@ func (t *translator) seedAllocsAndChans() {
 	}
 }
 
-// resolveParams propagates channel and WaitGroup identities across call and
-// spawn arguments so that a parameter uses the canonical identity name of
-// the value passed at every call site. Conflicting or unresolved identities
-// fail closed.
-func (t *translator) resolveParams() {
-	type paramUse struct {
-		param ssa.Value
-		label string
-		arg   ssa.Value
+// paramUse is one parameter/free-var -> bound value identity use.
+type paramUse struct {
+	param ssa.Value
+	label string
+	arg   ssa.Value
+}
+
+// collectUses records parameter and free-var identity uses at call,
+// spawn and closure-creation sites so identity propagation can name
+// every synchronization identity at each site.
+func (t *translator) collectUses(cc *ssa.CallCommon, uses *[]paramUse) {
+	callee, effArgs, effParams := effectiveCallee(cc)
+	if callee == nil || !t.funcSet[callee] {
+		return
 	}
+	for i, arg := range effArgs {
+		if i >= len(effParams) {
+			break
+		}
+		if _, ok := valueIdentityKind(effParams[i].Type()); !ok {
+			continue
+		}
+		*uses = append(*uses, paramUse{param: effParams[i], label: callee.Name() + "." + effParams[i].Name(), arg: arg})
+	}
+}
+
+// resolveParams propagates channel and WaitGroup identities across call,
+// spawn and closure-capture sites so that a parameter or free variable
+// uses the canonical identity name of the value bound at every site.
+// Conflicting or unresolved identities fail closed.
+func (t *translator) resolveParams() {
 	var uses []paramUse
 	for _, fn := range t.funcs {
 		for _, b := range fn.Blocks {
 			for _, instr := range b.Instrs {
-				var cc *ssa.CallCommon
 				switch in := instr.(type) {
 				case *ssa.Call:
-					cc = &in.Call
+					t.collectUses(&in.Call, &uses)
 				case *ssa.Go:
-					cc = &in.Call
+					t.collectUses(&in.Call, &uses)
 				case *ssa.Defer:
-					cc = &in.Call
-				default:
-					continue
-				}
-				callee, effArgs, effParams := effectiveCallee(cc)
-				if callee == nil || !t.funcSet[callee] {
-					continue
-				}
-				for i, arg := range effArgs {
-					if i >= len(effParams) {
-						break
-					}
-					if _, ok := valueIdentityKind(effParams[i].Type()); !ok {
+					t.collectUses(&in.Call, &uses)
+				case *ssa.MakeClosure:
+					callee, ok := in.Fn.(*ssa.Function)
+					if !ok || callee == nil || !t.funcSet[callee] {
 						continue
 					}
-					uses = append(uses, paramUse{param: effParams[i], label: callee.Name() + "." + effParams[i].Name(), arg: arg})
+					for i, fv := range callee.FreeVars {
+						if i >= len(in.Bindings) {
+							break
+						}
+						if _, ok := valueIdentityKind(fv.Type()); !ok {
+							continue
+						}
+						uses = append(uses, paramUse{param: fv, label: callee.Name() + "." + fv.Name(), arg: in.Bindings[i]})
+					}
 				}
 			}
 		}
