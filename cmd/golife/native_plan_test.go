@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -109,5 +110,37 @@ func TestPlanDoesNotChangeAccessInstrumentation(t *testing.T) {
 	}
 	if count(string(plain.Code)) != count(string(withPlan.Code)) {
 		t.Fatalf("access instrumentation changed with the plan: %d vs %d", count(string(plain.Code)), count(string(withPlan.Code)))
+	}
+}
+
+// TestNativeJSONReport checks the machine-readable native report and the
+// separately measured overhead.
+func TestNativeJSONReport(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	dir := filepath.Join("..", "..", "testdata", "native_plan", "final_subslice_read")
+	out := runNative(t, bin, dir, nil, "-format=json", "-overhead")
+	var rep nativeJSON
+	if err := json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &rep); err != nil {
+		t.Fatalf("not json: %v\n%s", err, out)
+	}
+	if rep.Mode != "native" || rep.AllocationsObserved != 1 || rep.LogicalReleases != 1 ||
+		rep.AccessesObserved < 1 || rep.Violations != 0 || !rep.Complete || rep.PlanValidated != 1 {
+		t.Fatalf("unexpected report: %+v", rep)
+	}
+	if rep.Overhead == nil || rep.Overhead.Runs != 5 || rep.Overhead.BaselineMillis <= 0 || rep.Overhead.NativeMillis <= 0 {
+		t.Fatalf("overhead not measured: %+v", rep.Overhead)
+	}
+
+	// A violating run reports it and fails.
+	out = runNative(t, bin, dir, nil, "-format=json", "-plan-mutate=before")
+	var bad nativeJSON
+	if err := json.Unmarshal([]byte(out[strings.Index(out, "{"):]), &bad); err != nil {
+		t.Fatalf("not json: %v\n%s", err, out)
+	}
+	if bad.Violations != 1 || len(bad.ViolationDetails) != 1 || bad.ViolationDetails[0].Code != "use_after_free" {
+		t.Fatalf("expected one use_after_free: %+v", bad)
 	}
 }

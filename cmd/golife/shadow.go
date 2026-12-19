@@ -39,6 +39,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
 	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases) or scope (scope exit / nil assignment only)")
 	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement")
+	overhead := fs.Bool("overhead", false, "native mode: also measure instrumentation overhead against the uninstrumented program")
 	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -63,7 +64,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "golife run -shadow=native: invalid -plan/-plan-mutate\n")
 			return 2
 		}
-		return runShadowNative(*dir, patterns, *timeout, *execute, *race, plan, *format, stdout, stderr)
+		return runShadowNative(*dir, patterns, *timeout, *execute, *race, *overhead, plan, *format, stdout, stderr)
 	}
 
 	// Model mode (existing implementation).
@@ -115,7 +116,7 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 }
 
 // runShadowNative implements native shadow mode by instrumenting and running the target.
-func runShadowNative(dir string, patterns []string, timeout time.Duration, execute, race bool, plan nativePlan, format string, stdout, stderr *os.File) int {
+func runShadowNative(dir string, patterns []string, timeout time.Duration, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
 	prog, err := load.Load(opts)
 	if err != nil {
@@ -148,6 +149,8 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 		releasePlan = buildReleasePlan(prog)
 	}
 	var instrumentedFiles []string
+	var nativeGaps []string
+	var planMapped, planAmbiguous int
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
 		transformOpts.Plan = releasePlan
@@ -158,10 +161,14 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 			return 1
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
+		planMapped += result.Plan.Mapped
+		planAmbiguous += result.Plan.Ambiguous
 		for _, g := range result.Plan.Gaps {
+			nativeGaps = append(nativeGaps, g)
 			fmt.Fprintf(stderr, "native shadow gap: %s\n", g)
 		}
 		for _, u := range result.Unsupported {
+			nativeGaps = append(nativeGaps, u)
 			fmt.Fprintf(stderr, "native shadow gap: %s\n", u)
 		}
 	}
@@ -240,45 +247,58 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	runOut, runErr := runCmd.CombinedOutput()
 
 	output := string(runOut)
+	events, violations := parseNativeOutput(output)
+	allocs, releases, accesses := countKinds(events)
+
+	var ovh *overheadReport
+	if overhead {
+		var oerr error
+		ovh, oerr = measureOverhead(tmpDir, files, filepath.Join(tmpDir, "instrumented"), 5)
+		if oerr != nil {
+			fmt.Fprintf(stderr, "golife run -shadow=native: overhead: %v\n", oerr)
+		}
+	}
+
+	if format == "json" {
+		rep := nativeJSON{
+			Mode: "native", AllocationsObserved: allocs, LogicalReleases: releases, AccessesObserved: accesses,
+			Violations: len(violations), ViolationDetails: violations,
+			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
+			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
+			Complete: runErr == nil && len(nativeGaps) == 0,
+			Overhead: ovh,
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if code := encodeOrErr(enc, rep, stderr, "golife run -shadow=native"); code != 0 {
+			return code
+		}
+		if len(violations) > 0 || (runErr != nil && len(violations) == 0) {
+			return 1
+		}
+		return 0
+	}
 
 	// Display the instrumented program's output.
 	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
 	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
 	fmt.Fprintln(stdout, strings.TrimSpace(output))
-
-	// Parse the output to see if there are any violations.
-	// The instrumented code prints violations as "ALLOY LIFETIME VIOLATION: code - message" lines.
-	var violations []model.ShadowViolation
-	for _, line := range strings.Split(output, "\n") {
-		if strings.Contains(line, "ALLOY LIFETIME VIOLATION:") {
-			// Parse "ALLOY LIFETIME VIOLATION: code - message"
-			prefix := "ALLOY LIFETIME VIOLATION: "
-			if idx := strings.Index(line, prefix); idx >= 0 {
-				rest := line[idx+len(prefix):]
-				if dash := strings.Index(rest, " - "); dash >= 0 {
-					code := rest[:dash]
-					message := rest[dash+3:]
-					violations = append(violations, model.ShadowViolation{
-						Code:    code,
-						Message: message,
-					})
-				}
-			}
-		}
+	if ovh != nil {
+		fmt.Fprintf(stdout, "\nInstrumentation overhead (measured separately, median of %d runs):\n  baseline %.1f ms, instrumented %.1f ms, ratio %.2fx\n  includes process start and the event report printed at exit\n",
+			ovh.Runs, ovh.BaselineMillis, ovh.NativeMillis, ovh.Ratio)
 	}
 
 	if len(violations) > 0 {
+		var mv []model.ShadowViolation
+		for _, v := range violations {
+			mv = append(mv, model.ShadowViolation{Code: v.Code, Message: v.Message})
+		}
 		report := shadowOutput{ShadowReport: &model.ShadowReport{
 			Sound:      false,
 			Complete:   false,
-			Violations: violations,
+			Violations: mv,
 			Gaps:       []string{"native shadow: violations found"},
 		}}
-		if format == "json" {
-			enc := json.NewEncoder(stdout)
-			enc.SetIndent("", "  ")
-			return encodeOrErr(enc, report, stderr, "golife run -shadow=native")
-		}
 		renderShadow(stdout, report)
 		return 1
 	}
