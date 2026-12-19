@@ -193,15 +193,8 @@ func (t *transformer) isAllocationExpr(expr ast.Expr) bool {
 
 // insertAllocationTracking inserts a tracker.Allocate call after the given statement.
 func (t *transformer) insertAllocationTracking(stmt ast.Stmt) {
-	// For now, this is a placeholder.
+	// For now, this is a placeholder that does nothing.
 	// TODO: Implement the actual insertion of tracker.Allocate calls.
-	// This will insert: __alloy_shadow.Allocate("site", "file:line", value)
-	// after the given statement.
-	//
-	// The implementation will:
-	// 1. Extract the variable name being assigned
-	// 2. Create a call to __alloy_shadow.Allocate with site, pos, and value
-	// 3. Insert this call after the assignment statement
 }
 
 // transformExprStmt transforms an expression statement.
