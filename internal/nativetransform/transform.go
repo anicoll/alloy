@@ -303,7 +303,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			newStmts = append(newStmts, transformed)
 
 			// Then emit tracking for reads and writes.
-			if reads := t.readVars(stmt); len(reads) > 0 {
+			if reads := t.storageAccessVars(stmt); len(reads) > 0 {
 				for _, v := range reads {
 					pos := t.positionString(stmt.Pos())
 					call := t.trackerCall("LoadValue", []ast.Expr{
@@ -345,7 +345,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			}
 		} else {
 			// For non-assignment statements, emit tracking before the statement.
-			if reads := t.readVars(stmt); len(reads) > 0 {
+			if reads := t.storageAccessVars(stmt); len(reads) > 0 {
 				for _, v := range reads {
 					pos := t.positionString(stmt.Pos())
 					call := t.trackerCall("LoadValue", []ast.Expr{
@@ -616,6 +616,58 @@ func (t *transformer) readVars(stmt ast.Stmt) []string {
 		return true
 	})
 	return reads
+}
+
+// storageAccessVars returns the names of tracked variables that are used
+// in storage access operations (indexing, field access, dereferencing,
+// or argument propagation), but not in header comparisons or assignments.
+func (t *transformer) storageAccessVars(stmt ast.Stmt) []string {
+	var vars []string
+	ast.Inspect(stmt, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.IndexExpr:
+			// Indexing operation like p[0] or p[x].
+			if ident, ok := n.X.(*ast.Ident); ok {
+				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+					vars = append(vars, ident.Name)
+				}
+			}
+		case *ast.IndexListExpr:
+			// Indexing operation like p[0, 1].
+			for _, lx := range n.Indices {
+				if ident, ok := lx.(*ast.Ident); ok {
+					if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+						vars = append(vars, ident.Name)
+					}
+				}
+			}
+		case *ast.SelectorExpr:
+			// Field access like p.field or pkg.Var.
+			if ident, ok := n.X.(*ast.Ident); ok {
+				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+					vars = append(vars, ident.Name)
+				}
+			}
+		case *ast.StarExpr:
+			// Pointer dereferencing like *p.
+			if ident, ok := n.X.(*ast.Ident); ok {
+				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+					vars = append(vars, ident.Name)
+				}
+			}
+		case *ast.CallExpr:
+			// Check if any tracked variable is passed as an argument.
+			for _, arg := range n.Args {
+				if ident, ok := arg.(*ast.Ident); ok {
+					if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+						vars = append(vars, ident.Name)
+					}
+				}
+			}
+		}
+		return true
+	})
+	return vars
 }
 
 // writtenTracked returns the names of tracked variables that are written
