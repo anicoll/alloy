@@ -3,6 +3,7 @@
 // Usage:
 //
 //	golife analyse [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
+//	golife attribute -profile=mem.prof [-by=class,module,package,function,location] [-top=N] [-format=json|text] [-dir=d] [patterns...]
 //	golife coverage [-format=json|text] [-profile=mem.prof] [-escape=auto|file] [-tags=a,b] [-dir=d] [patterns...]
 //	golife run -shadow [-exec] [-format=json|text] [-tags=a,b] [-dir=d] [patterns...]
 //	golife reuse [-out dir] [-format=json|text] [-dir=d] [patterns...]
@@ -32,7 +33,7 @@ func main() {
 
 func run(args []string, stdout, stderr *os.File) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|run -shadow|verify|reuse|version> [options] [patterns...]")
+		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|run -shadow|verify|reuse|version> [options] [patterns...]")
 		return 2
 	}
 	switch args[0] {
@@ -43,6 +44,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return runAnalyse(args[1:], stdout, stderr)
 	case "coverage":
 		return runCoverage(args[1:], stdout, stderr)
+	case "attribute":
+		return runAttribute(args[1:], stdout, stderr)
 	case "run":
 		return runShadow(args[1:], stdout, stderr)
 	case "verify":
@@ -50,7 +53,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	case "reuse":
 		return runReuse(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|run -shadow|verify|reuse|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|run -shadow|verify|reuse|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
