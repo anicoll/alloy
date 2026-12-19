@@ -218,11 +218,15 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 }
 
-// addViolationReporting adds code at the end of the block to report violations.
+// addViolationReporting adds code at the end of the block to report violations and events.
 func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
 	// Add the fmt import since we'll be using fmt.Printf.
 	t.addImport("fmt")
 
+	// Add event logging first: for _, ev := range __alloy_shadow.Events() { fmt.Printf("ALLOY EVENT: %d %d %s %d %s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos) }
+	t.addEventLogging(block)
+
+	// Then add violation reporting.
 	// Create code: for _, v := range __alloy_shadow.Violations() { fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message) }
 	
 	// Create the range statement: for _, v := range __alloy_shadow.Violations()
@@ -246,6 +250,74 @@ func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
 	printStmt := t.createPrintStatement()
 	rangeStmt.Body = &ast.BlockStmt{
 		List: []ast.Stmt{printStmt},
+	}
+	
+	// Add the range statement to the end of the block.
+	block.List = append(block.List, rangeStmt)
+}
+
+// addEventLogging adds code to log events to stdout.
+func (t *transformer) addEventLogging(block *ast.BlockStmt) {
+	// Create code: for _, ev := range __alloy_shadow.Events() { fmt.Printf("ALLOY EVENT: %d %d %s %d %s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos) }
+	
+	trackerVar := t.ident(t.opts.TrackerVar)
+	eventsMethod := &ast.SelectorExpr{
+		X:   trackerVar,
+		Sel: t.ident("Events"),
+	}
+	eventsCall := &ast.CallExpr{
+		Fun: eventsMethod,
+	}
+	
+	rangeStmt := &ast.RangeStmt{
+		Key:   t.ident("_"),
+		Value: t.ident("ev"),
+		Tok:   token.DEFINE,
+		X:     eventsCall,
+	}
+	
+	// Create the body: fmt.Printf("ALLOY EVENT: %d %d %s %d %s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos)
+	fmtPkg := t.ident("fmt")
+	printfMethod := &ast.SelectorExpr{
+		X:   fmtPkg,
+		Sel: t.ident("Printf"),
+	}
+	
+	// Create the format string: "ALLOY EVENT: %d %d %s %d %s\n"
+	formatStr := t.stringLiteral("ALLOY EVENT: %d %d %s %d %s\n")
+	
+	// Create args: ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos
+	evIdent := t.ident("ev")
+	seqField := &ast.SelectorExpr{
+		X:   evIdent,
+		Sel: t.ident("Seq"),
+	}
+	goroutineField := &ast.SelectorExpr{
+		X:   evIdent,
+		Sel: t.ident("Goroutine"),
+	}
+	kindField := &ast.SelectorExpr{
+		X:   evIdent,
+		Sel: t.ident("Kind"),
+	}
+	objectIDField := &ast.SelectorExpr{
+		X:   evIdent,
+		Sel: t.ident("ObjectID"),
+	}
+	posField := &ast.SelectorExpr{
+		X:   evIdent,
+		Sel: t.ident("Pos"),
+	}
+	
+	args := []ast.Expr{seqField, goroutineField, kindField, objectIDField, posField}
+	
+	printCall := &ast.CallExpr{
+		Fun:  printfMethod,
+		Args: append([]ast.Expr{formatStr}, args...),
+	}
+	
+	rangeStmt.Body = &ast.BlockStmt{
+		List: []ast.Stmt{&ast.ExprStmt{X: printCall}},
 	}
 	
 	// Add the range statement to the end of the block.
