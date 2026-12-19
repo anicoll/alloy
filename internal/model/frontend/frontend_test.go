@@ -118,6 +118,34 @@ func main() {
 	}
 }
 
+func TestTranslateVariableMakeSlice(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+func consume(v []byte) {
+	println("consumed")
+}
+
+func main() {
+	n := 10
+	v := make([]byte, n)
+	go consume(v)
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Error("expected unsound verdict for unjoined variable-size make")
+	}
+	if len(v.Errors) == 0 {
+		t.Error("expected a replayable ownership violation")
+	}
+}
+
 func TestTranslateUnsupportedBranchFailsClosed(t *testing.T) {
 	src := map[string]string{
 		"main.go": `

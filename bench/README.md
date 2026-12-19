@@ -7,6 +7,19 @@ sizes) comparing three shapes over identical payloads:
 - `spawn-scalar-out` — build, `go consume`, scalar byte back on a channel
 - `channel-transfer` — build, slice over a channel to a 4-worker pool
 
+Two further deterministic runners represent substantially different
+ownership patterns and each includes a hand-reuse control whose output
+is test-pinned to the stock mode:
+
+- `jsonparse` — nested allocations returned as a tree; stock allocates
+  a fresh document per operation, hand-reuse reuses input/document buffers.
+- `mutablecache` — long-lived cache entries; stock allocates a fresh
+  value per put, hand-reuse reuses fixed slot buffers.
+
+`jsonparse` and `mutablecache` are the frozen holdout v1 corpus (see
+`HOLDOUT.md` and `holdout-v1.json`). Do not tune inference rules
+against them before recording an evaluation.
+
 ```sh
 go run ./bench/bytepipeline -n=20000 -size=4096
 # vary -size over 64, 4096, 1048576 to separate bookkeeping from bandwidth

@@ -468,6 +468,191 @@ func TestLinkedListRegionCandidate(t *testing.T) {
 	}
 }
 
+// TestRegionPropertiesDistinguishSafeAndBoundedRetention pins issue #9
+// §3: a closed local cohort proves safe retention and ownership
+// closure, but not bounded retention or reclamation progress.
+func TestRegionPropertiesDistinguishSafeAndBoundedRetention(t *testing.T) {
+	s := siteByFuncSuffix(t, analyseFixture(t, "linked_list_region"), ".buildList")
+	if s.Properties.LifetimeSafety != lifetime.PropertyProven {
+		t.Errorf("region: lifetime_safety=%q, want proven (safe retention)", s.Properties.LifetimeSafety)
+	}
+	if s.Properties.OwnershipClosure != lifetime.PropertyProven {
+		t.Errorf("region: ownership_closure=%q, want proven", s.Properties.OwnershipClosure)
+	}
+	if s.Properties.BoundedRetention != lifetime.PropertyUnknown {
+		t.Errorf("region: bounded_retention=%q, want unknown", s.Properties.BoundedRetention)
+	}
+	if s.Properties.ReclamationProgress != lifetime.PropertyUnknown {
+		t.Errorf("region: reclamation_progress=%q, want unknown", s.Properties.ReclamationProgress)
+	}
+	if s.ProcessLifetimeRoot {
+		t.Errorf("region: process_lifetime_root=true (%q), want a local root", s.RetentionRoot)
+	}
+}
+
+// TestCyclicGraphLocalRemainsRegionCandidate pins the bounded-local
+// cyclic graph fixture and the guard that region candidates never
+// become release candidates without the pending evidence.
+func TestCyclicGraphLocalRemainsRegionCandidate(t *testing.T) {
+	s := siteByFuncSuffix(t, analyseFixture(t, "cyclic_graph_local"), ".buildCycle")
+	if s.Decision != lifetime.DecisionRegionCandidate {
+		t.Fatalf("cyclic_graph_local: decision=%s reasons=%s conditions=%+v", s.Decision, reasonCodes(s), s.Conditions)
+	}
+	if s.Release != nil || len(s.Releases) != 0 {
+		t.Fatalf("cyclic_graph_local: region candidate must not emit release points, got release=%+v releases=%+v", s.Release, s.Releases)
+	}
+	if s.Properties.BoundedRetention != lifetime.PropertyUnknown || s.Properties.ReclamationProgress != lifetime.PropertyUnknown {
+		t.Fatalf("cyclic_graph_local: properties=%+v, want bounded retention and reclamation progress unknown", s.Properties)
+	}
+}
+
+// TestCyclicGraphGlobalIsProcessLifetimeUnknown pins the external
+// cyclic graph: publishing through a package-level root defeats the
+// region proof and identifies that root.
+func TestCyclicGraphGlobalIsProcessLifetimeUnknown(t *testing.T) {
+	s := siteByFuncSuffix(t, analyseFixture(t, "cyclic_graph_global"), ".buildCycle")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("cyclic_graph_global: decision=%s, want unknown", s.Decision)
+	}
+	if !s.ProcessLifetimeRoot || !strings.Contains(s.RetentionRoot, "globalCycleRoot") {
+		t.Fatalf("cyclic_graph_global: retention root=%q process=%v, want globalCycleRoot process root", s.RetentionRoot, s.ProcessLifetimeRoot)
+	}
+	if s.Release != nil {
+		t.Fatalf("cyclic_graph_global: unknown site must not emit a release, got %+v", s.Release)
+	}
+}
+
+// TestLongLivedCacheProcessRoot pins process-lifetime identification
+// for allocations retained by a package-level cache.
+func TestLongLivedCacheProcessRoot(t *testing.T) {
+	s := siteByFuncSuffix(t, analyseFixture(t, "long_lived_cache"), ".put")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("long_lived_cache: decision=%s, want unknown", s.Decision)
+	}
+	if !strings.Contains(reasonCodes(s), "store_to_map") {
+		t.Fatalf("long_lived_cache: reasons=%q, want store_to_map", reasonCodes(s))
+	}
+	if !s.ProcessLifetimeRoot || !strings.Contains(s.RetentionRoot, "cache") {
+		t.Fatalf("long_lived_cache: retention root=%q process=%v, want package-level cache", s.RetentionRoot, s.ProcessLifetimeRoot)
+	}
+	if s.Properties.BoundedRetention != lifetime.PropertyUnknown || s.Properties.ReclamationProgress != lifetime.PropertyUnknown {
+		t.Fatalf("long_lived_cache: properties=%+v, want retention/reclamation unknown", s.Properties)
+	}
+}
+
+// TestLongLivedCollectionProcessRoot pins process-lifetime
+// identification for a package-level collection of retained values.
+func TestLongLivedCollectionProcessRoot(t *testing.T) {
+	s := siteByFuncSuffix(t, analyseFixture(t, "long_lived_collection"), ".retain")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("long_lived_collection: decision=%s, want unknown", s.Decision)
+	}
+	if !strings.Contains(reasonCodes(s), "store_escape") {
+		t.Fatalf("long_lived_collection: reasons=%q, want store_escape", reasonCodes(s))
+	}
+	if !s.ProcessLifetimeRoot || !strings.Contains(s.RetentionRoot, "retained") {
+		t.Fatalf("long_lived_collection: retention root=%q process=%v, want package-level retained", s.RetentionRoot, s.ProcessLifetimeRoot)
+	}
+}
+
+// TestStrategyTaxonomyPreserved pins issue #9 §7: deterministic,
+// region and tracing-GC fallback outcomes are reported as distinct
+// strategies and are never relabelled as one another.
+func TestStrategyTaxonomyPreserved(t *testing.T) {
+	cand := makeSliceSite(t, analyseFixture(t, "target_transfer"))
+	if cand.Strategy != lifetime.StrategyDeterministicCandidate {
+		t.Fatalf("candidate strategy=%q, want %q", cand.Strategy, lifetime.StrategyDeterministicCandidate)
+	}
+	region := siteByFuncSuffix(t, analyseFixture(t, "cyclic_graph_local"), ".buildCycle")
+	if region.Strategy != lifetime.StrategyRegionCandidate {
+		t.Fatalf("region strategy=%q, want %q", region.Strategy, lifetime.StrategyRegionCandidate)
+	}
+	unknown := makeSliceSite(t, analyseFixture(t, "global_store"))
+	if unknown.Strategy != lifetime.StrategyTracingGC {
+		t.Fatalf("unknown strategy=%q, want %q", unknown.Strategy, lifetime.StrategyTracingGC)
+	}
+}
+
+// TestModelCheckSoundMarksSiteChecked pins §2 integration: when the
+// independent bounded checker is sound and complete and the site is
+// matched to a modelled allocation, the site is model_checked.
+func TestModelCheckSoundMarksSiteChecked(t *testing.T) {
+	rep := analyseFixture(t, "model_checked_join")
+	if rep.ModelCheck == nil {
+		t.Fatal("model_checked_join: expected model_check report")
+	}
+	if !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
+		t.Fatalf("model_checked_join: model_check sound=%v complete=%v unsupported=%v violations=%+v",
+			rep.ModelCheck.Sound, rep.ModelCheck.Complete, rep.ModelCheck.Unsupported, rep.ModelCheck.Violations)
+	}
+	s := siteByFuncSuffix(t, rep, ".build")
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("model_checked_join: decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
+	}
+	if s.Verification != lifetime.VerificationModelChecked {
+		t.Fatalf("model_checked_join: verification=%q (%q), want model_checked", s.Verification, s.VerificationDetail)
+	}
+}
+
+// TestModelCheckViolationDowngradesCandidate pins fail-closed per-site
+// handling: a localised independent-model violation downgrades a
+// would-be candidate to unknown/tracing-GC with a named reason.
+func TestModelCheckViolationDowngradesCandidate(t *testing.T) {
+	rep := analyseFixture(t, "model_violation_local_spawn")
+	if rep.ModelCheck == nil || rep.ModelCheck.Sound {
+		t.Fatalf("model_violation_local_spawn: expected unsound model_check, got %+v", rep.ModelCheck)
+	}
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Verification != lifetime.VerificationModelViolation {
+		t.Fatalf("model_violation_local_spawn: verification=%q (%q), want model_violation", s.Verification, s.VerificationDetail)
+	}
+	if s.Decision != lifetime.DecisionUnknown || s.Strategy != lifetime.StrategyTracingGC {
+		t.Fatalf("model_violation_local_spawn: decision=%s strategy=%s, want unknown/tracing_gc_fallback", s.Decision, s.Strategy)
+	}
+	if s.Release != nil || !strings.Contains(reasonCodes(s), "model_checker_violation") {
+		t.Fatalf("model_violation_local_spawn: release=%+v reasons=%q, want no release + model_checker_violation", s.Release, reasonCodes(s))
+	}
+}
+
+// TestModelCheckUnsupportedFailsClosed pins that unsupported frontend
+// constructs never mark a site checked, while leaving the inference
+// candidate itself intact (unsupported != violated).
+func TestModelCheckUnsupportedFailsClosed(t *testing.T) {
+	rep := analyseFixture(t, "target_transfer")
+	if rep.ModelCheck == nil {
+		t.Fatal("target_transfer: expected model_check report")
+	}
+	if rep.ModelCheck.Sound {
+		t.Fatal("target_transfer: model_check must fail closed on unsupported constructs")
+	}
+	s := makeSliceSite(t, rep)
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("target_transfer: decision=%s, want candidate preserved", s.Decision)
+	}
+	if s.Verification != lifetime.VerificationModelUnsupported {
+		t.Fatalf("target_transfer: verification=%q, want model_unsupported", s.Verification)
+	}
+}
+
+// TestCandidatePropertiesProven pins that a modelled unique-owner
+// candidate proves all four §3 properties on its modelled paths
+// (subject to its separately listed pending checks).
+func TestCandidatePropertiesProven(t *testing.T) {
+	s := makeSliceSite(t, analyseFixture(t, "target_transfer"))
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("target_transfer: decision=%s, want candidate", s.Decision)
+	}
+	want := lifetime.Properties{
+		LifetimeSafety:      lifetime.PropertyProven,
+		OwnershipClosure:    lifetime.PropertyProven,
+		BoundedRetention:    lifetime.PropertyProven,
+		ReclamationProgress: lifetime.PropertyProven,
+	}
+	if s.Properties != want {
+		t.Fatalf("target_transfer: properties=%+v, want %+v", s.Properties, want)
+	}
+}
+
 func TestBranchTwoExitsCandidate(t *testing.T) {
 	s := makeSliceSite(t, analyseFixture(t, "branch_two_exits"))
 	if s.Decision != lifetime.DecisionCandidate {

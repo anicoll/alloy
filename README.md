@@ -30,6 +30,9 @@ a global, and similar escapes (paired fixtures under `testdata/`).
 ```sh
 go run ./cmd/golife analyse ./cmd/demo            # human-readable diagnostics
 go run ./cmd/golife analyse -format=json ./cmd/demo
+go run ./cmd/golife coverage ./cmd/demo           # static ownership coverage
+go run ./cmd/golife coverage -profile=mem.prof ./cmd/demo # allocation-weighted coverage
+go run ./cmd/golife run -shadow ./cmd/demo        # logical shadow reclamation simulation
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
 
@@ -47,6 +50,9 @@ build tags and module versions so results are reproducible.
 | `internal/effects` | parameter, result and capture summaries |
 | `internal/lifetime` | obligations and release candidates |
 | `internal/check` | independent proof checks for the subset |
+| `internal/coverage` | static and allocation-profile-weighted coverage |
+| `internal/model` | independent bounded ownership model checker |
+| `internal/model/frontend` | SSA-to-model translation used by shadow mode |
 | `testdata` | small paired programs and expected facts |
 | `bench` | standalone synthetic workloads |
 
@@ -57,18 +63,28 @@ memory in the analysed program, and no performance or coverage results
 have been measured. Current model (see [`LIMITATIONS.md`](LIMITATIONS.md)
 for the full modelled/declined inventory with reasoning):
 
-- **Candidates** (release after last use, pending panic-cleanup and
-  lowered-liveness checks): direct goroutine transfer, spawned-closure
-  capture, generics at instantiations, tuple returns, methods,
-  multi-load terminals, branch exits, WaitGroup joined borrowing,
-  single-sender/single-receiver unbuffered channel transfer,
-  recursive pass-throughs, sequential locals.
+- **Candidate** (release after last use, pending panic-cleanup and
+  lowered-liveness checks; strategy
+  `deterministic_reclamation_candidate`): direct goroutine transfer,
+  spawned-closure capture, generics at instantiations, tuple returns,
+  methods, multi-load terminals, branch exits, WaitGroup joined
+  borrowing, single-sender/single-receiver unbuffered channel
+  transfer, recursive pass-throughs, sequential locals.
 - **Region candidates** (recorded separately, no release point):
-  closed local cohorts such as linked lists built in a loop.
+  closed local cohorts such as linked lists built in a loop. Reports
+  also separate the §3 properties (`lifetime_safety`,
+  `ownership_closure`, `bounded_retention`, `reclamation_progress`)
+  and identify package-level process-lifetime retention roots.
 - **Unknown** (fail-closed, with witness): buffered channels, `select`,
   mutex/atomic publication, worker pools, `append`, interface boxing,
   map stores, deferred/panic escapes, parent aliases after transfer,
   ownership forks, library callers, dynamic sharing.
+
+Every `analyse` report also carries an independent bounded
+model-check summary (`model_check`) and per-site `verification`
+(`model_checked` only when the model checker is sound and complete
+for the modelled allocation; otherwise `model_unsupported`,
+`model_violation`, or `not_modelled`).
 
 Staged plan: sequential summaries → direct spawn transfer → channel
 fixtures → holdout measurement → go/no-go on backend work. The first

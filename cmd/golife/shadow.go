@@ -1,0 +1,173 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/model"
+	"github.com/anicoll/alloy/internal/model/frontend"
+)
+
+type shadowOutput struct {
+	*model.ShadowReport
+	TargetExecution *targetExecution `json:"target_execution,omitempty"`
+}
+
+type targetExecution struct {
+	ExitCode int    `json:"exit_code"`
+	Output   string `json:"output,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+func runShadow(args []string, stdout, stderr *os.File) int {
+	fs := flag.NewFlagSet("run -shadow", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	format := fs.String("format", "text", "output format: text or json")
+	tags := fs.String("tags", "", "comma-separated build tags")
+	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
+	shadow := fs.Bool("shadow", false, "simulate proposed release points logically (physical deallocation stays disabled)")
+	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
+	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if !*shadow {
+		fmt.Fprintln(stderr, "golife run: only -shadow mode is implemented (physical deallocation is never performed); pass -shadow")
+		return 2
+	}
+	if *format != "text" && *format != "json" {
+		fmt.Fprintf(stderr, "golife run -shadow: -format must be text or json, got %q\n", *format)
+		return 2
+	}
+	patterns := fs.Args()
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	opts := load.Options{Patterns: patterns, Dir: *dir}
+	if *tags != "" {
+		opts.BuildFlags = []string{"-tags=" + *tags}
+	}
+	prog, err := load.Load(opts)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow: %v\n", err)
+		return 1
+	}
+
+	rep, gaps := shadowTranslate(prog)
+	rep.Gaps = append(rep.Gaps, gaps...)
+
+	out := shadowOutput{ShadowReport: rep}
+	if *execute {
+		out.TargetExecution = executeTarget(*dir, patterns, *timeout)
+	}
+
+	if *format == "json" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return encodeOrErr(enc, out, stderr, "golife run -shadow")
+	}
+	renderShadow(stdout, out)
+	return 0
+}
+
+func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
+	var gaps []string
+	if len(prog.Packages) != 1 {
+		gaps = append(gaps, fmt.Sprintf("shadow frontend supports one root package, loaded %d", len(prog.Packages)))
+		return &model.ShadowReport{Unsupported: []string{"multiple root packages"}, Gaps: gaps}, gaps
+	}
+	files := map[string]string{}
+	for _, path := range prog.Packages[0].GoFiles {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			gaps = append(gaps, fmt.Sprintf("read %s: %v", path, err))
+			continue
+		}
+		files[pathBase(path)] = string(data)
+	}
+	modelProg, unsupported := frontend.Translate(files)
+	_ = unsupported // carried on modelProg.Unsupported / the shadow report
+	return model.ShadowRun(modelProg, model.Options{}), gaps
+}
+
+func pathBase(p string) string {
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func executeTarget(dir string, patterns []string, timeout time.Duration) *targetExecution {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", append([]string{"run"}, patterns...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	res := &targetExecution{Output: strings.TrimSpace(string(out))}
+	if err != nil {
+		res.Error = err.Error()
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			res.ExitCode = exitErr.ExitCode()
+		} else {
+			res.ExitCode = -1
+		}
+	}
+	return res
+}
+
+func encodeOrErr(enc *json.Encoder, v any, stderr *os.File, prefix string) int {
+	if err := enc.Encode(v); err != nil {
+		fmt.Fprintf(stderr, "%s: %v\n", prefix, err)
+		return 1
+	}
+	return 0
+}
+
+func renderShadow(stdout *os.File, out shadowOutput) {
+	rep := out.ShadowReport
+	fmt.Fprintln(stdout, "ALLOY SHADOW RECLAMATION")
+	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
+	fmt.Fprintf(stdout, "sound=%v complete=%v steps=%d\n", rep.Sound, rep.Complete, rep.Steps)
+	for _, ev := range rep.Events {
+		fmt.Fprintf(stdout, "event #%d G%d %s #%d generation %d %s %s\n",
+			ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Generation, ev.Pos, ev.Detail)
+	}
+	for _, v := range rep.Violations {
+		fmt.Fprintf(stdout, "\nALLOY LIFETIME VIOLATION\ncode: %s\n%s\n", v.Code, v.Message)
+		if v.AllocationPos != "" {
+			fmt.Fprintf(stdout, "allocation: %s\n", v.AllocationPos)
+		}
+		if v.ReleasePos != "" {
+			fmt.Fprintf(stdout, "predicted release: %s\n", v.ReleasePos)
+		}
+		if v.AccessPos != "" {
+			fmt.Fprintf(stdout, "access: %s\n", v.AccessPos)
+		}
+		if v.Hint != "" {
+			fmt.Fprintf(stdout, "hint: %s\n", v.Hint)
+		}
+	}
+	for _, u := range rep.Unsupported {
+		fmt.Fprintf(stdout, "unsupported: %s\n", u)
+	}
+	for _, g := range rep.Gaps {
+		fmt.Fprintf(stdout, "coverage gap: %s\n", g)
+	}
+	if out.TargetExecution != nil {
+		te := out.TargetExecution
+		fmt.Fprintf(stdout, "\ntarget execution: exit=%d\n", te.ExitCode)
+		if te.Error != "" {
+			fmt.Fprintf(stdout, "target error: %s\n", te.Error)
+		}
+		if te.Output != "" {
+			fmt.Fprintf(stdout, "%s\n", te.Output)
+		}
+	}
+}

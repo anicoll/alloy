@@ -14,6 +14,15 @@ scope gets exactly one of three decisions:
 - **`unknown`** — at least one condition or blocker failed; the report
   names the first reason and a witness (escape) path.
 
+Every site also reports the four §3 properties independently
+(`lifetime_safety`, `ownership_closure`, `bounded_retention`,
+`reclamation_progress`, each `proven` or `unknown` relative to the
+modelled subset). A region candidate proves safe retention and
+ownership closure while bounded retention and reclamation progress
+remain unknown; it never emits a release point. Sites retained by a
+package-level variable or collection identify that
+`retention_root` and set `process_lifetime_root`.
+
 "Declined" below means the shape is deliberately reported `unknown`
 (or `region_candidate`) with a concrete reason. Anything not listed as
 modelled should be assumed unknown. Fixture names refer to `testdata/`
@@ -81,8 +90,10 @@ modelled should be assumed unknown. Fixture names refer to `testdata/`
 
 | Shape | Status | Evidence / reason |
 |---|---|---|
-| Local doubly/singly linked list built in a loop, consumed only through its head | **Region candidate** | `linked_list_region`. Static site self-reference is only a warning; runtime acyclicity/boundedness is *not* proved — hence a separate decision with `traversal_termination` pending, never a release point. |
-| Same list also stored in a global (cross-request graph) | Unknown | `linked_list_global` (`store_escape`). An external survivor can pin the cohort indefinitely. |
+| Local doubly/singly linked list built in a loop, consumed only through its head | **Region candidate** | `linked_list_region`. Static site self-reference is only a warning; runtime acyclicity/boundedness is *not* proved — hence a separate decision with `traversal_termination` and `bounded_lifetime` pending, safe retention/closure proved but bounded retention/reclamation unknown, never a release point. |
+| Local cyclic graph built in a loop, consumed only through a local head | **Region candidate** | `cyclic_graph_local`. Same property split as the linked list; the cycle does not create a release candidate without traversal/boundedness evidence. |
+| Same list/cyclic graph also stored in a global (cross-request graph) | Unknown | `linked_list_global`, `cyclic_graph_global` (`store_escape`). An external survivor can pin the cohort indefinitely; the report identifies the package-level process-lifetime root. |
+| Long-lived package-level cache or collection | Unknown | `long_lived_cache`, `long_lived_collection`. Retention is governed by the package-level map/collection, is reported as a process-lifetime root, and proves neither bounded retention nor reclamation progress. |
 | Dynamic sharing (two live readers, refcount-shaped code) | Unknown | `parent_read`. Static ownership coverage ends here by design; a reference-counting experiment is a separate deliverable (below), and strong pointers are never auto-weakened to break cycles. |
 
 ## 4. Proof obligations that remain pending on every candidate
@@ -106,18 +117,37 @@ candidate is not yet a checked proof:
 
 | Item | Status / valid reasoning |
 |---|---|
-| Bounded model checking / small-step semantics (§05) | Not implemented. The executable spec in v1 is the checker (§03.7) plus seeded paired mutants: every seeded unsound shape in `testdata/` must defeat its proof, which is the same bug classes the model checker would inject. A semantics with generations and exhaustive bounded schedules is the planned next proof layer; until it exists, no site is labelled "checked", only "candidate". |
-| Shadow/instrumented releases under stock Go | Not implemented. Needs source-level instrumentation of the analysed subset; a clean trace would only cover one execution anyway (design §05), so it ranks below the static checker. |
+| Bounded model checking / small-step semantics (§05) | Implemented in `internal/model` (bounded interleavings, generations, seeded counterexamples, bounds/unsupported reporting) and wired into `golife analyse` reports as `model_check` with per-site `verification`: `model_checked` only when the checker is sound+complete and the site matched a modelled allocation; partial frontend models fail closed as `model_unsupported`; complete-model violations downgrade candidates to unknown. The SSA frontend currently models a straight-line subset and supports one root package, so many candidates remain unchecked by the model (still candidates, never checked proofs) until panic-cleanup/lowered-liveness are also discharged. |
+| Allocation-weighted coverage (§04 methodology) | Implemented in `internal/coverage` via `golife coverage`: machine-readable static site coverage plus optional pprof allocation attribution by objects/bytes, ambiguous/unmatched preservation, candidate-vs-checked separation, and unsupported-pattern ranking by attributed bytes. Attribution uses the innermost profile location (function/file/line); same-line sites are ambiguous. Checked byte coverage stays zero while candidates carry pending checks. Compiler escape/inlining diagnostics and runtime live-memory metrics are not yet fused beyond SSA heap flags and recorded build info. |
+| Shadow/instrumented releases under stock Go | Implemented as modelled shadow simulation (`golife run -shadow`, optional `-exec`): dynamic allocation identities/generations and logical release points are recorded, accesses after logical release and duplicate logical releases are diagnosed with allocation/release/access positions, and coverage gaps/unsupported shapes fail closed. Physical deallocation stays disabled (stock GC retained). The simulation currently covers the SSA frontend's straight-line subset; unsupported functions/instructions are reported as gaps rather than instrumented. A clean shadow run observes only modelled paths and is not a general soundness proof. |
 | Compiler/backend lowering (reusable buffer pool) | Not attempted. Entry criteria (design §07): checked sites must materially affect a workload *and* a hand-reused control must beat tuned stock Go by ≥10% CPU/op or ≥20% peak RSS with no tail regression. No measurement has met (or been expected to meet) that bar yet. Pointer-free data first; ordinary Go heap objects are never freed with a foreign allocator. |
 | Pointer-containing allocations in a backend | Deferred behind the pointer-free pool. Needs stack-map/write-barrier/relocation revalidation: a logically dead pointer may sit in a scanned slot. |
 | Strict (GC-free / lifetime-only) executable | Deferred to last by design. Requires a link-time manifest with zero unexplained allocation paths across runtime, dependencies and generated code (goroutine records, channels, maps, reflection, interfaces, timers, panic handling), with finalizers/weak refs/`unsafe`/assembly/foreign calls blocked until modelled. Disabling GC proves neither safety nor boundedness. |
 | Reference counting for dynamic acyclic sharing | Separate experiment, not in golife. Counts synchronisation, cascade and metadata costs; must not be conflated with the static-ownership results. |
 | Regions as a release mechanism | Only *recorded* (`region_candidate`). Actually freeing a cohort at root last-use needs the traversal/boundedness proof listed as pending. |
-| Holdout performance measurement (§06) | Protocol documented in `bench/README.md`; no holdout trial has been run for a decision. The current bench runner only establishes that workloads execute and allocate as expected. No speedup is claimed anywhere. The remaining §06 workloads (parser returning a tree, mutable cache, graph builder) are not built yet: with no reclamation mechanism or hand-reuse control to measure, building them now would only re-measure stock Go. Entry criterion: build them together with the hand-reused control variant when the §07 backend decision is taken. |
+| Holdout performance measurement (§06) | Workloads `bench/jsonparse` and `bench/mutablecache` are frozen as holdout v1 (`bench/HOLDOUT.md`, `bench/holdout-v1.json`) with stock/hand-reuse controls and output-equivalence tests. An initial local seven-pair trial found the hand-reuse proxy clears the CPU threshold only for the finite cache pattern (≈9.6% CPU/op reduction for JSON vs ≈66% for cache; peak RSS unmeasured), so the backend investment criteria are not established across two workloads and no Alloy speedup is claimed. |
 | "No tracing" vs "no lifetime bookkeeping" binaries (§01) | Distinct deliverables, neither attempted. A tracing-free binary still needs lifetime bookkeeping (this analysis, lowered); a bookkeeping-free binary is the strict-mode end state. Conflating them would hide the checker/bookkeeping costs measured in §06. |
 | Analysis limits | Provenance walks cap at 20,000 values (`analysis_limit_exceeded` → unknown). Field depth and calling contexts are not separately limited in v1; the cap is the backstop, and exceeding it fails closed. |
 
-## 6. How to extend the model soundly
+## 6. Ownership strategies are preserved distinctly
+
+Every site report carries a `strategy` alongside its decision and
+§3 properties, following the §7 selection order as far as v1 evidence
+allows:
+
+| Strategy | Meaning in golife reports |
+|---|---|
+| `stack_or_eliminated` | SSA allocation is not heap-allocated (`Alloc.Heap == false`); no heap reclamation question arises. |
+| `deterministic_reclamation_candidate` | Unique-owner release point proposed after the last modelled access. Still a candidate: `panic_cleanup` and `lowered_pointer_liveness` pending, never an executed free in v1. |
+| `region_candidate` | Closed loop cohort retained safely with closure proved; bounded retention/reclamation unknown and no release point. |
+| `tracing_gc_fallback` | Unknown: stock Go tracing GC retains the allocation. This is an explicit safe fallback, not a failed candidate relabelled as reclamation. |
+
+Runtime reference counting remains a separate, unimplemented
+experiment for suitable acyclic sharing; it is never inferred from a
+region candidate. Zero-runtime-bookkeeping execution is a future
+strict-mode outcome only—no v1 site is labelled with it.
+
+## 7. How to extend the model soundly
 
 Add one rule at a time (design §07): a new pattern lands only with
 (a) a candidate fixture, (b) at least one mutant fixture that defeats
