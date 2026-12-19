@@ -26,7 +26,7 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 	only := fs.String("package", "", "only report functions in packages with this import path prefix")
 	cacheDir := fs.String("cache", "", "summary cache directory (\"default\" = the user cache dir); summaries are then computed per package, bottom-up")
 	contracts := fs.String("contracts", "", "identifier of the trusted-contract configuration in force; part of every cache key")
-	sf := bindScopeFlags(fs)
+	sf := bindScopeFlags(fs, "application")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

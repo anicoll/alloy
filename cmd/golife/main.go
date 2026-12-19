@@ -34,7 +34,7 @@ func main() {
 
 func run(args []string, stdout, stderr *os.File) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|summaries|run -shadow|verify|reuse|reclaim|version> [options] [patterns...]")
+		fmt.Fprintln(stderr, "usage: golife <analyse|coverage|attribute|summaries|depreport|run -shadow|verify|reuse|reclaim|version> [options] [patterns...]")
 		return 2
 	}
 	switch args[0] {
@@ -43,6 +43,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return 0
 	case "analyse":
 		return runAnalyse(args[1:], stdout, stderr)
+	case "depreport":
+		return runDepReport(args[1:], stdout, stderr)
 	case "summaries":
 		return runSummaries(args[1:], stdout, stderr)
 	case "coverage":
@@ -58,7 +60,7 @@ func run(args []string, stdout, stderr *os.File) int {
 	case "reclaim":
 		return runReclaim(args[1:], stdout, stderr)
 	case "help", "-help", "--help":
-		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|summaries|run -shadow|verify|reuse|reclaim|version> [options] [patterns...]")
+		fmt.Fprintln(stdout, "usage: golife <analyse|coverage|attribute|summaries|depreport|run -shadow|verify|reuse|reclaim|version> [options] [patterns...]")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "golife: unknown command %q\n", args[0])
@@ -73,7 +75,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	profilePath := fs.String("profile", "", "allocation profile, used by -top-allocation-packages")
-	sf := bindScopeFlags(fs)
+	sf := bindScopeFlags(fs, "application")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -199,7 +201,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	transform := fs.Bool("transform", false, "classify sites rewritten by `golife reuse` as transformed")
 	pipeline := fs.Bool("pipeline", false, "add the allocation-weighted reclamation pipeline (baseline to automatically optimised) and per-category rejections")
 	nativePlans := fs.String("native-plans", "", "native plan verification JSON (run -shadow=native -plan=reclaim -format=json); implies -pipeline")
-	sf := bindScopeFlags(fs)
+	sf := bindScopeFlags(fs, "application")
 	trustIO := fs.Bool("trust-io-contract", false, "with -transform: accept the documented io no-retain contract (see golife reuse)")
 	if err := fs.Parse(args); err != nil {
 		return 2
