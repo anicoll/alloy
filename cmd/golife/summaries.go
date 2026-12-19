@@ -25,7 +25,6 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 	profilePath := fs.String("profile", "", "allocation profile, used by -top-allocation-packages")
 	only := fs.String("package", "", "only report functions in packages with this import path prefix")
 	cacheDir := fs.String("cache", "", "summary cache directory (\"default\" = the user cache dir); summaries are then computed per package, bottom-up")
-	contracts := fs.String("contracts", "", "identifier of the trusted-contract configuration in force; part of every cache key")
 	sf := bindScopeFlags(fs, "application")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -64,7 +63,7 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 			}
 			dir = filepath.Join(base, "golife", "summaries")
 		}
-		sums, stats, err = effects.ComputeCached(g, effects.CacheConfig{Dir: dir, ToolVersion: toolVersion, Contracts: *contracts})
+		sums, stats, err = effects.ComputeCached(g, effects.CacheConfig{Dir: dir, ToolVersion: toolVersion})
 		if err != nil {
 			fmt.Fprintf(stderr, "golife summaries: %v\n", err)
 			return 1

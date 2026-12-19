@@ -13,6 +13,8 @@ import (
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
+
+	"github.com/anicoll/alloy/internal/contract"
 )
 
 // Options describes one reproducible analysis run.
@@ -47,6 +49,9 @@ type Program struct {
 	// ScopeResult.
 	Scope       Scope
 	ScopeResult *ScopeResult
+	// Contracts are the explicit external behavioural assumptions in
+	// force; nil means none, so unanalysed callees stay unknown.
+	Contracts *contract.Set
 }
 
 // BuildInfo is recorded in every report so a decision can be reproduced.

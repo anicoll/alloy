@@ -143,6 +143,9 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 				fmt.Fprintf(stdout, " @%s", s.Release.Position)
 			}
 			fmt.Fprintln(stdout)
+			if len(s.ConditionalOn) > 0 {
+				fmt.Fprintf(stdout, "conditional on explicit contract(s): %s\n", strings.Join(s.ConditionalOn, "; "))
+			}
 			for _, extra := range releasesTail(s) {
 				fmt.Fprintf(stdout, "release   after %s (%s) in %s", extra.After, extra.Kind, extra.Function)
 				if extra.Position != "" {

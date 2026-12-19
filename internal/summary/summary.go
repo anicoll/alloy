@@ -15,7 +15,14 @@
 //   - unknown:         nothing is known; callers must assume retention.
 package summary
 
-import "go/types"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"go/types"
+	"sort"
+	"strings"
+)
 
 // Evidence says why an effect claim holds.
 type Evidence string
@@ -161,4 +168,19 @@ func IOContract(name string, sig *types.Signature) (ParamEffect, bool) {
 func isByte(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Kind() == types.Uint8
+}
+
+// TableDigest fingerprints the audited and contract tables, so a cache
+// entry computed under one table is never reused under another.
+func TableDigest() string {
+	var lines []string
+	for k, v := range packageSummaries {
+		lines = append(lines, "pkg|"+k+"|"+v)
+	}
+	for k, v := range contractFuncs {
+		lines = append(lines, fmt.Sprintf("contract|%s|%d", k, v))
+	}
+	sort.Strings(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:8])
 }

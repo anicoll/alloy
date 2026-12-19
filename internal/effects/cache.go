@@ -20,7 +20,7 @@ import (
 
 // RuleVersion identifies the summary rules. Bump it whenever a change to
 // this package can alter any summary, so older cache entries stop matching.
-const RuleVersion = "effects/2"
+const RuleVersion = "effects/3"
 
 // CacheConfig configures ComputeCached.
 type CacheConfig struct {
@@ -235,7 +235,7 @@ func packageKey(g *flow.Graph, cfg CacheConfig, pkg string, groups map[string][]
 	line("tool=%s", cfg.ToolVersion)
 	line("go=%s %s/%s", runtime.Version(), runtime.GOOS, runtime.GOARCH)
 	line("flags=%s", strings.Join(g.Prog.Options.BuildFlags, " "))
-	line("contracts=%s", cfg.Contracts)
+	line("contracts=%s|%s", cfg.Contracts, g.Prog.Contracts.ID())
 	line("pkg=%s module=%s@%s class=%s", pkg, o.Module, o.Version, o.Class)
 	facts := g.Prog.Facts[pkg]
 	for _, f := range facts.Files {

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // Mode selects how far a provenance walk goes.
@@ -104,6 +106,20 @@ type Trace struct {
 	Returns      []ReturnEdge
 	Captures     []Capture
 	ChannelSends []ChannelSend
+	// Contracts records every point where an explicit external contract,
+	// not an analysed body, decided how a call treats the tracked value.
+	Contracts []ContractUse
+}
+
+// ContractUse is one call whose effect on the tracked value was taken from
+// a contract (issue #45 §4). Results that rest on it are conditional.
+type ContractUse struct {
+	Callee   string
+	ArgIndex int
+	Func     *ssa.Function
+	Instr    ssa.Instruction
+	Evidence summary.Evidence
+	Source   string
 }
 
 // HasBlockerCode reports whether code was recorded.
@@ -602,6 +618,9 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 		return
 	}
 	if callee == nil || !g.inScope(callee) || len(callee.Blocks) == 0 {
+		if callee != nil && g.applyContract(tr, v, fn, instr, callee, argIdx) {
+			return
+		}
 		name := "unmodelled function"
 		if callee != nil {
 			name = callee.String()
@@ -626,5 +645,23 @@ func elemHasPointer(t gotypes.Type) bool {
 	case *gotypes.Basic:
 		return u.Kind() != gotypes.String && u.Kind() != gotypes.UntypedString
 	}
+	return true
+}
+
+// applyContract lets an explicit contract stand in for the body of an
+// unanalysed callee. Only a contract that forbids retention and aliasing
+// is usable, and the use is recorded so the result stays conditional. A
+// contract never applies to a function whose body is analysed.
+func (g *Graph) applyContract(tr *Trace, v ssa.Value, fn *ssa.Function, instr ssa.Instruction, callee *ssa.Function, argIdx int) bool {
+	eff, ok := g.Prog.Contracts.Lookup(callee.String(), argIdx)
+	if !ok || !eff.NonRetaining() || eff.Evidence == summary.EvidenceUnknown {
+		return false
+	}
+	kind := "load_scalar"
+	if eff.Write {
+		kind = "store_elem"
+	}
+	tr.Accesses = append(tr.Accesses, Access{Kind: kind, Func: fn, Instr: instr, Value: v})
+	tr.Contracts = append(tr.Contracts, ContractUse{Callee: callee.String(), ArgIndex: argIdx, Func: fn, Instr: instr, Evidence: eff.Evidence, Source: eff.Source})
 	return true
 }

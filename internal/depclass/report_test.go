@@ -68,3 +68,19 @@ func TestReportPartitionsAttributedAllocationAndKeepsObjectsAndBytesApart(t *tes
 		t.Errorf("sites by class = %v", r.ByClassSites)
 	}
 }
+
+func TestContractConditionalSitesNeverCountAsUnconditionallyEligible(t *testing.T) {
+	attr := &attribution.Report{Total: attribution.Cost{Objects: 4, Bytes: 40}}
+	cov := &coverage.Report{SiteAttributions: []coverage.SiteAttribution{
+		{ID: "x", Category: coverage.CategoryCandidate, Objects: 2, Bytes: 20},
+		{ID: "y", Category: coverage.CategoryCandidate, Objects: 2, Bytes: 20},
+	}}
+	classes := []depclass.SiteClass{
+		{ID: "x", Class: depclass.DependencyTransformable, ProvenSafe: true, ConditionalOn: []string{"io.ReadFull arg1 [trusted_contract]"}},
+		{ID: "y", Class: depclass.DependencyTransformable, ProvenSafe: true},
+	}
+	r := depclass.BuildReport(attr, cov, classes, 0)
+	if r.Ladder[depclass.RungContract].Bytes != 20 || r.Ladder[depclass.RungEligible].Bytes != 20 {
+		t.Errorf("ladder = %+v, want one site at each of contract and eligible", r.Ladder)
+	}
+}
