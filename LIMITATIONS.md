@@ -177,7 +177,7 @@ Known limits, all reported rather than hidden:
 - **Unobserved paths.** Only executed paths are checked. A violating access
   that never runs in the observed schedule is not seen.
 - **Unsupported constructs** are listed under GAPS: `select`, and `go` on a
-  named function. `range` over a channel is not detected (no type info).
+  named function. A `range` over a channel is handled only when the channel is syntactically known (§8.6).
 - **Coverage percentages are syntactic** (no type information), so they are
   approximate.
 - **Identity** follows storage ranges, so subslices share an identity; storage
