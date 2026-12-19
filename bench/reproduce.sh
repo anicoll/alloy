@@ -8,8 +8,11 @@
 #   B tuned-gc    stock with GOGC=${TUNED_GOGC:-400}
 #   C hand-reuse  the manual optimisation (workloads that have one)
 #   D analysis    `golife coverage` over an exact allocation profile
-#   E generated   the stock source rewritten by `golife reuse` (only when it
-#                 rewrote at least one site; otherwise it equals A)
+#   E generated   the stock source rewritten by `golife reuse` with the
+#                 analyser-plan engine (only when it rewrote at least one site;
+#                 otherwise it equals A)
+#   F legacy      the same rewrite by the legacy transformer (`-engine=legacy`),
+#                 built whenever the legacy engine rewrites a site
 #
 # Pin the environment first, e.g. GOMAXPROCS=2. Outputs: summary.md (paired
 # ratios), raw.json (every run + environment), coverage.txt, reuse-report.txt.
@@ -31,15 +34,40 @@ go build -o "$OUT/stock" "./bench/$W"
 
 # D: analysis (exact allocation profile of a separate run, then coverage).
 "$OUT/stock" -mode=stock -ops=2000 -seed="$SEED" -memprofile="$OUT/mem.prof" -metrics-out="$OUT/metrics.json"
-"$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage.txt"
-"$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
+"$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -pipeline -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage.txt"
+"$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -pipeline -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
+# Native verification of the reclamation plans (evidence only; may be unavailable
+# for packages the single-package native runner cannot build).
+if "$OUT/golife" run -shadow=native -plan=reclaim -format=json -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err"; then :; else echo "native plan verification reported violations or failed; see native-plans.err" >&2; fi
+if [ -s "$OUT/native-plans.json" ]; then
+  "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage-native.txt" || true
+fi
+# Analysis plus transformation wall time.
+python3 - "$OUT" "bench/$W" "$REUSE_FLAGS" <<'PY'
+import subprocess, sys, time, json
+out, d, flags = sys.argv[1], sys.argv[2], sys.argv[3].split()
+t = {}
+for name, cmd in {"analysis_ms": [out+"/golife","analyse","-dir",d,"."], "reuse_plan_ms": [out+"/golife","reuse",*flags,"-dir",d,"-out",out+"/t1","."], "reuse_legacy_ms": [out+"/golife","reuse",*flags,"-engine=legacy","-dir",d,"-out",out+"/t2","."]}.items():
+    best = None
+    for _ in range(3):
+        s = time.perf_counter(); subprocess.run(cmd, capture_output=True); e = (time.perf_counter()-s)*1000
+        best = e if best is None else min(best, e)
+    t[name] = round(best, 1)
+json.dump(t, open(out+"/timing.json", "w"))
+print("timing (min of 3, includes package load):", t, file=sys.stderr)
+PY
 
 # E: generated.
-"$OUT/golife" reuse $REUSE_FLAGS -dir "bench/$W" -out "$OUT/gen" . | tee "$OUT/reuse-report.txt"
+"$OUT/golife" reuse $REUSE_FLAGS -engine=plan -dir "bench/$W" -out "$OUT/gen" . | tee "$OUT/reuse-report.txt"
+"$OUT/golife" reuse $REUSE_FLAGS -engine=legacy -dir "bench/$W" -out "$OUT/gen-legacy" . > "$OUT/reuse-report-legacy.txt"
 CONFIGS=(-config "A-stock=$OUT/stock -mode=stock $ARGS" -config "B-tuned-gc=env GOGC=${TUNED_GOGC:-400} $OUT/stock -mode=stock $ARGS")
 if [ -f "$OUT/gen/overlay.json" ]; then
   go build -overlay "$OUT/gen/overlay.json" -o "$OUT/generated" "./bench/$W"
   CONFIGS+=(-config "E-generated=$OUT/generated -mode=stock $ARGS")
+fi
+if [ -f "$OUT/gen-legacy/overlay.json" ]; then
+  go build -overlay "$OUT/gen-legacy/overlay.json" -o "$OUT/generated-legacy" "./bench/$W"
+  CONFIGS+=(-config "F-legacy=$OUT/generated-legacy -mode=stock $ARGS")
 fi
 if grep -q 'case "hand-reuse"' "bench/$W/main.go"; then
   CONFIGS+=(-config "C-hand-reuse=$OUT/stock -mode=hand-reuse $ARGS")
