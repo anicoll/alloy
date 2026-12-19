@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"runtime"
+	"sort"
 	"time"
 )
 
@@ -47,13 +48,22 @@ func main() {
 	var m0, m1 runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&m0)
+	// Tail latency: time batches of 100 operations.
+	const batch = 100
+	var lat []time.Duration
+	got := 0
 	start := time.Now()
-	got := run(*n, *size)
+	for done := 0; done < *n; done += batch {
+		t0 := time.Now()
+		got += run(batch, *size)
+		lat = append(lat, time.Since(t0))
+	}
 	el := time.Since(start)
+	sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
 	runtime.ReadMemStats(&m1)
 	runtime.GC()
 	var m2 runtime.MemStats
 	runtime.ReadMemStats(&m2)
-	fmt.Printf("n=%d  %v  checksum=%d allocs/op=%.2f bytes/op=%.1f gcs=%d drainedHeap=%dB\n", *n, el.Round(time.Microsecond), got,
-		float64(m1.Mallocs-m0.Mallocs)/float64(*n), float64(m1.TotalAlloc-m0.TotalAlloc)/float64(*n), m1.NumGC-m0.NumGC, m2.HeapAlloc)
+	fmt.Printf("n=%d  %v  checksum=%d allocs/op=%.2f bytes/op=%.1f gcs=%d drainedHeap=%dB batchP50=%v batchP99=%v batchMax=%v\n", *n, el.Round(time.Microsecond), got,
+		float64(m1.Mallocs-m0.Mallocs)/float64(*n), float64(m1.TotalAlloc-m0.TotalAlloc)/float64(*n), m1.NumGC-m0.NumGC, m2.HeapAlloc, lat[len(lat)/2], lat[len(lat)*99/100], lat[len(lat)-1])
 }

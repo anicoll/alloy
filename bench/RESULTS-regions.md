@@ -37,7 +37,10 @@ The strategies the issue lists (per-slot storage reuse, ownership replacement on
 - Analysis cost: 0.45 s for `bench/jsonparse`, 4.5 s wall (8.4 s CPU) for the whole repository, including loading; peak memory was not measured.
 - Verified ownership closure: static only. Native region events (PR #63) and the behaviour test (PR #64) verify executed paths; no native region verdict for the benchmark programs was produced.
 - Retention and drain (`bench/regioncohort`, 200 000 operations, `getrusage` peak RSS, heap after a forced GC at completion): peak RSS 12 028 KB stock, 12 032 KB individual reuse, 12 084 KB region slab; live heap after completion 0.18 MB stock vs 0.17 MB for both reuse variants. The reuse variants retain at most their buffers or slab (about 1.6 KiB) and nothing accumulates after completion, so completed regions are reclaimed; the workload is too small for RSS to separate the variants.
-- Not measured: pointer-scannable live memory (all members are pointer-free, so it is zero by construction), tail latency, and the stock-versus-tuned-versus-manual comparison for the region cohort workload.
+- Tuned Go (200 000 operations, wall time): stock at GOGC=100 / 400 / off 298 / 276 / 364 ms with 84 / 20 / 0 GC cycles; region slab 222 / 224 / 223 ms with 0 GC cycles in every setting. Tuning the collector narrows the gap (about 19% at GOGC=400) but does not close it, and GOGC=off is slower than stock because every operation then touches fresh memory. Individual reuse was within noise of the slab throughout (section 1), so the table is stock vs tuned vs the inferred reuse; a hand-written reuse variant of this synthetic workload was not written.
+- Tail latency (batches of 100 operations, three runs): stock p50 126 µs, p99 394 to 408 µs, max 615 to 681 µs; region slab p50 107 to 109 µs, p99 183 to 235 µs, max 381 to 569 µs. The slab roughly halves p99 here, consistent with removing GC cycles. Single machine, three runs, no confidence intervals.
+- Pointer-scannable live memory is zero by construction (all members are pointer-free).
+- Native verdict on this workload (PR #67): `golife run -shadow=native -plan=regions` observes the three members clean over 2000 generations of one region, with 3 `unknown_access` events from untracked values (instrumentation noise, as in earlier native runs).
 
 ## 5. Decision
 
