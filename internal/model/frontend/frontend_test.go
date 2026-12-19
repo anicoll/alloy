@@ -146,6 +146,89 @@ func main() {
 	}
 }
 
+func TestTranslateClosureSpawnUnjoined(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+func main() {
+	v := make([]byte, 10)
+	go func() {
+		println(v[0])
+	}()
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Error("expected unsound verdict for unjoined closure spawn")
+	}
+	if len(v.Errors) == 0 {
+		t.Error("expected a replayable ownership violation for the closure capture")
+	}
+}
+
+func TestTranslateClosureJoined(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+func main() {
+	var wg sync.WaitGroup
+	v := make([]byte, 10)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		println(v[0])
+	}()
+	wg.Wait()
+	_ = v[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if !v.Sound {
+		t.Errorf("expected sound verdict for joined closure spawn, got errors: %+v", v.Errors)
+	}
+}
+
+func TestTranslateChangeTypeAlias(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type payload []byte
+
+func consume(v []byte) {
+	println(v[0])
+}
+
+func main() {
+	v := payload(make([]byte, 10))
+	go consume([]byte(v))
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	v := model.Verify(prog, model.Options{})
+	if v.Sound {
+		t.Error("expected unsound verdict: converted alias must still borrow the allocation at spawn")
+	}
+	if len(v.Errors) == 0 {
+		t.Error("expected a replayable ownership violation")
+	}
+}
+
 func TestTranslateUnsupportedBranchFailsClosed(t *testing.T) {
 	src := map[string]string{
 		"main.go": `
