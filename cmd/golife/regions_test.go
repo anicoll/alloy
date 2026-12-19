@@ -48,3 +48,21 @@ func TestRegionsCommandReportsCohort(t *testing.T) {
 		t.Fatal("an unknown format must be rejected")
 	}
 }
+
+func TestRegionsRejectsBadScope(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the CLI")
+	}
+	bin := buildGolife(t)
+	if out, err := exec.Command(bin, "regions", "-scope=bogus", "-dir", filepath.Join("..", "..", "testdata", "region_cohort"), ".").CombinedOutput(); err == nil {
+		t.Fatalf("an unknown scope must be rejected: %s", out)
+	}
+	out, err := exec.Command(bin, "regions", "-include=fmt", "-format=json", "-dir", filepath.Join("..", "..", "testdata", "region_cohort"), ".").Output()
+	if err != nil {
+		t.Fatalf("dependency scope must be accepted: %v", err)
+	}
+	var r regionsOut
+	if err := json.Unmarshal(out, &r); err != nil || r.Summary.Regions == 0 {
+		t.Fatalf("bad output: %v", err)
+	}
+}

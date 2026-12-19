@@ -18,16 +18,31 @@ Retention: the slab is bounded by `MaxRetain` (1 MiB default; 1.6 KiB used here)
 
 ## 2. jsonparse holdout (issue #46 §10)
 
-`golife regions bench/jsonparse` reports **0 regions**. Answers to the questions of §10, with the proof boundary stated:
+Two runs. In application scope `golife regions bench/jsonparse` reports 0 regions (the document reaches `json.Unmarshal` through `&p` as `interface{}`). With dependency scope, `golife regions -include='encoding/json/...,reflect,strconv,unicode/utf8,sync,slices,maps' bench/jsonparse` (1.5 s) analyses the Go 1.27 `encoding/json` and `encoding/json/v2` bodies: 529 regions, **0 eligible**; by lifetime scope 394 returned aggregates, 85 unknown, 28 function-scoped, 17 unbounded, 3 iteration-scoped and 2 loop-carried. Every one is declined: the function and iteration regions hold pointers (`pointer_containing_region`), the returned aggregates belong to callers, and the rest have escaping children or unknown callees.
 
-- *Allocation sites in a common ownership cohort / share of allocated bytes:* none and 0%. In application scope the document is `var p post` passed as `&p` through `interface{}` to `json.Unmarshal`, an out-of-scope callee. Every allocation that makes up the document (strings, the `Comments` and `Tags` backing arrays, the metadata map) and the decoder state are made inside `encoding/json`. The region analysis models in-scope code only, so it neither attributes nor reclaims them. Attributing allocated bytes to the aggregate needs dependency-scope analysis of the decoder, which this iteration does not do.
-- *Decoder temporaries versus document-owned allocations, and references preventing closure:* not distinguishable at this boundary; the blocker is the unknown callee receiving `&p`.
-- *What storage could be reused without changing semantics:* the input copy (`scratch`) is a pointer-free buffer handled by existing buffer reuse. Reusing the destination document across iterations is what the hand-reuse variant does; it changes which values later `Unmarshal` calls overwrite in place (the caller observes aliasing and mutation), so it is ownership replacement of a retained value, not region reuse, and is not inferred.
-- *How much of the manual reduction is automatically recoverable:* the issue's 92.8% comes from the destination reuse above, which this work cannot recover. Unresolved obligations: dependency-scope region inference through `encoding/json`, and proof that the caller never observes the old document after reuse.
+Attribution of allocated bytes (memory profile of 3000 `runStock` operations at `-memprofilerate=1`, 19.85 MB):
+
+| Allocation frame | Share of bytes | Belongs to |
+|---|---:|---|
+| `reflect.growslice` (backing arrays of `Comments` and `Tags`) | 85.8% | the returned document |
+| `encoding/json/v2.makeString` (decoded strings) | 6.2% | the returned document |
+| `reflect.mapassign_faststr` and `makemap` (metadata map) | 4.8% | the returned document |
+| `runStock` (`var p post`) | 1.9% | the document root |
+
+Answers to the questions of §10:
+
+- *Sites in a common cohort / share of bytes attributable to the aggregate:* every profiled byte (about 98.7% in the top frames; the remainder is below the profile's drop threshold) is a document-owned allocation: the root, its slice backing arrays, strings and map. The decoder's own temporaries do not appear in the profile (its state is pooled). The aggregate is therefore a single ownership cohort rooted at `p`.
+- *What prevents closure and transformation:* the document is written through `reflect` (`growslice`, `mapassign`) and `interface{}` values, whose element and destination types are not visible statically, and its members contain pointers. The static analysis sees no allocation site for the slice and map storage at all, because the runtime allocates it on behalf of `reflect`. So even the dependency-scope analysis yields no eligible region, and a pointer-containing region is declined by design.
+- *Which storage could be reused without changing semantics:* only the input copy. The document storage could be reused only if the old document is provably dead, which is the ownership-replacement problem of the hand-reuse variant (the decoder reuses the destination slices' capacity), not a region.
+- *How much of the manual reduction is automatically recoverable:* none, by this work. The manual 92.8% corresponds to the 85.8% + 6.2% + 4.8% document-owned bytes above being reused in place.
+
+Unresolved obligations, recorded as the follow-up research item: modelling `reflect` growth and map writes as allocation sites owned by the destination, a GC-compatible typed slab for pointer-containing members (LIMITATIONS 12.3), and a proof that the caller does not observe the previous document after reuse.
 
 ## 3. mutablecache holdout (issue #46 §11)
 
 `golife regions bench/mutablecache` finds the cache map and its values as a region and reports `ownership_closure=proven`, `lifetime_safety=proven`, **`bounded_retention=unknown`, `reclamation_progress=unknown`**, declined with `slot_replacement`: each put stores a fresh in-loop allocation into a map that outlives the loop, overwriting an older value. A cache-wide region would keep every historical value until the cache dies, defeating reuse. `testdata/region_cache` pins this, with an append-only accumulation as the control that is not flagged.
+
+Measured on the mutablecache access pattern (`bench/regionretention`, 1024 slots, 64-byte values; live heap after a forced GC): the stock cache holds 142 to 149 KB at every size, while a cache-wide region that releases values only when the cache dies holds 1.9 MB, 17.8 MB and 174 MB after 20 000, 200 000 and 2 000 000 puts, 13x, 125x and 1170x more and growing linearly with puts. That is the retention the analysis reports as `unknown`.
 
 The strategies the issue lists (per-slot storage reuse, ownership replacement on eviction, bounded generation reuse, exclusive mutation, independent value regions) all need to know that no reader still holds the previous value. That is a read-set and aliasing proof over a long-lived mutable container, which region analysis does not provide. It is documented as a separate research issue in the decision below.
 
