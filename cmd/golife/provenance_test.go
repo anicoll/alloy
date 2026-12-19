@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -49,5 +50,43 @@ func TestProvenanceTextNamesUnresolvedReasons(t *testing.T) {
 	}
 	if _, code := runProv(t, "-format=xml"); code != 2 {
 		t.Errorf("a bad format must exit 2, got %d", code)
+	}
+}
+
+// End to end: a real exact profile of repeated decodes, the walk of the last
+// value, and the static sites of the program that produced them.
+func TestProvenanceProfileJoin(t *testing.T) {
+	dir := t.TempDir()
+	prof, walk := dir+"/p.prof", dir+"/w.json"
+	cmd := exec.Command("go", "run", "../../bench/provdecode", "-shape=post", "-ops=300", "-memprofile="+prof, "-ownership-out="+walk)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("provdecode: %v\n%s", err, out)
+	}
+	out, code := runProv(t, "-format=json", "-dir", "../../bench/provdecode", "-profile", prof, "-retained", walk, ".")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	var rep provenance.ProfileReport
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Supported || rep.Ops != 300 || rep.AttributedBytes*2 < rep.TotalBytes {
+		t.Errorf("most bytes must be attributed under the running toolchain: %+v", rep.Classes)
+	}
+	var joined bool
+	for _, r := range rep.Rows {
+		if strings.HasPrefix(r.Site, "decodePost@") && r.Mechanism == provenance.MechSliceGrowth {
+			joined = true
+		}
+	}
+	if !joined {
+		t.Error("slice growth must join the decodePost site")
+	}
+	if rep.Classes[provenance.OwnDependencyTemporary] == 0 || rep.Classes[provenance.OwnCallerField] == 0 {
+		t.Errorf("classes %v", rep.Classes)
+	}
+	text, _ := runProv(t, "-dir", "../../bench/provdecode", "-profile", prof, "-retained", walk, "-go-version=go1.17.1", ".")
+	if !strings.Contains(text, "supported=false") || !strings.Contains(text, "outside its verified versions") {
+		t.Errorf("an unverified toolchain must be reported unknown:\n%s", text)
 	}
 }
