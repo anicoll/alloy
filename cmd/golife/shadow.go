@@ -144,6 +144,9 @@ func runShadowNative(dir string, patterns []string, timeout time.Duration, execu
 			return 1
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
+		for _, u := range result.Unsupported {
+			fmt.Fprintf(stderr, "native shadow gap: %s\n", u)
+		}
 	}
 
 	if len(instrumentedFiles) == 0 {

@@ -163,7 +163,9 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "  native %s: %s\n", v.Code, v.Message)
 	}
 	if out.OK {
-		if out.Diff.ViolationsMatch {
+		if out.Diff.ViolationsMatch && len(nativeGaps) > 0 {
+			fmt.Fprintf(stdout, "\n~ no violations observed within instrumented coverage; %d unsupported construct(s) unverified\n", len(nativeGaps))
+		} else if out.Diff.ViolationsMatch {
 			fmt.Fprintf(stdout, "\n✓ model and native agree\n")
 		} else if out.Diff.Explained {
 			fmt.Fprintf(stdout, "\n~ UNVERIFIED: native-only violations are attributable to declared model gaps\n")
@@ -225,6 +227,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
+	var unsupported []string
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
 		result := nativetransform.Transform([]byte(src), transformOpts)
@@ -237,6 +240,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 			}, nil
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
+		unsupported = append(unsupported, result.Unsupported...)
 	}
 
 	if len(instrumentedFiles) == 0 {
@@ -396,7 +400,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		Events:     events,
 		Violations: violations,
 		Steps:      len(events),
-	}, nil
+	}, unsupported
 }
 
 // violationClass folds model and native violation codes into the shared
