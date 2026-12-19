@@ -113,11 +113,87 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		return nil
 	}
 
-	// Transform each statement in the block.
-	for i, stmt := range block.List {
-		block.List[i] = t.transformStmt(stmt)
+	// Transform each statement in the block and collect instrumentation.
+	var newStmts []ast.Stmt
+	for _, stmt := range block.List {
+		// Check if this statement contains access operations that need tracking.
+		// If so, insert access tracking calls before the statement.
+		if t.stmtContainsAccess(stmt) {
+			// Insert access tracking before the statement.
+			// For now, we'll track all accesses as loads.
+			pos := t.positionString(stmt.Pos())
+			accessCall := t.makeTrackerCall("LoadValue",
+				t.stringLiteral(pos),
+				t.stringLiteral("access"))
+			accessStmt := &ast.ExprStmt{X: accessCall}
+			newStmts = append(newStmts, accessStmt)
+		}
+		
+		// Transform the statement itself.
+		transformed := t.transformStmt(stmt)
+		
+		// Add the transformed statement.
+		newStmts = append(newStmts, transformed)
+
+		// If this statement contains an allocation, insert tracking after it.
+		if t.stmtContainsAllocation(stmt) {
+			// Create tracking call: __alloy_shadow.Allocate("pos", value)
+			pos := t.positionString(stmt.Pos())
+			var lhss []ast.Expr
+			if assignStmt, ok := stmt.(*ast.AssignStmt); ok {
+				for _, lhs := range assignStmt.Lhs {
+					lhss = append(lhss, lhs)
+				}
+			}
+			
+			if len(lhss) > 0 {
+				args := []ast.Expr{t.makeStringLiteral(pos)}
+				args = append(args, lhss...)
+				allocCall := t.makeTrackerCall("Allocate", args...)
+				allocStmt := &ast.ExprStmt{X: allocCall}
+				newStmts = append(newStmts, allocStmt)
+			}
+		}
 	}
+
+	block.List = newStmts
 	return block
+}
+
+// stmtContainsAllocation reports whether a statement contains an allocation.
+func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
+	var allocFound bool
+	ast.Inspect(stmt, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if fun, ok := call.Fun.(*ast.Ident); ok {
+				if fun.Name == "make" || fun.Name == "new" {
+					allocFound = true
+					return false
+				}
+			}
+		}
+		if _, ok := n.(*ast.CompositeLit); ok {
+			allocFound = true
+			return false
+		}
+		return true
+	})
+	return allocFound
+}
+
+// stmtContainsAccess reports whether a statement contains memory access operations.
+func (t *transformer) stmtContainsAccess(stmt ast.Stmt) bool {
+	// For now, we'll be conservative and track all accesses.
+	// A full implementation would analyze which variables are being accessed.
+	return true
+}
+
+// stringLiteral creates a string literal expression.
+func (t *transformer) stringLiteral(s string) ast.Expr {
+	return &ast.BasicLit{
+		Kind:  token.STRING,
+		Value: strconv.Quote(s),
+	}
 }
 
 // transformStmt transforms a statement.
@@ -163,14 +239,9 @@ func (t *transformer) transformStmt(stmt ast.Stmt) ast.Stmt {
 
 // transformAssignStmt transforms an assignment statement.
 func (t *transformer) transformAssignStmt(stmt *ast.AssignStmt) ast.Stmt {
-	// Check if this is an allocation (make, new, or composite literal).
-	for _, rhs := range stmt.Rhs {
-		if t.isAllocationExpr(rhs) {
-			// This is an allocation site. Insert a tracker.Allocate call after the assignment.
-			t.insertAllocationTracking(stmt)
-			break
-		}
-	}
+	// Assignment statements are returned as-is.
+	// The transformBlockStmt method will handle inserting allocation tracking
+	// after any statement that contains an allocation.
 	return stmt
 }
 
@@ -189,12 +260,6 @@ func (t *transformer) isAllocationExpr(expr ast.Expr) bool {
 		return true
 	}
 	return false
-}
-
-// insertAllocationTracking inserts a tracker.Allocate call after the given statement.
-func (t *transformer) insertAllocationTracking(stmt ast.Stmt) {
-	// For now, this is a placeholder that does nothing.
-	// TODO: Implement the actual insertion of tracker.Allocate calls.
 }
 
 // transformExprStmt transforms an expression statement.

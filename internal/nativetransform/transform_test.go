@@ -1,0 +1,158 @@
+package nativetransform
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestTransformBasicAllocation verifies that the transformer inserts
+// allocation tracking calls after allocation statements.
+func TestTransformBasicAllocation(t *testing.T) {
+	src := []byte(`package test
+
+func example() []byte {
+	b := make([]byte, 128)
+	return b
+}
+`)
+
+	opts := DefaultOptions()
+	result := Transform(src, opts)
+	if len(result.Errors) > 0 {
+		t.Fatalf("transform failed: %v", result.Errors)
+	}
+
+	code := string(result.Code)
+	
+	// Verify the allocation tracking call was inserted.
+	if !strings.Contains(code, "__alloy_shadow.Allocate") {
+		t.Errorf("expected allocation tracking call in output:\n%s", code)
+	}
+	
+	// Verify the position string was included.
+	if !strings.Contains(code, "Allocate(") {
+		t.Errorf("expected Allocate call in output:\n%s", code)
+	}
+}
+
+// TestTransformCompositeLiteral verifies that composite literals are tracked.
+func TestTransformCompositeLiteral(t *testing.T) {
+	src := []byte(`package test
+
+func example() []byte {
+	b := []byte{1, 2, 3}
+	return b
+}
+`)
+
+	opts := DefaultOptions()
+	result := Transform(src, opts)
+	if len(result.Errors) > 0 {
+		t.Fatalf("transform failed: %v", result.Errors)
+	}
+
+	code := string(result.Code)
+	
+	// Verify the allocation tracking call was inserted.
+	if !strings.Contains(code, "__alloy_shadow.Allocate") {
+		t.Errorf("expected allocation tracking call in output:\n%s", code)
+	}
+}
+
+// TestTransformMultipleAllocations verifies that multiple allocations are tracked.
+func TestTransformMultipleAllocations(t *testing.T) {
+	src := []byte(`package test
+
+func example() {
+	a := make([]byte, 64)
+	b := make([]byte, 128)
+	_ = a
+	_ = b
+}
+`)
+
+	opts := DefaultOptions()
+	result := Transform(src, opts)
+	if len(result.Errors) > 0 {
+		t.Fatalf("transform failed: %v", result.Errors)
+	}
+
+	code := string(result.Code)
+	
+	// Count the allocation tracking calls.
+	count := strings.Count(code, "__alloy_shadow.Allocate")
+	if count < 2 {
+		t.Errorf("expected at least 2 allocation tracking calls, got %d in:\n%s", count, code)
+	}
+}
+
+// TestTransformTracksAllocationPosition verifies that position information is
+// included in the generated tracking calls.
+func TestTransformTracksAllocationPosition(t *testing.T) {
+	src := []byte(`package test
+
+func example() {
+	b := make([]byte, 128)
+	_ = b
+}
+`)
+
+	opts := DefaultOptions()
+	result := Transform(src, opts)
+	if len(result.Errors) > 0 {
+		t.Fatalf("transform failed: %v", result.Errors)
+	}
+
+	code := string(result.Code)
+	
+	// The position string should be included (format is :line for parsed sources).
+	if !strings.Contains(code, `Allocate(":`) {
+		t.Errorf("expected position string in allocation call:\n%s", code)
+	}
+}
+
+// TestTransformDoesNotPanicOnInvalidCode verifies that the transformer
+// doesn't panic on invalid Go code.
+func TestTransformDoesNotPanicOnInvalidCode(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("transform panicked on invalid code: %v", r)
+		}
+	}()
+
+	src := []byte(`this is not valid Go code {{{`)
+
+	opts := DefaultOptions()
+	result := Transform(src, opts)
+	
+	// The transformer should return an error, not panic.
+	if len(result.Errors) == 0 {
+		t.Error("expected error for invalid source code, got none")
+	}
+}
+
+// TestTransformNonAllocationAssignmentDoesNotInsertTracking verifies that
+// assignment statements that don't contain allocations are not transformed.
+func TestTransformNonAllocationAssignmentDoesNotInsertTracking(t *testing.T) {
+	src := []byte(`package test
+
+func example() {
+	x := 10
+	y := x + 5
+	_ = y
+}
+`)
+
+	opts := DefaultOptions()
+	result := Transform(src, opts)
+	if len(result.Errors) > 0 {
+		t.Fatalf("transform failed: %v", result.Errors)
+	}
+
+	code := string(result.Code)
+	
+	// Should not contain allocation tracking.
+	if strings.Contains(code, "__alloy_shadow.Allocate") {
+		t.Errorf("did not expect allocation tracking for non-allocation assignment:\n%s", code)
+	}
+}

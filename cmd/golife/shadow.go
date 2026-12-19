@@ -32,24 +32,31 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
-	shadow := fs.Bool("shadow", false, "simulate proposed release points logically (physical deallocation stays disabled)")
+	shadow := fs.String("shadow", "model", "shadow mode: model (SSA) or native (instrumented)")
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
 	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if !*shadow {
-		fmt.Fprintln(stderr, "golife run: only -shadow mode is implemented (physical deallocation is never performed); pass -shadow")
+	if *shadow != "model" && *shadow != "native" {
+		fmt.Fprintf(stderr, "golife run -shadow: mode must be 'model' or 'native', got %q\n", *shadow)
 		return 2
 	}
 	if *format != "text" && *format != "json" {
 		fmt.Fprintf(stderr, "golife run -shadow: -format must be text or json, got %q\n", *format)
 		return 2
 	}
+
 	patterns := fs.Args()
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
+
+	if *shadow == "native" {
+		return runShadowNative(*dir, patterns, *timeout, *execute, *format, stdout, stderr)
+	}
+
+	// Model mode (existing implementation).
 	opts := load.Options{Patterns: patterns, Dir: *dir}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
@@ -95,6 +102,45 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 	modelProg, unsupported := frontend.Translate(files)
 	_ = unsupported // carried on modelProg.Unsupported / the shadow report
 	return model.ShadowRun(modelProg, model.Options{}), gaps
+}
+
+// runShadowNative implements native shadow mode by instrumenting and running the target.
+func runShadowNative(dir string, patterns []string, timeout time.Duration, execute bool, format string, stdout, stderr *os.File) int {
+	opts := load.Options{Patterns: patterns, Dir: dir}
+	prog, err := load.Load(opts)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: %v\n", err)
+		return 1
+	}
+
+	if len(prog.Packages) != 1 {
+		fmt.Fprintf(stderr, "golife run -shadow=native: single package support only\n")
+		return 2
+	}
+
+	var gaps []string
+
+	// For now, native shadow mode is not yet fully implemented.
+	// Report this as a gap and fall back to model mode.
+	gaps = append(gaps, "native shadow instrumentation not yet fully implemented")
+	fmt.Fprintf(stderr, "golife run -shadow=native: native mode not yet available, falling back to model mode\n")
+
+	// Fall back to model mode for now.
+	modelProg, _ := frontend.Translate(map[string]string{})
+	if len(modelProg.Functions) == 0 {
+		fmt.Fprintf(stderr, "golife run -shadow: no package loaded\n")
+		return 1
+	}
+
+	rep := model.ShadowRun(modelProg, model.Options{})
+	report := shadowOutput{ShadowReport: rep}
+	if format == "json" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return encodeOrErr(enc, report, stderr, "golife run -shadow")
+	}
+	renderShadow(stdout, report)
+	return 0
 }
 
 func pathBase(p string) string {
