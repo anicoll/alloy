@@ -514,3 +514,25 @@ them would require a typed slab whose element type has the same pointer layout
 pointers do not retain garbage or violate zero-initialisation. No pointer is
 ever placed in unscanned byte storage, and no manual allocator is introduced.
 That strategy is a separate research item (see the decision record).
+
+### 12.4 Native region events
+
+`pkg/nativeshadow` carries logical region identities and generations
+(`RegionCreate`, `RegionAllocate`, `RegionBorrow`, `RegionEscape`,
+`RegionDropAlias`, `RegionAccess`, `RegionReset`, `RegionRelease`; events
+`region_create|allocate|borrow|escape|reset|release`). Each dynamic region has an
+identity and a generation; members record the generation they were allocated in.
+Release and reset are logical: members become released, so any later access
+through a surviving child is reported.
+
+Detected failure classes (each exercised by a seeded invalid sequence in
+`pkg/nativeshadow/region_test.go`): `region_access_after_release` (including
+access after reuse by a later generation), `region_reuse_outstanding_reference`
+(reset or release while a recorded escape alias is outstanding),
+`region_incorrect_membership` (access through another region, joining a released
+region, or a member also borrowed), `region_duplicate_release`,
+`region_accumulation` (more live regions of one plan than the limit) and
+`region_outstanding` (never released at exit). As with every native result, an
+observed-clean run covers only the paths executed and never discharges a static
+obligation. Source instrumentation that emits these events for region plans is
+added together with the transformation that consumes them.

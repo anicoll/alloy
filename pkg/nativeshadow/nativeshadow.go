@@ -39,6 +39,10 @@ type Allocation struct {
 	AllocPos   string // source position of the allocation
 	ReleasePos string // source position of the logical release (empty until released)
 	Rule       string // analyser candidate rule that proposed the release, if any
+	// RegionID is the dynamic region owning the allocation (0: none) and
+	// RegionGen the region generation it was allocated in.
+	RegionID  int
+	RegionGen int
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").
@@ -120,6 +124,7 @@ type Tracker struct {
 	releasePos map[int]string
 	accessPos  map[int][]string
 	hb         *hbState
+	regions    *regionState
 }
 
 // NewTracker creates a ready-to-use tracker.
@@ -245,6 +250,11 @@ func (tr *Tracker) recordAccess(id int, pos, kind string) {
 	eventKind := "access"
 	if a.State == StateReleased {
 		eventKind = "access_after_release"
+		if tr.regionViolation(a, id, pos) {
+			seq := len(tr.events) + 1
+			tr.events = append(tr.events, Event{Seq: seq, Goroutine: g, Kind: eventKind, ObjectID: id, Generation: a.Generation, State: a.State.String(), Pos: pos, Detail: a.SiteID + " " + kind})
+			return
+		}
 		hint := "object is released after the last access that would need it"
 		reuse := ""
 		if strings.Contains(a.Rule, "buffer_reuse") {
