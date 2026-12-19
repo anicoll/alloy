@@ -8,6 +8,7 @@ package nativeshadow
 
 import (
 	"fmt"
+	"reflect"
 )
 
 // Allocate registers a value's storage and returns its allocation.
@@ -24,7 +25,7 @@ func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
 
 	// Update site generation tracking.
 	tr.siteGen[id.Site] = id.Gen
-	
+
 	// Update coverage tracking.
 	tr.allocCount[site]++
 
@@ -87,7 +88,12 @@ func (tr *Tracker) ReleaseValue(value any, pos string) {
 	defer tr.mu.Unlock()
 	id := tr.registry.Lookup(value)
 	if id == nil {
-		tr.recordViolation("unknown_release", fmt.Sprintf("release of untracked object"), "?", pos, "")
+		// A nil value owns no storage: the variable was already released
+		// (set to nil) or never held an allocation.
+		if v := reflect.ValueOf(value); !v.IsValid() || ((v.Kind() == reflect.Slice || v.Kind() == reflect.Ptr || v.Kind() == reflect.Map) && v.IsNil()) {
+			return
+		}
+		tr.recordViolation("unknown_release", "release of untracked object", "?", pos, "")
 		return
 	}
 	tr.release(id.ID, pos)
@@ -105,18 +111,22 @@ func (tr *Tracker) release(id int, pos string) {
 		tr.recordViolation("unknown_release", fmt.Sprintf("release of untracked object #%d", id), fmt.Sprintf("#%d", id), pos, "")
 		return
 	}
+	eventKind := "release"
+	g := tr.checkReleaseOrdering(id, pos)
 	if a.State == StateReleased {
+		eventKind = "duplicate_release"
 		tr.recordViolation("double_release", fmt.Sprintf("duplicate release of object #%d", id), a.NameRef(), pos,
 			"object is released again at another point in the schedule")
-		return
 	}
-	a.State = StateReleased
-	tr.siteRel[a.SiteID]++
-	tr.relCount[a.SiteID]++
+	if a.State != StateReleased {
+		a.State = StateReleased
+		tr.siteRel[a.SiteID]++
+		tr.relCount[a.SiteID]++
+	}
 	seq := len(tr.events) + 1
 	tr.events = append(tr.events, Event{
-		Seq: seq, Goroutine: 0, Kind: "release", ObjectID: id, Generation: a.Generation,
-		State: StateReleased.String(), Pos: pos, Detail: a.SiteID,
+		Seq: seq, Goroutine: g, Kind: eventKind, ObjectID: id, Generation: a.Generation,
+		State: a.State.String(), Pos: pos, Detail: a.SiteID,
 	})
 }
 

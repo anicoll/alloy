@@ -18,7 +18,7 @@ import (
 // storageRange is one tracked allocation's byte range.
 type storageRange struct {
 	base uintptr // data pointer of the allocation
-	len  int    // length in bytes
+	len  int     // length in bytes
 }
 
 // contains reports whether [base, base+len) is contained in r.
@@ -44,10 +44,10 @@ type identity struct {
 
 // Registry maps storage ranges → identities.
 type Registry struct {
-	mu      sync.Mutex
-	allocs  []trackedStorage
-	byBase  map[uintptr]*trackedStorage // fast path: base → storage
-	nextID  int
+	mu     sync.Mutex
+	allocs []trackedStorage
+	byBase map[uintptr]*trackedStorage // fast path: base → storage
+	nextID int
 }
 
 // trackedStorage is a range attached to an identity.
@@ -142,13 +142,13 @@ func storageRangeOf(value any) storageRange {
 		}
 		return storageRange{
 			base: v.Pointer(),
-			len: v.Len() * int(v.Type().Elem().Size()),
+			len:  v.Len() * int(v.Type().Elem().Size()),
 		}
 	case reflect.Array:
 		// For arrays, the storage is the array itself.
 		return storageRange{
 			base: v.Pointer(),
-			len: v.Len() * int(v.Type().Elem().Size()),
+			len:  v.Len() * int(v.Type().Elem().Size()),
 		}
 	case reflect.Map:
 		if v.IsNil() {
@@ -158,7 +158,7 @@ func storageRangeOf(value any) storageRange {
 		// number of buckets, but we use the element count for consistency.
 		return storageRange{
 			base: v.Pointer(),
-			len: v.Len() * int(v.Type().Elem().Size()),
+			len:  v.Len() * int(v.Type().Elem().Size()),
 		}
 	case reflect.Ptr:
 		if v.IsNil() {
@@ -166,7 +166,7 @@ func storageRangeOf(value any) storageRange {
 		}
 		return storageRange{
 			base: v.Pointer(),
-			len: int(v.Type().Elem().Size()),
+			len:  int(v.Type().Elem().Size()),
 		}
 	case reflect.String:
 		if v.Len() == 0 {
@@ -175,7 +175,7 @@ func storageRangeOf(value any) storageRange {
 		// Strings are tracked by their data pointer and length.
 		return storageRange{
 			base: reflect.ValueOf(value).Pointer(),
-			len: v.Len(),
+			len:  v.Len(),
 		}
 	default:
 		// Scalar or unsupported: no storage identity.

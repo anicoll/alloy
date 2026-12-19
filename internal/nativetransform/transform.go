@@ -41,6 +41,8 @@ type TransformOptions struct {
 	TrackerPkg string
 	// TrackerVar is the name of the tracker variable to use.
 	TrackerVar string
+	// Filename labels source positions (e.g. "worker.go"); empty leaves them bare.
+	Filename string
 }
 
 // DefaultOptions returns default transformation options.
@@ -64,7 +66,7 @@ type TransformResult struct {
 // Transform parses and transforms Go source code into instrumented code.
 func Transform(src []byte, opts TransformOptions) *TransformResult {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "", src, parser.ParseComments)
+	file, err := parser.ParseFile(fset, opts.Filename, src, parser.ParseComments)
 	if err != nil {
 		return &TransformResult{
 			Errors: []error{fmt.Errorf("parse: %w", err)},
@@ -94,13 +96,18 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 
 // transformer holds the state for a single file transformation.
 type transformer struct {
-	fset  *token.FileSet
-	file  *ast.File
-	opts  TransformOptions
-	errs  []error
+	fset *token.FileSet
+	file *ast.File
+	opts TransformOptions
+	errs []error
 	// tracked records, per function-literal scope stack, which variable
 	// names currently hold storage that was allocated in this function.
 	tracked map[string]bool
+	// alias records tracked names that borrow storage owned elsewhere
+	// (parameters, subslices, plain copies). They are observed for
+	// accesses but never released at scope exit.
+	alias  map[string]bool
+	spawnN int
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
 	globalTracked map[string]bool
@@ -171,7 +178,7 @@ func (t *transformer) addTrackerDecl() {
 
 	newTracker := &ast.CallExpr{
 		Fun: &ast.SelectorExpr{
-			X:   trackerPkg,
+			X: trackerPkg,
 			Sel: &ast.Ident{
 				Name: "NewTracker",
 			},
@@ -182,7 +189,7 @@ func (t *transformer) addTrackerDecl() {
 		Tok: token.VAR,
 		Specs: []ast.Spec{
 			&ast.ValueSpec{
-				Names: []*ast.Ident{trackerVar},
+				Names:  []*ast.Ident{trackerVar},
 				Values: []ast.Expr{newTracker},
 			},
 		},
@@ -198,6 +205,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 		return
 	}
 	t.tracked = map[string]bool{}
+	t.alias = map[string]bool{}
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -205,13 +213,14 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 			for _, name := range field.Names {
 				if name.Name != "_" {
 					t.tracked[name.Name] = true
+					t.alias[name.Name] = true
 				}
 			}
 		}
 	}
 	t.transformBlockStmt(fn.Body)
 	t.emitScopeRelease(fn.Body)
-	
+
 	// If this is the main function, add violation reporting at the end.
 	if fn.Name.Name == "main" {
 		t.addViolationReporting(fn.Body)
@@ -228,7 +237,7 @@ func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
 
 	// Then add violation reporting.
 	// Create code: for _, v := range __alloy_shadow.Violations() { fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message) }
-	
+
 	// Create the range statement: for _, v := range __alloy_shadow.Violations()
 	trackerVar := t.ident(t.opts.TrackerVar)
 	violationsMethod := &ast.SelectorExpr{
@@ -238,20 +247,20 @@ func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
 	violationsCall := &ast.CallExpr{
 		Fun: violationsMethod,
 	}
-	
+
 	rangeStmt := &ast.RangeStmt{
 		Key:   t.ident("_"),
 		Value: t.ident("v"),
 		Tok:   token.DEFINE,
 		X:     violationsCall,
 	}
-	
+
 	// Create the body: fmt.Printf("ALLOY LIFETIME VIOLATION: %s - %s\n", v.Code, v.Message)
 	printStmt := t.createPrintStatement()
 	rangeStmt.Body = &ast.BlockStmt{
 		List: []ast.Stmt{printStmt},
 	}
-	
+
 	// Add the range statement to the end of the block.
 	block.List = append(block.List, rangeStmt)
 }
@@ -259,7 +268,7 @@ func (t *transformer) addViolationReporting(block *ast.BlockStmt) {
 // addEventLogging adds code to log events to stdout.
 func (t *transformer) addEventLogging(block *ast.BlockStmt) {
 	// Create code: for _, ev := range __alloy_shadow.Events() { fmt.Printf("ALLOY EVENT: %d %d %s %d %s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos) }
-	
+
 	trackerVar := t.ident(t.opts.TrackerVar)
 	eventsMethod := &ast.SelectorExpr{
 		X:   trackerVar,
@@ -268,24 +277,24 @@ func (t *transformer) addEventLogging(block *ast.BlockStmt) {
 	eventsCall := &ast.CallExpr{
 		Fun: eventsMethod,
 	}
-	
+
 	rangeStmt := &ast.RangeStmt{
 		Key:   t.ident("_"),
 		Value: t.ident("ev"),
 		Tok:   token.DEFINE,
 		X:     eventsCall,
 	}
-	
+
 	// Create the body: fmt.Printf("ALLOY EVENT: %d %d %s %d %s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos)
 	fmtPkg := t.ident("fmt")
 	printfMethod := &ast.SelectorExpr{
 		X:   fmtPkg,
 		Sel: t.ident("Printf"),
 	}
-	
+
 	// Create the format string: "ALLOY EVENT: %d %d %s %d %s\n"
 	formatStr := t.stringLiteral("ALLOY EVENT: %d %d %s %d %s\n")
-	
+
 	// Create args: ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos
 	evIdent := t.ident("ev")
 	seqField := &ast.SelectorExpr{
@@ -308,18 +317,18 @@ func (t *transformer) addEventLogging(block *ast.BlockStmt) {
 		X:   evIdent,
 		Sel: t.ident("Pos"),
 	}
-	
+
 	args := []ast.Expr{seqField, goroutineField, kindField, objectIDField, posField}
-	
+
 	printCall := &ast.CallExpr{
 		Fun:  printfMethod,
 		Args: append([]ast.Expr{formatStr}, args...),
 	}
-	
+
 	rangeStmt.Body = &ast.BlockStmt{
 		List: []ast.Stmt{&ast.ExprStmt{X: printCall}},
 	}
-	
+
 	// Add the range statement to the end of the block.
 	block.List = append(block.List, rangeStmt)
 }
@@ -332,10 +341,10 @@ func (t *transformer) createPrintStatement() ast.Stmt {
 		X:   fmtPkg,
 		Sel: t.ident("Printf"),
 	}
-	
+
 	// Create the format string: "ALLOY LIFETIME VIOLATION: %s - %s\n"
 	formatStr := t.stringLiteral("ALLOY LIFETIME VIOLATION: %s - %s\n")
-	
+
 	// Create args: v.Code, v.Message
 	vIdent := t.ident("v")
 	codeField := &ast.SelectorExpr{
@@ -346,15 +355,15 @@ func (t *transformer) createPrintStatement() ast.Stmt {
 		X:   vIdent,
 		Sel: t.ident("Message"),
 	}
-	
+
 	args := []ast.Expr{codeField, msgField}
-	
+
 	// Create the call expression.
 	printCall := &ast.CallExpr{
 		Fun:  printfMethod,
 		Args: append([]ast.Expr{formatStr}, args...),
 	}
-	
+
 	// Create the statement.
 	return &ast.ExprStmt{
 		X: printCall,
@@ -371,11 +380,24 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	var newStmts []ast.Stmt
 
 	for _, stmt := range block.List {
+		pre, post := t.syncAround(stmt)
+		newStmts = append(newStmts, pre...)
+		before := len(newStmts)
+		_ = before
 		switch s := stmt.(type) {
 		case *ast.AssignStmt:
+			// Assigning nil to a tracked variable drops the program's own
+			// reference: a logical release point, emitted before the
+			// assignment while the old value is still observable.
+			for _, v := range t.nilAssigned(s) {
+				newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
+					t.ident(v), t.stringLiteral(t.positionString(s.Pos())),
+				})})
+			}
 			// For assignments, transform the statement first, then emit tracking
 			// after the assignment so it records the actual access.
 			newStmts = append(newStmts, t.transformStmt(s))
+			t.noteAliases(s)
 
 			// For assignments, only inspect the RHS for reads (not the LHS,
 			// which is a write target). Emit tracking for reads and writes.
@@ -451,6 +473,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// Transform the statement.
 			newStmts = append(newStmts, t.transformStmt(s))
 		}
+		newStmts = append(newStmts, post...)
 	}
 
 	block.List = newStmts
@@ -469,6 +492,9 @@ func (t *transformer) rhsReadVars(stmt ast.Stmt) []string {
 	var vars []string
 	for _, rhs := range assignStmt.Rhs {
 		ast.Inspect(rhs, func(n ast.Node) bool {
+			if _, ok := n.(*ast.FuncLit); ok {
+				return false
+			}
 			if ident, ok := n.(*ast.Ident); ok {
 				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
 					vars = append(vars, ident.Name)
@@ -677,7 +703,7 @@ func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
 			if fun, ok := call.Fun.(*ast.Ident); ok {
-				if fun.Name == "make" || fun.Name == "new" {
+				if (fun.Name == "make" && !isChanMake(call)) || fun.Name == "new" {
 					allocFound = true
 					return false
 				}
@@ -711,6 +737,9 @@ func (t *transformer) assignTarget(stmt ast.Stmt) []ast.Expr {
 func (t *transformer) readVars(stmt ast.Stmt) []string {
 	var reads []string
 	ast.Inspect(stmt, func(n ast.Node) bool {
+		if _, ok := n.(*ast.FuncLit); ok {
+			return false
+		}
 		if ident, ok := n.(*ast.Ident); ok {
 			// Check both per-function and package-level tracking.
 			if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
@@ -729,6 +758,8 @@ func (t *transformer) storageAccessVars(stmt ast.Stmt) []string {
 	var vars []string
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
 		case *ast.IndexExpr:
 			// Indexing operation like p[0] or p[x].
 			if ident, ok := n.X.(*ast.Ident); ok {
@@ -844,6 +875,9 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 	// return/branch, otherwise at the end.
 	releaseStmts := make([]ast.Stmt, 0, len(t.tracked))
 	for _, v := range t.sortedTracked() {
+		if t.alias[v] {
+			continue
+		}
 		pos := t.positionString(block.End())
 		call := t.trackerCall("ReleaseValue", []ast.Expr{
 			t.ident(v),
@@ -946,4 +980,154 @@ func (t *transformer) hasImport(path string) bool {
 		}
 	}
 	return false
+}
+
+// nilAssigned returns tracked variables that the statement assigns nil to.
+func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
+	if s.Tok != token.ASSIGN || len(s.Lhs) != len(s.Rhs) {
+		return nil
+	}
+	var out []string
+	for i, lhs := range s.Lhs {
+		id, ok := lhs.(*ast.Ident)
+		rhs, ok2 := s.Rhs[i].(*ast.Ident)
+		if ok && ok2 && rhs.Name == "nil" && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+			out = append(out, id.Name)
+		}
+	}
+	return out
+}
+
+// noteAliases marks `x := y`, `x := y[a:b]` and `x = y` (y tracked) as
+// borrowing aliases of y's storage, so later accesses through x are observed.
+func (t *transformer) noteAliases(s *ast.AssignStmt) {
+	if (s.Tok != token.DEFINE && s.Tok != token.ASSIGN) || len(s.Lhs) != len(s.Rhs) {
+		return
+	}
+	for i, lhs := range s.Lhs {
+		id, ok := lhs.(*ast.Ident)
+		if !ok || id.Name == "_" || t.tracked[id.Name] {
+			continue
+		}
+		var src ast.Expr = s.Rhs[i]
+		if se, ok := src.(*ast.SliceExpr); ok {
+			src = se.X
+		}
+		if sid, ok := src.(*ast.Ident); ok && (t.tracked[sid.Name] || t.globalTracked[sid.Name]) {
+			t.tracked[id.Name] = true
+			t.alias[id.Name] = true
+		}
+	}
+}
+
+// syncAround instruments goroutine spawn and synchronization effects of one
+// statement and instruments the bodies of function literals it contains.
+// pre statements run before it, post statements after it. Instrumentation
+// only records clocks; it never blocks or orders the program.
+func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
+	pos := t.stringLiteral(t.positionString(stmt.Pos()))
+	call := func(m string, args ...ast.Expr) ast.Stmt {
+		return &ast.ExprStmt{X: t.trackerCall(m, args)}
+	}
+	var spawn string
+	if g, ok := stmt.(*ast.GoStmt); ok {
+		if _, isLit := g.Call.Fun.(*ast.FuncLit); isLit {
+			t.spawnN++
+			spawn = fmt.Sprintf("__alloy_g%d", t.spawnN)
+			pre = append(pre, &ast.AssignStmt{
+				Lhs: []ast.Expr{t.ident(spawn)}, Tok: token.DEFINE,
+				Rhs: []ast.Expr{t.trackerCall("GoSpawn", nil)},
+			})
+		}
+	}
+	// Instrument outermost function literal bodies.
+	ast.Inspect(stmt, func(n ast.Node) bool {
+		lit, ok := n.(*ast.FuncLit)
+		if !ok {
+			return true
+		}
+		if lit.Type.Params != nil {
+			for _, f := range lit.Type.Params.List {
+				for _, nm := range f.Names {
+					if nm.Name != "_" && !t.tracked[nm.Name] {
+						t.tracked[nm.Name] = true
+						t.alias[nm.Name] = true
+					}
+				}
+			}
+		}
+		t.transformBlockStmt(lit.Body)
+		if g, isGo := stmt.(*ast.GoStmt); isGo && g.Call.Fun == lit && spawn != "" {
+			lit.Body.List = append([]ast.Stmt{call("GoStart", t.ident(spawn))}, lit.Body.List...)
+		}
+		return false
+	})
+
+	// Synchronization effects of the statement itself.
+	switch s := stmt.(type) {
+	case *ast.SendStmt:
+		pre = append(pre, call("SyncRelease", s.Chan, pos))
+	case *ast.ExprStmt:
+		if c, ok := s.X.(*ast.CallExpr); ok {
+			if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "close" && len(c.Args) == 1 {
+				pre = append(pre, call("SyncRelease", c.Args[0], pos))
+			}
+			if key, m := t.syncMethod(c); key != nil {
+				switch m {
+				case "Done", "Unlock", "RUnlock":
+					pre = append(pre, call("SyncRelease", key, pos))
+				case "Wait", "Lock", "RLock":
+					post = append(post, call("SyncAcquire", key, pos))
+				}
+			}
+		}
+		if u, ok := s.X.(*ast.UnaryExpr); ok && u.Op == token.ARROW {
+			post = append(post, call("SyncAcquire", u.X, pos))
+		}
+	case *ast.DeferStmt:
+		if key, m := t.syncMethod(s.Call); key != nil && (m == "Done" || m == "Unlock" || m == "RUnlock") {
+			// Registered after the deferred call, so it runs first (LIFO)
+			// and stamps the clock just before the real signal.
+			post = append(post, &ast.DeferStmt{Call: t.trackerCall("SyncRelease", []ast.Expr{key, pos}).(*ast.CallExpr)})
+		}
+	case *ast.AssignStmt:
+		for _, r := range s.Rhs {
+			if u, ok := r.(*ast.UnaryExpr); ok && u.Op == token.ARROW {
+				post = append(post, call("SyncAcquire", u.X, pos))
+			}
+		}
+	}
+	return pre, post
+}
+
+// syncMethod recognises x.Done/Wait/Lock/Unlock/RLock/RUnlock() on an
+// addressable operand and returns &x as the synchronization key.
+func (t *transformer) syncMethod(c *ast.CallExpr) (ast.Expr, string) {
+	sel, ok := c.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil, ""
+	}
+	switch sel.Sel.Name {
+	case "Done", "Wait", "Lock", "Unlock", "RLock", "RUnlock":
+	default:
+		return nil, ""
+	}
+	if len(c.Args) != 0 {
+		return nil, ""
+	}
+	switch sel.X.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		return &ast.UnaryExpr{Op: token.AND, X: sel.X}, sel.Sel.Name
+	}
+	return nil, ""
+}
+
+// isChanMake reports whether call is make(chan ...): channels are
+// synchronization objects, tracked by happens-before, not heap payloads.
+func isChanMake(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	_, ok := call.Args[0].(*ast.ChanType)
+	return ok
 }

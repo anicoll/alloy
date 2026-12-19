@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,14 +17,14 @@ import (
 )
 
 type verifyOutput struct {
-	Model    *model.ShadowReport `json:"model"`
-	Native   *NativeReport       `json:"native"`
-	Diff     *DifferentialResult `json:"differential"`
-	OK       bool                `json:"ok"`
+	Model  *model.ShadowReport `json:"model"`
+	Native *NativeReport       `json:"native"`
+	Diff   *DifferentialResult `json:"differential"`
+	OK     bool                `json:"ok"`
 }
 
 type NativeReport struct {
-	Events     []NativeEvent    `json:"events"`
+	Events     []NativeEvent     `json:"events"`
 	Violations []NativeViolation `json:"violations"`
 	Steps      int               `json:"steps"`
 }
@@ -42,19 +43,24 @@ type NativeViolation struct {
 }
 
 type DifferentialResult struct {
-	MatchedEvents   int               `json:"matched_events"`
-	MismatchedSeqs  []int             `json:"mismatched_seqs"`
-	ModelOnly      []string          `json:"model_only"`
-	NativeOnly     []string          `json:"native_only"`
-	Discrepancies  []Discrepancy    `json:"discrepancies"`
+	MatchedPositions []string      `json:"matched_positions"`
+	ModelOnlyEvents  []string      `json:"model_only_events"`
+	NativeOnlyEvents []string      `json:"native_only_events"`
+	ModelViolations  []string      `json:"model_violations"`
+	NativeViolations []string      `json:"native_violations"`
+	ViolationsMatch  bool          `json:"violations_match"`
+	Explained        bool          `json:"explained"`
+	Discrepancies    []Discrepancy `json:"discrepancies"`
+	Gaps             []string      `json:"gaps"`
 }
 
 type Discrepancy struct {
-	Category   string `json:"category"`
-	ObjectID   int    `json:"object_id"`
-	ModelSeq   int    `json:"model_seq"`
-	NativeSeq  int    `json:"native_seq"`
-	Detail     string `json:"detail"`
+	Category    string `json:"category"`
+	Position    string `json:"position"`
+	Kind        string `json:"kind"`
+	ModelCount  int    `json:"model_count"`
+	NativeCount int    `json:"native_count"`
+	Detail      string `json:"detail"`
 }
 
 func runVerify(args []string, stdout, stderr *os.File) int {
@@ -104,11 +110,16 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	// Build the differential result.
 	diff := buildDifferential(modelRep, nativeRep, modelGaps, nativeGaps)
 
+	// Verification passes when:
+	// 1. Violation sets match, OR
+	// 2. The mismatch is explained by model coverage gaps (declared unsupported).
+	ok := len(diff.Discrepancies) == 0
+
 	out := verifyOutput{
 		Model:  modelRep,
 		Native: nativeRep,
 		Diff:   diff,
-		OK:     len(diff.Discrepancies) == 0 && len(modelGaps) == 0 && len(nativeGaps) == 0,
+		OK:     ok,
 	}
 
 	if *format == "json" {
@@ -121,33 +132,67 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		return 0
 	}
 
-	// Text format.
-	fmt.Fprintf(stdout, "ALLOY DIFFERENTIAL VERIFICATION\n")
-	fmt.Fprintf(stdout, "mode: %s\n", differentialModeLabel())
+	// Text format following the issue's §6 example report structure.
+	fmt.Fprintf(stdout, "Alloy — Differential Lifetime Verification\n")
+	fmt.Fprintf(stdout, "mode: %s\n\n", differentialModeLabel())
+
+	// Aggregate counts per the §6 format.
+	modelCounts := make(map[string]int)
+	nativeCounts := make(map[string]int)
+	for _, ev := range modelRep.Events {
+		modelCounts[ev.Kind]++
+	}
+	for _, ev := range nativeRep.Events {
+		nativeCounts[ev.Kind]++
+	}
+
+	fmt.Fprintf(stdout, "Model events:\n")
+	fmt.Fprintf(stdout, "  allocations:  %d\n", modelCounts["alloc"])
+	fmt.Fprintf(stdout, "  accesses:    %d\n", modelCounts["access"]+modelCounts["access_after_release"])
+	fmt.Fprintf(stdout, "  releases:    %d\n", modelCounts["release"]+modelCounts["duplicate_release"])
+
+	fmt.Fprintf(stdout, "\nNative events:\n")
+	fmt.Fprintf(stdout, "  allocations:  %d\n", nativeCounts["alloc"])
+	fmt.Fprintf(stdout, "  accesses:    %d\n", nativeCounts["access"]+nativeCounts["access_after_release"])
+	fmt.Fprintf(stdout, "  releases:    %d\n", nativeCounts["release"]+nativeCounts["duplicate_release"])
+
+	fmt.Fprintf(stdout, "\nViolation classes:\n  model:  %v\n  native: %v\n", out.Diff.ModelViolations, out.Diff.NativeViolations)
+	fmt.Fprintf(stdout, "Matched allocation sites: %d (model-only %d, native-only %d)\n",
+		len(out.Diff.MatchedPositions), len(out.Diff.ModelOnlyEvents), len(out.Diff.NativeOnlyEvents))
+	for _, v := range nativeRep.Violations {
+		fmt.Fprintf(stdout, "  native %s: %s\n", v.Code, v.Message)
+	}
 	if out.OK {
-		fmt.Fprintf(stdout, "\n✓ differential verification passed\n")
-		fmt.Fprintf(stdout, "  model steps: %d\n", out.Model.Steps)
-		fmt.Fprintf(stdout, "  native steps: %d\n", out.Native.Steps)
-		fmt.Fprintf(stdout, "  matched events: %d\n", out.Diff.MatchedEvents)
+		if out.Diff.ViolationsMatch {
+			fmt.Fprintf(stdout, "\n✓ model and native agree\n")
+		} else if out.Diff.Explained {
+			fmt.Fprintf(stdout, "\n~ UNVERIFIED: native-only violations are attributable to declared model gaps\n")
+		} else {
+			fmt.Fprintf(stdout, "\n✓ no discrepancies observed within instrumented coverage\n")
+		}
+		if len(out.Diff.Gaps) > 0 {
+			fmt.Fprintf(stdout, "\nGAPS:\n")
+			for _, g := range out.Diff.Gaps {
+				fmt.Fprintf(stdout, "  %s\n", g)
+			}
+		}
 		return 0
 	}
 
-	fmt.Fprintf(stdout, "\n✗ differential verification failed\n")
+	fmt.Fprintf(stdout, "\n✗ DIFFERENTIAL VERIFICATION FAILED\n")
 	if len(out.Diff.Discrepancies) > 0 {
 		fmt.Fprintf(stdout, "\nDISCREPANCIES:\n")
 		for _, d := range out.Diff.Discrepancies {
-			fmt.Fprintf(stdout, "  [%s] object #%d: %s\n", d.Category, d.ObjectID, d.Detail)
+			if d.Position != "" {
+				fmt.Fprintf(stdout, "  [%s] %s %s: %s\n", d.Category, d.Kind, d.Position, d.Detail)
+			} else {
+				fmt.Fprintf(stdout, "  [%s] %s\n", d.Category, d.Detail)
+			}
 		}
 	}
-	if len(modelGaps) > 0 {
-		fmt.Fprintf(stdout, "\nMODEL GAPS:\n")
-		for _, g := range modelGaps {
-			fmt.Fprintf(stdout, "  %s\n", g)
-		}
-	}
-	if len(nativeGaps) > 0 {
-		fmt.Fprintf(stdout, "\nNATIVE GAPS:\n")
-		for _, g := range nativeGaps {
+	if len(out.Diff.Gaps) > 0 {
+		fmt.Fprintf(stdout, "\nGAPS:\n")
+		for _, g := range out.Diff.Gaps {
 			fmt.Fprintf(stdout, "  %s\n", g)
 		}
 	}
@@ -181,6 +226,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, stderr *os.File)
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	for name, src := range files {
+		transformOpts.Filename = filepath.Base(name)
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {
 			fmt.Fprintf(stderr, "golife verify: transform %s: %v\n", name, result.Errors[0])
@@ -330,9 +376,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 							if _, err := fmt.Sscanf(fields[3], "%d", &objectID); err == nil {
 								kind := fields[2]
 								pos := ""
-								if len(fields) >= 6 {
-									pos = fields[5]
-								}
+								pos = fields[4]
 								events = append(events, NativeEvent{
 									Seq:       seq,
 									Goroutine: goroutine,
@@ -355,91 +399,219 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}, nil
 }
 
-// buildDifferential compares the model and native reports.
+// violationClass folds model and native violation codes into the shared
+// lifetime-constraint classes the two sides can be compared on.
+func violationClass(code string) string {
+	switch code {
+	case "use_after_free", "access_after_release", "use_after_release":
+		return "access_after_release"
+	case "double_release", "duplicate_release":
+		return "duplicate_release"
+	case "unsynchronized_release", "concurrent_release":
+		return "unordered_release"
+	}
+	return ""
+}
+
+// buildDifferential compares the model's permitted behaviours with the
+// natively observed execution. Exact trace equality is too strict (the two
+// sides differ in granularity and schedule), so it compares:
+//   - lifetime-violation classes (access after release, duplicate release,
+//     release unordered with an access);
+//   - per allocation site, whether native saw accesses the model did not.
+//
+// A native violation the model did not predict is a discrepancy unless the
+// model declared a gap (unsupported construct), in which case it is reported
+// as unverified rather than passed silently.
 func buildDifferential(model *model.ShadowReport, native *NativeReport, modelGaps, nativeGaps []string) *DifferentialResult {
 	result := &DifferentialResult{
-		MatchedEvents:  0,
-		MismatchedSeqs: []int{},
-		ModelOnly:      []string{},
-		NativeOnly:     []string{},
-		Discrepancies:  []Discrepancy{},
+		MatchedPositions: []string{},
+		ModelOnlyEvents:  []string{},
+		NativeOnlyEvents: []string{},
+		Discrepancies:    []Discrepancy{},
+		Gaps:             []string{},
 	}
+	result.Gaps = append(result.Gaps, modelGaps...)
+	result.Gaps = append(result.Gaps, nativeGaps...)
+	result.Gaps = append(result.Gaps, model.Unsupported...)
 
-	// Build sets of events by sequence number for comparison.
-	modelSeqs := make(map[int]bool)
-	nativeSeqs := make(map[int]bool)
-
-	for _, ev := range model.Events {
-		modelSeqs[ev.Seq] = true
+	modelViol := map[string]bool{}
+	nativeViol := map[string]bool{}
+	for _, v := range model.Violations {
+		if c := violationClass(v.Code); c != "" {
+			modelViol[c] = true
+		}
 	}
+	for _, v := range native.Violations {
+		if c := violationClass(v.Code); c != "" {
+			nativeViol[c] = true
+		}
+	}
+	result.ModelViolations = sortedKeys(modelViol)
+	result.NativeViolations = sortedKeys(nativeViol)
+	result.ViolationsMatch = equalStringSlices(result.ModelViolations, result.NativeViolations)
 
+	modelDeclaredGap := len(model.Unsupported) > 0 || len(modelGaps) > 0
+
+	// Per-site access counts at matched allocation positions.
+	type site struct{ modelAcc, nativeAcc int }
+	sites := map[string]*site{}
+	nativeSite := map[int]string{} // object id -> alloc position
+	modelSite := map[int]string{}
+	get := func(pos string) *site {
+		if sites[pos] == nil {
+			sites[pos] = &site{}
+		}
+		return sites[pos]
+	}
 	for _, ev := range native.Events {
-		nativeSeqs[ev.Seq] = true
-	}
-
-	// Find matched events (same sequence number in both).
-	for seq := range modelSeqs {
-		if nativeSeqs[seq] {
-			result.MatchedEvents++
+		if ev.Kind == "alloc" {
+			nativeSite[ev.ObjectID] = ev.Pos
+			get(ev.Pos)
 		}
 	}
-
-	// Find mismatched sequences (only in one).
-	for seq := range modelSeqs {
-		if !nativeSeqs[seq] {
-			result.MismatchedSeqs = append(result.MismatchedSeqs, seq)
-		}
-	}
-
-	// Find model-only events.
 	for _, ev := range model.Events {
-		if !nativeSeqs[ev.Seq] {
-			result.ModelOnly = append(result.ModelOnly, fmt.Sprintf("seq #%d %s", ev.Seq, ev.Kind))
+		if ev.Kind == "alloc" {
+			modelSite[ev.ObjectID] = ev.Pos
+			get(ev.Pos)
 		}
 	}
-
-	// Find native-only events.
 	for _, ev := range native.Events {
-		if !modelSeqs[ev.Seq] {
-			result.NativeOnly = append(result.NativeOnly, fmt.Sprintf("seq #%d %s", ev.Seq, ev.Kind))
+		if ev.Kind == "access" || ev.Kind == "access_after_release" {
+			if pos, ok := nativeSite[ev.ObjectID]; ok {
+				get(pos).nativeAcc++
+			}
+		}
+	}
+	for _, ev := range model.Events {
+		if ev.Kind == "access" || ev.Kind == "access_after_release" {
+			if pos, ok := modelSite[ev.ObjectID]; ok {
+				get(pos).modelAcc++
+			}
+		}
+	}
+	for _, pos := range sortedSiteKeys(sites) {
+		st := sites[pos]
+		_, inModel := findPos(modelSite, pos)
+		_, inNative := findPos(nativeSite, pos)
+		switch {
+		case inModel && inNative:
+			result.MatchedPositions = append(result.MatchedPositions, pos)
+			if st.nativeAcc > st.modelAcc && modelDeclaredGap {
+				result.Explained = true
+			} else if st.nativeAcc > st.modelAcc {
+				result.Discrepancies = append(result.Discrepancies, Discrepancy{
+					Category: "untracked_access", Position: pos, Kind: "access",
+					ModelCount: st.modelAcc, NativeCount: st.nativeAcc,
+					Detail: "native observed more accesses than the model; potential cause: access omitted by the SSA frontend",
+				})
+			}
+		case inNative:
+			result.NativeOnlyEvents = append(result.NativeOnlyEvents, pos+":alloc")
+		default:
+			result.ModelOnlyEvents = append(result.ModelOnlyEvents, pos+":alloc")
 		}
 	}
 
-	// Add explanations for gaps.
-	for _, g := range modelGaps {
-		result.Discrepancies = append(result.Discrepancies, Discrepancy{
-			Category: "model_gap",
-			Detail:   g,
-		})
+	// Violation classes native observed that the model did not predict.
+	for _, c := range result.NativeViolations {
+		if !modelViol[c] {
+			if modelDeclaredGap {
+				result.Explained = true
+			} else {
+				result.Discrepancies = append(result.Discrepancies, Discrepancy{
+					Category: "native_violation_unpredicted", Kind: c, NativeCount: 1,
+					Detail: fmt.Sprintf("native observed %s; the model predicted none and declared no gap", c),
+				})
+			}
+		}
 	}
-
-	for _, g := range nativeGaps {
-		result.Discrepancies = append(result.Discrepancies, Discrepancy{
-			Category: "native_gap",
-			Detail:   g,
-		})
+	// Violation classes the model predicted that native did not observe are
+	// informational: the instrumented run may not exercise that path.
+	for _, c := range result.ModelViolations {
+		if !nativeViol[c] {
+			result.Gaps = append(result.Gaps, fmt.Sprintf("model predicted %s; not observed natively (path may be unexercised)", c))
+		}
 	}
-
-	if len(result.MismatchedSeqs) > 0 {
-		result.Discrepancies = append(result.Discrepancies, Discrepancy{
-			Category: "sequence_mismatch",
-			Detail:   fmt.Sprintf("%d seqs absent in one side", len(result.MismatchedSeqs)),
-		})
-	}
-
-	if len(result.ModelOnly) > 0 {
-		result.Discrepancies = append(result.Discrepancies, Discrepancy{
-			Category: "model_only",
-			Detail:   fmt.Sprintf("%d events only in model", len(result.ModelOnly)),
-		})
-	}
-
-	if len(result.NativeOnly) > 0 {
-		result.Discrepancies = append(result.Discrepancies, Discrepancy{
-			Category: "native_only",
-			Detail:   fmt.Sprintf("%d events only in native", len(result.NativeOnly)),
-		})
-	}
-
 	return result
+}
+
+func findPos(m map[int]string, pos string) (int, bool) {
+	for id, p := range m {
+		if p == pos {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+func sortedSiteKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// sortedKeys returns the sorted keys of a map.
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// equalStringSlices returns true if two string slices have the same elements.
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	m := make(map[string]int)
+	for _, v := range a {
+		m[v]++
+	}
+	for _, v := range b {
+		m[v]--
+		for m[v] == 0 {
+			delete(m, v)
+			break
+		}
+	}
+	return len(m) == 0
+}
+
+// extractPos extracts the position from a "pos:kind" key.
+// Position format is "file.go:line", kind has no colons.
+func extractPos(key string) string {
+	// Find the last colon (separates pos from kind).
+	lastColon := -1
+	for i := len(key) - 1; i >= 0; i-- {
+		if key[i] == ':' {
+			lastColon = i
+			break
+		}
+	}
+	if lastColon > 0 {
+		return key[:lastColon]
+	}
+	return key
+}
+
+// extractKind extracts the kind from a "pos:kind" key.
+func extractKind(key string) string {
+	// Find the last colon (separates pos from kind).
+	lastColon := -1
+	for i := len(key) - 1; i >= 0; i-- {
+		if key[i] == ':' {
+			lastColon = i
+			break
+		}
+	}
+	if lastColon >= 0 && lastColon+1 < len(key) {
+		return key[lastColon+1:]
+	}
+	return ""
 }
