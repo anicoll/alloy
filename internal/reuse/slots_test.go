@@ -2,6 +2,7 @@ package reuse
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -347,8 +348,11 @@ func TestSlotReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 	var before, after int
 	fmt.Sscanf(line(original, "allocs"), "allocs %d", &before)
 	fmt.Sscanf(line(rewritten, "allocs"), "allocs %d", &after)
-	if before == 0 || after*2 > before {
-		t.Errorf("per-slot reuse must remove most allocations of the eligible stores: %d before, %d after", before, after)
+	// A reused value keeps the capacity of a fresh make (its length), so a
+	// slot is reusable only by a value that is not longer than the previous
+	// one; the saving is smaller than when the old capacity was kept.
+	if before == 0 || after*10 > before*9 {
+		t.Errorf("per-slot reuse must remove allocations of the eligible stores: %d before, %d after", before, after)
 	}
 	t.Logf("allocations %d -> %d", before, after)
 }
@@ -397,5 +401,69 @@ func TestSlotReuseHonoursTheAnalysisVerdict(t *testing.T) {
 	}
 	if len(res.Files) != 0 {
 		t.Errorf("nothing may be rewritten without eligibility: %d files", len(res.Files))
+	}
+}
+
+// Regression fixtures for the slot findings of the #92 audit. Each is a
+// program whose output the old rewrite changed. The rewritten program must
+// print what the original prints, and the sites the rewrite could not keep
+// identical must be declined with a reason.
+func TestSlotAuditRegressions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	cases := []struct {
+		dir         string
+		transformed []string // functions that must still be rewritten
+		declined    map[string]string
+	}{
+		// ST-001: reuse restricts the capacity to the length.
+		{dir: "st001_reslice_cap", transformed: []string{"Put"}},
+		// ST-002: a statement that may panic between make and store.
+		{dir: "st002_panic_between", declined: map[string]string{"Put": "may panic"}},
+		// ST-003: a nil container panics at the store, after side effects.
+		{dir: "st003_nil_container", transformed: []string{"Put"}},
+		// ST-004: reflect and unsafe readers.
+		{dir: "st004_reflect_unsafe", declined: map[string]string{"Put": "container_reaches_reflect_or_unsafe"}},
+		// CC-004: readers started by wg.Go and time.AfterFunc.
+		{dir: "cc004_wg_go", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "cc004_afterfunc", declined: map[string]string{"Put": "concurrent_access_possible"}},
+	}
+	for _, c := range cases {
+		t.Run(c.dir, func(t *testing.T) {
+			dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "slots_audit", c.dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := runProgram(t, dir, "")
+			res, _ := slotRewrite(t, dir)
+			for _, fn := range c.transformed {
+				if s := slotSite(res, fn); s == nil || !s.Transformed {
+					t.Errorf("%s must still be transformed: %+v", fn, s)
+				}
+			}
+			for fn, why := range c.declined {
+				var found, cited bool
+				for _, s := range res.Sites {
+					if s.Kind == "slot" && s.Function == fn {
+						found = true
+						if s.Transformed {
+							t.Errorf("%s must be declined: %+v", fn, s)
+						}
+						cited = cited || strings.Contains(s.Reason, why)
+					}
+				}
+				if !found || !cited {
+					t.Errorf("a %s site must be declined citing %q", fn, why)
+				}
+			}
+			overlay := ""
+			if len(res.Files) > 0 {
+				overlay = overlayFor(t, res)
+			}
+			if rewritten := runProgram(t, dir, overlay); rewritten != original {
+				t.Errorf("output differs\n--- original\n%s--- rewritten\n%s", original, rewritten)
+			}
+		})
 	}
 }

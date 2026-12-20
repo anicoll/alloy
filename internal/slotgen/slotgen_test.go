@@ -161,3 +161,29 @@ func TestRootsReadersAndEvictions(t *testing.T) {
 		t.Errorf("fully-overwritten facts wrong: %v %v %v", by["PutFresh"].Facts, by["PutAppended"].Facts, by["PutFilled"].Facts)
 	}
 }
+
+// Audit regressions (#92): a reader started by a callback API is
+// concurrent, and a container converted to an interface or unsafe.Pointer is
+// not modelled, so neither store may be eligible.
+func TestAuditCallbackReadersAndReflectBlockReuse(t *testing.T) {
+	for dir, code := range map[string]string{
+		"cc004_wg_go":          slotgen.ConcurrentAccess,
+		"cc004_afterfunc":      slotgen.ConcurrentAccess,
+		"st004_reflect_unsafe": slotgen.ReflectReach,
+	} {
+		wd, _ := os.Getwd()
+		prog, err := load.Load(load.Options{Dir: filepath.Join(filepath.Dir(filepath.Dir(wd)), "testdata", "slots_audit", dir), Patterns: []string{"."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep := slotgen.Analyse(prog, "test")
+		for _, s := range rep.Sites {
+			if strings.HasSuffix(s.Function, ".Put") && len(s.Eligible) != 0 && s.Root != "slotfix.M.m" && s.Root != "slotfix.S.s" {
+				t.Errorf("%s: %s must not be eligible: %+v", dir, s.Root, s)
+			}
+			if strings.HasSuffix(s.Function, ".Put") && (s.Root == "slotfix.A.slots" || s.Root == "slotfix.B.slots" || dir != "st004_reflect_unsafe") && !codes(s)[code] {
+				t.Errorf("%s: %s must be blocked by %s: %+v", dir, s.Root, code, s.Blockers)
+			}
+		}
+	}
+}

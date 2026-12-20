@@ -24,6 +24,7 @@ func Analyse(prog *load.Program, version string) *Report {
 		}
 	}
 	a.copies()
+	a.reflectReach()
 	rep := a.report(version)
 	return rep
 }
@@ -32,6 +33,7 @@ type rootInfo struct {
 	Root
 	elem    gotypes.Type
 	owner   gotypes.Type // the struct type that holds the container, if any
+	ctype   gotypes.Type // the container's own type (array, slice or map)
 	stores  []*storeInfo
 	readers []*readerInfo
 	capSeen bool
@@ -75,9 +77,44 @@ func (a *analysis) spawned() {
 	callees := map[*ssa.Function][]*ssa.Function{}
 	var seeds []*ssa.Function
 	a.callees = callees
+	inScope := map[*ssa.Function]bool{}
+	for _, fn := range a.g.Functions {
+		inScope[fn] = true
+	}
 	for _, fn := range a.g.Functions {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
+				// A function value handed to anything but an analysed static
+				// callee may be run concurrently (wg.Go, time.AfterFunc,
+				// errgroup, a callback stored and run later): fail closed
+				// and treat it as spawned.
+				switch ins.(type) {
+				case *ssa.MakeClosure, *ssa.DebugRef:
+				default:
+					cc, _ := ins.(ssa.CallInstruction)
+					analysed := false
+					if _, isGo := ins.(*ssa.Go); cc != nil && !isGo {
+						if sc := cc.Common().StaticCallee(); sc != nil && inScope[sc] && sc.Blocks != nil {
+							analysed = true
+						}
+					}
+					if !analysed {
+						for _, op := range ins.Operands(nil) {
+							v := *op
+							if v == nil || (cc != nil && !cc.Common().IsInvoke() && v == cc.Common().Value) {
+								continue // the called function itself
+							}
+							switch f := v.(type) {
+							case *ssa.MakeClosure:
+								if fn2, ok := f.Fn.(*ssa.Function); ok {
+									seeds = append(seeds, fn2)
+								}
+							case *ssa.Function:
+								seeds = append(seeds, f)
+							}
+						}
+					}
+				}
 				cc, ok := ins.(ssa.CallInstruction)
 				if !ok {
 					continue
@@ -212,7 +249,11 @@ func (a *analysis) container(v any) (*rootInfo, ssa.Value) {
 	}
 	r := a.roots[key]
 	if r == nil {
-		r = &rootInfo{Root: Root{ID: key, Kind: kind, Slots: slots, Element: elem.String()}, elem: elem, owner: owner}
+		var ctype gotypes.Type
+		if pt, ok := base.Type().Underlying().(*gotypes.Pointer); ok {
+			ctype = pt.Elem()
+		}
+		r = &rootInfo{Root: Root{ID: key, Kind: kind, Slots: slots, Element: elem.String()}, elem: elem, owner: owner, ctype: ctype}
 		a.roots[key] = r
 	}
 	return r, base
@@ -313,7 +354,7 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 	}
 	r := a.roots[key]
 	if r == nil {
-		r = &rootInfo{Root: Root{ID: key, Element: ft.String()}, owner: owner}
+		r = &rootInfo{Root: Root{ID: key, Element: ft.String()}, owner: owner, ctype: ft}
 		switch t := ft.Underlying().(type) {
 		case *gotypes.Array:
 			r.Kind, r.Slots, r.elem = FixedArray, t.Len(), t.Elem()
@@ -414,6 +455,76 @@ func (a *analysis) copies() {
 			}
 		}
 	}
+}
+
+// reflectReach marks containers that reach reflect or unsafe: a value whose
+// type holds the container (the container, its struct, or anything that
+// contains either) converted to an interface or to unsafe.Pointer can be
+// read or aliased through reflect, fmt or raw memory, none of which the
+// reader analysis models.
+func (a *analysis) reflectReach() {
+	if len(a.roots) == 0 {
+		return
+	}
+	for _, fn := range a.g.Functions {
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				var t gotypes.Type
+				what := ""
+				switch x := ins.(type) {
+				case *ssa.MakeInterface:
+					t, what = x.X.Type(), "converted to an interface (reflect or fmt may read it)"
+				case *ssa.Convert:
+					if bt, ok := x.Type().Underlying().(*gotypes.Basic); ok && bt.Kind() == gotypes.UnsafePointer {
+						t, what = x.X.Type(), "converted to unsafe.Pointer"
+					}
+				}
+				if t == nil {
+					continue
+				}
+				for _, r := range a.roots {
+					if r.Reflect {
+						continue
+					}
+					if typeHolds(t, r.owner, map[gotypes.Type]bool{}) || typeHolds(t, r.ctype, map[gotypes.Type]bool{}) {
+						r.Reflect = true
+						r.note(a.g.Position(ins), what)
+					}
+				}
+			}
+		}
+	}
+}
+
+// typeHolds reports whether a value of type t contains or points to a value
+// of type target.
+func typeHolds(t, target gotypes.Type, seen map[gotypes.Type]bool) bool {
+	if t == nil || target == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	if gotypes.Identical(t, target) {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *gotypes.Pointer:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Slice:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Array:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Map:
+		return typeHolds(u.Key(), target, seen) || typeHolds(u.Elem(), target, seen)
+	case *gotypes.Chan:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if typeHolds(u.Field(i).Type(), target, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // reaches reports whether calling from may execute target, directly or
@@ -782,6 +893,10 @@ func (a *analysis) report(version string) *Report {
 			if r.Escapes {
 				facts[ContainerEscapes] = true
 				block(ContainerEscapes, "the slots are reachable by code this analysis does not follow")
+			}
+			if r.Reflect {
+				facts[ReflectReach] = true
+				block(ReflectReach, "the container reaches reflect or unsafe, which can read or alias slot values unseen")
 			}
 			if r.Copied {
 				facts[ContainerCopied] = true

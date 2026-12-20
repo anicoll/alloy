@@ -44,22 +44,23 @@ const (
 
 // Fact codes for a store site.
 const (
-	SurvivingReader  = "surviving_reader"            // a reader uses the old value after this store
-	ReaderReturns    = "reader_returns_alias"        // some reader returns slot content
-	ReaderRetains    = "reader_retains"              // some reader keeps slot content
-	ReaderUnknown    = "reader_unknown_lifetime"     // some reader's lifetime is not established
-	ContainerEscapes = "container_escapes"           // the slots are reachable by code not analysed
-	ContainerCopied  = "container_copied"            // a copy of the container holds the same slot headers
-	CapObservable    = "capacity_observable"         // capacity of a slot value or of the stored value is observed
-	ConcurrentAccess = "concurrent_access_possible"  // the store or a reader can run concurrently
-	LockProtected    = "lock_protected"              // a lock is held, which does not bound reader lifetime
-	UnboundedSlots   = "unbounded_slot_identity"     // slice or map slots: not in the supported subset
-	ValueBorrowed    = "stored_value_borrowed"       // the cache does not own the stored value
-	ValueAliased     = "stored_value_aliased"        // the stored value has surviving references
-	ValueUnknown     = "stored_value_unknown"        // origin of the stored value not established
-	PointerElements  = "pointer_containing_elements" // reuse needs pointer-free element storage
-	FullyOverwritten = "fully_overwritten_by_copy"   // the fresh value is completely written before the store
-	EvictionOnly     = "eviction"                    // a store of nil: the slot is cleared, no value replaces it
+	SurvivingReader  = "surviving_reader"                    // a reader uses the old value after this store
+	ReaderReturns    = "reader_returns_alias"                // some reader returns slot content
+	ReaderRetains    = "reader_retains"                      // some reader keeps slot content
+	ReaderUnknown    = "reader_unknown_lifetime"             // some reader's lifetime is not established
+	ContainerEscapes = "container_escapes"                   // the slots are reachable by code not analysed
+	ContainerCopied  = "container_copied"                    // a copy of the container holds the same slot headers
+	ReflectReach     = "container_reaches_reflect_or_unsafe" // the container is converted to an interface or unsafe.Pointer
+	CapObservable    = "capacity_observable"                 // capacity of a slot value or of the stored value is observed
+	ConcurrentAccess = "concurrent_access_possible"          // the store or a reader can run concurrently
+	LockProtected    = "lock_protected"                      // a lock is held, which does not bound reader lifetime
+	UnboundedSlots   = "unbounded_slot_identity"             // slice or map slots: not in the supported subset
+	ValueBorrowed    = "stored_value_borrowed"               // the cache does not own the stored value
+	ValueAliased     = "stored_value_aliased"                // the stored value has surviving references
+	ValueUnknown     = "stored_value_unknown"                // origin of the stored value not established
+	PointerElements  = "pointer_containing_elements"         // reuse needs pointer-free element storage
+	FullyOverwritten = "fully_overwritten_by_copy"           // the fresh value is completely written before the store
+	EvictionOnly     = "eviction"                            // a store of nil: the slot is cleared, no value replaces it
 )
 
 // Strategy names a transformation the facts would permit.
@@ -97,6 +98,9 @@ type Root struct {
 	Stores  int      `json:"stores"`
 	Escapes bool     `json:"container_escapes,omitempty"`
 	Copied  bool     `json:"container_copied,omitempty"`
+	// Reflect is set when the container, or a value holding it, is
+	// converted to an interface or unsafe.Pointer.
+	Reflect bool `json:"container_reaches_reflect_or_unsafe,omitempty"`
 	// Evidence names the first instruction that made the container escape
 	// or be copied, so a blocker can be traced to code.
 	Evidence string `json:"escape_evidence,omitempty"`
