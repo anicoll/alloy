@@ -194,7 +194,7 @@ All numbers below are proposals for the next phase, chosen so each is checkable.
 
 | Move | All of the following |
 |---|---|
-| To **Proceed** (unrestricted) | #106 and #109 merged on VALID verdicts; B1, B3, B4 closed; B7 (typed allocation key) and B6 (shared analysis context) done; the legacy engine deleted (after `-engine=compare` shows the plan engine dominates, ARCH-004); the correctness gate passes on a fresh independent pass; the performance gate passes; ARCH-008 and ARCH-004 hypotheses resolved. |
+| To **Proceed** (unrestricted) | B1, B3, B4 closed; B7 (typed allocation key) and B6 (shared analysis context) done; the legacy engine deleted (after `-engine=compare` shows the plan engine dominates, ARCH-004); the correctness gate passes on a fresh independent pass; the performance gate passes; ARCH-008 and ARCH-004 hypotheses resolved. |
 | To **Refactor** | Any correctness or verification gate in section 6 fails. Scope would be the verification architecture: a plan-evaluating model, one typed allocation key at every join, one shared analysis context (B3, B4, B6, B7), not a rewrite of the analyses. |
 | To **Reconsider** | The performance gate fails (fewer than 2 of 4 fresh workloads clear the A/A-controlled bar). Or a P0 is found whose root cause is a fundamental limit of SSA def-use ownership inference, such as aliasing through `reflect` or `unsafe` that cannot be declined syntactically. Or the model cannot be made to evaluate release plans (B3). |
 

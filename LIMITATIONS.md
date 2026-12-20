@@ -865,8 +865,9 @@ from `internal/typedreset`.
 - **Evidence.** Generated rewrites are compared with the original on the same
   inputs (`TestTypedReusePreservesBehaviour`) and seven injected faults are
   detected by differential execution (`TestSeededTypedFaultsAreDetected`).
-  Native shadow instrumentation covers pointer-free typed storage only; typed
-  slices have a native gap (`bench/RESULTS-typed.md`).
+  Native shadow observes typed records through the reclaim plan
+  (`TestNativeVerifiesTypedPlans`); typed slices are outside that plan and
+  are checked only by differential execution (`bench/RESULTS-typed.md`).
 - **Not covered.** Records declared in the loop body's scope with
   `-typed-escape=false`, records with finalizers, `weak` or `AddCleanup`,
   pointer comparison of the reused record, method values and goroutine or
