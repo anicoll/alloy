@@ -574,23 +574,48 @@ func TestStrategyTaxonomyPreserved(t *testing.T) {
 }
 
 // TestModelCheckSoundMarksSiteChecked pins §2 integration: when the
-// independent bounded checker is sound and complete and the site is
-// matched to a modelled allocation, the site is model_checked.
+// independent bounded checker is sound and complete, the site is matched to
+// a modelled allocation, and the analyser's release point is the scope end
+// the model evaluates, the site is model_checked.
 func TestModelCheckSoundMarksSiteChecked(t *testing.T) {
-	rep := analyseFixture(t, "model_checked_join")
-	if rep.ModelCheck == nil {
-		t.Fatal("model_checked_join: expected model_check report")
+	rep := analyseFixture(t, "model_checked_scope_end")
+	if rep.ModelCheck == nil || !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
+		t.Fatalf("model_checked_scope_end: model_check=%+v, want sound and complete", rep.ModelCheck)
 	}
-	if !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
-		t.Fatalf("model_checked_join: model_check sound=%v complete=%v unsupported=%v violations=%+v",
-			rep.ModelCheck.Sound, rep.ModelCheck.Complete, rep.ModelCheck.Unsupported, rep.ModelCheck.Violations)
-	}
-	s := siteByFuncSuffix(t, rep, ".build")
+	s := siteByFuncSuffix(t, rep, ".main")
 	if s.Decision != lifetime.DecisionCandidate {
-		t.Fatalf("model_checked_join: decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
+		t.Fatalf("model_checked_scope_end: decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
 	}
 	if s.Verification != lifetime.VerificationModelChecked {
-		t.Fatalf("model_checked_join: verification=%q (%q), want model_checked", s.Verification, s.VerificationDetail)
+		t.Fatalf("model_checked_scope_end: verification=%q (%q), want model_checked", s.Verification, s.VerificationDetail)
+	}
+}
+
+// TestModelCheckedNotAwardedForOtherReleasePoint pins #92 VER-001: the model
+// releases at the allocating function's scope end, so a candidate whose
+// release point is elsewhere (here in launch, not in build; and before the
+// code that follows the call in main) must not be called model_checked.
+func TestModelCheckedNotAwardedForOtherReleasePoint(t *testing.T) {
+	for _, c := range []struct{ fixture, fn string }{
+		{"model_checked_join", ".build"},
+		{"ver001_scope_end", ".main"},
+	} {
+		t.Run(c.fixture, func(t *testing.T) {
+			rep := analyseFixture(t, c.fixture)
+			if rep.ModelCheck == nil || !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
+				t.Fatalf("model_check=%+v, want sound and complete (so only the release plan differs)", rep.ModelCheck)
+			}
+			s := siteByFuncSuffix(t, rep, c.fn)
+			if s.Decision != lifetime.DecisionCandidate {
+				t.Fatalf("decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
+			}
+			if s.Verification == lifetime.VerificationModelChecked {
+				t.Fatalf("verification=model_checked (%q) for a release the model does not evaluate", s.VerificationDetail)
+			}
+			if s.Verification != lifetime.VerificationModelScopeEnd {
+				t.Fatalf("verification=%q, want %q", s.Verification, lifetime.VerificationModelScopeEnd)
+			}
+		})
 	}
 }
 

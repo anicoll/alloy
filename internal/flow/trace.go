@@ -638,6 +638,15 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 		tr.addBlocker(Blocker{Code: "unmodelled_callee", Detail: fmt.Sprintf("tracked value passed to %s, whose body is not modelled", name), Func: fn, Instr: instr, Value: v, Path: path})
 		return
 	}
+	// A synchronous callee runs to completion before the call returns, so
+	// every access it makes to the tracked storage happens at this call
+	// instruction in the caller's order. Record it as an access of the
+	// caller; otherwise a release point chosen from the caller's own
+	// accesses can precede the call (#92 OWN-001). Deferred calls are
+	// blocked separately (deferred_use); go calls are a transfer.
+	if kind == "call" {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "call_use", Func: fn, Instr: instr, Value: v})
+	}
 	if argIdx < len(callee.Params) {
 		p := callee.Params[argIdx]
 		enqueue(p, path, fmt.Sprintf("%s arg%d -> %s.%s", kind, argIdx, callee.String(), paramName(callee, argIdx)))
