@@ -109,6 +109,10 @@ type Trace struct {
 	// Contracts records every point where an explicit external contract,
 	// not an analysed body, decided how a call treats the tracked value.
 	Contracts []ContractUse
+	// enteredByCall holds the callees the deep walk entered through a
+	// synchronous call, as opposed to the allocating function or a function
+	// reached by a return or a spawn.
+	enteredByCall map[*ssa.Function]bool
 }
 
 // ContractUse is one call whose effect on the tracked value was taken from
@@ -185,6 +189,7 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 		}
 	}
 	g.finalizeCaptures(tr)
+	g.finalizeSyncSpawns(tr)
 	return tr
 }
 
@@ -225,6 +230,25 @@ func (g *Graph) finalizeCaptures(tr *Trace) {
 				Value:  c.Binding,
 				Path:   c.Path,
 			})
+		}
+	}
+}
+
+// finalizeSyncSpawns blocks a tracked value that a synchronous callee hands
+// to a goroutine (a go statement, or a go-spawned closure capturing it). The
+// callee returns while the goroutine may still read the storage, so a
+// release chosen after the call (call_use) would precede that read: the
+// transfer happens below the call, where the terminal-function analysis does
+// not follow it (#92 OWN-001 residual). Fail closed with a named blocker.
+func (g *Graph) finalizeSyncSpawns(tr *Trace) {
+	for _, sp := range tr.Spawns {
+		if tr.enteredByCall[sp.Parent] {
+			tr.addBlocker(Blocker{Code: "spawn_in_sync_callee", Detail: fmt.Sprintf("synchronous callee %s hands the tracked value to a goroutine that may outlive the call", sp.Parent.String()), Func: sp.Parent, Instr: sp.Instr, Value: sp.Value})
+		}
+	}
+	for _, c := range tr.Captures {
+		if fn := g.FuncOf(c.Instr); fn != nil && tr.enteredByCall[fn] {
+			tr.addBlocker(Blocker{Code: "spawn_in_sync_callee", Detail: fmt.Sprintf("synchronous callee %s captures the tracked value in a spawned closure that may outlive the call", fn.String()), Func: fn, Instr: c.Instr, Value: c.Binding, Path: c.Path})
 		}
 	}
 }
@@ -646,6 +670,10 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 	// blocked separately (deferred_use); go calls are a transfer.
 	if kind == "call" {
 		tr.Accesses = append(tr.Accesses, Access{Kind: "call_use", Func: fn, Instr: instr, Value: v})
+		if tr.enteredByCall == nil {
+			tr.enteredByCall = map[*ssa.Function]bool{}
+		}
+		tr.enteredByCall[callee] = true
 	}
 	if argIdx < len(callee.Params) {
 		p := callee.Params[argIdx]

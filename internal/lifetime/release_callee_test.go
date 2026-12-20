@@ -133,3 +133,22 @@ func TestDeferredUseBlocksCandidate(t *testing.T) {
 		t.Fatalf("reasons=%s, want deferred_use", reasonCodes(s))
 	}
 }
+
+// TestSynchronousCalleeSpawnIsNotACandidate pins the OWN-001 residual: a
+// synchronous callee that hands the tracked value to a goroutine (go
+// statement, spawned closure, directly or through a nested callee; or a
+// function value given to wg.Go or time.AfterFunc) returns while the
+// goroutine may still read it, so a release at the call is unsafe. The
+// allocating function must not be a candidate.
+func TestSynchronousCalleeSpawnIsNotACandidate(t *testing.T) {
+	rep := analyseFixture(t, "own001_sync_callee_spawn")
+	for _, fn := range []string{".viaClosure", ".viaNamed", ".viaNested", ".viaWG", ".viaTimer"} {
+		s := siteByFuncSuffix(t, rep, fn)
+		if s.Kind != "make_slice" && s.Kind != "alloc" {
+			t.Fatalf("%s: unexpected first site kind %s", fn, s.Kind)
+		}
+		if s.Decision == lifetime.DecisionCandidate {
+			t.Errorf("%s: candidate, release %+v; want a decline", fn, s.Release)
+		}
+	}
+}
