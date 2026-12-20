@@ -23,11 +23,13 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
 
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/typedreset"
 )
 
 // SchemaVersion is the plan JSON schema version.
@@ -39,9 +41,13 @@ type Strategy string
 // Strategies. Only BufferReuse is consumed by a backend today; the others
 // are reported so coverage can account for them and are never transformed.
 const (
-	RetainGC             Strategy = "retain_gc"
-	StackAllocation      Strategy = "stack_allocation"
-	BufferReuse          Strategy = "buffer_reuse"
+	RetainGC        Strategy = "retain_gc"
+	StackAllocation Strategy = "stack_allocation"
+	BufferReuse     Strategy = "buffer_reuse"
+	// TypedReuse is storage reuse for a typed, possibly pointer-containing
+	// allocation (issue #78): the lifetime result is the same as for a
+	// buffer, the storage strategy is a typed variable reset by assignment.
+	TypedReuse           Strategy = "typed_reuse"
 	RegionReuse          Strategy = "region_reuse"
 	DeterministicRelease Strategy = "deterministic_release"
 )
@@ -150,6 +156,10 @@ type Plan struct {
 	Requirements []string  `json:"transformation_requirements,omitempty"`
 	Declines     []Decline `json:"declines,omitempty"`
 
+	// Typed is the type-aware reset plan of a typed allocation. It is set
+	// whether or not the type is supported, so a decline names its type.
+	Typed *TypedPlan `json:"typed,omitempty"`
+
 	// AnalyserDecision is the lifetime analyser's decision for the site.
 	AnalyserDecision string `json:"analyser_decision"`
 }
@@ -169,9 +179,36 @@ func (p *Plan) Eligible(acceptConditional bool) bool {
 	return false
 }
 
+// TypedPlan is what a typed-reuse backend needs beyond the lifetime proof.
+// Ownership and lifetime stay in the plan; nothing here selects slabs, pools
+// or any physical layout: the strategy is one typed Go variable.
+type TypedPlan struct {
+	// Shape is "record" (a struct allocation) or "slice" (make of a
+	// pointer-containing element type).
+	Shape string `json:"shape"`
+	// Type is the allocated type: the struct, or the slice's element.
+	Type  string            `json:"type"`
+	Reset *typedreset.Reset `json:"reset"`
+}
+
+// EligibleTyped reports whether a typed backend may transform the plan.
+func (p *Plan) EligibleTyped(acceptConditional bool) bool {
+	if p.Strategy != TypedReuse || p.Typed == nil || !p.Typed.Reset.Supported() {
+		return false
+	}
+	switch p.Verification.Static {
+	case StaticSatisfied:
+		return true
+	case StaticConditional:
+		return acceptConditional
+	}
+	return false
+}
+
 // Summary counts plans.
 type Summary struct {
 	Plans       int `json:"plans"`
+	TypedReuse  int `json:"typed_reuse,omitempty"`
 	BufferReuse int `json:"buffer_reuse"`
 	Conditional int `json:"conditional"`
 	Declined    int `json:"declined"`
@@ -220,8 +257,9 @@ func Build(prog *load.Program, version string) *Set {
 		siteByID[s.ID] = s
 	}
 	set := &Set{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build}
+	topts := typedreset.Options{Finalized: finalizedTypes(prog)}
 	for _, sr := range rep.Sites {
-		set.Plans = append(set.Plans, FromSite(sr, siteByID[sr.ID]))
+		set.Plans = append(set.Plans, FromSiteWith(sr, siteByID[sr.ID], topts))
 	}
 	for _, p := range set.Plans {
 		set.Summary.Plans++
@@ -231,6 +269,8 @@ func Build(prog *load.Program, version string) *Set {
 			set.Summary.Conditional++
 		case p.Strategy == BufferReuse:
 			set.Summary.BufferReuse++
+		case p.Strategy == TypedReuse:
+			set.Summary.TypedReuse++
 		default:
 			set.Summary.Declined++
 		}
@@ -240,6 +280,11 @@ func Build(prog *load.Program, version string) *Set {
 
 // FromSite converts an analyser site verdict into a plan.
 func FromSite(sr lifetime.SiteReport, site *flow.AllocSite) Plan {
+	return FromSiteWith(sr, site, typedreset.Options{})
+}
+
+// FromSiteWith is FromSite with program-wide facts about types.
+func FromSiteWith(sr lifetime.SiteReport, site *flow.AllocSite, topts typedreset.Options) Plan {
 	p := Plan{
 		AllocationID: sr.ID,
 		Allocation:   Position{Position: sr.Position, Function: sr.Function, Kind: sr.Kind, Object: sr.Object},
@@ -266,6 +311,10 @@ func FromSite(sr lifetime.SiteReport, site *flow.AllocSite) Plan {
 		if iv.Eligibility == iterlife.Conditional {
 			p.Verification.Static = StaticConditional
 			p.Verification.Detail = "eligible only under the listed trusted assumptions"
+		}
+		if t, shape := typedSite(site); t != nil {
+			applyTyped(&p, t, shape, topts)
+			break
 		}
 		if site != nil && elemHasPointer(site) {
 			p.Declines = append(p.Declines, Decline{Category: iterlife.CatUnsupportedTransform, Code: "pointer_elements", Detail: "storage reuse is restricted to pointer-free elements", Position: sr.Position})
@@ -385,4 +434,96 @@ func elemType(site *flow.AllocSite) string {
 func elemHasPointer(site *flow.AllocSite) bool {
 	t := elem(site)
 	return t == nil || flow.TypeHasPointer(t)
+}
+
+// typedSite returns the allocated type and shape when the site is a typed
+// allocation the typed strategy covers: a struct record, or a slice or array
+// whose element holds references. Pointer-free slices of scalars stay with
+// buffer reuse.
+func typedSite(site *flow.AllocSite) (gotypes.Type, string) {
+	if site == nil {
+		return nil, ""
+	}
+	switch x := site.Instr.(type) {
+	case *ssa.Alloc:
+		p, ok := x.Type().Underlying().(*gotypes.Pointer)
+		if !ok {
+			return nil, ""
+		}
+		// Constant-size array allocations are compiler temporaries
+		// (variadic arguments, slice literals); they stay declined.
+		if _, ok := p.Elem().Underlying().(*gotypes.Struct); ok {
+			return p.Elem(), "record"
+		}
+	case *ssa.MakeSlice:
+		if sl, ok := x.Type().Underlying().(*gotypes.Slice); ok && flow.TypeHasPointer(sl.Elem()) {
+			return sl.Elem(), "slice"
+		}
+	}
+	return nil, ""
+}
+
+// applyTyped records the reset plan and selects the typed strategy, or
+// declines with the reason the type is unsupported.
+func applyTyped(p *Plan, t gotypes.Type, shape string, topts typedreset.Options) {
+	r := typedreset.For(t, topts)
+	p.Typed = &TypedPlan{Shape: shape, Type: t.String(), Reset: r}
+	if !r.Supported() {
+		for _, d := range r.Declines {
+			p.Declines = append(p.Declines, Decline{Category: iterlife.CatUnsupportedTransform, Code: "unsupported_type_" + d.Code, Detail: d.Detail, Position: p.Allocation.Position})
+		}
+		p.Strategy = RetainGC
+		return
+	}
+	p.Strategy = TypedReuse
+	p.Requirements = append(append([]string{}, TypedRequirements...), r.Obligations...)
+}
+
+// TypedRequirements are the semantic checks every typed backend must
+// enforce regardless of what the analyser proved.
+var TypedRequirements = []string{
+	"whole_value_reset_by_assignment",
+	"original_literal_reevaluated_each_iteration",
+	"single_evaluation_of_initialisers",
+	"observable_identity",
+	"allocation_fallback",
+	"no_unsafe_reinterpretation",
+	"ordinary_typed_go_source",
+}
+
+// finalizedTypes collects the types a finalizer, cleanup or weak pointer is
+// attached to anywhere in the loaded program.
+func finalizedTypes(prog *load.Program) map[string]bool {
+	out := map[string]bool{}
+	if prog == nil || prog.SSA == nil {
+		return out
+	}
+	for fn := range ssautil.AllFunctions(prog.SSA) {
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				call, ok := ins.(*ssa.Call)
+				if !ok {
+					continue
+				}
+				callee := call.Common().StaticCallee()
+				if callee == nil || callee.Pkg == nil {
+					continue
+				}
+				switch callee.Pkg.Pkg.Path() + "." + callee.Name() {
+				case "runtime.SetFinalizer", "runtime.AddCleanup", "weak.Make":
+					if len(call.Common().Args) == 0 {
+						continue
+					}
+					a := call.Common().Args[0]
+					if mi, ok := a.(*ssa.MakeInterface); ok {
+						a = mi.X
+					}
+					if p, ok := a.Type().Underlying().(*gotypes.Pointer); ok {
+						out[p.Elem().String()] = true
+					}
+				}
+			}
+		}
+	}
+	return out
 }

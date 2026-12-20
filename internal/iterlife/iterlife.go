@@ -253,6 +253,14 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 			return
 		}
 		a.add(ins, "element_address")
+	case *ssa.FieldAddr:
+		if ins.X != x {
+			a.reject(CatUnresolvedBacking, "alias_used_as_field_base", "alias used as a field address base", ins)
+			return
+		}
+		// An interior pointer into the record: it is a derived reference
+		// and is tracked like the record itself.
+		a.add(ins, "field_address")
 	case *ssa.UnOp:
 		if ins.Op == token.MUL && ins.X == x {
 			return // load through an element address
@@ -545,9 +553,28 @@ func innermostLoop(b *ssa.BasicBlock) (*ssa.BasicBlock, map[*ssa.BasicBlock]bool
 	return best.hdr, best.blocks, best.latches
 }
 
-// isBufferSite reports whether site is a slice allocation: a MakeSlice, or
-// the constant-size form go/ssa lowers to a heap array allocation.
+// IsRecordSite reports whether site allocates a typed record: a heap
+// allocation of a struct (what `&T{}` and `new(T)` lower to).
+func IsRecordSite(site *flow.AllocSite) bool {
+	x, ok := site.Instr.(*ssa.Alloc)
+	if !ok || !x.Heap {
+		return false
+	}
+	p, ok := x.Type().Underlying().(*types.Pointer)
+	if !ok {
+		return false
+	}
+	_, ok = p.Elem().Underlying().(*types.Struct)
+	return ok
+}
+
+// isBufferSite reports whether site is tracked per iteration: a slice
+// allocation (a MakeSlice, or the constant-size form go/ssa lowers to a
+// heap array allocation) or a typed record (issue #78).
 func isBufferSite(site *flow.AllocSite) bool {
+	if IsRecordSite(site) {
+		return true
+	}
 	switch x := site.Instr.(type) {
 	case *ssa.MakeSlice:
 		return true
