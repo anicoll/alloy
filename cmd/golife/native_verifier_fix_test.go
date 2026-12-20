@@ -112,3 +112,29 @@ func TestNativeTryLockIsGap(t *testing.T) {
 		t.Errorf("no TryLock gap:\n%s", out)
 	}
 }
+
+// reflect channel operations are neither instrumented nor modelled: they
+// shift the send/receive pairing, so the run must never be complete.
+func TestNativeReflectChannelOpsAreGaps(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	for _, name := range []string{"n1r2_t2_S_refl", "n1r2_t2_S_reflsel", "n1r2_t1_R_reflrecv", "n1r2_t1_R_reflsel"} {
+		out, _ := exec.Command(bin, "run", "-shadow=native", "-plan=scope", "-format=json", "-dir", fixtureDir("native_sync", name), ".").Output()
+		var rep struct {
+			Complete bool     `json:"complete"`
+			Gaps     []string `json:"gaps"`
+		}
+		if err := json.Unmarshal(out, &rep); err != nil {
+			t.Fatalf("%s: json: %v\n%s", name, err, out)
+		}
+		found := false
+		for _, g := range rep.Gaps {
+			found = found || strings.Contains(g, "reflect channel operation")
+		}
+		if rep.Complete || !found {
+			t.Errorf("%s: want complete=false with a reflect gap, got complete=%v gaps=%v", name, rep.Complete, rep.Gaps)
+		}
+	}
+}
