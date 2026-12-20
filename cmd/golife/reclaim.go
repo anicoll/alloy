@@ -51,10 +51,10 @@ func runReclaim(args []string, stdout, stderr *os.File) int {
 		}
 		return 0
 	}
-	fmt.Fprintf(stdout, "golife reclaim: %d allocations, %d buffer-reuse plans (%d conditional), %d declined\n",
-		set.Summary.Plans, set.Summary.BufferReuse, set.Summary.Conditional, set.Summary.Declined)
+	fmt.Fprintf(stdout, "golife reclaim: %d allocations, %d buffer-reuse plans (%d conditional), %d typed-reuse plans, %d declined\n",
+		set.Summary.Plans, set.Summary.BufferReuse, set.Summary.Conditional, set.Summary.TypedReuse, set.Summary.Declined)
 	for _, p := range set.Plans {
-		if p.Strategy != reclaim.BufferReuse && !*all {
+		if p.Strategy != reclaim.BufferReuse && p.Strategy != reclaim.TypedReuse && !*all {
 			continue
 		}
 		fmt.Fprintf(stdout, "%-14s %s in %s [%s, %s lifetime, static %s]\n", p.Strategy, p.Allocation.Position, p.Allocation.Function, p.Ownership, p.Lifetime.Scope, p.Verification.Static)
@@ -66,6 +66,12 @@ func runReclaim(args []string, stdout, stderr *os.File) int {
 		}
 		if p.Strategy == reclaim.BufferReuse {
 			fmt.Fprintf(stdout, "    backend must enforce: %s\n", strings.Join(p.Requirements, ", "))
+		}
+		if p.Typed != nil {
+			fmt.Fprintf(stdout, "    typed %s %s (pointer-containing: %v)\n", p.Typed.Shape, p.Typed.Type, p.Typed.Reset.PointerContaining)
+			if p.Strategy == reclaim.TypedReuse {
+				fmt.Fprintf(stdout, "    backend must enforce: %s\n", strings.Join(p.Requirements, ", "))
+			}
 		}
 	}
 	return 0
