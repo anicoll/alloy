@@ -325,7 +325,6 @@ type keptField struct {
 // itself may be handed to a decoder, which writes the fields, and to nothing
 // else.
 func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) []keptField {
-	info := pkg.TypesInfo
 	st, ok := rec.(*types.Struct)
 	if !ok {
 		return nil
@@ -339,51 +338,11 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		return nil
 	}
 	bad := map[string]bool{}
-	opaque := false
+	var body []ast.Node
 	for _, s := range stmts {
-		var stack []ast.Node
-		ast.Inspect(s, func(n ast.Node) bool {
-			if n == nil {
-				stack = stack[:len(stack)-1]
-				return true
-			}
-			stack = append(stack, n)
-			id, ok := n.(*ast.Ident)
-			if !ok || info.Uses[id] != obj {
-				return true
-			}
-			for _, anc := range stack[:len(stack)-1] {
-				if _, ok := anc.(*ast.FuncLit); ok {
-					opaque = true
-					return false
-				}
-			}
-			at := func(k int) ast.Node {
-				if len(stack)-1-k < 0 {
-					return nil
-				}
-				return stack[len(stack)-1-k]
-			}
-			parent := at(1)
-			if sel, ok := parent.(*ast.SelectorExpr); ok && sel.X == id {
-				s, ok := info.Selections[sel]
-				if !ok || s.Kind() != types.FieldVal || len(s.Index()) != 1 {
-					opaque = true // a method value, or a promoted field of an embedded struct
-					return true
-				}
-				if !fieldUseOK(info, stack[:len(stack)-1], a.opts.TypedSeed == SeedKeepNilChecked) {
-					bad[sel.Sel.Name] = true
-				}
-				return true
-			}
-			if decoderArg(info, id, at) {
-				return true
-			}
-			opaque = true
-			return true
-		})
+		body = append(body, s)
 	}
-	if opaque {
+	if a.fieldUses(pkg, body, obj, bad, 0) {
 		return nil
 	}
 	var out []keptField
@@ -411,6 +370,132 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		out = append(out, keptField{f.Name(), maxN})
 	}
 	return out
+}
+
+// fieldUses classifies every use of the record variable obj under roots,
+// following it into statically known callees (to a bounded depth), and
+// records in bad each field used in a way that could keep its backing array
+// or observe its nil-ness. It returns true when some use is opaque (the
+// record is stored, returned, compared, or passed to code that cannot be
+// seen), which disables keeping any field.
+func (a *analyzer) fieldUses(pkg *packages.Package, roots []ast.Node, obj types.Object, bad map[string]bool, depth int) (opaque bool) {
+	info := pkg.TypesInfo
+	for _, root := range roots {
+		var stack []ast.Node
+		ast.Inspect(root, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			id, ok := n.(*ast.Ident)
+			if !ok || info.Uses[id] != obj {
+				return true
+			}
+			for _, anc := range stack[:len(stack)-1] {
+				if _, ok := anc.(*ast.FuncLit); ok {
+					opaque = true
+					return false
+				}
+			}
+			at := func(k int) ast.Node {
+				if len(stack)-1-k < 0 {
+					return nil
+				}
+				return stack[len(stack)-1-k]
+			}
+			if sel, ok := at(1).(*ast.SelectorExpr); ok && sel.X == id {
+				s, ok := info.Selections[sel]
+				if !ok || s.Kind() != types.FieldVal || len(s.Index()) != 1 {
+					opaque = true // a method value, or a promoted field of an embedded struct
+					return true
+				}
+				if !fieldUseOK(info, stack[:len(stack)-1], a.opts.TypedSeed == SeedKeepNilChecked) {
+					bad[sel.Sel.Name] = true
+				}
+				return true
+			}
+			if decoderArg(info, id, at) {
+				return true
+			}
+			// Passed to a function whose body is in scope: its uses of the
+			// parameter are classified the same way.
+			if depth < 3 && a.followCall(pkg, id, at, bad, depth) {
+				return true
+			}
+			opaque = true
+			return true
+		})
+		if opaque {
+			return true
+		}
+	}
+	return false
+}
+
+// followCall classifies the callee's uses when id is passed, as the record
+// pointer (or its address), to a call whose declaration is in scope. It
+// reports whether the use was understood.
+func (a *analyzer) followCall(pkg *packages.Package, id *ast.Ident, at func(int) ast.Node, bad map[string]bool, depth int) bool {
+	info := pkg.TypesInfo
+	var arg ast.Expr = id
+	k := 1
+	if u, ok := at(1).(*ast.UnaryExpr); ok && u.Op == token.AND && u.X == id {
+		arg = u
+		k = 2
+	}
+	call, ok := at(k).(*ast.CallExpr)
+	if !ok || call.Fun == arg {
+		return false
+	}
+	idx := -1
+	for i, x := range call.Args {
+		if x == arg {
+			idx = i
+		}
+	}
+	fn := calleeFunc(info, call.Fun)
+	if idx < 0 || fn == nil {
+		return false
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Variadic() && idx >= sig.Params().Len()-1 {
+		return false
+	}
+	// The callee must take the record by pointer, so it sees the caller's
+	// storage and a pointer-typed parameter is what its field uses name.
+	if _, ok := sig.Params().At(idx).Type().Underlying().(*types.Pointer); !ok {
+		return false
+	}
+	decl := a.decls[fn]
+	if decl == nil || decl.decl.Body == nil {
+		return false
+	}
+	var param *ast.Ident
+	n := 0
+	for _, f := range decl.decl.Type.Params.List {
+		if len(f.Names) == 0 {
+			n++
+			continue
+		}
+		for _, nm := range f.Names {
+			if n == idx {
+				param = nm
+			}
+			n++
+		}
+	}
+	if param == nil {
+		return true // unnamed: never read
+	}
+	if param.Name == "_" {
+		return true
+	}
+	pobj := decl.pkg.TypesInfo.Defs[param]
+	if pobj == nil {
+		return false
+	}
+	return !a.fieldUses(decl.pkg, []ast.Node{decl.decl.Body}, pobj, bad, depth+1)
 }
 
 // decoderArg reports whether id is the destination argument of a decoder

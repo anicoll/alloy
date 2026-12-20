@@ -1,0 +1,77 @@
+{
+  "transformed": 6,
+  "rejected": 1,
+  "sites": [
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:148:3",
+      "function": "decodeScalar",
+      "var": "r",
+      "transformed": true,
+      "assumption": "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
+      "engine": "plan",
+      "kind": "typed_record"
+    },
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:169:3",
+      "function": "decodeStrings",
+      "var": "r",
+      "transformed": true,
+      "assumption": "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
+      "engine": "plan",
+      "kind": "typed_record"
+    },
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:194:3",
+      "function": "decodeSlices",
+      "var": "r",
+      "transformed": true,
+      "assumption": "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
+      "engine": "plan",
+      "kind": "typed_record",
+      "retained_fields": [
+        "IDs",
+        "Names"
+      ]
+    },
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:215:3",
+      "function": "decodePtrs",
+      "var": "r",
+      "transformed": true,
+      "assumption": "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
+      "engine": "plan",
+      "kind": "typed_record"
+    },
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:243:3",
+      "function": "decodeNested",
+      "var": "d",
+      "transformed": true,
+      "assumption": "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
+      "engine": "plan",
+      "kind": "typed_record",
+      "retained_fields": [
+        "Remarks"
+      ]
+    },
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:285:3",
+      "function": "buildNodes",
+      "var": "ns",
+      "transformed": true,
+      "engine": "plan",
+      "kind": "typed_slice"
+    },
+    {
+      "position": "/home/anicoll/dev/alloy-wt/typed/bench/typedreuse/main.go:301:3",
+      "function": "stackRec",
+      "var": "r",
+      "transformed": false,
+      "reason": "the compiler already keeps this allocation off the heap: reuse gains nothing beyond stock Go",
+      "engine": "plan",
+      "kind": "typed_record"
+    }
+  ],
+  "overlay": "/tmp/tmp.7HAmAnNBrJ/gen/overlay.json",
+  "engine": "plan"
+}

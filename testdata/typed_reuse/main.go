@@ -197,6 +197,29 @@ func DecodeCustom(inputs [][]byte) {
 	}
 }
 
+func weigh(d *Doc) int {
+	t := 0
+	for k, v := range d.Meta {
+		t += len(k) + len(v)
+	}
+	for i := range d.Remarks {
+		t += len(d.Remarks[i].Text)
+	}
+	return t
+}
+
+// DecodeThenRange passes the decoded record to a function that ranges over
+// its map and slice.
+func DecodeThenRange(inputs [][]byte) {
+	for _, in := range inputs {
+		var d Doc
+		if err := json.Unmarshal(in, &d); err != nil {
+			panic(err)
+		}
+		sink += weigh(&d)
+	}
+}
+
 func main() {
 	attach()
 	ChildEscapes(2)
@@ -209,6 +232,7 @@ func main() {
 	DecodeVar(d)
 	DecodeLit(d)
 	DecodeCustom(d)
+	DecodeThenRange(d)
 	in := [][]byte{[]byte("ab"), []byte("c")}
 	Confined(in)
 	Retained(in)

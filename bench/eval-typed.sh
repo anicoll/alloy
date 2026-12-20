@@ -26,6 +26,17 @@ b, out, t0, t1, t2, t3 = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:])
 json.dump({"stock_binary_bytes": os.path.getsize(b+"/stock"), "alloy_binary_bytes": os.path.getsize(b+"/alloy"),
            "stock_build_sec": round(t1-t0, 2), "alloy_build_sec": round(t3-t2, 2)}, open(out+"/build.json", "w"))
 PY
+# Retention: live heap after the work and a forced collection, at three
+# operation counts. Reuse must keep this bounded and independent of the count.
+: > "$OUT/retention.jsonl"
+for W in recscalar recstrings recslices recptrs nested typedslice; do
+  for N in 200 2000 20000; do
+    for V in "stock:$BIN/stock -mode=stock" "hand:$BIN/stock -mode=hand" "alloy:$BIN/alloy -mode=stock"; do
+      name="${V%%:*}"; cmd="${V#*:}"
+      echo "$($cmd -workload=$W -ops=$N -retention | sed "s/^{/{\"variant\":\"$name\",/")" >> "$OUT/retention.jsonl"
+    done
+  done
+done
 for W in recscalar recstrings recslices recptrs nested typedslice stackrec; do
   D="$OUT/$W"; mkdir -p "$D"
   ARGS="-workload=$W -ops=$OPS -seed=1"

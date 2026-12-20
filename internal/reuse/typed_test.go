@@ -136,6 +136,73 @@ func DecodeKeeps(inputs [][]byte) string {
 	return s
 }
 
+func weighDoc(d *Doc) int {
+	t := d.ID
+	for i := range d.Remarks {
+		t += len(d.Remarks[i].Author)*3 + len(d.Remarks[i].Text)
+	}
+	return t
+}
+
+// DecodeCallee passes the record to a function that only reads its slice
+// field by index and length: the field may still be kept.
+func DecodeCallee(inputs [][]byte) string {
+	t := 0
+	var out []string
+	for _, data := range inputs {
+		var d Doc
+		if err := json.Unmarshal(data, &d); err != nil {
+			panic(err)
+		}
+		t += weighDoc(&d)
+		out = append(out, fmt.Sprint(t))
+	}
+	return strings.Join(out, " ")
+}
+
+func isNilRemarks(d *Doc) bool { return d.Remarks == nil }
+
+// DecodeCalleeNil passes the record to a function that observes whether the
+// slice field is nil: the field must not be kept, or a decode that leaves it
+// unset would see an empty slice instead.
+func DecodeCalleeNil(inputs [][]byte) string {
+	var out []string
+	for _, data := range inputs {
+		var d Doc
+		if err := json.Unmarshal(data, &d); err != nil {
+			panic(err)
+		}
+		out = append(out, fmt.Sprint(isNilRemarks(&d)))
+	}
+	return strings.Join(out, " ")
+}
+
+var heldRemarks [][]Remark
+
+func holdRemarks(d *Doc) { heldRemarks = append(heldRemarks, d.Remarks) }
+
+// DecodeHolds passes the record to a function that keeps its slice field:
+// the field must not be kept, or the held slices would be overwritten.
+func DecodeHolds(inputs [][]byte) string {
+	heldRemarks = nil
+	for _, data := range inputs {
+		var d Doc
+		if err := json.Unmarshal(data, &d); err != nil {
+			panic(err)
+		}
+		holdRemarks(&d)
+	}
+	s := ""
+	for _, h := range heldRemarks[:8] {
+		s += fmt.Sprint(len(h), ":")
+		for _, r := range h {
+			s += r.Author + "/" + r.Text + ","
+		}
+		s += ";"
+	}
+	return s
+}
+
 // InteriorIDs keeps a pointer into each record: reusing the record would
 // make every kept pointer name the same storage.
 func InteriorIDs(inputs [][]byte) string {
@@ -297,6 +364,9 @@ func main() {
 	fmt.Println("nilcheck", DecodeNilCheck(inputs))
 	fmt.Println("keeps", DecodeKeeps(inputs))
 	fmt.Println("interior", InteriorIDs(inputs))
+	fmt.Println("callee", DecodeCallee(inputs))
+	fmt.Println("holds", DecodeHolds(inputs))
+	fmt.Println("calleenil", DecodeCalleeNil(inputs))
 	sizes := []int{0, 5, 2, 9, 0, 3, 3, 1, 7, 0}
 	fmt.Println("slices", TypedSlices(sizes))
 	fmt.Println("cap", TypedSliceCap(sizes))
@@ -354,7 +424,7 @@ func section(out, key string) string {
 	var b []string
 	on := false
 	for _, l := range lines {
-		if on && (strings.HasPrefix(l, "marshal") || strings.HasPrefix(l, "nilcheck") || strings.HasPrefix(l, "keeps") || strings.HasPrefix(l, "interior") || strings.HasPrefix(l, "slices") || strings.HasPrefix(l, "cap") || strings.HasPrefix(l, "empty") || strings.HasPrefix(l, "negative") || strings.HasPrefix(l, "hidden") || strings.HasPrefix(l, "allocs")) {
+		if on && (strings.HasPrefix(l, "marshal") || strings.HasPrefix(l, "nilcheck") || strings.HasPrefix(l, "keeps") || strings.HasPrefix(l, "interior") || strings.HasPrefix(l, "callee") || strings.HasPrefix(l, "holds") || strings.HasPrefix(l, "calleenil") || strings.HasPrefix(l, "slices") || strings.HasPrefix(l, "cap") || strings.HasPrefix(l, "empty") || strings.HasPrefix(l, "negative") || strings.HasPrefix(l, "hidden") || strings.HasPrefix(l, "allocs")) {
 			break
 		}
 		if strings.HasPrefix(l, key) {
@@ -394,6 +464,15 @@ func TestTypedReusePreservesBehaviour(t *testing.T) {
 			t.Errorf("%s observes the field's identity or nil-ness, so it must not be kept: %+v", fn, s.RetainedFields)
 		}
 	}
+	if s := typedSite(res, "DecodeCallee", "record"); s == nil || !s.Transformed || len(s.RetainedFields) != 1 {
+		t.Errorf("a callee that only reads the field by length and index keeps it: %+v", s)
+	}
+	if s := typedSite(res, "DecodeCalleeNil", "record"); s == nil || !s.Transformed || len(s.RetainedFields) != 0 {
+		t.Errorf("a callee that observes nil-ness stops the field being kept: %+v", s)
+	}
+	if s := typedSite(res, "DecodeHolds", "record"); s == nil || len(s.RetainedFields) != 0 {
+		t.Errorf("a callee that keeps the field must stop it being kept: %+v", s)
+	}
 	if s := typedSite(res, "DecodeKeeps", "record"); s == nil || s.Transformed {
 		t.Errorf("a record that is stored must keep ordinary allocation: %+v", s)
 	}
@@ -401,7 +480,7 @@ func TestTypedReusePreservesBehaviour(t *testing.T) {
 		t.Errorf("capacity of a made slice is preserved by a full slice expression, so cap() is not a blocker: %+v", s)
 	}
 	rewritten := runProgram(t, dir, overlayFor(t, res))
-	for _, key := range []string{"reader", "marshal", "nilcheck", "keeps", "interior", "slices", "cap", "empty", "negative", "hidden"} {
+	for _, key := range []string{"reader", "marshal", "nilcheck", "keeps", "interior", "callee", "holds", "calleenil", "slices", "cap", "empty", "negative", "hidden"} {
 		a, b := section(original, key), section(rewritten, key)
 		if a == "" || a != b {
 			t.Errorf("%s differs:\n  original:  %.600s\n  rewritten: %.600s", key, a, b)

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"runtime"
 
 	"github.com/anicoll/alloy/bench/internal/measure"
 )
@@ -71,26 +72,28 @@ func mustJSON(v any) []byte {
 func main() {
 	f := measure.Register()
 	workload := flag.String("workload", "recstrings", "recscalar, recstrings, recslices, recptrs, nested, typedslice or stackrec")
+	retention := flag.Bool("retention", false, "print the live heap after the work and a forced collection instead of timing it")
 	flag.Parse()
 	if f.Mode != "stock" && f.Mode != "hand" {
 		panic("mode must be stock or hand")
 	}
 	hand := f.Mode == "hand"
 	r := measure.NewRand(f.Seed)
+	var op func(int)
 	switch *workload {
 	case "recscalar":
 		data := mustJSON(recScalar{A: 1, B: 2, C: 3, D: 4.5, E: true})
-		measure.Run(*workload, f, func(int) { decodeScalar(data, hand) })
+		op = func(int) { decodeScalar(data, hand) }
 	case "recstrings":
 		data := mustJSON(recStrings{Name: "a name", Title: "a title", Text: "some deterministic text"})
-		measure.Run(*workload, f, func(int) { decodeStrings(data, hand) })
+		op = func(int) { decodeStrings(data, hand) }
 	case "recslices":
 		data := mustJSON(recSlices{IDs: []int{1, 2, 3, 4, 5, 6, 7, 8}, Names: []string{"a", "b", "c", "d"}})
-		measure.Run(*workload, f, func(int) { decodeSlices(data, hand) })
+		op = func(int) { decodeSlices(data, hand) }
 	case "recptrs":
 		s := recScalar{A: 7}
 		data := mustJSON(recPtrs{Next: &s, Label: &label{S: "x"}})
-		measure.Run(*workload, f, func(int) { decodePtrs(data, hand) })
+		op = func(int) { decodePtrs(data, hand) }
 	case "nested":
 		d := doc{ID: int(r.Next() % 1000), Title: "bounded ownership", Meta: map[string]string{"lane": "eval", "kind": "nested"}}
 		for i := 0; i < 20; i++ {
@@ -98,21 +101,35 @@ func main() {
 			d.Remarks = append(d.Remarks, remark{Author: fmt.Sprintf("user-%d", i%7), Text: "deterministic payload", Score: &sc})
 		}
 		data := mustJSON(d)
-		measure.Run(*workload, f, func(int) { decodeNested(data, hand) })
+		op = func(int) { decodeNested(data, hand) }
 	case "typedslice":
 		shared := make([]remark, 8)
 		sizes := make([]int, 64)
 		for i := range sizes {
 			sizes[i] = int(r.Next() % 48)
 		}
-		measure.Run(*workload, f, func(i int) { buildNodes(sizes, shared, i, hand) })
+		op = func(i int) { buildNodes(sizes, shared, i, hand) }
 	case "stackrec":
 		// Negative control: the record never escapes, so stock Go already
 		// keeps it on the stack and there is nothing to reuse.
-		measure.Run(*workload, f, func(i int) { stackRec(i) })
+		op = func(i int) { stackRec(i) }
 	default:
 		panic("unknown workload " + *workload)
 	}
+	if *retention {
+		// Live heap after the work is done and a forced collection: what the
+		// reuse keeps reachable, independent of how many operations ran.
+		for i := 0; i < f.Ops; i++ {
+			op(i)
+		}
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		fmt.Printf("{\"workload\":%q,\"mode\":%q,\"ops\":%d,\"live_after_drain_bytes\":%d,\"heap_inuse_bytes\":%d}\n", *workload, f.Mode, f.Ops, m.HeapAlloc, m.HeapInuse)
+		return
+	}
+	measure.Run(*workload, f, op)
 }
 
 func decodeScalar(data []byte, hand bool) {

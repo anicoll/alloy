@@ -134,7 +134,7 @@ func TestUnsupportedTypesKeepOrdinaryAllocation(t *testing.T) {
 // method receives a pointer into the record and may keep it.
 func TestDecodeDestinationIsConditional(t *testing.T) {
 	plans := typedPlans(t)
-	for _, fn := range []string{"DecodeVar", "DecodeLit"} {
+	for _, fn := range []string{"DecodeVar", "DecodeLit", "DecodeThenRange"} {
 		p := recordPlan(t, plans[fn])
 		if p.Strategy != TypedReuse || p.Verification.Static != StaticConditional {
 			t.Errorf("%s: %s %s %v", fn, p.Strategy, p.Verification.Static, declineCodes(p))
