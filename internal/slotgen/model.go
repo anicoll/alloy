@@ -51,6 +51,7 @@ const (
 	ContainerEscapes = "container_escapes"                   // the slots are reachable by code not analysed
 	ContainerCopied  = "container_copied"                    // a copy of the container holds the same slot headers
 	ReflectReach     = "container_reaches_reflect_or_unsafe" // the container is converted to an interface or unsafe.Pointer
+	ForeignStorage   = "container_holds_foreign_storage"     // some store into the container is not a fresh allocation owned here
 	CapObservable    = "capacity_observable"                 // capacity of a slot value or of the stored value is observed
 	ConcurrentAccess = "concurrent_access_possible"          // the store or a reader can run concurrently
 	LockProtected    = "lock_protected"                      // a lock is held, which does not bound reader lifetime
@@ -101,6 +102,8 @@ type Root struct {
 	// Reflect is set when the container, or a value holding it, is
 	// converted to an interface or unsafe.Pointer.
 	Reflect bool `json:"container_reaches_reflect_or_unsafe,omitempty"`
+	// Foreign is set when the whole container is assigned from another value.
+	Foreign bool `json:"container_assigned_whole,omitempty"`
 	// Evidence names the first instruction that made the container escape
 	// or be copied, so a blocker can be traced to code.
 	Evidence string `json:"escape_evidence,omitempty"`

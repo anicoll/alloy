@@ -506,7 +506,14 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 		case *ssa.DebugRef, *ssa.IndexAddr:
 		case *ssa.Store:
 			// c.slots = fresh container: the old container leaves with
-			// its entries; not an escape of the slots.
+			// its entries; not an escape of the slots. A container filled
+			// from anything but a zero value holds storage owned elsewhere.
+			if x.Addr == ssa.Value(fa) {
+				if _, zero := x.Val.(*ssa.Const); !zero {
+					r.Foreign = true
+					r.note(a.g.Position(x), "the whole container is assigned from another value")
+				}
+			}
 		case *ssa.UnOp:
 			if x.Op != token.MUL {
 				r.Escapes = true
@@ -1057,6 +1064,19 @@ func (a *analysis) report(version string) *Report {
 			if r.Escapes {
 				facts[ContainerEscapes] = true
 				block(ContainerEscapes, "the slots are reachable by code this analysis does not follow")
+			}
+			// Reuse overwrites the storage a slot holds, so every store into
+			// the container must put in storage owned here: one foreign or
+			// unknown store taints every site of the container.
+			foreign := r.Foreign
+			for _, o := range r.stores {
+				if o.op == "replace" && o.value != OwnedFresh {
+					foreign = true
+				}
+			}
+			if foreign {
+				facts[ForeignStorage] = true
+				block(ForeignStorage, "another store into this container puts in storage that is not a fresh allocation owned here")
 			}
 			if r.Reflect {
 				facts[ReflectReach] = true
