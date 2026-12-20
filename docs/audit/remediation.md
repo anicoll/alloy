@@ -10,7 +10,7 @@ Verification reports are in [`remediation/verification/`](remediation/verificati
 | #107 | slots | 2 | VALID | Merged |
 | #111 | slots-foreign-store | 1 | VALID | Merged |
 | #108 | release-point | 2 | VALID | Merged |
-| #106 | native-verifier | 4 so far | <!-- PENDING: #106 round 4 under verification --> | Open |
+| #106 | native-verifier | 4 | VALID | Merged |
 | #109 | reuse-rewrite | 5 so far | <!-- PENDING: #109 round 5 in progress --> | Open |
 
 Across the six PRs, four needed more than one round (#107, #108, #106, #109). The verifier of #107 found a new P0 (SLOT-FS-001, fixed in #111). The verifier of #106 found a new P1 (NATIVE-OPAQUE-001, still open) and a false clean in the fix itself (N-1). The two most-iterated fixes, RT-002 and N-1, failed repeatedly while they enumerated routes. They stopped failing only when they were replaced by a proof (RT-002) or a blanket gap (N-1 reflect).
@@ -100,9 +100,7 @@ Cost:
 
 ## 5. #106 native-verifier
 
-Findings: CC-005, CC-006, REPRO-001, VER-003, CC-009, BASE-008, N-1, N-2, N-3, N-4, ARCH-001(b) partial, CC-007/CC-008 visibility. Reports: [native-verifier.md](remediation/verification/native-verifier.md) (round 1), [native-verifier-r2.md](remediation/verification/native-verifier-r2.md), [native-verifier-r3.md](remediation/verification/native-verifier-r3.md).
-
-<!-- PENDING: #106 round 4 report and final verdict. -->
+Findings: CC-005, CC-006, REPRO-001, VER-003, CC-009, BASE-008, N-1, N-2, N-3, N-4, ARCH-001(b) partial, CC-007/CC-008 visibility. Reports: [native-verifier.md](remediation/verification/native-verifier.md) (round 1), [native-verifier-r2.md](remediation/verification/native-verifier-r2.md), [native-verifier-r3.md](remediation/verification/native-verifier-r3.md), [native-verifier-r4.md](remediation/verification/native-verifier-r4.md).
 
 Fix summary:
 - Per-message channel clocks: the k-th stamped send pairs with the k-th receive, receive k precedes send k+cap, and close precedes a receive that sees it.
@@ -135,7 +133,7 @@ Round 2, NOT VALID. N-1 VERIFIED for every syntactic `<-ch` form (80 generated p
 
 Round 3, NOT VALID. The fix added a static gap when a file imports reflect and a selector named `Send/Recv/TrySend/TryRecv/Close/Select` appears. It closed the four round-2 reproducers (now `complete=false`), and the new test is `TestNativeReflectChannelOpsAreGaps`. Two variants bypassed it with a false clean (`viol=0 gaps=0 complete=true`): a dot-imported `Select` (`. "reflect"`, bare `Select(...)`), and `MethodByName("Se"+"nd")` through `Call`. Name matching also over-restricted (`(*os.File).Close()` in a reflect-importing file triggered the gap).
 
-Round 4 (under verification): per-method matching is deleted. Any file of the program that imports `reflect`, in any form (plain, aliased, dot, blank), produces one run-level gap, so the run is never complete. Fixtures `n1r3_v3b_dotselect` and `n1r3_v5_methodbyname`. Newly incomplete under a native run: the reflect attack fixtures, `testdata/provenance`, and six `testdata/slots_audit` fixtures; no existing test failed. <!-- PENDING: #106 round 4 verdict. -->
+Round 4, VALID. Per-method matching is deleted. Any file of the program that imports `reflect`, in any form (plain, aliased, dot, blank), produces one run-level gap, so the run is never complete. Fixtures `n1r3_v3b_dotselect` and `n1r3_v5_methodbyname`. The verifier confirmed every reflect attack from rounds 2 and 3 now reports the gap, and found no false clean when reaching reflect without importing it (`text/template` over a channel, `encoding/gob`, an `unsafe` channel cast, an iterator over a channel; a `go:linkname` call into reflect could not be built). Of 43 earlier attacks only the 7 that import reflect changed, each gaining the gap. Newly incomplete under native: `testdata/provenance` and several `testdata/slots_audit` and `native_sync` fixtures. The verifier's first verdict was NOT VALID only because the round-4 commit had not been pushed; it was pushed, CI passed on it, and the PR merged. Multi-file programs fail to build under the instrumenter (`__alloy_shadow redeclared`), as on main; this fails closed.
 
 Cost:
 - Over-restriction run over 95 testdata directories, main against PR (default plan): identical violation, complete and gap output, except for intended changes. `native_osexit/osexit` 0 to 2 violations (REPRO-001). `syscall_exit` complete to `report_missing` (`syscall.Exit` is not rewritten; fails closed). `native_sync/n1_*` new detections. `select_send` new gaps. `spawn_return_fork` one false violation removed. `panic_value` an empty report became `outstanding_release`. `native_reclaim_goroutine` 3 to 6 violation lines (duplicate `access_after_release` lines from range stamping, cosmetic).

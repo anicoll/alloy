@@ -147,7 +147,7 @@ Key facts:
 - Summary: one merged clock per channel. A receive acquired every sender, and the release was stamped before the send. An unrelated receive ordered an unordered access, and native missed `unsynchronized_release`.
 - Reproducers: `docs/audit/testdata/CC-005/{buffered,unbuffered}` and `REPRO-CC-005/` (a deterministic driver: MISMATCH on S1 and S2).
 - Remediation: one clock per message. The k-th stamped send pairs with the k-th receive, receive k precedes send k+cap, and close precedes a receive that sees it.
-- Status: **Fixed (pending merge of #106)**, VERIFIED-WITH-RESIDUAL in every round. Residual R-1: two racing senders in the stamp-to-send window can be mispaired (scripted driver only; never seen in 70 perturbed runs).
+- Status: **Fixed** (#106), verified round 4 (VERIFIED-WITH-RESIDUAL in every round). Residual R-1: two racing senders in the stamp-to-send window can be mispaired (scripted driver only; never seen in 70 perturbed runs).
 - Regression tests: `TestChanBufferedReceivePairsWithOneSender`, `TestChanUnbufferedReceiveBeforeSendCompletion` and controls in `pkg/nativeshadow`.
 
 ### CC-006
@@ -157,7 +157,7 @@ Key facts:
 - Summary: `RUnlock` released and `RLock` acquired on the same key, so a reader-to-reader pair was treated as ordered.
 - Reproducers: `docs/audit/testdata/CC-006/` and `REPRO-CC-006/`.
 - Remediation: new `SyncRAcquire` and `SyncRRelease` events. `RUnlock` releases only to a later `Lock`.
-- Status: **Fixed (pending merge of #106)**, verified in all rounds.
+- Status: **Fixed** (#106), verified in all rounds.
 - Regression tests: `TestRWMutexReaderToReaderUnordered`, `TestRWMutexWriterUnlockToRLock`, `TestRWMutexRUnlockToLock`, `TestRWMutexReadEvents`.
 
 ### CC-010
@@ -249,7 +249,7 @@ Key facts:
 - Summary: when the program exits through `os.Exit`, `golife run -shadow=native` printed "Analysis complete - no violations observed", because the report was never written.
 - Reproducers: `docs/audit/testdata/REPRO-OWN-001/` (`osexit`, `osexit_control`).
 - Remediation: the report is a once-only function deferred from `main`, and `os.Exit` is rewritten through it. A run that ends without the report sentinel is `Analysis FAILED`, exit 1, `report_missing: true`.
-- Status: **Fixed (pending merge of #106)**. Verified in all rounds. No exit path produced a false clean.
+- Status: **Fixed** (#106). Verified in all rounds. No exit path produced a false clean.
 - Regression tests: `TestNativeOSExitStillReports`, `TestNativeMissingReportIsNotClean`.
 
 ### N-1 (new, found by the #106 verifier)
@@ -258,7 +258,7 @@ Key facts:
 - Summary: receive forms the transformer did not recognise (`if <-ch > 0`, `1 + <-ch`, `f(<-ch)`) were not instrumented and not reported. The per-channel counters desynchronised, so a receive acquired a clock it never received: clean and complete on a violating program.
 - Reproducers: [`remediation/verification/testdata/native-attacks/`](remediation/verification/testdata/native-attacks/) (`desync_ifrecv`, `recv_expr3`, and others).
 - Remediation: every syntactic receive form is instrumented. Reflect channel operations are contained by a run-level gap: if any file of the program imports `reflect`, in any form, the run is reported incomplete.
-- Status: **Fixed (pending merge of #106)** for syntactic forms. Reflect channel operations: **Contained (pending merge of #106)** by the reflect-import gap. Over-restriction: any program that imports `reflect`, for any reason, is never reported complete.
+- Status: **Fixed** (#106) for syntactic forms. Reflect channel operations: **Contained** (#106) by the reflect-import gap. Over-restriction: any program that imports `reflect`, for any reason, is never reported complete.
 - Regression tests: `TestEveryReceiveFormInstrumented`, `TestNativeReceiveFormsKeepChannelClocksInStep`, `TestNativeReflectChannelOpsAreGaps`.
 - Verification history: round 2 found reflect channel operations still gave a false clean. Round 3 found the first reflect gap, matching method names, was bypassed by a dot-imported `Select` and by `MethodByName("Se"+"nd")`. Round 4 replaced name matching with the run-level gap on any reflect import.
 
@@ -280,8 +280,8 @@ Key facts:
 | ID (aliases) | Sev | Status | Fix and test | Summary and practical impact |
 |---|---|---|---|---|
 | CC-007 | P1 to P2 | Documented | `LIMITATIONS.md` section 8 | The tracker mutex adds real happens-before, so `-race` on an instrumented build hides races (plain run reports 3/3, instrumented 0/3). Alloy assumes race-free input and lifetime verdicts use their own clocks. Run `-race` on the uninstrumented program. |
-| CC-008 | P2 | Contained (visibility only; pending merge of #106) | `TestUnmodelledSyncIsReported` | 7 of 7 correctly synchronised programs got a false `unsynchronized_release` (unbuffered receive-before-send, `wg.Go`, atomics, context, deferred close, receive in an expression, WaitGroup through a pointer parameter). False positives only. `sync.Once/Cond/Map/Pool`, atomics, `TryLock`, `context` and `select` are now reported as gaps. |
-| CC-009 | P2 | Fixed (pending merge of #106) | `TestChannelOperandEvaluatedOnce`, `TestNativeChannelOperandEvaluatedOnce` | `<-pick()` and `close(f())` evaluated the operand twice in the instrumented build (`pick calls 2`) while the run claimed completeness. |
+| CC-008 | P2 | Contained (visibility only; #106) | `TestUnmodelledSyncIsReported` | 7 of 7 correctly synchronised programs got a false `unsynchronized_release` (unbuffered receive-before-send, `wg.Go`, atomics, context, deferred close, receive in an expression, WaitGroup through a pointer parameter). False positives only. `sync.Once/Cond/Map/Pool`, atomics, `TryLock`, `context` and `select` are now reported as gaps. |
+| CC-009 | P2 | Fixed (#106) | `TestChannelOperandEvaluatedOnce`, `TestNativeChannelOperandEvaluatedOnce` | `<-pick()` and `close(f())` evaluated the operand twice in the instrumented build (`pick calls 2`) while the run claimed completeness. |
 | CC-011 | P2 | Deferred | none | Any unsupported construct in the model program suppresses every model violation, including CC-001/002/003's. Letting violations downgrade breaks `TestClosureSpawnCandidate`, because the violation is the model's own scope-end release, not the analyser's plan. Needs the model to evaluate the analyser's release point. |
 | CF-003 | P2 | Open | none | A `goto`-built loop containing `make` is silently skipped (`0 transformed, 0 rejected`, no reason). Safe, undiagnosed. |
 | TR-002 | P1 to P2 | Fixed (pending merge of #109) | `TestAuditFixturesKeepBehaviour` (`tr002_two_files`, `tr002_names`) | Every transformed file declared the same package-level constant, so two transformed files failed to build while golife exited 0. The constant is now named by file index. Residual: a hand-written same-named constant in a `_test.go` file fails loud. |
@@ -290,7 +290,7 @@ Key facts:
 | RT-001 | P1 to P2 | Open | reproducer `RT-001/` | Typed reuse keeps the previous iteration's object graph reachable while the loop idles (extra 24 MiB in `typed_record`, 32 MiB in `typed_slice`). Bounded to one iteration. `MaxRetain` limits the array, not its referents. |
 | RT-003 | P2 | Open | reproducer `RT-003/` | Byte-buffer reuse turns a stack allocation into a heap allocation (0 to 1.00004 mallocs and 64 bytes per call). Typed reuse has the stack filter; the byte, growth and slot paths do not. |
 | VER-002 | P2 | Fixed | #110 (hash covers every frame and buffer) | The state hash dropped caller frames, so `violations=5` became `0` after a second call. Masked in the shipped path by `ShadowRun`. |
-| VER-003 | P2 | Fixed (pending merge of #106) | `TestVerifyDifferentialJSONExitStatus` | `verify -differential -format=json` exited 0 with `"ok": false`. A CI gate reading the exit status passed a failed verification. |
+| VER-003 | P2 | Fixed (#106) | `TestVerifyDifferentialJSONExitStatus` | `verify -differential -format=json` exited 0 with `"ok": false`. A CI gate reading the exit status passed a failed verification. |
 | VER-005 | P2 | Open | none | Native excludes cross-function plans (`transform.go:1902`). On `cmd/demo`: `plan_validated 0`, `plan_ambiguous 10`, 11 violations, six of them mislabelled `release_precedes_access`, blaming the analyser for the scope-exit fallback. The poison oracle says the six proposed releases are safe. No cross-function plan has native validation. |
 | VER-006 | P2 | Documented | `LIMITATIONS.md` | `-trust-io-contract` and `-contracts` assumptions are unchallengeable by any layer. A wrong contract yields a candidate no layer can see is unsafe. |
 | VER-007 | P2 | Documented | MUT-001 test; `LIMITATIONS.md` | `internal/check` consumes the analyser's trace. It re-derives from the same facts and is not a second opinion. It has no tests of its own. |
@@ -298,7 +298,7 @@ Key facts:
 | MUT-001 | P2 | Fixed (test only) | #108, `TestDeferredUseBlocksCandidate` | Dropping the `deferred_use` blocker survived every test and layer yet produced an unsafe release. The two "independent" guards both read `tr.Blockers`. No defect at HEAD. The test also passes at main, since it kills the mutant. |
 | FM-003 | P2 | Fixed | #110; formal differential spurious 2.1% to 0 | Model `snapshot` leaked objects between schedules, giving spurious `double_release`. |
 | FM-004 | P2 | Fixed | #110; incomplete 8.65% to 0.1% | Goroutine and object ids shared one counter, and spawns were silently dropped after 3 allocations. |
-| ARCH-001 (b) (BASE-H01, FM-007) | P2 | Contained (partial; pending merge of #106) | `TestPlanBindsByColumn`, `TestPlanBindsTupleByColumn` | Native plans bound by `file:line`, so two allocations on one line had releases misattributed (spurious violations; no false clean built). Plans now bind by column, including tuple `a, b := make(), make()`. The tracker site id is still `file:line`. The model label is joined by `basename:line` and over-labels (fails closed). Case (a) refuted. Case (c) is OWN-002. |
+| ARCH-001 (b) (BASE-H01, FM-007) | P2 | Contained (partial; #106) | `TestPlanBindsByColumn`, `TestPlanBindsTupleByColumn` | Native plans bound by `file:line`, so two allocations on one line had releases misattributed (spurious violations; no false clean built). Plans now bind by column, including tuple `a, b := make(), make()`. The tracker site id is still `file:line`. The model label is joined by `basename:line` and over-labels (fails closed). Case (a) refuted. Case (c) is OWN-002. |
 | ARCH-002 | P2 | Fixed | #110 model tests | `MaxAlloc` and `MaxChannelDepth` were unenforced, `MaxSteps` was cumulative, and `MaxGoroutines` was compared with a shared id counter. All are now enforced. `Verdict.Truncated` names the bound and is surfaced in `ModelCheckReport` (#108). |
 | ARCH-005 | P2 | Documented | `LIMITATIONS.md` | The static checker re-derives from the proposer's trace. The package doc in `internal/check/check.go` still claims independence (a code comment, not changed by the audit). |
 | ARCH-006 | P2 | Open | none | No shared analysis context: 9 `flow.Build` and 6 `effects.ComputeAll` call sites. `lifetime.Analyse` (with the model checker) runs twice in `golife reuse`. Cost not measured. |
@@ -313,7 +313,7 @@ Key facts:
 | build-failure exit (new) | P2 | Open | none | `golife reuse` does not exit non-zero when the rewritten output fails to build (`cmd/golife/reuse.go`). Residual from #109. |
 | RT-002 window precision (new) | P2 | Open | none | The whole-loop re-entry proof declines sites whose only unproven call happens while the buffer is still needed (`bench/typedreuse` 6 to 1). A sound liveness-based window would recover them; two attempts were unsound (section 2, RT-002). |
 
-N-2 (new, P2): `TryLock` and `TryRLock` were not modelled and not flagged, so a valid program gave a false violation. No false clean was found. Fixed in #106 as a gap (`TestNativeTryLockIsGap`), **Fixed (pending merge of #106)**.
+N-2 (new, P2): `TryLock` and `TryRLock` were not modelled and not flagged, so a valid program gave a false violation. No false clean was found. Fixed in #106 as a gap (`TestNativeTryLockIsGap`), **Fixed** (#106).
 
 ### 3.2 P3 (20 rows)
 
@@ -325,7 +325,7 @@ N-2 (new, P2): `TryLock` and `TryRLock` were not modelled and not flagged, so a 
 | BASE-005 | Documented | `LIMITATIONS.md` | The headline demo has no `model_checked` site. `properties: proven` is relative to the modelled subset. |
 | BASE-006 | Open | none | JSON site IDs embed absolute checkout paths (`analyse`; `provenance` is relative). |
 | BASE-007 | Open | none | Stale comment at `reclaim.go:41` ("Only BufferReuse is consumed by a backend"). |
-| BASE-008 | Fixed (pending merge of #106) | fixture edit | `channel_signal_class` did not force its violating schedule: 10 of 480 loaded runs, 11% under perturbation. A test-schedule bug, not a verifier defect. |
+| BASE-008 | Fixed (#106) | fixture edit | `channel_signal_class` did not force its violating schedule: 10 of 480 loaded runs, 11% under perturbation. A test-schedule bug, not a verifier defect. |
 | ARCH-003 | Open | none | `analyse -format=json` is not deterministic (witness strings; `TraceFrom` ranges over a map). |
 | ARCH-011 | Open | none | Duplicated helpers. `reuse.nonRetaining` lacks the six `binary` entries of `summary.packageSummaries`. |
 | CF-001 | Open | none | A `//go:noinline` directive is misplaced by the native instrumenter, giving a loud build failure. |

@@ -175,7 +175,7 @@ Known limits, all reported rather than hidden:
 - **Clock joins can over-order.** Mutex, `WaitGroup` and other non-channel
   synchronization keep one clock per object: an acquire merges everything
   released on that object so far, so a violation can be hidden. Channels keep
-  one clock per message <!-- PENDING: #106 -->: the k-th stamped send pairs
+  one clock per message: the k-th stamped send pairs
   with the k-th stamped receive, receive k precedes send k+cap completes, and
   a close precedes a receive that observes it. `RUnlock` releases only to a
   later `Lock`; there is no reader-to-reader edge. The stamp is taken before
@@ -196,7 +196,7 @@ Known limits, all reported rather than hidden:
 - **Unsupported constructs** are listed under GAPS: `select` (including select
   sends), `go` on anything other than a function literal or a supported named
   call (§8.2), `TryLock` and `TryRLock`, `sync.Once`, `sync.Cond`, `sync.Map`,
-  `sync.Pool`, `sync/atomic` <!-- PENDING: #106 -->, and `reflect` channel
+  `sync.Pool`, `sync/atomic`, and `reflect` channel
   operations: any file that imports `reflect` gives a run-level gap, so a
   program that imports `reflect` is never reported complete. `context` and
   runtime-sent channels (`time.After`) are not modelled; a receive with no
@@ -207,7 +207,7 @@ Known limits, all reported rather than hidden:
   and `-format=json` reports `complete: false`. A run whose program exits
   without the report sentinel (`syscall.Exit`, a crash, `log.Fatal`) is
   reported as failed (`report_missing`), never clean; `os.Exit` is rewritten so
-  the report is still written <!-- PENDING: #106 -->. A `range` over a channel
+  the report is still written. A `range` over a channel
   is handled only when the channel is syntactically known (§8.6). Range exit
   does not acquire the close, so it can report a false violation. Range
   stamping can repeat `access_after_release` lines (cosmetic).
@@ -242,7 +242,7 @@ allocation, release and access locations in the diagnostic.
   back to the scope-exit policy. `verify` counts these separately from
   validated releases.
 - Sites the analyser does not propose a release for are not validated at all.
-- Plans bind to an allocation statement by line and column <!-- PENDING: #106 -->,
+- Plans bind to an allocation statement by line and column,
   including `a, b := make(...), make(...)`. Tracker allocation sites are still
   keyed `file:line`, so two allocations on one line share an event id, and two
   allocations inside one statement share a plan. A plan point inside a
