@@ -1,5 +1,7 @@
 # Append and growth-storage evaluation (issue #75)
 
+> **Audit note (issue #92).** These timings use fixed-order loops with three repetitions and report ranges, not paired order-randomised intervals (PERF-007), and carry the build-layout effect of about 10% (PERF-008). The append concat gain reproduced as about 23%, not 31%. See [`docs/audit/performance.md`](../docs/audit/performance.md). Historical results below are unchanged.
+
 Tool: `golife appends`, `golife appends -profile`, `golife reuse -growth`. Go 1.27.5, linux/amd64, one machine. Timings are three alternating runs per variant (`appendgrow-timings.txt`), not a statistical protocol. Exact (rate 1) allocation profiles, seed 1, same operation counts as `bench/eval-deps.sh`. Raw reports: `bench/results/append/`.
 
 ## 1. Allocation-weighted append coverage

@@ -117,7 +117,7 @@ candidate is not yet a checked proof:
 
 | Item | Status / valid reasoning |
 |---|---|
-| Bounded model checking / small-step semantics (§05) | Implemented in `internal/model` (bounded interleavings, generations, seeded counterexamples, bounds/unsupported reporting) and wired into `golife analyse` reports as `model_check` with per-site `verification`: `model_checked` only when the checker is sound+complete and the site matched a modelled allocation; partial frontend models fail closed as `model_unsupported`; complete-model violations downgrade candidates to unknown. The SSA frontend currently models straight-line and acyclic branched functions (conditional Done/Wait shapes included; loops remain unsupported) and supports one root package, so many candidates remain unchecked by the model (still candidates, never checked proofs) until panic-cleanup/lowered-liveness are also discharged. |
+| Bounded model checking / small-step semantics (§05) | Implemented in `internal/model` (bounded interleavings, generations, seeded counterexamples, bounds/unsupported reporting) and wired into `golife analyse` reports as `model_check` with per-site `verification`: `model_checked` only when the checker is sound+complete and the site matched a modelled allocation; partial frontend models fail closed as `model_unsupported`; a complete-model violation downgrades a candidate to unknown only when the model has no unsupported construct anywhere in the program (with an unsupported construct, model violations are not applied: CC-011, deferred). `model_checked` is awarded only when every release point is the allocating function's own scope end; otherwise the site reports `model_scope_end_only`, because the model releases each object at its function's scope end and does not evaluate the analyser's release point (VER-001). Bounds are per schedule (`MaxSteps`, `MaxAlloc`), `MaxGoroutines` counts goroutines created in a schedule including main (default 4) and `MaxChannelDepth` is the deepest channel capacity covered (default 1). Crossing a bound gives `Complete=false`, `Sound=false` and names the bound in `Verdict.Truncated` (shown in `model_check`). Bounded exploration is not a proof. Unbuffered channels are modelled as a rendezvous. The SSA frontend currently models straight-line and acyclic branched functions (conditional Done/Wait shapes included; loops remain unsupported) and supports one root package, so many candidates remain unchecked by the model (still candidates, never checked proofs) until panic-cleanup/lowered-liveness are also discharged. |
 | Allocation-weighted coverage (§04 methodology) | Implemented in `internal/coverage` via `golife coverage`: machine-readable static site coverage plus optional pprof allocation attribution by objects/bytes, ambiguous/unmatched preservation, candidate-vs-checked separation, and unsupported-pattern ranking by attributed bytes. Attribution uses the innermost profile location (function/file/line); same-line sites are ambiguous. Checked byte coverage stays zero while candidates carry pending checks. Compiler escape diagnostics are fused via `-escape=<file>` or `-escape=auto` (runs `go build -gcflags=-m`): exact file:line:col matches attach to site attributions in JSON/text, classified totals (escapes/leaking/no-escape/inline) are reported, and inlined-context copies that do not exact-match a site are preserved as unmatched. Runtime live-memory metrics are not yet fused. |
 | Shadow/instrumented releases under stock Go | Implemented as modelled shadow simulation (`golife run -shadow`, optional `-exec`): dynamic allocation identities/generations and logical release points are recorded, accesses after logical release and duplicate logical releases are diagnosed with allocation/release/access positions, and coverage gaps/unsupported shapes fail closed. Physical deallocation stays disabled (stock GC retained). The simulation currently covers the SSA frontend's straight-line/acyclic-branched subset (loops unsupported); unsupported functions/instructions are reported as gaps rather than instrumented. A clean shadow run observes only modelled paths and is not a general soundness proof. |
 | Compiler/backend lowering (reusable buffer pool) | Not attempted. Entry criteria (design §07): checked sites must materially affect a workload *and* a hand-reused control must beat tuned stock Go by ≥10% CPU/op or ≥20% peak RSS with no tail regression. No measurement has met (or been expected to meet) that bar yet. Pointer-free data first; ordinary Go heap objects are never freed with a foreign allocator. |
@@ -125,7 +125,7 @@ candidate is not yet a checked proof:
 | Strict (GC-free / lifetime-only) executable | Deferred to last by design. Requires a link-time manifest with zero unexplained allocation paths across runtime, dependencies and generated code (goroutine records, channels, maps, reflection, interfaces, timers, panic handling), with finalizers/weak refs/`unsafe`/assembly/foreign calls blocked until modelled. Disabling GC proves neither safety nor boundedness. |
 | Reference counting for dynamic acyclic sharing | Separate experiment, not in golife. Counts synchronisation, cascade and metadata costs; must not be conflated with the static-ownership results. |
 | Regions as a release mechanism | Only *recorded* (`region_candidate`). Actually freeing a cohort at root last-use needs the traversal/boundedness proof listed as pending. |
-| Holdout performance measurement (§06) | Workloads `bench/jsonparse` and `bench/mutablecache` are frozen as holdout v1 (`bench/HOLDOUT.md`, `bench/holdout-v1.json`) with stock/hand-reuse controls and output-equivalence tests. An initial local seven-pair trial found the hand-reuse proxy clears the CPU threshold only for the finite cache pattern (≈9.6% CPU/op reduction for JSON vs ≈66% for cache; peak RSS unmeasured), so the backend investment criteria are not established across two workloads and no Alloy speedup is claimed. |
+| Holdout performance measurement (§06) | Workloads `bench/jsonparse` and `bench/mutablecache` are frozen as holdout v1 (`bench/HOLDOUT.md`, `bench/holdout-v1.json`) with stock/hand-reuse controls and output-equivalence tests. An initial local seven-pair trial found the hand-reuse proxy clears the CPU threshold only for the finite cache pattern (≈9.6% CPU/op reduction for JSON vs ≈66% for cache; peak RSS unmeasured), so the backend investment criteria are not established across two workloads and no Alloy speedup is claimed. The holdout is no longer independent evidence: `bench/jsonparse` was transformed only after a typed-reuse rule change made after its rejection was observed, and `bench/jsondecode` is labelled holdout but is not in `holdout-v1.json` (audit findings BASE-001, PERF-003; see `docs/audit/performance.md`). The `mutablecache` hand-reuse 2.9x also removes a `map`, so it is not evidence of allocation reuse alone (PERF-006). Differently built binaries carry about a 10% layout effect, so gains below that cannot be attributed to a transformation (PERF-008). |
 | "No tracing" vs "no lifetime bookkeeping" binaries (§01) | Distinct deliverables, neither attempted. A tracing-free binary still needs lifetime bookkeeping (this analysis, lowered); a bookkeeping-free binary is the strict-mode end state. Conflating them would hide the checker/bookkeeping costs measured in §06. |
 | Analysis limits | Provenance walks cap at 20,000 values (`analysis_limit_exceeded` → unknown). Field depth and calling contexts are not separately limited in v1; the cap is the backstop, and exceeding it fails closed. |
 
@@ -172,14 +172,45 @@ Known limits, all reported rather than hidden:
   clocks built from the program's own `go`, `WaitGroup`, channel and mutex
   operations, never from the tracker's lock. Repeated runs at several
   `GOMAXPROCS` values (see `native_adversarial_test.go`) are the mitigation.
-- **Clock joins over-order.** An acquire merges everything released on the
-  same object so far, so a violation can be hidden, never invented.
+- **Clock joins can over-order.** Mutex, `WaitGroup` and other non-channel
+  synchronization keep one clock per object: an acquire merges everything
+  released on that object so far, so a violation can be hidden. Channels keep
+  one clock per message: the k-th stamped send pairs
+  with the k-th stamped receive, receive k precedes send k+cap completes, and
+  a close precedes a receive that observes it. `RUnlock` releases only to a
+  later `Lock`; there is no reader-to-reader edge. The stamp is taken before
+  the real send, so two racing senders can in theory be mispaired (not seen in
+  70 perturbed runs).
+- **Channels handed to uninstrumented code are not tracked.** A channel passed
+  to another package, the standard library, an interface method or a function
+  value is not instrumented there. Sends and receives in that code can shift
+  the per-message pairing and give a false clean (audit NATIVE-OPAQUE-001,
+  open). The only backstops are the run-time "receive matches no instrumented
+  send" gap and the static gaps below.
+- **The tracker mutex hides races.** Every tracker call takes one global
+  mutex, which creates real happens-before between instrumented goroutines.
+  `-race` on an instrumented build says nothing about the original program;
+  run `-race` on the uninstrumented program. Alloy assumes race-free input.
 - **Unobserved paths.** Only executed paths are checked. A violating access
   that never runs in the observed schedule is not seen.
-- **Unsupported constructs** are listed under GAPS: `select`, and `go` on
-  anything other than a function literal or a supported named call (§8.2).
+- **Unsupported constructs** are listed under GAPS: `select` (including select
+  sends), `go` on anything other than a function literal or a supported named
+  call (§8.2), `TryLock` and `TryRLock`, `sync.Once`, `sync.Cond`, `sync.Map`,
+  `sync.Pool`, `sync/atomic`, and `reflect` channel
+  operations: any file that imports `reflect` gives a run-level gap, so a
+  program that imports `reflect` is never reported complete. `context` and
+  runtime-sent channels (`time.After`) are not modelled; a receive with no
+  stamped send is a run-time gap. A send on a struct-field channel
+  (`w.done <- 1`) can give a false violation. Sends and receives in select
+  cases, in other packages, or by the runtime are not stamped.
   A run with a gap ends with `Analysis incomplete`, never `Analysis complete`,
-  and `-format=json` reports `complete: false`. A `range` over a channel is handled only when the channel is syntactically known (§8.6).
+  and `-format=json` reports `complete: false`. A run whose program exits
+  without the report sentinel (`syscall.Exit`, a crash, `log.Fatal`) is
+  reported as failed (`report_missing`), never clean; `os.Exit` is rewritten so
+  the report is still written. A `range` over a channel
+  is handled only when the channel is syntactically known (§8.6). Range exit
+  does not acquire the close, so it can report a false violation. Range
+  stamping can repeat `access_after_release` lines (cosmetic).
 - **Coverage percentages are syntactic** (no type information), so they are
   approximate.
 - **Identity** follows storage ranges, so subslices share an identity; storage
@@ -211,9 +242,16 @@ allocation, release and access locations in the diagnostic.
   back to the scope-exit policy. `verify` counts these separately from
   validated releases.
 - Sites the analyser does not propose a release for are not validated at all.
-- Releases are matched by source line, so two statements on one line, or a
-  plan point inside a compound statement header, can map to the wrong
-  statement.
+- Plans bind to an allocation statement by line and column,
+  including `a, b := make(...), make(...)`. Tracker allocation sites are still
+  keyed `file:line`, so two allocations on one line share an event id, and two
+  allocations inside one statement share a plan. A plan point inside a
+  compound statement header can still map to the wrong statement.
+- Cross-function plans (allocation in one function, release in a callee or
+  goroutine function) are not validated at all: the allocation falls back to
+  the scope-exit policy. On `cmd/demo`, `plan_validated` is 0 and the
+  differential's `release_precedes_access` entries blame the analyser for the
+  scope-exit fallback (audit VER-005).
 
 ### 8.2 Supported subset (native instrumentation)
 
@@ -342,13 +380,58 @@ expression, and panic behaviour for negative lengths. Lengths above the
 retention bound (default 1 MiB) take the original `make` and are never
 retained.
 
-Not covered: element types other than `byte`; allocations outside a loop
+Not covered by this byte-buffer transformation: element types other than
+`byte` (pointer-containing records and `make([]T, n)` are the separate typed
+reuse of §15); allocations outside a loop
 body; buffers reused across iterations by design (already reuse); loops whose
 body runs concurrently on a shared enclosing variable (the storage variable
 is per enclosing function call, but a loop body that is itself a goroutine
 entry is rejected only through the capture rules); a callee reached through a
 method value or generic dispatch. The soundness argument is the escape rules
 above and the differential tests in `internal/reuse`, not a mechanised proof.
+
+### 9.1 Restrictions found by the #92 audit
+
+- Reuse binds a plan to an allocation by exact source position. A generic
+  function is rewritten only if every instantiation's plan authorises it;
+  nested allocations in a `make` argument no longer take the inner site's plan.
+- A site is rewritten only if it is proved that no call in the retention
+  window can re-enter the enclosing function. Because the retained buffer
+  lives for the whole loop, the proof covers every call reachable from the
+  loop: only builtins and conversions, static calls into analysed code whose
+  transitive callees contain no dynamic call, `go`, `defer`, `select` or
+  channel operation and never reach the enclosing function, and calls to an
+  allowlisted standard-library leaf package (checked to live under GOROOT)
+  with no code-carrying arguments, or `fmt` printing of plain data. Dynamic
+  calls, goroutines, defer, channel operations, reflection, interface
+  methods, callbacks and any other standard-library call decline the site
+  (`retained_across_unproven_call`). Without this a recursive walker retained
+  one buffer per live frame (101 MiB at depth 100 against 0). The proof
+  declines sites a liveness-based window might accept; a narrower window was
+  tried and reverted as unsound.
+- The rewrite is declined for the whole file when its package redeclares a
+  predeclared identifier the rewrite uses (`cap`, `len`, `clear`, `make`,
+  `int`), checked package-wide, or when two passes edit overlapping source.
+  Growth combined with make or slot reuse in one file therefore declines the
+  file.
+- The retention constant is named per file by its index in the package, so
+  files that sanitise to the same name cannot collide. A `_test.go` file that
+  declares the same name still fails the build loudly.
+- The legacy engine (`-engine=legacy`, also used by `coverage -transform`)
+  rejects any use of the buffer under `go` or `defer` and unparenthesises
+  `&(buf[i])`.
+- `growthPlanEligible` still matches append sites by line, not column.
+- `golife reuse` does not exit non-zero when the rewritten output fails to
+  build. Packages that use cgo report TRANSFORMED but the overlay is not
+  applied (the compiler uses the generated file). A type declared inside the
+  loop body is hoisted out of scope by typed reuse when `-typed-escape=false`
+  and does not build.
+- The byte-buffer path does not run the compiler's stack-allocation filter, so
+  a small constant-size buffer the compiler kept on the stack becomes a heap
+  allocation. Typed reuse has the filter.
+- `-trust-io-contract` ignores an implementer visible in the program that
+  violates the contract. The assumption is reported per site and is not
+  checked by any layer.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
@@ -416,11 +499,12 @@ conditional or unresolved obligation into a proof. The transformation backend
 keeps its own checks (zero-initialisation, length and capacity, nil-ness,
 evaluation order, panics, integer conversion, bounded retention, fallback).
 
-**Not covered:** pointer-containing elements (the plan declines reuse), results
-returned from callees beyond a followed `call_result` alias, interface-method
-calls other than the io shape, goroutine-shared buffers, and loops that are not
-reducible natural loops. `copy` modelling in the general tracer is limited to
-pointer-free elements.
+**Not covered:** results returned from callees beyond a followed
+`call_result` alias, interface-method calls other than the io shape,
+goroutine-shared buffers, and loops that are not reducible natural loops.
+`copy` modelling in the general tracer is limited to pointer-free elements.
+Pointer-containing records and slices are covered by typed reuse (§15), not by
+the byte-buffer plans above.
 
 ### 11.1 Plan-driven reuse backend
 
@@ -718,7 +802,7 @@ Strategy C is record only; Strategy D is never eligible.
 
 ## 14. Persistent slot ownership (issue #76)
 
-`golife slots` analyses stores into container slots: `c.slots[i] = v`, map updates and deletes, where the element is a slice. It is analysis only; nothing is rewritten and nothing is deallocated.
+`golife slots` analyses stores into container slots: `c.slots[i] = v`, map updates and deletes, where the element is a slice. The analysis itself rewrites and deallocates nothing; the rewrite is `golife reuse -slots` (§14.2), which keeps the collector and frees nothing. A store or reader is classed concurrent if it is reachable from a `go` statement, **or if any function value that may reach it is not just called synchronously or passed to an analysed callee that only calls it** (`sync.WaitGroup.Go`, `time.AfterFunc`, `context.AfterFunc`, errgroup, stored or sent function values, method values). A container, its owner type, or a pointer to one of its slots converted to an interface or `unsafe.Pointer` blocks reuse (`container_reaches_reflect_or_unsafe`); `runtime.KeepAlive` is exempt. Every replacing store into a container must be a fresh allocation owned by the analysis; one foreign store, or a whole-container assignment from another value, blocks every site of the container (`container_holds_foreign_storage`).
 
 A container is a struct field or a package-level variable, identified by type and field name. **Fixed-size arrays are the supported subset**; slices (unknown slot count) and maps (unbounded identity) are recorded and blocked as `unbounded_slot_identity`. A store is eligible for per-slot reuse only if the stored value is a fresh allocation (`make`, `append(nil, ...)`) with no surviving reference, and every reader of the container, in the whole analysed program, is read-only and non-retaining. Readers are classified as read-only, returned alias, retained, published or unknown; one returned, retained, published or unknown reader blocks every store to that container, because the old value may survive through it. A reader in the same function whose value is used after the store (a surviving reader or interior alias) blocks the store. Capacity observation, a stored value that is not owned (`stored_value_borrowed`), pointer-containing elements, a container that escapes (its address or slice leaves) or is copied by value (the copy holds the same headers) also block.
 
@@ -736,8 +820,124 @@ Not covered: reads that do not assign to a variable (an argument `use(c.slots[i]
 
 ### 14.2 Per-slot reuse (`golife reuse -slots`)
 
-A `d := make([]byte, n)` stored as `X[i] = d` into a fixed-size array slot, where `golife slots` finds the store eligible, reuses the slot's previous storage when it is large enough (`cap(old) >= n`) and no larger than the retention bound (`-max-retain`, default 1 MiB, per slot), and otherwise allocates as before. The slot analysis is the only authority (there is no legacy engine). The value is zeroed unless the only statement between the allocation and the store is a `copy(d, src)` of `len(src)` bytes. Between them only that copy and calls whose arguments are the new value or numbers are allowed, and the callee (transitively) must not mention the container, because it could read the old value while the new one is built.
+A `d := make([]byte, n)` stored as `X[i] = d` into a fixed-size array slot, where `golife slots` finds the store eligible, reuses the slot's previous storage when it is large enough (`cap(old) >= n`) and no larger than the retention bound (`-max-retain`, default 1 MiB, per slot), and otherwise allocates as before. The slot analysis is the only authority (there is no legacy engine). The value is zeroed unless the only statement between the allocation and the store is a `copy(d, src)` of `len(src)` bytes. Between the allocation and the store only a builtin `copy` between two plain variables is allowed; any other call or statement declines the site, because a recovered panic there would leave the previous entry corrupted. A reused slot keeps the capacity of a fresh `make` (`cap == len`), so a slot is reusable only by a value no longer than the previous one. The peek of the container is guarded by a nil check on every pointer link, including embedded pointers.
 
 Preserved: contents, length, nil-ness (a zero-length value is never a nil slice), the panic for a negative length and the panic for an out-of-range index, with the original order (the previous value is peeked only when the index is in range). Not preserved, and so rejected when observable: capacity of slot values and of the new value, identity of the previous storage.
 
 Retained capacity per slot is at most the bound, so a full cache holds at most slots times the bound, independent of the number of replacements; a larger value is allocated normally and its storage is dropped at the next replacement. Elements other than `byte`, slice and map containers, a length that is not a simple expression, an index that is not a local variable or constant, and values built by statements other than the copy and calls are not rewritten.
+
+## 15. Typed reuse for pointer-containing aggregates (issue #78, `golife reuse -typed`)
+
+`golife reuse -typed` resets a typed allocation by assignment instead of
+reallocating it: a struct (`&T{}`, `new(T)`, `var x T`) or `make([]T, n)` of a
+pointer-containing `T` in a loop body. Lifetime eligibility comes from
+`golife reclaim`'s typed plans (plan engine only); the reset obligation comes
+from `internal/typedreset`.
+
+- **Reset.** Every field is zeroed by assigning the original literal. Slice
+  fields the loop only reads by length, range or index keep their backing array
+  (cleared over full capacity). Typed slices are cleared over the used prefix,
+  resliced with a 3-index expression so capacity equals a fresh `make`, bounded
+  by the retention limit, and released after the loop. Maps, channels, locks,
+  `sync/atomic`, `unsafe.Pointer`, finalized types and type parameters are
+  declined.
+- **GC visibility.** The output is ordinary typed Go. No pointer is hidden in
+  unscanned memory and write barriers and type metadata are unchanged.
+- **Stack filter.** With `-typed-escape` (default true) a record the compiler
+  already keeps off the heap is skipped, so only benefit beyond stock Go is
+  claimed. `-typed-escape=false` transforms it too and exists for testing.
+- **Retention.** The retained variable holds the previous iteration's record or
+  array, and everything it references, until the next iteration's reset runs.
+  An idle loop pins the largest iteration's object graph (24 MiB and 32 MiB in
+  the audit fixtures). `MaxRetain` limits the array, not its referents. For a
+  `for {}` loop the post-loop reset is not emitted (audit RT-001, open).
+- **`-trust-decoders`.** A record passed as the destination of a
+  standard-library decoder (`encoding/json`, `xml`, `gob`) is accepted only on
+  the assumption `decoder_no_retain`: the decoder does not retain the
+  destination or its parts beyond the call. This rests on observed behaviour of
+  undocumented standard-library internals, not on a documented contract, and no
+  layer checks it. Types with their own `UnmarshalJSON`-style methods are
+  declined even with the flag. Without the flag a decode destination is
+  declined.
+- **Callees.** A record passed by pointer to a function in scope is classified
+  by that function's field uses; a callee that keeps a slice field or observes
+  its nil-ness stops the field being kept.
+- **Evidence.** Generated rewrites are compared with the original on the same
+  inputs (`TestTypedReusePreservesBehaviour`) and seven injected faults are
+  detected by differential execution (`TestSeededTypedFaultsAreDetected`).
+  Native shadow observes typed records through the reclaim plan
+  (`TestNativeVerifiesTypedPlans`); typed slices are outside that plan and
+  are checked only by differential execution (`bench/RESULTS-typed.md`).
+- **Not covered.** Records declared in the loop body's scope with
+  `-typed-escape=false`, records with finalizers, `weak` or `AddCleanup`,
+  pointer comparison of the reused record, method values and goroutine or
+  deferred-closure capture are declined.
+
+## 16. Provenance, attribution, dependency reports and the summary cache
+
+- **`golife provenance`** (issue #77) lists decode and reflection creation
+  sites with their destination field trees. It reports and never rewrites.
+  Evidence labels (`profile`, `profile+heap_walk`) are kept on every row so a
+  language-defined fact is distinguishable from a toolchain observation.
+  `-profile` joins an exact allocation profile; allocations the runtime makes
+  for reflection (`growslice`, map writes) have no SSA site and are not modelled.
+- **`golife attribute`** groups an allocation profile by class, module,
+  package, function and source location. It accepts any pprof profile and
+  prints byte shares as if exact; a default-rate sampled profile is not
+  exact (three profiles of one program gave 4,370, 41,432 and 70,482 objects,
+  audit PERF-004). Allocations in generic functions never match a site
+  (pprof `F[...]` against SSA `F[int]`) and fall in `unmatched/other`.
+- **`golife depreport`** reports where each allocation would be reclaimed
+  (caller, dependency, cross-boundary, contract) and how far each gets. It is
+  built on the same analysis as `analyse`, so it carries the same limits.
+- **Summary cache** (`golife summaries -cache=default`): per-package effect
+  summaries are computed bottom-up and reused across runs, keyed by tool
+  version, `effects.RuleVersion` (currently `effects/3`), the contract
+  configuration and package inputs. A change to `internal/effects` that can
+  alter any summary must bump `RuleVersion`. Cache invalidation correctness
+  was not exercised by the audit.
+- **Not deterministic output.** `analyse -format=json` witness strings
+  (`path`, `detail`, `escape_path`) vary between runs (the trace queue is
+  seeded from a map range), although decisions did not differ in the audit
+  (ARCH-003). Site ids embed absolute checkout paths.
+
+## 17. What the verification labels mean
+
+- **`model_checked`**: the independent bounded model found no violation for its
+  own release of the object at the allocating function's scope end, with the
+  checker sound and complete within its bounds. It does not check the
+  analyser's release point. A candidate whose release is elsewhere reports
+  `model_scope_end_only`. The model has no replace, publish or reuse operation
+  and never validates a storage generation, so it says nothing about reuse.
+  Of 1041 candidate sites in the generated audit corpus, 8 (0.8%) were
+  `model_checked`; any call outside the root package is unsupported.
+- **`internal/check`** re-derives release placement and shapes from the
+  analyser's own SSA graph, trace and effect summaries. An access, escape or
+  alias that `internal/flow` misses is missed by the check too, so "analyser
+  and checker agree" is one opinion, not two.
+- **`properties: proven`** (`lifetime_safety`, `ownership_closure`,
+  `bounded_retention`, `reclamation_progress`) is relative to the modelled
+  subset. It is not a proof. The headline `cmd/demo` has no `model_checked`
+  site and no native-validated plan.
+- **Release points count synchronous callee reads** as accesses at the call
+  (`call_use`). Accesses by a callee reached through a deferred call are
+  covered only by the `deferred_use` blocker. A synchronous callee that spawns
+  a goroutine, or captures the value in a spawned closure, is declined with
+  `spawn_in_sync_callee`, even when the spawn is joined.
+- **`WaitGroup` join.** The `Done` must be executed by the spawned child
+  through its own parameter, exactly once on every return path, after its last
+  access. The group must cover exactly one goroutine, with the spawn and `Add`
+  outside loops. A parent-issued `Done`, a `Done` in a helper, or a shared group
+  fails closed.
+- **Frontend cells.** Captured-variable cells in the model frontend produce
+  spurious `release_with_aliases` (fails closed).
+- **Opt-in assumptions** (`-trust-io-contract`, `-trust-decoders`,
+  `-contracts`) are reported per site and cannot be challenged by any layer.
+
+## 18. Audit decision
+
+Alloy's reuse transformations are an experiment with a restricted supported
+subset, not a compiler backend. The analyser's `candidate` release points have
+no consumer and are not independently validated for cross-function plans. See
+`docs/audit/decision.md` for the decision, scope, kill criteria and the list of
+disabled capabilities.

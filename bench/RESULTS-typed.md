@@ -1,5 +1,7 @@
 # Typed reuse for pointer-containing aggregates (#78)
 
+> **Audit note (issue #92).** The "Holdout" labelling of `bench/jsonparse` and `bench/jsondecode` below is not accurate: `jsonparse` was transformed only after a rule change made after its rejection was observed, and `jsondecode` is a development workload (BASE-001, PERF-003). Peak-RSS ratios come from 200 to 300 ms processes with 8 to 9 MB heaps and are not a footprint claim (PERF-009). Gains under about 10% cannot be separated from a build-layout effect (PERF-008). The typed slice wall-time ratio reproduced as about 33% less, not 46% less. Typed reuse can also pin the previous iteration's object graph while a loop idles (RT-001, `docs/audit/runtime.md`). See [`docs/audit/performance.md`](../docs/audit/performance.md). Historical results below are unchanged.
+
 Evaluation of `golife reuse -typed` against stock Go, manual reuse and a tuned collector.
 Reproduce with `bench/eval-typed.sh` (10 order-randomised pairs, 2000 batches of 100 per trial); raw data is in `bench/results/typed/`.
 

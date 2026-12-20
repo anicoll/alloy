@@ -1,5 +1,7 @@
 # Issue #20 results: coverage, paired measurements and the §8 decision
 
+> **Audit note (issue #92).** Methodology caveats from the independent review apply to every ratio and interval here: the confidence intervals are percentile bootstraps of 10 to 12 pairs and are much narrower than the between-session uncertainty (PERF-002); "transformed bytes" is an upper bound on removed bytes (PERF-001); stock and overlay-built binaries differ by about 10% in layout (PERF-008); the holdouts are contaminated (BASE-001, PERF-003). The recorded httpreq 0.888 CPU ratio did not reproduce (0.934 [0.930, 0.939] in a quiet session; about 6.6%), and `compress` is about 2%. After the audit fixes `compress` and `httpreq` have no transformable site. See [`docs/audit/performance.md`](../docs/audit/performance.md). Historical results below are unchanged.
+
 Supersedes the single-workload write-up in `bench/REUSE.md`, whose peak-RSS
 figure (−50%) came from a different corpus size and **did not reproduce** on
 the frozen v2 workloads (see below). The workload set was frozen in

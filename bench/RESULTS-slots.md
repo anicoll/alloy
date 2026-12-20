@@ -1,5 +1,7 @@
 # Persistent slot ownership evaluation (issue #76)
 
+> **Audit note (issue #92).** After the slot-reuse fixes (`ST-001`, `ST-002`, `CC-004`) `bench/slotcache` has no transformable slot site (a call sits between the `make` and the store), so `bench/eval-slots.sh` no longer exercises the slot transformation and its "generated" variant is stock code. The untouched `mapcache` control is 1.109 times slower in a differently built binary, a layout artefact of about 10% (PERF-008). See [`docs/audit/performance.md`](../docs/audit/performance.md). Historical results below are unchanged.
+
 Tool: `golife slots`, `golife run -shadow=native -plan=slots`, `golife reuse -slots`. Go 1.27.5, linux/amd64, one machine, GOMAXPROCS 6. Timings are three alternating repetitions per variant (`bench/eval-slots.sh`), ranges are min to max, not a statistical protocol. Raw output and the generated-code report are in `bench/results/slots/`. Every variant of every workload and operation count prints the same checksum (`slotcache-summary.txt` reports no mismatch).
 
 ## 1. The original mutablecache workload
