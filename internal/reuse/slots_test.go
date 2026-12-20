@@ -2,6 +2,7 @@ package reuse
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,9 +57,9 @@ func (c *Copying) SumCopy(i int) int {
 
 type Partial struct{ slots [8][]byte }
 
-func (c *Partial) PutPartial(i, n int) {
+func (c *Partial) PutPartial(i, n int, in []byte) {
 	d := make([]byte, n)
-	scribble(d, n)
+	copy(d, in)
 	c.slots[i] = d
 }
 
@@ -87,17 +88,17 @@ func bump(d []byte) { ticks += len(d) + 1 }
 
 type Ordered struct{ slots [8][]byte }
 
-func (c *Ordered) PutOrdered(i, n int) {
+func (c *Ordered) PutOrdered(i, n int, in []byte) {
 	d := make([]byte, n)
-	bump(d)
+	copy(d, in)
 	c.slots[i] = d
 }
 
 func (c *Ordered) LenOrdered(i int) int { return len(c.slots[i]) }
 
-func tryOrdered(c *Ordered, i, n int) (msg string) {
+func tryOrdered(c *Ordered, i, n int, in []byte) (msg string) {
 	defer func() { msg = fmt.Sprint(recover()) }()
-	c.PutOrdered(i, n)
+	c.PutOrdered(i, n, in)
 	return "ok"
 }
 
@@ -165,6 +166,18 @@ func (c *Borrowing) PutBorrow(i int, in []byte) { c.slots[i] = in }
 
 func (c *Borrowing) LenBorrow(i int) int { return len(c.slots[i]) }
 
+// ---- rejected: a call between allocation and store may panic.
+
+type Bumping struct{ slots [8][]byte }
+
+func (c *Bumping) PutBump(i, n int) {
+	d := make([]byte, n)
+	bump(d)
+	c.slots[i] = d
+}
+
+func (c *Bumping) LenBump(i int) int { return len(c.slots[i]) }
+
 // ---- rejected: a call between allocation and store reads the container.
 
 type Reading struct{ slots [8][]byte }
@@ -222,6 +235,7 @@ func main() {
 	var sv Surviving
 	var bw Borrowing
 	var rd Reading
+	var bp Bumping
 	var m1, m2 runtime.MemStats
 	ss := sizes()
 	var ins [][]byte
@@ -244,7 +258,7 @@ func main() {
 	var part []string
 	hash := 0
 	for r, n := range ss {
-		pa.PutPartial(r%8, n)
+		pa.PutPartial(r%8, n, ins[r][:len(ins[r])/2])
 		hash = hash*17 + pa.HashPartial(r%8)
 		if r%50 == 0 {
 			part = append(part, pa.DumpPartial(r%8))
@@ -261,7 +275,7 @@ func main() {
 		if r%11 == 5 {
 			n = -1 // negative length panics in make, before the store
 		}
-		msgs = append(msgs, tryOrdered(&od, idx, n))
+		msgs = append(msgs, tryOrdered(&od, idx, n, ins[r]))
 	}
 	fmt.Println("ordered", ticks, msgs, od.LenOrdered(0))
 	for r, in := range ins {
@@ -278,6 +292,8 @@ func main() {
 	for r, n := range ss {
 		rd.PutRead(r%8, n)
 	}
+	bp.PutBump(0, 3)
+	fmt.Println("bump", bp.LenBump(0), ticks)
 	fmt.Println("reading", rd.DumpRead(1), rd.DumpRead(6))
 }
 `
@@ -331,6 +347,7 @@ func TestSlotReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 		"PutSurv":   "surviving_reader",
 		"PutBorrow": "stored_value_borrowed",
 		"PutRead":   "read the container",
+		"PutBump":   "may panic",
 	}
 	for fn, want := range rejected {
 		s := slotSite(res, fn)
@@ -347,8 +364,11 @@ func TestSlotReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 	var before, after int
 	fmt.Sscanf(line(original, "allocs"), "allocs %d", &before)
 	fmt.Sscanf(line(rewritten, "allocs"), "allocs %d", &after)
-	if before == 0 || after*2 > before {
-		t.Errorf("per-slot reuse must remove most allocations of the eligible stores: %d before, %d after", before, after)
+	// A reused value keeps the capacity of a fresh make (its length), so a
+	// slot is reusable only by a value that is not longer than the previous
+	// one; the saving is smaller than when the old capacity was kept.
+	if before == 0 || after*10 > before*9 {
+		t.Errorf("per-slot reuse must remove allocations of the eligible stores: %d before, %d after", before, after)
 	}
 	t.Logf("allocations %d -> %d", before, after)
 }
@@ -397,5 +417,114 @@ func TestSlotReuseHonoursTheAnalysisVerdict(t *testing.T) {
 	}
 	if len(res.Files) != 0 {
 		t.Errorf("nothing may be rewritten without eligibility: %d files", len(res.Files))
+	}
+}
+
+// Regression fixtures for the slot findings of the #92 audit. Each is a
+// program whose output the old rewrite changed. The rewritten program must
+// print what the original prints, and the sites the rewrite could not keep
+// identical must be declined with a reason.
+func TestSlotAuditRegressions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	cases := []struct {
+		dir         string
+		transformed []string // functions that must still be rewritten
+		declined    map[string]string
+	}{
+		// ST-001: reuse restricts the capacity to the length.
+		{dir: "st001_reslice_cap", transformed: []string{"Put"}},
+		// ST-002: a statement that may panic between make and store.
+		{dir: "st002_panic_between", declined: map[string]string{"Put": "may panic"}},
+		// ST-003: a nil container panics at the store, after side effects.
+		{dir: "st003_nil_container", declined: map[string]string{"Put": "may panic"}},
+		// ST-004: reflect and unsafe readers.
+		{dir: "st004_reflect_unsafe", declined: map[string]string{"Put": "container_reaches_reflect_or_unsafe"}},
+		// CC-004: readers started by wg.Go and time.AfterFunc.
+		{dir: "cc004_wg_go", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "cc004_afterfunc", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		// Verification attacks on PR #107.
+		{dir: "verify_I3", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_I4", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_C", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_A2", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_A3", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_P1", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_P2", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_P3", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_N1", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_U1", declined: map[string]string{"Put": "container_reaches_reflect_or_unsafe"}},
+	}
+	for _, c := range cases {
+		t.Run(c.dir, func(t *testing.T) {
+			dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "slots_audit", c.dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := runProgram(t, dir, "")
+			res, _ := slotRewrite(t, dir)
+			for _, fn := range c.transformed {
+				if s := slotSite(res, fn); s == nil || !s.Transformed {
+					t.Errorf("%s must still be transformed: %+v", fn, s)
+				}
+			}
+			for fn, why := range c.declined {
+				var found, cited bool
+				for _, s := range res.Sites {
+					if s.Kind == "slot" && s.Function == fn {
+						found = true
+						if s.Transformed {
+							t.Errorf("%s must be declined: %+v", fn, s)
+						}
+						cited = cited || strings.Contains(s.Reason, why)
+					}
+				}
+				if !found || !cited {
+					t.Errorf("a %s site must be declined citing %q", fn, why)
+				}
+			}
+			overlay := ""
+			if len(res.Files) > 0 {
+				overlay = overlayFor(t, res)
+			}
+			if rewritten := runProgram(t, dir, overlay); rewritten != original {
+				t.Errorf("output differs\n--- original\n%s--- rewritten\n%s", original, rewritten)
+			}
+		})
+	}
+}
+
+// The peek at the previous value must not dereference a nil link of the
+// container path, including embedded pointer fields: the panic belongs to the
+// store (ST-003).
+func TestSlotPeekGuardsEveryPointerLink(t *testing.T) {
+	dir := writeModule(t, `package main
+
+type Inner struct{ slots [4][]byte }
+type Outer struct{ *Inner }
+
+func (c *Outer) Put(i int, in []byte) {
+	d := make([]byte, len(in))
+	copy(d, in)
+	c.slots[i] = d
+}
+
+func (c *Outer) Len(i int) int { return len(c.slots[i]) }
+
+func main() {
+	c := &Outer{&Inner{}}
+	c.Put(0, []byte("a"))
+	_ = c.Len(0)
+}
+`)
+	res, _ := slotRewrite(t, dir)
+	if s := slotSite(res, "Put"); s == nil || !s.Transformed {
+		t.Fatalf("Put must be transformed: %+v", s)
+	}
+	for _, src := range res.Files {
+		if !strings.Contains(string(src), "c != nil && c.Inner != nil && uint(i)") {
+			t.Errorf("every pointer link must be guarded:\n%s", src)
+		}
 	}
 }

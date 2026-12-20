@@ -17,13 +17,15 @@ import (
 func Analyse(prog *load.Program, version string) *Report {
 	g := flow.Build(prog)
 	a := &analysis{g: g, sums: effects.ComputeAll(g), roots: map[string]*rootInfo{}}
+	a.fns = a.reachableFunctions()
 	a.spawned()
-	for _, fn := range g.Functions {
+	for _, fn := range a.fns {
 		if fn.Blocks != nil {
 			a.scan(fn)
 		}
 	}
 	a.copies()
+	a.reflectReach()
 	rep := a.report(version)
 	return rep
 }
@@ -32,6 +34,7 @@ type rootInfo struct {
 	Root
 	elem    gotypes.Type
 	owner   gotypes.Type // the struct type that holds the container, if any
+	ctype   gotypes.Type // the container's own type (array, slice or map)
 	stores  []*storeInfo
 	readers []*readerInfo
 	capSeen bool
@@ -66,6 +69,61 @@ type analysis struct {
 	concurrentUnknown bool
 	locked            map[*ssa.Function]bool
 	callees           map[*ssa.Function][]*ssa.Function
+	// fns are the functions scanned: the flow graph's, plus functions only
+	// reachable through function values (method values, callbacks), which
+	// the graph does not follow.
+	fns []*ssa.Function
+}
+
+// reachableFunctions extends the flow graph's functions with the same-package
+// functions reached through function values and the bodies of wrappers
+// ($bound, $thunk), so readers started via wg.Go(c.Loop) are scanned.
+func (a *analysis) reachableFunctions() []*ssa.Function {
+	fns := append([]*ssa.Function(nil), a.g.Functions...)
+	known := map[*ssa.Function]bool{}
+	pkgs := map[*ssa.Package]bool{}
+	for _, fn := range fns {
+		known[fn] = true
+		if fn.Pkg != nil {
+			pkgs[fn.Pkg] = true
+		}
+	}
+	var visit func(f *ssa.Function)
+	add := func(f *ssa.Function) {
+		if f == nil || known[f] || f.Blocks == nil {
+			return
+		}
+		if f.Synthetic == "" && (f.Pkg == nil || !pkgs[f.Pkg]) {
+			return
+		}
+		if f.TypeParams() != nil && f.Origin() == nil {
+			return
+		}
+		known[f] = true
+		fns = append(fns, f)
+		visit(f)
+	}
+	visit = func(f *ssa.Function) {
+		for _, anon := range f.AnonFuncs {
+			add(anon)
+		}
+		for _, b := range f.Blocks {
+			for _, ins := range b.Instrs {
+				if cc, ok := ins.(ssa.CallInstruction); ok {
+					add(cc.Common().StaticCallee())
+				}
+				for _, op := range ins.Operands(nil) {
+					if *op != nil {
+						add(funcValue(*op))
+					}
+				}
+			}
+		}
+	}
+	for _, fn := range a.g.Functions {
+		visit(fn)
+	}
+	return fns
 }
 
 // spawned finds the functions that can run on another goroutine.
@@ -75,9 +133,55 @@ func (a *analysis) spawned() {
 	callees := map[*ssa.Function][]*ssa.Function{}
 	var seeds []*ssa.Function
 	a.callees = callees
-	for _, fn := range a.g.Functions {
+	inScope := map[*ssa.Function]bool{}
+	for _, fn := range a.fns {
+		inScope[fn] = true
+	}
+	for _, fn := range a.fns {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
+				// A function value (closure, bound method value or plain
+				// function) that flows anywhere but a synchronous call may run
+				// concurrently: wg.Go, time.AfterFunc, errgroup, a callback
+				// stored, sent or forwarded to a helper that hands it on. Fail
+				// closed and treat it as spawned. The one accepted flow is an
+				// argument of an analysed static callee whose parameter is
+				// only ever called directly.
+				switch x := ins.(type) {
+				case *ssa.DebugRef:
+				case *ssa.MakeClosure:
+					for _, bv := range x.Bindings {
+						if f := funcValue(bv); f != nil {
+							seeds = append(seeds, f)
+						}
+					}
+				case ssa.CallInstruction:
+					com := x.Common()
+					var sc *ssa.Function
+					if _, isGo := ins.(*ssa.Go); !isGo {
+						if c := com.StaticCallee(); c != nil && inScope[c] && c.Blocks != nil {
+							sc = c
+						}
+					}
+					for i, arg := range com.Args {
+						f := funcValue(arg)
+						if f == nil {
+							continue
+						}
+						if sc != nil && len(sc.Params) == len(com.Args) && onlyCalled(sc.Params[i]) {
+							continue
+						}
+						seeds = append(seeds, f)
+					}
+				default:
+					for _, op := range ins.Operands(nil) {
+						if *op != nil {
+							if f := funcValue(*op); f != nil {
+								seeds = append(seeds, f)
+							}
+						}
+					}
+				}
 				cc, ok := ins.(ssa.CallInstruction)
 				if !ok {
 					continue
@@ -116,7 +220,30 @@ func (a *analysis) spawned() {
 			return
 		}
 		a.concurrent[f] = true
-		for _, c := range callees[f] {
+		cs, known := callees[f]
+		if !known && f.Blocks != nil {
+			// Synthetic wrappers ($bound, $thunk) are not in the graph;
+			// scan their bodies for what they call.
+			for _, b := range f.Blocks {
+				for _, ins := range b.Instrs {
+					if cc, ok := ins.(ssa.CallInstruction); ok {
+						if c := cc.Common().StaticCallee(); c != nil {
+							cs = append(cs, c)
+						}
+					}
+					for _, op := range ins.Operands(nil) {
+						if v := *op; v != nil {
+							if mc, ok := v.(*ssa.MakeClosure); ok {
+								if cf, ok := mc.Fn.(*ssa.Function); ok {
+									cs = append(cs, cf)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		for _, c := range cs {
 			walk(c)
 		}
 		for _, anon := range f.AnonFuncs {
@@ -126,6 +253,52 @@ func (a *analysis) spawned() {
 	for _, s := range seeds {
 		walk(s)
 	}
+}
+
+// funcValue returns the function behind a closure or function value.
+func funcValue(v ssa.Value) *ssa.Function {
+	switch x := v.(type) {
+	case *ssa.MakeClosure:
+		f, _ := x.Fn.(*ssa.Function)
+		return f
+	case *ssa.Function:
+		return x
+	}
+	return nil
+}
+
+// onlyCalled reports whether every use of a function-typed parameter is a
+// synchronous call of it.
+func onlyCalled(p *ssa.Parameter) bool {
+	refs := p.Referrers()
+	if refs == nil {
+		return true
+	}
+	for _, r := range *refs {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if x.Call.Value != ssa.Value(p) || containsValue(x.Call.Args, p) {
+				return false
+			}
+		case *ssa.Defer:
+			if x.Call.Value != ssa.Value(p) || containsValue(x.Call.Args, p) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func containsValue(vs []ssa.Value, v ssa.Value) bool {
+	for _, x := range vs {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func fieldKey(fa *ssa.FieldAddr) (string, gotypes.Type) {
@@ -212,7 +385,11 @@ func (a *analysis) container(v any) (*rootInfo, ssa.Value) {
 	}
 	r := a.roots[key]
 	if r == nil {
-		r = &rootInfo{Root: Root{ID: key, Kind: kind, Slots: slots, Element: elem.String()}, elem: elem, owner: owner}
+		var ctype gotypes.Type
+		if pt, ok := base.Type().Underlying().(*gotypes.Pointer); ok {
+			ctype = pt.Elem()
+		}
+		r = &rootInfo{Root: Root{ID: key, Kind: kind, Slots: slots, Element: elem.String()}, elem: elem, owner: owner, ctype: ctype}
 		a.roots[key] = r
 	}
 	return r, base
@@ -313,7 +490,7 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 	}
 	r := a.roots[key]
 	if r == nil {
-		r = &rootInfo{Root: Root{ID: key, Element: ft.String()}, owner: owner}
+		r = &rootInfo{Root: Root{ID: key, Element: ft.String()}, owner: owner, ctype: ft}
 		switch t := ft.Underlying().(type) {
 		case *gotypes.Array:
 			r.Kind, r.Slots, r.elem = FixedArray, t.Len(), t.Elem()
@@ -397,7 +574,7 @@ func (a *analysis) copies() {
 	if len(byOwner) == 0 {
 		return
 	}
-	for _, fn := range a.g.Functions {
+	for _, fn := range a.fns {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
 				u, ok := ins.(*ssa.UnOp)
@@ -414,6 +591,104 @@ func (a *analysis) copies() {
 			}
 		}
 	}
+}
+
+// reflectReach marks containers that reach reflect or unsafe: a value whose
+// type holds the container (the container, its struct, or anything that
+// contains either) converted to an interface or to unsafe.Pointer can be
+// read or aliased through reflect, fmt or raw memory, none of which the
+// reader analysis models.
+func (a *analysis) reflectReach() {
+	if len(a.roots) == 0 {
+		return
+	}
+	for _, fn := range a.fns {
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				var t gotypes.Type
+				what := ""
+				switch x := ins.(type) {
+				case *ssa.MakeInterface:
+					if onlyKeepAlive(x) {
+						continue // runtime.KeepAlive does not read its argument
+					}
+					t, what = x.X.Type(), "converted to an interface (reflect or fmt may read it)"
+				case *ssa.Convert:
+					if bt, ok := x.Type().Underlying().(*gotypes.Basic); ok && bt.Kind() == gotypes.UnsafePointer {
+						t, what = x.X.Type(), "converted to unsafe.Pointer"
+					}
+				}
+				if t == nil {
+					continue
+				}
+				for _, r := range a.roots {
+					if r.Reflect {
+						continue
+					}
+					// A pointer to one slot (&c.slots[i]) reaches the same
+					// memory through unsafe or reflect.
+					slotPtr := r.elem != nil && gotypes.Identical(t, gotypes.NewPointer(r.elem))
+					if slotPtr || typeHolds(t, r.owner, map[gotypes.Type]bool{}) || typeHolds(t, r.ctype, map[gotypes.Type]bool{}) {
+						r.Reflect = true
+						r.note(a.g.Position(ins), what)
+					}
+				}
+			}
+		}
+	}
+}
+
+// onlyKeepAlive reports whether the interface value is used only as the
+// argument of runtime.KeepAlive, which never reads it.
+func onlyKeepAlive(mi *ssa.MakeInterface) bool {
+	refs := mi.Referrers()
+	if refs == nil || len(*refs) == 0 {
+		return false
+	}
+	for _, r := range *refs {
+		if _, ok := r.(*ssa.DebugRef); ok {
+			continue
+		}
+		c, ok := r.(*ssa.Call)
+		if !ok {
+			return false
+		}
+		if f := c.Call.StaticCallee(); f == nil || f.String() != "runtime.KeepAlive" {
+			return false
+		}
+	}
+	return true
+}
+
+// typeHolds reports whether a value of type t contains or points to a value
+// of type target.
+func typeHolds(t, target gotypes.Type, seen map[gotypes.Type]bool) bool {
+	if t == nil || target == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	if gotypes.Identical(t, target) {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *gotypes.Pointer:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Slice:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Array:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Map:
+		return typeHolds(u.Key(), target, seen) || typeHolds(u.Elem(), target, seen)
+	case *gotypes.Chan:
+		return typeHolds(u.Elem(), target, seen)
+	case *gotypes.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if typeHolds(u.Field(i).Type(), target, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // reaches reports whether calling from may execute target, directly or
@@ -782,6 +1057,10 @@ func (a *analysis) report(version string) *Report {
 			if r.Escapes {
 				facts[ContainerEscapes] = true
 				block(ContainerEscapes, "the slots are reachable by code this analysis does not follow")
+			}
+			if r.Reflect {
+				facts[ReflectReach] = true
+				block(ReflectReach, "the container reaches reflect or unsafe, which can read or alias slot values unseen")
 			}
 			if r.Copied {
 				facts[ContainerCopied] = true

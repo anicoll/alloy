@@ -25,17 +25,22 @@ import (
 //	{
 //		alloyN := N
 //		var alloyOld []byte
-//		if uint(i) < uint(len(c.slots)) { alloyOld = c.slots[i] }
+//		if c != nil && uint(i) < uint(len(c.slots)) { alloyOld = c.slots[i] }
 //		if alloyN >= 0 && cap(alloyOld) > 0 && alloyN <= cap(alloyOld) && cap(alloyOld) <= Max {
-//			d = alloyOld[:alloyN]   // the slot's previous storage
+//			d = alloyOld[:alloyN:alloyN]   // the slot's previous storage, capacity as a fresh make
 //			clear(d)                // unless every byte is overwritten by the copy
 //		} else {
 //			d = make([]byte, alloyN)
 //		}
 //	}
 //
-// The bounds check keeps the original panic order: an index that would panic
-// at the store still panics there, after the statements in between. The
+// The bounds check and the nil guards keep the original panic order: an
+// index or container that would panic at the store still panics there,
+// after the statements in between. The statements in between must not be
+// able to panic themselves, because the previous storage is already
+// overwritten when they run and a recovered panic would leave the slot
+// corrupt; the capacity is cut to the length so a reader that reslices
+// past len panics as it did with a fresh make. The
 // previous value is dead by the analysis (no reader returns, retains,
 // publishes or still uses it, nothing runs concurrently, capacity is never
 // observed), so writing into it is invisible.
@@ -137,8 +142,14 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 			nName, oldName := fresh("alloyN"), fresh("alloyOld")
 			var b strings.Builder
 			fmt.Fprintf(&b, "var %s []byte\n{\n%s := %s\nvar %s []byte\n", rid.Name, nName, text(call.Args[1]), oldName)
-			fmt.Fprintf(&b, "if uint(%s) < uint(len(%s)) {\n%s = %s[%s]\n}\n", text(ie.Index), container, oldName, container, text(ie.Index))
-			fmt.Fprintf(&b, "if %s >= 0 && cap(%s) > 0 && %s <= cap(%s) && cap(%s) <= %s {\n%s = %s[:%s]\n", nName, oldName, nName, oldName, oldName, constName, rid.Name, oldName, nName)
+			// The peek must not panic where the store would panic later:
+			// a nil link of the container chain is left to the store.
+			guard := ""
+			for _, g := range nilGuards(info, ie.X, text) {
+				guard += g + " && "
+			}
+			fmt.Fprintf(&b, "if %suint(%s) < uint(len(%s)) {\n%s = %s[%s]\n}\n", guard, text(ie.Index), container, oldName, container, text(ie.Index))
+			fmt.Fprintf(&b, "if %s >= 0 && cap(%s) > 0 && %s <= cap(%s) && cap(%s) <= %s {\n%s = %s[:%s:%s]\n", nName, oldName, nName, oldName, oldName, constName, rid.Name, oldName, nName, nName)
 			if !fullOverwrite {
 				fmt.Fprintf(&b, "clear(%s)\n", rid.Name)
 			} else {
@@ -205,10 +216,6 @@ func (a *analyzer) slotBetween(pkg *packages.Package, stmts []ast.Stmt, obj type
 	full := false
 	other := false
 	for _, s := range stmts {
-		if overwritesAll(info, s, obj, length, text) {
-			full = true
-			continue
-		}
 		es, ok := s.(*ast.ExprStmt)
 		if !ok {
 			return false, "a statement between the allocation and the store is not a call"
@@ -217,26 +224,33 @@ func (a *analyzer) slotBetween(pkg *packages.Package, stmts []ast.Stmt, obj type
 		if !ok {
 			return false, "a statement between the allocation and the store is not a call"
 		}
+		// Only the builtin copy between plain variables is known not to
+		// panic. The previous storage is already overwritten when the
+		// statement runs, so a call that may panic (and be recovered)
+		// would leave the slot corrupt; every other call declines.
+		if isBuiltin(info, call.Fun, "copy") && len(call.Args) == 2 {
+			plain := true
+			for _, arg := range call.Args {
+				if _, isIdent := arg.(*ast.Ident); !isIdent {
+					plain = false
+				}
+			}
+			if plain {
+				if overwritesAll(info, s, obj, length, text) {
+					full = true
+				} else {
+					other = true
+				}
+				continue
+			}
+		}
 		if strings.Contains(text(call), container) {
 			return false, "a statement between the allocation and the store reads the container"
 		}
-		for _, arg := range call.Args {
-			if id, ok := arg.(*ast.Ident); ok && info.Uses[id] == obj {
-				continue
-			}
-			if t, ok := basic(info.TypeOf(arg)); ok && t.Info()&types.IsString == 0 {
-				continue
-			}
-			return false, "a call between the allocation and the store passes something other than the new value or a number"
+		if fn := calleeFunc(info, call.Fun); fn != nil && a.mayReadContainer(fn, container, map[*types.Func]bool{}) {
+			return false, "a callee between the allocation and the store may read the container"
 		}
-		if fn := calleeFunc(info, call.Fun); fn != nil {
-			if a.mayReadContainer(fn, container, map[*types.Func]bool{}) {
-				return false, "a callee between the allocation and the store may read the container"
-			}
-		} else if !isBuiltin(info, call.Fun, "copy") {
-			return false, "a call between the allocation and the store has no known callee"
-		}
-		other = true
+		return false, "a statement between the allocation and the store may panic (only copy between variables is accepted), and the previous value would already be overwritten"
 	}
 	if other {
 		full = false
@@ -304,4 +318,52 @@ func simpleContainer(e ast.Expr) bool {
 		return simpleContainer(x.X)
 	}
 	return false
+}
+
+// nilGuards returns, for each pointer dereferenced while evaluating the
+// container expression, a condition that holds when the dereference is safe.
+func nilGuards(info *types.Info, e ast.Expr, text func(ast.Node) string) []string {
+	var out []string
+	isPtr := func(x ast.Expr) bool {
+		_, ok := info.TypeOf(x).Underlying().(*types.Pointer)
+		return ok
+	}
+	var walk func(e ast.Expr)
+	walk = func(e ast.Expr) {
+		switch x := e.(type) {
+		case *ast.SelectorExpr:
+			walk(x.X)
+			if isPtr(x.X) {
+				out = append(out, text(x.X)+" != nil")
+			}
+			// Promoted fields through embedded pointers dereference each
+			// pointer on the way: guard every link of the path.
+			if sel, ok := info.Selections[x]; ok && len(sel.Index()) > 1 {
+				t := sel.Recv()
+				expr := text(x.X)
+				for _, ix := range sel.Index()[:len(sel.Index())-1] {
+					if pt, ok := t.Underlying().(*types.Pointer); ok {
+						t = pt.Elem()
+					}
+					st, ok := t.Underlying().(*types.Struct)
+					if !ok {
+						break
+					}
+					f := st.Field(ix)
+					expr += "." + f.Name()
+					t = f.Type()
+					if _, isPtr := t.Underlying().(*types.Pointer); isPtr {
+						out = append(out, expr+" != nil")
+					}
+				}
+			}
+		case *ast.StarExpr:
+			walk(x.X)
+			out = append(out, text(x.X)+" != nil")
+		case *ast.ParenExpr:
+			walk(x.X)
+		}
+	}
+	walk(e)
+	return out
 }
