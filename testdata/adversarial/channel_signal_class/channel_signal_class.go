@@ -5,6 +5,8 @@ package main
 // worker releases buf when it finishes, and the scalar signal does not
 // make main's later access safe, so main's access is a use after free.
 //
+// (REPRO-BASE-008/fixed: close(finished) moved after worker() returns, so the
+// instrumented scope-exit release of buf is ordered before main's access.)
 // The violating schedule is forced: main waits on a second channel until
 // the worker is entirely done, then accesses buf, and the program exits
 // only after that. The unsynchronised variant is kept in
@@ -24,14 +26,13 @@ func worker() {
 	if len(buf) > 0 {
 		_ = buf[0]
 	}
-	close(finished)
 }
 
 func main() {
 	done = make(chan bool)
 	finished = make(chan struct{})
 
-	go func() { worker() }()
+	go func() { worker(); close(finished) }()
 
 	// Receive the scalar signal
 	<-done

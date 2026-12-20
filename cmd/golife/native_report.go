@@ -31,7 +31,10 @@ type nativeJSON struct {
 	// Generations summarises dynamic backing-storage evolution (issue #75).
 	Generations *generationEvents `json:"generations,omitempty"`
 	Complete    bool              `json:"complete"`
-	Overhead    *overheadReport   `json:"overhead,omitempty"`
+	// ReportMissing is true when the instrumented program never printed its
+	// report, so zero violations is not a result.
+	ReportMissing bool            `json:"report_missing,omitempty"`
+	Overhead      *overheadReport `json:"overhead,omitempty"`
 }
 
 // overheadReport compares the original and instrumented program wall time.
@@ -42,6 +45,19 @@ type overheadReport struct {
 	BaselineMillis float64 `json:"baseline_ms"`
 	NativeMillis   float64 `json:"instrumented_ms"`
 	Ratio          float64 `json:"ratio"`
+}
+
+// parseNativeGaps returns the modelling gaps the instrumented program itself
+// observed at run time (operations the instrumentation did not see).
+func parseNativeGaps(output string) []string {
+	var gaps []string
+	const prefix = "ALLOY GAP: "
+	for _, line := range strings.Split(output, "\n") {
+		if i := strings.Index(line, prefix); i >= 0 {
+			gaps = append(gaps, "runtime: "+strings.TrimSpace(line[i+len(prefix):]))
+		}
+	}
+	return gaps
 }
 
 // parseNativeOutput extracts events and violations from the instrumented

@@ -145,6 +145,9 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "golife verify: encode json: %v\n", err)
 			return 1
 		}
+		if !ok {
+			return 1 // same status as the text format
+		}
 		return 0
 	}
 
@@ -411,6 +414,10 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	runOut, _ := runCmd.CombinedOutput()
 
 	output := string(runOut)
+	unsupported = append(unsupported, parseNativeGaps(output)...)
+	if !strings.Contains(output, nativetransform.ReportSentinel) {
+		unsupported = append(unsupported, "the instrumented program ended without producing its report; absence of violations proves nothing")
+	}
 
 	// Parse the output to see if there are any violations.
 	// The instrumented code prints violations as "ALLOY LIFETIME VIOLATION: code - message" lines.

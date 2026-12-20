@@ -231,3 +231,157 @@ func TestNamedGoDeclineReasons(t *testing.T) {
 		}
 	}
 }
+
+// CC-009: a channel operand containing a call is evaluated once, into a
+// temporary shared by the tracker call and the statement.
+func TestChannelOperandEvaluatedOnce(t *testing.T) {
+	src := []byte(`package main
+
+func pick() chan int { return nil }
+
+func main() {
+	pick() <- 1
+	v := <-pick()
+	_ = v
+	close(pick())
+}
+`)
+	res := Transform(src, DefaultOptions())
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	code := string(res.Code)
+	if n := strings.Count(code, "pick()") - 1; n != 3 { // minus the declaration
+		t.Errorf("want 3 evaluations of pick() (one per statement), got %d:\n%s", n, code)
+	}
+}
+
+// RWMutex read locks use their own event kinds.
+func TestRWMutexReadEvents(t *testing.T) {
+	src := []byte(`package main
+
+import "sync"
+
+var mu sync.RWMutex
+
+func main() {
+	mu.RLock()
+	mu.RUnlock()
+	mu.Lock()
+	mu.Unlock()
+}
+`)
+	res := Transform(src, DefaultOptions())
+	code := string(res.Code)
+	for _, want := range []string{"SyncRAcquire(&mu", "SyncRRelease(&mu", "SyncAcquire(&mu", "SyncRelease(&mu"} {
+		if !strings.Contains(code, want) {
+			t.Errorf("missing %s in:\n%s", want, code)
+		}
+	}
+}
+
+// ARCH-001(b): two allocation statements on one line must not share a plan.
+func TestPlanBindsByColumn(t *testing.T) {
+	src := []byte("package main\n\nfunc main() {\n\ta := make([]byte, 8); b := make([]byte, 9)\n\t_, _ = a, b\n\t_ = 1\n}\n")
+	opts := DefaultOptions()
+	opts.Filename = "m.go"
+	opts.Plan = []PlannedRelease{{File: "m.go", AllocLine: 4, AllocCol: 30, ReleaseLine: 6, AllocFunc: "main", ReleaseFunc: "main", Site: "s"}}
+	res := Transform(src, opts)
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	if res.Plan.Mapped != 1 || res.Plan.Ambiguous != 0 {
+		t.Fatalf("want exactly one mapped plan, got %+v\n%s", res.Plan, res.Code)
+	}
+	if strings.Contains(string(res.Code), `ReleaseValue(a, "m.go:6")`) || !strings.Contains(string(res.Code), `ReleaseValue(b, "m.go:6")`) {
+		t.Fatalf("plan bound to the wrong allocation:\n%s", res.Code)
+	}
+}
+
+// CC-007/CC-008: an unmodelled synchronization primitive is a visible gap.
+func TestUnmodelledSyncIsReported(t *testing.T) {
+	src := []byte(`package main
+
+import (
+	"sync"
+	"sync/atomic"
+)
+
+var once sync.Once
+var n int32
+
+func main() {
+	once.Do(func() {})
+	atomic.AddInt32(&n, 1)
+}
+`)
+	res := Transform(src, DefaultOptions())
+	got := strings.Join(res.Unsupported, "\n")
+	for _, want := range []string{"sync.Once", "sync/atomic"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no gap for %s: %v", want, res.Unsupported)
+		}
+	}
+}
+
+// N-3: in a tuple define each plan binds to its own operand.
+func TestPlanBindsTupleByColumn(t *testing.T) {
+	src := []byte("package main\n\nfunc main() {\n\ta, b := make([]byte, 8), make([]byte, 9)\n\t_, _ = a, b\n\t_ = 1\n}\n")
+	opts := DefaultOptions()
+	opts.Filename = "m.go"
+	opts.Plan = []PlannedRelease{{File: "m.go", AllocLine: 4, AllocCol: 32, ReleaseLine: 6, AllocFunc: "main", ReleaseFunc: "main", Site: "s"}}
+	res := Transform(src, opts)
+	if res.Plan.Mapped != 1 {
+		t.Fatalf("want one mapped plan, got %+v\n%s", res.Plan, res.Code)
+	}
+	if strings.Contains(string(res.Code), `ReleaseValue(a, "m.go:6")`) || !strings.Contains(string(res.Code), `ReleaseValue(b, "m.go:6")`) {
+		t.Fatalf("plan bound to the wrong operand:\n%s", res.Code)
+	}
+}
+
+// N-1: a receive in any expression position is instrumented, so the
+// per-channel receive counter cannot fall out of step with the program.
+func TestEveryReceiveFormInstrumented(t *testing.T) {
+	src := []byte(`package main
+
+func use(int) int { return 0 }
+
+func f(ch chan int, ps chan int) int {
+	if <-ch > 0 {
+		return 1
+	}
+	x := 1 + <-ch
+	use(<-ch)
+	v, ok := <-ch
+	_, _ = v, ok
+	for range ps {
+		break
+	}
+	for range mk() {
+		break
+	}
+	select {
+	case y := <-ch:
+		_ = y
+	}
+	return x + <-ch
+}
+
+func mk() chan int { return nil }
+
+func main() {}
+`)
+	res := Transform(src, DefaultOptions())
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	code := string(res.Code)
+	for _, want := range []string{"nativeshadow.Recv2(", "ChanRecv(ps", "ChanRecv(__alloy_ch"} {
+		if !strings.Contains(code, want) {
+			t.Errorf("missing %s:\n%s", want, code)
+		}
+	}
+	if n := strings.Count(code, "nativeshadow.Recv("); n != 4 {
+		t.Errorf("want 4 wrapped receive expressions, got %d:\n%s", n, code)
+	}
+}
