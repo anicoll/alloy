@@ -128,3 +128,38 @@ func TestUnsupportedTypesKeepOrdinaryAllocation(t *testing.T) {
 		}
 	}
 }
+
+// A decoder destination is accepted only under the decoder contract, and
+// only when the destination type has no decoding methods of its own: such a
+// method receives a pointer into the record and may keep it.
+func TestDecodeDestinationIsConditional(t *testing.T) {
+	plans := typedPlans(t)
+	for _, fn := range []string{"DecodeVar", "DecodeLit"} {
+		p := recordPlan(t, plans[fn])
+		if p.Strategy != TypedReuse || p.Verification.Static != StaticConditional {
+			t.Errorf("%s: %s %s %v", fn, p.Strategy, p.Verification.Static, declineCodes(p))
+			continue
+		}
+		if p.EligibleTyped(false) || !p.EligibleTyped(true) {
+			t.Errorf("%s: a conditional plan is eligible only when its assumption is accepted", fn)
+		}
+		var assumed bool
+		for _, a := range p.Assumptions {
+			assumed = assumed || a.Code == "decoder_no_retain"
+		}
+		if !assumed {
+			t.Errorf("%s: assumptions %+v", fn, p.Assumptions)
+		}
+	}
+	p := recordPlan(t, plans["DecodeCustom"])
+	if p.Strategy == TypedReuse {
+		t.Fatal("a destination with its own UnmarshalJSON must not be reused")
+	}
+	var hit bool
+	for _, c := range declineCodes(p) {
+		hit = hit || c == "custom_decoder"
+	}
+	if !hit {
+		t.Errorf("declines %v", declineCodes(p))
+	}
+}

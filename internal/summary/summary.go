@@ -140,6 +140,35 @@ func Contract(fullName string, argIdx int) (ParamEffect, bool) {
 	}, true
 }
 
+// decoderTargets are standard-library decoders that write through a pointer
+// argument during the call and keep no reference to it afterwards: the
+// destination index per function.
+var decoderTargets = map[string]int{
+	"encoding/json.Unmarshal":         1,
+	"(*encoding/json.Decoder).Decode": 0,
+	"encoding/xml.Unmarshal":          1,
+	"(*encoding/xml.Decoder).Decode":  0,
+	"(*encoding/gob.Decoder).Decode":  0,
+	"encoding/json/v2.Unmarshal":      1,
+	"encoding/json/v2.UnmarshalRead":  1,
+}
+
+// DecoderTarget reports whether argument argIdx of the function is the
+// destination of a decoder. The result is a trusted contract, not a proof:
+// the library does not document that it keeps no reference, and a
+// destination whose type has its own unmarshaling methods runs code the
+// analysis does not see (the caller must exclude such types).
+func DecoderTarget(fullName string, argIdx int) (ParamEffect, bool) {
+	idx, ok := decoderTargets[fullName]
+	if !ok || idx != argIdx {
+		return ParamEffect{}, false
+	}
+	return ParamEffect{
+		Write: true, Evidence: EvidenceTrustedContract,
+		Note: fullName + " writes through the destination during the call and keeps no reference to it afterwards (observed library behaviour, not a documented guarantee)",
+	}, true
+}
+
 // IOContract reports whether sig has the shape of io.Reader.Read or
 // io.Writer.Write, func(p []byte) (int, error), whose documentation
 // forbids retaining p. The result is a trusted contract, not a proof.
@@ -179,6 +208,9 @@ func TableDigest() string {
 	}
 	for k, v := range contractFuncs {
 		lines = append(lines, fmt.Sprintf("contract|%s|%d", k, v))
+	}
+	for k, v := range decoderTargets {
+		lines = append(lines, fmt.Sprintf("decoder|%s|%d", k, v))
 	}
 	sort.Strings(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))

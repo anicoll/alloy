@@ -52,6 +52,8 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	regions := fs.Bool("regions", false, "let eligible pointer-free iteration cohorts share one per-iteration slab (golife regions)")
 	growth := fs.Bool("growth", false, "also reuse growth buffers: a `var buf []byte` in a loop body only grown by append becomes one buffer retained across iterations (golife appends decides lifetime in plan mode)")
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
+	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
+	trustDecoders := fs.Bool("trust-decoders", false, "accept a record passed as the destination of a standard-library decoder (encoding/json, xml, gob) on the observed no-retain behaviour (an assumption, reported per site); needed for decode loops")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -77,13 +79,20 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "golife reuse: -slots needs the slot analysis, so it cannot be used with -engine=legacy")
 		return 2
 	}
+	if *typed && *engine == "legacy" {
+		fmt.Fprintln(stderr, "golife reuse: -typed needs the typed reclamation plans, so it cannot be used with -engine=legacy")
+		return 2
+	}
 	if *engine != "plan" && *engine != "legacy" && *engine != "compare" {
 		fmt.Fprintf(stderr, "golife reuse: -engine must be plan, legacy or compare, got %q\n", *engine)
 		return 2
 	}
 	var accept []string
 	if *trustIO {
-		accept = []string{"io_no_retain"}
+		accept = append(accept, "io_no_retain")
+	}
+	if *trustDecoders {
+		accept = append(accept, "decoder_no_retain")
 	}
 	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept}
 	if *regions {
@@ -107,6 +116,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		}
 		if *slots {
 			planOpts.Slots = slotgen.Analyse(prog, toolVersion)
+		}
+		if *typed {
+			planOpts.Typed = planOpts.Plans
 		}
 		res, err = reuse.Transform(prog.Packages, planOpts)
 		if err != nil {

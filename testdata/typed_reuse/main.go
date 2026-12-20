@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"sync"
@@ -141,6 +142,61 @@ func attach() {
 	runtime.SetFinalizer(h, func(*Handle) {})
 }
 
+type Remark struct {
+	Author string
+	Text   string
+}
+
+type Doc struct {
+	ID      int
+	Title   string
+	Remarks []Remark
+	Meta    map[string]string
+}
+
+// DecodeVar decodes into a variable declared in the loop.
+func DecodeVar(inputs [][]byte) {
+	for _, in := range inputs {
+		var d Doc
+		if err := json.Unmarshal(in, &d); err != nil {
+			panic(err)
+		}
+		sink += d.ID + len(d.Remarks) + len(d.Meta)
+	}
+}
+
+// DecodeLit decodes into a pointer to a literal.
+func DecodeLit(inputs [][]byte) {
+	for _, in := range inputs {
+		d := &Doc{Title: "t"}
+		if err := json.Unmarshal(in, d); err != nil {
+			panic(err)
+		}
+		sink += d.ID + len(d.Remarks) + len(d.Title)
+	}
+}
+
+type Odd struct{ raw []byte }
+
+func (o *Odd) UnmarshalJSON(b []byte) error { o.raw = b; return nil }
+
+type WithOdd struct {
+	ID int
+	O  Odd
+}
+
+// DecodeCustom: the destination has a field with its own UnmarshalJSON,
+// which receives a pointer into the record and may keep it.
+func DecodeCustom(inputs [][]byte) {
+	for _, in := range inputs {
+		var w WithOdd
+		if err := json.Unmarshal(in, &w); err != nil {
+			panic(err)
+		}
+		sink += w.ID
+	}
+}
+
 func main() {
 	attach()
 	ChildEscapes(2)
@@ -149,6 +205,10 @@ func main() {
 	WithMutex(2)
 	WithChan(2)
 	Finalized(2)
+	d := [][]byte{[]byte(`{"ID":1}`)}
+	DecodeVar(d)
+	DecodeLit(d)
+	DecodeCustom(d)
 	in := [][]byte{[]byte("ab"), []byte("c")}
 	Confined(in)
 	Retained(in)
