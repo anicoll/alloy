@@ -1,5 +1,7 @@
 # Region inference evaluation (issue #46)
 
+> **Audit note (issue #92).** These timings use fixed-order loops with three repetitions and report ranges, not paired order-randomised intervals (PERF-007), and carry the build-layout effect of about 10% (PERF-008). See [`docs/audit/performance.md`](../docs/audit/performance.md). Historical results below are unchanged.
+
 Tool: `golife regions`, `golife reuse -regions`. Go 1.27 dev toolchain, Linux, one machine; the runs below are single-box timings, three alternating repetitions, not a statistical protocol.
 
 ## 1. Restricted region reuse (`bench/regioncohort`)

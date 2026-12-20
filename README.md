@@ -41,6 +41,15 @@ go run ./cmd/golife depreport -profile=mem.prof ./cmd/demo # where each allocati
 go run ./cmd/golife analyse -contracts=contracts.json ./cmd/demo # accept explicit external effect contracts (or -contracts=builtin); decisions that use one say so
 go run ./cmd/golife coverage -profile=mem.prof -top-allocation-packages=5 ./cmd/demo # widen scope to the 5 heaviest allocating packages
 go run ./cmd/golife run -shadow ./cmd/demo        # logical shadow reclamation simulation
+go run ./cmd/golife run -shadow=native ./cmd/demo # native instrumented run with vector-clock checks (-plan=analyser|reclaim|scope|slots|generations)
+go run ./cmd/golife verify -differential ./cmd/demo # compare model and native executions
+go run ./cmd/golife reclaim ./cmd/demo            # one reclamation plan per allocation
+go run ./cmd/golife regions ./cmd/demo            # aggregate ownership and region candidates
+go run ./cmd/golife appends ./cmd/demo            # append and growth-storage analysis
+go run ./cmd/golife slots ./cmd/demo              # persistent slot ownership analysis
+go run ./cmd/golife provenance ./cmd/demo         # decode and reflection creation sites with destination field trees
+go run ./cmd/golife reuse -out /tmp/o ./bench/reusebuf  # source-to-source reuse transformation, writes rewritten files and a go build -overlay file
+go run ./cmd/golife reuse -growth -slots -typed -regions -out /tmp/o ./pkg  # opt-in strategies (see LIMITATIONS.md)
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
 
@@ -62,15 +71,37 @@ build tags and module versions so results are reproducible.
 | `internal/attribution` | allocation profile grouped by class, module, package, function and location (issue #45) |
 | `internal/model` | independent bounded ownership model checker |
 | `internal/model/frontend` | SSA-to-model translation used by shadow mode |
+| `internal/contract` | trusted external effect contracts |
+| `internal/summary` | audited standard-library effect summaries |
+| `internal/depclass` | dependency-aware reclamation classification |
+| `internal/provenance` | decode and reflection creation sites, destination field trees |
+| `internal/reclaim` | reclamation plans per allocation |
+| `internal/iterlife` | per-iteration lifetimes in loops |
+| `internal/region` | aggregate ownership and region inference |
+| `internal/appendgen` | append and storage-generation analysis |
+| `internal/slotgen` | persistent slot ownership analysis |
+| `internal/typedreset` | reset obligations for typed reuse |
+| `internal/reuse` | source-to-source reuse backend (buffers, typed, growth, slots, regions) |
+| `internal/nativetransform` | native shadow instrumenter |
+| `internal/audit` | audit-only difftest harness (see `docs/audit/`) |
+| `pkg/nativeshadow` | runtime tracker with vector clocks |
+| `pkg/ownership` | shared ownership types |
 | `testdata` | small paired programs and expected facts |
-| `bench` | standalone synthetic workloads |
+| `bench` | standalone synthetic workloads and measurement scripts |
+| `docs/audit` | the independent audit (issue #92): reports, findings, decision |
 
 ## Status
 
-Feasibility experiment, analysis-only: nothing here transforms or frees
-memory in the analysed program, and no performance or coverage results
-have been measured. Current model (see [`LIMITATIONS.md`](LIMITATIONS.md)
-for the full modelled/declined inventory with reasoning):
+Feasibility experiment. The analyser (`golife analyse`) transforms nothing and
+frees nothing. `golife reuse` is a restricted source-to-source experiment that
+rewrites loop allocations to reuse storage; the garbage collector is retained
+and nothing is freed. Performance results are in `bench/RESULTS-*.md`: no
+public workload met the 10% CPU criterion, and an independent audit
+(issue #92, [`docs/audit/`](docs/audit/README.md)) found and fixed or contained
+seven critical correctness defects and recorded a decision to continue only
+with restrictions, see [`docs/audit/decision.md`](docs/audit/decision.md).
+Current model (see [`LIMITATIONS.md`](LIMITATIONS.md) for the full
+modelled/declined inventory with reasoning):
 
 - **Candidate** (release after last use, pending panic-cleanup and
   lowered-liveness checks; strategy
@@ -99,3 +130,9 @@ Staged plan: sequential summaries → direct spawn transfer → channel
 fixtures → holdout measurement → go/no-go on backend work. The first
 three stages are implemented and fixture-tested; measurement follows
 the protocol in [`bench/README.md`](bench/README.md).
+
+## Audit
+
+Alloy was independently audited against issue #92: [`docs/audit/README.md`](docs/audit/README.md)
+indexes the reports, the consolidated findings register, the remediation record
+and the research decision.

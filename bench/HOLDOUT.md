@@ -1,5 +1,7 @@
 # Frozen holdout corpus v1
 
+> **Audit note (issue #92).** Holdout v1 is not independent evidence. `jsonparse` was observed to be rejected (`callee_retains`) and a typed-reuse rule was then changed until it transformed (BASE-001, PERF-003). `bench/jsondecode` is labelled holdout in `RESULTS-typed.md` but is not in `holdout-v1.json`. The `mutablecache` 2.9x speedup below bundles removal of a `map` with allocation reuse; a map-preserving hand version gives 15% (PERF-006). Stock-against-overlay binaries carry about a 10% layout effect, so smaller differences are not attributable to a transformation (PERF-008). See [`docs/audit/performance.md`](../docs/audit/performance.md). A fresh holdout (v2) must be frozen before any further rule change; the criteria are in [`docs/audit/decision.md`](../docs/audit/decision.md). Also, the sentence below that "Alloy-generated reclamation does not exist yet" is out of date: `golife reuse` exists and the results are in `bench/RESULTS-*.md`.
+
 Frozen on 2026-12-19 when the workloads were introduced. The holdout
 workloads are not to be used for tuning inference rules before their
 results are recorded; `bytepipeline` remains the public development
