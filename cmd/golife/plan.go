@@ -225,8 +225,9 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 	var rel []nativetransform.PlannedRelease
 	var sites []planSiteStatus
 	for _, p := range set.Plans {
-		forced := mutate == "force" && p.Strategy != reclaim.BufferReuse && p.Lifetime.Loop != nil
-		if p.Strategy != reclaim.BufferReuse && !forced {
+		reuse := p.Strategy == reclaim.BufferReuse || p.Strategy == reclaim.TypedReuse
+		forced := mutate == "force" && !reuse && p.Lifetime.Loop != nil
+		if !reuse && !forced {
 			continue
 		}
 		fullFile, line, ok := splitPosFull(p.Allocation.Position)
@@ -248,6 +249,9 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 		}
 		st.ReleaseLine = rl
 		rule := "buffer_reuse [iteration plan, " + p.Verification.Static + "]"
+		if p.Strategy == reclaim.TypedReuse {
+			rule = "typed_reuse [iteration plan, " + p.Verification.Static + "]"
+		}
 		if forced {
 			rule = "buffer_reuse [seeded: forced against the analyser verdict, " + p.Verification.Static + "]"
 		}

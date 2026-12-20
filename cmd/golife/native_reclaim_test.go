@@ -153,3 +153,48 @@ func TestNativeVerifiesRegionPlans(t *testing.T) {
 		}
 	}
 }
+
+// TestNativeVerifiesTypedPlans: the logical generations of a pointer-
+// containing record are observed natively. A valid typed reuse plan is clean
+// across every iteration; a record that survives the back edge gets no plan;
+// seeded incorrect typed plans (released before its last use, or forced onto
+// a record the next iteration still reads) are detected as access to a
+// record's storage after its logical reuse.
+func TestNativeVerifiesTypedPlans(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+
+	r := runReclaimPlan(t, bin, "native_typed_ok", "")
+	if r.Violations != 0 || len(r.PlanSites) != 1 || r.PlanSites[0].Native != "observed_clean" || r.PlanSites[0].Static != "satisfied" {
+		t.Fatalf("valid typed plan must be observed clean: %+v", r)
+	}
+
+	r = runReclaimPlan(t, bin, "native_typed_carried", "")
+	if len(r.PlanSites) != 0 {
+		t.Fatalf("a record read by the next iteration must not be planned for reuse: %+v", r.PlanSites)
+	}
+
+	for _, c := range []struct{ fixture, mutate, rule string }{
+		{"native_typed_ok", "early", "typed_reuse"},
+		{"native_typed_carried", "force", "buffer_reuse [seeded"},
+	} {
+		r := runReclaimPlan(t, bin, c.fixture, c.mutate)
+		violated := false
+		for _, s := range r.PlanSites {
+			if s.Native == "violated" {
+				violated = true
+			}
+		}
+		found := false
+		for _, d := range r.Details {
+			if d.Code == "use_after_free" && strings.Contains(d.Message, c.rule) {
+				found = true
+			}
+		}
+		if !violated || !found {
+			t.Errorf("%s/%s: seeded incorrect typed plan not detected (violated=%v): %+v", c.fixture, c.mutate, violated, r.Details)
+		}
+	}
+}
