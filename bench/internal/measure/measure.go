@@ -40,12 +40,15 @@ type Result struct {
 	GCCycles   uint32  `json:"gc_cycles"`
 	GCPauseNs  uint64  `json:"gc_pause_total_ns"`
 	GCCPUSec   float64 `json:"gc_cpu_sec"`
-	AllocBytes uint64  `json:"alloc_bytes_total"`
-	AllocObjs  uint64  `json:"alloc_objects_total"`
-	Checksum   uint64  `json:"checksum"`
-	GoVersion  string  `json:"go_version"`
-	GOMAXPROCS int     `json:"gomaxprocs"`
-	Seed       int64   `json:"seed"`
+	// GCScanB is the bytes the collector scanned (heap, stacks, globals)
+	// during the run: how much pointer-bearing memory it had to walk.
+	GCScanB    uint64 `json:"gc_scan_bytes"`
+	AllocBytes uint64 `json:"alloc_bytes_total"`
+	AllocObjs  uint64 `json:"alloc_objects_total"`
+	Checksum   uint64 `json:"checksum"`
+	GoVersion  string `json:"go_version"`
+	GOMAXPROCS int    `json:"gomaxprocs"`
+	Seed       int64  `json:"seed"`
 }
 
 // Flags are the options every workload shares.
@@ -72,6 +75,15 @@ func cpu() (float64, int64) {
 	var ru syscall.Rusage
 	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
 	return float64(ru.Utime.Sec) + float64(ru.Utime.Usec)/1e6 + float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6, int64(ru.Maxrss)
+}
+
+func scanBytes() uint64 {
+	s := []metrics.Sample{{Name: "/gc/scan/total:bytes"}}
+	metrics.Read(s)
+	if s[0].Value.Kind() != metrics.KindUint64 {
+		return 0
+	}
+	return s[0].Value.Uint64()
 }
 
 func totals() (bytes, objs uint64, gcCPU float64) {
@@ -112,6 +124,7 @@ func Run(workload string, f *Flags, op func(i int)) {
 	var m0, m1 runtime.MemStats
 	runtime.ReadMemStats(&m0)
 	b0, o0, g0 := totals()
+	sc0 := scanBytes()
 	cpu0, _ := cpu()
 	start := time.Now()
 	for i := 0; i < f.Ops; i++ {
@@ -123,6 +136,7 @@ func Run(workload string, f *Flags, op func(i int)) {
 	cpu1, rss := cpu()
 	runtime.ReadMemStats(&m1)
 	b1, o1, g1 := totals()
+	sc1 := scanBytes()
 	sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
 	q := func(p float64) float64 { return float64(lat[int(p*float64(len(lat)-1))]) }
 	n := float64(f.Ops)
@@ -132,7 +146,7 @@ func Run(workload string, f *Flags, op func(i int)) {
 		P50Ns: q(0.5), P99Ns: q(0.99), P999Ns: q(0.999),
 		AllocsPerOp: float64(m1.Mallocs-m0.Mallocs) / n, BytesPerOp: float64(m1.TotalAlloc-m0.TotalAlloc) / n,
 		PeakRSSKB: rss, LiveHeapB: m1.HeapAlloc, HeapInUseB: m1.HeapInuse,
-		GCCycles: m1.NumGC - m0.NumGC, GCPauseNs: m1.PauseTotalNs - m0.PauseTotalNs, GCCPUSec: g1 - g0,
+		GCCycles: m1.NumGC - m0.NumGC, GCPauseNs: m1.PauseTotalNs - m0.PauseTotalNs, GCCPUSec: g1 - g0, GCScanB: sc1 - sc0,
 		AllocBytes: b1 - b0, AllocObjs: o1 - o0,
 		GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0), Seed: f.Seed,
 	}

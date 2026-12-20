@@ -98,7 +98,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 						litSets[k.Name] = true
 					}
 				}
-				from, to = cl.Pos(), cl.End()
+				from, to = r.Pos(), r.End()
 			case *ast.CallExpr:
 				switch {
 				case isBuiltin(info, r.Fun, "new") && len(r.Args) == 1 && isStruct(info.TypeOf(r.Args[0])):
@@ -147,12 +147,30 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			continue
 		}
 		why, assumed := a.typedEligible(fset, from, to, shape)
+		if why != "" && a.opts.TypedSeed == SeedForceLifetime {
+			why, assumed = "", "SEEDED: lifetime verdict ignored"
+		}
 		if why != "" {
 			site.Reason = why
 			out = append(out, site)
 			continue
 		}
 		site.Assumption = assumed
+		// A make with a non-constant length is heap allocated above a small
+		// size even when the compiler reports that it does not escape, so
+		// only records and constant-length makes are judged by the compiler.
+		constLen := shape == "record"
+		if shape == "slice" {
+			if tv, ok := info.Types[lengthExpr]; ok && tv.Value != nil {
+				constLen = true
+			}
+		}
+		if constLen && a.opts.StackAllocated != nil && a.opts.StackAllocated(fset.Position(from), fset.Position(to)) {
+			site.Assumption = ""
+			site.Reason = "the compiler already keeps this allocation off the heap: reuse gains nothing beyond stock Go"
+			out = append(out, site)
+			continue
+		}
 
 		if shape == "slice" {
 			if b, ok := basic(info.TypeOf(lengthExpr)); !ok || b.Kind() != types.Int {
@@ -174,9 +192,20 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			fmt.Fprintf(&post, "\n%s, %s = nil, 0", buf, used)
 			var b strings.Builder
 			fmt.Fprintf(&b, "%s := %s\n", n, text(lengthExpr))
-			fmt.Fprintf(&b, "clear(%s[:%s])\n%s = 0\n", buf, used, used)
+			if a.opts.TypedSeed == SeedNoBufferClear {
+				fmt.Fprintf(&b, "_ = %s\n%s = 0\n", used, used)
+			} else {
+				fmt.Fprintf(&b, "clear(%s[:%s])\n%s = 0\n", buf, used, used)
+			}
 			fmt.Fprintf(&b, "var %s []%s\n", id.Name, typeText)
-			fmt.Fprintf(&b, "if %s > 0 && %s <= cap(%s) {\n%s = %s[:%s:%s]\n%s = %s\n} else {\n%s = make([]%s, %s)\n", n, n, buf, id.Name, buf, n, n, used, n, id.Name, typeText, n)
+			reuseIf, bound := fmt.Sprintf("%s > 0 && %s <= cap(%s)", n, n, buf), fmt.Sprintf("%s:%s", n, n)
+			if a.opts.TypedSeed == SeedReuseEmpty {
+				reuseIf = fmt.Sprintf("%s >= 0 && %s <= cap(%s)", n, n, buf)
+			}
+			if a.opts.TypedSeed == SeedUncapped {
+				bound = n
+			}
+			fmt.Fprintf(&b, "if %s {\n%s = %s[:%s]\n%s = %s\n} else {\n%s = make([]%s, %s)\n", reuseIf, id.Name, buf, bound, used, n, id.Name, typeText, n)
 			fmt.Fprintf(&b, "if %s > 0 && %s <= %d {\n%s, %s = %s, %s\n}\n}", n, n, maxN, buf, used, id.Name, n)
 			*edits = append(*edits, edit{fset.Position(stmtPos.Pos()).Offset, fset.Position(stmtPos.End()).Offset, b.String()})
 			site.Transformed = true
@@ -199,9 +228,13 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			keeps = append(keeps, k)
 			fmt.Fprintf(&b, "%s := %s.%s\n", k, name, f.name)
 			fmt.Fprintf(&b, "if cap(%s) > %d {\n%s = nil\n}\n", k, f.maxN, k)
-			fmt.Fprintf(&b, "clear(%s[:cap(%s)])\n", k, k)
+			if a.opts.TypedSeed != SeedNoFieldClear {
+				fmt.Fprintf(&b, "clear(%s[:cap(%s)])\n", k, k)
+			}
 		}
-		fmt.Fprintf(&b, "%s = %s\n", name, lit)
+		if a.opts.TypedSeed != SeedNoReset {
+			fmt.Fprintf(&b, "%s = %s\n", name, lit)
+		}
 		for j, f := range retained {
 			fmt.Fprintf(&b, "%s.%s = %s[:0]\n", name, f.name, keeps[j])
 		}
@@ -292,7 +325,6 @@ type keptField struct {
 // itself may be handed to a decoder, which writes the fields, and to nothing
 // else.
 func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) []keptField {
-	info := pkg.TypesInfo
 	st, ok := rec.(*types.Struct)
 	if !ok {
 		return nil
@@ -306,51 +338,11 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		return nil
 	}
 	bad := map[string]bool{}
-	opaque := false
+	var body []ast.Node
 	for _, s := range stmts {
-		var stack []ast.Node
-		ast.Inspect(s, func(n ast.Node) bool {
-			if n == nil {
-				stack = stack[:len(stack)-1]
-				return true
-			}
-			stack = append(stack, n)
-			id, ok := n.(*ast.Ident)
-			if !ok || info.Uses[id] != obj {
-				return true
-			}
-			for _, anc := range stack[:len(stack)-1] {
-				if _, ok := anc.(*ast.FuncLit); ok {
-					opaque = true
-					return false
-				}
-			}
-			at := func(k int) ast.Node {
-				if len(stack)-1-k < 0 {
-					return nil
-				}
-				return stack[len(stack)-1-k]
-			}
-			parent := at(1)
-			if sel, ok := parent.(*ast.SelectorExpr); ok && sel.X == id {
-				s, ok := info.Selections[sel]
-				if !ok || s.Kind() != types.FieldVal || len(s.Index()) != 1 {
-					opaque = true // a method value, or a promoted field of an embedded struct
-					return true
-				}
-				if !fieldUseOK(info, stack[:len(stack)-1]) {
-					bad[sel.Sel.Name] = true
-				}
-				return true
-			}
-			if decoderArg(info, id, at) {
-				return true
-			}
-			opaque = true
-			return true
-		})
+		body = append(body, s)
 	}
-	if opaque {
+	if a.fieldUses(pkg, body, obj, bad, 0) {
 		return nil
 	}
 	var out []keptField
@@ -378,6 +370,132 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		out = append(out, keptField{f.Name(), maxN})
 	}
 	return out
+}
+
+// fieldUses classifies every use of the record variable obj under roots,
+// following it into statically known callees (to a bounded depth), and
+// records in bad each field used in a way that could keep its backing array
+// or observe its nil-ness. It returns true when some use is opaque (the
+// record is stored, returned, compared, or passed to code that cannot be
+// seen), which disables keeping any field.
+func (a *analyzer) fieldUses(pkg *packages.Package, roots []ast.Node, obj types.Object, bad map[string]bool, depth int) (opaque bool) {
+	info := pkg.TypesInfo
+	for _, root := range roots {
+		var stack []ast.Node
+		ast.Inspect(root, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			id, ok := n.(*ast.Ident)
+			if !ok || info.Uses[id] != obj {
+				return true
+			}
+			for _, anc := range stack[:len(stack)-1] {
+				if _, ok := anc.(*ast.FuncLit); ok {
+					opaque = true
+					return false
+				}
+			}
+			at := func(k int) ast.Node {
+				if len(stack)-1-k < 0 {
+					return nil
+				}
+				return stack[len(stack)-1-k]
+			}
+			if sel, ok := at(1).(*ast.SelectorExpr); ok && sel.X == id {
+				s, ok := info.Selections[sel]
+				if !ok || s.Kind() != types.FieldVal || len(s.Index()) != 1 {
+					opaque = true // a method value, or a promoted field of an embedded struct
+					return true
+				}
+				if !fieldUseOK(info, stack[:len(stack)-1], a.opts.TypedSeed == SeedKeepNilChecked) {
+					bad[sel.Sel.Name] = true
+				}
+				return true
+			}
+			if decoderArg(info, id, at) {
+				return true
+			}
+			// Passed to a function whose body is in scope: its uses of the
+			// parameter are classified the same way.
+			if depth < 3 && a.followCall(pkg, id, at, bad, depth) {
+				return true
+			}
+			opaque = true
+			return true
+		})
+		if opaque {
+			return true
+		}
+	}
+	return false
+}
+
+// followCall classifies the callee's uses when id is passed, as the record
+// pointer (or its address), to a call whose declaration is in scope. It
+// reports whether the use was understood.
+func (a *analyzer) followCall(pkg *packages.Package, id *ast.Ident, at func(int) ast.Node, bad map[string]bool, depth int) bool {
+	info := pkg.TypesInfo
+	var arg ast.Expr = id
+	k := 1
+	if u, ok := at(1).(*ast.UnaryExpr); ok && u.Op == token.AND && u.X == id {
+		arg = u
+		k = 2
+	}
+	call, ok := at(k).(*ast.CallExpr)
+	if !ok || call.Fun == arg {
+		return false
+	}
+	idx := -1
+	for i, x := range call.Args {
+		if x == arg {
+			idx = i
+		}
+	}
+	fn := calleeFunc(info, call.Fun)
+	if idx < 0 || fn == nil {
+		return false
+	}
+	sig, ok := fn.Type().(*types.Signature)
+	if !ok || sig.Variadic() && idx >= sig.Params().Len()-1 {
+		return false
+	}
+	// The callee must take the record by pointer, so it sees the caller's
+	// storage and a pointer-typed parameter is what its field uses name.
+	if _, ok := sig.Params().At(idx).Type().Underlying().(*types.Pointer); !ok {
+		return false
+	}
+	decl := a.decls[fn]
+	if decl == nil || decl.decl.Body == nil {
+		return false
+	}
+	var param *ast.Ident
+	n := 0
+	for _, f := range decl.decl.Type.Params.List {
+		if len(f.Names) == 0 {
+			n++
+			continue
+		}
+		for _, nm := range f.Names {
+			if n == idx {
+				param = nm
+			}
+			n++
+		}
+	}
+	if param == nil {
+		return true // unnamed: never read
+	}
+	if param.Name == "_" {
+		return true
+	}
+	pobj := decl.pkg.TypesInfo.Defs[param]
+	if pobj == nil {
+		return false
+	}
+	return !a.fieldUses(decl.pkg, []ast.Node{decl.decl.Body}, pobj, bad, depth+1)
 }
 
 // decoderArg reports whether id is the destination argument of a decoder
@@ -413,7 +531,7 @@ func decoderArg(info *types.Info, id *ast.Ident, at func(int) ast.Node) bool {
 // fieldUseOK reports whether the selector expression at the top of stack is
 // used only as a length, a range operand or the base of an element access
 // that is not addressed.
-func fieldUseOK(info *types.Info, stack []ast.Node) bool {
+func fieldUseOK(info *types.Info, stack []ast.Node, seedNil bool) bool {
 	n := len(stack)
 	if n < 2 {
 		return false
@@ -429,6 +547,8 @@ func fieldUseOK(info *types.Info, stack []ast.Node) bool {
 		return false
 	case *ast.RangeStmt:
 		return p.X == sel
+	case *ast.BinaryExpr:
+		return seedNil && (p.Op == token.EQL || p.Op == token.NEQ)
 	case *ast.IndexExpr:
 		if p.X != sel {
 			return false

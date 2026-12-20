@@ -353,6 +353,16 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 		if ins.X == v {
 			enqueue(ins, path, "maplookup "+DescribeValue(ins))
 		}
+	case *ssa.Range:
+		// An iterator over a tracked map (or string): the keys and values
+		// it yields are copies of the entries, tracked through Next.
+		if ins.X == v {
+			enqueue(ins, path, "range "+DescribeValue(ins))
+		}
+	case *ssa.Next:
+		if ins.Iter == v {
+			enqueue(ins, path, "next "+DescribeValue(ins))
+		}
 	case *ssa.Panic:
 		if ins.X == v {
 			tr.addBlocker(Blocker{Code: "panic_escape", Detail: "tracked value used as a panic value", Func: fn, Instr: instr, Value: v, Path: path})

@@ -90,7 +90,39 @@ type Options struct {
 	// typed plan authorises is reset by assignment instead of reallocated.
 	// The plans are the only authority; there is no legacy engine.
 	Typed *reclaim.Set
+	// StackAllocated, when set, reports whether the stock compiler keeps the
+	// allocation in the source range off the heap; typed reuse skips such
+	// sites, because only benefit beyond stock Go counts.
+	StackAllocated func(from, to token.Position) bool
+	// TypedSeed injects one deliberate fault into the typed rewrite so a
+	// verification run can show the fault is detected (issue #78 section 9).
+	// It is a verification tool: a seeded program is wrong on purpose. One of
+	// SeedForceLifetime, SeedNoFieldClear, SeedNoReset, SeedNoBufferClear,
+	// SeedUncapped, SeedKeepNilChecked or SeedReuseEmpty.
+	TypedSeed string
 }
+
+// Seeded typed faults.
+const (
+	// SeedForceLifetime transforms sites whose plan declined reuse for a
+	// lifetime reason (a surviving alias, an escaping interior pointer).
+	SeedForceLifetime = "force_lifetime"
+	// SeedNoFieldClear keeps a slice field's backing array without clearing
+	// it: references and values stay in capacity.
+	SeedNoFieldClear = "no_field_clear"
+	// SeedNoReset omits the whole-value reset of a record.
+	SeedNoReset = "no_reset"
+	// SeedNoBufferClear omits clearing the retained backing array of a
+	// typed slice before reuse.
+	SeedNoBufferClear = "no_buffer_clear"
+	// SeedUncapped hands out the retained array with its full capacity.
+	SeedUncapped = "uncapped"
+	// SeedKeepNilChecked keeps a slice field whose nil-ness is observed.
+	SeedKeepNilChecked = "keep_nil_checked"
+	// SeedReuseEmpty reuses storage for a zero-length slice, which must
+	// stay a distinct non-nil empty value.
+	SeedReuseEmpty = "reuse_empty"
+)
 
 // Site is one candidate allocation and what happened to it.
 type Site struct {

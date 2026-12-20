@@ -195,3 +195,39 @@ func (rep *Report) attributeEscapeDiagnostics(source string, diags []EscapeDiagn
 	info.MatchedSites = len(matchedSites)
 	rep.EscapeInfo = info
 }
+
+// HeapPosition is a source position the compiler reports as allocated on
+// the heap (escapes to heap, or a variable moved to the heap).
+type HeapPosition struct {
+	File string
+	Line int
+	Col  int
+}
+
+// CompilerHeapPositions runs the compiler's escape analysis over the
+// program and returns every position it allocates on the heap, with absolute
+// file names. A site absent from the result is allocated on the stack (or
+// eliminated) by the stock toolchain, so reusing it saves nothing.
+func CompilerHeapPositions(prog *load.Program) ([]HeapPosition, error) {
+	diags, err := runCompilerEscape(prog)
+	if err != nil {
+		return nil, err
+	}
+	base := prog.Options.Dir
+	if base == "" {
+		base, _ = os.Getwd()
+	}
+	base, _ = filepath.Abs(base)
+	var out []HeapPosition
+	for _, d := range diags {
+		if d.Kind != EscapeHeap {
+			continue
+		}
+		f := d.File
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(base, f)
+		}
+		out = append(out, HeapPosition{File: filepath.Clean(f), Line: d.Line, Col: d.Col})
+	}
+	return out, nil
+}
