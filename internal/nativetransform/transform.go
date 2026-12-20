@@ -1586,17 +1586,21 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 func (t *transformer) noteUnmodelledSync() {
 	// TryLock/TryRLock acquire only on success, which the tracker cannot see.
 	tryKinds := map[string]bool{"TryLock": true, "TryRLock": true}
-	reflectKinds := map[string]bool{"Send": true, "Recv": true, "TrySend": true, "TryRecv": true, "Close": true, "Select": true}
 	syncKinds := map[string]bool{"Once": true, "Cond": true, "Map": true, "Pool": true, "OnceFunc": true, "OnceValue": true, "OnceValues": true}
 	seen := map[string]bool{}
+	// reflect (any import form: plain, aliased, dot or blank) can send,
+	// receive, select and call methods by name; name matching cannot find
+	// those, so the import itself makes the run incomplete.
+	for _, imp := range t.file.Imports {
+		if imp.Path.Value == `"reflect"` {
+			t.noteUnsupported(imp, "program imports reflect: reflect channel operations and dynamic calls are not modelled")
+			break
+		}
+	}
 	ast.Inspect(t.file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
-		}
-		if reflectKinds[sel.Sel.Name] && t.hasImport("reflect") && !seen["reflect."+sel.Sel.Name] {
-			seen["reflect."+sel.Sel.Name] = true
-			t.noteUnsupported(sel, "reflect channel operation "+sel.Sel.Name+": not tracked (it shifts the send/receive pairing of the channel, so the run cannot be complete)")
 		}
 		if tryKinds[sel.Sel.Name] && !seen[sel.Sel.Name] {
 			seen[sel.Sel.Name] = true

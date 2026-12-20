@@ -120,7 +120,7 @@ func TestNativeReflectChannelOpsAreGaps(t *testing.T) {
 		t.Skip("builds and runs instrumented programs")
 	}
 	bin := buildGolife(t)
-	for _, name := range []string{"n1r2_t2_S_refl", "n1r2_t2_S_reflsel", "n1r2_t1_R_reflrecv", "n1r2_t1_R_reflsel"} {
+	for _, name := range []string{"n1r2_t2_S_refl", "n1r2_t2_S_reflsel", "n1r2_t1_R_reflrecv", "n1r2_t1_R_reflsel", "n1r3_v3b_dotselect", "n1r3_v5_methodbyname"} {
 		out, _ := exec.Command(bin, "run", "-shadow=native", "-plan=scope", "-format=json", "-dir", fixtureDir("native_sync", name), ".").Output()
 		var rep struct {
 			Complete bool     `json:"complete"`
@@ -131,7 +131,7 @@ func TestNativeReflectChannelOpsAreGaps(t *testing.T) {
 		}
 		found := false
 		for _, g := range rep.Gaps {
-			found = found || strings.Contains(g, "reflect channel operation")
+			found = found || strings.Contains(g, "program imports reflect")
 		}
 		if rep.Complete || !found {
 			t.Errorf("%s: want complete=false with a reflect gap, got complete=%v gaps=%v", name, rep.Complete, rep.Gaps)
