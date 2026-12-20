@@ -454,6 +454,9 @@ func TestSlotAuditRegressions(t *testing.T) {
 		{dir: "verify_P2", declined: map[string]string{"Put": "may panic"}},
 		{dir: "verify_P3", declined: map[string]string{"Put": "may panic"}},
 		{dir: "verify_N1", declined: map[string]string{"Put": "may panic"}},
+		// SLOT-FS-001: another store puts foreign storage into the container.
+		{dir: "verify_O8", declined: map[string]string{"Put": "container_holds_foreign_storage"}},
+		{dir: "verify_O9", declined: map[string]string{"Put": "container_holds_foreign_storage"}},
 		{dir: "verify_U1", declined: map[string]string{"Put": "container_reaches_reflect_or_unsafe"}},
 	}
 	for _, c := range cases {
@@ -526,5 +529,37 @@ func main() {
 		if !strings.Contains(string(src), "c != nil && c.Inner != nil && uint(i)") {
 			t.Errorf("every pointer link must be guarded:\n%s", src)
 		}
+	}
+}
+
+// A container filled wholesale from another value holds storage owned
+// elsewhere, so no site of it may overwrite what a slot holds.
+func TestSlotReuseDeclinesWholeContainerAssignment(t *testing.T) {
+	dir := writeModule(t, `package main
+
+type A struct{ slots [4][]byte }
+
+func (c *A) Put(i int, in []byte) {
+	d := make([]byte, len(in))
+	copy(d, in)
+	c.slots[i] = d
+}
+
+func (c *A) Len(i int) int { return len(c.slots[i]) }
+
+func (c *A) Adopt(o *A) { c.slots = o.slots }
+
+func main() {
+	var a, b A
+	b.Put(0, []byte("x"))
+	a.Adopt(&b)
+	a.Put(0, []byte("y"))
+	_ = a.Len(0)
+}
+`)
+	res, _ := slotRewrite(t, dir)
+	s := slotSite(res, "Put")
+	if s == nil || s.Transformed || !strings.Contains(s.Reason, "container_holds_foreign_storage") {
+		t.Fatalf("Put must be declined as foreign: %+v", s)
 	}
 }
