@@ -34,8 +34,10 @@ const (
 // the whole modelled program. It is evidence about the modelled
 // subset within Options bounds, not a general proof of soundness.
 type ModelCheckReport struct {
-	Sound       bool              `json:"sound"`
-	Complete    bool              `json:"complete"`
+	Sound    bool `json:"sound"`
+	Complete bool `json:"complete"`
+	// Truncated names the bounds that cut the exploration short.
+	Truncated   []string          `json:"truncated,omitempty"`
 	Bounds      model.Bounds      `json:"bounds"`
 	Violations  []model.Violation `json:"violations,omitempty"`
 	Unsupported []string          `json:"unsupported,omitempty"`
@@ -100,6 +102,7 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 	shadow := model.ShadowRun(modelProg, model.Options{})
 	rep.Sound = verdict.Sound
 	rep.Complete = verdict.Complete
+	rep.Truncated = append([]string{}, verdict.Truncated...)
 	rep.Bounds = verdict.Bounds
 	rep.Violations = verdict.Errors
 	rep.Unsupported = append([]string{}, modelProg.Unsupported...)
