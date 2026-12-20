@@ -6,17 +6,21 @@ import (
 	"fmt"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/slotgen"
+	"go/token"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
 )
+
+var typedSeeds = []string{reuse.SeedForceLifetime, reuse.SeedNoFieldClear, reuse.SeedNoReset, reuse.SeedNoBufferClear, reuse.SeedUncapped, reuse.SeedKeepNilChecked, reuse.SeedReuseEmpty}
 
 // reuseSite is a transformation site plus the analyser's own verdict, kept
 // separate: the transformer proves its own conditions, and the analyser's
@@ -53,6 +57,8 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	growth := fs.Bool("growth", false, "also reuse growth buffers: a `var buf []byte` in a loop body only grown by append becomes one buffer retained across iterations (golife appends decides lifetime in plan mode)")
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
+	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
+	typedEscape := fs.Bool("typed-escape", true, "with -typed, skip allocations the stock compiler already keeps off the heap (runs go build -gcflags=-m); false transforms them too")
 	trustDecoders := fs.Bool("trust-decoders", false, "accept a record passed as the destination of a standard-library decoder (encoding/json, xml, gob) on the observed no-retain behaviour (an assumption, reported per site); needed for decode loops")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
@@ -78,6 +84,17 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if *slots && *engine == "legacy" {
 		fmt.Fprintln(stderr, "golife reuse: -slots needs the slot analysis, so it cannot be used with -engine=legacy")
 		return 2
+	}
+	if *typedSeed != "" {
+		ok := false
+		for _, sd := range typedSeeds {
+			ok = ok || sd == *typedSeed
+		}
+		if !ok {
+			fmt.Fprintf(stderr, "golife reuse: -typed-seed must be one of %s, got %q\n", strings.Join(typedSeeds, ", "), *typedSeed)
+			return 2
+		}
+		*typed = true
 	}
 	if *typed && *engine == "legacy" {
 		fmt.Fprintln(stderr, "golife reuse: -typed needs the typed reclamation plans, so it cannot be used with -engine=legacy")
@@ -119,6 +136,26 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		}
 		if *typed {
 			planOpts.Typed = planOpts.Plans
+			planOpts.TypedSeed = *typedSeed
+			if *typedEscape {
+				heap, err := coverage.CompilerHeapPositions(prog)
+				if err != nil {
+					fmt.Fprintf(stderr, "golife reuse: %v\n", err)
+					return 1
+				}
+				planOpts.StackAllocated = func(from, to token.Position) bool {
+					for _, h := range heap {
+						if h.File != from.Filename || h.Line < from.Line || h.Line > to.Line {
+							continue
+						}
+						if h.Line == from.Line && h.Col < from.Column || h.Line == to.Line && h.Col > to.Column {
+							continue
+						}
+						return false
+					}
+					return true
+				}
+			}
 		}
 		res, err = reuse.Transform(prog.Packages, planOpts)
 		if err != nil {
