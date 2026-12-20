@@ -414,6 +414,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	runOut, _ := runCmd.CombinedOutput()
 
 	output := string(runOut)
+	unsupported = append(unsupported, parseNativeGaps(output)...)
 	if !strings.Contains(output, nativetransform.ReportSentinel) {
 		unsupported = append(unsupported, "the instrumented program ended without producing its report; absence of violations proves nothing")
 	}

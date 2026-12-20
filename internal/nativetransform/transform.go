@@ -31,6 +31,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"golang.org/x/tools/go/ast/astutil"
 	"sort"
 	"strconv"
 )
@@ -103,8 +104,8 @@ type PlannedAppend struct {
 // file named File (base name); Function is the analyser's function name for
 // both, so a plan whose release lies in another function is ambiguous.
 type PlannedRelease struct {
-	File        string
-	AllocLine   int
+	File      string
+	AllocLine int
 	// AllocCol is the allocation's column (0 = unknown). When several
 	// allocation statements share a line it keeps a plan from binding to
 	// the wrong one; a statement that lies wholly on the line and does not
@@ -213,8 +214,8 @@ type transformer struct {
 	// alias records tracked names that borrow storage owned elsewhere
 	// (parameters, subslices, plain copies). They are observed for
 	// accesses but never released at scope exit.
-	alias  map[string]bool
-	spawnN int
+	alias     map[string]bool
+	spawnN    int
 	chanTempN int
 	// appendHandled records the append calls the instrumentation observes,
 	// so every other append can be reported as a gap.
@@ -267,6 +268,7 @@ func (t *transformer) transform() {
 	t.collectAllocFuncs()
 	t.collectChanVars()
 	t.noteUnmodelledSync()
+	t.rewriteReceives()
 
 	// Add the import for the nativeshadow package.
 	t.addImport(t.opts.TrackerPkg)
@@ -497,6 +499,7 @@ func __alloy_report() {
 	__alloy_report_once.Do(func() {
 		%[1]s.Finish()
 		for _, ev := range %[1]s.Events() { fmt.Printf("ALLOY EVENT: %%d %%d %%s %%d %%s\n", ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Pos) }
+		for _, g := range %[1]s.Gaps() { fmt.Printf("ALLOY GAP: %%s\n", g) }
 		for _, v := range %[1]s.Violations() { fmt.Printf("ALLOY LIFETIME VIOLATION: %%s - %%s\n", v.Code, v.Message) }
 		fmt.Println(%[2]q)
 	})
@@ -549,7 +552,6 @@ func (t *transformer) rewriteOSExit() {
 	}
 	t.file.Decls = append(t.file.Decls, f.Decls...)
 }
-
 
 // transformBlockStmt transforms a block statement, instrumenting each
 // statement that accesses or allocates tracked storage.
@@ -630,7 +632,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 						if s.Tok == token.DEFINE {
 							t.noteDecl(ident.Name)
 						}
-						t.bindPlan(s, ident.Name)
+						t.bindPlan(s, ident.Name, t.rhsFor(s, ident))
 
 						pos := t.positionString(s.Pos())
 						call := t.trackerCall("Allocate", []ast.Expr{
@@ -914,16 +916,32 @@ func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
 
 // transformRangeStmt transforms a range statement.
 func (t *transformer) transformRangeStmt(stmt *ast.RangeStmt) ast.Stmt {
-	if stmt.Body != nil {
-		t.transformBlockStmt(stmt.Body)
-		// Every iteration of a range over a channel is a receive: acquire
-		// the channel's clock at the top of each iteration.
-		if id, ok := stmt.X.(*ast.Ident); ok && t.chanVars[id.Name] {
-			acq := &ast.ExprStmt{X: t.trackerCall("ChanRecv", []ast.Expr{
-				t.ident(id.Name), t.stringLiteral(t.positionString(stmt.Pos())),
-			})}
-			stmt.Body.List = append([]ast.Stmt{acq}, stmt.Body.List...)
-		}
+	if stmt.Body == nil {
+		return stmt
+	}
+	t.transformBlockStmt(stmt.Body)
+	// Every iteration of a range over a channel is a receive: stamp the
+	// channel at the top of each iteration. The operand's type is unknown
+	// here and ChanRecv ignores non-channels, so any ranged operand is
+	// stamped; a call result is evaluated once into a temporary first.
+	var wrap []ast.Stmt
+	x := stmt.X
+	if _, lit := x.(*ast.BasicLit); !lit && !isPlainOperand(x) {
+		t.chanTempN++
+		tmp := fmt.Sprintf("__alloy_ch%d", t.chanTempN)
+		wrap = append(wrap, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{x}})
+		stmt.X = t.ident(tmp)
+		x = stmt.X
+	}
+	switch x.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		acq := &ast.ExprStmt{X: t.trackerCall("ChanRecv", []ast.Expr{
+			x, t.stringLiteral(t.positionString(stmt.Pos())),
+		})}
+		stmt.Body.List = append([]ast.Stmt{acq}, stmt.Body.List...)
+	}
+	if wrap != nil {
+		return &ast.BlockStmt{List: append(wrap, stmt)}
 	}
 	return stmt
 }
@@ -1546,9 +1564,6 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 				}
 			}
 		}
-		if u, ok := s.X.(*ast.UnaryExpr); ok && u.Op == token.ARROW {
-			post = append(post, call("ChanRecv", chanKey(&u.X), pos))
-		}
 	case *ast.DeferStmt:
 		if key, m := t.syncMethod(s.Call); key != nil && (m == "Done" || m == "Unlock" || m == "RUnlock") {
 			// Registered after the deferred call, so it runs first (LIFO)
@@ -1558,12 +1573,6 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 				rel = "SyncRRelease"
 			}
 			post = append(post, &ast.DeferStmt{Call: t.trackerCall(rel, []ast.Expr{key, pos}).(*ast.CallExpr)})
-		}
-	case *ast.AssignStmt:
-		for _, r := range s.Rhs {
-			if u, ok := r.(*ast.UnaryExpr); ok && u.Op == token.ARROW {
-				post = append(post, call("ChanRecv", chanKey(&u.X), pos))
-			}
 		}
 	}
 	return pre, post
@@ -1575,12 +1584,18 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 // edge the tracker cannot see) and its absence of violations is not evidence.
 // This only makes the gap visible; it does not model the primitive.
 func (t *transformer) noteUnmodelledSync() {
+	// TryLock/TryRLock acquire only on success, which the tracker cannot see.
+	tryKinds := map[string]bool{"TryLock": true, "TryRLock": true}
 	syncKinds := map[string]bool{"Once": true, "Cond": true, "Map": true, "Pool": true, "OnceFunc": true, "OnceValue": true, "OnceValues": true}
 	seen := map[string]bool{}
 	ast.Inspect(t.file, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
+		}
+		if tryKinds[sel.Sel.Name] && !seen[sel.Sel.Name] {
+			seen[sel.Sel.Name] = true
+			t.noteUnsupported(sel, sel.Sel.Name+": conditional lock acquisition not tracked (a successful "+sel.Sel.Name+" gives no happens-before edge; reports may include false violations)")
 		}
 		x, ok := sel.X.(*ast.Ident)
 		if !ok || x.Obj != nil {
@@ -1592,6 +1607,8 @@ func (t *transformer) noteUnmodelledSync() {
 			name = "sync." + sel.Sel.Name
 		case x.Name == "atomic" && t.hasImport("sync/atomic"):
 			name = "sync/atomic"
+		case x.Name == "context" && t.hasImport("context"):
+			name = "context"
 		}
 		if name != "" && !seen[name] {
 			seen[name] = true
@@ -1599,6 +1616,112 @@ func (t *transformer) noteUnmodelledSync() {
 		}
 		return true
 	})
+}
+
+// rewriteReceives instruments every receive expression, whatever its
+// position (`if <-ch > 0`, `f(<-ch)`, `return <-ch`, `1 + <-ch`), by routing
+// it through nativeshadow.Recv/Recv2, which receives and then stamps. An
+// uninstrumented receive would leave the per-message send/receive counters
+// out of step and pair a later receive with the wrong sender. Receives that
+// are select cases cannot be rewritten; their clause body starts with the
+// stamp instead (the case ran, so the receive completed). Sends in select
+// cases are reported as gaps, and a receive that finds no matching stamped
+// send is reported as a gap at run time.
+func (t *transformer) rewriteReceives() {
+	skip := map[*ast.UnaryExpr]bool{}
+	commaOK := map[*ast.UnaryExpr]bool{}
+	isRecv := func(e ast.Expr) *ast.UnaryExpr {
+		for {
+			p, ok := e.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			e = p.X
+		}
+		if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.ARROW {
+			return u
+		}
+		return nil
+	}
+	astutil.Apply(t.file, func(c *astutil.Cursor) bool {
+		switch n := c.Node().(type) {
+		case *ast.CommClause:
+			switch comm := n.Comm.(type) {
+			case *ast.SendStmt:
+				t.noteUnsupported(comm, "select send: channel synchronization not tracked")
+			case *ast.ExprStmt:
+				if u := isRecv(comm.X); u != nil {
+					t.selectRecv(n, u, skip)
+				}
+			case *ast.AssignStmt:
+				if len(comm.Rhs) == 1 {
+					if u := isRecv(comm.Rhs[0]); u != nil {
+						t.selectRecv(n, u, skip)
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			if len(n.Lhs) == 2 && len(n.Rhs) == 1 {
+				if u := isRecv(n.Rhs[0]); u != nil {
+					commaOK[u] = true
+				}
+			}
+		case *ast.ValueSpec:
+			if len(n.Names) == 2 && len(n.Values) == 1 {
+				if u := isRecv(n.Values[0]); u != nil {
+					commaOK[u] = true
+				}
+			}
+		case *ast.UnaryExpr:
+			if n.Op != token.ARROW || skip[n] {
+				return true
+			}
+			fn := "Recv"
+			if commaOK[n] {
+				fn = "Recv2"
+			}
+			c.Replace(&ast.CallExpr{
+				Fun: &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident(fn)},
+				Args: []ast.Expr{t.ident(t.opts.TrackerVar), n.X,
+					t.stringLiteral(t.positionString(n.Pos()))},
+			})
+		}
+		return true
+	}, nil)
+}
+
+// selectRecv stamps a receive that is a select case at the start of the
+// clause body, or reports a gap when the operand cannot be re-evaluated.
+func (t *transformer) selectRecv(cl *ast.CommClause, u *ast.UnaryExpr, skip map[*ast.UnaryExpr]bool) {
+	skip[u] = true
+	if containsCall(u.X) {
+		t.noteUnsupported(u, "select receive on a computed channel: not tracked")
+		return
+	}
+	stamp := &ast.ExprStmt{X: t.trackerCall("ChanRecv", []ast.Expr{u.X, t.stringLiteral(t.positionString(u.Pos()))})}
+	cl.Body = append([]ast.Stmt{stamp}, cl.Body...)
+}
+
+// rhsFor returns the right-hand operand that defines ident in a tuple
+// assignment (`a, b := x, y`), or nil when the pairing is not positional.
+func (t *transformer) rhsFor(s *ast.AssignStmt, ident *ast.Ident) ast.Expr {
+	if len(s.Lhs) != len(s.Rhs) || len(s.Lhs) < 2 {
+		return nil
+	}
+	for i, l := range s.Lhs {
+		if l == ast.Expr(ident) {
+			return s.Rhs[i]
+		}
+	}
+	return nil
+}
+
+func isPlainOperand(e ast.Expr) bool {
+	switch e.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		return !containsCall(e)
+	}
+	return false
 }
 
 // containsCall reports whether e contains a call expression (anything that
@@ -1779,7 +1902,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			}
 			t.tracked[name.Name] = true
 			t.noteDecl(name.Name)
-			t.bindPlan(vs, name.Name)
+			t.bindPlan(vs, name.Name, vs.Values[i])
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
 			out = append(out, t.ruleStmts(name.Name)...)
@@ -1897,11 +2020,15 @@ func (t *transformer) indexPlan() {
 
 // bindPlan associates the planned releases of an allocation statement with
 // the variable it defines. Called where Allocate is emitted.
-func (t *transformer) bindPlan(stmt ast.Node, name string) {
+func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 	line := t.fset.Position(stmt.Pos()).Line
 	for _, p := range t.planByAlloc[line] {
 		if p.AllocCol > 0 {
-			st, en := t.fset.Position(stmt.Pos()), t.fset.Position(stmt.End())
+			span := stmt
+			if rhs != nil {
+				span = rhs // tuple form: the allocation is this operand
+			}
+			st, en := t.fset.Position(span.Pos()), t.fset.Position(span.End())
 			if en.Line == st.Line && (p.AllocCol < st.Column || p.AllocCol >= en.Column) {
 				continue // another allocation statement on the same line
 			}

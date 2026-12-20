@@ -47,6 +47,19 @@ type overheadReport struct {
 	Ratio          float64 `json:"ratio"`
 }
 
+// parseNativeGaps returns the modelling gaps the instrumented program itself
+// observed at run time (operations the instrumentation did not see).
+func parseNativeGaps(output string) []string {
+	var gaps []string
+	const prefix = "ALLOY GAP: "
+	for _, line := range strings.Split(output, "\n") {
+		if i := strings.Index(line, prefix); i >= 0 {
+			gaps = append(gaps, "runtime: "+strings.TrimSpace(line[i+len(prefix):]))
+		}
+	}
+	return gaps
+}
+
 // parseNativeOutput extracts events and violations from the instrumented
 // program's output.
 func parseNativeOutput(output string) ([]NativeEvent, []NativeViolation) {

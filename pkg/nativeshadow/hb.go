@@ -56,7 +56,8 @@ type hbState struct {
 	// rsyncs holds RWMutex read-unlock clocks: only a later write Lock
 	// acquires them, never a reader (RUnlock -> RLock is not an edge).
 	rsyncs map[any]vclock
-	chans  map[any]*chanClock
+	chans  map[uintptr]*chanClock
+	gaps   []string               // modelling gaps observed at run time (deduplicated)
 	acc    map[int][]accessRecord // allocation id -> accesses
 }
 
@@ -66,7 +67,7 @@ func newHB() *hbState {
 		clock:  map[int]vclock{},
 		syncs:  map[any]vclock{},
 		rsyncs: map[any]vclock{},
-		chans:  map[any]*chanClock{},
+		chans:  map[uintptr]*chanClock{},
 		acc:    map[int][]accessRecord{},
 	}
 }
@@ -217,22 +218,60 @@ type sendStamp struct {
 	c vclock
 }
 
-func (h *hbState) chanOf(ch any) *chanClock {
-	cc := h.chans[ch]
-	if cc == nil {
-		n := 0
-		if v := reflect.ValueOf(ch); v.Kind() == reflect.Chan {
-			n = v.Cap()
+// isChan reports whether v is a non-nil channel. Range loops hand every
+// ranged operand to ChanRecv, so non-channels must be ignored cheaply.
+func isChan(v any) bool {
+	return v != nil && reflect.TypeOf(v).Kind() == reflect.Chan && !reflect.ValueOf(v).IsNil()
+}
+
+// noteGap records a run-time modelling gap once.
+func (h *hbState) noteGap(msg string) {
+	for _, g := range h.gaps {
+		if g == msg {
+			return
 		}
-		cc = &chanClock{cap: n, sends: map[int]sendStamp{}, sendG: map[int]int{}, recvs: map[int]vclock{}}
-		h.chans[ch] = cc
+	}
+	h.gaps = append(h.gaps, msg)
+}
+
+// Gaps returns the modelling gaps observed at run time: channel operations
+// the instrumentation did not see. A run with gaps is never complete.
+func (tr *Tracker) Gaps() []string {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return append([]string{}, tr.hb.gaps...)
+}
+
+// Recv is `<-ch` as an expression: the receive, then its stamp.
+func Recv[T any](tr *Tracker, ch <-chan T, pos string) T {
+	v := <-ch
+	tr.ChanRecv(ch, pos)
+	return v
+}
+
+// Recv2 is `v, ok := <-ch`.
+func Recv2[T any](tr *Tracker, ch <-chan T, pos string) (T, bool) {
+	v, ok := <-ch
+	tr.ChanRecv(ch, pos)
+	return v, ok
+}
+
+// chanOf keys a channel by its runtime identity, so chan T, <-chan T and
+// chan<- T views of one channel share a clock.
+func (h *hbState) chanOf(ch any) *chanClock {
+	v := reflect.ValueOf(ch)
+	key := v.Pointer()
+	cc := h.chans[key]
+	if cc == nil {
+		cc = &chanClock{cap: v.Cap(), sends: map[int]sendStamp{}, sendG: map[int]int{}, recvs: map[int]vclock{}}
+		h.chans[key] = cc
 	}
 	return cc
 }
 
 // ChanSend is called immediately before a channel send.
 func (tr *Tracker) ChanSend(ch any, pos string) {
-	if ch == nil {
+	if !isChan(ch) {
 		return
 	}
 	defer tr.perturb()
@@ -255,7 +294,7 @@ func (tr *Tracker) ChanSend(ch any, pos string) {
 
 // ChanRecv is called immediately after a channel receive completes.
 func (tr *Tracker) ChanRecv(ch any, pos string) {
-	if ch == nil {
+	if !isChan(ch) {
 		return
 	}
 	defer tr.perturb()
@@ -277,13 +316,15 @@ func (tr *Tracker) ChanRecv(ch any, pos string) {
 		}
 	} else if cc.closed != nil {
 		c.join(cc.closed)
+	} else {
+		tr.hb.noteGap("channel receive at " + pos + " matches no instrumented send (send in a select case, another package, or runtime code); the happens-before edge is not modelled")
 	}
 	tr.recordSync("wait", pos)
 }
 
 // ChanClose is called immediately before close(ch).
 func (tr *Tracker) ChanClose(ch any, pos string) {
-	if ch == nil {
+	if !isChan(ch) {
 		return
 	}
 	defer tr.perturb()

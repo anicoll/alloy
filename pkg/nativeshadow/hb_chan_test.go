@@ -175,3 +175,24 @@ func TestRWMutexRUnlockToLock(t *testing.T) {
 		t.Fatal("RUnlock happens before Lock: want no violation")
 	}
 }
+
+// A receive with no matching instrumented send is a visible gap, never silent.
+func TestChanReceiveWithoutStampedSendIsGap(t *testing.T) {
+	tr := NewTracker()
+	ch := make(chan int, 1)
+	ch <- 1 // uninstrumented send
+	_ = Recv(tr, ch, "a.go:1")
+	if len(tr.Gaps()) == 0 {
+		t.Fatal("want a run-time gap for an unmatched receive")
+	}
+}
+
+func TestChanRecvIgnoresNonChannels(t *testing.T) {
+	tr := NewTracker()
+	tr.ChanRecv([]int{1}, "a.go:1")
+	tr.ChanRecv(nil, "a.go:2")
+	tr.ChanRecv(map[string]int{}, "a.go:3")
+	if len(tr.Gaps()) != 0 {
+		t.Fatalf("non-channels must be ignored: %v", tr.Gaps())
+	}
+}

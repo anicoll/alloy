@@ -273,6 +273,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 
 	output := string(runOut)
 	events, violations := parseNativeOutput(output)
+	nativeGaps = append(nativeGaps, parseNativeGaps(output)...)
 	reported := strings.Contains(output, nativetransform.ReportSentinel)
 	if !reported {
 		nativeGaps = append(nativeGaps, "the instrumented program ended without producing its report (exit from a goroutine, log.Fatal, signal or crash); absence of violations proves nothing")

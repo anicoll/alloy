@@ -85,3 +85,30 @@ func TestVerifyDifferentialJSONExitStatus(t *testing.T) {
 		t.Fatalf("ok=false but exit status 0")
 	}
 }
+
+// N-1: receives in expression positions must not desynchronise the channel
+// clocks; the unordered release is found (it was a false clean).
+func TestNativeReceiveFormsKeepChannelClocksInStep(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	for _, name := range []string{"n1_desync_ifrecv", "n1_desync_return", "n1_recv_expr3", "n1_desync_rangeparam", "n1_desync_selrecv"} {
+		out := runNative(t, bin, fixtureDir("native_sync", name), nil)
+		if !strings.Contains(out, "unsynchronized_release") {
+			t.Errorf("%s: false clean:\n%s", name, out)
+		}
+	}
+}
+
+// N-2: TryLock is a visible gap.
+func TestNativeTryLockIsGap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	out := runNative(t, bin, fixtureDir("native_sync", "n1_try_lock"), nil)
+	if !strings.Contains(out, "TryLock: conditional lock acquisition not tracked") {
+		t.Errorf("no TryLock gap:\n%s", out)
+	}
+}
