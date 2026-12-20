@@ -26,6 +26,7 @@ import (
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/summary"
+	"github.com/anicoll/alloy/internal/typedreset"
 )
 
 // Rejection categories (issue #44 §8).
@@ -305,7 +306,7 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 	case *ssa.MakeClosure:
 		a.reject(CatConcurrentAlias, "closure_capture", "alias captured by a closure that may outlive the iteration", ins)
 	case *ssa.MakeInterface:
-		a.reject(CatUnresolvedBacking, "interface_box", "alias boxed into an interface value", ins)
+		a.boxed(x, ins)
 	case *ssa.Return:
 		a.reject(CatUnresolvedBacking, "returned", "alias returned from the function", ins)
 	case *ssa.Send:
@@ -314,6 +315,75 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 		a.reject(CatUnresolvedPanicPath, "panic_value", "alias used as a panic value", ins)
 	default:
 		a.reject(CatUnresolvedBacking, "unmodelled_use", fmt.Sprintf("alias used by an unmodelled instruction (%T)", ins), ins)
+	}
+}
+
+// boxed handles a tracked pointer converted to an interface. It is accepted
+// only when the interface value goes nowhere but the destination argument of
+// a decoder with a trusted contract, and the destination type has no
+// decoding methods of its own; the result is conditional on that contract.
+func (a *analysis) boxed(x ssa.Value, mi *ssa.MakeInterface) {
+	reject := func(code, detail string) { a.reject(CatUnresolvedBacking, code, detail, mi) }
+	if !IsRecordSite(a.site) || x != a.site.Value {
+		// Only the record's own pointer: a derived address boxed into an
+		// interface is a different object to the decoder.
+		reject("interface_box", "alias boxed into an interface value")
+		return
+	}
+	refs := mi.Referrers()
+	if refs == nil || len(*refs) == 0 {
+		reject("interface_box", "alias boxed into an interface value")
+		return
+	}
+	pt, _ := x.Type().Underlying().(*types.Pointer)
+	for _, r := range *refs {
+		call, ok := r.(*ssa.Call)
+		if !ok || call.Common().IsInvoke() {
+			if _, isDebug := r.(*ssa.DebugRef); isDebug {
+				continue
+			}
+			reject("interface_box", "alias boxed into an interface value that is not only a decoder destination")
+			return
+		}
+		callee := call.Common().StaticCallee()
+		if callee == nil {
+			reject("interface_box", "alias boxed into an interface passed to a call whose target is not statically known")
+			return
+		}
+		idx := -1
+		for i, arg := range call.Common().Args {
+			if arg == mi {
+				if idx >= 0 {
+					reject("interface_box", "alias boxed into an interface passed twice")
+					return
+				}
+				idx = i
+			}
+		}
+		name := callee.String()
+		if callee.Signature.Recv() != nil && idx >= 0 {
+			// Args include the receiver for a concrete method call; the
+			// contract table counts parameters after it.
+			idx--
+		}
+		eff, ok := summary.DecoderTarget(name, idx)
+		if !ok {
+			reject("interface_box", "alias boxed into an interface passed to "+name+", which has no decoder contract")
+			return
+		}
+		if pt != nil {
+			if path, custom := typedreset.CustomDecoder(pt.Elem()); custom {
+				a.reject(CatUnknownCallEffect, "custom_decoder", "the destination type has decoding methods of its own at "+path+"; they may keep a pointer to the destination", call)
+				return
+			}
+		}
+		pos := a.g.Position(call)
+		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: idx, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
+		a.assume(Assumption{
+			Code:     "decoder_no_retain",
+			Detail:   "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
+			Function: name, Position: pos, Evidence: summary.EvidenceTrustedContract,
+		})
 	}
 }
 

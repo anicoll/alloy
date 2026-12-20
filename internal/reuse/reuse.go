@@ -85,6 +85,11 @@ type Options struct {
 	// eligible. The analysis is the only authority; there is no legacy
 	// engine for this.
 	Slots *slotgen.Report
+	// Typed, when set, enables typed reuse (issue #78): a struct allocation
+	// or a make of a pointer-containing element type in a loop body that the
+	// typed plan authorises is reset by assignment instead of reallocated.
+	// The plans are the only authority; there is no legacy engine.
+	Typed *reclaim.Set
 }
 
 // Site is one candidate allocation and what happened to it.
@@ -104,8 +109,12 @@ type Site struct {
 	Engine string `json:"engine,omitempty"`
 	// Region is the cohort region plan whose slab backs the allocation.
 	Region string `json:"region,omitempty"`
-	// Kind is "growth" for a growth-storage site; empty for a make site.
+	// Kind is "growth" for a growth-storage site, "typed_record" or
+	// "typed_slice" for a typed site; empty for a make site.
 	Kind string `json:"kind,omitempty"`
+	// RetainedFields lists the slice fields of a typed record whose backing
+	// arrays are kept (cleared) across iterations.
+	RetainedFields []string `json:"retained_fields,omitempty"`
 }
 
 // Result is the outcome over a set of packages.
@@ -267,7 +276,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 		}
 
 		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
-			_ = loop
+			if a.opts.Typed != nil {
+				sites = append(sites, a.typedSites(pkg, fd, loop, body, insertAt, gotoFn, fresh, text, &edits)...)
+			}
 			if a.opts.Growth {
 				for _, st := range a.growthSites(pkg, fd, body, insertAt, gotoFn, fresh, constName, text, &edits, &needConst) {
 					sites = append(sites, st)
@@ -921,9 +932,17 @@ func dedupe(in []string) []string {
 
 // planFor finds the plan whose allocation position lies within the call.
 func (a *analyzer) planFor(fset *token.FileSet, call *ast.CallExpr) *reclaim.Plan {
-	start, end := fset.Position(call.Pos()), fset.Position(call.End())
-	for i := range a.opts.Plans.Plans {
-		p := &a.opts.Plans.Plans[i]
+	return planWithin(a.opts.Plans, fset, call.Pos(), call.End())
+}
+
+// planWithin finds the plan whose allocation position lies in [from, to].
+func planWithin(set *reclaim.Set, fset *token.FileSet, from, to token.Pos) *reclaim.Plan {
+	if set == nil {
+		return nil
+	}
+	start, end := fset.Position(from), fset.Position(to)
+	for i := range set.Plans {
+		p := &set.Plans[i]
 		file, line, col, ok := splitPosition(p.Allocation.Position)
 		if !ok || file != start.Filename {
 			continue

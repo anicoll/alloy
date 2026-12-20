@@ -218,3 +218,48 @@ func declined(t types.Type, opts Options) (code, why string) {
 	}
 	return "", ""
 }
+
+// CustomDecoder returns the path of the first position at or below t whose
+// type has its own decoding methods (UnmarshalJSON, UnmarshalText,
+// UnmarshalXML, GobDecode, UnmarshalBinary), or "" and false. Such a method
+// is handed a pointer to the position's storage and may keep it.
+func CustomDecoder(t types.Type) (string, bool) {
+	seen := map[types.Type]bool{}
+	var walk func(path string, t types.Type) (string, bool)
+	walk = func(path string, t types.Type) (string, bool) {
+		if seen[t] {
+			return "", false
+		}
+		seen[t] = true
+		for _, name := range []string{"UnmarshalJSON", "UnmarshalText", "UnmarshalXML", "GobDecode", "UnmarshalBinary"} {
+			obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name)
+			if _, ok := obj.(*types.Func); ok {
+				if path == "" {
+					return "(root)", true
+				}
+				return path, true
+			}
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			for i := 0; i < u.NumFields(); i++ {
+				if p, ok := walk(join(path, u.Field(i).Name()), u.Field(i).Type()); ok {
+					return p, true
+				}
+			}
+		case *types.Slice:
+			return walk(join(path, "[]"), u.Elem())
+		case *types.Array:
+			return walk(join(path, "[]"), u.Elem())
+		case *types.Map:
+			if p, ok := walk(join(path, "[key]"), u.Key()); ok {
+				return p, true
+			}
+			return walk(join(path, "[value]"), u.Elem())
+		case *types.Pointer:
+			return walk(join(path, "*"), u.Elem())
+		}
+		return "", false
+	}
+	return walk("", t)
+}

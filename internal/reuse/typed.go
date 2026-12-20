@@ -1,0 +1,468 @@
+package reuse
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/summary"
+)
+
+// typedSites rewrites typed allocations in a loop body (issue #78).
+//
+//	for ... {
+//		r := &T{...}          // or new(T), or `var r T`
+//		decode(r); use(r)
+//	}
+//
+// becomes
+//
+//	var alloyRec T
+//	for ... {
+//		alloyRec = T{...}     // the whole value, every iteration
+//		r := &alloyRec
+//		decode(r); use(r)
+//	}
+//	alloyRec = T{}
+//
+// The reset is an assignment of the original literal (or the zero value), so
+// every field, including every reference, is replaced exactly as a fresh
+// allocation would have it; no field of the previous iteration can be seen.
+// Slice fields whose only uses are length, range and element access keep
+// their backing array, cleared over its whole capacity, so references hidden
+// in unused capacity do not outlive the iteration that wrote them.
+// `items := make([]T, n)` of a pointer-containing T becomes one retained
+// backing array, cleared before reuse and capped to length with a full slice
+// expression so capacity stays what make would give.
+//
+// The reclamation plan decides lifetime; this function owns only the
+// structural conditions and the reset.
+func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt, insertAt int,
+	gotoFn bool, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
+	fset, info := pkg.Fset, pkg.TypesInfo
+	var out []Site
+	var hoist, post strings.Builder
+	afterAt := fset.Position(loop.End()).Offset
+	canPost := true
+	if f, ok := loop.(*ast.ForStmt); ok && f.Cond == nil {
+		canPost = false // an infinite loop is a terminating statement: nothing may follow it
+	}
+	posOf := func(n ast.Node) string {
+		p := fset.Position(n.Pos())
+		return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
+	}
+	for i, st := range body.List {
+		var (
+			id         *ast.Ident
+			from, to   token.Pos
+			shape      string
+			typeText   string
+			lit        string // the literal to assign each iteration
+			ptrForm    bool   // the variable is a pointer to the storage
+			lengthExpr ast.Expr
+			litSets    map[string]bool // fields the literal sets itself
+			positional bool            // the literal lists its values without field names
+			elemType   types.Type
+			stmtPos    ast.Node
+		)
+		switch s := st.(type) {
+		case *ast.AssignStmt:
+			if s.Tok != token.DEFINE || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+				continue
+			}
+			lid, ok := s.Lhs[0].(*ast.Ident)
+			if !ok || lid.Name == "_" {
+				continue
+			}
+			id, stmtPos = lid, s
+			switch r := s.Rhs[0].(type) {
+			case *ast.UnaryExpr:
+				cl, ok := r.X.(*ast.CompositeLit)
+				if r.Op != token.AND || !ok || cl.Type == nil || !isStruct(info.TypeOf(cl)) {
+					continue
+				}
+				shape, typeText, lit, ptrForm = "record", text(cl.Type), text(cl), true
+				litSets = map[string]bool{}
+				for _, el := range cl.Elts {
+					kv, ok := el.(*ast.KeyValueExpr)
+					if !ok {
+						positional = true
+						continue
+					}
+					if k, ok := kv.Key.(*ast.Ident); ok {
+						litSets[k.Name] = true
+					}
+				}
+				from, to = cl.Pos(), cl.End()
+			case *ast.CallExpr:
+				switch {
+				case isBuiltin(info, r.Fun, "new") && len(r.Args) == 1 && isStruct(info.TypeOf(r.Args[0])):
+					shape, typeText, ptrForm = "record", text(r.Args[0]), true
+					lit = typeText + "{}"
+				case isBuiltin(info, r.Fun, "make") && len(r.Args) == 2:
+					at, ok := r.Args[0].(*ast.ArrayType)
+					if !ok || at.Len != nil {
+						continue
+					}
+					shape, typeText, lengthExpr, elemType = "slice", text(at.Elt), r.Args[1], info.TypeOf(at.Elt)
+				default:
+					continue
+				}
+				from, to = r.Pos(), r.End()
+			default:
+				continue
+			}
+		case *ast.DeclStmt:
+			gd, ok := s.Decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.VAR || len(gd.Specs) != 1 {
+				continue
+			}
+			vs, ok := gd.Specs[0].(*ast.ValueSpec)
+			if !ok || len(vs.Names) != 1 || len(vs.Values) != 0 || vs.Type == nil || vs.Names[0].Name == "_" || !isStruct(info.TypeOf(vs.Type)) {
+				continue
+			}
+			id, stmtPos = vs.Names[0], s
+			shape, typeText = "record", text(vs.Type)
+			lit = typeText + "{}"
+			from, to = id.Pos(), id.End()
+		default:
+			continue
+		}
+		obj := info.Defs[id]
+		if obj == nil {
+			continue
+		}
+		site := Site{Position: posOf(stmtPos), Function: fd.Name.Name, Var: id.Name, Kind: "typed_" + shape, Engine: "plan"}
+		if a.opts.Typed == nil {
+			continue
+		}
+		if gotoFn {
+			site.Reason = "function contains goto"
+			out = append(out, site)
+			continue
+		}
+		why, assumed := a.typedEligible(fset, from, to, shape)
+		if why != "" {
+			site.Reason = why
+			out = append(out, site)
+			continue
+		}
+		site.Assumption = assumed
+
+		if shape == "slice" {
+			if b, ok := basic(info.TypeOf(lengthExpr)); !ok || b.Kind() != types.Int {
+				site.Reason = "length expression is not of type int"
+				out = append(out, site)
+				continue
+			}
+			sizes := types.SizesFor("gc", "amd64")
+			per := sizes.Sizeof(elemType)
+			if per < 1 {
+				per = 1
+			}
+			maxN := int64(a.opts.MaxRetain) / per
+			if maxN < 1 {
+				maxN = 1
+			}
+			buf, used, n := fresh("alloyBuf"), fresh("alloyUsed"), fresh("alloyN")
+			fmt.Fprintf(&hoist, "var %s []%s\nvar %s int\n", buf, typeText, used)
+			fmt.Fprintf(&post, "\n%s, %s = nil, 0", buf, used)
+			var b strings.Builder
+			fmt.Fprintf(&b, "%s := %s\n", n, text(lengthExpr))
+			fmt.Fprintf(&b, "clear(%s[:%s])\n%s = 0\n", buf, used, used)
+			fmt.Fprintf(&b, "var %s []%s\n", id.Name, typeText)
+			fmt.Fprintf(&b, "if %s > 0 && %s <= cap(%s) {\n%s = %s[:%s:%s]\n%s = %s\n} else {\n%s = make([]%s, %s)\n", n, n, buf, id.Name, buf, n, n, used, n, id.Name, typeText, n)
+			fmt.Fprintf(&b, "if %s > 0 && %s <= %d {\n%s, %s = %s, %s\n}\n}", n, n, maxN, buf, used, id.Name, n)
+			*edits = append(*edits, edit{fset.Position(stmtPos.Pos()).Offset, fset.Position(stmtPos.End()).Offset, b.String()})
+			site.Transformed = true
+			out = append(out, site)
+			continue
+		}
+
+		// Records.
+		name := fresh("alloyRec")
+		var retained []keptField
+		if !positional {
+			retained = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets)
+		}
+		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
+		fmt.Fprintf(&post, "\n%s = %s{}", name, typeText)
+		var b strings.Builder
+		var keeps []string
+		for _, f := range retained {
+			k := fresh("alloyKeep")
+			keeps = append(keeps, k)
+			fmt.Fprintf(&b, "%s := %s.%s\n", k, name, f.name)
+			fmt.Fprintf(&b, "if cap(%s) > %d {\n%s = nil\n}\n", k, f.maxN, k)
+			fmt.Fprintf(&b, "clear(%s[:cap(%s)])\n", k, k)
+		}
+		fmt.Fprintf(&b, "%s = %s\n", name, lit)
+		for j, f := range retained {
+			fmt.Fprintf(&b, "%s.%s = %s[:0]\n", name, f.name, keeps[j])
+		}
+		if ptrForm {
+			fmt.Fprintf(&b, "%s := &%s", id.Name, name)
+		}
+		*edits = append(*edits, edit{fset.Position(stmtPos.Pos()).Offset, fset.Position(stmtPos.End()).Offset, strings.TrimRight(b.String(), "\n")})
+		if !ptrForm {
+			// `var x T`: every later use of x becomes the retained variable.
+			for _, s := range body.List[i+1:] {
+				ast.Inspect(s, func(n ast.Node) bool {
+					if r, ok := n.(*ast.Ident); ok && info.Uses[r] == obj {
+						*edits = append(*edits, edit{fset.Position(r.Pos()).Offset, fset.Position(r.End()).Offset, name})
+					}
+					return true
+				})
+			}
+		}
+		for _, f := range retained {
+			site.RetainedFields = append(site.RetainedFields, f.name)
+		}
+		site.Transformed = true
+		out = append(out, site)
+	}
+	if hoist.Len() > 0 {
+		*edits = append(*edits, edit{insertAt, insertAt, hoist.String()})
+		if canPost {
+			*edits = append(*edits, edit{afterAt, afterAt, post.String()})
+		}
+	}
+	return out
+}
+
+func isStruct(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Struct)
+	return ok
+}
+
+// typedEligible decides lifetime eligibility from the typed plan whose
+// allocation lies in [from, to].
+func (a *analyzer) typedEligible(fset *token.FileSet, from, to token.Pos, shape string) (string, string) {
+	plan := planWithin(a.opts.Typed, fset, from, to)
+	if plan == nil {
+		return "no reclamation plan covers this allocation", ""
+	}
+	if plan.Strategy != reclaim.TypedReuse || plan.Typed == nil {
+		why := "plan strategy is " + string(plan.Strategy)
+		if len(plan.Declines) > 0 {
+			d := plan.Declines[0]
+			why = "plan declines: " + d.Category + "/" + d.Code
+			if d.Detail != "" {
+				why += " (" + d.Detail + ")"
+			}
+		}
+		return why, ""
+	}
+	if plan.Typed.Shape != shape {
+		return "plan covers a " + plan.Typed.Shape + ", not a " + shape, ""
+	}
+	switch plan.Verification.Static {
+	case reclaim.StaticSatisfied:
+		return "", ""
+	case reclaim.StaticConditional:
+		var assumed []string
+		for _, as := range plan.Assumptions {
+			if !a.accepts(as.Code) {
+				return "plan is conditional on assumption " + as.Code + ", which is not accepted", ""
+			}
+			assumed = append(assumed, as.Detail)
+		}
+		return "", strings.Join(dedupe(assumed), "; ")
+	}
+	return "plan's static verification is " + plan.Verification.Static, ""
+}
+
+type keptField struct {
+	name string
+	maxN int64
+}
+
+// retainableFields returns the slice fields of the record whose backing
+// arrays may be kept across iterations: those whose every use in the rest of
+// the loop body is a length, a range or an element access, never a value that
+// could be stored, resliced, appended to or compared with nil. The record
+// itself may be handed to a decoder, which writes the fields, and to nothing
+// else.
+func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) []keptField {
+	info := pkg.TypesInfo
+	st, ok := rec.(*types.Struct)
+	if !ok {
+		return nil
+	}
+	if ptrForm {
+		if p, ok := rec.(*types.Pointer); ok {
+			st, _ = p.Elem().Underlying().(*types.Struct)
+		}
+	}
+	if st == nil {
+		return nil
+	}
+	bad := map[string]bool{}
+	opaque := false
+	for _, s := range stmts {
+		var stack []ast.Node
+		ast.Inspect(s, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, n)
+			id, ok := n.(*ast.Ident)
+			if !ok || info.Uses[id] != obj {
+				return true
+			}
+			for _, anc := range stack[:len(stack)-1] {
+				if _, ok := anc.(*ast.FuncLit); ok {
+					opaque = true
+					return false
+				}
+			}
+			at := func(k int) ast.Node {
+				if len(stack)-1-k < 0 {
+					return nil
+				}
+				return stack[len(stack)-1-k]
+			}
+			parent := at(1)
+			if sel, ok := parent.(*ast.SelectorExpr); ok && sel.X == id {
+				s, ok := info.Selections[sel]
+				if !ok || s.Kind() != types.FieldVal || len(s.Index()) != 1 {
+					opaque = true // a method value, or a promoted field of an embedded struct
+					return true
+				}
+				if !fieldUseOK(info, stack[:len(stack)-1]) {
+					bad[sel.Sel.Name] = true
+				}
+				return true
+			}
+			if decoderArg(info, id, at) {
+				return true
+			}
+			opaque = true
+			return true
+		})
+	}
+	if opaque {
+		return nil
+	}
+	var out []keptField
+	sizes := types.SizesFor("gc", "amd64")
+	for i := 0; i < st.NumFields(); i++ {
+		f := st.Field(i)
+		sl, ok := f.Type().Underlying().(*types.Slice)
+		if !ok || bad[f.Name()] || f.Embedded() {
+			continue
+		}
+		if !f.Exported() && f.Pkg() != pkg.Types {
+			continue
+		}
+		if litSets[f.Name()] {
+			continue // the literal sets the field itself
+		}
+		per := sizes.Sizeof(sl.Elem())
+		if per < 1 {
+			per = 1
+		}
+		maxN := int64(a.opts.MaxRetain) / per
+		if maxN < 1 {
+			maxN = 1
+		}
+		out = append(out, keptField{f.Name(), maxN})
+	}
+	return out
+}
+
+// decoderArg reports whether id is the destination argument of a decoder
+// call (directly, or as &id).
+func decoderArg(info *types.Info, id *ast.Ident, at func(int) ast.Node) bool {
+	var arg ast.Expr = id
+	k := 1
+	if u, ok := at(1).(*ast.UnaryExpr); ok && u.Op == token.AND && u.X == id {
+		arg = u
+		k = 2
+	}
+	call, ok := at(k).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	idx := -1
+	for i, x := range call.Args {
+		if x == arg {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	fn := calleeFunc(info, call.Fun)
+	if fn == nil {
+		return false
+	}
+	_, ok = summary.DecoderTarget(fn.FullName(), idx)
+	return ok
+}
+
+// fieldUseOK reports whether the selector expression at the top of stack is
+// used only as a length, a range operand or the base of an element access
+// that is not addressed.
+func fieldUseOK(info *types.Info, stack []ast.Node) bool {
+	n := len(stack)
+	if n < 2 {
+		return false
+	}
+	sel := stack[n-1]
+	switch p := stack[n-2].(type) {
+	case *ast.CallExpr:
+		if id, ok := p.Fun.(*ast.Ident); ok && len(p.Args) == 1 && p.Args[0] == sel {
+			if b, ok := info.Uses[id].(*types.Builtin); ok && b.Name() == "len" {
+				return true
+			}
+		}
+		return false
+	case *ast.RangeStmt:
+		return p.X == sel
+	case *ast.IndexExpr:
+		if p.X != sel {
+			return false
+		}
+		// Walk up the access chain: elem, elem.f, elem.f[j] ... Taking the
+		// address of any part, or calling a method on it, can keep the array.
+		var cur ast.Node = p
+		for k := n - 3; k >= 0; k-- {
+			switch q := stack[k].(type) {
+			case *ast.SelectorExpr:
+				if q.X != cur {
+					return false
+				}
+				if s, ok := info.Selections[q]; ok && s.Kind() != types.FieldVal {
+					return false
+				}
+				cur = q
+			case *ast.IndexExpr:
+				if q.X != cur {
+					return false
+				}
+				cur = q
+			case *ast.UnaryExpr:
+				return q.Op != token.AND
+			case *ast.CallExpr:
+				// The element is an argument or the callee of a call.
+				return q.Fun != cur
+			case *ast.SliceExpr:
+				return false
+			default:
+				return true
+			}
+		}
+		return true
+	}
+	return false
+}
