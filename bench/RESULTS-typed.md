@@ -101,6 +101,10 @@ Decoding into a record that is then passed to a checksum function. Before the ca
 
 Checksums are identical in all variants.
 
+## Holdout: bench/jsondecode (not transformable)
+
+`golife reuse -typed -trust-decoders` finds no site in `bench/jsondecode`: the decode runs inside a callback passed to the measurement harness, not in a loop body, and the transformer handles loop-body statements only. It was not changed to fit this workload, so no number is reported for it. `bench/mutablecache` holds byte values and has no pointer-containing aggregate, so it is not relevant here.
+
 ## Build cost
 
 Stock binary 4697258 bytes, generated 4701882 bytes; build time 0.25 s against 0.25 s.
