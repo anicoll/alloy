@@ -61,15 +61,22 @@ func (m *machine) unbind(g *goroutine, name string) {
 }
 
 func (m *machine) doAlloc(g *goroutine, in Instr) {
+	if m.world.nextOID-1 >= m.opts.MaxAlloc {
+		// Allocation bound: this schedule is cut here and the run is
+		// incomplete; the allocation is not silently skipped.
+		m.truncate("max_alloc")
+		m.abandon = true
+		return
+	}
 	obj := &Object{
-		ID:         m.world.nextID,
+		ID:         m.world.nextOID,
 		Generation: m.world.nextGen(),
 		State:      StateLive,
 		Owner:      g.ID,
 		Aliases:    1,
-		Borrows:   0,
+		Borrows:    0,
 	}
-	m.world.nextID++
+	m.world.nextOID++
 	m.world.objs[obj.ID] = obj
 	m.bind(g, in.Name, &ident{kind: "object", obj: obj})
 	m.traceAlloc(g, in, obj)
@@ -147,12 +154,15 @@ func (m *machine) doSpawn(g *goroutine, in Instr) {
 		return
 	}
 	// bind the callee's parameters to the caller's argument identities
-	child := &goroutine{ID: m.world.nextID}
-	m.world.nextID++
-	if child.ID >= m.opts.MaxGoroutines {
-		m.trunc = true
+	if len(m.world.gs) >= m.opts.MaxGoroutines {
+		// Goroutine bound: the child would run in some schedule, so the
+		// verdict cannot claim to cover it. Cut the schedule and say so.
+		m.truncate("max_goroutines")
+		m.abandon = true
 		return
 	}
+	child := &goroutine{ID: m.world.nextGID}
+	m.world.nextGID++
 	m.world.gs[child.ID] = child
 	child.push(callee)
 	for i, p := range callee.Params {
@@ -180,8 +190,12 @@ func (m *machine) doSend(g *goroutine, in Instr) {
 		m.record("send_unknown_channel", fmt.Sprintf("unknown channel %s", in.Chan), in.Chan)
 		return
 	}
+	if c.Cap == 0 {
+		m.doRendezvous(g, in, c)
+		return
+	}
 	if len(c.Buf) >= c.Cap {
-		// blocked: the scheduler will not admit this step (see blocked)
+		// blocked: the scheduler will not admit this step (see enabled)
 		return
 	}
 	v := m.resolve(g, in.Ptr)
@@ -195,6 +209,45 @@ func (m *machine) doSend(g *goroutine, in Instr) {
 	m.traceSend(g, in, v.obj)
 }
 
+// doRendezvous completes an unbuffered send together with the receive it
+// pairs with, as one atomic step: the value passes directly from the
+// sender to the receiver, and both goroutines then continue. It has the
+// same effect on the object's counters as a buffered send immediately
+// followed by the matching receive.
+func (m *machine) doRendezvous(g *goroutine, in Instr, c *Channel) {
+	var recv *goroutine
+	if m.partnerChoice != 0 {
+		recv = m.world.gs[m.partnerChoice]
+	} else {
+		for _, id := range m.sortedGIDs() {
+			if id != g.ID && m.waitingReceive(m.world.gs[id], in.Chan) {
+				recv = m.world.gs[id]
+				break
+			}
+		}
+	}
+	if recv == nil || !m.waitingReceive(recv, in.Chan) {
+		return // no receiver: the scheduler does not admit this step
+	}
+	v := m.resolve(g, in.Ptr)
+	rf := recv.cur()
+	rin := rf.Fn.Instrs[rf.PC]
+	rf.PC++
+	m.steps++
+	if v == nil || v.kind != "object" {
+		// The violation is recorded; the receiver still completes its
+		// receive (with nothing bound), as the sender's send did.
+		m.record("send_non_object", fmt.Sprintf("channel %s receives a non-object", in.Chan), in.Chan)
+		m.settle(recv, rf)
+		return
+	}
+	v.obj.Borrows-- // mirrors doReceive; the send leg adds one alias, the receive leg drops it
+	rf.Env[rin.Name] = &ident{kind: "object", obj: v.obj}
+	m.trace = append(m.trace, fmt.Sprintf("G%d: %s <- %s", g.ID, in.Chan, v.obj.NameRef()))
+	m.trace = append(m.trace, fmt.Sprintf("G%d: %s = <-%s", recv.ID, rin.Name, in.Chan))
+	m.settle(recv, rf)
+}
+
 func (m *machine) doReceive(g *goroutine, in Instr) {
 	c, ok := m.world.chanDecl(in.Chan)
 	if !ok {
@@ -202,7 +255,7 @@ func (m *machine) doReceive(g *goroutine, in Instr) {
 		return
 	}
 	if len(c.Buf) == 0 {
-		// blocked: the scheduler will not admit this step (see blocked)
+		// blocked: the scheduler will not admit this step (see enabled)
 		return
 	}
 	v := c.Buf[0]
@@ -388,54 +441,75 @@ func (m *machine) traceCall(g *goroutine, in Instr) {
 	m.trace = append(m.trace, fmt.Sprintf("G%d: call %s(%s)", g.ID, in.Callee, strings.Join(in.Args, ", ")))
 }
 
-// hash renders a canonical form of the current state, for cycle
-// cutoff in the scheduler.
+// hash renders a canonical form of the whole machine state, for cycle
+// cutoff in the scheduler. Two states hash equal only if every future is
+// the same: it covers every call frame of every goroutine (function, pc,
+// result target and environment), every object reachable from a frame, a
+// channel buffer or the identity table, channel buffer contents (by
+// identity, not length) and WaitGroup counters.
 func (m *machine) hash() string {
 	var b strings.Builder
-	ids := make([]int, 0, len(m.world.objs))
-	for id := range m.world.objs {
+	objs := map[int]*Object{}
+	note := func(o *Object) {
+		if o != nil {
+			objs[o.ID] = o
+		}
+	}
+	for _, o := range m.world.objs {
+		note(o)
+	}
+	for _, g := range m.world.gs {
+		for _, f := range g.Stack {
+			for _, id := range f.Env {
+				if id != nil {
+					note(id.obj)
+				}
+			}
+		}
+	}
+	for _, c := range m.world.chans {
+		for _, o := range c.Buf {
+			note(o)
+		}
+	}
+	ids := make([]int, 0, len(objs))
+	for id := range objs {
 		ids = append(ids, id)
 	}
 	sort.Ints(ids)
 	for _, id := range ids {
-		o := m.world.objs[id]
-		if o == nil {
-			continue
-		}
-		fmt.Fprintf(&b, "o:%d:%d:%d:%d:%d;", id, o.Generation, o.State, o.Aliases, o.Borrows)
+		o := objs[id]
+		fmt.Fprintf(&b, "o:%d:%d:%d:%d:%d:%d;", id, o.Generation, o.State, o.Aliases, o.Borrows, o.Owner)
 	}
-	gids := make([]int, 0, len(m.world.gs))
-	for id := range m.world.gs {
-		gids = append(gids, id)
-	}
-	sort.Ints(gids)
-	for _, gid := range gids {
+	for _, gid := range m.sortedGIDs() {
 		g := m.world.gs[gid]
-		f := g.cur()
-		if f == nil {
+		if g == nil || len(g.Stack) == 0 {
 			fmt.Fprintf(&b, "g%d:done;", gid)
 			continue
 		}
-		names := make([]string, 0, len(f.Env))
-		for n := range f.Env {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		for _, n := range names {
-			id := f.Env[n]
-			if id == nil {
-				continue
+		for depth, f := range g.Stack {
+			names := make([]string, 0, len(f.Env))
+			for n := range f.Env {
+				names = append(names, n)
 			}
-			fmt.Fprintf(&b, "g%d:%s=%s;", gid, n, id.ref())
+			sort.Strings(names)
+			for _, n := range names {
+				fmt.Fprintf(&b, "g%d.%d:%s=%s;", gid, depth, n, f.Env[n].ref())
+			}
+			fmt.Fprintf(&b, "g%d.%d:pc(%s,%d,%s);", gid, depth, f.Fn.Name, f.PC, f.ResultTarget)
 		}
-		fmt.Fprintf(&b, "g%d:pc(%s,%d);", gid, f.Fn.Name, f.PC)
 	}
 	for _, c := range m.world.chanList() {
-		fmt.Fprintf(&b, "ch:%s:%d;", c.Name, len(c.Buf))
+		fmt.Fprintf(&b, "ch:%s:[", c.Name)
+		for _, o := range c.Buf {
+			fmt.Fprintf(&b, "%d,", o.ID)
+		}
+		b.WriteString("];")
 	}
 	for _, gd := range m.world.groupList() {
 		fmt.Fprintf(&b, "grp:%s:%d;", gd.Name, gd.Counter)
 	}
+	fmt.Fprintf(&b, "next:%d;", m.world.nextOID)
 	return b.String()
 }
 

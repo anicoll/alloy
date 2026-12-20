@@ -464,6 +464,7 @@ func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction,
 	// closed), which is what makes an unrelated signalling goroutine unsound
 	// rather than merely unmodelled.
 	var adds, waits, plainDones, deferredDones []wgOp
+	goCount := 0 // go statements that pass the group value
 	for _, fn := range g.Functions {
 		if fn == nil || len(fn.Blocks) == 0 {
 			continue
@@ -486,24 +487,38 @@ func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction,
 						waits = append(waits, wgOp{Name: "Wait", Func: fn, Instr: ins, Arg: wgVal})
 					}
 					if isWGCall(c, "Done") {
-						if commonHasArg(c, wgParam) {
-							plainDones = append(plainDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgParam})
-						} else if commonHasArg(c, wgVal) {
-							plainDones = append(plainDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgVal})
-						} else {
+						// The Done that matches the Add must be executed by
+						// the spawned child, through its own parameter. A
+						// Done on the parent's value, or one located in any
+						// other function, is somebody else's completion
+						// signal: Wait can return while the child is still
+						// running (#92 CC-001, CC-002).
+						if !commonHasArg(c, wgParam) && !commonHasArg(c, wgVal) {
 							return fail("waitgroup identity is not confined: a Done on a value other than the joined group occurs in %s", fn.String())
 						}
+						if !commonHasArg(c, wgParam) || fn != s.Callee {
+							return fail("completion signal (*sync.WaitGroup).Done at %s in %s is not executed by the spawned goroutine %s; Wait can return before the child's last access", g.Position(ins), fn.String(), s.Callee.String())
+						}
+						plainDones = append(plainDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgParam})
 					}
 				case *ssa.Defer:
 					c := x.Common()
 					if isWGCall(c, "Done") {
-						if commonHasArg(c, wgParam) {
-							deferredDones = append(deferredDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgParam})
-						} else if commonHasArg(c, wgVal) {
-							deferredDones = append(deferredDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgVal})
-						} else {
+						if !commonHasArg(c, wgParam) && !commonHasArg(c, wgVal) {
 							return fail("waitgroup identity is not confined: a deferred Done on a value other than the joined group occurs in %s", fn.String())
 						}
+						if !commonHasArg(c, wgParam) || fn != s.Callee {
+							return fail("deferred completion signal (*sync.WaitGroup).Done at %s in %s is not executed by the spawned goroutine %s", g.Position(ins), fn.String(), s.Callee.String())
+						}
+						deferredDones = append(deferredDones, wgOp{Name: "Done", Func: fn, Instr: ins, Arg: wgParam})
+					}
+				case *ssa.Go:
+					c := x.Common()
+					if isWGCall(c, "Add") || isWGCall(c, "Wait") || isWGCall(c, "Done") {
+						return fail("a WaitGroup method is launched as a goroutine in %s; its execution time is not modelled", fn.String())
+					}
+					if commonHasArg(c, wgVal) {
+						goCount++
 					}
 				}
 			}
@@ -520,7 +535,20 @@ func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction,
 	if len(adds) != 1 {
 		return fail("expected exactly one (*sync.WaitGroup).Add on %s in the modelled world, found %d (reuse across generations or unresolvable deltas are not modelled)", flow.DescribeValue(wgVal), len(adds))
 	}
+	// The group covers exactly one goroutine: one Add(1) is matched by one
+	// Done, so a second goroutine sharing the group (or the same go
+	// statement executed repeatedly) lets one child's completion stand in
+	// for another's.
+	if goCount != 1 {
+		return fail("the group %s is passed to %d go statements; one Add(1) covers exactly one goroutine", flow.DescribeValue(wgVal), goCount)
+	}
+	if flow.BlockInLoop(s.Instr.Block()) {
+		return fail("the spawn of %s is inside a loop; one Add(1) cannot cover repeated goroutines", s.Callee.String())
+	}
 	addOp := adds[0]
+	if flow.BlockInLoop(addOp.Instr.Block()) {
+		return fail("the Add on %s is inside a loop", flow.DescribeValue(wgVal))
+	}
 	if addOp.Func != s.Parent {
 		return fail("the single Add on %s is in %s, not the spawning parent %s", flow.DescribeValue(wgVal), addOp.Func.String(), s.Parent.String())
 	}
@@ -601,11 +629,123 @@ func joinedBorrow(g *flow.Graph, tr *flow.Trace, s flow.Spawn) (ssa.Instruction,
 			}
 		}
 	}
+	// The child must signal exactly once on every path to every return,
+	// and must not be able to end without returning through those paths.
+	isDone := func(ins ssa.Instruction) bool {
+		switch x := ins.(type) {
+		case *ssa.Call:
+			return isWGCall(x.Common(), "Done") && commonHasArg(x.Common(), wgParam)
+		case *ssa.Defer:
+			return isWGCall(x.Common(), "Done") && commonHasArg(x.Common(), wgParam)
+		}
+		return false
+	}
+	if detail, ok := signalsExactlyOnce(s.Callee, isDone); !ok {
+		return fail("child %s does not signal exactly once on every exit path: %s", s.Callee.String(), detail)
+	}
+	if detail, ok := exitsOnlyByReturn(g, s.Callee); !ok {
+		return fail("child %s: %s", s.Callee.String(), detail)
+	}
+
 	// A deferred Done runs at return, after every access in the body and
 	// every synchronous callee: no ordering check is needed beyond the
 	// defer-stack rule above.
 
 	return waitOp.Instr, fmt.Sprintf("joined borrow on %s: Add(1) before spawn, Done after all child accesses, Wait joins; release may follow the parent's post-Wait access", flow.DescribeValue(wgVal)), true
+}
+
+// signalsExactlyOnce reports whether every path from fn's entry to every
+// return executes exactly one instruction satisfying isDone. It is a
+// forward dataflow over {0, 1, 2+} executions per block, so loops and
+// branches are handled without enumerating paths. A path that returns with
+// zero signals leaves Wait blocked or satisfied by another goroutine; a
+// path with two drives the counter negative.
+func signalsExactlyOnce(fn *ssa.Function, isDone func(ssa.Instruction) bool) (string, bool) {
+	if len(fn.Blocks) == 0 {
+		return "child has no body", false
+	}
+	const (
+		c0 = 1 << iota
+		c1
+		c2
+	)
+	in := map[*ssa.BasicBlock]uint8{fn.Blocks[0]: c0}
+	work := []*ssa.BasicBlock{fn.Blocks[0]}
+	step := func(set uint8, b *ssa.BasicBlock) uint8 {
+		for _, ins := range b.Instrs {
+			if !isDone(ins) {
+				continue
+			}
+			var next uint8
+			if set&c0 != 0 {
+				next |= c1
+			}
+			if set&(c1|c2) != 0 {
+				next |= c2
+			}
+			set = next
+		}
+		return set
+	}
+	for len(work) > 0 {
+		b := work[len(work)-1]
+		work = work[:len(work)-1]
+		out := step(in[b], b)
+		for _, sc := range b.Succs {
+			if merged := in[sc] | out; merged != in[sc] {
+				in[sc] = merged
+				work = append(work, sc)
+			}
+		}
+	}
+	for _, b := range fn.Blocks {
+		if len(b.Instrs) == 0 {
+			continue
+		}
+		if _, isRet := b.Instrs[len(b.Instrs)-1].(*ssa.Return); !isRet {
+			continue
+		}
+		if _, reached := in[b]; !reached {
+			continue
+		}
+		if out := step(in[b], b); out != c1 {
+			switch {
+			case out&c0 != 0:
+				return fmt.Sprintf("a path to the return in block %d executes no completion signal", b.Index), false
+			default:
+				return fmt.Sprintf("a path to the return in block %d executes more than one completion signal", b.Index), false
+			}
+		}
+	}
+	return "", true
+}
+
+// exitsOnlyByReturn rejects a child that can end its goroutine without
+// returning through the paths signalsExactlyOnce checked: runtime.Goexit
+// anywhere in its synchronous call closure, or a recursive call that would
+// signal once per activation.
+func exitsOnlyByReturn(g *flow.Graph, fn *ssa.Function) (string, bool) {
+	for f := range callClosure(g, fn) {
+		for _, b := range f.Blocks {
+			for _, ins := range b.Instrs {
+				call, ok := ins.(*ssa.Call)
+				if !ok {
+					continue
+				}
+				callee := call.Common().StaticCallee()
+				if callee == nil {
+					continue
+				}
+				if callee.Pkg != nil && callee.Pkg.Pkg.Path() == "runtime" && callee.Name() == "Goexit" {
+					return "calls runtime.Goexit, which ends the goroutine without a completion signal", false
+				}
+				if f == fn && callClosure(g, callee)[fn] {
+					return "is recursive; the completion signal would run once per activation", false
+				}
+			}
+		}
+	}
+	return "", true
 }
 
 // doneAfterAllAccesses reports whether any tracked access can execute
