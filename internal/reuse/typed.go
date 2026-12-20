@@ -43,7 +43,7 @@ import (
 // The reclamation plan decides lifetime; this function owns only the
 // structural conditions and the reset.
 func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt, insertAt int,
-	gotoFn bool, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
+	declined string, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
 	fset, info := pkg.Fset, pkg.TypesInfo
 	var out []Site
 	var hoist, post strings.Builder
@@ -60,6 +60,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		var (
 			id         *ast.Ident
 			from, to   token.Pos
+			anchor     token.Pos // where the analyser anchors the allocation
 			shape      string
 			typeText   string
 			lit        string // the literal to assign each iteration
@@ -98,7 +99,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 						litSets[k.Name] = true
 					}
 				}
-				from, to = r.Pos(), r.End()
+				from, to, anchor = r.Pos(), r.End(), cl.Lbrace
 			case *ast.CallExpr:
 				switch {
 				case isBuiltin(info, r.Fun, "new") && len(r.Args) == 1 && isStruct(info.TypeOf(r.Args[0])):
@@ -113,7 +114,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				default:
 					continue
 				}
-				from, to = r.Pos(), r.End()
+				from, to, anchor = r.Pos(), r.End(), r.Lparen
 			default:
 				continue
 			}
@@ -129,7 +130,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			id, stmtPos = vs.Names[0], s
 			shape, typeText = "record", text(vs.Type)
 			lit = typeText + "{}"
-			from, to = id.Pos(), id.End()
+			from, to, anchor = id.Pos(), id.End(), id.Pos()
 		default:
 			continue
 		}
@@ -141,12 +142,12 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		if a.opts.Typed == nil {
 			continue
 		}
-		if gotoFn {
-			site.Reason = "function contains goto"
+		if declined != "" {
+			site.Reason = declined
 			out = append(out, site)
 			continue
 		}
-		why, assumed := a.typedEligible(fset, from, to, shape)
+		why, assumed := a.typedEligible(fset, anchor, shape)
 		if why != "" && a.opts.TypedSeed == SeedForceLifetime {
 			why, assumed = "", "SEEDED: lifetime verdict ignored"
 		}
@@ -276,13 +277,31 @@ func isStruct(t types.Type) bool {
 	return ok
 }
 
-// typedEligible decides lifetime eligibility from the typed plan whose
-// allocation lies in [from, to].
-func (a *analyzer) typedEligible(fset *token.FileSet, from, to token.Pos, shape string) (string, string) {
-	plan := planWithin(a.opts.Typed, fset, from, to)
-	if plan == nil {
+// typedEligible decides lifetime eligibility from the typed plans of the
+// allocation at anchor (matched by exact position; every plan at that position
+// must authorise the reuse, as generic instantiations share the rewrite).
+func (a *analyzer) typedEligible(fset *token.FileSet, anchor token.Pos, shape string) (string, string) {
+	plans := a.plansAt(a.opts.Typed, fset, anchor)
+	if len(plans) == 0 {
 		return "no reclamation plan covers this allocation", ""
 	}
+	var assumed []string
+	for _, plan := range plans {
+		why, as := a.typedEligibleOne(plan, shape)
+		if why != "" {
+			if len(plans) > 1 {
+				why = fmt.Sprintf("one of %d plans for this allocation (generic instantiations) declines: %s", len(plans), why)
+			}
+			return why, ""
+		}
+		if as != "" {
+			assumed = append(assumed, as)
+		}
+	}
+	return "", strings.Join(dedupe(assumed), "; ")
+}
+
+func (a *analyzer) typedEligibleOne(plan *reclaim.Plan, shape string) (string, string) {
 	if plan.Strategy != reclaim.TypedReuse || plan.Typed == nil {
 		why := "plan strategy is " + string(plan.Strategy)
 		if len(plan.Declines) > 0 {
