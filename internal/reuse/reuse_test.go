@@ -457,7 +457,7 @@ func TestTrustIOContractIsOptInAndMarked(t *testing.T) {
 		t.Fatalf("an unsigned-width length needs no assumption: %+v", s)
 	}
 
-	on := transform(t, dir, Options{TrustIOContract: true})
+	on := transform(t, dir, Options{TrustIOContract: true, assumeNoReentry: true})
 	for _, v := range []string{"cw", "cread"} {
 		s := siteByVar(on, v)
 		if s == nil || !s.Transformed || s.Assumption == "" {
@@ -481,7 +481,7 @@ func planTransform(t *testing.T, dir string, accept ...string) *Result {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Transform(prog.Packages, Options{MaxRetain: 16, Plans: reclaim.Build(prog, "test"), AcceptAssumptions: accept})
+	res, err := Transform(prog.Packages, Options{MaxRetain: 16, Plans: reclaim.Build(prog, "test"), AcceptAssumptions: accept, assumeNoReentry: len(accept) > 0})
 	if err != nil {
 		t.Fatal(err)
 	}

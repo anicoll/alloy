@@ -105,26 +105,38 @@ func TestAuditFixturesKeepBehaviour(t *testing.T) {
 		{"tr005_growth_with_make", "growth", 0, "overlap"},
 		{"tr005_growth_with_slot", "growth+slots", 0, "overlap"},
 		{"tr005_growth_with_slot_global", "growth+slots", 0, ""},
-		{"rt002_recursion", "plan", 0, "recursive"},
-		{"rt002_recursion_mine", "plan", 0, "recursive"},
-		{"rt002_recursion_mine", "legacy", 0, "recursive"},
-		{"rt002_callback", "plan", 0, "re-enter"},
-		{"rt002_callback", "legacy", 0, "re-enter"},
-		{"rt002_closure", "plan", 0, "re-enter"},
-		{"rt002_funcvalue", "plan", 0, "re-enter"},
-		{"rt002_generic", "plan", 0, "recursive"},
-		{"rt002_iface", "plan", 0, "re-enter"},
-		{"rt002_methodvalue", "plan", 0, "re-enter"},
-		{"rt002_ctl_method", "plan", 0, "recursive"},
-		{"rt002_ctl_mutual", "plan", 0, "recursive"},
+		{"rt002_recursion", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_recursion_mine", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_recursion_mine", "legacy", 0, "retained_across_unproven_call"},
+		{"rt002_callback", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_callback", "legacy", 0, "retained_across_unproven_call"},
+		{"rt002_closure", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_funcvalue", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_generic", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_iface", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_methodvalue", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_ctl_method", "plan", 0, "retained_across_unproven_call"},
+		{"rt002_ctl_mutual", "plan", 0, "retained_across_unproven_call"},
 		{"rt002_ctl_iife", "plan", 0, ""},
-		{"rt002_ctl_generic_implicit", "plan", 0, "recursive"},
+		{"rt002_ctl_generic_implicit", "plan", 0, "retained_across_unproven_call"},
 		{"tr002_names", "plan", 5, ""},
 		{"tr002_names", "legacy", 5, ""},
 		{"fm001_go", "legacy", 0, "go/defer"},
 		{"fm001_defer", "legacy", 0, "go/defer"},
 		{"fm002_paren", "legacy", 0, "address of an element"},
 		{"fm002_amp_paren", "legacy", 0, "address of an element"},
+	}
+	// Every re-entry route the audit found (func values, closures, embedded
+	// interfaces, reflection, channels, standard-library callbacks) must keep
+	// the program's output under the plan engine.
+	ents, err := os.ReadDir(filepath.Join("testdata", "audit"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "rt002v_") {
+			cases = append(cases, auditCase{e.Name(), "plan", 0, ""})
+		}
 	}
 	for _, c := range cases {
 		t.Run(c.dir+"/"+c.config, func(t *testing.T) {
