@@ -63,18 +63,23 @@ type world struct {
 	groups map[string]*Group
 	chans  map[string]*Channel
 	gs     map[int]*goroutine
-	nextID int
-	gen    int
+	// Object identities and goroutine identities are drawn from separate
+	// counters: a goroutine bound must count goroutines, never objects
+	// (FM-004).
+	nextOID int
+	nextGID int
+	gen     int
 }
 
 func newWorld(prog *Program) *world {
 	w := &world{
-		prog:   prog,
-		objs:   map[int]*Object{},
-		groups: map[string]*Group{},
-		chans:  map[string]*Channel{},
-		gs:     map[int]*goroutine{},
-		nextID: 1,
+		prog:    prog,
+		objs:    map[int]*Object{},
+		groups:  map[string]*Group{},
+		chans:   map[string]*Channel{},
+		gs:      map[int]*goroutine{},
+		nextOID: 1,
+		nextGID: 1,
 	}
 	for _, gd := range prog.Groups {
 		w.groups[gd.Name] = &Group{ID: len(w.groups) + 1, Name: gd.Name, Counter: gd.Counter}
@@ -90,8 +95,8 @@ func newWorld(prog *Program) *world {
 		if fn.Name != "main" {
 			continue
 		}
-		g := &goroutine{ID: w.nextID}
-		w.nextID++
+		g := &goroutine{ID: w.nextGID}
+		w.nextGID++
 		w.gs[g.ID] = g
 		g.push(fn)
 	}
@@ -143,27 +148,44 @@ func (w *world) nextGen() int {
 
 // snap is a deep copy of the mutable world, so the scheduler can
 // snapshot before each branch and restore after: the exploration is a
-// faithful state-space walk rather than a single trajectory.
+// faithful state-space walk rather than a single trajectory. The copy is
+// closed under pointers: frame bindings and channel buffers reference the
+// copied objects, never the live ones, so nothing a schedule does to an
+// object survives backtracking (FM-003).
 type snap struct {
-	objs   map[int]*Object
-	groups map[string]*Group
-	chans  map[string]*Channel
-	gs     map[int]*goroutine
+	objs    map[int]*Object
+	groups  map[string]*Group
+	chans   map[string]*Channel
+	gs      map[int]*goroutine
+	nextOID int
+	nextGID int
+	gen     int
 }
 
 func (w *world) snapshot() snap {
 	s := snap{
-		objs:   map[int]*Object{},
-		groups: map[string]*Group{},
-		chans:  map[string]*Channel{},
-		gs:     map[int]*goroutine{},
+		objs:    map[int]*Object{},
+		groups:  map[string]*Group{},
+		chans:   map[string]*Channel{},
+		gs:      map[int]*goroutine{},
+		nextOID: w.nextOID,
+		nextGID: w.nextGID,
+		gen:     w.gen,
 	}
-	for id, o := range w.objs {
+	memo := map[*Object]*Object{}
+	cpObj := func(o *Object) *Object {
 		if o == nil {
-			continue
+			return nil
+		}
+		if c, ok := memo[o]; ok {
+			return c
 		}
 		c := *o
-		s.objs[id] = &c
+		memo[o] = &c
+		return &c
+	}
+	for id, o := range w.objs {
+		s.objs[id] = cpObj(o)
 	}
 	for name, g := range w.groups {
 		c := *g
@@ -171,15 +193,32 @@ func (w *world) snapshot() snap {
 	}
 	for name, c := range w.chans {
 		c2 := *c
-		c2.Buf = append([]*Object{}, c.Buf...)
+		c2.Buf = make([]*Object, len(c.Buf))
+		for i, o := range c.Buf {
+			c2.Buf[i] = cpObj(o)
+		}
 		s.chans[name] = &c2
+	}
+	cpIdent := func(b *ident) *ident {
+		if b == nil {
+			return nil
+		}
+		nb := *b
+		nb.obj = cpObj(b.obj)
+		if b.group != nil {
+			nb.group = s.groups[b.group.Name]
+		}
+		if b.ch != nil {
+			nb.ch = s.chans[b.ch.Name]
+		}
+		return &nb
 	}
 	for id, g := range w.gs {
 		cg := &goroutine{ID: g.ID, Done: g.Done}
 		for _, f := range g.Stack {
 			fe := map[string]*ident{}
 			for n, b := range f.Env {
-				fe[n] = b
+				fe[n] = cpIdent(b)
 			}
 			cg.Stack = append(cg.Stack, &fstack{Fn: f.Fn, PC: f.PC, Env: fe, ResultTarget: f.ResultTarget})
 		}
@@ -193,6 +232,9 @@ func (w *world) restore(s snap) {
 	w.groups = s.groups
 	w.chans = s.chans
 	w.gs = s.gs
+	w.nextOID = s.nextOID
+	w.nextGID = s.nextGID
+	w.gen = s.gen
 }
 
 // machine runs programs over a world, exploring the scheduler's
@@ -204,15 +246,58 @@ type machine struct {
 
 	order []int // goroutine ID order
 
+	// steps counts every transition executed during the whole
+	// exploration (reported as Bounds.StepsTaken). depth is the length of
+	// the schedule currently being explored; MaxSteps bounds depth.
 	steps int
+	depth int
 	trace []string
 	seen  map[string]bool
 	viol  []Violation
 	cyc   bool
 	trunc bool
+	// truncReasons names every bound that cut the exploration short, so
+	// an incomplete verdict says which bound was exhausted.
+	truncReasons map[string]bool
+	// abandon is set by a step that crossed a bound; the explorer then
+	// stops extending that schedule. The schedule is never continued
+	// as if the step had happened.
+	abandon bool
 	// branchChoice selects the successor of an OpBranch while
 	// stepping it during exploration (-1/0: Target, 1: TargetFalse).
 	branchChoice int
+	// partnerChoice selects the receiving goroutine of an unbuffered
+	// send while stepping it (0: the lowest-numbered eligible receiver).
+	partnerChoice int
+}
+
+// truncate records that bound `what` cut the exploration short.
+func (m *machine) truncate(what string) {
+	m.trunc = true
+	if m.truncReasons == nil {
+		m.truncReasons = map[string]bool{}
+	}
+	m.truncReasons[what] = true
+}
+
+func (m *machine) truncated() []string {
+	out := make([]string, 0, len(m.truncReasons))
+	for r := range m.truncReasons {
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// checkChannelBounds marks the run incomplete when a declared channel is
+// deeper than MaxChannelDepth. The channel is still explored at its true
+// capacity: the bound limits what the verdict claims, not the semantics.
+func (m *machine) checkChannelBounds() {
+	for _, c := range m.world.chanList() {
+		if c.Cap > m.opts.MaxChannelDepth {
+			m.truncate(fmt.Sprintf("max_channel_depth: channel %s has capacity %d, bound is %d", c.Name, c.Cap, m.opts.MaxChannelDepth))
+		}
+	}
 }
 
 func run(prog *Program, o Options) *Verdict {
@@ -236,14 +321,16 @@ func run(prog *Program, o Options) *Verdict {
 			Bounds:      m.bounds(),
 		}
 	}
+	m.checkChannelBounds()
 	m.explore()
 	m.checkTermination()
 	v := &Verdict{
-		Sound:       len(m.viol) == 0 && len(m.prog.Unsupported) == 0,
+		Sound:       len(m.viol) == 0 && len(m.prog.Unsupported) == 0 && !m.trunc,
 		Errors:      m.viol,
 		Unsupported: m.prog.Unsupported,
 		Bounds:      m.bounds(),
 		Complete:    !m.cyc && !m.trunc,
+		Truncated:   m.truncated(),
 	}
 	return v
 }
@@ -259,62 +346,159 @@ func (m *machine) bounds() Bounds {
 	}
 }
 
+// transition is one scheduler choice: advance goroutine gid by one
+// instruction, taking a branch successor or rendezvousing with a partner.
+type transition struct {
+	gid     int
+	branch  int // OpBranch: 0 = Target, 1 = TargetFalse
+	partner int // unbuffered OpSend: receiving goroutine ID (0: none)
+}
+
+// enabled lists every transition goroutine g may take now. An empty list
+// means g is blocked (or finished).
+func (m *machine) enabled(g *goroutine) []transition {
+	f := g.cur()
+	if f == nil {
+		return nil
+	}
+	if f.PC < 0 || f.PC >= len(f.Fn.Instrs) {
+		return []transition{{gid: g.ID}}
+	}
+	in := f.Fn.Instrs[f.PC]
+	switch in.Op {
+	case OpBranch:
+		return []transition{{gid: g.ID, branch: 0}, {gid: g.ID, branch: 1}}
+	case OpSend:
+		c, ok := m.world.chanDecl(in.Chan)
+		if !ok {
+			return []transition{{gid: g.ID}}
+		}
+		if c.Cap == 0 {
+			// Rendezvous: the send is enabled only while another
+			// goroutine waits at a receive on the same channel, and
+			// each such receiver is a distinct choice.
+			var ts []transition
+			for _, id := range m.sortedGIDs() {
+				if id == g.ID {
+					continue
+				}
+				if m.waitingReceive(m.world.gs[id], in.Chan) {
+					ts = append(ts, transition{gid: g.ID, partner: id})
+				}
+			}
+			return ts
+		}
+		if len(c.Buf) >= c.Cap {
+			return nil
+		}
+	case OpReceive:
+		c, ok := m.world.chanDecl(in.Chan)
+		if !ok {
+			return []transition{{gid: g.ID}}
+		}
+		if c.Cap == 0 {
+			return nil // the sender drives an unbuffered rendezvous
+		}
+		if len(c.Buf) == 0 {
+			return nil
+		}
+	case OpWait:
+		gd, ok := m.world.groupDecl(in.Ptr)
+		if ok && gd.Counter > 0 {
+			return nil
+		}
+	}
+	return []transition{{gid: g.ID}}
+}
+
+// waitingReceive reports whether g is parked at a receive on channel ch.
+func (m *machine) waitingReceive(g *goroutine, ch string) bool {
+	if g == nil {
+		return false
+	}
+	f := g.cur()
+	if f == nil || f.PC < 0 || f.PC >= len(f.Fn.Instrs) {
+		return false
+	}
+	in := f.Fn.Instrs[f.PC]
+	return in.Op == OpReceive && in.Chan == ch
+}
+
+func (m *machine) sortedGIDs() []int {
+	ids := make([]int, 0, len(m.world.gs))
+	for id := range m.world.gs {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	return ids
+}
+
 // explore walks the reachable state space: at each state it tries every
-// runnable goroutine in ID order, stepping one instruction per branch.
-// Visited states are memoized, so the exploration is finite even when
-// the program admits unbounded schedules.
+// enabled transition in goroutine ID order. Visited states are memoized,
+// so the exploration is finite even when the program admits unbounded
+// schedules. MaxSteps bounds the length of one schedule (depth); a
+// schedule that reaches it is cut and the run is marked incomplete.
 func (m *machine) explore() {
 	h := m.hash()
 	if m.seen[h] {
 		return
 	}
 	m.seen[h] = true
-	if m.steps >= m.opts.MaxSteps {
-		m.trunc = true
-		return
-	}
 	// If all goroutines have terminated, check for outstanding obligations
 	// (values left in channel buffers, WaitGroup counters that were never zeroed).
 	if m.allTerminated() {
 		m.checkTermination()
 		return
 	}
-	// Dynamically collect all live goroutines (including ones spawned during
-	// exploration) and try stepping each one that is not blocked.
-	ids := make([]int, 0, len(m.world.gs))
-	for id := range m.world.gs {
-		ids = append(ids, id)
+	if m.depth >= m.opts.MaxSteps {
+		m.truncate("max_steps")
+		return
 	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, id := range ids {
-		g := m.world.gs[id]
-		if g == nil || m.blocked(g) {
-			continue
+	if len(m.seen) > m.opts.MaxStates {
+		m.truncate("max_states")
+		return
+	}
+	var ts []transition
+	for _, id := range m.sortedGIDs() {
+		if g := m.world.gs[id]; g != nil {
+			ts = append(ts, m.enabled(g)...)
 		}
-		// A conditional branch inside one goroutine is also a choice
-		// point: explore both successors as distinct schedules.
-		if f := g.cur(); f != nil && f.PC >= 0 && f.PC < len(f.Fn.Instrs) && f.Fn.Instrs[f.PC].Op == OpBranch {
-			for _, choice := range []int{0, 1} {
-				s := m.world.snapshot()
-				m.branchChoice = choice
-				m.step(g)
-				m.branchChoice = 0
-				m.explore()
-				m.world.restore(s)
-				if m.trunc {
-					return
-				}
-			}
-			continue
-		}
+	}
+	if len(ts) == 0 {
+		m.stuck()
+		return
+	}
+	traceLen := len(m.trace)
+	for _, t := range ts {
 		s := m.world.snapshot()
+		g := m.world.gs[t.gid]
+		m.branchChoice, m.partnerChoice = t.branch, t.partner
+		m.depth++
 		m.step(g)
-		m.explore()
-		m.world.restore(s)
-		if m.trunc {
-			return
+		m.branchChoice, m.partnerChoice = 0, 0
+		if m.abandon {
+			m.abandon = false
+		} else {
+			m.explore()
 		}
+		m.depth--
+		m.trace = m.trace[:traceLen]
+		m.world.restore(s)
 	}
+}
+
+// stuck handles a state in which no goroutine can move although some have
+// not finished. If the entry goroutine is still running the program is
+// deadlocked, which is a verdict-changing event, not a clean end. If the
+// entry goroutine has returned, the remaining goroutines are leaked
+// blocked: the program has ended and outstanding obligations are checked
+// as at termination.
+func (m *machine) stuck() {
+	if main := m.world.gs[1]; main != nil && len(main.Stack) > 0 {
+		m.record("deadlock", "no goroutine can proceed while the entry goroutine is blocked", "G1")
+		return
+	}
+	m.checkTermination()
 }
 
 // allTerminated reports whether every goroutine in the world has terminated
@@ -331,30 +515,12 @@ func (m *machine) allTerminated() bool {
 	return true
 }
 
+// blocked reports whether g has no enabled transition.
 func (m *machine) blocked(g *goroutine) bool {
-	f := g.cur()
-	if f == nil {
-		return true
-	}
-	if f.PC >= len(f.Fn.Instrs) {
-		return false
-	}
-	in := f.Fn.Instrs[f.PC]
-	switch in.Op {
-	case OpSend:
-		c, ok := m.world.chanDecl(in.Chan)
-		return ok && len(c.Buf) >= c.Cap
-	case OpReceive:
-		c, ok := m.world.chanDecl(in.Chan)
-		return ok && len(c.Buf) == 0
-	case OpWait:
-		g, ok := m.world.groupDecl(in.Ptr)
-		return ok && g.Counter > 0
-	}
-	return false
+	return len(m.enabled(g)) == 0
 }
 
-// step advances the leading goroutine by one instruction.
+// step advances goroutine g by one instruction.
 func (m *machine) step(g *goroutine) {
 	f := g.cur()
 	if f == nil || f.PC >= len(f.Fn.Instrs) {
@@ -366,11 +532,21 @@ func (m *machine) step(g *goroutine) {
 	m.steps++
 	m.trace = append(m.trace, fmt.Sprintf("G%d: %s", g.ID, m.render(in)))
 	m.apply(g, in)
-	// Jump/Return are epsilon transitions: no other goroutine can be
-	// scheduled between a modelled operation and the control transfer
-	// (or frame exit) that immediately follows it. This keeps a
-	// Done followed by block-exit jumps/return atomic with the frame
-	// discharge, matching end-of-body return below.
+	if m.abandon {
+		return
+	}
+	m.settle(g, f)
+}
+
+// settle runs the epsilon transitions that follow a modelled operation:
+// Jump/Return are not scheduling points, so no other goroutine can run
+// between an operation and the control transfer (or frame exit) that
+// immediately follows it. This keeps a Done followed by block-exit
+// jumps/return atomic with the frame discharge. Reaching the end of a
+// function body returns within the same step, so a completion signal that
+// is the last instruction discharges the frame before another goroutine
+// can observe it. f is the frame the operation ran in.
+func (m *machine) settle(g *goroutine, f *fstack) {
 	for guard := 0; guard < 10000; guard++ {
 		f2 := g.cur()
 		if f2 == nil || f2.PC < 0 || f2.PC >= len(f2.Fn.Instrs) {
@@ -383,11 +559,6 @@ func (m *machine) step(g *goroutine) {
 		f2.PC++
 		m.apply(g, nxt)
 	}
-	// Reaching the end of a function body returns within the same step:
-	// no other instruction can be scheduled between the last modelled
-	// operation and the frame going out of scope, so a completion signal
-	// that is the last instruction discharges the frame before another
-	// goroutine can observe it.
 	if g.cur() == f && f.PC >= len(f.Fn.Instrs) {
 		m.doReturn(g, Instr{})
 	}

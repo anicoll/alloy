@@ -721,6 +721,18 @@ type fnTranslator struct {
 }
 
 func (ft *fnTranslator) emit(in model.Instr) {
+	// A local that is rebound to another identity no longer denotes its own
+	// allocation: releasing it at scope end would release the other object
+	// a second time.
+	switch in.Op {
+	case model.OpAlias, model.OpMove, model.OpReceive, model.OpCall:
+		for i, n := range ft.localObjects {
+			if n == in.Name {
+				ft.localObjects = append(ft.localObjects[:i], ft.localObjects[i+1:]...)
+				break
+			}
+		}
+	}
 	ft.instrs = append(ft.instrs, in)
 }
 

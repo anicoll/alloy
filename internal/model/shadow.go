@@ -124,6 +124,10 @@ branched:
 			}
 		}
 		m.step(g)
+		if m.abandon {
+			rep.Gaps = append(rep.Gaps, fmt.Sprintf("shadow execution cut by bound: %s", strings.Join(m.truncated(), ", ")))
+			break
+		}
 
 		switch {
 		case in.Op == OpAlloc:

@@ -182,12 +182,15 @@ type Program struct {
 	Unsupported []string // shapes the frontend could not model
 }
 
-// Options bounds the verification.
+// Options bounds the verification. Every bound is enforced: a schedule
+// that crosses one is cut, and the verdict is then neither Sound nor
+// Complete and names the bound in Verdict.Truncated.
 type Options struct {
-	MaxGoroutines   int // goroutine cap; 0 = default
-	MaxChannelDepth int // channel buffer cap; 0 = default
-	MaxSteps        int // execution steps per schedule; 0 = default
-	MaxAlloc        int // identity allocations per schedule; 0 = default
+	MaxGoroutines   int // goroutines created in one schedule, including main; 0 = default
+	MaxChannelDepth int // deepest channel capacity the run may claim to cover; 0 = default
+	MaxSteps        int // instructions executed along one schedule (not the whole exploration); 0 = default
+	MaxAlloc        int // object identities allocated along one schedule; 0 = default
+	MaxStates       int // distinct states visited in the whole exploration; 0 = default
 }
 
 func (o Options) withDefaults() Options {
@@ -203,10 +206,15 @@ func (o Options) withDefaults() Options {
 	if o.MaxAlloc == 0 {
 		o.MaxAlloc = 64
 	}
+	if o.MaxStates == 0 {
+		o.MaxStates = 200000
+	}
 	return o
 }
 
-// Bounds records the bounds used for one verification run.
+// Bounds records the bounds used for one verification run. StepsTaken is
+// the total number of transitions executed over the whole exploration (all
+// schedules together); MaxSteps bounds one schedule.
 type Bounds struct {
 	MaxGoroutines   int `json:"max_goroutines"`
 	MaxChannelDepth int `json:"max_channel_depth"`
@@ -227,9 +235,10 @@ type Violation struct {
 
 // Verdict is the model checker's output.
 type Verdict struct {
-	Sound       bool        // true if no violations were found and no unsupported shapes remained
+	Sound       bool        // true if no violations were found, no unsupported shapes remained and no bound cut the exploration
 	Errors      []Violation // violations per violating schedule
 	Unsupported []string    // operations or shapes the frontend could not model
 	Bounds      Bounds      // verification bounds that were applied
 	Complete    bool        // true if the schedule space was fully explored within bounds
+	Truncated   []string    // the bounds that cut the exploration short (empty when Complete)
 }

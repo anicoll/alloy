@@ -1,6 +1,8 @@
 package frontend_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -184,10 +186,10 @@ func main() {
 	var wg sync.WaitGroup
 	v := make([]byte, 10)
 	wg.Add(1)
-	go func() {
+	go func(b []byte) {
 		defer wg.Done()
-		println(v[0])
-	}()
+		println(b[0])
+	}(v)
 	wg.Wait()
 	_ = v[0]
 }`,
@@ -554,5 +556,35 @@ func main() {
 	}
 	if !strings.Contains(joined, "boxing of synchronization identity into an interface") {
 		t.Errorf("unsupported %q, want boxing of synchronization identity into an interface", joined)
+	}
+}
+
+// CC-010 (#92): an unbuffered handshake before the real work must not stop
+// the exploration. The fixture's tail is the CC-001 pattern, which the
+// model flags with capacity 1; with capacity 0 it used to report a sound,
+// complete run after two steps.
+func TestUnbufferedHandshakeDoesNotHideLaterViolations(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "channel_unbuffered_handshake", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	if !strings.Contains(src, "make(chan []byte)") {
+		t.Fatal("fixture must declare an unbuffered channel")
+	}
+	verdict := func(src string) *model.Verdict {
+		prog, _ := frontend.Translate(map[string]string{"main.go": src})
+		return model.Verify(prog, model.Options{})
+	}
+	buffered := verdict(strings.Replace(src, "make(chan []byte)", "make(chan []byte, 1)", 1))
+	unbuffered := verdict(src)
+	if len(buffered.Errors) == 0 {
+		t.Fatalf("control: the capacity-1 program must report violations: %+v", buffered)
+	}
+	if len(unbuffered.Errors) == 0 {
+		t.Fatalf("unbuffered: violations lost (sound=%v complete=%v bounds=%+v)", unbuffered.Sound, unbuffered.Complete, unbuffered.Bounds)
+	}
+	if unbuffered.Bounds.StepsTaken <= 2 {
+		t.Fatalf("exploration stopped after %d steps", unbuffered.Bounds.StepsTaken)
 	}
 }
