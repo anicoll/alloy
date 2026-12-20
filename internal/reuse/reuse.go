@@ -29,7 +29,6 @@ import (
 	"go/token"
 	"go/types"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -228,6 +227,8 @@ type analyzer struct {
 	planIndex map[*reclaim.Set]map[string][]*reclaim.Plan
 	// recursive memoises whether a function can reach itself.
 	recursive map[*types.Func]bool
+	// dyn is the set dynReach computes.
+	dyn map[*types.Func]bool
 	// shadow memoises, per package, the predeclared identifiers the package
 	// redeclares somewhere.
 	shadow map[*packages.Package]map[string]bool
@@ -305,8 +306,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 
 	needConst := false
 	// The constant is package level and every rewritten file of a package
-	// declares its own, so the name carries the file's base name.
-	constName := fresh("alloyReuseMaxRetain_" + identPart(filepath.Base(path)))
+	// declares its own, so the name carries the file's index in the package
+	// (file names can sanitise to the same fragment; indices cannot collide).
+	constName := fresh("alloyReuseMaxRetain_" + strconv.Itoa(fileIndex(pkg, path)))
 	for pkg.Types != nil && pkg.Types.Scope().Lookup(constName) != nil {
 		constName = fresh(constName + "_")
 	}
@@ -320,15 +322,17 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 		// declined is the function-wide reason no allocation in it is
 		// rewritten: goto forbids new declarations before a loop, and a
 		// recursive function would keep one retained buffer per active frame.
-		declined := ""
+		fnDeclined := ""
 		if hasGoto(fd.Body) {
-			declined = "function contains goto"
+			fnDeclined = "function contains goto"
 		} else if a.isRecursive(pkg, fd) {
-			declined = "function is recursive: a retained buffer would be kept for every active frame"
+			fnDeclined = "function is recursive: a retained buffer would be kept for every active frame"
 		}
-		gotoFn := declined != ""
+		// declined is the reason for the loop being handled: the function's,
+		// or one for a loop in a function literal.
+		declined := fnDeclined
 
-		if a.opts.Slots != nil && !gotoFn {
+		if a.opts.Slots != nil && fnDeclined == "" {
 			sites = append(sites, a.slotSites(pkg, fd, fresh, constName, text, &edits, &needConst)...)
 		}
 
@@ -376,7 +380,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					sites = append(sites, site)
 					continue
 				}
-				if gotoFn {
+				if declined != "" {
 					site.Reason = declined
 					sites = append(sites, site)
 					continue
@@ -521,6 +525,23 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			if len(stack) >= 2 {
 				if ls, ok := stack[len(stack)-2].(*ast.LabeledStmt); ok {
 					anchor = ls
+				}
+			}
+			declined = fnDeclined
+			if declined == "" {
+				inLit := false
+				for k := len(stack) - 2; k >= 0; k-- {
+					if _, ok := stack[k].(*ast.FuncLit); ok {
+						inLit = true
+						break
+					}
+				}
+				self, _ := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
+				// A function literal is a function value, so it can always be
+				// re-entered dynamically; a declared function only if some
+				// dynamic call can reach it.
+				if (inLit || self != nil && a.dynReach()[self.Origin()]) && a.loopMayReenter(pkg, body) {
+					declined = "loop can re-enter its own function through a dynamic call (function value, interface method or closure): a retained buffer would be kept for every active frame"
 				}
 			}
 			handleLoop(n.(ast.Stmt), body, fset.Position(anchor.Pos()).Offset)
@@ -915,6 +936,10 @@ func calleeFunc(info *types.Info, fun ast.Expr) *types.Func {
 		return fn
 	case *ast.ParenExpr:
 		return calleeFunc(info, f.X)
+	case *ast.IndexExpr: // explicit instantiation f[T](...)
+		return calleeFunc(info, f.X)
+	case *ast.IndexListExpr:
+		return calleeFunc(info, f.X)
 	}
 	return nil
 }
@@ -1121,10 +1146,9 @@ func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
 	return found
 }
 
-// isRecursive reports whether fd can call itself through statically known
-// calls. Such a cycle lies inside one package (imports cannot form a cycle),
-// so the search stays within fd's package. Recursion through interface
-// methods, function values or closures is not visible here.
+// isRecursive reports whether fd reaches itself through statically known
+// calls, so a retained buffer would be held by many active frames. Re-entry
+// through dynamic calls is judged per loop (see loopMayReenter).
 func (a *analyzer) isRecursive(pkg *packages.Package, fd *ast.FuncDecl) bool {
 	self, ok := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
 	if !ok {
@@ -1134,41 +1158,270 @@ func (a *analyzer) isRecursive(pkg *packages.Package, fd *ast.FuncDecl) bool {
 	if r, ok := a.recursive[self]; ok {
 		return r
 	}
+	rec := a.staticSelfReach(self, &funcDecl{pkg: pkg, decl: fd})
+	a.recursive[self] = rec
+	return rec
+}
+
+// staticSelfReach: fd calls itself through statically known calls in its
+// package (a cycle cannot span packages).
+func (a *analyzer) staticSelfReach(self *types.Func, root *funcDecl) bool {
 	seen := map[*types.Func]bool{}
 	var reaches func(d *funcDecl) bool
 	reaches = func(d *funcDecl) bool {
-		found := false
-		ast.Inspect(d.decl.Body, func(n ast.Node) bool {
-			if found {
-				return false
-			}
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			callee := calleeFunc(d.pkg.TypesInfo, call.Fun)
-			if callee == nil {
-				return true
-			}
-			callee = callee.Origin()
+		for _, callee := range staticCallees(d) {
 			if callee == self {
-				found = true
-				return false
+				return true
 			}
 			if callee.Pkg() != self.Pkg() || seen[callee] {
-				return true
+				continue
 			}
 			seen[callee] = true
 			if cd := a.decls[callee]; cd != nil && reaches(cd) {
-				found = true
+				return true
+			}
+		}
+		return false
+	}
+	return reaches(root)
+}
+
+// staticCallees lists the statically resolved callees (origin objects) of every
+// call in d's body, including calls inside function literals.
+func staticCallees(d *funcDecl) []*types.Func {
+	var out []*types.Func
+	ast.Inspect(d.decl.Body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if c := calleeFunc(d.pkg.TypesInfo, call.Fun); c != nil {
+				out = append(out, c.Origin())
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// isDynamicCall reports whether call's target is not statically known: a
+// function value, a closure, or an interface method. Builtins and conversions
+// are not calls to user code.
+func isDynamicCall(info *types.Info, call *ast.CallExpr) bool {
+	if tv, ok := info.Types[call.Fun]; ok && (tv.IsType() || tv.IsBuiltin()) {
+		return false
+	}
+	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+		if _, ok := info.Uses[id].(*types.Builtin); ok {
+			return false
+		}
+	}
+	return calleeFunc(info, call.Fun) == nil
+}
+
+// dynReach returns the functions that a dynamic call may reach: every
+// function used as a value (function value, method value or expression), every
+// method named like an interface method that is called anywhere in the loaded
+// code, and everything those call statically. Computed once.
+func (a *analyzer) dynReach() map[*types.Func]bool {
+	if a.dyn != nil {
+		return a.dyn
+	}
+	reach := map[*types.Func]bool{}
+	ifaceNames := map[string]bool{}
+	seenPkg := map[*packages.Package]bool{}
+	var work []*types.Func
+	add := func(f *types.Func) {
+		f = f.Origin()
+		if !reach[f] {
+			reach[f] = true
+			work = append(work, f)
+		}
+	}
+	var scan func(p *packages.Package)
+	scan = func(p *packages.Package) {
+		if p == nil || seenPkg[p] {
+			return
+		}
+		seenPkg[p] = true
+		for _, f := range p.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.CallExpr:
+					if sel, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok {
+						if s, ok := p.TypesInfo.Selections[sel]; ok && s.Kind() == types.MethodVal && types.IsInterface(s.Recv()) {
+							ifaceNames[sel.Sel.Name] = true
+						}
+					}
+				}
+				return true
+			})
+			// A function named anywhere other than in call position is a value.
+			callFun := map[ast.Expr]bool{}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					fun := ast.Unparen(c.Fun)
+					for {
+						switch x := fun.(type) {
+						case *ast.IndexExpr:
+							fun = ast.Unparen(x.X)
+							continue
+						case *ast.IndexListExpr:
+							fun = ast.Unparen(x.X)
+							continue
+						}
+						break
+					}
+					callFun[fun] = true
+					if sx, ok := fun.(*ast.SelectorExpr); ok {
+						callFun[sx.Sel] = true
+					}
+				}
+				return true
+			})
+			ast.Inspect(f, func(n ast.Node) bool {
+				var id *ast.Ident
+				switch x := n.(type) {
+				case *ast.Ident:
+					id = x
+				case *ast.SelectorExpr:
+					id = x.Sel
+				default:
+					return true
+				}
+				fn, ok := p.TypesInfo.Uses[id].(*types.Func)
+				if !ok {
+					return true
+				}
+				if callFun[n.(ast.Expr)] {
+					return true
+				}
+				if sel, ok := n.(*ast.SelectorExpr); ok && callFun[sel] {
+					return true
+				}
+				add(fn)
+				return true
+			})
+		}
+		for _, imp := range p.Imports {
+			scan(imp)
+		}
+	}
+	for _, p := range a.pkgs {
+		scan(p)
+	}
+	// Methods an interface call may select, by name.
+	for fn, d := range a.decls {
+		if d.decl.Recv != nil && ifaceNames[fn.Name()] {
+			add(fn)
+		}
+	}
+	for len(work) > 0 {
+		f := work[len(work)-1]
+		work = work[:len(work)-1]
+		if d := a.decls[f]; d != nil {
+			for _, c := range staticCallees(d) {
+				add(c)
+			}
+		}
+	}
+	a.dyn = reach
+	return reach
+}
+
+// loopMayReenter reports whether running body can make a dynamic call: a call
+// through a function value, closure or interface method, a static call into
+// analysable code that can, or a call into the standard library passing a
+// value that could be called back (a function, an interface, or a type with
+// methods). The standard library itself is not searched.
+func (a *analyzer) loopMayReenter(pkg *packages.Package, body ast.Node) bool {
+	return a.nodeMayDyn(pkg, body, map[*types.Func]bool{})
+}
+
+func isStdlib(pkgPath string) bool {
+	first, _, _ := strings.Cut(pkgPath, "/")
+	return !strings.Contains(first, ".")
+}
+
+func (a *analyzer) nodeMayDyn(pkg *packages.Package, root ast.Node, seen map[*types.Func]bool) bool {
+	info := pkg.TypesInfo
+	found := false
+	ast.Inspect(root, func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if tv, ok := info.Types[call.Fun]; ok && (tv.IsType() || tv.IsBuiltin()) {
+			return true
+		}
+		if isDynamicCall(info, call) {
+			found = true
+			return false
+		}
+		fn := calleeFunc(info, call.Fun)
+		if fn == nil {
+			return true
+		}
+		fn = fn.Origin()
+		if d := a.decls[fn]; d != nil && fn.Pkg() != nil && !isStdlib(fn.Pkg().Path()) {
+			if !seen[fn] {
+				seen[fn] = true
+				if a.nodeMayDyn(d.pkg, d.decl.Body, seen) {
+					found = true
+				}
 			}
 			return !found
-		})
-		return found
+		}
+		for _, arg := range call.Args {
+			if callableValue(info.TypeOf(arg)) {
+				found = true
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// callableValue reports whether a value of type t could have code called on
+// it by code that receives it: a function, an interface, or a type with
+// methods (directly or through a pointer or element type).
+func callableValue(t types.Type) bool {
+	return callableValueDepth(t, 0)
+}
+
+func callableValueDepth(t types.Type, depth int) bool {
+	if t == nil || depth > 4 {
+		return t != nil
 	}
-	rec := reaches(&funcDecl{pkg: pkg, decl: fd})
-	a.recursive[self] = rec
-	return rec
+	switch u := t.Underlying().(type) {
+	case *types.Signature, *types.Interface:
+		return true
+	case *types.Pointer:
+		return callableValueDepth(u.Elem(), depth+1)
+	case *types.Slice:
+		return callableValueDepth(u.Elem(), depth+1)
+	case *types.Array:
+		return callableValueDepth(u.Elem(), depth+1)
+	case *types.Map:
+		return callableValueDepth(u.Key(), depth+1) || callableValueDepth(u.Elem(), depth+1)
+	case *types.Chan:
+		return callableValueDepth(u.Elem(), depth+1)
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if callableValueDepth(u.Field(i).Type(), depth+1) {
+				return true
+			}
+		}
+	}
+	if named, ok := t.(*types.Named); ok && named.NumMethods() > 0 {
+		return true
+	}
+	if p, ok := t.(*types.Pointer); ok {
+		if named, ok := p.Elem().(*types.Named); ok && named.NumMethods() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // edits are the rewrites of one file, from every pass. They must be disjoint:
@@ -1250,15 +1503,12 @@ func (a *analyzer) shadowedInEdits(pkg *packages.Package, edits []edit) string {
 	return ""
 }
 
-// identPart turns a file name into a fragment usable inside an identifier.
-func identPart(name string) string {
-	var b strings.Builder
-	for _, r := range strings.TrimSuffix(name, ".go") {
-		if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
+// fileIndex is the position of path among the package's compiled files.
+func fileIndex(pkg *packages.Package, path string) int {
+	for i, f := range pkg.CompiledGoFiles {
+		if f == path {
+			return i
 		}
 	}
-	return b.String()
+	return len(pkg.CompiledGoFiles)
 }

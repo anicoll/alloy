@@ -312,7 +312,7 @@ func TestGrowthReuseIsBounded(t *testing.T) {
 	res, _ := growthOptions(t, dir, true)
 	for path, src := range res.Files {
 		text := string(src)
-		if !strings.Contains(text, "if cap(alloyGrow) > alloyReuseMaxRetain_main {") || !strings.Contains(text, "alloyGrow = alloyGrow[:0]") {
+		if !strings.Contains(text, "if cap(alloyGrow) > alloyReuseMaxRetain_0 {") || !strings.Contains(text, "alloyGrow = alloyGrow[:0]") {
 			t.Errorf("%s: the rewritten loop must drop oversized storage and reset the length:\n%s", path, text)
 		}
 		if strings.Count(text, "var alloyGrow") != 2 {
