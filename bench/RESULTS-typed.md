@@ -121,7 +121,7 @@ Stock binary 4697258 bytes, generated 4701882 bytes; build time 0.25 s against 0
 * Maps are never retained; only direct top-level slice fields are kept.
 * `golife reuse -typed` handles loop-body direct statements only.
 * The decoder contract is an assumption (`decoder_no_retain`), observed behaviour of the standard library and not a documented guarantee, which is why it needs `-trust-decoders`.
-* Generation correctness is shown by differential execution against seeded faults, not by per-access native instrumentation.
+* Typed records are also observed natively: the native reclaim plan includes typed plans, so each iteration's record is a logical object and access after its logical reuse is reported (`TestNativeVerifiesTypedPlans`). Typed slices are decided in `internal/reuse`, outside the reclamation plan the native engine reads, so their generations are checked by differential execution against seeded faults only.
 * The per-op batch of 100 amortises timing noise; single-allocation latency effects were not measured.
 * Wall-time gains for scalar, string and pointer records are small and sit near the noise floor on a shared machine.
 
