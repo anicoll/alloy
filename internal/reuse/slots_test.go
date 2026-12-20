@@ -57,9 +57,9 @@ func (c *Copying) SumCopy(i int) int {
 
 type Partial struct{ slots [8][]byte }
 
-func (c *Partial) PutPartial(i, n int) {
+func (c *Partial) PutPartial(i, n int, in []byte) {
 	d := make([]byte, n)
-	scribble(d, n)
+	copy(d, in)
 	c.slots[i] = d
 }
 
@@ -88,17 +88,17 @@ func bump(d []byte) { ticks += len(d) + 1 }
 
 type Ordered struct{ slots [8][]byte }
 
-func (c *Ordered) PutOrdered(i, n int) {
+func (c *Ordered) PutOrdered(i, n int, in []byte) {
 	d := make([]byte, n)
-	bump(d)
+	copy(d, in)
 	c.slots[i] = d
 }
 
 func (c *Ordered) LenOrdered(i int) int { return len(c.slots[i]) }
 
-func tryOrdered(c *Ordered, i, n int) (msg string) {
+func tryOrdered(c *Ordered, i, n int, in []byte) (msg string) {
 	defer func() { msg = fmt.Sprint(recover()) }()
-	c.PutOrdered(i, n)
+	c.PutOrdered(i, n, in)
 	return "ok"
 }
 
@@ -166,6 +166,18 @@ func (c *Borrowing) PutBorrow(i int, in []byte) { c.slots[i] = in }
 
 func (c *Borrowing) LenBorrow(i int) int { return len(c.slots[i]) }
 
+// ---- rejected: a call between allocation and store may panic.
+
+type Bumping struct{ slots [8][]byte }
+
+func (c *Bumping) PutBump(i, n int) {
+	d := make([]byte, n)
+	bump(d)
+	c.slots[i] = d
+}
+
+func (c *Bumping) LenBump(i int) int { return len(c.slots[i]) }
+
 // ---- rejected: a call between allocation and store reads the container.
 
 type Reading struct{ slots [8][]byte }
@@ -223,6 +235,7 @@ func main() {
 	var sv Surviving
 	var bw Borrowing
 	var rd Reading
+	var bp Bumping
 	var m1, m2 runtime.MemStats
 	ss := sizes()
 	var ins [][]byte
@@ -245,7 +258,7 @@ func main() {
 	var part []string
 	hash := 0
 	for r, n := range ss {
-		pa.PutPartial(r%8, n)
+		pa.PutPartial(r%8, n, ins[r][:len(ins[r])/2])
 		hash = hash*17 + pa.HashPartial(r%8)
 		if r%50 == 0 {
 			part = append(part, pa.DumpPartial(r%8))
@@ -262,7 +275,7 @@ func main() {
 		if r%11 == 5 {
 			n = -1 // negative length panics in make, before the store
 		}
-		msgs = append(msgs, tryOrdered(&od, idx, n))
+		msgs = append(msgs, tryOrdered(&od, idx, n, ins[r]))
 	}
 	fmt.Println("ordered", ticks, msgs, od.LenOrdered(0))
 	for r, in := range ins {
@@ -279,6 +292,8 @@ func main() {
 	for r, n := range ss {
 		rd.PutRead(r%8, n)
 	}
+	bp.PutBump(0, 3)
+	fmt.Println("bump", bp.LenBump(0), ticks)
 	fmt.Println("reading", rd.DumpRead(1), rd.DumpRead(6))
 }
 `
@@ -332,6 +347,7 @@ func TestSlotReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 		"PutSurv":   "surviving_reader",
 		"PutBorrow": "stored_value_borrowed",
 		"PutRead":   "read the container",
+		"PutBump":   "may panic",
 	}
 	for fn, want := range rejected {
 		s := slotSite(res, fn)
@@ -422,12 +438,23 @@ func TestSlotAuditRegressions(t *testing.T) {
 		// ST-002: a statement that may panic between make and store.
 		{dir: "st002_panic_between", declined: map[string]string{"Put": "may panic"}},
 		// ST-003: a nil container panics at the store, after side effects.
-		{dir: "st003_nil_container", transformed: []string{"Put"}},
+		{dir: "st003_nil_container", declined: map[string]string{"Put": "may panic"}},
 		// ST-004: reflect and unsafe readers.
 		{dir: "st004_reflect_unsafe", declined: map[string]string{"Put": "container_reaches_reflect_or_unsafe"}},
 		// CC-004: readers started by wg.Go and time.AfterFunc.
 		{dir: "cc004_wg_go", declined: map[string]string{"Put": "concurrent_access_possible"}},
 		{dir: "cc004_afterfunc", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		// Verification attacks on PR #107.
+		{dir: "verify_I3", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_I4", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_C", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_A2", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_A3", declined: map[string]string{"Put": "concurrent_access_possible"}},
+		{dir: "verify_P1", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_P2", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_P3", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_N1", declined: map[string]string{"Put": "may panic"}},
+		{dir: "verify_U1", declined: map[string]string{"Put": "container_reaches_reflect_or_unsafe"}},
 	}
 	for _, c := range cases {
 		t.Run(c.dir, func(t *testing.T) {
@@ -465,5 +492,39 @@ func TestSlotAuditRegressions(t *testing.T) {
 				t.Errorf("output differs\n--- original\n%s--- rewritten\n%s", original, rewritten)
 			}
 		})
+	}
+}
+
+// The peek at the previous value must not dereference a nil link of the
+// container path, including embedded pointer fields: the panic belongs to the
+// store (ST-003).
+func TestSlotPeekGuardsEveryPointerLink(t *testing.T) {
+	dir := writeModule(t, `package main
+
+type Inner struct{ slots [4][]byte }
+type Outer struct{ *Inner }
+
+func (c *Outer) Put(i int, in []byte) {
+	d := make([]byte, len(in))
+	copy(d, in)
+	c.slots[i] = d
+}
+
+func (c *Outer) Len(i int) int { return len(c.slots[i]) }
+
+func main() {
+	c := &Outer{&Inner{}}
+	c.Put(0, []byte("a"))
+	_ = c.Len(0)
+}
+`)
+	res, _ := slotRewrite(t, dir)
+	if s := slotSite(res, "Put"); s == nil || !s.Transformed {
+		t.Fatalf("Put must be transformed: %+v", s)
+	}
+	for _, src := range res.Files {
+		if !strings.Contains(string(src), "c != nil && c.Inner != nil && uint(i)") {
+			t.Errorf("every pointer link must be guarded:\n%s", src)
+		}
 	}
 }

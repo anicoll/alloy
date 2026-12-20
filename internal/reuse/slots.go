@@ -3,7 +3,6 @@ package reuse
 import (
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -217,10 +216,6 @@ func (a *analyzer) slotBetween(pkg *packages.Package, stmts []ast.Stmt, obj type
 	full := false
 	other := false
 	for _, s := range stmts {
-		if overwritesAll(info, s, obj, length, text) {
-			full = true
-			continue
-		}
 		es, ok := s.(*ast.ExprStmt)
 		if !ok {
 			return false, "a statement between the allocation and the store is not a call"
@@ -229,36 +224,33 @@ func (a *analyzer) slotBetween(pkg *packages.Package, stmts []ast.Stmt, obj type
 		if !ok {
 			return false, "a statement between the allocation and the store is not a call"
 		}
+		// Only the builtin copy between plain variables is known not to
+		// panic. The previous storage is already overwritten when the
+		// statement runs, so a call that may panic (and be recovered)
+		// would leave the slot corrupt; every other call declines.
+		if isBuiltin(info, call.Fun, "copy") && len(call.Args) == 2 {
+			plain := true
+			for _, arg := range call.Args {
+				if _, isIdent := arg.(*ast.Ident); !isIdent {
+					plain = false
+				}
+			}
+			if plain {
+				if overwritesAll(info, s, obj, length, text) {
+					full = true
+				} else {
+					other = true
+				}
+				continue
+			}
+		}
 		if strings.Contains(text(call), container) {
 			return false, "a statement between the allocation and the store reads the container"
 		}
-		for _, arg := range call.Args {
-			if id, ok := arg.(*ast.Ident); ok && info.Uses[id] == obj {
-				continue
-			}
-			if t, ok := basic(info.TypeOf(arg)); ok && t.Info()&types.IsString == 0 {
-				if _, isIdent := arg.(*ast.Ident); isIdent || info.Types[arg].Value != nil {
-					continue // evaluating a variable or constant cannot panic
-				}
-				if lc, isCall := arg.(*ast.CallExpr); isCall && len(lc.Args) == 1 && (isBuiltin(info, lc.Fun, "len") || isBuiltin(info, lc.Fun, "cap")) {
-					if id, isID := lc.Args[0].(*ast.Ident); isID && info.Uses[id] != nil {
-						continue // len of a variable cannot panic
-					}
-				}
-			}
-			return false, "a call between the allocation and the store passes something other than the new value or a number"
+		if fn := calleeFunc(info, call.Fun); fn != nil && a.mayReadContainer(fn, container, map[*types.Func]bool{}) {
+			return false, "a callee between the allocation and the store may read the container"
 		}
-		if fn := calleeFunc(info, call.Fun); fn != nil {
-			if a.mayReadContainer(fn, container, map[*types.Func]bool{}) {
-				return false, "a callee between the allocation and the store may read the container"
-			}
-			if !a.cannotPanic(fn, map[*types.Func]bool{}) {
-				return false, "a callee between the allocation and the store may panic, and the previous value would already be overwritten"
-			}
-		} else if !isBuiltin(info, call.Fun, "copy") {
-			return false, "a call between the allocation and the store has no known callee"
-		}
-		other = true
+		return false, "a statement between the allocation and the store may panic (only copy between variables is accepted), and the previous value would already be overwritten"
 	}
 	if other {
 		full = false
@@ -344,6 +336,27 @@ func nilGuards(info *types.Info, e ast.Expr, text func(ast.Node) string) []strin
 			if isPtr(x.X) {
 				out = append(out, text(x.X)+" != nil")
 			}
+			// Promoted fields through embedded pointers dereference each
+			// pointer on the way: guard every link of the path.
+			if sel, ok := info.Selections[x]; ok && len(sel.Index()) > 1 {
+				t := sel.Recv()
+				expr := text(x.X)
+				for _, ix := range sel.Index()[:len(sel.Index())-1] {
+					if pt, ok := t.Underlying().(*types.Pointer); ok {
+						t = pt.Elem()
+					}
+					st, ok := t.Underlying().(*types.Struct)
+					if !ok {
+						break
+					}
+					f := st.Field(ix)
+					expr += "." + f.Name()
+					t = f.Type()
+					if _, isPtr := t.Underlying().(*types.Pointer); isPtr {
+						out = append(out, expr+" != nil")
+					}
+				}
+			}
 		case *ast.StarExpr:
 			walk(x.X)
 			out = append(out, text(x.X)+" != nil")
@@ -353,225 +366,4 @@ func nilGuards(info *types.Info, e ast.Expr, text func(ast.Node) string) []strin
 	}
 	walk(e)
 	return out
-}
-
-// cannotPanic reports whether fn, and everything it calls, can be shown by
-// its syntax to run without a Go panic: no indexing other than the key of
-// a range over the same variable, no slicing, dereference, type assertion,
-// division, shift, conversion to an array, closure or call to code without a
-// body. Everything else is assumed to be able to panic.
-func (a *analyzer) cannotPanic(fn *types.Func, seen map[*types.Func]bool) bool {
-	if seen[fn] {
-		return true
-	}
-	seen[fn] = true
-	d := a.decls[fn]
-	if d == nil || d.decl.Body == nil {
-		return false
-	}
-	info := d.pkg.TypesInfo
-	ok := true
-	// rangeKeys holds the (slice, key) object pairs of the enclosing range
-	// statements whose key and ranged variable are plain variables.
-	type pair struct{ x, k types.Object }
-	var rangeKeys []pair
-	var visit func(n ast.Node) bool
-	visit = func(n ast.Node) bool {
-		if !ok || n == nil {
-			return false
-		}
-		switch x := n.(type) {
-		case *ast.RangeStmt:
-			xi, _ := x.X.(*ast.Ident)
-			ki, _ := x.Key.(*ast.Ident)
-			switch info.TypeOf(x.X).Underlying().(type) {
-			case *types.Slice, *types.Array, *types.Basic:
-			default:
-				ok = false // map, channel, function or pointer range
-				return false
-			}
-			assigned := false
-			if xi != nil && ki != nil && x.Tok == token.DEFINE {
-				ast.Inspect(x.Body, func(m ast.Node) bool {
-					switch y := m.(type) {
-					case *ast.AssignStmt:
-						for _, l := range y.Lhs {
-							if id, isID := l.(*ast.Ident); isID && (info.Uses[id] == info.Uses[xi] || info.Uses[id] == info.Defs[ki]) {
-								assigned = true
-							}
-						}
-					case *ast.IncDecStmt:
-						if id, isID := y.X.(*ast.Ident); isID && (info.Uses[id] == info.Uses[xi] || info.Uses[id] == info.Defs[ki]) {
-							assigned = true
-						}
-					case *ast.UnaryExpr:
-						if y.Op == token.AND {
-							assigned = true
-						}
-					}
-					return true
-				})
-			}
-			ast.Inspect(x.X, visit)
-			if x.Key != nil {
-				ast.Inspect(x.Key, visit)
-			}
-			if x.Value != nil {
-				ast.Inspect(x.Value, visit)
-			}
-			pushed := false
-			if xi != nil && ki != nil && x.Tok == token.DEFINE && !assigned {
-				if _, isStr := info.TypeOf(x.X).Underlying().(*types.Basic); !isStr {
-					rangeKeys = append(rangeKeys, pair{info.Uses[xi], info.Defs[ki]})
-					pushed = true
-				}
-			}
-			ast.Inspect(x.Body, visit)
-			if pushed {
-				rangeKeys = rangeKeys[:len(rangeKeys)-1]
-			}
-			return false
-		case *ast.ForStmt:
-			// for i := <constant >= 0>; ... && i < len(x) && ...; i++ { x[i] }
-			var xo, ko types.Object
-			init, _ := x.Init.(*ast.AssignStmt)
-			post, _ := x.Post.(*ast.IncDecStmt)
-			if init != nil && init.Tok == token.DEFINE && len(init.Lhs) == 1 && len(init.Rhs) == 1 && post != nil && post.Tok == token.INC {
-				ki, _ := init.Lhs[0].(*ast.Ident)
-				pi, _ := post.X.(*ast.Ident)
-				tv := info.Types[init.Rhs[0]]
-				if ki != nil && pi != nil && info.Defs[ki] != nil && info.Defs[ki] == info.Uses[pi] && tv.Value != nil && constant.Sign(tv.Value) >= 0 {
-					var conj func(e ast.Expr)
-					conj = func(e ast.Expr) {
-						switch c := e.(type) {
-						case *ast.ParenExpr:
-							conj(c.X)
-						case *ast.BinaryExpr:
-							if c.Op == token.LAND {
-								conj(c.X)
-								conj(c.Y)
-							} else if c.Op == token.LSS {
-								l, _ := c.X.(*ast.Ident)
-								lc, _ := c.Y.(*ast.CallExpr)
-								if l != nil && lc != nil && info.Uses[l] == info.Defs[ki] && len(lc.Args) == 1 && isBuiltin(info, lc.Fun, "len") {
-									if xi, _ := lc.Args[0].(*ast.Ident); xi != nil {
-										if _, isSlice := info.TypeOf(xi).Underlying().(*types.Slice); isSlice {
-											xo, ko = info.Uses[xi], info.Defs[ki]
-										}
-									}
-								}
-							}
-						}
-					}
-					if x.Cond != nil {
-						conj(x.Cond)
-					}
-				}
-			}
-			assigned := false
-			if xo != nil {
-				ast.Inspect(x.Body, func(m ast.Node) bool {
-					switch y := m.(type) {
-					case *ast.AssignStmt:
-						for _, l := range y.Lhs {
-							if id, isID := l.(*ast.Ident); isID && (info.Uses[id] == xo || info.Uses[id] == ko) {
-								assigned = true
-							}
-						}
-					case *ast.IncDecStmt:
-						if id, isID := y.X.(*ast.Ident); isID && (info.Uses[id] == xo || info.Uses[id] == ko) {
-							assigned = true
-						}
-					case *ast.UnaryExpr:
-						if y.Op == token.AND {
-							assigned = true
-						}
-					case *ast.FuncLit:
-						assigned = true
-					}
-					return true
-				})
-			}
-			for _, part := range []ast.Node{x.Init, x.Cond, x.Post} {
-				if part != nil {
-					ast.Inspect(part, visit)
-				}
-			}
-			pushed := xo != nil && !assigned
-			if pushed {
-				rangeKeys = append(rangeKeys, pair{xo, ko})
-			}
-			ast.Inspect(x.Body, visit)
-			if pushed {
-				rangeKeys = rangeKeys[:len(rangeKeys)-1]
-			}
-			return false
-		case *ast.IndexExpr:
-			xi, _ := x.X.(*ast.Ident)
-			ki, _ := x.Index.(*ast.Ident)
-			safe := false
-			if xi != nil && ki != nil {
-				for _, p := range rangeKeys {
-					if p.x == info.Uses[xi] && p.k == info.Uses[ki] {
-						safe = true
-					}
-				}
-			}
-			if !safe {
-				ok = false
-			}
-		case *ast.SliceExpr, *ast.StarExpr, *ast.TypeAssertExpr, *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt, *ast.SendStmt, *ast.SelectStmt, *ast.IndexListExpr:
-			ok = false
-		case *ast.UnaryExpr:
-			if x.Op == token.ARROW {
-				ok = false
-			}
-		case *ast.SelectorExpr:
-			if sel, isSel := info.Selections[x]; isSel {
-				if _, isPtr := info.TypeOf(x.X).Underlying().(*types.Pointer); isPtr && sel.Kind() == types.FieldVal {
-					ok = false // a nil pointer would panic
-				}
-			}
-		case *ast.BinaryExpr:
-			switch x.Op {
-			case token.QUO, token.REM, token.SHL, token.SHR:
-				if tv := info.Types[x.Y]; tv.Value == nil || constant.Sign(tv.Value) <= 0 {
-					if x.Op == token.QUO || x.Op == token.REM || tv.Value == nil {
-						ok = false
-					}
-				}
-			}
-		case *ast.AssignStmt:
-			if x.Tok == token.QUO_ASSIGN || x.Tok == token.REM_ASSIGN || x.Tok == token.SHL_ASSIGN || x.Tok == token.SHR_ASSIGN {
-				if tv := info.Types[x.Rhs[0]]; tv.Value == nil || constant.Sign(tv.Value) <= 0 {
-					ok = false
-				}
-			}
-		case *ast.CallExpr:
-			if tv, isType := info.Types[x.Fun]; isType && tv.IsType() {
-				switch tv.Type.Underlying().(type) {
-				case *types.Array, *types.Pointer:
-					ok = false
-				}
-				break
-			}
-			if id, isID := x.Fun.(*ast.Ident); isID {
-				if _, isB := info.Uses[id].(*types.Builtin); isB {
-					switch id.Name {
-					case "len", "cap", "copy", "min", "max":
-					default:
-						ok = false
-					}
-					break
-				}
-			}
-			callee := calleeFunc(info, x.Fun)
-			if callee == nil || !a.cannotPanic(callee, seen) {
-				ok = false
-			}
-		}
-		return ok
-	}
-	ast.Inspect(d.decl.Body, visit)
-	return ok
 }
