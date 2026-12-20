@@ -1,0 +1,10 @@
+golife reuse: 1 transformed, 6 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:46:11 in Put (v): slot value reuses the previous entry's storage (bounded, zeroed unless overwritten)
+            analyser: unknown no_blockers, terminal_release_point, store_escape
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:71:2 in Put (v): slot analysis declines per-slot reuse: capacity_observable, reader_unknown_lifetime, unbounded_slot_identity
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:84:2 in PutHand (v): slot analysis declines per-slot reuse: capacity_observable, reader_unknown_lifetime, stored_value_unknown, unbounded_slot_identity
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:96:2 in Put (v): slot analysis declines per-slot reuse: concurrent_access_possible
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:116:2 in Put (v): slot analysis declines per-slot reuse: capacity_observable, reader_unknown_lifetime, stored_value_unknown
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:137:2 in Put (v): slot analysis declines per-slot reuse: reader_returns_alias
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/slotcache/main.go:152:2 in Put (v): slot analysis declines per-slot reuse: reader_retains
+overlay: /tmp/claude-1000/s/perf/bin2/scgen/overlay.json  (go build -overlay /tmp/claude-1000/s/perf/bin2/scgen/overlay.json)

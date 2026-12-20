@@ -1,0 +1,7 @@
+kernel: Linux 7.3.6-11-omarchy
+model name	: Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz
+governor: powersave
+nproc: 6
+go version go1.27.5 linux/amd64
+revision: 8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc
+ 15:38:04 up  8:07,  1 user,  load average: 0.60, 2.03, 2.89

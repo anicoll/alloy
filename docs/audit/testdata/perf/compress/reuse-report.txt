@@ -1,0 +1,6 @@
+golife reuse: 1 transformed, 1 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/anicoll/dev/alloy-wt/audit-performance/bench/compress/main.go:18:14 in compress (buf): buffer reused across iterations; zeroing elided (fully overwritten by the next copy); ASSUMES implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked)
+            analyser: iteration_candidate 
+REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/compress/main.go:58:12 in buildBlocks (b): make with a capacity argument is not supported
+            analyser: unknown not_in_loop, no_blockers, terminal_release_point, append_may_replace, append_may_replace, store_escape
+overlay: /tmp/claude-1000/s/perf/out-compress/gen/overlay.json  (go build -overlay /tmp/claude-1000/s/perf/out-compress/gen/overlay.json)
