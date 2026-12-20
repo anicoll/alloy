@@ -37,7 +37,7 @@ import (
 // the storage past the iteration. Stale bytes beyond the length stay
 // unreachable.
 func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *ast.BlockStmt, insertAt int,
-	declined string, reentry func(int, types.Object) string, fresh func(string) string, constName string, text func(ast.Node) string,
+	declined string, reentry func() string, fresh func(string) string, constName string, text func(ast.Node) string,
 	edits *[]edit, needConst *bool) []Site {
 	fset, info := pkg.Fset, pkg.TypesInfo
 	var out []Site
@@ -82,7 +82,7 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 			site.Engine = "legacy"
 		}
 		if why == "" {
-			why = reentry(i, obj)
+			why = reentry()
 		}
 		if why != "" {
 			site.Reason = why

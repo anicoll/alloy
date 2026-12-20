@@ -17,6 +17,8 @@ func heapMiB() uint64 {
 
 // The recursive call happens while buf is still needed afterwards, so the
 // stock program keeps one buffer per frame alive as well: retention is equal.
+// The rewrite would be safe, but that is not provable without a precise
+// liveness analysis, so it is declined (a simple last-use scan was unsound).
 func walk(d int) {
 	for i := 0; i < 1; i++ {
 		buf := make([]byte, 1<<20)

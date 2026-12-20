@@ -403,7 +403,7 @@ func typedRewriteSeeded(t *testing.T, dir, seed string, accept ...string) (*Resu
 		t.Fatal(err)
 	}
 	set := reclaim.Build(prog, "test")
-	res, err := Transform(prog.Packages, Options{Typed: set, Plans: set, MaxRetain: 1 << 20, AcceptAssumptions: accept, TypedSeed: seed})
+	res, err := Transform(prog.Packages, Options{Typed: set, Plans: set, MaxRetain: 1 << 20, AcceptAssumptions: accept, TypedSeed: seed, assumeNoReentry: true})
 	if err != nil {
 		t.Fatal(err)
 	}

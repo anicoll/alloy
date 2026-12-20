@@ -61,7 +61,7 @@ func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 	src := filepath.Join("testdata", "audit", name)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module auditcase\n\ngo 1.22\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module auditcase\n\ngo 1.23\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ents, err := os.ReadDir(src)
@@ -123,8 +123,11 @@ func TestAuditFixturesKeepBehaviour(t *testing.T) {
 		{"tr002_names", "legacy", 5, ""},
 		{"rt002w_passdown", "plan", 0, "retained_across_unproven_call"},
 		{"rt002w_passdown", "legacy", 0, "retained_across_unproven_call"},
-		{"rt002w_live_call", "plan", 1, ""},
-		{"rt002w_live_call", "legacy", 1, ""},
+		// Safe in principle (the recursive call precedes the buffer's last use,
+		// so stock retains the same), but not provable without a precise
+		// liveness analysis, so it declines.
+		{"rt002w_live_call", "plan", 0, "retained_across_unproven_call"},
+		{"rt002w_live_call", "legacy", 0, "retained_across_unproven_call"},
 		{"fm001_go", "legacy", 0, "go/defer"},
 		{"fm001_defer", "legacy", 0, "go/defer"},
 		{"fm002_paren", "legacy", 0, "address of an element"},
@@ -138,7 +141,7 @@ func TestAuditFixturesKeepBehaviour(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), "rt002v_") {
+		if strings.HasPrefix(e.Name(), "rt002v_") || strings.HasPrefix(e.Name(), "rt002x_") {
 			cases = append(cases, auditCase{e.Name(), "plan", 0, ""})
 		}
 	}

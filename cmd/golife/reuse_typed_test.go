@@ -57,13 +57,16 @@ func TestReuseTypedEndToEnd(t *testing.T) {
 		t.Errorf("without -trust-decoders a decode loop stays: %+v", s)
 	}
 	sites, _ := typedReuse(t, bin, "-typed", "-trust-decoders")
-	for _, fn := range []string{"DecodeVar", "DecodeLit", "ChildEscapes"} {
-		if !sites[fn].Transformed {
-			t.Errorf("%s must be transformed: %+v", fn, sites[fn])
-		}
+	if !sites["ChildEscapes"].Transformed {
+		t.Errorf("ChildEscapes must be transformed: %+v", sites["ChildEscapes"])
 	}
-	if s := sites["DecodeVar"]; s.Assumption == "" || len(s.RetainedFields) != 1 || s.RetainedFields[0] != "Remarks" {
-		t.Errorf("assumption and kept field must be reported: %+v", s)
+	// A loop that calls json.Unmarshal is declined even with -trust-decoders:
+	// the decoder may call a user method that re-enters the function, and
+	// the re-entry proof only admits calls it can show are leaves (#92 RT-002).
+	for _, fn := range []string{"DecodeVar", "DecodeLit"} {
+		if s := sites[fn]; s.Transformed || !strings.Contains(s.Reason, "retained_across_unproven_call") {
+			t.Errorf("%s must be declined by the re-entry proof: %+v", fn, s)
+		}
 	}
 	if s := sites["Confined"]; s.Transformed || !strings.Contains(s.Reason, "already keeps this allocation off the heap") {
 		t.Errorf("a stack-allocated record gains nothing: %+v", s)
