@@ -11,7 +11,7 @@ Verification reports are in [`remediation/verification/`](remediation/verificati
 | #111 | slots-foreign-store | 1 | VALID | Merged |
 | #108 | release-point | 2 | VALID | Merged |
 | #106 | native-verifier | 4 | VALID | Merged |
-| #109 | reuse-rewrite | 5 so far | <!-- PENDING: #109 round 5 in progress --> | Open |
+| #109 | reuse-rewrite | 5 | VALID | Merged |
 
 Across the six PRs, four needed more than one round (#107, #108, #106, #109). The verifier of #107 found a new P0 (SLOT-FS-001, fixed in #111). The verifier of #106 found a new P1 (NATIVE-OPAQUE-001, still open) and a false clean in the fix itself (N-1). The two most-iterated fixes, RT-002 and N-1, failed repeatedly while they enumerated routes. They stopped failing only when they were replaced by a proof (RT-002) or a blanket gap (N-1 reflect).
 
@@ -144,9 +144,7 @@ Residuals carried into LIMITATIONS and the backlog: R-1 (stamp window, theoretic
 
 ## 6. #109 reuse-rewrite
 
-Findings: OWN-002 (with TR-001, ARCH-001(c)), ST-005, FM-001, FM-002, TR-002, TR-003, TR-005, RT-002. Reports: [reuse-rewrite.md](remediation/verification/reuse-rewrite.md) (round 1), [reuse-rewrite-r2.md](remediation/verification/reuse-rewrite-r2.md) (round 2), [reuse-rewrite-r4.md](remediation/verification/reuse-rewrite-r4.md) (round 4). Round 3 was superseded by round 4 before it was verified on its own; the round-4 verifier reran every earlier attack.
-
-<!-- PENDING: #109 round 5 verification report and verdict. -->
+Findings: OWN-002 (with TR-001, ARCH-001(c)), ST-005, FM-001, FM-002, TR-002, TR-003, TR-005, RT-002. Reports: [reuse-rewrite.md](remediation/verification/reuse-rewrite.md) (round 1), [reuse-rewrite-r2.md](remediation/verification/reuse-rewrite-r2.md) (round 2), [reuse-rewrite-r4.md](remediation/verification/reuse-rewrite-r4.md) (round 4), [reuse-rewrite-r5.md](remediation/verification/reuse-rewrite-r5.md) (round 5). Round 3 was superseded by round 4 before it was verified on its own; the round-4 verifier reran every earlier attack. Attack programs: `reuse-rewrite-attacks`, `reuse-rewrite-r2-attacks`, `reuse-rewrite-r4-attacks` (rounds 3 and 4) and `reuse-rewrite-r5-attacks` under [`remediation/verification/testdata/`](remediation/verification/testdata/).
 
 Fix summary:
 - Plans bind by exact source position. A generic function is rewritten only if every instantiation's plan authorises it.
@@ -169,7 +167,7 @@ Round 3 (fixer). Enumeration was abandoned. A proof replaced it: a site is accep
 
 Round 4, NOT VALID. To recover sites, the proof was narrowed to a window that excepted statements between the allocation and the buffer's last use. The fixer measured that the last-use statement itself cannot be excepted (a callee given the buffer can drop it and recurse: 51 MiB against 0, fixture `rt002w_passdown`), so it was kept in the window. The verifier then showed the last-use computation was unsound: scalars and aliases derived from the buffer (`n := len(buf)`, `b := int(buf[i])`, `x := buf`, `p := buf[10:]`) pushed the computed last use later than Go's real liveness, so an unproven re-entering call in the excepted region was admitted (101 MiB against 0, six variants). All 77 earlier attacks still behaved like stock.
 
-Round 5 (fixer, in progress): the window exception is reverted to the round-3 whole-loop proof. The round-4 variants and `rt002w_*` stay as fixtures; `rt002w_live_call` declines (safe in principle, not provable without a precise liveness analysis). <!-- PENDING: #109 round 5 verification verdict. -->
+Round 5, VALID. The window exception is reverted to the round-3 whole-loop proof, which covers the loop body, condition and post statement. The round-4 variants are fixtures (`rt002x_*`), and `rt002w_live_call` declines (safe in principle, not provable without a precise liveness analysis). The verifier reran all 127 earlier programs with output identical to stock Go and no retention above it, and wrote 21 new attacks (re-entry in the loop condition and post statement, deferred closures, `init`-time function variables, goroutine plus `WaitGroup`, method values on allowlisted standard-library types, `sort.Slice`, `fmt` operands with `String` methods, a user type behind `binary.ByteOrder`, type-parameter methods, a body-less `go:linkname`, and escapes after the loop). All declined or behaved like stock. It found no allowlisted standard-library package that can call back into user code. Code after the loop is outside the proof by design: the retaining variable is dead there, and re-entry after the loop retained nothing. Because #106 merged after the PR's last CI run, the merge of `main` and the PR head was built and tested locally before merging (`go test ./...` passes).
 
 Cost:
 - Bench with every flag (`-growth -typed -regions -trust-io-contract -trust-decoders`), transformed sites, main to PR: `reusebuf` 1 (unchanged), `appendgrow` 3 (unchanged), `bytepipeline` 0 (unchanged), `typedreuse` 6 to 1, `compress` 1 to 0, `httpreq` 1 to 0.
@@ -185,7 +183,7 @@ Cost:
 | #111 | none (11 to 11) | none | none |
 | #108 | none on demo and benches; `model_checked` becomes `model_scope_end_only` where the release is not at scope end | none | none |
 | #106 | programs using `sync/atomic`, `sync.Once`, `TryLock`, `select`, `context` or reflect now read "incomplete" | none (verification only) | `channel_signal_class` fixture edited |
-| #109 | `compress` 1 to 0, `httpreq` 1 to 0, `typedreuse` 6 to 1 | compress and httpreq lose their only transformable site | `cmd/golife/reuse_typed_test.go` expects `-trust-decoders` sites to decline <!-- PENDING --> |
+| #109 | `compress` 1 to 0, `httpreq` 1 to 0, `typedreuse` 6 to 1 | compress and httpreq lose their only transformable site | `cmd/golife/reuse_typed_test.go` expects `-trust-decoders` sites to decline |
 
 After all fixes, no public workload meets the 10% CPU criterion ([performance.md](performance.md)): compress and httpreq have no transformable site, and neither has `slotcache`. Transformable sites remain only on workloads built for the pattern (`reusebuf` 1, `appendgrow` 3, `typedreuse` 1).
 
@@ -198,7 +196,6 @@ Ordering is by risk to the guiding question (can Alloy wrongly conclude an alloc
 | # | Item | Impact | §15 response required (P1: establish scope, prevent unsupported conclusions, add regression coverage, correct analysis or documentation) |
 |---|---|---|---|
 | B1 | NATIVE-OPAQUE-001: a channel handed to uninstrumented code (another package, stdlib, interface method, function value) is not tracked, so a false clean is possible. Present on main. | The native verifier is the only layer that contradicts cross-goroutine claims, and its "complete" label is then wrong. | **Scope:** any tracked channel crossing an uninstrumented boundary. **Prevent:** emit a gap (run incomplete) for a tracked channel argument to an uninstrumented callee, and for a channel stored in an interface or function value; the reflect-import gap already contains the reflect subclass. **Regression:** add a fixture for each route (stdlib helper, other package, interface method, function value) asserting `complete=false`, and a violating program asserting a violation. **Correct:** decide between static gaps (cheap) and a runtime channel wrapper (precise) and record it in LIMITATIONS. |
-| B2 | Pending #106 and #109 verdicts. <!-- PENDING: #106 round 4, #109 round 5 --> | Six P1 and two P0 entries depend on them. | Merge only on a VALID verdict. Update every "pending merge" cell in findings.md. |
 
 ### P2
 

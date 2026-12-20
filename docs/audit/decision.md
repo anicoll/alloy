@@ -1,6 +1,6 @@
 # Research decision (issue #92 §17, §19)
 
-**Decision: Proceed with restrictions.** Continued research is justified for one clearly defined subset: the opt-in reuse-by-assignment transformations of `golife reuse`. Those are plan-engine byte-buffer reuse, `-typed`, `-growth`, `-slots` (one shape) and `-regions`. In every one of them the garbage collector stays and nothing is freed. Nothing in the audit justifies moving towards physical or "more general deterministic" reclamation, or any backend that consumes the analyser's `candidate` release points. Nothing justifies backend investment either, because the performance evidence is weak (section 3). The decision is conditional on the correctness restrictions in section 4 and carries explicit kill criteria (section 6). <!-- PENDING: #106 #109 -->  It assumes both fix PRs merge on VALID verdicts. If either does not, the subset in section 4 shrinks as described there.
+**Decision: Proceed with restrictions.** Continued research is justified for one clearly defined subset: the opt-in reuse-by-assignment transformations of `golife reuse`. Those are plan-engine byte-buffer reuse, `-typed`, `-growth`, `-slots` (one shape) and `-regions`. In every one of them the garbage collector stays and nothing is freed. Nothing in the audit justifies moving towards physical or "more general deterministic" reclamation, or any backend that consumes the analyser's `candidate` release points. Nothing justifies backend investment either, because the performance evidence is weak (section 3). The decision is conditional on the correctness restrictions in section 4 and carries explicit kill criteria (section 6). All six fix PRs (#106 to #111) have merged on VALID verdicts.
 
 ## 1. Evidence the decision rests on
 
@@ -9,10 +9,9 @@ Sources: [findings.md](findings.md), [remediation.md](remediation.md), and the p
 **Correctness outcomes.**
 - Seven P0s were confirmed at the pinned revision (`8025452`) with green CI ([findings.md §2](findings.md)). Each was reproduced a second time by an agent that did not write it, and none was refuted.
 - Disposition today:
-  - Fixed on main: OWN-001, ST-001, CC-004, SLOT-FS-001.
-  - Contained on main: ST-002.
-  - Pending #109: OWN-002 (with TR-001 and ARCH-001(c)) and ST-005.
-- 15 P1 entries: 3 fixed on main, 5 contained (ST-004, VER-001, TR-003, TR-005, RT-002), 6 fixed pending #106/#109, 1 open (NATIVE-OPAQUE-001, P1, B1).
+  - Fixed: OWN-001, OWN-002 (with TR-001 and ARCH-001(c)), ST-001, ST-005, CC-004, SLOT-FS-001.
+  - Contained: ST-002.
+- 15 P1 entries: 9 fixed, 5 contained (ST-004, VER-001, TR-003, TR-005, RT-002), 1 open (NATIVE-OPAQUE-001, P1, B1).
 - All 15 P1 entries trace to local defects, not to the ownership idea. The root causes were:
   - a release point that ignored callee reads
   - plan-to-source joins keyed by position
@@ -48,7 +47,7 @@ Sources: [findings.md](findings.md), [remediation.md](remediation.md), and the p
 
 | Outcome | Why not |
 |---|---|
-| Proceed | Requires "all known critical correctness findings resolved or contained". Two P0s are pending #109, one P1 is open (B1), and the verification evidence is too thin to claim the absence of further P0s. The fix phase found a P0 and a P1 after the audit ended. |
+| Proceed | Requires "all known critical correctness findings resolved or contained". Every P0 is fixed or contained, but one P1 is open (B1), and the verification evidence is too thin to claim the absence of further P0s. The fix phase found a P0 and a P1 after the audit ended. |
 | Refactor | Requires structural weaknesses that "materially undermine confidence in correctness". The enabled transformations are correct on everything tried after the fixes. Every P0 was fixed locally without restructuring, and the formal differential found 0 misses. The architecture reviewer found duplication but no disagreement. Refactor becomes the outcome under the triggers in section 6 (verification independence not delivered, or a new P0 in the restricted subset). |
 | Reconsider | Requires fundamental limitations in the ownership model. None of the 7 P0 or 15 P1 root causes is a limit of SSA-based ownership as such. The exception is that SSA def-use has no points-to, `reflect` or `unsafe` model (a trusted assumption, handled by declining). Reconsider is therefore triggered by the performance evidence, not the correctness evidence (section 6). |
 
@@ -59,7 +58,7 @@ This is the main reason the decision is "restrictions" and not "proceed".
 - No public workload meets the 10% CPU criterion. `httpreq` is about 6.6% (reproduced 0.934 [0.930, 0.939]; the recorded 0.888 was not reproduced). `compress` is about 2%. `reusebuf` is about 11% CPU (0.886 [0.852, 0.922]), and its upper bound does not support "at least 10%" at 95% ([performance.md §5](performance.md)).
 - Stock-against-overlay binaries carry about 10% build-layout noise (PERF-008). The untouched `mapcache` control measured 1.109 [1.097, 1.122]. Gains below about 10% cannot be attributed to the transformation: httpreq, compress, typed scalar and string records, slots read-heavy and jsonparse typed.
 - The holdout was not held out (BASE-001, PERF-003). `jsonparse` was transformed only after a rule change made after its rejection was seen. `jsondecode` is labelled holdout but is not in `holdout-v1.json`. The `mutablecache` 2.9x bundles removal of a `map` with reuse (PERF-006); a map-preserving control gives 15%.
-- After the fixes, compress and httpreq have no transformable site (`compress` 1 to 0, `httpreq` 1 to 0 under #109), and `slotcache` has none either. Transformable sites remain on `reusebuf` (1), `appendgrow` (3) and `typedreuse` (1, down from 6 under #109's whole-loop proof). All three are workloads built for the pattern. No workload selected independently of the transformations is transformable. <!-- PENDING: #109 -->
+- After the fixes, compress and httpreq have no transformable site (`compress` 1 to 0, `httpreq` 1 to 0 under #109), and `slotcache` has none either. Transformable sites remain on `reusebuf` (1), `appendgrow` (3) and `typedreuse` (1, down from 6 under #109's whole-loop proof). All three are workloads built for the pattern. No workload selected independently of the transformations is transformable.
 - Large effects reproduce only where the workload was designed for the pattern: typed slice reuse (about 33% wall), array-slot reuse and append growth reuse (20 to 40%). There is no peak RSS benefit beyond tiny-heap artefacts (PERF-009).
 - The recorded decision "continue research; no backend investment" is consistent with this reproduction.
 
@@ -71,11 +70,11 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 
 | Strategy and flag | Contract | Conditions |
 |---|---|---|
-| `golife reuse` default plan engine (`-engine=plan`), byte-buffer reuse in a loop | A buffer is reused only if the analyser plan authorises every instantiation, the plan binds by exact position, and no call in the loop can re-enter the enclosing function (`retained_across_unproven_call` otherwise). Zeroing, length, capacity, nil-ness, evaluation order and negative-length panic are preserved. | Depends on #109 for OWN-002, ST-005, TR-002, TR-003, TR-005, RT-002. <!-- PENDING: #109 --> |
+| `golife reuse` default plan engine (`-engine=plan`), byte-buffer reuse in a loop | A buffer is reused only if the analyser plan authorises every instantiation, the plan binds by exact position, and no call in the loop can re-enter the enclosing function (`retained_across_unproven_call` otherwise). Zeroing, length, capacity, nil-ness, evaluation order and negative-length panic are preserved. | OWN-002, ST-005, TR-002, TR-003, TR-005 and RT-002 restrictions from #109 apply. |
 | `-typed` | A struct or `make([]T, n)` of a pointer-containing `T` is reset by assignment. `-typed-escape` (default true) skips records the compiler already stack-allocates. | RT-001: the previous iteration's object graph stays reachable while the loop idles (B8). Do not use on idle-heavy or server-style loops. |
 | `-growth` | A `var buf []byte` in a loop body grown only by `append` becomes one retained buffer. | Declined when combined with make or slot reuse in one file (TR-005 containment). `growthPlanEligible` still matches by line (B10). |
 | `-slots` (one shape) | `d := make([]byte, n); copy(d, plainVar); X[i] = d` into a fixed-size array slot. | Everything else declines (ST-002 containment, `container_reaches_reflect_or_unsafe`, `container_holds_foreign_storage`, function values seed concurrency). 11 testdata sites; none in bench. |
-| `-regions` | A pointer-free iteration cohort shares one slab. | Zero-length carve fix (ST-005) pending #109. <!-- PENDING: #109 --> |
+| `-regions` | A pointer-free iteration cohort shares one slab. | A zero-length carve falls back to `make` (ST-005). |
 | Analysis commands: `analyse`, `reclaim`, `regions`, `appends`, `slots`, `provenance`, `attribute`, `depreport`, `summaries`, `coverage` | Evidence for decisions, not guarantees. | Output is not byte-stable (ARCH-003). |
 | `run -shadow=native`, `verify -differential` | Observation of a violation that did occur in an instrumented run. | A clean run is evidence, never proof (LIMITATIONS §8.3). Same-function plans only. |
 
@@ -88,10 +87,10 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 
 ### Not to be used, or not relied on
 
-- `-engine=legacy`, `-engine=compare` and `golife coverage -transform` (which uses the legacy engine). FM-001 and FM-002 are fixed only in #109, and the legacy engine is marked for deletion (LIMITATIONS §11.1). <!-- PENDING: #109 -->
+- `-engine=legacy`, `-engine=compare` and `golife coverage -transform` (which uses the legacy engine). FM-001 and FM-002 are fixed (#109), but the legacy engine shares none of the plan engine's verification and is marked for deletion (LIMITATIONS §11.1).
 - Any consumer of the analyser's `candidate` release points. No backend consumes them today. OWN-001 showed those points were wrong for 8.7% of generated programs, and they have no independent validation for cross-function plans (VER-005). Do not build a deallocation or pooling backend on them.
 - `model_checked` as evidence about release placement. It certifies a scope-end release only (VER-001 containment).
-- Native `Analysis complete` on programs that import `reflect`, use `sync/atomic`, `sync.Once`, `sync.Cond`, `sync.Map`, `sync.Pool`, `TryLock`, `select`, or that hand a tracked channel to uninstrumented code. Reflect-importing programs are never complete, by the run-level gap. For opaque channels the label is unsafe (NATIVE-OPAQUE-001, B1). <!-- PENDING: #106 -->
+- Native `Analysis complete` on programs that import `reflect`, use `sync/atomic`, `sync.Once`, `sync.Cond`, `sync.Map`, `sync.Pool`, `TryLock`, `select`, or that hand a tracked channel to uninstrumented code. Reflect-importing programs are never complete, by the run-level gap. For opaque channels the label is unsafe (NATIVE-OPAQUE-001, B1).
 - `-race` on an instrumented build (CC-007).
 - cgo packages (TR-006), multi-package native runs, and packages that cannot be built by the instrumenter.
 - Typed reuse where retention matters (RT-001), and byte reuse for small constant-size buffers (RT-003).
@@ -159,14 +158,14 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 | Allocation coverage calculations reviewed | Met | PERF-001, PERF-004, PERF-005 (open or documented). |
 | Trusted assumptions distinguishable from inferred facts | Partially met | Reports tag conditional and `[trusted_contract]` sites. The `properties: proven` and `Sound` labels still overstate (BASE-005, FM-004). |
 | Observed behaviour distinguishable from formal proof | Met | LIMITATIONS §8.3, baseline classification; nothing is Formally proven. |
-| Known limitations accurately reflect implementation behaviour | Met after the consolidation PR, conditional on #106 and #109 merging <!-- PENDING: #106 #109 --> | LIMITATIONS.md rewritten and spot-checked against `main`. |
+| Known limitations accurately reflect implementation behaviour | Met | LIMITATIONS.md rewritten and spot-checked against `main`. |
 
 ### Remediation
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| All confirmed P0 fixed or the transformations disabled | Partially met <!-- PENDING: #109 --> | 4 fixed, 1 contained; OWN-002 and ST-005 pending #109. |
-| All confirmed P1 correctness findings resolved or contained | Partially met <!-- PENDING: #106 #109 --> | 3 fixed, 5 contained, 6 pending, NATIVE-OPAQUE-001 open. |
+| All confirmed P0 fixed or the transformations disabled | Met | 6 fixed, 1 contained (ST-002, slot reuse restricted to one shape). |
+| All confirmed P1 correctness findings resolved or contained | Partially met | 9 fixed, 5 contained, NATIVE-OPAQUE-001 open (B1). |
 | Every confirmed correctness counterexample has permanent regression coverage | Partially met | Every fixed finding has a named regression test. Open findings (RT-001, RT-003, TR-004, TR-006, NATIVE-OPAQUE-001) have reproducers under `docs/audit/testdata/` that CI does not run. |
 | Outstanding P2 and P3 documented and prioritised | Met | findings.md section 3, [remediation.md §8](remediation.md) (B1 to B25). |
 | Main CI passes reliably | Partially met | CI `test` passed on the last 8 pushes to `main`. `cmd/golife` times out above load 20 (BASE-002), and the `channel_signal_class` flake is fixed only in #106 (BASE-008). `ci.yml` has no `-timeout`. |
@@ -203,14 +202,13 @@ All numbers below are proposals for the next phase, chosen so each is checkable.
 
 Cross-references are to the backlog in [remediation.md §8](remediation.md).
 
-1. Land #106 and #109 on VALID verdicts and update the pending cells in findings.md and this document (B2). <!-- PENDING: #106 #109 -->
-2. B1: close NATIVE-OPAQUE-001 (a gap for a tracked channel crossing an uninstrumented boundary, with fixtures per route). It is the only open P1, and it makes the native "complete" label unreliable.
-3. B3 and B4: make the model evaluate the analyser's release point (also closes CC-011), and give cross-function plans native validation. These decide whether release placement ever gets independent evidence.
-4. B7 and B6: one typed allocation key (package path, file, line, column) with fail-closed ambiguity at each join, then one shared analysis context. Do this before any new strategy.
-5. Delete the legacy engine after an `-engine=compare` run over the corpus (ARCH-004, B22), and extend the difftest generator to growth, slots, regions, typed, generics and reflect (DIFF-H1, DIFF-H2). Confirm or retire the hypotheses ARCH-008, OWN-003, OWN-004, CF-004, CF-005.
-6. Performance: B11 (A/A control), B12 (holdout v2 frozen first), B13 (statistics), then run the gate in section 6.
-7. Correctness polish for the restricted subset: B8 (typed retention contract), B9 (stack-allocation filter on the byte path), B10 (TR-004, TR-006, build-failure exit, `growthPlanEligible`), B14 (assumption guards), B15 to B17 (documented residuals, RT-002 window precision).
-8. P3 items B18 to B25 as opportunistic work, with B19 (CI `-timeout`) first, because it affects the reliability criterion.
+1. B1: close NATIVE-OPAQUE-001 (a gap for a tracked channel crossing an uninstrumented boundary, with fixtures per route). It is the only open P1, and it makes the native "complete" label unreliable.
+2. B3 and B4: make the model evaluate the analyser's release point (also closes CC-011), and give cross-function plans native validation. These decide whether release placement ever gets independent evidence.
+3. B7 and B6: one typed allocation key (package path, file, line, column) with fail-closed ambiguity at each join, then one shared analysis context. Do this before any new strategy.
+4. Delete the legacy engine after an `-engine=compare` run over the corpus (ARCH-004, B22), and extend the difftest generator to growth, slots, regions, typed, generics and reflect (DIFF-H1, DIFF-H2). Confirm or retire the hypotheses ARCH-008, OWN-003, OWN-004, CF-004, CF-005.
+5. Performance: B11 (A/A control), B12 (holdout v2 frozen first), B13 (statistics), then run the gate in section 6.
+6. Correctness polish for the restricted subset: B8 (typed retention contract), B9 (stack-allocation filter on the byte path), B10 (TR-004, TR-006, build-failure exit, `growthPlanEligible`), B14 (assumption guards), B15 to B17 (documented residuals, RT-002 window precision).
+7. P3 items B18 to B25 as opportunistic work, with B19 (CI `-timeout`) first, because it affects the reliability criterion.
 
 ## 9. What this decision does not claim
 

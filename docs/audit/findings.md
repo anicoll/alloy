@@ -1,8 +1,6 @@
-<!-- PENDING: #106 #109 merge -->
-
 # Consolidated findings register (issue #92 §14, §15)
 
-Pinned revision `8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc`. Statuses are as of `main` at `e3bfaf0`, plus the two fix PRs still waiting to merge: #106 (native verifier) and #109 (reuse rewrite). Entries that depend on them read "pending merge of #106" or "pending merge of #109". The verification record for each round is in [`remediation.md`](remediation.md).
+Pinned revision `8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc`. Statuses are as of `main` at `3110ac5`, after all six fix PRs merged (#106, #107, #108, #109, #110, #111). The verification record for each round is in [`remediation.md`](remediation.md).
 
 Sources: the per-area reports in this directory, the two independent reproduction reports ([`reproduction-correctness.md`](reproduction-correctness.md) and [`reproduction-concurrency.md`](reproduction-concurrency.md)), and [`remediation.md`](remediation.md). Evidence classes are the issue's: Implemented, Tested, Observed, Bounded verified, Conditionally established, Statically established, Formally proven, Unsupported, Unknown. Final severity is the severity after independent reproduction, not the author's first rating.
 
@@ -20,12 +18,12 @@ Sources: the per-area reports in this directory, the two independent reproductio
 
 Counts are of distinct root-cause entries after deduplication. "Confirmed" means reproduced at the pinned revision by its author and, for every P0 and P1, again by an agent that did not write it. No confirmed finding was refuted.
 
-| Final severity | Confirmed entries | Fixed (merged) | Fixed (pending merge) | Contained | Open |
-|---|---|---|---|---|---|
-| P0 | 7 | 4 (OWN-001, ST-001, CC-004, SLOT-FS-001) | 2 (OWN-002, ST-005) | 1 (ST-002) | 0 |
-| P1 | 15 | 3 (CC-001/002, CC-010, ST-003) | 6 (CC-005, CC-006, REPRO-001, N-1, FM-001, FM-002) | 5 (ST-004, VER-001, TR-003, TR-005, RT-002) | 1 (NATIVE-OPAQUE-001) |
-| P2 | 33 table rows (section 3.1), plus N-2 | | | | |
-| P3 | 20 table rows (section 3.2) | | | | |
+| Final severity | Confirmed entries | Fixed | Contained | Open |
+|---|---|---|---|---|
+| P0 | 7 | 6 (OWN-001, OWN-002, ST-001, ST-005, CC-004, SLOT-FS-001) | 1 (ST-002) | 0 |
+| P1 | 15 | 9 (CC-001/002, CC-010, ST-003, CC-005, CC-006, REPRO-001, N-1, FM-001, FM-002) | 5 (ST-004, VER-001, TR-003, TR-005, RT-002) | 1 (NATIVE-OPAQUE-001) |
+| P2 | 33 table rows (section 3.1), plus N-2 | | | |
+| P3 | 20 table rows (section 3.2) | | | |
 
 Key facts:
 
@@ -71,7 +69,7 @@ Key facts:
 - Strategies affected: buffer, typed and region reuse. `-growth` and `-slots` failed closed.
 - Root cause: source position is not an allocation identity. First match was used instead of requiring agreement.
 - Remediation: plans bind by exact source position. A generic function is rewritten only if every instantiation's plan authorises it.
-- Status: **Fixed (pending merge of #109)**. VERIFIED in rounds 1, 2 and 4.
+- Status: **Fixed** (#109). VERIFIED in rounds 1, 2, 4 and 5.
 - Regression test: `TestAuditFixturesKeepBehaviour` in `internal/reuse/audit_test.go` (26 of 27 subtests fail at main; the 27th is a control).
 
 ### ST-001
@@ -103,7 +101,7 @@ Key facts:
 - Summary: a zero-length buffer carved from an unallocated slab is `nil`, not empty. `== nil`, `json.Marshal` and `reflect.DeepEqual` change.
 - Reproducer: `docs/audit/testdata/ST-005/` (`-regions`). The original prints `0 36`. The rewrite printed `303000 36`.
 - Remediation: fall back to `make` for a zero-length carve.
-- Status: **Fixed (pending merge of #109)**. VERIFIED in rounds 1, 2 and 4.
+- Status: **Fixed** (#109). VERIFIED in rounds 1, 2, 4 and 5.
 - Regression test: `TestAuditFixturesKeepBehaviour` (`st005_regions_nil`, `st005_regions_nil_mine`).
 
 ### CC-004
@@ -196,7 +194,7 @@ Key facts:
 - Summary: the rewrite emits `cap`, `len`, `clear`, `make` and `int` by name. A shadowing declaration changes or breaks it.
 - Reproducers: `docs/audit/testdata/TR-003/{local_cap,pkg_cap}`.
 - Remediation (containment): the rewrite is declined for the whole file when its package redeclares a predeclared identifier the rewrite uses. The check is package-wide, so one unrelated local `len` declines every rewrite in the package. Fail-closed and over-broad.
-- Status: **Contained (pending merge of #109)**. Round 1 VERIFIED.
+- Status: **Contained** (#109). VERIFIED in rounds 1 and 5.
 - Regression test: `TestAuditFixturesKeepBehaviour` (`tr003_*`).
 
 ### TR-005 (silent form)
@@ -205,7 +203,7 @@ Key facts:
 - Summary: edits from independent passes were applied by byte offset with no overlap detection.
 - Reproducers: `docs/audit/testdata/TR-005/{growth_with_make,growth_with_slot,growth_with_slot_shadowed_global}`.
 - Remediation (containment): the whole file is declined when two passes edit overlapping source. Growth combined with make or slot reuse in one file therefore declines the file.
-- Status: **Contained (pending merge of #109)**. Round 1 VERIFIED.
+- Status: **Contained** (#109). VERIFIED in rounds 1 and 5.
 - Regression test: `TestAuditFixturesKeepBehaviour` (`tr005_*`).
 
 ### RT-002
@@ -220,7 +218,7 @@ Key facts:
   - Round 3 replaced it with a proof: a site is accepted only if every call reachable from the loop cannot re-enter the enclosing function. Allowed calls are builtins and conversions, static calls into analysed code whose transitive callees contain no dynamic call, `go`, `defer`, `select` or channel operation and never reach the enclosing function, and a short allowlist of standard-library leaf packages (checked to live under GOROOT). Anything else declines as `retained_across_unproven_call`.
   - Round 4 tried narrowing the proof to a liveness-based window. It was unsound twice over. A call that is the buffer's last use can still add retention (51 MiB against 0, measured by the fixer). Scalars and aliases derived from the buffer (`n := len(buf)`, `p := buf[10:]`) pushed the computed last use late, which let unproven re-entering calls through (101 MiB against 0, found by the verifier).
   - Round 5 reverted to the round-3 whole-loop proof.
-- Status: **Contained (pending merge of #109)**. Cost under all reuse flags: `bench/httpreq` 1 to 0, `bench/compress` 1 to 0, `bench/typedreuse` 6 to 1. A sound liveness-based window is on the backlog as a precision item.
+- Status: **Contained** (#109, verified round 5). Cost under all reuse flags: `bench/httpreq` 1 to 0, `bench/compress` 1 to 0, `bench/typedreuse` 6 to 1. A sound liveness-based window is on the backlog as a precision item.
 - Regression tests: `TestAuditFixturesKeepBehaviour` (`rt002_*`, `rt002v_*`, `rt002w_*`, and the att6 variants).
 
 ### VER-001
@@ -240,7 +238,7 @@ Key facts:
 - Summary: `go f(buf)` and `defer f(buf)` were ordinary call arguments to the legacy escape rules (FM-001). `&(buf[0])` evaded the element-address rule because a `ParenExpr` sat in between (FM-002).
 - Reproducers: `docs/audit/testdata/FM-001/{goroutine,defer}` and `FM-002/`. `[1 2 3 4 5 6 7 8]` became `[8 8 8 8 8 8 8 8]`, `end 3 2 1` became `end 3 3 3`, and `1 2 3` became `3 3 3`.
 - Remediation: the legacy engine rejects any use of the buffer under `go` or `defer` and unparenthesises before the address test.
-- Status: **Fixed (pending merge of #109)**. Round 1 VERIFIED. At current `main` the legacy engine still transforms the FM-001 goroutine program (spot-checked).
+- Status: **Fixed** (#109). VERIFIED in rounds 1 and 5.
 - Regression tests: `TestAuditFixturesKeepBehaviour`; `internal/coverage/legacy_audit_test.go`.
 
 ### REPRO-001 (new, found during independent reproduction)
@@ -284,7 +282,7 @@ Key facts:
 | CC-009 | P2 | Fixed (#106) | `TestChannelOperandEvaluatedOnce`, `TestNativeChannelOperandEvaluatedOnce` | `<-pick()` and `close(f())` evaluated the operand twice in the instrumented build (`pick calls 2`) while the run claimed completeness. |
 | CC-011 | P2 | Deferred | none | Any unsupported construct in the model program suppresses every model violation, including CC-001/002/003's. Letting violations downgrade breaks `TestClosureSpawnCandidate`, because the violation is the model's own scope-end release, not the analyser's plan. Needs the model to evaluate the analyser's release point. |
 | CF-003 | P2 | Open | none | A `goto`-built loop containing `make` is silently skipped (`0 transformed, 0 rejected`, no reason). Safe, undiagnosed. |
-| TR-002 | P1 to P2 | Fixed (pending merge of #109) | `TestAuditFixturesKeepBehaviour` (`tr002_two_files`, `tr002_names`) | Every transformed file declared the same package-level constant, so two transformed files failed to build while golife exited 0. The constant is now named by file index. Residual: a hand-written same-named constant in a `_test.go` file fails loud. |
+| TR-002 | P1 to P2 | Fixed (#109) | `TestAuditFixturesKeepBehaviour` (`tr002_two_files`, `tr002_names`) | Every transformed file declared the same package-level constant, so two transformed files failed to build while golife exited 0. The constant is now named by file index. Residual: a hand-written same-named constant in a `_test.go` file fails loud. |
 | TR-004 | P2 | Open | reproducer `TR-004/` | A type declared in the loop body is hoisted out of scope (`undefined: Loc`) yet reported TRANSFORMED. Needs `-typed-escape=false` to show. |
 | TR-006 | P2 | Open | reproducer `TR-006/` | cgo packages report TRANSFORMED, but the overlay replaces a `*.cgo1.go` cache path the compiler ignores. False report, no unsafety. |
 | RT-001 | P1 to P2 | Open | reproducer `RT-001/` | Typed reuse keeps the previous iteration's object graph reachable while the loop idles (extra 24 MiB in `typed_record`, 32 MiB in `typed_slice`). Bounded to one iteration. `MaxRetain` limits the array, not its referents. |

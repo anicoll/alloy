@@ -9,7 +9,7 @@ An independent review of Alloy's correctness, soundness, architecture, verificat
 | Pinned revision | `8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc` (origin/main, 2026-12-20) |
 | Toolchain | go1.27.5 linux/amd64, `GOMAXPROCS=2` for timed runs |
 | Machine | Intel i5-8600, 6 cores, no SMT, governor `powersave`, Linux 7.3.6 |
-| Fix phase base | main at `8025452`; final state is `main` after PRs #106, #107, #108, #110, #111 and the pending #109 |
+| Fix phase base | main at `8025452`; final state is `main` at `3110ac5`, after fix PRs #106 to #111 |
 
 Environment detail, build configuration and the capability inventory are in [baseline.md](baseline.md).
 

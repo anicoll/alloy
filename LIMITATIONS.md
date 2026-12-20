@@ -394,8 +394,7 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
 
 - Reuse binds a plan to an allocation by exact source position. A generic
   function is rewritten only if every instantiation's plan authorises it;
-  nested allocations in a `make` argument no longer take the inner site's plan
-  <!-- PENDING: #109 -->.
+  nested allocations in a `make` argument no longer take the inner site's plan.
 - A site is rewritten only if it is proved that no call in the retention
   window can re-enter the enclosing function. Because the retained buffer
   lives for the whole loop, the proof covers every call reachable from the
@@ -409,19 +408,18 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   (`retained_across_unproven_call`). Without this a recursive walker retained
   one buffer per live frame (101 MiB at depth 100 against 0). The proof
   declines sites a liveness-based window might accept; a narrower window was
-  tried and reverted as unsound <!-- PENDING: #109 -->.
+  tried and reverted as unsound.
 - The rewrite is declined for the whole file when its package redeclares a
   predeclared identifier the rewrite uses (`cap`, `len`, `clear`, `make`,
   `int`), checked package-wide, or when two passes edit overlapping source.
   Growth combined with make or slot reuse in one file therefore declines the
-  file <!-- PENDING: #109 -->.
+  file.
 - The retention constant is named per file by its index in the package, so
   files that sanitise to the same name cannot collide. A `_test.go` file that
   declares the same name still fails the build loudly.
 - The legacy engine (`-engine=legacy`, also used by `coverage -transform`)
   rejects any use of the buffer under `go` or `defer` and unparenthesises
-  `&(buf[i])` <!-- PENDING: #109 -->. On a tree without that change the legacy
-  engine accepts them and can change program output.
+  `&(buf[i])`.
 - `growthPlanEligible` still matches append sites by line, not column.
 - `golife reuse` does not exit non-zero when the rewritten output fails to
   build. Packages that use cgo report TRANSFORMED but the overlay is not
