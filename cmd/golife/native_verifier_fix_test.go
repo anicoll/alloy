@@ -1,0 +1,87 @@
+package main
+
+import (
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// REPRO-OWN-001: a program that exits through os.Exit must still report.
+func TestNativeOSExitStillReports(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	for _, name := range []string{"osexit", "osexit_control"} {
+		out := runNative(t, bin, fixtureDir("native_osexit", name), nil)
+		if !strings.Contains(out, "use_after_free") {
+			t.Errorf("%s: want the use_after_free report, got:\n%s", name, out)
+		}
+		if strings.Contains(out, "no violations observed") {
+			t.Errorf("%s: claimed clean:\n%s", name, out)
+		}
+	}
+}
+
+// An exit the instrumentation cannot intercept must never read as clean.
+func TestNativeMissingReportIsNotClean(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	dir := fixtureDir("native_osexit", "syscall_exit")
+	out, err := exec.Command(bin, "run", "-shadow=native", "-dir", dir, ".").CombinedOutput()
+	if err == nil {
+		t.Errorf("want non-zero exit when no report was produced:\n%s", out)
+	}
+	if strings.Contains(string(out), "Analysis complete") || strings.Contains(string(out), "no violations observed in") {
+		t.Errorf("claimed clean without a report:\n%s", out)
+	}
+	jout, _ := exec.Command(bin, "run", "-shadow=native", "-format=json", "-dir", dir, ".").Output()
+	var rep struct {
+		Complete      bool `json:"complete"`
+		ReportMissing bool `json:"report_missing"`
+	}
+	if err := json.Unmarshal(jout, &rep); err != nil {
+		t.Fatalf("json: %v\n%s", err, jout)
+	}
+	if rep.Complete || !rep.ReportMissing {
+		t.Errorf("want complete=false report_missing=true, got %+v", rep)
+	}
+}
+
+// CC-009: a side-effecting channel operand is evaluated once.
+func TestNativeChannelOperandEvaluatedOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	out := runNative(t, bin, fixtureDir("native_sync", "chan_operand_once"), nil)
+	if !strings.Contains(out, "calls=3 v=1") {
+		t.Errorf("want calls=3 (one per statement), got:\n%s", out)
+	}
+}
+
+// VER-003: verify -differential -format=json exits non-zero when ok=false.
+func TestVerifyDifferentialJSONExitStatus(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	dir := filepath.Join("..", "..", "testdata", "adversarial", "surviving_subslice")
+	out, err := exec.Command(bin, "verify", "-differential", "-format=json", "-dir", dir, ".").Output()
+	var rep struct {
+		OK bool `json:"ok"`
+	}
+	if jerr := json.Unmarshal(out, &rep); jerr != nil {
+		t.Fatalf("json: %v\n%s", jerr, out)
+	}
+	if rep.OK {
+		t.Skip("fixture no longer fails differential verification")
+	}
+	if err == nil {
+		t.Fatalf("ok=false but exit status 0")
+	}
+}

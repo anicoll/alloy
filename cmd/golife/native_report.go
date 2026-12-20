@@ -31,7 +31,10 @@ type nativeJSON struct {
 	// Generations summarises dynamic backing-storage evolution (issue #75).
 	Generations *generationEvents `json:"generations,omitempty"`
 	Complete    bool              `json:"complete"`
-	Overhead    *overheadReport   `json:"overhead,omitempty"`
+	// ReportMissing is true when the instrumented program never printed its
+	// report, so zero violations is not a result.
+	ReportMissing bool            `json:"report_missing,omitempty"`
+	Overhead      *overheadReport `json:"overhead,omitempty"`
 }
 
 // overheadReport compares the original and instrumented program wall time.

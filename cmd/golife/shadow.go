@@ -273,6 +273,10 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 
 	output := string(runOut)
 	events, violations := parseNativeOutput(output)
+	reported := strings.Contains(output, nativetransform.ReportSentinel)
+	if !reported {
+		nativeGaps = append(nativeGaps, "the instrumented program ended without producing its report (exit from a goroutine, log.Fatal, signal or crash); absence of violations proves nothing")
+	}
 	allocs, releases, accesses := countKinds(events)
 
 	var ovh *overheadReport
@@ -290,18 +294,19 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			PlanSites:   resolvePlanSites(planSites, events, violations),
-			Regions:     summariseRegions(events),
-			Generations: summariseGenerations(events),
-			Complete:    runErr == nil && len(nativeGaps) == 0,
-			Overhead:    ovh,
+			PlanSites:     resolvePlanSites(planSites, events, violations),
+			Regions:       summariseRegions(events),
+			Generations:   summariseGenerations(events),
+			Complete:      reported && runErr == nil && len(nativeGaps) == 0,
+			ReportMissing: !reported,
+			Overhead:      ovh,
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if code := encodeOrErr(enc, rep, stderr, "golife run -shadow=native"); code != 0 {
 			return code
 		}
-		if len(violations) > 0 || (runErr != nil && len(violations) == 0) {
+		if len(violations) > 0 || runErr != nil || !reported {
 			return 1
 		}
 		return 0
@@ -310,7 +315,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	// Display the instrumented program's output.
 	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
 	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
-	fmt.Fprintln(stdout, strings.TrimSpace(output))
+	fmt.Fprintln(stdout, strings.TrimSpace(strings.ReplaceAll(output, nativetransform.ReportSentinel+"\n", "")))
 	if ovh != nil {
 		fmt.Fprintf(stdout, "\nInstrumentation overhead (measured separately, median of %d runs):\n  baseline %.1f ms, instrumented %.1f ms, ratio %.2fx\n  includes process start and the event report printed at exit\n",
 			ovh.Runs, ovh.BaselineMillis, ovh.NativeMillis, ovh.Ratio)
@@ -332,6 +337,11 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		for _, e := range events {
 			fmt.Fprintf(stdout, "  %d. G%d %s #%d %s\n", e.Seq, e.Goroutine, e.Kind, e.ObjectID, e.Pos)
 		}
+		return 1
+	}
+
+	if !reported {
+		fmt.Fprintf(stdout, "\nAnalysis FAILED — the instrumented program ended without producing its report; no claim is made about violations (exit status: %v)\n", runErr)
 		return 1
 	}
 

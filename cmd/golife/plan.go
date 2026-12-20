@@ -67,7 +67,7 @@ func buildReleasePlan(prog *load.Program) []nativetransform.PlannedRelease {
 			}
 			seen[rline] = true
 			plan = append(plan, nativetransform.PlannedRelease{
-				File: file, AllocLine: line, ReleaseLine: rline,
+				File: file, AllocLine: line, AllocCol: posCol(s.Position), ReleaseLine: rline,
 				AllocFunc: s.Function, ReleaseFunc: r.Function, Site: s.ID, Rule: ruleOf(s),
 			})
 		}
@@ -256,7 +256,7 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 			rule = "buffer_reuse [seeded: forced against the analyser verdict, " + p.Verification.Static + "]"
 		}
 		rel = append(rel, nativetransform.PlannedRelease{
-			File: st.file, AllocLine: line, ReleaseLine: rl,
+			File: st.file, AllocLine: line, AllocCol: posCol(p.Allocation.Position), ReleaseLine: rl,
 			AllocFunc: p.Allocation.Function, ReleaseFunc: p.Allocation.Function, Site: p.AllocationID, Rule: rule, AtBlockEnd: atEnd,
 		})
 		st.Native = "not_executed"
@@ -318,6 +318,19 @@ func buildRegionReleasePlan(prog *load.Program, mutate string) ([]nativetransfor
 }
 
 // splitPosFull parses "/abs/file.go:line:col" into (path, line).
+// posCol returns the column of a file:line:col position, or 0.
+func posCol(pos string) int {
+	parts := strings.Split(pos, ":")
+	if len(parts) < 3 {
+		return 0
+	}
+	c, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil {
+		return 0
+	}
+	return c
+}
+
 func splitPosFull(pos string) (string, int, bool) {
 	parts := strings.Split(pos, ":")
 	if len(parts) < 3 {
