@@ -24,14 +24,20 @@ const (
 	VerificationModelViolation   = "model_violation"
 	VerificationModelUnsupported = "model_unsupported"
 	VerificationNotModelled      = "not_modelled"
+	// VerificationModelScopeEnd: the model is sound for its own scope-end
+	// release, but the analyser's release point is elsewhere, so the model
+	// did not evaluate the plan under check. Not a check of that plan.
+	VerificationModelScopeEnd = "model_scope_end_only"
 )
 
 // ModelCheckReport summarises the independent bounded verification of
 // the whole modelled program. It is evidence about the modelled
 // subset within Options bounds, not a general proof of soundness.
 type ModelCheckReport struct {
-	Sound       bool              `json:"sound"`
-	Complete    bool              `json:"complete"`
+	Sound    bool `json:"sound"`
+	Complete bool `json:"complete"`
+	// Truncated names the bounds that cut the exploration short.
+	Truncated   []string          `json:"truncated,omitempty"`
 	Bounds      model.Bounds      `json:"bounds"`
 	Violations  []model.Violation `json:"violations,omitempty"`
 	Unsupported []string          `json:"unsupported,omitempty"`
@@ -96,6 +102,7 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 	shadow := model.ShadowRun(modelProg, model.Options{})
 	rep.Sound = verdict.Sound
 	rep.Complete = verdict.Complete
+	rep.Truncated = append([]string{}, verdict.Truncated...)
 	rep.Bounds = verdict.Bounds
 	rep.Violations = verdict.Errors
 	rep.Unsupported = append([]string{}, modelProg.Unsupported...)
@@ -140,7 +147,12 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 			// A partial model cannot faithfully localise violations:
 			// its scope-end proposals may concern shapes it did not
 			// model (e.g. closures). Fail closed as unsupported
-			// without downgrading the inference candidate.
+			// without downgrading the inference candidate. (#92 CC-011:
+			// blocking the candidate here too would reject
+			// closure_spawn, whose violation is only the model's own
+			// scope-end release racing the spawned closure; the model
+			// cannot separate that from a real one until it evaluates
+			// the analyser's release plan.)
 			site.Verification = VerificationModelUnsupported
 			site.VerificationDetail = "independent model checker reported unsupported constructs; not checked"
 		case hasKey && violatedDetail[key] != "":
@@ -159,6 +171,12 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 					Position: site.Position,
 				})
 			}
+		case verdict.Sound && verdict.Complete && matched && site.Decision == DecisionCandidate && !site.releaseAtScopeEnd:
+			// The model releases at the allocating function's scope end;
+			// it never evaluates this release plan. Awarding model_checked
+			// would present an unchecked proof obligation as satisfied.
+			site.Verification = VerificationModelScopeEnd
+			site.VerificationDetail = "model checks release at the allocating function's scope end, not the analyser's release point; release plan not model-checked"
 		case verdict.Sound && verdict.Complete && matched:
 			site.Verification = VerificationModelChecked
 			site.VerificationDetail = "bounded model checker sound and complete within bounds for modelled allocation"

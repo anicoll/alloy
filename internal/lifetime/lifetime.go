@@ -156,25 +156,29 @@ type ReleaseReport struct {
 
 // SiteReport is the per-allocation-site verdict.
 type SiteReport struct {
-	ID                  string            `json:"id"`
-	Kind                string            `json:"kind"`
-	Object              string            `json:"object"`
-	Function            string            `json:"function"`
-	Position            string            `json:"position,omitempty"`
-	InLoop              bool              `json:"in_loop"`
-	Decision            string            `json:"decision"`
-	Strategy            string            `json:"strategy"`
-	Verification        string            `json:"verification,omitempty"`
-	VerificationDetail  string            `json:"verification_detail,omitempty"`
-	Properties          Properties        `json:"properties"`
-	RetentionRoot       string            `json:"retention_root,omitempty"`
-	ProcessLifetimeRoot bool              `json:"process_lifetime_root,omitempty"`
-	Path                []string          `json:"path,omitempty"`
-	Release             *ReleaseReport    `json:"release,omitempty"`
-	Releases            []ReleaseReport   `json:"releases,omitempty"` // all branch-exit release points
-	Conditions          []check.Condition `json:"conditions"`
-	Reasons             []Reason          `json:"reasons,omitempty"`
-	PendingChecks       []string          `json:"pending_checks,omitempty"`
+	ID                  string         `json:"id"`
+	Kind                string         `json:"kind"`
+	Object              string         `json:"object"`
+	Function            string         `json:"function"`
+	Position            string         `json:"position,omitempty"`
+	InLoop              bool           `json:"in_loop"`
+	Decision            string         `json:"decision"`
+	Strategy            string         `json:"strategy"`
+	Verification        string         `json:"verification,omitempty"`
+	VerificationDetail  string         `json:"verification_detail,omitempty"`
+	Properties          Properties     `json:"properties"`
+	RetentionRoot       string         `json:"retention_root,omitempty"`
+	ProcessLifetimeRoot bool           `json:"process_lifetime_root,omitempty"`
+	Path                []string       `json:"path,omitempty"`
+	Release             *ReleaseReport `json:"release,omitempty"`
+	// releaseAtScopeEnd records that every release point of a candidate is
+	// the allocating function's own scope end, the only release the
+	// independent model evaluates (modelcheck.go).
+	releaseAtScopeEnd bool
+	Releases          []ReleaseReport   `json:"releases,omitempty"` // all branch-exit release points
+	Conditions        []check.Condition `json:"conditions"`
+	Reasons           []Reason          `json:"reasons,omitempty"`
+	PendingChecks     []string          `json:"pending_checks,omitempty"`
 	// Iteration is the per-iteration lifetime verdict for loop buffers.
 	Iteration  *iterlife.Verdict `json:"iteration,omitempty"`
 	EscapePath string            `json:"escape_path,omitempty"`
@@ -287,6 +291,7 @@ func analyseSite(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) Si
 		for _, rp := range verdict.Releases {
 			sr.Releases = append(sr.Releases, mk(rp))
 		}
+		sr.releaseAtScopeEnd = releasesAtScopeEnd(site.Function, &verdict)
 		sr.PendingChecks = append([]string{}, PendingChecks...)
 		sr.Strategy = strategyFor(site, sr.Decision)
 		return sr
@@ -457,4 +462,45 @@ func contractUses(tr *flow.Trace) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// releasesAtScopeEnd reports whether every release point of the verdict is
+// in the allocating function and followed in its block only by the return
+// (or by nothing but unconditional control flow to it). That is the only
+// release the independent model evaluates: it proposes the release of every
+// local object at the end of the allocating function, not at the analyser's
+// release point (#92 VER-001).
+func releasesAtScopeEnd(alloc *ssa.Function, v *check.Verdict) bool {
+	rps := append([]check.ReleasePoint{}, v.Releases...)
+	if v.Release != nil {
+		rps = append(rps, *v.Release)
+	}
+	if len(rps) == 0 {
+		return false
+	}
+	for _, rp := range rps {
+		if rp.Func != alloc || rp.Instr == nil || rp.Instr.Block() == nil {
+			return false
+		}
+		blk := rp.Instr.Block()
+		seen := false
+		for _, ins := range blk.Instrs {
+			if ins == rp.Instr {
+				seen = true
+				continue
+			}
+			if !seen {
+				continue
+			}
+			switch ins.(type) {
+			case *ssa.Return, *ssa.DebugRef:
+			default:
+				return false
+			}
+		}
+		if _, ok := blk.Instrs[len(blk.Instrs)-1].(*ssa.Return); !ok {
+			return false
+		}
+	}
+	return true
 }
