@@ -106,9 +106,9 @@ type Options struct {
 	// SeedUncapped, SeedKeepNilChecked or SeedReuseEmpty.
 	TypedSeed string
 
-	// assumeNoReentry skips the re-entry proof. It exists so tests can exercise
-	// the rewrites of sites whose loops call decoders and interface methods,
-	// which the proof declines; it is not reachable from the command line.
+	// assumeNoReentry skips the re-entry proof. Tests of the io contract use
+	// it: the contract's calls are interface Writes, which the proof declines.
+	// It is not reachable from the command line.
 	assumeNoReentry bool
 }
 
@@ -335,7 +335,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 		// reentry lazily proves, for the loop being handled, that its body
 		// cannot re-enter this function. It runs only for sites that passed
 		// every other check, so rejection reasons keep their specifics.
-		reentry := func() string { return "" }
+		reentry := func(int, types.Object) string { return "" }
 
 		if a.opts.Slots != nil && fnDeclined == "" {
 			sites = append(sites, a.slotSites(pkg, fd, fresh, constName, text, &edits, &needConst)...)
@@ -425,7 +425,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				} else {
 					site.Engine = "legacy"
 				}
-				if r := reentry(); r != "" {
+				if r := reentry(i, obj); r != "" {
 					site.Reason = r
 					sites = append(sites, site)
 					continue
@@ -537,15 +537,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					anchor = ls
 				}
 			}
-			var memo *string
-			reentry = func() string {
-				if memo == nil {
-					r := a.reentryReason(pkg, fd, body)
-					memo = &r
-				}
-				return *memo
+			loop := n.(ast.Stmt)
+			reentry = func(idx int, obj types.Object) string {
+				return a.reentryReason(pkg, fd, loop, body, idx, obj)
 			}
-			handleLoop(n.(ast.Stmt), body, fset.Position(anchor.Pos()).Offset)
+			handleLoop(loop, body, fset.Position(anchor.Pos()).Offset)
 			return true
 		})
 	}
@@ -1175,7 +1171,7 @@ func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
 //     dotless path) none of whose parameters or arguments can carry code.
 //
 // Anything else is retained_across_unproven_call.
-func (a *analyzer) reentryReason(pkg *packages.Package, fd *ast.FuncDecl, body ast.Node) string {
+func (a *analyzer) reentryReason(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt, idx int, obj types.Object) string {
 	if a.opts.assumeNoReentry {
 		return ""
 	}
@@ -1184,10 +1180,157 @@ func (a *analyzer) reentryReason(pkg *packages.Package, fd *ast.FuncDecl, body a
 		self = self.Origin()
 	}
 	p := &proof{a: a, self: self, seen: map[*types.Func]bool{}}
-	if why := p.node(pkg, body); why != "" {
-		return "retained_across_unproven_call: " + why
+	for _, n := range windowNodes(pkg.TypesInfo, loop, body, idx, obj) {
+		if why := p.node(pkg, n); why != "" {
+			return "retained_across_unproven_call: " + why
+		}
 	}
 	return ""
+}
+
+// windowNodes returns the code that runs while the rewrite retains the buffer
+// but the stock program would already have let it die: the whole loop body
+// except the statements that lie strictly between the allocation (statement
+// idx) and the statement holding the buffer's last use, plus the loop's
+// condition and post statement (the back edge). The buffer's last use counts
+// uses through anything derived from it (aliases, reslices, ranges). A call in
+// an excepted statement runs while the buffer is still needed after the call,
+// so the stock program keeps it live there too and the rewrite retains no
+// more; such a statement is excepted only if control cannot leave the body
+// from inside it (no branch or return), and it starts no goroutine, defer or
+// channel operation. The statement of the last use itself stays in the window:
+// a callee given the buffer may stop using it and recurse (measured: passing
+// the buffer down a recursion keeps one extra buffer per frame).
+func windowNodes(info *types.Info, loop ast.Stmt, body *ast.BlockStmt, idx int, obj types.Object) []ast.Node {
+	var out []ast.Node
+	if f, ok := loop.(*ast.ForStmt); ok {
+		if f.Cond != nil {
+			out = append(out, f.Cond)
+		}
+		if f.Post != nil {
+			out = append(out, f.Post)
+		}
+	}
+	list := body.List
+	if idx < 0 || idx >= len(list) || obj == nil {
+		for _, st := range list {
+			out = append(out, st)
+		}
+		return out
+	}
+	// Everything derived from the buffer.
+	derived := map[types.Object]bool{obj: true}
+	mentions := func(n ast.Node) bool {
+		found := false
+		ast.Inspect(n, func(x ast.Node) bool {
+			if id, ok := x.(*ast.Ident); ok && derived[info.Uses[id]] {
+				found = true
+			}
+			return !found
+		})
+		return found
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, st := range list[idx+1:] {
+			ast.Inspect(st, func(x ast.Node) bool {
+				var lhs []ast.Expr
+				var rhs []ast.Node
+				switch x := x.(type) {
+				case *ast.AssignStmt:
+					for _, l := range x.Lhs {
+						lhs = append(lhs, l)
+					}
+					for _, r := range x.Rhs {
+						rhs = append(rhs, r)
+					}
+				case *ast.ValueSpec:
+					for _, l := range x.Names {
+						lhs = append(lhs, l)
+					}
+					for _, r := range x.Values {
+						rhs = append(rhs, r)
+					}
+				case *ast.RangeStmt:
+					if mentions(x.X) {
+						for _, l := range []ast.Expr{x.Key, x.Value} {
+							if l != nil {
+								lhs = append(lhs, l)
+							}
+						}
+						rhs = append(rhs, x.X)
+					}
+				}
+				hit := false
+				for _, r := range rhs {
+					hit = hit || mentions(r)
+				}
+				if !hit {
+					return true
+				}
+				for _, l := range lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						o := info.Defs[id]
+						if o == nil {
+							o = info.Uses[id]
+						}
+						if o != nil && !derived[o] {
+							derived[o] = true
+							changed = true
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	mentionsDerived := func(n ast.Node) bool {
+		found := false
+		ast.Inspect(n, func(x ast.Node) bool {
+			if id, ok := x.(*ast.Ident); ok {
+				if o := info.Uses[id]; o != nil && derived[o] {
+					found = true
+				}
+			}
+			return !found
+		})
+		return found
+	}
+	last := idx
+	for k := idx + 1; k < len(list); k++ {
+		if mentionsDerived(list[k]) {
+			last = k
+		}
+	}
+	for k, st := range list {
+		if k > idx && k < last && leavesNoExit(st) {
+			continue
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// leavesNoExit reports whether st can neither leave the loop body early nor
+// hand control to another goroutine.
+func leavesNoExit(st ast.Stmt) bool {
+	ok := true
+	ast.Inspect(st, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BranchStmt, *ast.ReturnStmt, *ast.GoStmt, *ast.DeferStmt, *ast.SelectStmt, *ast.SendStmt:
+			ok = false
+		case *ast.UnaryExpr:
+			if n.Op == token.ARROW {
+				ok = false
+			}
+		case *ast.FuncLit:
+			// Its returns and branches are its own, and a call to it later is
+			// a dynamic call, which the window check rejects.
+			return false
+		}
+		return ok
+	})
+	return ok
 }
 
 type proof struct {

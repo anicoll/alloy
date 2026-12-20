@@ -43,7 +43,7 @@ import (
 // The reclamation plan decides lifetime; this function owns only the
 // structural conditions and the reset.
 func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt, insertAt int,
-	declined string, reentry func() string, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
+	declined string, reentry func(int, types.Object) string, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
 	fset, info := pkg.Fset, pkg.TypesInfo
 	var out []Site
 	var hoist, post strings.Builder
@@ -156,7 +156,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
-		if r := reentry(); r != "" {
+		if r := reentry(i, obj); r != "" {
 			site.Reason = r
 			out = append(out, site)
 			continue
