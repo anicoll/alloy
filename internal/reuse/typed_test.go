@@ -76,13 +76,13 @@ func DecodeReader(inputs [][]byte) string {
 			panic(err)
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "id=%d title=%q meta=%d remarks=%d[", d.ID, d.Title, len(d.Meta), len(d.Remarks))
+		b.WriteString(fmt.Sprintf("id=%d title=%q meta=%d remarks=%d[", d.ID, d.Title, len(d.Meta), len(d.Remarks)))
 		for i := range d.Remarks {
 			s := "nil"
 			if d.Remarks[i].Score != nil {
 				s = fmt.Sprint(*d.Remarks[i].Score)
 			}
-			fmt.Fprintf(&b, "(%q,%q,%s)", d.Remarks[i].Author, d.Remarks[i].Text, s)
+			b.WriteString(fmt.Sprintf("(%q,%q,%s)", d.Remarks[i].Author, d.Remarks[i].Text, s))
 		}
 		b.WriteString("]")
 		out = append(out, b.String())
@@ -403,7 +403,7 @@ func typedRewriteSeeded(t *testing.T, dir, seed string, accept ...string) (*Resu
 		t.Fatal(err)
 	}
 	set := reclaim.Build(prog, "test")
-	res, err := Transform(prog.Packages, Options{Typed: set, Plans: set, MaxRetain: 1 << 20, AcceptAssumptions: accept, TypedSeed: seed})
+	res, err := Transform(prog.Packages, Options{Typed: set, Plans: set, MaxRetain: 1 << 20, AcceptAssumptions: accept, TypedSeed: seed, assumeNoReentry: true})
 	if err != nil {
 		t.Fatal(err)
 	}

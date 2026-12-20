@@ -25,12 +25,17 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/format"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/packages"
 
@@ -100,6 +105,11 @@ type Options struct {
 	// SeedForceLifetime, SeedNoFieldClear, SeedNoReset, SeedNoBufferClear,
 	// SeedUncapped, SeedKeepNilChecked or SeedReuseEmpty.
 	TypedSeed string
+
+	// assumeNoReentry skips the re-entry proof. Tests of the io contract use
+	// it: the contract's calls are interface Writes, which the proof declines.
+	// It is not reachable from the command line.
+	assumeNoReentry bool
 }
 
 // Seeded typed faults.
@@ -163,7 +173,7 @@ func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
 		opts.MaxRetain = DefaultMaxRetain
 	}
 	res := &Result{Files: map[string][]byte{}}
-	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}, trustMemo: map[paramKey]bool{}}
+	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}, trustMemo: map[paramKey]bool{}, shadow: map[*packages.Package]map[string]bool{}}
 	a.indexDecls()
 	for _, pkg := range pkgs {
 		for i, file := range pkg.Syntax {
@@ -220,6 +230,13 @@ type analyzer struct {
 	// skip lists statements checkUses must not inspect (the append
 	// assignments the growth analysis has already validated).
 	skip map[ast.Node]bool
+	// planIndex maps a plan set to its plans keyed by exact allocation
+	// position ("file:line:col"). Several plans at one key are generic
+	// instantiations (or other copies) of one source allocation.
+	planIndex map[*reclaim.Set]map[string][]*reclaim.Plan
+	// shadow memoises, per package, the predeclared identifiers the package
+	// redeclares somewhere.
+	shadow map[*packages.Package]map[string]bool
 }
 
 // indexDecls records every function with a body in the loaded packages,
@@ -293,7 +310,13 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 	}
 
 	needConst := false
-	constName := fresh("alloyReuseMaxRetain")
+	// The constant is package level and every rewritten file of a package
+	// declares its own, so the name carries the file's index in the package
+	// (file names can sanitise to the same fragment; indices cannot collide).
+	constName := fresh("alloyReuseMaxRetain_" + strconv.Itoa(fileIndex(pkg, path)))
+	for pkg.Types != nil && pkg.Types.Scope().Lookup(constName) != nil {
+		constName = fresh(constName + "_")
+	}
 
 	for _, d := range file.Decls {
 		fd, ok := d.(*ast.FuncDecl)
@@ -301,18 +324,29 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			continue
 		}
 		fnName := fd.Name.Name
-		gotoFn := hasGoto(fd.Body)
+		// declined is the function-wide reason no allocation in it is
+		// rewritten: goto forbids new declarations before a loop, and a
+		// recursive function would keep one retained buffer per active frame.
+		fnDeclined := ""
+		if hasGoto(fd.Body) {
+			fnDeclined = "function contains goto"
+		}
+		declined := fnDeclined
+		// reentry lazily proves, for the loop being handled, that its body
+		// cannot re-enter this function. It runs only for sites that passed
+		// every other check, so rejection reasons keep their specifics.
+		reentry := func() string { return "" }
 
-		if a.opts.Slots != nil && !gotoFn {
+		if a.opts.Slots != nil && fnDeclined == "" {
 			sites = append(sites, a.slotSites(pkg, fd, fresh, constName, text, &edits, &needConst)...)
 		}
 
 		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
 			if a.opts.Typed != nil {
-				sites = append(sites, a.typedSites(pkg, fd, loop, body, insertAt, gotoFn, fresh, text, &edits)...)
+				sites = append(sites, a.typedSites(pkg, fd, loop, body, insertAt, declined, reentry, fresh, text, &edits)...)
 			}
 			if a.opts.Growth {
-				for _, st := range a.growthSites(pkg, fd, body, insertAt, gotoFn, fresh, constName, text, &edits, &needConst) {
+				for _, st := range a.growthSites(pkg, fd, body, insertAt, declined, reentry, fresh, constName, text, &edits, &needConst) {
 					sites = append(sites, st)
 				}
 			}
@@ -351,8 +385,8 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					sites = append(sites, site)
 					continue
 				}
-				if gotoFn {
-					site.Reason = "function contains goto"
+				if declined != "" {
+					site.Reason = declined
 					sites = append(sites, site)
 					continue
 				}
@@ -390,6 +424,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					continue
 				} else {
 					site.Engine = "legacy"
+				}
+				if r := reentry(); r != "" {
+					site.Reason = r
+					sites = append(sites, site)
+					continue
 				}
 				if a.opts.Plans == nil && a.trusted != trustedBefore {
 					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
@@ -437,12 +476,15 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 						fmt.Fprintf(&insert, "var %s []byte\n", slab[p.region])
 						fmt.Fprintf(&bodyInsert, "%s := 0\n", offs[p.region])
 					}
-					sl, off, mName := slab[p.region], offs[p.region], fresh("alloyRegionM")
-					fmt.Fprintf(&b, "if %s >= 0 && %s <= %s {\n", nName, nName, constName)
+					sl, off, mName, gName := slab[p.region], offs[p.region], fresh("alloyRegionM"), fresh("alloyRegionGrown")
+					// A zero length takes the original make: a slice of the
+					// (possibly nil) slab would be nil, and make([]byte, 0)
+					// is not.
+					fmt.Fprintf(&b, "if %s > 0 && %s <= %s {\n", nName, nName, constName)
 					fmt.Fprintf(&b, "%s := int(%s)\n", mName, nName)
 					fmt.Fprintf(&b, "if %s+%s > %s {\n%s = make([]byte, %s)\n} else {\n", off, mName, constName, id.Name, nName)
-					fmt.Fprintf(&b, "if cap(%s) < %s+%s {\ngrown := 2 * cap(%s)\nif grown < %s {\ngrown = %s\n}\nif grown > %s {\ngrown = %s\n}\n%s = make([]byte, grown)\n%s = 0\n}\n",
-						sl, off, mName, sl, mName, mName, constName, constName, sl, off)
+					fmt.Fprintf(&b, "if cap(%s) < %s+%s {\n%s := 2 * cap(%s)\nif %s < %s {\n%s = %s\n}\nif %s > %s {\n%s = %s\n}\n%s = make([]byte, %s)\n%s = 0\n}\n",
+						sl, off, mName, gName, sl, gName, mName, gName, mName, gName, constName, gName, constName, sl, gName, off)
 					fmt.Fprintf(&b, "%s = %s[%s : %s+%s : %s+%s]\n%s += %s\n", id.Name, sl, off, off, mName, off, mName, off, mName)
 					zero()
 					fmt.Fprintf(&b, "}\n} else {\n%s = make([]byte, %s)\n}", id.Name, nName)
@@ -495,12 +537,34 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					anchor = ls
 				}
 			}
-			handleLoop(n.(ast.Stmt), body, fset.Position(anchor.Pos()).Offset)
+			loop := n.(ast.Stmt)
+			reentry = func() string { return a.reentryReason(pkg, fd, loop, body) }
+			handleLoop(loop, body, fset.Position(anchor.Pos()).Offset)
 			return true
 		})
 	}
 
 	if len(edits) == 0 {
+		return nil, sites, nil
+	}
+	// Fail closed on a rewrite the passes cannot compose, or one whose text
+	// would not mean what it says.
+	why := ""
+	if overlapping(edits) {
+		why = "rewrites of different passes overlap in the source"
+	} else if name := a.shadowedInEdits(pkg, edits); name != "" {
+		why = "the rewrite uses the predeclared identifier " + name + ", which this package redeclares"
+	}
+	if why != "" {
+		for i := range sites {
+			if sites[i].Transformed {
+				sites[i].Transformed = false
+				sites[i].ClearElided = false
+				sites[i].Region = ""
+				sites[i].RetainedFields = nil
+				sites[i].Reason = why
+			}
+		}
 		return nil, sites, nil
 	}
 	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
@@ -641,9 +705,17 @@ func (a *analyzer) checkUses(pkg *packages.Package, root ast.Node, obj types.Obj
 		}
 		// Captured by a closure, goroutine or defer?
 		for _, anc := range stack[:len(stack)-1] {
-			switch anc.(type) {
-			case *ast.FuncLit:
+			if _, ok := anc.(*ast.FuncLit); ok {
 				reason = "captured by a function literal"
+				return false
+			}
+		}
+		for _, anc := range stack[:len(stack)-1] {
+			switch anc.(type) {
+			case *ast.GoStmt, *ast.DeferStmt:
+				// The call's arguments are evaluated now but the call
+				// runs later (or concurrently), after the buffer is reused.
+				reason = "used by go/defer"
 				return false
 			}
 		}
@@ -665,8 +737,16 @@ func (a *analyzer) useOK(pkg *packages.Package, id *ast.Ident, parent, grand ast
 		if p.X != id {
 			return "used as an index"
 		}
-		if u, ok := grand.(*ast.UnaryExpr); ok && u.Op == token.AND {
-			return "address of an element is taken"
+		// The element's address may be written &(buf[i]) with any number
+		// of parentheses.
+		for k := len(stack) - 3; k >= 0; k-- {
+			if _, ok := stack[k].(*ast.ParenExpr); ok {
+				continue
+			}
+			if u, ok := stack[k].(*ast.UnaryExpr); ok && u.Op == token.AND {
+				return "address of an element is taken"
+			}
+			break
 		}
 		return ""
 	case *ast.RangeStmt:
@@ -845,11 +925,22 @@ func calleeFunc(info *types.Info, fun ast.Expr) *types.Func {
 				return nil
 			}
 			fn, _ := sel.Obj().(*types.Func)
+			if fn != nil {
+				// A method promoted from an embedded interface is still an
+				// interface call.
+				if sig, ok := fn.Type().(*types.Signature); ok && sig.Recv() != nil && types.IsInterface(sig.Recv().Type()) {
+					return nil
+				}
+			}
 			return fn
 		}
 		fn, _ := info.Uses[f.Sel].(*types.Func)
 		return fn
 	case *ast.ParenExpr:
+		return calleeFunc(info, f.X)
+	case *ast.IndexExpr: // explicit instantiation f[T](...)
+		return calleeFunc(info, f.X)
+	case *ast.IndexListExpr:
 		return calleeFunc(info, f.X)
 	}
 	return nil
@@ -906,14 +997,38 @@ func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
 	return safe
 }
 
-// planEligible decides lifetime eligibility from the reclamation plan whose
-// allocation lies inside the make call, returning a rejection reason (empty
-// when eligible), the plan, and the assumptions relied upon.
+// planEligible decides lifetime eligibility from the reclamation plans of
+// the make call, returning a rejection reason (empty when eligible), the
+// first plan, and the assumptions relied upon.
+//
+// The plans are bound to the call by exact position (the call's opening
+// parenthesis, where the analyser anchors a make), never by containment, so a
+// nested make cannot lend its plan to the enclosing one. A source allocation
+// inside a generic function has one plan per instantiation, all at that
+// position; the rewrite is shared by every instantiation, so it is accepted
+// only when every plan authorises it.
 func (a *analyzer) planEligible(fset *token.FileSet, call *ast.CallExpr) (string, *reclaim.Plan, string) {
-	plan := a.planFor(fset, call)
-	if plan == nil {
+	plans := a.plansAt(a.opts.Plans, fset, call.Lparen)
+	if len(plans) == 0 {
 		return "no reclamation plan covers this allocation", nil, ""
 	}
+	var assumed []string
+	for _, plan := range plans {
+		why, as := a.planEligibleOne(plan)
+		if why != "" {
+			if len(plans) > 1 {
+				why = fmt.Sprintf("one of %d plans for this allocation (generic instantiations) declines: %s", len(plans), why)
+			}
+			return why, plans[0], ""
+		}
+		if as != "" {
+			assumed = append(assumed, as)
+		}
+	}
+	return "", plans[0], strings.Join(dedupe(assumed), "; ")
+}
+
+func (a *analyzer) planEligibleOne(plan *reclaim.Plan) (string, string) {
 	if plan.Strategy != reclaim.BufferReuse {
 		why := "plan strategy is " + string(plan.Strategy)
 		if len(plan.Declines) > 0 {
@@ -923,22 +1038,22 @@ func (a *analyzer) planEligible(fset *token.FileSet, call *ast.CallExpr) (string
 				why += " (" + d.Detail + ")"
 			}
 		}
-		return why, plan, ""
+		return why, ""
 	}
 	switch plan.Verification.Static {
 	case reclaim.StaticSatisfied:
-		return "", plan, ""
+		return "", ""
 	case reclaim.StaticConditional:
 		var assumed []string
 		for _, as := range plan.Assumptions {
 			if !a.accepts(as.Code) {
-				return "plan is conditional on assumption " + as.Code + ", which is not accepted", plan, ""
+				return "plan is conditional on assumption " + as.Code + ", which is not accepted", ""
 			}
 			assumed = append(assumed, as.Detail)
 		}
-		return "", plan, strings.Join(dedupe(assumed), "; ")
+		return "", strings.Join(dedupe(assumed), "; ")
 	}
-	return "plan's static verification is " + plan.Verification.Static, plan, ""
+	return "plan's static verification is " + plan.Verification.Static, ""
 }
 
 func (a *analyzer) accepts(code string) bool {
@@ -962,28 +1077,30 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// planFor finds the plan whose allocation position lies within the call.
-func (a *analyzer) planFor(fset *token.FileSet, call *ast.CallExpr) *reclaim.Plan {
-	return planWithin(a.opts.Plans, fset, call.Pos(), call.End())
-}
-
-// planWithin finds the plan whose allocation position lies in [from, to].
-func planWithin(set *reclaim.Set, fset *token.FileSet, from, to token.Pos) *reclaim.Plan {
-	if set == nil {
+// plansAt returns every plan whose allocation lies exactly at pos.
+func (a *analyzer) plansAt(set *reclaim.Set, fset *token.FileSet, pos token.Pos) []*reclaim.Plan {
+	if set == nil || !pos.IsValid() {
 		return nil
 	}
-	start, end := fset.Position(from), fset.Position(to)
-	for i := range set.Plans {
-		p := &set.Plans[i]
-		file, line, col, ok := splitPosition(p.Allocation.Position)
-		if !ok || file != start.Filename {
-			continue
+	idx := a.planIndex[set]
+	if idx == nil {
+		idx = map[string][]*reclaim.Plan{}
+		for i := range set.Plans {
+			p := &set.Plans[i]
+			idx[p.Allocation.Position] = append(idx[p.Allocation.Position], p)
 		}
-		if (line > start.Line || line == start.Line && col >= start.Column) && (line < end.Line || line == end.Line && col <= end.Column) {
-			return p
+		if a.planIndex == nil {
+			a.planIndex = map[*reclaim.Set]map[string][]*reclaim.Plan{}
 		}
+		a.planIndex[set] = idx
 	}
-	return nil
+	return idx[posKey(fset, pos)]
+}
+
+// posKey renders a position the way the analysers do: file:line:col.
+func posKey(fset *token.FileSet, pos token.Pos) string {
+	p := fset.Position(pos)
+	return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
 }
 
 func splitPosition(pos string) (file string, line, col int, ok bool) {
@@ -1002,26 +1119,417 @@ func splitPosition(pos string) (file string, line, col int, ok bool) {
 }
 
 // cohortOf returns the ID of the eligible cohort region whose members include
-// the allocation inside call, or "".
+// the allocation at call's opening parenthesis, or "". Membership is by exact
+// position. When any region at that position is not an eligible cohort, or
+// when several plans share the position (generic instantiations, whose
+// regions differ), no shared slab is used: the allocation keeps its own
+// retained buffer.
 func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
 	if a.opts.Regions == nil {
 		return ""
 	}
-	start, end := fset.Position(call.Pos()), fset.Position(call.End())
+	key := posKey(fset, call.Lparen)
+	found := ""
 	for i := range a.opts.Regions.Regions {
 		p := &a.opts.Regions.Regions[i]
-		if p.Kind != region.KindCohort || p.Properties.Eligibility != region.Eligible || p.Strategy != "region_reuse" {
-			continue
-		}
 		for _, m := range p.Members {
-			file, line, col, ok := splitPosition(m.Position)
-			if !ok || file != start.Filename {
+			if m.Position != key || p.Kind != region.KindCohort {
 				continue
 			}
-			if (line > start.Line || line == start.Line && col >= start.Column) && (line < end.Line || line == end.Line && col <= end.Column) {
-				return p.ID
+			if p.Properties.Eligibility != region.Eligible || p.Strategy != "region_reuse" || found != "" {
+				return ""
+			}
+			found = p.ID
+		}
+	}
+	if a.opts.Plans != nil && len(a.plansAt(a.opts.Plans, fset, call.Lparen)) > 1 {
+		return ""
+	}
+	return found
+}
+
+// reentryReason is "" when it can be proved that nothing reachable from body
+// can re-enter the function that encloses it, and otherwise the reason the
+// proof failed. Re-entry matters because a rewritten loop keeps its buffer in
+// a variable of the enclosing frame: if the loop's body can run the function
+// again, every active frame keeps its own retained buffer and memory grows
+// with the recursion depth.
+//
+// There is no list of known ways back in. A site is accepted only when every
+// call from the loop body is one of
+//
+//   - a builtin or a conversion;
+//   - a static call to code in the analysed program whose body is available,
+//     whose transitive callees are all of the same kind, and which contains no
+//     dynamic call (function value, closure, interface method), no go, defer,
+//     select, channel operation or range over a function or channel, and never
+//     reaches the enclosing function;
+//   - a call to a function of an allowlisted standard-library package (a
+//     package that really lives under GOROOT, not one that merely has a
+//     dotless path) none of whose parameters or arguments can carry code.
+//
+// Anything else is retained_across_unproven_call.
+func (a *analyzer) reentryReason(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt) string {
+	if a.opts.assumeNoReentry {
+		return ""
+	}
+	self, _ := pkg.TypesInfo.Defs[fd.Name].(*types.Func)
+	if self != nil {
+		self = self.Origin()
+	}
+	p := &proof{a: a, self: self, seen: map[*types.Func]bool{}}
+	for _, n := range windowNodes(loop, body) {
+		if why := p.node(pkg, n); why != "" {
+			return "retained_across_unproven_call: " + why
+		}
+	}
+	return ""
+}
+
+// windowNodes returns the code the proof covers: the whole loop body, the
+// condition and the post statement (the back edge). There is no exception for
+// the part of the body before the buffer's last use. That would be safe in
+// principle, since a call made while the buffer is still needed is a call
+// during which the stock program also keeps it live, but it needs a precise
+// liveness analysis: scalars and aliases derived from the buffer, reassigned
+// aliases, nested loops and recovered panics each made a simple last-use
+// scan accept a loop that keeps one extra buffer per frame (#92 RT-002, tried
+// and reverted). Code after the loop is not in the window: the retaining
+// variable is dead there, so the collector does not keep the buffer.
+func windowNodes(loop ast.Stmt, body *ast.BlockStmt) []ast.Node {
+	var out []ast.Node
+	if f, ok := loop.(*ast.ForStmt); ok {
+		if f.Cond != nil {
+			out = append(out, f.Cond)
+		}
+		if f.Post != nil {
+			out = append(out, f.Post)
+		}
+	}
+	return append(out, body)
+}
+
+type proof struct {
+	a    *analyzer
+	self *types.Func
+	seen map[*types.Func]bool
+}
+
+// leafStdlib lists standard-library packages whose functions are leaves for
+// this purpose: they compute on their arguments and never call back into
+// caller-supplied code unless handed a function or interface value (which the
+// argument rule excludes). Kept short on purpose.
+var leafStdlib = map[string]bool{
+	"bytes": true, "strings": true, "strconv": true, "unicode": true,
+	"unicode/utf8": true, "math": true, "math/bits": true,
+	"encoding/binary": true, "hash/crc32": true, "hash/adler32": true,
+	"sync/atomic": true,
+}
+
+var (
+	gorootOnce sync.Once
+	goroot     string
+)
+
+// inGoroot reports whether pkg is a standard-library package: its source
+// files live under GOROOT/src. A module whose path has no dot is not.
+func inGoroot(pkg *packages.Package) bool {
+	gorootOnce.Do(func() {
+		if out, err := exec.Command("go", "env", "GOROOT").Output(); err == nil {
+			goroot = strings.TrimSpace(string(out))
+		}
+		if goroot == "" {
+			goroot = runtime.GOROOT()
+		}
+	})
+	if goroot == "" || len(pkg.GoFiles) == 0 {
+		return false
+	}
+	src := filepath.Join(goroot, "src") + string(filepath.Separator)
+	return strings.HasPrefix(pkg.GoFiles[0], src)
+}
+
+func (p *proof) node(pkg *packages.Package, root ast.Node) string {
+	info := pkg.TypesInfo
+	why := ""
+	ast.Inspect(root, func(n ast.Node) bool {
+		if why != "" {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.GoStmt:
+			why = "go statement"
+		case *ast.DeferStmt:
+			why = "defer statement"
+		case *ast.SelectStmt:
+			why = "select statement"
+		case *ast.SendStmt:
+			why = "channel send"
+		case *ast.UnaryExpr:
+			if n.Op == token.ARROW {
+				why = "channel receive"
+			}
+		case *ast.RangeStmt:
+			switch info.TypeOf(n.X).Underlying().(type) {
+			case *types.Chan:
+				why = "range over a channel"
+			case *types.Signature:
+				why = "range over a function"
+			}
+		case *ast.CallExpr:
+			why = p.call(pkg, n)
+		}
+		return why == ""
+	})
+	return why
+}
+
+func (p *proof) call(pkg *packages.Package, call *ast.CallExpr) string {
+	info := pkg.TypesInfo
+	if tv, ok := info.Types[call.Fun]; ok && (tv.IsType() || tv.IsBuiltin()) {
+		return ""
+	}
+	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+		if _, ok := info.Uses[id].(*types.Builtin); ok {
+			return ""
+		}
+	}
+	fn := calleeFunc(info, call.Fun)
+	if fn == nil {
+		return "a dynamic call (function value, closure or interface method)"
+	}
+	fn = fn.Origin()
+	if fn == p.self {
+		return "a call back to the enclosing function"
+	}
+	if fn.Pkg() == nil {
+		return "a call to " + fn.Name() + " with no package"
+	}
+	if d := p.a.decls[fn]; d != nil && !inGoroot(d.pkg) {
+		if p.seen[fn] {
+			return ""
+		}
+		p.seen[fn] = true
+		if r := p.node(d.pkg, d.decl.Body); r != "" {
+			return r + " (via " + fn.Name() + ")"
+		}
+		return ""
+	}
+	// fmt's only callbacks are the String, Error, Format and GoString methods
+	// of its operands, so printing values of plain data types runs no user code.
+	if fmtPrint[fn.Name()] && fn.Pkg().Path() == "fmt" && p.stdlibIsReal(fn) {
+		for _, arg := range call.Args {
+			if !plainData(info.TypeOf(arg), 0) {
+				return "a call to " + fn.FullName() + " with an operand whose type has methods or holds an interface"
+			}
+		}
+		return ""
+	}
+	// Outside the analysed program: only allowlisted standard-library code.
+	if !leafStdlib[fn.Pkg().Path()] || !p.stdlibIsReal(fn) {
+		return "a call to " + fn.FullName() + ", which is not proved not to call back"
+	}
+	sig, _ := fn.Type().(*types.Signature)
+	if sig != nil {
+		for i := 0; i < sig.Params().Len(); i++ {
+			if carriesCode(sig.Params().At(i).Type()) {
+				return "a call to " + fn.FullName() + " with a parameter that can carry code"
+			}
+		}
+	}
+	for _, arg := range call.Args {
+		if carriesCode(info.TypeOf(arg)) {
+			return "a call to " + fn.FullName() + " with an argument that can carry code"
+		}
+	}
+	return ""
+}
+
+var fmtPrint = map[string]bool{"Print": true, "Printf": true, "Println": true, "Sprint": true, "Sprintf": true, "Sprintln": true}
+
+// plainData reports whether t is built only from basic types and composites of
+// them, with no named type that has methods and no interface, function,
+// channel or type parameter anywhere in it.
+func plainData(t types.Type, depth int) bool {
+	if t == nil || depth > 6 {
+		return false
+	}
+	if n, ok := t.(*types.Named); ok && n.NumMethods() > 0 {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return true
+	case *types.Pointer:
+		return plainData(u.Elem(), depth+1)
+	case *types.Slice:
+		return plainData(u.Elem(), depth+1)
+	case *types.Array:
+		return plainData(u.Elem(), depth+1)
+	case *types.Map:
+		return plainData(u.Key(), depth+1) && plainData(u.Elem(), depth+1)
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if !plainData(u.Field(i).Type(), depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// stdlibIsReal checks that the allowlisted package path is the standard
+// library's, not a module that reuses the path.
+func (p *proof) stdlibIsReal(fn *types.Func) bool {
+	for _, pk := range p.a.pkgs {
+		if q := findPkg(pk, fn.Pkg().Path(), map[*packages.Package]bool{}); q != nil {
+			return inGoroot(q)
+		}
+	}
+	return false
+}
+
+func findPkg(p *packages.Package, path string, seen map[*packages.Package]bool) *packages.Package {
+	if p == nil || seen[p] {
+		return nil
+	}
+	seen[p] = true
+	if p.PkgPath == path {
+		return p
+	}
+	for _, imp := range p.Imports {
+		if q := findPkg(imp, path, seen); q != nil {
+			return q
+		}
+	}
+	return nil
+}
+
+// carriesCode reports whether a value of type t can hold something callable:
+// a function, an interface, a type parameter, or a composite containing one.
+func carriesCode(t types.Type) bool {
+	return carriesCodeDepth(t, 0)
+}
+
+func carriesCodeDepth(t types.Type, depth int) bool {
+	if t == nil {
+		return false
+	}
+	if depth > 6 {
+		return true
+	}
+	if _, ok := t.(*types.TypeParam); ok {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Signature, *types.Interface:
+		return true
+	case *types.Pointer:
+		return carriesCodeDepth(u.Elem(), depth+1)
+	case *types.Slice:
+		return carriesCodeDepth(u.Elem(), depth+1)
+	case *types.Array:
+		return carriesCodeDepth(u.Elem(), depth+1)
+	case *types.Chan:
+		return carriesCodeDepth(u.Elem(), depth+1)
+	case *types.Map:
+		return carriesCodeDepth(u.Key(), depth+1) || carriesCodeDepth(u.Elem(), depth+1)
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if carriesCodeDepth(u.Field(i).Type(), depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// edits are the rewrites of one file, from every pass. They must be disjoint:
+// two passes editing the same text produce a program that neither intended.
+func overlapping(edits []edit) bool {
+	sorted := append([]edit{}, edits...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].start < sorted[j].start })
+	end := -1
+	for _, e := range sorted {
+		if e.start < end {
+			return true
+		}
+		if e.end > end {
+			end = e.end
+		}
+	}
+	return false
+}
+
+// shadowedPredeclared returns the predeclared identifiers that the package
+// redeclares anywhere (package level, locals, parameters, imports). The
+// rewrites spell cap, int, make, nil and others by name; where one of them
+// means something else the rewrite would silently change behaviour.
+func (a *analyzer) shadowedPredeclared(pkg *packages.Package) map[string]bool {
+	if m, ok := a.shadow[pkg]; ok {
+		return m
+	}
+	m := map[string]bool{}
+	for id, obj := range pkg.TypesInfo.Defs {
+		if obj == nil || types.Universe.Lookup(id.Name) == nil {
+			continue
+		}
+		switch o := obj.(type) {
+		case *types.Var:
+			if o.IsField() {
+				continue
+			}
+		case *types.Func:
+			if sig, ok := o.Type().(*types.Signature); ok && sig.Recv() != nil {
+				continue
+			}
+		case *types.Label:
+			continue
+		}
+		m[id.Name] = true
+	}
+	// A file-scope import or dot-import can shadow as well.
+	for _, obj := range pkg.TypesInfo.Implicits {
+		if pn, ok := obj.(*types.PkgName); ok && types.Universe.Lookup(pn.Name()) != nil {
+			m[pn.Name()] = true
+		}
+	}
+	a.shadow[pkg] = m
+	return m
+}
+
+// shadowedInEdits returns a predeclared identifier that the generated text
+// uses and the package redeclares, or "".
+func (a *analyzer) shadowedInEdits(pkg *packages.Package, edits []edit) string {
+	shadow := a.shadowedPredeclared(pkg)
+	if len(shadow) == 0 {
+		return ""
+	}
+	var sc scanner.Scanner
+	for _, e := range edits {
+		fs := token.NewFileSet()
+		f := fs.AddFile("", -1, len(e.text))
+		sc.Init(f, []byte(e.text), nil, 0)
+		for {
+			_, tok, lit := sc.Scan()
+			if tok == token.EOF {
+				break
+			}
+			if tok == token.IDENT && shadow[lit] {
+				return lit
 			}
 		}
 	}
 	return ""
+}
+
+// fileIndex is the position of path among the package's compiled files.
+func fileIndex(pkg *packages.Package, path string) int {
+	for i, f := range pkg.CompiledGoFiles {
+		if f == path {
+			return i
+		}
+	}
+	return len(pkg.CompiledGoFiles)
 }
