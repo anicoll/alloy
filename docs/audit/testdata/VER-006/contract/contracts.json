@@ -1,0 +1,1 @@
+{"name":"audit-wrong-contract","contracts":[{"function":"bytes.NewBuffer","source":"mistaken: believed to copy its argument","params":{"0":{"read":true}}}]}
