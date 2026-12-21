@@ -134,7 +134,7 @@ func provenanceProfile(static *provenance.Report, profPath, retainedPath, goVers
 		}
 		return 0
 	}
-	fmt.Fprintf(stdout, "golife provenance: %d byte(s) allocated, %d attributed to a verified helper (%.1f%%), %d unknown; toolchain %s supported=%v\n",
+	fmt.Fprintf(stdout, "golife provenance: %d byte(s) allocated, %d attributed to a version-allowlisted helper (%.1f%%), %d unknown; toolchain %s supported=%v\n",
 		rep.TotalBytes, rep.AttributedBytes, pct(rep.AttributedBytes, rep.TotalBytes), rep.UnknownBytes, rep.GoVersion, rep.Supported)
 	for _, r := range rep.Rows {
 		site := r.Site

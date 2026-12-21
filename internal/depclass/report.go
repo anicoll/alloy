@@ -128,7 +128,7 @@ func rungOf(category string, sc SiteClass) string {
 	case len(sc.ConditionalOn) > 0 && category != coverage.CategoryTransformed:
 		// Rests on an explicit contract: reported as such, never as unconditional eligibility.
 		return RungContract
-	case category == coverage.CategoryCandidate, category == coverage.CategoryChecked, category == coverage.CategoryRegion, sc.ProvenSafe:
+	case category == coverage.CategoryCandidate, category == coverage.CategoryChecked, category == coverage.CategoryRegion, sc.CheckerAccepted:
 		return RungEligible
 	case sc.Class == ContractDependent:
 		return RungContract

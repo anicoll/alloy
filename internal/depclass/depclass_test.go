@@ -72,7 +72,7 @@ func TestEachClassHasAWitness(t *testing.T) {
 func TestClassificationIsNotEligibility(t *testing.T) {
 	for _, s := range classify(t, "app_kinds", deps) {
 		if s.Class == depclass.NonTransformable || s.Class == depclass.ContractDependent || s.Class == depclass.CrossBoundaryLifetime {
-			if s.ProvenSafe {
+			if s.CheckerAccepted {
 				t.Errorf("%s (%s) is %s but proven safe", s.ID, s.Function, s.Class)
 			}
 		}

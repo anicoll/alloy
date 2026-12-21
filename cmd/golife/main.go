@@ -319,7 +319,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "%-24s bytes=%d (matched samples carrying inline frames)\n", "inlined", rep.InlinedBytes)
 	}
 	if rep.CandidateSiteCoverage != nil {
-		fmt.Fprintf(stdout, "\nCandidate coverage              %.1f%% (static sites)\n", *rep.CandidateSiteCoverage*100)
+		fmt.Fprintf(stdout, "\nCandidate coverage              %.1f%% (static sites; includes %d assumption-dependent)\n", *rep.CandidateSiteCoverage*100, rep.CandidateAssumptionDependentSites)
 	}
 	if rep.DynamicObjectCoverage != nil {
 		fmt.Fprintf(stdout, "Dynamic allocation coverage     %.1f%% (objects)\n", *rep.DynamicObjectCoverage*100)

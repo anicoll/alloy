@@ -28,7 +28,7 @@ func TestReportPartitionsAttributedAllocationAndKeepsObjectsAndBytesApart(t *tes
 	}}
 	classes := []depclass.SiteClass{
 		{ID: "a", Class: depclass.Application},
-		{ID: "b", Class: depclass.DependencyTransformable, ProvenSafe: true},
+		{ID: "b", Class: depclass.DependencyTransformable, CheckerAccepted: true},
 		{ID: "c", Class: depclass.CallerTransformable, Bounded: true},
 		{ID: "d", Class: depclass.ContractDependent},
 		{ID: "e", Class: depclass.NonTransformable},
@@ -76,8 +76,8 @@ func TestContractConditionalSitesNeverCountAsUnconditionallyEligible(t *testing.
 		{ID: "y", Category: coverage.CategoryCandidate, Objects: 2, Bytes: 20},
 	}}
 	classes := []depclass.SiteClass{
-		{ID: "x", Class: depclass.DependencyTransformable, ProvenSafe: true, ConditionalOn: []string{"io.ReadFull arg1 [trusted_contract]"}},
-		{ID: "y", Class: depclass.DependencyTransformable, ProvenSafe: true},
+		{ID: "x", Class: depclass.DependencyTransformable, CheckerAccepted: true, ConditionalOn: []string{"io.ReadFull arg1 [trusted_contract]"}},
+		{ID: "y", Class: depclass.DependencyTransformable, CheckerAccepted: true},
 	}
 	r := depclass.BuildReport(attr, cov, classes, 0)
 	if r.Ladder[depclass.RungContract].Bytes != 20 || r.Ladder[depclass.RungEligible].Bytes != 20 {

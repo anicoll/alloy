@@ -1025,7 +1025,8 @@ from `internal/typedreset`.
     pending checks;
   - `native_observed`, which only native reports use;
   - `unsupported`, because the unsupported state is carried by
-    `verification` and the summary counts.
+    `verification` and the summary counts. This basis is explicitly
+    unsupported (#121): read `verification` and `model_unsupported`.
 
   `authorises_reclamation` is always `false`. Text output qualifies
   `properties` with the basis and the number of pending obligations, marks
@@ -1039,10 +1040,17 @@ from `internal/typedreset`.
   `complete` as one shadow schedule. `verify -differential` counts model gaps
   and does not call a run with gaps, or with nothing compared, an agreement.
   `ok` stays true when there are model gaps but no violation, so a JSON
-  consumer must read `model_gaps`.
-- **`proven_safe`** (JSON, `internal/depclass`) means the analyser's own checker
-  accepted the release point. It has no independent check. The name is kept
-  for compatibility, and the rename is tracked in #121.
+  consumer must read `verdict`: `agree`, `violations`, `incomplete_gaps` or
+  `nothing_compared`. `violations` also covers discrepancies and takes
+  precedence; an incomplete native run is `incomplete_gaps`.
+- **`checker_accepted`** (JSON, `internal/depclass`) means the analyser's own
+  checker accepted the release point. It has no independent check, so
+  `independently_checked` is always `false`. **`proven_safe`** is a deprecated
+  key with the same value. It is removed in the first tagged release.
+- **`coverage` candidate ratio.** `candidate_site_coverage` includes the
+  `candidate_assumption_dependent_sites`;
+  `candidate_site_coverage_unconditional` leaves them out. The object and byte
+  ratios do not make this split.
 
 ## 18. Audit decision
 

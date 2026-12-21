@@ -50,8 +50,10 @@ elif [ "$native_rc" -ne 0 ]; then
   echo "native plan verification reported violations or failed (exit $native_rc); see native-plans.err" >&2
 fi
 # No report, or a timed-out/killed run, is a step failure. A report with complete:false (static coverage gaps) continues
-# but is marked INCOMPLETE in coverage-native.txt so it never reads as verified.
+# but is marked INCOMPLETE in coverage-native.txt so it never reads as verified. A nonzero native exit is marked FAILED
+# there with the exit code and violation count, whatever the report says.
 NATIVE_STATE=none
+VIOLATIONS=unknown
 if [ -s "$OUT/native-plans.json" ]; then
   NATIVE_STATE=$(python3 - "$OUT/native-plans.json" <<'PY'
 import json, sys
@@ -59,24 +61,30 @@ try:
     r = json.load(open(sys.argv[1]))
 except Exception:
     print("bad"); sys.exit(0)
+n = r.get("violations", "unknown")
 if r.get("report_missing"):
-    print("missing")
+    print("missing", n)
 elif r.get("complete"):
-    print("complete")
+    print("complete", n)
 else:
-    print("incomplete %d" % r.get("coverage_gaps", len(r.get("gaps") or [])))
+    print("incomplete", n, r.get("coverage_gaps", len(r.get("gaps") or [])))
 PY
 )
+  read -r NATIVE_STATE VIOLATIONS GAPS <<<"$NATIVE_STATE $([ "$NATIVE_STATE" = bad ] && echo unknown)"
   case "$NATIVE_STATE" in
     missing|bad)
       echo "native plan verification produced no usable report ($NATIVE_STATE; timed out, killed or crashed); aborting; see native-plans.err" >&2
       exit 1;;
   esac
-  : > "$OUT/coverage-native.txt"
-  if [ "${NATIVE_STATE%% *}" = incomplete ]; then
-    MSG="INCOMPLETE: ${NATIVE_STATE#incomplete } gaps - not a verified result"
-    echo "$MSG" | tee "$OUT/coverage-native.txt" >&2
-  fi
+fi
+: > "$OUT/coverage-native.txt"
+if [ "$native_rc" -ne 0 ]; then
+  echo "FAILED/INCOMPLETE: native run exit $native_rc, $VIOLATIONS violation(s) - not a verified result" | tee -a "$OUT/coverage-native.txt" >&2
+fi
+if [ "$NATIVE_STATE" = incomplete ] && { [ "$native_rc" -eq 0 ] || [ "$GAPS" -gt 0 ]; }; then
+  echo "INCOMPLETE: $GAPS gaps - not a verified result" | tee -a "$OUT/coverage-native.txt" >&2
+fi
+if [ "$NATIVE_STATE" != none ]; then
   "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . >> "$OUT/coverage-native.txt" || true
 fi
 # Analysis plus transformation wall time.

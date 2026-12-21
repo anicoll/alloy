@@ -146,6 +146,12 @@ type Report struct {
 	AllocatedByteCoverage *float64 `json:"allocated_byte_coverage,omitempty"`
 	CheckedByteCoverage   *float64 `json:"checked_byte_coverage,omitempty"`
 
+	// CandidateAssumptionDependentSites counts the sites inside
+	// CandidateSiteCoverage that rest on a trusted assumption;
+	// CandidateSiteCoverageUnconditional is the ratio without them.
+	CandidateAssumptionDependentSites  int      `json:"candidate_assumption_dependent_sites"`
+	CandidateSiteCoverageUnconditional *float64 `json:"candidate_site_coverage_unconditional,omitempty"`
+
 	Pipeline *Pipeline `json:"pipeline,omitempty"`
 
 	UnsupportedPatterns []PatternRank     `json:"unsupported_patterns,omitempty"`
@@ -328,6 +334,17 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		if attr.Category != CategoryStack {
 			relevant++
 		}
+		switch attr.Category {
+		case CategoryTransformed:
+			// The rewrite's own proof decides, not the analyser's basis.
+			if attr.TransformedConditional {
+				rep.CandidateAssumptionDependentSites++
+			}
+		case CategoryCandidate, CategoryChecked, CategoryIteration:
+			if analysis.Sites[i].Assurance.Basis == lifetime.BasisConditional {
+				rep.CandidateAssumptionDependentSites++
+			}
+		}
 		if attr.Category == CategoryUnknown {
 			reason := dominantReason(analysis.Sites[i])
 			pr := patterns[reason]
@@ -353,6 +370,8 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		covered := rep.SitesByCategory[CategoryCandidate] + rep.SitesByCategory[CategoryChecked] + rep.SitesByCategory[CategoryTransformed] + rep.SitesByCategory[CategoryIteration]
 		cand := float64(covered) / float64(relevant)
 		rep.CandidateSiteCoverage = &cand
+		uncond := float64(covered-rep.CandidateAssumptionDependentSites) / float64(relevant)
+		rep.CandidateSiteCoverageUnconditional = &uncond
 	}
 	if rep.Profile != nil {
 		total := rep.Profile.AllocBytes
