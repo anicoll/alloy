@@ -8,6 +8,9 @@
 //	alloy diff    [same flags] [patterns...]
 //	alloy build   [-optimise] [alloy flags] [--] [go build args...]
 //	alloy test    [-optimise] [alloy flags] [--] [go test args...]
+//	alloy suggest [-profile=mem.prof] [-rank=bytes|objects] [-top=N]
+//	              [-format=json|text] [alloy flags] [patterns...]
+//	alloy explain [-site=<id>] [-profile=mem.prof] [alloy flags] [patterns...]
 //	alloy version
 //
 // analyse and diff never edit the working tree: they show the proposed
@@ -27,6 +30,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -59,13 +63,17 @@ func run(ctx context.Context, args []string, stdout, stderr *os.File) int {
 		return runBuildTest(ctx, "build", args[1:], stdout, stderr)
 	case "test":
 		return runBuildTest(ctx, "test", args[1:], stdout, stderr)
+	case "suggest":
+		return runSuggestExplain(ctx, "suggest", args[1:], stdout, stderr)
+	case "explain":
+		return runSuggestExplain(ctx, "explain", args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "alloy: unknown command %q\n", args[0])
 		return 2
 	}
 }
 
-const usage = `usage: alloy <analyse|diff|build|test|version> [options] [args...]
+const usage = `usage: alloy <analyse|diff|build|test|suggest|explain|version> [options] [args...]
 
   analyse [-format=json|text] [-tags=a,b] [-dir=d] [strategy flags] [patterns...]
           Preview proposed rewrites (unified diffs, site IDs, assumptions,
@@ -78,6 +86,15 @@ const usage = `usage: alloy <analyse|diff|build|test|version> [options] [args...
           With -optimise: apply eligible rewrites via a temporary
           -overlay owned by alloy, after fingerprint matching.
           A user -overlay is always rejected (alloy manages its own).
+  suggest [-profile=mem.prof] [-rank=bytes|objects] [-top=N]
+          [-format=json|text] [alloy flags] [patterns...]
+          Rank heap sites by observed allocation cost (or statically,
+          without a profile) with eligibility, obligations and previews.
+          Read-only; a profile never grants eligibility.
+  explain [-site=<exact site ID or position>] [-profile=mem.prof]
+          [alloy flags] [patterns...]
+          Explain one site in detail. The selector may also be the last
+          argument after the patterns. Ambiguous selectors fail closed.
 
 Strategy flags (opt-in, off by default; byte-buffer reuse is the base):
   -typed            typed record/slice reuse (plan engine only)
@@ -94,7 +111,13 @@ Strategy flags (opt-in, off by default; byte-buffer reuse is the base):
 Other flags:
   -tags=a,b   build tags for both analysis and the go tool invocation
   -dir=d      directory of the module to analyse (default: working dir)
-  -format     analyse/diff only: text (default) or json
+  -format     analyse/diff/suggest/explain only: text (default) or json
+  -profile=p  suggest/explain only: Go allocation (pprof) profile with
+              alloc_space and alloc_objects sample types
+  -rank=r     suggest/explain only: bytes, objects, or static (default:
+              bytes with a profile, static without)
+  -top=N      suggest only: keep the top N suggestions (0 = all)
+  -site=id    explain only: exact site ID or position to explain
 
 See docs/alloy-cli.md for supported go build/test flags.
 `
@@ -112,6 +135,17 @@ type optFlags struct {
 	Regions       bool
 	TrustIO       bool
 	TrustDecoders bool
+	// suggest/explain only (#132).
+	Profile string
+	Rank    string
+	Site    string
+	Top     int
+}
+
+// suggestFlagsUsed reports whether any suggest/explain-only flag was set,
+// so analyse/diff/build/test can reject them instead of dropping them.
+func (f *optFlags) suggestFlagsUsed() bool {
+	return f.Profile != "" || f.Rank != "" || f.Site != "" || f.Top != 0
 }
 
 func newOptFlags() *optFlags {
@@ -126,6 +160,7 @@ var boolFlagNames = map[string]bool{
 
 var valueFlagNames = map[string]bool{
 	"format": true, "tags": true, "dir": true, "max-retain": true,
+	"profile": true, "rank": true, "site": true, "top": true,
 }
 
 // splitFlag splits "-name=value", "--name value" style tokens. It returns
@@ -232,6 +267,18 @@ func setValueFlag(f *optFlags, name, val string) error {
 			return fmt.Errorf("-max-retain must be a positive integer, got %q", val)
 		}
 		f.MaxRetain = n
+	case "profile":
+		f.Profile = val
+	case "rank":
+		f.Rank = val
+	case "site":
+		f.Site = val
+	case "top":
+		n, err := strconv.Atoi(val)
+		if err != nil || n < 0 {
+			return fmt.Errorf("-top must be a non-negative integer, got %q", val)
+		}
+		f.Top = n
 	}
 	return nil
 }
@@ -328,6 +375,10 @@ func runPreview(ctx context.Context, cmd string, args []string, stdout, stderr *
 	}
 	if f.Optimise {
 		fmt.Fprintf(stderr, "alloy %s: -optimise is a build/test flag; analyse/diff never apply changes\n", cmd)
+		return 2
+	}
+	if f.suggestFlagsUsed() {
+		fmt.Fprintf(stderr, "alloy %s: -profile/-rank/-site/-top are suggest/explain flags\n", cmd)
 		return 2
 	}
 	if f.Format != "text" && f.Format != "json" {

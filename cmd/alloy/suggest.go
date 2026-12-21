@@ -1,0 +1,187 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/anicoll/alloy/internal/attribution"
+	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/reuse"
+	"github.com/anicoll/alloy/internal/suggest"
+)
+
+// runSuggestExplain implements `alloy suggest` and `alloy explain`
+// (issue #132). Both are read-only: they run the same single-load
+// preview analysis as analyse/diff and rank or explain its heap sites.
+// A profile contributes allocation cost only; it never grants
+// eligibility or discharges an obligation (internal/suggest).
+func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, stderr *os.File) int {
+	_ = ctx
+	f := newOptFlags()
+	patterns, err := scanAlloyFlags(f, args)
+	if err != nil {
+		fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
+		return 2
+	}
+	if f.Optimise {
+		fmt.Fprintf(stderr, "alloy %s: -optimise is a build/test flag; suggest/explain are read-only and never apply changes\n", cmd)
+		return 2
+	}
+	if f.Format != "text" && f.Format != "json" {
+		fmt.Fprintf(stderr, "alloy %s: -format must be text or json, got %q\n", cmd, f.Format)
+		return 2
+	}
+	switch f.Rank {
+	case "", "bytes", "objects", "static":
+	default:
+		fmt.Fprintf(stderr, "alloy %s: -rank must be bytes, objects or static, got %q\n", cmd, f.Rank)
+		return 2
+	}
+	if f.Rank != "" && f.Rank != "static" && f.Profile == "" {
+		fmt.Fprintf(stderr, "alloy %s: -rank=%s requires -profile (no observed cost without one; omit -rank for the static report)\n", cmd, f.Rank)
+		return 2
+	}
+	if cmd == "suggest" && f.Site != "" {
+		fmt.Fprintf(stderr, "alloy suggest: -site is an explain flag (use `alloy explain -site=<id>`)\n")
+		return 2
+	}
+	if cmd == "explain" && f.Top != 0 {
+		fmt.Fprintf(stderr, "alloy explain: -top is a suggest flag\n")
+		return 2
+	}
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	// Explain selector: -site wins; otherwise the last argument after
+	// the patterns is taken as the selector (documented in usage).
+	selector := f.Site
+	if cmd == "explain" && selector == "" && len(patterns) > 1 {
+		selector = patterns[len(patterns)-1]
+		patterns = patterns[:len(patterns)-1]
+	}
+	if cmd == "explain" && selector == "" {
+		fmt.Fprintf(stderr, "alloy explain: requires -site=<exact site ID or position> (run `alloy suggest` to list IDs)\n")
+		return 2
+	}
+
+	prev, err := buildPreview(f, patterns)
+	if err != nil {
+		fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
+		return 1
+	}
+
+	in := suggestInput(f, prev, patterns)
+	rep, err := suggest.Build(in)
+	if err != nil {
+		fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
+		return 1
+	}
+
+	if cmd == "explain" {
+		out, err := suggest.Explain(rep, selector)
+		if err != nil {
+			fmt.Fprintf(stderr, "alloy explain: %v\n", err)
+			return 2
+		}
+		if f.Format == "json" {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(out); err != nil {
+				fmt.Fprintf(stderr, "alloy explain: %v\n", err)
+				return 1
+			}
+			return 0
+		}
+		suggest.WriteExplainText(stdout, out)
+		return 0
+	}
+	if f.Format == "json" {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintf(stderr, "alloy suggest: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	suggest.WriteText(stdout, rep)
+	return 0
+}
+
+// suggestInput joins the preview's shared static views into the
+// suggest engine's input. Eligibility evidence comes only from the
+// lifetime report, the reclamation plans and the reuse transform that
+// buildPreview already ran over the one load.
+func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
+	plansByID := map[string]*reclaim.Plan{}
+	plansByPos := map[string]*reclaim.Plan{}
+	if prev.Plans != nil {
+		for i := range prev.Plans.Plans {
+			p := &prev.Plans.Plans[i]
+			plansByID[p.AllocationID] = p
+			plansByPos[p.Allocation.Position] = p
+		}
+	}
+	reuseByPos := map[string]*reuse.Site{}
+	if prev.Result != nil {
+		for i := range prev.Result.Sites {
+			s := &prev.Result.Sites[i]
+			reuseByPos[s.Position] = s
+		}
+	}
+	diffByFile := map[string]string{}
+	for _, fl := range prev.Files {
+		diffByFile[fl.Path] = fl.Diff
+	}
+	analysed := map[string]bool{}
+	var sourceFiles []string
+	for _, p := range prev.Prog.Packages {
+		analysed[p.PkgPath] = true
+		if p.Name == "main" {
+			analysed["main"] = true
+		}
+		sourceFiles = append(sourceFiles, p.GoFiles...)
+	}
+	for _, pinfo := range prev.Prog.Build.Packages {
+		analysed[pinfo.Path] = true
+	}
+
+	in := suggest.Input{
+		Version: toolVersion, Fingerprint: prev.Fingerprint,
+		Build: prev.Build, Patterns: patterns,
+		DiffByFile:       diffByFile,
+		ProfilePath:      f.Profile,
+		RankBy:           f.Rank,
+		Top:              f.Top,
+		AnalysedPackages: analysed,
+		SourceFiles:      sourceFiles,
+	}
+	if prev.Lifetime != nil {
+		for _, s := range prev.Lifetime.Sites {
+			plan := plansByID[s.ID]
+			if plan == nil {
+				plan = plansByPos[s.Position]
+			}
+			in.Sites = append(in.Sites, suggest.SiteInput{
+				Site: s, Plan: plan,
+				Heap:  prev.HeapByID[s.ID],
+				Reuse: reuseByPos[s.Position],
+			})
+		}
+	}
+	if f.Profile != "" {
+		dir, err := resolveDir(f)
+		if err != nil {
+			in.ResolverWarning = err.Error()
+		} else if r, err := attribution.LoadResolver(dir, patterns, f.buildFlags()); err != nil {
+			// Dependencies then classify by path shape only; the
+			// warning keeps that from reading as certain.
+			in.ResolverWarning = fmt.Sprintf("module resolution failed (%v); dependency packages are classified by path shape only", err)
+		} else {
+			in.Resolver = r
+		}
+	}
+	return in
+}
