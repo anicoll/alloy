@@ -241,7 +241,7 @@ func Analyse(prog *load.Program, version string) *Report {
 	}
 	sort.Slice(rep.Functions, func(i, j int) bool { return rep.Functions[i].Function < rep.Functions[j].Function })
 	rep.ModelCheck = applyModelCheck(prog, rep.Sites)
-	finishModelVerdict(rep.ModelCheck)
+	finishModelVerdict(rep.ModelCheck, len(rep.Sites))
 	for i := range rep.Sites {
 		rep.Sites[i].Assurance = assuranceOf(&rep.Sites[i])
 	}

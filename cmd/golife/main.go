@@ -132,7 +132,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "object    %s (%s)\n", s.Object, s.Kind)
 		fmt.Fprintf(stdout, "properties  lifetime_safety=%s ownership_closure=%s bounded_retention=%s reclamation_progress=%s %s\n",
 			s.Properties.LifetimeSafety, s.Properties.OwnershipClosure, s.Properties.BoundedRetention, s.Properties.ReclamationProgress, s.Assurance.Qualifier())
-		fmt.Fprintf(stdout, "strategy    %s\n", s.Strategy)
+		fmt.Fprintf(stdout, "strategy    %s%s\n", s.Strategy, strategyNote(s.Strategy))
 		if s.Verification != "" {
 			fmt.Fprintf(stdout, "verification %s: %s\n", s.Verification, s.VerificationDetail)
 		}

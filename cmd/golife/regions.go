@@ -60,8 +60,9 @@ func runRegions(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "\n%s [%s, %s lifetime]\n", p.ID, p.Kind, p.Lifetime.Scope)
 		fmt.Fprintf(stdout, "  roots %d, members %d (%s), borrowed %d, external aliases %d\n", len(p.Roots), len(p.Members), memberSummary(p), len(p.Borrowed), len(p.ExternalAliases))
 		pr := p.Properties
-		fmt.Fprintf(stdout, "  closure=%s safety=%s retention=%s progress=%s eligibility=%s strategy=%s\n",
-			pr.OwnershipClosure, pr.LifetimeSafety, pr.BoundedRetention, pr.ReclamationProgress, pr.Eligibility, p.Strategy)
+		fmt.Fprintf(stdout, "  closure=%s safety=%s retention=%s progress=%s eligibility=%s strategy=%s %s\n",
+			pr.OwnershipClosure, pr.LifetimeSafety, pr.BoundedRetention, pr.ReclamationProgress, pr.Eligibility, p.Strategy,
+			regionQualifier(pr.Eligibility, pr.OwnershipClosure, pr.LifetimeSafety, pr.BoundedRetention, pr.ReclamationProgress))
 		for _, c := range p.Cycles {
 			fmt.Fprintf(stdout, "  cycle     %d site(s), runtime topology %v\n", len(c.Sites), c.RuntimeTopology)
 		}

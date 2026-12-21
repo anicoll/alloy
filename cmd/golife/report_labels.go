@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anicoll/alloy/internal/lifetime"
+	"github.com/anicoll/alloy/internal/region"
 )
 
 // reportOnlyNote qualifies every candidate and release point: they are
@@ -67,6 +68,8 @@ func shadowCompleteNote(complete bool) string {
 func differentialConclusion(d *DifferentialResult) string {
 	gaps := d.ModelGaps + d.NativeGaps
 	switch {
+	case d.ViolationsMatch && gaps == 0 && len(d.MatchedPositions)+len(d.ModelOnlyEvents)+len(d.NativeOnlyEvents) == 0:
+		return "~ nothing was compared: no allocation events on either side; not an agreement"
 	case d.ViolationsMatch && gaps > 0:
 		return fmt.Sprintf("~ no violations observed within instrumented coverage; %d unsupported construct(s) unverified (%d native, %d model); not an agreement", gaps, d.NativeGaps, d.ModelGaps)
 	case d.ViolationsMatch:
@@ -75,4 +78,25 @@ func differentialConclusion(d *DifferentialResult) string {
 		return "~ UNVERIFIED: native-only violations are attributable to declared model gaps"
 	}
 	return "✓ no discrepancies observed within instrumented coverage"
+}
+
+// regionQualifier says what a `regions` property line rests on: Alloy's own
+// inference, with nothing independent run and nothing freed.
+func regionQualifier(eligibility string, props ...string) string {
+	cond := eligibility == region.EligibleConditional
+	for _, p := range props {
+		cond = cond || p == region.Conditional
+	}
+	if cond {
+		return "(conditional on trusted assumptions; not independently checked; report only; nothing is freed)"
+	}
+	return "(inferred; not independently checked; report only; nothing is freed)"
+}
+
+// strategyNote qualifies a candidate strategy: it is a proposal, not an action.
+func strategyNote(strategy string) string {
+	if strings.HasSuffix(strategy, "_candidate") {
+		return " " + reportOnlyNote
+	}
+	return ""
 }
