@@ -58,7 +58,19 @@ never through a shell.
 | `-trust-io-contract` | accept `io_no_retain` conditional plans at the eligibility stage (assumption, off by default). The whole-loop re-entry proof still runs afterwards, so a loop whose io call is an interface method (dynamic call) or a non-leaf stdlib function (e.g. `io.ReadFull`) can still decline as `retained_across_unproven_call`; conditional transforms occur where both proofs pass (e.g. a concrete `*bytes.Buffer` writer). This matches `golife reuse` and is fail-closed (independent-test defect D1, #120). |
 | `-trust-decoders` | accept `decoder_no_retain` conditional plans (assumption, off by default). |
 | `-max-retain=N` | largest retained buffer length served from reused storage (default 1 MiB). |
-| `-format=json\|text` | analyse/diff output (default text). |
+| `-format=json\|text` | analyse/diff/suggest/explain output (default text). |
+| `-profile=p` | suggest/explain only (#132): pprof heap profile with `alloc_space`/`alloc_objects`. Omit for a static-only suggest report. |
+| `-rank=bytes\|objects\|static` | suggest/explain only: ranking key (default bytes with a profile, static without). |
+| `-top=N` | suggest only: keep the top N suggestions (0 = all). |
+| `-site=<id>` | explain only: exact site ID or `file:line:col` to explain; ambiguous selectors fail closed. |
+
+`suggest` ranks heap sites by observed allocation cost (or statically)
+with eligibility, obligations, retention paths and rewrite previews;
+`explain` details one site. Both are read-only and a profile never
+grants eligibility. See [`docs/alloy-suggest.md`](alloy-suggest.md)
+for the reproducible example, provenance/confidence rules and metric
+definitions coordinated with #119. The four flags above are rejected
+by `analyse`/`diff`/`build`/`test`.
 
 ### Supported go build/test flags
 
@@ -122,7 +134,8 @@ state. The working tree and the module cache are never written by
 - `1` — analysis failure, go tool could not start, or the go tool's own
   failure status propagated (build/test failures keep their code).
 - `2` — usage/configuration error: unknown or unsupported flags, a
-  user `-overlay`/`-modfile`, GOFLAGS conflicts, or fingerprint mismatch.
+  user `-overlay`/`-modfile`, GOFLAGS conflicts, fingerprint mismatch,
+  or a missing/unknown/ambiguous `explain -site` selector.
 
 Build/test failures of an optimised run are reported as
 `optimised go … failed …; not retrying as a stock …`.

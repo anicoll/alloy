@@ -43,3 +43,18 @@ jobs:
           go run ./cmd/alloy build -optimise -o /tmp/reusebuf-alloy ./bench/reusebuf
           test -x /tmp/reusebuf-alloy
           go run ./cmd/alloy test -optimise ./bench/reusebuf
+      # Issue #132: suggest/explain on the reusebuf development workload.
+      # The stock binary is kept at its recorded path so the profile's
+      # build provenance verifies; the eligible process site must rank
+      # first by observed bytes with measured savings still zero.
+      - name: Smoke (alloy suggest/explain on reusebuf)
+        timeout-minutes: 5
+        run: |
+          go build -o /tmp/reusebuf-stock ./bench/reusebuf
+          /tmp/reusebuf-stock -mode=stock -ops=20000 -memprofile=/tmp/reusebuf.prof
+          go run ./cmd/alloy suggest -format=json -profile=/tmp/reusebuf.prof ./bench/reusebuf > /tmp/suggest.json
+          grep -q '"schema_version": 1' /tmp/suggest.json
+          grep -q '"profile_confidence": "verified"' /tmp/suggest.json
+          grep -q 'process#alloc1' /tmp/suggest.json
+          go run ./cmd/alloy suggest -profile=/tmp/reusebuf.prof ./bench/reusebuf | grep -q 'measured savings    0 objects, 0 bytes'
+          test -z "$(git status --porcelain)"
