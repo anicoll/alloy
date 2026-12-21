@@ -241,8 +241,8 @@ func TestGoexitDeferredReadersSafeCF004(t *testing.T) {
 	t.Run("verify_controls", func(t *testing.T) {
 		for _, f := range []string{"safe_order", "goexit_helper"} {
 			out, _ := exec.Command(bin, "verify", "-differential", "-dir", closeoutDir("CF-004", f), ".").CombinedOutput()
-			if !strings.Contains(string(out), "model and native agree") {
-				t.Errorf("%s: model and native must agree:\n%s", f, out)
+			if !strings.Contains(string(out), "model:  []") || !strings.Contains(string(out), "native: []") {
+				t.Errorf("%s: neither model nor native may report a violation class:\n%s", f, out)
 			}
 		}
 	})
