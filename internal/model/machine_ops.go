@@ -291,13 +291,20 @@ func (m *machine) doRelease(g *goroutine, in Instr) {
 		m.record("double_release", fmt.Sprintf("double release of object %s", obj.NameRef()), obj.NameRef())
 		return
 	}
-	// A release is exclusive: the releasing name is the last owner. If other
-	// names still refer to the object, that is a violation (surviving aliases).
-	if obj.Aliases > 1 {
-		m.record("release_with_aliases", fmt.Sprintf("release with %d surviving aliases", obj.Aliases-1), obj.NameRef())
-	}
-	if obj.Borrows > 0 {
-		m.record("release_with_borrows", fmt.Sprintf("release with %d outstanding borrows", obj.Borrows), obj.NameRef())
+	// A scope-end release is exclusive: the releasing name is the last
+	// owner. If other names still refer to the object, that is a
+	// violation (surviving aliases). Plan releases skip these checks:
+	// the analyser's transfer proof owns exclusivity, and a parent frame
+	// may still bind the name until it returns without ever accessing
+	// again. Plan releases are still caught by use_after_free and
+	// double_release, which are timing facts.
+	if !in.Plan {
+		if obj.Aliases > 1 {
+			m.record("release_with_aliases", fmt.Sprintf("release with %d surviving aliases", obj.Aliases-1), obj.NameRef())
+		}
+		if obj.Borrows > 0 {
+			m.record("release_with_borrows", fmt.Sprintf("release with %d outstanding borrows", obj.Borrows), obj.NameRef())
+		}
 	}
 	obj.State = StateReleased
 	obj.Owner = -1

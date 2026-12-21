@@ -102,6 +102,7 @@ type VerificationSummary struct {
 	TrustedAssumptionSites    int            `json:"trusted_assumption_sites"`
 	IndependentlyCheckedSites int            `json:"independently_checked_sites"`
 	ModelChecked              int            `json:"model_checked"`
+	ModelViolation            int            `json:"model_violation"`
 	ModelUnsupported          int            `json:"model_unsupported"`
 	ModelScopeEndOnly         int            `json:"model_scope_end_only"`
 	NotModelled               int            `json:"not_modelled"`
@@ -130,6 +131,8 @@ func summariseVerification(sites []SiteReport) VerificationSummary {
 		switch s.Verification {
 		case VerificationModelChecked:
 			v.ModelChecked++
+		case VerificationModelViolation:
+			v.ModelViolation++
 		case VerificationModelUnsupported:
 			v.ModelUnsupported++
 		case VerificationModelScopeEnd:

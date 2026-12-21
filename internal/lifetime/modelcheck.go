@@ -24,9 +24,9 @@ const (
 	VerificationModelViolation   = "model_violation"
 	VerificationModelUnsupported = "model_unsupported"
 	VerificationNotModelled      = "not_modelled"
-	// VerificationModelScopeEnd: the model is sound for its own scope-end
-	// release, but the analyser's release point is elsewhere, so the model
-	// did not evaluate the plan under check. Not a check of that plan.
+	// VerificationModelScopeEnd is retained for assurance reporting of
+	// older reports; applyModelCheck no longer emits it: plans are now
+	// applied to the model, and an unapplied plan is model_unsupported.
 	VerificationModelScopeEnd = "model_scope_end_only"
 )
 
@@ -103,9 +103,35 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 		files[filepath.Base(path)] = string(data)
 	}
 
-	modelProg, _ := frontend.Translate(files)
+	// Consume the analyser's proposed release points: the model must
+	// evaluate the plan under check, not its own scope-end proposal
+	// (#117 B3/VER-001). Sites with no Releases keep scope-end checking.
+	var plans []model.ReleasePlan
+	for _, s := range sites {
+		if len(s.Releases) == 0 {
+			continue
+		}
+		plan := model.ReleasePlan{AllocationPos: s.Position}
+		for _, r := range s.Releases {
+			plan.Releases = append(plan.Releases, model.PlanRelease{
+				Function: r.Function,
+				AfterPos: r.Position,
+				Kind:     r.Kind,
+			})
+		}
+		plans = append(plans, plan)
+	}
+	modelProg, _ := frontend.TranslateWithPlans(files, plans)
 	verdict := model.Verify(modelProg, model.Options{})
 	shadow := model.ShadowRun(modelProg, model.Options{})
+	planApplied := map[allocid.PositionKey]bool{}
+	planReason := map[allocid.PositionKey]string{}
+	for _, oc := range modelProg.PlanOutcomes {
+		if id, ok := modelKey(oc.AllocationPos); ok {
+			planApplied[id.PositionKey()] = oc.Applied
+			planReason[id.PositionKey()] = oc.Reason
+		}
+	}
 	rep.Sound = verdict.Sound
 	rep.Complete = verdict.Complete
 	rep.Truncated = append([]string{}, verdict.Truncated...)
@@ -157,6 +183,31 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 		}
 	}
 
+	// relevantUnsupported reports whether an unsupported construct was
+	// recorded for the allocating function or for any function holding
+	// one of the site's release points. Unsupported shapes elsewhere do
+	// not affect this site's check (#92 CC-011 localisation).
+	relevantUnsupported := func(site *SiteReport) bool {
+		fns := []string{site.Function}
+		for _, r := range site.Releases {
+			fns = append(fns, r.Function)
+		}
+		for fnKey, msgs := range modelProg.UnsupportedByFunc {
+			if len(msgs) == 0 {
+				continue
+			}
+			if fnKey == "" {
+				return true
+			}
+			for _, fn := range fns {
+				if fn == fnKey || strings.HasSuffix(fn, "."+fnKey) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
 	for i := range sites {
 		site := &sites[i]
 		key, hasKey := allocid.ID{}, false
@@ -169,23 +220,24 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 		// below, never resolved by picking one.
 		matched := hasKey && allocCounts[key.PositionKey()] == 1
 		ambiguous := hasKey && allocCounts[key.PositionKey()] > 1
+		hasPlan := len(site.Releases) > 0
 		switch {
 		case ambiguous:
 			site.Verification = VerificationModelUnsupported
 			site.VerificationDetail = "multiple modelled allocations at " + site.Position + "; the join is ambiguous, so this site is not checked"
-		case len(rep.Unsupported) > 0:
-			// A partial model cannot faithfully localise violations:
-			// its scope-end proposals may concern shapes it did not
-			// model (e.g. closures). Fail closed as unsupported
-			// without downgrading the inference candidate. (#92 CC-011:
-			// blocking the candidate here too would reject
-			// closure_spawn, whose violation is only the model's own
-			// scope-end release racing the spawned closure; the model
-			// cannot separate that from a real one until it evaluates
-			// the analyser's release plan.)
+		case hasPlan && hasKey && !planApplied[key.PositionKey()]:
+			// The analyser's plan could not be mapped onto the
+			// modelled program uniquely. The scope-end proposal the
+			// model evaluated is not this plan, so the site is not
+			// checked against its own release point.
 			site.Verification = VerificationModelUnsupported
-			site.VerificationDetail = "independent model checker reported unsupported constructs; not checked"
+			site.VerificationDetail = "analyser release plan not applied to the modelled program: " + planReason[key.PositionKey()]
 		case hasKey && violatedDetail[key.PositionKey()] != "":
+			// A violation localised to this allocation downgrades the
+			// candidate even when unrelated constructs are unsupported
+			// elsewhere (#92 CC-011): a confirmed counterexample is
+			// never discarded because another part of the program was
+			// not modelled.
 			site.Verification = VerificationModelViolation
 			site.VerificationDetail = violatedDetail[key.PositionKey()]
 			if site.Decision == DecisionCandidate {
@@ -201,15 +253,24 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 					Position: site.Position,
 				})
 			}
-		case verdict.Sound && verdict.Complete && matched && site.Decision == DecisionCandidate && !site.releaseAtScopeEnd:
-			// The model releases at the allocating function's scope end;
-			// it never evaluates this release plan. Awarding model_checked
-			// would present an unchecked proof obligation as satisfied.
-			site.Verification = VerificationModelScopeEnd
-			site.VerificationDetail = "model checks release at the allocating function's scope end, not the analyser's release point; release plan not model-checked"
+		case relevantUnsupported(site):
+			// An unsupported construct in the allocating function or a
+			// release-point function may affect this allocation, so a
+			// successful conclusion is withheld. (Violations above
+			// already took precedence.)
+			site.Verification = VerificationModelUnsupported
+			site.VerificationDetail = "independent model checker reported unsupported constructs in the allocating or release function; not checked"
 		case verdict.Sound && verdict.Complete && matched:
+			// With a plan applied, the model evaluated the analyser's
+			// own release points; without a plan it evaluated its
+			// scope-end proposal, which is the only release a
+			// non-candidate site has.
 			site.Verification = VerificationModelChecked
-			site.VerificationDetail = "bounded model checker sound and complete within bounds for modelled allocation"
+			if hasPlan {
+				site.VerificationDetail = "bounded model checker sound and complete within bounds for the analyser's release plan"
+			} else {
+				site.VerificationDetail = "bounded model checker sound and complete within bounds for modelled allocation"
+			}
 		case verdict.Sound && verdict.Complete:
 			site.Verification = VerificationNotModelled
 			site.VerificationDetail = "site not represented as an allocation in the modelled program"

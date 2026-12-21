@@ -145,6 +145,42 @@ type Instr struct {
 	Args        []string // positional argument names (Spawn)
 	Target      int      // true-branch / jump target instruction index (Jump/Branch)
 	TargetFalse int      // false-branch target instruction index (Branch)
+	// Plan marks an OpRelease inserted at an analyser-proposed release
+	// point (frontend.TranslateWithPlans), as opposed to the model's own
+	// scope-end proposal. A plan release is checked temporally: no access
+	// or second release may follow it. Alias/borrow exclusivity is not
+	// re-checked for plan releases: a transferred ownership still shows
+	// parent-frame bindings until that frame returns, and exclusivity is
+	// the transfer proof's obligation, not a timing fact the scheduler
+	// can refute.
+	Plan bool
+}
+
+// PlanRelease is one analyser-proposed release point: release the
+// allocation after the instruction at AfterPos in Function. Function is
+// the SSA rendering (e.g. "example.com/pkg.launch$1"); AfterPos is an
+// absolute source position.
+type PlanRelease struct {
+	Function string
+	AfterPos string
+	Kind     string
+}
+
+// ReleasePlan is the analyser's proposed reclamation for one static
+// allocation site, keyed by the site's absolute position.
+type ReleasePlan struct {
+	AllocationPos string
+	Releases      []PlanRelease
+}
+
+// PlanOutcome reports whether one ReleasePlan was applied to the
+// modelled program. A plan that cannot be mapped onto a unique modelled
+// allocation and unique release anchors is not applied: the model's own
+// scope-end proposal remains, and the site fails closed.
+type PlanOutcome struct {
+	AllocationPos string
+	Applied       bool
+	Reason        string
 }
 
 // Func is one function entry in the program: a flat instruction
@@ -180,6 +216,14 @@ type Program struct {
 	Channels    []ChanDecl
 	Groups      []GroupDecl
 	Unsupported []string // shapes the frontend could not model
+	// UnsupportedByFunc attributes unsupported shapes to the function
+	// that produced them ("" for program-level shapes). Callers use it
+	// to localise: an unsupported construct in one function must not
+	// discard a violation or check for an unrelated site (#92 CC-011).
+	UnsupportedByFunc map[string][]string
+	// PlanOutcomes reports, per supplied ReleasePlan, whether the plan
+	// was applied to this program.
+	PlanOutcomes []PlanOutcome
 }
 
 // Options bounds the verification. Every bound is enforced: a schedule

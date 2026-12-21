@@ -84,6 +84,18 @@ func TestClosureSpawnCandidate(t *testing.T) {
 	if s.Release == nil {
 		t.Fatalf("closure_spawn: no release point")
 	}
+	// The analyser's release is in the spawned closure (launch$1), after
+	// its load — not the model's scope-end release in build. The model
+	// consumes that plan (#117 B3); it still cannot check it because the
+	// closure's channel identity is unsupported in the release function,
+	// so the site fails closed as model_unsupported with the candidate
+	// preserved.
+	if !strings.Contains(s.Release.Function, "launch$1") {
+		t.Fatalf("closure_spawn: release=%+v, want release in the spawned closure (launch$1)", s.Release)
+	}
+	if s.Verification != lifetime.VerificationModelUnsupported {
+		t.Fatalf("closure_spawn: verification=%q (%q), want model_unsupported", s.Verification, s.VerificationDetail)
+	}
 }
 
 func TestMutantsUnknown(t *testing.T) {
@@ -591,51 +603,57 @@ func TestModelCheckSoundMarksSiteChecked(t *testing.T) {
 	}
 }
 
-// TestModelCheckedNotAwardedForOtherReleasePoint pins #92 VER-001: the model
-// releases at the allocating function's scope end, so a candidate whose
-// release point is elsewhere (here in launch, not in build; and before the
-// code that follows the call in main) must not be called model_checked.
-func TestModelCheckedNotAwardedForOtherReleasePoint(t *testing.T) {
-	for _, c := range []struct{ fixture, fn string }{
-		{"model_checked_join", ".build"},
-		{"ver001_scope_end", ".main"},
+// TestModelCheckedForAnalyserReleasePoint pins #117 B3/VER-001: the model
+// consumes SiteReport.Releases, so a candidate whose release point is
+// elsewhere (in launch, not in build; and after a call in main, not at
+// scope end) is model_checked only when the analyser's own plan was
+// applied and found sound.
+func TestModelCheckedForAnalyserReleasePoint(t *testing.T) {
+	for _, c := range []struct{ fixture, fn, wantReleaseFn string }{
+		{"model_checked_join", ".build", "launch"},
+		{"ver001_scope_end", ".main", ".main"},
 	} {
 		t.Run(c.fixture, func(t *testing.T) {
 			rep := analyseFixture(t, c.fixture)
 			if rep.ModelCheck == nil || !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
-				t.Fatalf("model_check=%+v, want sound and complete (so only the release plan differs)", rep.ModelCheck)
+				t.Fatalf("model_check=%+v, want sound and complete", rep.ModelCheck)
 			}
 			s := siteByFuncSuffix(t, rep, c.fn)
 			if s.Decision != lifetime.DecisionCandidate {
 				t.Fatalf("decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
 			}
-			if s.Verification == lifetime.VerificationModelChecked {
-				t.Fatalf("verification=model_checked (%q) for a release the model does not evaluate", s.VerificationDetail)
+			if s.Release == nil || !strings.Contains(s.Release.Function, c.wantReleaseFn) {
+				t.Fatalf("release=%+v, want release in %s (the analyser's plan, not scope end)", s.Release, c.wantReleaseFn)
 			}
-			if s.Verification != lifetime.VerificationModelScopeEnd {
-				t.Fatalf("verification=%q, want %q", s.Verification, lifetime.VerificationModelScopeEnd)
+			if s.Verification != lifetime.VerificationModelChecked {
+				t.Fatalf("verification=%q (%q), want model_checked for the analyser's release plan", s.Verification, s.VerificationDetail)
+			}
+			if !strings.Contains(s.VerificationDetail, "analyser's release plan") {
+				t.Fatalf("verification detail=%q, want it to name the analyser's release plan", s.VerificationDetail)
 			}
 		})
 	}
 }
 
-// TestModelCheckViolationDowngradesCandidate pins fail-closed per-site
-// handling: a localised independent-model violation downgrades a
-// would-be candidate to unknown/tracing-GC with a named reason.
-func TestModelCheckViolationDowngradesCandidate(t *testing.T) {
+// TestModelCheckConsumesCalleeReleasePlan pins #117 B3: the analyser
+// proposes the release in the spawned callee (consume), not at the
+// allocating function's scope end. The model applies that plan and
+// checks it, instead of downgrading the candidate on its own racing
+// scope-end proposal.
+func TestModelCheckConsumesCalleeReleasePlan(t *testing.T) {
 	rep := analyseFixture(t, "model_violation_local_spawn")
-	if rep.ModelCheck == nil || rep.ModelCheck.Sound {
-		t.Fatalf("model_violation_local_spawn: expected unsound model_check, got %+v", rep.ModelCheck)
+	if rep.ModelCheck == nil || !rep.ModelCheck.Sound || !rep.ModelCheck.Complete {
+		t.Fatalf("model_violation_local_spawn: model_check=%+v, want sound and complete for the analyser's plan", rep.ModelCheck)
 	}
 	s := siteByFuncSuffix(t, rep, ".launch")
-	if s.Verification != lifetime.VerificationModelViolation {
-		t.Fatalf("model_violation_local_spawn: verification=%q (%q), want model_violation", s.Verification, s.VerificationDetail)
+	if s.Release == nil || !strings.Contains(s.Release.Function, ".consume") {
+		t.Fatalf("model_violation_local_spawn: release=%+v, want release in consume", s.Release)
 	}
-	if s.Decision != lifetime.DecisionUnknown || s.Strategy != lifetime.StrategyTracingGC {
-		t.Fatalf("model_violation_local_spawn: decision=%s strategy=%s, want unknown/tracing_gc_fallback", s.Decision, s.Strategy)
+	if s.Decision != lifetime.DecisionCandidate {
+		t.Fatalf("model_violation_local_spawn: decision=%s reasons=%s, want candidate", s.Decision, reasonCodes(s))
 	}
-	if s.Release != nil || !strings.Contains(reasonCodes(s), "model_checker_violation") {
-		t.Fatalf("model_violation_local_spawn: release=%+v reasons=%q, want no release + model_checker_violation", s.Release, reasonCodes(s))
+	if s.Verification != lifetime.VerificationModelChecked {
+		t.Fatalf("model_violation_local_spawn: verification=%q (%q), want model_checked", s.Verification, s.VerificationDetail)
 	}
 }
 
@@ -754,5 +772,22 @@ func TestDemoCandidate(t *testing.T) {
 	s := makeSliceSite(t, rep)
 	if s.Decision != lifetime.DecisionCandidate {
 		t.Fatalf("demo: decision=%s reasons=%s", s.Decision, reasonCodes(s))
+	}
+}
+
+// TestModelCheckViolationNotDiscardedByUnrelatedUnsupported pins #92
+// CC-011 / #117 AC 2: a violation localised to a site is applied even
+// when an unrelated function (main's fmt.Println) is unsupported.
+func TestModelCheckViolationNotDiscardedByUnrelatedUnsupported(t *testing.T) {
+	rep := analyseFixture(t, "model_violation_unrelated_unsupported")
+	if rep.ModelCheck == nil || len(rep.ModelCheck.Unsupported) == 0 {
+		t.Fatalf("model_check=%+v, want unsupported entries present (main's fmt.Println)", rep.ModelCheck)
+	}
+	s := siteByFuncSuffix(t, rep, ".launch")
+	if s.Decision != lifetime.DecisionUnknown {
+		t.Fatalf("decision=%s, want unknown (parent read after spawn)", s.Decision)
+	}
+	if s.Verification != lifetime.VerificationModelViolation {
+		t.Fatalf("verification=%q (%q), want model_violation despite unrelated unsupported", s.Verification, s.VerificationDetail)
 	}
 }

@@ -5,10 +5,9 @@ func consume(p []byte) {
 }
 
 // The inference checker proposes the terminal (consume) release for
-// this plain transfer. The independent frontend instead proposes a
-// scope-end release in launch, which the shadow/model semantics
-// catches as racing the spawned reader—so integration must downgrade
-// this candidate fail-closed.
+// this plain transfer. The independent model consumes that plan
+// (#117 B3) instead of its own scope-end release in launch, which
+// would race the spawned reader: the site is model_checked.
 func launch() {
 	b := make([]byte, 4)
 	b[0] = 7
