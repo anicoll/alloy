@@ -90,18 +90,65 @@ build tags and module versions so results are reproducible.
 | `bench` | standalone synthetic workloads and measurement scripts |
 | `docs/audit` | the independent audit (issue #92): reports, findings, decision |
 
-## Status
+## Research status
 
-Feasibility experiment. The analyser (`golife analyse`) transforms nothing and
-frees nothing. `golife reuse` is a restricted source-to-source experiment that
-rewrites loop allocations to reuse storage; the garbage collector is retained
-and nothing is freed. Performance results are in `bench/RESULTS-*.md`: no
-public workload met the 10% CPU criterion, and an independent audit
-(issue #92, [`docs/audit/`](docs/audit/README.md)) found and fixed or contained
-seven critical correctness defects and recorded a decision to continue only
-with restrictions, see [`docs/audit/decision.md`](docs/audit/decision.md).
-Current model (see [`LIMITATIONS.md`](LIMITATIONS.md) for the full
-modelled/declined inventory with reasoning):
+An independent audit (issue #92) decided **Proceed with restrictions**. Start
+with the [consolidated audit](docs/audit/README.md), the
+[findings register](docs/audit/findings.md), the
+[remediation record](docs/audit/remediation.md), the
+[decision](docs/audit/decision.md) and the [closeout](docs/audit/closeout/README.md).
+
+- **Supported.** Only the opt-in reuse-by-assignment rewrites of `golife
+  reuse`:
+  - plan-engine byte buffers;
+  - `-typed`;
+  - `-growth`;
+  - `-slots`, with one shape only;
+  - `-regions`.
+
+  Each declines with a named reason whenever its proof does not hold.
+- **Reuse is not reclamation.** A rewrite reuses storage the program already
+  owns. The Go garbage collector stays responsible for all memory, nothing is
+  freed, and there is no physical reclamation backend.
+- **Release points are reports.** `analyse` candidates and their release
+  points are not independently validated across functions. They must not be
+  consumed to free memory (`authorises_reclamation:false` in JSON). Do not
+  build a reclamation consumer on them.
+- **Trusted assumptions.** `-trust-io-contract`, `-trust-decoders` and
+  `-contracts` assume behaviour no layer checks. They are restricted, and
+  every site that depends on one is reported as conditional.
+- **Concurrency and dependencies.**
+  - Input is assumed race-free.
+  - Native verification covers one package. A channel that crosses into other
+    code makes the run incomplete.
+  - Calls into code the analysis does not see decline.
+  - The standard-library no-retain behaviour is an allowlist, not an
+    analysis.
+- **Verification limits.**
+  - The bounded model checks only its own scope-end release, not the
+    analyser's release point.
+  - A clean native run is one observed execution, not a proof.
+  - Nothing is formally proven.
+
+  Every report labels its evidence basis (LIMITATIONS §17).
+- **Performance.**
+  - Measured gains are on synthetic workloads built for the pattern
+    (`reusebuf`, `appendgrow`, `typedreuse`).
+  - No public workload met the 10% CPU bar.
+  - Builds carry about a 10% layout effect.
+  - The holdout was contaminated.
+
+  Earlier results in `bench/RESULTS-*.md` carry audit notes that mark what was
+  superseded or did not reproduce. Real-world applicability has not been shown.
+  The continuation test is a frozen holdout v2 against an A/A control (#119).
+- **No backend investment.** Compiler backend work and garbage-collector
+  removal are deferred. Follow-up research is tracked in #117 to #121.
+
+## Current model
+
+The analyser (`golife analyse`) transforms nothing and frees nothing. See
+[`LIMITATIONS.md`](LIMITATIONS.md) for the full modelled and declined
+inventory, with reasoning:
 
 - **Candidate** (release after last use, pending panic-cleanup and
   lowered-liveness checks; strategy
@@ -136,3 +183,6 @@ the protocol in [`bench/README.md`](bench/README.md).
 Alloy was independently audited against issue #92: [`docs/audit/README.md`](docs/audit/README.md)
 indexes the reports, the consolidated findings register, the remediation record
 and the research decision.
+The [closeout](docs/audit/closeout/README.md) contained the last open P1
+(NATIVE-OPAQUE-001), qualified every verification label by its evidence basis,
+bounded CI and subprocess timeouts, and moved open work to issues #117 to #121.

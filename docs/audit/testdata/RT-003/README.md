@@ -22,3 +22,7 @@ mallocs per call: 1.00005 bytes per call: 64
 exit 0
 RESULT: DIFFERENT
 ```
+
+## Status after the #92 closeout
+
+Contained (#122). Every reuse pass now runs the compiler's escape filter and declines this site. Regression tests: `TestReuseDoesNotAddHeapAllocationRT003` and `TestGrowthDoesNotAddHeapAllocationRT003`.

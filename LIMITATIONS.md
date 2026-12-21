@@ -284,6 +284,41 @@ through a call result, an ambiguous release plan); other constructs are simply u
 event is not evidence that an access did not happen. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
+**Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92
+closeout, #125).** Only the analysed package is instrumented. A channel that
+reaches code outside it can carry sends and receives the tracker never sees,
+which shifts the per-message clock pairing and could report a violating
+program as clean. A channel-containing value may therefore be used only:
+
+- in an instrumented send, receive, close, range, `len` or `cap`;
+- in a nil comparison or a field, index, address or dereference step;
+- in a flow into a destination in the analysed package whose type contains a
+  channel and is not an interface: a local, an own package-level variable, a
+  parameter of an own function or method that has a body, a return value, or
+  each element of a tuple.
+
+Any other use is the gap `channel crosses uninstrumented boundary at
+file:line (<context>)`, and the run is incomplete. Examples are a call into
+another package or the standard library, an interface, function-value or
+method-value callee, a conversion to an interface (including `...any` and
+`append` to `[]any`), a composite literal, a send of a channel over a channel,
+and a channel obtained from opaque code. A package that imports `unsafe` or has
+a `//go:linkname` directive, or that has no type information, is a run-level
+gap. As a result, any program that hands a channel to a library is never
+reported complete. A precise answer needs a runtime channel wrapper, which is
+follow-up #117. Other packages' struct types (such as `*time.Timer`) are not
+treated as channel-containing. A tracked channel can reach them only through a
+use the rule already reports as a gap.
+
+**Subprocesses and timeouts (#123).** `go mod tidy` and the build of the
+instrumented program are each limited to 5 minutes. The instrumented run,
+`verify -differential` and `run -exec` honour `-timeout` (default 30s). Raise it
+for slow workloads: `bench/reproduce.sh` passes `NATIVE_TIMEOUT`. On expiry the
+whole process group is killed. The result is then incomplete, with a named
+gap, `report_missing:true` and a non-zero exit. It never reads as "no
+violations observed". A grandchild that calls `setsid` escapes the group kill.
+The run is still reported incomplete.
+
 ### 8.3 What a native observation establishes
 
 | Mechanism | Establishes | Does not establish |
@@ -422,13 +457,27 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   `&(buf[i])`.
 - `growthPlanEligible` still matches append sites by line, not column.
 - `golife reuse` does not exit non-zero when the rewritten output fails to
-  build. Packages that use cgo report TRANSFORMED but the overlay is not
-  applied (the compiler uses the generated file). A type declared inside the
-  loop body is hoisted out of scope by typed reuse when `-typed-escape=false`
-  and does not build.
-- The byte-buffer path does not run the compiler's stack-allocation filter, so
-  a small constant-size buffer the compiler kept on the stack becomes a heap
-  allocation. Typed reuse has the filter.
+  build (B10, #121).
+- Packages that use cgo are not rewritten
+  (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
+  replace the cgo-processed source.
+- Typed reuse declines a type declared inside the loop body
+  (`local_type_declared_in_loop`, TR-004, #122). Types at package level or in
+  an enclosing scope are still allowed.
+- Every pass runs the compiler's escape analysis (`go build -gcflags=-m`) and
+  declines a constant-size allocation the stock compiler already keeps off the
+  heap (RT-003, #122). It covers any package pattern, including library-only
+  and multi-package patterns. A small variable-size `make` the compiler
+  stack-allocates is still judged heap. A build cache filled from a different
+  working directory can replay paths that make a heap site look stack-kept.
+  The site is then declined with a misleading reason, which fails closed
+  (#121). `-typed-escape=false` disables the filter in every pass, despite its
+  name.
+- **Known defect, RT-001 (P2, #121).** Typed reuse can keep the previous
+  iteration's referents reachable until the next iteration overwrites them.
+  In `typed_slice_min` the idle heap is 32 MiB against 0. The test
+  `TestKnownDefectRT001TypedSliceRetention` asserts the correct behaviour and
+  runs only with `ALLOY_KNOWN_DEFECTS=1`.
 - `-trust-io-contract` ignores an implementer visible in the program that
   violates the contract. The assumption is reported per site and is not
   checked by any layer.
@@ -933,9 +982,42 @@ from `internal/typedreset`.
   spurious `release_with_aliases` (fails closed).
 - **Opt-in assumptions** (`-trust-io-contract`, `-trust-decoders`,
   `-contracts`) are reported per site and cannot be challenged by any layer.
+  `reuse` names the conditional count in its header and marks each site
+  `conditional:true`. `coverage -transform` follows the plan engine and
+  counts assumption-dependent sites separately
+  (`automatically_optimised_with_assumptions`).
+- **Evidence basis (#124, #126).** Each `analyse` site carries JSON
+  `assurance {basis, independently_checked, pending, authorises_reclamation}`,
+  and the report carries a `verification_summary`. `basis` is the first of
+  these that applies:
+  - `unknown`;
+  - `conditional_on_trusted_assumptions`;
+  - `bounded_verified`: the model checked the scope-end release, sound and
+    complete with nothing unsupported;
+  - `incomplete`: scope-end only;
+  - `statically_inferred`: the analyser alone.
+
+  `authorises_reclamation` is always `false`. Text output qualifies
+  `properties` with the basis and the number of pending obligations, marks
+  every candidate, `*_candidate` strategy and `regions` line "(report only;
+  nothing is freed)", and prints `unsupported=N (not verified)` and
+  `violations discarded: N` for the model. A run with no sites prints
+  `verdict=no_sites`, not a verification verdict.
+- **Native and differential scope.** A clean native run prints "Analysis
+  complete for this execution ... not a soundness result", and JSON carries
+  `scope: "single_observed_execution"`. `run -shadow=model` qualifies
+  `complete` as one shadow schedule. `verify -differential` counts model gaps
+  and does not call a run with gaps, or with nothing compared, an agreement.
+  `ok` stays true when there are model gaps but no violation, so a JSON
+  consumer must read `model_gaps`.
+- **`proven_safe`** (JSON, `internal/depclass`) means the analyser's own checker
+  accepted the release point. It has no independent check. The name is kept
+  for compatibility, and the rename is tracked in #121.
 
 ## 18. Audit decision
 
+The #92 audit, including its closeout (2026-12-21,
+`docs/audit/closeout/README.md`), decided **Proceed with restrictions**.
 Alloy's reuse transformations are an experiment with a restricted supported
 subset, not a compiler backend. The analyser's `candidate` release points have
 no consumer and are not independently validated for cross-function plans. See

@@ -10,6 +10,7 @@ An independent review of Alloy's correctness, soundness, architecture, verificat
 | Toolchain | go1.27.5 linux/amd64, `GOMAXPROCS=2` for timed runs |
 | Machine | Intel i5-8600, 6 cores, no SMT, governor `powersave`, Linux 7.3.6 |
 | Fix phase base | main at `8025452`; final state is `main` at `3110ac5`, after fix PRs #106 to #111 |
+| Closeout | reviews at `1f7260d` (#113 to #116); fixes #122 to #126; final revision in [decision.md §10](decision.md) |
 
 Environment detail, build configuration and the capability inventory are in [baseline.md](baseline.md).
 
@@ -20,6 +21,7 @@ Environment detail, build configuration and the capability inventory are in [bas
 3. **Fixes.** One fixer per root-cause cluster, TDD, fixtures that fail at the base revision.
 4. **Independent verification of each fix.** A different agent reran the original reproducers, wrote bypass attacks and checked over-restriction. A PR merged only on a VALID verdict, green CI and no conflicts. See [remediation.md](remediation.md).
 5. **Consolidation.** [findings.md](findings.md), [remediation.md](remediation.md), [decision.md](decision.md).
+6. **Closeout.** The same process again, run against the audit's own partially met criteria: the open P1, the reporting labels, CI reliability and the open counterexamples. See [closeout/README.md](closeout/README.md). Follow-up work is in issues #117 to #121.
 
 ## Reports, in reading order
 

@@ -189,6 +189,18 @@ After all fixes, no public workload meets the 10% CPU criterion ([performance.md
 
 ## 8. Prioritised backlog of open items
 
+**Follow-up issues (closeout, 2026-12-21).** Every open item is tracked in one of five GitHub issues:
+
+| Issue | Workstream | Backlog items |
+|---|---|---|
+| #117 | A. Independent release-point verification | B3 (with CC-011), B4, B5, and the B1 residual: a runtime channel wrapper |
+| #118 | B. Allocation identity and analysis architecture | B6, B7, B22, B25 |
+| #119 | C. Independent performance and applicability evidence | B11, B12, B13, B24 |
+| #120 | D. Adversarial differential verification | the generator for every flag, mutation gaps, seeded faults per transformation, hypotheses, scheduled stress runs |
+| #121 | E. Remaining correctness and reporting remediation | B8 (RT-001 known defect), the B10 residuals, B14 to B18, B20, B21, B23, the `proven_safe` field name and the RT-003 build-cache residual |
+
+Closed in the closeout: B1 (contained, #125), B9 (RT-003 contained, #122), the TR-004 and TR-006 parts of B10 (contained, #122), the `verify` build-failure exit status in B10 (#123), and B19 (#123). The B2 slot was removed during consolidation.
+
 Ordering is by risk to the guiding question (can Alloy wrongly conclude an allocation is safe to reclaim, replace, reset, transfer or reuse?), then by the cost of the fix. The "§15 response" column is the response the issue requires for that severity.
 
 ### P1
@@ -234,3 +246,18 @@ Ordering is by risk to the guiding question (can Alloy wrongly conclude an alloc
 
 - Hypotheses in [findings.md §4](findings.md) (OWN-003, OWN-004, CF-004, CF-005, ARCH-004, ARCH-008 and others) are not fixed work items. Each states what would confirm it. ARCH-008 (silent fixpoint caps) and ARCH-004 (alias engine disagreement) would become P1 if confirmed, so a confirming experiment should precede any new strategy.
 - The recommendation of [formal-model.md §6](formal-model.md), a reference model with heap stores, REPLACE and REUSE (FM-006), is the next verification investment after B3.
+
+## 9. Closeout remediation (2026-12-21)
+
+The owner's closeout request listed outstanding items against the audit's own acceptance criteria. They went through the same findings-first process. Four independent reviews at `1f7260d` (#113 counterexamples, #114 reporting, #115 native-opaque, #116 CI) recorded findings without changing implementation. Then one fixer per workstream, then a different verifier per PR. The full record, with every verification round, is [`closeout/README.md`](closeout/README.md).
+
+| PR | Merged as | Rounds | Result |
+|---|---|---|---|
+| #124 | `d94e8c7` | 1 | VALID |
+| #126 | `c6225d6` | 1 | VALID |
+| #125 | `7090a04` | 2 | Round 1 NOT VALID (5 false cleans), round 2 VALID |
+| #122 | `994adf7` | 3 | Round 1 NOT VALID (multi-package regression), round 2 NOT VALID (library-only regression), round 3 VALID |
+| #123 | `9d1bf2e` | 2 | Round 1 VALID with residual N1; round 2 checked the N1 fix and the rebase |
+
+Verification found real defects in two of the five PRs (#122 and #125). In #122 both defects were loud failures, not false cleans. In #125 they were false cleans. As in the main audit, they were closed only once the rule checked each destination's type positively, not when more cases were listed.
+
