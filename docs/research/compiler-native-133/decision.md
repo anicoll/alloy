@@ -75,8 +75,8 @@ stock go1.27.5; no #119 holdout touched):
   assume a native-facts recovery fraction without the implicit-
   allocation correction below.
 - Implicit allocations (append growth first) are missing from the
-  external site inventory: byte-weighted denominators built purely
-  from SSA sites undercount growth-heavy workloads. Native origin
+  external site inventory: byte attribution by SSA site alone can
+  leave growth cost unmatched. Native origin
   records — or the existing `appendgen` recovery — must be joined
   before attributing that cost to "unresolved lifetime".
 - Profile/escape joins are line-level and generics multiply
