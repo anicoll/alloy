@@ -1,0 +1,226 @@
+package main
+
+import (
+	"fmt"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/anicoll/alloy/internal/appendgen"
+	"github.com/anicoll/alloy/internal/coverage"
+	"github.com/anicoll/alloy/internal/lifetime"
+	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/region"
+	"github.com/anicoll/alloy/internal/reuse"
+	"github.com/anicoll/alloy/internal/slotgen"
+)
+
+// previewSite is one candidate site in an alloy preview: the proposed
+// rewrite (or the plan engine's decline reason), its exact site ID, any
+// trusted assumption it relies on, and the analyser's own verdict.
+type previewSite struct {
+	// SiteID is the exact identifier of the site: the reclamation plan ID
+	// when the plan engine authorised or declined it, otherwise the exact
+	// allocation position.
+	SiteID           string   `json:"site_id"`
+	Position         string   `json:"position"`
+	Function         string   `json:"function"`
+	Var              string   `json:"var"`
+	Kind             string   `json:"kind,omitempty"`
+	Proposed         bool     `json:"proposed"`
+	Reason           string   `json:"reason,omitempty"`
+	Assumption       string   `json:"assumption,omitempty"`
+	Conditional      bool     `json:"conditional"`
+	PlanID           string   `json:"plan_id,omitempty"`
+	Region           string   `json:"region,omitempty"`
+	ClearElided      bool     `json:"clear_elided,omitempty"`
+	RetainedFields   []string `json:"retained_fields,omitempty"`
+	AnalyserDecision string   `json:"analyser_decision,omitempty"`
+	AnalyserReasons  []string `json:"analyser_reasons,omitempty"`
+}
+
+// previewFile is one file whose proposed contents differ from disk.
+type previewFile struct {
+	Path            string `json:"path"`
+	Diff            string `json:"diff"`
+	SHA256Original  string `json:"sha256_original"`
+	SHA256Rewritten string `json:"sha256_rewritten"`
+}
+
+// preview is the outcome of one analysis: a single load.Load and a single
+// reclaim.Build (the shared analysis context), feeding the plan-engine
+// reuse transform exactly as `golife reuse -engine=plan` does. No new
+// eligibility rules, no legacy engine.
+type preview struct {
+	Fingerprint string
+	Build       load.BuildInfo
+	Prog        *load.Program
+	Sites       []previewSite
+	Files       []previewFile
+	Result      *reuse.Result
+}
+
+func (p *preview) summary() previewSummary {
+	var s previewSummary
+	for _, site := range p.Sites {
+		if site.Proposed {
+			s.Proposed++
+			if site.Conditional {
+				s.Conditional++
+			}
+		} else {
+			s.Declined++
+		}
+	}
+	s.Files = len(p.Files)
+	return s
+}
+
+func buildPreview(f *optFlags, patterns []string) (*preview, error) {
+	opts := load.Options{Patterns: patterns, Dir: f.Dir}
+	if f.Tags != "" {
+		opts.BuildFlags = []string{"-tags=" + f.Tags}
+	}
+	prog, err := load.Load(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	// One plan build for the whole preview. Conditional plans are only
+	// accepted when the operator explicitly accepted that assumption
+	// class with -trust-*; the defaults accept none.
+	plans := reclaim.Build(prog, toolVersion)
+	var accept []string
+	if f.TrustIO {
+		accept = append(accept, "io_no_retain")
+	}
+	if f.TrustDecoders {
+		accept = append(accept, "decoder_no_retain")
+	}
+	base := reuse.Options{
+		MaxRetain:         f.MaxRetain,
+		TrustIOContract:   f.TrustIO,
+		AcceptAssumptions: accept,
+		Plans:             plans,
+	}
+	if f.Regions {
+		base.Regions = region.Analyse(prog, toolVersion)
+	}
+	if f.Growth {
+		base.Growth = true
+		base.Appends = appendgen.Analyse(prog, toolVersion)
+	}
+	if f.Slots {
+		base.Slots = slotgen.Analyse(prog, toolVersion)
+	}
+	if f.Typed {
+		base.Typed = plans
+	}
+	// RT-003 containment, as in `golife reuse`: every pass declines an
+	// allocation the stock compiler keeps off the heap rather than
+	// turning it into retained heap storage. Fail closed if the escape
+	// run itself fails.
+	heap, err := coverage.CompilerHeapPositions(prog)
+	if err != nil {
+		return nil, fmt.Errorf("compiler escape analysis: %w", err)
+	}
+	base.StackAllocated = func(from, to token.Position) bool {
+		for _, h := range heap {
+			if h.File != from.Filename || h.Line < from.Line || h.Line > to.Line {
+				continue
+			}
+			if h.Line == from.Line && h.Col < from.Column || h.Line == to.Line && h.Col > to.Column {
+				continue
+			}
+			return false
+		}
+		return true
+	}
+
+	res, err := reuse.Transform(prog.Packages, base)
+	if err != nil {
+		return nil, err
+	}
+
+	verdict := map[string]lifetime.SiteReport{}
+	for _, s := range lifetime.Analyse(prog, toolVersion).Sites {
+		verdict[s.Position] = s
+	}
+
+	prev := &preview{
+		Fingerprint: prog.Fingerprint,
+		Build:       prog.Build,
+		Prog:        prog,
+		Result:      res,
+	}
+	for _, s := range res.Sites {
+		ps := previewSite{
+			SiteID:         s.PlanID,
+			Position:       s.Position,
+			Function:       s.Function,
+			Var:            s.Var,
+			Kind:           s.Kind,
+			Proposed:       s.Transformed,
+			Reason:         s.Reason,
+			Assumption:     s.Assumption,
+			PlanID:         s.PlanID,
+			Region:         s.Region,
+			ClearElided:    s.ClearElided,
+			RetainedFields: s.RetainedFields,
+		}
+		if ps.SiteID == "" {
+			ps.SiteID = s.Position
+		}
+		if s.Transformed && s.Assumption != "" {
+			ps.Conditional = true
+		}
+		if v, ok := verdict[s.Position]; ok {
+			ps.AnalyserDecision = v.Decision
+			for _, r := range v.Reasons {
+				ps.AnalyserReasons = append(ps.AnalyserReasons, r.Code)
+			}
+		}
+		prev.Sites = append(prev.Sites, ps)
+	}
+	sort.SliceStable(prev.Sites, func(i, j int) bool {
+		if prev.Sites[i].Position != prev.Sites[j].Position {
+			return prev.Sites[i].Position < prev.Sites[j].Position
+		}
+		return prev.Sites[i].SiteID < prev.Sites[j].SiteID
+	})
+
+	paths := make([]string, 0, len(res.Files))
+	for p := range res.Files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		orig, err := os.ReadFile(p)
+		if err != nil {
+			return nil, err
+		}
+		rewritten := res.Files[p]
+		display := p
+		if cwd, err := os.Getwd(); err == nil {
+			if rel, err := filepath.Rel(cwd, p); err == nil && !strings.HasPrefix(rel, "..") {
+				display = rel
+			}
+		}
+		prev.Files = append(prev.Files, previewFile{
+			Path:            p,
+			Diff:            unifiedDiff(display, orig, rewritten),
+			SHA256Original:  sha256Hex(orig),
+			SHA256Rewritten: sha256Hex(rewritten),
+		})
+	}
+	if prev.Sites == nil {
+		prev.Sites = []previewSite{}
+	}
+	if prev.Files == nil {
+		prev.Files = []previewFile{}
+	}
+	return prev, nil
+}
