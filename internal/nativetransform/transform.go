@@ -291,8 +291,13 @@ func (t *transformer) transform() {
 
 	// Second pass: visit all declarations and insert tracking calls.
 	for _, decl := range t.file.Decls {
-		if d, ok := decl.(*ast.FuncDecl); ok {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
 			t.transformFuncDecl(d)
+		case *ast.GenDecl:
+			if d.Tok == token.VAR {
+				t.transformVarDecl(d)
+			}
 		}
 	}
 	t.reportUntrackedAppends()
@@ -452,6 +457,20 @@ func (t *transformer) addTrackerDecl() {
 	t.file.Decls = append(t.file.Decls, decl)
 }
 
+// transformVarDecl instruments function literals in a package-level
+// variable initializer.
+func (t *transformer) transformVarDecl(d *ast.GenDecl) {
+	t.tracked = map[string]bool{}
+	t.alias = map[string]bool{}
+	t.returned = map[string]bool{}
+	t.planVars = map[string][]PlannedRelease{}
+	t.planOwned = map[string]bool{}
+	t.planFunc = ""
+	t.funcBody = nil
+	t.declStack = nil
+	t.instrumentFuncLits(d, nil)
+}
+
 // transformFuncDecl transforms a function declaration.
 func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	if fn.Body == nil {
@@ -570,16 +589,65 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		return nil
 	}
 
-	var newStmts []ast.Stmt
 	t.declStack = append(t.declStack, nil)
+	newStmts := t.instrumentStmts(block.List)
+	newStmts = t.planBlockEndReleases(newStmts, block)
+	decls := t.declStack[len(t.declStack)-1]
+	t.declStack = t.declStack[:len(t.declStack)-1]
+	if block != t.funcBody {
+		newStmts = t.releaseBlockLocals(newStmts, decls, block.Rbrace)
+	}
+	block.List = newStmts
+	return block
+}
 
-	for _, stmt := range block.List {
+// transformClauses instruments the clauses of a switch, type switch or
+// select. Each clause body is its own scope. Case expressions and
+// communication statements are not statement lists: their function literals
+// are instrumented here, receives are handled by rewriteReceives and select
+// sends are reported as gaps there.
+func (t *transformer) transformClauses(body *ast.BlockStmt) {
+	if body == nil {
+		return
+	}
+	for i, clause := range body.List {
+		var list *[]ast.Stmt
+		end := body.Rbrace
+		if i+1 < len(body.List) {
+			end = body.List[i+1].Pos()
+		}
+		switch c := clause.(type) {
+		case *ast.CaseClause:
+			for _, e := range c.List {
+				t.noteHeaderAccess(e)
+				t.instrumentFuncLits(e, nil)
+			}
+			list = &c.Body
+		case *ast.CommClause:
+			if c.Comm != nil {
+				t.instrumentFuncLits(c.Comm, nil)
+			}
+			list = &c.Body
+		default:
+			t.noteUnsupported(clause, "unrecognised clause: not instrumented")
+			continue
+		}
+		t.declStack = append(t.declStack, nil)
+		stmts := t.instrumentStmts(*list)
+		decls := t.declStack[len(t.declStack)-1]
+		t.declStack = t.declStack[:len(t.declStack)-1]
+		*list = t.releaseBlockLocals(stmts, decls, end)
+	}
+}
+
+// instrumentStmts instruments one statement list.
+func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
+	var newStmts []ast.Stmt
+	for _, stmt := range list {
 		planBefore, planAfter := t.planReleases(stmt)
 		newStmts = append(newStmts, planBefore...)
 		pre, post := t.syncAround(stmt)
 		newStmts = append(newStmts, pre...)
-		before := len(newStmts)
-		_ = before
 		switch s := stmt.(type) {
 		case *ast.AssignStmt:
 			// Assigning nil to a tracked variable drops the program's own
@@ -677,7 +745,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// var x = make(...) / var x = f() binds an allocation like :=.
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
-		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
+		case *ast.LabeledStmt:
+			newStmts = append(newStmts, t.labeledStmts(s)...)
+		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt,
+			*ast.SelectStmt, *ast.BlockStmt:
 			// For compound statements, do not emit tracking for the compound
 			// statement itself. Instead, recurse into the body and instrument
 			// each statement. This ensures that tracking calls are only emitted
@@ -733,15 +804,33 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		newStmts = append(newStmts, post...)
 		newStmts = append(newStmts, planAfter...)
 	}
+	return newStmts
+}
 
-	newStmts = t.planBlockEndReleases(newStmts, block)
-	decls := t.declStack[len(t.declStack)-1]
-	t.declStack = t.declStack[:len(t.declStack)-1]
-	if block != t.funcBody {
-		newStmts = t.releaseBlockLocals(newStmts, decls, block.Rbrace)
+// labeledStmts instruments the statement under a label. A label on a loop,
+// switch or select stays on that statement so `break L` and `continue L`
+// still compile; any other label moves ahead of the instrumentation so that
+// `goto L` runs it too.
+func (t *transformer) labeledStmts(s *ast.LabeledStmt) []ast.Stmt {
+	inner := s.Stmt
+	out := t.instrumentStmts([]ast.Stmt{inner})
+	switch inner.(type) {
+	case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+		for i, st := range out {
+			if st == inner {
+				out[i] = s
+				return out
+			}
+			// A range over a computed channel is wrapped in a block.
+			if b, ok := st.(*ast.BlockStmt); ok && len(b.List) > 0 && b.List[len(b.List)-1] == inner {
+				b.List[len(b.List)-1] = s
+				return out
+			}
+		}
+		t.noteUnsupported(s, "labeled statement: could not keep the label on its loop")
 	}
-	block.List = newStmts
-	return block
+	s.Stmt = &ast.EmptyStmt{Semicolon: s.Colon}
+	return append([]ast.Stmt{s}, out...)
 }
 
 // planBlockEndReleases emits planned releases whose proposed point is the
@@ -811,14 +900,117 @@ func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, decls []string, end t
 	if len(rel) == 0 {
 		return stmts
 	}
-	// Keep the releases reachable: before a trailing return/branch.
+	return placeReleases(stmts, rel)
+}
+
+// placeReleases puts releases at the end of a scope: before a trailing return
+// or branch. After any other terminating statement the end of the scope is
+// unreachable, and appending there would stop the statement list from being
+// terminating ("missing return"), so nothing is added.
+func placeReleases(stmts, rel []ast.Stmt) []ast.Stmt {
 	if n := len(stmts); n > 0 {
-		switch stmts[n-1].(type) {
+		switch last := stmts[n-1].(type) {
 		case *ast.ReturnStmt, *ast.BranchStmt:
-			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
+			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), last)
+		default:
+			if isTerminating(last, "") {
+				return stmts
+			}
 		}
 	}
 	return append(stmts, rel...)
+}
+
+// isTerminating follows the Go specification's "terminating statements";
+// label is the label attached to s, if any.
+func isTerminating(s ast.Stmt, label string) bool {
+	endsTerminating := func(list []ast.Stmt) bool {
+		return len(list) > 0 && isTerminating(list[len(list)-1], "")
+	}
+	clauses := func(body *ast.BlockStmt, needDefault bool) bool {
+		hasDefault := false
+		for _, c := range body.List {
+			var list []ast.Stmt
+			switch c := c.(type) {
+			case *ast.CaseClause:
+				list, hasDefault = c.Body, hasDefault || c.List == nil
+			case *ast.CommClause:
+				list = c.Body
+			}
+			fallsThrough := false
+			if n := len(list); n > 0 {
+				b, ok := list[n-1].(*ast.BranchStmt)
+				fallsThrough = ok && b.Tok == token.FALLTHROUGH
+			}
+			if hasBreak(list, label, true) || !fallsThrough && !endsTerminating(list) {
+				return false
+			}
+		}
+		return hasDefault || !needDefault
+	}
+	switch s := s.(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.BranchStmt:
+		return s.Tok == token.GOTO
+	case *ast.ExprStmt:
+		c, ok := s.X.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		id, ok := c.Fun.(*ast.Ident)
+		return ok && id.Name == "panic"
+	case *ast.BlockStmt:
+		return endsTerminating(s.List)
+	case *ast.IfStmt:
+		return s.Else != nil && isTerminating(s.Body, "") && isTerminating(s.Else, "")
+	case *ast.ForStmt:
+		return s.Cond == nil && !hasBreak(s.Body.List, label, true)
+	case *ast.SwitchStmt:
+		return clauses(s.Body, true)
+	case *ast.TypeSwitchStmt:
+		return clauses(s.Body, true)
+	case *ast.SelectStmt:
+		return clauses(s.Body, false)
+	case *ast.LabeledStmt:
+		return isTerminating(s.Stmt, s.Label.Name)
+	}
+	return false
+}
+
+// hasBreak reports whether list breaks out of the enclosing statement: an
+// unlabeled break not captured by a nested statement, or `break label`.
+func hasBreak(list []ast.Stmt, label string, unlabeled bool) bool {
+	found := false
+	for _, s := range list {
+		ast.Inspect(s, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				if n.Tok == token.BREAK && (n.Label == nil && unlabeled || n.Label != nil && n.Label.Name == label) {
+					found = true
+				}
+			case *ast.ForStmt:
+				found = found || hasBreak(n.Body.List, label, false)
+				return false
+			case *ast.RangeStmt:
+				found = found || hasBreak(n.Body.List, label, false)
+				return false
+			case *ast.SwitchStmt:
+				found = found || hasBreak(n.Body.List, label, false)
+				return false
+			case *ast.TypeSwitchStmt:
+				found = found || hasBreak(n.Body.List, label, false)
+				return false
+			case *ast.SelectStmt:
+				found = found || hasBreak(n.Body.List, label, false)
+				return false
+			}
+			return !found
+		})
+	}
+	return found
 }
 
 // rhsReadVars returns the names of tracked variables that are read in the
@@ -876,12 +1068,8 @@ func (t *transformer) transformStmt(stmt ast.Stmt) ast.Stmt {
 		return t.transformSwitchStmt(s)
 	case *ast.SelectStmt:
 		return t.transformSelectStmt(s)
-	case *ast.CaseClause:
-		return s
-	case *ast.CommClause:
-		return s
-	case *ast.LabeledStmt:
-		return s
+	case *ast.TypeSwitchStmt:
+		return t.transformTypeSwitchStmt(s)
 	case *ast.BlockStmt:
 		return t.transformBlockStmt(s)
 	}
@@ -900,12 +1088,8 @@ func (t *transformer) transformReturnStmt(stmt *ast.ReturnStmt) ast.Stmt {
 
 // transformIfStmt transforms an if statement.
 func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
-	if stmt.Init != nil {
-		t.transformStmt(stmt.Init)
-	}
-	if stmt.Cond != nil {
-		t.transformExpr(stmt.Cond)
-	}
+	t.noteHeaderStmt(stmt.Init)
+	t.noteHeaderAccess(stmt.Cond)
 	if stmt.Body != nil {
 		t.transformBlockStmt(stmt.Body)
 	}
@@ -921,15 +1105,9 @@ func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
 
 // transformForStmt transforms a for statement.
 func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
-	if stmt.Init != nil {
-		t.transformStmt(stmt.Init)
-	}
-	if stmt.Cond != nil {
-		t.transformExpr(stmt.Cond)
-	}
-	if stmt.Post != nil {
-		t.transformStmt(stmt.Post)
-	}
+	t.noteHeaderStmt(stmt.Init)
+	t.noteHeaderAccess(stmt.Cond)
+	t.noteHeaderStmt(stmt.Post)
 	if stmt.Body != nil {
 		t.transformBlockStmt(stmt.Body)
 	}
@@ -1007,39 +1185,91 @@ func (t *transformer) transformDeclStmt(stmt *ast.DeclStmt) ast.Stmt {
 
 // transformSwitchStmt transforms a switch statement.
 func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
-	if stmt.Init != nil {
-		t.transformStmt(stmt.Init)
-	}
-	if stmt.Tag != nil {
-		t.transformExpr(stmt.Tag)
-	}
-	if stmt.Body != nil {
-		t.transformBlockStmt(stmt.Body)
-	}
+	t.noteHeaderStmt(stmt.Init)
+	t.noteHeaderAccess(stmt.Tag)
+	t.transformClauses(stmt.Body)
+	return stmt
+}
+
+// transformTypeSwitchStmt transforms a type switch statement. Its case list
+// holds types, and the guard only reads an interface value.
+func (t *transformer) transformTypeSwitchStmt(stmt *ast.TypeSwitchStmt) ast.Stmt {
+	t.noteHeaderStmt(stmt.Init)
+	t.transformClauses(stmt.Body)
 	return stmt
 }
 
 // transformSelectStmt transforms a select statement.
 func (t *transformer) transformSelectStmt(stmt *ast.SelectStmt) ast.Stmt {
-	if stmt.Body != nil {
-		t.transformBlockStmt(stmt.Body)
+	t.transformClauses(stmt.Body)
+	return stmt
+}
+
+// noteHeaderStmt reports what an if/for/switch init or post statement does
+// that the instrumentation cannot observe there: it has no statement position
+// before or after it.
+func (t *transformer) noteHeaderStmt(s ast.Stmt) {
+	if s == nil {
+		return
 	}
-	return stmt
+	effect := false
+	switch s := s.(type) {
+	case *ast.SendStmt:
+		effect = true
+	case *ast.ExprStmt:
+		if c, ok := s.X.(*ast.CallExpr); ok {
+			id, ok := c.Fun.(*ast.Ident)
+			key, _ := t.syncMethod(c)
+			effect = ok && id.Name == "close" || key != nil
+		}
+	case *ast.IncDecStmt:
+		effect = t.accessesTracked(s)
+	case *ast.AssignStmt:
+		effect = t.stmtContainsAllocation(s)
+	}
+	if effect || t.accessesTracked(s) {
+		t.noteUnsupported(s, "init or post statement: its synchronization, allocation or access is not observed")
+	}
 }
 
-// transformCaseClause transforms a case clause.
-func (t *transformer) transformCaseClause(stmt *ast.CaseClause) ast.Stmt {
-	return stmt
+// noteHeaderAccess reports a storage access in a condition, tag or case
+// expression, which is evaluated where no tracker call can be placed.
+func (t *transformer) noteHeaderAccess(e ast.Expr) {
+	if e != nil && t.accessesTracked(e) {
+		t.noteUnsupported(e, "statement header: storage access in a condition or case expression is not observed")
+	}
 }
 
-// transformCommClause transforms a communication clause.
-func (t *transformer) transformCommClause(stmt *ast.CommClause) ast.Stmt {
-	return stmt
-}
-
-// transformLabeledStmt transforms a labeled statement.
-func (t *transformer) transformLabeledStmt(stmt *ast.LabeledStmt) ast.Stmt {
-	return stmt
+// accessesTracked reports whether n reads or writes through a tracked
+// variable or passes one to a call other than len and cap.
+func (t *transformer) accessesTracked(n ast.Node) bool {
+	found := false
+	tracked := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+			found = true
+		}
+	}
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.IndexExpr:
+			tracked(n.X)
+		case *ast.SelectorExpr:
+			tracked(n.X)
+		case *ast.StarExpr:
+			tracked(n.X)
+		case *ast.CallExpr:
+			if id, ok := n.Fun.(*ast.Ident); ok && (id.Name == "len" || id.Name == "cap") {
+				return true
+			}
+			for _, a := range n.Args {
+				tracked(a)
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // transformExpr transforms an expression.
@@ -1258,16 +1488,9 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 		releaseStmts = append(releaseStmts, &ast.ExprStmt{X: call})
 	}
 
-	// A trailing return or branch must stay last: appending after it would
-	// leave the function without a terminating statement ("missing return").
-	if n := len(block.List); n > 0 && len(releaseStmts) > 0 {
-		switch block.List[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			block.List = append(append(append([]ast.Stmt{}, block.List[:n-1]...), releaseStmts...), block.List[n-1])
-			return
-		}
+	if len(releaseStmts) > 0 {
+		block.List = placeReleases(block.List, releaseStmts)
 	}
-	block.List = append(block.List, releaseStmts...)
 }
 
 // sortedTracked returns the tracked variable names in sorted order for
@@ -1492,6 +1715,37 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 	}
 }
 
+// instrumentFuncLits instruments the bodies of the outermost function
+// literals in n. It does not descend into nested statement lists or labeled
+// statements: those are instrumented by their own pass, and a second visit
+// would stamp every synchronization twice.
+func (t *transformer) instrumentFuncLits(n ast.Node, done func(*ast.FuncLit)) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.BlockStmt, *ast.LabeledStmt:
+			return false
+		case *ast.FuncLit:
+			if n.Type.Params != nil {
+				for _, f := range n.Type.Params.List {
+					isChan := noStorageType(f.Type)
+					for _, nm := range f.Names {
+						if nm.Name != "_" && !isChan && !t.tracked[nm.Name] {
+							t.tracked[nm.Name] = true
+							t.alias[nm.Name] = true
+						}
+					}
+				}
+			}
+			t.transformBlockStmt(n.Body)
+			if done != nil {
+				done(n)
+			}
+			return false
+		}
+		return true
+	})
+}
+
 // syncAround instruments goroutine spawn and synchronization effects of one
 // statement and instruments the bodies of function literals it contains.
 // pre statements run before it, post statements after it. Instrumentation
@@ -1526,28 +1780,10 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 			})
 		}
 	}
-	// Instrument outermost function literal bodies.
-	ast.Inspect(stmt, func(n ast.Node) bool {
-		lit, ok := n.(*ast.FuncLit)
-		if !ok {
-			return true
-		}
-		if lit.Type.Params != nil {
-			for _, f := range lit.Type.Params.List {
-				isChan := noStorageType(f.Type)
-				for _, nm := range f.Names {
-					if nm.Name != "_" && !isChan && !t.tracked[nm.Name] {
-						t.tracked[nm.Name] = true
-						t.alias[nm.Name] = true
-					}
-				}
-			}
-		}
-		t.transformBlockStmt(lit.Body)
+	t.instrumentFuncLits(stmt, func(lit *ast.FuncLit) {
 		if g, isGo := stmt.(*ast.GoStmt); isGo && g.Call.Fun == lit && spawn != "" {
 			lit.Body.List = append([]ast.Stmt{call("GoStart", t.ident(spawn))}, lit.Body.List...)
 		}
-		return false
 	})
 
 	// Ownership transfer: handing a tracked value to another goroutine or
@@ -1604,7 +1840,13 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 			}
 		}
 	case *ast.DeferStmt:
-		if key, m := t.syncMethod(s.Call); key != nil && (m == "Done" || m == "Unlock" || m == "RUnlock") {
+		if id, ok := s.Call.Fun.(*ast.Ident); ok && id.Name == "close" && len(s.Call.Args) == 1 {
+			// Registered after the deferred close, so it stamps first.
+			post = append(post, &ast.DeferStmt{Call: t.trackerCall("ChanClose", []ast.Expr{chanKey(&s.Call.Args[0]), pos}).(*ast.CallExpr)})
+		}
+		if key, m := t.syncMethod(s.Call); key != nil && (m == "Wait" || m == "Lock" || m == "RLock") {
+			t.noteUnsupported(s, "deferred "+m+": synchronization not tracked")
+		} else if key != nil {
 			// Registered after the deferred call, so it runs first (LIFO)
 			// and stamps the clock just before the real signal.
 			rel := "SyncRelease"

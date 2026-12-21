@@ -427,4 +427,5 @@ The closeout reviewed `1f7260d` with the same findings-first process. Full repor
 | CIR-004 to CIR-006 | P2 | Fixed (#123) | `-exec` timeout exited 0 with `complete:true`; `verify -differential` reported `ok:true` after a killed run; the difftest harness compared two killed runs as equal. |
 | CIR-007, CIR-008 | P3 | Fixed (#123) | Unbounded test and tool subprocesses; `bench/reproduce.sh` treated a timeout as success. |
 | CF-004 | P2 hypothesis | Not reproduced (forms tried) | See section 4. |
+| #121 (part) | P1 | Fixed | Native instrumentation skipped switch, select and type-switch clause bodies and labeled statements, and instrumented function literals inside compound statements twice, so a run could be falsely clean. Unobservable statement headers are now gaps. |
 

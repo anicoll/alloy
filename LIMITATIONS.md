@@ -287,7 +287,12 @@ Single root package, `package main`, instrumented source-to-source:
 Everything else is outside the subset. The known cases are reported as gaps
 (`select`, `go` on a method, function value or computed argument, identity
 through a call result, an ambiguous release plan); other constructs are simply unobserved, so a missing
-event is not evidence that an access did not happen. `-format=json` exposes
+event is not evidence that an access did not happen. Statements are instrumented in
+every statement list, including switch, type-switch and select clauses, labeled
+statements and function literals (#121). `if`/`for`/`switch` headers have no
+statement position: synchronization, allocations or tracked accesses in init and
+post statements, tracked accesses in conditions, tags and case expressions, and
+deferred `Wait`/`Lock`/`RLock` are reported as gaps. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
 **Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92
