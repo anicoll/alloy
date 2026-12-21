@@ -53,6 +53,21 @@ go run ./cmd/golife reuse -growth -slots -typed -regions -out /tmp/o ./pkg  # op
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
 
+For an existing module, `cmd/alloy` (#131) wraps the same plan-engine
+rewrites with the stock toolchain — preview first, then an explicit
+opt-in optimised build/test through a temporary `-overlay`:
+
+```sh
+go run ./cmd/alloy analyse ./bench/reusebuf       # proposed diffs, site IDs, reasons; never edits the tree
+go run ./cmd/alloy diff ./bench/reusebuf          # proposed unified diffs only
+go run ./cmd/alloy build -optimise -o /tmp/app ./bench/reusebuf  # fingerprint-matched, no stock fallback on failure
+go run ./cmd/alloy test -optimise ./bench/reusebuf
+```
+
+See [`docs/alloy-cli.md`](docs/alloy-cli.md) for supported flags, the
+fingerprint rules, exit status and a CI example. `golife` remains the
+research analyser.
+
 The build fingerprint in every report pins Go version, GOOS/GOARCH, patterns,
 build tags and module versions so results are reproducible.
 
@@ -61,6 +76,7 @@ build tags and module versions so results are reproducible.
 | Path | Role |
 |---|---|
 | `cmd/golife` | CLI, diagnostics, stable JSON |
+| `cmd/alloy` | opt-in preview/build/test wrapper over the plan-engine rewrites (#131; `docs/alloy-cli.md`) |
 | `cmd/demo` | the worked example above |
 | `internal/load` | build context, package and SSA loading, fingerprint |
 | `internal/flow` | control flow, call graph, alias/provenance sets |
