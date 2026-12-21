@@ -27,8 +27,21 @@ import (
 	"github.com/anicoll/alloy/internal/model"
 )
 
-// Translate converts Go source code into a model.Program.
+// Translate converts Go source code into a model.Program, proposing
+// release at the end of each allocating scope.
 func Translate(src map[string]string) (*model.Program, []string) {
+	return TranslateWithPlans(src, nil)
+}
+
+// TranslateWithPlans converts Go source code into a model.Program and
+// then applies the analyser's release plans: for each plan that maps
+// onto a unique modelled allocation and unique release anchors, the
+// scope-end release of that allocation is replaced by OpRelease
+// instructions at the plan's release points (in whichever function the
+// analyser names). Plans that cannot be mapped uniquely are not
+// applied; the outcome is recorded in Program.PlanOutcomes and the
+// scope-end proposal remains.
+func TranslateWithPlans(src map[string]string, plans []model.ReleasePlan) (*model.Program, []string) {
 	var unsupported []string
 	empty := func(msgs []string) (*model.Program, []string) {
 		return &model.Program{
@@ -97,6 +110,7 @@ func Translate(src map[string]string) (*model.Program, []string) {
 	ssaProg.Build()
 
 	tr := newTranslator(pkgs[0].Fset, ssaPkgs)
+	tr.plans = plans
 	prog := tr.translate()
 	if len(tr.unsupported) > 0 {
 		prog.Unsupported = tr.unsupported
@@ -230,6 +244,14 @@ type translator struct {
 	byName      map[string]*identity
 	unsupported []string
 	seenUnsup   map[string]bool
+	// currentFn names the function being translated, for attributing
+	// unsupported shapes per function (#92 CC-011 localisation).
+	currentFn string
+	byFunc    map[string][]string
+	plans     []model.ReleasePlan
+	// fnRecords records, per translated function, the anchors and
+	// allocation names plan application needs.
+	fnRecords []*fnRecord
 }
 
 func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
@@ -243,6 +265,7 @@ func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
 		allocInit:   map[ssa.Value]ssa.Value{},
 		byName:      map[string]*identity{},
 		seenUnsup:   map[string]bool{},
+		byFunc:      map[string][]string{},
 	}
 	for _, sp := range rootPkgs {
 		if sp == nil || sp.Pkg == nil {
@@ -329,6 +352,7 @@ func (t *translator) addUnsupported(msg string) {
 	}
 	t.seenUnsup[msg] = true
 	t.unsupported = append(t.unsupported, msg)
+	t.byFunc[t.currentFn] = append(t.byFunc[t.currentFn], msg)
 }
 
 func (t *translator) addIdentity(v ssa.Value, kind identityKind, base string, cap int) *identity {
@@ -388,14 +412,20 @@ func (t *translator) translate() *model.Program {
 		if fn.Name() == "main" {
 			hasMain = true
 		}
+		t.currentFn = fn.Name()
 		if mf := t.translateFunction(fn); mf != nil {
 			prog.Functions = append(prog.Functions, *mf)
 		}
 	}
+	t.currentFn = ""
 	if !hasMain {
 		t.addUnsupported("program has no main function")
 	}
 	prog.Unsupported = t.unsupported
+	prog.UnsupportedByFunc = t.byFunc
+	if len(t.plans) > 0 {
+		prog.PlanOutcomes = t.applyPlans(prog)
+	}
 	return prog
 }
 
@@ -807,6 +837,67 @@ func linearBlocks(fn *ssa.Function) ([]*ssa.BasicBlock, bool) {
 	return out, true
 }
 
+// planAnchor records where a plan release may be inserted: idx is the
+// insertion point just after the model instructions emitted for one SSA
+// instruction, and ptr is the frame-local name denoting the released
+// object at that point ("" when the instruction does not determine one).
+type planAnchor struct {
+	idx int
+	ptr string
+}
+
+// fnRecord is the per-function data plan application needs after
+// translation: modelled allocation names by position, release anchors,
+// and where the scope-end releases begin.
+type fnRecord struct {
+	name          string
+	fn            *model.Func
+	allocs        map[string][]string
+	anchors       map[string]planAnchor
+	scopeEndStart int
+	// aliasRoot maps a frame name to the root name denoting its object:
+	// an allocation name for local objects, a parameter/free-var name
+	// for transferred objects, or the name itself for call results.
+	aliasRoot map[string]string
+	params    map[string]bool
+	// callResults names bound by OpCall results: their object origin is
+	// opaque at the caller, so anchor validation accepts them.
+	callResults map[string]bool
+}
+
+// rootOf resolves a frame name through the alias chain.
+func (r *fnRecord) rootOf(name string) string {
+	seen := map[string]bool{}
+	for {
+		root, ok := r.aliasRoot[name]
+		if !ok || root == name || seen[name] {
+			return name
+		}
+		seen[name] = true
+		name = root
+	}
+}
+
+func (t *translator) finishFunction(fn *ssa.Function, ft *fnTranslator) *model.Func {
+	mf := &model.Func{
+		Name:   fn.Name(),
+		Params: ft.params,
+		Instrs: ft.instrs,
+		Pos:    t.posOf(fn.Pos()),
+	}
+	t.fnRecords = append(t.fnRecords, &fnRecord{
+		name:          fn.Name(),
+		fn:            mf,
+		allocs:        ft.allocs,
+		anchors:       ft.anchors,
+		scopeEndStart: ft.scopeEndStart,
+		aliasRoot:     ft.aliasRoot,
+		params:        ft.paramsSet,
+		callResults:   ft.callResults,
+	})
+	return mf
+}
+
 func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 	blocks, ok := linearBlocks(fn)
 	if !ok {
@@ -822,6 +913,7 @@ func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 	for _, b := range blocks {
 		for _, instr := range b.Instrs {
 			ft.translateInstr(instr)
+			ft.recordAnchor(instr)
 		}
 	}
 	if len(ft.defers) > 0 {
@@ -830,6 +922,7 @@ func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 
 	// Propose reclamation of every object allocated in this function at the
 	// end of its enclosing scope, in reverse allocation order.
+	ft.scopeEndStart = len(ft.instrs)
 	for i := len(ft.localObjects) - 1; i >= 0; i-- {
 		ft.emit(model.Instr{
 			Op:  model.OpRelease,
@@ -838,12 +931,7 @@ func (t *translator) translateFunction(fn *ssa.Function) *model.Func {
 		})
 	}
 
-	return &model.Func{
-		Name:   fn.Name(),
-		Params: ft.params,
-		Instrs: ft.instrs,
-		Pos:    t.posOf(fn.Pos()),
-	}
+	return t.finishFunction(fn, ft)
 }
 
 func (t *translator) newFnTranslator(fn *ssa.Function) *fnTranslator {
@@ -853,10 +941,17 @@ func (t *translator) newFnTranslator(fn *ssa.Function) *fnTranslator {
 		nm:            t.namers[fn],
 		objects:       map[string]bool{},
 		sliceBaseName: map[*ssa.Alloc]string{},
+		allocs:        map[string][]string{},
+		anchors:       map[string]planAnchor{},
+		aliasRoot:     map[string]string{},
+		paramsSet:     map[string]bool{},
+		callResults:   map[string]bool{},
 	}
 	for _, fv := range fn.FreeVars {
 		fvname := ft.nm.nameOf(fv)
 		ft.params = append(ft.params, fvname)
+		ft.paramsSet[fvname] = true
+		ft.aliasRoot[fvname] = fvname
 		if t.identOf(fv) == nil && isObjectType(fv.Type()) {
 			ft.objects[fvname] = true
 		}
@@ -864,6 +959,8 @@ func (t *translator) newFnTranslator(fn *ssa.Function) *fnTranslator {
 	for _, p := range fn.Params {
 		pname := ft.nm.nameOf(p)
 		ft.params = append(ft.params, pname)
+		ft.paramsSet[pname] = true
+		ft.aliasRoot[pname] = pname
 		if t.identOf(p) == nil && isObjectType(p.Type()) {
 			ft.objects[pname] = true
 		}
@@ -945,8 +1042,10 @@ func (t *translator) translateBranched(fn *ssa.Function) *model.Func {
 				patches = append(patches, patch{idx: idx, succ: in.Block().Succs[0], succFalse: in.Block().Succs[1], branch: true})
 			case *ssa.Return:
 				ft.translateReturn(in, pos, true)
+				ft.recordAnchor(instr)
 			default:
 				ft.translateInstr(instr)
+				ft.recordAnchor(instr)
 			}
 		}
 	}
@@ -959,6 +1058,7 @@ func (t *translator) translateBranched(fn *ssa.Function) *model.Func {
 	if len(ft.defers) > 0 {
 		t.addUnsupported(fmt.Sprintf("%s: deferred call not executed", fn.Name()))
 	}
+	ft.scopeEndStart = len(ft.instrs)
 	for i := len(ft.localObjects) - 1; i >= 0; i-- {
 		ft.emit(model.Instr{
 			Op:  model.OpRelease,
@@ -966,12 +1066,7 @@ func (t *translator) translateBranched(fn *ssa.Function) *model.Func {
 			Pos: t.posOf(fn.Pos()),
 		})
 	}
-	return &model.Func{
-		Name:   fn.Name(),
-		Params: ft.params,
-		Instrs: ft.instrs,
-		Pos:    t.posOf(fn.Pos()),
-	}
+	return t.finishFunction(fn, ft)
 }
 
 type fnTranslator struct {
@@ -987,6 +1082,66 @@ type fnTranslator struct {
 	// alias it).
 	sliceBaseName map[*ssa.Alloc]string
 	defers        []*ssa.Defer
+	// allocs maps a modelled allocation position to the frame name it
+	// binds; anchors maps an SSA instruction position to its insertion
+	// point and release operand. Both feed plan application.
+	allocs        map[string][]string
+	anchors       map[string]planAnchor
+	scopeEndStart int
+	aliasRoot     map[string]string
+	paramsSet     map[string]bool
+	callResults   map[string]bool
+}
+
+func (ft *fnTranslator) recordAlloc(pos, name string) {
+	ft.allocs[pos] = append(ft.allocs[pos], name)
+}
+
+// recordAnchor remembers, for the SSA instruction just translated, the
+// insertion point after its model instructions and the name denoting
+// the released object there. Conflicting anchors at one position fail
+// closed (ptr cleared).
+func (ft *fnTranslator) recordAnchor(instr ssa.Instruction) {
+	pos := ft.t.posOf(instr.Pos())
+	if pos == "" {
+		return
+	}
+	a := planAnchor{idx: len(ft.instrs), ptr: ft.releasePtr(instr)}
+	if prev, ok := ft.anchors[pos]; ok && prev.ptr != "" && a.ptr != "" && prev.ptr != a.ptr {
+		a.ptr = "" // two distinct operands at one position: ambiguous
+	}
+	ft.anchors[pos] = a
+}
+
+// releasePtr resolves the frame-local name of the object a release
+// after instr would denote: the base of a load/store, or the sole
+// object-typed argument of a call. Anything else is unmappable.
+func (ft *fnTranslator) releasePtr(instr ssa.Instruction) string {
+	switch in := instr.(type) {
+	case *ssa.UnOp:
+		if in.Op == token.MUL {
+			return ft.addrBaseName(in.X)
+		}
+	case *ssa.Store:
+		return ft.addrBaseName(in.Addr)
+	case *ssa.Call:
+		found := ""
+		for _, a := range in.Call.Args {
+			if !isObjectType(a.Type()) {
+				continue
+			}
+			name := ft.valueRef(a)
+			if !ft.objects[name] {
+				continue
+			}
+			if found != "" && found != name {
+				return "" // several distinct objects: ambiguous
+			}
+			found = name
+		}
+		return found
+	}
+	return ""
 }
 
 func (ft *fnTranslator) emit(in model.Instr) {
@@ -1002,11 +1157,33 @@ func (ft *fnTranslator) emit(in model.Instr) {
 			}
 		}
 	}
+	// Alias roots for plan-anchor validation: an alias denotes its
+	// source's root; a call result is opaque (its origin is in the
+	// callee); an allocation denotes itself.
+	switch in.Op {
+	case model.OpAlloc:
+		ft.aliasRoot[in.Name] = in.Name
+	case model.OpAlias, model.OpMove, model.OpReceive:
+		if in.Name != "" && in.Ptr != "" {
+			root := in.Ptr
+			if r, ok := ft.aliasRoot[in.Ptr]; ok {
+				root = r
+			}
+			ft.aliasRoot[in.Name] = root
+		}
+	case model.OpCall:
+		if in.Name != "" {
+			ft.callResults[in.Name] = true
+			ft.aliasRoot[in.Name] = in.Name
+		}
+	}
 	ft.instrs = append(ft.instrs, in)
 }
 
 func (ft *fnTranslator) emitAll(list []model.Instr) {
-	ft.instrs = append(ft.instrs, list...)
+	for _, in := range list {
+		ft.emit(in)
+	}
 }
 
 func (t *translator) posOf(p token.Pos) string {
@@ -1041,6 +1218,7 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 		}
 		name := ft.nm.nameOf(in)
 		ft.emit(model.Instr{Op: model.OpAlloc, Name: name, Pos: pos})
+		ft.recordAlloc(pos, name)
 		ft.localObjects = append(ft.localObjects, name)
 		ft.objects[name] = true
 	case *ssa.Slice:
@@ -1049,6 +1227,7 @@ func (ft *fnTranslator) translateInstr(instr ssa.Instruction) {
 		if isObjectType(in.Type()) {
 			name := ft.nm.nameOf(in)
 			ft.emit(model.Instr{Op: model.OpAlloc, Name: name, Pos: pos})
+			ft.recordAlloc(pos, name)
 			ft.localObjects = append(ft.localObjects, name)
 			ft.objects[name] = true
 		}
@@ -1232,6 +1411,7 @@ func (ft *fnTranslator) translateSlice(s *ssa.Slice, pos string) {
 			ft.emit(model.Instr{Op: model.OpAlias, Name: name, Ptr: base, Pos: pos})
 		} else {
 			ft.emit(model.Instr{Op: model.OpAlloc, Name: name, Pos: pos})
+			ft.recordAlloc(pos, name)
 			ft.localObjects = append(ft.localObjects, name)
 			ft.sliceBaseName[a] = name
 		}
@@ -1664,4 +1844,173 @@ func constInt(v ssa.Value) (int, bool) {
 		return 0, false
 	}
 	return int(i), true
+}
+
+// normalizePlanPos reduces an absolute plan position
+// (/path/file.go:12:3) to the frontend form (file.go:12:3).
+func normalizePlanPos(p string) string {
+	parts := strings.Split(p, ":")
+	switch {
+	case len(parts) >= 3:
+		return filepath.Base(strings.Join(parts[:len(parts)-2], ":")) + ":" + parts[len(parts)-2] + ":" + parts[len(parts)-1]
+	case len(parts) == 2:
+		return filepath.Base(parts[0]) + ":" + parts[1]
+	}
+	return p
+}
+
+// planFnMatches reports whether planFn (SSA rendering) denotes the
+// modelled function recName.
+func planFnMatches(recName, planFn string) bool {
+	return recName == planFn || strings.HasSuffix(planFn, "."+recName)
+}
+
+// anchorDenotes reports whether a release anchor's operand can denote
+// the planned allocation. In the allocating function the operand's
+// alias root must be the allocation itself. In another function the
+// operand must denote a transferred object: a parameter/free-var root
+// or a call result (whose origin is opaque at the caller). A local
+// allocation root in the release function is a different object.
+func anchorDenotes(target, allocRec *fnRecord, allocName, ptr string) bool {
+	if target == allocRec {
+		return target.rootOf(ptr) == allocName
+	}
+	root := target.rootOf(ptr)
+	return target.params[root] || target.callResults[ptr]
+}
+
+// applyPlans inserts analyser release points into the translated
+// program, replacing scope-end releases for applied plans. Unmappable
+// plans are reported, not guessed. Phase one validates every plan
+// against the unmodified translation; phase two inserts all accepted
+// releases highest-index-first per function, adjusting OpJump/OpBranch
+// targets, so one plan's insertion cannot shift another's anchor.
+func (t *translator) applyPlans(prog *model.Program) []model.PlanOutcome {
+	var outcomes []model.PlanOutcome
+	type insertion struct {
+		rec *fnRecord
+		idx int
+		in  model.Instr
+	}
+	// inserted dedupes plan releases: two sites can denote the same
+	// dynamic object (e.g. an allocation and its closure-capture cell)
+	// with identical release points; inserting twice would double-release.
+	inserted := map[string]bool{}
+	var allInsertions []insertion
+	type removal struct {
+		rec  *fnRecord
+		name string
+	}
+	var removals []removal
+	for _, plan := range t.plans {
+		outcome := model.PlanOutcome{AllocationPos: plan.AllocationPos}
+		allocPos := normalizePlanPos(plan.AllocationPos)
+		var allocRec *fnRecord
+		allocNames := 0
+		var allocName string
+		for _, rec := range t.fnRecords {
+			for _, n := range rec.allocs[allocPos] {
+				allocRec, allocName, allocNames = rec, n, allocNames+1
+			}
+		}
+		if allocNames != 1 {
+			outcome.Reason = fmt.Sprintf("allocation %s modelled %d times, want exactly one", allocPos, allocNames)
+			outcomes = append(outcomes, outcome)
+			continue
+		}
+		var insertions []insertion
+		failed := ""
+		for _, rel := range plan.Releases {
+			var target *fnRecord
+			matches := 0
+			for _, rec := range t.fnRecords {
+				if planFnMatches(rec.name, rel.Function) {
+					target, matches = rec, matches+1
+				}
+			}
+			if matches != 1 {
+				failed = fmt.Sprintf("release function %s matched %d modelled functions, want exactly one", rel.Function, matches)
+				break
+			}
+			anchor, ok := target.anchors[normalizePlanPos(rel.AfterPos)]
+			if !ok || anchor.ptr == "" {
+				failed = fmt.Sprintf("release after %s in %s has no unique release anchor", rel.AfterPos, rel.Function)
+				break
+			}
+			if !anchorDenotes(target, allocRec, allocName, anchor.ptr) {
+				failed = fmt.Sprintf("release after %s in %s denotes %s, not the planned allocation %s", rel.AfterPos, rel.Function, anchor.ptr, allocName)
+				break
+			}
+			insertions = append(insertions, insertion{rec: target, idx: anchor.idx, in: model.Instr{
+				Op: model.OpRelease, Ptr: anchor.ptr, Pos: normalizePlanPos(rel.AfterPos), Plan: true,
+			}})
+		}
+		if failed != "" {
+			outcome.Reason = failed
+			outcomes = append(outcomes, outcome)
+			continue
+		}
+		for _, ins := range insertions {
+			key := fmt.Sprintf("%p:%d:%s", ins.rec, ins.idx, ins.in.Ptr)
+			if inserted[key] {
+				continue
+			}
+			inserted[key] = true
+			allInsertions = append(allInsertions, ins)
+		}
+		removals = append(removals, removal{rec: allocRec, name: allocName})
+		outcome.Applied = true
+		outcomes = append(outcomes, outcome)
+	}
+	// Phase two: insert highest index first per function and shift
+	// every control-flow target at or beyond the insertion point.
+	byRec := map[*fnRecord][]insertion{}
+	for _, ins := range allInsertions {
+		byRec[ins.rec] = append(byRec[ins.rec], ins)
+	}
+	for rec, list := range byRec {
+		sort.SliceStable(list, func(i, j int) bool { return list[i].idx > list[j].idx })
+		for _, ins := range list {
+			if ins.idx > len(rec.fn.Instrs) {
+				ins.idx = len(rec.fn.Instrs)
+			}
+			rec.fn.Instrs = append(rec.fn.Instrs, model.Instr{})
+			copy(rec.fn.Instrs[ins.idx+1:], rec.fn.Instrs[ins.idx:])
+			rec.fn.Instrs[ins.idx] = ins.in
+			for i := range rec.fn.Instrs {
+				switch rec.fn.Instrs[i].Op {
+				case model.OpJump:
+					if rec.fn.Instrs[i].Target >= ins.idx {
+						rec.fn.Instrs[i].Target++
+					}
+				case model.OpBranch:
+					if rec.fn.Instrs[i].Target >= ins.idx {
+						rec.fn.Instrs[i].Target++
+					}
+					if rec.fn.Instrs[i].TargetFalse >= ins.idx {
+						rec.fn.Instrs[i].TargetFalse++
+					}
+				}
+			}
+		}
+	}
+	// Applied plans replace the model's own scope-end proposal for
+	// their allocation: drop its non-plan releases.
+	for _, rem := range removals {
+		kept := rem.rec.fn.Instrs[:0]
+		for _, in := range rem.rec.fn.Instrs {
+			if in.Op == model.OpRelease && !in.Plan && in.Ptr == rem.name {
+				continue
+			}
+			kept = append(kept, in)
+		}
+		rem.rec.fn.Instrs = kept
+	}
+	// fnRecords hold the mutated instruction slices; prog.Functions was
+	// appended before application, so publish the records back.
+	prog.Functions = make([]model.Func, 0, len(t.fnRecords))
+	for _, rec := range t.fnRecords {
+		prog.Functions = append(prog.Functions, *rec.fn)
+	}
+	return outcomes
 }
