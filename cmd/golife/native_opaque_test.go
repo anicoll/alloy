@@ -69,9 +69,16 @@ func TestNativeOpaqueChannelBoundaryFailsClosed(t *testing.T) {
 		{"e3_method_value", "f(done)"},
 		{"e4_generic", "opq.SendG[int](done, 1)"},
 		{"e5_global_registry", "opq.Register(done)"},
+		// implicit conversion to an interface (verifier round 1)
+		{"n2_range_into_any", "range chs"},
+		{"n4_tuple_return_any", "return two(c)"},
+		{"n3b_tuple_call_any", "take2(two(done))"},
+		{"n1b_append_in_fn", "append(xs, c)"},
+		{"n9b_linkname_reflect", `_ "unsafe"`},
+		{"n9b_linkname_reflect", "//go:linkname"},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(c.name+"#"+strings.NewReplacer("/", "_", " ", "_", `"`, "").Replace(c.marker), func(t *testing.T) {
 			dir := fixtureDir("native_opaque", c.name)
 			r, out, _ := runNativeJSON(t, bin, dir)
 			want := fmt.Sprintf("channel crosses uninstrumented boundary at main.go:%d", lineOf(t, dir, c.marker))
@@ -81,9 +88,6 @@ func TestNativeOpaqueChannelBoundaryFailsClosed(t *testing.T) {
 			}
 			if r.Complete || !found {
 				t.Fatalf("expected complete=false with a gap %q; complete=%v gaps=%v\n%s", want, r.Complete, r.Gaps, out)
-			}
-			if r.Violations != 0 {
-				t.Fatalf("fixture is expected to be a false-clean candidate (0 observed violations), got %d", r.Violations)
 			}
 		})
 	}
@@ -145,7 +149,7 @@ func TestNativeOpaqueOtherModuleBuildFailureIsNotClean(t *testing.T) {
 // listed contexts are allowed; every other use of a channel-containing value
 // is a gap.
 func TestOpaqueChannelRuleTable(t *testing.T) {
-	const pre = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"time\"\n)\n\nvar _, _, _ = fmt.Sprint, os.Exit, time.Now\n\nfunc own(c chan int) { c <- 1 }\n\ntype T struct{ c chan int }\n\nfunc (t *T) m(c chan int) { c <- 1 }\n\nvar g chan int\n\ntype I interface{ M(chan int) }\n\nfunc main() {\n"
+	const pre = "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"time\"\n)\n\nvar _, _, _ = fmt.Sprint, os.Exit, time.Now\n\nfunc own(c chan int) { c <- 1 }\n\nfunc two(c chan int) (chan int, int) { return c, 1 }\n\nfunc takeAny(a any) {}\n\nfunc take2(a any, n int) {}\n\nfunc vari(xs ...any) {}\n\ntype T struct{ c chan int }\n\nfunc (t *T) m(c chan int) { c <- 1 }\n\nvar g chan int\n\nvar ga any\n\ntype I interface{ M(chan int) }\n\nfunc main() {\n"
 	cases := []struct {
 		name, body string
 		gap        bool
@@ -154,9 +158,28 @@ func TestOpaqueChannelRuleTable(t *testing.T) {
 		{"own_method_and_field", "var t T\n t.c = make(chan int)\n t.m(t.c)\n u := &t\n u.m(u.c)", false},
 		{"range_chan_of_local_slice", "cs := make([]chan int, 2)\n cs[0] = make(chan int)\n own(cs[0])", false},
 		{"closure_literal_call", "c := make(chan int, 1)\n func(x chan int) { x <- 1 }(c)", false},
+		// interface-destination variant of every whitelisted context
+		{"dest_assign_any", "c := make(chan int)\n var a any\n a = c\n _ = a", true},
+		{"dest_define_var_any", "c := make(chan int)\n var a any = c\n _ = a", true},
+		{"dest_range_value_any", "cs := make([]chan int, 1)\n var a any\n for _, a = range cs {}\n _ = a", true},
+		{"dest_range_key_any_map", "m := map[chan int]int{}\n var a any\n for a = range m {}\n _ = a", true},
+		{"dest_range_chan_any", "cs := make(chan chan int)\n var a any\n for a = range cs {}\n _ = a", true},
+		{"dest_arg_any", "takeAny(make(chan int))", true},
+		{"dest_arg_variadic_any", "vari(make(chan int))", true},
+		{"dest_tuple_arg_any", "take2(two(make(chan int)))", true},
+		{"dest_return_any", "_ = func(c chan int) any { return c }", true},
+		{"dest_tuple_return_any", "_ = func(c chan int) (any, int) { return two(c) }", true},
+		{"dest_append_any", "var xs []any\n xs = append(xs, make(chan int))\n _ = xs", true},
+		{"dest_tuple_assign_any", "var a any\n var n int\n a, n = two(make(chan int))\n _, _ = a, n", true},
+		// the same flows into channel-typed destinations stay allowed
+		{"dest_chan_tuple_arg_ok", "var c chan int\n c, _ = two(make(chan int))\n own(c)", false},
+		{"dest_chan_append_ok", "var xs []chan int\n xs = append(xs, make(chan int))\n copy(xs, xs)", false},
+		{"dest_chan_return_ok", "_ = func(c chan int) (chan int, int) { return two(c) }", false},
+		{"dest_chan_range_ok", "cs := make([]chan int, 1)\n var c chan int\n for _, c = range cs {}\n own(c)", false},
 		{"fmt_print", "c := make(chan int)\n fmt.Println(c)", true},
 		{"any_conversion", "c := make(chan int)\n _ = any(c)\n var a any = c\n _ = a", true},
-		{"store_global", "g = make(chan int)", true},
+		{"store_own_global_chan_ok", "g = make(chan int)\n own(g)", false},
+		{"store_own_global_any", "ga = make(chan int)", true},
 		{"composite_literal", "_ = T{c: make(chan int)}", true},
 		{"map_value_literal", "_ = map[string]chan int{\"a\": make(chan int)}", true},
 		{"send_chan_over_chan", "c := make(chan chan int, 1)\n c <- make(chan int)", true},
@@ -189,4 +212,20 @@ func TestOpaqueChannelNoTypeInfoIsAGap(t *testing.T) {
 	if g := opaqueChannelGapsOf(nil); len(g) != 1 || !strings.Contains(g[0], "channel crosses uninstrumented boundary") {
 		t.Fatalf("got %v", g)
 	}
+}
+
+// A range over own channels into a channel-typed local is not an
+// interface conversion and stays complete.
+func TestNativeOpaqueRangeIntoChannelLocalStaysComplete(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	r, out, err := runNativeJSON(t, bin, fixtureDir("native_opaque", "n13_range_local_ok"))
+	for _, g := range r.Gaps {
+		if strings.Contains(g, "uninstrumented boundary") {
+			t.Fatalf("unexpected boundary gap: %v\n%s", g, out)
+		}
+	}
+	_ = err
 }

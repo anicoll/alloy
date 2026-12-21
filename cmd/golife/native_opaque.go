@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -25,7 +26,7 @@ import (
 // Allowed contexts for a channel-containing expression e:
 //   - operand of an instrumented send, receive, range, close, len or cap
 //     (the value being sent is NOT allowed: a channel sent over a channel is a gap);
-//   - assigned or declared into a local variable (or blank) of the package,
+//   - assigned or declared into a variable (local or package-level, or blank) of the package,
 //     whose type still contains a channel (no interface);
 //   - argument to a static call of a top-level function, or of a method with
 //     a concrete receiver, declared in the package, into a parameter whose
@@ -52,7 +53,10 @@ func opaqueChannelGapsOf(pkg *packages.Package) []string {
 	if pkg == nil || pkg.TypesInfo == nil || pkg.Types == nil || pkg.Fset == nil || len(pkg.Syntax) == 0 {
 		return []string{"channel crosses uninstrumented boundary: type information unavailable, so channel flow out of the package cannot be ruled out"}
 	}
-	c := &opaqueChecker{pkg: pkg, info: pkg.TypesInfo, seen: map[string]bool{}}
+	c := &opaqueChecker{pkg: pkg, info: pkg.TypesInfo, seen: map[string]bool{}, bodiless: map[types.Object]bool{}}
+	for _, f := range pkg.Syntax {
+		c.preScan(f)
+	}
 	for _, f := range pkg.Syntax {
 		c.file(f)
 	}
@@ -73,6 +77,9 @@ type opaqueChecker struct {
 	out   []string
 	seen  map[string]bool
 	stack []ast.Node
+	// bodiless holds own functions declared without a body (assembly,
+	// //go:linkname): their code is not instrumented Go.
+	bodiless map[types.Object]bool
 }
 
 func (c *opaqueChecker) gap(pos token.Pos, ctx string) {
@@ -81,6 +88,31 @@ func (c *opaqueChecker) gap(pos token.Pos, ctx string) {
 	if !c.seen[msg] {
 		c.seen[msg] = true
 		c.out = append(c.out, msg)
+	}
+}
+
+// preScan records bodiless own functions and raises the run-level gap for
+// unsafe imports and //go:linkname directives, which can reach channel
+// operations without any visible call.
+func (c *opaqueChecker) preScan(f *ast.File) {
+	for _, im := range f.Imports {
+		if im.Path.Value == `"unsafe"` {
+			c.gap(im.Pos(), "package imports unsafe; channel operations behind unsafe pointers cannot be tracked")
+		}
+	}
+	for _, cg := range f.Comments {
+		for _, cm := range cg.List {
+			if strings.HasPrefix(cm.Text, "//go:linkname") {
+				c.gap(cm.Pos(), "//go:linkname directive can bind channel operations to uninstrumented code")
+			}
+		}
+	}
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Body == nil {
+			if o := c.info.Defs[fd.Name]; o != nil {
+				c.bodiless[o] = true
+			}
+		}
 	}
 }
 
@@ -200,7 +232,10 @@ func (c *opaqueChecker) parent() (ast.Node, ast.Node) {
 
 func (c *opaqueChecker) isLocalVar(o types.Object) bool {
 	v, ok := o.(*types.Var)
-	return ok && !v.IsField() && v.Parent() != nil && v.Parent() != c.pkg.Types.Scope() && v.Pkg() == c.pkg.Types
+	// Package-level variables of the analysed package are own state: only
+	// its own instrumented code can reach them, and any hand-off out of it is
+	// checked where it happens. Another package's variables never qualify.
+	return ok && !v.IsField() && v.Parent() != nil && v.Pkg() == c.pkg.Types
 }
 
 // localRoot reports whether an assignment target is blank or rooted in a
@@ -246,14 +281,14 @@ func (c *opaqueChecker) staticOwnCallee(call *ast.CallExpr) bool {
 	switch x := fun.(type) {
 	case *ast.Ident:
 		f, ok := c.info.Uses[x].(*types.Func)
-		return ok && f.Pkg() == c.pkg.Types && f.Type().(*types.Signature).Recv() == nil
+		return ok && f.Pkg() == c.pkg.Types && f.Type().(*types.Signature).Recv() == nil && !c.bodiless[f]
 	case *ast.SelectorExpr:
 		s := c.info.Selections[x]
 		if s == nil || s.Kind() != types.MethodVal {
 			return false
 		}
 		f, ok := s.Obj().(*types.Func)
-		if !ok || f.Pkg() != c.pkg.Types {
+		if !ok || f.Pkg() != c.pkg.Types || c.bodiless[f] {
 			return false
 		}
 		recv := f.Type().(*types.Signature).Recv()
@@ -364,7 +399,7 @@ func (c *opaqueChecker) badContext(e ast.Expr, p ast.Node) string {
 		return "used as an index or map key"
 	case *ast.RangeStmt:
 		if is(p.X) {
-			return ""
+			return c.rangeContext(p)
 		}
 		for _, l := range []ast.Expr{p.Key, p.Value} {
 			if is(l) {
@@ -414,21 +449,7 @@ func (c *opaqueChecker) badContext(e ast.Expr, p ast.Node) string {
 		}
 		return c.assignTo(e, lhs, p.Values, "declared")
 	case *ast.ReturnStmt:
-		sig := c.enclosingSig()
-		if sig == nil {
-			return "return from unknown function"
-		}
-		for i, r := range p.Results {
-			if is(r) {
-				if len(p.Results) == 1 && sig.Results().Len() > 1 {
-					return ""
-				}
-				if i < sig.Results().Len() && containsChan(sig.Results().At(i).Type(), c.pkg.Types, nil) {
-					return ""
-				}
-				return "returned as a non-channel type (interface conversion)"
-			}
-		}
+		return c.returnContext(e, p)
 	case *ast.CallExpr:
 		return c.callContext(e, p, is)
 	case *ast.GoStmt, *ast.DeferStmt:
@@ -457,6 +478,52 @@ func (c *opaqueChecker) isStaticCallFun(sel *ast.SelectorExpr) bool {
 	return false
 }
 
+// dest is the destination of one flowing value: blank discards it; otherwise
+// t is the declared type of the variable, parameter or result receiving it.
+type dest struct {
+	t     types.Type
+	blank bool
+}
+
+// flows is the central destination-type check. src is the type of the
+// expression being stored (a *types.Tuple for a multi-value expression,
+// forwarded element by element). Every channel-containing source element
+// needs a destination that is known and itself channel-containing, which
+// excludes interfaces and any destination the checker cannot determine.
+func (c *opaqueChecker) flows(src types.Type, dsts []dest, what string) string {
+	var srcs []types.Type
+	if tup, ok := src.(*types.Tuple); ok {
+		for i := 0; i < tup.Len(); i++ {
+			srcs = append(srcs, tup.At(i).Type())
+		}
+	} else {
+		srcs = []types.Type{src}
+	}
+	for i, s := range srcs {
+		if !containsChan(s, c.pkg.Types, nil) {
+			continue
+		}
+		if i >= len(dsts) {
+			return what + ": destination cannot be determined"
+		}
+		d := dsts[i]
+		if d.blank {
+			continue
+		}
+		if d.t == nil || !containsChan(d.t, c.pkg.Types, nil) {
+			return what + " into a non-channel type (interface conversion)"
+		}
+	}
+	return ""
+}
+
+func (c *opaqueChecker) lhsDest(l ast.Expr) dest {
+	if id, ok := unparen(l).(*ast.Ident); ok && id.Name == "_" {
+		return dest{blank: true}
+	}
+	return dest{t: c.info.TypeOf(l)}
+}
+
 func (c *opaqueChecker) assignTo(e ast.Expr, lhs, rhs []ast.Expr, verb string) string {
 	idx := -1
 	for i, r := range rhs {
@@ -467,24 +534,118 @@ func (c *opaqueChecker) assignTo(e ast.Expr, lhs, rhs []ast.Expr, verb string) s
 	if idx < 0 {
 		return "unrecognised assignment"
 	}
-	targets := lhs
-	if len(lhs) != len(rhs) {
-		targets = lhs // tuple assignment: every target must qualify
-	} else {
+	var targets []ast.Expr
+	if len(lhs) == len(rhs) {
 		targets = lhs[idx : idx+1]
+	} else {
+		targets = lhs // tuple or comma-ok form: every target must qualify
 	}
+	var dsts []dest
 	for _, l := range targets {
-		if id, ok := unparen(l).(*ast.Ident); ok && id.Name == "_" {
-			continue
-		}
-		if !c.localRoot(l) {
+		if id, ok := unparen(l).(*ast.Ident); !(ok && id.Name == "_") && !c.localRoot(l) {
 			return verb + " into a non-local (package variable or foreign value)"
 		}
-		if !containsChan(c.info.TypeOf(l), c.pkg.Types, nil) {
-			return verb + " into a non-channel type (interface conversion)"
+		dsts = append(dsts, c.lhsDest(l))
+	}
+	return c.flows(c.info.TypeOf(e), dsts, verb)
+}
+
+// rangeSources returns the types of the key and value a range over t yields.
+func rangeSources(t types.Type) ([]types.Type, bool) {
+	switch u := t.Underlying().(type) {
+	case *types.Chan:
+		return []types.Type{u.Elem()}, true
+	case *types.Slice:
+		return []types.Type{types.Typ[types.Int], u.Elem()}, true
+	case *types.Array:
+		return []types.Type{types.Typ[types.Int], u.Elem()}, true
+	case *types.Pointer:
+		if a, ok := u.Elem().Underlying().(*types.Array); ok {
+			return []types.Type{types.Typ[types.Int], a.Elem()}, true
+		}
+	case *types.Map:
+		return []types.Type{u.Key(), u.Elem()}, true
+	case *types.Basic:
+		return nil, true
+	case *types.Signature:
+		if u.Params().Len() == 1 {
+			if y, ok := u.Params().At(0).Type().Underlying().(*types.Signature); ok {
+				var out []types.Type
+				for i := 0; i < y.Params().Len(); i++ {
+					out = append(out, y.Params().At(i).Type())
+				}
+				return out, true
+			}
+		}
+	}
+	return nil, false
+}
+
+func (c *opaqueChecker) rangeContext(r *ast.RangeStmt) string {
+	srcs, ok := rangeSources(c.info.TypeOf(r.X))
+	if !ok {
+		return "range over a value of unknown element type"
+	}
+	targets := []ast.Expr{r.Key, r.Value}
+	for i, s := range srcs {
+		if i >= len(targets) || targets[i] == nil {
+			continue
+		}
+		l := targets[i]
+		if !c.localRoot(l) {
+			return "range variable that is not a local"
+		}
+		if why := c.flows(s, []dest{c.lhsDest(l)}, "ranged"); why != "" {
+			return why
 		}
 	}
 	return ""
+}
+
+func (c *opaqueChecker) returnContext(e ast.Expr, r *ast.ReturnStmt) string {
+	sig := c.enclosingSig()
+	if sig == nil {
+		return "return from unknown function"
+	}
+	var all []dest
+	for i := 0; i < sig.Results().Len(); i++ {
+		all = append(all, dest{t: sig.Results().At(i).Type()})
+	}
+	for i, x := range r.Results {
+		if unparen(x) != e {
+			continue
+		}
+		if len(r.Results) == 1 {
+			return c.flows(c.info.TypeOf(e), all, "returned")
+		}
+		if i >= len(all) {
+			return "returned: destination cannot be determined"
+		}
+		return c.flows(c.info.TypeOf(e), all[i:i+1], "returned")
+	}
+	return ""
+}
+
+// paramDests lists the destination of each value of the argument list. A
+// single multi-value argument f(g()) is forwarded element by element.
+func paramDests(sig *types.Signature, call *ast.CallExpr, from, count int) []dest {
+	n := sig.Params().Len()
+	var out []dest
+	for k := 0; k < count; k++ {
+		i := from + k
+		var t types.Type
+		switch {
+		case sig.Variadic() && i >= n-1:
+			t = sig.Params().At(n - 1).Type()
+			if s, ok := t.(*types.Slice); ok && !call.Ellipsis.IsValid() {
+				t = s.Elem()
+			}
+		case i < n:
+			t = sig.Params().At(i).Type()
+		}
+		out = append(out, dest{t: t})
+	}
+	return out
 }
 
 func (c *opaqueChecker) callContext(e ast.Expr, call *ast.CallExpr, is func(ast.Expr) bool) string {
@@ -500,12 +661,14 @@ func (c *opaqueChecker) callContext(e ast.Expr, call *ast.CallExpr, is func(ast.
 		}
 		return "conversion to a non-channel type (interface)"
 	}
-	switch c.builtinName(call) {
-	case "close", "len", "cap", "append", "copy":
+	switch name := c.builtinName(call); name {
+	case "close", "len", "cap":
 		return ""
+	case "append", "copy":
+		return c.sliceBuiltin(e, call, name)
 	case "":
 	default:
-		return "argument to builtin " + c.builtinName(call)
+		return "argument to builtin " + name
 	}
 	if !c.staticOwnCallee(call) {
 		return "argument to uninstrumented, interface, func-value or method-value callee " + c.describe(call)
@@ -518,24 +681,43 @@ func (c *opaqueChecker) callContext(e ast.Expr, call *ast.CallExpr, is func(ast.
 		if !is(a) {
 			continue
 		}
-		if len(call.Args) == 1 && sig.Params().Len() > 1 { // f(g()) with a tuple
-			return ""
+		if tup, ok := c.info.TypeOf(a).(*types.Tuple); ok {
+			return c.flows(tup, paramDests(sig, call, 0, tup.Len()), "passed")
 		}
-		n := sig.Params().Len()
-		var pt types.Type
-		switch {
-		case sig.Variadic() && i >= n-1:
-			pt = sig.Params().At(n - 1).Type()
-			if s, ok := pt.(*types.Slice); ok && !call.Ellipsis.IsValid() {
-				pt = s.Elem()
+		return c.flows(c.info.TypeOf(a), paramDests(sig, call, i, 1), "passed")
+	}
+	return ""
+}
+
+// sliceBuiltin checks append and copy: the elements must land in a slice
+// whose element type is itself channel-containing.
+func (c *opaqueChecker) sliceBuiltin(e ast.Expr, call *ast.CallExpr, name string) string {
+	elem := func(t types.Type) types.Type {
+		if s, ok := t.Underlying().(*types.Slice); ok {
+			return s.Elem()
+		}
+		return nil
+	}
+	if len(call.Args) == 0 {
+		return ""
+	}
+	dstElem := elem(c.info.TypeOf(call.Args[0]))
+	if dstElem == nil || !containsChan(dstElem, c.pkg.Types, nil) {
+		// destination slice cannot hold channels: any channel flowing in is an interface conversion
+		return name + " into a slice of non-channel element type (interface conversion)"
+	}
+	for i, a := range call.Args[1:] {
+		if unparen(a) != e {
+			continue
+		}
+		src := c.info.TypeOf(a)
+		if call.Ellipsis.IsValid() || name == "copy" {
+			if se := elem(src); se != nil {
+				src = se
 			}
-		case i < n:
-			pt = sig.Params().At(i).Type()
 		}
-		if pt != nil && containsChan(pt, c.pkg.Types, nil) {
-			return ""
-		}
-		return "passed to a parameter of non-channel type (interface conversion)"
+		_ = i
+		return c.flows(src, []dest{{t: dstElem}}, name)
 	}
 	return ""
 }
