@@ -463,6 +463,13 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,
   `-growth`, `-slots` and `-regions` flags enable only the supported
   shapes above, and `-trust-*` assumptions stay off unless named.
+  `alloy suggest`/`explain` (#132, `docs/alloy-suggest.md`) are
+  read-only: profile attribution uses the coverage line-level join
+  (same-line sites stay ambiguous), provenance is only `verified`
+  while the profiled binary exists at its recorded mapping path with
+  a matching Go version, stale detection is mtime-based, and measured
+  savings are always reported as zero (a baseline profile is not an
+  A/B measurement; #119 owns that).
 - Packages that use cgo are not rewritten
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.

@@ -62,7 +62,15 @@ go run ./cmd/alloy analyse ./bench/reusebuf       # proposed diffs, site IDs, re
 go run ./cmd/alloy diff ./bench/reusebuf          # proposed unified diffs only
 go run ./cmd/alloy build -optimise -o /tmp/app ./bench/reusebuf  # fingerprint-matched, no stock fallback on failure
 go run ./cmd/alloy test -optimise ./bench/reusebuf
+go run ./cmd/alloy suggest ./bench/reusebuf                      # #132: cost-ranked suggestions (static without a profile)
+go run ./cmd/alloy suggest -profile=/tmp/mem.prof ./bench/reusebuf  # rank by observed alloc_space/objects
+go run ./cmd/alloy explain -site='<site_id from suggest>' ./bench/reusebuf  # one site in detail
 ```
+
+`suggest`/`explain` are read-only (`docs/alloy-suggest.md`): a pprof
+allocation profile contributes cost ranking and attribution evidence
+only — it never grants eligibility, and measured savings stay with
+#119's A/B protocol.
 
 See [`docs/alloy-cli.md`](docs/alloy-cli.md) for supported flags, the
 fingerprint rules, exit status and a CI example. `golife` remains the
