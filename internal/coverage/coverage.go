@@ -220,9 +220,8 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 	prog := ctx.Prog
 	profilePath := opts.ProfilePath
 	analysis := lifetime.AnalyseWith(ctx, version)
-	graph := ctx.Graph
 	allocByID := map[string]*flow.AllocSite{}
-	for _, site := range graph.AllocSites() {
+	for _, site := range ctx.AllocSites() {
 		allocByID[site.ID] = site
 	}
 
@@ -393,7 +392,7 @@ func compilerKeepsOnStack(attr *SiteAttribution) bool {
 	return noEscape && !heap
 }
 
-// transformedPositions runs the same engine as the default `golife reuse`
+// transformedPositionsWith runs the same engine as the default `golife reuse`
 // (analyser reclamation plans) and accepts an assumption only when the caller
 // passed its flag. The value says whether the rewrite relies on an
 // assumption (RPT-011); the legacy engine is not used, because it rewrote

@@ -244,7 +244,7 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 		Build:         prog.Build,
 		Sites:         []SiteReport{},
 	}
-	for _, site := range g.AllocSites() {
+	for _, site := range ctx.AllocSites() {
 		rep.Sites = append(rep.Sites, analyseSite(g, site, sums))
 	}
 	for _, fn := range g.Functions {

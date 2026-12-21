@@ -13,7 +13,6 @@ import (
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/lifetime"
-	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
@@ -45,10 +44,6 @@ func (p nativePlan) valid() bool {
 // candidate sites. Sites with no proposed release, or no decision, are not in
 // the plan: they stay on the scope-exit policy and are not counted as
 // validating the analyser.
-func buildReleasePlan(prog *load.Program) []nativetransform.PlannedRelease {
-	return buildReleasePlanWith(analysis.Build(prog), toolVersion)
-}
-
 func buildReleasePlanWith(ctx *analysis.Context, version string) []nativetransform.PlannedRelease {
 	rep := lifetime.AnalyseWith(ctx, version)
 	var plan []nativetransform.PlannedRelease
@@ -86,10 +81,6 @@ func buildReleasePlanWith(ctx *analysis.Context, version string) []nativetransfo
 // every replacing append's previous generation dead, ignoring the analysis;
 // "retire-always" also retires after in-place appends, unconditionally.
 // Lines holding more than one append are left unplanned (observed only).
-func buildAppendPlan(prog *load.Program, mutate string) []nativetransform.PlannedAppend {
-	return buildAppendPlanWith(analysis.Build(prog), mutate)
-}
-
 func buildAppendPlanWith(ctx *analysis.Context, mutate string) []nativetransform.PlannedAppend {
 	rep := appendgen.AnalyseWith(ctx, toolVersion)
 	perLine := map[string]int{}
@@ -141,10 +132,6 @@ func buildAppendPlanWith(ctx *analysis.Context, mutate string) []nativetransform
 // that read a slot into a variable, and the functions that return slot
 // content. mutate "retire" seeds an incorrect plan that claims every
 // replaced value dead whatever the analysis found.
-func buildSlotPlan(prog *load.Program, mutate string) ([]nativetransform.PlannedSlot, []nativetransform.PlannedSlotRead, []string) {
-	return buildSlotPlanWith(analysis.Build(prog), mutate)
-}
-
 func buildSlotPlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.PlannedSlot, []nativetransform.PlannedSlotRead, []string) {
 	rep := slotgen.AnalyseWith(ctx, toolVersion)
 	perLine := map[string]int{}
@@ -233,11 +220,6 @@ type planSiteStatus struct {
 // a seeded invalid plan with mutate "early", right after the statement
 // following the allocation). Plans whose body shape cannot be mapped are
 // reported as not instrumented rather than guessed.
-func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
-	rel, sites, _ := buildReclaimReleasePlanWith(analysis.Build(prog), mutate)
-	return rel, sites
-}
-
 func buildReclaimReleasePlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus, *reclaim.Set) {
 	set := reclaim.BuildWith(ctx, toolVersion)
 	var rel []nativetransform.PlannedRelease
@@ -289,10 +271,6 @@ func buildReclaimReleasePlanWith(ctx *analysis.Context, mutate string) ([]native
 // generations. Seeded mutations: "early" releases members before their last
 // use; "force" also plans loop buffers the analysis declined, grouping them
 // by loop, to show that an incorrect region plan is caught.
-func buildRegionReleasePlan(prog *load.Program, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
-	return buildRegionReleasePlanWith(analysis.Build(prog), mutate)
-}
-
 func buildRegionReleasePlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
 	regions := region.AnalyseWith(ctx, toolVersion)
 	cohortOf := map[string]string{}

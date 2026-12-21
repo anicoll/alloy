@@ -51,8 +51,12 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife summaries: %v\n", err)
 		return 2
 	}
-	g := flow.Build(prog)
-	sums := effects.Summaries(nil)
+	// Exactly one graph build either way. Without a disk cache the
+	// shared context builds graph and summaries once; with a cache
+	// the graph is built once and summaries come from the per-package
+	// cache over that same graph.
+	var ctx *analysis.Context
+	var sums effects.Summaries
 	var stats *effects.CacheStats
 	if *cacheDir != "" {
 		dir := *cacheDir
@@ -64,19 +68,17 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 			}
 			dir = filepath.Join(base, "golife", "summaries")
 		}
+		g := flow.Build(prog)
 		sums, stats, err = effects.ComputeCached(g, effects.CacheConfig{Dir: dir, ToolVersion: toolVersion})
 		if err != nil {
 			fmt.Fprintf(stderr, "golife summaries: %v\n", err)
 			return 1
 		}
+		ctx = analysis.BuildWithSummaries(prog, g, sums)
 	} else {
-		// No disk cache: the shared context builds graph and summaries
-		// once. (The cache path above keeps its own per-package
-		// computation, which is the point of the cache.)
-		ctx := analysis.Build(prog)
-		g, sums = ctx.Graph, ctx.Summaries
+		ctx = analysis.Build(prog)
 	}
-	reports := effects.Describe(g, sums)
+	reports := effects.Describe(ctx.Graph, ctx.Summaries)
 	if *only != "" {
 		kept := reports[:0]
 		for _, r := range reports {
