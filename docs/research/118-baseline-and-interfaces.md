@@ -206,3 +206,38 @@ the structural passes once instead of five times. Decisions are
 unchanged: `internal/analysis` tests compare `AnalyseWith` and
 `BuildFrom` against the plain entry points site by site and plan
 by plan on `cmd/demo`.
+
+## 8. Legacy engine comparison and removal (Gate 4)
+
+Before Gate 4, `golife reuse -engine=compare` ran the plan and legacy
+transformers over one shared load and reported gained/lost sites.
+Measured with `-engine=compare -growth -typed-escape=false`
+(built `golife`, 99 fixtures: `internal/reuse/testdata/{audit,closeout}`
+plus top-level `testdata/{growth_loop,reuse_loop_buffer,slot_reuse,
+typed_reuse,appendgen,slotgen,region_cohort,iterlife,loop_alloc,
+append_escape,cached_singleton,long_lived_cache}`):
+
+| Outcome | Count |
+|---|---|
+| Sites where both engines agree | 135 |
+| Gained (plan transforms, legacy declines) | 3 |
+| Lost (legacy transforms, plan declines) | 0 |
+
+The three gained sites are all in `testdata/iterlife`: two reslices
+the legacy rules reject as "reslice is stored or escapes" and one
+assignment legacy rejects as "assigned to another variable", all of
+which the plan tracks as aliases of one allocation. No site is lost
+to the plan engine. `coverage -transform` already used the plan
+engine (RPT-011 fix), so no coverage change was needed.
+
+Decision: the legacy engine is removed. `reuse.Transform` now
+requires `Plans` (and `Appends` for growth); without them sites
+decline as "no reclamation plans supplied" / "no append analysis
+supplied". `escapes()` is deleted; `checkUses` remains as the
+growth backend's structural use check. The `-engine` flag and
+`compareEngines` are gone from `cmd/golife`. The audit regression
+suite (`TestAuditFixturesKeepBehaviour`) runs its former `legacy`
+cases in plan mode; four rejection-reason expectations changed
+wording (`goroutine_argument`, `deferred_use`, `alias_stored`) while
+the sites stay declined, and the output-equality comparison still
+guards every fixture.

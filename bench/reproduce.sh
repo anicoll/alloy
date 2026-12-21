@@ -11,8 +11,8 @@
 #   E generated   the stock source rewritten by `golife reuse` with the
 #                 analyser-plan engine (only when it rewrote at least one site;
 #                 otherwise it equals A)
-#   F legacy      the same rewrite by the legacy transformer (`-engine=legacy`),
-#                 built whenever the legacy engine rewrites a site
+#   (The legacy transformer was removed in #118; the plan engine dominated
+#   it on the corpus, so no F-legacy baseline remains.)
 #
 # Pin the environment first, e.g. GOMAXPROCS=2. Outputs: summary.md (paired
 # ratios), raw.json (every run + environment), coverage.txt, reuse-report.txt.
@@ -84,7 +84,7 @@ python3 - "$OUT" "bench/$W" "$REUSE_FLAGS" <<'PY'
 import subprocess, sys, time, json
 out, d, flags = sys.argv[1], sys.argv[2], sys.argv[3].split()
 t = {}
-for name, cmd in {"analysis_ms": [out+"/golife","analyse","-dir",d,"."], "reuse_plan_ms": [out+"/golife","reuse",*flags,"-dir",d,"-out",out+"/t1","."], "reuse_legacy_ms": [out+"/golife","reuse",*flags,"-engine=legacy","-dir",d,"-out",out+"/t2","."]}.items():
+for name, cmd in {"analysis_ms": [out+"/golife","analyse","-dir",d,"."], "reuse_plan_ms": [out+"/golife","reuse",*flags,"-dir",d,"-out",out+"/t1","."]}.items():
     best = None
     for _ in range(3):
         s = time.perf_counter(); subprocess.run(cmd, capture_output=True); e = (time.perf_counter()-s)*1000
@@ -95,16 +95,11 @@ print("timing (min of 3, includes package load):", t, file=sys.stderr)
 PY
 
 # E: generated.
-"$OUT/golife" reuse $REUSE_FLAGS -engine=plan -dir "bench/$W" -out "$OUT/gen" . | tee "$OUT/reuse-report.txt"
-"$OUT/golife" reuse $REUSE_FLAGS -engine=legacy -dir "bench/$W" -out "$OUT/gen-legacy" . > "$OUT/reuse-report-legacy.txt"
+"$OUT/golife" reuse $REUSE_FLAGS -dir "bench/$W" -out "$OUT/gen" . | tee "$OUT/reuse-report.txt"
 CONFIGS=(-config "A-stock=$OUT/stock -mode=stock $ARGS" -config "B-tuned-gc=env GOGC=${TUNED_GOGC:-400} $OUT/stock -mode=stock $ARGS")
 if [ -f "$OUT/gen/overlay.json" ]; then
   go build -overlay "$OUT/gen/overlay.json" -o "$OUT/generated" "./bench/$W"
   CONFIGS+=(-config "E-generated=$OUT/generated -mode=stock $ARGS")
-fi
-if [ -f "$OUT/gen-legacy/overlay.json" ]; then
-  go build -overlay "$OUT/gen-legacy/overlay.json" -o "$OUT/generated-legacy" "./bench/$W"
-  CONFIGS+=(-config "F-legacy=$OUT/generated-legacy -mode=stock $ARGS")
 fi
 if grep -q 'case "hand-reuse"' "bench/$W/main.go"; then
   CONFIGS+=(-config "C-hand-reuse=$OUT/stock -mode=hand-reuse $ARGS")

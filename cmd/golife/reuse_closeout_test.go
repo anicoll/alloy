@@ -108,7 +108,6 @@ func TestReuseDoesNotAddHeapAllocationRT003(t *testing.T) {
 	bin := buildGolife(t)
 	for _, args := range [][]string{
 		nil,
-		{"-engine=legacy"},
 		{"-typed"},
 		{"-growth", "-slots", "-regions"},
 		{"-typed", "-growth", "-slots", "-regions"},

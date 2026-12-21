@@ -67,6 +67,6 @@ func TestReuseSlotsEndToEnd(t *testing.T) {
 		t.Fatalf("output changed by the rewrite:\n original:  %q\n rewritten: %q", a, b)
 	}
 	if err := testexec.Command(bin, "reuse", "-slots", "-engine=legacy", "-dir", dir, ".").Run(); err == nil {
-		t.Error("-slots must refuse the legacy engine, which has no slot analysis")
+		t.Error("-engine must be rejected: the legacy engine was removed (#118)")
 	}
 }

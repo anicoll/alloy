@@ -259,49 +259,48 @@ func TestGrowthReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 	if strings.Contains(original, "panic") {
 		t.Fatalf("the program itself failed:\n%s", original)
 	}
-	for _, plan := range []bool{true, false} {
-		name := map[bool]string{true: "plan", false: "legacy"}[plan]
-		t.Run(name, func(t *testing.T) {
-			res, _ := growthOptions(t, dir, plan)
-			for _, fn := range []string{"lines", "joined"} {
-				if s := growthSite(res, fn); s == nil || !s.Transformed {
-					t.Fatalf("%s must be transformed: %+v", fn, s)
-				}
+	// The append analysis is the only growth eligibility authority
+	// (#118); there is no legacy variant to compare against.
+	{
+		res, _ := growthOptions(t, dir, true)
+		for _, fn := range []string{"lines", "joined"} {
+			if s := growthSite(res, fn); s == nil || !s.Transformed {
+				t.Fatalf("%s must be transformed: %+v", fn, s)
 			}
-			reasons := map[string]string{
-				"capObserved":       "capacity is observed",
-				"nilObserved":       "nil-ness is observed",
-				"escapes":           "",
-				"retainedByCallee":  "may retain",
-				"calleeObservesCap": "may retain",
-				"resliceBeyondLen":  "reslice up to a bound",
-				"selfAppend":        "reads the buffer being grown",
-				"captured":          "captured",
+		}
+		reasons := map[string]string{
+			"capObserved":       "capacity is observed",
+			"nilObserved":       "nil-ness is observed",
+			"escapes":           "",
+			"retainedByCallee":  "may retain",
+			"calleeObservesCap": "may retain",
+			"resliceBeyondLen":  "reslice up to a bound",
+			"selfAppend":        "reads the buffer being grown",
+			"captured":          "captured",
+		}
+		for fn, want := range reasons {
+			s := growthSite(res, fn)
+			if s == nil || s.Transformed || s.Reason == "" || !strings.Contains(s.Reason, want) {
+				t.Errorf("%s must be rejected citing %q: %+v", fn, want, s)
 			}
-			for fn, want := range reasons {
-				s := growthSite(res, fn)
-				if s == nil || s.Transformed || s.Reason == "" || !strings.Contains(s.Reason, want) {
-					t.Errorf("%s must be rejected citing %q: %+v", fn, want, s)
-				}
+		}
+		rewritten := runProgram(t, dir, overlayFor(t, res))
+		for _, key := range []string{"lines", "joined", "capObserved", "nilObserved", "escapes", "retained", "calleeCap", "reslice", "self", "captured"} {
+			if a, b := line(original, key), line(rewritten, key); a == "" || a != b {
+				t.Errorf("%s differs:\n  original:  %.200s\n  rewritten: %.200s", key, a, b)
 			}
-			rewritten := runProgram(t, dir, overlayFor(t, res))
-			for _, key := range []string{"lines", "joined", "capObserved", "nilObserved", "escapes", "retained", "calleeCap", "reslice", "self", "captured"} {
-				if a, b := line(original, key), line(rewritten, key); a == "" || a != b {
-					t.Errorf("%s differs:\n  original:  %.200s\n  rewritten: %.200s", key, a, b)
-				}
-			}
-			var before, after int
-			if _, err := fmt.Sscanf(line(original, "allocs"), "allocs %d", &before); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := fmt.Sscanf(line(rewritten, "allocs"), "allocs %d", &after); err != nil {
-				t.Fatal(err)
-			}
-			if after*2 > before {
-				t.Errorf("the rewrite must remove most growth allocations: %d before, %d after", before, after)
-			}
-			t.Logf("allocations %d -> %d", before, after)
-		})
+		}
+		var before, after int
+		if _, err := fmt.Sscanf(line(original, "allocs"), "allocs %d", &before); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Sscanf(line(rewritten, "allocs"), "allocs %d", &after); err != nil {
+			t.Fatal(err)
+		}
+		if after*2 > before {
+			t.Errorf("the rewrite must remove most growth allocations: %d before, %d after", before, after)
+		}
+		t.Logf("allocations %d -> %d", before, after)
 	}
 }
 

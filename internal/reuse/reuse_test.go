@@ -196,30 +196,6 @@ func main() {
 }
 `
 
-func TestTransformPreservesBehaviour(t *testing.T) {
-	dir := writeModule(t, positive)
-	res := transform(t, dir, Options{MaxRetain: 16})
-	for _, v := range []string{"pcopy", "pzero", "pshape", "pneg", "pbig", "pview", "plit", "plab"} {
-		if s := siteByVar(res, v); s == nil || !s.Transformed {
-			t.Fatalf("expected %s transformed, got %+v", v, s)
-		}
-	}
-	if s := siteByVar(res, "pcopy"); !s.ClearElided {
-		t.Fatalf("zeroing should be elided for copy(buf, src) with len(src): %+v", s)
-	}
-	if s := siteByVar(res, "pzero"); s.ClearElided {
-		t.Fatalf("zeroing must not be elided when the buffer is read first")
-	}
-	want := runProgram(t, dir, "")
-	got := runProgram(t, dir, overlayFor(t, res))
-	if want != got {
-		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
-	}
-	if !strings.Contains(want, "recovered: runtime error: makeslice: len out of range") {
-		t.Fatalf("test program no longer exercises the panic path:\n%s", want)
-	}
-}
-
 const negative = `package main
 
 import "fmt"
@@ -340,40 +316,6 @@ func main() {
 }
 `
 
-func TestTransformRejectsEscapingBuffers(t *testing.T) {
-	dir := writeModule(t, negative)
-	res := transform(t, dir, Options{})
-	want := map[string]string{
-		"nglobal":   "assigned to another variable",
-		"nappend":   "appended by reference",
-		"nret":      "assigned to another variable",
-		"nclos":     "function literal",
-		"ngo":       "function literal",
-		"ncallee":   "may retain",
-		"niface":    "not statically known",
-		"nsend":     "sent on a channel",
-		"nalias":    "assigned to another variable",
-		"naddr":     "address",
-		"nreassign": "reassigned",
-		"ncap":      "capacity",
-		"nslice":    "reslice",
-		"nvar":      "variadic",
-	}
-	for v, why := range want {
-		s := siteByVar(res, v)
-		if s == nil {
-			t.Errorf("%s: no site reported", v)
-			continue
-		}
-		if s.Transformed || !strings.Contains(s.Reason, why) {
-			t.Errorf("%s: want rejected with %q, got %+v", v, why, s)
-		}
-	}
-	if len(res.Files) != 0 {
-		t.Fatalf("nothing should be rewritten, got %d files", len(res.Files))
-	}
-}
-
 const contract = `package main
 
 import (
@@ -439,40 +381,6 @@ func main() {
 	widths()
 }
 `
-
-func TestTrustIOContractIsOptInAndMarked(t *testing.T) {
-	dir := writeModule(t, contract)
-
-	off := transform(t, dir, Options{})
-	// bytes.Buffer.Write copies, which the transformer proves from its body.
-	if s := siteByVar(off, "cconcrete"); s == nil || !s.Transformed || s.Assumption != "" {
-		t.Fatalf("cconcrete is provable without the contract: %+v", s)
-	}
-	for _, v := range []string{"cw", "cread"} {
-		if s := siteByVar(off, v); s == nil || s.Transformed {
-			t.Fatalf("%s must be rejected without the contract: %+v", v, s)
-		}
-	}
-	if s := siteByVar(off, "cu32"); s == nil || !s.Transformed || s.Assumption != "" {
-		t.Fatalf("an unsigned-width length needs no assumption: %+v", s)
-	}
-
-	on := transform(t, dir, Options{TrustIOContract: true, assumeNoReentry: true})
-	for _, v := range []string{"cw", "cread"} {
-		s := siteByVar(on, v)
-		if s == nil || !s.Transformed || s.Assumption == "" {
-			t.Fatalf("%s should be transformed and marked as assuming the contract: %+v", v, s)
-		}
-	}
-	if s := siteByVar(on, "cu32"); s.Assumption != "" {
-		t.Fatalf("an unrelated site must not be marked: %+v", s)
-	}
-	want := runProgram(t, dir, "")
-	got := runProgram(t, dir, overlayFor(t, on))
-	if want != got {
-		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
-	}
-}
 
 // planTransform runs the plan-driven engine over the module in dir.
 func planTransform(t *testing.T, dir string, accept ...string) *Result {
@@ -543,6 +451,33 @@ func TestPlanEngineDeclinesEscapingBuffersAndGainsAliasShapes(t *testing.T) {
 	want := runProgram(t, dir, "")
 	if got := runProgram(t, dir, overlayFor(t, res)); got != want {
 		t.Fatalf("behaviour changed\n--- stock ---\n%s\n--- transformed ---\n%s", want, got)
+	}
+}
+
+// Without Plans (or, for growth, without Appends) the plan engine
+// fails closed: there is no legacy fallback to decide eligibility.
+func TestPlanEngineRequiresPlansAndAppends(t *testing.T) {
+	dir := writeModule(t, positive)
+	res := transform(t, dir, Options{MaxRetain: 16})
+	if len(res.Sites) == 0 {
+		t.Fatal("no sites found")
+	}
+	for _, s := range res.Sites {
+		if s.Transformed || !strings.Contains(s.Reason, "no reclamation plans supplied") {
+			t.Errorf("site without plans must decline: %+v", s)
+		}
+	}
+	if len(res.Files) != 0 {
+		t.Fatalf("nothing should be rewritten without plans, got %d files", len(res.Files))
+	}
+
+	gdir := writeModule(t, growthProgram)
+	gres, _ := growthOptions(t, gdir, false)
+	for _, fn := range []string{"lines", "joined"} {
+		s := growthSite(gres, fn)
+		if s == nil || s.Transformed || !strings.Contains(s.Reason, "no append analysis supplied") {
+			t.Errorf("growth site without the append analysis must decline: %+v", s)
+		}
 	}
 }
 
