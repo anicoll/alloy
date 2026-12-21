@@ -270,14 +270,12 @@ func TestStackAllocatedFilterAppliesToEveryPass(t *testing.T) {
 		t.Skip("builds programs")
 	}
 	stack := func(from, to token.Position) bool { return true }
-	for _, cfg := range []string{"plan", "legacy", "typed", "growth+slots", "regions"} {
+	for _, cfg := range []string{"plan", "typed", "growth+slots", "regions"} {
 		t.Run(cfg, func(t *testing.T) {
 			dir := copyTree(t, filepath.Join(closeoutDocs, "RT-003"))
 			opts := func(prog *load.Program) Options {
 				var o Options
 				switch cfg {
-				case "legacy":
-					o = Options{MaxRetain: 1 << 20}
 				case "typed":
 					o = passes{typed: true}.options(prog)
 				case "growth+slots":

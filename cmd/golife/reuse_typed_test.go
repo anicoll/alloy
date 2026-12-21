@@ -85,7 +85,7 @@ func TestReuseTypedEndToEnd(t *testing.T) {
 		t.Errorf("an unknown seed must exit 2, got %d", code)
 	}
 	if _, code := typedReuse(t, bin, "-typed", "-engine=legacy"); code != 2 {
-		t.Errorf("-typed with the legacy engine must exit 2, got %d", code)
+		t.Errorf("-engine must exit 2: the legacy engine was removed (#118), got %d", code)
 	}
 	seeded, _ := typedReuse(t, bin, "-typed-seed=force_lifetime", "-trust-decoders")
 	if !seeded["Retained"].Transformed {

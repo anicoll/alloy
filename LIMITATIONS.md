@@ -456,10 +456,11 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
 - The retention constant is named per file by its index in the package, so
   files that sanitise to the same name cannot collide. A `_test.go` file that
   declares the same name still fails the build loudly.
-- The legacy engine (`-engine=legacy`, also used by `coverage -transform`)
-  rejects any use of the buffer under `go` or `defer` and unparenthesises
-  `&(buf[i])`.
-- `growthPlanEligible` still matches append sites by line, not column.
+- The legacy engine was removed (#118, Gate 4): `-engine=legacy` and
+  `-engine=compare` are gone, and `coverage -transform` uses the plan
+  engine. The plan engine dominated the legacy one on the corpus:
+  99 fixtures, 135 agreeing sites, 3 gained (reslices/aliases the plan
+  tracks and legacy declined), 0 lost.
 - `golife reuse` does not exit non-zero when the rewritten output fails to
   build (B10, #121). The `cmd/alloy` wrapper (#131, `docs/alloy-cli.md`)
   does not inherit this: its optimised build/test propagate the go tool's
@@ -573,14 +574,14 @@ the byte-buffer plans above.
 
 ### 11.1 Plan-driven reuse backend
 
-`golife reuse` defaults to `-engine=plan`: lifetime eligibility comes from the
-analyser's reclamation plans (`BufferReuse`, static or conditional), not from
-the transformer's own escape rules. `-engine=legacy` keeps the original
-self-contained rules as a comparison implementation and `-engine=compare`
-transforms with plans and lists sites each engine decides differently
-(`gained`: plan transforms and legacy declines; `lost`: the reverse). A
-conditional plan is declined unless every assumption it lists is accepted
-(`-trust-io-contract` accepts `io_no_retain`).
+`golife reuse` is plan-only: lifetime eligibility comes from the analyser's
+reclamation plans (`BufferReuse`, static or conditional), never from the
+transformer's own escape rules. The legacy self-contained engine and the
+`-engine`/`-engine=compare` flags were removed (#118 Gate 4) after a
+corpus comparison showed the plan engine dominating it: 99 fixtures, 135
+agreeing sites, 3 gained, 0 lost. A conditional plan is declined unless
+every assumption it lists is accepted (`-trust-io-contract` accepts
+`io_no_retain`).
 
 The backend never trusts a plan for transformation semantics. It still checks,
 on its own: the allocation shape (`v := make([]byte, n)` directly in the loop
@@ -588,10 +589,9 @@ body), integer length type, no `goto`, zero-initialisation (zeroing elided only
 when the next statement is `copy(v, src)` of length `len(src)`), length and
 capacity (full slice expression), nil-ness, single evaluation of `n`, the
 negative-length panic, bounded retention and the fallback to ordinary `make`.
-Plans tracking aliases make the plan engine accept a few shapes the legacy rules
+Plans tracking aliases let the plan engine accept shapes the legacy rules
 declined (local alias, element pointer, re-slicing into the same variable);
-differential tests show identical behaviour. The legacy engine is to be removed
-once the plan engine has run over a wider corpus without lost opportunities.
+differential tests show identical behaviour.
 
 ### 11.2 Pipeline reporting and native plan verification
 
@@ -838,10 +838,10 @@ declaration, and dropped when its capacity exceeds the retention bound
 `continue`, `break` or `return` needs no write-back. Nothing is freed; the
 collector is retained.
 
-Lifetime eligibility comes from `golife appends` in plan mode (the previous
-generation is dead, the grown slice does not escape, capacity is not
-observed, the storage is exclusive); the backend then adds its own checks,
-which also run in `-engine=legacy`. A buffer is rejected when it is: read by
+Lifetime eligibility comes from `golife appends` (the previous generation
+is dead, the grown slice does not escape, capacity is not observed, the
+storage is exclusive); the backend then adds its own checks. A buffer is
+rejected when it is: read by
 an `append` argument (`append(buf, buf...)`); captured by a function
 literal; stored, returned, sent, converted other than `string(buf)`, or
 passed to a callee that may retain it; **or when any use can observe what

@@ -76,11 +76,13 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 		if why == "" && len(appends) == 0 {
 			why = "the buffer is never grown by append in this loop body"
 		}
-		if why == "" && a.opts.Appends != nil {
+		if why == "" {
 			site.Engine = "plan"
-			why = a.growthPlanEligible(fset, appends)
-		} else if why == "" {
-			site.Engine = "legacy"
+			if a.opts.Appends == nil {
+				why = "no append analysis supplied; the append analysis is the only growth eligibility authority"
+			} else {
+				why = a.growthPlanEligible(fset, appends)
+			}
 		}
 		if why == "" {
 			why = reentry()

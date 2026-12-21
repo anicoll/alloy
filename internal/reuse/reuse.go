@@ -82,11 +82,12 @@ type Options struct {
 	// on it are marked in Site.Assumption.
 	TrustIOContract bool
 
-	// Plans, when set, makes the transformation consume analyser-generated
-	// reclamation plans for lifetime eligibility instead of the built-in
-	// legacy escape rules. Structural and semantic checks (shape of the
-	// allocation, length type, zero-initialisation, retention bound,
-	// fallback) remain the backend's own.
+	// Plans supplies the analyser-generated reclamation plans that are
+	// the only authority for lifetime eligibility (#118: the legacy
+	// built-in escape rules were compared against the plan engine on
+	// the corpus and removed). Structural and semantic checks (shape
+	// of the allocation, length type, zero-initialisation, retention
+	// bound, fallback) remain the backend's own.
 	Plans *reclaim.Set
 	// AcceptAssumptions lists assumption codes a conditional plan may rely
 	// on (for example "io_no_retain"). A conditional plan with any other
@@ -102,10 +103,9 @@ type Options struct {
 	// `buf = append(buf, ...)` becomes one buffer retained across
 	// iterations, reset each iteration and dropped above MaxRetain.
 	Growth bool
-	// Appends, when set with Growth, makes the append analysis the source of
-	// lifetime eligibility (the previous storage generation is dead, the
-	// result does not escape, capacity is not observed). Without it the
-	// backend's own use rules decide alone.
+	// Appends is required with Growth: the append analysis is the
+	// source of lifetime eligibility (the previous storage generation
+	// is dead, the result does not escape, capacity is not observed).
 	Appends *appendgen.Report
 	// Slots, when set, enables per-slot reuse (issue #76): a fresh
 	// `make([]byte, n)` stored into a fixed-size container slot reuses the
@@ -170,7 +170,7 @@ type Site struct {
 	StaticBytes int64  `json:"static_bytes,omitempty"`
 	// PlanID is the reclamation plan that authorised the site (plan engine).
 	PlanID string `json:"plan_id,omitempty"`
-	// Engine is "plan" or "legacy": which component decided lifetime eligibility.
+	// Engine is "plan": the reclamation plan that decided lifetime eligibility.
 	Engine string `json:"engine,omitempty"`
 	// Region is the cohort region plan whose slab backs the allocation.
 	Region string `json:"region,omitempty"`
@@ -435,27 +435,22 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				if obj == nil {
 					continue
 				}
-				trustedBefore := a.trusted
-				if a.opts.Plans != nil {
-					site.Engine = "plan"
-					why, plan, assumed := a.planEligible(fset, call)
-					if plan != nil {
-						site.PlanID = plan.AllocationID
-					}
-					if why != "" {
-						site.Reason = why
-						sites = append(sites, site)
-						continue
-					}
-					site.Assumption = assumed
-				} else if why := a.escapes(pkg, body.List[i+1:], obj); why != "" {
-					site.Engine = "legacy"
+				site.Engine = "plan"
+				if a.opts.Plans == nil {
+					site.Reason = "no reclamation plans supplied; the plan engine is the only eligibility authority"
+					sites = append(sites, site)
+					continue
+				}
+				why, plan, assumed := a.planEligible(fset, call)
+				if plan != nil {
+					site.PlanID = plan.AllocationID
+				}
+				if why != "" {
 					site.Reason = why
 					sites = append(sites, site)
 					continue
-				} else {
-					site.Engine = "legacy"
 				}
+				site.Assumption = assumed
 				if r := reentry(); r != "" {
 					site.Reason = r
 					sites = append(sites, site)
@@ -466,9 +461,6 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					site.Reason = stackKeptReason
 					sites = append(sites, site)
 					continue
-				}
-				if a.opts.Plans == nil && a.trusted != trustedBefore {
-					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
 				}
 				elide := false
 				if i+1 < len(body.List) {
@@ -735,19 +727,6 @@ var nonRetaining = map[string]bool{
 	"hash/crc32.ChecksumIEEE": true, "hash/crc32.Update": true,
 	"hash/crc32.Checksum": true, "hash/adler32.Checksum": true,
 	"unicode/utf8.Valid": true, "unicode/utf8.RuneCount": true,
-}
-
-// escapes returns "" when every use of obj in stmts keeps it local, or the
-// reason it was rejected.
-func (a *analyzer) escapes(pkg *packages.Package, stmts []ast.Stmt, obj types.Object) string {
-	reason := ""
-	for _, s := range stmts {
-		if r := a.checkUses(pkg, s, obj, 0); r != "" {
-			reason = r
-			break
-		}
-	}
-	return reason
 }
 
 // checkUses inspects every reference to obj under root.

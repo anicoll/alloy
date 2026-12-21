@@ -43,9 +43,6 @@ type reuseOutput struct {
 	Sites       []reuseSite `json:"sites"`
 	Overlay     string      `json:"overlay,omitempty"`
 	Engine      string      `json:"engine"`
-	// Comparison is set with -engine=compare: how the plan-driven backend
-	// differs from the legacy self-contained transformer.
-	Comparison *reuseComparison `json:"comparison,omitempty"`
 }
 
 // runReuse implements `golife reuse`: the restricted automatic
@@ -58,7 +55,6 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	out := fs.String("out", "", "write rewritten files and a go build -overlay file to this directory")
 	maxRetain := fs.Int("max-retain", reuse.DefaultMaxRetain, "largest buffer length served from reused storage")
-	engine := fs.String("engine", "plan", "lifetime eligibility source: plan (analyser reclamation plans), legacy (built-in escape rules), or compare (transform with plan, report differences against legacy)")
 	regions := fs.Bool("regions", false, "let eligible pointer-free iteration cohorts share one per-iteration slab (golife regions)")
 	growth := fs.Bool("growth", false, "also reuse growth buffers: a `var buf []byte` in a loop body only grown by append becomes one buffer retained across iterations (golife appends decides lifetime in plan mode)")
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
@@ -87,10 +83,6 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
 	}
-	if *slots && *engine == "legacy" {
-		fmt.Fprintln(stderr, "golife reuse: -slots needs the slot analysis, so it cannot be used with -engine=legacy")
-		return 2
-	}
 	if *typedSeed != "" {
 		ok := false
 		for _, sd := range typedSeeds {
@@ -101,14 +93,6 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			return 2
 		}
 		*typed = true
-	}
-	if *typed && *engine == "legacy" {
-		fmt.Fprintln(stderr, "golife reuse: -typed needs the typed reclamation plans, so it cannot be used with -engine=legacy")
-		return 2
-	}
-	if *engine != "plan" && *engine != "legacy" && *engine != "compare" {
-		fmt.Fprintf(stderr, "golife reuse: -engine must be plan, legacy or compare, got %q\n", *engine)
-		return 2
 	}
 	var accept []string
 	if *trustIO {
@@ -149,33 +133,25 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			return true
 		}
 	}
-	var res, legacy *reuse.Result
-	if *engine != "plan" {
-		legacy, err = reuse.Transform(prog.Packages, base)
-		if err != nil {
-			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
-			return 1
-		}
-		res = legacy
+	// The plan engine is the only eligibility authority (#118: the
+	// legacy built-in escape rules were compared on the corpus and
+	// removed). Plans derive from the one lifetime report below.
+	planOpts := base
+	planOpts.Plans = reclaim.BuildFrom(lifetimeRep, ctx, toolVersion)
+	if *growth {
+		planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}
-	if *engine != "legacy" {
-		planOpts := base
-		planOpts.Plans = reclaim.BuildFrom(lifetimeRep, ctx, toolVersion)
-		if *growth {
-			planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
-		}
-		if *slots {
-			planOpts.Slots = slotgen.AnalyseWith(ctx, toolVersion)
-		}
-		if *typed {
-			planOpts.Typed = planOpts.Plans
-			planOpts.TypedSeed = *typedSeed
-		}
-		res, err = reuse.Transform(prog.Packages, planOpts)
-		if err != nil {
-			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
-			return 1
-		}
+	if *slots {
+		planOpts.Slots = slotgen.AnalyseWith(ctx, toolVersion)
+	}
+	if *typed {
+		planOpts.Typed = planOpts.Plans
+		planOpts.TypedSeed = *typedSeed
+	}
+	res, err := reuse.Transform(prog.Packages, planOpts)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
+		return 1
 	}
 
 	// The analyser's verdict per allocation site, for comparison:
@@ -184,10 +160,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	for _, s := range lifetimeRep.Sites {
 		verdict[s.Position] = s
 	}
-	rep := reuseOutput{Engine: *engine}
-	if *engine == "compare" {
-		rep.Comparison = compareEngines(res, legacy)
-	}
+	rep := reuseOutput{Engine: "plan"}
 	for _, s := range res.Sites {
 		rs := reuseSite{Site: s}
 		if v, ok := verdict[s.Position]; ok {
@@ -273,45 +246,8 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stdout, "            analyser: %s %s\n", s.AnalyserDecision, strings.Join(s.AnalyserReasons, ", "))
 		}
 	}
-	if c := rep.Comparison; c != nil {
-		fmt.Fprintf(stdout, "\ncomparison with the legacy transformer: %d agree, %d gained, %d lost\n", c.Agree, len(c.Gained), len(c.Lost))
-		for _, g := range c.Gained {
-			fmt.Fprintf(stdout, "  gained  %s\n", g)
-		}
-		for _, l := range c.Lost {
-			fmt.Fprintf(stdout, "  lost    %s\n", l)
-		}
-	}
 	if rep.Overlay != "" {
 		fmt.Fprintf(stdout, "overlay: %s  (go build -overlay %s)\n", rep.Overlay, rep.Overlay)
 	}
 	return 0
-}
-
-// reuseComparison lists sites where the plan engine and the legacy engine
-// disagree, keyed by "position (reason)".
-type reuseComparison struct {
-	Agree  int      `json:"agree"`
-	Gained []string `json:"gained,omitempty"` // plan transforms, legacy rejects
-	Lost   []string `json:"lost,omitempty"`   // legacy transforms, plan declines
-}
-
-func compareEngines(plan, legacy *reuse.Result) *reuseComparison {
-	byPos := map[string]reuse.Site{}
-	for _, s := range legacy.Sites {
-		byPos[s.Position] = s
-	}
-	c := &reuseComparison{}
-	for _, p := range plan.Sites {
-		l, ok := byPos[p.Position]
-		switch {
-		case !ok || p.Transformed == l.Transformed:
-			c.Agree++
-		case p.Transformed:
-			c.Gained = append(c.Gained, fmt.Sprintf("%s (legacy: %s)", p.Position, l.Reason))
-		default:
-			c.Lost = append(c.Lost, fmt.Sprintf("%s (plan: %s)", p.Position, p.Reason))
-		}
-	}
-	return c
 }

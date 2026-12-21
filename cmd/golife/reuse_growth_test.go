@@ -72,9 +72,10 @@ func TestReuseGrowthEndToEnd(t *testing.T) {
 		t.Fatalf("output changed by the rewrite:\n original:  %q\n rewritten: %q", a, b)
 	}
 
-	// The legacy engine also transforms it, without the analysis.
-	raw, err = testexec.Command(bin, "reuse", "-growth", "-engine=legacy", "-format=json", "-dir", dir, ".").Output()
-	if err != nil || !strings.Contains(string(raw), `"engine": "legacy"`) {
-		t.Fatalf("legacy engine: %v\n%s", err, raw)
+	// The plan engine is the only engine: -engine is gone, and
+	// -growth without the append analysis declines (see the
+	// internal/reuse tests for the no-analysis rejection).
+	if err := testexec.Command(bin, "reuse", "-growth", "-engine=legacy", "-dir", dir, ".").Run(); err == nil {
+		t.Error("-engine must be rejected: the legacy engine was removed (#118)")
 	}
 }

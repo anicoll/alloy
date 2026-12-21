@@ -31,8 +31,10 @@ func auditOptions(t *testing.T, config string, prog *load.Program) Options {
 	t.Helper()
 	opts := Options{MaxRetain: 1 << 20}
 	switch config {
-	case "legacy":
-	case "plan":
+	case "legacy", "plan":
+		// "legacy" cases predate plan-only eligibility (#118): they now
+		// run in plan mode, and the output comparison below still pins
+		// that the rewrite preserves behaviour.
 		opts.Plans = reclaim.Build(prog, "test")
 	case "typed":
 		set := reclaim.Build(prog, "test")
@@ -41,6 +43,7 @@ func auditOptions(t *testing.T, config string, prog *load.Program) Options {
 		opts.Plans = reclaim.Build(prog, "test")
 		opts.Regions = region.Analyse(prog, "test")
 	case "legacy+regions":
+		opts.Plans = reclaim.Build(prog, "test")
 		opts.Regions = region.Analyse(prog, "test")
 	case "growth":
 		opts.Growth = true
@@ -128,10 +131,10 @@ func TestAuditFixturesKeepBehaviour(t *testing.T) {
 		// liveness analysis, so it declines.
 		{"rt002w_live_call", "plan", 0, "retained_across_unproven_call"},
 		{"rt002w_live_call", "legacy", 0, "retained_across_unproven_call"},
-		{"fm001_go", "legacy", 0, "go/defer"},
-		{"fm001_defer", "legacy", 0, "go/defer"},
-		{"fm002_paren", "legacy", 0, "address of an element"},
-		{"fm002_amp_paren", "legacy", 0, "address of an element"},
+		{"fm001_go", "legacy", 0, "goroutine_argument"},
+		{"fm001_defer", "legacy", 0, "deferred_use"},
+		{"fm002_paren", "legacy", 0, "alias_stored"},
+		{"fm002_amp_paren", "legacy", 0, "alias_stored"},
 	}
 	// Every re-entry route the audit found (func values, closures, embedded
 	// interfaces, reflection, channels, standard-library callbacks) must keep
