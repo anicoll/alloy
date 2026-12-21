@@ -1,0 +1,354 @@
+package flow
+
+import (
+	"go/constant"
+	"go/token"
+	gotypes "go/types"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/allocid"
+)
+
+// Implicit allocation classes: operations that can allocate although the
+// source spells no make, new or composite literal. They are an inventory
+// for attribution only. They are deliberately not AllocSites: no analysis,
+// plan or rewrite consumes them, so they can never become eligible, and
+// AllocSite identities and ordinals are unaffected by them.
+const (
+	ImplicitClosure          = allocid.KindClosure
+	ImplicitBoxing           = allocid.KindBoxing
+	ImplicitAppendGrowth     = allocid.KindAppendGrowth
+	ImplicitStringConcat     = allocid.KindStringConcat
+	ImplicitStringConversion = allocid.KindStringConversion
+	ImplicitMapGrowth        = allocid.KindMapGrowth
+	ImplicitGoroutineClosure = allocid.KindGoroutineClosure
+	ImplicitDeferRecord      = allocid.KindDeferRecord
+)
+
+// ImplicitClasses lists the inventoried classes in report order.
+var ImplicitClasses = []string{
+	ImplicitClosure, ImplicitBoxing, ImplicitAppendGrowth, ImplicitStringConcat,
+	ImplicitStringConversion, ImplicitMapGrowth, ImplicitGoroutineClosure, ImplicitDeferRecord,
+}
+
+// Reasons an operation of an inventoried class is excluded: it is known
+// statically not to allocate on the heap.
+const (
+	ExcludePointerShaped  = "pointer_shaped_value"
+	ExcludeConstant       = "constant_value"
+	ExcludeZeroSize       = "zero_size_value"
+	ExcludeSingleByte     = "single_byte_value"
+	ExcludeNoElements     = "no_appended_elements"
+	ExcludeZeroCopy       = "zero_copy_conversion"
+	ExcludeWithinSizeHint = "within_map_size_hint"
+	ExcludeNoWrapper      = "no_wrapper_closure"
+	ExcludeDeferNotInLoop = "defer_not_in_loop"
+)
+
+// Position sources. SSA records no position for most interface
+// conversions, so their line is taken from the instruction that uses the
+// boxed value. Such a column does not name the operand.
+const (
+	PositionInstruction = "instruction"
+	PositionLiteral     = "function_literal"
+	PositionUse         = "use"
+)
+
+// ImplicitSite is one operation that may allocate.
+type ImplicitSite struct {
+	ID             string
+	Key            allocid.ID
+	Class          string
+	Function       *ssa.Function
+	Instr          ssa.Instruction
+	Position       string
+	PositionSource string
+	InLoop         bool
+}
+
+// ImplicitExclusion is one operation of an inventoried class that is known
+// not to allocate.
+type ImplicitExclusion struct {
+	Class    string
+	Reason   string
+	Function *ssa.Function
+	Position string
+}
+
+// ImplicitSites lists the implicit allocation operations in scope, and the
+// operations of those classes that were excluded, in function order.
+func (g *Graph) ImplicitSites() ([]*ImplicitSite, []ImplicitExclusion) {
+	var sites []*ImplicitSite
+	var excluded []ImplicitExclusion
+	for _, fn := range g.Functions {
+		s, e := g.implicitIn(fn)
+		sites = append(sites, s...)
+		excluded = append(excluded, e...)
+	}
+	return sites, excluded
+}
+
+func (g *Graph) implicitIn(fn *ssa.Function) ([]*ImplicitSite, []ImplicitExclusion) {
+	var sites []*ImplicitSite
+	var excluded []ImplicitExclusion
+	ordinal := map[string]int{}
+	mapInserts := map[*ssa.MakeMap]int{}
+	for _, b := range fn.Blocks {
+		inLoop := blockInLoop(b)
+		for _, instr := range b.Instrs {
+			class, reason := classifyImplicit(instr, inLoop, mapInserts)
+			if class == "" {
+				continue
+			}
+			pos, source := g.implicitPosition(instr)
+			if reason != "" {
+				excluded = append(excluded, ImplicitExclusion{Class: class, Reason: reason, Function: fn, Position: positionString(pos)})
+				continue
+			}
+			ordinal[class]++
+			key := allocid.FromTokenPosition(pos, pkgOf(fn), fn.String(), class, ordinal[class])
+			sites = append(sites, &ImplicitSite{
+				ID: key.String(), Key: key, Class: class, Function: fn, Instr: instr,
+				Position: positionString(pos), PositionSource: source, InLoop: inLoop,
+			})
+		}
+	}
+	return sites, excluded
+}
+
+func positionString(p token.Position) string {
+	if !p.IsValid() {
+		return ""
+	}
+	return p.String()
+}
+
+// classifyImplicit returns the class of instr, or "" when it belongs to
+// none, and the exclusion reason when it is known not to allocate.
+func classifyImplicit(instr ssa.Instruction, inLoop bool, mapInserts map[*ssa.MakeMap]int) (string, string) {
+	switch v := instr.(type) {
+	case *ssa.MakeClosure:
+		return ImplicitClosure, ""
+	case *ssa.MakeInterface:
+		return ImplicitBoxing, boxingExclusion(v.X)
+	case *ssa.Call:
+		if b, ok := v.Call.Value.(*ssa.Builtin); ok && b.Name() == "append" {
+			// SSA passes a nil slice when nothing is appended.
+			if len(v.Call.Args) < 2 || allConstant(v.Call.Args[1:]) {
+				return ImplicitAppendGrowth, ExcludeNoElements
+			}
+			return ImplicitAppendGrowth, ""
+		}
+	case *ssa.BinOp:
+		if isConcat(v) && !foldsIntoParent(v) {
+			return ImplicitStringConcat, ""
+		}
+	case *ssa.Convert:
+		if !allocatingConversion(v.X.Type(), v.Type()) {
+			return "", ""
+		}
+		if isString(v.Type()) && onlyInspected(v) {
+			return ImplicitStringConversion, ExcludeZeroCopy
+		}
+		return ImplicitStringConversion, ""
+	case *ssa.MapUpdate:
+		if m, ok := v.Map.(*ssa.MakeMap); ok && m.Block() == v.Block() {
+			if c, ok := m.Reserve.(*ssa.Const); ok && c.Value != nil {
+				mapInserts[m]++
+				if hint, exact := constant.Int64Val(constant.ToInt(c.Value)); exact && int64(mapInserts[m]) <= hint {
+					return ImplicitMapGrowth, ExcludeWithinSizeHint
+				}
+			}
+		}
+		return ImplicitMapGrowth, ""
+	case *ssa.Go:
+		// `go f(x)` wraps the call and its arguments in a closure; a call
+		// whose arguments are all constants needs no captured storage (a
+		// func literal's own closure is inventoried as a closure).
+		if !v.Call.IsInvoke() && allConstant(v.Call.Args) {
+			return ImplicitGoroutineClosure, ExcludeNoWrapper
+		}
+		return ImplicitGoroutineClosure, ""
+	case *ssa.Defer:
+		if !inLoop {
+			return ImplicitDeferRecord, ExcludeDeferNotInLoop
+		}
+		return ImplicitDeferRecord, ""
+	}
+	return "", ""
+}
+
+func allConstant(vs []ssa.Value) bool {
+	for _, v := range vs {
+		if _, ok := v.(*ssa.Const); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// boxingExclusion reports why converting x to an interface cannot
+// allocate, or "".
+func boxingExclusion(x ssa.Value) string {
+	if _, ok := x.(*ssa.Const); ok {
+		return ExcludeConstant
+	}
+	t := x.Type()
+	switch {
+	case pointerShaped(t):
+		return ExcludePointerShaped
+	case zeroSize(t):
+		return ExcludeZeroSize
+	}
+	if b, ok := t.Underlying().(*gotypes.Basic); ok {
+		switch b.Kind() {
+		case gotypes.Bool, gotypes.Int8, gotypes.Uint8:
+			return ExcludeSingleByte
+		}
+	}
+	return ""
+}
+
+func pointerShaped(t gotypes.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *gotypes.Pointer, *gotypes.Chan, *gotypes.Map, *gotypes.Signature:
+		return true
+	case *gotypes.Basic:
+		return u.Kind() == gotypes.UnsafePointer
+	case *gotypes.Struct:
+		return u.NumFields() == 1 && pointerShaped(u.Field(0).Type())
+	case *gotypes.Array:
+		return u.Len() == 1 && pointerShaped(u.Elem())
+	}
+	return false
+}
+
+func zeroSize(t gotypes.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *gotypes.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if !zeroSize(u.Field(i).Type()) {
+				return false
+			}
+		}
+		return true
+	case *gotypes.Array:
+		return u.Len() == 0 || zeroSize(u.Elem())
+	}
+	return false
+}
+
+func isString(t gotypes.Type) bool {
+	b, ok := t.Underlying().(*gotypes.Basic)
+	return ok && b.Info()&gotypes.IsString != 0
+}
+
+func byteOrRuneSlice(t gotypes.Type) bool {
+	s, ok := t.Underlying().(*gotypes.Slice)
+	if !ok {
+		return false
+	}
+	b, ok := s.Elem().Underlying().(*gotypes.Basic)
+	return ok && (b.Kind() == gotypes.Uint8 || b.Kind() == gotypes.Int32)
+}
+
+// allocatingConversion covers string<->[]byte, string<->[]rune and
+// integer->string. Other conversions copy no storage.
+func allocatingConversion(from, to gotypes.Type) bool {
+	if isString(to) {
+		b, ok := from.Underlying().(*gotypes.Basic)
+		return byteOrRuneSlice(from) || ok && b.Info()&gotypes.IsInteger != 0
+	}
+	return isString(from) && byteOrRuneSlice(to)
+}
+
+// onlyInspected reports a converted string that is only compared or used
+// as a map lookup key, which the compiler does without copying.
+func onlyInspected(v *ssa.Convert) bool {
+	if !byteOrRuneSlice(v.X.Type()) || v.Referrers() == nil || len(*v.Referrers()) == 0 {
+		return false
+	}
+	for _, r := range *v.Referrers() {
+		switch u := r.(type) {
+		case *ssa.Lookup:
+			if u.Index != ssa.Value(v) {
+				return false
+			}
+		case *ssa.BinOp:
+			if u.Op != token.EQL && u.Op != token.NEQ && u.Op != token.LSS &&
+				u.Op != token.LEQ && u.Op != token.GTR && u.Op != token.GEQ {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isConcat(v *ssa.BinOp) bool { return v.Op == token.ADD && isString(v.Type()) }
+
+// foldsIntoParent reports an inner term of an a+b+c chain: the compiler
+// allocates once for the whole chain, at the outermost operator.
+func foldsIntoParent(v *ssa.BinOp) bool {
+	refs := v.Referrers()
+	if refs == nil || len(*refs) != 1 {
+		return false
+	}
+	p, ok := (*refs)[0].(*ssa.BinOp)
+	if !ok || !isConcat(p) || p.Block() != v.Block() {
+		return false
+	}
+	fset := v.Parent().Prog.Fset
+	return fset.Position(p.Pos()).Line == fset.Position(v.Pos()).Line
+}
+
+func (g *Graph) implicitPosition(instr ssa.Instruction) (token.Position, string) {
+	if g.Prog == nil || g.Prog.SSA == nil || g.Prog.SSA.Fset == nil {
+		return token.Position{}, PositionInstruction
+	}
+	fset := g.Prog.SSA.Fset
+	if instr.Pos().IsValid() {
+		return fset.Position(instr.Pos()), PositionInstruction
+	}
+	switch v := instr.(type) {
+	case *ssa.MakeClosure:
+		if f, ok := v.Fn.(*ssa.Function); ok && f.Pos().IsValid() {
+			return fset.Position(f.Pos()), PositionLiteral
+		}
+	case *ssa.MakeInterface:
+		return fset.Position(usePosition(v)), PositionUse
+	}
+	return token.Position{}, PositionInstruction
+}
+
+// usePosition is the position of the nearest instruction that consumes v.
+// A store into a compiler-built array (variadic arguments, composite
+// literals) has none itself; the array's own position stands in.
+func usePosition(v ssa.Value) token.Pos {
+	queue := []ssa.Value{v}
+	seen := map[ssa.Value]bool{v: true}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.Referrers() == nil {
+			continue
+		}
+		for _, r := range *cur.Referrers() {
+			if r.Pos().IsValid() {
+				return r.Pos()
+			}
+			if s, ok := r.(*ssa.Store); ok {
+				if root := RootOfAddr(s.Addr); root.Pos().IsValid() {
+					return root.Pos()
+				}
+			}
+			if next, ok := r.(ssa.Value); ok && !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	return token.NoPos
+}
