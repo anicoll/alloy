@@ -167,7 +167,7 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 		slotPlan, slotReads, slotGetters = buildSlotPlan(prog, plan.mutate)
 	}
 	var instrumentedFiles []string
-	var nativeGaps []string
+	nativeGaps := opaqueChannelGaps(pkg, stderr) // NATIVE-OPAQUE-001: fail closed on channels crossing uninstrumented boundaries
 	var planMapped, planAmbiguous int
 	for name, src := range files {
 		transformOpts.Filename = filepath.Base(name)
