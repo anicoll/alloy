@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"github.com/google/pprof/profile"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 // runAppends implements `golife appends`: ownership-aware append analysis
@@ -63,8 +63,6 @@ func runAppends(args []string, stdout, stderr *os.File) int {
 		weighted = appendgen.Weigh(rep, prof)
 	}
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
 		var out any = rep
 		if weighted != nil {
 			out = struct {
@@ -72,7 +70,7 @@ func runAppends(args []string, stdout, stderr *os.File) int {
 				Weighted *appendgen.Weighted `json:"weighted"`
 			}{rep, weighted}
 		}
-		if err := enc.Encode(out); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot(), *profilePath); err != nil {
 			fmt.Fprintf(stderr, "golife appends: %v\n", err)
 			return 1
 		}

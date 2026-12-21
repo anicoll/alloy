@@ -969,9 +969,13 @@ from `internal/typedreset`.
   configuration and package inputs. A change to `internal/effects` that can
   alter any summary must bump `RuleVersion`. Cache invalidation correctness
   was not exercised by the audit.
-- **Absolute paths.** Site ids and positions embed absolute checkout paths.
-  Repeated runs over one tree give identical output (ARCH-003), but two
-  checkouts do not.
+- **Paths in reports.** JSON ids, positions and messages name files relative
+  to the module of the first analysed package (BASE-006). Files outside it
+  (dependencies, the standard library, other workspace modules) stay
+  absolute, as do text output, `golife reuse`'s `overlay` and the
+  `files[].path` of `alloy analyse` and `alloy diff`, which are meant to be
+  opened. `coverage -native-plans` and `alloy explain -site` accept either
+  form.
 
 ## 17. What the verification labels mean
 

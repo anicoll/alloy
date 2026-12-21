@@ -8,6 +8,7 @@ import (
 
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/lifetime"
+	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 )
 
@@ -52,7 +53,7 @@ type Pipeline struct {
 
 // nativePlanStatus reads the plan_sites of a `golife run -shadow=native
 // -plan=reclaim -format=json` report into allocation ID → native status.
-func nativePlanStatus(path string) (map[string]string, error) {
+func nativePlanStatus(path, root string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -68,7 +69,7 @@ func nativePlanStatus(path string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for _, s := range doc.PlanSites {
-		out[s.AllocationID] = s.Native
+		out[publish.Relative(s.AllocationID, root)] = s.Native
 	}
 	return out, nil
 }
@@ -77,10 +78,11 @@ func nativePlanStatus(path string) (map[string]string, error) {
 // Plans derive from the caller's lifetime report over the shared
 // context, so no second model check runs.
 func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, attrs []SiteAttribution, profile *ProfileInfo, nativePath string) (*Pipeline, error) {
+	root := ctx.Prog.ModuleRoot()
 	var native map[string]string
 	if nativePath != "" {
 		var err error
-		if native, err = nativePlanStatus(nativePath); err != nil {
+		if native, err = nativePlanStatus(nativePath, root); err != nil {
 			return nil, err
 		}
 	}
@@ -108,12 +110,12 @@ func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, 
 			switch p.Verification.Static {
 			case reclaim.StaticSatisfied:
 				static.add(a)
-				if native[a.ID] == reclaim.ObservedClean {
+				if native[publish.Relative(a.ID, root)] == reclaim.ObservedClean {
 					nativeStatic.add(a)
 				}
 			case reclaim.StaticConditional:
 				conditional.add(a)
-				if native[a.ID] == reclaim.ObservedClean {
+				if native[publish.Relative(a.ID, root)] == reclaim.ObservedClean {
 					nativeCond.add(a)
 				}
 			}

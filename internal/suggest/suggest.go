@@ -37,6 +37,7 @@ import (
 	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 )
@@ -224,6 +225,10 @@ type Totals struct {
 
 // Report is the versioned suggest report.
 type Report struct {
+	// ModuleRoot lets selectors match in their published, module-relative
+	// form. It is not itself published.
+	ModuleRoot string `json:"-"`
+
 	Tool              string         `json:"tool"`
 	Command           string         `json:"command"`
 	SchemaVersion     int            `json:"schema_version"`
@@ -627,9 +632,11 @@ func Explain(rep *Report, selector string) (*ExplainReport, error) {
 	if selector == "" {
 		return nil, fmt.Errorf("explain requires a site selector: pass -site=<exact site ID or position> (run `alloy suggest` to list IDs)")
 	}
+	// Selectors may be module-relative, as published in JSON, or absolute.
+	relative := publish.Relative(selector, rep.ModuleRoot)
 	var found []Suggestion
 	for _, s := range rep.Suggestions {
-		if s.SiteID == selector || s.Position == selector {
+		if publish.Relative(s.SiteID, rep.ModuleRoot) == relative || publish.Relative(s.Position, rep.ModuleRoot) == relative {
 			found = append(found, s)
 		}
 	}
@@ -637,9 +644,9 @@ func Explain(rep *Report, selector string) (*ExplainReport, error) {
 	// line: exactly one is an exact explanation, several are ambiguous
 	// (fail closed, naming the exact IDs to retry with).
 	if len(found) == 0 {
-		if want, ok := allocid.ParsePositionString(selector); ok && want.Column == 0 {
+		if want, ok := allocid.ParsePositionString(relative); ok && want.Column == 0 {
 			for _, s := range rep.Suggestions {
-				pos, pok := allocid.ParsePositionString(s.Position)
+				pos, pok := allocid.ParsePositionString(publish.Relative(s.Position, rep.ModuleRoot))
 				if pok && pos.File == want.File && pos.Line == want.Line {
 					found = append(found, s)
 				}

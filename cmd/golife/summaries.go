@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 // runSummaries implements `golife summaries`: the reusable function-effect
@@ -89,15 +89,13 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 		reports = kept
 	}
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(struct {
+		if err := publish.JSON(stdout, struct {
 			Tool      string               `json:"tool"`
 			Version   string               `json:"version"`
 			Functions []effects.FuncReport `json:"functions"`
 			Scope     *load.ScopeResult    `json:"scope"`
 			Cache     *effects.CacheStats  `json:"cache,omitempty"`
-		}{"golife summaries", toolVersion, reports, prog.ScopeResult, stats}); err != nil {
+		}{"golife summaries", toolVersion, reports, prog.ScopeResult, stats}, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife summaries: %v\n", err)
 			return 1
 		}

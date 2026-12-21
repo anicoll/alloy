@@ -326,7 +326,7 @@ N-2 (new, P2): `TryLock` and `TryRLock` were not modelled and not flagged, so a 
 | BASE-003 | Fixed | consolidation PR | `LIMITATIONS.md` omitted typed reuse, `-trust-decoders`, provenance, attribute/depreport and the summary cache, and contradicted typed reuse in its "not covered" lines. |
 | BASE-004, ARCH-010 | Fixed | consolidation PR | README claimed "analysis-only" and omitted commands and packages. |
 | BASE-005 | Documented | `LIMITATIONS.md` | The headline demo has no `model_checked` site. `properties: proven` is relative to the modelled subset. |
-| BASE-006 | Open | none | JSON site IDs embed absolute checkout paths (`analyse`; `provenance` is relative). |
+| BASE-006 | Fixed (#121) | `TestReportsDoNotDependOnCheckoutDirectory` | JSON site IDs embedded absolute checkout paths. They are module-relative at JSON output; analysis is unchanged. |
 | BASE-007 | Open | none | Stale comment at `reclaim.go:41` ("Only BufferReuse is consumed by a backend"). |
 | BASE-008 | Fixed (#106) | fixture edit | `channel_signal_class` did not force its violating schedule: 10 of 480 loaded runs, 11% under perturbation. A test-schedule bug, not a verifier defect. |
 | ARCH-003 | Fixed (#121) | `TestRepeatedAnalysisIsDeterministic`, `TestLoadErrorsOmitTempDir` | `analyse -format=json` was not deterministic: witnesses, traces and use indexes followed map iteration order. |

@@ -16,6 +16,7 @@ import (
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/model"
 	"github.com/anicoll/alloy/internal/nativetransform"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 type verifyOutput struct {
@@ -155,9 +156,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(out); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife verify: encode json: %v\n", err)
 			return 1
 		}

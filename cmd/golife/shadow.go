@@ -2,7 +2,6 @@ package main
 
 import (
 	"debug/buildinfo"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	"github.com/anicoll/alloy/internal/model"
 	"github.com/anicoll/alloy/internal/model/frontend"
 	"github.com/anicoll/alloy/internal/nativetransform"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 type shadowOutput struct {
@@ -107,9 +107,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if code := encodeOrErr(enc, out, stderr, "golife run -shadow"); code != 0 {
+		if code := encodeOrErr(stdout, prog.ModuleRoot(), out, stderr, "golife run -shadow"); code != 0 {
 			return code
 		}
 		if execFailed {
@@ -356,9 +354,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			ReportMissing: !reported,
 			Overhead:      ovh,
 		}
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if code := encodeOrErr(enc, rep, stderr, "golife run -shadow=native"); code != 0 {
+		if code := encodeOrErr(stdout, prog.ModuleRoot(), rep, stderr, "golife run -shadow=native"); code != 0 {
 			return code
 		}
 		if len(violations) > 0 || runErr != nil || !reported {
@@ -477,8 +473,8 @@ func timedOutNote(r procResult, d time.Duration) string {
 	return ""
 }
 
-func encodeOrErr(enc *json.Encoder, v any, stderr *os.File, prefix string) int {
-	if err := enc.Encode(v); err != nil {
+func encodeOrErr(stdout *os.File, root string, v any, stderr *os.File, prefix string) int {
+	if err := publish.JSON(stdout, v, root); err != nil {
 		fmt.Fprintf(stderr, "%s: %v\n", prefix, err)
 		return 1
 	}

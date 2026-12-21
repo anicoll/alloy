@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/region"
 )
 
@@ -46,9 +46,7 @@ func runRegions(args []string, stdout, stderr *os.File) int {
 	}
 	rep := region.Analyse(prog, toolVersion)
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		if err := publish.JSON(stdout, rep, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife regions: %v\n", err)
 			return 1
 		}
