@@ -9,35 +9,92 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  changes:
     runs-on: ubuntu-latest
-    # Worst observed full job is about 9 minutes (cmd/golife is 273-493 s);
-    # 25 minutes leaves headroom without hiding a deadlock.
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # A pull request needs no tests only if every changed file is Markdown
+      # outside a testdata directory. Anything else (source, fixtures, scripts,
+      # recorded results, module or workflow files) runs the full job, as does
+      # every push to main.
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            # HEAD is the PR merge commit; HEAD^1 is the base branch.
+            # --no-renames lists both sides, so renaming code to .md still runs.
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if ! echo "$files" | awk '!/\.md$/ || /(^|\/)testdata\// { found = 1 } END { exit !found }'; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  # cmd/golife's tests run serially and take far longer than any other
+  # package, so they are split across jobs; everything else shares one job.
+  suite:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [packages, golife-0, golife-1, golife-2]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Vet
+        if: matrix.part == 'packages'
         run: go vet ./...
       - name: Test
-        run: go test -timeout 20m ./...
+        if: matrix.part == 'packages'
+        run: |
+          set -euo pipefail
+          pkgs=$(go list ./... | grep -v '/cmd/golife$')
+          go test -timeout 20m $pkgs
+      # Every third test by position, so new tests are picked up automatically.
+      # The shard count here must match the golife entries in the matrix.
+      - name: Test (cmd/golife shard)
+        if: startsWith(matrix.part, 'golife-')
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          names=$(go test -list . ./cmd/golife | grep -E '^(Test|Fuzz|Example)')
+          run=$(echo "$names" | awk -v i="${PART#golife-}" 'NR % 3 == i' | paste -sd'|')
+          test -n "$run"
+          go test -v -timeout 20m -run "^($run)\$" ./cmd/golife
       - name: Smoke (demo under stock Go)
+        if: matrix.part == 'packages'
         timeout-minutes: 5
         run: go run ./cmd/demo
       - name: Smoke (golife on demo)
+        if: matrix.part == 'packages'
         timeout-minutes: 5
         run: go run ./cmd/golife analyse -format=json ./cmd/demo
       # Issue #131: the alloy wrapper's reproducible first run. The preview
       # must propose the reusebuf rewrite without dirtying the tree; the
       # optimised build/test then apply it via a temporary overlay.
       - name: Smoke (alloy preview on reusebuf)
+        if: matrix.part == 'packages'
         timeout-minutes: 5
         run: |
           go run ./cmd/alloy diff ./bench/reusebuf | grep -q alloyReuseStorage
           test -z "$(git status --porcelain)"
       - name: Smoke (alloy optimised build/test on reusebuf)
+        if: matrix.part == 'packages'
         timeout-minutes: 5
         run: |
           go run ./cmd/alloy build -optimise -o /tmp/reusebuf-alloy ./bench/reusebuf
@@ -48,6 +105,7 @@ jobs:
       # build provenance verifies; the eligible process site must rank
       # first by observed bytes with measured savings still zero.
       - name: Smoke (alloy suggest/explain on reusebuf)
+        if: matrix.part == 'packages'
         timeout-minutes: 5
         run: |
           go build -o /tmp/reusebuf-stock ./bench/reusebuf
@@ -58,3 +116,18 @@ jobs:
           grep -q 'process#alloc1' /tmp/suggest.json
           go run ./cmd/alloy suggest -profile=/tmp/reusebuf.prof ./bench/reusebuf | grep -q 'measured savings    0 objects, 0 bytes'
           test -z "$(git status --porcelain)"
+
+  # The required status check: passes when every suite job passed, or when
+  # "changes" found nothing to test.
+  test:
+    needs: [changes, suite]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CODE: ${{ needs.changes.outputs.code }}
+          SUITE: ${{ needs.suite.result }}
+        run: |
+          echo "code=$CODE suite=$SUITE"
+          [ "$SUITE" = success ] || { [ "$SUITE" = skipped ] && [ "$CODE" = false ]; }
