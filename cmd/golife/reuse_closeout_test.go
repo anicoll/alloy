@@ -247,3 +247,38 @@ func TestGoexitDeferredReadersSafeCF004(t *testing.T) {
 		}
 	})
 }
+
+// A multi-package pattern must work with the compiler escape run, which is
+// now on by default: both packages' loops are rewritten (the escape run once
+// failed with "cannot write multiple packages to non-directory"), and the
+// rewrite is still correct.
+func TestReuseMultiPackagePattern(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	src, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "closeout", "multipkg"))
+	for _, args := range [][]string{{}, {"-typed"}} {
+		out := t.TempDir()
+		raw, err := exec.Command(bin, append(append([]string{"reuse", "-format=json", "-out", out, "-dir", src}, args...), "./...")...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("golife reuse %v ./...: %v\n%s", args, err, raw)
+		}
+		var rep closeoutReport
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatalf("%v\n%s", err, raw)
+		}
+		n := 0
+		for _, s := range rep.Sites {
+			if s.Transformed {
+				n++
+			}
+		}
+		if n != 2 {
+			t.Errorf("%v: %d sites transformed, want 2 (one per package): %+v", args, n, rep.Sites)
+		}
+		if a, b := buildAndRun(t, src+"/", ""), buildAndRun(t, src+"/", rep.Overlay); a != b {
+			t.Errorf("output changed: %q vs %q", a, b)
+		}
+	}
+}

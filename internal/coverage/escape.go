@@ -31,6 +31,9 @@ type EscapeDiagnostic struct {
 	Col     int    `json:"col"`
 	Message string `json:"message"`
 	Kind    string `json:"kind"`
+	// Path is the file as the compiler printed it (relative to the build
+	// directory, so it keeps the package directory); File is its base name.
+	Path string `json:"-"`
 }
 
 // EscapeInfo summarises the compiler diagnostics fused into a
@@ -78,7 +81,7 @@ func ParseEscapeDiagnostics(r io.Reader) ([]EscapeDiagnostic, error) {
 			continue
 		}
 		out = append(out, EscapeDiagnostic{
-			File: filepath.Base(m[1]), Line: ln, Col: col, Message: msg, Kind: kind,
+			File: filepath.Base(m[1]), Path: m[1], Line: ln, Col: col, Message: msg, Kind: kind,
 		})
 	}
 	if err := sc.Err(); err != nil {
@@ -123,7 +126,9 @@ func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmpDir)
-	outBin := filepath.Join(tmpDir, "prog")
+	// A trailing separator makes -o a directory, which go build accepts for
+	// any number of packages (a file name fails with more than one).
+	outBin := tmpDir + string(filepath.Separator)
 	args := append([]string{"build"}, prog.Options.BuildFlags...)
 	args = append(args, "-gcflags=-m", "-o", outBin)
 	args = append(args, prog.Options.Patterns...)
@@ -223,7 +228,10 @@ func CompilerHeapPositions(prog *load.Program) ([]HeapPosition, error) {
 		if d.Kind != EscapeHeap {
 			continue
 		}
-		f := d.File
+		f := d.Path
+		if f == "" {
+			f = d.File
+		}
 		if !filepath.IsAbs(f) {
 			f = filepath.Join(base, f)
 		}
