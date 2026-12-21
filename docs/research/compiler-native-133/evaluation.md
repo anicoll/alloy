@@ -54,28 +54,32 @@ Findings:
 
 1. **Stock escape diagnostics add heap/stack classification, not
    ownership resolution.** 9 of 50 sites are reported stack-kept: 6
-   former candidates and 3 former unknowns. The 3 unknowns are
-   composite literals building fixture input data in `main`; they
-   leave 36 sites unknown because they need no heap reclamation, not
-   because their ownership was resolved. No unknown site became a
-   candidate.
+   former candidates and 3 former unknowns. The 3 former unknowns are
+   composite literals building fixture input data in `main`. They
+   need no heap reclamation, so 36 sites remain unknown. That no
+   unknown site became a candidate is true by construction: coverage
+   only reclassifies to stack, so it is not evidence about compiler
+   facts.
 2. **Most `-m` output does not join to allocation sites** (134/160
    diagnostics unmatched). The unmatched set mixes inlining and
    parameter-flow notes with real heap diagnostics that have no joined
    site, for example `append escapes to heap` (append/main.go:35:20,
    44:15), `func literal escapes to heap` (closures/main.go:29:6) and
    `make([]byte, len(m)) escapes to heap` from an inlined copy
-   (interfaces/main.go:62:23). Whether the SSA inventory omits each of
-   these or records it at another position was not classified
-   exhaustively. The join, not only the information, limits this
-   route.
-3. **Implicit allocations are a gap in the external SSA inventory.**
-   The append fixture has three append loops (local, global,
-   returned) but only 2 SSA sites, both in `main`. The stock compiler
-   does know about them: `-m` reports the escaping growth (lines 35
-   and 44, not the local loop), and `GOSSAFUNC=<fn>` SSA dumps show
-   `growslice` calls in all three functions. Those surfaces are
-   unstructured, and `-m` covers only escaping growth.
+   (interfaces/main.go:62:23).
+3. **Much of that gap is Alloy's inventory choice, not missing
+   compiler information.** The external inventory
+   (`internal/flow.AllocSitesIn`) lists only `Alloc`, `MakeSlice`,
+   `MakeMap` and `MakeChan`. Closures (`MakeClosure`), interface
+   boxing (`MakeInterface`) and append growth are never sites, although
+   external SSA represents the first two explicitly. The append
+   fixture has three append loops but only 2 sites, both in `main`.
+   Existing surfaces already see the appends: `golife appends
+   ./append` reports all three with structured facts
+   ([`results/append.appends.txt`](results/append.appends.txt)), `-m`
+   reports each one (`does not escape` at line 23, `escapes to heap`
+   at lines 35 and 44), and `GOSSAFUNC=<fn>` dumps show `growslice`
+   calls in all three functions.
 4. **Generics multiply identities, not diagnostics.** 17 sites from
    few source allocations (per-instantiation SSA sites, `go.shape`
    types in `-m` output, the only 2 ambiguous diagnostics in the
@@ -102,9 +106,9 @@ unknown sites, not a per-site count or a measurement:
 
 | Blocker family (fixtures) | Native origin/liveness facts would… |
 |---|---|
-| Implicit append-growth origins (append) | **Help directly**: name every growth allocation, including non-escaping ones `-m` omits, in structured form. |
+| Implicit append-growth origins (append) | Add little on these fixtures: `golife appends` and `-m` already identify all three appends. Allocation size and count per growth would need measurement. |
 | Capture-cell / closure-environment origins (closures, goroutines) | Help partially: pre-lowering origins name capture cells; retention still turns on spawn/join semantics SSA must model. |
-| Interface boxing origins (interfaces) | Help partially: the conversion allocation becomes explicit; whether the boxed alias is retained remains a flow question. |
+| Interface boxing origins (interfaces) | Help partially: external SSA already has `MakeInterface`, so what is new is whether it allocates; whether the boxed alias is retained remains a flow question. |
 | `unmodelled_callee` / dynamic calls (all) | Mostly **no**: facts about the *allocation* do not summarise unknown callees. Inlining context helps only for inlinable bodies. |
 | Store-to-global / returned-to-caller retention (all) | **No**: retention is the semantics, not missing compiler data. |
 | Same-line / instantiation ambiguity (generics) | Help the join only; #118 keys already disambiguate externally. |
@@ -121,9 +125,9 @@ unknown sites, not a per-site count or a measurement:
   number. That is a standing maintenance commitment, not a one-off
   experiment cost, and #129's non-goals currently forbid forking.
 
-Conclusion carried into `decision.md`: the measurable incremental
-value of a fork concentrates in implicit-allocation origins
-(append growth foremost) and join stability — both addressable
-without a fork (appendgen-style recovery; structured capture of the
-public diagnostics we already join). The fork is not justified by
-this evidence.
+Conclusion carried into `decision.md`: nothing about a fork was
+measured. This evidence shows that the append gap is visible without
+one, and that closure and boxing sites are missing because the
+external inventory does not list them. It does not show that the join
+problems can be solved without a fork. It gives no reason to fund one
+now.

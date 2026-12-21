@@ -34,4 +34,6 @@ for fx in $FIXTURES; do
   echo "done $fx: $(cat "$HERE/results/$fx.run.txt")"
 done
 
+"$GOLIFE" appends ./append > "$HERE/results/append.appends.txt"
+
 python3 "$HERE/summarise.py"
