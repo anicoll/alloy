@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
@@ -69,7 +70,11 @@ func runSummaries(args []string, stdout, stderr *os.File) int {
 			return 1
 		}
 	} else {
-		sums = effects.ComputeAll(g)
+		// No disk cache: the shared context builds graph and summaries
+		// once. (The cache path above keeps its own per-package
+		// computation, which is the point of the cache.)
+		ctx := analysis.Build(prog)
+		g, sums = ctx.Graph, ctx.Summaries
 	}
 	reports := effects.Describe(g, sums)
 	if *only != "" {

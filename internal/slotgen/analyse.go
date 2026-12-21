@@ -8,15 +8,22 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
+	shared "github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
 )
 
 // Analyse reports the slot stores of every container in application scope.
+// It builds a shared analysis context; callers running several analyses
+// over one load should use AnalyseWith.
 func Analyse(prog *load.Program, version string) *Report {
-	g := flow.Build(prog)
-	a := &analysis{g: g, sums: effects.ComputeAll(g), roots: map[string]*rootInfo{}}
+	return AnalyseWith(shared.Build(prog), version)
+}
+
+// AnalyseWith is Analyse over an existing shared context.
+func AnalyseWith(ctx *shared.Context, version string) *Report {
+	a := &analysis{g: ctx.Graph, sums: ctx.Summaries, roots: map[string]*rootInfo{}}
 	a.fns = a.reachableFunctions()
 	a.spawned()
 	for _, fn := range a.fns {

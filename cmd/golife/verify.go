@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/model"
 	"github.com/anicoll/alloy/internal/nativetransform"
@@ -292,7 +293,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	var unsupported []string
 	var releasePlan []nativetransform.PlannedRelease
 	if plan.mode == "analyser" {
-		releasePlan = buildReleasePlan(prog)
+		releasePlan = buildReleasePlanWith(analysis.Build(prog), toolVersion)
 	}
 	var static nativetransform.Stats
 	planMapped, planAmbiguous := 0, 0

@@ -8,16 +8,23 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
 )
 
 // Analyse reports the storage generations of every append in application
-// scope.
+// scope. It builds a shared analysis context; callers running several
+// analyses over one load should use AnalyseWith.
 func Analyse(prog *load.Program, version string) *Report {
-	g := flow.Build(prog)
-	sums := effects.ComputeAll(g)
+	return AnalyseWith(analysis.Build(prog), version)
+}
+
+// AnalyseWith is Analyse over an existing shared context.
+func AnalyseWith(ctx *analysis.Context, version string) *Report {
+	g := ctx.Graph
+	sums := ctx.Summaries
 	rep := &Report{SchemaVersion: SchemaVersion, Tool: version}
 	for _, fn := range g.Functions {
 		if fn.Blocks == nil {

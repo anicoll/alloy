@@ -8,16 +8,24 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
-	"github.com/anicoll/alloy/internal/effects"
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/load"
 )
 
-// Analyse infers region plans for every function in scope.
+// Analyse infers region plans for every function in scope. It builds a
+// shared analysis context; callers running several analyses over one
+// load should use AnalyseWith.
 func Analyse(prog *load.Program, version string) *Report {
-	g := flow.Build(prog)
-	sums := effects.ComputeAll(g)
+	return AnalyseWith(analysis.Build(prog), version)
+}
+
+// AnalyseWith is Analyse over an existing shared context.
+func AnalyseWith(ctx *analysis.Context, version string) *Report {
+	prog := ctx.Prog
+	g := ctx.Graph
+	sums := ctx.Summaries
 	rep := &Report{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build, Regions: []Plan{}}
 	// Producer results are resolved to a fixed point first: a function
 	// returning the fresh result of another producer is itself a producer.

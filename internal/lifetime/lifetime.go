@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/check"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
@@ -219,10 +220,22 @@ type Report struct {
 
 // Analyse runs the full pipeline over a loaded program: effect
 // summaries to a fixed point, a deep provenance trace per allocation
-// site, and independent checking of each candidate release.
+// site, and independent checking of each candidate release. It builds
+// a shared analysis context for the program and delegates to
+// AnalyseWith; callers running several analyses over one load should
+// build the context once and use AnalyseWith.
 func Analyse(prog *load.Program, version string) *Report {
-	g := flow.Build(prog)
-	sums := effects.ComputeAll(g)
+	return AnalyseWith(analysis.Build(prog), version)
+}
+
+// AnalyseWith is Analyse over an existing shared context. The model
+// checker still runs here, independently of the context: the
+// context supplies only structural facts (graph, summaries), never
+// a verdict.
+func AnalyseWith(ctx *analysis.Context, version string) *Report {
+	prog := ctx.Prog
+	g := ctx.Graph
+	sums := ctx.Summaries
 	rep := &Report{
 		Tool:          "golife",
 		SchemaVersion: 1,

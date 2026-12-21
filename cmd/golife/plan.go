@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
@@ -45,7 +46,11 @@ func (p nativePlan) valid() bool {
 // the plan: they stay on the scope-exit policy and are not counted as
 // validating the analyser.
 func buildReleasePlan(prog *load.Program) []nativetransform.PlannedRelease {
-	rep := lifetime.Analyse(prog, toolVersion)
+	return buildReleasePlanWith(analysis.Build(prog), toolVersion)
+}
+
+func buildReleasePlanWith(ctx *analysis.Context, version string) []nativetransform.PlannedRelease {
+	rep := lifetime.AnalyseWith(ctx, version)
 	var plan []nativetransform.PlannedRelease
 	for _, s := range rep.Sites {
 		if s.Decision != lifetime.DecisionCandidate {
@@ -82,7 +87,11 @@ func buildReleasePlan(prog *load.Program) []nativetransform.PlannedRelease {
 // "retire-always" also retires after in-place appends, unconditionally.
 // Lines holding more than one append are left unplanned (observed only).
 func buildAppendPlan(prog *load.Program, mutate string) []nativetransform.PlannedAppend {
-	rep := appendgen.Analyse(prog, toolVersion)
+	return buildAppendPlanWith(analysis.Build(prog), mutate)
+}
+
+func buildAppendPlanWith(ctx *analysis.Context, mutate string) []nativetransform.PlannedAppend {
+	rep := appendgen.AnalyseWith(ctx, toolVersion)
 	perLine := map[string]int{}
 	type key struct {
 		file string
@@ -133,7 +142,11 @@ func buildAppendPlan(prog *load.Program, mutate string) []nativetransform.Planne
 // content. mutate "retire" seeds an incorrect plan that claims every
 // replaced value dead whatever the analysis found.
 func buildSlotPlan(prog *load.Program, mutate string) ([]nativetransform.PlannedSlot, []nativetransform.PlannedSlotRead, []string) {
-	rep := slotgen.Analyse(prog, toolVersion)
+	return buildSlotPlanWith(analysis.Build(prog), mutate)
+}
+
+func buildSlotPlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.PlannedSlot, []nativetransform.PlannedSlotRead, []string) {
+	rep := slotgen.AnalyseWith(ctx, toolVersion)
 	perLine := map[string]int{}
 	for _, s := range rep.Sites {
 		if file, line, ok := splitPos(s.Position); ok {
@@ -221,7 +234,12 @@ type planSiteStatus struct {
 // following the allocation). Plans whose body shape cannot be mapped are
 // reported as not instrumented rather than guessed.
 func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
-	set := reclaim.Build(prog, toolVersion)
+	rel, sites, _ := buildReclaimReleasePlanWith(analysis.Build(prog), mutate)
+	return rel, sites
+}
+
+func buildReclaimReleasePlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus, *reclaim.Set) {
+	set := reclaim.BuildWith(ctx, toolVersion)
 	var rel []nativetransform.PlannedRelease
 	var sites []planSiteStatus
 	for _, p := range set.Plans {
@@ -262,7 +280,7 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 		st.Native = "not_executed"
 		sites = append(sites, st)
 	}
-	return rel, sites
+	return rel, sites, set
 }
 
 // buildRegionReleasePlan verifies region plans natively: every member of an
@@ -272,7 +290,11 @@ func buildReclaimReleasePlan(prog *load.Program, mutate string) ([]nativetransfo
 // use; "force" also plans loop buffers the analysis declined, grouping them
 // by loop, to show that an incorrect region plan is caught.
 func buildRegionReleasePlan(prog *load.Program, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
-	regions := region.Analyse(prog, toolVersion)
+	return buildRegionReleasePlanWith(analysis.Build(prog), mutate)
+}
+
+func buildRegionReleasePlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.PlannedRelease, []planSiteStatus) {
+	regions := region.AnalyseWith(ctx, toolVersion)
 	cohortOf := map[string]string{}
 	for _, p := range regions.Regions {
 		if p.Kind != region.KindCohort || p.Properties.Eligibility != region.Eligible {
@@ -282,8 +304,7 @@ func buildRegionReleasePlan(prog *load.Program, mutate string) ([]nativetransfor
 			cohortOf[m.Position] = p.ID
 		}
 	}
-	rel, sites := buildReclaimReleasePlan(prog, mutate)
-	set := reclaim.Build(prog, toolVersion)
+	rel, sites, set := buildReclaimReleasePlanWith(ctx, mutate)
 	loopOf := map[string]string{}
 	posOf := map[string]string{}
 	for _, p := range set.Plans {

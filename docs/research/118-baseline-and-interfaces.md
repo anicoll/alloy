@@ -189,3 +189,20 @@ verdict.
 
 Each PR is independently reviewable and merged only on green CI
 with a different-agent verification note in its PR description.
+
+## 7. Post-context measurement
+
+After the shared context landed (`internal/analysis`, `*With`
+entry points, `reclaim.BuildFrom`), the same harness on the same
+machine measured the reuse work both ways:
+
+| Sequence (all strategies on) | Fresh load | Warm |
+|---|---|---|
+| Unshared: `reclaim.Build` + `lifetime.Analyse` + `region` + `appendgen` + `slotgen` | 706–839 ms | 707–789 ms (re-measured 732–751 ms) |
+| Shared: one `analysis.Build`, one `lifetime.AnalyseWith`, `reclaim.BuildFrom` + `*With` strategies | 368–410 ms | 360–389 ms |
+
+The shared form runs the model checker once instead of twice and
+the structural passes once instead of five times. Decisions are
+unchanged: `internal/analysis` tests compare `AnalyseWith` and
+`BuildFrom` against the plain entry points site by site and plan
+by plan on `cmd/demo`.

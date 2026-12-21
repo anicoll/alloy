@@ -25,6 +25,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
@@ -248,12 +249,27 @@ var BackendRequirements = []string{
 	"observable_identity",
 }
 
-// Build analyses prog and returns one plan per allocation site.
+// Build analyses prog and returns one plan per allocation site. It
+// builds a shared analysis context and one lifetime report; callers
+// that already hold a context or a report should use BuildWith or
+// BuildFrom so the model checker does not run twice.
 func Build(prog *load.Program, version string) *Set {
-	rep := lifetime.Analyse(prog, version)
-	g := flow.Build(prog)
+	ctx := analysis.Build(prog)
+	return BuildFrom(lifetime.AnalyseWith(ctx, version), ctx, version)
+}
+
+// BuildWith is Build over an existing shared context.
+func BuildWith(ctx *analysis.Context, version string) *Set {
+	return BuildFrom(lifetime.AnalyseWith(ctx, version), ctx, version)
+}
+
+// BuildFrom derives plans from an existing lifetime report over the
+// context it was computed from. It rebuilds no graph and runs no
+// model check.
+func BuildFrom(rep *lifetime.Report, ctx *analysis.Context, version string) *Set {
+	prog := ctx.Prog
 	siteByID := map[string]*flow.AllocSite{}
-	for _, s := range g.AllocSites() {
+	for _, s := range ctx.AllocSites() {
 		siteByID[s.ID] = s
 	}
 	set := &Set{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build}
