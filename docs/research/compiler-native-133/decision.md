@@ -35,8 +35,9 @@ relax them.
 Go compiler" among its non-goals; its Option C (hybrid memory
 management) requires "a separate research decision authoris[ing] the
 next experiment" *after* independently validated lifetime evidence.
-#129's dependencies (#117 verification, #119 performance, #120
-adversarial, #121 remediation, #128 feasibility) are not all complete
+#129's dependencies #117 (verification), #119 (performance), #120
+(adversarial) and #121 (remediation) are still open, its listed
+feasibility analysis (#128) is not complete,
 and its final evaluation revision is not yet pinned. Starting a
 forked-toolchain workstream now would (a) pre-empt that gate,
 (b) contaminate the pinned-baseline comparison #129 must make, and
@@ -50,35 +51,30 @@ stock go1.27.5; no #119 holdout touched):
 
 - 50 external-SSA sites, 39 unknown. Stock `-gcflags=-m` diagnostics
   report 9 sites stack-kept (6 former candidates, 3 former unknowns,
-  the latter all fixture input literals). No unknown site became a
-  candidate. The blocker families behind the remaining unknowns are
-  mainly retention/alias semantics and unmodelled callees.
+  the latter all fixture input literals).
 - 134/160 diagnostics do not join to a site. They mix inlining and
-  parameter-flow notes with real heap diagnostics (escaping append
-  growth, closures, interface boxing), so the join itself is a limit.
-- Implicit allocations are a gap in the external inventory: the
-  append fixture has 3 append loops but 2 sites, both in `main`. The
-  stock compiler already reports the escaping growth (`-m`) and shows
-  all three in SSA dumps (`GOSSAFUNC`), and `appendgen` models append
-  chains for reuse. A future native-origins record should be measured
-  against that baseline.
+  parameter-flow notes with real heap diagnostics (append growth,
+  closures, inlined copies).
+- The external inventory lists no closure, interface-boxing or
+  append-growth sites. That is Alloy's own choice, not missing compiler
+  information. `golife appends`, `-m` and `GOSSAFUNC` all already see
+  the three fixture appends.
 - The public route adds one cached `-gcflags=-m` build per
   escape-fused report (indicatively 0.2 s on one fixture); the fork
   route is a per-release maintenance obligation.
 
 ## Findings provided to #128
 
-- Unresolved cost in these fixtures is dominated by semantic
-  retention (store-to-global, returned-to-caller, capture escape,
-  dynamic calls), which compiler-native *facts* do not discharge.
-  #128's byte-weighted feasibility numbers should therefore not
-  assume a native-facts recovery fraction without the implicit-
-  allocation correction below.
-- Implicit allocations (append growth first) are missing from the
-  external site inventory: byte attribution by SSA site alone can
-  leave growth cost unmatched. Native origin
-  records — or the existing `appendgen` recovery — must be joined
-  before attributing that cost to "unresolved lifetime".
+- By a qualitative reading of blocker families (no cost or byte
+  measurement, no per-site tally), the remaining unknowns turn on
+  semantic retention (store-to-global, returned-to-caller, capture
+  escape, dynamic calls), which compiler-native *facts* do not
+  discharge.
+- Closure, boxing and append-growth allocations are missing from the
+  external site inventory, so byte attribution by SSA site alone can
+  leave their cost unmatched. #128 should add them to its inventory
+  (for appends, `golife appends` / `appendgen`) before attributing
+  that cost to "unresolved lifetime".
 - Profile/escape joins are line-level and generics multiply
   instantiations; ambiguous cost must stay visible (#128 denominators
   already require this).
