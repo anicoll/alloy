@@ -70,7 +70,7 @@ func TestContractLiftsAnUnanalysedCalleeAndStaysConditional(t *testing.T) {
 	if hasCode(with, "unmodelled_callee") {
 		t.Errorf("contract did not replace the unmodelled callee: %+v", with.Reasons)
 	}
-	if len(with.ConditionalOn) != 1 || with.ConditionalOn[0] != "example.com/processor_ok.Consume arg0 [trusted_contract]" {
+	if len(with.ConditionalOn) != 1 || with.ConditionalOn[0] != "example.com/processor_ok.Consume arg0 [trusted_contract: processor docs: argument is only read]" {
 		t.Errorf("conditional_on = %v, want the contract named with its evidence class", with.ConditionalOn)
 	}
 }
@@ -95,8 +95,8 @@ func TestBuiltinContractsKeepTheirOwnEvidenceClass(t *testing.T) {
 	s := siteIn(t, analyseOwn(t, load.Scope{}, contract.Builtin()), "viaBuiltin")
 	var contractUse, audited bool
 	for _, c := range s.ConditionalOn {
-		contractUse = contractUse || c == "io.ReadFull arg1 [trusted_contract]"
-		audited = audited || strings.HasSuffix(c, "[package_summary]")
+		contractUse = contractUse || strings.HasPrefix(c, "io.ReadFull arg1 [trusted_contract: io.ReadFull only")
+		audited = audited || strings.Contains(c, "[package_summary: ")
 	}
 	if !contractUse || !audited {
 		t.Errorf("conditional_on = %v, want io.ReadFull as a trusted contract and bytes.Equal as a package summary", s.ConditionalOn)
