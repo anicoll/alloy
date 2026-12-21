@@ -105,6 +105,9 @@ func TestRelativeTo(t *testing.T) {
 	if got := win.RelativeTo("D:/wt").File; got != "C:/wt/pkg/main.go" {
 		t.Fatalf("RelativeTo different drive = %q, want unchanged", got)
 	}
+	if got := win.RelativeTo("c:/wt").File; got != "pkg/main.go" {
+		t.Fatalf("RelativeTo drive letter case-insensitive = %q, want pkg/main.go", got)
+	}
 	if got := win.RelativeTo("/wt").File; got != "C:/wt/pkg/main.go" {
 		t.Fatalf("RelativeTo drive vs unix root = %q, want unchanged", got)
 	}

@@ -258,7 +258,7 @@ func relSlash(root, file string) (string, bool) {
 		}
 		return ""
 	}
-	if drive(root) != drive(file) {
+	if !strings.EqualFold(drive(root), drive(file)) {
 		return "", false
 	}
 	split := func(p string) []string {
