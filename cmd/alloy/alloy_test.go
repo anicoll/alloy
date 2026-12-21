@@ -514,6 +514,70 @@ func TestPreviewLeavesModuleCacheAlone(t *testing.T) {
 	assertTreeUnchanged(t, before, snapshotTree(t, dir))
 }
 
+const trustIOConcreteMain = `package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+// sink is a concrete writer; a bytes.Buffer copies what it is given.
+func emit(w *bytes.Buffer, msgs []string) {
+	for _, m := range msgs {
+		buf := make([]byte, len(m))
+		copy(buf, m)
+		w.Write(buf)
+	}
+}
+
+func main() {
+	var w bytes.Buffer
+	emit(&w, []string{"aa", "bb", "cc"})
+	fmt.Println(w.String())
+}
+`
+
+// Independent-test defect D1 (#120 report): -trust-io-contract through the
+// CLI must yield a named conditional site where the plan and the loop
+// re-entry proof both pass (a concrete *bytes.Buffer writer). Without the
+// flag the same site declines naming io_no_retain. (Interface-method io
+// calls still decline retained_across_unproven_call: accepting the
+// assumption does not waive the re-entry proof; see docs/alloy-cli.md.)
+func TestAnalyseTrustIOConditional(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	dir := writeModule(t, trustIOConcreteMain, nil)
+
+	rep := analyseJSON(t, dir, nil, ".")
+	var found *previewSite
+	for i := range rep.Sites {
+		if rep.Sites[i].Function == "emit" {
+			found = &rep.Sites[i]
+		}
+	}
+	if found == nil || found.Proposed || !strings.Contains(found.Reason, "io_no_retain") {
+		t.Fatalf("default must decline naming io_no_retain: %+v", rep.Sites)
+	}
+	if found.Conditional || found.Assumption != "" {
+		t.Errorf("declined site must not read as conditional: %+v", found)
+	}
+
+	rep = analyseJSON(t, dir, nil, "-trust-io-contract", ".")
+	found = nil
+	for i := range rep.Sites {
+		if rep.Sites[i].Function == "emit" {
+			found = &rep.Sites[i]
+		}
+	}
+	if found == nil || !found.Proposed || !found.Conditional || found.Assumption == "" {
+		t.Fatalf("with -trust-io-contract the concrete-writer site must be proposed and conditional with a named assumption: %+v", rep.Sites)
+	}
+	if rep.Summary.Conditional != 1 {
+		t.Errorf("summary conditional=%d, want 1", rep.Summary.Conditional)
+	}
+}
+
 // Unit tests for argument validation and fingerprint comparison.
 func TestParseGoArgsValidation(t *testing.T) {
 	for _, tc := range []struct {
