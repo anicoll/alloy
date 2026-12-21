@@ -85,8 +85,9 @@ Strategy flags (opt-in, off by default; byte-buffer reuse is the base):
   -slots            slot-storage reuse (one supported shape)
   -regions          region slab reuse
   -max-retain=N     largest retained buffer length (default 1 MiB)
-  -trust-io-contract  accept the documented io no-retain contract
-                      (an assumption, reported per site)
+  -trust-io-contract  accept the documented io no-retain contract at plan
+                      eligibility (an assumption, reported per site; the
+                      loop re-entry proof still runs and may decline)
   -trust-decoders     accept the stdlib decoder no-retain assumption
                       (an assumption, reported per site)
 

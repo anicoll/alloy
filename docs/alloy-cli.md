@@ -55,7 +55,7 @@ never through a shell.
 | `-tags=a,b` | build tags, used identically for analysis and the go tool. A different `-tags` later in the go arguments is a fingerprint mismatch (refused). |
 | `-dir=d` | module directory to analyse/build in (default: working directory). |
 | `-typed`, `-growth`, `-slots`, `-regions` | enable those plan-engine strategies (off by default; byte-buffer reuse is the base strategy when `-optimise` is given). |
-| `-trust-io-contract` | accept `io_no_retain` conditional plans (assumption, off by default). |
+| `-trust-io-contract` | accept `io_no_retain` conditional plans at the eligibility stage (assumption, off by default). The whole-loop re-entry proof still runs afterwards, so a loop whose io call is an interface method (dynamic call) or a non-leaf stdlib function (e.g. `io.ReadFull`) can still decline as `retained_across_unproven_call`; conditional transforms occur where both proofs pass (e.g. a concrete `*bytes.Buffer` writer). This matches `golife reuse` and is fail-closed (independent-test defect D1, #120). |
 | `-trust-decoders` | accept `decoder_no_retain` conditional plans (assumption, off by default). |
 | `-max-retain=N` | largest retained buffer length served from reused storage (default 1 MiB). |
 | `-format=json\|text` | analyse/diff output (default text). |
