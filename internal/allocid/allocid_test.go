@@ -49,6 +49,18 @@ func TestStringRoundTrip(t *testing.T) {
 	if got := (allocid.ID{File: "main.go", Line: 7}).Position(); got != "main.go:7" {
 		t.Fatalf("Position with unknown column = %q, want main.go:7", got)
 	}
+	// File-less positions render as line:col / line, matching
+	// token.Position.String, so Key.String() stays the legacy ID.
+	if got := (allocid.ID{Line: 9, Column: 2}).Position(); got != "9:2" {
+		t.Fatalf("Position file-less = %q, want 9:2", got)
+	}
+	if got := (allocid.ID{Line: 9}).Position(); got != "9" {
+		t.Fatalf("Position file-less no column = %q, want 9", got)
+	}
+	fileless := allocid.FromTokenPosition(token.Position{Line: 9, Column: 2}, "p", "p.f", "alloc", 1)
+	if fileless.Synthetic() || fileless.String() != "p.f#alloc1@9:2" {
+		t.Fatalf("FromTokenPosition file-less = %v (%q), want non-synthetic p.f#alloc1@9:2", fileless, fileless.String())
+	}
 	// A file name containing "@" still parses, anchored on "#alloc".
 	weird, ok := allocid.ParseLegacyID("p.f#alloc1@/wt/we@ird.go:4:9")
 	if !ok || weird.File != "/wt/we@ird.go" || weird.Line != 4 || weird.Column != 9 || weird.Function != "p.f" || weird.Ordinal != 1 {
@@ -84,6 +96,17 @@ func TestRelativeTo(t *testing.T) {
 	}
 	if got := id.RelativeTo(`\home\u\wt`).File; got != "pkg/main.go" {
 		t.Fatalf("RelativeTo backslash root = %q, want pkg/main.go", got)
+	}
+	// Windows drive-absolute paths relativise on any platform.
+	win := allocid.ID{File: "C:/wt/pkg/main.go", Line: 1, Column: 1}
+	if got := win.RelativeTo(`C:\wt`).File; got != "pkg/main.go" {
+		t.Fatalf("RelativeTo Windows drive = %q, want pkg/main.go", got)
+	}
+	if got := win.RelativeTo("D:/wt").File; got != "C:/wt/pkg/main.go" {
+		t.Fatalf("RelativeTo different drive = %q, want unchanged", got)
+	}
+	if got := win.RelativeTo("/wt").File; got != "C:/wt/pkg/main.go" {
+		t.Fatalf("RelativeTo drive vs unix root = %q, want unchanged", got)
 	}
 	if got := id.RelativeTo("/other").File; got != "/home/u/wt/pkg/main.go" {
 		t.Fatalf("RelativeTo outside root = %q, want unchanged", got)

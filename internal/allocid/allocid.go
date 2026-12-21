@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"go/token"
 	pathpkg "path"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -113,19 +112,29 @@ type PositionKey struct {
 
 // Synthetic reports whether the ID has no source position. Only the
 // line matters: a FileSet position with a line but an empty filename
-// still locates the site (its legacy rendering is ":line:col").
+// still locates the site (its legacy rendering is "line:col").
 func (id ID) Synthetic() bool { return id.Line == 0 }
 
 // Disambiguated reports whether the ID carries a function and ordinal
 // that distinguish it from other sites at the same source position.
 func (id ID) Disambiguated() bool { return id.Function != "" && id.Ordinal > 0 }
 
-// Position renders the ID the way token.Position.String does:
-// "file:line:col", or "file:line" when the column is unknown (0).
-// It is empty for a synthetic ID.
+// Position renders the ID exactly the way token.Position.String
+// does: "file:line:col", "file:line" when the column is unknown (0),
+// and "line:col" / "line" when there is no file. It is empty for a
+// synthetic ID. (ParsePositionString does not round-trip the
+// file-less form: it expects a file, so a legacy ID of a file-less
+// position parses the line as a file name. Such positions do not
+// occur for real FileSet instructions; synthetic ones have Line 0.)
 func (id ID) Position() string {
 	if id.Synthetic() {
 		return ""
+	}
+	if id.File == "" {
+		if id.Column == 0 {
+			return fmt.Sprintf("%d", id.Line)
+		}
+		return fmt.Sprintf("%d:%d", id.Line, id.Column)
 	}
 	if id.Column == 0 {
 		return fmt.Sprintf("%s:%d", id.File, id.Line)
@@ -215,19 +224,64 @@ func (id ID) RelativeTo(root string) ID {
 		return id
 	}
 	rootSlash := pathpkg.Clean(strings.ReplaceAll(root, "\\", "/"))
-	if !pathpkg.IsAbs(rootSlash) || !pathpkg.IsAbs(id.File) {
+	if !isAbsSlash(rootSlash) || !isAbsSlash(id.File) {
 		return id
 	}
-	rel, err := filepath.Rel(filepath.FromSlash(rootSlash), filepath.FromSlash(id.File))
-	if err != nil {
-		return id
-	}
-	rel = filepath.ToSlash(rel)
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+	rel, ok := relSlash(rootSlash, id.File)
+	if !ok {
 		return id
 	}
 	id.File = rel
 	return id
+}
+
+// isAbsSlash reports whether a slash-normalised path is absolute: a
+// leading slash, or a Windows drive prefix such as "C:/". path.IsAbs
+// only knows the former, which would treat every Windows path as
+// relative on every platform.
+func isAbsSlash(p string) bool {
+	if strings.HasPrefix(p, "/") {
+		return true
+	}
+	return len(p) >= 3 && p[1] == ':' && p[2] == '/' &&
+		((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z'))
+}
+
+// relSlash computes file relative to root, both absolute in slash
+// form. It returns false when file is not under root (different
+// drive, or would need ".."). Unlike filepath.Rel it works for
+// Windows drive paths on any platform.
+func relSlash(root, file string) (string, bool) {
+	drive := func(p string) string {
+		if len(p) >= 2 && p[1] == ':' {
+			return p[:2]
+		}
+		return ""
+	}
+	if drive(root) != drive(file) {
+		return "", false
+	}
+	split := func(p string) []string {
+		p = strings.TrimPrefix(p, drive(p))
+		p = strings.TrimPrefix(p, "/")
+		if p == "" {
+			return nil
+		}
+		return strings.Split(p, "/")
+	}
+	r, f := split(root), split(file)
+	i := 0
+	for i < len(r) && i < len(f) && r[i] == f[i] {
+		i++
+	}
+	if i < len(r) {
+		return "", false // file is not under root
+	}
+	rest := f[i:]
+	if len(rest) == 0 {
+		return "", false // file is the root itself
+	}
+	return strings.Join(rest, "/"), true
 }
 
 // FromTokenPosition builds an ID from a token.Position, as reported by
