@@ -248,37 +248,61 @@ func TestGoexitDeferredReadersSafeCF004(t *testing.T) {
 	})
 }
 
-// A multi-package pattern must work with the compiler escape run, which is
-// now on by default: both packages' loops are rewritten (the escape run once
-// failed with "cannot write multiple packages to non-directory"), and the
-// rewrite is still correct.
+// The compiler escape run is on by default, so it must work for every shape
+// of package pattern (it once failed for several packages, then for
+// libraries only): a library alone, nested libraries, and main plus library.
+// Each package holds one heap-sized make loop, and every one is rewritten.
 func TestReuseMultiPackagePattern(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
 	bin := buildGolife(t)
-	src, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "closeout", "multipkg"))
-	for _, args := range [][]string{{}, {"-typed"}} {
-		out := t.TempDir()
-		raw, err := exec.Command(bin, append(append([]string{"reuse", "-format=json", "-out", out, "-dir", src}, args...), "./...")...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("golife reuse %v ./...: %v\n%s", args, err, raw)
-		}
-		var rep closeoutReport
-		if err := json.Unmarshal(raw, &rep); err != nil {
-			t.Fatalf("%v\n%s", err, raw)
-		}
-		n := 0
-		for _, s := range rep.Sites {
-			if s.Transformed {
-				n++
-			}
-		}
-		if n != 2 {
-			t.Errorf("%v: %d sites transformed, want 2 (one per package): %+v", args, n, rep.Sites)
-		}
-		if a, b := buildAndRun(t, src+"/", ""), buildAndRun(t, src+"/", rep.Overlay); a != b {
-			t.Errorf("output changed: %q vs %q", a, b)
+	cases := []struct {
+		fixture  string
+		patterns []string
+		want     int
+		run      bool // has a main package to run
+	}{
+		{"multipkg", []string{"./..."}, 2, true},
+		{"lib_single", []string{"."}, 1, false},
+		{"libs_nested", []string{"./..."}, 3, false},
+		{"libs_nested", []string{"./a", "./a/b"}, 2, false},
+	}
+	for _, c := range cases {
+		for _, extra := range [][]string{{}, {"-typed"}} {
+			t.Run(c.fixture+"/"+strings.Join(c.patterns, ",")+"/"+strings.Join(extra, ""), func(t *testing.T) {
+				src, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "closeout", c.fixture))
+				out := t.TempDir()
+				args := append([]string{"reuse", "-format=json", "-out", out, "-dir", src}, extra...)
+				raw, err := exec.Command(bin, append(args, c.patterns...)...).CombinedOutput()
+				if err != nil {
+					t.Fatalf("golife %v: %v\n%s", args, err, raw)
+				}
+				var rep closeoutReport
+				if err := json.Unmarshal(raw, &rep); err != nil {
+					t.Fatalf("%v\n%s", err, raw)
+				}
+				n := 0
+				for _, s := range rep.Sites {
+					if s.Transformed {
+						n++
+					}
+				}
+				if n != c.want {
+					t.Errorf("%d sites transformed, want %d: %+v", n, c.want, rep.Sites)
+				}
+				if c.run {
+					if a, b := buildAndRun(t, src, ""), buildAndRun(t, src, rep.Overlay); a != b {
+						t.Errorf("output changed: %q vs %q", a, b)
+					}
+				} else if rep.Overlay != "" {
+					cmd := exec.Command("go", append([]string{"build", "-overlay", rep.Overlay}, c.patterns...)...)
+					cmd.Dir = src
+					if b, err := cmd.CombinedOutput(); err != nil {
+						t.Errorf("rewritten libraries do not build: %v\n%s", err, b)
+					}
+				}
+			})
 		}
 	}
 }
