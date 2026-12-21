@@ -487,11 +487,11 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   declines a constant-size allocation the stock compiler already keeps off the
   heap (RT-003, #122). It covers any package pattern, including library-only
   and multi-package patterns. A small variable-size `make` the compiler
-  stack-allocates is still judged heap. A build cache filled from a different
-  working directory can replay paths that make a heap site look stack-kept.
-  The site is then declined with a misleading reason, which fails closed
-  (#121). `-typed-escape=false` disables the filter in every pass, despite its
-  name.
+  stack-allocates is still judged heap. The escape run uses `-trimpath`, so a
+  build cache filled from another working directory no longer changes which
+  file a diagnostic names (#121). A heap diagnostic that cannot be mapped to a
+  package directory fails the run. `-typed-escape=false` disables the filter in
+  every pass, despite its name.
 - **Known defect, RT-001 (P2, #121).** Typed reuse can keep the previous
   iteration's referents reachable until the next iteration overwrites them.
   In `typed_slice_min` the idle heap is 32 MiB against 0. The test
