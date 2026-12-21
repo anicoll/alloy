@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anicoll/alloy/internal/analysis"
+	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 )
 
@@ -27,7 +29,8 @@ func TestCoverageTransformDoesNotCountDeferredUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := transformedPositions(prog, "test", false)
+	ctx := analysis.Build(prog)
+	got, err := transformedPositionsWith(ctx, lifetime.AnalyseWith(ctx, "test"), "test", false)
 	if err != nil {
 		t.Fatal(err)
 	}

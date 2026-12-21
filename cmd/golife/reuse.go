@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
@@ -116,9 +117,15 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if *trustDecoders {
 		accept = append(accept, "decoder_no_retain")
 	}
+	// One shared analysis context and one lifetime report for the
+	// whole invocation: plans, strategy analyses and the analyser
+	// verdict map all derive from them, so the model checker runs
+	// once, not once per consumer (#118 B6).
+	ctx := analysis.Build(prog)
+	lifetimeRep := lifetime.AnalyseWith(ctx, toolVersion)
 	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept}
 	if *regions {
-		base.Regions = region.Analyse(prog, toolVersion)
+		base.Regions = region.AnalyseWith(ctx, toolVersion)
 	}
 	base.Growth = *growth
 	if *typedEscape {
@@ -153,12 +160,12 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	}
 	if *engine != "legacy" {
 		planOpts := base
-		planOpts.Plans = reclaim.Build(prog, toolVersion)
+		planOpts.Plans = reclaim.BuildFrom(lifetimeRep, ctx, toolVersion)
 		if *growth {
-			planOpts.Appends = appendgen.Analyse(prog, toolVersion)
+			planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 		}
 		if *slots {
-			planOpts.Slots = slotgen.Analyse(prog, toolVersion)
+			planOpts.Slots = slotgen.AnalyseWith(ctx, toolVersion)
 		}
 		if *typed {
 			planOpts.Typed = planOpts.Plans
@@ -171,9 +178,10 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		}
 	}
 
-	// The analyser's verdict per allocation site, for comparison.
+	// The analyser's verdict per allocation site, for comparison:
+	// the same report the plans were derived from, not a second run.
 	verdict := map[string]lifetime.SiteReport{}
-	for _, s := range lifetime.Analyse(prog, toolVersion).Sites {
+	for _, s := range lifetimeRep.Sites {
 		verdict[s.Position] = s
 	}
 	rep := reuseOutput{Engine: *engine}

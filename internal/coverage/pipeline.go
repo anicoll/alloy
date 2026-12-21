@@ -6,7 +6,8 @@ import (
 	"os"
 	"sort"
 
-	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/analysis"
+	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/reclaim"
 )
 
@@ -73,7 +74,9 @@ func nativePlanStatus(path string) (map[string]string, error) {
 }
 
 // buildPipeline classifies each heap site by how far its reclamation plan got.
-func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, profile *ProfileInfo, nativePath string) (*Pipeline, error) {
+// Plans derive from the caller's lifetime report over the shared
+// context, so no second model check runs.
+func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, attrs []SiteAttribution, profile *ProfileInfo, nativePath string) (*Pipeline, error) {
 	var native map[string]string
 	if nativePath != "" {
 		var err error
@@ -82,7 +85,7 @@ func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, 
 		}
 	}
 	plans := map[string]*reclaim.Plan{}
-	for _, p := range reclaim.Build(prog, version).Plans {
+	for _, p := range reclaim.BuildFrom(rep, ctx, version).Plans {
 		p := p
 		plans[p.AllocationID] = &p
 	}

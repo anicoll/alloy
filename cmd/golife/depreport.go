@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/depclass"
-	"github.com/anicoll/alloy/internal/effects"
-	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
 )
 
@@ -60,13 +59,14 @@ func runDepReport(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife depreport: %v\n", err)
 		return 1
 	}
-	cov, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath})
+	// One shared context for coverage and the dependency classes.
+	ctx := analysis.Build(prog)
+	cov, err := coverage.BuildWithOptionsCtx(ctx, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife depreport: %v\n", err)
 		return 1
 	}
-	g := flow.Build(prog)
-	rep := depclass.BuildReport(attr, cov, depclass.Classify(g, effects.ComputeAll(g)), *top)
+	rep := depclass.BuildReport(attr, cov, depclass.Classify(ctx.Graph, ctx.Summaries), *top)
 	if *format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")

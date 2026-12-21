@@ -20,6 +20,7 @@ import (
 	"github.com/google/pprof/profile"
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
@@ -207,12 +208,20 @@ func Build(prog *load.Program, version, profilePath string) (*Report, error) {
 }
 
 // BuildWithOptions is Build with optional escape-diagnostic fusion.
+// It builds a shared analysis context; callers running several
+// analyses over one load should use BuildWithOptionsCtx.
 func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report, error) {
+	return BuildWithOptionsCtx(analysis.Build(prog), version, opts)
+}
+
+// BuildWithOptionsCtx is BuildWithOptions over an existing shared
+// context, running one lifetime analysis for the whole report.
+func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*Report, error) {
+	prog := ctx.Prog
 	profilePath := opts.ProfilePath
-	analysis := lifetime.Analyse(prog, version)
-	graph := flow.Build(prog)
+	analysis := lifetime.AnalyseWith(ctx, version)
 	allocByID := map[string]*flow.AllocSite{}
-	for _, site := range graph.AllocSites() {
+	for _, site := range ctx.AllocSites() {
 		allocByID[site.ID] = site
 	}
 
@@ -260,7 +269,7 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
 	if opts.Transform {
-		transformed, err := transformedPositions(prog, version, opts.TrustIOContract)
+		transformed, err := transformedPositionsWith(ctx, analysis, version, opts.TrustIOContract)
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +319,7 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 	}
 	rep.SiteAttributions = attributions
 	if opts.Pipeline || opts.NativePlanPath != "" {
-		pl, err := buildPipeline(prog, version, attributions, rep.Profile, opts.NativePlanPath)
+		pl, err := buildPipeline(ctx, analysis, version, attributions, rep.Profile, opts.NativePlanPath)
 		if err != nil {
 			return nil, err
 		}
@@ -383,17 +392,19 @@ func compilerKeepsOnStack(attr *SiteAttribution) bool {
 	return noEscape && !heap
 }
 
-// transformedPositions runs the same engine as the default `golife reuse`
+// transformedPositionsWith runs the same engine as the default `golife reuse`
 // (analyser reclamation plans) and accepts an assumption only when the caller
 // passed its flag. The value says whether the rewrite relies on an
 // assumption (RPT-011); the legacy engine is not used, because it rewrote
-// sites the default engine declines.
-func transformedPositions(prog *load.Program, version string, trustIO bool) (map[string]bool, error) {
-	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.Build(prog, version)}
+// sites the default engine declines. It derives its plans from the
+// caller's lifetime report over the shared context, so no second
+// model check runs.
+func transformedPositionsWith(ctx *analysis.Context, rep *lifetime.Report, version string, trustIO bool) (map[string]bool, error) {
+	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.BuildFrom(rep, ctx, version)}
 	if trustIO {
 		opts.AcceptAssumptions = []string{"io_no_retain"}
 	}
-	res, err := reuse.Transform(prog.Packages, opts)
+	res, err := reuse.Transform(ctx.Prog.Packages, opts)
 	if err != nil {
 		return nil, err
 	}

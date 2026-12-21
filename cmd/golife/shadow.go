@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/model"
 	"github.com/anicoll/alloy/internal/model/frontend"
@@ -175,17 +176,19 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	var slotReads []nativetransform.PlannedSlotRead
 	var slotGetters []string
 	var planSites []planSiteStatus
+	// One shared context for whichever plan builder this run needs.
+	ctx := analysis.Build(prog)
 	switch plan.mode {
 	case "analyser":
-		releasePlan = buildReleasePlan(prog)
+		releasePlan = buildReleasePlanWith(ctx, toolVersion)
 	case "reclaim":
-		releasePlan, planSites = buildReclaimReleasePlan(prog, plan.mutate)
+		releasePlan, planSites, _ = buildReclaimReleasePlanWith(ctx, plan.mutate)
 	case "regions":
-		releasePlan, planSites = buildRegionReleasePlan(prog, plan.mutate)
+		releasePlan, planSites = buildRegionReleasePlanWith(ctx, plan.mutate)
 	case "generations":
-		appendPlan = buildAppendPlan(prog, plan.mutate)
+		appendPlan = buildAppendPlanWith(ctx, plan.mutate)
 	case "slots":
-		slotPlan, slotReads, slotGetters = buildSlotPlan(prog, plan.mutate)
+		slotPlan, slotReads, slotGetters = buildSlotPlanWith(ctx, plan.mutate)
 	}
 	var instrumentedFiles []string
 	nativeGaps := opaqueChannelGaps(pkg, stderr) // NATIVE-OPAQUE-001: fail closed on channels crossing uninstrumented boundaries

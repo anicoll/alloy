@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
@@ -104,6 +105,17 @@ func TestAnalysisBaselineCosts(t *testing.T) {
 		_ = region.Analyse(prog, "baseline")
 		_ = appendgen.Analyse(prog, "baseline")
 		_ = slotgen.Analyse(prog, "baseline")
+	})
+	// The same work through one shared context (#118 B6): one graph,
+	// one summaries pass, one lifetime report (one model check), and
+	// plans derived from it. Recorded in the context PR's notes.
+	timeIt("shared-context reuse sequence (one context, one lifetime report)", func(prog *load.Program) {
+		ctx := analysis.Build(prog)
+		rep := lifetime.AnalyseWith(ctx, "baseline")
+		_ = reclaim.BuildFrom(rep, ctx, "baseline")
+		_ = region.AnalyseWith(ctx, "baseline")
+		_ = appendgen.AnalyseWith(ctx, "baseline")
+		_ = slotgen.AnalyseWith(ctx, "baseline")
 	})
 }
 

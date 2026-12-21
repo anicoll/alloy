@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
@@ -50,10 +51,10 @@ type previewFile struct {
 	SHA256Rewritten string `json:"sha256_rewritten"`
 }
 
-// preview is the outcome of one analysis: a single load.Load and a single
-// reclaim.Build (the shared analysis context), feeding the plan-engine
-// reuse transform exactly as `golife reuse -engine=plan` does. No new
-// eligibility rules, no legacy engine.
+// preview is the outcome of one analysis: a single load.Load, one
+// shared analysis context and one lifetime report, feeding the
+// plan-engine reuse transform exactly as `golife reuse -engine=plan`
+// does. No new eligibility rules, no legacy engine.
 type preview struct {
 	Fingerprint string
 	Build       load.BuildInfo
@@ -89,10 +90,14 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		return nil, err
 	}
 
-	// One plan build for the whole preview. Conditional plans are only
-	// accepted when the operator explicitly accepted that assumption
-	// class with -trust-*; the defaults accept none.
-	plans := reclaim.Build(prog, toolVersion)
+	// One shared context and one lifetime report for the whole
+	// preview; plans and strategy analyses derive from them.
+	// Conditional plans are only accepted when the operator explicitly
+	// accepted that assumption class with -trust-*; the defaults accept
+	// none.
+	ctx := analysis.Build(prog)
+	lifetimeRep := lifetime.AnalyseWith(ctx, toolVersion)
+	plans := reclaim.BuildFrom(lifetimeRep, ctx, toolVersion)
 	var accept []string
 	if f.TrustIO {
 		accept = append(accept, "io_no_retain")
@@ -107,14 +112,14 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		Plans:             plans,
 	}
 	if f.Regions {
-		base.Regions = region.Analyse(prog, toolVersion)
+		base.Regions = region.AnalyseWith(ctx, toolVersion)
 	}
 	if f.Growth {
 		base.Growth = true
-		base.Appends = appendgen.Analyse(prog, toolVersion)
+		base.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}
 	if f.Slots {
-		base.Slots = slotgen.Analyse(prog, toolVersion)
+		base.Slots = slotgen.AnalyseWith(ctx, toolVersion)
 	}
 	if f.Typed {
 		base.Typed = plans
@@ -146,7 +151,7 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 	}
 
 	verdict := map[string]lifetime.SiteReport{}
-	for _, s := range lifetime.Analyse(prog, toolVersion).Sites {
+	for _, s := range lifetimeRep.Sites {
 		verdict[s.Position] = s
 	}
 
