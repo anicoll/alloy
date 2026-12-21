@@ -1,0 +1,24 @@
+golife appends: 3 append(s): 0 in place, 0 replacing, 3 may replace; 3 in loops, 2 loop-carried generation(s)
+previous generation: 3 dead, 0 retained, 0 escaped; capacity observable: 0
+eligible (reported only): growth reuse 1, capacity preallocation 0, generation retirement 2
+
+/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:44:15 [append_may_replace_storage]
+  facts: [previous_generation_dead result_escapes growth_bound_unknown]
+  eligible: [generation_retirement]
+  blocked growth_reuse: result_escapes
+  blocked capacity_preallocation: result_escapes
+  blocked bounded_rotation: generation_overlap_unknown
+
+/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:35:20 [append_may_replace_storage]
+  facts: [previous_generation_dead result_escapes growth_bound_unknown generation_overlap_unknown]
+  eligible: []
+  blocked generation_retirement: storage_not_exclusive
+  blocked growth_reuse: storage_not_exclusive
+  blocked capacity_preallocation: storage_not_exclusive
+  blocked bounded_rotation: generation_overlap_unknown
+
+/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:23:16 [append_may_replace_storage]
+  facts: [previous_generation_dead growth_bound_unknown]
+  eligible: [generation_retirement growth_reuse]
+  blocked capacity_preallocation: growth_bound_unknown
+  blocked bounded_rotation: generation_overlap_unknown

@@ -1,0 +1,167 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "68696bee0571a7b7ff1d59d67e5fbc5b67dc893277d43f8b495b0d5834b8d471",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "./interfaces"
+    ],
+    "packages": [
+      {
+        "path": "example.com/compiler133/interfaces"
+      }
+    ]
+  },
+  "escape_info": {
+    "source": "auto (go build -gcflags=-m)",
+    "total": 24,
+    "escapes_to_heap": 7,
+    "leaking_param": 1,
+    "does_not_escape": 9,
+    "inline": 7,
+    "matched_diagnostics": 5,
+    "ambiguous_diagnostics": 0,
+    "unmatched_diagnostics": 19,
+    "matched_sites": 5
+  },
+  "static_sites": 7,
+  "heap_sites": 7,
+  "excluded_non_heap_sites": 0,
+  "sites_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 1,
+    "region_candidate": 0,
+    "stack": 2,
+    "transformed": 0,
+    "unknown": 4
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "ambiguous_objects": 0,
+  "ambiguous_bytes": 0,
+  "unmatched_objects": 0,
+  "unmatched_bytes": 0,
+  "candidate_site_coverage": 0.2,
+  "unsupported_patterns": [
+    {
+      "reason": "interface_box",
+      "sites": 2,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "unmodelled_callee",
+      "sites": 2,
+      "objects": 0,
+      "bytes": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "example.com/compiler133/interfaces.boxGlobal#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:26:14",
+      "function": "example.com/compiler133/interfaces.boxGlobal",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:26:14",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([]byte, len(m)) escapes to heap"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/interfaces.concreteWrite#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:37:6",
+      "function": "example.com/compiler133/interfaces.concreteWrite",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:37:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/interfaces.concreteWrite#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:39:14",
+      "function": "example.com/compiler133/interfaces.concreteWrite",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:39:14",
+      "decision": "iteration_candidate",
+      "category": "stack",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([]byte, len(m)) does not escape"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/interfaces.ifaceWrite#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:51:14",
+      "function": "example.com/compiler133/interfaces.ifaceWrite",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:51:14",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([]byte, len(m)) escapes to heap"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/interfaces.main#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:60:18",
+      "function": "example.com/compiler133/interfaces.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:60:18",
+      "decision": "candidate",
+      "category": "stack",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[][]byte{...} does not escape"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/interfaces.main#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:61:6",
+      "function": "example.com/compiler133/interfaces.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:61:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "moved to heap: out"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/interfaces.main#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:62:76",
+      "function": "example.com/compiler133/interfaces.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/interfaces/main.go:62:76",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    }
+  ]
+}

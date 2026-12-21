@@ -1,0 +1,282 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "3ab3e7aabcef2f57c6a7d5ac54646fbc89c6778931a3caf0997779f5ed5ee68f",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "./generics"
+    ],
+    "packages": [
+      {
+        "path": "example.com/compiler133/generics"
+      }
+    ]
+  },
+  "escape_info": {
+    "source": "auto (go build -gcflags=-m)",
+    "total": 49,
+    "escapes_to_heap": 15,
+    "leaking_param": 0,
+    "does_not_escape": 19,
+    "inline": 15,
+    "matched_diagnostics": 6,
+    "ambiguous_diagnostics": 2,
+    "unmatched_diagnostics": 41,
+    "matched_sites": 6
+  },
+  "static_sites": 17,
+  "heap_sites": 15,
+  "excluded_non_heap_sites": 2,
+  "sites_by_category": {
+    "candidate": 1,
+    "checked": 0,
+    "iteration_candidate": 2,
+    "region_candidate": 0,
+    "stack": 4,
+    "transformed": 0,
+    "unknown": 8
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "ambiguous_objects": 0,
+  "ambiguous_bytes": 0,
+  "unmatched_objects": 0,
+  "unmatched_bytes": 0,
+  "candidate_site_coverage": 0.2727272727272727,
+  "unsupported_patterns": [
+    {
+      "reason": "unmodelled_callee",
+      "sites": 5,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "interface_box",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "store_escape",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "reason": "unmodelled_builtin",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "example.com/compiler133/generics.genericSlice[byte]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:27:14",
+      "function": "example.com/compiler133/generics.genericSlice[byte]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:27:14",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.genericSlice[example.com/compiler133/generics.record]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:27:14",
+      "function": "example.com/compiler133/generics.genericSlice[example.com/compiler133/generics.record]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:27:14",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.genericStore[byte]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:39:14",
+      "function": "example.com/compiler133/generics.genericStore[byte]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:39:14",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([]go.shape.uint8, len(it)) escapes to heap"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/generics.genericStore[byte]#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:41:48",
+      "function": "example.com/compiler133/generics.genericStore[byte]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:41:48",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.genericStore[byte]#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:41:103",
+      "function": "example.com/compiler133/generics.genericStore[byte]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:41:103",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.genericStore[byte]#alloc4@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:41:109",
+      "function": "example.com/compiler133/generics.genericStore[byte]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:41:109",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.genericUnknown[rune]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:48:13",
+      "function": "example.com/compiler133/generics.genericUnknown[rune]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:48:13",
+      "decision": "candidate",
+      "category": "candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "make([]go.shape.int32, 2) escapes to heap"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:54:28",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:54:28",
+      "decision": "candidate",
+      "category": "stack",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[][]byte{...} does not escape"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:30",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:30",
+      "decision": "unknown",
+      "category": "stack",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[][]record{...} does not escape"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:31",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:31",
+      "decision": "unknown",
+      "category": "stack",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]record{...} does not escape"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc4@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:32",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:32",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc5@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:41",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:55:41",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc6@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:56:28",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:56:28",
+      "decision": "candidate",
+      "category": "stack",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[][]byte{...} does not escape"
+      ]
+    },
+    {
+      "id": "example.com/compiler133/generics.main#alloc7@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:58:27",
+      "function": "example.com/compiler133/generics.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:58:27",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.sumSlice[byte]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:10:24",
+      "function": "example.com/compiler133/generics.sumSlice[byte]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:10:24",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.sumSlice[example.com/compiler133/generics.record]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:10:24",
+      "function": "example.com/compiler133/generics.sumSlice[example.com/compiler133/generics.record]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:10:24",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "example.com/compiler133/generics.sumSlice[rune]#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:10:24",
+      "function": "example.com/compiler133/generics.sumSlice[rune]",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/generics/main.go:10:24",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    }
+  ]
+}
