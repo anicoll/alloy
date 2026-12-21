@@ -1,0 +1,524 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "7ac5899ce941bd24cef71ab7c2839f8ee65814b57041c5dd1dad58a2c353b76f",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "./append"
+    ],
+    "packages": [
+      {
+        "path": "example.com/compiler133/append"
+      }
+    ]
+  },
+  "sites": [
+    {
+      "id": "example.com/compiler133/append.main#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:50:19",
+      "kind": "alloc",
+      "object": "heap object (*[2][]byte)",
+      "function": "example.com/compiler133/append.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:50:19",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "retention_root": "package-level variable retained",
+      "process_lifetime_root": true,
+      "path": [
+        "alloc heap object (*[2][]byte) in example.com/compiler133/append.main",
+        "subslice slice t0[:]",
+        "call arg0 -\u003e example.com/compiler133/append.localAppend.parts",
+        "elemptr \u0026parts[t3]",
+        "load_ref *t5"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*[2][]byte))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "4 blocker(s): append_may_replace, store_escape"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": true,
+          "detail": "no surviving parent alias after any spawn/capture transfer"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/append.main; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "no_blockers",
+          "detail": "4 blocker(s): append_may_replace, store_escape",
+          "path": "alloc heap object (*[2][]byte) in example.com/compiler133/append.main -\u003e elemptr \u0026t0[1:int]"
+        },
+        {
+          "code": "append_may_replace",
+          "detail": "append may reuse or replace the backing store",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:23:16",
+          "path": "alloc heap object (*[2][]byte) in example.com/compiler133/append.main -\u003e subslice slice t0[:] -\u003e call arg0 -\u003e example.com/compiler133/append.localAppend.parts -\u003e elemptr \u0026parts[t3] -\u003e load_ref *t5"
+        },
+        {
+          "code": "append_may_replace",
+          "detail": "append may reuse or replace the backing store",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:35:20",
+          "path": "alloc heap object (*[2][]byte) in example.com/compiler133/append.main -\u003e subslice slice t0[:] -\u003e call arg0 -\u003e example.com/compiler133/append.appendToGlobal.parts -\u003e elemptr \u0026parts[t4] -\u003e load_ref *t6"
+        },
+        {
+          "code": "append_may_replace",
+          "detail": "append may reuse or replace the backing store",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:44:15",
+          "path": "alloc heap object (*[2][]byte) in example.com/compiler133/append.main -\u003e subslice slice t0[:] -\u003e elemptr \u0026t5[0:int] -\u003e load_ref *t9 -\u003e call arg0 -\u003e example.com/compiler133/append.appendReturned.p"
+        },
+        {
+          "code": "store_escape",
+          "detail": "tracked value stored into a global",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:35:3",
+          "path": "alloc heap object (*[2][]byte) in example.com/compiler133/append.main -\u003e subslice slice t0[:] -\u003e call arg0 -\u003e example.com/compiler133/append.appendToGlobal.parts -\u003e elemptr \u0026parts[t4] -\u003e load_ref *t6 -\u003e append result"
+        }
+      ],
+      "escape_path": "alloc heap object (*[2][]byte) in example.com/compiler133/append.main -\u003e subslice slice t0[:] -\u003e call arg0 -\u003e example.com/compiler133/append.localAppend.parts -\u003e elemptr \u0026parts[t3] -\u003e load_ref *t5",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/append.main#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:51:88",
+      "kind": "alloc",
+      "object": "heap object (*[1]any)",
+      "function": "example.com/compiler133/append.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:51:88",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*[1]any) in example.com/compiler133/append.main",
+        "subslice slice t14[:]"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*[1]any))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "1 blocker(s): unmodelled_callee"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": true,
+          "detail": "no surviving parent alias after any spawn/capture transfer"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/append.main; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "no_blockers",
+          "detail": "1 blocker(s): unmodelled_callee",
+          "path": "alloc heap object (*[1]any) in example.com/compiler133/append.main"
+        },
+        {
+          "code": "unmodelled_callee",
+          "detail": "tracked value passed to fmt.Println, whose body is not modelled",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/append/main.go:51:13",
+          "path": "alloc heap object (*[1]any) in example.com/compiler133/append.main -\u003e subslice slice t14[:]"
+        }
+      ],
+      "escape_path": "alloc heap object (*[1]any) in example.com/compiler133/append.main -\u003e subslice slice t14[:]",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    }
+  ],
+  "functions": [
+    {
+      "function": "example.com/compiler133/append.appendReturned",
+      "params": [
+        {
+          "index": 0,
+          "name": "p",
+          "type": "[]byte",
+          "is_pointer": true,
+          "returned": true,
+          "retained": true
+        }
+      ],
+      "returns_from_param": {
+        "0": [
+          0
+        ]
+      },
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "append_may_replace"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/append.appendToGlobal",
+      "params": [
+        {
+          "index": 0,
+          "name": "parts",
+          "type": "[][]byte",
+          "is_pointer": true,
+          "read": true,
+          "retained": true,
+          "global_published": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "append_may_replace"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/append.init",
+      "evidence": "inferred_static",
+      "known": true
+    },
+    {
+      "function": "example.com/compiler133/append.localAppend",
+      "params": [
+        {
+          "index": 0,
+          "name": "parts",
+          "type": "[][]byte",
+          "is_pointer": true,
+          "read": true,
+          "retained": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "append_may_replace"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/append.main",
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "callee_unknown:example.com/compiler133/append.appendReturned",
+        "callee_unknown:example.com/compiler133/append.appendToGlobal",
+        "callee_unknown:example.com/compiler133/append.localAppend",
+        "callee_unknown:fmt.Println"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/append.sum",
+      "params": [
+        {
+          "index": 0,
+          "name": "b",
+          "type": "[]byte",
+          "is_pointer": true,
+          "read": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": true
+    }
+  ],
+  "model_check": {
+    "sound": false,
+    "complete": true,
+    "bounds": {
+      "max_goroutines": 4,
+      "max_channel_depth": 1,
+      "max_steps": 2000,
+      "max_alloc": 64,
+      "steps_taken": 16,
+      "schedules": 17
+    },
+    "violations": [
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee localAppend (localAppend)",
+        "Obj": "localAppend",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee appendToGlobal (appendToGlobal)",
+        "Obj": "appendToGlobal",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)",
+          "G1: t7 := appendToGlobal(t5)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee appendReturned (appendReturned)",
+        "Obj": "appendReturned",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)",
+          "G1: t7 := appendToGlobal(t5)",
+          "G1: r := t5",
+          "G1: t10 = t5",
+          "G1: t11 := appendReturned(t10)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee sum (sum)",
+        "Obj": "sum",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)",
+          "G1: t7 := appendToGlobal(t5)",
+          "G1: r := t5",
+          "G1: t10 = t5",
+          "G1: t11 := appendReturned(t10)",
+          "G1: t12 := sum(t11)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee Println (Println)",
+        "Obj": "Println",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)",
+          "G1: t7 := appendToGlobal(t5)",
+          "G1: r := t5",
+          "G1: t10 = t5",
+          "G1: t11 := appendReturned(t10)",
+          "G1: t12 := sum(t11)",
+          "G1: t14 := ()",
+          "G1: t14 := () #2 generation 2",
+          "G1: t14 = w",
+          "G1: t17 = t14",
+          "G1: t18 := Println(t17)"
+        ]
+      },
+      {
+        "Code": "release_with_aliases",
+        "Msg": "release with 1 surviving aliases (#2)",
+        "Obj": "#2",
+        "Hint": "release is not exclusive: other aliases still name the object",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)",
+          "G1: t7 := appendToGlobal(t5)",
+          "G1: r := t5",
+          "G1: t10 = t5",
+          "G1: t11 := appendReturned(t10)",
+          "G1: t12 := sum(t11)",
+          "G1: t14 := ()",
+          "G1: t14 := () #2 generation 2",
+          "G1: t14 = w",
+          "G1: t17 = t14",
+          "G1: t18 := Println(t17)",
+          "G1: release t14"
+        ]
+      },
+      {
+        "Code": "release_with_aliases",
+        "Msg": "release with 2 surviving aliases (#1)",
+        "Obj": "#1",
+        "Hint": "release is not exclusive: other aliases still name the object",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t5 = slicelit",
+          "G1: t6 := localAppend(t5)",
+          "G1: t7 := appendToGlobal(t5)",
+          "G1: r := t5",
+          "G1: t10 = t5",
+          "G1: t11 := appendReturned(t10)",
+          "G1: t12 := sum(t11)",
+          "G1: t14 := ()",
+          "G1: t14 := () #2 generation 2",
+          "G1: t14 = w",
+          "G1: t17 = t14",
+          "G1: t18 := Println(t17)",
+          "G1: release t14",
+          "G1: release #2",
+          "G1: release slicelit"
+        ]
+      }
+    ],
+    "unsupported": [
+      "appendReturned: non-straight-line control flow",
+      "appendToGlobal: non-straight-line control flow",
+      "localAppend: non-straight-line control flow",
+      "main: call to unmodelled function fmt.Println",
+      "sum: non-straight-line control flow"
+    ],
+    "verdict": "unsupported",
+    "violations_discarded": 7
+  },
+  "summary": {
+    "sites": 2,
+    "candidates": 0,
+    "regions": 0,
+    "unknown": 2
+  },
+  "verification_summary": {
+    "sites": 2,
+    "basis": {
+      "bounded_verified": 0,
+      "conditional_on_trusted_assumptions": 0,
+      "incomplete": 0,
+      "native_observed": 0,
+      "statically_established_in_model": 0,
+      "statically_inferred": 0,
+      "unknown": 2,
+      "unsupported": 0
+    },
+    "pending_obligations": 0,
+    "pending_obligation_sites": 0,
+    "trusted_assumption_sites": 0,
+    "independently_checked_sites": 0,
+    "model_checked": 0,
+    "model_unsupported": 2,
+    "model_scope_end_only": 0,
+    "not_modelled": 0,
+    "authorises_reclamation": false
+  }
+}

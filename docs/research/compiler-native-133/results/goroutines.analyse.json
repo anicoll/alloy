@@ -1,0 +1,1888 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "3995d6bfaaf0e5d273fc6967970b149194e903167e60b26fe9429b6829d8aa21",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "./goroutines"
+    ],
+    "packages": [
+      {
+        "path": "example.com/compiler133/goroutines"
+      }
+    ]
+  },
+  "sites": [
+    {
+      "id": "example.com/compiler133/goroutines.channelTransfer#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:55:2",
+      "kind": "alloc",
+      "object": "heap object (*chan []byte)",
+      "function": "example.com/compiler133/goroutines.channelTransfer",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:55:2",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*chan []byte) in example.com/compiler133/goroutines.channelTransfer",
+        "load_ref *t0"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*chan []byte))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "1 blocker(s): unmodelled_builtin"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.channelTransfer keeps a usable alias of *t0 after transfer in example.com/compiler133/goroutines.channelTransfer (use in *ssa.Send)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": false,
+          "detail": "tracked accesses in example.com/compiler133/goroutines.channelTransfer$1 can be followed by further tracked accesses on another iteration/path; no single release point is modelled for this shape in v1"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "no_blockers",
+          "detail": "1 blocker(s): unmodelled_builtin",
+          "path": "alloc heap object (*chan []byte) in example.com/compiler133/goroutines.channelTransfer -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.channelTransfer keeps a usable alias of *t0 after transfer in example.com/compiler133/goroutines.channelTransfer (use in *ssa.Send)",
+          "path": "alloc heap object (*chan []byte) in example.com/compiler133/goroutines.channelTransfer -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "terminal_release_point",
+          "detail": "tracked accesses in example.com/compiler133/goroutines.channelTransfer$1 can be followed by further tracked accesses on another iteration/path; no single release point is modelled for this shape in v1",
+          "path": "alloc heap object (*chan []byte) in example.com/compiler133/goroutines.channelTransfer -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "unmodelled_builtin",
+          "detail": "builtin close not modelled in v1",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:66:7",
+          "path": "alloc heap object (*chan []byte) in example.com/compiler133/goroutines.channelTransfer -\u003e load_ref *t0"
+        }
+      ],
+      "escape_path": "alloc heap object (*chan []byte) in example.com/compiler133/goroutines.channelTransfer -\u003e load_ref *t0",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.channelTransfer#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:55:12",
+      "kind": "make_chan",
+      "object": "channel buffer",
+      "function": "example.com/compiler133/goroutines.channelTransfer",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:55:12",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer",
+        "local slot new chan []byte (ch)",
+        "load_ref *t0"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": false,
+          "detail": "site kind make_chan (channel buffer)"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "1 blocker(s): unmodelled_builtin"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.channelTransfer keeps a usable alias of new chan []byte (ch) after transfer in example.com/compiler133/goroutines.channelTransfer (use in *ssa.UnOp)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": false,
+          "detail": "tracked accesses in example.com/compiler133/goroutines.channelTransfer$1 can be followed by further tracked accesses on another iteration/path; no single release point is modelled for this shape in v1"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "supported_site_kind",
+          "detail": "site kind make_chan (channel buffer)",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer -\u003e local slot new chan []byte (ch) -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "no_blockers",
+          "detail": "1 blocker(s): unmodelled_builtin",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer -\u003e local slot new chan []byte (ch) -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.channelTransfer keeps a usable alias of new chan []byte (ch) after transfer in example.com/compiler133/goroutines.channelTransfer (use in *ssa.UnOp)",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer -\u003e local slot new chan []byte (ch) -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "terminal_release_point",
+          "detail": "tracked accesses in example.com/compiler133/goroutines.channelTransfer$1 can be followed by further tracked accesses on another iteration/path; no single release point is modelled for this shape in v1",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer -\u003e local slot new chan []byte (ch) -\u003e captured by example.com/compiler133/goroutines.channelTransfer$1"
+        },
+        {
+          "code": "unmodelled_builtin",
+          "detail": "builtin close not modelled in v1",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:66:7",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer -\u003e local slot new chan []byte (ch) -\u003e load_ref *t0"
+        }
+      ],
+      "escape_path": "alloc channel buffer in example.com/compiler133/goroutines.channelTransfer -\u003e local slot new chan []byte (ch) -\u003e load_ref *t0",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.channelTransfer#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:62:14",
+      "kind": "make_slice",
+      "object": "slice backing store",
+      "function": "example.com/compiler133/goroutines.channelTransfer",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:62:14",
+      "in_loop": true,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind make_slice (slice backing store)"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": false,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "1 blocker(s): channel_reference_transfer"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": true,
+          "detail": "no surviving parent alias after any spawn/capture transfer"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": false,
+          "detail": "no modelled receiver for channel sent in example.com/compiler133/goroutines.channelTransfer"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": false,
+          "detail": "channel does not resolve to a modelled make(chan)"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "not_in_loop",
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer"
+        },
+        {
+          "code": "no_blockers",
+          "detail": "1 blocker(s): channel_reference_transfer",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer"
+        },
+        {
+          "code": "terminal_release_point",
+          "detail": "no modelled receiver for channel sent in example.com/compiler133/goroutines.channelTransfer",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "detail": "channel does not resolve to a modelled make(chan)",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer"
+        },
+        {
+          "code": "channel_reference_transfer",
+          "detail": "reference value sent on a channel; ownership moves only under a validated single-sender/single-receiver unbuffered transfer",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:64:6",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer"
+        }
+      ],
+      "iteration": {
+        "site_id": "example.com/compiler133/goroutines.channelTransfer#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:62:14",
+        "eligibility": "ineligible",
+        "loop": {
+          "header": "",
+          "blocks": 2,
+          "latches": [
+            "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:61:20"
+          ]
+        },
+        "aliases": [
+          {
+            "kind": "allocation",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:62:14",
+            "value": "make []byte t9 t9"
+          }
+        ],
+        "copies": [
+          {
+            "role": "dst",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:63:7",
+            "full_overwrite": true
+          }
+        ],
+        "calls": [
+          {
+            "callee": "copy",
+            "arg_index": 0,
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:63:7",
+            "evidence": "language",
+            "note": "destination of copy; writes min(len(dst), len(src)) elements"
+          }
+        ],
+        "releases": [
+          {
+            "kind": "iteration_end",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:61:20"
+          }
+        ],
+        "obligations": [
+          {
+            "code": "fresh_allocation_per_iteration",
+            "status": "satisfied",
+            "detail": "the make executes anew in every iteration"
+          },
+          {
+            "code": "no_loop_carried_alias",
+            "status": "satisfied",
+            "detail": "no derived reference reaches the loop header or leaves the loop"
+          },
+          {
+            "code": "no_closure_or_goroutine_alias",
+            "status": "failed",
+            "detail": "no derived reference is captured, sent or spawned"
+          },
+          {
+            "code": "no_retention_in_longer_lived_object",
+            "status": "satisfied",
+            "detail": "no derived reference is stored, boxed, returned or appended"
+          },
+          {
+            "code": "no_retention_by_callee",
+            "status": "satisfied",
+            "detail": "every callee receiving the buffer is summarised as non-retaining"
+          },
+          {
+            "code": "access_completes_before_reuse",
+            "status": "failed",
+            "detail": "follows from confinement to the iteration: no derived reference survives the back edge"
+          },
+          {
+            "code": "panic_and_defer_paths",
+            "status": "satisfied",
+            "detail": "reuse frees nothing, so a panic or early exit only abandons the buffer to the garbage collector; deferred uses of the buffer are rejected"
+          }
+        ],
+        "reasons": [
+          {
+            "category": "concurrent_surviving_alias",
+            "code": "channel_send",
+            "detail": "alias sent on a channel",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:64:6"
+          }
+        ]
+      },
+      "escape_path": "alloc slice backing store in example.com/compiler133/goroutines.channelTransfer",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.joined#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:20:2",
+      "kind": "alloc",
+      "object": "heap object (*int)",
+      "function": "example.com/compiler133/goroutines.joined",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:20:2",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*int) in example.com/compiler133/goroutines.joined",
+        "captured by example.com/compiler133/goroutines.joined$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*int))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new int (total) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Store)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.joined$1; 2 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new int (total) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Store)",
+          "path": "alloc heap object (*int) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        }
+      ],
+      "escape_path": "alloc heap object (*int) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.joined#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:3",
+      "kind": "alloc",
+      "object": "heap object (*[]byte)",
+      "function": "example.com/compiler133/goroutines.joined",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:3",
+      "in_loop": true,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*[]byte) in example.com/compiler133/goroutines.joined",
+        "captured by example.com/compiler133/goroutines.joined$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*[]byte))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": false,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new []byte (buf) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Store)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.joined$1; 2 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "not_in_loop",
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof",
+          "path": "alloc heap object (*[]byte) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new []byte (buf) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Store)",
+          "path": "alloc heap object (*[]byte) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        }
+      ],
+      "escape_path": "alloc heap object (*[]byte) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.joined#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:14",
+      "kind": "make_slice",
+      "object": "slice backing store",
+      "function": "example.com/compiler133/goroutines.joined",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:14",
+      "in_loop": true,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc slice backing store in example.com/compiler133/goroutines.joined",
+        "local slot new []byte (buf)",
+        "captured by example.com/compiler133/goroutines.joined$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind make_slice (slice backing store)"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": false,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new []byte (buf) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Store)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.joined$1; 2 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "not_in_loop",
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.joined -\u003e local slot new []byte (buf) -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new []byte (buf) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Store)",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.joined -\u003e local slot new []byte (buf) -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        }
+      ],
+      "iteration": {
+        "site_id": "example.com/compiler133/goroutines.joined#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:14",
+        "eligibility": "ineligible",
+        "loop": {
+          "header": "",
+          "blocks": 2,
+          "latches": [
+            "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:21:20"
+          ]
+        },
+        "aliases": [
+          {
+            "kind": "allocation",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:14",
+            "value": "make []byte t8 t8"
+          }
+        ],
+        "releases": [
+          {
+            "kind": "iteration_end",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:21:20"
+          }
+        ],
+        "obligations": [
+          {
+            "code": "fresh_allocation_per_iteration",
+            "status": "satisfied",
+            "detail": "the make executes anew in every iteration"
+          },
+          {
+            "code": "no_loop_carried_alias",
+            "status": "satisfied",
+            "detail": "no derived reference reaches the loop header or leaves the loop"
+          },
+          {
+            "code": "no_closure_or_goroutine_alias",
+            "status": "failed",
+            "detail": "no derived reference is captured, sent or spawned"
+          },
+          {
+            "code": "no_retention_in_longer_lived_object",
+            "status": "satisfied",
+            "detail": "no derived reference is stored, boxed, returned or appended"
+          },
+          {
+            "code": "no_retention_by_callee",
+            "status": "satisfied",
+            "detail": "every callee receiving the buffer is summarised as non-retaining"
+          },
+          {
+            "code": "access_completes_before_reuse",
+            "status": "failed",
+            "detail": "follows from confinement to the iteration: no derived reference survives the back edge"
+          },
+          {
+            "code": "panic_and_defer_paths",
+            "status": "satisfied",
+            "detail": "reuse frees nothing, so a panic or early exit only abandons the buffer to the garbage collector; deferred uses of the buffer are rejected"
+          }
+        ],
+        "reasons": [
+          {
+            "category": "concurrent_surviving_alias",
+            "code": "closure_capture",
+            "detail": "alias held in a variable captured by a closure that may outlive the iteration",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:22:3"
+          }
+        ]
+      },
+      "escape_path": "alloc slice backing store in example.com/compiler133/goroutines.joined -\u003e local slot new []byte (buf) -\u003e captured by example.com/compiler133/goroutines.joined$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.joined#alloc4@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:24:7",
+      "kind": "alloc",
+      "object": "heap object (*sync.WaitGroup)",
+      "function": "example.com/compiler133/goroutines.joined",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:24:7",
+      "in_loop": true,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*sync.WaitGroup))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": false,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "4 blocker(s): unmodelled_callee, deferred_use"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new sync.WaitGroup (wg) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Call)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": false,
+          "detail": "deferred_use: tracked value used by a deferred call (exceptional paths not modelled in v1)"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": false,
+          "detail": "terminal function example.com/compiler133/goroutines.joined$1 performs no tracked access to release after"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "not_in_loop",
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "no_blockers",
+          "detail": "4 blocker(s): unmodelled_callee, deferred_use",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.joined keeps a usable alias of new sync.WaitGroup (wg) after transfer in example.com/compiler133/goroutines.joined (use in *ssa.Call)",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "detail": "deferred_use: tracked value used by a deferred call (exceptional paths not modelled in v1)",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "terminal_release_point",
+          "detail": "terminal function example.com/compiler133/goroutines.joined$1 performs no tracked access to release after",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "unmodelled_callee",
+          "detail": "tracked value passed to (*sync.WaitGroup).Add, whose body is not modelled",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:25:9",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined"
+        },
+        {
+          "code": "unmodelled_callee",
+          "detail": "tracked value passed to (*sync.WaitGroup).Wait, whose body is not modelled",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:30:10",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined"
+        },
+        {
+          "code": "deferred_use",
+          "detail": "tracked value used by a deferred call (exceptional paths not modelled in v1)",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:27:4",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        },
+        {
+          "code": "unmodelled_callee",
+          "detail": "tracked value passed to (*sync.WaitGroup).Done, whose body is not modelled",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:27:4",
+          "path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined -\u003e captured by example.com/compiler133/goroutines.joined$1"
+        }
+      ],
+      "iteration": {
+        "site_id": "example.com/compiler133/goroutines.joined#alloc4@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:24:7",
+        "eligibility": "ineligible",
+        "loop": {
+          "header": "",
+          "blocks": 2,
+          "latches": [
+            "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:21:20"
+          ]
+        },
+        "aliases": [
+          {
+            "kind": "allocation",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:24:7",
+            "value": "new sync.WaitGroup (wg)"
+          }
+        ],
+        "releases": [
+          {
+            "kind": "iteration_end",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:21:20"
+          }
+        ],
+        "obligations": [
+          {
+            "code": "fresh_allocation_per_iteration",
+            "status": "satisfied",
+            "detail": "the make executes anew in every iteration"
+          },
+          {
+            "code": "no_loop_carried_alias",
+            "status": "satisfied",
+            "detail": "no derived reference reaches the loop header or leaves the loop"
+          },
+          {
+            "code": "no_closure_or_goroutine_alias",
+            "status": "failed",
+            "detail": "no derived reference is captured, sent or spawned"
+          },
+          {
+            "code": "no_retention_in_longer_lived_object",
+            "status": "satisfied",
+            "detail": "no derived reference is stored, boxed, returned or appended"
+          },
+          {
+            "code": "no_retention_by_callee",
+            "status": "failed",
+            "detail": "every callee receiving the buffer is summarised as non-retaining"
+          },
+          {
+            "code": "access_completes_before_reuse",
+            "status": "failed",
+            "detail": "follows from confinement to the iteration: no derived reference survives the back edge"
+          },
+          {
+            "code": "panic_and_defer_paths",
+            "status": "satisfied",
+            "detail": "reuse frees nothing, so a panic or early exit only abandons the buffer to the garbage collector; deferred uses of the buffer are rejected"
+          }
+        ],
+        "reasons": [
+          {
+            "category": "concurrent_surviving_alias",
+            "code": "closure_capture",
+            "detail": "alias captured by a closure that may outlive the iteration"
+          },
+          {
+            "category": "unknown_call_effect",
+            "code": "no_summary",
+            "detail": "callee (*sync.WaitGroup).Add has no body in scope and no summary",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:25:9"
+          },
+          {
+            "category": "unknown_call_effect",
+            "code": "no_summary",
+            "detail": "callee (*sync.WaitGroup).Wait has no body in scope and no summary",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:30:10"
+          }
+        ]
+      },
+      "escape_path": "alloc heap object (*sync.WaitGroup) in example.com/compiler133/goroutines.joined",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.main#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:71:18",
+      "kind": "alloc",
+      "object": "heap object (*[3][]byte)",
+      "function": "example.com/compiler133/goroutines.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:71:18",
+      "in_loop": false,
+      "decision": "candidate",
+      "strategy": "deterministic_reclamation_candidate",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "proven",
+        "ownership_closure": "proven",
+        "bounded_retention": "proven",
+        "reclamation_progress": "proven"
+      },
+      "path": [
+        "alloc heap object (*[3][]byte) in example.com/compiler133/goroutines.main",
+        "elemptr \u0026t0[1:int]"
+      ],
+      "release": {
+        "function": "example.com/compiler133/goroutines.main",
+        "after": "channelTransfer(t7)",
+        "kind": "call_use",
+        "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:72:66"
+      },
+      "releases": [
+        {
+          "function": "example.com/compiler133/goroutines.main",
+          "after": "channelTransfer(t7)",
+          "kind": "call_use",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:72:66"
+        }
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*[3][]byte))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": true,
+          "detail": "no surviving parent alias after any spawn/capture transfer"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.main; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "pending_checks": [
+        "panic_cleanup",
+        "lowered_pointer_liveness"
+      ],
+      "assurance": {
+        "basis": "statically_inferred",
+        "independently_checked": false,
+        "pending": [
+          "panic_cleanup",
+          "lowered_pointer_liveness"
+        ],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.main#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:72:72",
+      "kind": "alloc",
+      "object": "heap object (*[1]any)",
+      "function": "example.com/compiler133/goroutines.main",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:72:72",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*[1]any) in example.com/compiler133/goroutines.main",
+        "subslice slice t13[:]"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*[1]any))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": false,
+          "detail": "1 blocker(s): unmodelled_callee"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": true,
+          "detail": "no surviving parent alias after any spawn/capture transfer"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.main; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "no_blockers",
+          "detail": "1 blocker(s): unmodelled_callee",
+          "path": "alloc heap object (*[1]any) in example.com/compiler133/goroutines.main -\u003e subslice slice t13[:]"
+        },
+        {
+          "code": "unmodelled_callee",
+          "detail": "tracked value passed to fmt.Println, whose body is not modelled",
+          "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:72:13",
+          "path": "alloc heap object (*[1]any) in example.com/compiler133/goroutines.main -\u003e subslice slice t13[:]"
+        }
+      ],
+      "escape_path": "alloc heap object (*[1]any) in example.com/compiler133/goroutines.main -\u003e subslice slice t13[:]",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.signalledOnly#alloc1@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:39:2",
+      "kind": "alloc",
+      "object": "heap object (*chan int)",
+      "function": "example.com/compiler133/goroutines.signalledOnly",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:39:2",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*chan int) in example.com/compiler133/goroutines.signalledOnly",
+        "captured by example.com/compiler133/goroutines.signalledOnly$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*chan int))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of new chan int (done) after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Store)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.signalledOnly$1; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of new chan int (done) after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Store)",
+          "path": "alloc heap object (*chan int) in example.com/compiler133/goroutines.signalledOnly -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        }
+      ],
+      "escape_path": "alloc heap object (*chan int) in example.com/compiler133/goroutines.signalledOnly -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.signalledOnly#alloc2@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:39:14",
+      "kind": "make_chan",
+      "object": "channel buffer",
+      "function": "example.com/compiler133/goroutines.signalledOnly",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:39:14",
+      "in_loop": false,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc channel buffer in example.com/compiler133/goroutines.signalledOnly",
+        "local slot new chan int (done)",
+        "captured by example.com/compiler133/goroutines.signalledOnly$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": false,
+          "detail": "site kind make_chan (channel buffer)"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": true,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of make chan int t1 after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Store)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.signalledOnly$1; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "supported_site_kind",
+          "detail": "site kind make_chan (channel buffer)",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.signalledOnly -\u003e local slot new chan int (done) -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of make chan int t1 after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Store)",
+          "path": "alloc channel buffer in example.com/compiler133/goroutines.signalledOnly -\u003e local slot new chan int (done) -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        }
+      ],
+      "escape_path": "alloc channel buffer in example.com/compiler133/goroutines.signalledOnly -\u003e local slot new chan int (done) -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.signalledOnly#alloc3@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:3",
+      "kind": "alloc",
+      "object": "heap object (*[]byte)",
+      "function": "example.com/compiler133/goroutines.signalledOnly",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:3",
+      "in_loop": true,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc heap object (*[]byte) in example.com/compiler133/goroutines.signalledOnly",
+        "captured by example.com/compiler133/goroutines.signalledOnly$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind alloc (heap object (*[]byte))"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": false,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of new []byte (buf) after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Store)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.signalledOnly$1; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "not_in_loop",
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof",
+          "path": "alloc heap object (*[]byte) in example.com/compiler133/goroutines.signalledOnly -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of new []byte (buf) after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Store)",
+          "path": "alloc heap object (*[]byte) in example.com/compiler133/goroutines.signalledOnly -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        }
+      ],
+      "escape_path": "alloc heap object (*[]byte) in example.com/compiler133/goroutines.signalledOnly -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    },
+    {
+      "id": "example.com/compiler133/goroutines.signalledOnly#alloc4@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:14",
+      "kind": "make_slice",
+      "object": "slice backing store",
+      "function": "example.com/compiler133/goroutines.signalledOnly",
+      "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:14",
+      "in_loop": true,
+      "decision": "unknown",
+      "strategy": "tracing_gc_fallback",
+      "verification": "model_unsupported",
+      "verification_detail": "independent model checker reported unsupported constructs; not checked",
+      "properties": {
+        "lifetime_safety": "unknown",
+        "ownership_closure": "unknown",
+        "bounded_retention": "unknown",
+        "reclamation_progress": "unknown"
+      },
+      "path": [
+        "alloc slice backing store in example.com/compiler133/goroutines.signalledOnly",
+        "local slot new []byte (buf)",
+        "captured by example.com/compiler133/goroutines.signalledOnly$1"
+      ],
+      "conditions": [
+        {
+          "code": "supported_site_kind",
+          "ok": true,
+          "detail": "site kind make_slice (slice backing store)"
+        },
+        {
+          "code": "not_in_loop",
+          "ok": false,
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+        },
+        {
+          "code": "no_blockers",
+          "ok": true,
+          "detail": "provenance walk found no escapes or unmodelled uses"
+        },
+        {
+          "code": "single_result_transfer",
+          "ok": true,
+          "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+        },
+        {
+          "code": "unique_spawn_transfer",
+          "ok": true,
+          "detail": "each tracked value is transferred at most once"
+        },
+        {
+          "code": "spawn_not_in_loop",
+          "ok": true,
+          "detail": "no spawn occurs inside a loop"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "ok": false,
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of *t9 after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Call)"
+        },
+        {
+          "code": "no_deferred_or_panic_use",
+          "ok": true,
+          "detail": "no deferred or panic-path use of the tracked storage"
+        },
+        {
+          "code": "terminal_release_point",
+          "ok": true,
+          "detail": "1 terminal function(s) example.com/compiler133/goroutines.signalledOnly$1; 1 release point(s) cover every path"
+        },
+        {
+          "code": "channel_transfer_proof",
+          "ok": true,
+          "detail": "no reference value is sent on a channel"
+        }
+      ],
+      "reasons": [
+        {
+          "code": "not_in_loop",
+          "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.signalledOnly -\u003e local slot new []byte (buf) -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        },
+        {
+          "code": "no_parent_alias_after_spawn",
+          "detail": "parent example.com/compiler133/goroutines.signalledOnly keeps a usable alias of *t9 after transfer in example.com/compiler133/goroutines.signalledOnly (use in *ssa.Call)",
+          "path": "alloc slice backing store in example.com/compiler133/goroutines.signalledOnly -\u003e local slot new []byte (buf) -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1"
+        }
+      ],
+      "iteration": {
+        "site_id": "example.com/compiler133/goroutines.signalledOnly#alloc4@/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:14",
+        "eligibility": "ineligible",
+        "loop": {
+          "header": "",
+          "blocks": 2,
+          "latches": [
+            "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:40:20"
+          ]
+        },
+        "aliases": [
+          {
+            "kind": "allocation",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:14",
+            "value": "make []byte t10 t10"
+          }
+        ],
+        "releases": [
+          {
+            "kind": "iteration_end",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:40:20"
+          }
+        ],
+        "obligations": [
+          {
+            "code": "fresh_allocation_per_iteration",
+            "status": "satisfied",
+            "detail": "the make executes anew in every iteration"
+          },
+          {
+            "code": "no_loop_carried_alias",
+            "status": "satisfied",
+            "detail": "no derived reference reaches the loop header or leaves the loop"
+          },
+          {
+            "code": "no_closure_or_goroutine_alias",
+            "status": "failed",
+            "detail": "no derived reference is captured, sent or spawned"
+          },
+          {
+            "code": "no_retention_in_longer_lived_object",
+            "status": "satisfied",
+            "detail": "no derived reference is stored, boxed, returned or appended"
+          },
+          {
+            "code": "no_retention_by_callee",
+            "status": "satisfied",
+            "detail": "every callee receiving the buffer is summarised as non-retaining"
+          },
+          {
+            "code": "access_completes_before_reuse",
+            "status": "failed",
+            "detail": "follows from confinement to the iteration: no derived reference survives the back edge"
+          },
+          {
+            "code": "panic_and_defer_paths",
+            "status": "satisfied",
+            "detail": "reuse frees nothing, so a panic or early exit only abandons the buffer to the garbage collector; deferred uses of the buffer are rejected"
+          }
+        ],
+        "reasons": [
+          {
+            "category": "concurrent_surviving_alias",
+            "code": "closure_capture",
+            "detail": "alias held in a variable captured by a closure that may outlive the iteration",
+            "position": "/home/anicoll/dev/alloy-wt/cli-133/testdata/compiler_native133/goroutines/main.go:41:3"
+          }
+        ]
+      },
+      "escape_path": "alloc slice backing store in example.com/compiler133/goroutines.signalledOnly -\u003e local slot new []byte (buf) -\u003e captured by example.com/compiler133/goroutines.signalledOnly$1",
+      "assurance": {
+        "basis": "unknown",
+        "independently_checked": false,
+        "pending": [],
+        "authorises_reclamation": false
+      }
+    }
+  ],
+  "functions": [
+    {
+      "function": "example.com/compiler133/goroutines.channelTransfer",
+      "params": [
+        {
+          "index": 0,
+          "name": "msgs",
+          "type": "[][]byte",
+          "is_pointer": true,
+          "read": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "unmodelled_builtin"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/goroutines.channelTransfer$1",
+      "evidence": "inferred_static",
+      "known": true
+    },
+    {
+      "function": "example.com/compiler133/goroutines.init",
+      "evidence": "inferred_static",
+      "known": true
+    },
+    {
+      "function": "example.com/compiler133/goroutines.joined",
+      "params": [
+        {
+          "index": 0,
+          "name": "msgs",
+          "type": "[][]byte",
+          "is_pointer": true,
+          "read": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "callee_unknown:(*sync.WaitGroup).Add",
+        "callee_unknown:(*sync.WaitGroup).Wait"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/goroutines.joined$1",
+      "evidence": "inferred_static",
+      "known": true
+    },
+    {
+      "function": "example.com/compiler133/goroutines.main",
+      "evidence": "inferred_static",
+      "known": false,
+      "unknown_reasons": [
+        "callee_unknown:example.com/compiler133/goroutines.channelTransfer",
+        "callee_unknown:example.com/compiler133/goroutines.joined",
+        "callee_unknown:fmt.Println"
+      ]
+    },
+    {
+      "function": "example.com/compiler133/goroutines.signalledOnly",
+      "params": [
+        {
+          "index": 0,
+          "name": "msgs",
+          "type": "[][]byte",
+          "is_pointer": true,
+          "read": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": true
+    },
+    {
+      "function": "example.com/compiler133/goroutines.signalledOnly$1",
+      "evidence": "inferred_static",
+      "known": true
+    },
+    {
+      "function": "example.com/compiler133/goroutines.sum",
+      "params": [
+        {
+          "index": 0,
+          "name": "b",
+          "type": "[]byte",
+          "is_pointer": true,
+          "read": true
+        }
+      ],
+      "evidence": "inferred_static",
+      "known": true
+    }
+  ],
+  "model_check": {
+    "sound": false,
+    "complete": true,
+    "bounds": {
+      "max_goroutines": 4,
+      "max_channel_depth": 1,
+      "max_steps": 2000,
+      "max_alloc": 64,
+      "steps_taken": 14,
+      "schedules": 15
+    },
+    "violations": [
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee joined (joined)",
+        "Obj": "joined",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t7 = slicelit",
+          "G1: t8 := joined(t7)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee signalledOnly (signalledOnly)",
+        "Obj": "signalledOnly",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t7 = slicelit",
+          "G1: t8 := joined(t7)",
+          "G1: t9 := signalledOnly(t7)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee channelTransfer (channelTransfer)",
+        "Obj": "channelTransfer",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t7 = slicelit",
+          "G1: t8 := joined(t7)",
+          "G1: t9 := signalledOnly(t7)",
+          "G1: t11 := channelTransfer(t7)"
+        ]
+      },
+      {
+        "Code": "call_unknown",
+        "Msg": "unknown callee Println (Println)",
+        "Obj": "Println",
+        "Hint": "",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t7 = slicelit",
+          "G1: t8 := joined(t7)",
+          "G1: t9 := signalledOnly(t7)",
+          "G1: t11 := channelTransfer(t7)",
+          "G1: t13 := ()",
+          "G1: t13 := () #2 generation 2",
+          "G1: t13 = w",
+          "G1: t16 = t13",
+          "G1: t17 := Println(t16)"
+        ]
+      },
+      {
+        "Code": "release_with_aliases",
+        "Msg": "release with 1 surviving aliases (#2)",
+        "Obj": "#2",
+        "Hint": "release is not exclusive: other aliases still name the object",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t7 = slicelit",
+          "G1: t8 := joined(t7)",
+          "G1: t9 := signalledOnly(t7)",
+          "G1: t11 := channelTransfer(t7)",
+          "G1: t13 := ()",
+          "G1: t13 := () #2 generation 2",
+          "G1: t13 = w",
+          "G1: t16 = t13",
+          "G1: t17 := Println(t16)",
+          "G1: release t13"
+        ]
+      },
+      {
+        "Code": "release_with_aliases",
+        "Msg": "release with 1 surviving aliases (#1)",
+        "Obj": "#1",
+        "Hint": "release is not exclusive: other aliases still name the object",
+        "Trace": [
+          "MAIN: enters main",
+          "G1: slicelit := ()",
+          "G1: slicelit := () #1 generation 1",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: slicelit = w",
+          "G1: t7 = slicelit",
+          "G1: t8 := joined(t7)",
+          "G1: t9 := signalledOnly(t7)",
+          "G1: t11 := channelTransfer(t7)",
+          "G1: t13 := ()",
+          "G1: t13 := () #2 generation 2",
+          "G1: t13 = w",
+          "G1: t16 = t13",
+          "G1: t17 := Println(t16)",
+          "G1: release t13",
+          "G1: release #2",
+          "G1: release slicelit"
+        ]
+      }
+    ],
+    "unsupported": [
+      "channelTransfer: non-straight-line control flow",
+      "channelTransfer$1: non-straight-line control flow",
+      "joined: non-straight-line control flow",
+      "main: call to unmodelled function fmt.Println",
+      "signalledOnly: non-straight-line control flow",
+      "signalledOnly$1: send to unknown channel identity",
+      "sum: non-straight-line control flow"
+    ],
+    "verdict": "unsupported",
+    "violations_discarded": 6
+  },
+  "summary": {
+    "sites": 13,
+    "candidates": 1,
+    "regions": 0,
+    "unknown": 12
+  },
+  "verification_summary": {
+    "sites": 13,
+    "basis": {
+      "bounded_verified": 0,
+      "conditional_on_trusted_assumptions": 0,
+      "incomplete": 0,
+      "native_observed": 0,
+      "statically_established_in_model": 0,
+      "statically_inferred": 1,
+      "unknown": 12,
+      "unsupported": 0
+    },
+    "pending_obligations": 2,
+    "pending_obligation_sites": 1,
+    "trusted_assumption_sites": 0,
+    "independently_checked_sites": 0,
+    "model_checked": 0,
+    "model_unsupported": 13,
+    "model_scope_end_only": 0,
+    "not_modelled": 0,
+    "authorises_reclamation": false
+  }
+}
