@@ -270,12 +270,20 @@ func patternsHaveMain(prog *load.Program) (bool, error) {
 	args := append([]string{"list"}, prog.Options.BuildFlags...)
 	args = append(args, "-f", "{{.Name}}")
 	args = append(args, prog.Options.Patterns...)
-	cmd := exec.Command("go", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), escapeBuildTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir = prog.Options.Dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return false, fmt.Errorf("compiler escape run: go list timed out after %v and was killed", escapeBuildTimeout)
+		}
 		return false, fmt.Errorf("compiler escape run: go list: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	for _, n := range strings.Fields(string(out)) {
