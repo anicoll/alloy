@@ -146,6 +146,7 @@ type analyseJSON struct {
 		PendingObligations     int            `json:"pending_obligations"`
 		TrustedAssumptionSites int            `json:"trusted_assumption_sites"`
 		ModelUnsupported       int            `json:"model_unsupported"`
+		ModelViolation         int            `json:"model_violation"`
 		AuthorisesReclamation  *bool          `json:"authorises_reclamation"`
 	} `json:"verification_summary"`
 }
@@ -172,8 +173,13 @@ func TestAnalyseJSONCarriesAssuranceAndSummary(t *testing.T) {
 	if vs.PendingObligations != 2 {
 		t.Errorf("pending obligations must stay visible in the summary: %+v", vs)
 	}
-	if vs.ModelUnsupported != 2 {
+	if vs.ModelUnsupported != 1 {
 		t.Errorf("unsupported model translations must be counted: %+v", vs)
+	}
+	// The synthetic call-result site carries a localised model
+	// violation, surfaced instead of discarded (#117 CC-011).
+	if vs.ModelViolation != 1 {
+		t.Errorf("model violations must be counted: %+v", vs)
 	}
 	if vs.AuthorisesReclamation == nil || *vs.AuthorisesReclamation {
 		t.Errorf("summary must say authorises_reclamation=false: %+v", vs)
