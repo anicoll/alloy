@@ -38,15 +38,21 @@ go build -o "$OUT/stock" "./bench/$W"
 "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -pipeline -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
 # Native verification of the reclamation plans (evidence only; may be unavailable
 # for packages the single-package native runner cannot build).
-# The outer timeout is a backstop (golife bounds its own subprocesses); -k kills a golife that ignores TERM.
+# golife's own -timeout (default 30s) bounds the instrumented run, so pass NATIVE_TIMEOUT through; the outer
+# timeout is a backstop that also covers golife's 5 min tidy and 5 min build limits; -k kills a golife that ignores TERM.
 # Exit 124 (timed out) is a hard failure: the verification is incomplete and the script must not carry on.
 native_rc=0
-timeout -k 10 "${NATIVE_TIMEOUT:-900}" "$OUT/golife" run -shadow=native -plan=reclaim -format=json -program-args="${NATIVE_ARGS:--ops=20}" -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err" || native_rc=$?
+timeout -k 10 "$(( ${NATIVE_TIMEOUT:-900} + 660 ))" "$OUT/golife" run -shadow=native -plan=reclaim -timeout="${NATIVE_TIMEOUT:-900}s" -format=json -program-args="${NATIVE_ARGS:--ops=20}" -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err" || native_rc=$?
 if [ "$native_rc" -eq 124 ] || [ "$native_rc" -eq 137 ]; then
   echo "native plan verification TIMED OUT (exit $native_rc); incomplete, aborting; see native-plans.err" >&2
   exit 1
 elif [ "$native_rc" -ne 0 ]; then
   echo "native plan verification reported violations or failed (exit $native_rc); see native-plans.err" >&2
+fi
+# An incomplete native result (complete:false or report_missing, e.g. the instrumented run timed out) is a step failure.
+if [ -s "$OUT/native-plans.json" ] && ! python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r.get("complete") and not r.get("report_missing") else 1)' "$OUT/native-plans.json"; then
+  echo "native plan verification INCOMPLETE (complete:false or report_missing); aborting; see native-plans.json and native-plans.err" >&2
+  exit 1
 fi
 if [ -s "$OUT/native-plans.json" ]; then
   "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage-native.txt" || true
