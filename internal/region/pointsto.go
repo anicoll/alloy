@@ -434,7 +434,8 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 
 func (fa *funcAnalysis) load(addr nset, t gotypes.Type) nset {
 	out := nset{}
-	for h := range addr {
+	// Sorted: childOf numbers new nodes in visiting order.
+	for _, h := range sortedNodes(addr) {
 		if h.external {
 			out.add(h)
 			continue

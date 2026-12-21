@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
+	"slices"
 	"sort"
 
 	"golang.org/x/tools/go/ssa"
@@ -453,7 +455,7 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		if ps.Returned {
 			// The callee returns an alias of the argument: follow it.
 			followed := false
-			for r := range s.ReturnsFromParam {
+			for _, r := range slices.Sorted(maps.Keys(s.ReturnsFromParam)) {
 				if s.ReturnsArgAsResult(r, i) {
 					if rv := a.g.ResultValue(call, r); rv != nil {
 						a.add(rv, "call_result")

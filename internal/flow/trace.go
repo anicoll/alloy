@@ -170,12 +170,11 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 		tr.Values[v] = p
 		queue = append(queue, walkItem{v: v, path: p})
 	}
-	for v, p := range starts {
-		tr.Values[v] = p
-		queue = append(queue, walkItem{v: v, path: p})
+	// Start order decides the first path found, and so the witness reported.
+	for _, v := range SortedValues(starts) {
+		tr.Values[v] = starts[v]
+		queue = append(queue, walkItem{v: v, path: starts[v]})
 	}
-	// Deterministic start order is not guaranteed by the map above; the
-	// first path found wins, which is acceptable for a witness path.
 	for len(queue) > 0 {
 		if len(tr.Values) > maxValues {
 			tr.addBlocker(Blocker{Code: "analysis_limit_exceeded", Detail: fmt.Sprintf("provenance exceeded %d values", maxValues)})
