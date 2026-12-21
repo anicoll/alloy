@@ -474,7 +474,11 @@ func runBuildTest(ctx context.Context, cmd string, args []string, stdout, stderr
 		return 2
 	}
 	if f.Format != "" && f.Format != "text" {
-		fmt.Fprintf(stderr, "alloy %s: -format is only valid for analyse/diff\n", cmd)
+		fmt.Fprintf(stderr, "alloy %s: -format is only valid for analyse/diff/suggest/explain\n", cmd)
+		return 2
+	}
+	if f.suggestFlagsUsed() {
+		fmt.Fprintf(stderr, "alloy %s: -profile/-rank/-site/-top are suggest/explain flags (move them before any go tool arguments)\n", cmd)
 		return 2
 	}
 	if err := checkGoFlagsEnv(f.Tags); err != nil {

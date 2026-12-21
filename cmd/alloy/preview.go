@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/tools/go/ssa"
+
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/coverage"
@@ -62,6 +64,12 @@ type preview struct {
 	Sites       []previewSite
 	Files       []previewFile
 	Result      *reuse.Result
+	// Shared static views retained for suggest/explain (#132), all
+	// derived from the one load and one analysis context above.
+	Ctx      *analysis.Context
+	Lifetime *lifetime.Report
+	Plans    *reclaim.Set
+	HeapByID map[string]bool
 }
 
 func (p *preview) summary() previewSummary {
@@ -155,11 +163,27 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		verdict[s.Position] = s
 	}
 
+	heapByID := map[string]bool{}
+	for _, s := range ctx.AllocSites() {
+		switch v := s.Value.(type) {
+		case *ssa.Alloc:
+			heapByID[s.ID] = v.Heap
+		case *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan:
+			heapByID[s.ID] = true
+		default:
+			heapByID[s.ID] = false
+		}
+	}
+
 	prev := &preview{
 		Fingerprint: prog.Fingerprint,
 		Build:       prog.Build,
 		Prog:        prog,
 		Result:      res,
+		Ctx:         ctx,
+		Lifetime:    lifetimeRep,
+		Plans:       plans,
+		HeapByID:    heapByID,
 	}
 	for _, s := range res.Sites {
 		ps := previewSite{
