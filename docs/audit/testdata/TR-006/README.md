@@ -22,3 +22,7 @@ exit 0
 exit 0
 RESULT: identical
 ```
+
+## Status after the #92 closeout
+
+This reproducer is declined at `1f7260d` for another reason (`retained_across_unproven_call`, a cgo call in the loop), so the output above is historical. A cgo package with a pure-Go loop still reproduced the false TRANSFORMED report (`docs/audit/closeout/testdata/TR-006`). Contained (#122): `cgo_package_overlay_unsupported`. Regression test: `TestCgoPackageDeclines`.

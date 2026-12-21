@@ -67,3 +67,7 @@ final heap MiB: 0
 exit 0
 RESULT: DIFFERENT
 ```
+
+## Status after the #92 closeout
+
+Open known defect (P2, follow-up #121). The fixture above is now declined (an in-loop `runtime.GC`, and RT-002 for decode loops). The reduced reproducer is `docs/audit/closeout/testdata/RT-001/typed_slice_min`, pinned by `TestKnownDefectRT001TypedSliceRetention` (run it with `ALLOY_KNOWN_DEFECTS=1`; the test asserts the correct behaviour).

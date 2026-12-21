@@ -19,3 +19,7 @@ TRANSFORMED main.go:10:3 in localType (l): buffer reused across iterations
 0_main.go:16:13: undefined: Loc
 REWRITTEN PROGRAM DOES NOT BUILD
 ```
+
+## Status after the #92 closeout
+
+Contained (#122): `local_type_declared_in_loop`. Regression test: `TestTypedDeclinesLoopLocalType`.

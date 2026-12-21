@@ -6,7 +6,7 @@ Baseline: origin/main 1f7260d, go1.27.5 linux/amd64, GOMAXPROCS=4. Reviewer chan
 
 | ID | Status at baseline | Recommendation | Where |
 |---|---|---|---|
-| CF-004 | Refuted (see §2) | (iii) plus a positive-control regression (existing behaviour) | fixtures `CF-004/` |
+| CF-004 | Not reproduced in the forms tried (three hazard shapes, two controls); evidence, not a proof (see §2) | (iii) plus a positive-control regression (existing behaviour) | fixtures `CF-004/` |
 | RT-001 | Reproduces only in a reduced fixture; audit fixtures are now declined | (ii) known-defect test | `RT-001/typed_slice_min` |
 | RT-003 | Reproduces unchanged | (i) apply the stack filter to the byte path | `cmd/golife/reuse.go:~140`, `internal/reuse` byte site decision |
 | TR-004 | Reproduces, and now under default `-typed` | (i) decline loop-local types | `internal/reuse/typed.go` (`typedEligible`) |
@@ -66,7 +66,7 @@ The remaining violation is the model's own scope-end release; the analyser's rel
 
 ## 2. CF-004: runtime.Goexit with deferred readers
 
-Result: **Refuted** for the tested forms. All five fixtures run through analyse, reuse (`-typed -typed-escape=false -growth -slots -regions`), reclaim, native and `verify -differential`.
+Result: **Not reproduced** in the forms tried (three hazard shapes and two controls). This is evidence, not a proof. All five fixtures run through analyse, reuse (`-typed -typed-escape=false -growth -slots -regions`), reclaim, native and `verify -differential`.
 
 | Fixture | analyse / reclaim | reuse | native shadow | verify -differential |
 |---|---|---|---|---|

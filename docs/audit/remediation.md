@@ -13,7 +13,7 @@ Verification reports are in [`remediation/verification/`](remediation/verificati
 | #106 | native-verifier | 4 | VALID | Merged |
 | #109 | reuse-rewrite | 5 | VALID | Merged |
 
-Across the six PRs, four needed more than one round (#107, #108, #106, #109). The verifier of #107 found a new P0 (SLOT-FS-001, fixed in #111). The verifier of #106 found a new P1 (NATIVE-OPAQUE-001, still open) and a false clean in the fix itself (N-1). The two most-iterated fixes, RT-002 and N-1, failed repeatedly while they enumerated routes. They stopped failing only when they were replaced by a proof (RT-002) or a blanket gap (N-1 reflect).
+Across the six PRs, four needed more than one round (#107, #108, #106, #109). The verifier of #107 found a new P0 (SLOT-FS-001, fixed in #111). The verifier of #106 found a new P1 (NATIVE-OPAQUE-001, open at consolidation, contained in the closeout by #125) and a false clean in the fix itself (N-1). The two most-iterated fixes, RT-002 and N-1, failed repeatedly while they enumerated routes. They stopped failing only when they were replaced by a proof (RT-002) or a blanket gap (N-1 reflect).
 
 ## 1. #110 sync-model (check, model)
 
@@ -140,7 +140,7 @@ Cost:
 - Programs that use `sync/atomic`, `sync.Once` and similar now read "Analysis incomplete" instead of "Analysis complete". Programs that import reflect are always incomplete under native.
 - No positive-control fixture changed from complete and clean to incomplete except by a justified gap.
 
-Residuals carried into LIMITATIONS and the backlog: R-1 (stamp window, theoretical), R-2 (range exit does not acquire close, false violation), a struct-field send false violation, NATIVE-OPAQUE-001 (open), same-line tracker site ids, range-stamping duplicate lines, and no instrumentation of multi-package modules (a build failure on main too).
+Residuals carried into LIMITATIONS and the backlog: R-1 (stamp window, theoretical), R-2 (range exit does not acquire close, false violation), a struct-field send false violation, NATIVE-OPAQUE-001 (contained in the closeout, #125), same-line tracker site ids, range-stamping duplicate lines, and no instrumentation of multi-package modules (a build failure on main too).
 
 ## 6. #109 reuse-rewrite
 
@@ -189,13 +189,25 @@ After all fixes, no public workload meets the 10% CPU criterion ([performance.md
 
 ## 8. Prioritised backlog of open items
 
+**Follow-up issues (closeout, 2026-12-21).** Every open item is tracked in one of five GitHub issues:
+
+| Issue | Workstream | Backlog items |
+|---|---|---|
+| #117 | A. Independent release-point verification | B3 (with CC-011), B4, B5, and the B1 residual: a runtime channel wrapper |
+| #118 | B. Allocation identity and analysis architecture | B6, B7, B22, B25 |
+| #119 | C. Independent performance and applicability evidence | B11, B12, B13, B24 |
+| #120 | D. Adversarial differential verification | the generator for every flag, mutation gaps, seeded faults per transformation, hypotheses, scheduled stress runs |
+| #121 | E. Remaining correctness and reporting remediation | B8 (RT-001 known defect), the B10 residuals, B14 to B18, B20, B21, B23, the `proven_safe` field name and the RT-003 build-cache residual |
+
+Closed in the closeout: B1 (contained, #125), B9 (RT-003 contained, #122), the TR-004 and TR-006 parts of B10 (contained, #122), the `verify` build-failure exit status in B10 (#123), and B19 (#123). The B2 slot was removed during consolidation.
+
 Ordering is by risk to the guiding question (can Alloy wrongly conclude an allocation is safe to reclaim, replace, reset, transfer or reuse?), then by the cost of the fix. The "§15 response" column is the response the issue requires for that severity.
 
 ### P1
 
 | # | Item | Impact | §15 response required (P1: establish scope, prevent unsupported conclusions, add regression coverage, correct analysis or documentation) |
 |---|---|---|---|
-| B1 | NATIVE-OPAQUE-001: a channel handed to uninstrumented code (another package, stdlib, interface method, function value) is not tracked, so a false clean is possible. Present on main. | The native verifier is the only layer that contradicts cross-goroutine claims, and its "complete" label is then wrong. | **Scope:** any tracked channel crossing an uninstrumented boundary. **Prevent:** emit a gap (run incomplete) for a tracked channel argument to an uninstrumented callee, and for a channel stored in an interface or function value; the reflect-import gap already contains the reflect subclass. **Regression:** add a fixture for each route (stdlib helper, other package, interface method, function value) asserting `complete=false`, and a violating program asserting a violation. **Correct:** decide between static gaps (cheap) and a runtime channel wrapper (precise) and record it in LIMITATIONS. |
+| B1 | **Contained (#125).** NATIVE-OPAQUE-001: a channel handed to uninstrumented code (another package, stdlib, interface method, function value) is not tracked, so a false clean is possible. Present on main. | The native verifier is the only layer that contradicts cross-goroutine claims, and its "complete" label is then wrong. | **Scope:** any tracked channel crossing an uninstrumented boundary. **Prevent:** emit a gap (run incomplete) for a tracked channel argument to an uninstrumented callee, and for a channel stored in an interface or function value; the reflect-import gap already contains the reflect subclass. **Regression:** add a fixture for each route (stdlib helper, other package, interface method, function value) asserting `complete=false`, and a violating program asserting a violation. **Correct:** decide between static gaps (cheap) and a runtime channel wrapper (precise) and record it in LIMITATIONS. |
 
 ### P2
 
@@ -234,3 +246,18 @@ Ordering is by risk to the guiding question (can Alloy wrongly conclude an alloc
 
 - Hypotheses in [findings.md §4](findings.md) (OWN-003, OWN-004, CF-004, CF-005, ARCH-004, ARCH-008 and others) are not fixed work items. Each states what would confirm it. ARCH-008 (silent fixpoint caps) and ARCH-004 (alias engine disagreement) would become P1 if confirmed, so a confirming experiment should precede any new strategy.
 - The recommendation of [formal-model.md §6](formal-model.md), a reference model with heap stores, REPLACE and REUSE (FM-006), is the next verification investment after B3.
+
+## 9. Closeout remediation (2026-12-21)
+
+The owner's closeout request listed outstanding items against the audit's own acceptance criteria. They went through the same findings-first process. Four independent reviews at `1f7260d` (#113 counterexamples, #114 reporting, #115 native-opaque, #116 CI) recorded findings without changing implementation. Then one fixer per workstream, then a different verifier per PR. The full record, with every verification round, is [`closeout/README.md`](closeout/README.md).
+
+| PR | Merged as | Rounds | Result |
+|---|---|---|---|
+| #124 | `d94e8c7` | 1 | VALID |
+| #126 | `c6225d6` | 1 | VALID |
+| #125 | `7090a04` | 2 | Round 1 NOT VALID (5 false cleans), round 2 VALID |
+| #122 | `994adf7` | 3 | Round 1 NOT VALID (multi-package regression), round 2 NOT VALID (library-only regression), round 3 VALID |
+| #123 | `9d1bf2e` | 2 | Round 1 VALID with residual N1; round 2 checked the N1 fix and the rebase |
+
+Verification found real defects in two of the five PRs (#122 and #125). In #122 both defects were loud failures, not false cleans. In #125 they were false cleans. As in the main audit, they were closed only once the rule checked each destination's type positively, not when more cases were listed.
+

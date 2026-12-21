@@ -1,6 +1,6 @@
 # Consolidated findings register (issue #92 §14, §15)
 
-Pinned revision `8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc`. Statuses are as of `main` at `3110ac5`, after all six fix PRs merged (#106, #107, #108, #109, #110, #111). The verification record for each round is in [`remediation.md`](remediation.md).
+Pinned revision `8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc`. Statuses were first recorded at `main` `3110ac5`, after all six fix PRs merged (#106, #107, #108, #109, #110, #111). They are updated for the closeout (#122 to #126), whose record is [`closeout/README.md`](closeout/README.md). The verification record for each round is in [`remediation.md`](remediation.md).
 
 Sources: the per-area reports in this directory, the two independent reproduction reports ([`reproduction-correctness.md`](reproduction-correctness.md) and [`reproduction-concurrency.md`](reproduction-concurrency.md)), and [`remediation.md`](remediation.md). Evidence classes are the issue's: Implemented, Tested, Observed, Bounded verified, Conditionally established, Statically established, Formally proven, Unsupported, Unknown. Final severity is the severity after independent reproduction, not the author's first rating.
 
@@ -21,7 +21,7 @@ Counts are of distinct root-cause entries after deduplication. "Confirmed" means
 | Final severity | Confirmed entries | Fixed | Contained | Open |
 |---|---|---|---|---|
 | P0 | 7 | 6 (OWN-001, OWN-002, ST-001, ST-005, CC-004, SLOT-FS-001) | 1 (ST-002) | 0 |
-| P1 | 15 | 9 (CC-001/002, CC-010, ST-003, CC-005, CC-006, REPRO-001, N-1, FM-001, FM-002) | 5 (ST-004, VER-001, TR-003, TR-005, RT-002) | 1 (NATIVE-OPAQUE-001) |
+| P1 | 15 | 9 (CC-001/002, CC-010, ST-003, CC-005, CC-006, REPRO-001, N-1, FM-001, FM-002) | 6 (ST-004, VER-001, TR-003, TR-005, RT-002, NATIVE-OPAQUE-001) | 0 |
 | P2 | 33 table rows (section 3.1), plus N-2 | | | |
 | P3 | 20 table rows (section 3.2) | | | |
 
@@ -262,12 +262,17 @@ Key facts:
 
 ### NATIVE-OPAQUE-001 (new, found by the #106 verifier)
 
-- Severity: P1. **Open.** Present on `main` and in #106.
+- Severity: P1. Present on `main` and in #106 when found. **Contained** in the closeout (#125, verified in round 2).
 - Summary: a channel handed to code the native transformer does not instrument (another package, the standard library, an interface method, a function value) is not tracked. Sends and receives there can shift the per-message pairing, so a receive acquires a clock it never received. The tracker can then report a clean, complete run on a violating program.
 - Backstops today: a receive that finds no stamped send is a run-time coverage gap. Static gaps exist for `select`, `sync.*`, `sync/atomic`, `TryLock`, `context`, and reflect (via the reflect-import gap). None covers an opaque callee that sends on a tracked channel.
 - Why it matters: native is the only layer that can contradict the analyser's cross-goroutine claims, and its "complete" label is then wrong.
 - Required response (§15 P1): establish scope (any program where a tracked channel crosses an uninstrumented boundary), prevent the unsupported conclusion (a gap on a channel passed to uninstrumented code), add regression coverage, then correct the analysis. See backlog B1 in [remediation.md](remediation.md).
-- Reproducers: the reflect cases in `remediation/verification/testdata/native-attacks-r2/` and `native-attacks-r3/` show the class. The general opaque-callee case has no fixture yet.
+- Reproducers: the reflect cases in `remediation/verification/testdata/native-attacks-r2/` and `native-attacks-r3/`. The closeout review ([`closeout/native-opaque.md`](closeout/native-opaque.md), NO-001 to NO-007) built 11 false-clean fixtures, one per boundary: standard-library sender and receiver, another package, an interface method, a function value, a struct field, a channel of channels, a method value, a generic and a global registry.
+- Remediation: a containment, not a precise model. A channel-containing value may flow only into an instrumented send, receive, close, range, `len` or `cap`, or into a destination in the analysed package whose type contains a channel and is not an interface. That covers locals, own globals, arguments to own functions with bodies, returns, and tuples element by element. Every other use is the gap "channel crosses uninstrumented boundary at file:line". So is any `import "unsafe"` or `//go:linkname` directive, and any missing type information. The run is then incomplete, never "no violations observed".
+- Verification history: round 1 found five false cleans where an allowed context converted the channel implicitly to an interface: a range value into `any`, `return g()`, `f(g())`, `append` to `[]any`, and a bodyless `go:linkname` function. Round 2 checks the destination type in every context and found no hole in about 110 variants.
+- Over-restriction: any program that hands a channel to a library is incomplete. Of 214 testdata and bench programs, only `slots_audit/verify_U1`, which imports `unsafe`, newly loses `complete`.
+- Status: **Contained** (#125). A precise answer (a runtime channel wrapper) is follow-up #117.
+- Regression tests: `TestNativeOpaqueChannelBoundaryFailsClosed`, `TestOpaqueChannelRuleTable`, `TestNativeOpaquePositiveControlStillCatchesViolation`, `TestNativeOpaqueIntraPackageStaysComplete`, `TestNativeOpaqueCorrectProgramWithBoundaryIsIncomplete`, `TestOpaqueChannelNoTypeInfoIsAGap`, `TestNativeOpaqueOtherModuleBuildFailureIsNotClean`.
 
 ## 3. Confirmed P2 and P3 findings
 
@@ -280,13 +285,13 @@ Key facts:
 | CC-007 | P1 to P2 | Documented | `LIMITATIONS.md` section 8 | The tracker mutex adds real happens-before, so `-race` on an instrumented build hides races (plain run reports 3/3, instrumented 0/3). Alloy assumes race-free input and lifetime verdicts use their own clocks. Run `-race` on the uninstrumented program. |
 | CC-008 | P2 | Contained (visibility only; #106) | `TestUnmodelledSyncIsReported` | 7 of 7 correctly synchronised programs got a false `unsynchronized_release` (unbuffered receive-before-send, `wg.Go`, atomics, context, deferred close, receive in an expression, WaitGroup through a pointer parameter). False positives only. `sync.Once/Cond/Map/Pool`, atomics, `TryLock`, `context` and `select` are now reported as gaps. |
 | CC-009 | P2 | Fixed (#106) | `TestChannelOperandEvaluatedOnce`, `TestNativeChannelOperandEvaluatedOnce` | `<-pick()` and `close(f())` evaluated the operand twice in the instrumented build (`pick calls 2`) while the run claimed completeness. |
-| CC-011 | P2 | Deferred | none | Any unsupported construct in the model program suppresses every model violation, including CC-001/002/003's. Letting violations downgrade breaks `TestClosureSpawnCandidate`, because the violation is the model's own scope-end release, not the analyser's plan. Needs the model to evaluate the analyser's release point. |
+| CC-011 | P2 | Deferred (#117) | none; closeout found no fixture where a discarded violation changes a decision; reports count `violations_discarded` (#124) | Any unsupported construct in the model program suppresses every model violation, including CC-001/002/003's. Letting violations downgrade breaks `TestClosureSpawnCandidate`, because the violation is the model's own scope-end release, not the analyser's plan. Needs the model to evaluate the analyser's release point. |
 | CF-003 | P2 | Open | none | A `goto`-built loop containing `make` is silently skipped (`0 transformed, 0 rejected`, no reason). Safe, undiagnosed. |
 | TR-002 | P1 to P2 | Fixed (#109) | `TestAuditFixturesKeepBehaviour` (`tr002_two_files`, `tr002_names`) | Every transformed file declared the same package-level constant, so two transformed files failed to build while golife exited 0. The constant is now named by file index. Residual: a hand-written same-named constant in a `_test.go` file fails loud. |
-| TR-004 | P2 | Open | reproducer `TR-004/` | A type declared in the loop body is hoisted out of scope (`undefined: Loc`) yet reported TRANSFORMED. Needs `-typed-escape=false` to show. |
-| TR-006 | P2 | Open | reproducer `TR-006/` | cgo packages report TRANSFORMED, but the overlay replaces a `*.cgo1.go` cache path the compiler ignores. False report, no unsafety. |
-| RT-001 | P1 to P2 | Open | reproducer `RT-001/` | Typed reuse keeps the previous iteration's object graph reachable while the loop idles (extra 24 MiB in `typed_record`, 32 MiB in `typed_slice`). Bounded to one iteration. `MaxRetain` limits the array, not its referents. |
-| RT-003 | P2 | Open | reproducer `RT-003/` | Byte-buffer reuse turns a stack allocation into a heap allocation (0 to 1.00004 mallocs and 64 bytes per call). Typed reuse has the stack filter; the byte, growth and slot paths do not. |
+| TR-004 | P2 | Contained (#122): `local_type_declared_in_loop` | `TestTypedDeclinesLoopLocalType` | A type declared in the loop body is hoisted out of scope (`undefined: Loc`) yet reported TRANSFORMED. Needs `-typed-escape=false` to show. |
+| TR-006 | P2 | Contained (#122): `cgo_package_overlay_unsupported` | `TestCgoPackageDeclines` | cgo packages report TRANSFORMED, but the overlay replaces a `*.cgo1.go` cache path the compiler ignores. False report, no unsafety. The original reproducer was declined by #109 for another reason, but a cgo package with a pure-Go loop still reproduced at `1f7260d` (closeout counterexamples.md). |
+| RT-001 | P1 to P2 | Open, known defect (#121) | `TestKnownDefectRT001TypedSliceRetention` (runs with `ALLOY_KNOWN_DEFECTS=1`, asserts the correct behaviour) | Typed reuse keeps the previous iteration's object graph reachable while the loop idles (extra 24 MiB in `typed_record`, 32 MiB in `typed_slice`). Bounded to one iteration. `MaxRetain` limits the array, not its referents. |
+| RT-003 | P2 | Contained (#122) | `TestReuseDoesNotAddHeapAllocationRT003`, `TestStackAllocatedFilterAppliesToEveryPass` | Byte-buffer reuse turns a stack allocation into a heap allocation (0 to 1.00004 mallocs and 64 bytes per call). The compiler's escape filter now gates every pass. Residual: a build-cache path replay can decline a heap site (fails closed, #121). |
 | VER-002 | P2 | Fixed | #110 (hash covers every frame and buffer) | The state hash dropped caller frames, so `violations=5` became `0` after a second call. Masked in the shipped path by `ShadowRun`. |
 | VER-003 | P2 | Fixed (#106) | `TestVerifyDifferentialJSONExitStatus` | `verify -differential -format=json` exited 0 with `"ok": false`. A CI gate reading the exit status passed a failed verification. |
 | VER-005 | P2 | Open | none | Native excludes cross-function plans (`transform.go:1902`). On `cmd/demo`: `plan_validated 0`, `plan_ambiguous 10`, 11 violations, six of them mislabelled `release_precedes_access`, blaming the analyser for the scope-exit fallback. The poison oracle says the six proposed releases are safe. No cross-function plan has native validation. |
@@ -317,7 +322,7 @@ N-2 (new, P2): `TryLock` and `TryRLock` were not modelled and not flagged, so a 
 
 | ID (aliases) | Status | Fix and test | Summary |
 |---|---|---|---|
-| BASE-002 | Open | none | `go test ./...` times out on `cmd/golife` (10 minute default) under load average above 20. CI has no `-timeout`. A load symptom, not a logic failure. |
+| BASE-002 | Fixed (#123) | CI `go test -timeout 20m`, job `timeout-minutes: 25` | `go test ./...` times out on `cmd/golife` (10 minute default) under load average above 20. CI has no `-timeout`. A load symptom, not a logic failure. |
 | BASE-003 | Fixed | consolidation PR | `LIMITATIONS.md` omitted typed reuse, `-trust-decoders`, provenance, attribute/depreport and the summary cache, and contradicted typed reuse in its "not covered" lines. |
 | BASE-004, ARCH-010 | Fixed | consolidation PR | README claimed "analysis-only" and omitted commands and packages. |
 | BASE-005 | Documented | `LIMITATIONS.md` | The headline demo has no `model_checked` site. `properties: proven` is relative to the modelled subset. |
@@ -346,7 +351,7 @@ None of these is counted in section 1. "Confirm by" is the reviewer's own statem
 |---|---|---|---|---|
 | OWN-003 | P2 | Possible double release (block-level plus exit release on one path) | native shadow on a branch-exit fixture; look for `duplicate_release` | No backend consumes release points. |
 | OWN-004 | P2 | `flow.step` does not block a tracked pointer used as a map key | reuse plan with a map-key escape plus address reuse | |
-| CF-004 | P2 | `runtime.Goexit` in a goroutine terminal with deferred readers | run it | `deferred_use` should cover it. |
+| CF-004 | P2 | `runtime.Goexit` in a goroutine terminal with deferred readers | run it | **Not reproduced** in the closeout, in the forms tried: three hazard shapes and two safe controls. `deferred_use` declines every hazard site. When release is forced, native reports `unsynchronized_release` or `access_after_release`; one report is a conservative `outstanding_release` false alarm. Evidence, not a proof (`TestGoexitDeferredReadersSafeCF004`). |
 | CF-005 | P2 | `effects.ComputeAll` stops after 12 rounds without a convergence signal | deep non-recursive chain beyond the cap | Same family as ARCH-008. |
 | H-1, H-2, H-3 (CC) | P2 | A reused WaitGroup's later `Done` joined into an earlier `Wait`; `TryLock` and `Cond` unmodelled; method-value `go` | stress with `ALLOY_PERTURB_SEED` | H-2 is partly addressed: #106 reports `TryLock` as a gap. |
 | H-ST-1, H-ST-2 | P2, P3 | `MaxRetain` per slot over a large container; slot match by file and line | measure; a generic plus non-generic call on a store line | |
@@ -404,3 +409,21 @@ These are the questions the evidence leaves unanswered. They drive [decision.md]
 10. Do the model's REPLACE and REUSE invariants (I5 to I7) have any machine-checked evidence (FM-006)? A reference model with heap stores and reuse is the first step recommended in [formal-model.md §6](formal-model.md).
 11. Do the pending proof obligations `panic_cleanup` and `lowered_pointer_liveness` change any decision once discharged?
 12. Can a sound liveness-based retention window be built for RT-002 (section 3.1), and does it recover the typed-reuse sites?
+
+## 7. Closeout findings (2026-12-21)
+
+The closeout reviewed `1f7260d` with the same findings-first process. Full reports are in [`closeout/`](closeout/README.md).
+
+| IDs | Severity | Status | Summary |
+|---|---|---|---|
+| NO-001 to NO-004 | P1 | Contained (#125) | NATIVE-OPAQUE-001, one entry per boundary class: standard library; other package; interface, function value, method value and generic; struct, global and channel of channels. |
+| NO-005, NO-007 | P3 | Contained (#125) | The named-`go` gap was incidental, and the run-time backstop pairs by ordinal. The static rule now covers both. |
+| NO-006 | P3 | Fails closed (test only) | A sub-package build failure exits non-zero with no report. |
+| RPT-001 to RPT-012, RPT-014 | P2 and P3 | Fixed (#124, #126) | Labels overstated their evidence: `proven`, `complete`, `model_checked`, a clean native run, candidates read as authorisation, "model and native agree" with model gaps, trusted contracts missing from totals, `coverage -transform` using the legacy engine. |
+| RPT-013 | P3 | Fixed (this record) | TR-006's status was stale. |
+| CIR-001 | P2 | Fixed (#123) | CI had no test timeout and no job timeout. |
+| CIR-002, CIR-003 | P1 | Fixed (#123) | `run -shadow=native` and `verify` ignored `-timeout` and hung on a non-terminating program, orphaning the child. |
+| CIR-004 to CIR-006 | P2 | Fixed (#123) | `-exec` timeout exited 0 with `complete:true`; `verify -differential` reported `ok:true` after a killed run; the difftest harness compared two killed runs as equal. |
+| CIR-007, CIR-008 | P3 | Fixed (#123) | Unbounded test and tool subprocesses; `bench/reproduce.sh` treated a timeout as success. |
+| CF-004 | P2 hypothesis | Not reproduced (forms tried) | See section 4. |
+
