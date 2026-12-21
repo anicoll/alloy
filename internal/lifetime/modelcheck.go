@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/model"
 	"github.com/anicoll/alloy/internal/model/frontend"
@@ -52,22 +52,20 @@ type ModelCheckReport struct {
 	ViolationsDiscarded int `json:"violations_discarded"`
 }
 
-var (
-	posLineColRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+)$`)
-	posLineRe    = regexp.MustCompile(`^(.*):([0-9]+)$`)
-)
-
-// posKey normalises lifetime positions (/abs/file.go:12:3) and
-// frontend positions (file.go:12) to base-name:line for matching.
-func posKey(position string) (string, bool) {
-	position = strings.TrimSpace(position)
-	if m := posLineColRe.FindStringSubmatch(position); m != nil {
-		return filepath.Base(m[1]) + ":" + m[2], true
+// modelKey normalises a lifetime position (/abs/file.go:12:3) and a
+// frontend position (file.go:12:3) to the same allocid key: the file
+// reduced to its base name (the frontend is keyed by base name, and
+// this check only runs for exactly one root package), with line and
+// column preserved. A position with no column keeps Column 0, which
+// allocid treats as unknown in a join. It returns false for strings
+// that are not positions.
+func modelKey(position string) (allocid.ID, bool) {
+	id, ok := allocid.ParsePositionString(position)
+	if !ok || id.Synthetic() {
+		return allocid.ID{}, false
 	}
-	if m := posLineRe.FindStringSubmatch(position); m != nil {
-		return filepath.Base(m[1]) + ":" + m[2], true
-	}
-	return "", false
+	id.File = filepath.Base(id.File)
+	return id, true
 }
 
 // applyModelCheck runs the independent model checker over the root
@@ -116,20 +114,32 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 	rep.Unsupported = append([]string{}, modelProg.Unsupported...)
 	rep.Gaps = append(rep.Gaps, shadow.Gaps...)
 
-	// Sites matched to a modelled allocation (by file:line).
-	allocKeys := map[string]bool{}
+	// Count distinct static allocations in the modelled program by
+	// position. This is a static count over modelProg's OpAlloc
+	// instructions, not a count of shadow events: one site allocated
+	// repeatedly must not look ambiguous, while two allocation
+	// instructions at one position (different columns) must. The
+	// join is exact only for a position with exactly one static
+	// allocation; more than one is ambiguous and fails closed.
+	allocCounts := map[allocid.PositionKey]int{}
+	for _, fn := range modelProg.Functions {
+		for _, in := range fn.Instrs {
+			if in.Op != model.OpAlloc {
+				continue
+			}
+			if id, ok := modelKey(in.Pos); ok {
+				allocCounts[id.PositionKey()]++
+			}
+		}
+	}
 	allocPosByObj := map[int]string{}
 	for _, ev := range shadow.Events {
-		if ev.Kind != "alloc" {
-			continue
-		}
-		allocPosByObj[ev.ObjectID] = ev.Pos
-		if key, ok := posKey(ev.Pos); ok {
-			allocKeys[key] = true
+		if ev.Kind == "alloc" {
+			allocPosByObj[ev.ObjectID] = ev.Pos
 		}
 	}
 	// Sites localised in a shadow violation.
-	violatedDetail := map[string]string{}
+	violatedDetail := map[allocid.PositionKey]string{}
 	for _, v := range shadow.Violations {
 		pos := v.AllocationPos
 		if pos == "" {
@@ -137,10 +147,11 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 				pos = allocPosByObj[id]
 			}
 		}
-		key, ok := posKey(pos)
+		id, ok := modelKey(pos)
 		if !ok {
 			continue
 		}
+		key := id.PositionKey()
 		if _, seen := violatedDetail[key]; !seen {
 			violatedDetail[key] = v.Code + ": " + v.Message
 		}
@@ -148,9 +159,20 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 
 	for i := range sites {
 		site := &sites[i]
-		key, hasKey := posKey(site.Position)
-		matched := hasKey && allocKeys[key]
+		key, hasKey := allocid.ID{}, false
+		if id, ok := modelKey(site.Position); ok {
+			key, hasKey = id, true
+		}
+		// A site joins only when exactly one static modelled
+		// allocation sits at its position. Zero is not modelled;
+		// more than one is ambiguous and is reported as unsupported
+		// below, never resolved by picking one.
+		matched := hasKey && allocCounts[key.PositionKey()] == 1
+		ambiguous := hasKey && allocCounts[key.PositionKey()] > 1
 		switch {
+		case ambiguous:
+			site.Verification = VerificationModelUnsupported
+			site.VerificationDetail = "multiple modelled allocations at " + site.Position + "; the join is ambiguous, so this site is not checked"
 		case len(rep.Unsupported) > 0:
 			// A partial model cannot faithfully localise violations:
 			// its scope-end proposals may concern shapes it did not
@@ -163,9 +185,9 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 			// the analyser's release plan.)
 			site.Verification = VerificationModelUnsupported
 			site.VerificationDetail = "independent model checker reported unsupported constructs; not checked"
-		case hasKey && violatedDetail[key] != "":
+		case hasKey && violatedDetail[key.PositionKey()] != "":
 			site.Verification = VerificationModelViolation
-			site.VerificationDetail = violatedDetail[key]
+			site.VerificationDetail = violatedDetail[key.PositionKey()]
 			if site.Decision == DecisionCandidate {
 				site.Decision = DecisionUnknown
 				site.Strategy = StrategyTracingGC
@@ -175,7 +197,7 @@ func applyModelCheck(prog *load.Program, sites []SiteReport) *ModelCheckReport {
 				site.PendingChecks = nil
 				site.Reasons = append(site.Reasons, Reason{
 					Code:     "model_checker_violation",
-					Detail:   violatedDetail[key],
+					Detail:   violatedDetail[key.PositionKey()],
 					Position: site.Position,
 				})
 			}

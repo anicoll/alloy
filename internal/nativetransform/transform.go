@@ -34,6 +34,8 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 	"sort"
 	"strconv"
+
+	"github.com/anicoll/alloy/internal/allocid"
 )
 
 // TransformOptions controls the transformation behavior.
@@ -635,14 +637,26 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 						t.bindPlan(s, ident.Name, t.rhsFor(s, ident))
 
 						pos := t.positionString(s.Pos())
+						// Site identity comes from the allocation
+						// expression for this variable, so a tuple
+						// assignment registers each make separately.
+						sitePos := s.Pos()
+						if rhs := t.rhsFor(s, ident); rhs != nil {
+							sitePos = rhs.Pos()
+						} else if len(s.Rhs) == 1 {
+							sitePos = s.Rhs[0].Pos()
+						}
 						call := t.trackerCall("Allocate", []ast.Expr{
-							t.stringLiteral(pos),
+							t.stringLiteral(t.sitePositionString(sitePos)),
 							t.stringLiteral(pos),
 							ident,
 						})
 						for _, rp := range t.planVars[ident.Name] {
 							if rp.Region != "" {
-								newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{t.stringLiteral(pos), t.stringLiteral(rp.Region)})})
+								// Keyed by the same site identity
+								// Allocate registers below, so the
+								// tracker's region lookup matches.
+								newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{t.stringLiteral(t.sitePositionString(sitePos)), t.stringLiteral(rp.Region)})})
 								break
 							}
 						}
@@ -1291,12 +1305,29 @@ func (t *transformer) stringLiteral(s string) ast.Expr {
 }
 
 // positionString returns a "file:line" string for the given position.
+// It is the event position printed in traces and reports; its
+// stability is what report goldens key on.
 func (t *transformer) positionString(pos token.Pos) string {
 	position := t.fset.Position(pos)
 	if !position.IsValid() {
 		return "?"
 	}
 	return fmt.Sprintf("%s:%d", position.Filename, position.Line)
+}
+
+// sitePositionString returns the canonical tracker site identity for
+// an allocation expression: "file:line:col" (#118 B7). The identity
+// keys generations and counts in the tracker, so it must distinguish
+// two allocations on one line (e.g. `a, b := make(...), make(...)`)
+// and must name the allocation expression itself, not the statement
+// that happens to contain it. Event positions keep the file:line
+// form above.
+func (t *transformer) sitePositionString(pos token.Pos) string {
+	position := t.fset.Position(pos)
+	if !position.IsValid() {
+		return "?"
+	}
+	return allocid.FromTokenPosition(position, "", "", "", 0).Position()
 }
 
 // importList returns the list of imports that were added.
@@ -1913,7 +1944,8 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			t.noteDecl(name.Name)
 			t.bindPlan(vs, name.Name, vs.Values[i])
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
-			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
+			site := t.stringLiteral(t.sitePositionString(vs.Values[i].Pos()))
+			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{site, pos, t.ident(name.Name)})})
 			out = append(out, t.ruleStmts(name.Name)...)
 		}
 	}
@@ -2031,7 +2063,20 @@ func (t *transformer) indexPlan() {
 // the variable it defines. Called where Allocate is emitted.
 func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 	line := t.fset.Position(stmt.Pos()).Line
+	// Without a column, a plan cannot be told apart from another
+	// plan on the same line: fail closed instead of binding every
+	// same-line plan to this variable.
+	if len(t.planByAlloc[line]) > 1 {
+		for _, p := range t.planByAlloc[line] {
+			if p.AllocCol == 0 {
+				t.planGap(p, "allocation column unknown and several plans share line "+strconv.Itoa(line))
+			}
+		}
+	}
 	for _, p := range t.planByAlloc[line] {
+		if p.AllocCol == 0 && len(t.planByAlloc[line]) > 1 {
+			continue // already reported as ambiguous above
+		}
 		if p.AllocCol > 0 {
 			span := stmt
 			if rhs != nil {

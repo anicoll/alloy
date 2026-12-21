@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/slotgen"
 )
 
@@ -175,14 +176,24 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 // slotPlanFor matches a store statement against the slot analysis. It
 // returns the site (with its rejection reason when the analysis declined)
 // and the eligible analysis site, or neither when the statement is not a
-// reported store.
+// reported store. The join anchor is the index bracket, not the
+// assignment: slotgen reports f.g.Position(*ssa.Store), whose Pos is the
+// IndexAddr position, i.e. ast.IndexExpr.Lbrack.
 func (a *analyzer) slotPlanFor(fset *token.FileSet, as *ast.AssignStmt) (Site, *slotgen.Site) {
 	p := fset.Position(as.Pos())
 	site := Site{Position: fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column), Kind: "slot", Engine: "plan"}
+	anchor := as.Pos()
+	if ie, ok := as.Lhs[0].(*ast.IndexExpr); ok {
+		anchor = ie.Lbrack
+	}
+	want := allocid.FromTokenPosition(fset.Position(anchor), "", "", "", 0)
 	var matched []*slotgen.Site
 	for i := range a.opts.Slots.Sites {
 		s := &a.opts.Slots.Sites[i]
-		if file, line, _, ok := splitPosition(s.Position); ok && file == p.Filename && line == p.Line && s.Op == "replace" {
+		if s.Op != "replace" {
+			continue
+		}
+		if id, ok := allocid.ParsePositionString(s.Position); ok && want.SameStaticSite(id) {
 			matched = append(matched, s)
 		}
 	}

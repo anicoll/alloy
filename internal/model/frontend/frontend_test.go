@@ -122,6 +122,73 @@ func main() {
 	}
 }
 
+// A send and receive on a struct-field channel synchronise on the field
+// identity, and a WaitGroup reached through a struct field resolves the
+// same way; neither is an unknown identity.
+func TestTranslateStructFieldChannelAndWaitGroup(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+type W struct {
+	done chan []byte
+	wg   sync.WaitGroup
+}
+
+func main() {
+	var w W
+	w.done = make(chan []byte, 1)
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+		v := make([]byte, 4)
+		w.done <- v
+	}()
+	got := <-w.done
+	w.wg.Wait()
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	if prog == nil {
+		t.Fatal("expected program, got nil")
+	}
+	// The send, receive and WaitGroup calls on w.done / w.wg must all
+	// resolve to one channel identity and one group identity, in both
+	// functions. (Ownership aliasing of the captured w itself is a
+	// separate, pre-existing model limitation, so this asserts the
+	// identity join, not a sound verdict.)
+	var chanNames, groupNames map[string]bool
+	chanNames, groupNames = map[string]bool{}, map[string]bool{}
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend, model.OpReceive:
+				if in.Chan == "" {
+					t.Errorf("%s: %s without a channel identity: %+v", fn.Name, in.Op, in)
+				}
+				chanNames[in.Chan] = true
+			case model.OpAdd, model.OpSignal, model.OpWait:
+				if in.Ptr == "" {
+					t.Errorf("%s: %s without a group identity: %+v", fn.Name, in.Op, in)
+				}
+				groupNames[in.Ptr] = true
+			}
+		}
+	}
+	if len(chanNames) != 1 {
+		t.Errorf("struct-field channel must have one identity, got %v", chanNames)
+	}
+	if len(groupNames) != 1 {
+		t.Errorf("struct-field WaitGroup must have one identity, got %v", groupNames)
+	}
+}
+
 func TestTranslateVariableMakeSlice(t *testing.T) {
 	src := map[string]string{
 		"main.go": `

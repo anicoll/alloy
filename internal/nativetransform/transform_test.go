@@ -23,12 +23,12 @@ func example() []byte {
 	}
 
 	code := string(result.Code)
-	
+
 	// Verify the allocation tracking call was inserted.
 	if !strings.Contains(code, "__alloy_shadow.Allocate") {
 		t.Errorf("expected allocation tracking call in output:\n%s", code)
 	}
-	
+
 	// Verify the position string was included.
 	if !strings.Contains(code, "Allocate(") {
 		t.Errorf("expected Allocate call in output:\n%s", code)
@@ -52,7 +52,7 @@ func example() []byte {
 	}
 
 	code := string(result.Code)
-	
+
 	// Verify the allocation tracking call was inserted.
 	if !strings.Contains(code, "__alloy_shadow.Allocate") {
 		t.Errorf("expected allocation tracking call in output:\n%s", code)
@@ -78,7 +78,7 @@ func example() {
 	}
 
 	code := string(result.Code)
-	
+
 	// Count the allocation tracking calls.
 	count := strings.Count(code, "__alloy_shadow.Allocate")
 	if count < 2 {
@@ -104,10 +104,13 @@ func example() {
 	}
 
 	code := string(result.Code)
-	
-	// The position string should be included (format is :line for parsed sources).
-	if !strings.Contains(code, `Allocate(":`) {
-		t.Errorf("expected position string in allocation call:\n%s", code)
+
+	// The site identity (first Allocate argument) is the canonical
+	// file:line:col form — "4:7" for a source parsed without a file
+	// name — while the event position (second argument) keeps the
+	// legacy ":line" form (#118 B7).
+	if !strings.Contains(code, `Allocate("4:7", ":4", b)`) {
+		t.Errorf("expected canonical site identity in allocation call:\n%s", code)
 	}
 }
 
@@ -124,7 +127,7 @@ func TestTransformDoesNotPanicOnInvalidCode(t *testing.T) {
 
 	opts := DefaultOptions()
 	result := Transform(src, opts)
-	
+
 	// The transformer should return an error, not panic.
 	if len(result.Errors) == 0 {
 		t.Error("expected error for invalid source code, got none")
@@ -150,7 +153,7 @@ func example() {
 	}
 
 	code := string(result.Code)
-	
+
 	// Should not contain allocation tracking.
 	if strings.Contains(code, "__alloy_shadow.Allocate") {
 		t.Errorf("did not expect allocation tracking for non-allocation assignment:\n%s", code)
@@ -295,6 +298,30 @@ func TestPlanBindsByColumn(t *testing.T) {
 	}
 	if strings.Contains(string(res.Code), `ReleaseValue(a, "m.go:6")`) || !strings.Contains(string(res.Code), `ReleaseValue(b, "m.go:6")`) {
 		t.Fatalf("plan bound to the wrong allocation:\n%s", res.Code)
+	}
+}
+
+// #118 B7: two makes in one tuple assignment on one line get distinct
+// tracker site identities (the allocation expressions' columns), so
+// the tracker never conflates their generations.
+func TestTupleAllocationsGetDistinctSiteIdentities(t *testing.T) {
+	src := []byte("package main\n\nfunc main() {\n\ta, b := make([]byte, 8), make([]byte, 9)\n\t_, _ = a, b\n}\n")
+	opts := DefaultOptions()
+	opts.Filename = "m.go"
+	res := Transform(src, opts)
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	code := string(res.Code)
+	ids := []string{}
+	for _, line := range strings.Split(code, "\n") {
+		if i := strings.Index(line, `Allocate("`); i >= 0 {
+			end := strings.Index(line[i+len(`Allocate("`):], `"`)
+			ids = append(ids, line[i+len(`Allocate("`):i+len(`Allocate("`)+end])
+		}
+	}
+	if len(ids) != 2 || ids[0] == ids[1] {
+		t.Fatalf("site identities = %v, want two distinct file:line:col identities", ids)
 	}
 }
 
