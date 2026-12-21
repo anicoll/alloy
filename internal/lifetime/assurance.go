@@ -162,25 +162,29 @@ const (
 	ModelVerdictBoundedVerified = "bounded_verified"
 	ModelVerdictUnsupported     = "unsupported"
 	ModelVerdictIncomplete      = "incomplete"
-	ModelVerdictViolations      = "violations"
+	// ModelVerdictNoSites: nothing was modelled, so nothing was verified.
+	ModelVerdictNoSites    = "no_sites"
+	ModelVerdictViolations = "violations"
 )
 
 // modelVerdict classifies a whole-program model check so `complete` and
 // `sound` are not read alone: unsupported constructs dominate.
-func modelVerdict(mc *ModelCheckReport) string {
+func modelVerdict(mc *ModelCheckReport, sites int) string {
 	switch {
 	case len(mc.Unsupported) > 0:
 		return ModelVerdictUnsupported
 	case len(mc.Violations) > 0:
 		return ModelVerdictViolations
+	case sites == 0:
+		return ModelVerdictNoSites
 	case mc.Sound && mc.Complete && len(mc.Truncated) == 0:
 		return ModelVerdictBoundedVerified
 	}
 	return ModelVerdictIncomplete
 }
 
-func finishModelVerdict(mc *ModelCheckReport) {
-	mc.Verdict = modelVerdict(mc)
+func finishModelVerdict(mc *ModelCheckReport, sites int) {
+	mc.Verdict = modelVerdict(mc, sites)
 	if len(mc.Unsupported) > 0 {
 		mc.ViolationsDiscarded = len(mc.Violations)
 	}

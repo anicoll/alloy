@@ -369,3 +369,29 @@ func TestCoverageTransformDoesNotOverstate(t *testing.T) {
 		t.Errorf("an assumption-dependent rewrite must not be automatically_optimised: %+v", c.Pipeline.Stages)
 	}
 }
+
+// Residual R5: `regions` and the strategy value must not read as proof or as
+// an instruction to free.
+func TestRegionsAndStrategyAreQualified(t *testing.T) {
+	out := mustCLI(t, "regions", "-dir", "testdata/region_cohort", ".")
+	l := lineWith(out, "  closure=proven")
+	if !strings.Contains(l, "not independently checked") || !strings.Contains(l, "report only; nothing is freed") {
+		t.Errorf("regions property line unqualified: %q\n%s", l, out)
+	}
+	out = mustCLI(t, "analyse", fxClean)
+	if l := lineWith(out, "strategy    deterministic_reclamation_candidate"); !strings.Contains(l, "(report only; nothing is freed)") {
+		t.Errorf("strategy line unqualified: %q", l)
+	}
+}
+
+// Residual R3/R2: a run over zero sites verified and compared nothing.
+func TestVacuousVerdictsSayNothingWasChecked(t *testing.T) {
+	out := mustCLI(t, "analyse", "./testdata/reporting/empty")
+	if !strings.Contains(out, "verdict=no_sites") || strings.Contains(out, "verdict=bounded_verified") {
+		t.Errorf("zero-site analyse must not read as verified:\n%s", out)
+	}
+	out = mustCLI(t, "verify", "-differential", "./testdata/reporting/empty")
+	if strings.Contains(out, "model and native agree") || !strings.Contains(out, "nothing was compared") {
+		t.Errorf("zero-site differential must say nothing was compared:\n%s", out)
+	}
+}
