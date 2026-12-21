@@ -11,7 +11,7 @@ Sources: [findings.md](findings.md), [remediation.md](remediation.md), and the p
 - Disposition today:
   - Fixed: OWN-001, OWN-002 (with TR-001 and ARCH-001(c)), ST-001, ST-005, CC-004, SLOT-FS-001.
   - Contained: ST-002.
-- 15 P1 entries: 9 fixed, 5 contained (ST-004, VER-001, TR-003, TR-005, RT-002), 1 open (NATIVE-OPAQUE-001, P1, B1).
+- 15 P1 entries: 9 fixed, 6 contained (ST-004, VER-001, TR-003, TR-005, RT-002, and NATIVE-OPAQUE-001, contained in the closeout by #125), 0 open.
 - All 15 P1 entries trace to local defects, not to the ownership idea. The root causes were:
   - a release point that ignored callee reads
   - plan-to-source joins keyed by position
@@ -31,7 +31,7 @@ Sources: [findings.md](findings.md), [remediation.md](remediation.md), and the p
 - `model_checked` never evaluated the analyser's release point (VER-001). It is now contained: the label requires a scope-end release, else `model_scope_end_only`. The model still does not check the analyser's plan, and model violations are discarded whenever any construct elsewhere is unsupported (CC-011, deferred; B3).
 - `internal/check` re-derives from the analyser's own trace (ARCH-005, VER-007), so "analyser and checker agree" is not two opinions.
 - Native excludes cross-function plans, which are the hard target: `cmd/demo` had `plan_validated 0`, `plan_ambiguous 10` (VER-005, B4).
-- A channel handed to uninstrumented code gives a possible false clean (NATIVE-OPAQUE-001, B1).
+- A channel handed to uninstrumented code gave a possible false clean (NATIVE-OPAQUE-001, B1). The closeout contained it (#125): such a run is now incomplete.
 - Mutation testing: 9 of 32 mutants survived every layer. The generated-program oracle poisons only `[]byte` stores, so 386 of 1041 candidate sites were not checkable ([mutation-testing.md](mutation-testing.md), [differential-testing.md](differential-testing.md)).
 - The model has no REPLACE, PUBLISH or REUSE operation (FM-006), so a `model_checked` label carries no evidence about reuse.
 - Nothing is Formally proven. The whole-system soundness class is Unknown.
@@ -47,7 +47,7 @@ Sources: [findings.md](findings.md), [remediation.md](remediation.md), and the p
 
 | Outcome | Why not |
 |---|---|
-| Proceed | Requires "all known critical correctness findings resolved or contained". Every P0 is fixed or contained, but one P1 is open (B1), and the verification evidence is too thin to claim the absence of further P0s. The fix phase found a P0 and a P1 after the audit ended. |
+| Proceed | Requires "all known critical correctness findings resolved or contained". Every P0 is fixed or contained, but one P1 was open when this was decided (B1; contained since by #125), and the verification evidence is too thin to claim the absence of further P0s. The fix phase found a P0 and a P1 after the audit ended. |
 | Refactor | Requires structural weaknesses that "materially undermine confidence in correctness". The enabled transformations are correct on everything tried after the fixes. Every P0 was fixed locally without restructuring, and the formal differential found 0 misses. The architecture reviewer found duplication but no disagreement. Refactor becomes the outcome under the triggers in section 6 (verification independence not delivered, or a new P0 in the restricted subset). |
 | Reconsider | Requires fundamental limitations in the ownership model. None of the 7 P0 or 15 P1 root causes is a limit of SSA-based ownership as such. The exception is that SSA def-use has no points-to, `reflect` or `unsafe` model (a trusted assumption, handled by declining). Reconsider is therefore triggered by the performance evidence, not the correctness evidence (section 6). |
 
@@ -90,7 +90,7 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 - `-engine=legacy`, `-engine=compare` and `golife coverage -transform` (which uses the legacy engine). FM-001 and FM-002 are fixed (#109), but the legacy engine shares none of the plan engine's verification and is marked for deletion (LIMITATIONS §11.1).
 - Any consumer of the analyser's `candidate` release points. No backend consumes them today. OWN-001 showed those points were wrong for 8.7% of generated programs, and they have no independent validation for cross-function plans (VER-005). Do not build a deallocation or pooling backend on them.
 - `model_checked` as evidence about release placement. It certifies a scope-end release only (VER-001 containment).
-- Native `Analysis complete` on programs that import `reflect`, use `sync/atomic`, `sync.Once`, `sync.Cond`, `sync.Map`, `sync.Pool`, `TryLock`, `select`, or that hand a tracked channel to uninstrumented code. Reflect-importing programs are never complete, by the run-level gap. For opaque channels the label is unsafe (NATIVE-OPAQUE-001, B1).
+- Native `Analysis complete` on programs that import `reflect`, use `sync/atomic`, `sync.Once`, `sync.Cond`, `sync.Map`, `sync.Pool`, `TryLock`, `select`, or that hand a tracked channel to uninstrumented code. Reflect-importing programs are never complete, by the run-level gap. For opaque channels the label was unsafe (NATIVE-OPAQUE-001, B1). Since #125 those runs are incomplete, with the gap "channel crosses uninstrumented boundary".
 - `-race` on an instrumented build (CC-007).
 - cgo packages (TR-006), multi-package native runs, and packages that cannot be built by the instrumenter.
 - Typed reuse where retention matters (RT-001), and byte reuse for small constant-size buffers (RT-003).
@@ -107,7 +107,7 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 
 ## 5. §17 acceptance criteria
 
-"Met" means the review or fix was completed and its result is committed. Where residual findings remain, the evidence column says so.
+"Met" means the criterion's stated guarantee holds on `main`, with committed evidence. "Met (contained)" means the guarantee holds because the affected capability is conservatively restricted. "Partially met" means some of the guarantee does not hold; the row names the follow-up issue and the remaining risk. Where residual findings remain, the evidence column says so.
 
 ### Soundness
 
@@ -117,8 +117,8 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 | Alias analysis challenged with direct and indirect references | Met | ownership.md (about 70 programs), differential generator; ARCH-004 and OWN-004 stay hypotheses. |
 | Ownership transfer rules reviewed | Met | ownership.md, [concurrency.md §3](concurrency.md), CC-001/002/004. |
 | Lifetime termination rules reviewed | Met | OWN-001, DIFF-001; [control-flow.md](control-flow.md). |
-| Loop and branch semantics independently assessed | Met | control-flow.md; CF-003 open, CF-004 and CF-005 hypotheses not run. |
-| Exceptional control flow reviewed | Met (contained) | ST-002, MUT-001 (`deferred_use`). Closeout: CF-004 run and refuted (`TestGoexitDeferredReadersSafeCF004`). `panic_cleanup` stays pending on every candidate. It is visible per site and counted in `verification_summary` (#124), and no capability consumes a candidate. |
+| Loop and branch semantics independently assessed | Met | control-flow.md; CF-003 open (#121). CF-004 not reproduced in the forms tried (three hazard shapes and two safe controls under `runtime.Goexit`; `TestGoexitDeferredReadersSafeCF004`). That is evidence, not a proof. CF-005 is a hypothesis (#120). |
+| Exceptional control flow reviewed | Met (contained) | ST-002, MUT-001 (`deferred_use`). Closeout: CF-004 not reproduced in the forms tried (three hazard shapes and two safe controls under `runtime.Goexit`; `TestGoexitDeferredReadersSafeCF004`). That is evidence, not a proof. `panic_cleanup` is still an open obligation, pending on every candidate. It is visible per site and counted in `verification_summary` (#124), and no capability consumes a candidate. |
 | Synchronization assumptions reviewed against Go semantics | Met | concurrency.md; CC-001 to CC-010 fixed or contained; NATIVE-OPAQUE-001 contained (#125). |
 | Storage replacement and reuse invariants reviewed | Met | storage.md; ST-001 to ST-005, SLOT-FS-001. |
 | Enabled transformations have explicit semantic contracts | Met (machine-checking deferred, #120) | [transformations.md §2](transformations.md) and LIMITATIONS §9 to §15 state the contracts in prose. Closeout regression coverage: `TestCloseoutComposedPasses` (36 cases: generics, multi-file, local types, composed passes), `TestCloseoutShadowedPredeclared`, `TestCgoPackageDeclines`, `TestTypedDeclinesLoopLocalType`, `TestReuseMultiPackagePattern`. Seeded faults for each transformation are deferred to #120. |
@@ -136,7 +136,7 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 | Differential testing infrastructure reproducible | Met | `docs/audit/scripts/difftest.sh`, deterministic seeds, `internal/audit/difftest`. |
 | Counterexamples can be reduced and preserved | Met | `MinimiseSeed`; DIFF-001 corpus (8 minimised); fixtures. |
 | Mutation testing results documented | Met | [mutation-testing.md](mutation-testing.md) (23 of 32 killed). Join analysis, native generation identity and frontend `Unsupported` handling not mutated. |
-| Unsupported behaviours fail closed within the documented subset | Met (contained), with two deferred residuals | NATIVE-OPAQUE-001 contained (#125). TR-006 contained (#122). `verify` build or tidy failures and every subprocess timeout are incomplete and exit non-zero (#123). Deferred: CC-011 (#117). It is "not checked" per site and the discards are counted, but there is no failing case. A `reuse` rewrite whose output fails to build still exits 0 (B10, #121). That is a loud build error, not a silent acceptance. |
+| Unsupported behaviours fail closed within the documented subset | Partially met; residuals deferred to #117 and #121 | NATIVE-OPAQUE-001 contained (#125). TR-006 contained (#122). `verify` build or tidy failures and every subprocess timeout are incomplete and exit non-zero (#123). Deferred: CC-011 (#117). It is "not checked" per site and the discards are counted, but there is no failing case. A `reuse` rewrite whose output fails to build still exits 0 (B10, #121). That is a loud build error, not a silent acceptance, but `golife` itself does not fail closed. Restricted research can continue because neither residual can produce a silently changed program. |
 
 ### Architecture
 
@@ -166,7 +166,7 @@ The restrictions made the evidence weaker in a specific way: the soundness fixes
 |---|---|---|
 | All confirmed P0 fixed or the transformations disabled | Met | 6 fixed, 1 contained (ST-002, slot reuse restricted to one shape). |
 | All confirmed P1 correctness findings resolved or contained | Met | 9 fixed, 6 contained. NATIVE-OPAQUE-001 was contained in the closeout (#125, verified in round 2). |
-| Every confirmed correctness counterexample has permanent regression coverage | Met, with one tracked known defect | Every fixed or contained finding has a named regression test that CI runs, including RT-003, TR-004, TR-006 and NATIVE-OPAQUE-001 (closeout README). RT-001 is still unresolved. It has a known-defect test asserting the correct behaviour, run with `ALLOY_KNOWN_DEFECTS=1` and tracked in #121. CC-011 has no failing fixture (#117). |
+| Every confirmed correctness counterexample has permanent regression coverage | Partially met; RT-001 tracked in #121, CC-011 in #117 | Every fixed or contained finding has a named regression test that CI runs, including RT-003, TR-004, TR-006 and NATIVE-OPAQUE-001 (closeout README). RT-001 is still unresolved. It has a known-defect test asserting the correct behaviour, run with `ALLOY_KNOWN_DEFECTS=1` and tracked in #121. CC-011 has no failing fixture (#117). Both are explicitly tracked unresolved items, as the closeout request allows, and neither is a P0 or P1. |
 | Outstanding P2 and P3 documented and prioritised | Met | findings.md section 3, [remediation.md §8](remediation.md) (B1 to B25). |
 | Main CI passes reliably | Met | #123: `go test -timeout 20m` (about 2.4 times the slowest package on CI), job `timeout-minutes: 25`, smoke steps bounded. Every subprocess is bounded, and a timeout is incomplete, never clean. 100 CI runs before the closeout: 96 passed, and all 4 failures were the BASE-008 flake from before #106. The concurrency packages passed with `-count=20`. A scheduled stress job is deferred to #120. Final results are in section 10. |
 | Consolidated audit report committed | Met | this record, [README.md](README.md). |

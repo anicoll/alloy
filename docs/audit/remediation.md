@@ -13,7 +13,7 @@ Verification reports are in [`remediation/verification/`](remediation/verificati
 | #106 | native-verifier | 4 | VALID | Merged |
 | #109 | reuse-rewrite | 5 | VALID | Merged |
 
-Across the six PRs, four needed more than one round (#107, #108, #106, #109). The verifier of #107 found a new P0 (SLOT-FS-001, fixed in #111). The verifier of #106 found a new P1 (NATIVE-OPAQUE-001, still open) and a false clean in the fix itself (N-1). The two most-iterated fixes, RT-002 and N-1, failed repeatedly while they enumerated routes. They stopped failing only when they were replaced by a proof (RT-002) or a blanket gap (N-1 reflect).
+Across the six PRs, four needed more than one round (#107, #108, #106, #109). The verifier of #107 found a new P0 (SLOT-FS-001, fixed in #111). The verifier of #106 found a new P1 (NATIVE-OPAQUE-001, open at consolidation, contained in the closeout by #125) and a false clean in the fix itself (N-1). The two most-iterated fixes, RT-002 and N-1, failed repeatedly while they enumerated routes. They stopped failing only when they were replaced by a proof (RT-002) or a blanket gap (N-1 reflect).
 
 ## 1. #110 sync-model (check, model)
 
@@ -140,7 +140,7 @@ Cost:
 - Programs that use `sync/atomic`, `sync.Once` and similar now read "Analysis incomplete" instead of "Analysis complete". Programs that import reflect are always incomplete under native.
 - No positive-control fixture changed from complete and clean to incomplete except by a justified gap.
 
-Residuals carried into LIMITATIONS and the backlog: R-1 (stamp window, theoretical), R-2 (range exit does not acquire close, false violation), a struct-field send false violation, NATIVE-OPAQUE-001 (open), same-line tracker site ids, range-stamping duplicate lines, and no instrumentation of multi-package modules (a build failure on main too).
+Residuals carried into LIMITATIONS and the backlog: R-1 (stamp window, theoretical), R-2 (range exit does not acquire close, false violation), a struct-field send false violation, NATIVE-OPAQUE-001 (contained in the closeout, #125), same-line tracker site ids, range-stamping duplicate lines, and no instrumentation of multi-package modules (a build failure on main too).
 
 ## 6. #109 reuse-rewrite
 
@@ -207,7 +207,7 @@ Ordering is by risk to the guiding question (can Alloy wrongly conclude an alloc
 
 | # | Item | Impact | §15 response required (P1: establish scope, prevent unsupported conclusions, add regression coverage, correct analysis or documentation) |
 |---|---|---|---|
-| B1 | NATIVE-OPAQUE-001: a channel handed to uninstrumented code (another package, stdlib, interface method, function value) is not tracked, so a false clean is possible. Present on main. | The native verifier is the only layer that contradicts cross-goroutine claims, and its "complete" label is then wrong. | **Scope:** any tracked channel crossing an uninstrumented boundary. **Prevent:** emit a gap (run incomplete) for a tracked channel argument to an uninstrumented callee, and for a channel stored in an interface or function value; the reflect-import gap already contains the reflect subclass. **Regression:** add a fixture for each route (stdlib helper, other package, interface method, function value) asserting `complete=false`, and a violating program asserting a violation. **Correct:** decide between static gaps (cheap) and a runtime channel wrapper (precise) and record it in LIMITATIONS. |
+| B1 | **Contained (#125).** NATIVE-OPAQUE-001: a channel handed to uninstrumented code (another package, stdlib, interface method, function value) is not tracked, so a false clean is possible. Present on main. | The native verifier is the only layer that contradicts cross-goroutine claims, and its "complete" label is then wrong. | **Scope:** any tracked channel crossing an uninstrumented boundary. **Prevent:** emit a gap (run incomplete) for a tracked channel argument to an uninstrumented callee, and for a channel stored in an interface or function value; the reflect-import gap already contains the reflect subclass. **Regression:** add a fixture for each route (stdlib helper, other package, interface method, function value) asserting `complete=false`, and a violating program asserting a violation. **Correct:** decide between static gaps (cheap) and a runtime channel wrapper (precise) and record it in LIMITATIONS. |
 
 ### P2
 

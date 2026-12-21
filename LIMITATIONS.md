@@ -997,6 +997,13 @@ from `internal/typedreset`.
   - `incomplete`: scope-end only;
   - `statically_inferred`: the analyser alone.
 
+  The vocabulary also has three values that `analyse` never assigns:
+  - `statically_established_in_model`, because every candidate still has
+    pending checks;
+  - `native_observed`, which only native reports use;
+  - `unsupported`, because the unsupported state is carried by
+    `verification` and the summary counts.
+
   `authorises_reclamation` is always `false`. Text output qualifies
   `properties` with the basis and the number of pending obligations, marks
   every candidate, `*_candidate` strategy and `regions` line "(report only;
@@ -1016,10 +1023,16 @@ from `internal/typedreset`.
 
 ## 18. Audit decision
 
-The #92 audit, including its closeout (2026-12-21,
-`docs/audit/closeout/README.md`), decided **Proceed with restrictions**.
-Alloy's reuse transformations are an experiment with a restricted supported
-subset, not a compiler backend. The analyser's `candidate` release points have
-no consumer and are not independently validated for cross-function plans. See
-`docs/audit/decision.md` for the decision, scope, kill criteria and the list of
-disabled capabilities.
+The #92 audit, including its closeout (2026-12-21), decided **Proceed with
+restrictions**. Alloy's reuse transformations are an experiment with a
+restricted supported subset, not a compiler backend. The analyser's
+`candidate` release points have no consumer and are not independently
+validated for cross-function plans. They must not be used to free memory.
+
+- [Audit index](docs/audit/README.md)
+- [Findings register](docs/audit/findings.md)
+- [Remediation record](docs/audit/remediation.md)
+- [Decision](docs/audit/decision.md): scope, kill criteria and disabled
+  capabilities
+- [Closeout](docs/audit/closeout/README.md)
+- Follow-up work: issues #117 to #121

@@ -28,3 +28,5 @@ Final sweep of printed strings (cmd/golife, internal), remaining unqualified wor
 8. region obligation statuses "satisfied" (region/derive.go): obligation names, region plans are reported with the report-only note now.
 9. "Analysis complete for this execution ... not a soundness result", "(established within the supported model; 0 pending)": qualified.
 No printed `safe`/`verified` claim remains that is both unqualified and clearly false.
+
+MERGE VERDICT: VALID. This is the verifier's final verdict on PR #126 (head 7773d56). It was also posted at https://github.com/anicoll/alloy/pull/126#issuecomment-7900444685.

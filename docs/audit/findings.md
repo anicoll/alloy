@@ -351,7 +351,7 @@ None of these is counted in section 1. "Confirm by" is the reviewer's own statem
 |---|---|---|---|---|
 | OWN-003 | P2 | Possible double release (block-level plus exit release on one path) | native shadow on a branch-exit fixture; look for `duplicate_release` | No backend consumes release points. |
 | OWN-004 | P2 | `flow.step` does not block a tracked pointer used as a map key | reuse plan with a map-key escape plus address reuse | |
-| CF-004 | P2 | `runtime.Goexit` in a goroutine terminal with deferred readers | run it | **Refuted** in the closeout: `deferred_use` declines all five forms tried, and native reports a forced release (`TestGoexitDeferredReadersSafeCF004`). |
+| CF-004 | P2 | `runtime.Goexit` in a goroutine terminal with deferred readers | run it | **Not reproduced** in the closeout, in the forms tried: three hazard shapes and two safe controls. `deferred_use` declines every hazard site. When release is forced, native reports `unsynchronized_release` or `access_after_release`; one report is a conservative `outstanding_release` false alarm. Evidence, not a proof (`TestGoexitDeferredReadersSafeCF004`). |
 | CF-005 | P2 | `effects.ComputeAll` stops after 12 rounds without a convergence signal | deep non-recursive chain beyond the cap | Same family as ARCH-008. |
 | H-1, H-2, H-3 (CC) | P2 | A reused WaitGroup's later `Done` joined into an earlier `Wait`; `TryLock` and `Cond` unmodelled; method-value `go` | stress with `ALLOY_PERTURB_SEED` | H-2 is partly addressed: #106 reports `TryLock` as a gap. |
 | H-ST-1, H-ST-2 | P2, P3 | `MaxRetain` per slot over a large container; slot match by file and line | measure; a generic plus non-generic call on a store line | |
@@ -425,5 +425,5 @@ The closeout reviewed `1f7260d` with the same findings-first process. Full repor
 | CIR-002, CIR-003 | P1 | Fixed (#123) | `run -shadow=native` and `verify` ignored `-timeout` and hung on a non-terminating program, orphaning the child. |
 | CIR-004 to CIR-006 | P2 | Fixed (#123) | `-exec` timeout exited 0 with `complete:true`; `verify -differential` reported `ok:true` after a killed run; the difftest harness compared two killed runs as equal. |
 | CIR-007, CIR-008 | P3 | Fixed (#123) | Unbounded test and tool subprocesses; `bench/reproduce.sh` treated a timeout as success. |
-| CF-004 | P2 hypothesis | Refuted | See section 4. |
+| CF-004 | P2 hypothesis | Not reproduced (forms tried) | See section 4. |
 

@@ -30,6 +30,23 @@ The decision stays **Proceed with restrictions** ([`../decision.md`](../decision
 
 As in the audit, the first containment of NATIVE-OPAQUE-001 listed the allowed contexts but did not check where each value ended up, and it leaked. It held only when every allowed context checked the destination type (non-interface and channel-containing) and any `unsafe` or `go:linkname` use became a gap for the whole run.
 
+## The eight partially met criteria
+
+These use the dispositions the closeout request defines. The full rows are in [`../decision.md` §5](../decision.md).
+
+| Criterion | Final disposition | Remaining risk, if deferred |
+|---|---|---|
+| Exceptional control flow reviewed | **Conservatively contained.** CF-004 was not reproduced in the forms tried. `deferred_use` declines the sites. `panic_cleanup` is still an open obligation, visible per site, on a candidate that nothing consumes. | `panic_cleanup` is never discharged. It matters only if a release-point consumer is built, which the decision forbids. |
+| Enabled transformations have explicit semantic contracts | **Fixed and independently verified** for regression coverage (#122). **Deferred to #120** for machine-checked contracts and seeded faults per transformation. | The contracts are prose. A contract violation that no regression fixture covers would show only in the difftest or holdout runs. |
+| Seeded incorrect decisions tested against independent mechanisms | **Deferred to #117** (cross-function plans, B4) **and #120** (seeded faults per transformation) | Cross-function release plans have no independent check. Native reports them as `plan_ambiguous` gaps, and no supported capability consumes them. |
+| Unsupported behaviours fail closed | **Conservatively contained**: NATIVE-OPAQUE-001 (#125), TR-006 (#122), subprocess and `verify` failures (#123). **Deferred:** CC-011 (#117) and the `reuse` overlay build check (B10, #121). | CC-011: no failing case was found, and it is "not checked" per site. B10: a rewrite that does not compile fails at the user's build, never silently. |
+| Trusted assumptions distinguishable from inferred facts | **Fixed and independently verified** (#124, #126) | The `proven_safe` JSON name is documented; its rename is in #121. |
+| All confirmed P1 resolved or contained | **Conservatively contained**: NATIVE-OPAQUE-001 (#125, verified in round 2) | A precise channel wrapper is in #117. |
+| Permanent regression coverage | **Fixed and independently verified** for RT-003, TR-004, TR-006, NATIVE-OPAQUE-001 and CF-004. **Deferred to #121**: RT-001, as an explicitly tracked known-defect test. **Deferred to #117**: CC-011, with no failing fixture. | RT-001 is bounded retention of one iteration's referents (P2). It is not a correctness or safety defect. |
+| Main CI passes reliably | **Fixed and independently verified** (#123). 27 of 27 `main` runs passed from `8025452` to `9d1bf2e`. | A scheduled stress job is in #120. |
+
+No capability needed the "unsupported, with the capability disabled" disposition in the closeout. The capabilities the audit already disabled still are: physical reclamation, consumers of release points, the legacy engine, and backend work.
+
 ## Dispositions
 
 | ID | Disposition | Regression coverage |
@@ -40,7 +57,7 @@ As in the audit, the first containment of NATIVE-OPAQUE-001 listed the allowed c
 | TR-004 | Conservatively contained (#122): `local_type_declared_in_loop` | `TestTypedDeclinesLoopLocalType`, `TestTypedAllowsTypeInEnclosingScope` |
 | TR-006 | Conservatively contained (#122): `cgo_package_overlay_unsupported` | `TestCgoPackageDeclines` |
 | RT-001 (B8) | Known defect, P2, deferred to #121. The test asserts the correct behaviour (idle heap no greater than stock) and is skipped unless `ALLOY_KNOWN_DEFECTS=1`. | `TestKnownDefectRT001TypedSliceRetention` |
-| CF-004 | Refuted for five `runtime.Goexit` forms. `deferred_use` declines every such site, and native reports a forced release. | `TestGoexitDeferredReadersSafeCF004` |
+| CF-004 | Not reproduced in the forms tried: three `runtime.Goexit` hazard shapes and two safe controls. `deferred_use` declines every hazard site. When release is forced, native reports it; one report is a conservative false alarm. Evidence, not a proof. | `TestGoexitDeferredReadersSafeCF004` |
 | CC-011 | Deferred to #117 (B3). No fixture was found where a discarded model violation changes a decision. Per site the result is "not checked", and reports now count `violations_discarded`. | none (no failing case exists) |
 | RPT-001 to RPT-012, RPT-014 | Fixed and independently verified (#124, #126) | `TestAnalysePropertiesAreQualifiedByBasis`, `TestAnalyseJSONCarriesAssuranceAndSummary`, `TestAssuranceBasis`, `TestModelCheckUnsupportedNeverReadsAsVerified`, `TestShadowModelCompleteIsSingleSchedule`, `TestNativeCleanRunIsNotUniversal`, `TestAnalyseCandidateIsReportOnly`, `TestDifferentialModelGapsAreNotAgreement`, `TestReuseNamesConditionalSites`, `TestRejectedSiteCarriesNoAssumption`, `TestCoverageTransformDoesNotOverstate`, `TestRootPackageIsApplicationWithoutModuleData`, `TestRegionsAndStrategyAreQualified`, `TestVacuousVerdictsSayNothingWasChecked` |
 | RPT-013 | Fixed in the documentation (the TR-006 status) | |
