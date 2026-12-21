@@ -49,20 +49,22 @@ From [`evaluation.md`](evaluation.md) (five development fixtures,
 stock go1.27.5; no #119 holdout touched):
 
 - 50 external-SSA sites, 39 unknown. Stock `-gcflags=-m` diagnostics
-  reclassified 6 sites to stack-kept and resolved **0** unknown
-  sites: the surviving blockers are retention/alias semantics and
-  unmodelled callees, not missing allocation facts.
-- 134/160 diagnostics do not join to allocation sites at all —
-  mostly parameter-flow prose about non-allocations; a structured
-  dump improves the join, not the information content.
-- The one real blind spot is implicit allocations: append-growth
-  backing stores have no external SSA site (append fixture: 3 append
-  loops, 2 sites total). This is recoverable externally
-  (`appendgen` already recovers part of it) and is the first thing a
-  future native-origins record should be measured against.
-- Public-route cost is one cached `-gcflags=-m` build per
-  escape-fused report (~0.2 s on the fixtures); the fork route is a
-  permanent per-release maintenance obligation.
+  report 9 sites stack-kept (6 former candidates, 3 former unknowns,
+  the latter all fixture input literals). No unknown site became a
+  candidate. The blocker families behind the remaining unknowns are
+  mainly retention/alias semantics and unmodelled callees.
+- 134/160 diagnostics do not join to a site. They mix inlining and
+  parameter-flow notes with real heap diagnostics (escaping append
+  growth, closures, interface boxing), so the join itself is a limit.
+- Implicit allocations are a gap in the external inventory: the
+  append fixture has 3 append loops but 2 sites, both in `main`. The
+  stock compiler already reports the escaping growth (`-m`) and shows
+  all three in SSA dumps (`GOSSAFUNC`), and `appendgen` models append
+  chains for reuse. A future native-origins record should be measured
+  against that baseline.
+- The public route adds one cached `-gcflags=-m` build per
+  escape-fused report (indicatively 0.2 s on one fixture); the fork
+  route is a per-release maintenance obligation.
 
 ## Findings provided to #128
 
@@ -72,7 +74,7 @@ stock go1.27.5; no #119 holdout touched):
   #128's byte-weighted feasibility numbers should therefore not
   assume a native-facts recovery fraction without the implicit-
   allocation correction below.
-- Implicit allocations (append growth first) are invisible to the
+- Implicit allocations (append growth first) are missing from the
   external site inventory: byte-weighted denominators built purely
   from SSA sites undercount growth-heavy workloads. Native origin
   records — or the existing `appendgen` recovery — must be joined
