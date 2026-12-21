@@ -7,9 +7,9 @@ import (
 	"go/token"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/lifetime"
@@ -170,17 +170,14 @@ func buildSlotPlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.
 	return slots, reads, names
 }
 
-// splitPos parses "/abs/file.go:line:col" into (base file, line).
+// splitPos parses a "file:line:col" position into (base file, line).
+// A position without a column is not a full identity and fails closed.
 func splitPos(pos string) (string, int, bool) {
-	parts := strings.Split(pos, ":")
-	if len(parts) < 3 {
+	id, ok := allocid.ParsePositionString(pos)
+	if !ok || id.Column == 0 {
 		return "", 0, false
 	}
-	line, err := strconv.Atoi(parts[len(parts)-2])
-	if err != nil {
-		return "", 0, false
-	}
-	return filepath.Base(strings.Join(parts[:len(parts)-2], ":")), line, true
+	return filepath.Base(id.File), id.Line, true
 }
 
 // ruleOf names the candidate rule: the strategy and the analyser conditions
@@ -316,30 +313,22 @@ func buildRegionReleasePlanWith(ctx *analysis.Context, mutate string) ([]nativet
 	return outRel, outSites
 }
 
-// splitPosFull parses "/abs/file.go:line:col" into (path, line).
+// splitPosFull parses a "file:line:col" position into (path, line).
 // posCol returns the column of a file:line:col position, or 0.
 func posCol(pos string) int {
-	parts := strings.Split(pos, ":")
-	if len(parts) < 3 {
+	id, ok := allocid.ParsePositionString(pos)
+	if !ok {
 		return 0
 	}
-	c, err := strconv.Atoi(parts[len(parts)-1])
-	if err != nil {
-		return 0
-	}
-	return c
+	return id.Column
 }
 
 func splitPosFull(pos string) (string, int, bool) {
-	parts := strings.Split(pos, ":")
-	if len(parts) < 3 {
+	id, ok := allocid.ParsePositionString(pos)
+	if !ok || id.Column == 0 {
 		return "", 0, false
 	}
-	line, err := strconv.Atoi(parts[len(parts)-2])
-	if err != nil {
-		return "", 0, false
-	}
-	return strings.Join(parts[:len(parts)-2], ":"), line, true
+	return id.File, id.Line, true
 }
 
 // iterationReleaseLine finds the line after whose statement the iteration's

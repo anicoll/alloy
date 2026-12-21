@@ -200,8 +200,12 @@ Known limits, all reported rather than hidden:
   operations: any file that imports `reflect` gives a run-level gap, so a
   program that imports `reflect` is never reported complete. `context` and
   runtime-sent channels (`time.After`) are not modelled; a receive with no
-  stamped send is a run-time gap. A send on a struct-field channel
-  (`w.done <- 1`) can give a false violation. Sends and receives in select
+  stamped send is a run-time gap. Struct-field channels and WaitGroups
+  (`w.done <- 1`, `w.wg.Add(1)`, including nested fields) resolve to a
+  field identity keyed by root and field path in the model frontend,
+  propagated across bindings. A field whose base cannot be bound to a
+  caller, or a parameter receiving fields of two distinct instances,
+  fails closed. Sends and receives in select
   cases, in other packages, or by the runtime are not stamped.
   A run with a gap ends with `Analysis incomplete`, never `Analysis complete`,
   and `-format=json` reports `complete: false`. A run whose program exits

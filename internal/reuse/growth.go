@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/appendgen"
 )
 
@@ -167,33 +168,50 @@ func (a *analyzer) growthUses(pkg *packages.Package, stmts []ast.Stmt, obj types
 
 // growthPlanEligible asks the append analysis whether growth reuse is
 // permitted at every append of the buffer. It returns the rejection reason.
+// The join is by allocid identity (file, line and column): two append
+// sites on one line are distinct, and a position with more than one
+// append site fails closed instead of picking the first match. The
+// anchor is the append call's opening parenthesis, not the assignment:
+// appendgen reports f.g.Position(*ssa.Call), and the SSA builder sets a
+// Call's pos to ast.CallExpr.Lparen.
 func (a *analyzer) growthPlanEligible(fset *token.FileSet, appends []*ast.AssignStmt) string {
 	for _, as := range appends {
-		p := fset.Position(as.Pos())
-		matched := false
-		for _, s := range a.opts.Appends.Sites {
-			file, line, _, ok := splitPosition(s.Position)
-			if !ok || file != p.Filename || line != p.Line {
-				continue
-			}
-			matched = true
-			eligible := false
-			for _, e := range s.Eligible {
-				eligible = eligible || e == appendgen.GrowthReuse
-			}
-			if !eligible {
-				code := "no growth strategy is eligible"
-				for _, b := range s.Blockers {
-					if b.Strategy == appendgen.GrowthReuse {
-						code = b.Code
-						break
-					}
-				}
-				return fmt.Sprintf("append analysis declines growth reuse at line %d: %s", p.Line, code)
+		call, ok := as.Rhs[0].(*ast.CallExpr)
+		if !ok {
+			return fmt.Sprintf("append analysis has no site at %s", allocid.FromTokenPosition(fset.Position(as.Pos()), "", "", "", 0).Position())
+		}
+		want := allocid.FromTokenPosition(fset.Position(call.Lparen), "", "", "", 0)
+		var matched []*appendgen.Site
+		for i := range a.opts.Appends.Sites {
+			s := &a.opts.Appends.Sites[i]
+			id, ok := allocid.ParsePositionString(s.Position)
+			// A site without a column cannot be told apart from
+			// another append on the line: it does not match.
+			if ok && id.Column != 0 && want.SameStaticSite(id) {
+				matched = append(matched, s)
 			}
 		}
-		if !matched {
-			return fmt.Sprintf("append analysis has no site at line %d", p.Line)
+		switch len(matched) {
+		case 0:
+			return fmt.Sprintf("append analysis has no site at %s", want.Position())
+		case 1:
+		default:
+			return fmt.Sprintf("append analysis has %d sites at %s; ambiguous", len(matched), want.Position())
+		}
+		s := matched[0]
+		eligible := false
+		for _, e := range s.Eligible {
+			eligible = eligible || e == appendgen.GrowthReuse
+		}
+		if !eligible {
+			code := "no growth strategy is eligible"
+			for _, b := range s.Blockers {
+				if b.Strategy == appendgen.GrowthReuse {
+					code = b.Code
+					break
+				}
+			}
+			return fmt.Sprintf("append analysis declines growth reuse at %s: %s", want.Position(), code)
 		}
 	}
 	return ""

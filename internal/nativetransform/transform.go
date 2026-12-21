@@ -34,6 +34,8 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 	"sort"
 	"strconv"
+
+	"github.com/anicoll/alloy/internal/allocid"
 )
 
 // TransformOptions controls the transformation behavior.
@@ -247,6 +249,12 @@ type transformer struct {
 	planDone   map[PlannedRelease]bool
 	planOwned  map[string]bool
 	planReport PlanReport
+	// planGapSeen dedupes planGap reports for one plan.
+	planGapSeen map[PlannedRelease]bool
+	// planUnbindable marks plans that proved ambiguous: once an
+	// unknown-column plan bound to a second allocation, no later
+	// allocation on the line may bind it either.
+	planUnbindable map[PlannedRelease]bool
 	// returned names tracked locals the current function returns: ownership
 	// moves to the caller, so they are not released at scope exit.
 	returned    map[string]bool
@@ -635,14 +643,26 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 						t.bindPlan(s, ident.Name, t.rhsFor(s, ident))
 
 						pos := t.positionString(s.Pos())
+						// Site identity comes from the allocation
+						// expression for this variable, so a tuple
+						// assignment registers each make separately.
+						sitePos := s.Pos()
+						if rhs := t.rhsFor(s, ident); rhs != nil {
+							sitePos = rhs.Pos()
+						} else if len(s.Rhs) == 1 {
+							sitePos = s.Rhs[0].Pos()
+						}
 						call := t.trackerCall("Allocate", []ast.Expr{
-							t.stringLiteral(pos),
+							t.stringLiteral(t.sitePositionString(sitePos)),
 							t.stringLiteral(pos),
 							ident,
 						})
 						for _, rp := range t.planVars[ident.Name] {
 							if rp.Region != "" {
-								newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{t.stringLiteral(pos), t.stringLiteral(rp.Region)})})
+								// Keyed by the same site identity
+								// Allocate registers below, so the
+								// tracker's region lookup matches.
+								newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{t.stringLiteral(t.sitePositionString(sitePos)), t.stringLiteral(rp.Region)})})
 								break
 							}
 						}
@@ -1291,12 +1311,29 @@ func (t *transformer) stringLiteral(s string) ast.Expr {
 }
 
 // positionString returns a "file:line" string for the given position.
+// It is the event position printed in traces and reports; its
+// stability is what report goldens key on.
 func (t *transformer) positionString(pos token.Pos) string {
 	position := t.fset.Position(pos)
 	if !position.IsValid() {
 		return "?"
 	}
 	return fmt.Sprintf("%s:%d", position.Filename, position.Line)
+}
+
+// sitePositionString returns the canonical tracker site identity for
+// an allocation expression: "file:line:col" (#118 B7). The identity
+// keys generations and counts in the tracker, so it must distinguish
+// two allocations on one line (e.g. `a, b := make(...), make(...)`)
+// and must name the allocation expression itself, not the statement
+// that happens to contain it. Event positions keep the file:line
+// form above.
+func (t *transformer) sitePositionString(pos token.Pos) string {
+	position := t.fset.Position(pos)
+	if !position.IsValid() {
+		return "?"
+	}
+	return allocid.FromTokenPosition(position, "", "", "", 0).Position()
 }
 
 // importList returns the list of imports that were added.
@@ -1913,7 +1950,16 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			t.noteDecl(name.Name)
 			t.bindPlan(vs, name.Name, vs.Values[i])
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
-			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{pos, pos, t.ident(name.Name)})})
+			site := t.stringLiteral(t.sitePositionString(vs.Values[i].Pos()))
+			for _, rp := range t.planVars[name.Name] {
+				if rp.Region != "" {
+					// Keyed by the same site identity Allocate
+					// registers below, as in the AssignStmt path.
+					out = append(out, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{site, t.stringLiteral(rp.Region)})})
+					break
+				}
+			}
+			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{site, pos, t.ident(name.Name)})})
 			out = append(out, t.ruleStmts(name.Name)...)
 		}
 	}
@@ -2020,6 +2066,8 @@ func (t *transformer) noteCallPropagation(s ast.Stmt, rhs ast.Expr, lhs string) 
 func (t *transformer) indexPlan() {
 	t.planByAlloc = map[int][]PlannedRelease{}
 	t.planDone = map[PlannedRelease]bool{}
+	t.planGapSeen = map[PlannedRelease]bool{}
+	t.planUnbindable = map[PlannedRelease]bool{}
 	for _, p := range t.opts.Plan {
 		if p.File == t.opts.Filename {
 			t.planByAlloc[p.AllocLine] = append(t.planByAlloc[p.AllocLine], p)
@@ -2031,7 +2079,54 @@ func (t *transformer) indexPlan() {
 // the variable it defines. Called where Allocate is emitted.
 func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 	line := t.fset.Position(stmt.Pos()).Line
+	// Without a column, a plan cannot be told apart from another
+	// plan on the same line: fail closed instead of binding every
+	// same-line plan to this variable.
+	if len(t.planByAlloc[line]) > 1 {
+		for _, p := range t.planByAlloc[line] {
+			if p.AllocCol == 0 {
+				t.planGap(p, "allocation column unknown and several plans share line "+strconv.Itoa(line))
+			}
+		}
+	}
 	for _, p := range t.planByAlloc[line] {
+		if t.planUnbindable[p] {
+			continue // proved ambiguous earlier on this line
+		}
+		if p.AllocCol == 0 && len(t.planByAlloc[line]) > 1 {
+			continue // already reported as ambiguous above
+		}
+		if p.AllocCol == 0 {
+			// One plan, unknown column: if it already bound to a
+			// different variable, the line holds several
+			// allocation statements and this plan cannot be told
+			// apart from the others. Unbind both and fail closed.
+			ambiguous := false
+			for other, plans := range t.planVars {
+				if other == name {
+					continue
+				}
+				for i, q := range plans {
+					if q == p {
+						t.planVars[other] = append(plans[:i], plans[i+1:]...)
+						if len(t.planVars[other]) == 0 {
+							delete(t.planVars, other)
+							t.planOwned[other] = false
+						}
+						ambiguous = true
+						break
+					}
+				}
+			}
+			if ambiguous {
+				t.planGap(p, "allocation column unknown and several allocation statements share line "+strconv.Itoa(line))
+				if t.planUnbindable == nil {
+					t.planUnbindable = map[PlannedRelease]bool{}
+				}
+				t.planUnbindable[p] = true
+				continue
+			}
+		}
 		if p.AllocCol > 0 {
 			span := stmt
 			if rhs != nil {
@@ -2052,6 +2147,13 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 }
 
 func (t *transformer) planGap(p PlannedRelease, why string) {
+	if t.planGapSeen == nil {
+		t.planGapSeen = map[PlannedRelease]bool{}
+	}
+	if t.planGapSeen[p] {
+		return
+	}
+	t.planGapSeen[p] = true
 	t.planReport.Ambiguous++
 	t.planReport.Gaps = append(t.planReport.Gaps, fmt.Sprintf("release plan %s: %s; excluded from validated coverage", p.Site, why))
 }

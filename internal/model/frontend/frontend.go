@@ -120,6 +120,101 @@ type identity struct {
 	cap  int // channel buffer capacity
 }
 
+// fieldKey identifies one struct field by its root SSA value and the
+// full field path from that root. Channel and WaitGroup fields are
+// identities in their own right: `w.done <- 1` synchronises on the
+// field, not on the struct. The path matters because the SSA builder
+// emits a fresh FieldAddr for every selection on every access, so
+// keying on the immediate FieldAddr.X would split one logical field
+// (nested or embedded) into several identities.
+type fieldKey struct {
+	base ssa.Value
+	path string
+}
+
+// fieldKeyOf canonicalises a FieldAddr through the whole address chain
+// (nested FieldAddrs and pointer derefs) to a (root, path) key. It
+// reports false for a chain it cannot canonicalise; callers must fail
+// closed (skip seeding, return no identity) rather than mint a
+// per-access identity.
+func (t *translator) fieldKeyOf(fa *ssa.FieldAddr) (fieldKey, bool) {
+	path := []int{fa.Field}
+	x := ssa.Value(fa.X)
+	for {
+		switch v := x.(type) {
+		case *ssa.FieldAddr:
+			path = append(path, v.Field)
+			x = v.X
+		case *ssa.UnOp:
+			if v.Op != token.MUL {
+				return fieldKey{}, false
+			}
+			x = v.X
+		default:
+			// Path is collected leaf-first; reverse it so the
+			// path runs root-to-leaf (outermost field first).
+			for l, r := 0, len(path)-1; l < r; l, r = l+1, r-1 {
+				path[l], path[r] = path[r], path[l]
+			}
+			var sb strings.Builder
+			for i, f := range path {
+				if i > 0 {
+					sb.WriteByte('.')
+				}
+				fmt.Fprintf(&sb, "%d", f)
+			}
+			return fieldKey{base: t.resolveRoot(v), path: sb.String()}, true
+		}
+	}
+}
+
+// decomposeAddress walks v through derefs and field selections and
+// returns its root and the field path from that root ("" when v is a
+// plain value). It reports false for a chain it cannot canonicalise.
+func (t *translator) decomposeAddress(v ssa.Value) (ssa.Value, string, bool) {
+	var path []int
+	for {
+		switch x := v.(type) {
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return nil, "", false
+			}
+			v = x.X
+		case *ssa.FieldAddr:
+			path = append(path, x.Field)
+			v = x.X
+		default:
+			// Root-to-leaf order, as in fieldKeyOf.
+			for l, r := 0, len(path)-1; l < r; l, r = l+1, r-1 {
+				path[l], path[r] = path[r], path[l]
+			}
+			var sb strings.Builder
+			for i, f := range path {
+				if i > 0 {
+					sb.WriteByte('.')
+				}
+				fmt.Fprintf(&sb, "%d", f)
+			}
+			return t.resolveRoot(v), sb.String(), true
+		}
+	}
+}
+
+// resolveRoot follows alloc initialisation stores (a parameter or
+// argument copied into a heap cell) to the ultimate root value, so
+// field identities rooted at a parameter copy alias the parameter's.
+func (t *translator) resolveRoot(v ssa.Value) ssa.Value {
+	seen := map[ssa.Value]bool{}
+	for {
+		next, ok := t.allocInit[v]
+		if !ok || next == nil || seen[v] {
+			return v
+		}
+		seen[v] = true
+		v = next
+	}
+}
+
 // translator holds the cross-function state for one translation.
 type translator struct {
 	fset        *token.FileSet
@@ -128,6 +223,10 @@ type translator struct {
 	funcSet     map[*ssa.Function]bool
 	namers      map[*ssa.Function]*namer
 	idents      map[ssa.Value]*identity
+	fieldIdents map[fieldKey]*identity
+	// allocInit records, per Alloc, the first value stored into it: a
+	// parameter copied into a heap cell initialises from the parameter.
+	allocInit map[ssa.Value]ssa.Value
 	byName      map[string]*identity
 	unsupported []string
 	seenUnsup   map[string]bool
@@ -135,13 +234,15 @@ type translator struct {
 
 func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
 	t := &translator{
-		fset:      fset,
-		rootPkgs:  rootPkgs,
-		funcSet:   map[*ssa.Function]bool{},
-		namers:    map[*ssa.Function]*namer{},
-		idents:    map[ssa.Value]*identity{},
-		byName:    map[string]*identity{},
-		seenUnsup: map[string]bool{},
+		fset:        fset,
+		rootPkgs:    rootPkgs,
+		funcSet:     map[*ssa.Function]bool{},
+		namers:      map[*ssa.Function]*namer{},
+		idents:      map[ssa.Value]*identity{},
+		fieldIdents: map[fieldKey]*identity{},
+		allocInit:   map[ssa.Value]ssa.Value{},
+		byName:      map[string]*identity{},
+		seenUnsup:   map[string]bool{},
 	}
 	for _, sp := range rootPkgs {
 		if sp == nil || sp.Pkg == nil {
@@ -234,6 +335,14 @@ func (t *translator) addIdentity(v ssa.Value, kind identityKind, base string, ca
 	if id, ok := t.idents[v]; ok && id != nil {
 		return id
 	}
+	id := t.newIdentity(kind, base, cap)
+	t.idents[v] = id
+	return id
+}
+
+// newIdentity allocates a fresh identity with a unique name derived from
+// base, registering it in byName so translate() emits its declaration.
+func (t *translator) newIdentity(kind identityKind, base string, cap int) *identity {
 	name := base
 	if _, taken := t.byName[name]; taken {
 		for i := 2; ; i++ {
@@ -245,7 +354,6 @@ func (t *translator) addIdentity(v ssa.Value, kind identityKind, base string, ca
 		}
 	}
 	id := &identity{kind: kind, name: name, cap: cap}
-	t.idents[v] = id
 	t.byName[name] = id
 	return id
 }
@@ -316,6 +424,21 @@ func (t *translator) seedGlobals() {
 }
 
 func (t *translator) seedAllocsAndChans() {
+	// First pass: record each Alloc's initialising store, so field
+	// identities rooted at a parameter copy resolve to the parameter.
+	for _, fn := range t.funcs {
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				if st, ok := instr.(*ssa.Store); ok {
+					if al, ok := st.Addr.(*ssa.Alloc); ok {
+						if _, seen := t.allocInit[al]; !seen {
+							t.allocInit[al] = st.Val
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, fn := range t.funcs {
 		nm := t.namers[fn]
 		for _, b := range fn.Blocks {
@@ -342,6 +465,38 @@ func (t *translator) seedAllocsAndChans() {
 					}
 					base := fn.Name() + "." + nm.nameOf(in)
 					t.addIdentity(in, identChan, base, cap)
+				case *ssa.FieldAddr:
+					// A channel or WaitGroup struct field is an
+					// identity of its own, keyed by (root, path)
+					// so every load/address of the same field
+					// resolves to one canonical name. Capacity is
+					// unknown at the field, so it is modelled
+					// unbuffered, as with a non-constant MakeChan.
+					elem := pointerElem(in.Type())
+					var kind identityKind
+					switch {
+					case isChanType(elem):
+						kind = identChan
+					case isWaitGroupValue(elem):
+						kind = identGroup
+					default:
+						continue
+					}
+					key, ok := t.fieldKeyOf(in)
+					if !ok {
+						continue // uncanonicalisable chain: fail closed
+					}
+					switch key.base.(type) {
+					case *ssa.Parameter, *ssa.FreeVar:
+						// Bound bases: propagateFieldIdents aliases
+						// the caller's field identity onto them.
+						// Seeding here would mint a second identity
+						// for the same field.
+						continue
+					}
+					if _, ok := t.fieldIdents[key]; !ok {
+						t.fieldIdents[key] = t.newIdentity(kind, fmt.Sprintf("%s.%s.field%s", fn.Name(), nm.nameOf(key.base), key.path), 0)
+					}
 				}
 			}
 		}
@@ -427,6 +582,8 @@ func (t *translator) resolveParams() {
 		}
 	}
 
+	t.propagateFieldIdents()
+
 	for _, fn := range t.funcs {
 		nm := t.namers[fn]
 		values := make([]ssa.Value, 0, len(fn.FreeVars)+len(fn.Params))
@@ -447,8 +604,113 @@ func (t *translator) resolveParams() {
 	}
 }
 
+// collectBindings records every parameter/free-var binding at call,
+// spawn, defer and closure-creation sites, regardless of type. Field
+// identity propagation needs struct-typed bindings, which collectUses
+// skips.
+func (t *translator) collectBindings(cc *ssa.CallCommon, bindings *[]paramUse) {
+	callee, effArgs, effParams := effectiveCallee(cc)
+	if callee == nil {
+		return
+	}
+	for i, arg := range effArgs {
+		if i >= len(effParams) {
+			break
+		}
+		*bindings = append(*bindings, paramUse{param: effParams[i], label: callee.Name() + "." + effParams[i].Name(), arg: arg})
+	}
+}
+
+// propagateFieldIdents aliases struct-field identities across bindings:
+// when a parameter or free variable is bound to a value whose fields
+// carry channel/WaitGroup identities, the parameter's same-index fields
+// denote the same identities. A field bound to two different identities
+// fails closed. Unbound bases keep no field identity and fail closed
+// at the send/receive/call site.
+func (t *translator) propagateFieldIdents() {
+	var bindings []paramUse
+	for _, fn := range t.funcs {
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				switch in := instr.(type) {
+				case *ssa.Call:
+					t.collectBindings(&in.Call, &bindings)
+				case *ssa.Go:
+					t.collectBindings(&in.Call, &bindings)
+				case *ssa.Defer:
+					t.collectBindings(&in.Call, &bindings)
+				case *ssa.MakeClosure:
+					callee, ok := in.Fn.(*ssa.Function)
+					if !ok || callee == nil || !t.funcSet[callee] {
+						continue
+					}
+					for i, fv := range callee.FreeVars {
+						if i >= len(in.Bindings) {
+							break
+						}
+						bindings = append(bindings, paramUse{param: fv, label: callee.Name() + "." + fv.Name(), arg: in.Bindings[i]})
+					}
+				}
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, use := range bindings {
+			argRoot, argPath, ok := t.decomposeAddress(use.arg)
+			if !ok {
+				continue
+			}
+			for key, id := range t.fieldIdents {
+				if key.base != argRoot {
+					continue
+				}
+				// The callee's parameter denotes the field below
+				// the argument's own path: a by-value sub-struct
+				// argument shifts the path. Only keys under that
+				// prefix alias onto the parameter.
+				suffix := key.path
+				if argPath != "" {
+					if key.path != argPath && !strings.HasPrefix(key.path, argPath+".") {
+						continue
+					}
+					suffix = strings.TrimPrefix(key.path, argPath)
+					suffix = strings.TrimPrefix(suffix, ".")
+					if suffix == "" {
+						continue // the argument itself, not a field of it
+					}
+				}
+				alias := fieldKey{base: t.resolveRoot(canonicalBase(use.param)), path: suffix}
+				switch cur, ok := t.fieldIdents[alias]; {
+				case !ok:
+					t.fieldIdents[alias] = id
+					changed = true
+				case cur != id:
+					t.addUnsupported(fmt.Sprintf("struct field via %s receives multiple synchronization identities", use.label))
+				}
+			}
+		}
+	}
+}
+
+// canonicalBase unwraps pointer dereferences so field identities are
+// keyed by the underlying SSA value: the SSA builder emits a fresh
+// UnOp(MUL) for each load of a local, so keying on the raw FieldAddr.X
+// would give every access its own identity.
+func canonicalBase(v ssa.Value) ssa.Value {
+	for {
+		u, ok := v.(*ssa.UnOp)
+		if !ok || u.Op != token.MUL {
+			return v
+		}
+		v = u.X
+	}
+}
+
 // identOf resolves the canonical synchronization identity denoted by v, if
-// any. It looks through loads/conversions and pointer identities.
+// any. It looks through loads/conversions and pointer identities, and
+// through loads of struct fields: a send, receive or WaitGroup call on
+// `w.done` / `w.wg` denotes the field identity seeded for (base, field).
 func (t *translator) identOf(v ssa.Value) *identity {
 	if v == nil {
 		return nil
@@ -467,6 +729,13 @@ func (t *translator) identOf(v ssa.Value) *identity {
 		return t.identOf(x.X)
 	case *ssa.ChangeInterface:
 		return t.identOf(x.X)
+	case *ssa.FieldAddr:
+		// A load of the field (UnOp MUL) recurses into this case.
+		key, ok := t.fieldKeyOf(x)
+		if !ok {
+			return nil // uncanonicalisable chain: fail closed
+		}
+		return t.fieldIdents[key]
 	}
 	return nil
 }
@@ -748,6 +1017,12 @@ func (t *translator) posOf(p token.Pos) string {
 	if !pos.IsValid() {
 		return ""
 	}
+	// Column included: lifetime.modelcheck joins on (basename, line,
+	// column), so two modelled allocations on one line are distinct
+	// static sites instead of one basename:line key (#118 B7).
+	if pos.Column > 0 {
+		return fmt.Sprintf("%s:%d:%d", filepath.Base(pos.Filename), pos.Line, pos.Column)
+	}
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 
@@ -1013,6 +1288,16 @@ func (ft *fnTranslator) translateUnOp(op *ssa.UnOp, pos string) {
 
 func (ft *fnTranslator) translateStore(st *ssa.Store, pos string) {
 	t := ft.t
+	if fa, ok := st.Addr.(*ssa.FieldAddr); ok {
+		// Storing a channel or WaitGroup value into its own struct
+		// field binds the value to the field identity, which sends,
+		// receives and WaitGroup calls already resolve to.
+		if key, ok := t.fieldKeyOf(fa); ok {
+			if _, isField := t.fieldIdents[key]; isField && t.identOf(st.Val) != nil {
+				return
+			}
+		}
+	}
 	if t.identOf(st.Val) != nil {
 		t.addUnsupported(fmt.Sprintf("%s: store of synchronization identity into memory", ft.fn.Name()))
 		return

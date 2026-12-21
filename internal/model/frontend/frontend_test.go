@@ -122,6 +122,296 @@ func main() {
 	}
 }
 
+// A send and receive on a struct-field channel synchronise on the field
+// identity, and a WaitGroup reached through a struct field resolves the
+// same way; neither is an unknown identity.
+func TestTranslateStructFieldChannelAndWaitGroup(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+import "sync"
+
+type W struct {
+	done chan []byte
+	wg   sync.WaitGroup
+}
+
+func main() {
+	var w W
+	w.done = make(chan []byte, 1)
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+		v := make([]byte, 4)
+		w.done <- v
+	}()
+	got := <-w.done
+	w.wg.Wait()
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	if prog == nil {
+		t.Fatal("expected program, got nil")
+	}
+	// The send, receive and WaitGroup calls on w.done / w.wg must all
+	// resolve to one channel identity and one group identity, in both
+	// functions. (Ownership aliasing of the captured w itself is a
+	// separate, pre-existing model limitation, so this asserts the
+	// identity join, not a sound verdict.)
+	var chanNames, groupNames map[string]bool
+	chanNames, groupNames = map[string]bool{}, map[string]bool{}
+	ops := map[model.Op]int{}
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			ops[in.Op]++
+			switch in.Op {
+			case model.OpSend, model.OpReceive:
+				if in.Chan == "" {
+					t.Errorf("%s: %s without a channel identity: %+v", fn.Name, in.Op, in)
+				}
+				chanNames[in.Chan] = true
+			case model.OpAdd, model.OpSignal, model.OpWait:
+				if in.Ptr == "" {
+					t.Errorf("%s: %s without a group identity: %+v", fn.Name, in.Op, in)
+				}
+				groupNames[in.Ptr] = true
+			}
+		}
+	}
+	for _, op := range []model.Op{model.OpSend, model.OpReceive, model.OpAdd, model.OpSignal, model.OpWait} {
+		if ops[op] != 1 {
+			t.Errorf("want exactly one %s emitted, got %d (ops %v)", op, ops[op], ops)
+		}
+	}
+	if len(chanNames) != 1 {
+		t.Errorf("struct-field channel must have one identity, got %v", chanNames)
+	}
+	if len(groupNames) != 1 {
+		t.Errorf("struct-field WaitGroup must have one identity, got %v", groupNames)
+	}
+}
+
+// Nested fields (o.inner.done) get fresh FieldAddr instructions per
+// access in SSA; the field identity must still be one per (root, path).
+func TestTranslateNestedStructFieldChannel(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type Inner struct{ done chan []byte }
+
+type Outer struct{ inner Inner }
+
+func main() {
+	var o Outer
+	o.inner.done = make(chan []byte, 1)
+	v := make([]byte, 4)
+	o.inner.done <- v
+	got := <-o.inner.done
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	chanNames := map[string]bool{}
+	var sends, receives int
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend:
+				sends++
+				chanNames[in.Chan] = true
+			case model.OpReceive:
+				receives++
+				chanNames[in.Chan] = true
+			}
+		}
+	}
+	if sends != 1 || receives != 1 || len(chanNames) != 1 {
+		t.Errorf("nested field send/receive must share one identity: sends=%d receives=%d chans=%v", sends, receives, chanNames)
+	}
+}
+
+// A struct passed as a parameter aliases the caller's field identities:
+// the callee's send and the caller's receive use one channel identity.
+func TestTranslateStructFieldChannelViaParameter(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type W struct{ done chan []byte }
+
+func send(w *W, v []byte) { w.done <- v }
+
+func main() {
+	w := &W{done: make(chan []byte, 1)}
+	v := make([]byte, 4)
+	send(w, v)
+	got := <-w.done
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	chanNames := map[string]bool{}
+	var sends, receives int
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend:
+				sends++
+				chanNames[in.Chan] = true
+			case model.OpReceive:
+				receives++
+				chanNames[in.Chan] = true
+			}
+		}
+	}
+	if sends != 1 || receives != 1 || len(chanNames) != 1 {
+		t.Errorf("parameter-passed field send/receive must share one identity: sends=%d receives=%d chans=%v", sends, receives, chanNames)
+	}
+}
+
+// A by-value sub-struct argument shifts the field path: send(o.inner,
+// v) must alias the caller's o.inner.done identity onto the
+// parameter's done field, not seed a second identity.
+func TestTranslateNestedFieldViaByValueParameter(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type Inner struct{ done chan []byte }
+
+type Outer struct{ inner Inner }
+
+func send(i Inner, v []byte) { i.done <- v }
+
+func main() {
+	var o Outer
+	o.inner.done = make(chan []byte, 1)
+	v := make([]byte, 4)
+	send(o.inner, v)
+	got := <-o.inner.done
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	chanNames := map[string]bool{}
+	var sends, receives int
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend:
+				sends++
+				chanNames[in.Chan] = true
+			case model.OpReceive:
+				receives++
+				chanNames[in.Chan] = true
+			}
+		}
+	}
+	if sends != 1 || receives != 1 || len(chanNames) != 1 {
+		t.Errorf("by-value nested field send/receive must share one identity: sends=%d receives=%d chans=%v", sends, receives, chanNames)
+	}
+}
+
+// Non-zero field indices with sibling sub-structs: send(o.x, v) must
+// alias x.second only, never y.first. This pins the root-to-leaf
+// path order in field identities.
+func TestTranslateNestedFieldViaByValueParameterDistinctIndices(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type Inner struct {
+	pad    int
+	first  chan []byte
+	second chan []byte
+}
+
+type Outer struct {
+	pad int
+	x   Inner
+	y   Inner
+}
+
+func send(i Inner, v []byte) { i.second <- v }
+
+func main() {
+	var o Outer
+	o.x.second = make(chan []byte, 1)
+	o.y.first = make(chan []byte, 1)
+	v := make([]byte, 4)
+	send(o.x, v)
+	got := <-o.x.second
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	chanNames := map[string]bool{}
+	var sends, receives int
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend:
+				sends++
+				chanNames[in.Chan] = true
+			case model.OpReceive:
+				receives++
+				chanNames[in.Chan] = true
+			}
+		}
+	}
+	if sends != 1 || receives != 1 || len(chanNames) != 1 {
+		t.Errorf("send(o.x) must alias only x.second: sends=%d receives=%d chans=%v", sends, receives, chanNames)
+	}
+}
+
+// Two distinct struct instances must not merge into one field identity.
+func TestTranslateDistinctStructInstancesDoNotMerge(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type W struct{ done chan []byte }
+
+func exchange(w *W) []byte {
+	v := make([]byte, 4)
+	w.done <- v
+	return <-w.done
+}
+
+func main() {
+	a := &W{done: make(chan []byte, 1)}
+	b := &W{done: make(chan []byte, 1)}
+	_ = exchange(a)
+	_ = exchange(b)
+}`,
+	}
+	_, unsupported := frontend.Translate(src)
+	// One parameter cannot alias two distinct field identities, so the
+	// frontend must fail closed rather than merge the instances into
+	// one channel (which would fabricate synchronisation).
+	if len(unsupported) == 0 || !strings.Contains(strings.Join(unsupported, "; "), "multiple synchronization identities") {
+		t.Fatalf("expected fail-closed multiple-identity report, got %v", unsupported)
+	}
+}
+
 func TestTranslateVariableMakeSlice(t *testing.T) {
 	src := map[string]string{
 		"main.go": `

@@ -41,6 +41,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
@@ -260,9 +261,10 @@ type analyzer struct {
 	// assignments the growth analysis has already validated).
 	skip map[ast.Node]bool
 	// planIndex maps a plan set to its plans keyed by exact allocation
-	// position ("file:line:col"). Several plans at one key are generic
-	// instantiations (or other copies) of one source allocation.
-	planIndex map[*reclaim.Set]map[string][]*reclaim.Plan
+	// position (allocid.PositionKey). Several plans at one key are
+	// generic instantiations (or other copies) of one source
+	// allocation; callers must require every one of them to authorise.
+	planIndex map[*reclaim.Set]map[allocid.PositionKey][]*reclaim.Plan
 	// shadow memoises, per package, the predeclared identifiers the package
 	// redeclares somewhere.
 	shadow map[*packages.Package]map[string]bool
@@ -1143,45 +1145,31 @@ func dedupe(in []string) []string {
 	return out
 }
 
-// plansAt returns every plan whose allocation lies exactly at pos.
+// plansAt returns every plan whose allocation lies exactly at pos,
+// keyed by allocid position (file, line and column). Several plans
+// at one position are generic instantiations of one source
+// allocation; the caller must require all of them to authorise.
 func (a *analyzer) plansAt(set *reclaim.Set, fset *token.FileSet, pos token.Pos) []*reclaim.Plan {
 	if set == nil || !pos.IsValid() {
 		return nil
 	}
 	idx := a.planIndex[set]
 	if idx == nil {
-		idx = map[string][]*reclaim.Plan{}
+		idx = map[allocid.PositionKey][]*reclaim.Plan{}
 		for i := range set.Plans {
 			p := &set.Plans[i]
-			idx[p.Allocation.Position] = append(idx[p.Allocation.Position], p)
+			if id, ok := allocid.ParsePositionString(p.Allocation.Position); ok && !id.Synthetic() {
+				key := id.PositionKey()
+				idx[key] = append(idx[key], p)
+			}
 		}
 		if a.planIndex == nil {
-			a.planIndex = map[*reclaim.Set]map[string][]*reclaim.Plan{}
+			a.planIndex = map[*reclaim.Set]map[allocid.PositionKey][]*reclaim.Plan{}
 		}
 		a.planIndex[set] = idx
 	}
-	return idx[posKey(fset, pos)]
-}
-
-// posKey renders a position the way the analysers do: file:line:col.
-func posKey(fset *token.FileSet, pos token.Pos) string {
-	p := fset.Position(pos)
-	return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
-}
-
-func splitPosition(pos string) (file string, line, col int, ok bool) {
-	i := strings.LastIndex(pos, ":")
-	if i < 0 {
-		return
-	}
-	j := strings.LastIndex(pos[:i], ":")
-	if j < 0 {
-		return
-	}
-	var err1, err2 error
-	line, err1 = strconv.Atoi(pos[j+1 : i])
-	col, err2 = strconv.Atoi(pos[i+1:])
-	return pos[:j], line, col, err1 == nil && err2 == nil
+	want := allocid.FromTokenPosition(fset.Position(pos), "", "", "", 0)
+	return idx[want.PositionKey()]
 }
 
 // cohortOf returns the ID of the eligible cohort region whose members include
@@ -1194,12 +1182,15 @@ func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
 	if a.opts.Regions == nil {
 		return ""
 	}
-	key := posKey(fset, call.Lparen)
+	want := allocid.FromTokenPosition(fset.Position(call.Lparen), "", "", "", 0)
 	found := ""
 	for i := range a.opts.Regions.Regions {
 		p := &a.opts.Regions.Regions[i]
 		for _, m := range p.Members {
-			if m.Position != key || p.Kind != region.KindCohort {
+			member, ok := allocid.ParsePositionString(m.Position)
+			// A member without a column cannot be told apart
+			// from another member on the line: it does not match.
+			if !ok || member.Column == 0 || !want.SameStaticSite(member) || p.Kind != region.KindCohort {
 				continue
 			}
 			if p.Properties.Eligibility != region.Eligible || p.Strategy != "region_reuse" || found != "" {
