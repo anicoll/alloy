@@ -28,6 +28,30 @@ import (
 	"strings"
 )
 
+// Kinds of implicit allocation operations (issue #147). Their ordinals
+// count within their own kind, separately from allocation instructions, so
+// String names the kind instead of "alloc".
+const (
+	KindClosure          = "closure"
+	KindBoxing           = "boxing"
+	KindAppendGrowth     = "append_growth"
+	KindStringConcat     = "string_concat"
+	KindStringConversion = "string_conversion"
+	KindMapGrowth        = "map_growth"
+	KindGoroutineClosure = "goroutine_closure"
+	KindDeferRecord      = "defer_record"
+)
+
+// ordinalLabel is the word preceding the ordinal in String.
+func ordinalLabel(kind string) string {
+	switch kind {
+	case KindClosure, KindBoxing, KindAppendGrowth, KindStringConcat,
+		KindStringConversion, KindMapGrowth, KindGoroutineClosure, KindDeferRecord:
+		return kind
+	}
+	return "alloc"
+}
+
 // ID is one static allocation site.
 type ID struct {
 	// Package is the import path of the package containing the site.
@@ -143,11 +167,11 @@ func (id ID) Position() string {
 }
 
 // String renders the ID in the legacy form "function#allocN@file:line:col"
-// when disambiguated, and as its Position otherwise. This preserves the
+// (implicit kinds use their kind in place of "alloc") when disambiguated, and as its Position otherwise. This preserves the
 // AllocSite.ID / Plan.AllocationID spelling for existing consumers.
 func (id ID) String() string {
 	if id.Disambiguated() {
-		return fmt.Sprintf("%s#alloc%d@%s", id.Function, id.Ordinal, id.Position())
+		return fmt.Sprintf("%s#%s%d@%s", id.Function, ordinalLabel(id.Kind), id.Ordinal, id.Position())
 	}
 	return id.Position()
 }
