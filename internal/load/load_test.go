@@ -47,3 +47,24 @@ func TestLoadFingerprintStable(t *testing.T) {
 		t.Fatalf("build info incomplete: %+v", a.Build)
 	}
 }
+
+// #92 closeout RPT-012: without module data a root package was classed as
+// standard library, so `summaries` printed origin stdlib for application code.
+func TestRootPackageIsApplicationWithoutModuleData(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(filepath.Dir(wd)), "testdata", "reporting", "clean")
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := prog.Packages[0].PkgPath
+	if got := prog.OriginOf(root).Class; got != load.OriginApplication {
+		t.Errorf("root package %s classed %q, want application", root, got)
+	}
+	if got := prog.OriginOf("fmt").Class; got != load.OriginStdlib {
+		t.Errorf("fmt classed %q, want stdlib", got)
+	}
+}

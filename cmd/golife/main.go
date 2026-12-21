@@ -130,8 +130,8 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	for _, s := range rep.Sites {
 		fmt.Fprintf(stdout, "\nsite      %s\n", s.ID)
 		fmt.Fprintf(stdout, "object    %s (%s)\n", s.Object, s.Kind)
-		fmt.Fprintf(stdout, "properties  lifetime_safety=%s ownership_closure=%s bounded_retention=%s reclamation_progress=%s\n",
-			s.Properties.LifetimeSafety, s.Properties.OwnershipClosure, s.Properties.BoundedRetention, s.Properties.ReclamationProgress)
+		fmt.Fprintf(stdout, "properties  lifetime_safety=%s ownership_closure=%s bounded_retention=%s reclamation_progress=%s %s\n",
+			s.Properties.LifetimeSafety, s.Properties.OwnershipClosure, s.Properties.BoundedRetention, s.Properties.ReclamationProgress, s.Assurance.Qualifier())
 		fmt.Fprintf(stdout, "strategy    %s\n", s.Strategy)
 		if s.Verification != "" {
 			fmt.Fprintf(stdout, "verification %s: %s\n", s.Verification, s.VerificationDetail)
@@ -145,12 +145,12 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stdout, "path      %s\n", lifetime.RenderPath(s.Path))
 		}
 		if s.Decision == lifetime.DecisionCandidate && s.Release != nil {
-			fmt.Fprintf(stdout, "decision  candidate, unique transfer\n")
+			fmt.Fprintf(stdout, "decision  candidate, unique transfer %s\n", reportOnlyNote)
 			fmt.Fprintf(stdout, "release   after %s (%s) in %s", s.Release.After, s.Release.Kind, s.Release.Function)
 			if s.Release.Position != "" {
 				fmt.Fprintf(stdout, " @%s", s.Release.Position)
 			}
-			fmt.Fprintln(stdout)
+			fmt.Fprintf(stdout, " %s\n", reportOnlyNote)
 			if len(s.ConditionalOn) > 0 {
 				fmt.Fprintf(stdout, "conditional on explicit contract(s): %s\n", strings.Join(s.ConditionalOn, "; "))
 			}
@@ -159,21 +159,29 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 				if extra.Position != "" {
 					fmt.Fprintf(stdout, " @%s", extra.Position)
 				}
-				fmt.Fprintln(stdout)
+				fmt.Fprintf(stdout, " %s\n", reportOnlyNote)
 			}
 			if len(s.PendingChecks) > 0 {
 				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
 			}
 		} else if s.Decision == lifetime.DecisionRegionCandidate {
-			fmt.Fprintf(stdout, "decision  region_candidate (bounded loop cohort; no release point yet)\n")
+			fmt.Fprintf(stdout, "decision  region_candidate (bounded loop cohort; no release point yet) %s\n", reportOnlyNote)
+			writeConditional(stdout, s)
 			for _, r := range s.Reasons {
 				fmt.Fprintf(stdout, "reason    %s: %s\n", r.Code, r.Detail)
 			}
 			if len(s.PendingChecks) > 0 {
 				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
 			}
+		} else if s.Decision == lifetime.DecisionIterationCandidate {
+			fmt.Fprintf(stdout, "decision  iteration_candidate (loop buffer reuse proposal) %s\n", reportOnlyNote)
+			writeConditional(stdout, s)
+			if len(s.PendingChecks) > 0 {
+				fmt.Fprintf(stdout, "pending   %s\n", strings.Join(s.PendingChecks, ", "))
+			}
 		} else {
 			fmt.Fprintf(stdout, "decision  unknown\n")
+			writeConditional(stdout, s)
 			for _, r := range s.Reasons {
 				line := fmt.Sprintf("reason    %s: %s", r.Code, r.Detail)
 				if r.Position != "" {
@@ -188,11 +196,9 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	}
 	fmt.Fprintf(stdout, "\nsummary   %d site(s), %d candidate(s), %d region candidate(s), %d unknown\n",
 		rep.Summary.Sites, rep.Summary.Candidates, rep.Summary.Regions, rep.Summary.Unknown)
+	fmt.Fprintf(stdout, "%s\n", rep.VerificationSummary.Line())
 	if rep.ModelCheck != nil {
-		mc := rep.ModelCheck
-		fmt.Fprintf(stdout, "model_check sound=%v complete=%v violations=%d unsupported=%d bounds={steps:%d schedules:%d max_goroutines:%d max_steps:%d}\n",
-			mc.Sound, mc.Complete, len(mc.Violations), len(mc.Unsupported),
-			mc.Bounds.StepsTaken, mc.Bounds.Schedules, mc.Bounds.MaxGoroutines, mc.Bounds.MaxSteps)
+		writeModelCheck(stdout, rep.ModelCheck)
 	}
 	if sf.active() {
 		writeScope(stdout, prog.ScopeResult)
@@ -288,6 +294,9 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	for _, category := range []string{coverage.CategoryStack, coverage.CategoryCandidate, coverage.CategoryChecked, coverage.CategoryRegion, coverage.CategoryTransformed, coverage.CategoryUnknown} {
 		fmt.Fprintf(stdout, "%-24s sites=%d objects=%d bytes=%d\n", category,
 			rep.SitesByCategory[category], rep.ObjectsByCategory[category], rep.BytesByCategory[category])
+	}
+	if rep.TransformedConditionalSites > 0 {
+		fmt.Fprintf(stdout, "%-24s %d of the transformed sites rely on a trusted assumption (not proof)\n", "", rep.TransformedConditionalSites)
 	}
 	fmt.Fprintf(stdout, "%-24s objects=%d bytes=%d\n", "ambiguous", rep.AmbiguousObjects, rep.AmbiguousBytes)
 	fmt.Fprintf(stdout, "%-24s objects=%d bytes=%d\n", "unmatched", rep.UnmatchedObjects, rep.UnmatchedBytes)

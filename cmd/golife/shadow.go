@@ -19,7 +19,10 @@ import (
 
 type shadowOutput struct {
 	*model.ShadowReport
-	TargetExecution *targetExecution `json:"target_execution,omitempty"`
+	// ScheduleExhaustive is always false: the shadow run follows one
+	// deterministic schedule, so `complete` means that schedule terminated.
+	ScheduleExhaustive bool             `json:"schedule_exhaustive"`
+	TargetExecution    *targetExecution `json:"target_execution,omitempty"`
 }
 
 type targetExecution struct {
@@ -299,6 +302,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Regions:       summariseRegions(events),
 			Generations:   summariseGenerations(events),
 			Complete:      reported && runErr == nil && len(nativeGaps) == 0,
+			Scope:         nativeScope,
 			ReportMissing: !reported,
 			Overhead:      ovh,
 		}
@@ -358,7 +362,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		fmt.Fprintf(stdout, "\nAnalysis incomplete — no violations observed, but %d coverage gap(s) leave parts of the program unverified\n", len(nativeGaps))
 		return 0
 	}
-	fmt.Fprintln(stdout, "\nAnalysis complete — no violations observed in instrumented execution")
+	fmt.Fprintln(stdout, "\n"+nativeCleanText)
 	return 0
 }
 
@@ -428,7 +432,7 @@ func renderShadow(stdout *os.File, out shadowOutput) {
 	rep := out.ShadowReport
 	fmt.Fprintln(stdout, "ALLOY SHADOW RECLAMATION")
 	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
-	fmt.Fprintf(stdout, "sound=%v complete=%v steps=%d\n", rep.Sound, rep.Complete, rep.Steps)
+	fmt.Fprintf(stdout, "sound=%v complete=%v%s steps=%d\n", rep.Sound, rep.Complete, shadowCompleteNote(rep.Complete), rep.Steps)
 	for _, ev := range rep.Events {
 		fmt.Fprintf(stdout, "event #%d G%d %s #%d generation %d %s %s\n",
 			ev.Seq, ev.Goroutine, ev.Kind, ev.ObjectID, ev.Generation, ev.Pos, ev.Detail)

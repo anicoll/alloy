@@ -27,13 +27,18 @@ var typedSeeds = []string{reuse.SeedForceLifetime, reuse.SeedNoFieldClear, reuse
 // classification shows how much of the opportunity the analyser itself sees.
 type reuseSite struct {
 	reuse.Site
+	// Conditional is true when the rewrite relies on a trusted assumption.
+	Conditional      bool     `json:"conditional"`
 	AnalyserDecision string   `json:"analyser_decision,omitempty"`
 	AnalyserReasons  []string `json:"analyser_reasons,omitempty"`
 }
 
 type reuseOutput struct {
-	Transformed int         `json:"transformed"`
-	Rejected    int         `json:"rejected"`
+	Transformed int `json:"transformed"`
+	Rejected    int `json:"rejected"`
+	// Conditional counts transformed sites that rely on a trusted
+	// assumption (named per site in assumption).
+	Conditional int         `json:"conditional"`
 	Sites       []reuseSite `json:"sites"`
 	Overlay     string      `json:"overlay,omitempty"`
 	Engine      string      `json:"engine"`
@@ -183,6 +188,10 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		}
 		if s.Transformed {
 			rep.Transformed++
+			if s.Assumption != "" {
+				rs.Conditional = true
+				rep.Conditional++
+			}
 		} else {
 			rep.Rejected++
 		}
@@ -226,7 +235,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		}
 		return 0
 	}
-	fmt.Fprintf(stdout, "golife reuse: %d transformed, %d rejected (stock garbage collector retained; no memory is freed)\n", rep.Transformed, rep.Rejected)
+	fmt.Fprintf(stdout, "golife reuse: %d transformed (%d conditional on trusted assumptions), %d rejected (stock garbage collector retained; no memory is freed)\n", rep.Transformed, rep.Conditional, rep.Rejected)
 	for _, s := range rep.Sites {
 		state := "REJECTED   "
 		note := s.Reason

@@ -86,7 +86,7 @@ func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, 
 		p := p
 		plans[p.AllocationID] = &p
 	}
-	var baseline, understood, inferred, static, conditional, nativeStatic, nativeCond, eligible, eligibleCond, transformed Weight
+	var baseline, understood, inferred, static, conditional, nativeStatic, nativeCond, eligible, eligibleCond, transformed, transformedCond Weight
 	rej := map[string]Weight{}
 	for _, a := range attrs {
 		if !a.Heap || a.Category == CategoryStack {
@@ -121,7 +121,11 @@ func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, 
 			}
 		}
 		if isTransformed {
-			transformed.add(a)
+			if a.TransformedConditional {
+				transformedCond.add(a)
+			} else {
+				transformed.add(a)
+			}
 			continue
 		}
 		cat := "no_decline_reported"
@@ -167,7 +171,8 @@ func buildPipeline(prog *load.Program, version string, attrs []SiteAttribution, 
 		{"native_observed_conditional", "conditional and observed clean in a native run (does not discharge assumptions)", nativeCond},
 		{"transformation_eligible", "backend may transform without accepting assumptions", eligible},
 		{"transformation_eligible_with_assumptions", "backend may transform only if the user accepts the assumptions", eligibleCond},
-		{"automatically_optimised", "rewritten by the transformer", transformed},
+		{"automatically_optimised", "rewritten by the transformer with no trusted assumption", transformed},
+		{"automatically_optimised_with_assumptions", "rewritten by the transformer only because the user accepted a trusted assumption (not proof)", transformedCond},
 	} {
 		pl.Stages = append(pl.Stages, Stage{Name: s.name, Detail: s.detail, Weight: s.w, Share: share(s.w)})
 	}

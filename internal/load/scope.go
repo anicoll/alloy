@@ -175,6 +175,10 @@ type PkgFacts struct {
 // package's origin and, for the cache, its imports and source files.
 func collectOrigins(roots []*packages.Package, mainModules map[string]bool, facts map[string]PkgFacts) map[string]Origin {
 	out := map[string]Origin{}
+	isRoot := map[*packages.Package]bool{}
+	for _, p := range roots {
+		isRoot[p] = true
+	}
 	var walk func(p *packages.Package)
 	walk = func(p *packages.Package) {
 		if _, done := out[p.PkgPath]; done {
@@ -187,7 +191,19 @@ func collectOrigins(roots []*packages.Package, mainModules map[string]bool, fact
 		sort.Strings(f.Imports)
 		sort.Strings(f.Files)
 		facts[p.PkgPath] = f
+		// Without module data (it is only loaded for dependency scopes) the
+		// root packages are the application and a path with a dotted first
+		// element is not the standard library; only an undotted path is.
 		o := Origin{Path: p.PkgPath, Class: OriginStdlib}
+		if p.Module == nil {
+			first, _, _ := strings.Cut(p.PkgPath, "/")
+			switch {
+			case isRoot[p]:
+				o.Class = OriginApplication
+			case strings.Contains(first, "."):
+				o.Class = OriginThirdParty
+			}
+		}
 		if m := p.Module; m != nil {
 			o.Module, o.Version = m.Path, m.Version
 			if m.Replace != nil {

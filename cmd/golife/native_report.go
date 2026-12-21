@@ -31,6 +31,9 @@ type nativeJSON struct {
 	// Generations summarises dynamic backing-storage evolution (issue #75).
 	Generations *generationEvents `json:"generations,omitempty"`
 	Complete    bool              `json:"complete"`
+	// Scope says what a clean result covers: this one execution, not the
+	// program (#92 closeout, RPT-005).
+	Scope string `json:"scope"`
 	// ReportMissing is true when the instrumented program never printed its
 	// report, so zero violations is not a result.
 	ReportMissing bool            `json:"report_missing,omitempty"`
