@@ -10,3 +10,5 @@ Reduced so that it fails under the DEFAULT `-typed` (the audit's fixture needed 
     REWRITTEN PROGRAM DOES NOT BUILD
 
 Invariant: a reported TRANSFORMED site yields a program that compiles and behaves identically. The failure is loud (build error), not a miscompile; the defect is the false report with exit status 0 (see also B10).
+
+Status after the closeout fix: CONTAINED (typed declines `local_type_declared_in_loop`). Regression: `TestTypedDeclinesLoopLocalType` (internal/reuse).

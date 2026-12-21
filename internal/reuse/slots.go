@@ -139,6 +139,12 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 				continue
 			}
 
+			if a.stackKept(info, fset, call.Pos(), call.End(), call.Args[1]) {
+				site.Reason = stackKeptReason
+				out = append(out, site)
+				continue
+			}
+
 			nName, oldName := fresh("alloyN"), fresh("alloyOld")
 			var b strings.Builder
 			fmt.Fprintf(&b, "var %s []byte\n{\n%s := %s\nvar %s []byte\n", rid.Name, nName, text(call.Args[1]), oldName)

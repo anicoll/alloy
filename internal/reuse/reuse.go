@@ -45,6 +45,26 @@ import (
 	"github.com/anicoll/alloy/internal/slotgen"
 )
 
+// stackKeptReason is the decline reason for an allocation the stock compiler
+// keeps off the heap (RT-003): reuse would turn it into a heap allocation.
+const stackKeptReason = "the compiler already keeps this allocation off the heap: reuse gains nothing beyond stock Go"
+
+// stackKept reports whether the allocation in [from, to) with the given
+// length expression is a constant-size allocation the compiler keeps off the
+// heap. Only constant lengths are judged: a non-constant make is heap
+// allocated above a small size even when the compiler reports it as
+// non-escaping. The filter applies to every pass that hoists an allocation
+// into retained storage (RT-003).
+func (a *analyzer) stackKept(info *types.Info, fset *token.FileSet, from, to token.Pos, length ast.Expr) bool {
+	if a.opts.StackAllocated == nil {
+		return false
+	}
+	if tv, ok := info.Types[length]; !ok || tv.Value == nil {
+		return false
+	}
+	return a.opts.StackAllocated(fset.Position(from), fset.Position(to))
+}
+
 // DefaultMaxRetain bounds the buffer a rewritten loop keeps alive.
 const DefaultMaxRetain = 1 << 20
 
@@ -437,6 +457,12 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					sites = append(sites, site)
 					continue
 				}
+				if a.stackKept(info, fset, call.Pos(), call.End(), call.Args[1]) {
+					site.Assumption = ""
+					site.Reason = stackKeptReason
+					sites = append(sites, site)
+					continue
+				}
 				if a.opts.Plans == nil && a.trusted != trustedBefore {
 					site.Assumption = "io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)"
 				}
@@ -557,7 +583,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 	// Fail closed on a rewrite the passes cannot compose, or one whose text
 	// would not mean what it says.
 	why := ""
-	if overlapping(edits) {
+	if !plainGoPackage(pkg) {
+		why = "cgo_package_overlay_unsupported: the package is built from cgo-generated files, which an overlay of its source files does not replace"
+	} else if overlapping(edits) {
 		why = "rewrites of different passes overlap in the source"
 	} else if name := a.shadowedInEdits(pkg, edits); name != "" {
 		why = "the rewrite uses the predeclared identifier " + name + ", which this package redeclares"
@@ -587,6 +615,35 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 		return nil, nil, fmt.Errorf("%s: formatting rewritten source: %w", path, err)
 	}
 	return formatted, sites, nil
+}
+
+// plainGoPackage is a positive rule (TR-006): the overlay replaces source
+// files by path, which takes effect only when the compiler builds exactly
+// the files go list names. A package with cgo files is compiled from
+// generated files elsewhere, so the rewrite would be silently ignored. Only
+// a package whose compiled files are its Go files, none importing "C", is
+// rewritten.
+func plainGoPackage(pkg *packages.Package) bool {
+	if len(pkg.CompiledGoFiles) != len(pkg.GoFiles) {
+		return false
+	}
+	src := map[string]bool{}
+	for _, f := range pkg.GoFiles {
+		src[f] = true
+	}
+	for _, f := range pkg.CompiledGoFiles {
+		if !src[f] {
+			return false
+		}
+	}
+	for _, f := range pkg.Syntax {
+		for _, im := range f.Imports {
+			if im.Path.Value == `"C"` {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // overwritesAll reports whether stmt is `copy(v, src)` where the make length

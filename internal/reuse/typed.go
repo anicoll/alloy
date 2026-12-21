@@ -147,6 +147,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
+		if why := hoistableType(pkg.Types, loop, info.TypeOf(id)); why != "" {
+			site.Reason = why
+			out = append(out, site)
+			continue
+		}
 		why, assumed := a.typedEligible(fset, anchor, shape)
 		if why != "" && a.opts.TypedSeed == SeedForceLifetime {
 			why, assumed = "", "SEEDED: lifetime verdict ignored"
@@ -173,7 +178,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		}
 		if constLen && a.opts.StackAllocated != nil && a.opts.StackAllocated(fset.Position(from), fset.Position(to)) {
 			site.Assumption = ""
-			site.Reason = "the compiler already keeps this allocation off the heap: reuse gains nothing beyond stock Go"
+			site.Reason = stackKeptReason
 			out = append(out, site)
 			continue
 		}
@@ -604,6 +609,105 @@ func fieldUseOK(info *types.Info, stack []ast.Node, seedNil bool) bool {
 				return false
 			default:
 				return true
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// localTypeReason is the decline reason for an allocation whose type is
+// declared where the hoisted declaration cannot name it (TR-004).
+const localTypeReason = "local_type_declared_in_loop: the allocated type is declared inside the loop body, where the hoisted declaration cannot name it"
+
+// hoistableType is a positive rule: the retained variable is declared before
+// the loop, so every type its declaration mentions must be universe, from
+// another package, declared at package level, or declared in a scope that
+// encloses the loop. It returns "" when the type is hoistable and
+// localTypeReason otherwise (including for any type form it does not know).
+func hoistableType(pkg *types.Package, loop ast.Node, t types.Type) string {
+	if hoistable(pkg, loop, t, map[types.Type]bool{}) {
+		return ""
+	}
+	return localTypeReason
+}
+
+func hoistable(pkg *types.Package, loop ast.Node, t types.Type, seen map[types.Type]bool) bool {
+	if t == nil {
+		return false
+	}
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
+	named := func(obj *types.TypeName) bool {
+		if obj == nil {
+			return false
+		}
+		if obj.Pkg() == nil || obj.Pkg() != pkg {
+			return true // universe or another package: package-level by construction
+		}
+		sc := obj.Parent()
+		if sc == nil {
+			return false
+		}
+		if sc == pkg.Scope() {
+			return true
+		}
+		return sc.Pos() <= loop.Pos() && loop.End() <= sc.End()
+	}
+	list := func(tl *types.TypeList) bool {
+		for i := 0; i < tl.Len(); i++ {
+			if !hoistable(pkg, loop, tl.At(i), seen) {
+				return false
+			}
+		}
+		return true
+	}
+	switch t := t.(type) {
+	case *types.Basic:
+		return true
+	case *types.Named:
+		return named(t.Obj()) && list(t.TypeArgs())
+	case *types.Alias:
+		return named(t.Obj()) && list(t.TypeArgs())
+	case *types.TypeParam:
+		return named(t.Obj())
+	case *types.Pointer:
+		return hoistable(pkg, loop, t.Elem(), seen)
+	case *types.Slice:
+		return hoistable(pkg, loop, t.Elem(), seen)
+	case *types.Array:
+		return hoistable(pkg, loop, t.Elem(), seen)
+	case *types.Chan:
+		return hoistable(pkg, loop, t.Elem(), seen)
+	case *types.Map:
+		return hoistable(pkg, loop, t.Key(), seen) && hoistable(pkg, loop, t.Elem(), seen)
+	case *types.Struct:
+		for i := 0; i < t.NumFields(); i++ {
+			if !hoistable(pkg, loop, t.Field(i).Type(), seen) {
+				return false
+			}
+		}
+		return true
+	case *types.Signature:
+		for _, tup := range []*types.Tuple{t.Params(), t.Results()} {
+			for i := 0; i < tup.Len(); i++ {
+				if !hoistable(pkg, loop, tup.At(i).Type(), seen) {
+					return false
+				}
+			}
+		}
+		return true
+	case *types.Interface:
+		for i := 0; i < t.NumEmbeddeds(); i++ {
+			if !hoistable(pkg, loop, t.EmbeddedType(i), seen) {
+				return false
+			}
+		}
+		for i := 0; i < t.NumExplicitMethods(); i++ {
+			if !hoistable(pkg, loop, t.ExplicitMethod(i).Type(), seen) {
+				return false
 			}
 		}
 		return true

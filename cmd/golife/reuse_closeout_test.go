@@ -1,0 +1,249 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Regression coverage from the #92 closeout. The fixtures are the audit
+// reproducers in docs/audit/closeout/testdata (named by finding ID) and, for
+// the growth form of RT-003, testdata/closeout/rt003_growth.
+
+func closeoutDir(rel ...string) string {
+	p, _ := filepath.Abs(filepath.Join(append([]string{"..", "..", "docs", "audit", "closeout", "testdata"}, rel...)...))
+	return p
+}
+
+type closeoutReport struct {
+	Overlay string
+	Sites   []struct {
+		Function, Var, Reason, Kind string
+		Transformed                 bool
+	}
+}
+
+// reuseDir runs `golife reuse -format=json -out` on dir, which may be a
+// read-only checkout: the fixture is copied to a scratch module first, so
+// paths in the report are the scratch ones.
+func reuseDir(t *testing.T, bin, dir string, args ...string) (string, closeoutReport) {
+	t.Helper()
+	work := t.TempDir()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if e.IsDir() || e.Name() == "README.md" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(work, e.Name()), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(work, "go.mod")); err != nil {
+		if err := os.WriteFile(filepath.Join(work, "go.mod"), []byte("module closeoutcase\n\ngo 1.23\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := append([]string{"reuse", "-format=json", "-out", filepath.Join(work, "_out"), "-dir", work}, args...)
+	raw, err := exec.Command(bin, append(all, ".")...).Output()
+	if err != nil {
+		t.Fatalf("golife %v: %v\n%s", all, err, raw)
+	}
+	var rep closeoutReport
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		t.Fatalf("%v\n%s", err, raw)
+	}
+	return work, rep
+}
+
+func buildAndRun(t *testing.T, dir, overlay string) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "prog")
+	args := []string{"build", "-o", exe}
+	if overlay != "" {
+		args = append(args, "-overlay", overlay)
+	}
+	cmd := exec.Command("go", append(args, ".")...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	out, err := exec.Command(exe).CombinedOutput()
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+var mallocsRe = regexp.MustCompile(`mallocs per call: ([0-9.]+)`)
+
+func mallocs(t *testing.T, out string) float64 {
+	t.Helper()
+	m := mallocsRe.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no malloc count in %q", out)
+	}
+	v, _ := strconv.ParseFloat(m[1], 64)
+	return v
+}
+
+// RT-003 (contained): the stock compiler keeps the fixture's buffer off the
+// heap, so no reuse pass may add a heap allocation. The stack filter runs for
+// every reuse run, not only -typed.
+func TestReuseDoesNotAddHeapAllocationRT003(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, args := range [][]string{
+		nil,
+		{"-engine=legacy"},
+		{"-typed"},
+		{"-growth", "-slots", "-regions"},
+		{"-typed", "-growth", "-slots", "-regions"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			dir, rep := reuseDir(t, bin, closeoutDir("RT-003"), args...)
+			for _, s := range rep.Sites {
+				if s.Transformed {
+					t.Errorf("a stack-allocated buffer must not be rewritten: %+v", s)
+				}
+			}
+			found := false
+			for _, s := range rep.Sites {
+				found = found || strings.Contains(s.Reason, "already keeps this allocation off the heap")
+			}
+			if !found {
+				t.Errorf("no site declined for the stack filter: %+v", rep.Sites)
+			}
+			stock := buildAndRun(t, dir, "")
+			if mallocs(t, stock) != 0 {
+				t.Fatalf("fixture premise: the stock program should not allocate: %q", stock)
+			}
+			if rep.Overlay != "" {
+				if got := buildAndRun(t, dir, rep.Overlay); mallocs(t, got) > mallocs(t, stock) {
+					t.Errorf("rewritten program allocates more than stock:\nstock %q\nrewritten %q", stock, got)
+				}
+			}
+		})
+	}
+}
+
+// The growth form of RT-003: stock Go allocates this append loop three times
+// per call, and the growth rewrite must never allocate more than stock.
+func TestGrowthDoesNotAddHeapAllocationRT003(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	dir, rep := reuseDir(t, bin, filepath.Join("..", "..", "testdata", "closeout", "rt003_growth"), "-growth")
+	if rep.Overlay == "" {
+		t.Fatalf("expected the growth site to be rewritten: %+v", rep.Sites)
+	}
+	stock, got := buildAndRun(t, dir, ""), buildAndRun(t, dir, rep.Overlay)
+	if mallocs(t, got) > mallocs(t, stock) {
+		t.Errorf("growth rewrite allocates more than stock:\nstock %q\nrewritten %q", stock, got)
+	}
+}
+
+var idleHeapRe = regexp.MustCompile(`heap MiB while idle: ([0-9]+)`)
+
+// KNOWN DEFECT RT-001: typed reuse keeps the previous iteration's referents
+// reachable. Asserts the correct behaviour (idle heap no larger than stock).
+func TestKnownDefectRT001TypedSliceRetention(t *testing.T) {
+	if os.Getenv("ALLOY_KNOWN_DEFECTS") != "1" {
+		t.Skip("known defect RT-001: typed reuse keeps the previous iteration's object graph reachable (idle heap above stock); tracked in docs/audit/closeout; set ALLOY_KNOWN_DEFECTS=1 to reproduce")
+	}
+	bin := buildGolife(t)
+	dir, rep := reuseDir(t, bin, closeoutDir("RT-001", "typed_slice_min"), "-typed")
+	if rep.Overlay == "" {
+		t.Fatalf("the fixture is expected to be transformed: %+v", rep.Sites)
+	}
+	heap := func(out string) []int {
+		var v []int
+		for _, m := range idleHeapRe.FindAllStringSubmatch(out, -1) {
+			n, _ := strconv.Atoi(m[1])
+			v = append(v, n)
+		}
+		return v
+	}
+	orig, rewritten := heap(buildAndRun(t, dir, "")), heap(buildAndRun(t, dir, rep.Overlay))
+	if len(orig) == 0 || len(orig) != len(rewritten) {
+		t.Fatalf("unexpected measurements: %v %v", orig, rewritten)
+	}
+	for i := range orig {
+		if rewritten[i] > orig[i]+1 {
+			t.Errorf("idle heap MiB: rewritten %v exceeds stock %v", rewritten, orig)
+		}
+	}
+}
+
+// CF-004 (refuted): runtime.Goexit with deferred readers. Alloy neither
+// analyses these as transferable nor rewrites them (the blanket deferred_use
+// blocker), and the native shadow reports a release that the program
+// performs before a deferred reader. The two controls stay clean.
+func TestGoexitDeferredReadersSafeCF004(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	cases := []struct {
+		fixture string
+		native  string // substring of the native shadow's report; "" means clean
+	}{
+		{"unsafe_order", "unsynchronized_release"},
+		{"defer_arg_loop", "access_after_release"},
+		{"released_reader", "outstanding_release"}, // conservative false alarm, fail-closed
+		{"safe_order", ""},                         // positive control
+		{"goexit_helper", ""},                      // positive control
+	}
+	for _, c := range cases {
+		t.Run(c.fixture, func(t *testing.T) {
+			dir := closeoutDir("CF-004", c.fixture)
+			an, _ := exec.Command(bin, "analyse", "-dir", dir, ".").CombinedOutput()
+			decisions := 0
+			for _, line := range strings.Split(string(an), "\n") {
+				if f := strings.Fields(line); len(f) >= 1 && f[0] == "decision" {
+					decisions++
+					if len(f) != 2 || f[1] != "unknown" {
+						t.Errorf("every site must stay unknown, got %q", line)
+					}
+				}
+			}
+			if decisions == 0 {
+				t.Errorf("analyse reported no decisions:\n%s", an)
+			}
+			out, err := exec.Command(bin, "reuse", "-typed", "-typed-escape=false", "-growth", "-slots", "-regions", "-dir", dir, ".").CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "0 transformed") {
+				t.Errorf("no site may be transformed (err %v):\n%s", err, out)
+			}
+			nat := runNative(t, bin, dir, nil)
+			if c.native == "" {
+				if !strings.Contains(nat, "no violations observed") {
+					t.Errorf("control must be clean:\n%s", nat)
+				}
+			} else if !strings.Contains(nat, c.native) {
+				t.Errorf("native shadow must report %s:\n%s", c.native, nat)
+			}
+		})
+	}
+	t.Run("verify_controls", func(t *testing.T) {
+		for _, f := range []string{"safe_order", "goexit_helper"} {
+			out, _ := exec.Command(bin, "verify", "-differential", "-dir", closeoutDir("CF-004", f), ".").CombinedOutput()
+			if !strings.Contains(string(out), "model and native agree") {
+				t.Errorf("%s: model and native must agree:\n%s", f, out)
+			}
+		}
+	})
+}

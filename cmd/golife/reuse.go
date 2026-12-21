@@ -63,7 +63,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
-	typedEscape := fs.Bool("typed-escape", true, "with -typed, skip allocations the stock compiler already keeps off the heap (runs go build -gcflags=-m); false transforms them too")
+	typedEscape := fs.Bool("typed-escape", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
 	trustDecoders := fs.Bool("trust-decoders", false, "accept a record passed as the destination of a standard-library decoder (encoding/json, xml, gob) on the observed no-retain behaviour (an assumption, reported per site); needed for decode loops")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
@@ -121,6 +121,27 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		base.Regions = region.Analyse(prog, toolVersion)
 	}
 	base.Growth = *growth
+	if *typedEscape {
+		// RT-003: every pass declines an allocation the stock compiler keeps
+		// off the heap, not only -typed.
+		heap, err := coverage.CompilerHeapPositions(prog)
+		if err != nil {
+			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
+			return 1
+		}
+		base.StackAllocated = func(from, to token.Position) bool {
+			for _, h := range heap {
+				if h.File != from.Filename || h.Line < from.Line || h.Line > to.Line {
+					continue
+				}
+				if h.Line == from.Line && h.Col < from.Column || h.Line == to.Line && h.Col > to.Column {
+					continue
+				}
+				return false
+			}
+			return true
+		}
+	}
 	var res, legacy *reuse.Result
 	if *engine != "plan" {
 		legacy, err = reuse.Transform(prog.Packages, base)
@@ -142,25 +163,6 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		if *typed {
 			planOpts.Typed = planOpts.Plans
 			planOpts.TypedSeed = *typedSeed
-			if *typedEscape {
-				heap, err := coverage.CompilerHeapPositions(prog)
-				if err != nil {
-					fmt.Fprintf(stderr, "golife reuse: %v\n", err)
-					return 1
-				}
-				planOpts.StackAllocated = func(from, to token.Position) bool {
-					for _, h := range heap {
-						if h.File != from.Filename || h.Line < from.Line || h.Line > to.Line {
-							continue
-						}
-						if h.Line == from.Line && h.Col < from.Column || h.Line == to.Line && h.Col > to.Column {
-							continue
-						}
-						return false
-					}
-					return true
-				}
-			}
 		}
 		res, err = reuse.Transform(prog.Packages, planOpts)
 		if err != nil {
