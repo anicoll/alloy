@@ -461,10 +461,13 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   engine. The plan engine dominated the legacy one on the corpus:
   99 fixtures, 135 agreeing sites, 3 gained (reslices/aliases the plan
   tracks and legacy declined), 0 lost.
-- `golife reuse` does not exit non-zero when the rewritten output fails to
-  build (B10, #121). The `cmd/alloy` wrapper (#131, `docs/alloy-cli.md`)
-  does not inherit this: its optimised build/test propagate the go tool's
-  failure status and never retry a failed rewrite as a stock success.
+- `golife reuse` compiles the rewritten packages and their tests (with or
+  without `-out`, running nothing) and exits 1 when that fails (B10, #121).
+  `transformed` counts rewritten sites; `compiled` reports the check. A
+  package that does not compile without the rewrite fails it too, and
+  compiling shows nothing about behaviour. The `cmd/alloy` wrapper (#131,
+  `docs/alloy-cli.md`) propagates the go tool's failure status from its
+  optimised build/test and never retries a failed rewrite as a stock success.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,
   `-growth`, `-slots` and `-regions` flags enable only the supported
   shapes above, and `-trust-*` assumptions stay off unless named.
