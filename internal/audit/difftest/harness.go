@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -72,6 +74,9 @@ type Result struct {
 	Err                string
 }
 
+// BuildTimeout bounds each `go build` the harness starts.
+const BuildTimeout = 5 * time.Minute
+
 // Harness runs programs against a golife binary.
 type Harness struct {
 	Golife  string
@@ -90,6 +95,11 @@ func run(ctx context.Context, dir string, env []string, name string, args ...str
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
+	// Own process group, killed as a whole on expiry, so no descendant
+	// outlives the deadline or holds the output pipes open.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 	var so, se bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &so, &se
 	err := cmd.Run()
@@ -113,14 +123,28 @@ func (h *Harness) buildRun(ctx context.Context, dir, src, tag string) (string, e
 		return "", err
 	}
 	bin := filepath.Join(pd, "prog")
-	if _, se, err := run(ctx, pd, nil, "go", "build", "-o", bin, "."); err != nil {
+	bctx, bcancel := context.WithTimeout(ctx, BuildTimeout)
+	_, se, err := run(bctx, pd, nil, "go", "build", "-o", bin, ".")
+	bcancel()
+	if err != nil {
 		return "", fmt.Errorf("build: %v: %s", err, firstLines(se, 4))
 	}
 	var outs []string
 	for i := 0; i < h.Reps; i++ {
 		rctx, cancel := context.WithTimeout(ctx, h.Timeout)
 		so, se, err := run(rctx, pd, nil, bin)
+		timedOut := rctx.Err() != nil
 		cancel()
+		// Positive rule: a run counts only if the program ran to the end by
+		// itself (exit status 0, or a non-zero exit it chose). A timeout or
+		// any kill is an error, never a comparable output.
+		var ee *exec.ExitError
+		if timedOut {
+			return "", fmt.Errorf("run %d timed out after %v and was killed; no output is comparable", i, h.Timeout)
+		}
+		if err != nil && !(errors.As(err, &ee) && ee.Exited()) {
+			return "", fmt.Errorf("run %d did not run to completion: %v", i, err)
+		}
 		o := so
 		if err != nil {
 			o += "EXIT:" + err.Error() + " " + firstLines(se, 3)

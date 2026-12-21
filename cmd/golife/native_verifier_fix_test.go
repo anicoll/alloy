@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
+	"github.com/anicoll/alloy/internal/testexec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,14 +32,14 @@ func TestNativeMissingReportIsNotClean(t *testing.T) {
 	}
 	bin := buildGolife(t)
 	dir := fixtureDir("native_osexit", "syscall_exit")
-	out, err := exec.Command(bin, "run", "-shadow=native", "-dir", dir, ".").CombinedOutput()
+	out, err := testexec.Command(bin, "run", "-shadow=native", "-dir", dir, ".").CombinedOutput()
 	if err == nil {
 		t.Errorf("want non-zero exit when no report was produced:\n%s", out)
 	}
 	if strings.Contains(string(out), "Analysis complete") || strings.Contains(string(out), "no violations observed in") {
 		t.Errorf("claimed clean without a report:\n%s", out)
 	}
-	jout, _ := exec.Command(bin, "run", "-shadow=native", "-format=json", "-dir", dir, ".").Output()
+	jout, _ := testexec.Command(bin, "run", "-shadow=native", "-format=json", "-dir", dir, ".").Output()
 	var rep struct {
 		Complete      bool `json:"complete"`
 		ReportMissing bool `json:"report_missing"`
@@ -71,7 +71,7 @@ func TestVerifyDifferentialJSONExitStatus(t *testing.T) {
 	}
 	bin := buildGolife(t)
 	dir := filepath.Join("..", "..", "testdata", "adversarial", "surviving_subslice")
-	out, err := exec.Command(bin, "verify", "-differential", "-format=json", "-dir", dir, ".").Output()
+	out, err := testexec.Command(bin, "verify", "-differential", "-format=json", "-dir", dir, ".").Output()
 	var rep struct {
 		OK bool `json:"ok"`
 	}
@@ -121,7 +121,7 @@ func TestNativeReflectChannelOpsAreGaps(t *testing.T) {
 	}
 	bin := buildGolife(t)
 	for _, name := range []string{"n1r2_t2_S_refl", "n1r2_t2_S_reflsel", "n1r2_t1_R_reflrecv", "n1r2_t1_R_reflsel", "n1r3_v3b_dotselect", "n1r3_v5_methodbyname"} {
-		out, _ := exec.Command(bin, "run", "-shadow=native", "-plan=scope", "-format=json", "-dir", fixtureDir("native_sync", name), ".").Output()
+		out, _ := testexec.Command(bin, "run", "-shadow=native", "-plan=scope", "-format=json", "-dir", fixtureDir("native_sync", name), ".").Output()
 		var rep struct {
 			Complete bool     `json:"complete"`
 			Gaps     []string `json:"gaps"`

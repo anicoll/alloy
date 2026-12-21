@@ -11,6 +11,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Worst observed full job is about 9 minutes (cmd/golife is 273-493 s);
+    # 25 minutes leaves headroom without hiding a deadlock.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -19,8 +22,10 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test ./...
+        run: go test -timeout 20m ./...
       - name: Smoke (demo under stock Go)
+        timeout-minutes: 5
         run: go run ./cmd/demo
       - name: Smoke (golife on demo)
+        timeout-minutes: 5
         run: go run ./cmd/golife analyse -format=json ./cmd/demo

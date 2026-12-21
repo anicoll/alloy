@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
+	"github.com/anicoll/alloy/internal/testexec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +26,7 @@ func runReclaimPlan(t *testing.T, bin, fixture string, mutate string) reclaimPla
 		args = append(args, "-plan-mutate="+mutate)
 	}
 	args = append(args, "-dir", filepath.Join("..", "..", "testdata", fixture), ".")
-	out, _ := exec.Command(bin, args...).Output()
+	out, _ := testexec.Command(bin, args...).Output()
 	var r reclaimPlanRun
 	if err := json.Unmarshal(out, &r); err != nil {
 		t.Fatalf("%s: bad JSON: %v\n%s", fixture, err, out)
@@ -101,7 +101,7 @@ func runRegionPlan(t *testing.T, bin, fixture, mutate string) regionPlanRun {
 		args = append(args, "-plan-mutate="+mutate)
 	}
 	args = append(args, "-dir", filepath.Join("..", "..", "testdata", fixture), ".")
-	out, _ := exec.Command(bin, args...).Output()
+	out, _ := testexec.Command(bin, args...).Output()
 	var r regionPlanRun
 	if err := json.Unmarshal(out, &r); err != nil {
 		t.Fatalf("%s: bad JSON: %v\n%s", fixture, err, out)

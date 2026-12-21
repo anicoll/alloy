@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
+	"github.com/anicoll/alloy/internal/testexec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,7 +16,7 @@ func TestSlotsCommandReportsEligibilityAndBlockers(t *testing.T) {
 	}
 	bin := buildGolife(t)
 	dir := filepath.Join("..", "..", "testdata", "slotgen")
-	raw, err := exec.Command(bin, "slots", "-format=json", "-dir", dir, ".").Output()
+	raw, err := testexec.Command(bin, "slots", "-format=json", "-dir", dir, ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestSlotsCommandReportsEligibilityAndBlockers(t *testing.T) {
 			}
 		}
 	}
-	text, err := exec.Command(bin, "slots", "-dir", dir, ".").Output()
+	text, err := testexec.Command(bin, "slots", "-dir", dir, ".").Output()
 	if err != nil || !strings.Contains(string(text), "ELIGIBLE") || !strings.Contains(string(text), "blocked by: reader_returns_alias") {
 		t.Fatalf("text report: %v\n%s", err, text)
 	}

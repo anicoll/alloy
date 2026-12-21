@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +20,7 @@ func TestNativeAdversarialDetection(t *testing.T) {
 		t.Skip("builds and runs instrumented programs")
 	}
 	bin := filepath.Join(t.TempDir(), "golife")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := testexec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build golife: %v\n%s", err, out)
 	}
 	cases := map[string]string{
@@ -57,12 +57,12 @@ func TestVerifyEmitsReplayableFixture(t *testing.T) {
 		t.Skip("builds and runs instrumented programs")
 	}
 	bin := filepath.Join(t.TempDir(), "golife")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := testexec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build golife: %v\n%s", err, out)
 	}
 	root := t.TempDir()
 	src := filepath.Join("..", "..", "testdata", "adversarial", "surviving_subslice")
-	out, err := exec.Command(bin, "verify", "-differential", "-emit-fixture", root, "-dir", src, ".").CombinedOutput()
+	out, err := testexec.Command(bin, "verify", "-differential", "-emit-fixture", root, "-dir", src, ".").CombinedOutput()
 	if err == nil {
 		t.Fatalf("expected a discrepancy (non-zero exit), got:\n%s", out)
 	}
@@ -76,7 +76,7 @@ func TestVerifyEmitsReplayableFixture(t *testing.T) {
 	if !strings.Contains(string(exp), "native_events") || !strings.Contains(string(exp), "access_after_release") {
 		t.Fatalf("fixture lacks the event ordering:\n%s", exp)
 	}
-	replay, err := exec.Command(bin, "verify", "-differential", "-dir", fx, ".").CombinedOutput()
+	replay, err := testexec.Command(bin, "verify", "-differential", "-dir", fx, ".").CombinedOutput()
 	if err == nil || !strings.Contains(string(replay), "native_violation_unpredicted") {
 		t.Fatalf("fixture did not reproduce the discrepancy:\n%s", replay)
 	}
@@ -90,11 +90,11 @@ func TestNativeCleanFixturesHaveNoViolations(t *testing.T) {
 		t.Skip("builds and runs instrumented programs")
 	}
 	bin := filepath.Join(t.TempDir(), "golife")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := testexec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build golife: %v\n%s", err, out)
 	}
 	for _, name := range []string{"native_identity_coverage"} {
-		out, _ := exec.Command(bin, "run", "-shadow=native", "-dir", filepath.Join("..", "..", "testdata", name), ".").CombinedOutput()
+		out, _ := testexec.Command(bin, "run", "-shadow=native", "-dir", filepath.Join("..", "..", "testdata", name), ".").CombinedOutput()
 		if strings.Contains(string(out), "LIFETIME VIOLATION") || !strings.Contains(string(out), "ALLOY EVENT") {
 			t.Fatalf("%s: expected a clean instrumented run, got:\n%s", name, out)
 		}

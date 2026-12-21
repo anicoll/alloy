@@ -2,8 +2,8 @@ package reuse
 
 import (
 	"encoding/json"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,12 +24,12 @@ func runProgram(t *testing.T, dir, overlay string) string {
 		args = append(args, "-overlay", overlay)
 	}
 	args = append(args, ".")
-	build := exec.Command("go", args...)
+	build := testexec.Command("go", args...)
 	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build failed: %v\n%s", err, out)
 	}
-	out, _ := exec.Command(bin).CombinedOutput()
+	out, _ := testexec.Command(bin).CombinedOutput()
 	return string(out)
 }
 

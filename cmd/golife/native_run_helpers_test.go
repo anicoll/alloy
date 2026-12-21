@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -43,7 +43,7 @@ type nativeResult struct {
 
 func runNativeFixture(t *testing.T, bin, dir string, procs int) nativeResult {
 	t.Helper()
-	cmd := exec.Command(bin, "run", "-shadow=native", "-dir", dir, ".")
+	cmd := testexec.Command(bin, "run", "-shadow=native", "-dir", dir, ".")
 	cmd.Env = append(os.Environ(), fmt.Sprintf("GOMAXPROCS=%d", procs))
 	b, err := cmd.CombinedOutput()
 	r := nativeResult{dir: dir, procs: procs, out: string(b), runErr: err}

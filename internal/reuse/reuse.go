@@ -21,6 +21,7 @@
 package reuse
 
 import (
+	"context"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -36,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/tools/go/packages"
 
@@ -1299,7 +1301,9 @@ var (
 // files live under GOROOT/src. A module whose path has no dot is not.
 func inGoroot(pkg *packages.Package) bool {
 	gorootOnce.Do(func() {
-		if out, err := exec.Command("go", "env", "GOROOT").Output(); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "go", "env", "GOROOT").Output(); err == nil {
 			goroot = strings.TrimSpace(string(out))
 		}
 		if goroot == "" {

@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -17,7 +17,7 @@ func runSlotFixture(t *testing.T, bin, fixture, mutate string, procs int) native
 	if mutate != "" {
 		args = append(args, "-plan-mutate="+mutate)
 	}
-	cmd := exec.Command(bin, append(args, "-dir", dir, ".")...)
+	cmd := testexec.Command(bin, append(args, "-dir", dir, ".")...)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("GOMAXPROCS=%d", procs))
 	b, err := cmd.CombinedOutput()
 	r := nativeResult{dir: dir, procs: procs, out: string(b), runErr: err}

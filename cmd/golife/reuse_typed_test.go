@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func typedReuse(t *testing.T, bin string, args ...string) (map[string]typedSiteO
 	dir, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "typed_reuse"))
 	all := append([]string{"reuse", "-format=json", "-dir", dir}, args...)
 	all = append(all, ".")
-	cmd := exec.Command(bin, all...)
+	cmd := testexec.Command(bin, all...)
 	raw, err := cmd.Output()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {

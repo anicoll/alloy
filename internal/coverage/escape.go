@@ -3,6 +3,7 @@ package coverage
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
@@ -120,6 +123,9 @@ func loadEscapeDiagnostics(prog *load.Program, source string) ([]EscapeDiagnosti
 	return diags, "auto (go build -gcflags=-m)", err
 }
 
+// escapeBuildTimeout bounds the `go build -gcflags=-m` run.
+const escapeBuildTimeout = 5 * time.Minute
+
 func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 	tmpDir, err := os.MkdirTemp("", "golife-escape-*")
 	if err != nil {
@@ -141,11 +147,20 @@ func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 		args = append(args, "-o", tmpDir+string(filepath.Separator))
 	}
 	args = append(args, prog.Options.Patterns...)
-	cmd := exec.Command("go", args...)
+	// Bounded: a wedged build must fail this analysis, not hang the caller.
+	ctx, cancel := context.WithTimeout(context.Background(), escapeBuildTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir = prog.Options.Dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("compiler escape run: timed out after %v and was killed", escapeBuildTimeout)
+		}
 		// Diagnostics are emitted even when the build ultimately
 		// fails (e.g. -o unsuitable for the package kind); surface
 		// them if we got any, otherwise report the failure.
@@ -255,12 +270,20 @@ func patternsHaveMain(prog *load.Program) (bool, error) {
 	args := append([]string{"list"}, prog.Options.BuildFlags...)
 	args = append(args, "-f", "{{.Name}}")
 	args = append(args, prog.Options.Patterns...)
-	cmd := exec.Command("go", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), escapeBuildTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir = prog.Options.Dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return false, fmt.Errorf("compiler escape run: go list timed out after %v and was killed", escapeBuildTimeout)
+		}
 		return false, fmt.Errorf("compiler escape run: go list: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	for _, n := range strings.Fields(string(out)) {

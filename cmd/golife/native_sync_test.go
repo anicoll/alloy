@@ -2,9 +2,9 @@ package main
 
 import (
 	"fmt"
+	"github.com/anicoll/alloy/internal/testexec"
 	"math/rand"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +13,7 @@ import (
 func buildGolife(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "golife")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := testexec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build golife: %v\n%s", err, out)
 	}
 	return bin
@@ -23,7 +23,7 @@ func runNative(t *testing.T, bin, dir string, env []string, extra ...string) str
 	t.Helper()
 	args := append([]string{"run", "-shadow=native"}, extra...)
 	args = append(args, "-dir", dir, ".")
-	cmd := exec.Command(bin, args...)
+	cmd := testexec.Command(bin, args...)
 	cmd.Env = append(os.Environ(), env...)
 	out, _ := cmd.CombinedOutput()
 	return string(out)
@@ -97,7 +97,7 @@ func TestNativeSyncSeededFixtures(t *testing.T) {
 		"mutex_retained_after_unlock":   "use_after_free",
 		"named_goroutine_early_release": "use_after_free",
 	}
-	raceOK := exec.Command("go", "env", "CGO_ENABLED").Run() == nil
+	raceOK := testexec.Command("go", "env", "CGO_ENABLED").Run() == nil
 	for name, code := range want {
 		dir := filepath.Join("..", "..", "testdata", "native_sync", "seeded", name)
 		for _, procs := range stableProcs {

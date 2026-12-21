@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -142,6 +141,9 @@ func countKinds(events []NativeEvent) (allocs, releases, accesses int) {
 	return
 }
 
+// overheadRunTimeout bounds each timed overhead execution.
+const overheadRunTimeout = 2 * time.Minute
+
 // measureOverhead builds the original sources and times them against the
 // instrumented binary. It returns the median of runs executions of each.
 func measureOverhead(tmpDir string, files map[string]string, instrumentedBin string, runs int) (*overheadReport, error) {
@@ -158,16 +160,14 @@ func measureOverhead(tmpDir string, files map[string]string, instrumentedBin str
 		return nil, err
 	}
 	bin := filepath.Join(dir, "baseline")
-	build := exec.Command("go", "build", "-o", bin, ".")
-	build.Dir = dir
-	if out, err := build.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("build baseline: %v\n%s", err, out)
+	if b := runBounded(dir, buildStepTimeout, "go", "build", "-o", bin, "."); b.Err != nil {
+		return nil, fmt.Errorf("build baseline%s: %v\n%s", timedOutNote(b, buildStepTimeout), b.Err, b.Output)
 	}
 	median := func(path string) float64 {
 		var ds []float64
 		for i := 0; i < runs; i++ {
 			start := time.Now()
-			_ = exec.Command(path).Run()
+			_ = runBounded(dir, overheadRunTimeout, path).Err
 			ds = append(ds, float64(time.Since(start).Microseconds())/1000)
 		}
 		sort.Float64s(ds)

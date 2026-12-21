@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
+	"github.com/anicoll/alloy/internal/testexec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,7 +19,7 @@ func TestReuseSlotsEndToEnd(t *testing.T) {
 	bin := buildGolife(t)
 	dir, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "slot_reuse"))
 	out := t.TempDir()
-	raw, err := exec.Command(bin, "reuse", "-slots", "-format=json", "-out", out, "-dir", dir, ".").Output()
+	raw, err := testexec.Command(bin, "reuse", "-slots", "-format=json", "-out", out, "-dir", dir, ".").Output()
 	if err != nil {
 		t.Fatalf("golife reuse -slots: %v", err)
 	}
@@ -52,12 +52,12 @@ func TestReuseSlotsEndToEnd(t *testing.T) {
 		if overlay != "" {
 			args = append(args, "-overlay", overlay)
 		}
-		cmd := exec.Command("go", append(args, ".")...)
+		cmd := testexec.Command("go", append(args, ".")...)
 		cmd.Dir = dir
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build: %v\n%s", err, b)
 		}
-		b, err := exec.Command(bout).CombinedOutput()
+		b, err := testexec.Command(bout).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, b)
 		}
@@ -66,7 +66,7 @@ func TestReuseSlotsEndToEnd(t *testing.T) {
 	if a, b := build(""), build(rep.Overlay); a != b || strings.TrimSpace(a) == "" {
 		t.Fatalf("output changed by the rewrite:\n original:  %q\n rewritten: %q", a, b)
 	}
-	if err := exec.Command(bin, "reuse", "-slots", "-engine=legacy", "-dir", dir, ".").Run(); err == nil {
+	if err := testexec.Command(bin, "reuse", "-slots", "-engine=legacy", "-dir", dir, ".").Run(); err == nil {
 		t.Error("-slots must refuse the legacy engine, which has no slot analysis")
 	}
 }

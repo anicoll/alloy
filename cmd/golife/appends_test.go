@@ -2,8 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +33,7 @@ func TestAppendsCommandReportsGenerations(t *testing.T) {
 	}
 	bin := buildGolife(t)
 	dir := filepath.Join("..", "..", "testdata", "appendgen")
-	out, err := exec.Command(bin, "appends", "-format=json", "-dir", dir, ".").Output()
+	out, err := testexec.Command(bin, "appends", "-format=json", "-dir", dir, ".").Output()
 	if err != nil {
 		t.Fatalf("golife appends: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestAppendsCommandReportsGenerations(t *testing.T) {
 		}
 	}
 
-	text, err := exec.Command(bin, "appends", "-dir", dir, ".").Output()
+	text, err := testexec.Command(bin, "appends", "-dir", dir, ".").Output()
 	if err != nil || !strings.Contains(string(text), "golife appends:") || !strings.Contains(string(text), "surviving alias:") {
 		t.Fatalf("text report incomplete (%v):\n%s", err, text)
 	}
@@ -72,7 +72,7 @@ func TestAppendsCommandRejectsBadFormat(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the CLI")
 	}
-	if _, err := exec.Command(buildGolife(t), "appends", "-format=xml").CombinedOutput(); err == nil {
+	if _, err := testexec.Command(buildGolife(t), "appends", "-format=xml").CombinedOutput(); err == nil {
 		t.Fatal("an unknown -format must be rejected")
 	}
 }
@@ -83,7 +83,7 @@ func TestAppendsCommandWeighsByProfile(t *testing.T) {
 	}
 	bin := buildGolife(t)
 	dir := filepath.Join("..", "..", "testdata", "appendgen")
-	raw, err := exec.Command(bin, "appends", "-format=json", "-dir", dir, ".").Output()
+	raw, err := testexec.Command(bin, "appends", "-format=json", "-dir", dir, ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAppendsCommandWeighsByProfile(t *testing.T) {
 	}
 	f.Close()
 
-	out, err := exec.Command(bin, "appends", "-profile="+path, "-format=json", "-dir", dir, ".").Output()
+	out, err := testexec.Command(bin, "appends", "-profile="+path, "-format=json", "-dir", dir, ".").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestAppendsCommandWeighsByProfile(t *testing.T) {
 	if g.Total != 4000 || g.Growth != 3000 || g.Matched != 3000 || g.Elig["growth_reuse"] != 3000 {
 		t.Fatalf("weighted report wrong: %+v", g)
 	}
-	text, err := exec.Command(bin, "appends", "-profile="+path, "-dir", dir, ".").Output()
+	text, err := testexec.Command(bin, "appends", "-profile="+path, "-dir", dir, ".").Output()
 	if err != nil || !strings.Contains(string(text), "75.0% allocated by append growth") {
 		t.Fatalf("text report must state the growth share: %v\n%s", err, text)
 	}
