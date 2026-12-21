@@ -49,13 +49,35 @@ if [ "$native_rc" -eq 124 ] || [ "$native_rc" -eq 137 ]; then
 elif [ "$native_rc" -ne 0 ]; then
   echo "native plan verification reported violations or failed (exit $native_rc); see native-plans.err" >&2
 fi
-# An incomplete native result (complete:false or report_missing, e.g. the instrumented run timed out) is a step failure.
-if [ -s "$OUT/native-plans.json" ] && ! python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r.get("complete") and not r.get("report_missing") else 1)' "$OUT/native-plans.json"; then
-  echo "native plan verification INCOMPLETE (complete:false or report_missing); aborting; see native-plans.json and native-plans.err" >&2
-  exit 1
-fi
+# No report, or a timed-out/killed run, is a step failure. A report with complete:false (static coverage gaps) continues
+# but is marked INCOMPLETE in coverage-native.txt so it never reads as verified.
+NATIVE_STATE=none
 if [ -s "$OUT/native-plans.json" ]; then
-  "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage-native.txt" || true
+  NATIVE_STATE=$(python3 - "$OUT/native-plans.json" <<'PY'
+import json, sys
+try:
+    r = json.load(open(sys.argv[1]))
+except Exception:
+    print("bad"); sys.exit(0)
+if r.get("report_missing"):
+    print("missing")
+elif r.get("complete"):
+    print("complete")
+else:
+    print("incomplete %d" % r.get("coverage_gaps", len(r.get("gaps") or [])))
+PY
+)
+  case "$NATIVE_STATE" in
+    missing|bad)
+      echo "native plan verification produced no usable report ($NATIVE_STATE; timed out, killed or crashed); aborting; see native-plans.err" >&2
+      exit 1;;
+  esac
+  : > "$OUT/coverage-native.txt"
+  if [ "${NATIVE_STATE%% *}" = incomplete ]; then
+    MSG="INCOMPLETE: ${NATIVE_STATE#incomplete } gaps - not a verified result"
+    echo "$MSG" | tee "$OUT/coverage-native.txt" >&2
+  fi
+  "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . >> "$OUT/coverage-native.txt" || true
 fi
 # Analysis plus transformation wall time.
 python3 - "$OUT" "bench/$W" "$REUSE_FLAGS" <<'PY'
