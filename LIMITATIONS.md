@@ -463,9 +463,11 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   tracks and legacy declined), 0 lost.
 - `golife reuse` compiles the rewritten packages and their tests (with or
   without `-out`, running nothing) and exits 1 when that fails (B10, #121).
-  `transformed` counts rewritten sites; `compiled` reports the check. A
-  package that does not compile without the rewrite fails it too, and
-  compiling shows nothing about behaviour. The `cmd/alloy` wrapper (#131,
+  `transformed` counts rewritten sites; `compiled` reports the check:
+  `failed`, or `incomplete` (also exit 1) when the same step fails without the
+  rewrite. Compiling shows nothing about behaviour. The overlay is keyed on
+  resolved paths, and `go build -overlay` run from a symlinked directory
+  silently ignores it, building the original: build from the real path. The `cmd/alloy` wrapper (#131,
   `docs/alloy-cli.md`) propagates the go tool's failure status from its
   optimised build/test and never retries a failed rewrite as a stock success.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,
@@ -485,7 +487,9 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   (`local_type_declared_in_loop`, TR-004, #122), including an array length
   that is a constant declared there. Types at package level or in an enclosing
   scope are still allowed. A slice variable named like something its element
-  type mentions is declined (`shadowed_element_type`, #121).
+  type mentions is declined (`shadowed_element_type`, #121). Byte-buffer,
+  growth and slot reuse decline a slice of a named byte type
+  (`named_byte_element`).
 - Every pass runs the compiler's escape analysis (`go build -gcflags=-m`) and
   declines a constant-size allocation the stock compiler already keeps off the
   heap (RT-003, #122). It covers any package pattern, including library-only

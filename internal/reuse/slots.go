@@ -97,7 +97,7 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 			}
 			mk := blk.List[mi].(*ast.AssignStmt)
 			call, ok := mk.Rhs[0].(*ast.CallExpr)
-			if !ok || !isBuiltin(info, call.Fun, "make") || len(call.Args) != 2 || !isByteSlice(info.TypeOf(call)) {
+			if !ok || !isBuiltin(info, call.Fun, "make") || len(call.Args) != 2 || !isPlainByteSlice(info.TypeOf(call)) {
 				site.Reason = "the allocation is not make([]byte, n)"
 				out = append(out, site)
 				continue

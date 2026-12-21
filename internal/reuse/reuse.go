@@ -426,6 +426,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					sites = append(sites, site)
 					continue
 				}
+				if !isPlainByteSlice(info.TypeOf(call)) {
+					site.Reason = namedByteReason
+					sites = append(sites, site)
+					continue
+				}
 				if tv, ok := info.Types[call.Args[1]]; ok && tv.Value != nil {
 					if v, exact := constant.Int64Val(constant.ToInt(tv.Value)); exact {
 						site.StaticBytes = v
@@ -707,6 +712,17 @@ func isByteSlice(t types.Type) bool {
 	}
 	b, ok := s.Elem().Underlying().(*types.Basic)
 	return ok && b.Kind() == types.Uint8
+}
+
+// namedByteReason declines a slice of a named byte type: the rewrite spells
+// its storage []byte, which is a different type.
+const namedByteReason = "named_byte_element: the element is a named type, and the rewrite would declare []byte"
+
+// isPlainByteSlice reports whether t is []byte itself, not a slice of a
+// named type whose underlying type is byte.
+func isPlainByteSlice(t types.Type) bool {
+	s, ok := t.(*types.Slice)
+	return ok && types.Identical(s.Elem(), types.Typ[types.Uint8])
 }
 
 func basic(t types.Type) (*types.Basic, bool) {
