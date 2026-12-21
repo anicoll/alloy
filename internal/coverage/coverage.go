@@ -123,6 +123,11 @@ type Report struct {
 
 	Runtime *RuntimeInfo `json:"runtime,omitempty"`
 
+	// Implicit lists the allocating operations that are not analysed sites
+	// (closures, boxing, append growth and others). They are in no category
+	// and no site count; profile cost joined to them is counted here.
+	Implicit *ImplicitInventory `json:"implicit_allocations,omitempty"`
+
 	TransformedByteCoverage *float64 `json:"transformed_byte_coverage,omitempty"`
 	// Bounds bracket each byte coverage by the unattributed samples: the low
 	// end counts only matched bytes, the high end assumes every ambiguous and
@@ -256,18 +261,31 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		}
 	}
 
-	if profilePath != "" {
-		if err := rep.attributeProfile(profilePath, profileFunc, attributions); err != nil {
-			return nil, err
-		}
-	}
+	var diags []EscapeDiagnostic
 	if opts.EscapePath != "" {
-		diags, source, err := loadEscapeDiagnostics(prog, opts.EscapePath)
+		d, source, err := loadEscapeDiagnostics(prog, opts.EscapePath)
 		if err != nil {
 			return nil, err
 		}
+		diags = d
 		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
+	implicitSites, excluded := ctx.Graph.ImplicitSites()
+	explicit := make([]string, len(analysis.Sites))
+	for i, site := range analysis.Sites {
+		explicit[i] = site.Position
+	}
+	implicit := ClassifyImplicit(prog, implicitSites, explicit, diags)
+	if profilePath != "" {
+		implicitFuncs := make([]string, len(implicit))
+		for i, s := range implicitSites {
+			implicitFuncs[i] = mainProfileName(implicit[i].Function, s.Function)
+		}
+		if err := rep.attributeProfile(profilePath, profileFunc, attributions, implicitFuncs, implicit); err != nil {
+			return nil, err
+		}
+	}
+	rep.Implicit = newImplicitInventory(implicit, excluded)
 	if opts.Transform {
 		transformed, err := transformedPositionsWith(ctx, analysis, version, opts.TrustIOContract)
 		if err != nil {
@@ -503,7 +521,7 @@ func dominantReason(site lifetime.SiteReport) string {
 	return "unknown"
 }
 
-func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution) error {
+func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, implicitFuncs []string, implicit []ImplicitAttribution) error {
 	f, err := os.Open(profilePath)
 	if err != nil {
 		return err
@@ -541,6 +559,25 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 			index[key] = append(index[key], i)
 		}
 	}
+	// Implicit operations follow the explicit sites in the index, so a line
+	// holding both is ambiguous. Those the compiler keeps off the heap
+	// cannot have allocated and are left out.
+	for i := range implicit {
+		if implicit[i].Escape == ImplicitStack {
+			continue
+		}
+		n := len(attributions) + i
+		for _, name := range []string{implicitFuncs[i], implicit[i].Function} {
+			key, ok := siteKey(name, implicit[i].Position)
+			if !ok {
+				continue
+			}
+			if len(index[key]) > 0 && index[key][len(index[key])-1] == n {
+				continue
+			}
+			index[key] = append(index[key], n)
+		}
+	}
 	rep.UnmatchedByKind = map[string]Cost{}
 
 	for _, sample := range prof.Sample {
@@ -567,6 +604,14 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 			c.Bytes += bytes
 			rep.UnmatchedByKind[kind] = c
 		case 1:
+			if n := matches[0] - len(attributions); n >= 0 {
+				implicit[n].Objects += objects
+				implicit[n].Bytes += bytes
+				if len(inlineCallers(sample)) > 0 {
+					rep.InlinedBytes += bytes
+				}
+				break
+			}
 			attr := &attributions[matches[0]]
 			attr.Objects += objects
 			attr.Bytes += bytes
@@ -722,7 +767,10 @@ func profileFunctionName(function string, site *flow.AllocSite) string {
 	if site == nil || site.Value == nil {
 		return function
 	}
-	fn := site.Value.Parent()
+	return mainProfileName(function, site.Value.Parent())
+}
+
+func mainProfileName(function string, fn *ssa.Function) string {
 	if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Name() != "main" {
 		return function
 	}

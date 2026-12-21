@@ -305,6 +305,16 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stdout, "  %-22s objects=%d bytes=%d\n", k, c.Objects, c.Bytes)
 		}
 	}
+	if inv := rep.Implicit; inv != nil && len(inv.Summary)+len(inv.Excluded) > 0 {
+		fmt.Fprintln(stdout, "\nImplicit allocations (never eligible; in no category above)")
+		for _, s := range inv.Summary {
+			fmt.Fprintf(stdout, "%-24s sites=%d heap=%d stack=%d unverified=%d objects=%d bytes=%d\n",
+				s.Class, s.Sites, s.Heap, s.Stack, s.Unverified, s.Objects, s.Bytes)
+		}
+		for _, e := range inv.Excluded {
+			fmt.Fprintf(stdout, "  excluded %s: %s (%d)\n", e.Class, e.Reason, e.Count)
+		}
+	}
 	if rep.InlinedBytes > 0 {
 		fmt.Fprintf(stdout, "%-24s bytes=%d (matched samples carrying inline frames)\n", "inlined", rep.InlinedBytes)
 	}
