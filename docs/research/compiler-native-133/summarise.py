@@ -42,6 +42,11 @@ def main():
                 "region_candidate",
             ):
                 reclassified += 1
+        unknown_to_stack = sum(
+            1
+            for s in coverage.get("site_attributions", [])
+            if s["category"] == "stack" and analyse_by_id.get(s["id"]) == "unknown"
+        )
         entry = {
             "static_sites": coverage["static_sites"],
             "heap_sites": coverage["heap_sites"],
@@ -60,13 +65,14 @@ def main():
                 "matched_sites": esc.get("matched_sites", 0),
             },
             "reclassified_to_stack": reclassified,
+            "unknown_to_stack": unknown_to_stack,
             "fingerprint": analyse["fingerprint"],
             "build": analyse["build"],
         }
         summary[fx] = entry
         e = entry["escape"]
         rows.append(
-            "| {fx} | {sites} | {unknown} | {esc_total} | {matched} | {amb} | {unm} | {reclass} |".format(
+            "| {fx} | {sites} | {unknown} | {esc_total} | {matched} | {amb} | {unm} | {reclass} | {u2s} |".format(
                 fx=fx,
                 sites=entry["static_sites"],
                 unknown=decisions.get("unknown", 0),
@@ -75,13 +81,14 @@ def main():
                 amb=e["ambiguous_diagnostics"],
                 unm=e["unmatched_diagnostics"],
                 reclass=reclassified,
+                u2s=unknown_to_stack,
             )
         )
     with open(RESULTS / "summary.json", "w") as f:
         json.dump(summary, f, indent=2, sort_keys=True)
         f.write("\n")
-    print("| fixture | SSA sites | unknown | -m diagnostics | matched | ambiguous | unmatched | reclassified to stack |")
-    print("|---|---:|---:|---:|---:|---:|---:|---:|")
+    print("| fixture | SSA sites | unknown | -m diagnostics | matched | ambiguous | unmatched | candidate to stack | unknown to stack |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     print("\n".join(rows))
     return 0
 

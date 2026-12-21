@@ -40,7 +40,8 @@
     "fingerprint": "7ac5899ce941bd24cef71ab7c2839f8ee65814b57041c5dd1dad58a2c353b76f",
     "heap_sites": 2,
     "reclassified_to_stack": 0,
-    "static_sites": 2
+    "static_sites": 2,
+    "unknown_to_stack": 1
   },
   "closures": {
     "build": {
@@ -85,7 +86,8 @@
     "fingerprint": "d31e7fae047875c399f34acdcf6bc243ec858e89695f6bfa5e2e95d9a7f4944d",
     "heap_sites": 11,
     "reclassified_to_stack": 1,
-    "static_sites": 11
+    "static_sites": 11,
+    "unknown_to_stack": 0
   },
   "generics": {
     "build": {
@@ -130,7 +132,8 @@
     "fingerprint": "3ab3e7aabcef2f57c6a7d5ac54646fbc89c6778931a3caf0997779f5ed5ee68f",
     "heap_sites": 15,
     "reclassified_to_stack": 2,
-    "static_sites": 17
+    "static_sites": 17,
+    "unknown_to_stack": 2
   },
   "goroutines": {
     "build": {
@@ -174,7 +177,8 @@
     "fingerprint": "3995d6bfaaf0e5d273fc6967970b149194e903167e60b26fe9429b6829d8aa21",
     "heap_sites": 13,
     "reclassified_to_stack": 1,
-    "static_sites": 13
+    "static_sites": 13,
+    "unknown_to_stack": 0
   },
   "interfaces": {
     "build": {
@@ -219,6 +223,7 @@
     "fingerprint": "68696bee0571a7b7ff1d59d67e5fbc5b67dc893277d43f8b495b0d5834b8d471",
     "heap_sites": 7,
     "reclassified_to_stack": 2,
-    "static_sites": 7
+    "static_sites": 7,
+    "unknown_to_stack": 0
   }
 }

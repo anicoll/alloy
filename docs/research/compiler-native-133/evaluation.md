@@ -16,7 +16,10 @@ Revision: `main` @ `4588d0f` (plus this directory's fixtures),
 go1.27.5 linux/amd64. Reproduce with
 [`reproduce.sh`](reproduce.sh) (writes `results/*.json` +
 `results/summary.json`; absolute worktree paths inside the raw JSON
-vary by checkout, counts do not depend on them). The frozen #119
+vary by checkout, counts do not depend on them). Site decisions,
+reason codes and counts repeat between runs; the example witness
+inside some `analyse` explanation strings (which alias path or use is
+named) does not. The frozen #119
 holdout corpus is not used.
 
 ## Fixtures
@@ -30,48 +33,49 @@ uniform.
 
 ## Measured comparison
 
-| fixture | SSA sites | unknown | -m diagnostics | matched | ambiguous | unmatched | reclassified to stack |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| closures | 11 | 9 | 32 | 6 | 0 | 26 | 1 |
-| append | 2 | 2 | 28 | 1 | 0 | 27 | 0 |
-| interfaces | 7 | 4 | 24 | 5 | 0 | 19 | 2 |
-| generics | 17 | 12 | 49 | 6 | 2 | 41 | 2 |
-| goroutines | 13 | 12 | 27 | 6 | 0 | 21 | 1 |
-| **total** | **50** | **39** | **160** | **24** | **2** | **134** | **6** |
+| fixture | SSA sites | unknown | -m diagnostics | matched | ambiguous | unmatched | candidate to stack | unknown to stack |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| closures | 11 | 9 | 32 | 6 | 0 | 26 | 1 | 0 |
+| append | 2 | 2 | 28 | 1 | 0 | 27 | 0 | 1 |
+| interfaces | 7 | 4 | 24 | 5 | 0 | 19 | 2 | 0 |
+| generics | 17 | 12 | 49 | 6 | 2 | 41 | 2 | 2 |
+| goroutines | 13 | 12 | 27 | 6 | 0 | 21 | 1 | 0 |
+| **total** | **50** | **39** | **160** | **24** | **2** | **134** | **6** | **3** |
 
-Definitions: *matched* = a `-m` diagnostic joined exactly one SSA
-site by `file:line:col` (coverage semantics); *reclassified to stack*
-= a site the lifetime analyser called candidate/iteration/region
-candidate that coverage reclassifies as stack-kept from escape
-diagnostics (heap classification only — never an eligibility change).
+Definitions: *unknown* = `golife analyse` decision before any
+diagnostics. *matched* = a `-m` diagnostic joined exactly one SSA site
+(coverage semantics). *candidate to stack* / *unknown to stack* = a
+site with that analyse decision that coverage reports as stack-kept
+from escape diagnostics (heap classification only, never an
+eligibility change). "Candidate" includes iteration and region
+candidates.
 
 Findings:
 
 1. **Stock escape diagnostics add heap/stack classification, not
-   ownership resolution.** 6 of 50 sites were reclassified to stack.
-   Zero unknown sites became resolved: every unknown site's blockers
-   (alias retention, unmodelled callees, dynamic calls, capture
-   escapes) survived the diagnostics unchanged. `-m` answers "does
-   this escape, and where does it flow?" — the ownership question
-   ("who may still alias it, and until when?") is exactly what it
-   does not answer.
+   ownership resolution.** 9 of 50 sites are reported stack-kept: 6
+   former candidates and 3 former unknowns. The 3 unknowns are
+   composite literals building fixture input data in `main`; they
+   leave 36 sites unknown because they need no heap reclamation, not
+   because their ownership was resolved. No unknown site became a
+   candidate.
 2. **Most `-m` output does not join to allocation sites** (134/160
-   diagnostics unmatched). The bulk is parameter-flow and inlining
-   prose about values that are not allocation sites. A native
-   structured dump would fix the *join* (stable site keys instead of
-   text scraping), but the unmatched lines are mostly not missing
-   allocation facts — they are facts about non-allocations.
-3. **Implicit allocations are the one genuine external-SSA blind
-   spot.** The append fixture has three append loops (local, global,
-   returned) but only 2 SSA sites total, both in `main`: append
-   growth backing stores are not allocation sites in the external
-   SSA inventory at all. (Alloy's `appendgen` pass recovers some
-   growth sites by special-casing append chains; a compiler-native
-   origin record would name every growth allocation directly.) The
-   generated-code/GOSSAFUNC surface confirms the same gap from the
-   other side: `GOSSAFUNC=<fn>` dumps per-function SSA HTML in the
-   stock compiler — native, but unstructured, whole-program-hostile,
-   and still post-SSA.
+   diagnostics unmatched). The unmatched set mixes inlining and
+   parameter-flow notes with real heap diagnostics that have no joined
+   site, for example `append escapes to heap` (append/main.go:35:20,
+   44:15), `func literal escapes to heap` (closures/main.go:29:6) and
+   `make([]byte, len(m)) escapes to heap` from an inlined copy
+   (interfaces/main.go:62:23). Whether the SSA inventory omits each of
+   these or records it at another position was not classified
+   exhaustively. The join, not only the information, limits this
+   route.
+3. **Implicit allocations are a gap in the external SSA inventory.**
+   The append fixture has three append loops (local, global,
+   returned) but only 2 SSA sites, both in `main`. The stock compiler
+   does know about them: `-m` reports the escaping growth (lines 35
+   and 44, not the local loop), and `GOSSAFUNC=<fn>` SSA dumps show
+   `growslice` calls in all three functions. Those surfaces are
+   unstructured, and `-m` covers only escaping growth.
 4. **Generics multiply identities, not diagnostics.** 17 sites from
    few source allocations (per-instantiation SSA sites, `go.shape`
    types in `-m` output, the only 2 ambiguous diagnostics in the
@@ -79,8 +83,8 @@ Findings:
    native facts would mainly stabilise the join, not the counting.
 5. **Cost of the public route is small but real**: `-escape=auto`
    adds one cached `go build -gcflags=-m` per coverage invocation
-   (~0.2 s on the ~1 s closures fixture, warm cache, this machine;
-   loading dominates). The maintenance cost is the `-m` text format
+   (about 0.2 s on the ~1 s closures fixture: two timings per mode,
+   warm cache, one machine; indicative only). The maintenance cost is the `-m` text format
    itself: `internal/coverage/escape.go` regex-parses prose that is
    not a stable interface. A fork would replace that fragility with a
    much larger one — tracking every upstream Go release.
@@ -93,11 +97,12 @@ resolution above is the honest public-diagnostics number.
 
 ## Would compiler-native facts resolve the remaining unknowns?
 
-Manual disposition of the 39 unknown sites' dominant blockers:
+A qualitative judgement about the blocker families behind the
+unknown sites, not a per-site count or a measurement:
 
 | Blocker family (fixtures) | Native origin/liveness facts would… |
 |---|---|
-| Implicit append-growth origins (append) | **Help directly**: name each growth allocation with its append site — the clearest incremental value. |
+| Implicit append-growth origins (append) | **Help directly**: name every growth allocation, including non-escaping ones `-m` omits, in structured form. |
 | Capture-cell / closure-environment origins (closures, goroutines) | Help partially: pre-lowering origins name capture cells; retention still turns on spawn/join semantics SSA must model. |
 | Interface boxing origins (interfaces) | Help partially: the conversion allocation becomes explicit; whether the boxed alias is retained remains a flow question. |
 | `unmodelled_callee` / dynamic calls (all) | Mostly **no**: facts about the *allocation* do not summarise unknown callees. Inlining context helps only for inlinable bodies. |
