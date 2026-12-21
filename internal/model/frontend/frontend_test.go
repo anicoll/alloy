@@ -327,6 +327,61 @@ func main() {
 	}
 }
 
+// Non-zero field indices with sibling sub-structs: send(o.x, v) must
+// alias x.second only, never y.first. This pins the root-to-leaf
+// path order in field identities.
+func TestTranslateNestedFieldViaByValueParameterDistinctIndices(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type Inner struct {
+	pad    int
+	first  chan []byte
+	second chan []byte
+}
+
+type Outer struct {
+	pad int
+	x   Inner
+	y   Inner
+}
+
+func send(i Inner, v []byte) { i.second <- v }
+
+func main() {
+	var o Outer
+	o.x.second = make(chan []byte, 1)
+	o.y.first = make(chan []byte, 1)
+	v := make([]byte, 4)
+	send(o.x, v)
+	got := <-o.x.second
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	chanNames := map[string]bool{}
+	var sends, receives int
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend:
+				sends++
+				chanNames[in.Chan] = true
+			case model.OpReceive:
+				receives++
+				chanNames[in.Chan] = true
+			}
+		}
+	}
+	if sends != 1 || receives != 1 || len(chanNames) != 1 {
+		t.Errorf("send(o.x) must alias only x.second: sends=%d receives=%d chans=%v", sends, receives, chanNames)
+	}
+}
+
 // Two distinct struct instances must not merge into one field identity.
 func TestTranslateDistinctStructInstancesDoNotMerge(t *testing.T) {
 	src := map[string]string{

@@ -151,6 +151,11 @@ func (t *translator) fieldKeyOf(fa *ssa.FieldAddr) (fieldKey, bool) {
 			}
 			x = v.X
 		default:
+			// Path is collected leaf-first; reverse it so the
+			// path runs root-to-leaf (outermost field first).
+			for l, r := 0, len(path)-1; l < r; l, r = l+1, r-1 {
+				path[l], path[r] = path[r], path[l]
+			}
 			var sb strings.Builder
 			for i, f := range path {
 				if i > 0 {
@@ -179,6 +184,10 @@ func (t *translator) decomposeAddress(v ssa.Value) (ssa.Value, string, bool) {
 			path = append(path, x.Field)
 			v = x.X
 		default:
+			// Root-to-leaf order, as in fieldKeyOf.
+			for l, r := 0, len(path)-1; l < r; l, r = l+1, r-1 {
+				path[l], path[r] = path[r], path[l]
+			}
 			var sb strings.Builder
 			for i, f := range path {
 				if i > 0 {
