@@ -457,7 +457,12 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   `&(buf[i])`.
 - `growthPlanEligible` still matches append sites by line, not column.
 - `golife reuse` does not exit non-zero when the rewritten output fails to
-  build (B10, #121).
+  build (B10, #121). The `cmd/alloy` wrapper (#131, `docs/alloy-cli.md`)
+  does not inherit this: its optimised build/test propagate the go tool's
+  failure status and never retry a failed rewrite as a stock success.
+  Alloy exposes no legacy engine and no new defaults; its `-typed`,
+  `-growth`, `-slots` and `-regions` flags enable only the supported
+  shapes above, and `-trust-*` assumptions stay off unless named.
 - Packages that use cgo are not rewritten
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.
