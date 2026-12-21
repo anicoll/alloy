@@ -29,3 +29,17 @@ jobs:
       - name: Smoke (golife on demo)
         timeout-minutes: 5
         run: go run ./cmd/golife analyse -format=json ./cmd/demo
+      # Issue #131: the alloy wrapper's reproducible first run. The preview
+      # must propose the reusebuf rewrite without dirtying the tree; the
+      # optimised build/test then apply it via a temporary overlay.
+      - name: Smoke (alloy preview on reusebuf)
+        timeout-minutes: 5
+        run: |
+          go run ./cmd/alloy diff ./bench/reusebuf | grep -q alloyReuseStorage
+          test -z "$(git status --porcelain)"
+      - name: Smoke (alloy optimised build/test on reusebuf)
+        timeout-minutes: 5
+        run: |
+          go run ./cmd/alloy build -optimise -o /tmp/reusebuf-alloy ./bench/reusebuf
+          test -x /tmp/reusebuf-alloy
+          go run ./cmd/alloy test -optimise ./bench/reusebuf
