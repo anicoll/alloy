@@ -500,9 +500,9 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   In `typed_slice_min` the idle heap is 32 MiB against 0. The test
   `TestKnownDefectRT001TypedSliceRetention` asserts the correct behaviour and
   runs only with `ALLOY_KNOWN_DEFECTS=1`.
-- `-trust-io-contract` ignores an implementer visible in the program that
-  violates the contract. The assumption is reported per site and is not
-  checked by any layer.
+- The io contract is not assumed when a `Read` or `Write` method in the
+  program may keep the slice (`contract_violated_in_program`; #121). See
+  "Trusted assumptions" in §15.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
@@ -1012,6 +1012,25 @@ from `internal/typedreset`.
   `conditional:true`. `coverage -transform` follows the plan engine and
   counts assumption-dependent sites separately
   (`automatically_optimised_with_assumptions`).
+- **Trusted assumptions (#121).** Each has a named source:
+  `io_no_retain` (`io.Reader`/`io.Writer` documentation),
+  `decoder_no_retain` (observed standard-library behaviour) and
+  `external_contract` (the `source` in the `-contracts` file or the audited
+  table), including a contract reached through a callee. No transforming
+  command accepts `external_contract`.
+  - The io contract is declined when a `Read` or `Write` method outside the
+    standard library may keep its slice. Methods are matched by name and
+    signature, so an unrelated retaining `Write` also declines. Methods with
+    no built body (dependencies not loaded), standard-library
+    implementations and ones loaded at run time are not seen.
+  - `bufio.ScanBytes` has no contract: its token aliases the argument.
+  - Decoder sites are declined for types with `UnmarshalJSONFrom` or
+    `UnmarshalXMLAttr` methods as well, and for `json/v2` calls with options.
+  - **No runtime guard (deferred).** A guard at the call would see only that
+    the call returned. A kept slice shows only through a later access, which
+    the native tracker observes only in code it instruments and only on an
+    executed path, so a clean guard is not independent evidence. The residual
+    risk is a violating implementation outside what is listed above.
 - **Evidence basis (#124, #126).** Each `analyse` site carries JSON
   `assurance {basis, independently_checked, pending, authorises_reclamation}`,
   and the report carries a `verification_summary`. `basis` is the first of

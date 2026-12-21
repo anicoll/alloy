@@ -107,7 +107,7 @@ func classify(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) SiteC
 	sc.Bounded = len(verdict.Blockers) == 0
 	seenContract := map[string]bool{}
 	for _, c := range tr.Contracts {
-		k := fmt.Sprintf("%s arg%d [%s]", c.Callee, c.ArgIndex, c.Evidence)
+		k := fmt.Sprintf("%s arg%d [%s: %s]", c.Callee, c.ArgIndex, c.Evidence, c.Source)
 		if !seenContract[k] {
 			seenContract[k] = true
 			sc.ConditionalOn = append(sc.ConditionalOn, k)

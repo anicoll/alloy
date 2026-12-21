@@ -825,7 +825,7 @@ func (fa *funcAnalysis) call(ins ssa.Instruction, c *ssa.CallCommon, kind string
 		sig, _ := c.Method.Type().(*gotypes.Signature)
 		for i, a := range args {
 			set := fa.get(a)
-			if eff, ok := summary.IOContract(c.Method.Name(), sig); ok && i == 0 && eff.NonRetaining() {
+			if eff, ok := summary.IOContract(c.Method.Name(), sig); ok && i == 0 && eff.NonRetaining() && effects.RetainingImplementer(fa.g, c.Method.Name()) == nil {
 				fa.assume(set, ins, "io_no_retain")
 				continue
 			}
@@ -868,7 +868,7 @@ func (fa *funcAnalysis) call(ins ssa.Instruction, c *ssa.CallCommon, kind string
 		if eff, ok := summary.Package(name); ok && eff.NonRetaining() {
 			continue
 		}
-		if eff, ok := summary.Contract(name, i); ok && eff.NonRetaining() {
+		if eff, ok := summary.Contract(name, i); ok && eff.NonRetaining() && effects.RetainingImplementer(fa.g, summary.ContractMethods(name)...) == nil {
 			fa.assume(set, ins, "io_no_retain")
 			continue
 		}

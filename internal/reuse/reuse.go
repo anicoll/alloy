@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +47,7 @@ import (
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/slotgen"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // stackKeptReason is the decline reason for an allocation the stock compiler
@@ -912,8 +914,20 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 		}
 	}
 	if a.opts.TrustIOContract && idx == 0 && len(call.Args) == 1 && isByteSliceIOMethod(info, call.Fun) {
-		a.trusted++
-		return ""
+		// The assumption covers only code that cannot be read here. A
+		// concrete body in scope is checked like any other callee.
+		switch fn := calleeFunc(info, call.Fun); {
+		case fn == nil:
+			name := call.Fun.(*ast.SelectorExpr).Sel.Name
+			if impl := a.retainingImplementer(name, depth); impl != "" {
+				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
+			}
+			a.trusted++
+			return ""
+		case a.decls[fn] == nil:
+			a.trusted++
+			return ""
+		}
 	}
 	fn := calleeFunc(info, call.Fun)
 	if fn == nil {
@@ -939,6 +953,24 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 	return "callee " + fn.Name() + " may retain the buffer"
 }
 
+// retainingImplementer names a Read or Write method of the root packages that
+// may keep its slice, which falsifies the io contract; "" when there is none.
+func (a *analyzer) retainingImplementer(method string, depth int) string {
+	found := ""
+	for fn, d := range a.decls {
+		if fn.Name() != method || d.decl.Recv == nil || !slices.Contains(a.pkgs, d.pkg) {
+			continue
+		}
+		if _, ok := summary.IOContract(method, fn.Type().(*types.Signature)); !ok {
+			continue
+		}
+		if !a.paramSafe(fn, 0, depth+1) && (found == "" || fn.FullName() < found) {
+			found = fn.FullName()
+		}
+	}
+	return found
+}
+
 // isByteSliceIOMethod reports whether fun is a method selector named Read or
 // Write with signature func([]byte) (int, error).
 func isByteSliceIOMethod(info *types.Info, fun ast.Expr) bool {
@@ -947,8 +979,8 @@ func isByteSliceIOMethod(info *types.Info, fun ast.Expr) bool {
 		return false
 	}
 	s, ok := info.Selections[sel]
-	if !ok {
-		return false
+	if !ok || s.Kind() != types.MethodVal {
+		return false // a func-typed field is not an implementation of the interface
 	}
 	sig, ok := s.Type().(*types.Signature)
 	if !ok || sig.Params().Len() != 1 || sig.Results().Len() != 2 || !isByteSlice(sig.Params().At(0).Type()) {

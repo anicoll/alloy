@@ -119,11 +119,12 @@ func Package(fullName string) (ParamEffect, bool) {
 // contractFuncs are library functions that only forward the byte slice at the
 // given argument index to Read or Write, so they inherit the io contract.
 var contractFuncs = map[string]int{
-	"io.ReadFull":     1,
-	"io.ReadAtLeast":  1,
-	"io.CopyBuffer":   2, // the scratch buffer is only handed to Read/Write
-	"bufio.ScanBytes": 0,
-	"io.ReadAll":      -1, // allocates internally; never takes a caller buffer
+	"io.ReadFull":    1,
+	"io.ReadAtLeast": 1,
+	"io.CopyBuffer":  2,  // the scratch buffer is only handed to Read/Write
+	"io.ReadAll":     -1, // allocates internally; never takes a caller buffer
+	// bufio.ScanBytes is deliberately absent: it returns a reslice of its
+	// argument as the token.
 }
 
 // Contract reports a function whose retention behaviour is exactly that of
@@ -138,6 +139,15 @@ func Contract(fullName string, argIdx int) (ParamEffect, bool) {
 		Read: true, Write: true, Evidence: EvidenceTrustedContract,
 		Note: fullName + " only passes the slice to io.Reader.Read / io.Writer.Write, which must not retain it (documented contract, not checked)",
 	}, true
+}
+
+// ContractMethods names the io methods a Contract function hands its slice
+// to: an implementation of one that keeps the slice breaks the contract.
+func ContractMethods(fullName string) []string {
+	if fullName == "io.CopyBuffer" {
+		return []string{"Read", "Write"}
+	}
+	return []string{"Read"}
 }
 
 // decoderTargets are standard-library decoders that write through a pointer
