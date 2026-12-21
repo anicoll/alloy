@@ -10,13 +10,14 @@
 package flow
 
 import (
-	"fmt"
+	"go/token"
 	gotypes "go/types"
 	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/load"
 )
 
@@ -46,7 +47,14 @@ type CallSiteRef struct {
 
 // AllocSite is one abstract allocation instruction.
 type AllocSite struct {
-	ID       string
+	ID string
+	// Key is the canonical static allocation identity (issue #118,
+	// B7). It carries the package, file, line, column, kind, function
+	// and per-function ordinal, so two allocations on one line and
+	// generic instantiations sharing a source position are distinct.
+	// ID and Position are its legacy string renderings; joins that
+	// need identity must use Key, not parse those strings.
+	Key      allocid.ID
 	Kind     string // make_slice, alloc, make_map, make_chan
 	Object   string // human description, e.g. "slice backing store"
 	Value    ssa.Value
@@ -269,8 +277,14 @@ func (g *Graph) AllocSitesIn(fn *ssa.Function) []*AllocSite {
 				continue
 			}
 			n++
+			var pos token.Position
+			if g.Prog != nil && g.Prog.SSA != nil && g.Prog.SSA.Fset != nil {
+				pos = g.Prog.SSA.Fset.Position(instr.Pos())
+			}
+			key := allocid.FromTokenPosition(pos, pkgOf(fn), fn.String(), kind, n)
 			sites = append(sites, &AllocSite{
-				ID:       fmt.Sprintf("%s#alloc%d@%s", fn.String(), n, g.Position(instr)),
+				ID:       key.String(),
+				Key:      key,
 				Kind:     kind,
 				Object:   object,
 				Value:    val,
