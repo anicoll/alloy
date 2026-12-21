@@ -190,7 +190,9 @@ Known limits, all reported rather than hidden:
 - **The tracker mutex hides races.** Every tracker call takes one global
   mutex, which creates real happens-before between instrumented goroutines.
   `-race` on an instrumented build says nothing about the original program;
-  run `-race` on the uninstrumented program. Alloy assumes race-free input.
+  run `-race` on the uninstrumented program. `run -shadow=native -race`
+  therefore reports a coverage gap and is never complete (#121). Alloy
+  assumes race-free input.
 - **Unobserved paths.** Only executed paths are checked. A violating access
   that never runs in the observed schedule is not seen.
 - **Unsupported constructs** are listed under GAPS: `select` (including select

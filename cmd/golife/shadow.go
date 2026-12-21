@@ -49,7 +49,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans), regions (validate iteration cohort region plans, emitting region events), generations (validate append storage-generation plans), slots (validate container-slot replacement plans) or scope (scope exit / nil assignment only)")
 	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim), 'retire' claims every replaced generation dead and 'retire-always' retires the old header's storage after every append (generations); 'retire' claims every replaced slot value dead (slots)")
 	overhead := fs.Bool("overhead", false, "native mode: also measure instrumentation overhead against the uninstrumented program")
-	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector")
+	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector (reported as a coverage gap: it cannot find races in the original program)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -142,6 +142,10 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 }
 
 // runShadowNative implements native shadow mode by instrumenting and running the target.
+// raceGap qualifies every -race run: a silent race detector would otherwise
+// read as a second clean result (issue #121).
+const raceGap = "-race cannot find races in the original program on an instrumented build: the tracker's mutex orders goroutines that the program does not; run `go run -race` on the uninstrumented program"
+
 func runShadowNative(progArgs []string, dir string, patterns []string, timeout time.Duration, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
 	prog, err := load.Load(opts)
@@ -300,6 +304,10 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	output := string(run.Output)
 	events, violations := parseNativeOutput(output)
 	nativeGaps = append(nativeGaps, parseNativeGaps(output)...)
+	if race {
+		nativeGaps = append(nativeGaps, raceGap)
+		fmt.Fprintf(stderr, "native shadow gap: %s\n", raceGap)
+	}
 	reported := strings.Contains(output, nativetransform.ReportSentinel)
 	if !reported {
 		nativeGaps = append(nativeGaps, "the instrumented program ended without producing its report (exit from a goroutine, log.Fatal, signal or crash); absence of violations proves nothing")
