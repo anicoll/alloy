@@ -31,6 +31,7 @@ func WriteText(w io.Writer, rep *Report) {
 	fmt.Fprintf(w, "  attributed          %d objects, %d bytes\n", t.Attributed.Objects, t.Attributed.Bytes)
 	fmt.Fprintf(w, "  eligible            %d objects, %d bytes (attributed and eligible without assumptions)\n", t.Eligible.Objects, t.Eligible.Bytes)
 	fmt.Fprintf(w, "  eligible conditional %d objects, %d bytes (attributed, assumptions required)\n", t.EligibleCond.Objects, t.EligibleCond.Bytes)
+	fmt.Fprintf(w, "  implicit            %d objects, %d bytes (closures, boxing, append growth and others; never eligible)\n", t.Implicit.Objects, t.Implicit.Bytes)
 	fmt.Fprintf(w, "  ambiguous           %d objects, %d bytes (counted for no site)\n", t.Ambiguous.Objects, t.Ambiguous.Bytes)
 	fmt.Fprintf(w, "  unmatched           %d objects, %d bytes (see unmatched groups below)\n", t.Unmatched.Objects, t.Unmatched.Bytes)
 	fmt.Fprintf(w, "  measured savings    %d objects, %d bytes (not measured here; see notes)\n", t.MeasuredSavings.Objects, t.MeasuredSavings.Bytes)
@@ -85,6 +86,12 @@ func WriteText(w io.Writer, rep *Report) {
 		}
 		if s.Inlined {
 			fmt.Fprintf(w, "  inlined     %d bytes via %s (inline frames flagged, not hidden)\n", s.InlinedBytes, strings.Join(s.InlineCallers, ", "))
+		}
+	}
+	if len(rep.Implicit) > 0 {
+		fmt.Fprintln(w, "\nimplicit allocations with observed cost (not analysed, never eligible)")
+		for _, s := range rep.Implicit {
+			fmt.Fprintf(w, "  %-18s %d objects, %d bytes  escape=%s %s\n", s.Class, s.Cost.Objects, s.Cost.Bytes, s.Escape, s.SiteID)
 		}
 	}
 	if len(rep.Unmatched) > 0 {

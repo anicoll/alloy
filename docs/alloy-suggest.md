@@ -136,6 +136,7 @@ vocabulary so suggest numbers and coverage numbers can be compared:
 |---|---|
 | Profile total | Sum of `alloc_space`/`alloc_objects` over **all** samples, including dependency, runtime, ambiguous and unmatched cost. The denominator never shrinks. |
 | Attributed | Cost that joined exactly one heap site (coverage join semantics). |
+| Implicit | Cost that joined exactly one implicit operation (closure, boxing, append growth and others, #147). Listed under `implicit`, never eligible. Profile total = attributed + implicit + ambiguous + unmatched. |
 | Eligible | Attributed cost at sites eligible **without** trusted assumptions (plan-engine reuse proposed, or plan eligible unconditionally). |
 | Eligible conditional | Attributed cost at sites eligible only under listed trusted assumptions. Reported apart, never merged into eligible. |
 | Ambiguous / unmatched | Profile cost joining several sites, or no analysed site. Kept visible in totals and (for unmatched) as per-location groups classified runtime / compiler-generated / stdlib / dependency / application-unmatched / unresolved. |
@@ -156,6 +157,9 @@ estimates rather than count exact allocations.
   checklist, not a ranking by cost.
 - Line-level profile joins cannot separate same-line sites; their
   combined cost shows as ambiguous.
+- Implicit operations the compiler keeps off the heap take no cost.
+  Their escape status is `heap` or `unverified` otherwise; see
+  `docs/research/implicit-allocations-147/` for what is inventoried.
 - Dependency and stdlib allocations are shown as unmatched groups
   with no eligibility claim — Alloy optimises only analysed sites.
 - Provenance `verified` needs the profiled binary on disk at the

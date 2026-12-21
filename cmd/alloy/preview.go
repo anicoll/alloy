@@ -70,6 +70,8 @@ type preview struct {
 	Lifetime *lifetime.Report
 	Plans    *reclaim.Set
 	HeapByID map[string]bool
+	// Escape holds the compiler diagnostics of the one -m run.
+	Escape []coverage.EscapeDiagnostic
 }
 
 func (p *preview) summary() previewSummary {
@@ -136,10 +138,11 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 	// allocation the stock compiler keeps off the heap rather than
 	// turning it into retained heap storage. Fail closed if the escape
 	// run itself fails.
-	heap, err := coverage.CompilerHeapPositions(prog)
+	diags, err := coverage.CompilerEscape(prog)
 	if err != nil {
 		return nil, fmt.Errorf("compiler escape analysis: %w", err)
 	}
+	heap := coverage.HeapPositions(prog, diags)
 	base.StackAllocated = func(from, to token.Position) bool {
 		for _, h := range heap {
 			if h.File != from.Filename || h.Line < from.Line || h.Line > to.Line {
@@ -184,6 +187,7 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		Lifetime:    lifetimeRep,
 		Plans:       plans,
 		HeapByID:    heapByID,
+		Escape:      diags,
 	}
 	for _, s := range res.Sites {
 		ps := previewSite{

@@ -38,6 +38,7 @@ func run(n int, src []byte) {
 	sink = n
 	look(n + 2)
 	bsink = append(bsink, src...)
+	bsink = append(bsink, src[0], src[0])
 	for i := 0; i < n; i++ {
 		bsink = append(make([]byte, n), src...)
 	}
@@ -78,6 +79,7 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 		"append":           lineOf("append(bsink, src...)"),
 		"make and append":  lineOf("append(make("),
 		"inlined closure":  lineOf("gone := func()"),
+		"element append":   lineOf("src[0], src[0]"),
 	}
 	var samples []sampleSpec
 	for _, line := range lines {
@@ -112,6 +114,9 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 		// The compiler says nothing about a closure it inlines away, so
 		// it is not claimed as either; a sample would still join it.
 		"inlined closure": {coverage.ImplicitUnverified, 100},
+		// The argument array SSA builds for these elements is never
+		// allocated, so the growth is not ambiguous with it.
+		"element append": {coverage.ImplicitHeap, 100},
 	} {
 		got := byLine[lines[name]]
 		if got.Escape != want.escape || got.Bytes != want.bytes {

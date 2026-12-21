@@ -352,3 +352,32 @@ func usePosition(v ssa.Value) token.Pos {
 	}
 	return token.NoPos
 }
+
+// AppendScratch reports the argument array SSA builds for the elements of
+// `append(s, a, b)`. The compiler writes the elements straight into the
+// slice, so no such array is ever allocated: it remains an AllocSite, but
+// no profiled cost can be its own.
+func AppendScratch(s *AllocSite) bool {
+	a, ok := s.Instr.(*ssa.Alloc)
+	if !ok || a.Comment != "varargs" || a.Referrers() == nil {
+		return false
+	}
+	appended := false
+	for _, r := range *a.Referrers() {
+		slice, ok := r.(*ssa.Slice)
+		if !ok {
+			continue // the element stores
+		}
+		for _, u := range *slice.Referrers() {
+			call, ok := u.(*ssa.Call)
+			if !ok {
+				return false
+			}
+			if b, ok := call.Call.Value.(*ssa.Builtin); !ok || b.Name() != "append" {
+				return false
+			}
+			appended = true
+		}
+	}
+	return appended
+}

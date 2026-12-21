@@ -238,10 +238,20 @@ type HeapPosition struct {
 // file names. A site absent from the result is allocated on the stack (or
 // eliminated) by the stock toolchain, so reusing it saves nothing.
 func CompilerHeapPositions(prog *load.Program) ([]HeapPosition, error) {
-	diags, err := runCompilerEscape(prog)
+	diags, err := CompilerEscape(prog)
 	if err != nil {
 		return nil, err
 	}
+	return HeapPositions(prog, diags), nil
+}
+
+// CompilerEscape runs `go build -gcflags=-m` over the program.
+func CompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
+	return runCompilerEscape(prog)
+}
+
+// HeapPositions is CompilerHeapPositions over diagnostics already in hand.
+func HeapPositions(prog *load.Program, diags []EscapeDiagnostic) []HeapPosition {
 	base := prog.Options.Dir
 	if base == "" {
 		base, _ = os.Getwd()
@@ -261,7 +271,7 @@ func CompilerHeapPositions(prog *load.Program) ([]HeapPosition, error) {
 		}
 		out = append(out, HeapPosition{File: filepath.Clean(f), Line: d.Line, Col: d.Col})
 	}
-	return out, nil
+	return out
 }
 
 // patternsHaveMain reports whether any package the build patterns match is a
