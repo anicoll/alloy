@@ -99,6 +99,10 @@ func TranslateWithPlans(src map[string]string, plans []model.ReleasePlan) (*mode
 		}
 	}
 	if len(unsupported) > 0 {
+		// The temp directory's name differs on every run.
+		for i := range unsupported {
+			unsupported[i] = strings.ReplaceAll(unsupported[i], tmpDir+string(filepath.Separator), "")
+		}
 		sort.Strings(unsupported)
 		return empty(unsupported)
 	}
@@ -240,7 +244,7 @@ type translator struct {
 	fieldIdents map[fieldKey]*identity
 	// allocInit records, per Alloc, the first value stored into it: a
 	// parameter copied into a heap cell initialises from the parameter.
-	allocInit map[ssa.Value]ssa.Value
+	allocInit   map[ssa.Value]ssa.Value
 	byName      map[string]*identity
 	unsupported []string
 	seenUnsup   map[string]bool

@@ -519,7 +519,12 @@ func (fa *funcAnalysis) assess(r *reg) (Plan, *assessment) {
 		for b := range m.borrows {
 			keys = append(keys, b)
 		}
-		sort.Slice(keys, func(i, j int) bool { return keys[i].label < keys[j].label })
+		sort.Slice(keys, func(i, j int) bool {
+			if keys[i].label != keys[j].label {
+				return keys[i].label < keys[j].label
+			}
+			return keys[i].id < keys[j].id
+		})
 		for _, b := range keys {
 			valid := "satisfied"
 			if strings.HasPrefix(b.label, "result of") || strings.HasPrefix(b.label, "value received") {
@@ -760,7 +765,7 @@ func (fa *funcAnalysis) release(r *reg, p *Plan, a *assessment) {
 	switch p.Lifetime.Scope {
 	case ScopeIteration:
 		end := ""
-		endLine := 0
+		endLine, endColumn := 0, 0
 		if a.loopHeader != nil {
 			for _, lt := range p.Lifetime.Loop.Latches {
 				end = lt
@@ -770,9 +775,11 @@ func (fa *funcAnalysis) release(r *reg, p *Plan, a *assessment) {
 			for b := range a.loopBlocks {
 				for _, ins := range b.Instrs {
 					if ins.Pos().IsValid() {
-						if ln := fset.Position(ins.Pos()).Line; ln > endLine {
-							endLine = ln
-							end = fset.Position(ins.Pos()).String()
+						// Ties on the line go to the larger column, so the
+						// block map's order does not pick the position.
+						if at := fset.Position(ins.Pos()); at.Line > endLine || (at.Line == endLine && at.Column > endColumn) {
+							endLine, endColumn = at.Line, at.Column
+							end = at.String()
 						}
 					}
 				}

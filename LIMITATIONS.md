@@ -969,10 +969,9 @@ from `internal/typedreset`.
   configuration and package inputs. A change to `internal/effects` that can
   alter any summary must bump `RuleVersion`. Cache invalidation correctness
   was not exercised by the audit.
-- **Not deterministic output.** `analyse -format=json` witness strings
-  (`path`, `detail`, `escape_path`) vary between runs (the trace queue is
-  seeded from a map range), although decisions did not differ in the audit
-  (ARCH-003). Site ids embed absolute checkout paths.
+- **Absolute paths.** Site ids and positions embed absolute checkout paths.
+  Repeated runs over one tree give identical output (ARCH-003), but two
+  checkouts do not.
 
 ## 17. What the verification labels mean
 

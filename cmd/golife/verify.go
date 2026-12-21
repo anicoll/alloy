@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -301,7 +303,8 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	for _, p := range releasePlan {
 		planSites = append(planSites, fmt.Sprintf("%s:%d", p.File, p.AllocLine))
 	}
-	for name, src := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		src := files[name]
 		transformOpts.Filename = filepath.Base(name)
 		transformOpts.Plan = releasePlan
 		transformOpts.PlanMutate = plan.mutate

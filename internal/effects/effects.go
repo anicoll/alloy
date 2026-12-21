@@ -12,6 +12,8 @@ package effects
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -361,7 +363,7 @@ func traceParam(g *flow.Graph, fn *ssa.Function, p *ssa.Parameter, idx int, prev
 			if cs == nil {
 				continue
 			}
-			for resultIdx := range cs.ReturnsFromParam {
+			for _, resultIdx := range slices.Sorted(maps.Keys(cs.ReturnsFromParam)) {
 				if !cs.ReturnsArgAsResult(resultIdx, e.ArgIndex) {
 					continue
 				}

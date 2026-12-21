@@ -12,6 +12,8 @@ package flow
 import (
 	"go/token"
 	gotypes "go/types"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -115,8 +117,10 @@ func Build(p *load.Program) *Graph {
 		}
 	}
 	for _, rp := range p.Roots {
-		for _, m := range rp.Members {
-			if fn, ok := m.(*ssa.Function); ok {
+		// Member order fixes the discovery order, and with it the order of
+		// Uses, CallSites and which functions fall past MaxFunctions.
+		for _, name := range slices.Sorted(maps.Keys(rp.Members)) {
+			if fn, ok := rp.Members[name].(*ssa.Function); ok {
 				// Generic origins have no dynamic instances of their
 				// own; their instantiations are discovered through
 				// static call sites. Including origins would report

@@ -258,7 +258,7 @@ func channelProof(g *flow.Graph, tr *flow.Trace) chanProofResult {
 		}
 	}
 	// Sender must keep no usable alias after the send.
-	for val := range tr.Values {
+	for _, val := range flow.SortedValues(tr.Values) {
 		if val.Parent() != cs.Func {
 			continue
 		}
@@ -326,8 +326,6 @@ type wgOp struct {
 	Instr ssa.Instruction
 	Arg   ssa.Value
 }
-
-
 
 // blocksReachableFrom returns the set of blocks reachable from start via
 // CFG successors (start included).
@@ -847,7 +845,7 @@ func parentAliasOK(g *flow.Graph, tr *flow.Trace) (bool, string) {
 		add(transfer{fn: parent, instr: instr})
 	}
 	for _, t := range transfers {
-		for val := range tr.Values {
+		for _, val := range flow.SortedValues(tr.Values) {
 			if val.Parent() != t.fn {
 				continue
 			}
@@ -1074,7 +1072,7 @@ func terminalValue(tr *flow.Trace, fn *ssa.Function) ssa.Value {
 			return fn.FreeVars[c.FreeVarIndex]
 		}
 	}
-	for v := range tr.Values {
+	for _, v := range flow.SortedValues(tr.Values) {
 		if v.Parent() == fn {
 			return v
 		}

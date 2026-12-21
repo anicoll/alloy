@@ -32,6 +32,8 @@ import (
 	"go/parser"
 	"go/token"
 	"golang.org/x/tools/go/ast/astutil"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -2199,7 +2201,8 @@ func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
 // hands those allocations back to the scope-exit policy so they stay
 // observed; they are excluded from validated coverage.
 func (t *transformer) finishPlan(fn *ast.FuncDecl) {
-	for v, ps := range t.planVars {
+	for _, v := range slices.Sorted(maps.Keys(t.planVars)) {
+		ps := t.planVars[v]
 		ok := true
 		for _, p := range ps {
 			if !t.planDone[p] {
