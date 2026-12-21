@@ -7,3 +7,5 @@ Run `golife analyse`, `golife reuse -typed -growth -slots -regions`, `golife rec
 - `goexit_helper/`: Goexit in a helper skips the straight-line read; positive control.
 - `defer_arg_loop/`: per-iteration buffer passed as a deferred call argument (no closure capture), goroutine ends in Goexit. Violating for any reuse or release.
 - `released_reader/`: single-goroutine deferred reader ended by Goexit.
+
+Status: REFUTED; safe behaviour pinned by `TestGoexitDeferredReadersSafeCF004` (cmd/golife).

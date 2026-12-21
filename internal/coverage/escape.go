@@ -31,6 +31,9 @@ type EscapeDiagnostic struct {
 	Col     int    `json:"col"`
 	Message string `json:"message"`
 	Kind    string `json:"kind"`
+	// Path is the file as the compiler printed it (relative to the build
+	// directory, so it keeps the package directory); File is its base name.
+	Path string `json:"-"`
 }
 
 // EscapeInfo summarises the compiler diagnostics fused into a
@@ -78,7 +81,7 @@ func ParseEscapeDiagnostics(r io.Reader) ([]EscapeDiagnostic, error) {
 			continue
 		}
 		out = append(out, EscapeDiagnostic{
-			File: filepath.Base(m[1]), Line: ln, Col: col, Message: msg, Kind: kind,
+			File: filepath.Base(m[1]), Path: m[1], Line: ln, Col: col, Message: msg, Kind: kind,
 		})
 	}
 	if err := sc.Err(); err != nil {
@@ -123,9 +126,20 @@ func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmpDir)
-	outBin := filepath.Join(tmpDir, "prog")
 	args := append([]string{"build"}, prog.Options.BuildFlags...)
-	args = append(args, "-gcflags=-m", "-o", outBin)
+	args = append(args, "-gcflags=-m")
+	// go build writes executables only for main packages: -o must be a
+	// directory (trailing separator) when there are several packages, and
+	// is an error when none is a main package. Pass it only when the
+	// patterns match at least one main package; library outputs are
+	// discarded either way, and every package is still compiled with -m.
+	hasMain, err := patternsHaveMain(prog)
+	if err != nil {
+		return nil, err
+	}
+	if hasMain {
+		args = append(args, "-o", tmpDir+string(filepath.Separator))
+	}
 	args = append(args, prog.Options.Patterns...)
 	cmd := exec.Command("go", args...)
 	cmd.Dir = prog.Options.Dir
@@ -223,11 +237,36 @@ func CompilerHeapPositions(prog *load.Program) ([]HeapPosition, error) {
 		if d.Kind != EscapeHeap {
 			continue
 		}
-		f := d.File
+		f := d.Path
+		if f == "" {
+			f = d.File
+		}
 		if !filepath.IsAbs(f) {
 			f = filepath.Join(base, f)
 		}
 		out = append(out, HeapPosition{File: filepath.Clean(f), Line: d.Line, Col: d.Col})
 	}
 	return out, nil
+}
+
+// patternsHaveMain reports whether any package the build patterns match is a
+// main package. A failing go list fails the escape run (closed).
+func patternsHaveMain(prog *load.Program) (bool, error) {
+	args := append([]string{"list"}, prog.Options.BuildFlags...)
+	args = append(args, "-f", "{{.Name}}")
+	args = append(args, prog.Options.Patterns...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = prog.Options.Dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return false, fmt.Errorf("compiler escape run: go list: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	for _, n := range strings.Fields(string(out)) {
+		if n == "main" {
+			return true, nil
+		}
+	}
+	return false, nil
 }

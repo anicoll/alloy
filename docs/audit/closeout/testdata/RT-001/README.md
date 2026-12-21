@@ -8,3 +8,5 @@ Expected safe behaviour: the rewritten program's heap while `serve` is idle equa
 Observed: original `0 0 0`, rewritten `32 32 32` MiB (RESULT: DIFFERENT). The hoisted slice keeps the previous batch's `*Blob` referents alive until the next iteration overwrites them. Bounded to one iteration, so P2.
 
 The audit's own `docs/audit/testdata/RT-001/` fixtures no longer reproduce at 1f7260d: both are now REJECTED with `retained_across_unproven_call` because their measurement helper calls `runtime.GC` inside the loop (#109). The `typed_record` form is also declined (json.Unmarshal in the loop, RT-002 fix). `typed_slice_min` keeps the measurement outside the loop; the sleep stands in for the channel handshake that the re-entry proof rejects. A reduced record variant (`&Rec{}` with a pointer child) does not retain: the hoisted record is a stack variable and the compiler's liveness drops it while the goroutine is blocked.
+
+Status: KNOWN DEFECT. Executable form: `TestKnownDefectRT001TypedSliceRetention` (cmd/golife), skipped unless ALLOY_KNOWN_DEFECTS=1.
