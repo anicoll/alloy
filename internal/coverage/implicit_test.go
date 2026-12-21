@@ -107,10 +107,12 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 	}{
 		"escaping closure": {coverage.ImplicitHeap, 100},
 		"local closure":    {coverage.ImplicitStack, 0},
-		"escaping boxing":  {coverage.ImplicitHeap, 100},
-		"local boxing":     {coverage.ImplicitStack, 0},
-		"append":           {coverage.ImplicitHeap, 100},
-		"make and append":  {coverage.ImplicitHeap, 0},
+		"escaping boxing":  {coverage.ImplicitUnverified, 100},
+		// SSA gives this conversion no position, so no diagnostic on its
+		// line is known to be about it.
+		"local boxing":    {coverage.ImplicitUnverified, 100},
+		"append":          {coverage.ImplicitHeap, 100},
+		"make and append": {coverage.ImplicitHeap, 0},
 		// The compiler says nothing about a closure it inlines away, so
 		// it is not claimed as either; a sample would still join it.
 		"inlined closure": {coverage.ImplicitUnverified, 100},
@@ -127,9 +129,9 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 	if rep.AmbiguousBytes != 100 {
 		t.Errorf("ambiguous bytes = %d, want 100 (the make and append line)", rep.AmbiguousBytes)
 	}
-	// The stack-kept operations' samples stay visible as unmatched.
-	if rep.UnmatchedBytes != 200 {
-		t.Errorf("unmatched bytes = %d, want 200", rep.UnmatchedBytes)
+	// The stack-kept closure's sample stays visible as unmatched.
+	if rep.UnmatchedBytes != 100 {
+		t.Errorf("unmatched bytes = %d, want 100", rep.UnmatchedBytes)
 	}
 	var implicit, explicit int64
 	for _, s := range rep.Implicit.Summary {

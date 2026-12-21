@@ -17,14 +17,14 @@ Excluded per operation, with the reason counted in the report:
 | reason | operation |
 |---|---|
 | `pointer_shaped_value` | boxing a pointer, map, channel, func or single-pointer struct |
-| `constant_value` | boxing a constant |
+| `constant_value` | boxing a basic constant |
 | `zero_size_value` | boxing a zero-size value |
 | `single_byte_value` | boxing a bool, int8 or uint8 |
 | `no_appended_elements` | `append(s)` or `append(s, nil...)` |
-| `zero_copy_conversion` | a converted string only compared or used as a map key |
-| `within_map_size_hint` | inserts filling a map literal or sized `make` |
-| `no_wrapper_closure` | `go` with only constant arguments |
-| `defer_not_in_loop` | open-coded defer |
+| `zero_copy_conversion` | a converted string compared or used as a map key where it is written |
+| `counted_with_make_map` | inserts on the line that makes the map; the `make_map` site takes the cost |
+| `no_wrapper_closure` | `go` calling a function or literal with no arguments |
+| `defer_not_in_loop` | open-coded defer, outside loops and range-over-func bodies |
 
 Not inventoried, so their cost stays unmatched or with the callee:
 allocations inside callees that are out of scope, channel wait queues
@@ -32,6 +32,13 @@ allocations inside callees that are out of scope, channel wait queues
 internals.
 
 ## Escape status and the profile join
+
+Most interface conversions have no position in SSA, so boxing is placed at
+the instruction using the value and is always `unverified`. A conversion used
+on a later line is placed there, and its cost stays unmatched. Generic
+functions (`F[int]` against the profile's `F[go.shape.int]`) and
+range-over-func closures never join, as for analysed sites, so they show no
+cost.
 
 `heap` and `stack` come from `go build -gcflags=-m`; anything else is
 `unverified` and is not counted as heap. Only closures and boxing can be

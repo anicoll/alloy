@@ -145,17 +145,10 @@ func diagnosticDescribes(s *flow.ImplicitSite, d EscapeDiagnostic) bool {
 	case flow.ImplicitStringConversion:
 		return near && (strings.HasPrefix(msg, "string(") || strings.HasPrefix(msg, "([]byte)(") || strings.HasPrefix(msg, "([]rune)("))
 	case flow.ImplicitBoxing:
-		if s.PositionSource == flow.PositionInstruction {
-			return near
-		}
-		// The column is the consumer's, not the operand's: any value
-		// diagnostic on the line may be the operand.
-		for _, prefix := range []string{"... argument", "func literal", "moved to heap", "make(", "new(", "&", "append "} {
-			if strings.HasPrefix(msg, prefix) {
-				return false
-			}
-		}
-		return true
+		// Without an instruction position neither the line nor the column
+		// is the operand's, so a diagnostic there may be about another
+		// expression and settles nothing.
+		return s.PositionSource == flow.PositionInstruction && near
 	}
 	return false
 }

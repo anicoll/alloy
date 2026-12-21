@@ -33,7 +33,8 @@ var ImplicitClasses = []string{
 }
 
 // Reasons an operation of an inventoried class is excluded: it is known
-// statically not to allocate on the heap.
+// statically not to allocate on the heap, or its cost belongs to an
+// allocation site on the same line.
 const (
 	ExcludePointerShaped  = "pointer_shaped_value"
 	ExcludeConstant       = "constant_value"
@@ -41,7 +42,7 @@ const (
 	ExcludeSingleByte     = "single_byte_value"
 	ExcludeNoElements     = "no_appended_elements"
 	ExcludeZeroCopy       = "zero_copy_conversion"
-	ExcludeWithinSizeHint = "within_map_size_hint"
+	ExcludeWithMakeMap    = "counted_with_make_map"
 	ExcludeNoWrapper      = "no_wrapper_closure"
 	ExcludeDeferNotInLoop = "defer_not_in_loop"
 )
@@ -93,15 +94,17 @@ func (g *Graph) implicitIn(fn *ssa.Function) ([]*ImplicitSite, []ImplicitExclusi
 	var sites []*ImplicitSite
 	var excluded []ImplicitExclusion
 	ordinal := map[string]int{}
-	mapInserts := map[*ssa.MakeMap]int{}
 	for _, b := range fn.Blocks {
 		inLoop := blockInLoop(b)
 		for _, instr := range b.Instrs {
-			class, reason := classifyImplicit(instr, inLoop, mapInserts)
+			class, reason := classifyImplicit(instr, inLoop)
 			if class == "" {
 				continue
 			}
 			pos, source := g.implicitPosition(instr)
+			if reason != "" && !pos.IsValid() {
+				continue // compiler-built, such as range-over-func checks
+			}
 			if reason != "" {
 				excluded = append(excluded, ImplicitExclusion{Class: class, Reason: reason, Function: fn, Position: positionString(pos)})
 				continue
@@ -126,7 +129,7 @@ func positionString(p token.Position) string {
 
 // classifyImplicit returns the class of instr, or "" when it belongs to
 // none, and the exclusion reason when it is known not to allocate.
-func classifyImplicit(instr ssa.Instruction, inLoop bool, mapInserts map[*ssa.MakeMap]int) (string, string) {
+func classifyImplicit(instr ssa.Instruction, inLoop bool) (string, string) {
 	switch v := instr.(type) {
 	case *ssa.MakeClosure:
 		return ImplicitClosure, ""
@@ -135,7 +138,7 @@ func classifyImplicit(instr ssa.Instruction, inLoop bool, mapInserts map[*ssa.Ma
 	case *ssa.Call:
 		if b, ok := v.Call.Value.(*ssa.Builtin); ok && b.Name() == "append" {
 			// SSA passes a nil slice when nothing is appended.
-			if len(v.Call.Args) < 2 || allConstant(v.Call.Args[1:]) {
+			if len(v.Call.Args) < 2 || emptyConstant(v.Call.Args[1]) {
 				return ImplicitAppendGrowth, ExcludeNoElements
 			}
 			return ImplicitAppendGrowth, ""
@@ -153,25 +156,27 @@ func classifyImplicit(instr ssa.Instruction, inLoop bool, mapInserts map[*ssa.Ma
 		}
 		return ImplicitStringConversion, ""
 	case *ssa.MapUpdate:
-		if m, ok := v.Map.(*ssa.MakeMap); ok && m.Block() == v.Block() {
-			if c, ok := m.Reserve.(*ssa.Const); ok && c.Value != nil {
-				mapInserts[m]++
-				if hint, exact := constant.Int64Val(constant.ToInt(c.Value)); exact && int64(mapInserts[m]) <= hint {
-					return ImplicitMapGrowth, ExcludeWithinSizeHint
-				}
-			}
+		// A literal's inserts are that map's own storage, which the
+		// make_map site already takes. No size hint rules out growth: a
+		// small one allocates on first insert, and large keys or values
+		// allocate per entry.
+		if m, ok := v.Map.(*ssa.MakeMap); ok && m.Block() == v.Block() && sameLine(m, v) {
+			return ImplicitMapGrowth, ExcludeWithMakeMap
 		}
 		return ImplicitMapGrowth, ""
 	case *ssa.Go:
-		// `go f(x)` wraps the call and its arguments in a closure; a call
-		// whose arguments are all constants needs no captured storage (a
-		// func literal's own closure is inventoried as a closure).
-		if !v.Call.IsInvoke() && allConstant(v.Call.Args) {
+		// `go f(x)` wraps the call and its arguments in a closure, and so
+		// does `go f()` through a func value. Constant arguments are not
+		// told apart: SSA folds variables into constants that the
+		// compiler still captures.
+		if v.Call.StaticCallee() != nil && len(v.Call.Args) == 0 {
 			return ImplicitGoroutineClosure, ExcludeNoWrapper
 		}
 		return ImplicitGoroutineClosure, ""
 	case *ssa.Defer:
-		if !inLoop {
+		// DeferStack is set in a range-over-func body, whose defers
+		// register on the enclosing function and are never open-coded.
+		if !inLoop && v.DeferStack == nil {
 			return ImplicitDeferRecord, ExcludeDeferNotInLoop
 		}
 		return ImplicitDeferRecord, ""
@@ -179,19 +184,26 @@ func classifyImplicit(instr ssa.Instruction, inLoop bool, mapInserts map[*ssa.Ma
 	return "", ""
 }
 
-func allConstant(vs []ssa.Value) bool {
-	for _, v := range vs {
-		if _, ok := v.(*ssa.Const); !ok {
-			return false
-		}
+// emptyConstant reports a nil slice or an empty string.
+func emptyConstant(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	if !ok {
+		return false
 	}
-	return true
+	return c.Value == nil || c.Value.Kind() == constant.String && constant.StringVal(c.Value) == ""
+}
+
+func sameLine(a, b ssa.Instruction) bool {
+	fset := a.Parent().Prog.Fset
+	return a.Pos().IsValid() && b.Pos().IsValid() && fset.Position(a.Pos()).Line == fset.Position(b.Pos()).Line
 }
 
 // boxingExclusion reports why converting x to an interface cannot
 // allocate, or "".
 func boxingExclusion(x ssa.Value) string {
-	if _, ok := x.(*ssa.Const); ok {
+	// A Const without a value is the zero value of an aggregate or type
+	// parameter, which boxing does allocate.
+	if c, ok := x.(*ssa.Const); ok && c.Value != nil {
 		return ExcludeConstant
 	}
 	t := x.Type()
@@ -263,10 +275,12 @@ func allocatingConversion(from, to gotypes.Type) bool {
 	return isString(from) && byteOrRuneSlice(to)
 }
 
-// onlyInspected reports a converted string that is only compared or used
-// as a map lookup key, which the compiler does without copying.
+// onlyInspected reports a converted string that is compared or used as a
+// map lookup key where it is written, which the compiler does without
+// copying. A string kept in a variable is copied; SSA hides the variable,
+// so only a single use on the conversion's line qualifies.
 func onlyInspected(v *ssa.Convert) bool {
-	if !byteOrRuneSlice(v.X.Type()) || v.Referrers() == nil || len(*v.Referrers()) == 0 {
+	if !byteOrRuneSlice(v.X.Type()) || v.Referrers() == nil || len(*v.Referrers()) != 1 || !sameLine(v, (*v.Referrers())[0]) {
 		return false
 	}
 	for _, r := range *v.Referrers() {
