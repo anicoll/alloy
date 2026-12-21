@@ -66,6 +66,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			lit        string // the literal to assign each iteration
 			ptrForm    bool   // the variable is a pointer to the storage
 			lengthExpr ast.Expr
+			typeExpr   ast.Expr        // the source of typeText
 			litSets    map[string]bool // fields the literal sets itself
 			positional bool            // the literal lists its values without field names
 			elemType   types.Type
@@ -88,6 +89,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 					continue
 				}
 				shape, typeText, lit, ptrForm = "record", text(cl.Type), text(cl), true
+				typeExpr = cl.Type
 				litSets = map[string]bool{}
 				for _, el := range cl.Elts {
 					kv, ok := el.(*ast.KeyValueExpr)
@@ -104,6 +106,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				switch {
 				case isBuiltin(info, r.Fun, "new") && len(r.Args) == 1 && isStruct(info.TypeOf(r.Args[0])):
 					shape, typeText, ptrForm = "record", text(r.Args[0]), true
+					typeExpr = r.Args[0]
 					lit = typeText + "{}"
 				case isBuiltin(info, r.Fun, "make") && len(r.Args) == 2:
 					at, ok := r.Args[0].(*ast.ArrayType)
@@ -111,6 +114,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 						continue
 					}
 					shape, typeText, lengthExpr, elemType = "slice", text(at.Elt), r.Args[1], info.TypeOf(at.Elt)
+					typeExpr = at.Elt
 				default:
 					continue
 				}
@@ -128,7 +132,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				continue
 			}
 			id, stmtPos = vs.Names[0], s
-			shape, typeText = "record", text(vs.Type)
+			shape, typeText, typeExpr = "record", text(vs.Type), vs.Type
 			lit = typeText + "{}"
 			from, to, anchor = id.Pos(), id.End(), id.Pos()
 		default:
@@ -148,6 +152,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			continue
 		}
 		if why := hoistableType(pkg.Types, loop, info.TypeOf(id)); why != "" {
+			site.Reason = why
+			out = append(out, site)
+			continue
+		}
+		if why := typeTextHazard(info, loop, typeExpr, id.Name, shape); why != "" {
 			site.Reason = why
 			out = append(out, site)
 			continue
@@ -277,6 +286,42 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		}
 	}
 	return out
+}
+
+// shadowedTypeReason declines a slice whose new variable has the name of
+// something its element type mentions: the rewrite declares the variable
+// first and spells the element type after it.
+const shadowedTypeReason = "shadowed_element_type: the variable name also appears in the element type, which the rewrite spells after declaring the variable"
+
+// typeTextHazard checks the names in the copied type expression, which the
+// rewrite spells elsewhere than the source did. Every name must be declared
+// outside the loop body (an array length may be a local constant), and for a
+// slice none may be the allocated variable's. Records spell the type only
+// before the variable's declaration.
+func typeTextHazard(info *types.Info, loop ast.Node, typeExpr ast.Expr, name, shape string) string {
+	why := ""
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			ast.Inspect(n.X, visit) // the selected name is not looked up in scope
+			return false
+		case *ast.Ident:
+			obj := info.Uses[n]
+			if obj == nil {
+				break
+			}
+			if shape == "slice" && n.Name == name {
+				why = shadowedTypeReason
+			}
+			if sc := obj.Parent(); sc != nil && obj.Pkg() != nil && sc != obj.Pkg().Scope() && (loop.Pos() < sc.Pos() || sc.End() < loop.End()) {
+				why = localTypeReason
+			}
+		}
+		return why == ""
+	}
+	ast.Inspect(typeExpr, visit)
+	return why
 }
 
 func isStruct(t types.Type) bool {

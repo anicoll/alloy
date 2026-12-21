@@ -44,3 +44,32 @@ func TestReuseReportsBuildFailureB10(t *testing.T) {
 		t.Errorf("text report must not claim success (err %v):\n%s", err, text)
 	}
 }
+
+// A variable named like something the element type or the length mentions
+// must not change what the generated text means (#121).
+func TestReuseShadowedNames(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	dir, rep := reuseDir(t, bin, filepath.Join("..", "..", "testdata", "closeout", "shadow_elem"), "-typed", "-slots")
+	by := map[string]string{}
+	done := map[string]bool{}
+	for _, s := range rep.Sites {
+		if s.Kind == "slot" || strings.HasPrefix(s.Kind, "typed_") {
+			by[s.Function], done[s.Function] = s.Reason, s.Transformed
+		}
+	}
+	if done["shadowed"] || !strings.Contains(by["shadowed"], "shadowed_element_type") {
+		t.Errorf("shadowed must be declined by name: %q", by["shadowed"])
+	}
+	if done["constLength"] || !strings.Contains(by["constLength"], "local_type_declared_in_loop") {
+		t.Errorf("constLength must be declined: %q", by["constLength"])
+	}
+	if !done["plain"] || !done["put"] {
+		t.Fatalf("plain and put must be transformed: %+v", rep.Sites)
+	}
+	if a, b := buildAndRun(t, dir, ""), buildAndRun(t, dir, rep.Overlay); a != b {
+		t.Errorf("output changed: %q vs %q", a, b)
+	}
+}

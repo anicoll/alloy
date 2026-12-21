@@ -482,8 +482,10 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.
 - Typed reuse declines a type declared inside the loop body
-  (`local_type_declared_in_loop`, TR-004, #122). Types at package level or in
-  an enclosing scope are still allowed.
+  (`local_type_declared_in_loop`, TR-004, #122), including an array length
+  that is a constant declared there. Types at package level or in an enclosing
+  scope are still allowed. A slice variable named like something its element
+  type mentions is declined (`shadowed_element_type`, #121).
 - Every pass runs the compiler's escape analysis (`go build -gcflags=-m`) and
   declines a constant-size allocation the stock compiler already keeps off the
   heap (RT-003, #122). It covers any package pattern, including library-only
