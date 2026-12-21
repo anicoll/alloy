@@ -38,7 +38,16 @@ go build -o "$OUT/stock" "./bench/$W"
 "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -pipeline -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -format=json -dir "bench/$W" . > "$OUT/coverage.json"
 # Native verification of the reclamation plans (evidence only; may be unavailable
 # for packages the single-package native runner cannot build).
-if timeout "${NATIVE_TIMEOUT:-900}" "$OUT/golife" run -shadow=native -plan=reclaim -format=json -program-args="${NATIVE_ARGS:--ops=20}" -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err"; then :; else echo "native plan verification reported violations or failed; see native-plans.err" >&2; fi
+# The outer timeout is a backstop (golife bounds its own subprocesses); -k kills a golife that ignores TERM.
+# Exit 124 (timed out) is a hard failure: the verification is incomplete and the script must not carry on.
+native_rc=0
+timeout -k 10 "${NATIVE_TIMEOUT:-900}" "$OUT/golife" run -shadow=native -plan=reclaim -format=json -program-args="${NATIVE_ARGS:--ops=20}" -dir "bench/$W" . > "$OUT/native-plans.json" 2> "$OUT/native-plans.err" || native_rc=$?
+if [ "$native_rc" -eq 124 ] || [ "$native_rc" -eq 137 ]; then
+  echo "native plan verification TIMED OUT (exit $native_rc); incomplete, aborting; see native-plans.err" >&2
+  exit 1
+elif [ "$native_rc" -ne 0 ]; then
+  echo "native plan verification reported violations or failed (exit $native_rc); see native-plans.err" >&2
+fi
 if [ -s "$OUT/native-plans.json" ]; then
   "$OUT/golife" coverage -transform $REUSE_FLAGS -escape=auto -native-plans="$OUT/native-plans.json" -profile="$OUT/mem.prof" -runtime-metrics="$OUT/metrics.json" -dir "bench/$W" . > "$OUT/coverage-native.txt" || true
 fi

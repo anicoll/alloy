@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 		}
 		defer os.RemoveAll(dir)
 		golifeBin = filepath.Join(dir, "golife")
-		cmd := exec.Command("go", "build", "-o", golifeBin, "../../../cmd/golife")
+		cmd := testexec.Command("go", "build", "-o", golifeBin, "../../../cmd/golife")
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			fmt.Fprintln(os.Stderr, "cannot build golife:", err)

@@ -11,7 +11,7 @@ BIN=$(mktemp -d)/golife
 go build -o "$BIN" ./cmd/golife
 export GOLIFE_BIN=$BIN
 go test -c -o "$OUT/difftest.test" ./internal/audit/difftest
-T="$OUT/difftest.test -test.v -test.timeout 0 -test.count=1"
+T="$OUT/difftest.test -test.v -test.timeout "${DIFFTEST_TIMEOUT:-2h}" -test.count=1"
 
 # 9.2 differential execution against the poisoning oracle: analyser decisions.
 # 250 seeds x {simple, ambiguous, concurrent} (seed 1..250), and 100 seeds x quiet-* profiles.

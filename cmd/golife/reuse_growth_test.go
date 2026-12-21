@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os/exec"
+	"github.com/anicoll/alloy/internal/testexec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,7 +18,7 @@ func TestReuseGrowthEndToEnd(t *testing.T) {
 	bin := buildGolife(t)
 	dir, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "growth_loop"))
 	out := t.TempDir()
-	raw, err := exec.Command(bin, "reuse", "-growth", "-format=json", "-out", out, "-dir", dir, ".").Output()
+	raw, err := testexec.Command(bin, "reuse", "-growth", "-format=json", "-out", out, "-dir", dir, ".").Output()
 	if err != nil {
 		t.Fatalf("golife reuse -growth: %v", err)
 	}
@@ -57,12 +57,12 @@ func TestReuseGrowthEndToEnd(t *testing.T) {
 		if overlay != "" {
 			args = append(args, "-overlay", overlay)
 		}
-		cmd := exec.Command("go", append(args, ".")...)
+		cmd := testexec.Command("go", append(args, ".")...)
 		cmd.Dir = dir
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build: %v\n%s", err, b)
 		}
-		b, err := exec.Command(bout).CombinedOutput()
+		b, err := testexec.Command(bout).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, b)
 		}
@@ -73,7 +73,7 @@ func TestReuseGrowthEndToEnd(t *testing.T) {
 	}
 
 	// The legacy engine also transforms it, without the analysis.
-	raw, err = exec.Command(bin, "reuse", "-growth", "-engine=legacy", "-format=json", "-dir", dir, ".").Output()
+	raw, err = testexec.Command(bin, "reuse", "-growth", "-engine=legacy", "-format=json", "-dir", dir, ".").Output()
 	if err != nil || !strings.Contains(string(raw), `"engine": "legacy"`) {
 		t.Fatalf("legacy engine: %v\n%s", err, raw)
 	}

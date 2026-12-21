@@ -2,8 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -58,7 +58,7 @@ func TestProvenanceTextNamesUnresolvedReasons(t *testing.T) {
 func TestProvenanceProfileJoin(t *testing.T) {
 	dir := t.TempDir()
 	prof, walk := dir+"/p.prof", dir+"/w.json"
-	cmd := exec.Command("go", "run", "../../bench/provdecode", "-shape=post", "-ops=300", "-memprofile="+prof, "-ownership-out="+walk)
+	cmd := testexec.Command("go", "run", "../../bench/provdecode", "-shape=post", "-ops=300", "-memprofile="+prof, "-ownership-out="+walk)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("provdecode: %v\n%s", err, out)
 	}

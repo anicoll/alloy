@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -35,6 +34,10 @@ type NativeReport struct {
 	// PlanSites are the allocation positions (file:line) of analyser-planned releases.
 	PlanSites     []string `json:"plan_sites,omitempty"`
 	PlanAmbiguous int      `json:"plan_ambiguous"`
+	// Incomplete is true unless the instrumented child ran to completion and
+	// printed its report. An incomplete native side proves nothing.
+	Incomplete       bool   `json:"incomplete,omitempty"`
+	IncompleteReason string `json:"incomplete_reason,omitempty"`
 }
 
 type NativeEvent struct {
@@ -79,7 +82,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	differential := fs.Bool("differential", false, "enable differential verification (compare model vs native)")
-	timeout := fs.Duration("timeout", 30*time.Second, "timeout for each execution")
+	timeout := fs.Duration("timeout", 30*time.Second, "timeout for the instrumented run; expiry kills it and the result is incomplete")
 	format := fs.String("format", "text", "output format: text or json")
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
@@ -133,7 +136,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	// Verification passes when:
 	// 1. Violation sets match, OR
 	// 2. The mismatch is explained by model coverage gaps (declared unsupported).
-	ok := len(diff.Discrepancies) == 0
+	ok := len(diff.Discrepancies) == 0 && !nativeRep.Incomplete
 
 	out := verifyOutput{
 		Model:  modelRep,
@@ -228,6 +231,9 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	}
 
 	fmt.Fprintf(stdout, "\n✗ DIFFERENTIAL VERIFICATION FAILED\n")
+	if nativeRep.Incomplete {
+		fmt.Fprintf(stdout, "INCOMPLETE: %s; no claim is made about violations\n", nativeRep.IncompleteReason)
+	}
 	if *emit != "" {
 		if path, err := emitFixture(*emit, prog, out); err != nil {
 			fmt.Fprintf(stderr, "golife verify: emit fixture: %v\n", err)
@@ -260,18 +266,21 @@ func differentialModeLabel() string {
 
 // runInstrumented executes the instrumented program and returns its events.
 func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan, stderr *os.File) (*NativeReport, []string) {
+	// fail reports why the instrumented run could not be set up. Every such
+	// outcome is incomplete: the differential must not read it as "no violations".
+	fail := func(format string, a ...any) (*NativeReport, []string) {
+		reason := fmt.Sprintf(format, a...)
+		fmt.Fprintln(stderr, strings.TrimSpace(reason))
+		return &NativeReport{Events: []NativeEvent{}, Violations: []NativeViolation{}, Incomplete: true, IncompleteReason: strings.TrimSpace(reason)},
+			[]string{"the instrumented run did not complete: " + strings.TrimSpace(reason)}
+	}
 	// Read all Go files in the package.
 	files := map[string]string{}
 	for _, pkg := range prog.Packages {
 		for _, path := range pkg.GoFiles {
 			data, err := os.ReadFile(path)
 			if err != nil {
-				fmt.Fprintf(stderr, "golife verify: read %s: %v\n", path, err)
-				return &NativeReport{
-					Events:     []NativeEvent{},
-					Violations: []NativeViolation{},
-					Steps:      0,
-				}, nil
+				return fail("golife verify: read %s: %v\n", path, err)
 			}
 			files[pathBase(path)] = string(data)
 		}
@@ -297,12 +306,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 		transformOpts.PlanMutate = plan.mutate
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {
-			fmt.Fprintf(stderr, "golife verify: transform %s: %v\n", name, result.Errors[0])
-			return &NativeReport{
-				Events:     []NativeEvent{},
-				Violations: []NativeViolation{},
-				Steps:      0,
-			}, nil
+			return fail("golife verify: transform %s: %v\n", name, result.Errors[0])
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
 		unsupported = append(unsupported, result.Unsupported...)
@@ -316,22 +320,13 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	}
 
 	if len(instrumentedFiles) == 0 {
-		return &NativeReport{
-			Events:     []NativeEvent{},
-			Violations: []NativeViolation{},
-			Steps:      0,
-		}, []string{"no files to instrument"}
+		return fail("golife verify: no files to instrument")
 	}
 
 	// Create a temporary directory for the instrumented code.
 	tmpDir, err := os.MkdirTemp("", "alloy-verify-native-*")
 	if err != nil {
-		fmt.Fprintf(stderr, "golife verify: temp dir: %v\n", err)
-		return &NativeReport{
-			Events:     []NativeEvent{},
-			Violations: []NativeViolation{},
-			Steps:      0,
-		}, nil
+		return fail("golife verify: temp dir: %v\n", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -340,12 +335,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	for i, code := range instrumentedFiles {
 		path := filepath.Join(tmpDir, fmt.Sprintf("instrumented_%d.go", i))
 		if err := os.WriteFile(path, []byte(code), 0644); err != nil {
-			fmt.Fprintf(stderr, "golife verify: write: %v\n", err)
-			return &NativeReport{
-				Events:     []NativeEvent{},
-				Violations: []NativeViolation{},
-				Steps:      0,
-			}, nil
+			return fail("golife verify: write: %v\n", err)
 		}
 		instrumentedPaths = append(instrumentedPaths, path)
 	}
@@ -353,12 +343,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	// Create a go.mod file for the instrumented code.
 	alloyRoot, err := findAlloyRoot()
 	if err != nil {
-		fmt.Fprintf(stderr, "golife verify: %v\n", err)
-		return &NativeReport{
-			Events:     []NativeEvent{},
-			Violations: []NativeViolation{},
-			Steps:      0,
-		}, nil
+		return fail("golife verify: %v\n", err)
 	}
 
 	goMod := `module alloy/shadow/native
@@ -371,48 +356,41 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 
 	goModPath := filepath.Join(tmpDir, "go.mod")
 	if err := os.WriteFile(goModPath, []byte(goMod), 0644); err != nil {
-		fmt.Fprintf(stderr, "golife verify: go.mod: %v\n", err)
-		return &NativeReport{
-			Events:     []NativeEvent{},
-			Violations: []NativeViolation{},
-			Steps:      0,
-		}, nil
+		return fail("golife verify: go.mod: %v\n", err)
 	}
 
 	// Run go mod tidy to ensure dependencies are correct.
-	tidyCmd := exec.Command("go", "mod", "tidy")
-	tidyCmd.Dir = tmpDir
-	tidyOut, tidyErr := tidyCmd.CombinedOutput()
-	if tidyErr != nil {
-		fmt.Fprintf(stderr, "golife verify: go mod tidy failed: %v\n%s\n", tidyErr, tidyOut)
-		return &NativeReport{
-			Events:     []NativeEvent{},
-			Violations: []NativeViolation{},
-			Steps:      0,
-		}, nil
+	tidy := runBounded(tmpDir, buildStepTimeout, "go", "mod", "tidy")
+	if tidy.Err != nil {
+		return fail("golife verify: go mod tidy failed%s: %v\n%s\n", timedOutNote(tidy, buildStepTimeout), tidy.Err, tidy.Output)
 	}
 
 	// Build the instrumented code.
-	buildCmd := exec.Command("go", append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, instrumentedPaths...)...)
-	buildCmd.Dir = tmpDir
-	buildOut, buildErr := buildCmd.CombinedOutput()
-	if buildErr != nil {
-		fmt.Fprintf(stderr, "golife verify: build failed: %v\n%s\n", buildErr, buildOut)
-		return &NativeReport{
-			Events:     []NativeEvent{},
-			Violations: []NativeViolation{},
-			Steps:      0,
-		}, nil
+	build := runBounded(tmpDir, buildStepTimeout, "go", append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, instrumentedPaths...)...)
+	if build.Err != nil {
+		return fail("golife verify: build failed%s: %v\n%s\n", timedOutNote(build, buildStepTimeout), build.Err, build.Output)
 	}
 
 	// Run the instrumented code.
-	runCmd := exec.Command(filepath.Join(tmpDir, "instrumented"))
-	runOut, _ := runCmd.CombinedOutput()
+	run := runBounded(tmpDir, timeout, filepath.Join(tmpDir, "instrumented"))
 
-	output := string(runOut)
+	output := string(run.Output)
 	unsupported = append(unsupported, parseNativeGaps(output)...)
-	if !strings.Contains(output, nativetransform.ReportSentinel) {
-		unsupported = append(unsupported, "the instrumented program ended without producing its report; absence of violations proves nothing")
+	reported := strings.Contains(output, nativetransform.ReportSentinel)
+	// Positive rule: the run is complete only if the child ran to the end by
+	// itself with exit status 0 and printed its report.
+	incomplete, reason := false, ""
+	switch {
+	case run.TimedOut:
+		incomplete, reason = true, fmt.Sprintf("the instrumented program timed out after %v and was killed (-timeout)", timeout)
+	case !reported:
+		incomplete, reason = true, "the instrumented program ended without producing its report; absence of violations proves nothing"
+	case run.Err != nil:
+		incomplete, reason = true, fmt.Sprintf("the instrumented program did not exit cleanly: %v", run.Err)
+	}
+	if incomplete {
+		unsupported = append(unsupported, reason)
+		fmt.Fprintf(stderr, "golife verify: %s\n", reason)
 	}
 
 	// Parse the output to see if there are any violations.
@@ -443,6 +421,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		Violations: violations,
 		Steps:      len(events),
 		Static:     static,
+		Incomplete: incomplete, IncompleteReason: reason,
 		PlanMapped: planMapped, PlanAmbiguous: planAmbiguous, PlanSites: planSites,
 	}, unsupported
 }

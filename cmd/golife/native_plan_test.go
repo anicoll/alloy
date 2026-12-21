@@ -2,8 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/anicoll/alloy/internal/testexec"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -172,12 +172,12 @@ func TestDifferentialFlagsInvalidatedPlan(t *testing.T) {
 	bin := buildGolife(t)
 	dir := filepath.Join("..", "..", "testdata", "native_plan", "final_subslice_read")
 
-	good, err := exec.Command(bin, "verify", "-differential", "-dir", dir, ".").CombinedOutput()
+	good, err := testexec.Command(bin, "verify", "-differential", "-dir", dir, ".").CombinedOutput()
 	if err != nil || strings.Contains(string(good), "DISCREPANCIES") {
 		t.Fatalf("inferred plan should verify, got err=%v:\n%s", err, good)
 	}
 
-	bad, err := exec.Command(bin, "verify", "-differential", "-plan-mutate=before", "-dir", dir, ".").CombinedOutput()
+	bad, err := testexec.Command(bin, "verify", "-differential", "-plan-mutate=before", "-dir", dir, ".").CombinedOutput()
 	if err == nil {
 		t.Fatalf("mutated plan should fail verification:\n%s", bad)
 	}

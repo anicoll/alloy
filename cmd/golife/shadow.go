@@ -1,8 +1,8 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -29,6 +29,10 @@ type targetExecution struct {
 	ExitCode int    `json:"exit_code"`
 	Output   string `json:"output,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Completed is true only when the target ran to the end on its own
+	// (any exit status); a timeout kill or launch failure is not completion.
+	Completed bool `json:"completed"`
+	TimedOut  bool `json:"timed_out,omitempty"`
 }
 
 func runShadow(args []string, stdout, stderr *os.File) int {
@@ -39,7 +43,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	shadow := fs.String("shadow", "model", "shadow mode: model (SSA) or native (instrumented)")
 	execute := fs.Bool("exec", false, "also execute the target under stock Go with a timeout")
-	timeout := fs.Duration("timeout", 30*time.Second, "target execution timeout (only with -exec)")
+	timeout := fs.Duration("timeout", 30*time.Second, "timeout for the executed target (-exec) or the instrumented run (-shadow=native); expiry kills the whole process group and the result is incomplete")
 	progArgs := fs.String("program-args", "", "native mode: space-separated arguments for the instrumented program (e.g. a smaller workload size)")
 	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans), regions (validate iteration cohort region plans, emitting region events), generations (validate append storage-generation plans), slots (validate container-slot replacement plans) or scope (scope exit / nil assignment only)")
 	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim), 'retire' claims every replaced generation dead and 'retire-always' retires the old header's storage after every append (generations); 'retire' claims every replaced slot value dead (slots)")
@@ -86,16 +90,33 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	rep.Gaps = append(rep.Gaps, gaps...)
 
 	out := shadowOutput{ShadowReport: rep}
+	execFailed := false
 	if *execute {
 		out.TargetExecution = executeTarget(*dir, patterns, *timeout)
+		if !out.TargetExecution.Completed {
+			reason := fmt.Sprintf("target execution did not complete: %s", out.TargetExecution.Error)
+			rep.Complete = false
+			rep.Gaps = append(rep.Gaps, reason)
+			execFailed = true
+		}
 	}
 
 	if *format == "json" {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		return encodeOrErr(enc, out, stderr, "golife run -shadow")
+		if code := encodeOrErr(enc, out, stderr, "golife run -shadow"); code != 0 {
+			return code
+		}
+		if execFailed {
+			return 1
+		}
+		return 0
 	}
 	renderShadow(stdout, out)
+	if execFailed {
+		fmt.Fprintf(stderr, "golife run -shadow -exec: %s\n", out.TargetExecution.Error)
+		return 1
+	}
 	return 0
 }
 
@@ -249,11 +270,9 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Run go mod tidy to ensure dependencies are correct.
-	tidyCmd := exec.Command("go", "mod", "tidy")
-	tidyCmd.Dir = tmpDir
-	tidyOut, tidyErr := tidyCmd.CombinedOutput()
-	if tidyErr != nil {
-		fmt.Fprintf(stderr, "golife run -shadow=native: go mod tidy failed: %v\n%s\n", tidyErr, tidyOut)
+	tidy := runBounded(tmpDir, buildStepTimeout, "go", "mod", "tidy")
+	if tidy.Err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: go mod tidy failed%s: %v\n%s\n", timedOutNote(tidy, buildStepTimeout), tidy.Err, tidy.Output)
 		return 1
 	}
 
@@ -262,24 +281,28 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	if race {
 		buildArgs = append(buildArgs, "-race")
 	}
-	buildCmd := exec.Command("go", append(buildArgs, instrumentedPaths...)...)
-	buildCmd.Dir = tmpDir
-	buildOut, buildErr := buildCmd.CombinedOutput()
-	if buildErr != nil {
-		fmt.Fprintf(stderr, "golife run -shadow=native: build failed: %v\n%s\n", buildErr, buildOut)
+	build := runBounded(tmpDir, buildStepTimeout, "go", append(buildArgs, instrumentedPaths...)...)
+	if build.Err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: build failed%s: %v\n%s\n", timedOutNote(build, buildStepTimeout), build.Err, build.Output)
 		return 1
 	}
 
 	// Run the instrumented code.
-	runCmd := exec.Command(filepath.Join(tmpDir, "instrumented"), progArgs...)
-	runOut, runErr := runCmd.CombinedOutput()
+	run := runBounded(tmpDir, timeout, filepath.Join(tmpDir, "instrumented"), progArgs...)
+	runErr := run.Err
+	if run.TimedOut {
+		runErr = fmt.Errorf("timed out after %v and was killed", timeout)
+	}
 
-	output := string(runOut)
+	output := string(run.Output)
 	events, violations := parseNativeOutput(output)
 	nativeGaps = append(nativeGaps, parseNativeGaps(output)...)
 	reported := strings.Contains(output, nativetransform.ReportSentinel)
 	if !reported {
 		nativeGaps = append(nativeGaps, "the instrumented program ended without producing its report (exit from a goroutine, log.Fatal, signal or crash); absence of violations proves nothing")
+	}
+	if run.TimedOut {
+		nativeGaps = append(nativeGaps, fmt.Sprintf("the instrumented program timed out after %v and was killed (-timeout); the run is incomplete", timeout))
 	}
 	allocs, releases, accesses := countKinds(events)
 
@@ -301,7 +324,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			PlanSites:     resolvePlanSites(planSites, events, violations),
 			Regions:       summariseRegions(events),
 			Generations:   summariseGenerations(events),
-			Complete:      reported && runErr == nil && len(nativeGaps) == 0,
+			Complete:      reported && run.Completed() && runErr == nil && len(nativeGaps) == 0,
 			Scope:         nativeScope,
 			ReportMissing: !reported,
 			Overhead:      ovh,
@@ -345,7 +368,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		return 1
 	}
 
-	if !reported {
+	if run.TimedOut || !reported {
 		fmt.Fprintf(stdout, "\nAnalysis FAILED — the instrumented program ended without producing its report; no claim is made about violations (exit status: %v)\n", runErr)
 		return 1
 	}
@@ -403,21 +426,28 @@ func findAlloyRoot() (string, error) {
 }
 
 func executeTarget(dir string, patterns []string, timeout time.Duration) *targetExecution {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", append([]string{"run"}, patterns...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	res := &targetExecution{Output: strings.TrimSpace(string(out))}
-	if err != nil {
-		res.Error = err.Error()
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			res.ExitCode = exitErr.ExitCode()
+	r := runBounded(dir, timeout, "go", append([]string{"run"}, patterns...)...)
+	res := &targetExecution{Output: strings.TrimSpace(string(r.Output)), Completed: r.Completed(), TimedOut: r.TimedOut}
+	if r.Err != nil {
+		res.Error = r.Err.Error()
+		var ee *exec.ExitError
+		if errors.As(r.Err, &ee) && !r.TimedOut {
+			res.ExitCode = ee.ExitCode()
 		} else {
 			res.ExitCode = -1
 		}
 	}
+	if r.TimedOut {
+		res.Error = fmt.Sprintf("timed out after %v and was killed (-timeout)", timeout)
+	}
 	return res
+}
+
+func timedOutNote(r procResult, d time.Duration) string {
+	if r.TimedOut {
+		return fmt.Sprintf(" (timed out after %v)", d)
+	}
+	return ""
 }
 
 func encodeOrErr(enc *json.Encoder, v any, stderr *os.File, prefix string) int {
