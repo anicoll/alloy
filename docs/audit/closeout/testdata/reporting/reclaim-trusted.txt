@@ -1,0 +1,4 @@
+golife reclaim: 4 allocations, 1 buffer-reuse plans (1 conditional), 0 typed-reuse plans, 3 declined
+buffer_reuse   docs/audit/closeout/testdata/reporting/trusted/main.go:11:14 in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.emit [iteration_local, iteration lifetime, static conditional]
+    assumes io_no_retain: implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked) (trusted_contract)
+    backend must enforce: zero_initialisation, length_and_capacity, nil_versus_non_nil, single_evaluation_of_length, negative_length_panic, integer_conversion_and_overflow, bounded_retained_capacity, allocation_fallback, observable_identity
