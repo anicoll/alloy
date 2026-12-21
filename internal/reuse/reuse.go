@@ -403,9 +403,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			sites = append(sites, a.slotSites(pkg, fd, fresh, constName, text, &edits, &needConst)...)
 		}
 
-		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
+		handleLoop := func(loop ast.Stmt, label string, body *ast.BlockStmt, insertAt int) {
 			if a.opts.Typed != nil {
-				sites = append(sites, a.typedSites(pkg, fd, loop, body, insertAt, declined, reentry, fresh, text, &edits)...)
+				sites = append(sites, a.typedSites(pkg, fd, loop, label, body, insertAt, declined, reentry, fresh, text, &edits)...)
 			}
 			if a.opts.Growth {
 				for _, st := range a.growthSites(pkg, fd, body, insertAt, declined, reentry, fresh, constName, text, &edits, &needConst) {
@@ -596,15 +596,15 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			default:
 				return true
 			}
-			anchor := n
+			anchor, label := n, ""
 			if len(stack) >= 2 {
 				if ls, ok := stack[len(stack)-2].(*ast.LabeledStmt); ok {
-					anchor = ls
+					anchor, label = ls, ls.Label.Name
 				}
 			}
 			loop := n.(ast.Stmt)
 			reentry = func() string { return a.reentryReason(pkg, fd, loop, body) }
-			handleLoop(loop, body, fset.Position(anchor.Pos()).Offset)
+			handleLoop(loop, label, body, fset.Position(anchor.Pos()).Offset)
 			return true
 		})
 		if fnDeclined != "" {

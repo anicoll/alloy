@@ -22,11 +22,12 @@ import (
 //
 // becomes
 //
-//	var alloyRec T
+//	var alloyRec, alloyZero T
 //	for ... {
 //		alloyRec = T{...}     // the whole value, every iteration
 //		r := &alloyRec
 //		decode(r); use(r)
+//		alloyRec = alloyZero  // and before every continue of this loop
 //	}
 //	alloyRec = T{}
 //
@@ -34,15 +35,22 @@ import (
 // every field, including every reference, is replaced exactly as a fresh
 // allocation would have it; no field of the previous iteration can be seen.
 // Slice fields whose only uses are length, range and element access keep
-// their backing array, cleared over its whole capacity, so references hidden
-// in unused capacity do not outlive the iteration that wrote them.
-// `items := make([]T, n)` of a pointer-containing T becomes one retained
-// backing array, cleared before reuse and capped to length with a full slice
-// expression so capacity stays what make would give.
+// their backing array, cleared over its whole capacity when the iteration
+// ends. `items := make([]T, n)` of a pointer-containing T becomes one
+// retained backing array, its used part cleared when the iteration ends and
+// capped to length with a full slice expression so capacity stays what make
+// would give.
+//
+// Retention contract (RT-001): between iterations the retained storage holds
+// nothing of the previous one. It is cleared at the end of the body and
+// before every continue of this loop. break, return, panic and a jump to an
+// outer loop need nothing: the hoisted variables are dead on those paths, so
+// the collector does not scan them (goto is declined). Within an iteration
+// the storage may be kept after its last use, until the iteration ends.
 //
 // The reclamation plan decides lifetime; this function owns only the
 // structural conditions and the reset.
-func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt, insertAt int,
+func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, label string, body *ast.BlockStmt, insertAt int,
 	declined string, reentry func() string, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
 	fset, info := pkg.Fset, pkg.TypesInfo
 	var out []Site
@@ -52,6 +60,13 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 	if f, ok := loop.(*ast.ForStmt); ok && f.Cond == nil {
 		canPost = false // an infinite loop is a terminating statement: nothing may follow it
 	}
+	// release holds, per transformed site, the code that drops the
+	// iteration's references and the offset after which it applies.
+	type release struct {
+		after token.Pos
+		code  string
+	}
+	var releases []release
 	posOf := func(n ast.Node) string {
 		p := fset.Position(n.Pos())
 		return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
@@ -212,11 +227,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			fmt.Fprintf(&post, "\n%s, %s = nil, 0", buf, used)
 			var b strings.Builder
 			fmt.Fprintf(&b, "%s := %s\n", n, text(lengthExpr))
+			drop := fmt.Sprintf("clear(%s[:%s])\n%s = 0\n", buf, used, used)
 			if a.opts.TypedSeed == SeedNoBufferClear {
-				fmt.Fprintf(&b, "_ = %s\n%s = 0\n", used, used)
-			} else {
-				fmt.Fprintf(&b, "clear(%s[:%s])\n%s = 0\n", buf, used, used)
+				drop = fmt.Sprintf("_ = %s\n%s = 0\n", used, used)
 			}
+			releases = append(releases, release{stmtPos.End(), drop})
 			fmt.Fprintf(&b, "var %s []%s\n", id.Name, typeText)
 			reuseIf, bound := fmt.Sprintf("%s > 0 && %s <= cap(%s)", n, n, buf), fmt.Sprintf("%s:%s", n, n)
 			if a.opts.TypedSeed == SeedReuseEmpty {
@@ -241,22 +256,33 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		}
 		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
 		fmt.Fprintf(&post, "\n%s = %s{}", name, typeText)
-		var b strings.Builder
+		// b starts the iteration, drop ends it.
+		var b, drop strings.Builder
 		var keeps []string
 		for _, f := range retained {
 			k := fresh("alloyKeep")
 			keeps = append(keeps, k)
 			fmt.Fprintf(&b, "%s := %s.%s\n", k, name, f.name)
-			fmt.Fprintf(&b, "if cap(%s) > %d {\n%s = nil\n}\n", k, f.maxN, k)
+			fmt.Fprintf(&drop, "%s := %s.%s\n", k, name, f.name)
+			fmt.Fprintf(&drop, "if cap(%s) > %d {\n%s = nil\n}\n", k, f.maxN, k)
 			if a.opts.TypedSeed != SeedNoFieldClear {
-				fmt.Fprintf(&b, "clear(%s[:cap(%s)])\n", k, k)
+				fmt.Fprintf(&drop, "clear(%s[:cap(%s)])\n", k, k)
 			}
 		}
 		if a.opts.TypedSeed != SeedNoReset {
 			fmt.Fprintf(&b, "%s = %s\n", name, lit)
+			// A hoisted zero value: the type name may be shadowed where
+			// the iteration ends.
+			zero := fresh("alloyZero")
+			fmt.Fprintf(&hoist, "var %s %s\n", zero, typeText)
+			fmt.Fprintf(&drop, "%s = %s\n", name, zero)
 		}
 		for j, f := range retained {
 			fmt.Fprintf(&b, "%s.%s = %s[:0]\n", name, f.name, keeps[j])
+			fmt.Fprintf(&drop, "%s.%s = %s[:0]\n", name, f.name, keeps[j])
+		}
+		if drop.Len() > 0 {
+			releases = append(releases, release{stmtPos.End(), "{\n" + drop.String() + "}\n"})
 		}
 		if ptrForm {
 			fmt.Fprintf(&b, "%s := &%s", id.Name, name)
@@ -278,6 +304,26 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		}
 		site.Transformed = true
 		out = append(out, site)
+	}
+	if len(releases) > 0 {
+		at := func(p token.Pos, all bool) {
+			var b strings.Builder
+			for _, r := range releases {
+				if all || p > r.after {
+					b.WriteString(r.code)
+				}
+			}
+			if b.Len() > 0 {
+				off := fset.Position(p).Offset
+				*edits = append(*edits, edit{off, off, "\n" + b.String()})
+			}
+		}
+		for _, c := range continuesOf(body, label) {
+			at(c.Pos(), false)
+		}
+		// Always emitted, even after a terminating statement: it is also
+		// what uses the bookkeeping variables.
+		at(body.Rbrace, true)
 	}
 	if hoist.Len() > 0 {
 		*edits = append(*edits, edit{insertAt, insertAt, hoist.String()})
@@ -322,6 +368,34 @@ func typeTextHazard(info *types.Info, loop ast.Node, typeExpr ast.Expr, name, sh
 	}
 	ast.Inspect(typeExpr, visit)
 	return why
+}
+
+// continuesOf returns the continue statements that end an iteration of the
+// loop with this body and label ("" when unlabeled).
+func continuesOf(body *ast.BlockStmt, label string) []*ast.BranchStmt {
+	var out []*ast.BranchStmt
+	var walk func(n ast.Node, nested bool)
+	walk = func(root ast.Node, nested bool) {
+		ast.Inspect(root, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ForStmt:
+				walk(n.Body, true)
+				return false
+			case *ast.RangeStmt:
+				walk(n.Body, true)
+				return false
+			case *ast.BranchStmt:
+				if n.Tok == token.CONTINUE && (n.Label == nil && !nested || n.Label != nil && n.Label.Name == label) {
+					out = append(out, n)
+				}
+			}
+			return true
+		})
+	}
+	walk(body, false)
+	return out
 }
 
 func isStruct(t types.Type) bool {

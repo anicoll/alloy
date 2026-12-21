@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -40,6 +41,26 @@ func serve(reqs <-chan int) {
 	}
 }
 
+// waitIdle returns once every other goroutine is parked on a channel receive:
+// a fixed sleep measures a serving goroutine that has not got there yet.
+func waitIdle() {
+	buf := make([]byte, 1<<16)
+	for {
+		others := strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n")[1:]
+		parked := 0
+		for _, g := range others {
+			head, _, _ := strings.Cut(g, "\n")
+			if strings.Contains(head, "[chan receive") {
+				parked++
+			}
+		}
+		if len(others) > 0 && parked == len(others) {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func heapMiB() uint64 {
 	runtime.GC()
 	runtime.GC()
@@ -53,7 +74,7 @@ func main() {
 	go serve(reqs)
 	for i := 1; i <= 3; i++ {
 		reqs <- 4
-		time.Sleep(100 * time.Millisecond)
+		waitIdle()
 		// serve is now idle on its next receive: the batch is finished.
 		fmt.Println("batch", sink, "heap MiB while idle:", heapMiB())
 	}

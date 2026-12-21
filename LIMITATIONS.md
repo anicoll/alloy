@@ -517,11 +517,16 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   the escape run is then repeated with `-a`, which is much slower. If the
   package is also named as `.go` files from another directory, the run fails. `-typed-escape=false` disables the filter in
   every pass, despite its name.
-- **Known defect, RT-001 (P2, #121).** Typed reuse can keep the previous
-  iteration's referents reachable until the next iteration overwrites them.
-  In `typed_slice_min` the idle heap is 32 MiB against 0. The test
-  `TestKnownDefectRT001TypedSliceRetention` asserts the correct behaviour and
-  runs only with `ALLOY_KNOWN_DEFECTS=1`.
+- **Typed retention (RT-001, fixed in #121).** Between iterations the
+  retained storage holds nothing of the previous one: it is cleared at the end
+  of the loop body and before every `continue` of the loop. `break`, `return`,
+  panic and jumps to an outer loop rely on the hoisted variables being dead.
+  Within an iteration the referents may be kept after their last use until it
+  ends (stock Go could collect them earlier), which matters only if that
+  iteration stalls, for example printing to a blocked pipe; loop bodies with
+  channel operations or `select` are declined. A panic whose deferred function
+  blocks can also keep the current iteration's referents. The backing array
+  itself stays allocated, up to `MaxRetain` per array.
 - The io contract is not assumed when a `Read` or `Write` method in the
   program may keep the slice (`contract_violated_in_program`; #121). See
   "Trusted assumptions" in §15.
@@ -928,7 +933,7 @@ from `internal/typedreset`.
 
 - **Reset.** Every field is zeroed by assigning the original literal. Slice
   fields the loop only reads by length, range or index keep their backing array
-  (cleared over full capacity). Typed slices are cleared over the used prefix,
+  (cleared over full capacity when the iteration ends). Typed slices are cleared over the used prefix,
   resliced with a 3-index expression so capacity equals a fresh `make`, bounded
   by the retention limit, and released after the loop. Maps, channels, locks,
   `sync/atomic`, `unsafe.Pointer`, finalized types and type parameters are
@@ -938,11 +943,9 @@ from `internal/typedreset`.
 - **Stack filter.** With `-typed-escape` (default true) a record the compiler
   already keeps off the heap is skipped, so only benefit beyond stock Go is
   claimed. `-typed-escape=false` transforms it too and exists for testing.
-- **Retention.** The retained variable holds the previous iteration's record or
-  array, and everything it references, until the next iteration's reset runs.
-  An idle loop pins the largest iteration's object graph (24 MiB and 32 MiB in
-  the audit fixtures). `MaxRetain` limits the array, not its referents. For a
-  `for {}` loop the post-loop reset is not emitted (audit RT-001, open).
+- **Retention.** The retained storage is cleared when each iteration ends
+  (RT-001, §9 gives the contract and its edges). `MaxRetain` limits each
+  retained array.
 - **`-trust-decoders`.** A record passed as the destination of a
   standard-library decoder (`encoding/json`, `xml`, `gob`) is accepted only on
   the assumption `decoder_no_retain`: the decoder does not retain the
