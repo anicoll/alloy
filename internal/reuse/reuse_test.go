@@ -454,6 +454,33 @@ func TestPlanEngineDeclinesEscapingBuffersAndGainsAliasShapes(t *testing.T) {
 	}
 }
 
+// Without Plans (or, for growth, without Appends) the plan engine
+// fails closed: there is no legacy fallback to decide eligibility.
+func TestPlanEngineRequiresPlansAndAppends(t *testing.T) {
+	dir := writeModule(t, positive)
+	res := transform(t, dir, Options{MaxRetain: 16})
+	if len(res.Sites) == 0 {
+		t.Fatal("no sites found")
+	}
+	for _, s := range res.Sites {
+		if s.Transformed || !strings.Contains(s.Reason, "no reclamation plans supplied") {
+			t.Errorf("site without plans must decline: %+v", s)
+		}
+	}
+	if len(res.Files) != 0 {
+		t.Fatalf("nothing should be rewritten without plans, got %d files", len(res.Files))
+	}
+
+	gdir := writeModule(t, growthProgram)
+	gres, _ := growthOptions(t, gdir, false)
+	for _, fn := range []string{"lines", "joined"} {
+		s := growthSite(gres, fn)
+		if s == nil || s.Transformed || !strings.Contains(s.Reason, "no append analysis supplied") {
+			t.Errorf("growth site without the append analysis must decline: %+v", s)
+		}
+	}
+}
+
 // A conditional plan is declined unless its assumption is accepted, and an
 // accepted assumption is recorded on the site.
 func TestPlanEngineRequiresAcceptanceOfAssumptions(t *testing.T) {
