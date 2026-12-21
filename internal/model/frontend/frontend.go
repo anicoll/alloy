@@ -137,7 +137,7 @@ type fieldKey struct {
 // reports false for a chain it cannot canonicalise; callers must fail
 // closed (skip seeding, return no identity) rather than mint a
 // per-access identity.
-func fieldKeyOf(fa *ssa.FieldAddr) (fieldKey, bool) {
+func (t *translator) fieldKeyOf(fa *ssa.FieldAddr) (fieldKey, bool) {
 	path := []int{fa.Field}
 	x := ssa.Value(fa.X)
 	for {
@@ -158,8 +158,51 @@ func fieldKeyOf(fa *ssa.FieldAddr) (fieldKey, bool) {
 				}
 				fmt.Fprintf(&sb, "%d", f)
 			}
-			return fieldKey{base: v, path: sb.String()}, true
+			return fieldKey{base: t.resolveRoot(v), path: sb.String()}, true
 		}
+	}
+}
+
+// decomposeAddress walks v through derefs and field selections and
+// returns its root and the field path from that root ("" when v is a
+// plain value). It reports false for a chain it cannot canonicalise.
+func (t *translator) decomposeAddress(v ssa.Value) (ssa.Value, string, bool) {
+	var path []int
+	for {
+		switch x := v.(type) {
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return nil, "", false
+			}
+			v = x.X
+		case *ssa.FieldAddr:
+			path = append(path, x.Field)
+			v = x.X
+		default:
+			var sb strings.Builder
+			for i, f := range path {
+				if i > 0 {
+					sb.WriteByte('.')
+				}
+				fmt.Fprintf(&sb, "%d", f)
+			}
+			return t.resolveRoot(v), sb.String(), true
+		}
+	}
+}
+
+// resolveRoot follows alloc initialisation stores (a parameter or
+// argument copied into a heap cell) to the ultimate root value, so
+// field identities rooted at a parameter copy alias the parameter's.
+func (t *translator) resolveRoot(v ssa.Value) ssa.Value {
+	seen := map[ssa.Value]bool{}
+	for {
+		next, ok := t.allocInit[v]
+		if !ok || next == nil || seen[v] {
+			return v
+		}
+		seen[v] = true
+		v = next
 	}
 }
 
@@ -172,6 +215,9 @@ type translator struct {
 	namers      map[*ssa.Function]*namer
 	idents      map[ssa.Value]*identity
 	fieldIdents map[fieldKey]*identity
+	// allocInit records, per Alloc, the first value stored into it: a
+	// parameter copied into a heap cell initialises from the parameter.
+	allocInit map[ssa.Value]ssa.Value
 	byName      map[string]*identity
 	unsupported []string
 	seenUnsup   map[string]bool
@@ -185,6 +231,7 @@ func newTranslator(fset *token.FileSet, rootPkgs []*ssa.Package) *translator {
 		namers:      map[*ssa.Function]*namer{},
 		idents:      map[ssa.Value]*identity{},
 		fieldIdents: map[fieldKey]*identity{},
+		allocInit:   map[ssa.Value]ssa.Value{},
 		byName:      map[string]*identity{},
 		seenUnsup:   map[string]bool{},
 	}
@@ -368,6 +415,21 @@ func (t *translator) seedGlobals() {
 }
 
 func (t *translator) seedAllocsAndChans() {
+	// First pass: record each Alloc's initialising store, so field
+	// identities rooted at a parameter copy resolve to the parameter.
+	for _, fn := range t.funcs {
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				if st, ok := instr.(*ssa.Store); ok {
+					if al, ok := st.Addr.(*ssa.Alloc); ok {
+						if _, seen := t.allocInit[al]; !seen {
+							t.allocInit[al] = st.Val
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, fn := range t.funcs {
 		nm := t.namers[fn]
 		for _, b := range fn.Blocks {
@@ -411,7 +473,7 @@ func (t *translator) seedAllocsAndChans() {
 					default:
 						continue
 					}
-					key, ok := fieldKeyOf(in)
+					key, ok := t.fieldKeyOf(in)
 					if !ok {
 						continue // uncanonicalisable chain: fail closed
 					}
@@ -586,11 +648,30 @@ func (t *translator) propagateFieldIdents() {
 	for changed := true; changed; {
 		changed = false
 		for _, use := range bindings {
+			argRoot, argPath, ok := t.decomposeAddress(use.arg)
+			if !ok {
+				continue
+			}
 			for key, id := range t.fieldIdents {
-				if key.base != canonicalBase(use.arg) {
+				if key.base != argRoot {
 					continue
 				}
-				alias := fieldKey{base: canonicalBase(use.param), path: key.path}
+				// The callee's parameter denotes the field below
+				// the argument's own path: a by-value sub-struct
+				// argument shifts the path. Only keys under that
+				// prefix alias onto the parameter.
+				suffix := key.path
+				if argPath != "" {
+					if key.path != argPath && !strings.HasPrefix(key.path, argPath+".") {
+						continue
+					}
+					suffix = strings.TrimPrefix(key.path, argPath)
+					suffix = strings.TrimPrefix(suffix, ".")
+					if suffix == "" {
+						continue // the argument itself, not a field of it
+					}
+				}
+				alias := fieldKey{base: t.resolveRoot(canonicalBase(use.param)), path: suffix}
 				switch cur, ok := t.fieldIdents[alias]; {
 				case !ok:
 					t.fieldIdents[alias] = id
@@ -641,7 +722,7 @@ func (t *translator) identOf(v ssa.Value) *identity {
 		return t.identOf(x.X)
 	case *ssa.FieldAddr:
 		// A load of the field (UnOp MUL) recurses into this case.
-		key, ok := fieldKeyOf(x)
+		key, ok := t.fieldKeyOf(x)
 		if !ok {
 			return nil // uncanonicalisable chain: fail closed
 		}
@@ -1202,7 +1283,7 @@ func (ft *fnTranslator) translateStore(st *ssa.Store, pos string) {
 		// Storing a channel or WaitGroup value into its own struct
 		// field binds the value to the field identity, which sends,
 		// receives and WaitGroup calls already resolve to.
-		if key, ok := fieldKeyOf(fa); ok {
+		if key, ok := t.fieldKeyOf(fa); ok {
 			if _, isField := t.fieldIdents[key]; isField && t.identOf(st.Val) != nil {
 				return
 			}

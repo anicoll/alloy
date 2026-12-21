@@ -251,6 +251,10 @@ type transformer struct {
 	planReport PlanReport
 	// planGapSeen dedupes planGap reports for one plan.
 	planGapSeen map[PlannedRelease]bool
+	// planUnbindable marks plans that proved ambiguous: once an
+	// unknown-column plan bound to a second allocation, no later
+	// allocation on the line may bind it either.
+	planUnbindable map[PlannedRelease]bool
 	// returned names tracked locals the current function returns: ownership
 	// moves to the caller, so they are not released at scope exit.
 	returned    map[string]bool
@@ -2063,6 +2067,7 @@ func (t *transformer) indexPlan() {
 	t.planByAlloc = map[int][]PlannedRelease{}
 	t.planDone = map[PlannedRelease]bool{}
 	t.planGapSeen = map[PlannedRelease]bool{}
+	t.planUnbindable = map[PlannedRelease]bool{}
 	for _, p := range t.opts.Plan {
 		if p.File == t.opts.Filename {
 			t.planByAlloc[p.AllocLine] = append(t.planByAlloc[p.AllocLine], p)
@@ -2085,6 +2090,9 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 		}
 	}
 	for _, p := range t.planByAlloc[line] {
+		if t.planUnbindable[p] {
+			continue // proved ambiguous earlier on this line
+		}
 		if p.AllocCol == 0 && len(t.planByAlloc[line]) > 1 {
 			continue // already reported as ambiguous above
 		}
@@ -2112,6 +2120,10 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 			}
 			if ambiguous {
 				t.planGap(p, "allocation column unknown and several allocation statements share line "+strconv.Itoa(line))
+				if t.planUnbindable == nil {
+					t.planUnbindable = map[PlannedRelease]bool{}
+				}
+				t.planUnbindable[p] = true
 				continue
 			}
 		}

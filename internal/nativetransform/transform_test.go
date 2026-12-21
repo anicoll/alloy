@@ -361,6 +361,25 @@ func TestBindPlanUnknownColumnSeveralAllocationsFailsClosed(t *testing.T) {
 	}
 }
 
+// A third allocation on the same line must not rebind a plan that
+// already proved ambiguous on the second.
+func TestBindPlanUnknownColumnThirdAllocationFailsClosed(t *testing.T) {
+	src := []byte("package main\n\nfunc main() {\n\ta := make([]byte, 8); b := make([]byte, 9); c := make([]byte, 7)\n\t_, _, _ = a, b, c\n\t_ = 1\n}\n")
+	opts := DefaultOptions()
+	opts.Filename = "m.go"
+	opts.Plan = []PlannedRelease{{File: "m.go", AllocLine: 4, AllocCol: 0, ReleaseLine: 6, AllocFunc: "main", ReleaseFunc: "main", Site: "s"}}
+	res := Transform(src, opts)
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	if res.Plan.Ambiguous != 1 || res.Plan.Mapped != 0 {
+		t.Fatalf("want one ambiguous, unmapped plan, got %+v\n%s", res.Plan, res.Code)
+	}
+	if strings.Contains(string(res.Code), `ReleaseValue(c, "m.go:6")`) {
+		t.Fatalf("third allocation must not rebind the ambiguous plan:\n%s", res.Code)
+	}
+}
+
 // CC-007/CC-008: an unmodelled synchronization primitive is a visible gap.
 func TestUnmodelledSyncIsReported(t *testing.T) {
 	src := []byte(`package main

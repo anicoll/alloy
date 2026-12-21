@@ -281,6 +281,52 @@ func main() {
 	}
 }
 
+// A by-value sub-struct argument shifts the field path: send(o.inner,
+// v) must alias the caller's o.inner.done identity onto the
+// parameter's done field, not seed a second identity.
+func TestTranslateNestedFieldViaByValueParameter(t *testing.T) {
+	src := map[string]string{
+		"main.go": `
+package main
+
+type Inner struct{ done chan []byte }
+
+type Outer struct{ inner Inner }
+
+func send(i Inner, v []byte) { i.done <- v }
+
+func main() {
+	var o Outer
+	o.inner.done = make(chan []byte, 1)
+	v := make([]byte, 4)
+	send(o.inner, v)
+	got := <-o.inner.done
+	_ = got[0]
+}`,
+	}
+	prog, unsupported := frontend.Translate(src)
+	if len(unsupported) != 0 {
+		t.Fatalf("unexpected unsupported constructs: %v", unsupported)
+	}
+	chanNames := map[string]bool{}
+	var sends, receives int
+	for _, fn := range prog.Functions {
+		for _, in := range fn.Instrs {
+			switch in.Op {
+			case model.OpSend:
+				sends++
+				chanNames[in.Chan] = true
+			case model.OpReceive:
+				receives++
+				chanNames[in.Chan] = true
+			}
+		}
+	}
+	if sends != 1 || receives != 1 || len(chanNames) != 1 {
+		t.Errorf("by-value nested field send/receive must share one identity: sends=%d receives=%d chans=%v", sends, receives, chanNames)
+	}
+}
+
 // Two distinct struct instances must not merge into one field identity.
 func TestTranslateDistinctStructInstancesDoNotMerge(t *testing.T) {
 	src := map[string]string{
