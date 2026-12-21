@@ -1,0 +1,3 @@
+golife reuse: 1 transformed, 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED docs/audit/closeout/testdata/reporting/trusted/main.go:11:14 in emit (buf): buffer reused across iterations; zeroing elided (fully overwritten by the next copy); ASSUMES implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked)
+            analyser: iteration_candidate 

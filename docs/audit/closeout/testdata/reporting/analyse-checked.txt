@@ -1,0 +1,15 @@
+golife 0.1.0-dev  fingerprint 619a9beb2a373f3dea8955a218d2442840d4dc4aef69e1f3a6cdc3707cfcf24c
+go go1.27.5  linux/amd64  patterns ./docs/audit/closeout/testdata/reporting/checked
+
+site      github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/checked.main#alloc1@docs/audit/closeout/testdata/reporting/checked/main.go:4:11
+object    heap object (*[64]byte) (alloc)
+properties  lifetime_safety=proven ownership_closure=proven bounded_retention=proven reclamation_progress=proven
+strategy    deterministic_reclamation_candidate
+verification model_checked: bounded model checker sound and complete within bounds for modelled allocation
+path      alloc heap object (*[64]byte) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/checked.main -> subslice slice t0[:64:int] -> elemptr &t1[0:int]
+decision  candidate, unique transfer
+release   after *t3 (load_scalar) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/checked.main @docs/audit/closeout/testdata/reporting/checked/main.go:6:7
+pending   panic_cleanup, lowered_pointer_liveness
+
+summary   1 site(s), 1 candidate(s), 0 region candidate(s), 0 unknown
+model_check sound=true complete=true violations=0 unsupported=0 bounds={steps:4 schedules:5 max_goroutines:4 max_steps:2000}

@@ -1,0 +1,5 @@
+ALLOY NATIVE SHADOW
+mode: logical shadow only; physical deallocation disabled (stock Go GC retained)
+1
+
+Analysis complete — no violations observed in instrumented execution

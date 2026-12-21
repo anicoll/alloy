@@ -1,0 +1,49 @@
+golife 0.1.0-dev  fingerprint 6b4d5d18a92f26168e113f203e9af45b74c9040ad3969490bb10b62a13b05f4f
+go go1.27.5  linux/amd64  patterns ./docs/audit/closeout/testdata/reporting/trusted
+
+site      github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.emit#alloc1@docs/audit/closeout/testdata/reporting/trusted/main.go:11:14
+object    slice backing store (make_slice)
+properties  lifetime_safety=conditional ownership_closure=conditional bounded_retention=unknown reclamation_progress=unknown
+strategy    buffer_reuse_candidate
+verification model_unsupported: independent model checker reported unsupported constructs; not checked
+decision  unknown
+
+site      github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main#alloc1@docs/audit/closeout/testdata/reporting/trusted/main.go:18:6
+object    heap object (*bytes.Buffer) (alloc)
+properties  lifetime_safety=unknown ownership_closure=unknown bounded_retention=unknown reclamation_progress=unknown
+strategy    tracing_gc_fallback
+verification model_unsupported: independent model checker reported unsupported constructs; not checked
+path      alloc heap object (*bytes.Buffer) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main
+decision  unknown
+reason    no_blockers: 2 blocker(s): unmodelled_callee
+reason    unmodelled_callee: tracked value passed to (*bytes.Buffer).String, whose body is not modelled @docs/audit/closeout/testdata/reporting/trusted/main.go:20:22
+reason    unmodelled_callee: tracked value passed to (*bytes.Buffer).Write, whose body is not modelled @docs/audit/closeout/testdata/reporting/trusted/main.go:13:10
+escape    alloc heap object (*bytes.Buffer) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main
+
+site      github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main#alloc2@docs/audit/closeout/testdata/reporting/trusted/main.go:19:19
+object    heap object (*[3]string) (alloc)
+properties  lifetime_safety=proven ownership_closure=proven bounded_retention=proven reclamation_progress=proven
+strategy    deterministic_reclamation_candidate
+verification model_unsupported: independent model checker reported unsupported constructs; not checked
+path      alloc heap object (*[3]string) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main -> elemptr &t1[0:int]
+decision  candidate, unique transfer
+release   after emit(t0, t5) (call_use) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main @docs/audit/closeout/testdata/reporting/trusted/main.go:19:6
+pending   panic_cleanup, lowered_pointer_liveness
+
+site      github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main#alloc3@docs/audit/closeout/testdata/reporting/trusted/main.go:20:24
+object    heap object (*[1]any) (alloc)
+properties  lifetime_safety=unknown ownership_closure=unknown bounded_retention=unknown reclamation_progress=unknown
+strategy    tracing_gc_fallback
+verification model_unsupported: independent model checker reported unsupported constructs; not checked
+path      alloc heap object (*[1]any) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main -> subslice slice t8[:]
+decision  unknown
+reason    no_blockers: 1 blocker(s): unmodelled_callee
+reason    unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled @docs/audit/closeout/testdata/reporting/trusted/main.go:20:13
+escape    alloc heap object (*[1]any) in github.com/anicoll/alloy/docs/audit/closeout/testdata/reporting/trusted.main -> subslice slice t8[:]
+
+summary   4 site(s), 1 candidate(s), 0 region candidate(s), 2 unknown
+model_check sound=false complete=true violations=5 unsupported=3 bounds={steps:15 schedules:16 max_goroutines:4 max_steps:2000}
+
+scope     application  (3 function(s) in 1 package(s))
+excluded  stdlib   bytes (3 function(s) reached, not analysed)
+excluded  stdlib   fmt (2 function(s) reached, not analysed)

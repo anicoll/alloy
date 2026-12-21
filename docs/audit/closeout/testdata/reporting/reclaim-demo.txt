@@ -1,0 +1,74 @@
+golife reclaim: 21 allocations, 0 buffer-reuse plans (0 conditional), 0 typed-reuse plans, 21 declined
+deterministic_release cmd/demo/main.go:30:11 in github.com/anicoll/alloy/cmd/demo.build [function_local, function lifetime, static pending]
+    declined unsupported_transformation/no_backend: no transformation backend consumes deterministic-release candidates
+deterministic_release cmd/demo/main.go:72:11 in github.com/anicoll/alloy/cmd/demo.buildG[byte] [function_local, function lifetime, static pending]
+    declined unsupported_transformation/no_backend: no transformation backend consumes deterministic-release candidates
+retain_gc      cmd/demo/main.go:150:12 in github.com/anicoll/alloy/cmd/demo.channelPattern [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/supported_site_kind: site kind make_chan (channel buffer)
+    declined unresolved_backing_storage/no_parent_alias_after_spawn: parent github.com/anicoll/alloy/cmd/demo.channelPattern keeps a usable alias of &t2[0:int] after transfer in github.com/anicoll/alloy/cmd/demo.channelPattern (use in *ssa.UnOp)
+    declined unresolved_backing_storage/terminal_release_point: terminal function github.com/anicoll/alloy/cmd/demo.produce performs no tracked access to release after
+deterministic_release cmd/demo/main.go:62:27 in github.com/anicoll/alloy/cmd/demo.launchClosure [function_local, function lifetime, static pending]
+    declined unsupported_transformation/no_backend: no transformation backend consumes deterministic-release candidates
+deterministic_release cmd/demo/main.go:63:2 in github.com/anicoll/alloy/cmd/demo.launchClosure [function_local, function lifetime, static pending]
+    declined unsupported_transformation/no_backend: no transformation backend consumes deterministic-release candidates
+retain_gc      cmd/demo/main.go:161:11 in github.com/anicoll/alloy/cmd/demo.launchEscaped [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): store_escape
+    declined unresolved_backing_storage/store_escape: tracked value stored into a global
+retain_gc      cmd/demo/main.go:136:6 in github.com/anicoll/alloy/cmd/demo.launchJoined [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 3 blocker(s): unmodelled_callee
+    declined unresolved_backing_storage/no_parent_alias_after_spawn: parent github.com/anicoll/alloy/cmd/demo.launchJoined keeps a usable alias of new sync.WaitGroup (wg) after transfer in github.com/anicoll/alloy/cmd/demo.launchJoined (use in *ssa.Call)
+    declined unresolved_backing_storage/terminal_release_point: waitgroup join proof failed for spawn in github.com/anicoll/alloy/cmd/demo.launchJoined: no sync.WaitGroup argument found at the spawn of github.com/anicoll/alloy/cmd/demo.borrowReader
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to (*sync.WaitGroup).Done, whose body is not modelled
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to (*sync.WaitGroup).Add, whose body is not modelled
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to (*sync.WaitGroup).Wait, whose body is not modelled
+deterministic_release cmd/demo/main.go:48:11 in github.com/anicoll/alloy/cmd/demo.localSum [function_local, function lifetime, static pending]
+    declined unsupported_transformation/no_backend: no transformation backend consumes deterministic-release candidates
+retain_gc      cmd/demo/main.go:188:47 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:190:82 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:175:78 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:176:41 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:181:4 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:182:85 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:183:45 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:184:52 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:185:48 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:186:50 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+retain_gc      cmd/demo/main.go:187:50 in github.com/anicoll/alloy/cmd/demo.main [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/no_blockers: 1 blocker(s): unmodelled_callee
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to fmt.Println, whose body is not modelled
+deterministic_release cmd/demo/main.go:99:11 in github.com/anicoll/alloy/cmd/demo.pair [function_local, function lifetime, static pending]
+    declined unsupported_transformation/no_backend: no transformation backend consumes deterministic-release candidates
+retain_gc      cmd/demo/main.go:169:13 in github.com/anicoll/alloy/cmd/demo.recv1 [unknown, unknown lifetime, static none]
+    declined unresolved_backing_storage/supported_site_kind: site kind make_chan (channel buffer)
+    declined unresolved_backing_storage/no_blockers: 17 blocker(s): unmodelled_callee, interface_box, store_escape
+    declined unresolved_backing_storage/terminal_release_point: terminal function github.com/anicoll/alloy/cmd/demo.main performs no tracked access to release after
+    declined unresolved_backing_storage/interface_box: tracked value boxed into an interface
+    declined unknown_call_effect/unmodelled_callee: tracked value passed to unmodelled function, whose body is not modelled
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
+    declined unresolved_backing_storage/store_escape: tracked value stored into an address-taken local (not modelled in v1)
