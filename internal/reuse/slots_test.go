@@ -327,6 +327,7 @@ func slotSite(res *Result, fn string) *Site {
 // ownership or in-between statements could see the difference are rejected
 // with a reason and keep ordinary allocation.
 func TestSlotReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
@@ -376,6 +377,7 @@ func TestSlotReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 // Stale bytes beyond a reused value's length never leak into a later,
 // longer value: the new value starts zeroed unless the copy overwrites it.
 func TestSlotReuseZeroesStaleBytes(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, slotProgram)
 	res, _ := slotRewrite(t, dir)
 	for _, src := range res.Files {
@@ -398,6 +400,7 @@ func TestSlotReuseZeroesStaleBytes(t *testing.T) {
 // The analysis is the only authority: withdrawing eligibility stops the
 // rewrite even though the shape would pass the backend's own checks.
 func TestSlotReuseHonoursTheAnalysisVerdict(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, slotProgram)
 	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
 	if err != nil {
@@ -425,6 +428,7 @@ func TestSlotReuseHonoursTheAnalysisVerdict(t *testing.T) {
 // print what the original prints, and the sites the rewrite could not keep
 // identical must be declined with a reason.
 func TestSlotAuditRegressions(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
@@ -502,6 +506,7 @@ func TestSlotAuditRegressions(t *testing.T) {
 // container path, including embedded pointer fields: the panic belongs to the
 // store (ST-003).
 func TestSlotPeekGuardsEveryPointerLink(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, `package main
 
 type Inner struct{ slots [4][]byte }
@@ -535,6 +540,7 @@ func main() {
 // A container filled wholesale from another value holds storage owned
 // elsewhere, so no site of it may overwrite what a slot holds.
 func TestSlotReuseDeclinesWholeContainerAssignment(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, `package main
 
 type A struct{ slots [4][]byte }

@@ -101,6 +101,7 @@ func kinds(res *Result) map[string]int {
 // kind; each configuration must rewrite exactly the kinds it enables, and the
 // output must not change.
 func TestCloseoutComposedPasses(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}
@@ -164,6 +165,7 @@ func TestCloseoutComposedPasses(t *testing.T) {
 // that redeclares a name the generated text does not use is rewritten as
 // usual. Either way the output is unchanged.
 func TestCloseoutShadowedPredeclared(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}
@@ -210,6 +212,7 @@ func TestCloseoutShadowedPredeclared(t *testing.T) {
 // loop body, so the site declines; before the containment the rewrite named
 // Loc outside the loop and the program did not build.
 func TestTypedDeclinesLoopLocalType(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}
@@ -229,6 +232,7 @@ func TestTypedDeclinesLoopLocalType(t *testing.T) {
 // A type declared before the loop, in the enclosing function, is in scope at
 // the hoist point and stays eligible (the positive side of the same rule).
 func TestTypedAllowsTypeInEnclosingScope(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}
@@ -266,6 +270,7 @@ func main() { f([]string{"a", "bb", "ccc"}); fmt.Println(sink) }
 // turns a constant-size allocation the stock compiler keeps off the heap
 // into a retained heap buffer.
 func TestStackAllocatedFilterAppliesToEveryPass(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}
@@ -327,6 +332,7 @@ func TestStackAllocatedFilterAppliesToEveryPass(t *testing.T) {
 // files are rewritten. A package with cgo is compiled from generated files,
 // so an overlay of its sources is silently ignored; its sites decline.
 func TestCgoPackageDeclines(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}

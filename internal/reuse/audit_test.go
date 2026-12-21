@@ -84,6 +84,7 @@ func copyFixture(t *testing.T, name string) string {
 }
 
 func TestAuditFixturesKeepBehaviour(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}
