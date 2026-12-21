@@ -20,6 +20,8 @@ func TestParsePositionString(t *testing.T) {
 		{"main.go", allocid.ID{}, false},
 		{"main.go:abc", allocid.ID{}, false},
 		{"main.go:0:1", allocid.ID{}, false},
+		{":30:11", allocid.ID{}, false},
+		{":30", allocid.ID{}, false},
 		{"", allocid.ID{}, false},
 	}
 	for _, c := range cases {
@@ -43,6 +45,19 @@ func TestStringRoundTrip(t *testing.T) {
 	if plain.String() != "main.go:7:3" || plain.Position() != "main.go:7:3" {
 		t.Fatalf("plain String/Position = %q %q", plain.String(), plain.Position())
 	}
+	// Unknown column renders as file:line, matching token.Position.
+	if got := (allocid.ID{File: "main.go", Line: 7}).Position(); got != "main.go:7" {
+		t.Fatalf("Position with unknown column = %q, want main.go:7", got)
+	}
+	// A file name containing "@" still parses, anchored on "#alloc".
+	weird, ok := allocid.ParseLegacyID("p.f#alloc1@/wt/we@ird.go:4:9")
+	if !ok || weird.File != "/wt/we@ird.go" || weird.Line != 4 || weird.Column != 9 || weird.Function != "p.f" || weird.Ordinal != 1 {
+		t.Fatalf("ParseLegacyID with @ in file = %v, %v", weird, ok)
+	}
+	// A file:line legacy ID parses with unknown column.
+	if got, ok := allocid.ParseLegacyID("p.f#alloc1@main.go:4"); !ok || got.Line != 4 || got.Column != 0 {
+		t.Fatalf("ParseLegacyID file:line = %v, %v", got, ok)
+	}
 	if !(allocid.ID{}).Synthetic() || (allocid.ID{}).Position() != "" {
 		t.Fatal("zero ID must be synthetic with empty Position")
 	}
@@ -63,6 +78,12 @@ func TestRelativeTo(t *testing.T) {
 	id := allocid.ID{File: "/home/u/wt/pkg/main.go", Line: 1, Column: 1}
 	if got := id.RelativeTo("/home/u/wt").File; got != "pkg/main.go" {
 		t.Fatalf("RelativeTo = %q, want pkg/main.go", got)
+	}
+	if got := id.RelativeTo("relative/root").File; got != "/home/u/wt/pkg/main.go" {
+		t.Fatalf("RelativeTo relative root = %q, want unchanged", got)
+	}
+	if got := id.RelativeTo(`\home\u\wt`).File; got != "pkg/main.go" {
+		t.Fatalf("RelativeTo backslash root = %q, want pkg/main.go", got)
 	}
 	if got := id.RelativeTo("/other").File; got != "/home/u/wt/pkg/main.go" {
 		t.Fatalf("RelativeTo outside root = %q, want unchanged", got)

@@ -31,9 +31,14 @@ func repoRootTB(tb testing.TB) string {
 // it. The numbers it prints are the pre-refactor baseline for issue #118
 // (B6); see docs/research/118-baseline-and-interfaces.md.
 //
-// "Cold" loads the program fresh for each measurement. "Warm" reuses one
-// loaded program, which is what a single CLI invocation does when it
-// builds several analyses over the same load.
+// "Fresh load" builds a new *load.Program for each iteration but the
+// timer starts after loading, so it measures the analysis passes over
+// a not-yet-analysed program, not load cost (load cost is measured
+// separately below). "Warm" reuses one loaded program, which is what a
+// single CLI invocation does when it builds several analyses over the
+// same load. The reuse sequence forces every strategy analysis on;
+// the CLI only runs region/appendgen/slotgen when their flags are
+// set, so the sequence is an upper bound, not the default CLI path.
 func TestAnalysisBaselineCosts(t *testing.T) {
 	demo := filepath.Join(repoRoot(t), "cmd", "demo")
 	loadProg := func() *load.Program {
@@ -46,13 +51,19 @@ func TestAnalysisBaselineCosts(t *testing.T) {
 	// Warm up the load path so the first timed load is not measuring
 	// toolchain discovery.
 	_ = loadProg()
+	// Load cost itself, timed around load.Load (not the analysis).
+	for i := 0; i < 3; i++ {
+		start := time.Now()
+		_ = loadProg()
+		t.Logf("load.Load iteration %d: %s", i, time.Since(start).Round(time.Millisecond))
+	}
 
 	timeIt := func(name string, fn func(*load.Program)) {
 		for i := 0; i < 3; i++ {
 			prog := loadProg()
 			start := time.Now()
 			fn(prog)
-			t.Logf("%s cold-load iteration %d: %s", name, i, time.Since(start).Round(time.Millisecond))
+			t.Logf("%s fresh-load iteration %d: %s", name, i, time.Since(start).Round(time.Millisecond))
 		}
 		prog := loadProg()
 		for i := 0; i < 3; i++ {

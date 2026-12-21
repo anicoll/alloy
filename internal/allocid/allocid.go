@@ -111,18 +111,24 @@ type PositionKey struct {
 	Kind    string
 }
 
-// Synthetic reports whether the ID has no source position.
-func (id ID) Synthetic() bool { return id.Line == 0 || id.File == "" }
+// Synthetic reports whether the ID has no source position. Only the
+// line matters: a FileSet position with a line but an empty filename
+// still locates the site (its legacy rendering is ":line:col").
+func (id ID) Synthetic() bool { return id.Line == 0 }
 
 // Disambiguated reports whether the ID carries a function and ordinal
 // that distinguish it from other sites at the same source position.
 func (id ID) Disambiguated() bool { return id.Function != "" && id.Ordinal > 0 }
 
-// Position renders the ID as "file:line:col", the string form used by
-// reports. It is empty for a synthetic ID.
+// Position renders the ID the way token.Position.String does:
+// "file:line:col", or "file:line" when the column is unknown (0).
+// It is empty for a synthetic ID.
 func (id ID) Position() string {
 	if id.Synthetic() {
 		return ""
+	}
+	if id.Column == 0 {
+		return fmt.Sprintf("%s:%d", id.File, id.Line)
 	}
 	return fmt.Sprintf("%s:%d:%d", id.File, id.Line, id.Column)
 }
@@ -166,9 +172,14 @@ func (id ID) SameStaticSite(other ID) bool {
 
 // SameAllocation reports whether two IDs denote the same allocation:
 // same static site, and — when both sides are disambiguated — the same
-// function and ordinal. When either side is undisambiguated this is
-// only a static-site match; use Lookup, which counts candidates, to
-// decide whether an undisambiguated want is safe to act on.
+// function and ordinal. When only one side is disambiguated, this is
+// only a static-site match: a disambiguated want can match an
+// undisambiguated candidate at the same position. Lookup's guarantee
+// is therefore the candidate count, not SameAllocation alone: an
+// undisambiguated want is Exact only when exactly one candidate is
+// present at the position. SSA-produced candidates are always
+// disambiguated, so a disambiguated want against SSA candidates is
+// separated by function and ordinal as well as by count.
 func (id ID) SameAllocation(other ID) bool {
 	if !id.SameStaticSite(other) {
 		return false
@@ -181,8 +192,10 @@ func (id ID) SameAllocation(other ID) bool {
 
 // NormalizeFile converts path separators to slashes and cleans the
 // path, on every platform (a Windows path keeps its backslashes
-// through filepath.Clean on Linux). The empty path stays empty (a
-// synthetic site).
+// through filepath.Clean on Linux). Cleaning collapses "./", "//"
+// and "a/../" spellings of the same file, which is the point: two
+// FileSets must not produce two identities for one file. The empty
+// path stays empty.
 func NormalizeFile(path string) string {
 	if path == "" {
 		return ""
@@ -190,26 +203,37 @@ func NormalizeFile(path string) string {
 	return pathpkg.Clean(strings.ReplaceAll(path, "\\", "/"))
 }
 
-// RelativeTo returns the ID with File made relative to root when File
-// is absolute and lies under root. Files outside root, and already
-// relative files, are unchanged. This normalises site identity across
-// worktree locations without losing the package identity.
+// RelativeTo returns the ID with File made relative to root when both
+// are absolute and File lies under root. Files outside root, relative
+// files, and relative roots are unchanged. All comparisons are done
+// on slash-normalised paths, so a root given with backslashes (or a
+// file already normalised by NormalizeFile) behaves the same on
+// every platform. This normalises site identity across worktree
+// locations without losing the package identity.
 func (id ID) RelativeTo(root string) ID {
-	if root == "" || id.File == "" || !filepath.IsAbs(id.File) {
+	if root == "" || id.File == "" {
 		return id
 	}
-	rel, err := filepath.Rel(root, id.File)
-	if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
+	rootSlash := pathpkg.Clean(strings.ReplaceAll(root, "\\", "/"))
+	if !pathpkg.IsAbs(rootSlash) || !pathpkg.IsAbs(id.File) {
 		return id
 	}
-	id.File = filepath.ToSlash(rel)
+	rel, err := filepath.Rel(filepath.FromSlash(rootSlash), filepath.FromSlash(id.File))
+	if err != nil {
+		return id
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return id
+	}
+	id.File = rel
 	return id
 }
 
 // FromTokenPosition builds an ID from a token.Position, as reported by
 // a FileSet for an SSA instruction or an AST node.
 func FromTokenPosition(pos token.Position, pkg, function, kind string, ordinal int) ID {
-	if !pos.IsValid() || pos.Line == 0 || pos.Filename == "" {
+	if !pos.IsValid() || pos.Line == 0 {
 		return ID{Package: pkg, Kind: kind, Function: function, Ordinal: ordinal}
 	}
 	return ID{
@@ -244,13 +268,13 @@ func ParsePositionString(s string) (ID, bool) {
 	j := strings.LastIndex(s[:i], ":")
 	if j < 0 {
 		// "file:line": the lone suffix is the line; column is unknown.
-		if last <= 0 {
+		if last <= 0 || s[:i] == "" {
 			return ID{}, false
 		}
 		return ID{File: NormalizeFile(s[:i]), Line: last}, true
 	}
 	line, err := strconv.Atoi(s[j+1 : i])
-	if err != nil || line <= 0 || last < 0 {
+	if err != nil || line <= 0 || last < 0 || s[:j] == "" {
 		return ID{}, false
 	}
 	return ID{File: NormalizeFile(s[:j]), Line: line, Column: last}, true
@@ -258,29 +282,32 @@ func ParsePositionString(s string) (ID, bool) {
 
 // ParseLegacyID parses the legacy "function#allocN@file:line:col"
 // spelling produced by ID.String for disambiguated IDs. It returns
-// false for plain position strings.
+// false for plain position strings. The split is anchored on
+// "#alloc" rather than on "@", so a file name containing "@" still
+// parses. The legacy spelling carries no package or kind; those
+// fields are left empty.
 func ParseLegacyID(s string) (ID, bool) {
-	at := strings.LastIndex(s, "@")
-	if at < 0 {
+	anchor := strings.Index(s, "#alloc")
+	if anchor < 0 {
 		return ID{}, false
 	}
-	pos, ok := ParsePositionString(s[at+1:])
-	if !ok {
+	rest := s[anchor+len("#alloc"):]
+	digits := 0
+	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+		digits++
+	}
+	if digits == 0 || digits >= len(rest) || rest[digits] != '@' {
 		return ID{}, false
 	}
-	hash := strings.LastIndex(s[:at], "#")
-	if hash < 0 {
-		return ID{}, false
-	}
-	rest := s[hash+1 : at]
-	if !strings.HasPrefix(rest, "alloc") {
-		return ID{}, false
-	}
-	n, err := strconv.Atoi(strings.TrimPrefix(rest, "alloc"))
+	n, err := strconv.Atoi(rest[:digits])
 	if err != nil || n <= 0 {
 		return ID{}, false
 	}
-	pos.Function = s[:hash]
+	pos, ok := ParsePositionString(rest[digits+1:])
+	if !ok {
+		return ID{}, false
+	}
+	pos.Function = s[:anchor]
 	pos.Ordinal = n
 	return pos, true
 }

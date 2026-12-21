@@ -17,18 +17,28 @@ and the re-derivation of per-site traces. The reuse plan-mode
 sequence therefore costs about twice one `lifetime.Analyse`, not
 twice the structural build.
 
-| Measurement | Cold load (3 runs) | Warm, same load (3 runs) |
+Load itself takes 390–497 ms (3 runs, timed around `load.Load`);
+the table below times only the analysis passes, starting the timer
+after loading. "Fresh load" means a newly loaded `*load.Program`;
+"warm" reuses one load. Fresh and warm are indistinguishable,
+which confirms the passes hold no cross-load state.
+
+| Measurement | Fresh load (3 runs) | Warm, same load (3 runs) |
 |---|---|---|
 | `flow.Build` | 0 ms (0.17 ms/op benchmark) | 0 ms |
-| `flow.Build` + `effects.ComputeAll` | 1 ms (0.87 ms/op benchmark) | 1 ms |
-| `lifetime.Analyse` | 440–458 ms (444 ms/op benchmark) | 418–476 ms |
-| `reclaim.Build` | 435–463 ms | 393–468 ms |
-| Reuse plan-mode sequence (`reclaim.Build` + `lifetime.Analyse` + `region` + `appendgen` + `slotgen`) | 882–917 ms | 841–894 ms |
+| `flow.Build` + `effects.ComputeAll` | 1–2 ms (0.87 ms/op benchmark) | 1 ms |
+| `lifetime.Analyse` | 398–425 ms (444 ms/op benchmark) | 312–414 ms |
+| `reclaim.Build` | 364–366 ms | 369–402 ms |
+| Reuse sequence, all strategies forced on (`reclaim.Build` + `lifetime.Analyse` + `region` + `appendgen` + `slotgen`) | 706–839 ms | 707–789 ms |
 
-CLI wall time on this machine is dominated by loading, not analysis:
-`golife analyse ./cmd/demo` ≈ 1.6 s and `golife reuse ./cmd/demo`
-≈ 1.7 s including `go run` compilation. The in-process duplication
-that matters is one extra `lifetime.Analyse` (≈ 440 ms) per reuse
+The reuse sequence is an upper bound: the CLI runs the strategy
+analyses only when their flags are set, so a default `reuse`
+invocation does the two `lifetime.Analyse` passes but not the
+strategy passes. CLI wall time on this machine is dominated by
+loading and `go run` compilation: `golife analyse ./cmd/demo`
+≈ 1.6 s and `golife reuse ./cmd/demo` ≈ 1.7 s (separate `time`
+observation, not the harness). The in-process duplication that
+matters is one extra `lifetime.Analyse` (≈ 400 ms) per reuse
 invocation, plus one extra `flow.Build` per strategy analysis.
 
 Memory was not measured as a peak: `go test` does not report a
@@ -36,8 +46,8 @@ stable per-call peak for these passes, and no memory budget exists
 in the audited design (`docs/audit/architecture.md` §6). The shared
 context (PR 2) caches the allocation-site inventory, which is the
 one structure rebuilt on every `AllocSites()` call; it does not
-change peak memory materially. Cold/warm analysis cost after the
-change is re-measured with the same harness and recorded in the
+change peak memory materially. Fresh-load/warm analysis cost after
+the change is re-measured with the same harness and recorded in the
 context PR.
 
 Production call sites at the pin (verified by grep):
