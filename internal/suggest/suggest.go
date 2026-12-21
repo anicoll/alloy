@@ -12,8 +12,10 @@
 //
 // Attribution joins samples to heap sites exactly as internal/coverage
 // does (normalised function, file base name, line; heap sites only), so
-// suggest and coverage agree on costs. Every profiled byte lands in
-// exactly one of attributed, ambiguous or unmatched, and all three stay
+// suggest and coverage agree on costs. Operations that allocate without
+// being analysed sites (closures, boxing, append growth and others) are
+// listed apart and never eligible. Every profiled byte lands in exactly one
+// of attributed, implicit, ambiguous or unmatched, and all four stay
 // visible in the totals.
 package suggest
 
@@ -178,12 +180,36 @@ type UnmatchedGroup struct {
 	Inlined  bool   `json:"inlined,omitempty"`
 }
 
+// ImplicitInput is one implicit allocation operation (see
+// flow.ImplicitSite) with its compiler escape status.
+type ImplicitInput struct {
+	ID       string
+	Class    string
+	Function string
+	Position string
+	Escape   string // heap, stack or unverified
+	Main     bool   // declared in a main package, which profiles call "main"
+}
+
+// ImplicitSuggestion is one implicit allocation operation with observed
+// cost. No analysis covers it, so it carries no eligibility or preview.
+type ImplicitSuggestion struct {
+	SiteID   string  `json:"site_id"`
+	Class    string  `json:"class"`
+	Function string  `json:"function"`
+	Position string  `json:"position,omitempty"`
+	Escape   string  `json:"escape"`
+	Cost     Cost    `json:"cost"`
+	Share    float64 `json:"share_of_profile_bytes,omitempty"`
+}
+
 // Totals keep attributed, eligible, conditional, ambiguous, unmatched
 // and profile cost apart. MeasuredSavings is always zero here (see
 // MeasuredSavingsNote): this report measures baseline cost, not savings.
 type Totals struct {
 	Profile         Cost `json:"profile"`
 	Attributed      Cost `json:"attributed"`
+	Implicit        Cost `json:"implicit"`
 	Eligible        Cost `json:"eligible"`
 	EligibleCond    Cost `json:"eligible_conditional"`
 	Ambiguous       Cost `json:"ambiguous"`
@@ -192,26 +218,30 @@ type Totals struct {
 	StaticSites     int  `json:"static_sites"`
 	HeapSites       int  `json:"heap_sites"`
 	StackSites      int  `json:"stack_sites"`
+	ImplicitSites   int  `json:"implicit_sites"` // not kept off the heap
 	Omitted         int  `json:"suggestions_omitted,omitempty"`
 }
 
 // Report is the versioned suggest report.
 type Report struct {
-	Tool              string           `json:"tool"`
-	Command           string           `json:"command"`
-	SchemaVersion     int              `json:"schema_version"`
-	Version           string           `json:"version"`
-	Fingerprint       string           `json:"fingerprint"`
-	Build             load.BuildInfo   `json:"build"`
-	Patterns          []string         `json:"patterns"`
-	RankBy            string           `json:"rank_by"`
-	Profile           *ProfileMeta     `json:"profile,omitempty"`
-	ProfileConfidence string           `json:"profile_confidence"`
-	Warnings          []Warning        `json:"warnings,omitempty"`
-	Totals            Totals           `json:"totals"`
-	Suggestions       []Suggestion     `json:"suggestions"`
-	Unmatched         []UnmatchedGroup `json:"unmatched,omitempty"`
-	Notes             []string         `json:"notes"`
+	Tool              string         `json:"tool"`
+	Command           string         `json:"command"`
+	SchemaVersion     int            `json:"schema_version"`
+	Version           string         `json:"version"`
+	Fingerprint       string         `json:"fingerprint"`
+	Build             load.BuildInfo `json:"build"`
+	Patterns          []string       `json:"patterns"`
+	RankBy            string         `json:"rank_by"`
+	Profile           *ProfileMeta   `json:"profile,omitempty"`
+	ProfileConfidence string         `json:"profile_confidence"`
+	Warnings          []Warning      `json:"warnings,omitempty"`
+	Totals            Totals         `json:"totals"`
+	Suggestions       []Suggestion   `json:"suggestions"`
+	// Implicit lists the implicit operations with profile cost, heaviest
+	// first; -top limits it like Suggestions.
+	Implicit  []ImplicitSuggestion `json:"implicit,omitempty"`
+	Unmatched []UnmatchedGroup     `json:"unmatched,omitempty"`
+	Notes     []string             `json:"notes"`
 }
 
 // ExplainReport is the versioned single-site explain report.
@@ -238,6 +268,9 @@ type SiteInput struct {
 	Plan  *reclaim.Plan
 	Heap  bool
 	Reuse *reuse.Site
+	// NoCost marks a site that is never allocated at run time (see
+	// flow.AppendScratch), so no profile sample is joined to it.
+	NoCost bool
 }
 
 // Input controls Build.
@@ -248,6 +281,7 @@ type Input struct {
 	Patterns    []string
 
 	Sites      []SiteInput
+	Implicit   []ImplicitInput
 	DiffByFile map[string]string // source file path (as in Position) -> unified diff
 
 	ProfilePath string
@@ -341,11 +375,37 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 		rep.Totals.HeapSites++
 		idx := len(heaps)
 		heaps = append(heaps, &heapSite{in: si})
+		if si.NoCost {
+			continue
+		}
 		// Index under the SSA name and the profile's "main" name.
 		for _, name := range []string{si.Site.Function, profileNameOf(si.Site.Function)} {
 			if key, ok := byKey(name, si.Site.Position); ok {
 				if lst := index[key]; len(lst) == 0 || lst[len(lst)-1] != idx {
 					index[key] = append(index[key], idx)
+				}
+			}
+		}
+	}
+	// Implicit operations follow the heap sites in the index, so a line
+	// holding both is ambiguous. One the compiler keeps off the heap
+	// cannot have allocated and is left out.
+	var implicit []*ImplicitSuggestion
+	for _, im := range in.Implicit {
+		if im.Escape == "stack" {
+			continue
+		}
+		rep.Totals.ImplicitSites++
+		n := len(heaps) + len(implicit)
+		implicit = append(implicit, &ImplicitSuggestion{SiteID: im.ID, Class: im.Class, Function: im.Function, Position: im.Position, Escape: im.Escape})
+		names := []string{im.Function}
+		if im.Main {
+			names = append(names, profileNameOf(im.Function))
+		}
+		for _, name := range names {
+			if key, ok := byKey(name, im.Position); ok {
+				if lst := index[key]; len(lst) == 0 || lst[len(lst)-1] != n {
+					index[key] = append(index[key], n)
 				}
 			}
 		}
@@ -397,6 +457,10 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 				if fr.inlined {
 					existing.Inlined = true
 				}
+			case len(matches) == 1 && matches[0] >= len(heaps):
+				implicit[matches[0]-len(heaps)].Cost.add(objects, byt)
+				rep.Totals.Implicit.add(objects, byt)
+				inlinedWarned = inlinedWarned || fr.inlined
 			case len(matches) == 1:
 				sg := heaps[matches[0]].sugg
 				sg.Cost.add(objects, byt)
@@ -417,7 +481,7 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 			default:
 				rep.Totals.Ambiguous.add(objects, byt)
 				for _, m := range matches {
-					if heaps[m].sugg.Attribution == AttrNone {
+					if m < len(heaps) && heaps[m].sugg.Attribution == AttrNone {
 						heaps[m].sugg.Attribution = AttrAmbiguous
 					}
 				}
@@ -454,6 +518,28 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 			rep.Unmatched = append(rep.Unmatched, *unmatchedGroups[k])
 		}
 		total := rep.Totals.Profile.Bytes
+		for _, im := range implicit {
+			if im.Cost == (Cost{}) {
+				continue
+			}
+			if total > 0 {
+				im.Share = float64(im.Cost.Bytes) / float64(total)
+			}
+			rep.Implicit = append(rep.Implicit, *im)
+		}
+		sort.Slice(rep.Implicit, func(i, j int) bool {
+			a, b := rep.Implicit[i], rep.Implicit[j]
+			if rankBy == "objects" && a.Cost.Objects != b.Cost.Objects {
+				return a.Cost.Objects > b.Cost.Objects
+			}
+			if a.Cost.Bytes != b.Cost.Bytes {
+				return a.Cost.Bytes > b.Cost.Bytes
+			}
+			return a.SiteID < b.SiteID
+		})
+		if in.Top > 0 && len(rep.Implicit) > in.Top {
+			rep.Implicit = rep.Implicit[:in.Top]
+		}
 		for _, h := range heaps {
 			if total > 0 {
 				h.sugg.Share = float64(h.sugg.Cost.Bytes) / float64(total)

@@ -946,6 +946,12 @@ from `internal/typedreset`.
   language-defined fact is distinguishable from a toolchain observation.
   `-profile` joins an exact allocation profile; allocations the runtime makes
   for reflection (`growslice`, map writes) have no SSA site and are not modelled.
+- **Implicit allocations** (issue #147). `golife coverage` and `alloy
+  suggest` attribute closures, boxing, append growth and other implicit
+  operations. They are never analysed or eligible. A line-level join cannot
+  separate one from an analysed site on the same line, and escape status is
+  `unverified` wherever the compiler says nothing
+  (`docs/research/implicit-allocations-147/`).
 - **`golife attribute`** groups an allocation profile by class, module,
   package, function and source location. It accepts any pprof profile and
   prints byte shares as if exact; a default-rate sampled profile is not

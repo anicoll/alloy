@@ -38,6 +38,7 @@ func run(n int, src []byte) {
 	sink = n
 	look(n + 2)
 	bsink = append(bsink, src...)
+	bsink = append(bsink, src[0], src[0])
 	for i := 0; i < n; i++ {
 		bsink = append(make([]byte, n), src...)
 	}
@@ -78,6 +79,7 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 		"append":           lineOf("append(bsink, src...)"),
 		"make and append":  lineOf("append(make("),
 		"inlined closure":  lineOf("gone := func()"),
+		"element append":   lineOf("src[0], src[0]"),
 	}
 	var samples []sampleSpec
 	for _, line := range lines {
@@ -105,13 +107,18 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 	}{
 		"escaping closure": {coverage.ImplicitHeap, 100},
 		"local closure":    {coverage.ImplicitStack, 0},
-		"escaping boxing":  {coverage.ImplicitHeap, 100},
-		"local boxing":     {coverage.ImplicitStack, 0},
-		"append":           {coverage.ImplicitHeap, 100},
-		"make and append":  {coverage.ImplicitHeap, 0},
+		"escaping boxing":  {coverage.ImplicitUnverified, 100},
+		// SSA gives this conversion no position, so no diagnostic on its
+		// line is known to be about it.
+		"local boxing":    {coverage.ImplicitUnverified, 100},
+		"append":          {coverage.ImplicitHeap, 100},
+		"make and append": {coverage.ImplicitHeap, 0},
 		// The compiler says nothing about a closure it inlines away, so
 		// it is not claimed as either; a sample would still join it.
 		"inlined closure": {coverage.ImplicitUnverified, 100},
+		// The argument array SSA builds for these elements is never
+		// allocated, so the growth is not ambiguous with it.
+		"element append": {coverage.ImplicitHeap, 100},
 	} {
 		got := byLine[lines[name]]
 		if got.Escape != want.escape || got.Bytes != want.bytes {
@@ -122,9 +129,9 @@ func TestCoverageImplicitAllocations(t *testing.T) {
 	if rep.AmbiguousBytes != 100 {
 		t.Errorf("ambiguous bytes = %d, want 100 (the make and append line)", rep.AmbiguousBytes)
 	}
-	// The stack-kept operations' samples stay visible as unmatched.
-	if rep.UnmatchedBytes != 200 {
-		t.Errorf("unmatched bytes = %d, want 200", rep.UnmatchedBytes)
+	// The stack-kept closure's sample stays visible as unmatched.
+	if rep.UnmatchedBytes != 100 {
+		t.Errorf("unmatched bytes = %d, want 100", rep.UnmatchedBytes)
 	}
 	var implicit, explicit int64
 	for _, s := range rep.Implicit.Summary {

@@ -378,3 +378,46 @@ func itoa(i int) string {
 	}
 	return d
 }
+
+// TestImplicitCostIsListedApart: implicit operations get their own cost
+// partition, a stack verdict keeps one out of the join, and sharing a line
+// with a heap site is ambiguous (issue #147).
+func TestImplicitCostIsListedApart(t *testing.T) {
+	in := Input{
+		Sites: []SiteInput{siteA()},
+		Implicit: []ImplicitInput{
+			{ID: "example.com/x.C#boxing1@/w/c.go:5:2", Class: "boxing", Function: "example.com/x.C", Position: "/w/c.go:5:2", Escape: "unverified"},
+			{ID: "example.com/x.C#closure1@/w/c.go:6:2", Class: "closure", Function: "example.com/x.C", Position: "/w/c.go:6:2", Escape: "stack"},
+			{ID: "example.com/x.A#append_growth1@/w/a.go:10:20", Class: "append_growth", Function: "example.com/x.A", Position: "/w/a.go:10:20", Escape: "heap"},
+			{ID: "example.com/m.run#boxing1@/w/m.go:3:2", Class: "boxing", Function: "example.com/m.run", Position: "/w/m.go:3:2", Escape: "heap", Main: true},
+		},
+	}
+	at := func(fn, file string, line, bytes int64) sampleSpec {
+		return sampleSpec{frames: [][]frameSpec{{{fn: fn, file: file, line: line}}}, objects: 1, bytes: bytes}
+	}
+	rep, err := BuildProfile(testProfile(
+		at("example.com/x.C", "/w/c.go", 5, 100),
+		at("example.com/x.C", "/w/c.go", 6, 30),
+		at("example.com/x.A", "/w/a.go", 10, 7),
+		at("main.run", "/w/m.go", 3, 500),
+	), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Totals{
+		Profile:     Cost{Objects: 4, Bytes: 637},
+		Implicit:    Cost{Objects: 2, Bytes: 600},
+		Ambiguous:   Cost{Objects: 1, Bytes: 7},
+		Unmatched:   Cost{Objects: 1, Bytes: 30},
+		StaticSites: 1, HeapSites: 1, ImplicitSites: 3,
+	}
+	if rep.Totals != want {
+		t.Errorf("totals = %+v, want %+v", rep.Totals, want)
+	}
+	if len(rep.Implicit) != 2 || rep.Implicit[0].Cost.Bytes != 500 || rep.Implicit[1].Cost.Bytes != 100 {
+		t.Errorf("implicit = %+v, want the two boxings, heaviest first", rep.Implicit)
+	}
+	if len(rep.Suggestions) != 1 || rep.Suggestions[0].Attribution != AttrAmbiguous {
+		t.Errorf("suggestions = %+v, want the heap site ambiguous", rep.Suggestions)
+	}
+}

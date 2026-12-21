@@ -49,7 +49,7 @@ func boxing(n int, s string, p *int, b byte, z [0]int) {
 	variadic(n, s)     // boxing variadic
 	sink = p           // excluded pointer
 	sink = 7           // excluded constant
-	sink = struct{}{}  // excluded constant
+	sink = struct{}{}  // excluded zero
 	sink = b           // excluded byte
 	sink = one{p}      // excluded single pointer field
 	sink = z // excluded zero
@@ -82,6 +82,37 @@ func others(n int, s string, b []byte, m map[string]int) {
 
 var p0 *int
 
+type big struct{ a, b, c, d int }
+
+func genZero[V any]() {
+	var v V
+	sink = v // zero generic
+}
+
+func allocating(seq func(func(int) bool), m2 map[int]int, f func(), long []byte) {
+	var b big
+	sink = b // zero aggregate
+	small := make(map[int]int, 4)
+	small[1] = 1 // small hint
+	nsink = len(small)
+	bsink = append(bsink[:0:0], "literal"...)
+	x := 5
+	go take1(x)
+	go f()
+	s := string(long)
+	if s == "a" || s == "b" {
+		nsink = 1
+	}
+	if string(long) == "c" {
+		nsink = 2
+	}
+	for range seq {
+		defer f()
+	}
+}
+
+func take1(int) {}
+
 func gen[V any](v V) { sink = v }
 
 func main() {
@@ -92,6 +123,8 @@ func main() {
 	gen(1)
 	gen("x")
 	gen(p0)
+	genZero[big]()
+	allocating(nil, nil, nil, nil)
 }
 `
 
@@ -141,9 +174,15 @@ func TestImplicitInventory(t *testing.T) {
 			t.Errorf("duplicate implicit ID %q", s.ID)
 		}
 		ids[s.ID] = true
+		if s.Position == "" {
+			t.Fatalf("no position: %s %v", s.ID, s.Instr)
+		}
 		got = append(got, fmt.Sprintf("%s %s: %s", s.Function.Name(), s.Class, line(s.Position)))
 	}
 	for _, e := range excluded {
+		if e.Position == "" {
+			t.Fatalf("no position: %s %s %s", e.Function, e.Class, e.Reason)
+		}
 		got = append(got, fmt.Sprintf("%s %s!%s: %s", e.Function.Name(), e.Class, e.Reason, line(e.Position)))
 	}
 	want := []string{
@@ -156,7 +195,7 @@ func TestImplicitInventory(t *testing.T) {
 		"boxing boxing: variadic(n, s)",
 		"boxing boxing!pointer_shaped_value: sink = p",
 		"boxing boxing!constant_value: sink = 7",
-		"boxing boxing!constant_value: sink = struct{}{}",
+		"boxing boxing!zero_size_value: sink = struct{}{}",
 		"boxing boxing!single_byte_value: sink = b",
 		"boxing boxing!zero_size_value: sink = z",
 		"boxing boxing!pointer_shaped_value: sink = one{p}",
@@ -168,16 +207,26 @@ func TestImplicitInventory(t *testing.T) {
 		"others string_conversion: bsink = []byte(s)",
 		"others string_conversion!zero_copy_conversion: nsink = m[string(b)]",
 		"others map_growth: m[s] = n",
-		"others map_growth!within_map_size_hint: lit := map[string]int{\"a\": n}",
+		"others map_growth!counted_with_make_map: lit := map[string]int{\"a\": n}",
 		"others goroutine_closure: go take(p0)",
 		"others boxing!pointer_shaped_value: go take(p0)",
-		"others goroutine_closure!no_wrapper_closure: go variadic()",
+		"others goroutine_closure: go variadic()",
 		"others goroutine_closure!no_wrapper_closure: go func() {}()",
 		"others defer_record!defer_not_in_loop: defer take(p0)",
 		"others boxing!pointer_shaped_value: defer take(p0)",
 		"others defer_record: defer take(p0)",
 		"others boxing!pointer_shaped_value: defer take(p0)",
 		"gen[int] boxing: func gen[V any](v V) { sink = v }",
+		"genZero[example.com/implicit.big] boxing: sink = v",
+		"allocating boxing: sink = b",
+		"allocating map_growth: small[1] = 1",
+		"allocating append_growth: bsink = append(bsink[:0:0], \"literal\"...)",
+		"allocating goroutine_closure: go take1(x)",
+		"allocating goroutine_closure: go f()",
+		"allocating string_conversion: s := string(long)",
+		"allocating string_conversion!zero_copy_conversion: if string(long) == \"c\" {",
+		"allocating$1 defer_record: defer f()",
+		"allocating closure: for range seq {",
 		"gen[string] boxing: func gen[V any](v V) { sink = v }",
 		"gen[*int] boxing!pointer_shaped_value: func gen[V any](v V) { sink = v }",
 	}

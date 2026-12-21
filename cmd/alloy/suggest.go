@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"github.com/anicoll/alloy/internal/attribution"
+	"github.com/anicoll/alloy/internal/coverage"
+	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 	"github.com/anicoll/alloy/internal/suggest"
@@ -170,6 +172,25 @@ func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
 				Reuse: reuseByPos[s.Position],
 			})
 		}
+	}
+	implicit, _ := prev.Ctx.Graph.ImplicitSites()
+	scratch := map[string]bool{}
+	for _, s := range prev.Ctx.AllocSites() {
+		scratch[s.ID] = flow.AppendScratch(s)
+	}
+	var explicit []string
+	for i, s := range in.Sites {
+		if scratch[s.Site.ID] {
+			in.Sites[i].NoCost = true
+			continue
+		}
+		explicit = append(explicit, s.Site.Position)
+	}
+	for i, a := range coverage.ClassifyImplicit(prev.Prog, implicit, explicit, prev.Escape) {
+		in.Implicit = append(in.Implicit, suggest.ImplicitInput{
+			ID: a.ID, Class: a.Class, Function: a.Function, Position: a.Position, Escape: a.Escape,
+			Main: implicit[i].Function.Pkg != nil && implicit[i].Function.Pkg.Pkg.Name() == "main",
+		})
 	}
 	if f.Profile != "" {
 		dir, err := resolveDir(f)

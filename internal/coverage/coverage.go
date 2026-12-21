@@ -271,9 +271,14 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
 	implicitSites, excluded := ctx.Graph.ImplicitSites()
-	explicit := make([]string, len(analysis.Sites))
+	var explicit []string
+	scratch := make([]bool, len(analysis.Sites))
 	for i, site := range analysis.Sites {
-		explicit[i] = site.Position
+		if a := allocByID[site.ID]; a != nil && flow.AppendScratch(a) {
+			scratch[i] = true
+			continue
+		}
+		explicit = append(explicit, site.Position)
 	}
 	implicit := ClassifyImplicit(prog, implicitSites, explicit, diags)
 	if profilePath != "" {
@@ -281,7 +286,7 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		for i, s := range implicitSites {
 			implicitFuncs[i] = mainProfileName(implicit[i].Function, s.Function)
 		}
-		if err := rep.attributeProfile(profilePath, profileFunc, attributions, implicitFuncs, implicit); err != nil {
+		if err := rep.attributeProfile(profilePath, profileFunc, attributions, scratch, implicitFuncs, implicit); err != nil {
 			return nil, err
 		}
 	}
@@ -521,7 +526,7 @@ func dominantReason(site lifetime.SiteReport) string {
 	return "unknown"
 }
 
-func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, implicitFuncs []string, implicit []ImplicitAttribution) error {
+func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, scratch []bool, implicitFuncs []string, implicit []ImplicitAttribution) error {
 	f, err := os.Open(profilePath)
 	if err != nil {
 		return err
@@ -543,7 +548,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 
 	index := map[string][]int{}
 	for i := range siteFuncs {
-		if !attributions[i].Heap {
+		if !attributions[i].Heap || scratch[i] {
 			continue
 		}
 		// Index under the profile's name and the SSA name (synthetic
