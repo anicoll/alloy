@@ -27,6 +27,7 @@ The decision stays **Proceed with restrictions** ([`../decision.md`](../decision
 | #125 | NATIVE-OPAQUE-001 containment | 2 | Round 1 NOT VALID: five false cleans through implicit conversion to an interface, and `go:linkname`. Round 2 VALID. |
 | #122 | RT-003, TR-004, TR-006 containment; RT-001 known-defect test; CF-004 pin; coverage gaps | 3 | Round 1 NOT VALID: the multi-package `./...` escape run broke. Round 2 NOT VALID: library-only patterns broke. Round 3 VALID. |
 | #123 | CI and subprocess timeouts (CIR-001 to CIR-008) | 2 | Round 1 VALID. Residual N1 (`bench/reproduce.sh` ignored `NATIVE_TIMEOUT`) was fixed and rebased, and its delta was checked in round 2. |
+| #127 | This record and the documentation | 2 | Round 1 NOT VALID: stale statuses, two criteria marked Met that were only partly met, CF-004 overstated as refuted, missing LIMITATIONS links. Round 2 VALID. |
 
 As in the audit, the first containment of NATIVE-OPAQUE-001 listed the allowed contexts but did not check where each value ended up, and it leaked. It held only when every allowed context checked the destination type (non-interface and channel-containing) and any `unsafe` or `go:linkname` use became a gap for the whole run.
 
@@ -34,16 +35,16 @@ As in the audit, the first containment of NATIVE-OPAQUE-001 listed the allowed c
 
 These use the dispositions the closeout request defines. The full rows are in [`../decision.md` §5](../decision.md).
 
-| Criterion | Final disposition | Remaining risk, if deferred |
-|---|---|---|
-| Exceptional control flow reviewed | **Conservatively contained.** CF-004 was not reproduced in the forms tried. `deferred_use` declines the sites. `panic_cleanup` is still an open obligation, visible per site, on a candidate that nothing consumes. | `panic_cleanup` is never discharged. It matters only if a release-point consumer is built, which the decision forbids. |
-| Enabled transformations have explicit semantic contracts | **Fixed and independently verified** for regression coverage (#122). **Deferred to #120** for machine-checked contracts and seeded faults per transformation. | The contracts are prose. A contract violation that no regression fixture covers would show only in the difftest or holdout runs. |
-| Seeded incorrect decisions tested against independent mechanisms | **Deferred to #117** (cross-function plans, B4) **and #120** (seeded faults per transformation) | Cross-function release plans have no independent check. Native reports them as `plan_ambiguous` gaps, and no supported capability consumes them. |
-| Unsupported behaviours fail closed | **Conservatively contained**: NATIVE-OPAQUE-001 (#125), TR-006 (#122), subprocess and `verify` failures (#123). **Deferred:** CC-011 (#117) and the `reuse` overlay build check (B10, #121). | CC-011: no failing case was found, and it is "not checked" per site. B10: a rewrite that does not compile fails at the user's build, never silently. |
-| Trusted assumptions distinguishable from inferred facts | **Fixed and independently verified** (#124, #126) | The `proven_safe` JSON name is documented; its rename is in #121. |
-| All confirmed P1 resolved or contained | **Conservatively contained**: NATIVE-OPAQUE-001 (#125, verified in round 2) | A precise channel wrapper is in #117. |
-| Permanent regression coverage | **Fixed and independently verified** for RT-003, TR-004, TR-006, NATIVE-OPAQUE-001 and CF-004. **Deferred to #121**: RT-001, as an explicitly tracked known-defect test. **Deferred to #117**: CC-011, with no failing fixture. | RT-001 is bounded retention of one iteration's referents (P2). It is not a correctness or safety defect. |
-| Main CI passes reliably | **Fixed and independently verified** (#123). 27 of 27 `main` runs passed from `8025452` to `9d1bf2e`. | A scheduled stress job is in #120. |
+| Criterion | Status (decision.md §5) | Final disposition | Remaining risk, if deferred |
+|---|---|---|---|
+| Exceptional control flow reviewed | Met (contained) | **Conservatively contained.** CF-004 was not reproduced in the forms tried. `deferred_use` declines the sites. `panic_cleanup` is still an open obligation, visible per site, on a candidate that nothing consumes. | `panic_cleanup` is never discharged. It matters only if a release-point consumer is built, which the decision forbids. |
+| Enabled transformations have explicit semantic contracts | Met (machine-checking deferred) | **Fixed and independently verified** for regression coverage (#122). **Deferred to #120** for machine-checked contracts and seeded faults per transformation. | The contracts are prose. A contract violation that no regression fixture covers would show only in the difftest or holdout runs. |
+| Seeded incorrect decisions tested against independent mechanisms | Partially met | **Deferred to #117** (cross-function plans, B4) **and #120** (seeded faults per transformation) | Cross-function release plans have no independent check. Native reports them as `plan_ambiguous` gaps, and no supported capability consumes them. |
+| Unsupported behaviours fail closed | Partially met | **Conservatively contained**: NATIVE-OPAQUE-001 (#125), TR-006 (#122), subprocess and `verify` failures (#123). **Deferred:** CC-011 (#117) and the `reuse` overlay build check (B10, #121). | CC-011: no failing case was found, and it is "not checked" per site. B10: a rewrite that does not compile fails at the user's build, never silently. |
+| Trusted assumptions distinguishable from inferred facts | Met | **Fixed and independently verified** (#124, #126) | The `proven_safe` JSON name is documented; its rename is in #121. |
+| All confirmed P1 resolved or contained | Met | **Conservatively contained**: NATIVE-OPAQUE-001 (#125, verified in round 2) | A precise channel wrapper is in #117. |
+| Permanent regression coverage | Partially met | **Fixed and independently verified** for RT-003, TR-004, TR-006, NATIVE-OPAQUE-001 and CF-004. **Deferred to #121**: RT-001, as an explicitly tracked known-defect test. **Deferred to #117**: CC-011, with no failing fixture. | RT-001 is bounded retention of one iteration's referents (P2). It is not a correctness or safety defect. |
+| Main CI passes reliably | Met | **Fixed and independently verified** (#123). 27 of 27 `main` runs passed from `8025452` to `9d1bf2e`. | A scheduled stress job is in #120. |
 
 No capability needed the "unsupported, with the capability disabled" disposition in the closeout. The capabilities the audit already disabled still are: physical reclamation, consumers of release points, the legacy engine, and backend work.
 
