@@ -1188,7 +1188,9 @@ func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
 		p := &a.opts.Regions.Regions[i]
 		for _, m := range p.Members {
 			member, ok := allocid.ParsePositionString(m.Position)
-			if !ok || !want.SameStaticSite(member) || p.Kind != region.KindCohort {
+			// A member without a column cannot be told apart
+			// from another member on the line: it does not match.
+			if !ok || member.Column == 0 || !want.SameStaticSite(member) || p.Kind != region.KindCohort {
 				continue
 			}
 			if p.Properties.Eligibility != region.Eligible || p.Strategy != "region_reuse" || found != "" {

@@ -193,7 +193,9 @@ func (a *analyzer) slotPlanFor(fset *token.FileSet, as *ast.AssignStmt) (Site, *
 		if s.Op != "replace" {
 			continue
 		}
-		if id, ok := allocid.ParsePositionString(s.Position); ok && want.SameStaticSite(id) {
+		// A site without a column cannot be told apart from
+		// another store on the line: it does not match.
+		if id, ok := allocid.ParsePositionString(s.Position); ok && id.Column != 0 && want.SameStaticSite(id) {
 			matched = append(matched, s)
 		}
 	}

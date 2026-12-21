@@ -249,6 +249,8 @@ type transformer struct {
 	planDone   map[PlannedRelease]bool
 	planOwned  map[string]bool
 	planReport PlanReport
+	// planGapSeen dedupes planGap reports for one plan.
+	planGapSeen map[PlannedRelease]bool
 	// returned names tracked locals the current function returns: ownership
 	// moves to the caller, so they are not released at scope exit.
 	returned    map[string]bool
@@ -1945,6 +1947,14 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			t.bindPlan(vs, name.Name, vs.Values[i])
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			site := t.stringLiteral(t.sitePositionString(vs.Values[i].Pos()))
+			for _, rp := range t.planVars[name.Name] {
+				if rp.Region != "" {
+					// Keyed by the same site identity Allocate
+					// registers below, as in the AssignStmt path.
+					out = append(out, &ast.ExprStmt{X: t.trackerCall("MapRegion", []ast.Expr{site, t.stringLiteral(rp.Region)})})
+					break
+				}
+			}
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{site, pos, t.ident(name.Name)})})
 			out = append(out, t.ruleStmts(name.Name)...)
 		}
@@ -2052,6 +2062,7 @@ func (t *transformer) noteCallPropagation(s ast.Stmt, rhs ast.Expr, lhs string) 
 func (t *transformer) indexPlan() {
 	t.planByAlloc = map[int][]PlannedRelease{}
 	t.planDone = map[PlannedRelease]bool{}
+	t.planGapSeen = map[PlannedRelease]bool{}
 	for _, p := range t.opts.Plan {
 		if p.File == t.opts.Filename {
 			t.planByAlloc[p.AllocLine] = append(t.planByAlloc[p.AllocLine], p)
@@ -2077,6 +2088,33 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 		if p.AllocCol == 0 && len(t.planByAlloc[line]) > 1 {
 			continue // already reported as ambiguous above
 		}
+		if p.AllocCol == 0 {
+			// One plan, unknown column: if it already bound to a
+			// different variable, the line holds several
+			// allocation statements and this plan cannot be told
+			// apart from the others. Unbind both and fail closed.
+			ambiguous := false
+			for other, plans := range t.planVars {
+				if other == name {
+					continue
+				}
+				for i, q := range plans {
+					if q == p {
+						t.planVars[other] = append(plans[:i], plans[i+1:]...)
+						if len(t.planVars[other]) == 0 {
+							delete(t.planVars, other)
+							t.planOwned[other] = false
+						}
+						ambiguous = true
+						break
+					}
+				}
+			}
+			if ambiguous {
+				t.planGap(p, "allocation column unknown and several allocation statements share line "+strconv.Itoa(line))
+				continue
+			}
+		}
 		if p.AllocCol > 0 {
 			span := stmt
 			if rhs != nil {
@@ -2097,6 +2135,13 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 }
 
 func (t *transformer) planGap(p PlannedRelease, why string) {
+	if t.planGapSeen == nil {
+		t.planGapSeen = map[PlannedRelease]bool{}
+	}
+	if t.planGapSeen[p] {
+		return
+	}
+	t.planGapSeen[p] = true
 	t.planReport.Ambiguous++
 	t.planReport.Gaps = append(t.planReport.Gaps, fmt.Sprintf("release plan %s: %s; excluded from validated coverage", p.Site, why))
 }

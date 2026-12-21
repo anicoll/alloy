@@ -185,7 +185,9 @@ func (a *analyzer) growthPlanEligible(fset *token.FileSet, appends []*ast.Assign
 		for i := range a.opts.Appends.Sites {
 			s := &a.opts.Appends.Sites[i]
 			id, ok := allocid.ParsePositionString(s.Position)
-			if ok && want.SameStaticSite(id) {
+			// A site without a column cannot be told apart from
+			// another append on the line: it does not match.
+			if ok && id.Column != 0 && want.SameStaticSite(id) {
 				matched = append(matched, s)
 			}
 		}

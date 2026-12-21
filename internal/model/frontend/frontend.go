@@ -120,12 +120,47 @@ type identity struct {
 	cap  int // channel buffer capacity
 }
 
-// fieldKey identifies one struct field by its base SSA value and field
-// index. Channel and WaitGroup fields are identities in their own right:
-// `w.done <- 1` synchronises on the field, not on the struct.
+// fieldKey identifies one struct field by its root SSA value and the
+// full field path from that root. Channel and WaitGroup fields are
+// identities in their own right: `w.done <- 1` synchronises on the
+// field, not on the struct. The path matters because the SSA builder
+// emits a fresh FieldAddr for every selection on every access, so
+// keying on the immediate FieldAddr.X would split one logical field
+// (nested or embedded) into several identities.
 type fieldKey struct {
-	base  ssa.Value
-	field int
+	base ssa.Value
+	path string
+}
+
+// fieldKeyOf canonicalises a FieldAddr through the whole address chain
+// (nested FieldAddrs and pointer derefs) to a (root, path) key. It
+// reports false for a chain it cannot canonicalise; callers must fail
+// closed (skip seeding, return no identity) rather than mint a
+// per-access identity.
+func fieldKeyOf(fa *ssa.FieldAddr) (fieldKey, bool) {
+	path := []int{fa.Field}
+	x := ssa.Value(fa.X)
+	for {
+		switch v := x.(type) {
+		case *ssa.FieldAddr:
+			path = append(path, v.Field)
+			x = v.X
+		case *ssa.UnOp:
+			if v.Op != token.MUL {
+				return fieldKey{}, false
+			}
+			x = v.X
+		default:
+			var sb strings.Builder
+			for i, f := range path {
+				if i > 0 {
+					sb.WriteByte('.')
+				}
+				fmt.Fprintf(&sb, "%d", f)
+			}
+			return fieldKey{base: v, path: sb.String()}, true
+		}
+	}
 }
 
 // translator holds the cross-function state for one translation.
@@ -361,7 +396,7 @@ func (t *translator) seedAllocsAndChans() {
 					t.addIdentity(in, identChan, base, cap)
 				case *ssa.FieldAddr:
 					// A channel or WaitGroup struct field is an
-					// identity of its own, keyed by (base, field)
+					// identity of its own, keyed by (root, path)
 					// so every load/address of the same field
 					// resolves to one canonical name. Capacity is
 					// unknown at the field, so it is modelled
@@ -376,8 +411,11 @@ func (t *translator) seedAllocsAndChans() {
 					default:
 						continue
 					}
-					base := canonicalBase(in.X)
-					switch base.(type) {
+					key, ok := fieldKeyOf(in)
+					if !ok {
+						continue // uncanonicalisable chain: fail closed
+					}
+					switch key.base.(type) {
 					case *ssa.Parameter, *ssa.FreeVar:
 						// Bound bases: propagateFieldIdents aliases
 						// the caller's field identity onto them.
@@ -385,9 +423,8 @@ func (t *translator) seedAllocsAndChans() {
 						// for the same field.
 						continue
 					}
-					key := fieldKey{base: base, field: in.Field}
 					if _, ok := t.fieldIdents[key]; !ok {
-						t.fieldIdents[key] = t.newIdentity(kind, fmt.Sprintf("%s.%s.field%d", fn.Name(), nm.nameOf(base), in.Field), 0)
+						t.fieldIdents[key] = t.newIdentity(kind, fmt.Sprintf("%s.%s.field%s", fn.Name(), nm.nameOf(key.base), key.path), 0)
 					}
 				}
 			}
@@ -553,7 +590,7 @@ func (t *translator) propagateFieldIdents() {
 				if key.base != canonicalBase(use.arg) {
 					continue
 				}
-				alias := fieldKey{base: canonicalBase(use.param), field: key.field}
+				alias := fieldKey{base: canonicalBase(use.param), path: key.path}
 				switch cur, ok := t.fieldIdents[alias]; {
 				case !ok:
 					t.fieldIdents[alias] = id
@@ -604,7 +641,11 @@ func (t *translator) identOf(v ssa.Value) *identity {
 		return t.identOf(x.X)
 	case *ssa.FieldAddr:
 		// A load of the field (UnOp MUL) recurses into this case.
-		return t.fieldIdents[fieldKey{base: canonicalBase(x.X), field: x.Field}]
+		key, ok := fieldKeyOf(x)
+		if !ok {
+			return nil // uncanonicalisable chain: fail closed
+		}
+		return t.fieldIdents[key]
 	}
 	return nil
 }
@@ -1161,8 +1202,10 @@ func (ft *fnTranslator) translateStore(st *ssa.Store, pos string) {
 		// Storing a channel or WaitGroup value into its own struct
 		// field binds the value to the field identity, which sends,
 		// receives and WaitGroup calls already resolve to.
-		if _, isField := t.fieldIdents[fieldKey{base: canonicalBase(fa.X), field: fa.Field}]; isField && t.identOf(st.Val) != nil {
-			return
+		if key, ok := fieldKeyOf(fa); ok {
+			if _, isField := t.fieldIdents[key]; isField && t.identOf(st.Val) != nil {
+				return
+			}
 		}
 	}
 	if t.identOf(st.Val) != nil {

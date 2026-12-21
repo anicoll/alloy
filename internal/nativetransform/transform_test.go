@@ -325,6 +325,42 @@ func TestTupleAllocationsGetDistinctSiteIdentities(t *testing.T) {
 	}
 }
 
+// A region plan on a var declaration emits MapRegion keyed by the
+// same site identity Allocate registers, as in the AssignStmt path.
+func TestVarDeclRegionEmitsMapRegionWithSiteIdentity(t *testing.T) {
+	src := []byte("package main\n\nfunc main() {\n\tvar a = make([]byte, 8)\n\t_, _ = a, a\n\t_ = 1\n}\n")
+	opts := DefaultOptions()
+	opts.Filename = "m.go"
+	opts.Plan = []PlannedRelease{{File: "m.go", AllocLine: 4, AllocCol: 10, ReleaseLine: 6, AllocFunc: "main", ReleaseFunc: "main", Site: "s", Region: "region1"}}
+	res := Transform(src, opts)
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	code := string(res.Code)
+	if !strings.Contains(code, `MapRegion("m.go:4:10", "region1")`) || !strings.Contains(code, `Allocate("m.go:4:10"`) {
+		t.Fatalf("var decl region must be keyed by the allocation-expression site:\n%s", code)
+	}
+}
+
+// One plan with an unknown column on a line with two allocation
+// statements cannot be told apart: both bindings fail closed.
+func TestBindPlanUnknownColumnSeveralAllocationsFailsClosed(t *testing.T) {
+	src := []byte("package main\n\nfunc main() {\n\ta := make([]byte, 8); b := make([]byte, 9)\n\t_, _ = a, b\n\t_ = 1\n}\n")
+	opts := DefaultOptions()
+	opts.Filename = "m.go"
+	opts.Plan = []PlannedRelease{{File: "m.go", AllocLine: 4, AllocCol: 0, ReleaseLine: 6, AllocFunc: "main", ReleaseFunc: "main", Site: "s"}}
+	res := Transform(src, opts)
+	if len(res.Errors) > 0 {
+		t.Fatal(res.Errors)
+	}
+	if res.Plan.Ambiguous != 1 || res.Plan.Mapped != 0 {
+		t.Fatalf("want one ambiguous, unmapped plan, got %+v\n%s", res.Plan, res.Code)
+	}
+	if strings.Contains(string(res.Code), `ReleaseValue(a, "m.go:6")`) || strings.Contains(string(res.Code), `ReleaseValue(b, "m.go:6")`) {
+		t.Fatalf("unknown-column plan must not bind to either allocation:\n%s", res.Code)
+	}
+}
+
 // CC-007/CC-008: an unmodelled synchronization primitive is a visible gap.
 func TestUnmodelledSyncIsReported(t *testing.T) {
 	src := []byte(`package main

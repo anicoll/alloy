@@ -404,8 +404,31 @@ func TestGrowthReuseTwoAppendsOnOneLine(t *testing.T) {
 	if s == nil || !s.Transformed {
 		t.Fatalf("two appends on one line must each join by column and transform: %+v", s)
 	}
-	// Duplicate the first same-line site: the join now sees two
-	// candidates at one column and must decline as ambiguous.
+	// Block growth reuse on the second same-line append only (by its
+	// column). A line-only join would conflate the two sites; the
+	// column-exact join must decline citing the second site.
+	for i := range rep.Sites {
+		if strings.Contains(rep.Sites[i].Position, "/main.go:17:40") {
+			var keep []appendgen.Strategy
+			for _, s := range rep.Sites[i].Eligible {
+				if s != appendgen.GrowthReuse {
+					keep = append(keep, s)
+				}
+			}
+			rep.Sites[i].Eligible = keep
+		}
+	}
+	res, err = Transform(prog.Packages, Options{Growth: true, Appends: rep, MaxRetain: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = growthSite(res, "sameLine")
+	if s == nil || s.Transformed || !strings.Contains(s.Reason, ":17:40") {
+		t.Fatalf("blocking only the second append must decline citing its column: %+v", s)
+	}
+	// Restore eligibility, then duplicate the first same-line site:
+	// the join now sees two candidates at one column and must decline
+	// as ambiguous.
 	for _, site := range rep.Sites {
 		if strings.Contains(site.Function, ".sameLine") {
 			rep.Sites = append(rep.Sites, site)
