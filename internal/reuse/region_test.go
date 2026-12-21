@@ -98,6 +98,7 @@ func transformWith(t *testing.T, dir string, opts Options) *Result {
 }
 
 func TestRegionSlabPreservesBehaviour(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds programs")
 	}

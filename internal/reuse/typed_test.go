@@ -442,6 +442,7 @@ func section(out, key string) string {
 // empty, capacity and negative-length panics all match the original, and the
 // allocations the rewrite removes are real.
 func TestTypedReusePreservesBehaviour(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
@@ -503,6 +504,7 @@ func TestTypedReusePreservesBehaviour(t *testing.T) {
 // Without the decoder assumption a decode loop keeps ordinary allocation;
 // the assumption is reported on the site that relies on it.
 func TestDecoderDestinationNeedsTheAssumption(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, typedProgram)
 	res, _ := typedRewrite(t, dir)
 	s := typedSite(res, "DecodeReader", "record")
@@ -519,6 +521,7 @@ func TestDecoderDestinationNeedsTheAssumption(t *testing.T) {
 // clear over the whole capacity, a full slice expression and no unsafe,
 // reflect or runtime use.
 func TestGeneratedTypedCodeIsOrdinaryGo(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, typedProgram)
 	res, _ := typedRewrite(t, dir, "decoder_no_retain")
 	for _, src := range res.Files {
@@ -542,6 +545,7 @@ func TestGeneratedTypedCodeIsOrdinaryGo(t *testing.T) {
 // program of that shape would show. This is what makes a passing
 // verification mean something.
 func TestSeededTypedFaultsAreDetected(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}

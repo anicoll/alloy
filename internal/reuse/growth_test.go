@@ -251,6 +251,7 @@ func growthSite(res *Result, fn string) *Site {
 // less. Everything whose behaviour the rewrite could change is rejected
 // with a reason and keeps ordinary allocation.
 func TestGrowthReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
@@ -307,6 +308,7 @@ func TestGrowthReusePreservesBehaviourAndRejectsObservers(t *testing.T) {
 // The retained buffer is bounded: a long iteration's storage is dropped
 // rather than kept for every later iteration.
 func TestGrowthReuseIsBounded(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, growthProgram)
 	res, _ := growthOptions(t, dir, true)
 	for path, src := range res.Files {
@@ -324,6 +326,7 @@ func TestGrowthReuseIsBounded(t *testing.T) {
 // declines, the backend does not transform even though its own rules would
 // accept the loop.
 func TestGrowthReuseHonoursTheAnalysisVerdict(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, growthProgram)
 	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
 	if err != nil {
@@ -380,6 +383,7 @@ func main() { fmt.Println(sameLine([]string{"a", "bb"})) }
 // and the loop transforms. Duplicating one site's position makes the
 // join ambiguous and must fail closed rather than pick a match.
 func TestGrowthReuseTwoAppendsOnOneLine(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, sameLineGrowthProgram)
 	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
 	if err != nil {

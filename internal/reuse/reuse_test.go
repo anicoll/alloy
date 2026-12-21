@@ -401,6 +401,7 @@ func planTransform(t *testing.T, dir string, accept ...string) *Result {
 // analyser's plans, while zero-init, len/cap, nil-ness, evaluation order,
 // panics and retention remain the backend's own.
 func TestPlanEngineTransformsAndPreservesBehaviour(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, positive)
 	res := planTransform(t, dir)
 	for _, v := range []string{"pcopy", "pzero", "pshape", "pneg", "pbig", "pview", "plit", "plab"} {
@@ -431,6 +432,7 @@ func TestPlanEngineTransformsAndPreservesBehaviour(t *testing.T) {
 // variable): the plan engine tracks them as aliases of one allocation and
 // gains them, which must not change behaviour.
 func TestPlanEngineDeclinesEscapingBuffersAndGainsAliasShapes(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, negative)
 	res := planTransform(t, dir)
 	for _, v := range []string{"nglobal", "nappend", "nret", "nclos", "ngo", "ncallee", "niface", "nsend", "ncap", "nslice", "nvar"} {
@@ -457,6 +459,7 @@ func TestPlanEngineDeclinesEscapingBuffersAndGainsAliasShapes(t *testing.T) {
 // Without Plans (or, for growth, without Appends) the plan engine
 // fails closed: there is no legacy fallback to decide eligibility.
 func TestPlanEngineRequiresPlansAndAppends(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, positive)
 	res := transform(t, dir, Options{MaxRetain: 16})
 	if len(res.Sites) == 0 {
@@ -484,6 +487,7 @@ func TestPlanEngineRequiresPlansAndAppends(t *testing.T) {
 // A conditional plan is declined unless its assumption is accepted, and an
 // accepted assumption is recorded on the site.
 func TestPlanEngineRequiresAcceptanceOfAssumptions(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, contract)
 	off := planTransform(t, dir)
 	for _, v := range []string{"cw", "cread"} {
@@ -506,6 +510,7 @@ func TestPlanEngineRequiresAcceptanceOfAssumptions(t *testing.T) {
 // #92 closeout RPT-014: a site rejected after the plan engine recorded an
 // assumption must not carry it; it reads as an assumption that was relied on.
 func TestRejectedSiteCarriesNoAssumption(t *testing.T) {
+	t.Parallel()
 	dir := writeModule(t, `package main
 
 import (
