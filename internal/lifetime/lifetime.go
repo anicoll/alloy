@@ -185,6 +185,10 @@ type SiteReport struct {
 	// ConditionalOn lists the explicit external contracts the decision
 	// rests on (callee, argument, evidence class). Empty means none.
 	ConditionalOn []string `json:"conditional_on,omitempty"`
+	// Assurance states what the verdict rests on (basis, whether anything
+	// independent checked it, outstanding obligations). It never authorises
+	// reclamation.
+	Assurance Assurance `json:"assurance"`
 }
 
 // Summary counts sites by decision.
@@ -207,6 +211,10 @@ type Report struct {
 	Functions     []*effects.Summary `json:"functions,omitempty"`
 	ModelCheck    *ModelCheckReport  `json:"model_check,omitempty"`
 	Summary       Summary            `json:"summary"`
+	// VerificationSummary counts sites by evidence basis, pending
+	// obligations, trusted-assumption sites and unsupported model
+	// translations.
+	VerificationSummary VerificationSummary `json:"verification_summary"`
 }
 
 // Analyse runs the full pipeline over a loaded program: effect
@@ -233,6 +241,11 @@ func Analyse(prog *load.Program, version string) *Report {
 	}
 	sort.Slice(rep.Functions, func(i, j int) bool { return rep.Functions[i].Function < rep.Functions[j].Function })
 	rep.ModelCheck = applyModelCheck(prog, rep.Sites)
+	finishModelVerdict(rep.ModelCheck)
+	for i := range rep.Sites {
+		rep.Sites[i].Assurance = assuranceOf(&rep.Sites[i])
+	}
+	rep.VerificationSummary = summariseVerification(rep.Sites)
 	for _, s := range rep.Sites {
 		rep.Summary.Sites++
 		switch s.Decision {

@@ -23,6 +23,7 @@ import (
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 )
 
@@ -85,6 +86,10 @@ type SiteAttribution struct {
 	// EscapeDiagnostics are compiler `-gcflags=-m` messages matched
 	// to this site by exact file:line:col (empty without -escape).
 	EscapeDiagnostics []string `json:"escape_diagnostics,omitempty"`
+	// TransformedConditional marks a transformed site whose rewrite relies
+	// on a trusted assumption (-trust-io-contract); it is counted apart from
+	// unconditional rewrites in the pipeline.
+	TransformedConditional bool `json:"transformed_conditional,omitempty"`
 }
 
 // Report is the machine-readable coverage report (schema v1).
@@ -101,9 +106,13 @@ type Report struct {
 	HeapSites            int `json:"heap_sites"`
 	ExcludedNonHeapSites int `json:"excluded_non_heap_sites"`
 
-	SitesByCategory   map[string]int   `json:"sites_by_category"`
-	ObjectsByCategory map[string]int64 `json:"objects_by_category"`
-	BytesByCategory   map[string]int64 `json:"bytes_by_category"`
+	SitesByCategory map[string]int `json:"sites_by_category"`
+	// TransformedConditionalSites counts transformed sites (any heap
+	// status) whose rewrite relies on a trusted assumption; they are inside
+	// the transformed category, and apart from automatically_optimised.
+	TransformedConditionalSites int              `json:"transformed_conditional_sites,omitempty"`
+	ObjectsByCategory           map[string]int64 `json:"objects_by_category"`
+	BytesByCategory             map[string]int64 `json:"bytes_by_category"`
 
 	// UnmatchedByKind splits unmatched samples into compiler-generated
 	// wrappers, the Go runtime, and everything else.
@@ -251,13 +260,17 @@ func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report
 		rep.attributeEscapeDiagnostics(source, diags, analysis.Sites, attributions)
 	}
 	if opts.Transform {
-		transformed, err := transformedPositions(prog, opts.TrustIOContract)
+		transformed, err := transformedPositions(prog, version, opts.TrustIOContract)
 		if err != nil {
 			return nil, err
 		}
 		for i := range attributions {
-			if transformed[attributions[i].Position] {
+			if conditional, ok := transformed[attributions[i].Position]; ok {
 				attributions[i].Category = CategoryTransformed
+				attributions[i].TransformedConditional = conditional
+				if conditional {
+					rep.TransformedConditionalSites++
+				}
 			}
 		}
 	}
@@ -370,15 +383,24 @@ func compilerKeepsOnStack(attr *SiteAttribution) bool {
 	return noEscape && !heap
 }
 
-func transformedPositions(prog *load.Program, trustIO bool) (map[string]bool, error) {
-	res, err := reuse.Transform(prog.Packages, reuse.Options{TrustIOContract: trustIO})
+// transformedPositions runs the same engine as the default `golife reuse`
+// (analyser reclamation plans) and accepts an assumption only when the caller
+// passed its flag. The value says whether the rewrite relies on an
+// assumption (RPT-011); the legacy engine is not used, because it rewrote
+// sites the default engine declines.
+func transformedPositions(prog *load.Program, version string, trustIO bool) (map[string]bool, error) {
+	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.Build(prog, version)}
+	if trustIO {
+		opts.AcceptAssumptions = []string{"io_no_retain"}
+	}
+	res, err := reuse.Transform(prog.Packages, opts)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]bool{}
 	for _, s := range res.Sites {
 		if s.Transformed {
-			out[s.Position] = true
+			out[s.Position] = s.Assumption != ""
 		}
 	}
 	return out, nil

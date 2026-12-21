@@ -42,6 +42,14 @@ type ModelCheckReport struct {
 	Violations  []model.Violation `json:"violations,omitempty"`
 	Unsupported []string          `json:"unsupported,omitempty"`
 	Gaps        []string          `json:"gaps,omitempty"`
+	// Verdict reads sound/complete together with the unsupported list:
+	// bounded_verified, unsupported, incomplete or violations. `complete`
+	// alone means the explored schedule space was exhausted, not that the
+	// program was verified.
+	Verdict string `json:"verdict"`
+	// ViolationsDiscarded counts model violations not applied to any site
+	// because the model is partial (#92 CC-011).
+	ViolationsDiscarded int `json:"violations_discarded"`
 }
 
 var (

@@ -27,7 +27,7 @@ func TestCoverageTransformDoesNotCountDeferredUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := transformedPositions(prog, false)
+	got, err := transformedPositions(prog, "test", false)
 	if err != nil {
 		t.Fatal(err)
 	}

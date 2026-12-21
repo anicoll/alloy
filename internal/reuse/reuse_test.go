@@ -567,3 +567,56 @@ func TestPlanEngineRequiresAcceptanceOfAssumptions(t *testing.T) {
 		t.Fatalf("behaviour changed\n%s\n%s", want, got)
 	}
 }
+
+// #92 closeout RPT-014: a site rejected after the plan engine recorded an
+// assumption must not carry it; it reads as an assumption that was relied on.
+func TestRejectedSiteCarriesNoAssumption(t *testing.T) {
+	dir := writeModule(t, `package main
+
+import (
+	"bytes"
+	"io"
+)
+
+type again struct{ w io.Writer }
+
+func (a *again) Write(p []byte) (int, error) {
+	emit(a.w, []string{"x"})
+	return len(p), nil
+}
+
+func emit(w io.Writer, msgs []string) {
+	for _, m := range msgs {
+		buf := make([]byte, len(m))
+		copy(buf, m)
+		w.Write(buf)
+	}
+}
+
+func main() {
+	var b bytes.Buffer
+	emit(&again{w: &b}, []string{"aa", "bb"})
+}
+`)
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.LoadAllSyntax, Dir: dir}, ".")
+	if err != nil || len(pkgs) != 1 {
+		t.Fatalf("load: %v", err)
+	}
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Transform(pkgs, Options{Plans: reclaim.Build(prog, "test"), TrustIOContract: true, AcceptAssumptions: []string{"io_no_retain"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := siteByVar(res, "buf")
+	if s == nil || s.Transformed {
+		t.Fatalf("fixture must reject the re-entrant site, got %+v", s)
+	}
+	for _, s := range res.Sites {
+		if !s.Transformed && s.Assumption != "" {
+			t.Errorf("rejected site %s carries assumption %q", s.Position, s.Assumption)
+		}
+	}
+}

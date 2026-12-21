@@ -189,6 +189,13 @@ func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
 			if err != nil {
 				return nil, err
 			}
+			// Assumption names a premise the rewrite relies on, so only a
+			// site that was rewritten carries one (RPT-014).
+			for i := range sites {
+				if !sites[i].Transformed {
+					sites[i].Assumption = ""
+				}
+			}
 			res.Sites = append(res.Sites, sites...)
 			if out != nil {
 				res.Files[path] = out

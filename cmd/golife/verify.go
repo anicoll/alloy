@@ -60,6 +60,10 @@ type DifferentialResult struct {
 	Explained        bool          `json:"explained"`
 	Discrepancies    []Discrepancy `json:"discrepancies"`
 	Gaps             []string      `json:"gaps"`
+	// ModelGaps and NativeGaps count the constructs each side did not
+	// model; either makes an absence of discrepancies unverified.
+	ModelGaps  int `json:"model_gaps"`
+	NativeGaps int `json:"native_gaps"`
 }
 
 type Discrepancy struct {
@@ -202,7 +206,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "Sites without a validated release   %6d (no analyser release proposed or plan ambiguous; not validating the analyser)\n", unval)
 	}
 	fmt.Fprintf(stdout, "Ambiguous release plans (excluded)  %6d\n", nativeRep.PlanAmbiguous)
-	fmt.Fprintf(stdout, "Unsupported constructs              %6d\n", len(nativeGaps))
+	fmt.Fprintf(stdout, "Unsupported constructs              %6d (native %d, model %d)\n", out.Diff.ModelGaps+out.Diff.NativeGaps, out.Diff.NativeGaps, out.Diff.ModelGaps)
 	if st.AllocInstrumented < st.AllocSites {
 		fmt.Fprintf(stdout, "Unverified allocation sites         %6d\n", st.AllocSites-st.AllocInstrumented)
 	}
@@ -213,15 +217,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "  native %s: %s\n", v.Code, v.Message)
 	}
 	if out.OK {
-		if out.Diff.ViolationsMatch && len(nativeGaps) > 0 {
-			fmt.Fprintf(stdout, "\n~ no violations observed within instrumented coverage; %d unsupported construct(s) unverified\n", len(nativeGaps))
-		} else if out.Diff.ViolationsMatch {
-			fmt.Fprintf(stdout, "\n✓ model and native agree\n")
-		} else if out.Diff.Explained {
-			fmt.Fprintf(stdout, "\n~ UNVERIFIED: native-only violations are attributable to declared model gaps\n")
-		} else {
-			fmt.Fprintf(stdout, "\n✓ no discrepancies observed within instrumented coverage\n")
-		}
+		fmt.Fprintf(stdout, "\n%s\n", differentialConclusion(out.Diff))
 		if len(out.Diff.Gaps) > 0 {
 			fmt.Fprintf(stdout, "\nGAPS:\n")
 			for _, g := range out.Diff.Gaps {
@@ -488,6 +484,8 @@ func buildDifferential(model *model.ShadowReport, native *NativeReport, modelGap
 	result.Gaps = append(result.Gaps, modelGaps...)
 	result.Gaps = append(result.Gaps, nativeGaps...)
 	result.Gaps = append(result.Gaps, model.Unsupported...)
+	result.ModelGaps = len(modelGaps) + len(model.Unsupported)
+	result.NativeGaps = len(nativeGaps)
 
 	modelViol := map[string]bool{}
 	nativeViol := map[string]bool{}
