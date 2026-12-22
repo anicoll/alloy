@@ -760,6 +760,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// var x = make(...) / var x = f() binds an allocation like :=.
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
+			t.noteDeclAliases(s)
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
 			// For compound statements, do not emit tracking for the compound
 			// statement itself. Instead, recurse into the body and instrument
@@ -983,6 +984,7 @@ func (t *transformer) transformReturnStmt(stmt *ast.ReturnStmt) ast.Stmt {
 
 // transformIfStmt transforms an if statement.
 func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
+	t.noteHeaderAliases(stmt.Init)
 	if stmt.Init != nil {
 		t.transformStmt(stmt.Init)
 	}
@@ -1004,6 +1006,7 @@ func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
 
 // transformForStmt transforms a for statement.
 func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
+	t.noteHeaderAliases(stmt.Init)
 	if stmt.Init != nil {
 		t.transformStmt(stmt.Init)
 	}
@@ -1090,6 +1093,7 @@ func (t *transformer) transformDeclStmt(stmt *ast.DeclStmt) ast.Stmt {
 
 // transformSwitchStmt transforms a switch statement.
 func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
+	t.noteHeaderAliases(stmt.Init)
 	if stmt.Init != nil {
 		t.transformStmt(stmt.Init)
 	}
@@ -1572,6 +1576,30 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 			t.tracked[id.Name] = true
 			t.alias[id.Name] = true
 		}
+	}
+}
+
+// noteDeclAliases is noteAliases for `var x = y`.
+func (t *transformer) noteDeclAliases(d *ast.DeclStmt) {
+	gd, ok := d.Decl.(*ast.GenDecl)
+	if !ok || gd.Tok != token.VAR {
+		return
+	}
+	for _, spec := range gd.Specs {
+		if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Values) == len(vs.Names) {
+			lhs := make([]ast.Expr, len(vs.Names))
+			for i, name := range vs.Names {
+				lhs[i] = name
+			}
+			t.noteAliases(&ast.AssignStmt{Lhs: lhs, TokPos: vs.Pos(), Tok: token.DEFINE, Rhs: vs.Values})
+		}
+	}
+}
+
+// noteHeaderAliases is noteAliases for an if, for or switch init statement.
+func (t *transformer) noteHeaderAliases(init ast.Stmt) {
+	if a, ok := init.(*ast.AssignStmt); ok {
+		t.noteAliases(a)
 	}
 }
 
