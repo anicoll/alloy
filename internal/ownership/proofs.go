@@ -83,7 +83,7 @@ func selfAppend(_ *Set, f *Facts, fact Fact, op Operation) bool {
 // known about the container it goes into.
 func slotStore(_ *Set, f *Facts, fact Fact, op Operation) bool {
 	return fact.Instr == op.At && f.holder &&
-		!slices.ContainsFunc(f.Facts, func(x Fact) bool { return x.Source == SourceHolder })
+		!slices.ContainsFunc(f.facts, func(x Fact) bool { return x.Source == SourceHolder })
 }
 
 // everyArg reports whether ok accepts each argument of the call at ins that

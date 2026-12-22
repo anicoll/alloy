@@ -90,6 +90,15 @@ func names(bs []Blocker) string {
 	return strings.Join(out, " ")
 }
 
+// settled is what a strategy passes that finds nothing against the operation.
+func settled(strategy string) []Obligation {
+	var out []Obligation
+	for _, name := range Owed(strategy) {
+		out = append(out, Obligation{Name: name, Proof: "test"})
+	}
+	return out
+}
+
 const helpers = `
 import (
 	"bytes"
@@ -142,7 +151,7 @@ func TestDecide(t *testing.T) {
 			s := loadSrc(t, helpers+"func f() []byte {\n\t"+tc.body+"\n"+ret+"}\nfunc main() {}\n")
 			s.Accept = tc.accept
 			x := site(t, s, "f")
-			d := s.Decide(s.Allocation(x), Operation{Strategy: tc.strategy, At: x.Instr})
+			d := s.Decide(s.Allocation(x), Operation{Strategy: tc.strategy, At: x.Instr}, settled(tc.strategy)...)
 			if got := names(d.Open()); got != tc.open || d.Authorised() != (tc.open == "") {
 				t.Errorf("open %q, want %q (authorised %v)", got, tc.open, d.Authorised())
 			}
@@ -166,15 +175,15 @@ func main() {}
 	i := slices.IndexFunc(s.ctx.AllocSites(), func(x *flow.AllocSite) bool { return x.Function.Name() == "f" })
 	x := s.ctx.AllocSites()[i]
 	op := Operation{Strategy: Typed, At: x.Instr}
-	if d := s.Decide(s.Allocation(x), op); d.Authorised() {
+	if d := s.Decide(s.Allocation(x), op, settled(op.Strategy)...); d.Authorised() {
 		t.Error("the decoder contract is not accepted by default")
 	}
 	s.Accept = []string{DecoderNoRetain}
-	if d := s.Decide(s.Allocation(x), op); !d.Authorised() || d.Record("").Assumptions[0] != DecoderNoRetain {
+	if d := s.Decide(s.Allocation(x), op, settled(op.Strategy)...); !d.Authorised() || d.Record("").Assumptions[0] != DecoderNoRetain {
 		t.Errorf("the accepted contract must authorise as an assumption: %v", d.Open())
 	}
 	op.Strategy = Bytes
-	if d := s.Decide(s.Allocation(x), op); d.Authorised() {
+	if d := s.Decide(s.Allocation(x), op, settled(op.Strategy)...); d.Authorised() {
 		t.Error("the decoder contract is a proof for typed reuse only")
 	}
 }
@@ -189,11 +198,11 @@ func TestUnknownFactBlocksEveryStrategy(t *testing.T) {
 			at = storeOf(t, x)
 			f = *s.Allocation(x).With(s.Holder(at))
 		}
-		if d := s.Decide(&f, Operation{Strategy: strategy, At: at}); !d.Authorised() {
+		if d := s.Decide(&f, Operation{Strategy: strategy, At: at}, settled(strategy)...); !d.Authorised() {
 			t.Errorf("%s: %v", strategy, d.Open())
 		}
-		f.Facts = append(slices.Clone(f.Facts), Fact{Code: "code_of_next_year", Source: SourceTrace, Instr: x.Instr})
-		d := s.Decide(&f, Operation{Strategy: strategy, At: at})
+		f.facts = append(slices.Clone(f.facts), Fact{Code: "code_of_next_year", Source: SourceTrace, Instr: x.Instr})
+		d := s.Decide(&f, Operation{Strategy: strategy, At: at}, settled(strategy)...)
 		if d.Authorised() || names(d.Open()) != "code_of_next_year" {
 			t.Errorf("%s: a code without a proof must block: %v", strategy, d.Open())
 		}
@@ -239,15 +248,15 @@ func main() { var c, d cache; f(&c, &d); g(&c); h() }
 	}
 	g := site(t, s, "g")
 	at := stores(g)[0]
-	if d := s.Decide(s.Allocation(g).With(s.Holder(at)), Operation{Strategy: Slots, At: at}); !d.Authorised() {
+	if d := s.Decide(s.Allocation(g).With(s.Holder(at)), Operation{Strategy: Slots, At: at}, settled(Slots)...); !d.Authorised() {
 		t.Errorf("the slot store itself is the operation: %v", d.Open())
 	}
-	if d := s.Decide(s.Allocation(g), Operation{Strategy: Slots, At: at}); d.Authorised() {
+	if d := s.Decide(s.Allocation(g), Operation{Strategy: Slots, At: at}, settled(Slots)...); d.Authorised() {
 		t.Error("the container was not traced")
 	}
 	f := site(t, s, "f")
 	for _, at := range stores(f) {
-		d := s.Decide(s.Allocation(f).With(s.Holder(at)), Operation{Strategy: Slots, At: at})
+		d := s.Decide(s.Allocation(f).With(s.Holder(at)), Operation{Strategy: Slots, At: at}, settled(Slots)...)
 		if d.Authorised() || names(d.Open()) != "store_escape" {
 			t.Errorf("a second store of the value must stay open: %v", d.Open())
 		}
@@ -263,10 +272,10 @@ func main() { var c, d cache; f(&c, &d); g(&c); h() }
 	if len(ours) != 2 {
 		t.Fatalf("%d appends", len(ours))
 	}
-	if d := s.Decide(s.Growth(ours[0]), Operation{Strategy: Growth, At: ours[0].Instr}); !d.Authorised() {
+	if d := s.Decide(s.Growth(ours[0]), Operation{Strategy: Growth, At: ours[0].Instr}, settled(Growth)...); !d.Authorised() {
 		t.Errorf("a self append is the operation: %v", d.Open())
 	}
-	if d := s.Decide(s.Growth(ours[0]), Operation{Strategy: Growth, At: ours[1].Instr}); d.Authorised() {
+	if d := s.Decide(s.Growth(ours[0]), Operation{Strategy: Growth, At: ours[1].Instr}, settled(Growth)...); d.Authorised() {
 		t.Error("another append was accepted as the operation")
 	}
 }
@@ -279,7 +288,7 @@ func f() { b := make([]byte, n()); even(b, 4) }
 func main() { f() }
 `)
 	x := site(t, s, "f")
-	if d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}); names(d.Open()) != CalleeUnknown {
+	if d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}, settled(Bytes)...); names(d.Open()) != CalleeUnknown {
 		t.Errorf("want %s, got %v", CalleeUnknown, d.Open())
 	}
 }
@@ -301,7 +310,7 @@ func TestForcedLimitsDecline(t *testing.T) {
 	s := loadSrc(t, b.String())
 	for fn, want := range map[string]string{"f": analysisLimitReached, "g": SummaryNotConverged} {
 		x := site(t, s, fn)
-		d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr})
+		d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}, settled(Bytes)...)
 		if d.Authorised() || names(d.Open()) != want {
 			t.Errorf("%s: want %s, got %v", fn, want, d.Open())
 		}
@@ -330,8 +339,8 @@ func main() { f(); gen(1); gen("x") }
 	}
 	for _, bad := range []allocid.ID{{}, {File: x.Key.File, Line: x.Key.Line, Function: "f", Ordinal: 1}, {File: "other.go", Line: 1, Column: 1, Function: "f", Ordinal: 1}} {
 		f := *s.Allocation(x)
-		f.ID = bad
-		if d := s.Decide(&f, op); names(d.Open()) != NoDecision {
+		f.id = bad
+		if d := s.Decide(&f, op, settled(op.Strategy)...); names(d.Open()) != NoDecision {
 			t.Errorf("%+v: want %s, got %v", bad, NoDecision, d.Open())
 		}
 	}
@@ -339,7 +348,7 @@ func main() { f(); gen(1); gen("x") }
 	other := x.Key
 	other.Ordinal++
 	s.byPos[posKey(x.Key)] = append(s.byPos[posKey(x.Key)], allocated{other, x.Function})
-	if d := s.Decide(s.Allocation(x), op); names(d.Open()) != AmbiguousIdentity {
+	if d := s.Decide(s.Allocation(x), op, settled(op.Strategy)...); names(d.Open()) != AmbiguousIdentity {
 		t.Errorf("want %s, got %v", AmbiguousIdentity, d.Open())
 	}
 }
@@ -391,7 +400,7 @@ func holderFacts(t *testing.T, s *Set, fn string) string {
 				if st, ok := ins.(*ssa.Store); ok {
 					if _, ok := st.Addr.(*ssa.IndexAddr); ok {
 						var bs []Blocker
-						for _, x := range s.Holder(st).Facts {
+						for _, x := range s.Holder(st).facts {
 							bs = append(bs, Blocker{Name: x.Code})
 						}
 						return names(bs)
@@ -622,7 +631,7 @@ func TestLimitIsNotAboutACopy(t *testing.T) {
 	s := loadSrc(t, b.String())
 	x := site(t, s, "f")
 	for _, strategy := range []string{Bytes, Growth, Typed, Regions} {
-		d := s.Decide(s.Allocation(x), Operation{Strategy: strategy, At: x.Instr})
+		d := s.Decide(s.Allocation(x), Operation{Strategy: strategy, At: x.Instr}, settled(strategy)...)
 		if d.Authorised() || !strings.Contains(names(d.Open()), analysisLimitReached) {
 			t.Errorf("%s: authorised %v, open %v", strategy, d.Authorised(), names(d.Open()))
 		}
@@ -702,10 +711,10 @@ func main() { var c cache; put(&c); foreign(&c, nil); var o other; putOther(&o);
 		{"another container", s.Allocation(putOther).With(s.Holder(at)), Operation{Strategy: Slots, At: atOther}, OperationMismatch},
 		{"not a store", s.Allocation(put).With(s.Holder(at)), Operation{Strategy: Slots, At: put.Instr}, OperationMismatch},
 		{"an append elsewhere", s.Growth(grow), Operation{Strategy: Growth, At: grow.Instr, Group: []ssa.Instruction{grow2.Instr}}, OperationMismatch},
-		{"facts about nothing", &Facts{ID: free.Key}, Operation{Strategy: Bytes, At: free.Instr}, OperationMismatch},
+		{"facts about nothing", &Facts{id: free.Key, set: s}, Operation{Strategy: Bytes, At: free.Instr}, OperationMismatch},
 		{"another program's facts", elsewhere.Allocation(site(t, elsewhere, "free")), Operation{Strategy: Bytes, At: site(t, elsewhere, "free").Instr}, NoDecision + " " + OperationMismatch},
 	} {
-		d := s.Decide(tc.f, tc.op)
+		d := s.Decide(tc.f, tc.op, settled(tc.op.Strategy)...)
 		if d.Authorised() != (tc.want == "") || !strings.Contains(names(d.Open()), tc.want) {
 			t.Errorf("%s: authorised %v, open %q, want %q", tc.name, d.Authorised(), names(d.Open()), tc.want)
 		}
@@ -720,7 +729,7 @@ func f() { for range 3 { b := make([]byte, n()); str = string(b); json.Marshal(s
 func main() { f() }
 `)
 	x := site(t, s, "f")
-	d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}, Obligation{Name: "own"})
+	d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}, append(settled(Bytes), Obligation{Name: "own"})...)
 	if !d.Authorised() {
 		t.Fatalf("open %v", d.Open())
 	}
@@ -729,7 +738,7 @@ func main() { f() }
 		t.Error("declined afterwards, still authorised")
 	}
 	checkRecord(t, d.Record(""))
-	if fact := s.Allocation(x).Facts[0]; fact.Detail == "" || d.blockers[0].Detail != fact.Detail {
+	if fact := s.Allocation(x).facts[0]; fact.Detail == "" || d.blockers[0].Detail != fact.Detail {
 		t.Errorf("the detail of %+v is lost: %+v", fact, d.blockers[0])
 	}
 }
@@ -748,5 +757,115 @@ func checkRecord(t *testing.T, r Record) {
 		}) {
 			t.Errorf("%s at %s is tied to no proof: %+v", b.Name, b.Position, r.Obligations)
 		}
+	}
+}
+
+// An obligation that the strategy owes and does not pass, or passes without a
+// proof, is open and not taken for settled. So is what is derived from it.
+func TestObligationNotPassedIsOpen(t *testing.T) {
+	s := loadSrc(t, helpers+`
+var slots [4][]byte
+func f() { b := make([]byte, n()); use(b) }
+func g() { b := make([]byte, n()); slots[0] = b }
+func h() { var a []byte; for i := range n() { a = append(a, byte(i)) }; use(a) }
+func main() { f(); g(); h() }
+`)
+	free, put := site(t, s, "f"), site(t, s, "g")
+	at := storeOf(t, put)
+	implicit, _ := s.g.ImplicitSites()
+	i := slices.IndexFunc(implicit, func(x *flow.ImplicitSite) bool {
+		return x.Class == flow.ImplicitAppendGrowth && x.Function.Name() == "h"
+	})
+	for strategy, about := range map[string]struct {
+		f    *Facts
+		at   ssa.Instruction
+		owes []string
+	}{
+		Bytes:   {s.Allocation(free), free.Instr, []string{NotLoopCarried}},
+		Typed:   {s.Allocation(free), free.Instr, []string{NotLoopCarried}},
+		Regions: {s.Allocation(free), free.Instr, []string{CohortInOneIteration}},
+		Growth:  {s.Growth(implicit[i]), implicit[i].Instr, []string{PreviousGenerationDead}},
+		Slots:   {s.Allocation(put).With(s.Holder(at)), at, []string{OldValueDead, OwnedStorage, SupportedSlot}},
+	} {
+		op := Operation{Strategy: strategy, At: about.at}
+		if d := s.Decide(about.f, op, settled(strategy)...); !d.Authorised() {
+			t.Fatalf("%s: %v", strategy, d.Open())
+		}
+		if !slices.Equal(Owed(strategy), about.owes) {
+			t.Errorf("%s owes %v, want %v", strategy, Owed(strategy), about.owes)
+		}
+		for _, name := range about.owes {
+			own := settled(strategy)
+			i := slices.IndexFunc(own, func(o Obligation) bool { return o.Name == name })
+			for how, passed := range map[string][]Obligation{
+				"missing":       slices.Delete(slices.Clone(own), i, i+1),
+				"without proof": append(slices.Delete(slices.Clone(own), i, i+1), Obligation{Name: name}),
+			} {
+				d := s.Decide(about.f, op, passed...)
+				if d.Authorised() || names(d.Open()) != ObligationNotPassed {
+					t.Errorf("%s, %s %s: authorised %v, open %q", strategy, name, how, d.Authorised(), names(d.Open()))
+				}
+				open := 0
+				for _, o := range d.Record("").Obligations {
+					if o.Name == name || name == loopOrder[strategy] && o.Name == NotLoopCarried {
+						if o.Status == Open {
+							open++
+						}
+					}
+				}
+				if want := 1 + len(loopOrder[strategy][:min(1, len(loopOrder[strategy]))]); open != want {
+					t.Errorf("%s, %s %s: %d open obligations, want %d", strategy, name, how, open, want)
+				}
+			}
+		}
+	}
+}
+
+// The facts about a container join only those that the same analysis found
+// about the allocation.
+func TestWithRefusesAnotherSet(t *testing.T) {
+	const src = "var slots [4][]byte\nfunc g() { b := make([]byte, n()); slots[0] = b }\nfunc main() { g() }\n"
+	s, other := loadSrc(t, helpers+src), loadSrc(t, helpers+src)
+	x := site(t, s, "g")
+	at := storeOf(t, x)
+	op := Operation{Strategy: Slots, At: at}
+	if d := s.Decide(s.Allocation(x).With(s.Holder(at)), op, settled(Slots)...); !d.Authorised() {
+		t.Fatal(d.Open())
+	}
+	for name, holder := range map[string]*Facts{
+		"another program":           other.Holder(storeOf(t, site(t, other, "g"))),
+		"another set, same program": New(s.ctx).Holder(at),
+		"not a container":           s.Allocation(x),
+		"none":                      nil,
+		"made elsewhere":            {},
+	} {
+		d := s.Decide(s.Allocation(x).With(holder), op, settled(Slots)...)
+		if d.Authorised() || !strings.Contains(names(d.Open()), HolderElsewhere) {
+			t.Errorf("%s: authorised %v, open %q", name, d.Authorised(), names(d.Open()))
+		}
+	}
+	// Nor does Decide take the facts of another set.
+	if d := New(s.ctx).Decide(s.Allocation(x).With(s.Holder(at)), op, settled(Slots)...); d.Authorised() || !strings.Contains(names(d.Open()), OperationMismatch) {
+		t.Errorf("another set's facts: authorised %v, open %q", d.Authorised(), names(d.Open()))
+	}
+}
+
+// What a caller gets from Facts is a copy.
+func TestFactsCannotBeChanged(t *testing.T) {
+	s := loadSrc(t, helpers+"func f() { b := make([]byte, n()); keep(b) }\nfunc main() { f() }\n")
+	x := site(t, s, "f")
+	op := Operation{Strategy: Bytes, At: x.Instr}
+	facts := s.Allocation(x)
+	want := names(s.Decide(facts, op, settled(Bytes)...).Open())
+	got := facts.List()
+	if len(got) == 0 || want == "" {
+		t.Fatal("no fact to change")
+	}
+	for i := range got {
+		got[i] = Fact{Code: storeEscape, copyRule: stringCopies}
+	}
+	_ = append(got[:0], Fact{})
+	if open := names(s.Decide(s.Allocation(x), op, settled(Bytes)...).Open()); open != want {
+		t.Errorf("open %q after the copy was changed, want %q", open, want)
 	}
 }

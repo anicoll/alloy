@@ -264,7 +264,7 @@ func (b *builder) regions() []entry {
 		if p.Kind != region.KindCohort {
 			continue
 		}
-		own := ownership.Obligation{Name: "cohort_in_one_iteration", Proof: "region_closure"}
+		own := ownership.Obligation{Name: ownership.CohortInOneIteration, Proof: "region_closure"}
 		if p.Properties.Eligibility != region.Eligible || p.Strategy != "region_reuse" {
 			own.Proof = ""
 			for _, d := range p.Declines {
@@ -306,7 +306,7 @@ func (b *builder) growth() []entry {
 				op.Group = append(op.Group, x.Instr)
 			}
 		}
-		own := ownership.Obligation{Name: "previous_generation_dead", Proof: "append_generations"}
+		own := ownership.Obligation{Name: ownership.PreviousGenerationDead, Proof: "append_generations"}
 		r := reports[s.Function.String()+"@"+b.in.Ctx.Graph.Position(s.Instr)]
 		if r == nil || !slices.Contains(r.Eligible, appendgen.GrowthReuse) {
 			own.Proof = ""

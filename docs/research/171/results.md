@@ -328,8 +328,9 @@ written by the author of the change and are not independent evidence.
 before and 1.03 s now, `./cmd/golife` 2.5 s and 2.8 s. The difference includes noise.
 
 **Limits.** cgo exports are not seen as callers. A program that calls C converts
-through `unsafe.Pointer` and declines for that reason. `disagreements.txt` is the
-measurement of step A1 and was not taken again with the shared holder trace.
+through `unsafe.Pointer` and declines for that reason. The disagreement table in
+[inventory.md](inventory.md) is the measurement of step A1 and was not taken again
+with the shared holder trace.
 
 ## Steps 2a, 3 and 5: bytes, growth and regions
 

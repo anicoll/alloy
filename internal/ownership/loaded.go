@@ -170,7 +170,8 @@ type FieldDecision struct {
 // operation of its own: there the loaded value does refer to storage that the
 // rewrite reuses. The program may only read the field from the record, and
 // nothing may keep the array or a part of it. The answer is about the array; the
-// record may be reused either way, with the field set anew.
+// record may be reused either way, with the field set anew. Unless this Set has
+// authorised reusing the record, every field declines.
 func (s *Set) FieldArrays(f *Facts) []FieldDecision {
 	if f.refs == nil {
 		return nil
@@ -216,15 +217,21 @@ func (s *Set) FieldArrays(f *Facts) []FieldDecision {
 			}
 		}
 	}
+	// The array lives as long as the record that holds it, so its loop is the
+	// record's: that question is settled by the decision about the record.
+	own := Obligation{Name: NotLoopCarried, Proof: "record_reused"}
+	if !s.reused[f.instr] {
+		own.Blockers = []Blocker{{Name: RecordNotReused, Source: SourceID, Detail: "no decision of this analysis authorises reusing the record"}}
+	}
 	var out []FieldDecision
 	for i := range facts {
 		if _, ok := rec.Field(i).Type().Underlying().(*types.Slice); !ok {
 			continue
 		}
 		name := rec.Field(i).Name()
-		of := &Facts{ID: f.ID, instr: f.instr, fn: f.fn, Facts: append(facts[i], s.keptBy(starts[i])...)}
+		of := &Facts{id: f.id, set: s, instr: f.instr, fn: f.fn, facts: append(facts[i], s.keptBy(starts[i])...)}
 		op := Operation{Strategy: Typed, Name: "keep-field-array:" + name, At: f.instr}
-		out = append(out, FieldDecision{name, s.Decide(of, op)})
+		out = append(out, FieldDecision{name, s.Decide(of, op, own)})
 	}
 	return out
 }
