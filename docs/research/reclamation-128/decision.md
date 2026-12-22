@@ -1,0 +1,67 @@
+# Issue #128: research decision
+
+**Prioritise analysis tooling.** Static ownership information explains where
+heap cost comes from and why its lifetime is unknown. It does not bound the
+lifetime of a material share of allocation in the ordinary workloads measured.
+
+This interprets one analysis-only measurement. It does not close the research
+phase. #129 takes that decision independently.
+
+| Item | Value |
+|---|---|
+| Analyser decisions | `main` at 8c13d33 (contains #169 and #170). The reporting code is added by the change that contains this file and changes no decision |
+| Toolchain | go1.27.5 linux/amd64 |
+| Workloads | the nine in `bench/` that `reproduce.sh` lists, seed 1. Holdout v2 not used |
+| Evidence | [`README.md`](README.md), [`results/`](results) |
+
+No threshold was set before the measurement, so none is applied. The choice
+rests on the options the issue lists.
+
+## Options
+
+| Option | For | Against | Verdict |
+|---|---|---|---|
+| Continue ownership inference research | shapes such as confined, returned, handed-off and joined buffers are recognised; some blockers are plain missing implementation | 0.0% of bytes have an unconditional lifetime in all seven workloads not written for reuse; the model checker evaluated none of the bytes | not now |
+| Continue hybrid memory management | runtime bookkeeping could apply to 29.6% of httpreq and 5.7% of pprofparse | 0.0% in the other five ordinary workloads; no bookkeeping cost is known; needs runtime changes, which are out of scope | not supported by this evidence |
+| **Prioritise analysis tooling** | every byte is accounted for and gets one named cause; the causes differ by workload and are actionable (reflection in JSON decoding, shared lines in logging, retention in parsers) | attribution still fails on shared lines | **chosen** |
+| Reconsider the approach | the 100% result comes only from a program written for it | nine small programs are too few to show that useful coverage is absent everywhere | left to #129 |
+
+## Strategies
+
+Shares of allocated bytes, `all` scope. None is implemented or proven.
+
+| Strategy | Ordinary workloads (7) | Workloads built for reuse (2) | Extra assumptions |
+|---|---|---|---|
+| A static inference only | 0.0% each | 100% and 0.0% | none beyond the analysis |
+| B plus inferred regions | 0.0% each | as A | a region's retention is bounded |
+| C plus runtime bookkeeping | 29.6% httpreq, 5.7% pprofparse, 0.0% the rest | as A | a write barrier; no cycles among covered objects |
+| C+ plus accepted contracts | as C | 100% and 99.7% | `io` and decoder calls keep nothing |
+| D hybrid with the collector | as C; the collector keeps the rest | as A | none for the rest |
+| E strict GC-free | no workload qualifies | no workload qualifies | every allocation resolved |
+
+## What would change this
+
+- Unconditional lifetimes that carry bytes in programs not written for Alloy,
+  checked by something other than the analyser that inferred them.
+- Dependency summaries precise enough that compress and httpreq keep their
+  lifetime when the dependency is analysed, instead of only when it is
+  assumed harmless.
+- A measured cost for bookkeeping on the httpreq and pprofparse shapes, if a
+  separate decision ever authorises that experiment.
+
+## Next, in order
+
+1. Column or ordinal identity for allocations that share a line. It gives the
+   largest attribution gain and serves the tooling directly.
+2. Lifetime analysis for implicit operations (closures, boxing, append growth).
+3. Better call effects for dependencies, reported with their evidence.
+
+Not next: physical reclamation, reference counting, runtime changes, or a wider
+set of trusted contracts.
+
+## Open points
+
+- The ownership refactor (#171) may change decisions. Rerun `reproduce.sh` on
+  the integrated revision before #129 relies on these numbers. Sites it
+  declines can only lower the bounded shares.
+- The frozen corpus is unmeasured. #119 owns that run.

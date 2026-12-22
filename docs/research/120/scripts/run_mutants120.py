@@ -1,53 +1,88 @@
 #!/usr/bin/env python3
 """Run the issue #120 mutants (mutants120.py) in a throwaway worktree.
 
-usage: run_mutants120.py --scratch DIR --out DIR [--only M35,M36]
+usage: run_mutants120.py --scratch DIR --out DIR [--only M35,M36] [--audit]
 
 --scratch is a detached `git worktree add --detach DIR <rev>` of the revision
 under test; it is reset with `git checkout -- .` after every mutant and never
-committed. Per mutant the driver records, in --out/<ID>.json:
+committed. --audit takes the mutants from docs/audit/scripts/mutants.py (the
+#92 catalogue) instead. Per mutant the driver records, in --out/<ID>.json, the
+stages in the order they ran. It stops at the first that fails:
 
   applied    the replacement matched exactly once
   compiles   `go build ./...` succeeded (otherwise the mutant is invalid)
   stage1     `go test -failfast` on the catalogue's packages
-  stage2     only for stage-1 survivors: every other package except
-             cmd/golife, which includes internal/audit/difftest (a golife
-             built from the mutant, run differentially on the flag profiles
-             and the seeded faults)
-  difftest   only for survivors: TestFlagProfiles with 10 seeds per profile
-  stage3     only for survivors: `go test ./cmd/golife`
-  verdict    killed (and by which stage) or survived
+  probes     internal/audit/research120: the pinned hypotheses and the guards
+             of earlier survivors
+  difftest   internal/audit/difftest with a golife built from the mutant:
+             the flag profiles at 8 seeds each, strict, and the seeded faults
+  stage2     every other package except cmd/golife
+  stage3     cmd/golife, in three shards as CI runs it
+  verdict    killed (and by which stage) or SURVIVED
 
-The first failing test name is kept as evidence.
+A stage that times out is recorded as a timeout, not as a kill. The first
+failing test name is kept as evidence.
 """
-import argparse, json, os, re, subprocess, sys, time
+import argparse, importlib.util, json, os, re, subprocess, sys, time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mutants120 import MUTANTS
-
-
-def sh(cmd, cwd, env=None, timeout=None):
-    e = dict(os.environ)
-    if env:
-        e.update(env)
-    t0 = time.time()
-    try:
-        p = subprocess.run(cmd, shell=True, cwd=cwd, env=e, capture_output=True, text=True, timeout=timeout)
-        return p.returncode, p.stdout + p.stderr, time.time() - t0
-    except subprocess.TimeoutExpired as ex:
-        return 124, "TIMEOUT " + str(ex), time.time() - t0
-
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 FAIL = re.compile(r"^\s*--- FAIL: (\S+)", re.M)
 PKGFAIL = re.compile(r"^FAIL\s+(\S+)", re.M)
 
 
+def load(path):
+    spec = importlib.util.spec_from_file_location("catalogue", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.MUTANTS
+
+
+def sh(cmd, cwd, env=None, timeout=5400):
+    e = dict(os.environ, **(env or {}))
+    t0 = time.time()
+    p = subprocess.Popen(cmd, shell=True, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out, time.time() - t0
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, 9)
+        out, _ = p.communicate()
+        return 124, out + "\nTIMEOUT", time.time() - t0
+
+
 def failing(out):
-    m = FAIL.search(out)
-    if m:
-        return m.group(1)
+    names = FAIL.findall(out)
+    if names:
+        return max(names, key=lambda n: n.count("/"))
     m = PKGFAIL.search(out)
-    return ("package " + m.group(1)) if m else out.strip().splitlines()[-1][:200] if out.strip() else "?"
+    if m:
+        return "package " + m.group(1)
+    return out.strip().splitlines()[-1][:200] if out.strip() else "?"
+
+
+def stages(m, scratch):
+    stage1 = m["stage1"].split()
+    yield "stage1", "go test -count=1 -failfast -timeout 60m " + m["stage1"], None
+    yield "probes", "go test -count=1 -failfast -timeout 30m ./internal/audit/research120", None
+    yield "difftest", "go test -count=1 -timeout 60m -run 'TestFlagProfiles$|TestSeededFaults' ./internal/audit/difftest", {
+        "ALLOY_DIFFTEST_FLAG_N": "8", "ALLOY_DIFFTEST_STRICT": "1", "ALLOY_DIFFTEST_PAR": "4"}
+    _, pk, _ = sh("go list ./...", scratch)
+    pkgs = []
+    for p in pk.split():
+        rel = "./" + p.split("github.com/anicoll/alloy/", 1)[-1]
+        if not p.startswith("github.com/anicoll/alloy/") or rel in ("./cmd/golife", "./internal/audit/research120", "./internal/audit/difftest"):
+            continue
+        if rel in stage1 or any(s.endswith("/...") and rel.startswith(s[:-4]) for s in stage1):
+            continue
+        pkgs.append(rel)
+    yield "stage2", "go test -count=1 -failfast -timeout 80m " + " ".join(pkgs), None
+    shard = ("go test -c -o golife.mutant.test ./cmd/golife && names=$(cd cmd/golife && ../../golife.mutant.test -test.list . | grep -E '^(Test|Fuzz|Example)');"
+             " pids=; for i in 0 1 2; do run=$(echo \"$names\" | awk -v i=$i 'NR % 3 == i' | paste -sd'|');"
+             " (cd cmd/golife && ../../golife.mutant.test -test.failfast -test.timeout 60m -test.run \"^($run)\\$\") & pids=\"$pids $!\"; done;"
+             " rc=0; for p in $pids; do wait $p || rc=1; done; rm -f golife.mutant.test; exit $rc")
+    yield "stage3", shard, None
 
 
 def main():
@@ -55,55 +90,43 @@ def main():
     ap.add_argument("--scratch", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="")
+    ap.add_argument("--audit", action="store_true")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     only = set(x for x in a.only.split(",") if x)
-    for m in MUTANTS:
+    path = os.path.join(HERE, "..", "..", "..", "audit", "scripts", "mutants.py") if a.audit else os.path.join(HERE, "mutants120.py")
+    for m in load(path):
         if only and m["id"] not in only:
             continue
-        r = dict(id=m["id"], area=m["area"], file=m["file"], desc=m["desc"])
-        path = os.path.join(a.scratch, m["file"])
-        src = open(path).read()
+        r = {k: m[k] for k in ("id", "area", "class", "cls", "file", "desc") if k in m}
+        target = os.path.join(a.scratch, m["file"])
+        src = open(target).read()
         n = src.count(m["old"])
         r["applied"] = n == 1
         if n != 1:
             r["verdict"] = "invalid: replacement matches %d places" % n
         else:
-            open(path, "w").write(src.replace(m["old"], m["new"]))
-            rc, out, _ = sh("go build ./...", a.scratch, timeout=900)
-            r["compiles"] = rc == 0
-            if rc != 0:
-                r["verdict"] = "invalid: does not compile"
-                r["evidence"] = out[-500:]
-            else:
-                rc, out, dt = sh("go test -count=1 -failfast -timeout 60m " + m["stage1"], a.scratch, timeout=3900)
-                r["stage1"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
+            with open(target, "w") as f:
+                f.write(src.replace(m["old"], m["new"]))
+            try:
+                rc, out, _ = sh("go build ./...", a.scratch)
+                r["compiles"] = rc == 0
                 if rc != 0:
-                    r["verdict"] = "killed (stage 1)"
+                    r["verdict"] = "invalid: does not compile"
+                    r["evidence"] = out[-500:]
                 else:
-                    stage1 = set(m["stage1"].split())
-                    rc, pk, _ = sh("go list ./...", a.scratch)
-                    pkgs = []
-                    for p in pk.split():
-                        rel = "./" + p.split("github.com/anicoll/alloy/", 1)[-1] if "github.com/anicoll/alloy/" in p else "."
-                        if rel.endswith("/cmd/golife") or rel in stage1 or any(s.endswith("/...") and rel.startswith(s[:-4]) for s in stage1):
-                            continue
-                        pkgs.append(rel)
-                    rc, out, dt = sh("go test -count=1 -failfast -timeout 80m " + " ".join(pkgs), a.scratch, timeout=5400)
-                    r["stage2"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
-                    if rc != 0:
-                        r["verdict"] = "killed (stage 2)"
-                    else:
-                        rc, out, dt = sh("go test -count=1 -timeout 60m -run 'TestFlagProfiles$' ./internal/audit/difftest", a.scratch,
-                                         env={"ALLOY_DIFFTEST_FLAG_N": "10", "ALLOY_DIFFTEST_STRICT": "1", "ALLOY_DIFFTEST_PAR": "4"}, timeout=3600)
-                        r["difftest"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
+                    r["verdict"] = "SURVIVED"
+                    for name, cmd, env in stages(m, a.scratch):
+                        rc, out, dt = sh(cmd, a.scratch, env)
+                        r[name] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
+                        if rc == 124 or (rc != 0 and "panic: test timed out" in out):
+                            r["verdict"] = "timeout in " + name
+                            break
                         if rc != 0:
-                            r["verdict"] = "killed (flag-profile difftest)"
-                        else:
-                            rc, out, dt = sh("go test -count=1 -failfast -timeout 60m ./cmd/golife", a.scratch, timeout=4000)
-                            r["stage3"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
-                            r["verdict"] = "killed (stage 3, cmd/golife)" if rc else "SURVIVED"
-            sh("git checkout -- .", a.scratch)
+                            r["verdict"] = "killed (%s)" % name
+                            break
+            finally:
+                sh("git checkout -- .", a.scratch)
         json.dump(r, open(os.path.join(a.out, m["id"] + ".json"), "w"), indent=1)
         print(m["id"], r.get("verdict"), flush=True)
 
