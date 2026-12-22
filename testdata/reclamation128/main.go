@@ -18,6 +18,9 @@ var (
 	keep  [][]byte
 	users []*User
 	ch    = make(chan []byte, 4)
+	index = map[int][]byte{}
+	cache struct{ values [4][]byte }
+	names [4]*User
 	total int
 )
 
@@ -91,7 +94,25 @@ func Cycle() *Node {
 	return a
 }
 
+// Persistent storage in a map.
+func Insert(n int) {
+	data := make([]byte, n)
+	index[n] = data
+}
+
+// Persistent replacement of a cache slot, pointer-free and not.
+func Replace(i, n int) {
+	cache.values[i] = make([]byte, n)
+}
+
+func ReplaceUser(i int) {
+	names[i] = &User{Name: "r"}
+}
+
 func main() {
+	Insert(8)
+	Replace(1, 8)
+	ReplaceUser(1)
 	Confined(8)
 	users = append(users, Create())
 	var wg sync.WaitGroup

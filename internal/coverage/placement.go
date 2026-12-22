@@ -1,0 +1,257 @@
+package coverage
+
+import (
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/load"
+)
+
+// Placements of an analysed site: where its storage lives, and who says so.
+// Only the first two rule out heap work, so only they leave the baseline.
+const (
+	// PlacementEliminated: no storage exists. The compiler writes the
+	// elements of append(s, a, b) straight into the slice, so the argument
+	// array SSA shows is never built.
+	PlacementEliminated = "eliminated"
+	// PlacementCompilerStack: the compiler's own diagnostics keep it off
+	// the heap.
+	PlacementCompilerStack = "compiler_stack"
+	// PlacementCompilerHeap: the compiler says it is on the heap.
+	PlacementCompilerHeap = "compiler_heap"
+	// PlacementSSAGuess: SSA shows a local whose address does not leave the
+	// function, or a captured variable that is never reassigned, and no
+	// compiler verdict was found. The compiler still moves the first to the
+	// heap when it is too large, and shares the second when it is.
+	PlacementSSAGuess = "ssa_guess"
+	// PlacementUnknown: SSA counts it as a heap allocation and the compiler
+	// did not rule that out.
+	PlacementUnknown = "unknown"
+)
+
+// compilerView answers where the compiler put one allocation. It matches a
+// diagnostic by full path, position and the text the compiler prints for
+// that kind of operation, so a message about a neighbour on the same line,
+// or about a file of the same name elsewhere, settles nothing.
+type compilerView struct {
+	byLine map[string][]EscapeDiagnostic
+	// complete holds the files whose package golife itself compiled with
+	// -m. Only there does silence about a variable mean something: the
+	// compiler names every variable it moves to the heap.
+	complete map[string]bool
+}
+
+func lineOf(file string, line int) string { return filepath.Clean(file) + ":" + strconv.Itoa(line) }
+
+func newCompilerView(prog *load.Program, diags []EscapeDiagnostic, ran bool) *compilerView {
+	v := &compilerView{byLine: map[string][]EscapeDiagnostic{}, complete: map[string]bool{}}
+	base := prog.Options.Dir
+	if base == "" {
+		base, _ = os.Getwd()
+	}
+	base, _ = filepath.Abs(base)
+	own := map[string]bool{}
+	if ran {
+		for _, p := range prog.Packages {
+			for _, f := range p.GoFiles {
+				own[filepath.Clean(f)] = true
+			}
+		}
+	}
+	for _, d := range diags {
+		f := d.Path
+		if f == "" {
+			f = d.File
+		}
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(base, f)
+		}
+		f = filepath.Clean(f)
+		// A file without a single message may have been skipped by a build
+		// that failed part way.
+		if own[f] {
+			v.complete[f] = true
+		}
+		if d.Kind == EscapeHeap || d.Kind == EscapeNoEscape {
+			k := lineOf(f, d.Line)
+			v.byLine[k] = append(v.byLine[k], d)
+		}
+	}
+	return v
+}
+
+// placementOf decides where the storage of a site lives.
+func (v *compilerView) placementOf(site *flow.AllocSite, ssaHeap bool) string {
+	if site != nil && flow.AppendScratch(site) {
+		return PlacementEliminated
+	}
+	heap, off := v.verdict(site)
+	switch {
+	case heap:
+		return PlacementCompilerHeap
+	case off:
+		return PlacementCompilerStack
+	case !ssaHeap, copiedIntoClosures(site):
+		return PlacementSSAGuess
+	}
+	return PlacementUnknown
+}
+
+func (v *compilerView) verdict(site *flow.AllocSite) (heap, off bool) {
+	if v == nil || site == nil || site.Instr == nil || site.Instr.Parent() == nil {
+		return false, false
+	}
+	fset := site.Instr.Parent().Prog.Fset
+	// at collects the verdicts of the messages at pos that describe the site.
+	at := func(pos token.Position, describes func(msg string) bool) {
+		for _, d := range v.byLine[lineOf(pos.Filename, pos.Line)] {
+			if d.Col == pos.Column && describes(d.Message) {
+				heap = heap || d.Kind == EscapeHeap
+				off = off || d.Kind == EscapeNoEscape
+			}
+		}
+	}
+	prefix := func(p string) func(string) bool {
+		return func(msg string) bool { return strings.HasPrefix(msg, p) }
+	}
+	a, ok := site.Instr.(*ssa.Alloc)
+	if !ok {
+		// A make whose size SSA could not fix, a map or a channel. "Does not
+		// escape" is no verdict here: the storage is on the heap as soon as
+		// it outgrows a small fixed buffer.
+		at(fset.Position(site.Instr.Pos()), prefix("make("))
+		return heap, false
+	}
+	pos := fset.Position(a.Pos())
+	switch a.Comment {
+	case "varargs":
+		for _, call := range callsTaking(a) {
+			at(fset.Position(call.Pos()), prefix("... argument "))
+		}
+	case "makeslice":
+		at(pos, prefix("make("))
+	case "new":
+		at(pos, prefix("new("))
+	case "slicelit":
+		at(pos, func(msg string) bool { return !strings.HasPrefix(msg, "&") && strings.Contains(msg, "{...}") })
+	case "complit":
+		if p, ok := v.addressOperator(a, pos); ok {
+			at(p, prefix(addressedLiteral(a)))
+		}
+	default:
+		if !token.IsIdentifier(a.Comment) || !a.Pos().IsValid() {
+			return false, false
+		}
+		at(pos, func(msg string) bool { return msg == "moved to heap: "+a.Comment })
+		off = !heap && v.complete[filepath.Clean(pos.Filename)]
+	}
+	if generic(a.Parent()) {
+		// Each instantiation is compiled where it is used, so the messages
+		// seen need not cover this one.
+		off = false
+	}
+	return heap, off && !heap
+}
+
+// addressOperator finds the column the compiler reports for &T{...}: it
+// names the operator, SSA the brace. The nearest such message at or before
+// the brace that names the same type is the literal's own.
+func (v *compilerView) addressOperator(a *ssa.Alloc, brace token.Position) (token.Position, bool) {
+	want, col := addressedLiteral(a), 0
+	for _, d := range v.byLine[lineOf(brace.Filename, brace.Line)] {
+		if d.Col <= brace.Column && d.Col > col && strings.HasPrefix(d.Message, want) {
+			col = d.Col
+		}
+	}
+	brace.Column = col
+	return brace, col > 0
+}
+
+// addressedLiteral is how the compiler prints the literal: "&T{...} ".
+func addressedLiteral(a *ssa.Alloc) string {
+	var own *types.Package
+	if a.Parent().Pkg != nil {
+		own = a.Parent().Pkg.Pkg
+	}
+	name := types.TypeString(a.Type().Underlying().(*types.Pointer).Elem(), func(p *types.Package) string {
+		if p == own {
+			return ""
+		}
+		return p.Name()
+	})
+	return "&" + name + "{...} "
+}
+
+// callsTaking returns the calls that receive the variadic array a.
+func callsTaking(a *ssa.Alloc) []*ssa.CallCommon {
+	var out []*ssa.CallCommon
+	for _, r := range *a.Referrers() {
+		s, ok := r.(*ssa.Slice)
+		if !ok {
+			continue
+		}
+		for _, u := range *s.Referrers() {
+			if c, ok := u.(ssa.CallInstruction); ok {
+				out = append(out, c.Common())
+			}
+		}
+	}
+	return out
+}
+
+func generic(fn *ssa.Function) bool {
+	for ; fn != nil; fn = fn.Parent() {
+		if fn.Origin() != nil && fn.Origin() != fn || fn.TypeParams().Len() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// copiedIntoClosures reports a captured variable that is written once and
+// only read inside the closures. SSA gives every captured variable a heap
+// cell; the compiler copies such a one into the closure instead, so the cell
+// is not a second allocation beside the value it holds.
+func copiedIntoClosures(site *flow.AllocSite) bool {
+	if site == nil {
+		return false
+	}
+	a, ok := site.Instr.(*ssa.Alloc)
+	if !ok || !a.Heap {
+		return false
+	}
+	stores, captured := 0, false
+	var onlyRead func(v ssa.Value, inClosure bool) bool
+	onlyRead = func(v ssa.Value, inClosure bool) bool {
+		for _, r := range *v.Referrers() {
+			switch x := r.(type) {
+			case *ssa.DebugRef:
+			case *ssa.UnOp: // a load
+			case *ssa.Store:
+				if x.Addr != v || inClosure {
+					return false
+				}
+				stores++
+			case *ssa.MakeClosure:
+				captured = true
+				fn := x.Fn.(*ssa.Function)
+				for i, b := range x.Bindings {
+					if b == v && !onlyRead(fn.FreeVars[i], true) {
+						return false
+					}
+				}
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return onlyRead(a, false) && captured && stores == 1
+}

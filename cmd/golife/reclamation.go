@@ -14,9 +14,12 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 	fmt.Fprintf(w, "%s\n", rc.Note)
 	fmt.Fprintf(w, "Baseline heap allocation                 sites=%d objects=%d bytes=%d\n", rc.Baseline.Sites, rc.Baseline.Objects, rc.Baseline.Bytes)
 	if rc.UnverifiedImplicitSites > 0 {
-		fmt.Fprintf(w, "Not accounted for                        %d implicit operations may allocate: no compiler verdict and no profiled bytes\n", rc.UnverifiedImplicitSites)
+		fmt.Fprintf(w, "Not accounted for                        %d implicit operations may allocate: no compiler verdict and no profiled bytes of their own\n", rc.UnverifiedImplicitSites)
 	}
-	fmt.Fprintf(w, "Outside the heap baseline (compiler)     sites=%d\n", rc.OutsideHeap.Sites)
+	fmt.Fprintf(w, "Outside the heap baseline                sites=%d\n", rc.OutsideHeap.Sites)
+	for _, c := range rc.OutsideHeapClasses {
+		fmt.Fprintf(w, "  %-38s sites=%d\n", c.Class, c.Weight.Sites)
+	}
 	row := func(c coverage.ClassWeight) {
 		g := ""
 		if c.Group != "" {
@@ -44,7 +47,17 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 	}
 	fmt.Fprintf(w, "Candidate retirement, unconditional      %5.1f%% sites=%d bytes=%d\n", share(rc.CandidateRetirement), rc.CandidateRetirement.Sites, rc.CandidateRetirement.Bytes)
 	fmt.Fprintf(w, "Candidate retirement, contract-dependent %5.1f%% sites=%d bytes=%d\n", share(rc.CandidateRetirementConditional), rc.CandidateRetirementConditional.Sites, rc.CandidateRetirementConditional.Bytes)
+	fmt.Fprintf(w, "Candidate boundary, bound not shown      %5.1f%% sites=%d bytes=%d (regions; in neither total above)\n", share(rc.CandidateRetirementIncomplete), rc.CandidateRetirementIncomplete.Sites, rc.CandidateRetirementIncomplete.Bytes)
 	fmt.Fprintln(w, "Candidates are inferred boundaries; none authorises reclamation")
+	fmt.Fprintln(w, "Outstanding obligations (a site can carry several, so rows overlap)")
+	for _, c := range rc.Obligations {
+		row(c)
+	}
+	if n := len(rc.AmbiguousLines); n > 0 {
+		fmt.Fprintf(w, "Lines with several allocations           %d\n", n)
+		fmt.Fprintf(w, "  one candidate left by the compiler     %5.1f%% bytes=%d (counted at that site)\n", share(rc.AmbiguousResolved), rc.AmbiguousResolved.Bytes)
+		fmt.Fprintf(w, "  same class whichever site it was       %5.1f%% bytes=%d (counted in that class; the site stays ambiguous)\n", share(rc.AmbiguousClassKnown), rc.AmbiguousClassKnown.Bytes)
+	}
 	if len(rc.Unattributed) > 0 {
 		fmt.Fprintln(w, "Unmatched allocation, by cause")
 		for _, c := range rc.Unattributed {
@@ -53,6 +66,10 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 	}
 	fmt.Fprintln(w, "No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)")
 	for _, c := range rc.Blockers {
+		row(c)
+	}
+	fmt.Fprintln(w, "All contributing blockers (rows overlap)")
+	for _, c := range rc.ContributingCodes {
 		row(c)
 	}
 	fmt.Fprintln(w, "Hypothetical strategies (not implemented or proven)")
