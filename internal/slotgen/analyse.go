@@ -5,6 +5,7 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -948,6 +949,7 @@ func (a *analysis) report(version string) *Report {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	directives := lineDirectives(a.g.Prog)
 	for _, k := range keys {
 		r := a.roots[k]
 		if len(r.stores) == 0 && len(r.readers) == 0 {
@@ -1054,6 +1056,9 @@ func (a *analysis) report(version string) *Report {
 					block(PointerElements, "reuse is limited to pointer-free element types")
 				}
 			}
+			if directives[a.g.Prog.SSA.Fset.PositionFor(s.ins.Pos(), false).Filename] {
+				block(LineDirective, "the file has a //line directive, so a position in it can be that of other code")
+			}
 			if s.op == "replace" && len(site.Blockers) == 0 {
 				site.Eligible = []Strategy{SlotReuse}
 			}
@@ -1068,6 +1073,24 @@ func (a *analysis) report(version string) *Report {
 	sort.Slice(rep.Sites, func(i, j int) bool { return rep.Sites[i].ID < rep.Sites[j].ID })
 	summarise(rep)
 	return rep
+}
+
+// lineDirectives names the files that have a comment which may be a line
+// directive, by the name they have on disk.
+func lineDirectives(prog *load.Program) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range prog.Packages {
+		for _, f := range p.Syntax {
+			for _, g := range f.Comments {
+				for _, c := range g.List {
+					if strings.HasPrefix(c.Text, "//line ") || strings.HasPrefix(c.Text, "/*line ") {
+						out[p.Fset.PositionFor(f.FileStart, false).Filename] = true
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 func summarise(rep *Report) {

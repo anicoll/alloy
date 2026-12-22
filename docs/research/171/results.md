@@ -1,5 +1,8 @@
 # Issue #171 A3: results per step
 
+> **`-slots` is switched off** ([below](#slot-reuse-switched-off)). What each strategy
+> has to show, and its state, is in [decision-table.md](decision-table.md).
+
 go1.27.5 linux/amd64, 4 CPUs. Inputs: the development fixtures (`testdata`,
 `internal/reuse/testdata`, without `challenge172`) and `bench/slotcache`,
 `reusebuf`, `appendgrow`, `typedreuse`, `regioncohort`.
@@ -328,8 +331,9 @@ written by the author of the change and are not independent evidence.
 before and 1.03 s now, `./cmd/golife` 2.5 s and 2.8 s. The difference includes noise.
 
 **Limits.** cgo exports are not seen as callers. A program that calls C converts
-through `unsafe.Pointer` and declines for that reason. `disagreements.txt` is the
-measurement of step A1 and was not taken again with the shared holder trace.
+through `unsafe.Pointer` and declines for that reason. The disagreement table in
+[inventory.md](inventory.md) is the measurement of step A1 and was not taken again
+with the shared holder trace.
 
 ## Steps 2a, 3 and 5: bytes, growth and regions
 
@@ -726,6 +730,91 @@ All of it is in generic code, except the first line:
 - **Open, not closed here:** `-slots` has the same gap for a second program. A container of a
   library counts as covered by one loaded program that uses it, and another program of the
   module may still hold an old slot value. The holder analysis can ask `UnloadedUser`.
+
+## Slot reuse switched off
+
+Each of five review rounds found programs whose output `-slots` changes. The causes were
+different every time: who can reach the container, which code is loaded, the order of
+reads, which statement the plan belongs to. `docs/audit/decision.md`, section 6, stops the
+flag in that case.
+
+| Command | With `-slots` |
+|---|---|
+| `golife reuse`; `alloy analyse`, `diff`, `suggest`, `explain`, `build -optimise`, `test -optimise` | The flag is accepted. Every slot store is declined with `strategy_disabled`. A line on stderr says so, and the `slots` field of the JSON report (a note in `suggest` and `explain`). Exit statuses and other strategies do not change |
+| `golife reuse -decisions` | The slot records decline with the blocker `strategy_disabled` under `strategy_enabled`. The facts are recorded as before |
+| `golife slots` | The analysis is unchanged. Its report says that the rewrite is off |
+
+`ALLOY_UNSAFE_SLOTS=1` turns the rewrite on again. It is for verification only; the reports
+then say `UNSAFE`, and the record's flags have the variable. `slotgen.CurrentSwitch` is the one
+place that decides, and `slotgen.ForCommand` applies it for both commands. The packages
+below them are as before, so their unit tests still exercise the rewrite.
+
+### Causes of the last round
+
+The code stays in the tree, so the causes that were cheap to close are closed. The programs
+are in `testdata/ownership171`, `TestSlotReuseRewritesTheAnalysedStore` runs them.
+
+| Program | Cause | Now |
+|---|---|---|
+| `slot_copy_moves_container`, `_star`, `slot_copy_multi_dst`, `slot_copy_nil_out`, `slot_copy_pkg_level_chain` | a `copy` between the `make` and the store changes which container the store names; the rewrite takes storage from the first one | `slot_may_move`: such a copy may only write to the new value |
+| `slot_line_dup` | a `//line` directive gives a store that the analysis never saw the position of an accepted one | `line_directive` for the file, `store_not_analysed` for the other store |
+| `slot_line_other_file` (found here) | the same, with the directive in another file | `store_not_analysed`: a store is matched by its place in the source, not by its position as text |
+| `slot_unsafe_slice_neighbour` | `unsafe.Slice` from a field next to the container reaches it without an `unsafe.Pointer` conversion | `holder_reaches_reflect_or_unsafe` for all functions of package `unsafe` |
+
+**Open.** With `ALLOY_UNSAFE_SLOTS=1` these still change their output at this commit:
+
+| Program | Cause |
+|---|---|
+| `shadow_len_d`: `d := make([]byte, len(d)); copy(d, d); X[i] = d` | the check that a copy fills the new value compares names, and `d` in the length is an outer variable. The zeroing is left out |
+| `shadow_selector_len`: the same with `buf` in a method | the same |
+
+That check is `overwritesAll` in `internal/reuse/reuse.go`. Byte reuse uses it too, so two
+programs of the same kind change their output **with the default flags** at this commit
+(`bytes_shadow_len`, `bytes_shadow_big`). The fix is on `work/171-loops`.
+
+Five rounds with a new cause each say more than this list does: expect others.
+
+**Eligibility lost**, with the variable set: a `copy` into anything but the new value before
+the store; files with a line directive; packages that use a function of package `unsafe`. No
+fixture or bench workload loses a rewrite.
+
+### The shared decision
+
+| Finding | Now | Test |
+|---|---|---|
+| An obligation that the strategy does not pass counted as discharged | `ownership.Owed` lists what each strategy owes. One that is missing, or has neither a proof nor a blocker, is open as `obligation_not_passed`. For growth and regions, `not_loop_carried` is derived from the obligation that answers for it | `TestObligationNotPassedIsOpen` |
+| Keeping the array of a field was decided without asking whether the record is reused | open as `record_not_reused` until the record's own decision authorises | `TestFieldArraysNeedTheRecord` |
+| `With` took a container from another `Set` | `holder_from_another_analysis`, which no proof discharges; `Decide` refuses facts of another `Set` as well | `TestWithRefusesAnotherSet` |
+| `Facts` could be changed from outside | no exported fields; `List` returns a copy | `TestFactsCannotBeChanged` |
+
+`TestEnforcement` now also names nine facts that a record has to leave open, at least one for
+bytes, growth, typed and slots. Mutations, default run:
+
+| Mutation | Result |
+|---|---|
+| `With` drops the facts about the container | fails |
+| `Decide` discharges every fact | fails |
+| `Decide` authorises everything; the slot analysis ignores the decision; the backend ignores eligibility | each fails |
+| the scan of uncalled functions (`BuildDeclared`) is skipped | passes, because the container then has `accessor_not_analysed` and more declines. `TestUncalledFunctionsCount` (`internal/slotgen`) fails |
+
+All programs (`ALLOY_OWNERSHIP_ALL=1`, for slots the test calls the
+analysis, which the switch does not concern): 0 newly accepted in every strategy, and no allocation rewritten
+that its decision declines. Everything that is no longer rewritten is in
+`testdata/ownership171`.
+
+| Strategy | Records | Rewritten | No longer rewritten, against `8c13d337a` |
+|---|---|---|---|
+| bytes | 776 | 70 | 4 |
+| growth | 169 | 31 | 2 |
+| typed | 443 | 35 | 3 |
+| regions | 39 | 26 | 2 |
+| slots | 133 | 19, and 0 by the commands | 41 |
+
+The default runs of `internal/ownership/...` take 52 s of CPU time, `TestEnforcement` about
+28 s of it.
+
+The modules in `testdata/ownership171` do not slow down `go vet ./...`: the go tool does not
+enter `testdata`. It takes 1.7 s with them and without them.
 
 ## What step 7 can delete
 

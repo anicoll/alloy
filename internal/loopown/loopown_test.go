@@ -222,7 +222,8 @@ func main() { a(); b().run(2) }
 					continue
 				}
 				asked++
-				ans := loopown.For(ctx).Allocation(s, ownership.Bytes, "replace-make-with-reuse")
+				ans := loopown.For(ctx).Allocation(s, ownership.Bytes, "replace-make-with-reuse",
+					ownership.Obligation{Name: ownership.NotLoopCarried, Proof: "test"})
 				var got []string
 				for _, b := range ans.Open {
 					got = append(got, b.Name)

@@ -1,6 +1,6 @@
 # Issue #171 A1/A2: one ownership decision per allocation and strategy
 
-Status: adopted, slots before bytes. What each step did, and where it departs
+Status: adopted, slots before bytes; `-slots` is switched off since. What each step did, and where it departs
 from this text, is in [results.md](results.md). Evidence:
 [inventory.md](inventory.md).
 
@@ -51,10 +51,10 @@ type Fact struct {
     Path     string
 }
 
-type Facts struct {
-    ID    allocid.ID
-    Facts []Fact
-    trace *flow.Trace
+type Facts struct { // no exported fields: ID() and List() return copies
+    id    allocid.ID
+    facts []Fact
+    set   *Set
 }
 
 func (s *Set) Allocation(site *flow.AllocSite) *Facts // also append growth
@@ -92,6 +92,11 @@ the obligation `operation_valid` is open:
 | `operation_not_identified` | `At` is set |
 | `operation_not_about_allocation` | bytes, growth, typed, regions: `At` is the instruction that allocates. slots: `At` stores that allocation, and the container facts are about the container it writes to. growth: every append in `Group` is in the same function. The facts come from the same `Set` |
 | `holder_not_traced` | slots: the facts include those about the container |
+
+A strategy owes the obligations that the facts cannot settle (`ownership.Owed`,
+[decision-table.md](decision-table.md)). One that it does not pass is open:
+`obligation_not_passed`. `With` accepts only a container that the same `Set` traced
+(`holder_from_another_analysis`).
 
 `Facts` for an allocation is the union of the deep trace and the local trace
 plus callee summaries. Both exist already. Either one holding a fact is enough,

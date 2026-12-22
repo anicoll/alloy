@@ -67,6 +67,9 @@ const (
 	OperationUnknown     = "operation_not_identified"
 	OperationMismatch    = "operation_not_about_allocation"
 	HolderNotTraced      = "holder_not_traced"
+	HolderElsewhere      = "holder_from_another_analysis"
+	ObligationNotPassed  = "obligation_not_passed"
+	RecordNotReused      = "record_not_reused"
 	stringCopies         = "string_conversion_copies"
 	appendSourceCopied   = "append_source_copied"
 	loadedValue          = "loaded_value_is_not_the_storage"
@@ -96,10 +99,12 @@ type Fact struct {
 func (f Fact) key() Fact { f.Value, f.copyRule, f.Detail = nil, "", ""; return f }
 
 // Facts is everything known about one allocation. No facts means nothing was
-// found and everything was followed.
+// found and everything was followed. Only a Set makes one that Decide accepts,
+// and nothing outside this package can change it.
 type Facts struct {
-	ID    allocid.ID
-	Facts []Fact
+	id    allocid.ID
+	facts []Fact
+	set   *Set // that computed them
 
 	value  ssa.Value
 	instr  ssa.Instruction // allocates the storage
@@ -116,12 +121,32 @@ type Facts struct {
 	starts map[ssa.Value][]string
 }
 
-// With adds the facts about the slot container an allocation is stored in.
+// ID is the allocation the facts are about.
+func (f *Facts) ID() allocid.ID { return f.id }
+
+// List returns a copy of the facts.
+func (f *Facts) List() []Fact { return slices.Clone(f.facts) }
+
+// With adds the facts about the slot container an allocation is stored in. It
+// refuses anything that Holder of the same Set did not return: the two would be
+// about different programs. The result then has no container and a fact that no
+// proof discharges.
 func (f *Facts) With(holder *Facts) *Facts {
 	u := *f
-	u.Facts = append(slices.Clone(f.Facts), holder.Facts...)
+	if holder == nil || !holder.holder || holder.instr != nil || holder.set == nil || holder.set != f.set {
+		u.holder, u.container = false, ""
+		u.facts = append(slices.Clone(f.facts), Fact{Code: HolderElsewhere, Source: SourceHolder, Detail: "the container was not traced by the analysis that traced the allocation"})
+		return &u
+	}
+	u.facts = append(slices.Clone(f.facts), holder.facts...)
 	u.holder, u.container = true, holder.container
 	return &u
+}
+
+// Unknown returns facts for a stored value that no allocation of the program
+// makes. Decide declines them for want of an identity.
+func (s *Set) Unknown(function string) *Facts {
+	return &Facts{set: s, id: allocid.ID{Function: function}}
 }
 
 // Set computes facts over one analysis context and keeps them: a site is
@@ -143,6 +168,9 @@ type Set struct {
 	holders  map[string]*Facts
 	world    *world
 	retainer *struct{ fn *ssa.Function }
+	// reused holds the allocations of the records that a typed decision of
+	// this set authorised to reuse (FieldArrays).
+	reused map[ssa.Instruction]bool
 }
 
 type allocated struct {
@@ -152,7 +180,7 @@ type allocated struct {
 
 // New returns an empty set over ctx.
 func New(ctx *analysis.Context) *Set {
-	return &Set{ctx: ctx, g: ctx.Graph, sums: ctx.Summaries, sites: map[*ssa.Function]map[ssa.Instruction]*Facts{}, holders: map[string]*Facts{}}
+	return &Set{ctx: ctx, g: ctx.Graph, sums: ctx.Summaries, sites: map[*ssa.Function]map[ssa.Instruction]*Facts{}, holders: map[string]*Facts{}, reused: map[ssa.Instruction]bool{}}
 }
 
 // Allocation returns the facts about the storage site allocates.
@@ -171,7 +199,7 @@ func (s *Set) about(id allocid.ID, site *flow.AllocSite, ins ssa.Instruction, v 
 	if f := s.sites[fn][ins]; f != nil {
 		return f
 	}
-	f := &Facts{ID: id, value: v, instr: ins, fn: fn, values: map[ssa.Value]bool{}}
+	f := &Facts{id: id, set: s, value: v, instr: ins, fn: fn, values: map[ssa.Value]bool{}}
 	full := s.collect(site, v, ins, nil, f.values)
 	var str, app bool
 	for v := range f.values {
@@ -225,7 +253,7 @@ func (s *Set) about(id allocid.ID, site *flow.AllocSite, ins ssa.Instruction, v 
 			discharge(loadedValue, rest)
 		}
 	}
-	f.Facts = full
+	f.facts = full
 	if s.sites[fn] == nil {
 		s.sites[fn] = map[ssa.Instruction]*Facts{}
 	}

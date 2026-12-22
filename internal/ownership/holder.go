@@ -43,7 +43,7 @@ type holderTrace struct {
 
 // Holder returns the facts about the container that a slot store writes to.
 func (s *Set) Holder(store ssa.Instruction) *Facts {
-	h := &holderTrace{s: s, holdsT: map[types.Type]bool{}, starts: map[ssa.Value][]string{}, facts: &Facts{values: map[ssa.Value]bool{}, holder: true}}
+	h := &holderTrace{s: s, holdsT: map[types.Type]bool{}, starts: map[ssa.Value][]string{}, facts: &Facts{set: s, values: map[ssa.Value]bool{}, holder: true}}
 	st, ok := store.(*ssa.Store)
 	if !ok || !h.identify(st) {
 		h.add(HolderNotIdentified, store, nil)
@@ -85,7 +85,7 @@ func (s *Set) OldValues(store ssa.Instruction, allocs []ssa.Value) (values []ssa
 		starts[v] = []string{"alloc"}
 	}
 	tr := s.g.TraceCut(nil, starts, flow.DeepMode, copied)
-	h := &holderTrace{s: s, facts: &Facts{Facts: slices.Clip(holder.Facts)}}
+	h := &holderTrace{s: s, facts: &Facts{facts: slices.Clip(holder.facts)}}
 	h.escapes(slots)
 	h.escapes(tr)
 	for _, v := range flow.SortedValues(tr.Values) {
@@ -94,7 +94,7 @@ func (s *Set) OldValues(store ssa.Instruction, allocs []ssa.Value) (values []ssa
 		}
 		values = append(values, v)
 	}
-	return values, fromSlot, h.facts.Facts
+	return values, fromSlot, h.facts.facts
 }
 
 // key names the container h identified.
@@ -173,12 +173,12 @@ func (s *Set) Near(ins ssa.Instruction) string {
 }
 
 func (h *holderTrace) put(f Fact) {
-	for _, x := range h.facts.Facts {
+	for _, x := range h.facts.facts {
 		if x.key() == f.key() {
 			return
 		}
 	}
-	h.facts.Facts = append(h.facts.Facts, f)
+	h.facts.facts = append(h.facts.facts, f)
 }
 
 func near(ins ssa.Instruction) token.Pos {
@@ -314,11 +314,16 @@ func (h *holderTrace) scan(fn *ssa.Function, analysed bool) bool {
 					report(HolderConverted, ins, x.X)
 				}
 			case *ssa.Call:
-				// These two copy elements without a value of their type.
-				if n := builtin(&x.Call); n == "append" || n == "copy" {
+				switch builtin(&x.Call) {
+				case "append", "copy":
+					// These two copy elements without a value of their type.
 					if sl, ok := x.Call.Args[0].Type().Underlying().(*types.Slice); ok && h.holds(sl.Elem()) {
 						report(HolderCopied, ins, x)
 					}
+				case "Add", "Slice", "SliceData", "String", "StringData":
+					// The functions of package unsafe. Like a conversion, they
+					// can lead from any address to the container next to it.
+					h.add(HolderReflect, ins, x)
 				}
 			}
 			if v, ok := ins.(ssa.Value); ok && h.holds(v.Type()) && !unread(v) && !h.empty(v, map[ssa.Value]bool{}) {

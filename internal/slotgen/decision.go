@@ -9,7 +9,6 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
-	"github.com/anicoll/alloy/internal/allocid"
 	shared "github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
@@ -84,7 +83,7 @@ func decide(ctx *shared.Context, set *ownership.Set, rep *Report) {
 		facts := stored(ownership.Stored(s.Store))
 		if facts == nil {
 			// Not allocated here: there is no allocation to name.
-			facts = &ownership.Facts{ID: allocid.ID{Function: s.Function}}
+			facts = set.Unknown(s.Function)
 		}
 		if _, done := orders[s.Root]; !done {
 			orders[s.Root] = oldValues(set, calls, stores[s.Root])
@@ -227,14 +226,14 @@ func analyseTests(prog *load.Program, version string) (*Report, error) {
 // obligations are what this package answers for beyond the shared facts:
 // order, ownership of the stored values, and the supported subset.
 func (s *Site) obligations() []ownership.Obligation {
-	out := []ownership.Obligation{{Name: ownership.OldValueDead, Proof: "slot_reader_order"}, {Name: ownership.OwnedStorage, Proof: "fresh_stores_only"}, {Name: "supported_slot"}}
+	out := []ownership.Obligation{{Name: ownership.OldValueDead, Proof: "slot_reader_order"}, {Name: ownership.OwnedStorage, Proof: "fresh_stores_only"}, {Name: ownership.SupportedSlot, Proof: "slot_shape"}}
 	if len(s.order) > 0 {
 		out[0].Proof, out[0].Blockers = "", slices.Clone(s.order)
 	}
 	for _, b := range s.Blockers {
 		name := obligationOf[b.Code]
 		if name == "" {
-			name = "supported_slot"
+			name = ownership.SupportedSlot
 		}
 		i := slices.IndexFunc(out, func(o ownership.Obligation) bool { return o.Name == name })
 		if i < 0 {

@@ -128,7 +128,7 @@ func TestLoadedValueIsNotTheStorage(t *testing.T) {
 			s := loadSrc(t, recordTypes+"func f() {\n\tr := &rec{c: nil}\n\t"+tc.body+"\n}\nfunc main() { f(); total(nil) }\n")
 			x := record(t, s, "f", "rec")
 			facts := s.Allocation(x)
-			d := s.Decide(facts, Operation{Strategy: Typed, At: x.Instr})
+			d := s.Decide(facts, Operation{Strategy: Typed, At: x.Instr}, settled(Typed)...)
 			if got := names(d.Open()); got != tc.open {
 				t.Errorf("open %q, want %q", got, tc.open)
 			}
@@ -139,7 +139,7 @@ func TestLoadedValueIsNotTheStorage(t *testing.T) {
 				t.Errorf("authorised without %s: %+v", proof, d.obligations)
 			}
 			// The proof is typed reuse's alone.
-			if d := s.Decide(facts, Operation{Strategy: Regions, At: x.Instr}); d.Authorised() {
+			if d := s.Decide(facts, Operation{Strategy: Regions, At: x.Instr}, settled(Regions)...); d.Authorised() {
 				t.Error("regions may not use the proof")
 			}
 		})
@@ -184,7 +184,7 @@ func main() { f() }
 					x = y
 				}
 			}
-			d := s.Decide(s.Allocation(x), Operation{Strategy: Typed, At: x.Instr})
+			d := s.Decide(s.Allocation(x), Operation{Strategy: Typed, At: x.Instr}, settled(Typed)...)
 			if got := names(d.Open()); got != tc.open {
 				t.Errorf("open %q, want %q", got, tc.open)
 			}
@@ -201,7 +201,7 @@ func main() { f() }`)
 	f := s.Allocation(x)
 	op := Operation{Strategy: Typed, At: x.Instr}
 	discharged, kept := 0, 0
-	for _, fact := range f.Facts {
+	for _, fact := range f.facts {
 		if p := s.proofFor(f, fact, op); p != nil {
 			discharged++
 			fact.Value = f.value
@@ -247,7 +247,9 @@ func TestFieldArrays(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := loadSrc(t, recordTypes+"func f() {\n\tr := &rec{c: nil}\n\t"+tc.body+"\n}\nfunc main() { f() }\n")
 			var keep []string
-			for _, d := range s.FieldArrays(s.Allocation(record(t, s, "f", "rec"))) {
+			x := record(t, s, "f", "rec")
+			s.reused[x.Instr] = true // the question here is about the array alone
+			for _, d := range s.FieldArrays(s.Allocation(x)) {
 				if d.Authorised() {
 					keep = append(keep, d.Field)
 				} else {
@@ -258,6 +260,32 @@ func TestFieldArrays(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The array is used again only with its record: until a decision authorises
+// reusing the record, every field declines.
+func TestFieldArraysNeedTheRecord(t *testing.T) {
+	for body, want := range map[string]bool{"r.n = 1": true, "recs = append(recs, r)": false} {
+		s := loadSrc(t, recordTypes+"func f() {\n\tr := &rec{c: nil}\n\t"+body+"\n}\nfunc main() { f() }\n")
+		x := record(t, s, "f", "rec")
+		check := func(when string, want bool) {
+			t.Helper()
+			ds := s.FieldArrays(s.Allocation(x))
+			if len(ds) == 0 {
+				t.Fatalf("%s: no slice field", body)
+			}
+			for _, d := range ds {
+				if d.Authorised() != want || !want && !strings.Contains(names(d.Open()), RecordNotReused) {
+					t.Errorf("%s, %s: %s authorised %v, open %q", body, when, d.Field, d.Authorised(), names(d.Open()))
+				}
+			}
+		}
+		check("before", false)
+		if d := s.Decide(s.Allocation(x), Operation{Strategy: Typed, At: x.Instr}, settled(Typed)...); d.Authorised() != want {
+			t.Fatalf("%s: %v", body, d.Open())
+		}
+		check("after", want)
 	}
 }
 

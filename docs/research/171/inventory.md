@@ -185,25 +185,19 @@ In every case the backend's own checks accept the site and the analyser prints
 
 ## 4. Disagreements between engines
 
-Produced by `internal/ownership/compare` (nothing in production imports it):
+Measured once, at step A1, with a program that ran every engine over one shared
+context. The program and its 559 rows were not kept: they are in the history at
+`23417c5` (`internal/ownership/compare/compare.go`, `disagreements.txt`).
 
-```
-ALLOY_OWNERSHIP_ALL=1 ALLOY_OWNERSHIP_OUT=$PWD/docs/research/171/disagreements.txt \
-  go test -count=1 ./internal/ownership/compare -run TestDisagreements -v
-```
-
-It asks each engine about each heap allocation and each growing append in 341
+It asked each engine about each heap allocation and each growing append in 341
 development programs (`testdata`, `internal/reuse/testdata`; not `bench`, not
 `challenge172`). `reuse-ast` is the backend told that every analysis said yes,
 so it shows what the backend alone would stop. Strategies run one at a time,
-with no trust flags and without the compiler stack filter. The run takes about
-four minutes on the shared 4-CPU machine. Without `ALLOY_OWNERSHIP_ALL=1` the
-test covers only the retention fixtures (about 20 s).
+with no trust flags and without the compiler stack filter.
 
 1580 allocations, 559 with at least one engine accepting what another does not,
 117 rewritten (bytes 55, typed 23, slots 23, regions 18, growth 16; a region
-member also counts as bytes). All 559 rows are in
-[disagreements.txt](disagreements.txt). A row can fall in several classes:
+member also counts as bytes). A row can fall in several classes:
 
 | Class | Rows | Meaning |
 |---|---|---|

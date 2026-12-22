@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -75,6 +76,31 @@ var defects = []string{
 	"typed_self_reference", "typed_child_parent", "typed_generic_iface",
 }
 
+// openFacts are facts that a record has to leave open, by themselves enough to
+// decline it. Several checks decline most defects, so that nothing is rewritten
+// does not show that each of them still works.
+var openFacts = []struct{ program, strategy, fact, source, obligation string }{
+	{"testdata/iterlife", ownership.Bytes, "channel_reference_transfer", ownership.SourceTrace, ownership.NoPublication},
+	{"testdata/slot_reuse", ownership.Bytes, "store_escape", ownership.SourceEffects, ownership.NoRetention},
+	{"testdata/growth_loop", ownership.Growth, ownership.Returned, ownership.SourceTrace, ownership.NoPublication},
+	{"testdata/typed_reuse", ownership.Typed, "store_escape", ownership.SourceTrace, ownership.NoRetention},
+	{"testdata/ownership171/typed_self_reference", ownership.Typed, ownership.StoredInside, ownership.SourceTrace, ownership.NoRetention},
+	{"testdata/slot_reuse", ownership.Slots, ownership.Returned, ownership.SourceHolder, ownership.NoPublication},
+	{"testdata/ownership171/slot_elemaddr_store", ownership.Slots, ownership.HolderPublished, ownership.SourceHolder, ownership.NoPublication},
+	{"testdata/ownership171/slot_global_copy", ownership.Slots, ownership.HolderCopied, ownership.SourceHolder, ownership.NoRetention},
+	{"testdata/ownership171/slot_convert", ownership.Slots, ownership.HolderConverted, ownership.SourceHolder, ownership.NoPublication},
+}
+
+// leavesOpen reports whether r declines and has the fact as a blocker that its
+// obligation leaves open.
+func leavesOpen(r ownership.Record, fact, source, obligation string) bool {
+	return r.Decision == "decline" && slices.ContainsFunc(r.Blockers, func(b ownership.Blocker) bool {
+		return b.Name == fact && b.Source == source && slices.ContainsFunc(r.Obligations, func(o ownership.Obligation) bool {
+			return o.Name == obligation && o.Status == ownership.Open && slices.Contains(o.Evidence, b.Position)
+		})
+	})
+}
+
 // TestEnforcement compares what the backend rewrites with what the shared
 // decision says, and both with the baseline commit. It fails when
 //
@@ -84,18 +110,20 @@ var defects = []string{
 //     output when it is, whatever the decision says;
 //   - an allocation is rewritten that the baseline did not rewrite;
 //   - a strategy rewrites nothing in its control (positives);
+//   - a record settles one of openFacts, or no longer has it;
 //   - a record has a blocker without a position, or authorises over one that no
 //     obligation discharges by a named proof.
 //
 // Losing another rewrite is reported, not failed: every loss is explained in
 // docs/research/171. The default run has positives and defects and takes about
-// 10 seconds on 4 idle CPUs; this one has every fixture, in some minutes:
+// 25 seconds of CPU time; this one has every fixture, in some minutes:
 //
 //	ALLOY_OWNERSHIP_ALL=1 go test ./internal/ownership/compare -run TestEnforcement -v
 //
 // ALLOY_OWNERSHIP_BASELINE names a file to write what is rewritten now, in the
 // baseline's form.
 func TestEnforcement(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(400)) // a fifth of the CPU time
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +250,13 @@ func TestEnforcement(t *testing.T) {
 				counts[f[1]].lost++
 				t.Logf("NO LONGER REWRITTEN %s", line)
 			}
+		}
+	}
+	for _, want := range openFacts {
+		if !slices.ContainsFunc(recs[want.program], func(r ownership.Record) bool {
+			return r.Strategy == want.strategy && leavesOpen(r, want.fact, want.source, want.obligation)
+		}) {
+			t.Errorf("NOT OPEN %s: no %s record leaves %s open for %s (%s)", want.program, want.strategy, want.obligation, want.fact, want.source)
 		}
 	}
 	for name, strategy := range positives {

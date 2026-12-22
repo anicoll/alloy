@@ -32,7 +32,30 @@ const (
 	// OperationValid is listed only when it is open: the operation is not one
 	// that the facts can answer for.
 	OperationValid = "operation_valid"
+
+	// Obligations of one strategy, on top of the shared ones.
+	PreviousGenerationDead = "previous_generation_dead"
+	CohortInOneIteration   = "cohort_in_one_iteration"
+	SupportedSlot          = "supported_slot"
 )
+
+// owed names, for each strategy, the obligations that the facts cannot settle
+// and the strategy has to: order, iterations and its own storage. One that the
+// caller of Decide does not pass is open.
+var owed = map[string][]string{
+	Bytes:   {NotLoopCarried},
+	Typed:   {NotLoopCarried},
+	Growth:  {PreviousGenerationDead},
+	Regions: {CohortInOneIteration},
+	Slots:   {OldValueDead, OwnedStorage, SupportedSlot},
+}
+
+// loopOrder names the obligation in which a strategy with its own notion of an
+// iteration answers for not_loop_carried.
+var loopOrder = map[string]string{Growth: PreviousGenerationDead, Regions: CohortInOneIteration}
+
+// Owed lists the obligations that a caller of Decide has to pass for strategy.
+func Owed(strategy string) []string { return slices.Clone(owed[strategy]) }
 
 // Obligation statuses.
 const (
@@ -134,6 +157,9 @@ func (s *Set) misplaced(f *Facts, op Operation) []Blocker {
 	if !slices.Contains([]string{Bytes, Growth, Slots, Typed, Regions}, op.Strategy) {
 		return bad(UnknownStrategy, fmt.Sprintf("no rules for strategy %q", op.Strategy))
 	}
+	if f.set != s {
+		return bad(OperationMismatch, "the facts were computed by another analysis")
+	}
 	if op.At == nil || op.At.Parent() == nil {
 		return bad(OperationUnknown, "the operation has no program point")
 	}
@@ -147,7 +173,7 @@ func (s *Set) misplaced(f *Facts, op Operation) []Blocker {
 		}
 	}
 	switch {
-	case f.instr == nil && s.identity(f.ID) != "":
+	case f.instr == nil && s.identity(f.id) != "":
 		// Not an allocation of the program: its identity is open.
 	case f.instr == nil || s.sites[f.fn][f.instr] == nil:
 		return bad(OperationMismatch, "the facts are not about an allocation that this analysis traced")
@@ -192,16 +218,23 @@ func Stored(store ssa.Instruction) ssa.Instruction {
 }
 
 // Decide settles op for the allocation f is about. own are the strategy's
-// obligations. Every fact needs a proof of its own; an unlisted code blocks.
+// obligations; each one it owes (Owed) and does not pass is open. Every fact
+// needs a proof of its own; an unlisted code blocks.
 func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
-	d := &Decision{id: f.ID, op: op, position: s.Near(op.At)}
-	if code := s.identity(f.ID); code != "" {
-		own = append(own, Obligation{Name: IdentityUnique, Blockers: []Blocker{{Name: code, Source: SourceID, Position: f.ID.Position()}}})
+	d := &Decision{id: f.id, op: op, position: s.Near(op.At)}
+	if code := s.identity(f.id); code != "" {
+		own = append(own, Obligation{Name: IdentityUnique, Blockers: []Blocker{{Name: code, Source: SourceID, Position: f.id.Position()}}})
 	}
 	if bs := s.misplaced(f, op); len(bs) > 0 {
 		own = append(own, Obligation{Name: OperationValid, Blockers: bs})
 	}
-	for _, fact := range f.Facts {
+	for _, name := range owed[op.Strategy] {
+		// Settled means that the caller names its proof or its blockers.
+		if !slices.ContainsFunc(own, func(o Obligation) bool { return o.Name == name && (o.Proof != "" || len(o.Blockers) > 0) }) {
+			own = append(slices.Clip(own), Obligation{Name: name, Blockers: []Blocker{{Name: ObligationNotPassed, Source: SourceID, Detail: "strategy " + op.Strategy + " does not say how it is settled"}}})
+		}
+	}
+	for _, fact := range f.facts {
 		b := d.located([]Blocker{{Name: fact.Code, Source: fact.Source, Position: fact.Position, Detail: fact.Detail}})[0]
 		d.blockers = append(d.blockers, b)
 		o := Obligation{Name: obligationOf(fact.Code), Status: Open, Evidence: evidence(b.Position), Blockers: []Blocker{b}}
@@ -221,7 +254,7 @@ func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
 		case slices.ContainsFunc(o.Assumes, func(a string) bool { return !slices.Contains(s.Accept, a) }):
 			o.Status = Open
 			for _, a := range o.Assumes {
-				o.Blockers = append(o.Blockers, Blocker{Name: "assumption_not_accepted:" + a, Source: "ownership.contract", Position: f.ID.Position()})
+				o.Blockers = append(o.Blockers, Blocker{Name: "assumption_not_accepted:" + a, Source: "ownership.contract", Position: f.id.Position()})
 			}
 		case len(o.Assumes) > 0:
 			o.Status = Assumed
@@ -234,16 +267,20 @@ func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
 		}
 		d.settle(o)
 	}
-	// What was looked for and not found is evidence too.
-	last := NotLoopCarried
-	if op.Strategy == Slots {
-		last = OldValueDead
+	// What was looked for and not found is evidence too. Order was not looked
+	// for here: it is in the obligation that the strategy owes for it.
+	if own := loopOrder[op.Strategy]; own != "" && !slices.ContainsFunc(d.obligations, func(o Obligation) bool { return o.Name == NotLoopCarried }) {
+		for _, o := range d.obligations {
+			if o.Name == own {
+				d.obligations = append(d.obligations, Obligation{Name: NotLoopCarried, Status: o.Status, Evidence: []string{own}, Proof: o.Proof})
+			}
+		}
 	}
-	for _, name := range []string{IdentityUnique, NoRetention, NoPublication, NoUnknownEffect, last, OwnedStorage, AnalysisComplete} {
+	for _, name := range []string{IdentityUnique, NoRetention, NoPublication, NoUnknownEffect, OwnedStorage, AnalysisComplete} {
 		if !slices.ContainsFunc(d.obligations, func(o Obligation) bool { return o.Name == name }) {
 			ev := []string{SourceTrace, SourceEffects}
-			if name == IdentityUnique {
-				ev = []string{SourceID}
+			if name == IdentityUnique || name == OwnedStorage {
+				ev = []string{SourceID} // the operation is at an allocation of the program
 			} else if f.holder {
 				ev = append(ev, SourceHolder)
 			}
@@ -258,6 +295,9 @@ func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
 		}
 		return 0
 	})
+	if op.Strategy == Typed && !d.declined && op.At == f.instr {
+		s.reused[f.instr] = true
+	}
 	slices.Sort(d.assumptions)
 	d.assumptions = slices.Compact(d.assumptions)
 	return d

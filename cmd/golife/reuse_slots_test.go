@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/internal/testexec"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ func TestReuseSlotsEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	dir, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "slot_reuse"))
 	out := t.TempDir()
