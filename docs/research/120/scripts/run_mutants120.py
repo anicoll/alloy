@@ -7,8 +7,13 @@ The first run is BASE, the unmutated tree through every stage. If a stage
 fails there, no kill in it means anything, so the driver stops.
 
 --scratch is a detached `git worktree add --detach DIR <rev>` of the revision
-under test; it is reset with `git checkout -- .` after every mutant and never
-committed. --audit takes the mutants from docs/audit/scripts/mutants.py (the
+under test. It must be clean at the start: a leftover change would be tested in
+place of the revision, or with every mutant. The driver restores it after every
+mutant, also when it is interrupted (SIGINT, SIGTERM or SIGHUP), and never
+commits it. After a SIGKILL the next run refuses the tree until it is restored
+by hand. GOLIFE_BIN and every ALLOY_* variable are dropped from the inherited
+environment: a set GOLIFE_BIN would have difftest judge that binary instead of
+the mutant. --audit takes the mutants from docs/audit/scripts/mutants.py (the
 #92 catalogue) instead. Per mutant the driver records, in --out/<ID>.json, the
 stages in the order they ran. It stops at the first that fails:
 
@@ -26,7 +31,7 @@ stages in the order they ran. It stops at the first that fails:
 A stage that times out is recorded as a timeout, not as a kill. The first
 failing test name is kept as evidence.
 """
-import argparse, importlib.util, json, os, re, subprocess, sys, time
+import argparse, hashlib, importlib.util, json, os, re, signal, subprocess, sys, time
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,17 +47,63 @@ def load(path):
     return mod.MUTANTS
 
 
+INHERITED = {k: v for k, v in os.environ.items() if k != "GOLIFE_BIN" and not k.startswith("ALLOY_")}
+
+
+def kill_session(p):
+    """Kill all a stage started. Tests give their children process groups of
+    their own, so only the session reaches them all."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    p.wait()
+    for _ in range(20):
+        if subprocess.run(["pkill", "-KILL", "-s", str(p.pid)]).returncode != 0:
+            break
+        time.sleep(0.1)
+
+
 def sh(cmd, cwd, env=None, timeout=5400):
-    e = dict(os.environ, **(env or {}))
     t0 = time.time()
-    p = subprocess.Popen(cmd, shell=True, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    p = subprocess.Popen(cmd, shell=True, cwd=cwd, env=dict(INHERITED, **(env or {})), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         out, _ = p.communicate(timeout=timeout)
         return p.returncode, out, time.time() - t0
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, 9)
+        kill_session(p)
         out, _ = p.communicate()
         return 124, out + "\nTIMEOUT", time.time() - t0
+    except BaseException:
+        kill_session(p)
+        raise
+
+
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def interrupted(num, frame):
+    raise SystemExit("interrupted by " + signal.Signals(num).name)
+
+
+def changes(scratch):
+    """List what differs from the revision, build leftovers included."""
+    rc, out, _ = sh("git status --porcelain", scratch)
+    if rc:
+        sys.exit("%s is not a git worktree: %s" % (scratch, out.strip()))
+    return out.strip()
+
+
+def restore(scratch):
+    """Undo the mutant and whatever its tests left. A signal waits until then."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    try:
+        rc, out, _ = sh("git checkout -- . && git clean -fdq", scratch)
+        left = changes(scratch)
+        if rc or left:
+            sys.exit("cannot restore %s: %s %s" % (scratch, out.strip(), left))
+    finally:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
 
 
 def failing(out):
@@ -96,22 +147,35 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--audit", action="store_true")
     a = ap.parse_args()
+    for s in SIGNALS:
+        signal.signal(s, interrupted)
+    left = changes(a.scratch)
+    if left:
+        sys.exit("%s is not clean, so it is not the revision under test:\n%s" % (a.scratch, left))
+    if os.path.realpath(a.scratch) == os.path.realpath(os.path.join(HERE, "..", "..", "..", "..")):
+        sys.exit("--scratch is the checkout this driver runs from; give it a worktree of its own")
     os.makedirs(a.out, exist_ok=True)
     only = set(x for x in a.only.split(",") if x)
     path = os.path.join(HERE, "..", "..", "..", "audit", "scripts", "mutants.py") if a.audit else os.path.join(HERE, "mutants120.py")
     mutants = [m for m in load(path) if not only or m["id"] in only]
     base = os.path.join(a.out, "BASE.json")
-    _, rev, _ = sh("git rev-parse HEAD", a.scratch)
-    if not (os.path.exists(base) and json.load(open(base)).get("revision") == rev.strip() and json.load(open(base))["verdict"] == "clean"):
-        r = {"id": "BASE", "revision": rev.strip(), "verdict": "clean"}
+    # A clean BASE holds for this revision, toolchain and driver only.
+    key = {"revision": sh("git rev-parse HEAD", a.scratch)[1].strip(), "toolchain": sh("go version", a.scratch)[1].strip(),
+           "driver": hashlib.sha256(open(os.path.abspath(__file__), "rb").read()).hexdigest()}
+    known = json.load(open(base)) if os.path.exists(base) else {}
+    if known.get("verdict") != "clean" or any(known.get(k) != v for k, v in key.items()):
+        r = dict(key, id="BASE", verdict="clean")
         # stage1 is the union of the catalogue's packages.
         union = " ".join(sorted({p for m in mutants for p in (m.get("stage1") or m["tests"]).split()}))
-        for name, cmd, env in stages({"stage1": union}, a.scratch):
-            rc, out, dt = sh(cmd, a.scratch, env)
-            r[name] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
-            if rc:
-                r["verdict"] = "fails unmutated in " + name
-                break
+        try:
+            for name, cmd, env in stages({"stage1": union}, a.scratch):
+                rc, out, dt = sh(cmd, a.scratch, env)
+                r[name] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
+                if rc:
+                    r["verdict"] = "fails unmutated in " + name
+                    break
+        finally:
+            restore(a.scratch)
         json.dump(r, open(base, "w"), indent=1)
         print("BASE", r["verdict"], flush=True)
         if r["verdict"] != "clean":
@@ -125,9 +189,9 @@ def main():
         if n != 1:
             r["verdict"] = "invalid: replacement matches %d places" % n
         else:
-            with open(target, "w") as f:
-                f.write(src.replace(m["old"], m["new"]))
             try:
+                with open(target, "w") as f:
+                    f.write(src.replace(m["old"], m["new"]))
                 rc, out, _ = sh("go build ./...", a.scratch)
                 r["compiles"] = rc == 0
                 if rc != 0:
@@ -145,7 +209,7 @@ def main():
                             r["verdict"] = "killed (%s)" % name
                             break
             finally:
-                sh("git checkout -- .", a.scratch)
+                restore(a.scratch)
         json.dump(r, open(os.path.join(a.out, m["id"] + ".json"), "w"), indent=1)
         print(m["id"], r.get("verdict"), flush=True)
 
