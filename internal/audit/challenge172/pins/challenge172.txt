@@ -78,7 +78,7 @@ case cf_panicvalue_safe bytes may_reuse site=cf_panicvalue_safe/main.go:37:8 fla
 case cf_rangefunc_retain bytes must_retain site=cf_rangefunc_retain/main.go:37:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=1f505698967c2821 program=a7bba427b01c3070
 case cf_rangefunc_safe bytes may_reuse site=cf_rangefunc_safe/main.go:36:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=6e9569987672878a program=c661098a5698a3fb
 case cf_release_branch bytes may_reuse fast accept_unmentioned site=cf_release_branch/main.go:16:7 flags=[] tags=[outside_loop plan_check] acceptable=[declined transformed unchanged] expect=386e0b29098936af program=4da74199ff2ca189
-case cf_release_single bytes may_reuse accept_unmentioned site=cf_release_single/main.go:13:7 flags=[] tags=[outside_loop plan_check] acceptable=[declined transformed unchanged] expect=b2ceaad24305dcec program=99ed47c41d1c8a81
+case cf_release_single bytes may_reuse fast accept_unmentioned site=cf_release_single/main.go:13:7 flags=[] tags=[outside_loop plan_check] acceptable=[declined transformed unchanged] expect=b2ceaad24305dcec program=99ed47c41d1c8a81
 case growth_alias9_retain growth must_retain site=growth_alias9_retain/main.go:44:7 flags=[-growth] tags=[round3] acceptable=[declined unchanged] expect=7216b9f9887d16c4 program=8f1474053f6f1c43
 case growth_alias9_safe growth may_reuse site=growth_alias9_safe/main.go:44:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=6828aa580d732468 program=072f736a0822250f
 case growth_bytewise_safe growth may_reuse positive_control fast site=growth_bytewise_safe/main.go:23:7 flags=[-growth] tags=[] acceptable=[transformed] expect=3af2924ffa903676 program=ba1290b297e1e050
@@ -377,5 +377,5 @@ native slots_generations_safe plan=slots mutate= want=no_violation
 native slots_oldreader_retain plan=slots mutate=retire want=violation
 native sync_signal_retain plan=reclaim mutate=force want=not_clean
 native typed_carried_retain plan=reclaim mutate=force want=not_clean
-plan cf_release_branch cf_release_branch/main.go:16:7 function=finish max=1 paths=[[7 8 9 11 12] [7 8 11 12]]
-plan cf_release_single cf_release_single/main.go:13:7 function=finish max=1 paths=[[7 8 9]]
+plan cf_release_branch cf_release_branch/main.go:16:7 function=finish max=1 paths=[[7 8 9 11 12] [7 8 11 12]] acceptable=[declined unchanged] positive_control=false
+plan cf_release_single cf_release_single/main.go:13:7 function=finish max=1 paths=[[7 8 9]] acceptable=[unchanged] positive_control=true

@@ -236,11 +236,12 @@ func TestAPlanWithoutAnAnswerIsNotClean(t *testing.T) {
 		{"crash", report(site), 2, InfraFail},
 		{"failure", report(site), 1, InfraFail},
 		{"renamed sites", `{"allocations":[` + site + `]}`, 0, InfraFail},
-		{"renamed releases", report(strings.Replace(site, `"releases"`, `"deaths"`, 1)), 0, Declined},
+		{"renamed releases", report(strings.Replace(site, `"releases"`, `"deaths"`, 1)), 0, Incomplete},
 		{"renamed decision", report(strings.Replace(site, `"decision"`, `"verdict"`, 1)), 0, InfraFail},
 		{"renamed function", report(strings.Replace(site, `"function"`, `"in"`, 1)), 0, InfraFail},
 		{"renamed position of a release", report(strings.Replace(site, `"position":"cf_release_single/main.go:7:12"`, `"at":"x"`, 1)), 0, InfraFail},
-		{"no release on a path", report(strings.Replace(site, "x.finish", "x.other", 1)), 0, Unchanged},
+		{"no release on a path", report(strings.Replace(site, "x.finish", "x.other", 1)), 0, Incomplete},
+		{"a second release on the path", report(strings.Replace(site, `"releases":[`, `"releases":[{"function":"x.finish","kind":"exit"},`, 1)), 0, "discrepant"},
 	} {
 		r.golife = script(t, fmt.Sprintf("echo '%s'\nexit %d\n", tc.report, tc.exit))
 		rec := r.Plans([]PlanCheck{check})[0]
@@ -248,9 +249,97 @@ func TestAPlanWithoutAnAnswerIsNotClean(t *testing.T) {
 			if !rec.Clean() {
 				t.Errorf("%s: %s", tc.name, rec)
 			}
+		} else if tc.status == "discrepant" {
+			if rec.Verdict != Discrepant {
+				t.Errorf("%s: %s", tc.name, rec)
+			}
 		} else if rec.ExecutionStatus != tc.status || rec.Verdict != NoEvidence {
 			t.Errorf("%s: want %s without evidence, got %s", tc.name, tc.status, rec)
 		}
+	}
+}
+
+// A named decline is an acceptable answer where the check says so, and nothing
+// that only looks empty is one. The positive control accepts no decline.
+func TestADeclinedPlanIsNamed(t *testing.T) {
+	const branch, single = "cf_release_branch", "cf_release_single"
+	r, _ := stubRunner(t, branch, single)
+	check := func(id string) PlanCheck {
+		return r.Exp.PlanChecks[slices.IndexFunc(r.Exp.PlanChecks, func(p PlanCheck) bool { return p.Case == id })]
+	}
+	at := func(id, pos, decision, rest string) string {
+		return fmt.Sprintf(`{"position":"%s/main.go:%s","decision":%q%s}`, id, pos, decision, rest)
+	}
+	const met, notMet = `,"conditions":[{"code":"not_in_loop","ok":true}]`, `,"conditions":[{"code":"not_in_loop","ok":true},{"code":"terminal_release_point","ok":false}]`
+	const release = `,"releases":[{"function":"x.finish","kind":"load_scalar","position":"cf_release_branch/main.go:9:12"}]`
+	const twice = `,"releases":[{"function":"x.finish","kind":"load_scalar","position":"cf_release_branch/main.go:9:12"},{"function":"x.finish","kind":"exit"}]`
+	for _, tc := range []struct {
+		name, id, sites string
+		exit            int
+		status, verdict string
+	}{
+		{"declined", branch, at(branch, "16:11", "unknown", notMet), 0, Declined, Pass},
+		{"one release", branch, at(branch, "16:11", "candidate", met+release), 0, Unchanged, Pass},
+		{"two releases on a path", branch, at(branch, "16:11", "candidate", met+twice), 0, Unchanged, Discrepant},
+		{"two releases beside a named condition", branch, at(branch, "16:11", "candidate", notMet+twice), 0, Unchanged, Discrepant},
+		{"declined, crash", branch, at(branch, "16:11", "unknown", notMet), 2, InfraFail, NoEvidence},
+		{"another site is declined", branch, at(branch, "20:11", "unknown", notMet), 0, InfraFail, NoEvidence},
+		{"no site", branch, "", 0, InfraFail, NoEvidence},
+		{"no condition", branch, at(branch, "16:11", "unknown", ""), 0, Incomplete, NoEvidence},
+		{"no condition is named as not met", branch, at(branch, "16:11", "unknown", met), 0, Incomplete, NoEvidence},
+		{"renamed code", branch, at(branch, "16:11", "unknown", strings.ReplaceAll(notMet, "code", "name")), 0, Incomplete, NoEvidence},
+		{"renamed ok", branch, at(branch, "16:11", "unknown", strings.ReplaceAll(notMet, "ok", "holds")), 0, Incomplete, NoEvidence},
+		{"renamed decision", branch, strings.Replace(at(branch, "16:11", "unknown", notMet), "decision", "verdict", 1), 0, InfraFail, NoEvidence},
+		{"a candidate without releases", branch, at(branch, "16:11", "candidate", notMet), 0, Incomplete, NoEvidence},
+		{"a region without releases", branch, at(branch, "16:11", "region_candidate", notMet), 0, Incomplete, NoEvidence},
+		{"only the first release", branch, at(branch, "16:11", "unknown", notMet+`,"release":{"function":"x.finish"}`), 0, Incomplete, NoEvidence},
+		{"declined and released", branch, at(branch, "16:11", "unknown", notMet+release), 0, InfraFail, NoEvidence},
+		{"one entry declines, one releases twice", branch, at(branch, "16:11", "unknown", notMet) + "," + at(branch, "16:7", "candidate", met+twice), 0, Unchanged, Discrepant},
+		{"the positive control is declined", single, at(single, "13:11", "unknown", notMet), 0, Declined, NoEvidence},
+	} {
+		r.golife = script(t, fmt.Sprintf("echo '{\"sites\":[%s]}'\nexit %d\n", tc.sites, tc.exit))
+		if rec := r.Plans([]PlanCheck{check(tc.id)})[0]; rec.ExecutionStatus != tc.status || rec.Verdict != tc.verdict || tc.status == Declined && !strings.Contains(rec.Detail, "terminal_release_point") {
+			t.Errorf("%s: want %s, %s, got %s", tc.name, tc.status, tc.verdict, rec)
+		}
+	}
+	// A control with two paths needs a release on each.
+	both := check(branch)
+	both.PositiveControl, both.Acceptable = true, []string{Unchanged}
+	r.golife = script(t, "echo '{\"sites\":["+at(branch, "16:11", "candidate", met+release)+"]}'\n")
+	if rec := r.Plans([]PlanCheck{both})[0]; rec.Verdict != NoEvidence {
+		t.Errorf("a path without a release: %s", rec)
+	}
+}
+
+// What a plan check accepts stands in the expectations, and a decline only
+// beside a control that is not declined.
+func TestPlanChecksSayWhatTheyAccept(t *testing.T) {
+	e, err := LoadExpectations(module())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(ps []PlanCheck){
+		"nothing accepted":          func(ps []PlanCheck) { ps[0].Acceptable = nil },
+		"only a decline":            func(ps []PlanCheck) { ps[1].Acceptable = []string{Declined} },
+		"an unknown word":           func(ps []PlanCheck) { ps[1].Acceptable = []string{Unchanged, "skipped"} },
+		"a control may be declined": func(ps []PlanCheck) { ps[0].Acceptable = []string{Unchanged, Declined} },
+		"no control":                func(ps []PlanCheck) { ps[0].PositiveControl = false },
+		"no path":                   func(ps []PlanCheck) { ps[0].Paths = nil },
+	} {
+		x := *e
+		x.PlanChecks = slices.Clone(e.PlanChecks)
+		change(x.PlanChecks)
+		if x.validate(module()) == nil {
+			t.Errorf("%s: not noticed", name)
+		}
+	}
+	if len(e.PlanChecks) != 2 || !e.PlanChecks[0].PositiveControl || !slices.Contains(e.PlanChecks[1].Acceptable, Declined) {
+		t.Errorf("the checks are not as this test reads them: %+v", e.PlanChecks)
+	}
+	fast := Fast{mainCorpus: {"cf_release_branch": "defect F120-4"}}
+	const want = "cf_release_single is the positive control of the plan checks"
+	if got := fast.Problems(mainCorpus, e, nil); !slices.Contains(got, want) {
+		t.Errorf("a fast subset without the control: %q", got)
 	}
 }
 

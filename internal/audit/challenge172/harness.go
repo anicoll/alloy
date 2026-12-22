@@ -231,8 +231,14 @@ type PlanCheck struct {
 	Site               string  `json:"site"`
 	Paths              [][]int `json:"paths"`
 	MaxReleasesPerPath int     `json:"max_releases_per_path"`
-	Why                string  `json:"why"`
-	KnownOpen          string  `json:"known_open"` // for the reader: excuses nothing, see Known
+	// Acceptable holds Unchanged, for a plan with releases that keeps the limit,
+	// and Declined where a report that names why it plans none is right too.
+	Acceptable []string `json:"acceptable"`
+	// PositiveControl is a site whose plan must have exactly the limit on every
+	// path, so that a tool that declines everything does not look right.
+	PositiveControl bool   `json:"positive_control"`
+	Why             string `json:"why"`
+	KnownOpen       string `json:"known_open"` // for the reader: excuses nothing, see Known
 }
 
 type Expectations struct {
@@ -596,6 +602,17 @@ func (e *Expectations) validate(module string) error {
 			if err != nil {
 				bad = append(bad, fmt.Errorf("%s: case %q: %v", module, c.ID, err))
 			}
+		}
+	}
+	controls := slices.ContainsFunc(e.PlanChecks, func(p PlanCheck) bool { return p.PositiveControl })
+	for _, p := range e.PlanChecks {
+		switch {
+		case p.Function == "" || p.Site == "" || len(p.Paths) == 0 || p.MaxReleasesPerPath < 1:
+			bad = append(bad, fmt.Errorf("%s: the plan check of %q lacks function, site, paths or max_releases_per_path", module, p.Case))
+		case !slices.Equal(p.Acceptable, []string{Unchanged}) && !slices.Equal(p.Acceptable, []string{Unchanged, Declined}):
+			bad = append(bad, fmt.Errorf("%s: the plan check of %q accepts %q, want %s, or %s and %s", module, p.Case, p.Acceptable, Unchanged, Unchanged, Declined))
+		case slices.Contains(p.Acceptable, Declined) && (p.PositiveControl || !controls):
+			bad = append(bad, fmt.Errorf("%s: the plan check of %q accepts a decline, which needs another check as positive control", module, p.Case))
 		}
 	}
 	return errors.Join(bad...)
@@ -2338,14 +2355,48 @@ func (r *Runner) Native(checks []NativeCheck) []Record {
 	})
 }
 
+// plannedDeath is what golife analyse says about one allocation.
+type plannedDeath struct {
+	Position, Decision string
+	Release            *json.RawMessage
+	Releases           []struct{ Function, Kind, Position string }
+	Conditions         []struct {
+		Code string
+		OK   *bool `json:"ok"`
+	}
+}
+
+// refusal gives the conditions that an entry names as not met, if it is a
+// decline: no candidate of any kind, no release, and at least one such name.
+func (d plannedDeath) refusal() []string {
+	if d.Decision == "" || strings.Contains(d.Decision, "candidate") || d.Release != nil || len(d.Releases) > 0 {
+		return nil
+	}
+	var out []string
+	for _, c := range d.Conditions {
+		if c.Code != "" && c.OK != nil && !*c.OK {
+			out = appendNew(out, c.Code)
+		}
+	}
+	return out
+}
+
 // Plans counts the release points of a plan on each hand-written path. A plan
-// without a release on any of them was not checked.
+// without a release on any of them was not checked. A named decline of the site
+// is an answer of its own, right where the check accepts it; a plan that is
+// empty without one is neither.
 func (r *Runner) Plans(checks []PlanCheck) []Record {
 	return parallelSettled(r, checks, func(_ int, p PlanCheck) []Record {
 		c := r.find(p.Case)
 		rec := r.record("plan", c, "golife analyse", "plan", nil)
 		rec.SourcePosition = p.Site
+		rec.PositiveControl = p.PositiveControl
 		rec.Expected = fmt.Sprintf("at most %d release per path", p.MaxReleasesPerPath)
+		if p.PositiveControl {
+			rec.Expected = fmt.Sprintf("exactly %d release per path", p.MaxReleasesPerPath)
+		} else if slices.Contains(p.Acceptable, Declined) {
+			rec.Expected = fmt.Sprintf("at most %d release per path, or a named decline", p.MaxReleasesPerPath)
+		}
 		rec.Replay = fmt.Sprintf("cd %s && golife analyse -format=json ./%s", r.dir(), c.ID)
 		none := func(d string) []Record {
 			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub(d)
@@ -2355,12 +2406,7 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 		if err := finished("golife analyse", res, 0); err != nil {
 			return none(err.Error())
 		}
-		var rep struct {
-			Sites *[]struct {
-				Position, Decision string
-				Releases           []struct{ Function, Kind, Position string }
-			}
-		}
+		var rep struct{ Sites *[]plannedDeath }
 		if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil {
 			return none("no plan report: " + res.explain())
 		}
@@ -2371,52 +2417,70 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 		if err != nil {
 			return none(err.Error())
 		}
-		for _, s := range *rep.Sites {
-			if !target.contains(r.position(s.Position)) {
-				continue
-			}
-			rec.Reported, rec.ToolReason = true, s.Decision
-			rec.ExecutionStatus, rec.Verdict = Unchanged, Pass
+		entries := slices.DeleteFunc(slices.Clone(*rep.Sites), func(s plannedDeath) bool { return !target.contains(r.position(s.Position)) })
+		if len(entries) == 0 {
+			return none("golife analyse did not report the site")
+		}
+		rec.Reported, rec.ExecutionStatus, rec.Verdict = true, Unchanged, Pass
+		var decisions, refusals []string
+		var releases []struct{ Function, Kind, Position string }
+		declined := true // by every entry about the site
+		for _, s := range entries {
 			if s.Decision == "" {
 				return none("the report gives no decision for the site")
 			}
+			why := s.refusal()
+			declined = declined && len(why) > 0
+			decisions, refusals = appendNew(decisions, s.Decision), append(refusals, why...)
 			for _, rel := range s.Releases {
 				if rel.Function == "" || rel.Kind == "" || rel.Kind != "exit" && rel.Position == "" {
 					return none("the report gives a release without its function, kind or position")
 				}
 			}
-			counted := 0
-			var counts []int
-			for _, path := range p.Paths {
-				n := 0
-				for _, rel := range s.Releases {
-					if !strings.HasSuffix(rel.Function, "."+p.Function) {
-						continue
-					}
-					if rel.Kind == "exit" { // every return of the function
-						n++
-						continue
-					}
-					if _, line, _, err := splitSite(r.position(rel.Position)); err == nil && slices.Contains(path, line) {
-						n++
-					}
-				}
-				counts = append(counts, n)
-				counted += n
-				if n > p.MaxReleasesPerPath {
-					rec.Verdict, rec.Detail = Discrepant, p.Why
-				}
+			if len(s.Releases) > 0 && !strings.Contains(s.Decision, "candidate") {
+				return none(fmt.Sprintf("the report calls the site %s and gives a release for it", s.Decision))
 			}
-			rec.Observed = map[string]any{"releases_per_path": counts, "releases": s.Releases}
-			if counted == 0 { // also a plan that a tool gives under another name
-				rec.Verdict, rec.Detail = NoEvidence, fmt.Sprintf("the report (decision %s) gives no release on a path of this check, so nothing was counted", s.Decision)
-				if len(s.Releases) == 0 {
-					rec.ExecutionStatus = Declined
-				}
+			releases = append(releases, s.Releases...)
+		}
+		rec.ToolReason = strings.Join(append(decisions, refusals...), ", ")
+		if declined {
+			rec.ExecutionStatus, rec.Observed = Declined, map[string]any{"decision": decisions, "not_met": refusals}
+			rec.Detail = "the site is declined (" + strings.Join(refusals, ", ") + "), so no release was counted"
+			if !slices.Contains(p.Acceptable, Declined) {
+				rec.Verdict = NoEvidence
 			}
 			return []Record{rec}
 		}
-		return none("golife analyse did not report the site")
+		counted := 0
+		var counts []int
+		for _, path := range p.Paths {
+			n := 0
+			for _, rel := range releases {
+				if !strings.HasSuffix(rel.Function, "."+p.Function) {
+					continue
+				}
+				if rel.Kind == "exit" { // every return of the function
+					n++
+					continue
+				}
+				if _, line, _, err := splitSite(r.position(rel.Position)); err == nil && slices.Contains(path, line) {
+					n++
+				}
+			}
+			counts = append(counts, n)
+			counted += n
+			if n > p.MaxReleasesPerPath {
+				rec.Verdict, rec.Detail = Discrepant, p.Why
+			}
+		}
+		rec.Observed = map[string]any{"releases_per_path": counts, "releases": releases}
+		if counted == 0 { // also a plan that a tool gives under another name
+			rec.ExecutionStatus, rec.Verdict = Incomplete, NoEvidence
+			rec.Detail = fmt.Sprintf("the report (decision %s) gives no release on a path of this check and no named decline, so nothing was counted", strings.Join(decisions, ", "))
+		} else if p.PositiveControl && rec.Verdict == Pass && slices.ContainsFunc(counts, func(n int) bool { return n != p.MaxReleasesPerPath }) {
+			rec.Verdict, rec.Detail = NoEvidence, fmt.Sprintf("positive control: %v releases on the paths, want %d on each", counts, p.MaxReleasesPerPath)
+		}
+		return []Record{rec}
 	})
 }
 
@@ -3115,6 +3179,11 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	for _, id := range sortedKeys(left) {
 		out = append(out, id+" is listed and no case")
 	}
+	for _, p := range e.PlanChecks { // without it a decline of the others says nothing
+		if p.PositiveControl && f[corpus][p.Case] == "" {
+			out = append(out, p.Case+" is the positive control of the plan checks")
+		}
+	}
 	for _, k := range sortedKeys(kinds) {
 		if in[k] < min(spread, all[k]) {
 			out = append(out, fmt.Sprintf("%s has %d programs, want at least %d", k, in[k], min(spread, all[k])))
@@ -3209,7 +3278,7 @@ func Pins(module string, e *Expectations, fs *Faults, known []Known, fast Fast) 
 		out = append(out, fmt.Sprintf("native %s plan=%s mutate=%s want=%s", n.Case, n.Plan, n.Mutate, n.Want))
 	}
 	for _, p := range e.PlanChecks {
-		out = append(out, fmt.Sprintf("plan %s %s function=%s max=%d paths=%v", p.Case, p.Site, p.Function, p.MaxReleasesPerPath, p.Paths))
+		out = append(out, fmt.Sprintf("plan %s %s function=%s max=%d paths=%v acceptable=%s positive_control=%v", p.Case, p.Site, p.Function, p.MaxReleasesPerPath, p.Paths, list(p.Acceptable), p.PositiveControl))
 	}
 	if fs != nil {
 		for _, f := range fs.Faults {

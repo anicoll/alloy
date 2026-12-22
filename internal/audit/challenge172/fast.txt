@@ -24,6 +24,7 @@ challenge172/cf_continue_safe control
 challenge172/cf_neglen_safe control
 challenge172/cf_panicheld_retain family
 challenge172/cf_release_branch defect F120-4
+challenge172/cf_release_single control of the plan checks
 challenge172/growth_bytewise_safe control
 challenge172/growth_cap1m_safe control
 challenge172/growth_cap_retain family

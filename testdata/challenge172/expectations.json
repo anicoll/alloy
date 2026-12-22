@@ -5383,6 +5383,10 @@
     ]
    ],
    "max_releases_per_path": 1,
+   "acceptable": [
+    "unchanged"
+   ],
+   "positive_control": true,
    "why": "one path, one death"
   },
   {
@@ -5405,6 +5409,10 @@
     ]
    ],
    "max_releases_per_path": 1,
+   "acceptable": [
+    "unchanged",
+    "declined"
+   ],
    "known_open": "F120-4 (docs/research/120/baseline.md)",
    "why": "storage dies once per path, so a plan with a release in the branch must not also release at the shared return of that path"
   }
