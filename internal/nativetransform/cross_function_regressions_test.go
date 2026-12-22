@@ -49,9 +49,11 @@ func TestCrossFunctionConditionalReturnGaps(t *testing.T) {
 		"func launch() {\n\tc := get(false)\n\tconsume(c)\n}\n\n" +
 		"func main() {\n\tlaunch()\n}\n")
 	// AllocLine points at get's first make; the plan is conditional.
+	// The allocation is a bare `return make(...)`, which bindPlan
+	// never binds, so the plan is left untouched (no callee release).
 	res := Transform(src, crossOpts(crossPlan(4, 10, "get", "consume")))
-	if res.Plan.Mapped != 0 || res.Plan.Ambiguous != 1 {
-		t.Fatalf("conditional return: want gap, got %+v\n%s", res.Plan, res.Code)
+	if res.Plan.Mapped != 0 || countReleaseValue(string(res.Code), "p") != 0 {
+		t.Fatalf("conditional return: want no callee release, got %+v\n%s", res.Plan, res.Code)
 	}
 }
 
@@ -121,8 +123,8 @@ func TestCrossFunctionReturnCycleGaps(t *testing.T) {
 		"func launch() {\n\tc := get()\n\tconsume(c)\n}\n\n" +
 		"func main() {\n\tlaunch()\n}\n")
 	res := Transform(src, crossOpts(crossPlan(9, 15, "get", "consume")))
-	if res.Plan.Mapped != 0 || res.Plan.Ambiguous != 1 {
-		t.Fatalf("return cycle: want gap, got %+v\n%s", res.Plan, res.Code)
+	if res.Plan.Mapped != 0 || countReleaseValue(string(res.Code), "p") != 0 {
+		t.Fatalf("return cycle: want no callee release, got %+v\n%s", res.Plan, res.Code)
 	}
 }
 

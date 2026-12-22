@@ -2313,8 +2313,14 @@ func (t *transformer) prescanCrossPlans() {
 			t.crossHandled[p] = true
 			continue
 		}
-		varName, ok := t.crossAllocVar(funcs[allocKey], p)
-		if !ok {
+		varName, nCand := t.crossAllocVar(funcs[allocKey], p)
+		if nCand == 0 {
+			// No allocation statement bindPlan would see (e.g. a
+			// synthetic alloc for `var w worker`): leave the plan
+			// untouched, as before the prescan existed.
+			continue
+		}
+		if nCand != 1 {
 			t.planGap(p, "cross-function release: allocation variable on line "+strconv.Itoa(p.AllocLine)+" not uniquely identified")
 			t.crossHandled[p] = true
 			continue
@@ -2445,9 +2451,9 @@ func (t *transformer) prescanCrossPlans() {
 }
 
 // crossAllocVar finds the variable an allocation statement defines,
-// mirroring bindPlan's line/column matching. It reports false unless
-// exactly one candidate matches.
-func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string, bool) {
+// mirroring bindPlan's line/column matching. It returns the variable
+// and the candidate count (0: no allocation statement; >1: ambiguous).
+func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string, int) {
 	var candidates []string
 	spanCovers := func(span ast.Node) bool {
 		if span == nil || p.AllocCol == 0 {
@@ -2492,9 +2498,9 @@ func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string,
 		return true
 	})
 	if len(candidates) != 1 {
-		return "", false
+		return "", len(candidates)
 	}
-	return candidates[0], true
+	return candidates[0], 1
 }
 
 // indexPlan selects this file's plan entries by allocation line.
