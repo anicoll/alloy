@@ -207,6 +207,9 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	var instrumentedFiles []string
 	nativeGaps := opaqueChannelGaps(pkg, stderr) // NATIVE-OPAQUE-001: fail closed on channels crossing uninstrumented boundaries
 	var planMapped, planAmbiguous, unobserved int
+	stored := storedReferenceGaps(pkg, stderr) // #121: fail closed on references the tracker loses
+	nativeGaps = append(nativeGaps, stored...)
+	unobserved += len(stored)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		src := files[name]
 		transformOpts.Filename = filepath.Base(name)

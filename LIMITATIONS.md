@@ -313,10 +313,6 @@ Remaining, without a gap or a fix:
 - A package with more than one file does not build instrumented
   (`__alloy_shadow redeclared`). Native verification of multi-file packages is
   unsupported.
-- A tracked value stored into a struct field or element (`s.p = b`) is not
-  followed: after `b = nil`, a read of `s.p[0]` is not reported and the run can
-  be complete and clean. A clean run says nothing about access through a
-  container.
 - With `-plan=scope`, or wherever a plan falls back to scope exit, a `return`
   or `break` that leaves a scope early skips its release, so a correct program
   reports `outstanding_release`.
@@ -325,6 +321,27 @@ Remaining, without a gap or a fix:
 - Only unobserved statements turn an `observed_clean` plan site into
   `unvalidated`; other coverage gaps mark the run incomplete but leave the
   site status.
+
+**References that leave tracked variables (#121, conservatively contained).**
+The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,
+`&y[i]`, parameters, closure captures). A type-aware pass reports the gap
+`reference leaves tracked variables at file:line (<context>)` where a
+reference (pointer, slice, map, `unsafe.Pointer`, or a struct or array holding
+one) goes anywhere else: into a field, element, map key or value, composite
+literal, appended element, pointer target or package variable; over a channel;
+into an interface or `panic`; to a callee outside the package, a function value
+or an interface method; as a method receiver or method value; out of a function
+unless it is a local that only held new storage; or into an alias form the
+transformer does not follow (`(b)`, a conversion, `b[1:][1:]`, `&b`, a `for`
+post statement). The run is incomplete, and a `reclaim` or `regions` site that
+would read `observed_clean` reads `unvalidated`. Instrumentation is unchanged,
+so such accesses are still not observed. Copying plain values is not a gap, nor is a method
+call on a `var w T` that is never assigned as a whole (nothing to release).
+Trusted to keep no reference: the audited read-only functions, `fmt.Print*`,
+`Sprint*` and `Fprint*` (including any `String` or `Format` method they call,
+which is not examined), standard decoder destinations and package `sync`. As a
+result most programs that use methods on pointers, send slices or pointers over
+channels, or hand slices to a library are never reported complete.
 
 **Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92
 closeout, #125).** Only the analysed package is instrumented. A channel that
