@@ -84,7 +84,7 @@ func declared(ctx *shared.Context, version string) *Report {
 	for _, fn := range ctx.Graph.Functions {
 		known[fn] = true
 	}
-	if slices.ContainsFunc(flow.Declared(ctx.Prog), func(fn *ssa.Function) bool { return !known[fn] }) {
+	if slices.ContainsFunc(flow.Runnable(ctx.Prog).Functions, func(fn *ssa.Function) bool { return !known[fn] }) {
 		ctx = shared.BuildDeclared(ctx.Prog)
 	}
 	rep := analyse(ctx, version)

@@ -31,6 +31,9 @@ type Graph struct {
 	Uses       map[ssa.Value][]Use
 	CallSites  map[*ssa.Function][]CallSiteRef
 	ModulePath string
+	// member holds Functions as a set. A function in scope is missing only
+	// when Scope.MaxFunctions cut the graph off.
+	member map[*ssa.Function]bool
 }
 
 // Use is one instruction operand occurrence.
@@ -72,43 +75,13 @@ type AllocSite struct {
 // here and are treated as unmodelled by the walker.
 func Build(p *load.Program) *Graph { return build(p, nil) }
 
-// BuildDeclared is Build with every function and method that the root packages
-// declare, also those that no static call reaches: a method may be called
+// BuildDeclared is Build with every function that the loaded packages can run
+// (Runnable), also those that no static call reaches: a method may be called
 // through an interface, and code that is not loaded may call an exported one.
 // It leaves p as it is.
 func BuildDeclared(p *load.Program) *Graph {
 	own := *p
-	return build(&own, Declared(p))
-}
-
-// Declared lists the functions and methods with a body that the root packages
-// declare. Generic ones are left out; their instantiations are found where
-// they are used.
-func Declared(p *load.Program) []*ssa.Function {
-	var out []*ssa.Function
-	add := func(obj gotypes.Object) {
-		if f, ok := obj.(*gotypes.Func); ok {
-			if fn := p.SSA.FuncValue(f); fn != nil && fn.Blocks != nil && fn.TypeParams() == nil {
-				out = append(out, fn)
-			}
-		}
-	}
-	for _, rp := range p.Roots {
-		if rp == nil {
-			continue
-		}
-		scope := rp.Pkg.Scope()
-		for _, name := range scope.Names() {
-			obj := scope.Lookup(name)
-			add(obj)
-			if n, ok := gotypes.Unalias(obj.Type()).(*gotypes.Named); ok && n.Obj() == obj && n.TypeParams() == nil {
-				for m := range n.Methods() {
-					add(m)
-				}
-			}
-		}
-	}
-	return out
+	return build(&own, Runnable(p).Functions)
 }
 
 func build(p *load.Program, extra []*ssa.Function) *Graph {
@@ -120,6 +93,7 @@ func build(p *load.Program, extra []*ssa.Function) *Graph {
 		ModulePath: p.ModulePath,
 	}
 	inScope := map[*ssa.Function]bool{}
+	g.member = inScope
 	excluded := map[*ssa.Function]bool{}
 	scopeRes := load.NewScopeResult(p.Scope)
 	rootsDone := false

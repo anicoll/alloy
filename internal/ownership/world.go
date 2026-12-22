@@ -39,7 +39,7 @@ func (s *Set) theWorld() *world {
 		w.analysed[fn] = true
 		add(fn)
 	}
-	for _, fn := range flow.Declared(s.g.Prog) {
+	for _, fn := range flow.Runnable(s.g.Prog).Functions {
 		add(fn)
 	}
 	for _, rp := range s.g.Prog.Roots {
