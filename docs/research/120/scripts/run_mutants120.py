@@ -76,7 +76,7 @@ def main():
                 r["verdict"] = "invalid: does not compile"
                 r["evidence"] = out[-500:]
             else:
-                rc, out, dt = sh("go test -count=1 -failfast " + m["stage1"], a.scratch, timeout=3600)
+                rc, out, dt = sh("go test -count=1 -failfast -timeout 60m " + m["stage1"], a.scratch, timeout=3900)
                 r["stage1"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
                 if rc != 0:
                     r["verdict"] = "killed (stage 1)"
@@ -89,12 +89,12 @@ def main():
                         if rel.endswith("/cmd/golife") or rel in stage1 or any(s.endswith("/...") and rel.startswith(s[:-4]) for s in stage1):
                             continue
                         pkgs.append(rel)
-                    rc, out, dt = sh("go test -count=1 -failfast " + " ".join(pkgs), a.scratch, timeout=5400)
+                    rc, out, dt = sh("go test -count=1 -failfast -timeout 80m " + " ".join(pkgs), a.scratch, timeout=5400)
                     r["stage2"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
                     if rc != 0:
                         r["verdict"] = "killed (stage 2)"
                     else:
-                        rc, out, dt = sh("go test -count=1 -run 'TestFlagProfiles$' ./internal/audit/difftest", a.scratch,
+                        rc, out, dt = sh("go test -count=1 -timeout 60m -run 'TestFlagProfiles$' ./internal/audit/difftest", a.scratch,
                                          env={"ALLOY_DIFFTEST_FLAG_N": "10", "ALLOY_DIFFTEST_STRICT": "1", "ALLOY_DIFFTEST_PAR": "4"}, timeout=3600)
                         r["difftest"] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
                         if rc != 0:

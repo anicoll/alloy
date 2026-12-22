@@ -157,6 +157,9 @@ type Report struct {
 	CandidateSiteCoverageUnconditional *float64 `json:"candidate_site_coverage_unconditional,omitempty"`
 
 	Pipeline *Pipeline `json:"pipeline,omitempty"`
+	// Reclamation is the deterministic reclamation feasibility report
+	// (analysis only; issue #128).
+	Reclamation *Reclamation `json:"reclamation,omitempty"`
 
 	UnsupportedPatterns []PatternRank     `json:"unsupported_patterns,omitempty"`
 	SiteAttributions    []SiteAttribution `json:"site_attributions,omitempty"`
@@ -214,6 +217,9 @@ type Options struct {
 	// verification (`run -shadow=native -plan=reclaim -format=json` output).
 	Pipeline       bool
 	NativePlanPath string
+	// Reclamation adds the analysis-only deterministic reclamation
+	// feasibility classification (issue #128).
+	Reclamation bool
 }
 
 // Build runs the lifetime analyser over prog and, when profilePath is
@@ -368,6 +374,15 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			return nil, err
 		}
 		rep.Pipeline = pl
+	}
+
+	if opts.Reclamation {
+		plans := map[string]*reclaim.Plan{}
+		for _, p := range reclaim.BuildFrom(analysis, ctx, version).Plans {
+			p := p
+			plans[p.AllocationID] = &p
+		}
+		rep.Reclamation = buildReclamation(rep, analysis, plans, attributions, allocByID)
 	}
 
 	if relevant > 0 {
