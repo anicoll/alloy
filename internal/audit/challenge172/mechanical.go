@@ -30,16 +30,12 @@ const (
 // so that only the sharing itself can show.
 const mechanicalHelper = `package bad172
 
-type integer interface {
-	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
-}
-
-func Make[S ~[]E, E any, N integer](keep *S, n N) S { return MakeCap(keep, n, n) }
-
-func MakeCap[S ~[]E, E any, N, C integer](keep *S, length N, capacity C) S {
-	n, c := int(length), int(capacity)
-	if n < 0 || c < n || cap(*keep) < c || *keep == nil {
-		*keep = make(S, n, c)
+// Make is given what the program would have made, so that its length may be any
+// constant or shift, is evaluated once, and panics as it did.
+func Make[S ~[]E, E any](keep *S, fresh S) S {
+	n, c := len(fresh), cap(fresh)
+	if cap(*keep) < c || *keep == nil {
+		*keep = fresh
 	}
 	b := (*keep)[:c:c]
 	clear(b)
@@ -51,10 +47,10 @@ func New[E any](keep *E, v E) *E {
 	return keep
 }
 
-func Slot[S ~[]E, E any, N integer](old S, length N) []E {
-	n := int(length)
-	if n < 0 || cap(old) < n || cap(old) == 0 {
-		return make([]E, n)
+func Slot[S ~[]E, E any](old S, fresh []E) []E {
+	n := len(fresh)
+	if cap(old) < n || cap(old) == 0 {
+		return fresh
 	}
 	return old[:n:n]
 }
@@ -252,15 +248,11 @@ func reuseEdits(src, site, kept, strategy, kind string, notReset bool) ([]textEd
 		if strategy == "slots" {
 			var slot ast.Expr
 			if slot, err = slotOf(path); err == nil {
-				edits = append(edits, replace(n, fmt.Sprintf("bad172.Slot(%s, %s)", text(slot), text(n.Args[1]))))
+				edits = append(edits, replace(n, fmt.Sprintf("bad172.Slot(%s, %s)", text(slot), text(n))))
 			}
 			break
 		}
-		call := fmt.Sprintf("bad172.Make(&%s, %s", kept, text(n.Args[1]))
-		if len(n.Args) > 2 {
-			call = fmt.Sprintf("bad172.MakeCap(&%s, %s, %s", kept, text(n.Args[1]), text(n.Args[2]))
-		}
-		edits = append(edits, replace(n, call+")"))
+		edits = append(edits, replace(n, fmt.Sprintf("bad172.Make(&%s, %s)", kept, text(n))))
 		if strategy == "regions" { // a slab with room for every round
 			err = keep(kept + " := make(" + text(n.Args[0]) + ", 0, 256)")
 			break

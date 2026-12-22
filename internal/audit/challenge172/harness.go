@@ -772,10 +772,21 @@ func crash(stderr string) string {
 	return out
 }
 
+// allWorkEnds is the deadline of the whole test process, set by its TestMain. No
+// command starts after it or outlives it, whichever test asks for it.
+var allWorkEnds time.Time
+
 // run executes a command, without version control stamps because programs are
 // compared byte for byte, in its own process group and kills the whole group
 // when the timeout expires.
 func run(dir string, timeout time.Duration, env []string, name string, args ...string) result {
+	if !allWorkEnds.IsZero() {
+		left := time.Until(allWorkEnds)
+		if left <= 0 {
+			return result{code: -1, timedOut: true, err: errors.New(outOfTime)}
+		}
+		timeout = min(timeout, left)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
@@ -877,6 +888,9 @@ func testBehaviour(res result) Behaviour {
 	return Behaviour{Stdout: hexAddr.ReplaceAllString(out, "0x?"), ExitCode: res.code, TimedOut: res.timedOut}
 }
 
+// helperLine is what go test ./... says about the package a fault brings along.
+var helperLine = regexp.MustCompile(`(?m)^\?\s+\S+/bad172\s.*\n`)
+
 var testPassed = regexp.MustCompile(`(?m)^ok\s`)
 
 // marked gives the lines of a test that are the output of its case.
@@ -950,6 +964,9 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 			res = r.run(dir, r.ToolTimeout, env, "go", slices.Concat([]string{"test"}, build, args)...)
 		}
 		got = testBehaviour(res)
+		if o.noVet {
+			got.Stdout = helperLine.ReplaceAllString(got.Stdout, "")
+		}
 		switch {
 		case res.timedOut:
 			return want, Incomplete, "go test of the rewrite timed out", got
@@ -1951,18 +1968,21 @@ type NativeResult struct {
 	Allocated  int      `json:"allocations_observed"`
 	Released   int      `json:"logical_releases"`
 	// Attributable lists the uses that a run with a seeded fault names and the
-	// same run without the seed does not. Only these show that the seed was
+	// same run without the seed does not, and the uses after the release that
+	// the report gives as the seeded one. Only these show that the seed was
 	// caught.
 	Attributable []string `json:"attributable,omitempty"`
 	// Unseeded is the result of the run without the seed.
 	Unseeded string `json:"unseeded_result,omitempty"`
 
 	uses     []string
+	seeded   []string // the uses after a release that the seed planted, with it
 	complete bool
 }
 
 var (
 	allocatedAt = regexp.MustCompile(`allocated at ([^;) ]+)`)
+	releasedAt  = regexp.MustCompile(`[;(] ?released at ([^;) ]+)`)
 	accessedAt  = regexp.MustCompile(`(?:accessed at|access at|released again at) ([^;) ]+)`)
 )
 
@@ -1982,6 +2002,34 @@ func use(code, message string) string {
 		return "?"
 	}
 	return fmt.Sprintf("%s of the allocation at %s, at %s", what, at(allocatedAt), at(accessedAt))
+}
+
+// seededUse is a use after a release that the report says the seed planted: the
+// plan entry of the allocation names the mutation and the line of the release,
+// and the message gives that line as the release of the storage. It is empty for
+// any other use.
+func seededUse(code, message string, plan []plannedSite) string {
+	if !slices.Contains(useCodes, code) {
+		return ""
+	}
+	alloc, release := allocatedAt.FindStringSubmatch(message), releasedAt.FindStringSubmatch(message)
+	if alloc == nil || release == nil {
+		return ""
+	}
+	for _, p := range plan {
+		file, line, _, err := splitSite(p.Position)
+		if err == nil && p.Mutation != "" && p.Release > 0 && alloc[1] == fmt.Sprintf("%s:%d", filepath.Base(file), line) && release[1] == fmt.Sprintf("%s:%d", filepath.Base(file), p.Release) {
+			return use(code, message) + ", after the seeded release at " + release[1]
+		}
+	}
+	return ""
+}
+
+// plannedSite is what a native report says about one allocation of the plan.
+type plannedSite struct {
+	Position string
+	Release  int    `json:"release_line"`
+	Mutation string `json:"seeded_mutation"`
 }
 
 // native makes one instrumented run, or gives the result of the one it made.
@@ -2012,6 +2060,7 @@ func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args 
 		Releases    *int `json:"logical_releases"`
 		Violations  *int
 		Details     []struct{ Code, Message string } `json:"violation_details"`
+		Plan        []plannedSite                    `json:"plan_sites"`
 		Gaps        []string
 		Complete    *bool
 	}
@@ -2030,6 +2079,9 @@ func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args 
 		if slices.Contains(useCodes, d.Code) {
 			obs.CaughtUse = true
 			obs.uses = appendNew(obs.uses, use(d.Code, r.scrub(d.Message)))
+			if s := seededUse(d.Code, r.scrub(d.Message), rep.Plan); s != "" {
+				obs.seeded = appendNew(obs.seeded, s)
+			}
 		}
 	}
 	for _, g := range rep.Gaps {
@@ -2063,6 +2115,9 @@ func (r *Runner) Native(checks []NativeCheck) []Record {
 					if !slices.Contains(control.uses, u) {
 						obs.Attributable = append(obs.Attributable, u)
 					}
+				}
+				if len(obs.Attributable) == 0 {
+					obs.Attributable = obs.seeded
 				}
 			}
 		}
@@ -2273,7 +2328,7 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		var status, detail string
 		var got Behaviour
 		if c.Test != nil {
-			rec.Expected, status, detail, got = r.compareTest(c, batch{tool: TestTools[0], cases: []Case{c}}, outcome{overlay: overlay, noVet: true})
+			rec.Expected, status, detail, got = r.compareTest(c, batch{tool: TestTools[0], flags: c.Flags, cases: []Case{c}}, outcome{overlay: overlay, noVet: true})
 		} else {
 			status, detail, got = r.compare(c, filepath.Join(jobs[i].dir, "prog"))
 		}
@@ -2499,7 +2554,7 @@ func (k Known) Check(recs []Record) (open int, err error) {
 		case !k.about(r):
 		case k.matches(r):
 			open++
-		case r.slotsOff && !r.slotsUsed && !r.Unsafe && r.ExecutionStatus == Declined && r.Clean():
+		case r.Strategy == "slots" && r.slotsOff && !r.slotsUsed && !r.Unsafe && r.ExecutionStatus == Declined && r.Clean():
 			off++
 		case strings.HasPrefix(r.Detail, outOfTime):
 			bad = append(bad, fmt.Errorf("%s: %s", k.Case, r.Detail))

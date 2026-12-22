@@ -27,14 +27,16 @@ func scrubbed(env []string) []string {
 
 // SlotsState says in one line how the slots strategy stood in a run, and lists
 // what contradicts it: once one site is declined because slots are switched
-// off, no slot may be rewritten anywhere and every slots program is declined.
-// Records read from a file know the reason of the case's own site only.
+// off, no slot may be rewritten anywhere and every slots program is declined. The
+// reason says so only at a slot: judge fails a site of another strategy that is
+// declined with it. Records read from a file know the reason of the case's own
+// site only, so there the strategy of the case decides.
 func SlotsState(recs []Record) (state string, bad []string) {
 	unsafe, off, slots := false, false, false
 	for _, r := range recs {
 		if r.Kind == "rewrite" {
 			unsafe = unsafe || r.Unsafe
-			off = off || r.slotsOff || r.ExecutionStatus == Disabled || strings.Contains(r.ToolReason, strategyDisabled)
+			off = off || r.slotsOff || r.ExecutionStatus == Disabled || r.Strategy == "slots" && strings.Contains(r.ToolReason, strategyDisabled)
 			slots = slots || r.Strategy == "slots"
 		}
 	}

@@ -19,6 +19,8 @@ type statementText struct {
 	anchor     bool // another statement, only used to match the ones around it
 	ambiguous  bool // see changedStatements
 	enclosedBy string
+	// appended is what a statement x = append(x, ...) appends, with its loops.
+	appended string
 }
 
 func parseStatements(file string, src []byte) ([]statementText, error) {
@@ -60,12 +62,16 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 					anchor(m)
 				case *ast.AssignStmt, *ast.DeclStmt:
 					from, to := written(fset, m.Pos()), written(fset, m.End())
-					out = append(out, statementText{
+					s := statementText{
 						span:       span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line},
 						text:       fmt.Sprintf("%d loops: %s", loops, printed(m)),
 						allocates:  allocates(m),
 						enclosedBy: where,
-					})
+					}
+					if rest := appended(m); rest != "" {
+						s.appended = fmt.Sprintf("%d loops: %s", loops, rest)
+					}
+					out = append(out, s)
 				}
 				return true
 			})
@@ -82,6 +88,26 @@ func printed(n ast.Node) string {
 		return err.Error()
 	}
 	return b.String()
+}
+
+// appended gives the appended values of a statement x = append(x, ...) where x
+// is a variable.
+func appended(n ast.Node) string {
+	st, ok := n.(*ast.AssignStmt)
+	if !ok || st.Tok != token.ASSIGN || len(st.Lhs) != 1 || len(st.Rhs) != 1 {
+		return ""
+	}
+	x, ok := st.Lhs[0].(*ast.Ident)
+	call, isCall := st.Rhs[0].(*ast.CallExpr)
+	if !ok || !isCall || len(call.Args) < 2 {
+		return ""
+	}
+	fn, ok := call.Fun.(*ast.Ident)
+	first, same := call.Args[0].(*ast.Ident)
+	if !ok || fn.Name != "append" || !same || first.Name != x.Name {
+		return ""
+	}
+	return printed(&ast.CallExpr{Fun: fn, Args: call.Args[1:], Ellipsis: call.Ellipsis})
 }
 
 // allocates does not look into function literals: their statements are listed
@@ -160,11 +186,25 @@ func changedStatements(file string, before, after []byte) ([]statementText, erro
 			}
 			if dropped && !s.anchor {
 				s.ambiguous = kept
+				if s.appended != "" && count(b, s.appended) >= count(a, s.appended) {
+					// A grown slice took another name. The temporary that is
+					// appended is allocated as before.
+					s.allocates = false
+				}
 				out = append(out, s)
 			}
 		}
 	}
 	return out, nil
+}
+
+func count(all []statementText, appended string) (n int) {
+	for _, s := range all {
+		if s.appended == appended {
+			n++
+		}
+	}
+	return n
 }
 
 func grid(n, m int) [][]int {

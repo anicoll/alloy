@@ -238,6 +238,29 @@ func TestTheDeadlineLeavesIncompleteRecords(t *testing.T) {
 	}
 }
 
+// The deadline is that of the test process: a test with a runner of its own, or
+// with none, starts no command after it either, and none outlives it.
+func TestTheDeadlineCoversEveryTest(t *testing.T) {
+	r, cs := stubRunner(t, "calls_direct_safe")
+	stubReuse(t, r, "", reuseJSON("", "not_run", directNo))
+	was := allWorkEnds
+	defer func() { allWorkEnds = was }()
+	allWorkEnds = time.Now().Add(time.Second)
+	began := time.Now()
+	if res := run(t.TempDir(), time.Minute, nil, "sleep", "30"); !res.timedOut || time.Since(began) > 15*time.Second {
+		t.Errorf("a command that outlives the deadline: %+v after %v", res, time.Since(began))
+	}
+	if !r.Deadline.IsZero() {
+		t.Fatal("this runner is to have no deadline of its own")
+	}
+	if res := run(t.TempDir(), time.Minute, nil, "true"); res.err == nil || res.err.Error() != outOfTime {
+		t.Errorf("a command after the deadline: %+v", res)
+	}
+	if rec := judged(r, Tools[0], cs[0])[0]; rec.ExecutionStatus != Incomplete || rec.Clean() {
+		t.Errorf("a check after the deadline: %s", rec)
+	}
+}
+
 func TestTheDeadlineIsBeforeTheTestTimeout(t *testing.T) {
 	now := time.Now()
 	for _, tc := range []struct {

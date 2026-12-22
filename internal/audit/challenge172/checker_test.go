@@ -506,6 +506,9 @@ func TestSeededNativeFaultsNeedAnUnseededControl(t *testing.T) {
 	report := func(released, accessed string) string {
 		return fmt.Sprintf(`{"allocations_observed":4,"logical_releases":4,"violations":1,"complete":true,"violation_details":[{"code":"use_after_free","message":"access to freed object #1 (allocated at main.go:25; released at main.go:%s; accessed at main.go:%s; generation 1)"}]}`, released, accessed)
 	}
+	planned := func(report string, release int) string {
+		return strings.TrimSuffix(report, "}") + fmt.Sprintf(`,"plan_sites":[{"position":"calls_carried_retain/main.go:25:12","release_line":%d,"seeded_mutation":"force"}]}`, release)
+	}
 	const clean = `{"allocations_observed":4,"logical_releases":4,"violations":0,"complete":true,"gaps":[]}`
 	const gap = `{"allocations_observed":4,"logical_releases":4,"violations":0,"complete":false,"gaps":["not observed"]}`
 	seeded := []NativeCheck{{Case: "calls_carried_retain", Plan: "reclaim", Mutate: "force", Want: "violation"}}
@@ -518,6 +521,9 @@ func TestSeededNativeFaultsNeedAnUnseededControl(t *testing.T) {
 		{"another use with the seed", report("28", "27"), report("29", "15"), "violation", Pass, 1},
 		{"the same use without the seed", report("28", "27"), report("29", "27"), "violation", NoEvidence, 0},
 		{"the same use under another code", report("28", "27"), strings.Replace(report("29", "27"), "use_after_free", "region_access_after_release", 1), "violation", NoEvidence, 0},
+		{"the same use, after the release that was seeded", planned(report("28", "27"), 28), report("29", "27"), "violation", Pass, 1},
+		{"the same use, after another release", planned(report("29", "27"), 28), report("29", "27"), "violation", NoEvidence, 0},
+		{"the same use, the plan names no seed", strings.Replace(planned(report("28", "27"), 28), `"force"`, `""`, 1), report("29", "27"), "violation", NoEvidence, 0},
 		{"incomplete with and without", gap, gap, "not_clean", Pass, 0},
 		{"clean with the seed", clean, clean, "not_clean", Discrepant, 0},
 		{"no answer without the seed", report("28", "27"), "{}", "violation", NoEvidence, 0},

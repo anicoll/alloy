@@ -197,6 +197,11 @@ func Evidence(revision string, programs []string, recs []Record, open []string) 
 	}
 	b.WriteString("\n## Would the comparison notice a wrong reuse?\n\n" + FaultTable(recs))
 	b.WriteString("\n## Results that are not a pass\n\n")
+	for _, p := range programs {
+		if name, rest, _ := strings.Cut(p, " "); strings.HasPrefix(rest, "0 of ") {
+			bad = append(bad, "NOT CHECKED: no program of "+name+" is in this evidence")
+		}
+	}
 	if open = slices.Concat(bad, open); len(open) == 0 {
 		b.WriteString("None.\n")
 	} else {
@@ -289,7 +294,10 @@ func MergeEvidence(out string, parts []string, sizes map[string]int, open func([
 		return errors.New("no part holds a rewrite")
 	}
 	var programs []string
-	for _, k := range sortedKeys(checked) {
+	for k := range checked { // also one that is no challenge directory any more
+		sizes[k] += 0
+	}
+	for _, k := range sortedKeys(sizes) { // a directory without a part is named
 		programs = append(programs, fmt.Sprintf("%s %d of %d", k, len(checked[k]), sizes[k]))
 	}
 	return errors.Join(os.WriteFile(out, lines, 0o644), writeDiffs(DiffsFile(out), diffs),

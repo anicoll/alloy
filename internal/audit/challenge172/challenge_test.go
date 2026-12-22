@@ -24,8 +24,9 @@ import (
 //	                      testdata/challenge172 and every testdata/challenge172_*)
 //	ALLOY_CHALLENGE_FULL  1: large mode, every program in batches, alone, and with all strategies at once, three runs each
 //	ALLOY_CHALLENGE_RUN   regexp on case IDs, chosen from all programs; "." is every program once
-//	ALLOY_CHALLENGE_DEADLINE when all work ends, for example 15m (default: 10m, in large mode only the -timeout of go test).
-//	                      What is not done by then is incomplete and fails
+//	ALLOY_CHALLENGE_DEADLINE when all work ends, for example 15m (default: 10m, in large mode only the -timeout of go test),
+//	                      counted from the start of the process, for every test of the package. What is not done by
+//	                      then is incomplete and fails
 //	ALLOY_CHALLENGE_OUT   write the records of all directories to this .jsonl file, and beside it the diffs to
 //	                      .diffs.json and the table with one row for each strategy to .table.md
 //	ALLOY_CHALLENGE_MERGE evidence files of runs over different directories, separated as in PATH: run no test and
@@ -164,11 +165,7 @@ func countGiven() bool {
 	return given
 }
 
-func start(testEnd time.Time) ([]*corpus, error) {
-	end, err := deadline(time.Now(), testEnd)
-	if err != nil {
-		return nil, err
-	}
+func start() ([]*corpus, error) {
 	var external []string
 	for _, v := range []string{"TREE", "ROOTS", "OUT", "BASE"} {
 		if os.Getenv("ALLOY_CHALLENGE_"+v) != "" {
@@ -197,7 +194,7 @@ func start(testEnd time.Time) ([]*corpus, error) {
 	if err != nil {
 		return nil, err
 	}
-	tools.Deadline, tools.Unsafe = end, os.Getenv(unsafeSlots) == "1"
+	tools.Deadline, tools.Unsafe = allWorkEnds, os.Getenv(unsafeSlots) == "1"
 	var out []*corpus
 	selected := 0
 	for i, dir := range dirs {
@@ -234,8 +231,7 @@ func theCorpora(t *testing.T) []*corpus {
 		t.Skip("builds and runs the challenge programs")
 	}
 	setup.Do(func() {
-		end, _ := t.Deadline()
-		corpora, setupE = start(end)
+		corpora, setupE = start()
 	})
 	if setupE != nil {
 		t.Fatal(setupE)
@@ -335,6 +331,18 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	started := time.Now()
+	flag.Parse()
+	var testEnd time.Time
+	if f, ok := flag.Lookup("test.timeout").Value.(flag.Getter); ok {
+		if d, _ := f.Get().(time.Duration); d > 0 {
+			testEnd = started.Add(d)
+		}
+	}
+	var err error
+	if allWorkEnds, err = deadline(started, testEnd); err != nil {
+		println(err.Error())
+		os.Exit(1)
+	}
 	dir, err := os.MkdirTemp("", "challenge172-")
 	if err != nil {
 		panic(err)
@@ -362,6 +370,9 @@ func TestMain(m *testing.M) {
 		}
 	}
 	_ = os.RemoveAll(dir)
+	if !time.Now().Before(allWorkEnds) {
+		println("challenge172: the deadline of the whole run is over; tests that needed a command after it failed for that reason")
+	}
 	fmt.Printf("challenge172: %v of processor time in %v\n", cost(), time.Since(started).Round(time.Second))
 	os.Exit(code)
 }
