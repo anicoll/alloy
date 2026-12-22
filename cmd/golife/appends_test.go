@@ -101,7 +101,16 @@ func TestAppendsCommandWeighsByProfile(t *testing.T) {
 	}
 	i := strings.LastIndex(pos, ":")
 	j := strings.LastIndex(pos[:i], ":")
-	file, line := pos[:j], int64(0)
+	// Published positions are module-relative; a real profile names files
+	// absolutely.
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.IsAbs(pos) {
+		t.Fatalf("published position %q is not module-relative", pos)
+	}
+	file, line := filepath.Join(root, pos[:j]), int64(0)
 	for _, c := range pos[j+1 : i] {
 		line = line*10 + int64(c-'0')
 	}
