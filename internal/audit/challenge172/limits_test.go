@@ -162,6 +162,20 @@ func TestABadCaseIsIsolatedCheaply(t *testing.T) {
 	if len(recs) != 6 || recs[5].Kind != "batch" || recs[5].ExecutionStatus != InfraFail {
 		t.Errorf("a failure of the batch alone is lost: %v", recs)
 	}
+
+	// A program that nothing can parse is one bad case, not a bad batch.
+	bad := Case{ID: "bad_safe", Family: "f", Strategy: "bytes", Patterns: []string{"./bad_safe"}, Site: "bad_safe/main.go:9:9", Semantic: "may_reuse", Acceptable: []string{Declined}}
+	good := bad
+	good.ID, good.Patterns, good.Site = "good_safe", []string{"./good_safe"}, "good_safe/main.go:4:7"
+	r = tempCorpus(t, map[string]string{"go.mod": goMod, "bad_safe/main.go": "package main\n\nfunc main() {\n", "good_safe/main.go": "package main\n\nfunc main() {\n\tb := make([]byte, 1)\n\t_ = b\n}\n"}, bad, good)
+	if r.stockErr["bad_safe"] == "" || r.stockErr["good_safe"] != "" {
+		t.Errorf("stock build: %v", r.stockErr)
+	}
+	r.golife = script(t, "case \"$*\" in\n*bad_safe*) echo 'bad_safe/main.go: syntax error' >&2; exit 1;;\nesac\necho '"+reuseJSON("", "not_run", `{"position":"good_safe/main.go:4:11","transformed":false,"reason":"x"}`)+"'\n")
+	recs = judged(r, Tools[0], bad, good)
+	if len(recs) != 2 || !strings.Contains(recs[0].Detail, "syntax error") || !recs[1].Clean() {
+		t.Errorf("one program that does not parse: %v", recs)
+	}
 }
 
 // A decline that another program of the batch caused is not the answer about the

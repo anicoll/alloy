@@ -514,7 +514,8 @@ func (r result) explain() string {
 	// golife repeats all its patterns before the cause, so the end counts too.
 	text := strings.TrimSpace(r.stderr + r.stdout)
 	if len(text) > 1200 {
-		text = text[:300] + " ... " + text[len(text)-900:]
+		_, end, _ := strings.Cut(text[len(text)-900:], " ") // no half words
+		text = text[:300] + " ... " + end
 	}
 	return fmt.Sprintf("%v: %s", r.err, text)
 }
@@ -1162,8 +1163,12 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		rec.ExecutionStatus, rec.Verdict, rec.Detail = status, verdict, detail
 		return rec
 	}
+	rec.toolFailed = o.err != ""
 	target, stores, err := r.statements(c.Site)
 	if err != nil {
+		if o.err != "" { // the program does not parse for the tool either
+			err = fmt.Errorf("%s; %v", o.err, err)
+		}
 		return end(InfraFail, NoEvidence, err.Error())
 	}
 	also := map[string]span{}
@@ -1236,7 +1241,6 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	sort.Strings(reasons)
 	rec.ToolReason = r.scrub(strings.Join(reasons, " | "))
 	if o.err != "" {
-		rec.toolFailed = true
 		if o.status == Incomplete {
 			return end(Incomplete, NoEvidence, o.err)
 		}
