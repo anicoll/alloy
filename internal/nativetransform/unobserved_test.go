@@ -29,9 +29,29 @@ func TestUnobservedCodeIsAGap(t *testing.T) {
 		"plain_condition":   {"if n > 0 && x != nil {\n}", false},
 		"plain_range":       {"for range b[1:] {\n}", false},
 		"simple_statements": {"ch <- 0\ngo func() {\nb[0] = 1\n}()", false},
+
+		// A literal inside a compound statement is instrumented once per
+		// enclosing walk, so its synchronisation is stamped twice.
+		"double_send":   {"if n == 0 {\nfunc() {\nch <- 0\n}()\n}", true},
+		"double_recv":   {"for n < 1 {\ngo func() {\n<-ch\n}()\n}", true},
+		"double_close":  {"{\ndefer func() {\nclose(ch)\n}()\n}", true},
+		"double_lock":   {"if n == 0 {\nfunc() {\nmu.Lock()\n}()\n}", true},
+		"double_done":   {"for range 2 {\ngo func() {\nwg.Done()\n}()\n}", true},
+		"double_range":  {"if n == 0 {\nfunc() {\nfor range ch {\n}\n}()\n}", true},
+		"double_nested": {"func() {\nif n == 0 {\nfunc() {\nch <- 0\n}()\n}\n}()", true},
+		"once_send":     {"func() {\nch <- 0\n}()", false},
+		"header_call":   {"if func() bool {\nch <- 0\nreturn true\n}() {\n}", true},
+		"double_quiet":  {"if n == 0 {\nfunc() {\nn++\n}()\n}", false},
+		// Assignment targets and slice bounds of a range are not observed.
+		"range_index_key":   {"for b[0] = range 3 {\n}", true},
+		"range_index_value": {"for n, b[0] = range b {\n}", true},
+		"range_ident_key":   {"for n = range 3 {\n}", false},
+		"range_low_bound":   {"for range b[m[0][0]:] {\n}", true},
+		"range_high_bound":  {"for range b[:int(b[0])] {\n}", true},
+		"range_plain_bound": {"for range b[n:len(b)] {\n}", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			src := fmt.Sprintf("package main\nfunc main() {\nn := 0\nvar x any\nb := make([]byte, 1)\nm := [][]byte{b}\nch := make(chan int, 2)\n%s\n_, _, _, _, _ = n, x, b, m, ch\n}\n", c.body)
+			src := fmt.Sprintf("package main\nimport \"sync\"\nfunc main() {\nn := 0\nvar x any\nb := make([]byte, 1)\nm := [][]byte{b}\nch := make(chan int, 2)\nvar mu sync.Mutex\nvar wg sync.WaitGroup\n%s\n_, _, _, _, _, _, _ = n, x, b, m, ch, &mu, &wg\n}\n", c.body)
 			res := Transform([]byte(src), DefaultOptions())
 			if len(res.Errors) > 0 {
 				t.Fatal(res.Errors)

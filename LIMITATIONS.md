@@ -294,13 +294,29 @@ event is not evidence that an access did not happen. `-format=json` exposes
 walker does not instrument switch, type-switch or select clause bodies,
 labeled statements, `if`/`for`/`switch` headers, or function literals in
 package-level initializers. Where such code could touch memory (a clause body
-or labeled statement that names a variable or calls anything; a header,
-case expression, range operand or `var` value that indexes, dereferences,
-selects, calls, sends or builds a literal) the run reports a `not observed`
-gap, so it is incomplete and never clean, and a `-plan=reclaim` or `regions`
+or labeled statement that names a variable or calls anything; a header, case
+expression, `var` value, range slice bound, or range operand other than a
+plain or resliced variable that indexes, dereferences, selects, calls, sends
+or builds a literal; a `for … = range` assigning to anything but a plain
+variable) the run reports a `not observed` gap, so it is incomplete and never clean, and a `-plan=reclaim` or `regions`
 site that would read `observed_clean` reads `unvalidated`. The instrumented
 program itself is unchanged: clause bodies are still not observed, and a
-violation or its absence in them means nothing.
+violation or its absence in them means nothing. A function literal inside a
+block, `if`, `for`, `switch` or `select` is instrumented twice; if it sends,
+receives, closes, starts a goroutine, locks or uses a WaitGroup, that is also
+a gap.
+
+Remaining, without a gap or a fix:
+
+- An alias made in a header (`if c := b; …`) or by `var x = b` is not
+  followed, so later accesses through it are not observed.
+- A package with more than one file does not build instrumented
+  (`__alloy_shadow redeclared`).
+- A clause body that uses tracked storage can make the instrumented program
+  fail to build.
+- Only unobserved statements turn an `observed_clean` plan site into
+  `unvalidated`; other coverage gaps mark the run incomplete but leave the
+  site status.
 
 **Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92
 closeout, #125).** Only the analysed package is instrumented. A channel that

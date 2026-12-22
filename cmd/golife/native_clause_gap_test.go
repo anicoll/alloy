@@ -12,10 +12,19 @@ import (
 // run reports no violation. It must then be incomplete, never clean (#121).
 func TestUnobservedStatementsAreNotClean(t *testing.T) {
 	bin := buildGolife(t)
-	for _, name := range []string{"switch", "labeled", "typeswitch", "header"} {
+	// The gap each fixture must name; other gaps do not count.
+	for name, want := range map[string]string{
+		"switch":        "switch clause: not observed",
+		"labeled":       "labeled statement: not observed",
+		"typeswitch":    "type switch clause: not observed",
+		"header":        "if init statement: not observed",
+		"s_double":      "function literal instrumented twice",
+		"s_range_kv":    "range assignment target: not observed",
+		"s_range_bound": "range slice bound: not observed",
+	} {
 		t.Run(name, func(t *testing.T) {
 			r := runNativeFixture(t, bin, fixtureDir("native_clause_gap", name), 4)
-			if r.complete || !strings.Contains(strings.Join(r.gaps, "\n"), "not observed") {
+			if r.complete || !strings.Contains(strings.Join(r.gaps, "\n"), want) {
 				t.Error(r.diagnose("an incomplete analysis naming the unobserved statements"))
 			}
 		})
