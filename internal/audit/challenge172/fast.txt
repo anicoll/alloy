@@ -117,3 +117,43 @@ challenge172_loops/lx_t_innerslice_safe family
 challenge172_loops/lx_t_largerecord_safe control
 challenge172_loops/lx_t_pointers_safe control
 challenge172_loops/lx_t_selfpointer_retain family
+
+challenge172_generic/gx_bytes_alias_retain defect B172-9
+challenge172_generic/gx_bytes_appendany_retain defect B172-9
+challenge172_generic/gx_bytes_embedded_retain defect B172-9
+challenge172_generic/gx_bytes_iface_retain defect B172-9
+challenge172_generic/gx_bytes_libonly_retain defect B172-10
+challenge172_generic/gx_bytes_list_retain defect B172-9
+challenge172_generic/gx_bytes_methodexpr_retain defect B172-9
+challenge172_generic/gx_bytes_methodvalue_retain defect B172-9
+challenge172_generic/gx_bytes_otherpkg_retain defect B172-9
+challenge172_generic/gx_bytes_plain_safe control
+challenge172_generic/gx_bytes_reflect_retain defect B172-9
+challenge172_generic/gx_bytes_strings_safe family, a generic loop whose instances are all safe
+challenge172_generic/gx_bytes_testonly_retain defect B172-10
+challenge172_generic/gx_bytes_unnamedpkg_retain defect B172-9
+challenge172_generic/gx_growth_iface_retain family, the growth partner of B172-9, declined
+challenge172_generic/gx_growth_plain_safe control
+challenge172_generic/gx_growth_tag_safe family, a generic loop whose instances are all safe
+challenge172_generic/gx_region_alias_retain defect B172-9
+challenge172_generic/gx_region_first_retain defect B172-9
+challenge172_generic/gx_region_init_retain defect B172-9
+challenge172_generic/gx_region_plain_safe control
+challenge172_generic/gx_region_reflect_retain defect B172-9
+challenge172_generic/gx_region_second_retain defect B172-9
+challenge172_generic/gx_region_strings_safe family, a generic loop whose instances are all safe
+challenge172_generic/gx_slots_broadcast_retain defect B172-13
+challenge172_generic/gx_slots_pkgvar_retain defect B172-12
+challenge172_generic/gx_slots_plain_safe control
+challenge172_generic/gx_slots_swap_retain defect B172-1
+challenge172_generic/gx_slots_tablegeneric_retain defect B172-11
+challenge172_generic/gx_slots_tableiface_retain defect B172-11
+challenge172_generic/gx_slots_tableinit_retain defect B172-12
+challenge172_generic/gx_slots_tableload_retain defect B172-12
+challenge172_generic/gx_slots_testonly_retain defect B172-7
+challenge172_generic/gx_slots_tablegeneric_safe family, the safe partner of B172-11
+challenge172_generic/gx_slots_view_safe family, a generic slot reader that is safe
+challenge172_generic/gx_typed_genericrec_safe defect B172-14
+challenge172_generic/gx_typed_plain_safe control
+challenge172_generic/gx_typed_reader_retain family, the typed partner of B172-9, declined
+challenge172_generic/gx_typed_tag_safe family, a generic loop whose instances are all safe
