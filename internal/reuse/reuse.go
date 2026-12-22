@@ -167,6 +167,9 @@ const (
 	// FaultForceFields keeps the backing array of every slice field of a
 	// typed record, whatever the uses of the field are.
 	FaultForceFields = "force_fields"
+	// FaultNoZero leaves out the zeroing of a reused byte buffer, region
+	// member or slot, as if the program overwrote every byte before it reads.
+	FaultNoZero = "no_zero"
 	// FaultTrustIOImplementers assumes the io no-retain contract even when
 	// an implementation in the program keeps the buffer.
 	FaultTrustIOImplementers = "trust_io_implementers"
@@ -176,7 +179,7 @@ const (
 )
 
 // FaultSeeds lists the Fault* seeds.
-var FaultSeeds = []string{FaultForceBuffer, FaultRegionOverlap, FaultGrowthNoReset, FaultForceSlot, FaultForceGrowth, FaultForceRegion, FaultForceFields, FaultTrustIOImplementers, FaultTrustCustomDecoder}
+var FaultSeeds = []string{FaultForceBuffer, FaultRegionOverlap, FaultGrowthNoReset, FaultForceSlot, FaultForceGrowth, FaultForceRegion, FaultForceFields, FaultNoZero, FaultTrustIOImplementers, FaultTrustCustomDecoder}
 
 // Seeded typed faults.
 const (
@@ -549,6 +552,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				if i+1 < len(body.List) {
 					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1], text)
 				}
+				elide = elide || a.opts.FaultSeed == FaultNoZero
 				site.ClearElided = elide
 				todo = append(todo, &pending{as: as, call: call, id: id, elide: elide, site: site, region: a.cohortOf(fset, call)})
 			}

@@ -159,7 +159,7 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 			}
 			fmt.Fprintf(&b, "if %suint(%s) < uint(len(%s)) {\n%s = %s[%s]\n}\n", guard, text(ie.Index), container, oldName, container, text(ie.Index))
 			fmt.Fprintf(&b, "if %s >= 0 && cap(%s) > 0 && %s <= cap(%s) && cap(%s) <= %s {\n%s = %s[:%s:%s]\n", nName, oldName, nName, oldName, oldName, constName, rid.Name, oldName, nName, nName)
-			if !fullOverwrite {
+			if !fullOverwrite && a.opts.FaultSeed != FaultNoZero {
 				fmt.Fprintf(&b, "clear(%s)\n", rid.Name)
 			} else {
 				site.ClearElided = true
