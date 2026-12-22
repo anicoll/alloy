@@ -24,7 +24,8 @@ The first form prints the tables and exits 1 when they do not support a claim:
 A chunk with harness errors and no divergence is set aside and retried by the
 next run, see campaign.sh. Until an attempt is without errors, the tables count
 the rows of the last one, so its errors fail the campaign. "Retried chunks"
-lists every attempt that was set aside, with its errors.
+lists every attempt that was set aside, with its errors, and every interrupted
+one that had logged an error (<seed>.unfinished-<n>.partial).
 
 The second form checks one chunk as campaign.sh finishes it: rows complete and
 consistent, exit status explained. It exits 1 when they are not, 3 when the
@@ -178,6 +179,12 @@ def campaign(path):
                 rows += rs
             retried.append((seed, "chunk %s, attempt %d, %s: %d errors" % (seed, n, "NOT YET RETRIED" if last else "retried", len(errors)),
                             [bad(r) for r in errors]))
+    # The rows of an attempt that ended early; the last line may be cut off.
+    for f in sorted(glob.glob(os.path.join(path, "*.unfinished-*.partial"))):
+        errors = [r for r in read(f)[0] if r["outcome"] == "error"]
+        seed, n = re.fullmatch(r"(\d+)\.unfinished-(\d+)\.partial", os.path.basename(f)).groups()
+        if errors:
+            retried.append((seed, "chunk %s, interrupted attempt %s: %d errors before it ended" % (seed, n, len(errors)), [bad(r) for r in errors]))
     for f in sorted(glob.glob(os.path.join(path, "*.unfinished-*.log"))):
         problems += ["interrupted run %s: %s" % (f, text.strip()) for text in open(f, errors="replace") if "DIVERGENCE " in text]
     return rows, problems, retried

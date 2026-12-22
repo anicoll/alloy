@@ -2,18 +2,29 @@
 # Run the flag-profile difftest over a seed range in resumable chunks.
 #
 # usage: campaign.sh OUTDIR FIRST_SEED SEEDS [CHUNK]
-#   PROFILES=bytes,typed   subset of the families
+#   PROFILES=bytes,typed   subset of the families, run as one campaign in OUTDIR
 #   PAR=4                  programs in parallel
 # Run from a clean checkout of the revision under test: the golife binary and
-# the harness are both built from it.
+# the harness are both built from it. Run it on an idle machine: a rewritten
+# program that takes longer than 10 s counts as a divergence, and no run repeats
+# it.
 #
-# OUTDIR belongs to one campaign. OUTDIR/config holds its revision, toolchain,
-# range, chunk size and families, and a rerun with any other is refused. One
-# campaign at a time may use it (OUTDIR/lock). A chunk becomes
-# OUTDIR/<seed>.jsonl only when it holds every program (seeds x families) and
-# the test's exit status is explained by its rows; OUTDIR/<seed>.status seals
-# both. So a rerun of the same command repeats an interrupted chunk and skips
-# a finished one.
+# Without PROFILES it runs two campaigns, one after the other, each with an exit
+# status, summary and retries of its own:
+#   OUTDIR/enabled   the nine families of the enabled strategies
+#   OUTDIR/slots     slots and combinedslots, which test a strategy that is off
+#                    by default
+# So a divergence in the second cannot fail the first, nor seal a chunk of it
+# that holds harness errors. Both must cover the same revision, toolchain and
+# range. The exit status is non-zero if either fails.
+#
+# What follows is about one campaign. OUTDIR belongs to it, and OUTDIR/config
+# holds its revision, toolchain, range, chunk size and families. A rerun with any
+# other is refused. One campaign at a time may use it (OUTDIR/lock). A chunk
+# becomes OUTDIR/<seed>.jsonl only when it holds every program (seeds x families)
+# and the test's exit status is explained by its rows; OUTDIR/<seed>.status seals
+# both. So a rerun of the same command repeats an interrupted chunk and skips a
+# finished one.
 #
 # A chunk with harness errors and no divergence is not sealed, because the
 # errors may come from the machine, not the program. The run goes on with the
@@ -22,26 +33,48 @@
 # command retries the chunk. The summary lists every such attempt with its
 # errors, also after a retry succeeded. An error that recurs fails each run. A
 # chunk with a divergence is always sealed as it is, with its errors, and no run
-# repeats it. If a chunk was interrupted after it logged a divergence, its log
-# stays as OUTDIR/<seed>.unfinished-<n>.log and fails the campaign whatever the
-# repetition shows.
+# repeats it. If a chunk was interrupted, or the harness crashed, after it logged
+# a divergence or an error, its log and rows stay as
+# OUTDIR/<seed>.unfinished-<n>.log and .partial. The divergence fails the
+# campaign whatever the repetition shows. The summary lists the error.
 #
 # summarise_flags.py then checks all the rows, not only the chunks this run
 # added, and writes OUTDIR/summary.md. The exit status is non-zero for a
 # missing program, an error, a divergence, or a family whose own strategy
 # rewrote nothing over the whole range. Minimised divergences go to
-# OUTDIR/fixtures. The families slots and combinedslots test a strategy that is
-# off by default. They have a section of their own in the summary, and never
-# count as evidence about an enabled strategy.
+# OUTDIR/fixtures. If PROFILES mixes the two kinds of family, slots and
+# combinedslots have a section of their own in the summary.
 set -euo pipefail
 die() { echo "campaign: $*" >&2; exit 1; }
 number='^[1-9][0-9]{0,8}$'
 [[ ${2:-} =~ $number && ${3:-} =~ $number && ${4:-50} =~ $number ]] || die "usage: campaign.sh OUTDIR FIRST_SEED SEEDS [CHUNK]"
 FIRST=$2 SEEDS=$3 CHUNK=${4:-50}
-# The last two test -slots, which golife switches off by default. The harness
-# permits it for those runs alone, and the summary reports them apart.
-KNOWN=bytes,typed,typedslices,growth,regions,generics,methodvalues,reflection,combined,slots,combinedslots
-FAMILIES=${PROFILES:-$KNOWN}
+ENABLED=bytes,typed,typedslices,growth,regions,generics,methodvalues,reflection,combined
+# These test -slots, which golife switches off by default. The harness permits it
+# for those runs alone, and the summary reports them apart.
+SLOTS=slots,combinedslots
+KNOWN=$ENABLED,$SLOTS
+
+if [ -z "${PROFILES:-}" ]; then
+  [ ! -e "$1/config" ] || die "$1 holds a campaign of its own; name its families with PROFILES"
+  part='' failed=''
+  # A signal to this script must reach the campaign it is waiting for.
+  for s in HUP:129 INT:130 TERM:143; do
+    trap "kill -TERM \$part 2> /dev/null; wait \$part; exit ${s#*:}" "${s%:*}"
+  done
+  for p in enabled slots; do
+    echo "== $p"
+    families=$ENABLED
+    [ "$p" = enabled ] || families=$SLOTS
+    PROFILES=$families LIKE=$1/enabled/config "$BASH" "$0" "$1/$p" "${@:2}" &
+    part=$!
+    wait "$part" || failed+=" $p"
+  done
+  [ -z "$failed" ] || die "failed:$failed"
+  exit 0
+fi
+
+FAMILIES=$PROFILES
 FAMILIES=${FAMILIES// /}
 # Checked before OUTDIR/config is written: a config with a mistyped family
 # would refuse the corrected command.
@@ -70,6 +103,9 @@ first $FIRST
 seeds $SEEDS
 chunk $CHUNK
 families $FAMILIES"
+if [ -n "${LIKE:-}" ] && [ -e "$LIKE" ]; then
+  diff <(grep -v ^families "$LIKE") <(grep -v ^families <<< "$config") >&2 || die "$OUT would not cover what $LIKE does (< that, > this one)"
+fi
 if [ -e "$OUT/config" ]; then
   diff "$OUT/config" - <<< "$config" >&2 || die "$OUT belongs to a campaign with another configuration (< its, > this one)"
 elif compgen -G "$OUT/*.jsonl" > /dev/null; then
@@ -109,8 +145,11 @@ cd internal/audit/difftest
 for ((s = FIRST; s < FIRST + SEEDS; s += CHUNK)); do
   [ -e "$OUT/$s.jsonl" ] && continue
   n=$((FIRST + SEEDS - s < CHUNK ? FIRST + SEEDS - s : CHUNK))
-  if grep -qs 'DIVERGENCE ' "$OUT/$s.log"; then
-    mv "$OUT/$s.log" "$(free "$OUT/$s.unfinished").log"
+  # A divergence is logged at once, an error only as a row until the test ends.
+  if grep -qs 'DIVERGENCE ' "$OUT/$s.log" || grep -qs '"outcome":"error"' "$OUT/$s.partial"; then
+    name=$(free "$OUT/$s.unfinished")
+    mv "$OUT/$s.log" "$name.log"
+    [ ! -e "$OUT/$s.partial" ] || mv "$OUT/$s.partial" "$name.partial"
   fi
   rm -f "${OUT:?}/${s:?}.partial" "${OUT:?}/${s:?}.status"
   # FLAG_CHUNK: the positive control belongs to the range, see the summary.
@@ -141,4 +180,5 @@ for ((s = FIRST; s < FIRST + SEEDS; s += CHUNK)); do
 done
 python3 "$HERE/summarise_flags.py" --first "$FIRST" --seeds "$SEEDS" --families "$FAMILIES" "$OUT" > "$OUT/summary.md" ||
   die "failed; see $OUT/summary.md"
-echo "passed; see $OUT/summary.md (slot reuse is off by default and reported apart, for verification only)"
+aside=$({ compgen -G "$OUT/*.errors-*.jsonl"; compgen -G "$OUT/*.unfinished-*.partial"; } | wc -l) || true
+echo "passed with $aside attempts set aside for harness errors; see $OUT/summary.md"
