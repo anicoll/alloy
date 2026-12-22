@@ -25,7 +25,10 @@ D=docs/research/172/discrepancies/B172-7; (cd $D && go test -count=1 .); go run 
 | Variation | Case | Result |
 |---|---|---|
 | test in the package keeps the old value | `sx_testfile_retain` | the test fails |
+| test in the package reads the old value through an interface and prints it | `gx_slots_testonly_retain` | the test passes and prints `secondvalue` for `first value` |
 
 The harness runs this case with `go test`, first stock and then rewritten.
+
+B172-10 has the same omission for byte reuse in a generic type.
 
 **Event evidence.** Not collected.

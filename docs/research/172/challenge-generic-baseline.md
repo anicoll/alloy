@@ -94,4 +94,4 @@ The second and third batches were written after seeing results of the earlier on
 
 ## Limits
 
-Combinations of flags were not run on these programs. Unsafe code, cgo and concurrent slot access are not covered. The programs were run by a script outside the repository; the harness in `internal/audit/challenge172` does not read this directory yet, nor the new keys `module`, `test`, `run` and `if_reused`.
+Unsafe code, cgo and concurrent slot access are not covered. The results above come from a script outside the repository. The harness in `internal/audit/challenge172` reads this directory since then and gives the same 25 changed programs and the same tool failure, for each strategy alone and with `-growth -slots -typed -regions` together (one run each). The findings are on record as B172-1, B172-7 and B172-9 to B172-14.

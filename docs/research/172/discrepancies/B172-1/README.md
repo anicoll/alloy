@@ -27,6 +27,7 @@ D=docs/research/172/discrepancies/B172-1; go run ./cmd/golife reuse -slots -out 
 | address in a package variable | `slots_address_retain` | output changes |
 | address passed to a callee that returns `*p` | `slots_addrparam_retain` | output changes |
 | address in a field of a local struct | `slots_addrfield_retain` | output changes |
+| address passed to a generic `swap` that exchanges the slot with a caller variable; the next put writes into the caller's array | `gx_slots_swap_retain` | output changes |
 | address in a local variable | `slots_addrlocal_retain` | declined, `surviving_reader` |
 | pointer to the whole array | `slots_arrayptr_retain` | declined, `surviving_reader` |
 | slice of the array | `slots_arrayslice_retain` | declined, `container_escapes` |
