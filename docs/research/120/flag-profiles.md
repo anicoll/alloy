@@ -199,16 +199,21 @@ result, and the final table comes from the integrated revision. It found:
 - `difftest`: `TestFlagProfiles` (100 fresh seeds per family by default),
   `TestLoopReuseSmoke` (60) and `TestMetamorphic` (30), strict, with seeds from
   `scheduled-seeds.sh`, all with `-count=1`. A manual run takes at most 250 seeds
-  per family, which is about an hour. Then the observability check of section 2.
+  per family, which is about an hour. Then both observability checks of
+  section 2, about 17 minutes.
 - `stress`: the native concurrency fixtures with `ALLOY_STRESS_REPS=20`, as
   the closeout `ci.md` recommended.
 - `report`: on a scheduled failure, opens an issue titled
   `Scheduled difftest: correctness failure` or `... infrastructure failure`,
-  or comments on the open one with that title. A divergence, an unsafe decision
-  a failing metamorphic or stress test, or a rewrite that does not compile is
-  classed as correctness. Anything else, such as a timeout without a
-  divergence, is infrastructure. Logs,
-  JSON rows and minimised fixtures are uploaded with the run.
+  or comments on the open one with that title. A divergence (a rewritten
+  program that timed out included), an unsafe decision, a failing stress test,
+  or a rewrite that does not compile is classed as correctness. Anything else is
+  infrastructure, because the run showed nothing either way: a test that timed
+  out without a divergence, harness errors, or no program rewritten.
+  `TestMetamorphic` follows the same rule. It is correctness only when a program
+  or a variant of it is unsafe. When it fails because of harness errors, or
+  because no release point was poisoned, it is infrastructure. Logs, JSON rows
+  and minimised fixtures are uploaded with the run.
 
 ## 8. Not covered
 

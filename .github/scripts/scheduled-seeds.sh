@@ -19,6 +19,13 @@
 #   N = 1000: 1.2 x (10,000 + 480) = 12,576 s = 210 min
 # The test's own limit is 110 minutes, so 250 leaves 1.8 times the estimate
 # for a slower runner and for minimising divergences.
+#
+# The observability step does not depend on N. It has 412 retaining programs and
+# 13 harmless slot ones, each run with and without the seed:
+#   1.2 x 2 x (412 + 13) = 1,020 s = 17 min
+# Its own limit is 30 minutes, again 1.8 times the estimate. The two limits make
+# 140 of the job's 150 minutes and leave 10 for the checkout, the toolchain and
+# building golife. Raise the job's limit with either of them.
 set -euo pipefail
 max=250
 run=$1 seeds=$2
