@@ -31,6 +31,9 @@ Every strategy needs these. The facts come from the deep trace and the callee su
 | `operation_valid` | `unknown_strategy`, `operation_not_identified`, `operation_not_about_allocation`, `holder_not_traced` |
 | any owed obligation | `obligation_not_passed` |
 
+A store of a reference is no fact only if every memory that its address can denote is
+followed ([results.md](results.md#a-store-through-an-address-that-can-mean-several-things)).
+
 Tests: `TestDecide`, `TestObligationNotPassedIsOpen`, `TestWithRefusesAnotherSet`,
 `TestFactsCannotBeChanged`, `TestDecideChecksTheOperation`, `TestForcedLimitsDecline`,
 `TestIdentity` (`internal/ownership`); `TestEnforcement` (`internal/ownership/compare`)
@@ -40,7 +43,7 @@ for the whole path to the rewritten source.
 
 | Strategy | Own evidence | Refused as (own codes) | Decided in | Rewritten in |
 |---|---|---|---|---|
-| bytes | no alias crosses the iteration; every instantiation analysed; no re-entry; length type; zeroing | `alias_stored`, `loop_carried_alias`, `instantiation_not_analysed`, `callers_not_analysed`, `test_files_not_analysed`, `test_files_change_callee`, `retained_across_unproven_call` | `iterlife.go:Analyse`, `reclaim.go:Plan.authorise`, `loopown.go:Authority.Allocation` | `reuse.go:planEligible`, `transformFile` |
+| bytes | no alias crosses the iteration; every instantiation analysed; no re-entry; length type; zeroing | `alias_stored`, `loop_carried_alias`, `instantiation_not_analysed`, `callers_not_analysed`, `test_files_not_analysed`, `test_files_change_callee`, `retained_across_unproven_call`, `retention_bound_exceeds_length_type` | `iterlife.go:Analyse`, `reclaim.go:Plan.authorise`, `loopown.go:Authority.Allocation` | `reuse.go:planEligible`, `transformFile` |
 | growth | the previous generation is dead; capacity, nil-ness and overlap are not observed; every append of the variable is replaced | `previous_generation_*`, `capacity_observable`, `source_overlaps_destination`, `result_escapes`, `append_outside_rewrite` | `appendgen/decision.go:decider.authorise`, `loopown.go:Authority.Growth` | `growth.go:growthPlanEligible`, `growthSites` |
 | typed | as bytes, and no reference to the record is stored in memory reached from it; the type can be reset; for a kept field array, a decision of its own | `stored_in_followed_memory`, `field_not_only_read`, `record_not_reused`, `post_statement_after_release`, `unsupported_type_*` | `loaded.go:storedInside`, `FieldArrays`; `reclaim.go:Plan.authorise` | `typed.go:typedEligibleOne`, `retainableFields`, `typedSites` |
 | regions | all members allocated and dead in one iteration, no pointers | `spans_regions`, `loop_carried_alias`, `pointer_containing_region`, `external_alias` codes | `region/decision.go:authorise` | `reuse.go:cohortOf` |
@@ -52,10 +55,10 @@ Programs are in `testdata/ownership171` unless a path is given.
 
 | Strategy | Rewritten, same output | Declined, or the output would change | Test |
 |---|---|---|---|
-| bytes | `bytes_control`, `bytes_same_line` | `bytes_deep_chain`, `bytes_map_key`, `bytes_dup_arg`, `bytes_returned_alias`, `bytes_method_receiver`, `bytes_generic_*`, `bytes_test_*` | `TestLoopReuseOwnershipControls`, `TestLoopReuseOwnershipDeclines`, `TestLoopReuseCountsTestInstantiations`, `TestLoopReuseCountsCalleesOfTheTestBuild` (`cmd/golife`) |
-| growth | `growth_control` | `growth_deep_chain`, `growth_map_key`, `growth_returned`, `growth_old_subslice`, `growth_generic_iface` | the first two of these |
-| typed | `typed_control`, `typed_loaded` | `typed_self_reference`, `typed_child_parent`, `typed_generic_iface` and ten more `typed_*` | the first two of these |
-| regions | `regions_control` | `regions_deep_chain`, `regions_map_key`, `regions_captured`, `regions_generic_iface` | the first two of these |
+| bytes | `bytes_control`, `bytes_same_line`, `bytes_local_pointer` | `bytes_deep_chain`, `bytes_cond_dest`, `bytes_map_key`, `bytes_dup_arg`, `bytes_returned_alias`, `bytes_method_receiver`, `bytes_generic_*`, `bytes_test_*` | `TestLoopReuseOwnershipControls`, `TestLoopReuseOwnershipDeclines`, `TestLoopReuseCountsTestInstantiations`, `TestLoopReuseCountsCalleesOfTheTestBuild` (`cmd/golife`) |
+| growth | `growth_control` | `growth_deep_chain`, `growth_cond_dest`, `growth_map_key`, `growth_returned`, `growth_old_subslice`, `growth_generic_iface` | the first two of these |
+| typed | `typed_control`, `typed_loaded` | `typed_self_reference`, `typed_child_parent`, `typed_generic_iface`, `typed_cond_dest`, `typed_cond_owner` and ten more `typed_*` | the first two of these |
+| regions | `regions_control` | `regions_deep_chain`, `regions_cond_dest`, `regions_map_key`, `regions_captured`, `regions_generic_iface` | the first two of these |
 | slots, off | none | every `slot_*` and `order_*`, `testdata/slot_reuse`, `testdata/slotgen`: all decline as `strategy_disabled` | `TestSlotReuseIsSwitchedOff` (`cmd/golife`, `cmd/alloy`), `TestSlotSwitchLeavesOtherStrategies`, `TestSlotSwitchInEveryCommand` |
 | slots, `ALLOY_UNSAFE_SLOTS=1` | `slot_control`, `testdata/slot_reuse` | `slot_*`, `order_*` | `TestSlotReuse*`, `TestReuseSlotsEndToEnd`, `TestUnsafeSlotsAreMarked` (`cmd/golife`) |
 
