@@ -981,7 +981,9 @@ from `internal/typedreset`.
   without spaces. `alloy explain -site` accepts either form. `coverage
   -native-plans` credits an absolute allocation ID as before, and a relative
   one only when the report's `source_sha256` matches the source of that
-  package and its imports.
+  package and its imports. The hash covers compiled Go files and each `go`
+  directive; assembly, C sources and headers are not hashed, so a change to
+  only those still matches.
 
 ## 17. What the verification labels mean
 
