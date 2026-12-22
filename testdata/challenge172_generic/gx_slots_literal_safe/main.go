@@ -11,18 +11,18 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheLiteral struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheLiteral) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheLiteral) Sum(i int) int { return tally(c.slots[i]) }
 
 func main() {
-	c := &cache{slots: [4][]byte{[]byte("first value"), []byte("first value")}}
+	c := &cacheLiteral{slots: [4][]byte{[]byte("first value"), []byte("first value")}}
 	c.Put(0, []byte("second"))
 	fmt.Println(c.Sum(0), c.Sum(1))
 }

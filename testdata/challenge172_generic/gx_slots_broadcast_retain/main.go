@@ -11,17 +11,17 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheBroadcast struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheBroadcast) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheBroadcast) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) Fill(v []byte) {
+func (c *cacheBroadcast) Fill(v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	for i := range c.slots {
@@ -30,7 +30,7 @@ func (c *cache) Fill(v []byte) {
 }
 
 func main() {
-	c := &cache{}
+	c := &cacheBroadcast{}
 	c.Fill([]byte("first value"))
 	c.Put(0, []byte("second"))
 	fmt.Println(c.Sum(0), string(c.slots[1]))

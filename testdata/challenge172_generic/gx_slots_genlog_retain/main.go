@@ -11,15 +11,15 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheGenlog struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheGenlog) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheGenlog) Sum(i int) int { return tally(c.slots[i]) }
 
 type history[T any] struct{ all []T }
 
@@ -27,10 +27,10 @@ func (h *history[T]) Add(v T) { h.all = append(h.all, v) }
 
 type adder[T any] interface{ Add(v T) }
 
-func (c *cache) Save(i int, a adder[[]byte]) { a.Add(c.slots[i]) }
+func (c *cacheGenlog) Save(i int, a adder[[]byte]) { a.Add(c.slots[i]) }
 
 func main() {
-	c := &cache{}
+	c := &cacheGenlog{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
 	n := &history[int]{}

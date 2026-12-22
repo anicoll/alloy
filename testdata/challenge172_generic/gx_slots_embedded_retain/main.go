@@ -11,20 +11,20 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheEmbedded struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheEmbedded) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheEmbedded) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) Get(i int) []byte { return c.slots[i] }
+func (c *cacheEmbedded) Get(i int) []byte { return c.slots[i] }
 
 type front struct {
-	*cache
+	*cacheEmbedded
 	hits int
 }
 
@@ -33,10 +33,10 @@ type getter interface{ Get(i int) []byte }
 func read(g getter) []byte { return g.Get(0) }
 
 func main() {
-	c := &cache{}
+	c := &cacheEmbedded{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
-	old := read(front{cache: c})
+	old := read(front{cacheEmbedded: c})
 	c.Put(0, []byte("second"))
 	fmt.Println(string(old), c.Sum(0))
 }

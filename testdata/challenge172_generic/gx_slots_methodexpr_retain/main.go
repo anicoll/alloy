@@ -11,22 +11,22 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheMethodexpr struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheMethodexpr) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheMethodexpr) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) Get(i int) []byte { return c.slots[i] }
+func (c *cacheMethodexpr) Get(i int) []byte { return c.slots[i] }
 
-var readers = map[string]func(*cache, int) []byte{"get": (*cache).Get}
+var readers = map[string]func(*cacheMethodexpr, int) []byte{"get": (*cacheMethodexpr).Get}
 
 func main() {
-	c := &cache{}
+	c := &cacheMethodexpr{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
 	old := readers["get"](c, 0)

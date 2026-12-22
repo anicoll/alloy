@@ -11,22 +11,22 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheIfaceget struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheIfaceget) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheIfaceget) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) Get(i int) []byte { return c.slots[i] }
+func (c *cacheIfaceget) Get(i int) []byte { return c.slots[i] }
 
 type getter interface{ Get(i int) []byte }
 
 func main() {
-	c := &cache{}
+	c := &cacheIfaceget{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
 	var g getter = c

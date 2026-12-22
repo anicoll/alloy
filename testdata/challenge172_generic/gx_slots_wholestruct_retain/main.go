@@ -11,26 +11,26 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheWholestruct struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheWholestruct) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheWholestruct) Sum(i int) int { return tally(c.slots[i]) }
 
-type maker interface{ Fresh() cache }
+type maker interface{ Fresh() cacheWholestruct }
 
-type proto struct{ base cache }
+type proto struct{ base cacheWholestruct }
 
-func (p *proto) Fresh() cache { return p.base }
+func (p *proto) Fresh() cacheWholestruct { return p.base }
 
 func main() {
-	p := &proto{base: cache{slots: [4][]byte{[]byte("first value")}}}
+	p := &proto{base: cacheWholestruct{slots: [4][]byte{[]byte("first value")}}}
 	var m maker = p
-	c := &cache{}
+	c := &cacheWholestruct{}
 	*c = m.Fresh()
 	c.Put(0, []byte("second"))
 	fmt.Println(string(p.base.slots[0]), c.Sum(0))

@@ -11,21 +11,21 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheConvert struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheConvert) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheConvert) Sum(i int) int { return tally(c.slots[i]) }
 
-type table [4][]byte
+type tableConvert [4][]byte
 
 func main() {
-	t := table{[]byte("first value"), []byte("other")}
-	c := &cache{}
+	t := tableConvert{[]byte("first value"), []byte("other")}
+	c := &cacheConvert{}
 	c.slots = [4][]byte(t)
 	c.Put(0, []byte("second"))
 	fmt.Println(string(t[0]), c.Sum(0), c.Sum(1))

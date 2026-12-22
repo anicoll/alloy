@@ -11,21 +11,21 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheChannel struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheChannel) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheChannel) Sum(i int) int { return tally(c.slots[i]) }
 
 func main() {
 	sent := [4][]byte{[]byte("first value")}
 	ch := make(chan [4][]byte, 1)
 	ch <- sent
-	c := &cache{}
+	c := &cacheChannel{}
 	c.slots = <-ch
 	c.Put(0, []byte("second"))
 	fmt.Println(string(sent[0]), c.Sum(0))

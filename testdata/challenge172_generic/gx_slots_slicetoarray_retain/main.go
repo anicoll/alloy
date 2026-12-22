@@ -11,19 +11,19 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheSlicetoarray struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheSlicetoarray) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheSlicetoarray) Sum(i int) int { return tally(c.slots[i]) }
 
 func main() {
 	parts := [][]byte{[]byte("first value"), []byte("b"), []byte("c"), []byte("d")}
-	c := &cache{}
+	c := &cacheSlicetoarray{}
 	c.slots = [4][]byte(parts)
 	c.Put(0, []byte("second"))
 	fmt.Println(string(parts[0]), c.Sum(0), c.Sum(1))

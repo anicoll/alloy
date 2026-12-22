@@ -14,17 +14,17 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheIter struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheIter) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheIter) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) All() iter.Seq2[int, []byte] {
+func (c *cacheIter) All() iter.Seq2[int, []byte] {
 	return func(yield func(int, []byte) bool) {
 		for i, v := range c.slots {
 			if !yield(i, v) {
@@ -35,7 +35,7 @@ func (c *cache) All() iter.Seq2[int, []byte] {
 }
 
 func main() {
-	c := &cache{}
+	c := &cacheIter{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
 	var kept [][]byte

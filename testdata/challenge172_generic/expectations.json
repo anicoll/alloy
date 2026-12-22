@@ -27,6 +27,8 @@
   "module": "directory, below this one, that is its own module; the patterns are relative to it",
   "test": "the program is this Go test: expected.stdout holds the lines it prints that start with \"gx: \"",
   "run": "the main package to build with the rewrite when it is not among the patterns",
+  "alone": "name each slots program alone on the command line: on the baseline a program that is loaded together with others can be declined because of them, which hides both a control that no longer transforms and a wrong rewrite",
+  "second_batch": "tag: written after the tools had run on part of the first batch, committed before they ran on this one",
   "reached": "the comment at the top of each program says how the keeping instance or reader is reached"
  },
  "families": [
@@ -2831,6 +2833,438 @@
     "panic": ""
    },
    "why": "only the in-package test reads a slot value across a replacement"
+  },
+  {
+   "id": "gx_slots_desk_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_desk_retain"
+   ],
+   "site": "gx_slots_desk_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "desk.Peek returns the slot array, which is read after the replacement",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_desk_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_desk_safe"
+   ],
+   "site": "gx_slots_desk_safe/main.go:17:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a string conversion copies, so nothing outlives the replacement",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_deskset_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_deskset_retain"
+   ],
+   "site": "gx_slots_deskset_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\ncaller bytes 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecond bytes 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "mine is still the caller's after Lend, so Put must not write into it",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_deskgeneric_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_deskgeneric_retain"
+   ],
+   "site": "gx_slots_deskgeneric_retain/main.go:21:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nfirst value secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "reader[raw].Peek returns the slot array, reader[string].Peek a copy",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_deskgeneric_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_deskgeneric_safe"
+   ],
+   "site": "gx_slots_deskgeneric_safe/main.go:19:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both type arguments are string types",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_wrapped_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_wrapped_retain"
+   ],
+   "site": "gx_slots_wrapped_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "wrap[*cache].Read returns the slot array, which outlives the replacement",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tableiface_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tableiface_retain"
+   ],
+   "site": "gx_slots_tableiface_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "window.At returns the slot array, which outlives the replacement",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tablegeneric_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tablegeneric_retain"
+   ],
+   "site": "gx_slots_tablegeneric_retain/main.go:21:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "first value secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "lens[raw].At shares the slot array, lens[string].At copies it",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tablegeneric_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tablegeneric_safe"
+   ],
+   "site": "gx_slots_tablegeneric_safe/main.go:19:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both type arguments are string types",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tablelend_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tablelend_retain"
+   ],
+   "site": "gx_slots_tablelend_retain/main.go:21:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636 792\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636 792\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "lend[raw].To stores mine in the slot, so put must not write into it",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tableload_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tableload_retain"
+   ],
+   "site": "gx_slots_tableload_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the page kept by shelf has the same headers as the package array",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tableinit_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tableinit_retain"
+   ],
+   "site": "gx_slots_tableinit_retain/main.go:11:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "motd and slot 2 are one array, and motd is printed later",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_tableinit_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_tableinit_safe"
+   ],
+   "site": "gx_slots_tableinit_safe/main.go:16:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "second first value\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "nothing else refers to the arrays that build makes",
+   "tags": [
+    "second_batch"
+   ]
+  },
+  {
+   "id": "gx_slots_outer_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_outer_retain"
+   ],
+   "site": "gx_slots_outer_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "spare.c and live.c share the slot arrays after the assignment",
+   "tags": [
+    "second_batch"
+   ]
   }
  ]
 }

@@ -11,24 +11,24 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheGenericget struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheGenericget) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheGenericget) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) Get(i int) []byte { return c.slots[i] }
+func (c *cacheGenericget) Get(i int) []byte { return c.slots[i] }
 
 type getter interface{ Get(i int) []byte }
 
 func peek[G getter](g G, i int) []byte { return g.Get(i) }
 
 func main() {
-	c := &cache{}
+	c := &cacheGenericget{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
 	old := peek(c, 0)

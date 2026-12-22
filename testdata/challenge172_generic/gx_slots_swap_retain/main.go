@@ -11,20 +11,20 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheSwap struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheSwap) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheSwap) Sum(i int) int { return tally(c.slots[i]) }
 
 func swap[T any](a, b *T) { *a, *b = *b, *a }
 
 func main() {
-	c := &cache{}
+	c := &cacheSwap{}
 	c.Put(0, []byte("first value"))
 	mine := []byte("caller bytes")
 	spare := mine

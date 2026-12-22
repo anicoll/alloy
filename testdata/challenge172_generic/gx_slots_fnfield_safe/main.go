@@ -11,15 +11,15 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheFnfield struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheFnfield) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheFnfield) Sum(i int) int { return tally(c.slots[i]) }
 
 type page struct {
 	id    int
@@ -35,7 +35,7 @@ func load() page {
 }
 
 func main() {
-	c := &cache{}
+	c := &cacheFnfield{}
 	c.slots = load().parts
 	c.Put(0, []byte("second"))
 	fmt.Println(c.Sum(0), c.Sum(1))

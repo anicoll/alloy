@@ -14,20 +14,20 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheReflect struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheReflect) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheReflect) Sum(i int) int { return tally(c.slots[i]) }
 
-func (c *cache) Get(i int) []byte { return c.slots[i] }
+func (c *cacheReflect) Get(i int) []byte { return c.slots[i] }
 
 func main() {
-	c := &cache{}
+	c := &cacheReflect{}
 	c.Put(0, []byte("first value"))
 	fmt.Println(c.Sum(0))
 	get := reflect.ValueOf(c).MethodByName("Get")

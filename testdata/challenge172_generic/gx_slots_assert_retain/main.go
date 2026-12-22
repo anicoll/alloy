@@ -11,17 +11,17 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheAssert struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheAssert) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheAssert) Sum(i int) int { return tally(c.slots[i]) }
 
-func restore(c *cache, v any) {
+func restore(c *cacheAssert, v any) {
 	if a, ok := v.([4][]byte); ok {
 		c.slots = a
 	}
@@ -29,7 +29,7 @@ func restore(c *cache, v any) {
 
 func main() {
 	var v any = [4][]byte{[]byte("first value")}
-	c := &cache{}
+	c := &cacheAssert{}
 	restore(c, v)
 	c.Put(0, []byte("second"))
 	fmt.Println(string(v.([4][]byte)[0]), c.Sum(0))

@@ -11,19 +11,19 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache[K comparable] struct {
+type cacheGentype[K comparable] struct {
 	keys  [4]K
 	slots [4][]byte
 }
 
-func (c *cache[K]) Put(i int, k K, v []byte) {
+func (c *cacheGentype[K]) Put(i int, k K, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 	c.keys[i] = k
 }
 
-func (c *cache[K]) Sum(k K) int {
+func (c *cacheGentype[K]) Sum(k K) int {
 	for i := range c.keys {
 		if c.keys[i] == k {
 			return tally(c.slots[i])
@@ -35,12 +35,12 @@ func (c *cache[K]) Sum(k K) int {
 type summer interface{ Sum(k string) int }
 
 func main() {
-	a := &cache[int]{}
+	a := &cacheGentype[int]{}
 	a.Put(0, 7, []byte("first value"))
 	fmt.Println(a.Sum(7))
 	a.Put(0, 8, []byte("second"))
 	fmt.Println(a.Sum(7), a.Sum(8))
-	b := &cache[string]{}
+	b := &cacheGentype[string]{}
 	b.Put(0, "x", []byte("first value"))
 	b.Put(0, "y", []byte("second"))
 	var s summer = b

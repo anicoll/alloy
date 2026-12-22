@@ -11,18 +11,18 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cachePlain struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cachePlain) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cachePlain) Sum(i int) int { return tally(c.slots[i]) }
 
 func main() {
-	c := &cache{}
+	c := &cachePlain{}
 	for _, s := range []string{"generation one", "two", "three!", "", "a longer generation", "six"} {
 		c.Put(1, []byte(s))
 		fmt.Println(len(c.slots[1]), c.Sum(1))

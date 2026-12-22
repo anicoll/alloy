@@ -11,19 +11,19 @@ func tally(b []byte) int {
 	return t
 }
 
-type cache struct{ slots [4][]byte }
+type cacheMapelem struct{ slots [4][]byte }
 
-func (c *cache) Put(i int, v []byte) {
+func (c *cacheMapelem) Put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
 	c.slots[i] = d
 }
 
-func (c *cache) Sum(i int) int { return tally(c.slots[i]) }
+func (c *cacheMapelem) Sum(i int) int { return tally(c.slots[i]) }
 
 func main() {
 	saved := map[string][4][]byte{"a": {[]byte("first value")}}
-	c := &cache{}
+	c := &cacheMapelem{}
 	c.slots = saved["a"]
 	c.Put(0, []byte("second"))
 	fmt.Println(string(saved["a"][0]), c.Sum(0))

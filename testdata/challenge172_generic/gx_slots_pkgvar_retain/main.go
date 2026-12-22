@@ -10,15 +10,15 @@ func build() (t [4][]byte) {
 	return t
 }
 
-var table = build()
+var tablePkgvar = build()
 
 func put(i int, v []byte) {
 	d := make([]byte, len(v))
 	copy(d, v)
-	table[i] = d
+	tablePkgvar[i] = d
 }
 
 func main() {
 	put(0, []byte("second"))
-	fmt.Println(string(banner), string(table[0]))
+	fmt.Println(string(banner), string(tablePkgvar[0]))
 }
