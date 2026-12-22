@@ -21,7 +21,7 @@ ALLOY_DIFFTEST_PROFILES=quiet-simple,quiet-ambiguous,quiet-concurrent ALLOY_DIFF
   ALLOY_DIFFTEST_OUT="$OUT/quiet.jsonl" $T -test.run TestGeneratedSmoke | tee "$OUT/quiet.log"
 
 # 9.2 differential execution of the real transformer: stock vs `golife reuse` overlay.
-ALLOY_DIFFTEST_LOOP_N=${N_LOOP:-120} ALLOY_DIFFTEST_LOOP_OUT="$OUT/reuse.jsonl" $T -test.run TestLoopReuseSmoke | tee "$OUT/reuse.log"
+ALLOY_DIFFTEST_SEED=1 ALLOY_DIFFTEST_LOOP_N=${N_LOOP:-120} ALLOY_DIFFTEST_LOOP_OUT="$OUT/reuse.jsonl" $T -test.run TestLoopReuseSmoke | tee "$OUT/reuse.log"
 
 # 9.3 metamorphic variants.
 ALLOY_DIFFTEST_META_N=${N_META:-150} $T -test.run TestMetamorphic | tee "$OUT/metamorphic.log"
