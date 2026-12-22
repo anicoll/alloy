@@ -92,3 +92,13 @@ func TestReuseTypedEndToEnd(t *testing.T) {
 		t.Errorf("the force_lifetime seed transforms a site the analysis declined: %+v", seeded["Retained"])
 	}
 }
+
+// -stack-filter is the accurate name for -typed-escape, which stays as an
+// alias (#121).
+func TestReuseStackFilterAlias(t *testing.T) {
+	bin := buildGolife(t)
+	forced, _ := typedReuse(t, bin, "-typed", "-stack-filter=false")
+	if !forced["Confined"].Transformed {
+		t.Errorf("-stack-filter=false transforms stack-allocated sites too: %+v", forced["Confined"])
+	}
+}
