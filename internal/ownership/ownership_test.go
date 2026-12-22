@@ -39,8 +39,24 @@ func loadFiles(t *testing.T, files map[string]string, patterns ...string) *Set {
 	return New(analysis.Build(prog))
 }
 
+// guards keep the imports of helpers and container used.
+var guards = map[string]string{
+	"bytes": "var _ = bytes.Equal\n", "encoding/json": "var _ = json.Unmarshal\n", "io": "var _ io.Writer\n",
+	"fmt": "var _ = fmt.Sprint\n", "unsafe": "var _ unsafe.Pointer\n",
+}
+
+// loadSrc analyses one file. Imports that only a guard uses are left out: the
+// loader type-checks every package a program imports from source, which is most
+// of what these tests cost.
 func loadSrc(t *testing.T, src string) *Set {
 	t.Helper()
+	for path, guard := range guards {
+		rest := strings.Replace(src, guard, "", 1)
+		if rest != src && !strings.Contains(rest, filepath.Base(path)+".") {
+			src = strings.Replace(rest, "\t\""+path+"\"\n", "", 1)
+		}
+	}
+	src = strings.Replace(src, "import (\n)\n", "", 1)
 	return loadFiles(t, map[string]string{"main.go": "package main\n\n" + src})
 }
 
