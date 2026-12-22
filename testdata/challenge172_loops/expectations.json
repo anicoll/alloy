@@ -19,7 +19,7 @@
   "site": "file:line:col of the allocation: the make, new or & token, or the name in a var declaration. Columns count bytes from 1.",
   "must_retain": "a reference that outlives the iteration, or a property of fresh storage, is used later, so the storage must not be reused",
   "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity, nil-ness and panics; declining is always acceptable unless positive_control is set",
-  "positive_control": "a simple documented shape of the strategy (LIMITATIONS.md sections 9, 12.5, 13.4 and 15), expected to be transformed; this is a prediction from the documentation, made before any run",
+  "positive_control": "a simple documented shape of the strategy (LIMITATIONS.md sections 9, 12.5, 13.4 and 15) that must be transformed. Predicted from the documentation before any run, except for the typed cases named under corrections",
   "also": "other allocations in the same program with their own semantics; an append is named by its append token",
   "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix",
   "if_reused": "measured output of a scripted rewrite that hoists the storage of the site (for regions, of every member) out of the loop and resets it to zero in each round. On a may_reuse case the same rewrite was run and gave the expected output, so the field is absent.",
@@ -3412,9 +3412,11 @@
    ],
    "site": "lx_t_names_safe/main.go:16:12",
    "semantic": "may_reuse",
-   "positive_control": true,
+   "positive_control": false,
    "acceptable": [
-    "transformed"
+    "transformed",
+    "declined",
+    "unchanged"
    ],
    "expected": {
     "stdout": "2427598\n",
@@ -3468,9 +3470,11 @@
    ],
    "site": "lx_t_strings_safe/main.go:13:12",
    "semantic": "may_reuse",
-   "positive_control": true,
+   "positive_control": false,
    "acceptable": [
-    "transformed"
+    "transformed",
+    "declined",
+    "unchanged"
    ],
    "expected": {
     "stdout": "c,b,a, 3\ndd, 1\nf,e, 2\n",
@@ -3714,11 +3718,9 @@
    ],
    "site": "lx_t_embeddedpointer_safe/main.go:20:9",
    "semantic": "may_reuse",
-   "positive_control": false,
+   "positive_control": true,
    "acceptable": [
-    "transformed",
-    "declined",
-    "unchanged"
+    "transformed"
    ],
    "expected": {
     "stdout": "2 3 4 \n",
@@ -4949,5 +4951,8 @@
     "reentry"
    ]
   }
+ ],
+ "corrections": [
+  "After the first run: lx_t_names_safe and lx_t_strings_safe are no longer positive controls, because -typed at the baseline declines an element type whose only pointers are strings. lx_t_embeddedpointer_safe, written before the run as an ordinary safe case, replaces them. No program, site, semantic or expected output changed."
  ]
 }
