@@ -133,6 +133,51 @@ func main() {
 }
 `,
 		}},
+		// The two types are defined alike, and a type switch tells them apart.
+		{"a test uses another instance through a local type that mentions no parameter", ".", loopown.TestsNotAnalysed, map[string]string{
+			"main.go": `package main
+
+type list[T any] struct{ last T }
+
+func (l *list[T]) run(n int) (s string) {
+	for range n {
+		b := make([]byte, n)
+		s += string(b)
+	}
+	return s
+}
+
+func local[T any]() string {
+	type t struct{ n int }
+	return new(list[t]).run(2)
+}
+
+func main() { println(local[int]()) }
+`,
+			"main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestLocal(t *testing.T) { local[string]() }\n",
+		}},
+		{"a test uses the same instance through a local type that mentions no parameter", ".", "", map[string]string{
+			"main.go": `package main
+
+type list[T any] struct{ last T }
+
+func (l *list[T]) run(n int) (s string) {
+	for range n {
+		b := make([]byte, n)
+		s += string(b)
+	}
+	return s
+}
+
+func local[T any]() string {
+	type t struct{ n int }
+	return new(list[t]).run(2)
+}
+
+func main() { println(local[int]()) }
+`,
+			"main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestLocal(t *testing.T) { local[int]() }\n",
+		}},
 		{"a test uses another instance through a local type", ".", loopown.TestsNotAnalysed, map[string]string{
 			"main.go": `package main
 

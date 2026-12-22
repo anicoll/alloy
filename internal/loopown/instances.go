@@ -3,6 +3,8 @@ package loopown
 import (
 	"fmt"
 	"go/types"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 
@@ -47,6 +49,7 @@ type index struct {
 	// functions, with written or inferred type arguments.
 	types map[string]map[string]string
 	open  string // why the list may not be complete, or ""
+	local owners
 }
 
 func newIndex() *index {
@@ -75,11 +78,12 @@ func (x *instances) missing(fn *ssa.Function) *ownership.Blocker {
 		}
 		return block(InstantiationNotAnalysed, fn.String()+" was analysed with its type parameters, not with type arguments")
 	}
-	if _, concrete := argsKey(fn.Prog, fn.TypeArgs()); !concrete {
+	if _, concrete := owners(nil).argsKey(fn.Prog, fn.TypeArgs()); !concrete {
 		return block(InstantiationNotAnalysed, fn.String()+" was analysed with a type parameter of its caller")
 	}
 	if x.analysed == nil {
 		x.analysed = newIndex()
+		x.analysed.local = localTypes(slices.Values(x.ctx.Graph.Functions))
 		for _, f := range x.ctx.Graph.Functions {
 			x.analysed.function(f)
 		}
@@ -171,15 +175,17 @@ func indexOf(p *load.Program) *index {
 	x := newIndex()
 	run := flow.Runnable(p)
 	x.open = run.Open
+	all := ssautil.AllFunctions(p.SSA)
 	for _, fn := range run.Functions {
-		x.function(fn)
+		all[fn] = true
 	}
-	for fn := range ssautil.AllFunctions(p.SSA) {
+	x.local = localTypes(maps.Keys(all))
+	for fn := range all {
 		x.function(fn)
 	}
 	for _, pkg := range p.Packages {
 		for id, inst := range pkg.TypesInfo.Instances {
-			args, concrete := argsKey(p.SSA, slices.Collect(inst.TypeArgs.Types()))
+			args, concrete := x.local.argsKey(p.SSA, slices.Collect(inst.TypeArgs.Types()))
 			if o := pkg.TypesInfo.Uses[id]; o != nil && concrete {
 				note(x.types, objectName(o), args, types.TypeString(inst.Type, nil))
 			}
@@ -198,7 +204,7 @@ func (x *index) function(fn *ssa.Function) {
 	}
 	// A type parameter among the arguments is a mention in generic code,
 	// which never runs as such.
-	if args, concrete := argsKey(fn.Prog, fn.TypeArgs()); concrete {
+	if args, concrete := x.local.argsKey(fn.Prog, fn.TypeArgs()); concrete {
 		note(x.args, o.RelString(nil), args, fn.String())
 		if x.of[o] == nil {
 			x.of[o] = map[*ssa.Function]bool{}
@@ -207,11 +213,86 @@ func (x *index) function(fn *ssa.Function) {
 	}
 }
 
+// owners says which instance of a generic function declares a local type.
+// go/ssa makes a new type for every instance, with the name and the position of
+// the one in the source and no way back to the type arguments. Two of them are
+// different types, even if they are defined alike: a type switch or
+// reflect.TypeFor tells them apart.
+type owners map[*types.Named]*ssa.Function
+
+// localTypes finds the owners among fns: the instance whose source the type is
+// declared in, and whose body mentions it.
+func localTypes(fns iter.Seq[*ssa.Function]) owners {
+	out := owners{}
+	for fn := range fns {
+		top := fn
+		for top.Parent() != nil {
+			top = top.Parent()
+		}
+		if top.Origin() == nil || top.Syntax() == nil {
+			continue
+		}
+		from, to := top.Syntax().Pos(), top.Syntax().End()
+		seen := map[types.Type]bool{}
+		var add func(t types.Type)
+		add = func(t types.Type) {
+			n, ok := t.(*types.Named)
+			if !ok || !isLocal(n) {
+				return
+			}
+			if n = n.Origin(); from <= n.Obj().Pos() && n.Obj().Pos() < to {
+				out[n] = top
+			}
+			visitTypes(t.Underlying(), seen, add)
+		}
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				if v, ok := ins.(ssa.Value); ok {
+					visitTypes(v.Type(), seen, add)
+				}
+				for _, op := range ins.Operands(nil) {
+					if *op == nil {
+						continue
+					}
+					visitTypes((*op).Type(), seen, add)
+					if f, ok := (*op).(*ssa.Function); ok {
+						for _, a := range f.TypeArgs() {
+							visitTypes(a, seen, add)
+						}
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func isLocal(n *types.Named) bool {
+	obj := n.Obj()
+	return obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope()
+}
+
+// inGeneric reports whether the source declares obj inside a generic function.
+func inGeneric(obj types.Object) bool {
+	for sc := obj.Parent(); sc != nil && sc != obj.Pkg().Scope(); sc = sc.Parent() {
+		for _, name := range sc.Names() {
+			if tn, ok := sc.Lookup(name).(*types.TypeName); ok {
+				if _, ok := types.Unalias(tn.Type()).(*types.TypeParam); ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // argsKey names type arguments so that two lists with one key are the same
 // types, also in two loads of one program. It returns false if one of them
-// mentions a type parameter.
-func argsKey(prog *ssa.Program, ts []types.Type) (string, bool) {
+// mentions a type parameter, or a local type of a generic function that no
+// instance has made its own: neither ever runs as such.
+func (o owners) argsKey(prog *ssa.Program, ts []types.Type) (string, bool) {
 	var key strings.Builder
+	concrete := true
 	for _, t := range ts {
 		if flow.Parameterised(t) {
 			return "", false
@@ -232,8 +313,19 @@ func argsKey(prog *ssa.Program, ts []types.Type) (string, bool) {
 				// Two functions may each declare a type of this name, and so may
 				// two instances of one function. The position is the real one: a
 				// //line directive could give both the same.
-				if obj := t.Obj(); obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope() {
+				if obj := t.Obj(); isLocal(t) {
 					key.WriteString("@" + prog.Fset.PositionFor(obj.Pos(), false).String() + "=" + ownership.TypeKey(t.Underlying()))
+					switch owner := o[t.Origin()]; {
+					case owner != nil:
+						args, ok := o.argsKey(prog, owner.TypeArgs())
+						concrete = concrete && ok
+						key.WriteString("in[" + args + "]")
+					case obj.Parent() != nil:
+						concrete = concrete && !inGeneric(obj)
+					case o != nil:
+						// Made by go/ssa for an instance that was not seen: like no other.
+						fmt.Fprintf(&key, "in %p", t)
+					}
 					visitTypes(t.Underlying(), seen, add)
 				}
 			}
@@ -241,7 +333,7 @@ func argsKey(prog *ssa.Program, ts []types.Type) (string, bool) {
 		visitTypes(t, seen, add)
 		key.WriteString(";")
 	}
-	return key.String(), true
+	return key.String(), concrete
 }
 
 // visitTypes calls f for t and every type it is spelled with. It does not
