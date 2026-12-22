@@ -164,7 +164,9 @@ The driver first runs every stage on the unmutated tree and stops if one fails,
 because a kill in a stage that already fails means nothing. It refuses a
 scratch tree that is not clean, restores it when interrupted, and ignores
 `GOLIFE_BIN` and `ALLOY_*` from the caller, so each mutant is tested with its
-own golife.
+own golife. A rerun skips the mutants that already have a finished result for
+the same revision, toolchain, driver and mutant definition, unless `--rerun` is
+given.
 
 A first pass ran on ebeb727, before that baseline existed. It is a development
 result, and the final table comes from the integrated revision. It found:
