@@ -42,6 +42,7 @@ WORKLOADS=${WORKLOADS:-reusebuf httpreq compress pprofparse jsondecode slogbench
 BIN=$(mktemp -d)
 trap 'rm -rf "$BIN"' EXIT
 mkdir -p "$OUT"
+: > "$OUT/times.txt"
 if [ -z "${GOLIFE:-}" ]; then
   go build -o "$BIN/golife" ./cmd/golife
   GOLIFE="$BIN/golife"
