@@ -99,9 +99,28 @@ The other variables are described at the top of `challenge_test.go`. `ALLOY_CHAL
 
 Not every program goes through both tools here. `golife only` in the list means that alloy, which uses the same analysis, is asked in the wide mode. That is so for the shared batches of the loops, generic and names directories and for six of the seven programs of B172-21. All of `challenge172`, the rest of `challenge172_unsafe`, the slots sample, and every other program with a test or a run go through both. `TestCasesArePinned` requires for both tools a positive control of each strategy and a defect that only a test shows.
 
-`TestCasesArePinned` checks these rules, and a program that leaves the list, or loses a tool, changes the pins. One of the seven typed seeds runs here, all in large mode. The mechanical fault is made for programs that must retain and for recorded old contents; its control on safe programs is left to the wide mode, because it depends on nothing but pinned programs. On a 4-CPU host one run cost 217 CPU seconds (user and system, compiling the test included) and took 85 seconds at a load of 5 to 9; an earlier one cost 231 at a load of 4 to 14. Against `260b5be`, without the entries that it ends, it cost 210. The budget is 240. The last line of a run with `-v` gives its processor time. Use the wide mode for a verdict on a candidate.
+`TestCasesArePinned` checks these rules, and a program that leaves the list, or loses a tool, changes the pins. One of the seven typed seeds runs here, all in large mode. The mechanical fault is made for programs that must retain and for recorded old contents; its control on safe programs is left to the wide mode, because it depends on nothing but pinned programs.
+
+**Cost of the fast mode.** CPU seconds are user plus system, tools and compiling the test included. Each host had 4 CPUs and was shared with other work:
+
+| Version | Load | CPU seconds | Wall time |
+|---|--:|--:|--:|
+| `666f7da` | 5 to 9 | 217 | 85 s |
+| `cb7a0fb`, with the stricter checks | 9 to 19, and 19 to 29 | 227 and 211 | 176 s and 180 s |
+| `8955f8c`, before the fast mode was made cheaper, measured by a reviewer on another machine | 1 to 27, and 62 to 40 | 393 and 400 | 307 s and 554 s |
+
+So count on about 210 to 230 here. The reviewer measured 1.4 times what this page said for `8955f8c` (275), so another machine may need 320. The budget is 240. Four CPUs that it had alone would need at least 53 seconds. No run on an idle machine or in CI has been timed, so no wall time is promised. The last line of a run with `-v` gives its processor time. Use the wide mode for a verdict on a candidate.
 
 **Wide mode.** All programs once, each through both tools with its own flags. 2404 records. Against `260b5be`, one run cost 1256 CPU seconds and took 9 minutes 25 seconds at a load of 10 to 20. Where that is too long, the commands above make them one directory at a time and join them.
+
+**For the scheduled job.** Ordinary CI runs the fast mode only, so 658 of the 787 programs, and the second tool for some others, are checked by nothing automatic. Issue #120 owns the workflows; this is the command for its scheduled job, from the repository root:
+
+```sh
+ALLOY_CHALLENGE_RUN=. ALLOY_CHALLENGE_DEADLINE=80m ALLOY_CHALLENGE_OUT="$RUNNER_TEMP/challenge172.jsonl" \
+  go test -count=1 -timeout 95m -v ./internal/audit/challenge172
+```
+
+With `ALLOY_CHALLENGE_TREE` on a clean checkout of `8c13d33`, whose tools are those of this branch, such a run cost 1152 CPU seconds (19 minutes 12 seconds) and took 16 minutes at a load of about 30 on 4 CPUs. An earlier one cost 1256. The command as it stands above, without another tree, has not been timed. The job needs a limit above 95 minutes, and should keep `challenge172.jsonl`, `challenge172.diffs.json` and `challenge172.table.md` also when it fails. It checks the tree it runs in, passes while everything that is not a pass is as on record, and writes the open findings to the step summary. The deadline leaves room for a slow runner; what is not done by then fails as incomplete.
 
 **Positions.** `site` is a position in the file as written. The tools report the position that a `//line` or `/*line*/` directive claims, and several statements may claim one. A decline there is about all of them. A rewrite is about those that the emitted source changes, and the record gives no evidence unless report and source agree on their number. `reported_site` must be the position that Go computes. Without a slash it is relative to the file of the site, with one to the challenge directory. `tool_site_id` is what the tool prints, with the path of the challenge directory taken off.
 
@@ -117,7 +136,7 @@ Not every program goes through both tools here. `golife only` in the list means 
 
 **A cached pass.** The tools are built in a child process, which `go test` does not see. The test therefore reads every source file of `cmd`, `internal` and `pkg` itself, so that the go command counts them as inputs. Shown in a scratch copy: a second plain `go test` answers `(cached)`; after the zeroing in `internal/reuse/reuse.go` was broken, the same command ran again and failed for both tools. The go command does not track files outside the module, so a run with `ALLOY_CHALLENGE_TREE`, `_ROOTS`, `_OUT` or `_BASE` fails unless `-count=1` is given.
 
-**Open findings.** `known_discrepancies.json` holds the results on record. An entry matches one case, tool, flag list, status, verdict, detail and observed output; anything else in the same case fails. The record itself stays `discrepant`. `TestOpenDiscrepancies` reports each entry as a skipped test, "OPEN, NOT A PASS". An entry that stops happening fails until it is removed. An entry whose only tools are alloy's is not looked at in fast mode where the program is `golife only`. The list is not used for another tree or with `ALLOY_CHALLENGE_STRICT=1`, so the baseline fails there. **Limit:** without `-v`, `go test` with package arguments prints only `ok` for a passing package and drops its stderr as well; Go offers a test no way around that. The open findings are also written to stderr, which shows when `go test` runs inside the package directory, and to the step summary page under GitHub Actions.
+**Open findings.** `known_discrepancies.json` holds the results on record. An entry matches one case, tool, flag list, status, verdict, detail and observed output; anything else in the same case fails. The record itself stays `discrepant`. `TestOpenDiscrepancies` reports each entry as a skipped test, "OPEN, NOT A PASS". An entry that stops happening fails until it is removed. Its line in `pins` holds case, kind, status, tools, flags, report and a digest of the rest, so a regression cannot be put on record without a change of the pins. An entry whose only tools are alloy's is not looked at in fast mode where the program is `golife only`. The list is not used for another tree or with `ALLOY_CHALLENGE_STRICT=1`, so the baseline fails there. Each failure then says `as on record` with its report, or `NEW`; a result that an entry is about but does not match says `NEW, not as on record in` that report. The summary on stderr and the table of an evidence file say the same. Only the `NEW` ones are about the candidate. **Limit:** without `-v`, `go test` with package arguments prints only `ok` for a passing package and drops its stderr as well; Go offers a test no way around that. The open findings are also written to stderr, which shows when `go test` runs inside the package directory, and to the step summary page under GitHub Actions.
 
 **After a fix.** To retire entries, on the tree with the fix:
 
@@ -125,9 +144,9 @@ Not every program goes through both tools here. `golife only` in the list means 
 ALLOY_CHALLENGE_RETIRE=list go test -count=1 -timeout 60m -v -run TestRetire ./internal/audit/challenge172
 ```
 
-It checks every program that has an entry, with its own flags and with all strategies at once, and prints `REMOVE` or `KEEP` with a reason for each entry. An entry ends only if every tool with every flag list it names was asked and passes. It stays while one of them still shows it, shows something else, gives no evidence, or cannot tell because slots are disabled. `ALLOY_CHALLENGE_RETIRE=write` removes the entries that end from `known_discrepancies.json` and leaves the text of the others. `ALLOY_CHALLENGE_TREE` names another tree. Then:
+It checks every program that has an entry, with its own flags and with all strategies at once, and prints `REMOVE` or `KEEP` with a reason for each entry. An entry ends only if every tool with every flag list it names was asked and passes. It stays while one of them still shows it, shows something else, gives no evidence, or cannot tell because slots are disabled. `ALLOY_CHALLENGE_RETIRE=write` removes the entries that end from `known_discrepancies.json`, with their lines in `pins`, and leaves the text of the others. `ALLOY_CHALLENGE_TREE` names another tree. Then:
 
-1. Leave the `defect` lines in `fast.txt`, so that the programs stay in every ordinary run. Do not edit `expectations.json` or a program. No pin changes.
+1. Leave the `defect` lines in `fast.txt`, so that the programs stay in every ordinary run. Do not edit `expectations.json` or a program. No pin changes but the lines of the entries, which `write` takes out.
 2. Write the fixing SHA into the B172 report and set its state to closed when its last entry is gone. Update the table at the top of this page.
 3. Run `go test -count=1 -v ./internal/audit/challenge172`. It must pass without a "NOT A PASS" line for these programs.
 
@@ -143,11 +162,13 @@ Nothing was removed in this repository.
 
 **More rounds.** Every directory `testdata/challenge172_*` is checked. One without `expectations.json` fails. A new directory needs lines in `fast.txt`, and fails `TestCasesArePinned` until its pins are written, with `ALLOY_CHALLENGE_PIN=1 go test -count=1 -run TestCasesArePinned ./internal/audit/challenge172`, and committed.
 
-**Pins.** `internal/audit/challenge172/pins` holds, for each program, the strategy, semantic, site, flags, tags, acceptable outcomes, membership of the fast subset, a digest of its expected output and other fields, and a digest of its text. A change to any of them fails. To change one on purpose, delete the pin file, write it again with the command above, and review the diff.
+Every subdirectory of a challenge directory must be a case, the module of one or one that its `go.mod` takes from beside it, or be named under `helpers` in `expectations.json` with a reason. A directory that holds only such modules, as `mods` does, is fine. Anything else fails, whatever files it holds. No directory needs a helper now.
+
+**Pins.** `internal/audit/challenge172/pins` holds the entries on record and the helpers, and, for each program, the strategy, semantic, site, flags, tags, acceptable outcomes, membership of the fast subset, a digest of its expected output and other fields, and a digest of its text. A change to any of them fails. To change one on purpose, delete the pin file, write it again with the command above, and review the diff.
 
 ### Sites the tools do not mention
 
-A report that does not list the site is incomplete, never a decline. A case can accept this with `accept_unmentioned` and a reason. That holds only while the built program is byte for byte the stock program. The record stays incomplete, without evidence, and the summary names it. These cases accept it:
+A report that does not list the site is incomplete, never a decline. A case can accept this with `accept_unmentioned` and a reason. That holds only while the built program is byte for byte the stock program. The record stays incomplete, without evidence, and the summary names it. Once a tool lists the site, `TestAcceptedGapsAreStillThere` fails until the marker is taken out. These cases accept it:
 
 | Case | Why the site is not listed |
 |---|---|
@@ -197,6 +218,8 @@ Programs now cross 1 MiB (bytes, growth, slots, and two region members together,
 `calls_depth13_safe` is the effect summary's 12-round cap (F120-6): a harmless chain is reported as "may retain", with no mention of the limit.
 
 ## Native runs and plans
+
+`golife run` ends with 0 or 1 and `golife analyse` with 0 when they have an answer. 2 is a wrong command line and also a Go program that panics. A run with any other status, without the expected keys, or with a status that its report contradicts is an infrastructure failure. A native run that saw no allocation and no release is no evidence, and neither is a seeded one whose control saw nothing. A run where no violation is expected must be clean: an incomplete one is no evidence. A plan check needs a release on one of its paths. A tree that declines the site, so that its plan releases nothing, gets `declined` without evidence there, not a pass.
 
 21 native checks and 2 plan checks. Every native run with a seeded fault is now compared with the same run without the seed. A fault counts as caught only if the seeded run names a use, by allocation and place, that the unseeded run does not name.
 
@@ -255,14 +278,19 @@ Tools that misbehave are played by shell scripts in `checker_test.go`. None of t
 | the programs fail together and pass one by one | infrastructure failure, a record of kind `batch` | `TestBatchFailures` |
 | the rewritten program never ends, twice, while stock Go does | violation; one slow run is incomplete | `TestMisbehavingToolsAreNotClean` |
 | text on stderr before an unchanged panic | violation | `TestStderrBeforeAPanicIsCompared` |
+| the report declines a site, or leaves it out, and the emitted source changes its statement | infrastructure failure, or discrepant where storage must be kept | `TestADeclinedSiteIsUnchanged` |
+| one of several equal statements changed, and it may be a site of the case | incomplete | `TestAnAmbiguousChangeOfASiteIsKept` |
+| a changed file outside the programs that were asked about | infrastructure failure | `TestAChangeOutsideTheProgramsIsNotClean` |
+| a native or plan run with an exit status that is no answer, with keys missing, or whose report contradicts its status | infrastructure failure | `TestANativeRunWithoutAnAnswerIsNotClean`, `TestAPlanWithoutAnAnswerIsNotClean` |
+| a native run that saw no allocation and no release; a plan without a release on a checked path | no evidence | the same |
 | failed build, hang, crash of the tool | infrastructure failure or incomplete | `TestMisbehavingToolsAreNotClean` |
 
-Undoing each fix in a scratch copy made its test fail (19 of 19).
+Undoing each fix in a scratch copy made its test fail (19 of 19, and 16 of 16 for `strict_test.go`).
 
 ## Blind spots and gaps
 
 - The comparison sees one execution of each program. A wrong rewrite that does not change output, exit status or panic is found only if the site is marked `must_retain`.
-- A change to an allocation that the report does not name is noticed for `make`, `new` and `&T{}`. A silent change to another statement is seen only through the output.
+- A change that the report does not name is noticed where the statement has `make`, `new`, `&T{}`, `[]T{}` or a conversion to `[]T`, declares a slice without a value, or appends to something else than what it assigns to. A change to any statement is noticed where the report lists a site in it as declined. A silent change to another statement, to a slice whose type has a name, or to a package variable is seen only through the output.
 - Memory retention, allocation counts and performance are not measured, so the bound programs show that crossing the bound is not visible, not that the bound is kept. Coverage by attributed bytes, which #172 also asks for, is not measured either.
 - No race detector run. Concurrent programs use gates, so only the listed order is tested.
 - Four typed faults above go unnoticed here. `TestSeededTypedFaultsAreDetected` in `internal/reuse` covers them.
@@ -294,3 +322,4 @@ Undoing each fix in a scratch copy made its test fail (19 of 19).
 - The harness read a renamed grown slice, `alloyGrow = append(alloyGrow, make(...)...)`, as a change of the appended temporary, and reported `ux_growth_len_runeshift_safe` as unexplained. It now compares what is appended.
 - With several runs, the stock test of a later run was built with the rewrite, so a difference that shows only there was missed. This concerned large mode for programs with a test. Fixed; `TestALaterStockTestIsStillStock` fails without the fix.
 - After `cc901e6` a process listing on the shared machine showed the first author one command line of the #171 session. It held a passage of that team's inventory about the slot analysis. All programs of rounds 1 to 3 were already written and committed. B172-1 and B172-2 had been found, reduced and varied before that. The author of round 4 has seen process names on the shared machine with paths of other sessions, among them fixture names, after `37d8591` was committed, and none of their files.
+- A second independent review, made at `8955f8c` on another machine, found that a report could contradict its own output unseen, that a native or plan check passed after a crash, and that directories, gaps and entries on record were not held to a list. `strict_test.go` has a test for each. The change outside the programs was already refused since `36cadea`; it now has a test. The stricter checks changed no expectation, and in wide mode against `8c13d33` they found nothing new: 2404 records, of which 171 are as on record, 18 are accepted gaps and none is `NEW`.
