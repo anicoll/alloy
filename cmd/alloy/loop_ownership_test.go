@@ -19,6 +19,7 @@ func TestLoopOwnershipReasonIsTheSameEverywhere(t *testing.T) {
 		{"bytes_generic_iface", "instantiation_not_analysed", nil},
 		{"bytes_deep_chain", "callee_retains", nil},
 		{"growth_generic_iface", "instantiation_not_analysed", []string{"-growth"}},
+		{"regions_generic_iface", "instantiation_not_analysed", []string{"-regions"}},
 		{"typed_deep_chain", "callee_retains", []string{"-typed"}},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {

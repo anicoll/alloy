@@ -47,6 +47,10 @@ var loopDeclines = []struct {
 	{"typed", "typed_interior_pointer", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_kept_field", ".", typedFlags, "retained_across_unproven_call", "store_escape"},
 	{"typed", "typed_generic_retains", ".", typedFlags, "unmodelled_use", "store_escape"},
+	{"regions", "regions_deep_chain", ".", regionsFlag, "callee_retains", "store_escape"},
+	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
+	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
+	{"regions", "regions_generic_iface", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
 }
 
 // loopControls are programs in which every use ends with the iteration. want is
@@ -60,6 +64,7 @@ var loopControls = []struct {
 	{"bytes_same_line", nil, 1},
 	{"growth_control", growthFlag, 1},
 	{"typed_control", typedFlags, 3},
+	{"regions_control", regionsFlag, 3},
 }
 
 // loopReuse runs golife reuse over a fixture and returns its report, the
