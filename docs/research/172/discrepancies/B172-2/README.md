@@ -28,6 +28,8 @@ LIMITATIONS.md §14 says a container "copied by value (the copy holds the same h
 | `history = append(history, *c)` | `slots_snapappend_retain` | output changes |
 | copy into a field of a package variable | `slots_snapglobal_retain` | output changes |
 | copy of a struct that contains the container | `slots_snapouter_retain` | output changes |
+| `frames <- *f`, the struct sent on a channel | `sx_chanstruct_retain` | output changes |
+| `for i, it := range items`, where the element embeds the container | `sx_embeddedrange_retain` | output changes |
 | `func (c *store) Snap() store { return *c }` | `slots_snapreturn_retain` | declined, `container_copied` |
 | `a := c.slots` | `slots_arraycopy_retain` | declined, `container_copied` |
 | `for _, v := range c.slots` | `slots_rangevalue_retain` | declined, `container_copied` |
@@ -35,3 +37,5 @@ LIMITATIONS.md §14 says a container "copied by value (the copy holds the same h
 | copy boxed in an interface | `slots_snapiface_retain` | declined, `container_reaches_reflect_or_unsafe` |
 
 **Event evidence.** As for B172-1: `unknown_access` and stored-reference gaps, no `use_after_free`. Only the output comparison catches this.
+
+The builtins `append` and `copy` move the struct without such an expression: [B172-5](../B172-5/README.md).
