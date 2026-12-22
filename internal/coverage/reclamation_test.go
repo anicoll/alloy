@@ -10,7 +10,9 @@ import (
 
 	"github.com/anicoll/alloy/internal/contract"
 	"github.com/anicoll/alloy/internal/coverage"
+	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 func loadSource(t *testing.T, src string) *load.Program {
@@ -784,6 +786,235 @@ func TestReclamationRanksByBytes(t *testing.T) {
 	for name, rows := range map[string][]coverage.ClassWeight{"blockers": rc.Blockers, "contributing": rc.ContributingCodes, "obligations": rc.Obligations} {
 		if len(rows) < 3 || !slices.IsSortedFunc(rows, func(a, b coverage.ClassWeight) int { return cmp.Compare(b.Weight.Bytes, a.Weight.Bytes) }) {
 			t.Errorf("%s are not ranked by bytes: %+v", name, rows)
+		}
+	}
+}
+
+// Programs of issue #171: the iteration analysis accepts the allocation and
+// only the shared ownership decision declines it. The report must say what is
+// open, and every profiled byte must stay in the baseline under that cause.
+func TestReclamationObeysTheSharedOwnershipDecision(t *testing.T) {
+	for _, c := range []struct{ program, position, source, blocker, group string }{
+		{"typed_self_reference", "main.go:18:12", "stored_in_followed_memory", "unresolved_pointer_alias", coverage.GroupPrecision},
+		{"typed_child_parent", "main.go:21:12", "stored_in_followed_memory", "unresolved_pointer_alias", coverage.GroupPrecision},
+		{"typed_generic_iface", "main.go:17:15", "instantiation_not_analysed", "unknown_interface_target", coverage.GroupPrecision},
+		{"bytes_generic_iface", "main.go:12:12", "instantiation_not_analysed", "unknown_interface_target", coverage.GroupPrecision},
+		{"regions_generic_iface", "main.go:12:12", "instantiation_not_analysed", "unknown_interface_target", coverage.GroupPrecision},
+		{"bytes_generic_test", "main.go:10:12", "test_files_not_analysed", "outside_analysis_scope", coverage.GroupDependency},
+	} {
+		prog, analysis := loadFixture(t, "ownership171/"+c.program)
+		i := slices.IndexFunc(analysis.Sites, func(s lifetime.SiteReport) bool { return strings.HasSuffix(s.Position, "/"+c.position) })
+		if i < 0 {
+			t.Fatalf("%s: no site at %s", c.program, c.position)
+		}
+		site := analysis.Sites[i]
+		if site.Decision != lifetime.DecisionIterationCandidate {
+			t.Fatalf("%s: the older analysis does not accept the site (%s), so this tests nothing", c.program, site.Decision)
+		}
+		rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true, Transform: true,
+			ProfilePath: writeProfile(t, []sampleSpec{sampleForSite(t, site, 4, 400), {function: "runtime.malg", file: "proc.go", line: 1, objects: 1, bytes: 10}})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc := rep.Reclamation
+		var s coverage.ReclamationSite
+		for _, x := range rc.Sites {
+			if x.AllocationID == site.ID {
+				s = x
+			}
+		}
+		if s.Bytes != 400 || s.Primary != coverage.ReclaimUnresolved || s.Evidence != coverage.EvidenceNone || s.RetirementBoundary != "" || strings.HasPrefix(s.GCClass, "short") {
+			t.Errorf("%s: want an unresolved site with 400 bytes: %+v", c.program, s)
+		}
+		if want := (coverage.Blocker{Code: c.blocker, Group: c.group, Source: c.source}); len(s.Blockers) != 1 || s.Blockers[0] != want {
+			t.Errorf("%s: blockers %+v, want %+v", c.program, s.Blockers, want)
+		}
+		total := func(rows []coverage.ClassWeight) (n int64) {
+			for _, r := range rows {
+				n += r.Weight.Bytes
+			}
+			return n
+		}
+		if rc.Baseline.Bytes != 410 || total(rc.Primary) != 410 || total(rc.Evidence) != 410 || total(rc.Blockers) != 410 || total(rc.BlockerGroups) != 410 {
+			t.Errorf("%s: bytes are lost: baseline %d, classes %d, evidence %d, blockers %d, groups %d", c.program, rc.Baseline.Bytes,
+				total(rc.Primary), total(rc.Evidence), total(rc.Blockers), total(rc.BlockerGroups))
+		}
+		if classBytes(rc.Blockers, c.blocker) != 400 || rc.CandidateRetirement.Bytes+rc.CandidateRetirementConditional.Bytes+rc.CandidateRetirementIncomplete.Bytes != 0 {
+			t.Errorf("%s: blockers %+v, retirement %+v %+v %+v", c.program, rc.Blockers, rc.CandidateRetirement, rc.CandidateRetirementConditional, rc.CandidateRetirementIncomplete)
+		}
+		for _, x := range rc.Strategies {
+			if x.Weight.Bytes != 0 {
+				t.Errorf("%s: strategy %s claims %d bytes", c.program, x.ID, x.Weight.Bytes)
+			}
+		}
+	}
+}
+
+// No rewriter supports a record with a channel, so reclaim does not put it to
+// the shared decision. The report must still ask: the callee stores the record
+// in itself, and what is loaded from it outlives the iteration.
+func TestReclamationAsksAboutUnsupportedTypes(t *testing.T) {
+	rc := buildReclamation(t, `package main
+
+type rec struct {
+	n    int
+	next *rec
+	ch   chan int
+}
+
+var kept []*rec
+
+var tot int
+
+func link(r *rec) { r.next = r }
+
+func Kept(n int) {
+	for i := 0; i < n; i++ {
+		r := &rec{n: i}
+		link(r)
+		kept = append(kept, r.next)
+	}
+}
+
+func Confined(n int) {
+	for i := 0; i < n; i++ {
+		r := &rec{n: i}
+		tot += r.n
+	}
+}
+
+func main() {
+	Kept(3)
+	Confined(3)
+	println(len(kept), tot)
+}
+`, coverage.Options{})
+	k := reclamationSite(t, rc, "Kept")[0]
+	if k.Primary != coverage.ReclaimUnresolved || k.Evidence != coverage.EvidenceNone || k.RetirementBoundary != "" || len(k.Blockers) != 1 || k.Blockers[0].Source != "stored_in_followed_memory" {
+		t.Errorf("a record that is kept: %+v", k)
+	}
+	c := reclamationSite(t, rc, "Confined")[0]
+	if c.Primary != coverage.ReclaimUniqueOwner || c.Evidence != coverage.EvidenceStatic || c.RetirementBoundary != "iteration_end" {
+		t.Errorf("a confined record: %+v", c)
+	}
+}
+
+// With contracts in force the shared decision declines a buffer passed to a
+// contracted function. A contract alone leaves a conditional lifetime, also
+// when a function in between makes the call. Together with an instance that
+// was not analysed it does not.
+func TestReclamationContractsAndTheSharedDecision(t *testing.T) {
+	prog := loadSource(t, `package main
+
+import "bytes"
+
+var hits int
+
+func same(a, b []byte) bool { return bytes.Equal(a, b) }
+
+func Wrapped(n int, want []byte) {
+	for i := 0; i < n; i++ {
+		b := make([]byte, 8+i)
+		b[0] = byte(i)
+		if same(b, want) {
+			hits++
+		}
+	}
+}
+
+type runner interface{ run(n int) }
+
+type box[T any] struct{ v T }
+
+func (x *box[T]) run(n int) {
+	for i := 0; i < n; i++ {
+		b := make([]byte, 8+i)
+		b[0] = byte(i)
+		if bytes.Equal(b, nil) {
+			hits++
+		}
+	}
+}
+
+func main() {
+	Wrapped(2, nil)
+	(&box[int]{}).run(2)
+	for _, r := range []runner{&box[string]{}} {
+		r.run(2)
+	}
+	println(hits)
+}
+`)
+	prog.Contracts = contract.Builtin()
+	rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := reclamationSite(t, rep.Reclamation, "Wrapped")[0]
+	if s.Primary != coverage.ReclaimConditional || s.Evidence != coverage.EvidenceConditional || !strings.Contains(strings.Join(s.Assumptions, "\n"), "bytes.Equal") ||
+		!slices.Contains(s.Obligations, coverage.ObligationNoRetention) || len(s.Blockers) != 0 {
+		t.Errorf("a contract behind a call: %+v", s)
+	}
+	n := 0
+	for _, s := range rep.Reclamation.Sites {
+		if !strings.Contains(s.Function, "box[") || !strings.HasSuffix(s.Function, ".run") {
+			continue
+		}
+		n++
+		if s.Primary != coverage.ReclaimUnresolved || s.PrimaryBlocker != "unknown_interface_target" || s.Blockers[len(s.Blockers)-1].Code != "unverified_contract" {
+			t.Errorf("a contract and an instance that was not analysed: %+v", s)
+		}
+	}
+	if n == 0 {
+		t.Error("no site in run")
+	}
+}
+
+// A release plan that is right but for a path with two releases, or none, has
+// a cause of its own (#171). It is no missing implementation.
+func TestReclamationReleaseNotUnique(t *testing.T) {
+	prog, _ := loadFixture(t, "ownership171/release_declined")
+	rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []string{"threeWay", "loopBreak", "recovered"} {
+		s := reclamationSite(t, rep.Reclamation, fn)[0]
+		want := coverage.Blocker{Code: "no_release_point_found", Group: coverage.GroupPrecision, Source: "release_not_unique_on_path"}
+		if s.Primary != coverage.ReclaimUnresolved || s.RetirementBoundary != "" || s.CandidateReleases != 0 || len(s.Blockers) != 1 || s.Blockers[0] != want {
+			t.Errorf("%s: %+v", fn, s)
+		}
+	}
+}
+
+// The report never asks whether a slot may be reused. The object stored in a
+// slot reads the same when golife slots would reuse it (slot_control) and when
+// it declines, and so also when slot reuse is switched off: other code can
+// read the slot, which says nothing about a failed or missing analysis.
+func TestReclamationDoesNotDependOnSlotReuse(t *testing.T) {
+	for program, eligible := range map[string]int{"slot_control": 1, "slot_iface_method": 0} {
+		prog, err := load.Load(load.Options{Dir: filepath.Join(repoRoot(t), "testdata", "ownership171", program), Patterns: []string{"./..."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slotgen.Analyse(prog, "test").Summary.Eligible; got != eligible {
+			t.Fatalf("%s: %d eligible stores, want %d", program, got, eligible)
+		}
+		rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored := 0
+		for _, s := range rep.Reclamation.Sites {
+			if len(s.Blockers) == 1 && s.Blockers[0].Source == "store_escape" && s.PrimaryBlocker == "shared_mutable_state" && s.Primary == coverage.ReclaimRuntimeBookkeeping {
+				stored++
+			}
+			if slices.Contains(s.Obligations, coverage.ObligationSharedOwnership) {
+				t.Errorf("%s: a slot decision reached the report: %+v", program, s)
+			}
+		}
+		if stored != 1 {
+			t.Errorf("%s: %d stored objects, want 1", program, stored)
 		}
 	}
 }

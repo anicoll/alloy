@@ -15,6 +15,8 @@ import (
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/loopown"
+	"github.com/anicoll/alloy/internal/ownership"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/summary"
 )
@@ -83,6 +85,10 @@ const (
 	ObligationBorrowerCompletion = "borrower_completion"
 	// ObligationNoRetention: a callee is believed, not shown, to keep nothing.
 	ObligationNoRetention = "no_retention_by_callee"
+	// ObligationSharedOwnership: the shared ownership decision (issue #171)
+	// declines a lifetime that the iteration analysis had accepted. The
+	// blockers say what it left open.
+	ObligationSharedOwnership = "shared_ownership_decision"
 	// ObligationStackPlacement: only the compiler can settle an SSA guess.
 	ObligationStackPlacement = "compiler_stack_placement"
 )
@@ -122,6 +128,8 @@ var blockerMap = map[string][2]string{
 	"spawn_in_sync_callee":       {"unjoined_goroutine", GroupPrecision},
 	"analysis_limit_exceeded":    {"analysis_limit", GroupPrecision},
 	"model_checker_violation":    {"model_checker_violation", GroupVerification},
+	// a failed condition, but recorded only when nothing else is wrong (#171)
+	"release_not_unique_on_path": {"no_release_point_found", GroupPrecision},
 	// failed check conditions, used only when no root cause is reported
 	"terminal_release_point":      {"no_release_point_found", GroupPrecision},
 	"waitgroup_join_proof_failed": {"unjoined_goroutine", GroupPrecision},
@@ -144,6 +152,49 @@ var blockerMap = map[string][2]string{
 	"concurrent_surviving_alias": {"unjoined_goroutine", GroupPrecision},
 	"unsupported_transformation": {"model_unsupported", GroupImplementation},
 }
+
+// sharedBlockerMap does the same for the names that only the shared ownership
+// decision uses (packages ownership and loopown, issue #171). Its other
+// blockers carry the analyser's own codes and use blockerMap.
+var sharedBlockerMap = map[string][2]string{
+	// the storage is handed on, or a reference to it is kept
+	ownership.Captured:        {"unresolved_pointer_alias", GroupPrecision},
+	ownership.Spawned:         {"unjoined_goroutine", GroupPrecision},
+	ownership.StoredInside:    {"unresolved_pointer_alias", GroupPrecision},
+	ownership.HeldInAggregate: {"unresolved_pointer_alias", GroupPrecision},
+	// a callee's summary, which does not say what the callee does
+	ownership.CalleeRetains: {"unknown_call_effect", GroupDependency},
+	ownership.CalleeSpawns:  {"unjoined_goroutine", GroupPrecision},
+	ownership.CalleeUnknown: {"unknown_call_effect", GroupDependency},
+	// code that can run and was not analysed
+	ownership.SummaryNotConverged:    {"analysis_limit", GroupPrecision},
+	ownership.CallersNotAnalysed:     {"outside_analysis_scope", GroupDependency},
+	ownership.AccessorNotAnalysed:    {"outside_analysis_scope", GroupDependency},
+	loopown.TestsNotAnalysed:         {"outside_analysis_scope", GroupDependency},
+	loopown.InstantiationNotAnalysed: {"unknown_interface_target", GroupPrecision},
+	ownership.MethodsNotEnumerated:   {"unknown_interface_target", GroupPrecision},
+	// a contract that was assumed and that nothing checks
+	ownership.ExternalContract: {"unverified_contract", GroupAssumption},
+	// which allocation, or which operation, the decision would be about
+	ownership.AmbiguousIdentity: {"ambiguous_allocation_identity", GroupImplementation},
+	ownership.NoDecision:        {"incomplete_frontend", GroupImplementation},
+	ownership.UnknownStrategy:   {"model_unsupported", GroupImplementation},
+	ownership.OperationUnknown:  {"model_unsupported", GroupImplementation},
+	ownership.OperationMismatch: {"model_unsupported", GroupImplementation},
+	// Slot containers and slice fields. No plan asks about them, so no site
+	// has these today.
+	ownership.HolderNotTraced:     {"model_unsupported", GroupImplementation},
+	ownership.HolderNotIdentified: {"unresolved_pointer_alias", GroupPrecision},
+	ownership.HolderPublished:     {"shared_mutable_state", GroupSemantic},
+	ownership.HolderCopied:        {"unresolved_pointer_alias", GroupPrecision},
+	ownership.HolderConverted:     {"unresolved_pointer_alias", GroupPrecision},
+	ownership.HolderReflect:       {"unsafe_boundary", GroupSemantic},
+	ownership.FieldNotOnlyRead:    {"unresolved_pointer_alias", GroupPrecision},
+}
+
+// assumptionNotAccepted starts the name of a blocker for a trusted assumption
+// that the shared decision was not told to accept.
+const assumptionNotAccepted = "assumption_not_accepted:"
 
 // Causes that refine the "other" unmatched kind.
 const (
@@ -398,6 +449,118 @@ func hasPointers(t types.Type, seen map[types.Type]bool) bool {
 	}
 }
 
+// blockerOf maps a code of the analyser or of the shared decision.
+func blockerOf(src string) Blocker {
+	m, ok := blockerMap[src]
+	if !ok {
+		m, ok = sharedBlockerMap[src]
+	}
+	if !ok {
+		m = [2]string{"model_unsupported", GroupImplementation}
+		switch {
+		case strings.HasPrefix(src, assumptionNotAccepted):
+			m = [2]string{"unverified_contract", GroupAssumption}
+		case strings.Contains(src, "spawn") || strings.Contains(src, "join") || strings.Contains(src, "wait"):
+			m = [2]string{"unjoined_goroutine", GroupPrecision}
+		case strings.Contains(src, "alias"):
+			m = [2]string{"unresolved_pointer_alias", GroupPrecision}
+		case strings.Contains(src, "reflect"):
+			m = [2]string{"reflection_created_storage", GroupDynamic}
+		case strings.Contains(src, "unsafe"):
+			m = [2]string{"unsafe_boundary", GroupSemantic}
+		case strings.Contains(src, "cgo") || strings.Contains(src, "foreign"):
+			m = [2]string{"foreign_call", GroupDependency}
+		}
+	}
+	return Blocker{Code: m[0], Group: m[1], Source: src}
+}
+
+// sharedDeclines returns what the shared ownership decision (issue #171) left
+// open about a plan that the iteration analysis had accepted, and whether it
+// declined the plan. The plan does not name its author, but the shape does: an
+// iteration candidate is satisfied or conditional when it is built, and only
+// reclaim's authorise, or askShared here, turns it into a failed one. All
+// declines of such a plan are the decision's.
+func sharedDeclines(p *reclaim.Plan) (open []reclaim.Decline, declined bool) {
+	if p == nil || p.AnalyserDecision != lifetime.DecisionIterationCandidate || p.Verification.Static != reclaim.StaticFailed {
+		return nil, false
+	}
+	return p.Declines, true
+}
+
+// askShared puts an iteration candidate to the shared decision that reclaim did
+// not ask about, because no rewriter supports its type. That says nothing about
+// its lifetime, and the iteration analysis alone can miss a reference that is
+// loaded back from the storage. p becomes what reclaim would have made of it.
+func askShared(auth *loopown.Authority, s lifetime.SiteReport, p *reclaim.Plan, site *flow.AllocSite) {
+	if p.AnalyserDecision != lifetime.DecisionIterationCandidate || p.Strategy != reclaim.RetainGC || p.Verification.Static == reclaim.StaticFailed {
+		return
+	}
+	own := ownership.Obligation{Name: ownership.NotLoopCarried, Proof: "iteration_confinement"}
+	for _, as := range p.Assumptions {
+		own.Assumes = append(own.Assumes, as.Code)
+	}
+	ans := loopown.Answer{Open: []ownership.Blocker{{Name: ownership.NoDecision, Position: p.Allocation.Position}}}
+	if site != nil {
+		ans = auth.Allocation(site, ownership.Typed, "reset-typed-value", own)
+	}
+	var open []reclaim.Decline
+	for _, b := range ans.Open {
+		open = append(open, reclaim.Decline{Code: b.Name, Detail: loopown.Detail(b), Position: b.Position})
+	}
+	switch {
+	case restsOnContract(open, externalPremises(s, p)):
+		p.Verification.Static = reclaim.StaticConditional
+	case len(open) > 0:
+		p.Ownership, p.Verification.Static, p.Declines = reclaim.OwnedUnknown, reclaim.StaticFailed, open
+	}
+	for _, code := range ans.Assumes {
+		if !slices.ContainsFunc(p.Assumptions, func(as iterlife.Assumption) bool { return as.Code == code }) {
+			p.Assumptions = append(p.Assumptions, loopown.Assumption(code, p.Allocation.Position))
+			p.Verification.Static = reclaim.StaticConditional
+		}
+	}
+}
+
+// aboutContract reports a decline that says only that an external contract is
+// assumed: as a fact, or as an assumption of the plan that is not accepted.
+func aboutContract(d reclaim.Decline) bool {
+	return d.Code == ownership.ExternalContract || d.Code == assumptionNotAccepted+ownership.ExternalContract
+}
+
+// restsOnContract reports whether external contracts, all named in premises,
+// are the only thing the shared decision left open. The lifetime then holds
+// under those contracts, whether or not a rewriter may rely on them.
+func restsOnContract(open []reclaim.Decline, premises []string) bool {
+	return len(open) > 0 && !slices.ContainsFunc(open, func(d reclaim.Decline) bool { return !aboutContract(d) }) &&
+		slices.ContainsFunc(premises, func(a string) bool { return strings.HasPrefix(a, ownership.ExternalContract+": ") })
+}
+
+// sharedBlockers are the root causes among the shared decision's declines, one
+// per name, contracts last: with another cause open, accepting the contract
+// would not help. What a callee's summary says about an argument repeats, in
+// coarser words, what the trace found inside the callee, so it stands in only
+// when the trace names no cause.
+func sharedBlockers(open []reclaim.Decline) []Blocker {
+	traced := slices.ContainsFunc(open, func(d reclaim.Decline) bool {
+		_, ok := blockerMap[d.Code]
+		return ok && d.Code != ownership.Returned
+	})
+	var out, contracts []Blocker
+	for _, d := range open {
+		b := blockerOf(d.Code)
+		switch {
+		case slices.Contains(out, b) || slices.Contains(contracts, b):
+		case traced && (d.Code == ownership.CalleeRetains || d.Code == ownership.CalleeSpawns || d.Code == ownership.CalleeUnknown):
+		case aboutContract(d):
+			contracts = append(contracts, b)
+		default:
+			out = append(out, b)
+		}
+	}
+	return append(out, contracts...)
+}
+
 func blockersOf(s lifetime.SiteReport) []Blocker {
 	var out []Blocker
 	seen := map[string]bool{}
@@ -406,30 +569,15 @@ func blockersOf(s lifetime.SiteReport) []Blocker {
 			return
 		}
 		seen[src] = true
-		m, ok := blockerMap[src]
-		if !ok {
-			m = [2]string{"model_unsupported", GroupImplementation}
-			switch {
-			case strings.Contains(src, "spawn") || strings.Contains(src, "join") || strings.Contains(src, "wait"):
-				m = [2]string{"unjoined_goroutine", GroupPrecision}
-			case strings.Contains(src, "alias"):
-				m = [2]string{"unresolved_pointer_alias", GroupPrecision}
-			case strings.Contains(src, "reflect"):
-				m = [2]string{"reflection_created_storage", GroupDynamic}
-			case strings.Contains(src, "unsafe"):
-				m = [2]string{"unsafe_boundary", GroupSemantic}
-			case strings.Contains(src, "cgo") || strings.Contains(src, "foreign"):
-				m = [2]string{"foreign_call", GroupDependency}
-			}
-		}
-		out = append(out, Blocker{Code: m[0], Group: m[1], Source: src})
+		out = append(out, blockerOf(src))
 	}
 	// Root causes only. The analyser's blocker codes come first, then the
 	// iteration analysis's own reasons (more specific code first, category
-	// as fallback). reclaim.Plan.Declines are not consulted: without an
-	// iteration analysis they repeat the analyser's codes under coarser
-	// categories, and counting that echo as a second blocker would make
-	// every unresolved site look aliased. A failed check condition is a
+	// as fallback). reclaim.Plan.Declines are not consulted here: they repeat
+	// these reasons, without an iteration analysis under coarser categories,
+	// and counting that echo as a second blocker would make every unresolved
+	// site look aliased. The exception, a plan that only the shared ownership
+	// decision declines, is for sharedBlockers. A failed check condition is a
 	// consequence and stands in only when no root cause is reported.
 	for _, r := range s.Reasons {
 		if !checkConditions[r.Code] {
@@ -547,10 +695,17 @@ func releasedBySpawn(g *flow.Graph, alloc *flow.AllocSite, releases []lifetime.R
 func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttribution, alloc *flow.AllocSite, g *flow.Graph, placement string) ReclamationSite {
 	r := ReclamationSite{AllocationID: s.ID, Function: s.Function, Position: s.Position, Heap: a.Heap,
 		Placement: placement, Objects: a.Objects, Bytes: a.Bytes, PointerFree: pointerFree(alloc)}
-	transformed := a.Category == CategoryTransformed
+	premises := externalPremises(s, p)
+	open, declined := sharedDeclines(p)
+	// Declined for nothing but a named contract: conditional, not unresolved.
+	onContract := declined && restsOnContract(open, premises)
+	declined = declined && !onContract
+	// Rewrites are matched to sites by position, which instances of a generic
+	// function share. The shared decision is about this very site.
+	transformed := a.Category == CategoryTransformed && !declined
 	// A region shape whose plan the analysis marked failed or unbounded (a
 	// list that keeps growing in a loop) has no lifetime, whatever its shape.
-	unresolved := !transformed && (s.Decision == lifetime.DecisionUnknown ||
+	unresolved := declined || !transformed && !onContract && (s.Decision == lifetime.DecisionUnknown ||
 		p != nil && (p.Verification.Static == reclaim.StaticFailed || p.Lifetime.Scope == reclaim.ScopeUnbounded))
 	releases := append(append([]lifetime.ReleaseReport{}, s.Releases...), derefRelease(s.Release)...)
 	if p != nil {
@@ -561,8 +716,17 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 			}
 		}
 	}
+	switch {
+	case declined:
+		// The plan keeps the scope that the iteration analysis inferred.
+		r.Lifetime = string(reclaim.ScopeUnknown)
+	case onContract:
+		r.Ownership = string(reclaim.OwnedByIteration)
+	}
 	r.Obligations = appendNew(r.Obligations, s.Assurance.Pending...)
-	if unresolved {
+	if declined {
+		r.Obligations = appendNew(r.Obligations, ObligationSharedOwnership)
+	} else if unresolved {
 		for _, c := range s.Conditions {
 			if !c.OK {
 				r.Obligations = appendNew(r.Obligations, c.Code)
@@ -575,7 +739,7 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 				}
 			}
 		}
-	} else if r.Assumptions = externalPremises(s, p); len(r.Assumptions) > 0 {
+	} else if r.Assumptions = premises; len(r.Assumptions) > 0 {
 		r.Obligations = appendNew(r.Obligations, ObligationNoRetention)
 	}
 	if s.Decision == lifetime.DecisionCandidate && releasedBySpawn(g, alloc, releases) {
@@ -585,7 +749,9 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	if r.CandidateReleases == 0 && s.Release != nil {
 		r.CandidateReleases = 1
 	}
-	r.Blockers = blockersOf(s)
+	if r.Blockers = blockersOf(s); declined {
+		r.Blockers = sharedBlockers(open)
+	}
 	conditional := !unresolved && (a.TransformedConditional || len(r.Assumptions) > 0 ||
 		s.Assurance.Basis == lifetime.BasisConditional || (p != nil && p.Verification.Static == reclaim.StaticConditional))
 	region := !unresolved && (s.Decision == lifetime.DecisionRegionCandidate || (p != nil && (p.Strategy == reclaim.RegionReuse || p.Ownership == reclaim.OwnedByRegion)))
@@ -618,11 +784,12 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 			transferred = true
 		}
 	}
-	reuse := p != nil && (p.Strategy == reclaim.BufferReuse || p.Strategy == reclaim.TypedReuse)
+	reuse := onContract || p != nil && (p.Strategy == reclaim.BufferReuse || p.Strategy == reclaim.TypedReuse)
 	reuseUnconditional := p != nil && (p.Eligible(false) || p.EligibleTyped(false))
 	stack := placement == PlacementSSAGuess
 	candidate := !unresolved && (s.Decision == lifetime.DecisionCandidate || s.Decision == lifetime.DecisionIterationCandidate)
 	switch {
+	case declined:
 	case s.Decision == lifetime.DecisionCandidate:
 		r.RetirementBoundary = "release_point"
 	case s.Decision == lifetime.DecisionIterationCandidate, reuse:
@@ -652,7 +819,9 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	if conditional {
 		opp[ReclaimConditional] = true
 	}
-	assistable := unresolved && len(r.Blockers) > 0
+	// The shared decision names what it could not rule out, not a hand-off
+	// that bookkeeping could follow.
+	assistable := unresolved && !declined && len(r.Blockers) > 0
 	for _, b := range r.Blockers {
 		assistable = assistable && runtimeAssistable[b.Code]
 	}
