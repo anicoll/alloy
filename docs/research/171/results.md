@@ -683,7 +683,25 @@ One more did not compile when rewritten at `8c13d337a` (the blank field) and is 
 correctly now. No other site is gained. They were written by the author of the change and are
 not independent evidence.
 
-@@SITES@@
+### Differences against `8c13d337a`
+
+`TestEnforcement` with every program, and the programs of `testdata/ownership171` that the
+baseline lists:
+
+| Strategy | Records | Rewritten | Newly accepted | No longer rewritten | Authorised, not emitted |
+|---|---|---|---|---|---|
+| bytes | 790 | 73 | 0 | 4 | 107 |
+| growth | 177 | 31 | 0 | 2 | 17 |
+| typed | 451 | 35 | 0 | 3 | 19 |
+| regions | 44 | 26 | 0 | 2 | 2 |
+| slots | 125 | 19 | 0 | 41 | 9 |
+
+Every site that is no longer rewritten is in a program of `testdata/ownership171` that was
+written to decline. No other fixture or bench workload loses one, and this step loses none
+that step 4 kept: those programs have no line directives and hardly any generic loops, so
+this says little about generic code elsewhere. `golife reuse` with every strategy over
+`./cmd/demo`, five internal packages and `./bench/...` rewrites 9 sites before and after.
+
 ### Eligibility lost
 
 All of it is in generic code, except the first line:
