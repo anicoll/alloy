@@ -176,9 +176,10 @@ type reuseRow struct {
 // TestLoopReuseSmoke differentially executes `golife reuse` output against
 // stock Go on generated loop programs. It fails on a divergence, on a program
 // it could not compare, and when golife rewrote no program at all, since then
-// nothing was compared. In the default seeds, 19 and 20, both kinds are
-// rewritten, and a rewrite that skips zeroing or ignores retention changes the
-// output. Most other seeds print nothing that depends on the reused storage.
+// nothing was compared. The default seeds are 19 and 20. Golife rewrites both
+// kinds in seed 19. A byte rewrite that skips zeroing changes the output of
+// seed 19, and a typed rewrite that ignores retention changes that of seed 20.
+// A typed rewrite that skips its reset is not caught here.
 func TestLoopReuseSmoke(t *testing.T) {
 	n := envInt("ALLOY_DIFFTEST_LOOP_N", 2)
 	seed0 := int64(envInt("ALLOY_DIFFTEST_SEED", 19))
