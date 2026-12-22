@@ -61,6 +61,9 @@ func TestOldValueDead(t *testing.T) {
 		"loop carried":                {"", `func main() { c.put(0, a); o := c.slots[0]; for range 3 { use(o); c.put(0, b) } }`, late},
 		"pointer compared":            {"", `func main() { c.put(0, a); p := &c.slots[0][0]; c.put(0, b); println(p == &a[0]) }`, late},
 
+		// The variable gets the old value through a pointer, before the only store that names it.
+		"stored through a pointer": {"", `func main() { var o, p []byte; q := &o; if len(a) > 9 { q = &p }; c.put(0, a); *q = c.slots[0][:1]; c.put(0, b); use(o); o = c.slots[0]; p = c.slots[0]; use(o); use(p) }`, late},
+
 		// Ways to run the store.
 		"recursion":                {"", `func f(n int) { if n == 0 { c.put(0, b); return }; o := c.slots[0]; f(n - 1); use(o) }; func main() { c.put(0, a); f(2) }`, late},
 		"deferred":                 {"", `func f() { defer c.put(0, b) }; func main() { c.put(0, a); o := c.slots[0]; f(); use(o) }`, late},
