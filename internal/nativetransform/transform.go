@@ -199,8 +199,8 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 
 	t.transform()
 
-	var buf bytes.Buffer
-	if err := format.Node(&buf, t.fset, t.file); err != nil {
+	code, err := t.render()
+	if err != nil {
 		return &TransformResult{
 			Errors: []error{fmt.Errorf("render: %w", err)},
 		}
@@ -208,13 +208,55 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 
 	unobserved := unobservedGaps(src, opts.Filename)
 	return &TransformResult{
-		Code:        buf.Bytes(),
+		Code:        code,
 		Imports:     t.importList(),
 		Unsupported: append(t.unsupported, unobserved...),
 		Unobserved:  len(unobserved),
 		Stats:       t.stats,
 		Plan:        t.planReport,
 	}
+}
+
+// render prints the instrumented file without its free comments: inserted
+// statements have no positions, so free comments drift into them and can
+// misplace a compiler directive (CF-001). With no comment list the printer
+// still prints each declaration's doc comment, which is where //go: pragmas
+// belong. The two directives that may stand alone are carried over by hand.
+func (t *transformer) render() ([]byte, error) {
+	docs := map[*ast.CommentGroup]bool{}
+	ast.Inspect(t.file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			docs[n.Doc] = true
+		case *ast.GenDecl:
+			docs[n.Doc] = true
+		case *ast.ValueSpec:
+			docs[n.Doc] = true
+		case *ast.TypeSpec:
+			docs[n.Doc] = true
+		case *ast.Field:
+			docs[n.Doc] = true
+		}
+		return true
+	})
+	var head, tail bytes.Buffer
+	for _, g := range t.file.Comments {
+		for _, c := range g.List {
+			switch {
+			case strings.HasPrefix(c.Text, "//go:debug ") && c.Pos() < t.file.Package:
+				fmt.Fprintf(&head, "%s\n\n", c.Text)
+			case strings.HasPrefix(c.Text, "//go:linkname ") && !docs[g]:
+				fmt.Fprintf(&tail, "\n%s\n", c.Text)
+			}
+		}
+	}
+	t.file.Comments = nil
+	buf := bytes.NewBuffer(head.Bytes())
+	if err := format.Node(buf, t.fset, t.file); err != nil {
+		return nil, err
+	}
+	buf.Write(tail.Bytes())
+	return buf.Bytes(), nil
 }
 
 // transformer holds the state for a single file transformation.
