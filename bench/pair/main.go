@@ -1,12 +1,13 @@
 // Command pair runs paired, order-randomised benchmark trials of several
 // configurations and reports each metric as a ratio to the first (baseline)
-// configuration with a bootstrap 95% confidence interval.
+// configuration with a t 95% confidence interval on log ratios. A threshold
+// claim needs at least 20 pairs in each of two sessions (audit PERF-002).
 //
 // Every configuration is a command that prints one JSON object of numeric
 // metrics (see bench/reusebuf). Raw per-run results and the pinned
 // environment are written to -out so a decision can be re-derived.
 //
-//	go run ./bench/pair -pairs 10 -out raw.json \
+//	go run ./bench/pair -pairs 20 -out raw.json \
 //	    -config stock="./stock -n=20000" -config generated="./gen -n=20000"
 package main
 
@@ -21,6 +22,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/anicoll/alloy/bench/internal/hostinfo"
+	"github.com/anicoll/alloy/bench/internal/stats"
 )
 
 type config struct {
@@ -57,6 +61,11 @@ type environment struct {
 	GOGC       string            `json:"gogc_env"`
 	GOMEMLIMIT string            `json:"gomemlimit_env"`
 	Revision   string            `json:"source_revision,omitempty"`
+	Dirty      bool              `json:"source_dirty"`
+	Host       hostinfo.Static   `json:"host"`
+	Start      hostinfo.State    `json:"state_at_start"`
+	End        hostinfo.State    `json:"state_at_end"`
+	GoEnv      map[string]string `json:"go_env,omitempty"`
 	Seed       int64             `json:"seed"`
 	Pairs      int               `json:"pairs"`
 	Configs    []config          `json:"configs"`
@@ -73,10 +82,9 @@ var metricOrder = []string{
 func main() {
 	var cfgs configs
 	flag.Var(&cfgs, "config", "name=command (repeatable; the first is the baseline)")
-	pairs := flag.Int("pairs", 10, "paired trials per configuration (minimum 10 for a decision)")
-	seed := flag.Int64("seed", 1, "seed for trial order and bootstrap")
+	pairs := flag.Int("pairs", 20, "paired trials per configuration (at least 20, in two sessions, for a threshold claim)")
+	seed := flag.Int64("seed", 1, "seed for trial order")
 	out := flag.String("out", "", "write raw measurements and environment here")
-	boot := flag.Int("bootstrap", 10000, "bootstrap resamples")
 	flag.Parse()
 	if len(cfgs) < 2 {
 		fmt.Fprintln(os.Stderr, "pair: need at least two -config")
@@ -84,6 +92,12 @@ func main() {
 	}
 
 	rng := rand.New(rand.NewSource(*seed))
+	var host hostinfo.FS
+	cpus := make([]int, runtime.NumCPU())
+	for i := range cpus {
+		cpus[i] = i
+	}
+	start := host.State(cpus)
 	var runs []run
 	for p := 0; p < *pairs; p++ {
 		order := rng.Perm(len(cfgs))
@@ -124,6 +138,13 @@ func main() {
 		GoVersion: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, NumCPU: runtime.NumCPU(),
 		GOMAXPROCS: os.Getenv("GOMAXPROCS"), GOGC: os.Getenv("GOGC"), GOMEMLIMIT: os.Getenv("GOMEMLIMIT"),
 		Seed: *seed, Pairs: *pairs, Configs: cfgs, When: time.Now().UTC().Format(time.RFC3339),
+		Host: host.Static(), Start: start, End: host.State(cpus),
+	}
+	if b, err := exec.Command("go", "env", "-json").Output(); err == nil {
+		_ = json.Unmarshal(b, &env.GoEnv)
+	}
+	if b, err := exec.Command("git", "status", "--porcelain").Output(); err == nil {
+		env.Dirty = len(b) > 0
 	}
 	if b, err := os.ReadFile("/proc/self/status"); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
@@ -145,7 +166,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	report(cfgs, runs, *pairs, *boot, rng, env)
+	report(cfgs, runs, *pairs, env)
 }
 
 func execute(c config) (map[string]float64, error) {
@@ -168,7 +189,7 @@ func execute(c config) (map[string]float64, error) {
 	return m, nil
 }
 
-func report(cfgs configs, runs []run, pairs, boot int, rng *rand.Rand, env environment) {
+func report(cfgs configs, runs []run, pairs int, env environment) {
 	by := map[string][]map[string]float64{}
 	for _, r := range runs {
 		by[r.Config] = append(by[r.Config], r.Metrics)
@@ -177,23 +198,25 @@ func report(cfgs configs, runs []run, pairs, boot int, rng *rand.Rand, env envir
 	fmt.Printf("# Paired trials: %d pairs, order randomised (seed %d)\n\n", pairs, env.Seed)
 	fmt.Printf("Go %s %s/%s, %d CPUs (allowed %s), GOMAXPROCS=%q GOGC=%q GOMEMLIMIT=%q, revision %s\n\n",
 		env.GoVersion, env.GOOS, env.GOARCH, env.NumCPU, env.CPUsAllow, env.GOMAXPROCS, env.GOGC, env.GOMEMLIMIT, env.Revision)
+	fmt.Printf("CPU %s, kernel %s, governor cpu0=%q, turbo %s, load %.2f at start and %.2f at end, dirty tree %v\n\n",
+		env.Host.CPUModel, env.Host.Kernel, env.Start.Governor["0"], env.Start.Turbo, env.Start.Load1, env.End.Load1, env.Dirty)
+	if pairs < 20 {
+		fmt.Printf("**%d pairs: below the 20 needed for a threshold claim.**\n\n", pairs)
+	}
 	for _, c := range cfgs[1:] {
 		fmt.Printf("## %s vs %s (ratio = %s / %s; below 1 is lower)\n\n", c.Name, base, c.Name, base)
-		fmt.Println("| metric | median " + base + " | median " + c.Name + " | median paired ratio | 95% CI |")
+		fmt.Println("| metric | median " + base + " | median " + c.Name + " | geometric mean ratio | 95% t CI |")
 		fmt.Println("|---|---:|---:|---:|---|")
 		for _, m := range metricOrder {
 			a, b := column(by[base], m), column(by[c.Name], m)
 			if len(a) == 0 || len(b) == 0 {
 				continue
 			}
-			ratios := make([]float64, 0, len(a))
-			for i := range a {
-				if a[i] != 0 && i < len(b) {
-					ratios = append(ratios, b[i]/a[i])
-				}
+			ratio := "undefined (zero or missing values) | -"
+			if i, err := stats.Ratios(b, a); err == nil {
+				ratio = fmt.Sprintf("%.3f | [%.3f, %.3f]", i.Estimate, i.Lo, i.Hi)
 			}
-			lo, hi := bootstrapMedian(ratios, boot, rng)
-			fmt.Printf("| %s | %s | %s | %.3f | [%.3f, %.3f] |\n", m, fmtNum(median(a)), fmtNum(median(b)), median(ratios), lo, hi)
+			fmt.Printf("| %s | %s | %s | %s |\n", m, fmtNum(median(a)), fmtNum(median(b)), ratio)
 		}
 		fmt.Println()
 	}
@@ -219,22 +242,6 @@ func median(x []float64) float64 {
 		return s[len(s)/2]
 	}
 	return (s[len(s)/2-1] + s[len(s)/2]) / 2
-}
-
-func bootstrapMedian(x []float64, n int, rng *rand.Rand) (float64, float64) {
-	if len(x) == 0 {
-		return 0, 0
-	}
-	meds := make([]float64, n)
-	buf := make([]float64, len(x))
-	for i := range meds {
-		for j := range buf {
-			buf[j] = x[rng.Intn(len(x))]
-		}
-		meds[i] = median(buf)
-	}
-	sort.Float64s(meds)
-	return meds[int(0.025*float64(n))], meds[int(0.975*float64(n))-1]
 }
 
 func fmtNum(v float64) string {

@@ -1,0 +1,12 @@
+{
+  "holdout": "synthetic",
+  "build": {"env": {"CGO_ENABLED": "0", "GOFLAGS": "", "GOTOOLCHAIN": "local", "GOWORK": "off"}, "flags": ["-trimpath", "-pgo=off"]},
+  "workloads": [{
+    "name": "synthetic",
+    "dir": "synthetic",
+    "dependencies": [],
+    "transformation_targets": ["holdoutv2/synthetic"],
+    "expected_checksum": "8185d5e4c340bf13a2f2933e13c90727a16ea6991a2314f36bfa5eadfe58fb87",
+    "datasets": [{"path": "testdata/input.txt", "sha256": "bc9ec30eb39279cd8dcfcf85f7a73d6e9bfb8056a475f18a5bb009bc00181a36"}]
+  }]
+}
