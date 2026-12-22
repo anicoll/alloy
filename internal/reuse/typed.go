@@ -617,8 +617,8 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 	for i := 0; i < st.NumFields(); i++ {
 		f := st.Field(i)
 		sl, ok := f.Type().Underlying().(*types.Slice)
-		if !ok || bad[f.Name()] || f.Embedded() {
-			continue
+		if !ok || bad[f.Name()] || f.Embedded() || f.Name() == "_" {
+			continue // the rewrite could not name a blank field
 		}
 		if !f.Exported() && f.Pkg() != pkg.Types {
 			continue

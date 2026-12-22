@@ -39,9 +39,6 @@ type instances struct {
 	tests    *index // what they can run together with their test files
 	testsErr error
 	loaded   bool
-	module   []*packages.Package // every package of the module
-	listed   bool
-	listErr  error
 }
 
 // index lists instantiations by the generic function they come from.
@@ -290,67 +287,22 @@ func (x *instances) callersNotLoaded(origin *ssa.Function) string {
 	if pkg.Name() == "main" {
 		return "" // nothing but its own tests can import it
 	}
-	roots := map[string]bool{}
+	prog := x.ctx.Prog
 	covered := false
-	for _, p := range x.ctx.Prog.Packages {
-		roots[p.PkgPath] = true
-	}
-	if missing := importer(x.ctx.Prog.Packages, pkg.Path(), roots, func(p *packages.Package) { covered = covered || p.Name == "main" }); missing != "" {
+	if missing := prog.UserAmong(prog.Packages, pkg.Path(), func(p *packages.Package) { covered = covered || p.Name == "main" }); missing != "" {
 		return "package " + missing + " uses " + pkg.Path() + " and is not analysed"
 	}
 	if !covered {
 		return "no program that uses package " + pkg.Path() + " is loaded"
 	}
-	if !x.listed {
-		x.listed = true
-		x.module, x.listErr = load.ListModule(x.ctx.Prog.Options)
-	}
-	module, err := x.module, x.listErr
-	if err == nil && !slices.ContainsFunc(module, func(p *packages.Package) bool { return p.PkgPath == pkg.Path() }) {
-		err = fmt.Errorf("it belongs to another module")
-	}
+	missing, err := prog.UnloadedUser(pkg.Path())
 	if err != nil {
 		return "the packages that use " + pkg.Path() + " could not be listed: " + err.Error()
 	}
-	if missing := importer(module, pkg.Path(), roots, func(*packages.Package) {}); missing != "" {
+	if missing != "" {
 		return "package " + missing + " of the module uses " + pkg.Path() + " and is not analysed"
 	}
 	return ""
-}
-
-// importer returns a package among those reachable from pkgs that uses the
-// package path, directly or not, and is not a root. It calls user for each of
-// pkgs that does. The test files of a root are not its concern (loadTests).
-func importer(pkgs []*packages.Package, path string, roots map[string]bool, user func(*packages.Package)) string {
-	missing := ""
-	uses, seen := map[*packages.Package]bool{}, map[*packages.Package]bool{}
-	var walk func(p *packages.Package) bool
-	walk = func(p *packages.Package) bool {
-		if seen[p] {
-			return uses[p]
-		}
-		seen[p] = true
-		uses[p] = p.PkgPath == path
-		for _, imp := range p.Imports {
-			uses[p] = walk(imp) || uses[p]
-		}
-		of := p.PkgPath
-		if p.ForTest != "" && p.PkgPath == p.ForTest+"_test" {
-			of = p.ForTest
-		} else if p.Name == "main" && strings.HasSuffix(p.PkgPath, ".test") {
-			of = strings.TrimSuffix(p.PkgPath, ".test")
-		}
-		if uses[p] && !roots[of] && (missing == "" || of < missing) {
-			missing = of
-		}
-		return uses[p]
-	}
-	for _, p := range pkgs {
-		if walk(p) {
-			user(p)
-		}
-	}
-	return missing
 }
 
 // loadTests finds the instantiations in the packages as go test builds them.

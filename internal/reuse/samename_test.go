@@ -60,3 +60,43 @@ func TestZeroingIsKeptUnlessTheCopyIsOfTheMeasuredValue(t *testing.T) {
 		})
 	}
 }
+
+// A blank slice field cannot be named, so its array is not kept.
+func TestBlankFieldIsNotKept(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, `package main
+
+import "fmt"
+
+type rec struct {
+	_  []int
+	n  int
+	xs []int
+	p  *int
+}
+
+func fill(x *rec, i int) { x.n = i }
+
+func main() {
+	for i := 0; i < 3; i++ {
+		var x rec
+		fill(&x, i)
+		fmt.Println(x.n, len(x.xs))
+	}
+}
+`)
+	prog, err := load.Load(load.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Transform(prog.Packages, Options{Typed: reclaim.Build(prog, "test")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := siteByVar(res, "x"); s == nil || !s.Transformed || len(s.RetainedFields) != 1 || s.RetainedFields[0] != "xs" {
+		t.Fatalf("want a rewrite that keeps xs only: %+v", s)
+	}
+	if got, want := runProgram(t, dir, overlayFor(t, res)), runProgram(t, dir, ""); got != want {
+		t.Errorf("rewritten output %q, stock %q", got, want)
+	}
+}

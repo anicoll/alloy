@@ -52,6 +52,8 @@ type Program struct {
 	// Contracts are the explicit external behavioural assumptions in
 	// force; nil means none, so unanalysed callees stay unknown.
 	Contracts *contract.Set
+
+	module module // see UnloadedUser
 }
 
 // BuildInfo is recorded in every report so a decision can be reproduced.
