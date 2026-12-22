@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 // TestAnalysisCost measures analysis time and peak memory of golife binaries
@@ -46,6 +48,7 @@ func TestAnalysisCost(t *testing.T) {
 		cpu, worst time.Duration
 		rss        int64
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	for _, name := range []string{"cmd/demo", "bench", "fixtures"} {
 		costs := map[string]*cost{}
 		for _, in := range inputs[name] {
