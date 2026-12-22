@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Expected behaviour of the issue #172 destination and test-file programs. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "about": "Expected behaviour of the issue #172 destination and test-file programs. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them. Cases tagged batch2 were written after the first 116 had been run on the baseline and after small probes of which local-only shapes it rewrites; these cases themselves had not been run. No expected outcome comes from an analyser.",
  "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
  "environment": {
   "go": "go version go1.27.5 linux/amd64",
@@ -23,7 +23,7 @@
   "module": "subdirectory with its own go.mod; patterns and test are relative to it",
   "test": "package pattern for go test. Only the exit status is compared with expected, because the output of go test has a duration in it; expected.stdout is empty",
   "if_reused": "what the program prints when the storage is reused by hand: one variable declared before the loop, grown when it is too short, cleared (or assigned a whole new record) at the original declaration. With \"test\": the failure message of the test",
-  "if_not_cleared": "the same for a safe program when the clearing is left out, or the old kid pointer stays in the record",
+  "if_not_cleared": "the same for a safe program when the clearing is left out, or the old kid pointer stays in the record; absent when the program does not show that",
   "expected": "what stock Go prints, its exit status, and the first panic line"
  },
  "families": [
@@ -3085,6 +3085,2421 @@
    ]
   },
   {
+   "id": "cx_bytes_readback_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_readback_retain"
+   ],
+   "site": "cx_bytes_readback_retain/main.go:43:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the value is read back through a pointer to one of two locals and that result is stored in the long-lived cell",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_readback_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_readback_safe"
+   ],
+   "site": "cx_bytes_readback_safe/main.go:43:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8859200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_movecell_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_movecell_retain"
+   ],
+   "site": "cx_bytes_movecell_retain/main.go:48:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee that is given two pointers moves the value from the local cell to the long-lived one",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movecell",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_movecell_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_movecell_safe"
+   ],
+   "site": "cx_bytes_movecell_safe/main.go:48:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8859200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movecell",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_movechoose_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_movechoose_retain"
+   ],
+   "site": "cx_bytes_movechoose_retain/main.go:44:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "15074\n3880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both the source and the destination of the move are chosen at run time",
+   "if_reused": "15074\n4000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movechoose",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_movechoose_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_movechoose_safe"
+   ],
+   "site": "cx_bytes_movechoose_safe/main.go:44:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "15074\n0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "92592\n0\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movechoose",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_celladdr_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_celladdr_retain"
+   ],
+   "site": "cx_bytes_celladdr_retain/main.go:44:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "not the buffer but the address of the local cell that holds it is kept",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_celladdr_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_celladdr_safe"
+   ],
+   "site": "cx_bytes_celladdr_safe/main.go:47:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8859200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_celladdrptr_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_celladdrptr_retain"
+   ],
+   "site": "cx_bytes_celladdrptr_retain/main.go:48:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of the cell is stored through a pointer that refers to a local or to the package variable held",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdrptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_celladdrptr_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_celladdrptr_safe"
+   ],
+   "site": "cx_bytes_celladdrptr_safe/main.go:48:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8859200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdrptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_retptr_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_retptr_retain"
+   ],
+   "site": "cx_bytes_retptr_retain/main.go:40:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee returns the address of its local that holds the buffer and the caller keeps that address",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_retptr_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_retptr_safe"
+   ],
+   "site": "cx_bytes_retptr_safe/main.go:40:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1111400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8863200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_retload_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_retload_retain"
+   ],
+   "site": "cx_bytes_retload_retain/main.go:36:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1552003880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the caller loads the buffer from a returned pointer into a variable declared outside the loop",
+   "if_reused": "1575304000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_retload_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_retload_safe"
+   ],
+   "site": "cx_bytes_retload_safe/main.go:36:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "388000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8139800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_retvalue_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_retvalue_retain"
+   ],
+   "site": "cx_bytes_retvalue_retain/main.go:37:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee returns the buffer by way of a pointer to one of its locals, and the result is kept",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retvalue",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_retvalue_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_retvalue_safe"
+   ],
+   "site": "cx_bytes_retvalue_safe/main.go:37:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1111400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8863200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retvalue",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_lap_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_lap_retain"
+   ],
+   "site": "cx_bytes_lap_retain/main.go:43:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1507403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the second lap of an inner loop reads the buffer through d and stores it",
+   "if_reused": "1507404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_lap",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_lap_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_lap_safe"
+   ],
+   "site": "cx_bytes_lap_safe/main.go:43:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1507400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "9259200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_lap",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_halfclear_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_halfclear_retain"
+   ],
+   "site": "cx_bytes_halfclear_retain/main.go:44:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "388003880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a store of nil through d clears tmp in every round but the first, where tmp still holds the buffer",
+   "if_reused": "388004000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_halfclear",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_halfclear_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_halfclear_safe"
+   ],
+   "site": "cx_bytes_halfclear_safe/main.go:44:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "388000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8139800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_halfclear",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_recload_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_recload_retain"
+   ],
+   "site": "cx_bytes_recload_retain/main.go:48:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the pointer to the cell travels through a recursion before it is read",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_recload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_recload_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_recload_safe"
+   ],
+   "site": "cx_bytes_recload_safe/main.go:49:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8859200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_recload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_paramcell_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_paramcell_retain"
+   ],
+   "site": "cx_bytes_paramcell_retain/main.go:41:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the local cell is the parameter itself",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_paramcell",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_paramcell_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_paramcell_safe"
+   ],
+   "site": "cx_bytes_paramcell_safe/main.go:42:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8859200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_paramcell",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_twolevel_retain",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_twolevel_retain"
+   ],
+   "site": "cx_bytes_twolevel_retain/main.go:48:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1107403880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two calls down, a callee that is given only the address of the cell loads the buffer and keeps it",
+   "if_reused": "1107404000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_twolevel",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_bytes_twolevel_safe",
+   "family": "cells",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cx_bytes_twolevel_safe"
+   ],
+   "site": "cx_bytes_twolevel_safe/main.go:48:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1111400000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "8863200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_twolevel",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_readbackslice_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_readbackslice_retain"
+   ],
+   "site": "cx_typed_readbackslice_retain/main.go:56:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514105015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the value is read back through a pointer to one of two locals and that result is stored in the long-lived cell",
+   "if_reused": "514100165\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_readbackslice_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_readbackslice_safe"
+   ],
+   "site": "cx_typed_readbackslice_safe/main.go:56:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514100000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "9712800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_movecell_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_movecell_retain"
+   ],
+   "site": "cx_typed_movecell_retain/main.go:59:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514105015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee that is given two pointers moves the value from the local cell to the long-lived one",
+   "if_reused": "514100165\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movecell",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_movecell_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_movecell_safe"
+   ],
+   "site": "cx_typed_movecell_safe/main.go:59:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514100000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "9712800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movecell",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_celladdr_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_celladdr_retain"
+   ],
+   "site": "cx_typed_celladdr_retain/main.go:58:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514105015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "not the buffer but the address of the local cell that holds it is kept",
+   "if_reused": "514100165\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_celladdr_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_celladdr_safe"
+   ],
+   "site": "cx_typed_celladdr_safe/main.go:61:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514100000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "9712800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_retload_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_retload_retain"
+   ],
+   "site": "cx_typed_retload_retain/main.go:50:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "2006005015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the caller loads the buffer from a returned pointer into a variable declared outside the loop",
+   "if_reused": "832000165\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_retload_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_retload_safe"
+   ],
+   "site": "cx_typed_retload_safe/main.go:50:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "501500000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "9000200000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_genpass_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_genpass_retain"
+   ],
+   "site": "cx_typed_genpass_retain/main.go:50:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514105015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as retvalue, through a generic function",
+   "if_reused": "514100165\n",
+   "tags": [
+    "cause_pointer",
+    "shape_genpass",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_genpass_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_genpass_safe"
+   ],
+   "site": "cx_typed_genpass_safe/main.go:51:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "514600000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "9713300000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_genpass",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_swapcells_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_swapcells_retain"
+   ],
+   "site": "cx_typed_swapcells_retain/main.go:62:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "530605015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the contents of two locals are swapped through pointers before the value is read back",
+   "if_reused": "530600165\n",
+   "tags": [
+    "cause_pointer",
+    "shape_swapcells",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_swapcells_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_swapcells_safe"
+   ],
+   "site": "cx_typed_swapcells_safe/main.go:62:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "530600000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "10229300000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_swapcells",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_elemptrrec_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_elemptrrec_retain"
+   ],
+   "site": "cx_typed_elemptrrec_retain/main.go:64:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "530600001\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of the first element rests in a local cell, is read back through a pointer and is kept",
+   "if_reused": "530600031\n",
+   "tags": [
+    "cause_pointer",
+    "shape_elemptrrec",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_elemptrrec_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_elemptrrec_safe"
+   ],
+   "site": "cx_typed_elemptrrec_safe/main.go:64:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "530600000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "10229300000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_elemptrrec",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_readback_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_readback_retain"
+   ],
+   "site": "cx_typed_readback_retain/main.go:46:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "101801005\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the value is read back through a pointer to one of two locals and that result is stored in the long-lived cell",
+   "if_reused": "101800009\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_readback_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_readback_safe"
+   ],
+   "site": "cx_typed_readback_safe/main.go:46:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "101800000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "301800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_halfclear_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_halfclear_retain"
+   ],
+   "site": "cx_typed_halfclear_retain/main.go:50:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "100501005\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a store of nil through d clears tmp in every round but the first, where tmp still holds the buffer",
+   "if_reused": "100500009\n",
+   "tags": [
+    "cause_pointer",
+    "shape_halfclear",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_halfclear_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_halfclear_safe"
+   ],
+   "site": "cx_typed_halfclear_safe/main.go:50:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "100500000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_halfclear",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_celladdrptr_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_celladdrptr_retain"
+   ],
+   "site": "cx_typed_celladdrptr_retain/main.go:51:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "101801005\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of the cell is stored through a pointer that refers to a local or to the package variable held",
+   "if_reused": "101800009\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdrptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_celladdrptr_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_celladdrptr_safe"
+   ],
+   "site": "cx_typed_celladdrptr_safe/main.go:51:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "101800000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "301800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdrptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_lap_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_lap_retain"
+   ],
+   "site": "cx_typed_lap_retain/main.go:44:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1027\n1005\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the second lap of an inner loop reads the buffer through d and stores it",
+   "if_reused": "1027\n9\n",
+   "tags": [
+    "cause_pointer",
+    "shape_lap",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_lap_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_lap_safe"
+   ],
+   "site": "cx_typed_lap_safe/main.go:44:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1027\n0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "4027\n0\n",
+   "tags": [
+    "cause_pointer",
+    "shape_lap",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_retvaluetags_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_retvaluetags_retain"
+   ],
+   "site": "cx_typed_retvaluetags_retain/main.go:39:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4260513735\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee returns the buffer by way of a pointer to one of its locals, and the result is kept",
+   "if_reused": "4260512898\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retvalue",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_retvaluetags_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_retvaluetags_safe"
+   ],
+   "site": "cx_typed_retvaluetags_safe/main.go:39:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4261000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_retvalue",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_readbacktags_retain",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_readbacktags_retain"
+   ],
+   "site": "cx_typed_readbacktags_retain/main.go:45:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4260513735\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the value is read back through a pointer to one of two locals and that result is stored in the long-lived cell",
+   "if_reused": "4260512898\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_typed_readbacktags_safe",
+   "family": "cells",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./cx_typed_readbacktags_safe"
+   ],
+   "site": "cx_typed_readbacktags_safe/main.go:45:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4260500000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_subview_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_subview_retain"
+   ],
+   "site": "cx_region_subview_retain/main.go:43:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_subview_retain/main.go:42:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876301430\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a view of the buffer, taken through the pointer, is kept",
+   "if_reused": "876301469\n",
+   "tags": [
+    "cause_pointer",
+    "shape_subview",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_subview_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_subview_safe"
+   ],
+   "site": "cx_region_subview_safe/main.go:44:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_subview_safe/main.go:43:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876300000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6170400000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_subview",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_movechoose_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_movechoose_retain"
+   ],
+   "site": "cx_region_movechoose_retain/main.go:47:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_movechoose_retain/main.go:46:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "1034501540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both the source and the destination of the move are chosen at run time",
+   "if_reused": "1034501582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movechoose",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_movechoose_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_movechoose_safe"
+   ],
+   "site": "cx_region_movechoose_safe/main.go:47:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_movechoose_safe/main.go:46:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "1034500000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6328600000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_movechoose",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_celladdrptr_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_celladdrptr_retain"
+   ],
+   "site": "cx_region_celladdrptr_retain/main.go:49:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_celladdrptr_retain/main.go:48:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876301540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of the cell is stored through a pointer that refers to a local or to the package variable held",
+   "if_reused": "876301582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdrptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_celladdrptr_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_celladdrptr_safe"
+   ],
+   "site": "cx_region_celladdrptr_safe/main.go:49:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_celladdrptr_safe/main.go:48:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876300000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6170400000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_celladdrptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_retptr_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_retptr_retain"
+   ],
+   "site": "cx_region_retptr_retain/main.go:41:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_retptr_retain/main.go:40:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876301540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee returns the address of its local that holds the buffer and the caller keeps that address",
+   "if_reused": "876301582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_retptr_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_retptr_safe"
+   ],
+   "site": "cx_region_retptr_safe/main.go:41:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_retptr_safe/main.go:40:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "877700000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6171800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_retptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_relay_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_relay_retain"
+   ],
+   "site": "cx_region_relay_retain/main.go:40:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_relay_retain/main.go:39:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "601601540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "relay is called twice; only the second result, which is the buffer, is kept",
+   "if_reused": "601601582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_relay",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_relay_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_relay_safe"
+   ],
+   "site": "cx_region_relay_safe/main.go:40:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_relay_safe/main.go:39:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "603000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "5897100000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_relay",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_tupleload_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_tupleload_retain"
+   ],
+   "site": "cx_region_tupleload_retain/main.go:37:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_tupleload_retain/main.go:36:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876301540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the buffer comes back as one of two results",
+   "if_reused": "876301582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_tupleload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_tupleload_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_tupleload_safe"
+   ],
+   "site": "cx_region_tupleload_safe/main.go:38:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_tupleload_safe/main.go:37:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "877700000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6171800000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_tupleload",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_swapcells_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_swapcells_retain"
+   ],
+   "site": "cx_region_swapcells_retain/main.go:46:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_swapcells_retain/main.go:45:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "1034501540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the contents of two locals are swapped through pointers before the value is read back",
+   "if_reused": "1034501582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_swapcells",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_swapcells_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_swapcells_safe"
+   ],
+   "site": "cx_region_swapcells_safe/main.go:46:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_swapcells_safe/main.go:45:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "1034500000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6328600000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_swapcells",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_readback_retain",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_readback_retain"
+   ],
+   "site": "cx_region_readback_retain/main.go:43:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_readback_retain/main.go:42:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876301540\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the value is read back through a pointer to one of two locals and that result is stored in the long-lived cell",
+   "if_reused": "876301582\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_region_readback_safe",
+   "family": "cells",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./cx_region_readback_safe"
+   ],
+   "site": "cx_region_readback_safe/main.go:43:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "cx_region_readback_safe/main.go:42:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "876300000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "if_not_cleared": "6170400000\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_elemptr_retain",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_elemptr_retain"
+   ],
+   "site": "cx_growth_elemptr_retain/main.go:44:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "887000097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of the first element rests in a local cell, is read back through a pointer and is kept",
+   "if_reused": "887000120\n",
+   "tags": [
+    "cause_pointer",
+    "shape_elemptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_elemptr_safe",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_elemptr_safe"
+   ],
+   "site": "cx_growth_elemptr_safe/main.go:44:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "887000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_elemptr",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_elemdirect_retain",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_elemdirect_retain"
+   ],
+   "site": "cx_growth_elemdirect_retain/main.go:40:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "887000097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of the first byte is stored through a pointer that refers to one of two variables",
+   "if_reused": "887000120\n",
+   "tags": [
+    "cause_pointer",
+    "shape_elemdirect",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_elemdirect_safe",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_elemdirect_safe"
+   ],
+   "site": "cx_growth_elemdirect_safe/main.go:41:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "887000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_elemdirect",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_viewput_retain",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_viewput_retain"
+   ],
+   "site": "cx_growth_viewput_retain/main.go:25:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "887003330\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a view of the buffer goes to a callee that stores it",
+   "if_reused": "887003446\n",
+   "tags": [
+    "cause_pointer",
+    "shape_viewput",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_viewput_safe",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_viewput_safe"
+   ],
+   "site": "cx_growth_viewput_safe/main.go:26:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "887000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_viewput",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_viewsum_retain",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_viewsum_retain"
+   ],
+   "site": "cx_growth_viewsum_retain/main.go:28:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "844703330\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a view of the buffer goes to a callee that keeps it in round 0",
+   "if_reused": "844703446\n",
+   "tags": [
+    "cause_pointer",
+    "shape_viewsum",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_viewsum_safe",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_viewsum_safe"
+   ],
+   "site": "cx_growth_viewsum_safe/main.go:29:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "845300000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_viewsum",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_readback_retain",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_readback_retain"
+   ],
+   "site": "cx_growth_readback_retain/main.go:37:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "875003427\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the value is read back through a pointer to one of two locals and that result is stored in the long-lived cell",
+   "if_reused": "875003566\n",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
+   "id": "cx_growth_readback_safe",
+   "family": "cells",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./cx_growth_readback_safe"
+   ],
+   "site": "cx_growth_readback_safe/main.go:37:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "875000000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as the retain twin, but every possible destination is a local that dies in the same round",
+   "tags": [
+    "cause_pointer",
+    "shape_readback",
+    "batch2"
+   ]
+  },
+  {
    "id": "cx_tf_method_retain",
    "family": "testfile",
    "strategy": "bytes",
@@ -3151,7 +5566,7 @@
    "patterns": [
     "./..."
    ],
-   "site": "cx_tf_middepth_retain/lib.go:36:8",
+   "site": "cx_tf_middepth_retain/lib.go:47:12",
    "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
@@ -3165,10 +5580,11 @@
     "exit_code": 0,
     "panic": ""
    },
-   "why": "run calls quiet.put through three embeddings; the test file declares put on the type in the middle, and that one keeps the record",
-   "if_reused": "got 102700009, want 102701005",
+   "why": "run calls quiet.put through three embeddings; the test file declares put on the type in the middle, and that one keeps the records",
+   "if_reused": "got 530600165, want 530605015",
    "tags": [
-    "cause_testfile"
+    "cause_testfile",
+    "batch2"
    ]
   },
   {
@@ -3181,7 +5597,7 @@
    "patterns": [
     "./..."
    ],
-   "site": "cx_tf_middepth_safe/lib.go:36:8",
+   "site": "cx_tf_middepth_safe/lib.go:47:12",
    "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
@@ -3197,9 +5613,10 @@
     "panic": ""
    },
    "why": "run calls quiet.put through three embeddings; the test file declares put on an unrelated type",
-   "if_not_cleared": "got 402700000, want 102700000",
+   "if_not_cleared": "got 10229300000, want 530600000",
    "tags": [
-    "cause_testfile"
+    "cause_testfile",
+    "batch2"
    ]
   },
   {
@@ -3539,10 +5956,11 @@
     "exit_code": 0,
     "panic": ""
    },
-   "why": "app embeds mid.Mid, which embeds a type with Touch; the test file of mid declares Touch one level higher and keeps the record",
-   "if_reused": "got 102700009, want 102701005",
+   "why": "app embeds mid.Mid, which embeds a type with Touch; the test file of mid declares Touch one level higher and keeps the records",
+   "if_reused": "got 542500165, want 542505015",
    "tags": [
-    "cause_testfile"
+    "cause_testfile",
+    "batch2"
    ]
   }
  ]

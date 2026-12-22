@@ -10,10 +10,14 @@ type Rec struct {
 // Quiet only reads what it is given.
 type Quiet struct{}
 
-// Touch reads r.
-func (Quiet) Touch(r *Rec) int {
-	if r.Kid != nil {
-		return r.N + 1000*r.Kid.N
+// Touch reads rs.
+func (Quiet) Touch(rs []Rec) int {
+	t := 0
+	for i := range rs {
+		t += rs[i].N
+		if rs[i].Kid != nil {
+			t += 1000 * rs[i].Kid.N
+		}
 	}
-	return r.N
+	return t
 }

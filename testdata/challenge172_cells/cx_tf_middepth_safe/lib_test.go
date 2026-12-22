@@ -4,9 +4,9 @@ import "testing"
 
 type other struct{ quiet }
 
-var kept *rec
+var kept []rec
 
-func (*other) put(v *rec) int {
+func (*other) put(v []rec) int {
 	if kept == nil {
 		kept = v
 	}
@@ -16,8 +16,8 @@ func (*other) put(v *rec) int {
 var _ = (*other).put
 
 func TestRun(t *testing.T) {
-	got := run([]int{5, 3, 7, 6})*100000 + tally(kept)
-	if got != 102700000 {
-		t.Fatalf("got %d, want %d", got, 102700000)
+	got := run([]int{5, 3, 4, 5})*100000 + tally(kept)
+	if got != 530600000 {
+		t.Fatalf("got %d, want %d", got, 530600000)
 	}
 }

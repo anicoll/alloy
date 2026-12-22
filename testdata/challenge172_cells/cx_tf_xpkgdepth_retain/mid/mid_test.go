@@ -9,8 +9,8 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	got := app.Run([]int{5, 3, 7, 6})*100000 + (base.Quiet{}).Touch(mid.Kept)
-	if got != 102701005 {
-		t.Fatalf("got %d, want %d", got, 102701005)
+	got := app.Run([]int{5, 3, 4, 5})*100000 + (base.Quiet{}).Touch(mid.Kept)
+	if got != 542505015 {
+		t.Fatalf("got %d, want %d", got, 542505015)
 	}
 }
