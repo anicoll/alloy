@@ -126,7 +126,7 @@ analyser, the model checker or the native shadow.
 
 ## 6. Mutation testing of the areas the #92 study left out
 
-Catalogue `scripts/mutants120.py` (M35 to M49), driver
+Catalogue `scripts/mutants120.py` (M35 to M50), driver
 `scripts/run_mutants120.py`. Each mutant is one textual replacement in a
 throwaway worktree. It is killed at the first stage that fails, in this order:
 
@@ -152,6 +152,12 @@ result, and the final table comes from the integrated revision. It found:
   recorded, `model.Verify` never reports the program sound, so the site reaches
   the default case and gets the same `model_unsupported` status. Only the
   explanatory text differs.
+
+- **M46** (the slab's per-iteration bound doubled) is equivalent for the output.
+  A member past the bound finds the slab too small, so a fresh slab is made and
+  the member starts at offset 0. It costs an allocation and overlaps nothing.
+  M50 mutates the check that does prevent an overrun.
+- The other eleven were killed.
 
 ## 7. Scheduled CI
 

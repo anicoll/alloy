@@ -74,7 +74,7 @@ R = "internal/reuse/reuse.go"
 add("M46", "region storage sizing", R,
     "\"if %s+%s > %s {\\n%s = make([]byte, %s)\\n} else {\\n\", off, mName, constName, id.Name, nName)",
     "\"if %s+%s > 2*%s {\\n%s = make([]byte, %s)\\n} else {\\n\", off, mName, constName, id.Name, nName)",
-    REUSE, "region slab: the per-iteration bound is doubled, so carving can run past the slab's grown capacity")
+    REUSE, "region slab: the per-iteration bound that keeps a cohort within -max-retain is doubled")
 add("M47", "growth capacity and zeroing", "internal/reuse/growth.go",
     "func (a *analyzer) growthPlanEligible(fset *token.FileSet, appends []*ast.AssignStmt) string {\n",
     "func (a *analyzer) growthPlanEligible(fset *token.FileSet, appends []*ast.AssignStmt) string {\n\treturn \"\"\n",
@@ -87,3 +87,7 @@ add("M49", "cross-function release placement", "internal/effects/effects.go",
     "\t\t\tif cs == nil || !cs.Known {\n\t\t\t\tps.Retained = true",
     "\t\t\tif cs == nil {\n\t\t\t\tps.Retained = true",
     ANALYSER, "a callee whose summary is not known (for example one cut off by a limit) is treated as known not to retain")
+add("M50", "region storage sizing", R,
+    "if cap(%s) < %s+%s {\\n%s := 2 * cap(%s)",
+    "if cap(%s) < 0*%s+%s {\\n%s := 2 * cap(%s)",
+    REUSE, "region slab: the growth check ignores what earlier members already carved, so a member can run past the slab's capacity")
