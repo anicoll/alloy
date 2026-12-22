@@ -884,7 +884,9 @@ Stock against rewritten, no filter, without flags and with `-growth -typed -regi
 ### Smaller changes
 
 - A slot report without a switch rewrites nothing. The tests about the slot rewrite set it.
-- The growth records use the append chain of the growth analysis, not a grouping of their own.
+- The growth records keep a grouping of their own. It is narrower than the append chain of the
+  growth analysis, which also has `k = append(a, ...)`. The rewrite does not replace that
+  append, and `TestGrowthGroupIsOneVariable` wants it open in the record.
 - `-decisions` still asks again for the loop strategies, because a record answers under the
   assumptions this run accepts. `TestRecordsAgreeWithObeyedDecisions` compares both answers for
   every record of nine fixtures.

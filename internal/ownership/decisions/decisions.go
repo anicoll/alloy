@@ -295,14 +295,18 @@ func (b *builder) growth() []entry {
 		reports[s.Function+"@"+s.Position] = s
 	}
 	implicit, _ := b.in.Ctx.Graph.ImplicitSites()
+	variable := selfAppends(b.in.Ctx)
 	var out []entry
 	for _, s := range implicit {
 		if s.Class != flow.ImplicitAppendGrowth {
 			continue
 		}
 		op := ownership.Operation{Strategy: ownership.Growth, Name: "retain-growth-buffer", At: s.Instr}
-		if c, ok := s.Instr.(*ssa.Call); ok {
-			op.Group = appendgen.Chain(c)
+		// The rewrite replaces every x = append(x, ...) of one variable.
+		for _, x := range implicit {
+			if v := variable[s.Position]; x.Class == flow.ImplicitAppendGrowth && x.Function == s.Function && v != nil && variable[x.Position] == v {
+				op.Group = append(op.Group, x.Instr)
+			}
 		}
 		own := ownership.Obligation{Name: ownership.PreviousGenerationDead, Proof: "append_generations"}
 		r := reports[s.Function.String()+"@"+b.in.Ctx.Graph.Position(s.Instr)]
@@ -444,6 +448,38 @@ func growthDecls(ctx *analysis.Context) map[string][]string {
 					if v, ok := pkg.TypesInfo.Uses[id].(*types.Var); ok {
 						out[at(v.Pos())] = append(out[at(v.Pos())], at(call.Lparen))
 					}
+				}
+				return true
+			})
+		}
+	}
+	return out
+}
+
+// selfAppends maps the position of each x = append(x, ...) to the variable x.
+// This is narrower than the chain that package appendgen follows, which also has
+// y = append(x, ...): the rewrite does not replace that one, and the backend
+// declines a chain that has it.
+func selfAppends(ctx *analysis.Context) map[string]*types.Var {
+	out := map[string]*types.Var{}
+	for _, pkg := range ctx.Prog.Packages {
+		for _, f := range pkg.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				as, ok := n.(*ast.AssignStmt)
+				if !ok || as.Tok != token.ASSIGN || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
+					return true
+				}
+				to, ok := as.Lhs[0].(*ast.Ident)
+				call, isCall := as.Rhs[0].(*ast.CallExpr)
+				if !ok || !isCall || len(call.Args) == 0 {
+					return true
+				}
+				if fun, ok := call.Fun.(*ast.Ident); !ok || pkg.TypesInfo.Uses[fun] != types.Universe.Lookup("append") {
+					return true
+				}
+				from, ok := call.Args[0].(*ast.Ident)
+				if v, isVar := pkg.TypesInfo.Uses[to].(*types.Var); ok && isVar && pkg.TypesInfo.Uses[from] == types.Object(v) {
+					out[pkg.Fset.Position(call.Lparen).String()] = v
 				}
 				return true
 			})

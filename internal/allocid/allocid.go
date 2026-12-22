@@ -254,6 +254,9 @@ func (id ID) RelativeTo(root string) ID {
 	if root == "" || id.File == "" {
 		return id
 	}
+	if strings.HasPrefix(root, "\\") { // no absolute path but on Windows
+		root = strings.ReplaceAll(root, "\\", "/")
+	}
 	rootSlash := NormalizeFile(root)
 	if !isAbsSlash(rootSlash) || !isAbsSlash(id.File) {
 		return id

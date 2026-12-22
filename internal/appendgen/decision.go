@@ -33,7 +33,7 @@ func (d *decider) authorise(site *Site, c *ssa.Call) {
 			}
 		}
 	}
-	group := Chain(c)
+	group := chainOf(c)
 	for _, ins := range group {
 		site.Chain = append(site.Chain, d.ctx.Graph.Position(ins))
 	}
@@ -59,10 +59,10 @@ func (d *decider) authorise(site *Site, c *ssa.Call) {
 	}
 }
 
-// Chain returns the appends that grow the same variable as c: the ones whose
+// chainOf returns the appends that grow the same variable as c: the ones whose
 // destination is a result of another one, directly or through a merge. An
 // append to a reslice of the buffer is not part of it.
-func Chain(c *ssa.Call) []ssa.Instruction {
+func chainOf(c *ssa.Call) []ssa.Instruction {
 	out := []ssa.Instruction{}
 	seen := map[ssa.Value]bool{}
 	var visit func(v ssa.Value)
