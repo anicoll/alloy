@@ -1,0 +1,198 @@
+cases 155
+also lx_b_samelineboth_safe/main.go:16:28 may_reuse
+also lx_b_samelinesecond_retain/main.go:26:11 may_reuse
+also lx_g_pairsecond_retain/main.go:11:7 may_reuse
+also lx_r_alternating_retain/main.go:17:8 must_retain
+also lx_r_anyarray_retain/main.go:17:8 must_retain
+also lx_r_appendpast_safe/main.go:16:8 may_reuse
+also lx_r_calleetransform_safe/main.go:25:10 may_reuse
+also lx_r_capview_retain/main.go:17:8 may_reuse
+also lx_r_channel_retain/main.go:25:10 may_reuse
+also lx_r_choose_retain/main.go:19:8 may_reuse
+also lx_r_closure_retain/main.go:15:8 may_reuse
+also lx_r_conditional_retain/main.go:25:8 may_reuse
+also lx_r_defer_retain/main.go:18:8 must_retain
+also lx_r_delta_retain/main.go:11:11 may_reuse
+also lx_r_empty_safe/main.go:10:8 may_reuse
+also lx_r_encode_safe/main.go:11:10 may_reuse
+also lx_r_foundbreak_safe/main.go:16:8 may_reuse
+also lx_r_frames_retain/main.go:19:8 must_retain
+also lx_r_genericpair_retain/main.go:23:8 may_reuse
+also lx_r_global_retain/main.go:17:11 may_reuse
+also lx_r_global_retain/main.go:19:11 may_reuse
+also lx_r_goroutine_retain/main.go:31:8 may_reuse
+also lx_r_growing_safe/main.go:17:8 may_reuse
+also lx_r_growing_safe/main.go:18:8 may_reuse
+also lx_r_ifacemethod_retain/main.go:28:10 may_reuse
+also lx_r_innerkept_retain/main.go:17:11 may_reuse
+also lx_r_linked_retain/main.go:21:14 may_reuse
+also lx_r_negativesecond_safe/main.go:13:8 may_reuse
+also lx_r_outerlive_safe/main.go:24:8 may_reuse
+also lx_r_overlimit_safe/main.go:11:8 may_reuse
+also lx_r_paniccarry_retain/main.go:23:8 may_reuse
+also lx_r_partialcopy_safe/main.go:11:8 may_reuse
+also lx_r_reentry_safe/main.go:17:8 may_reuse
+also lx_r_sameline_retain/main.go:17:11 may_reuse
+also lx_r_split_retain/main.go:14:9 may_reuse
+also lx_r_threesizes_safe/main.go:19:8 may_reuse
+also lx_r_threesizes_safe/main.go:20:8 may_reuse
+also lx_r_variadic_retain/main.go:19:8 must_retain
+also lx_r_variadic_retain/main.go:20:8 must_retain
+also lx_t_innermap_safe/main.go:18:15 must_retain
+also lx_t_innerslice_safe/main.go:18:21 must_retain
+also lx_t_samelineright_retain/main.go:16:11 may_reuse
+case lx_b_address_retain bytes must_retain
+case lx_b_appendspread_safe bytes may_reuse
+case lx_b_arrayptrkey_retain bytes must_retain
+case lx_b_box_retain bytes must_retain
+case lx_b_bufferowner_retain bytes must_retain
+case lx_b_buildfromprevious_retain bytes must_retain
+case lx_b_callback_retain bytes must_retain
+case lx_b_callbackreentry_safe bytes may_reuse
+case lx_b_chanstruct_retain bytes must_retain
+case lx_b_clauseloop_safe bytes may_reuse positive_control
+case lx_b_clone_safe bytes may_reuse
+case lx_b_closurereslice_retain bytes must_retain
+case lx_b_context_retain bytes must_retain
+case lx_b_copyheaders_retain bytes must_retain
+case lx_b_deferinclosure_retain bytes must_retain
+case lx_b_derefcopy_retain bytes must_retain
+case lx_b_embeddediface_retain bytes must_retain
+case lx_b_empty_safe bytes may_reuse
+case lx_b_errorvalue_retain bytes must_retain
+case lx_b_fallthrough_retain bytes must_retain
+case lx_b_freelist_retain bytes must_retain
+case lx_b_genericiface_retain bytes must_retain
+case lx_b_genericsecond_retain bytes must_retain
+case lx_b_goroutine_retain bytes must_retain
+case lx_b_hugelength_safe bytes may_reuse
+case lx_b_iterator_retain bytes must_retain
+case lx_b_labelledbreak_safe bytes may_reuse
+case lx_b_labelledcontinue_retain bytes must_retain
+case lx_b_lengthonce_safe bytes may_reuse
+case lx_b_linkedlist_retain bytes must_retain
+case lx_b_mapvalue_retain bytes must_retain
+case lx_b_methodvalue_retain bytes must_retain
+case lx_b_mutualrecursion_retain bytes must_retain
+case lx_b_namedconversion_retain bytes must_retain
+case lx_b_negativelength_safe bytes may_reuse
+case lx_b_nestedbranch_safe bytes may_reuse positive_control
+case lx_b_overlimit_safe bytes may_reuse
+case lx_b_panicprevious_retain bytes must_retain
+case lx_b_poststatement_retain bytes must_retain
+case lx_b_recoverrerun_safe bytes may_reuse
+case lx_b_samebasename_retain bytes must_retain
+case lx_b_samelineboth_safe bytes may_reuse
+case lx_b_samelinesecond_retain bytes must_retain
+case lx_b_selectdefault_retain bytes must_retain
+case lx_b_selfcopy_safe bytes may_reuse
+case lx_b_slicesinsert_retain bytes must_retain
+case lx_b_slotarray_retain bytes must_retain
+case lx_b_staletail_safe bytes may_reuse
+case lx_b_stringcopy_safe bytes may_reuse positive_control
+case lx_b_stringkey_safe bytes may_reuse
+case lx_b_trimspace_retain bytes must_retain
+case lx_b_tworesults_retain bytes must_retain
+case lx_b_uncaughtindex_safe bytes may_reuse
+case lx_b_variadicforward_retain bytes must_retain
+case lx_g_box_retain growth must_retain
+case lx_g_calleeappend_retain growth must_retain
+case lx_g_calleesum_safe growth may_reuse positive_control
+case lx_g_capcallee_retain growth must_retain
+case lx_g_channel_retain growth must_retain
+case lx_g_closure_retain growth must_retain
+case lx_g_comparelast_retain growth must_retain
+case lx_g_defer_retain growth must_retain
+case lx_g_detachedalias_retain growth must_retain
+case lx_g_earlyreturn_safe growth may_reuse
+case lx_g_escape_safe growth may_reuse positive_control
+case lx_g_fallthrough_safe growth may_reuse
+case lx_g_fields_retain growth must_retain
+case lx_g_flush_safe growth may_reuse
+case lx_g_genericsink_retain growth must_retain
+case lx_g_goroutine_retain growth must_retain
+case lx_g_helpergrow_safe growth may_reuse
+case lx_g_jsonnull_retain growth must_retain
+case lx_g_mapvalue_retain growth must_retain
+case lx_g_methodvalue_retain growth must_retain
+case lx_g_namedcap_retain growth must_retain
+case lx_g_nestedloop_safe growth may_reuse
+case lx_g_nilcallee_retain growth must_retain
+case lx_g_overlimit_safe growth may_reuse
+case lx_g_pairsecond_retain growth must_retain
+case lx_g_recoverrerun_safe growth may_reuse
+case lx_g_reverse_safe growth may_reuse positive_control
+case lx_g_rows_retain growth must_retain
+case lx_g_selfspread_safe growth may_reuse
+case lx_g_structvalue_retain growth must_retain
+case lx_g_twoappends_retain growth must_retain
+case lx_g_unsafestring_retain growth must_retain
+case lx_g_varpointer_retain growth must_retain
+case lx_r_alternating_retain regions must_retain
+case lx_r_anyarray_retain regions must_retain
+case lx_r_appendpast_safe regions may_reuse
+case lx_r_calleetransform_safe regions may_reuse positive_control
+case lx_r_capview_retain regions must_retain
+case lx_r_channel_retain regions must_retain
+case lx_r_choose_retain regions must_retain
+case lx_r_closure_retain regions must_retain
+case lx_r_conditional_retain regions must_retain
+case lx_r_defer_retain regions must_retain
+case lx_r_delta_retain regions must_retain
+case lx_r_empty_safe regions may_reuse
+case lx_r_encode_safe regions may_reuse positive_control
+case lx_r_foundbreak_safe regions may_reuse
+case lx_r_frames_retain regions must_retain
+case lx_r_genericpair_retain regions must_retain
+case lx_r_global_retain regions must_retain
+case lx_r_goroutine_retain regions must_retain
+case lx_r_growing_safe regions may_reuse
+case lx_r_ifacemethod_retain regions must_retain
+case lx_r_innerkept_retain regions must_retain
+case lx_r_linked_retain regions must_retain
+case lx_r_negativesecond_safe regions may_reuse
+case lx_r_outerlive_safe regions may_reuse
+case lx_r_overlimit_safe regions may_reuse
+case lx_r_paniccarry_retain regions must_retain
+case lx_r_partialcopy_safe regions may_reuse
+case lx_r_reentry_safe regions may_reuse
+case lx_r_sameline_retain regions must_retain
+case lx_r_split_retain regions must_retain
+case lx_r_threesizes_safe regions may_reuse positive_control
+case lx_r_variadic_retain regions must_retain
+case lx_t_arrayfieldslice_retain typed must_retain
+case lx_t_bestelement_retain typed must_retain
+case lx_t_boxedslice_retain typed must_retain
+case lx_t_callback_retain typed must_retain
+case lx_t_channel_retain typed must_retain
+case lx_t_compare_safe typed may_reuse
+case lx_t_deferclose_retain typed must_retain
+case lx_t_embeddedaddress_retain typed must_retain
+case lx_t_embeddedpointer_safe typed may_reuse positive_control
+case lx_t_emptyslice_safe typed may_reuse
+case lx_t_fieldpointer_retain typed must_retain
+case lx_t_genericstack_retain typed must_retain
+case lx_t_global_retain typed must_retain
+case lx_t_goroutine_retain typed must_retain
+case lx_t_identity_retain typed must_retain
+case lx_t_initfromprevious_retain typed must_retain
+case lx_t_innermap_safe typed may_reuse
+case lx_t_innerslice_safe typed may_reuse
+case lx_t_largerecord_safe typed may_reuse positive_control
+case lx_t_methodvalue_retain typed must_retain
+case lx_t_names_safe typed may_reuse
+case lx_t_negativelength_safe typed may_reuse
+case lx_t_pointerarray_retain typed must_retain
+case lx_t_pointergrid_retain typed must_retain
+case lx_t_pointerkey_retain typed must_retain
+case lx_t_pointers_safe typed may_reuse positive_control
+case lx_t_recoverrerun_safe typed may_reuse
+case lx_t_register_retain typed must_retain
+case lx_t_samelineright_retain typed must_retain
+case lx_t_selfpointer_retain typed must_retain
+case lx_t_strings_safe typed may_reuse
+case lx_t_structkey_retain typed must_retain
+case lx_t_subslice_retain typed must_retain
+case lx_t_tree_retain typed must_retain
+case lx_t_valuecopy_safe typed may_reuse
+case lx_t_varaddress_retain typed must_retain
