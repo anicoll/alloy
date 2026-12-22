@@ -1,76 +1,95 @@
 # Issue #172: independent check of the baseline
 
-**Two P0 defects are open under `-slots` at `8c13d33`.** In both, `golife reuse -slots` and `alloy build -optimise -slots` silently change what a program prints. [B172-1](discrepancies/B172-1/README.md): a slot address that reaches a load through memory or a callee. [B172-2](discrepancies/B172-2/README.md): a copy of the struct that holds the slots. Seven of the 23 slot programs whose storage must be kept are affected. Both exist at `c401e17` too, so #170 neither caused nor fixed them.
+**Two P0 defects are open under `-slots` at `8c13d33`.** In both, `golife reuse -slots` and `alloy build -optimise -slots` silently change what a program prints. [B172-1](discrepancies/B172-1/README.md): a slot address that reaches a load through memory or a callee. [B172-2](discrepancies/B172-2/README.md): a copy of the struct that holds the slots. Seven of the 24 slot programs whose storage must be kept are affected. Both exist at `c401e17` too, so #170 neither caused nor fixed them.
 
-No output change was found for byte reuse, growth, typed reuse or regions in these programs. That is bounded evidence from 165 small programs, not a proof. The harness still needs review by someone other than its author.
+No output change was found for byte reuse, growth, typed reuse or regions in these programs. That is bounded evidence from 202 small programs, not a proof.
+
+This version answers an independent review that accepted the harness with fixes. The author of the fixes does not approve them. What changed in the numbers is listed under [Corrections](#corrections-and-independence).
 
 ## What was run
 
 | Item | Value |
 |---|---|
 | Revision checked | `8c13d337a9198ba1ea8a3828635b3e5f48f5c486`, clean checkout |
-| Toolchain | go1.27.5 linux/amd64, cgo enabled, no build tags, `GOFLAGS` empty |
-| Programs and expectations | `testdata/challenge172`, commits `742d33e`, `770fe7c`, `cc901e6`; one correction, `05d9f87` |
+| Toolchain | go1.27.5 linux/amd64, cgo enabled, no build tags, `GOFLAGS=-buildvcs=false` because programs are compared byte for byte |
+| Programs and expectations | `testdata/challenge172`, commits `742d33e`, `770fe7c`, `cc901e6`, `37d8591`; corrections `05d9f87`, `bb94a22`, `268f9e4` |
 | Harness | `internal/audit/challenge172` |
-| Records | [`baseline.jsonl`](baseline.jsonl), 1124 lines |
+| Records | [`baseline.jsonl`](baseline.jsonl), 1351 lines, and the diffs they name in [`baseline.diffs.json`](baseline.diffs.json) |
 
 ```sh
-# fast: every program, one invocation per flag set and tool
+# fast: every program, one invocation per flag set and tool (110 s on an idle 4-CPU host)
 go test -count=1 -v ./internal/audit/challenge172
 
-# large: also every program alone, and with -growth -slots -typed -regions together, 3 runs each (about 13 minutes on the loaded 4-CPU host)
-ALLOY_CHALLENGE_FULL=1 go test -count=1 -timeout 60m -v ./internal/audit/challenge172
+# large: also every program alone, and with -growth -slots -typed -regions together, 3 runs each
+# (30 minutes on a 4-CPU host shared with three other jobs)
+ALLOY_CHALLENGE_FULL=1 go test -count=1 -timeout 100m -v ./internal/audit/challenge172
 
 # another source tree, for example an exact candidate SHA
 git worktree add --detach /tmp/cand <sha>
 ALLOY_CHALLENGE_TREE=/tmp/cand ALLOY_CHALLENGE_FULL=1 \
   ALLOY_CHALLENGE_BASE=$PWD/docs/research/172/baseline.jsonl ALLOY_CHALLENGE_OUT=/tmp/cand.jsonl \
-  go test -count=1 -timeout 60m -v ./internal/audit/challenge172
+  go test -count=1 -timeout 100m -v ./internal/audit/challenge172
 ```
 
-The other variables are described at the top of `challenge_test.go`. `ALLOY_CHALLENGE_BASE` lists every site whose status changed, which is how a loss of eligibility shows.
+The other variables are described at the top of `challenge_test.go`. `ALLOY_CHALLENGE_BASE` lists every site whose status changed or that is no longer checked, which is how a loss of eligibility shows.
 
-The ordinary test run does not fail on `known_discrepancies.json`. It logs each entry as "NOT A PASS", and the record's verdict stays `discrepant`. The list is ignored when another tree is checked or with `ALLOY_CHALLENGE_STRICT=1`, so the baseline itself fails there. An entry that stops happening fails the ordinary run until it is removed.
+**A cached pass.** The tools are built in a child process, which `go test` does not see. The test therefore reads every source file of `cmd`, `internal` and `pkg` itself, so that the go command counts them as inputs. Shown in a scratch copy: a second plain `go test` answers `(cached)`; after the zeroing in `internal/reuse/reuse.go` was broken, the same command ran again and failed for both tools. The go command does not track files outside the module, so a run with `ALLOY_CHALLENGE_TREE`, `_ROOTS`, `_OUT` or `_BASE` fails unless `-count=1` is given.
+
+**Open findings.** `known_discrepancies.json` holds the results on record. An entry matches one case, tool, flag list, status, verdict, detail and observed output; anything else in the same case fails. The record itself stays `discrepant`. `TestOpenDiscrepancies` reports each entry as a skipped test, "OPEN, NOT A PASS". An entry that stops happening fails until it is removed. The list is not used for another tree or with `ALLOY_CHALLENGE_STRICT=1`, so the baseline fails there. **Limit:** without `-v`, `go test` with package arguments prints only `ok` for a passing package and drops its stderr as well; Go offers a test no way around that. The open findings are also written to stderr, which shows when `go test` runs inside the package directory, and to the step summary page under GitHub Actions.
+
+**More rounds.** Every `testdata/challenge172_*` with an `expectations.json` of schema 1 and its own `go.mod` is checked too. A new directory fails `TestCasesArePinned` until its list of cases is written once, with `ALLOY_CHALLENGE_PIN=1 go test -count=1 -run TestCasesArePinned ./internal/audit/challenge172`, and committed. The lists in `internal/audit/challenge172/pins` make a dropped program, a dropped check or a changed expectation fail. `ALLOY_CHALLENGE_ROOTS` names other directories.
 
 ## Rewrites, by strategy
 
-One row per strategy. Each program goes through each tool once in each of three modes (batch, isolated, all flags). All six results were the same for every program, so the counts below are programs.
+One row per strategy. Each program goes through each tool once in each of three modes (batch, isolated, all flags). All six had the same status for every program, so the counts below are programs. (`id_sameline_safe` is rewritten as bytes alone and as a region with all flags.)
 
-| Strategy | generated | compiled | eligible | transformed, same as stock | declined | not reported | incomplete | violation | infrastructure failure | positive controls transformed |
+| Strategy | generated | compiled | eligible | transformed, same as stock | declined | not mentioned | incomplete | violation | infrastructure failure | positive controls transformed |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| bytes | 86 | 86 | 17 | 17 | 67 | 2 | 0 | 0 | 0 | 5 of 5 |
-| growth | 19 | 19 | 5 | 5 | 14 | 0 | 0 | 0 | 0 | 1 of 1 |
-| slots | 34 | 34 | 14 | 7 | 20 | 0 | 0 | **7** | 0 | 1 of 1 |
-| typed | 15 | 15 | 7 | 7 | 8 | 0 | 0 | 0 | 0 | 1 of 1 |
-| regions | 11 | 11 | 5 | 5 | 6 | 0 | 0 | 0 | 0 | 2 of 2 |
-| total | 165 | 165 | 48 | 41 | 115 | 2 | 0 | **7** | 0 | 10 of 10 |
+| bytes | 97 | 97 | 22 | 22 | 73 | 2 | 0 | 0 | 0 | 6 of 6 |
+| growth | 24 | 24 | 8 | 8 | 16 | 0 | 0 | 0 | 0 | 3 of 3 |
+| slots | 45 | 45 | 20 | 13 | 25 | 0 | 0 | **7** | 0 | 3 of 3 |
+| typed | 20 | 20 | 10 | 10 | 10 | 0 | 0 | 0 | 0 | 2 of 2 |
+| regions | 16 | 16 | 8 | 8 | 8 | 0 | 0 | 0 | 0 | 3 of 3 |
+| total | 202 | 202 | 68 | 61 | 132 | 2 | 0 | **7** | 0 | 17 of 17 |
 
-Only the 41 programs in the "transformed" column are evidence about a rewrite. A decline is safe and says nothing about equivalence. "Not reported" is `cf_release_single` and `cf_release_branch`, whose allocations are not in a loop. Synchronization programs are all declined, so no rewrite was tested there.
+Only the 61 programs in the "transformed" column are evidence about a rewrite. For each, the statement of the site really changed, the tool names the strategy it applied, and the diff is recorded. For `alloy`, the program that `build -optimise` made is byte for byte the program of the source that `analyse` shows. A decline is safe and says nothing about equivalence; every program the tools show no rewrite for is byte for byte the stock program.
+
+"Not mentioned" is `cf_release_single` and `cf_release_branch`, whose allocations are not in a loop. They serve the plan checks. They count as incomplete, not as passes. Synchronization programs are all declined, so no rewrite was tested there.
+
+### Retention bounds
+
+Programs now cross 1 MiB (bytes, growth, slots, and two region members together, or one alone) and 32768 records of 32 bytes (typed), each just below, at and above the bound. All five are transformed and match stock Go. Their five partners, which keep the storage, are declined.
 
 ### Safe programs that are declined
 
-33 programs may reuse storage and are not transformed. This is lost opportunity, not a defect.
+42 programs may reuse storage and are not transformed. This is lost opportunity, not a defect.
 
-| Reason the tool gives | Programs |
+| Reason the tool gives | Programs (`_safe` unless noted) |
 |---|---|
-| the callee may retain | `calls_depth13`, `calls_depth66`, `calls_selfrec`, `calls_mutualrec`, `calls_outparam`, `cf_panicvalue`, `id_calls`, `id_promoted`, `typed_fieldback` (both) |
-| goroutine, closure, defer, dynamic call or atomic | `sync_signal`, `sync_token`, `sync_descendant`, `sync_opaque`, `sync_wggo`, `sync_atomic`, `sync_slot`, `cf_defer`, `id_instances` |
+| the callee may retain, or has no summary | `calls_depth13`, `calls_depth66`, `calls_selfrec`, `calls_mutualrec`, `calls_outparam`, `cf_panicvalue`, `id_calls`, `id_promoted`, `id_methodvalue`, `typed_fieldback` (both), `typed_alias9`, `region_alias9`, `growth_alias9` |
+| goroutine, closure, defer, dynamic call, channel or atomic | `sync_signal`, `sync_token`, `sync_descendant`, `sync_opaque`, `sync_wggo`, `sync_atomic`, `cf_defer`, `cf_deferclosure`, `id_instances`, `refs_chan` |
+| an alias is stored | `calls_variadic`, `refs_structcopy` |
 | growth syntax check | `growth_oldsub`, `growth_carried`, `growth_overlap`, `growth_stale` |
-| slot container | `slots_locked`, `slots_capacity`, `slots_arraycopy` |
-| other | `id_invocations`, `id_reenter`, `cf_rangefunc`, `refs_arrayptr`, `typed_child`; `cf_release_single` and `cf_release_branch` are not reported |
+| slot container | `slots_locked`, `slots_capacity`, `slots_arraycopy`, `slots_valuerecv`, `slots_snapreturn`, `slots_rangevalue`, `slots_alias9`, `sync_slot` |
+| other | `id_invocations`, `id_reenter`, `cf_rangefunc`, `refs_arrayptr` |
 
 `calls_depth13_safe` is the effect summary's 12-round cap (F120-6): a harmless chain is reported as "may retain", with no mention of the limit.
 
 ## Native runs and plans
 
-Three separate questions, 21 native runs and 2 plan checks:
+21 native checks and 2 plan checks. Every native run with a seeded fault is now compared with the same run without the seed. A fault counts as caught only if the seeded run names a use, by allocation and place, that the unseeded run does not name.
 
 | Question | Result |
 |---|---|
-| Is a seeded wrong plan reported as a use after release? | 6 of 6: early release (bytes, regions), forced plan (bytes, also beside an unrelated `select`), retired slot value, retired growth generation |
-| When a reference leaves the variables the tracker follows, is the run never called clean? | 10 of 10. Six also name the use. `id_calls_retain`, `slots_address_retain`, `sync_signal_retain` and `refs_opaque_retain` do not: they are only not clean |
+| Is a seeded wrong plan caught, where the check asks for a violation? | **4 of 6**: `calls_direct_safe` early, `region_pair_safe` early, `slots_oldreader_retain` retire, `growth_oldsub_retain` retire. The forced plans on `calls_carried_retain` and `calls_carried_masked_retain` show nothing: the runs without the seed name the same uses (B172-3) |
+| And where the check only asks that the run is not called clean? | 1 of 10: `refs_literal_retain`, where the seed adds a double release and one use |
+| When a reference leaves the variables the tracker follows, is the run never called clean? | 10 of 10, but all 10 are not clean without the seed either, so this is about completeness, not about catching the seed |
 | Does a run without a seeded fault report no violation? | 3 of 5 |
 | Does a plan release at most once per path? | 1 of 2; `cf_release_branch` is F120-4, still open |
+
+An earlier version of this page said 6 of 6 for the first question. That was wrong.
+
+`calls_carried_masked_retain` was meant to show that an unrelated `select` does not hide a violation. It shows that the violation is still reported, but the violation is the false alarm B172-3, so the masking question has no answer from a seeded fault. `id_calls_retain` gives the same `incomplete` with and without the seed, so two calls to one callee are not told apart.
 
 The two false alarms:
 
@@ -83,25 +102,40 @@ Both err on the safe side, but a report of "violations: N" cannot be read as evi
 
 | Fault | How it was injected | Caught by |
 |---|---|---|
-| Missing alias, incomplete summary | tools built at `c401e17` and `5bbc851` (before #170) | output comparison: `calls_alias9`, `calls_alias66`, `calls_mapkey`, `calls_dupnested`, `typed_mapkey`, `typed_alias9`, `region_mapkey`, `region_alias9`, `slots_mapkey`, `slots_alias9` (the `alias9` and `dupnested` programs of round 3 were run at `c401e17` only). Growth is declined there by its own syntax check |
-| Missed retention | 95 hand-written overlays, one for each program with storage to keep | output comparison, 95 of 95 |
+| Missing alias, incomplete summary | tools built at `c401e17` and `5bbc851` (before #170), checked with the first version of this harness and not repeated | output comparison: `calls_alias9`, `calls_alias66`, `calls_mapkey`, `calls_dupnested`, `typed_mapkey`, `typed_alias9`, `region_mapkey`, `region_alias9`, `slots_mapkey`, `slots_alias9` (the `alias9` and `dupnested` programs of round 3 were run at `c401e17` only). Growth is declined there by its own syntax check |
+| Missed retention | 100 hand-written overlays, at least one for each program with storage to keep, except `typed_child_safe`, whose overlay is listed as a wrong instance | output comparison, 100 of 100 |
 | Wrong instance | 4 overlays: same line, two invocations, overlapping carve, one record for several live children | output comparison |
 | Stale generation | overlay on `id_reenter_safe` | output comparison |
 | Missing zeroing or reset, wrong length, wrong panic, slab overflow | 11 overlays | output comparison |
-| Early release, plan changed and source identical | `-plan-mutate=early` on `calls_direct_safe` and `region_pair_safe` | native `use_after_free`, `region_access_after_release` |
+| Early release, plan changed and source identical | `-plan-mutate=early` on `calls_direct_safe` and `region_pair_safe` | native `use_after_free`, `region_access_after_release`; clean without the seed |
 | Duplicate release | none: no hook. `cf_release_branch` has two releases on one path in the real plan | the path count in `TestPlansReleaseOncePerPath`. The native run excludes this plan and says so |
 | Typed rewrite faults | `-typed-seed` | `force_lifetime`, `no_reset`, `no_buffer_clear` caught. `keep_nil_checked`, `no_field_clear`, `reuse_empty`, `uncapped` are not noticed by these programs |
-| Failed build, hang, crash, empty or false report, no transformation, stale expectation | stub tools and an altered expectation | `TestMisbehavingToolsAreNotClean`, `TestStockMismatchIsNotAViolation`: never clean |
+
+Tools that misbehave are played by shell scripts in `checker_test.go`. None of these is clean:
+
+| Misbehaviour | Recorded as | Test |
+|---|---|---|
+| the site is never mentioned | incomplete | `TestSilenceIsNotADecline` |
+| empty, truncated or `null` report, renamed fields, totals that do not add up, a report about another program | infrastructure failure | `TestMisbehavingToolsAreNotClean`, `TestAlloyBuildMatchesAnalyse` |
+| `alloy build` rewrites what `analyse` declined, or something else than it shows | violation | `TestAlloyBuildMatchesAnalyse` |
+| only a comment or another statement changed; the retained neighbour changed; a rewrite without an expectation | infrastructure failure, or discrepant where storage must be kept | `TestRewritesAreHeldAgainstTheSyntax` |
+| the programs fail together and pass one by one | infrastructure failure, a record of kind `batch` | `TestBatchFailures` |
+| the rewritten program never ends, twice, while stock Go does | violation; one slow run is incomplete | `TestMisbehavingToolsAreNotClean` |
+| text on stderr before an unchanged panic | violation | `TestStderrBeforeAPanicIsCompared` |
+| failed build, hang, crash of the tool | infrastructure failure or incomplete | `TestMisbehavingToolsAreNotClean` |
+
+Undoing each fix in a scratch copy made its test fail (19 of 19).
 
 ## Blind spots and gaps
 
 - The comparison sees one execution of each program. A wrong rewrite that does not change output, exit status or panic is found only if the site is marked `must_retain`.
-- Memory retention, allocation counts and performance are not measured. Coverage by attributed bytes, which #172 also asks for, is not measured either.
+- A change to an allocation that the report does not name is noticed for `make`, `new` and `&T{}`. A silent change to another statement is seen only through the output.
+- Memory retention, allocation counts and performance are not measured, so the bound programs show that crossing the bound is not visible, not that the bound is kept. Coverage by attributed bytes, which #172 also asks for, is not measured either.
 - No race detector run. Concurrent programs use gates, so only the listed order is tested.
 - Four typed faults above go unnoticed here. `TestSeededTypedFaultsAreDetected` in `internal/reuse` covers them.
-- Positive controls are thin for growth, slots and typed: one each.
+- 15 retain programs have no partner with the same name: `calls_carried`, `calls_carried_masked`, `calls_mapkey_struct`, `refs_literal`, `refs_opaque`, `slots_history`, `cf_panicheld`, `slots_arrayptr`, `slots_arrayslice`, `slots_snapglobal`, `slots_snapiface`, `slots_snapouter`, `typed_snap`, `refs_unsafestring`, `growth_calleecap` (its pair is `growth_calleelen_safe`).
 - No program uses `-trust-io-contract`, `-trust-decoders`, cgo, reflection or build tags.
-- One program can change the answers for others analysed with it. `slots_snapiface_retain` switches off every slot rewrite in the loaded program, and in a shared run it hid both P0s; the positive control exposed that. It runs alone now, and the large mode runs every program alone. Use the large mode for a verdict on a candidate.
+- One program can change the answers for others analysed with it. `slots_snapiface_retain` switches off every slot rewrite in the loaded program, and in a shared run it hid both P0s; the positive control exposed that. It runs alone now, as does any case with the tag `run_alone`, and the large mode runs every program alone. Use the large mode for a verdict on a candidate.
 - The fresh-seed campaign (1500 seeds per profile, owned with #120) has not been run. This corpus does not replace it.
 
 ## Hooks wanted from #120
@@ -117,4 +151,6 @@ Both err on the safe side, but a report of "violations: N" cannot be read as evi
 ## Corrections and independence
 
 - `05d9f87` corrects four typed expectations that were wrong about Go: copying a record copies the slice header, so the record may be reused and only the array behind its field must be kept. The expected output did not change. The error was noticed because the tool rewrote three of them.
-- After `cc901e6` a process listing on the shared machine showed the author one command line of the #171 session. It held a passage of that team's inventory about the slot analysis. All programs and expectations were already written and committed, and none was added or changed afterwards. B172-1 and B172-2 had been found, reduced and varied before that.
+- `37d8591` adds 37 programs: the retention bounds, 25 safe partners for retain programs, and two more positive control shapes. Their expectations were committed before any Alloy tool was run on them. Afterwards `268f9e4` added one missing entry, the caller's own buffer in `slots_cap1m_safe`: the tool rewrote it and the harness asked for an expectation.
+- `bb94a22` makes `typed_child_safe` stricter: its site is in an inner loop whose later rounds overlap the record's use, so it is `must_retain`. It also files `region_append_safe` under bytes, because appending to a member rules out a shared slab. The first version of this page counted it as a region.
+- After `cc901e6` a process listing on the shared machine showed the first author one command line of the #171 session. It held a passage of that team's inventory about the slot analysis. All programs of rounds 1 to 3 were already written and committed. B172-1 and B172-2 had been found, reduced and varied before that. The author of round 4 has seen process names on the shared machine with paths of other sessions, among them fixture names, after `37d8591` was committed, and none of their files.
