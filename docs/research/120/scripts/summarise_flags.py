@@ -6,7 +6,9 @@ usage: summarise_flags.py [RANGE] DIR_OR_JSONL...
 RANGE: --first SEED --seeds N --families bytes,typed,...
 
 The first form prints the tables and exits 1 when they do not support a claim:
-- a program was not judged, or diverged;
+- a program was not judged, or diverged. A divergence is a difference in output
+  or a timeout, a rewritten program killed at the time limit. The two are
+  counted apart, and both fail;
 - a line does not parse, or a row contradicts itself;
 - a family has no program rewritten by its own strategy (OWN), or, in a range
   of 100 seeds or more, `combined` lacks one of its strategies or `generics` a
@@ -14,11 +16,20 @@ The first form prints the tables and exits 1 when they do not support a claim:
 - with RANGE, the rows are not exactly those seeds of those families;
 - in a campaign directory, a chunk differs from what its .status file sealed
   (the test's exit status and the chunk's SHA-256), or that exit status is not
-  explained by the chunk's rows.
+  explained by the chunk's rows;
+- in a campaign directory, an attempt that was set aside (<seed>.errors-<n>)
+  holds a divergence, or the log of an interrupted one (<seed>.unfinished-<n>)
+  does.
+
+A chunk with harness errors and no divergence is set aside and retried by the
+next run, see campaign.sh. Until an attempt is without errors, the tables count
+the rows of the last one, so its errors fail the campaign. "Retried chunks"
+lists every attempt that was set aside, with its errors.
 
 The second form checks one chunk as campaign.sh finishes it: rows complete and
-consistent, exit status explained. Errors and divergences are allowed there;
-they fail the campaign at the end. The control on strategies is not applied to
+consistent, exit status explained. It exits 1 when they are not, 3 when the
+chunk holds errors and no divergence, and 0 otherwise. A divergence fails the
+campaign at the end. The control on strategies is not applied to
 a chunk either. It is a property of the range: a few seeds in a row may all
 hold retaining bodies, which a sound transformer declines.
 
@@ -28,7 +39,7 @@ stock Go only. "Feature storage" and "retained storage" count programs that
 rewrote the storage the family's feature acts on in the loop, or the very
 storage a body statement keeps, where a wrong decision would show.
 """
-import argparse, glob, hashlib, json, os, sys
+import argparse, glob, hashlib, json, os, re, sys
 from collections import Counter, defaultdict
 
 LARGE = 100
@@ -65,6 +76,8 @@ def contradiction(r):
         return "outcome %s, but the other fields say %s" % (r["outcome"], outcome)
     if sum((r.get("strategies") or {}).values()) != r["transformed"]:
         return "%d transformed sites, but strategies %s" % (r["transformed"], r.get("strategies"))
+    if r.get("timeout") and not r["diverged"]:
+        return "a timeout, but not a divergence"
     if not r["compiled"] and outcome != "error":
         return "not compiled, but no error"
     return ""
@@ -93,10 +106,10 @@ def unexplained(rows, status):
     """A Go test exits 1 when it failed, and otherwise when it panicked, timed
     out or was killed. Only the first is explained by an error or divergence
     row, and each such row must cause it."""
-    bad = sum(r["outcome"] in ("error", "discrepancy") for r in rows)
-    if status == (1 if bad else 0):
+    failed = sum(r["outcome"] in ("error", "discrepancy") for r in rows)
+    if status == (1 if failed else 0):
         return []
-    return ["the test's exit status was %d, with %d errors and divergences in its rows" % (status, bad)]
+    return ["the test's exit status was %d, with %d errors and divergences in its rows" % (status, failed)]
 
 
 def sealed(path, rows):
@@ -109,6 +122,46 @@ def sealed(path, rows):
     if hashlib.sha256(open(path, "rb").read()).hexdigest() != digest:
         return ["%s changed after the campaign wrote it; delete it and rerun" % path]
     return ["%s: %s" % (path, why) for why in unexplained(rows, status)]
+
+
+def bad(r):
+    """Describe the row's error or divergence."""
+    what = r.get("err") or ("TIMEOUT, " if r.get("timeout") else "") + "stock %r, rewritten %r" % (r.get("stock", ""), r.get("rewritten", ""))
+    return "%s seed %d: %s" % (r["profile"], r["seed"], what)
+
+
+def campaign(path):
+    """Read a campaign directory. Return its rows, the problems and the retried
+    chunks. A chunk no attempt has finished is represented by its last one."""
+    rows, problems, retried = [], [], []
+    attempts, chunks = defaultdict(dict), []
+    for f in sorted(glob.glob(os.path.join(path, "*.jsonl"))):
+        m = re.fullmatch(r"(\d+)\.errors-(\d+)\.jsonl", os.path.basename(f))
+        if m:
+            attempts[m[1]][int(m[2])] = f
+        else:
+            chunks.append(os.path.basename(f)[:-len(".jsonl")])
+            rs, why = read(f)
+            rows += rs
+            problems += why + sealed(f, rs)
+    for seed in sorted(attempts, key=int):
+        for n in sorted(attempts[seed]):
+            f = attempts[seed][n]
+            rs, why = read(f)
+            problems += why + sealed(f, rs)
+            errors = [r for r in rs if r["outcome"] == "error"]
+            diverged = [r for r in rs if r["diverged"]]
+            if not errors:
+                problems.append("%s holds no error, so nothing says why it was set aside" % f)
+            problems += ["set aside in %s: %s" % (f, bad(r)) for r in diverged]
+            last = seed not in chunks and n == max(attempts[seed])
+            if last:
+                rows += rs
+            retried.append((seed, "chunk %s, attempt %d, %s: %d errors" % (seed, n, "NOT YET RETRIED" if last else "retried", len(errors)),
+                            [bad(r) for r in errors]))
+    for f in sorted(glob.glob(os.path.join(path, "*.unfinished-*.log"))):
+        problems += ["interrupted run %s: %s" % (f, text.strip()) for text in open(f, errors="replace") if "DIVERGENCE " in text]
+    return rows, problems, retried
 
 
 def coverage(rows, first, seeds, families):
@@ -151,12 +204,13 @@ def line(name, rs):
     for r in rs:
         programs.update(rewritten(r).keys())
         sites.update(rewritten(r))
+    timeouts = sum(bool(r.get("timeout")) for r in rs)
     tr = [r for r in rs if rewritten(r)]
     featured = [r for r in rs if r["profile"] in FEATURE]
     cells = [name, len(rs), len({r["program_sha256"] for r in rs}), sum(r["compiled"] for r in rs),
              "%d (%.0f%%)" % (len(tr), 100.0 * len(tr) / len(rs)), sum(own(r) for r in rs),
              sum(1 for r in featured if rewritten(r) and r.get("feature_rewritten")) if featured else "-",
-             sum(1 for r in tr if r.get("retained_rewritten")), o["declined"], o["no_site"], o["error"], o["discrepancy"],
+             sum(1 for r in tr if r.get("retained_rewritten")), o["declined"], o["no_site"], o["error"], o["discrepancy"] - timeouts, timeouts,
              ", ".join("%s %d (%d)" % (s, programs[s], sites[s]) for s in sorted(programs)) or "none"]
     print("| " + " | ".join(str(c) for c in cells) + " |")
 
@@ -176,13 +230,12 @@ def main():
     if families and (set(families) - set(OWN) or len(set(families)) != len(families)):
         ap.error("--families names an unknown family, or one twice; known: " + ",".join(OWN))
 
-    rows, problems = [], []
+    rows, problems, retried = [], [], []
     for path in a.paths:
-        campaign = os.path.isdir(path)
-        for f in sorted(glob.glob(os.path.join(path, "*.jsonl"))) if campaign else [path]:
-            rs, why = read(f)
-            rows += rs
-            problems += why + (sealed(f, rs) if campaign else [])
+        rs, why, again = campaign(path) if os.path.isdir(path) else read(path) + ([],)
+        rows += rs
+        problems += why
+        retried += again
     twice = [k for k, n in Counter((r["profile"], r["seed"]) for r in rows).items() if n > 1]
     problems += ["DUPLICATE: %s seed %d" % k for k in twice]
     if families:
@@ -195,8 +248,8 @@ def main():
         for r in rows:
             by[r["profile"]].append(r)
         print("| Family | Generated | Distinct | Compiled | Transformed | Own strategy rewritten | Feature storage rewritten | Retained storage rewritten"
-              " | Declined | No site | Harness errors | Discrepancies | Rewritten programs (sites) by strategy |")
-        print("|" + "---|" * 13)
+              " | Declined | No site | Harness errors | Output differences | Timeouts | Rewritten programs (sites) by strategy |")
+        print("|" + "---|" * 14)
         for p in [p for p in OWN if p in by]:
             line(p, by[p])
             why, note = controls(p, by[p], len({r["seed"] for r in by[p]}))
@@ -206,14 +259,19 @@ def main():
             line("**total**", rows)
         else:
             problems.append("no rows")
-        problems += ["%s seed %d: %s" % (r["profile"], r["seed"], r.get("err") or "stock %r, rewritten %r" % (r.get("stock"), r.get("rewritten")))
-                     for r in rows if r["outcome"] in ("error", "discrepancy")]
+        problems += [bad(r) for r in rows if r["outcome"] in ("error", "discrepancy") and not r.get("timeout")]
+        problems += [bad(r) for r in rows if r.get("timeout")]
+        if retried:
+            print("\n## Retried chunks\n\n%d attempts of %d chunks were set aside for harness errors.\n" % (len(retried), len({seed for seed, _, _ in retried})))
+            for _, title, errors in retried:
+                print("- " + title + "".join("\n  - " + e for e in errors))
         if notes:
             print("\n## Notes\n\n" + "\n".join("- " + n for n in notes))
         print("\n## Problems\n\n" + ("\n".join("- " + p for p in problems) or "None."))
     for p in problems:
         print(p, file=sys.stderr)
-    sys.exit(1 if problems else 0)
+    retry = a.exit_status is not None and any(r["outcome"] == "error" for r in rows) and not any(r["diverged"] for r in rows)
+    sys.exit(1 if problems else 3 if retry else 0)
 
 
 if __name__ == "__main__":

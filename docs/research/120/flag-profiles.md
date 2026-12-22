@@ -115,7 +115,10 @@ integrated revision that contains the fix above.
 
 A pass means more than no divergence. Every chunk's exit status must be
 explained by its rows. Revision, toolchain, range and families are fixed when
-the run starts and checked on resume. Every seed of every family must be
+the run starts and checked on resume. A chunk with harness errors and no
+divergence is retried by the next run of the same command. The summary lists
+each attempt that was set aside and its errors. A chunk with a divergence is
+never repeated. Every seed of every family must be
 present, and every family must hold programs rewritten by its own strategy.
 
 ## 5. Seeded faults
