@@ -1612,6 +1612,80 @@
    ],
    "want": "violation",
    "why": "the carve offset is lost when the slab must grow, so the second member lands on the first"
+  },
+  {
+   "case": "calls_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although prev holds the last buffer while the next one is filled, then reads it"
+  },
+  {
+   "case": "region_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n[1])",
+     "new": "b := badMake[byte](\"b\", n[1])"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although b of round 0, which ends exactly at 1 MiB, is read after the loop; a is dead each round"
+  },
+  {
+   "case": "growth_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor i, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor i, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although kept is the first buffer, read after three more rows"
+  },
+  {
+   "case": "slots_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although old, of exactly 1 MiB, is read after the replacement filled the slot"
+  },
+  {
+   "case": "typed_cap32768_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_cap32768_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although prev holds the last slice while the next one is filled, then reads it"
   }
  ]
 }

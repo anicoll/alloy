@@ -4257,6 +4257,958 @@
    "tags": [
     "round3"
    ]
+  },
+  {
+   "id": "calls_variadic_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./calls_variadic_safe"
+   ],
+   "site": "calls_variadic_safe/main.go:33:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "8\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the variadic callee keeps a string copy; the buffer itself is dead at the end of the round"
+  },
+  {
+   "id": "refs_field_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./refs_field_safe"
+   ],
+   "site": "refs_field_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the field that is read later holds a copy of the buffer"
+  },
+  {
+   "id": "refs_iface_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./refs_iface_safe"
+   ],
+   "site": "refs_iface_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the interface that is read later holds a copy of the buffer"
+  },
+  {
+   "id": "refs_chan_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./refs_chan_safe"
+   ],
+   "site": "refs_chan_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the channel carries a copy of the buffer"
+  },
+  {
+   "id": "refs_closure_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./refs_closure_safe"
+   ],
+   "site": "refs_closure_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3880\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the closure that runs after the loop captures a copy of the buffer"
+  },
+  {
+   "id": "refs_structcopy_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./refs_structcopy_safe"
+   ],
+   "site": "refs_structcopy_safe/main.go:27:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "388015866\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the struct that outlives the round holds a copy of the bytes, not of the header"
+  },
+  {
+   "id": "slots_addrparam_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_addrparam_safe"
+   ],
+   "site": "slots_addrparam_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the old value is copied to a string before the replacement; nothing reads its storage later"
+  },
+  {
+   "id": "slots_addrfield_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_addrfield_safe"
+   ],
+   "site": "slots_addrfield_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the old value is copied to a string before the replacement; nothing reads its storage later"
+  },
+  {
+   "id": "slots_valuerecv_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_valuerecv_safe"
+   ],
+   "site": "slots_valuerecv_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the old value is copied to a string before the replacement; nothing reads its storage later"
+  },
+  {
+   "id": "slots_snapreturn_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_snapreturn_safe"
+   ],
+   "site": "slots_snapreturn_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the old value is copied to a string before the replacement; nothing reads its storage later"
+  },
+  {
+   "id": "slots_rangevalue_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_rangevalue_safe"
+   ],
+   "site": "slots_rangevalue_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the range copy of the slots is dead before the replacement and only a string is kept"
+  },
+  {
+   "id": "slots_snapappend_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_snapappend_safe"
+   ],
+   "site": "slots_snapappend_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the history holds string copies of the slot, not its header"
+  },
+  {
+   "id": "slots_mapkey_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_mapkey_safe"
+   ],
+   "site": "slots_mapkey_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the map key is a byte value, so nothing points into the replaced storage"
+  },
+  {
+   "id": "slots_alias9_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_alias9_safe"
+   ],
+   "site": "slots_alias9_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaaa\n1176\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of the old value is copied to a string"
+  },
+  {
+   "id": "slots_global_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_global_safe"
+   ],
+   "site": "slots_global_safe/main.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "14 1422\n3 346\n6 569\n0 0\n24 2334\n3 340\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no reader outlives a replacement; the array is a package variable"
+  },
+  {
+   "id": "typed_carried_safe",
+   "family": "typed_regions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./typed_carried_safe"
+   ],
+   "site": "typed_carried_safe/main.go:41:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "45594\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an int is carried to the next round; the slice is dead"
+  },
+  {
+   "id": "typed_mapkey_safe",
+   "family": "typed_regions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./typed_mapkey_safe"
+   ],
+   "site": "typed_mapkey_safe/main.go:43:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4\n6005444\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the map key is a number read from the record, not its address"
+  },
+  {
+   "id": "typed_alias9_safe",
+   "family": "typed_regions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./typed_alias9_safe"
+   ],
+   "site": "typed_alias9_safe/main.go:58:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "13227015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias is copied; the records only point to storage that lives for ever"
+  },
+  {
+   "id": "region_member_safe",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_member_safe"
+   ],
+   "site": "region_member_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_member_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "nnnnnnnn\n2364\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the bytes read after the loop are a copy"
+  },
+  {
+   "id": "region_interior_safe",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_interior_safe"
+   ],
+   "site": "region_interior_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_interior_safe/main.go:25:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "236511121313\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "byte values are kept, not addresses into b"
+  },
+  {
+   "id": "region_ring_safe",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_ring_safe"
+   ],
+   "site": "region_ring_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_ring_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "24270\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ring holds copies of two bytes of b"
+  },
+  {
+   "id": "region_alias9_safe",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_alias9_safe"
+   ],
+   "site": "region_alias9_safe/main.go:46:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_alias9_safe/main.go:45:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "nnnnnnnnn\n10318\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of b is copied to a string"
+  },
+  {
+   "id": "growth_alias9_safe",
+   "family": "growth",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./growth_alias9_safe"
+   ],
+   "site": "growth_alias9_safe/main.go:44:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "46\n44\n46\nabcdthe first long tail of exactly 40\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of the grown buffer is copied to a string"
+  },
+  {
+   "id": "growth_calleelen_safe",
+   "family": "growth",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./growth_calleelen_safe"
+   ],
+   "site": "growth_calleelen_safe/main.go:25:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "true\ntrue\ntrue\nfalse\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the callee observes the length, which a reset buffer has too"
+  },
+  {
+   "id": "growth_bytewise_safe",
+   "family": "growth",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./growth_bytewise_safe"
+   ],
+   "site": "growth_bytewise_safe/main.go:23:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "46 abcdthe first long tail of exactly 40 bytes...\n44 efghthe second long tail, just as long as it\n46 ijklthe first long tail of exactly 40 bytes...\n1 x\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no view outlives an append or the row; capacity is not observed"
+  },
+  {
+   "id": "cf_deferclosure_safe",
+   "family": "control_flow",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./cf_deferclosure_safe"
+   ],
+   "site": "cf_deferclosure_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4000\n3762\n3234\n3880\n0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the deferred closure captures the sum, not the buffer"
+  },
+  {
+   "id": "id_methodvalue_safe",
+   "family": "identity",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./id_methodvalue_safe"
+   ],
+   "site": "id_methodvalue_safe/main.go:34:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "58201666\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the promoted method value keeps a copy of the buffer"
+  },
+  {
+   "id": "calls_cap1m_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./calls_cap1m_safe"
+   ],
+   "site": "calls_cap1m_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "417334446\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the buffer is dead at the end of each round, whatever its length; a fresh make reads as zero",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "calls_cap1m_retain",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./calls_cap1m_retain"
+   ],
+   "site": "calls_cap1m_retain/main.go:24:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "9487528994\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "prev holds the last buffer while the next one is filled, then reads it",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "region_cap1m_safe",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_cap1m_safe"
+   ],
+   "site": "region_cap1m_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "also": [
+    {
+     "site": "region_cap1m_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "35084898625\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both members are dead at the end of the round; which of them fits a bounded slab must not show",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "region_cap1m_retain",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_cap1m_retain"
+   ],
+   "site": "region_cap1m_retain/main.go:26:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_cap1m_retain/main.go:25:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "348576 38343360\n454219238\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "b of round 0, which ends exactly at 1 MiB, is read after the loop; a is dead each round",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "growth_cap1m_safe",
+   "family": "growth",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./growth_cap1m_safe"
+   ],
+   "site": "growth_cap1m_safe/main.go:26:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "3 294\n1048576 102760448\n2 201\n1048577 103809124\n3 363\n1048575 105906075\n1 102\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no view outlives an append or the row; whether a large buffer is retained must not show",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "growth_cap1m_retain",
+   "family": "growth",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./growth_cap1m_retain"
+   ],
+   "site": "growth_cap1m_retain/main.go:27:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "524288 50855936\n524288 51380224\n2 201\n1048577 103809124\n524288 50855936\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "kept is the first buffer, read after three more rows",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "slots_cap1m_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_cap1m_safe"
+   ],
+   "site": "slots_cap1m_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "1048576 101711872\n5 490\n1048577 103809123\n9 900\n1048575 105906075\n1048576 106954752\n0 0\n3 312\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no reader outlives a replacement, whatever the length of the value",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "slots_cap1m_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_cap1m_retain"
+   ],
+   "site": "slots_cap1m_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "97\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "old, of exactly 1 MiB, is read after the replacement filled the slot",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "typed_cap32768_safe",
+   "family": "typed_regions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./typed_cap32768_safe"
+   ],
+   "site": "typed_cap32768_safe/main.go:40:12",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "2183987620\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the slice is dead at the end of each round and a fresh make reads as zero",
+   "tags": [
+    "capacity_bound"
+   ]
+  },
+  {
+   "id": "typed_cap32768_retain",
+   "family": "typed_regions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./typed_cap32768_retain"
+   ],
+   "site": "typed_cap32768_retain/main.go:40:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "52602521936\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "prev holds the last slice while the next one is filled, then reads it",
+   "tags": [
+    "capacity_bound"
+   ]
   }
  ],
  "native_checks": [
