@@ -56,13 +56,13 @@ type compilerView struct {
 	// So the message for a variable need not be at the variable, and silence
 	// is no verdict on a variable that shares its name with a moved one.
 	//
-	// A copy of a function inlined into a package compiled without -m prints
-	// nothing here. It moves no more than the function itself does: a local
-	// reaches the caller only through a parameter, a result or a global, and
-	// the function's own compilation already assumes the worst of those. The
-	// exception is a copy inside the function's own recursion, which is in the
-	// same package and so is printed.
+	// A copy inlined into a package compiled without -m prints nothing here, and
+	// it may move more than the original: the compiler stops inlining sooner in
+	// a large or recursive caller. See hidden.
 	moved map[string]bool
+	// hidden holds the paths of the packages that such a package imports, also
+	// through others. Silence about their variables is no verdict.
+	hidden map[string]bool
 	// declared maps the position of each declared variable to its name.
 	declared map[token.Pos]string
 	// literal maps the brace of a literal that yields a pointer to the
@@ -81,7 +81,7 @@ func movedName(msg string) (string, bool) {
 func lineOf(file string, line int) string { return filepath.Clean(file) + ":" + strconv.Itoa(line) }
 
 func newCompilerView(prog *load.Program, diags []EscapeDiagnostic, ran bool) *compilerView {
-	v := &compilerView{byLine: map[string][]EscapeDiagnostic{}, complete: map[string]bool{}, moved: map[string]bool{},
+	v := &compilerView{byLine: map[string][]EscapeDiagnostic{}, complete: map[string]bool{}, moved: map[string]bool{}, hidden: map[string]bool{},
 		declared: map[token.Pos]string{}, literal: map[token.Pos]token.Pos{}}
 	base := prog.Options.Dir
 	if base == "" {
@@ -120,7 +120,19 @@ func newCompilerView(prog *load.Program, diags []EscapeDiagnostic, ran bool) *co
 			}
 		}
 	}
+	var hide func(p *packages.Package)
+	hide = func(p *packages.Package) {
+		for _, imp := range p.Imports {
+			if !v.hidden[imp.PkgPath] {
+				v.hidden[imp.PkgPath] = true
+				hide(imp)
+			}
+		}
+	}
 	packages.Visit(prog.Packages, nil, func(p *packages.Package) {
+		if !ran || !slices.Contains(prog.Packages, p) {
+			hide(p)
+		}
 		if slices.ContainsFunc(p.GoFiles, func(f string) bool { return reported[filepath.Clean(f)] }) {
 			v.readSyntax(p)
 		}
@@ -177,6 +189,12 @@ func (v *compilerView) placementOf(site *flow.AllocSite, ssaHeap bool) string {
 	return PlacementUnknown
 }
 
+// silent reports that the compiler would have named a variable of this name and
+// package, had it moved one to the heap in any copy of the function.
+func (v *compilerView) silent(pkg, file, name string) bool {
+	return v.complete[filepath.Clean(file)] && !v.moved[name] && !v.hidden[pkg]
+}
+
 func (v *compilerView) verdict(site *flow.AllocSite) (heap, off bool) {
 	if v == nil || site == nil || site.Instr == nil || site.Instr.Parent() == nil {
 		return false, false
@@ -211,7 +229,8 @@ func (v *compilerView) verdict(site *flow.AllocSite) (heap, off bool) {
 	switch name := v.declared[a.Pos()]; {
 	case name != "" && name == a.Comment:
 		at(pos, func(msg string) bool { moved, ok := movedName(msg); return ok && moved == name })
-		off = !heap && !v.moved[name] && v.complete[filepath.Clean(pos.Filename)]
+		pkg := a.Parent().Package()
+		off = !heap && pkg != nil && v.silent(pkg.Pkg.Path(), pos.Filename, name)
 	case a.Comment == "varargs":
 		for _, call := range callsTaking(a) {
 			at(fset.Position(call.Pos()), prefix("... argument "))
@@ -320,162 +339,27 @@ const stackLimit = 128 << 10
 // only leaves more bytes ambiguous.
 var gcSizes = types.SizesFor("gc", "amd64")
 
-// unseen finds lines with a heap variable that is no candidate for the bytes
-// profiled there. SSA lists what one function's source allocates. The
-// compiler also puts these on the line: the parameters and results of a call
-// it inlined, when their address escapes, and any variable too large for the
-// stack. Without this the bytes would go to whatever site shares the line.
-type unseen struct {
-	view *compilerView
-	// known holds the heap variables that are sites, by line.
-	known map[string][]token.Position
-	names map[token.Position]string
-	// likely holds such lines found without the compiler, in the files it
-	// did not report on. dynamic holds the lines there with a call whose
-	// callee SSA does not know. The compiler may know it, and inline it.
-	likely, dynamic map[string]bool
-}
-
-func newUnseen(prog *load.Program, view *compilerView, g *flow.Graph, allocs map[string]*flow.AllocSite) *unseen {
-	u := &unseen{view: view, known: map[string][]token.Position{}, names: map[token.Position]string{},
-		likely: map[string]bool{}, dynamic: map[string]bool{}}
-	for _, site := range allocs {
-		if a, ok := site.Instr.(*ssa.Alloc); ok && a.Heap && a.Pos().IsValid() {
-			pos := a.Parent().Prog.Fset.Position(a.Pos())
-			k := lineOf(pos.Filename, pos.Line)
-			u.known[k] = append(u.known[k], pos)
-			u.names[pos] = a.Comment
-		}
-	}
-	u.scanSource(prog, g)
-	return u
-}
-
-// on reports whether the line of position ("file:line:column") has one. A
-// dynamic call only might put one there. That is doubt enough to withhold a
-// lifetime, and too little to give up the blocker of a site without one.
-func (u *unseen) on(position string, lifetime bool) bool {
-	m := positionRe.FindStringSubmatch(position)
-	if m == nil {
-		return false
-	}
-	line := filepath.Clean(m[1]) + ":" + m[2]
-	for _, d := range u.view.byLine[line] {
-		name, ok := movedName(d.Message)
-		if ok && !slices.ContainsFunc(u.known[line], func(p token.Position) bool {
-			return u.names[p] == name && (p.Column == d.Col || d.Col == 0)
-		}) {
-			return true
-		}
-	}
-	return u.likely[line] || lifetime && u.dynamic[line]
-}
-
-// scanSource stands in for the compiler where it gave no word: it marks calls
-// whose callee has a parameter or named result on the heap in SSA, and
-// variables, arguments and results over the stack limit.
-func (u *unseen) scanSource(prog *load.Program, g *flow.Graph) {
-	if g == nil {
-		return
-	}
-	fset := prog.SSA.Fset
-	silent := map[string]bool{} // files with analysed code and no compiler's word
-	mark := func(lines map[string]bool, pos token.Pos) {
-		if p := fset.Position(pos); p.IsValid() && silent[filepath.Clean(p.Filename)] {
-			lines[lineOf(p.Filename, p.Line)] = true
-		}
-	}
-	exposes := map[*ssa.Function]bool{}
-	for _, fn := range g.Functions {
-		if file := filepath.Clean(fset.Position(fn.Pos()).Filename); fn.Pos().IsValid() && !u.view.complete[file] {
-			silent[file] = true
-		}
-	}
-	for _, fn := range g.Functions {
-		if fn.Pos().IsValid() && !silent[filepath.Clean(fset.Position(fn.Pos()).Filename)] {
-			continue
-		}
-		for _, b := range fn.Blocks {
-			for _, instr := range b.Instrs {
-				call, ok := instr.(ssa.CallInstruction)
-				if !ok {
-					continue
-				}
-				c := call.Common()
-				if _, builtin := c.Value.(*ssa.Builtin); builtin {
-					continue
-				}
-				if tooLarge(c.Signature().Results()) || slices.ContainsFunc(c.Args, func(v ssa.Value) bool { return tooLarge(v.Type()) }) {
-					mark(u.likely, c.Pos())
-				}
-				if callee := c.StaticCallee(); callee != nil {
-					e, done := exposes[callee]
-					if !done {
-						e = exposesVariable(callee)
-						exposes[callee] = e
-					}
-					if e {
-						mark(u.likely, c.Pos())
-					}
-				} else if sig := c.Signature(); sig.Params().Len()+sig.Results().Len() > 0 || c.IsInvoke() {
-					mark(u.dynamic, c.Pos())
-				}
-			}
-		}
-	}
-	packages.Visit(prog.Packages, nil, func(p *packages.Package) {
-		if p.TypesInfo == nil || !slices.ContainsFunc(p.GoFiles, func(f string) bool { return silent[filepath.Clean(f)] }) {
-			return
-		}
-		for id, obj := range p.TypesInfo.Defs {
-			if x, ok := obj.(*types.Var); ok && !x.IsField() && tooLarge(x.Type()) {
-				mark(u.likely, id.Pos())
-			}
-		}
-	})
-}
-
-// exposesVariable reports a function the compiler may inline that has a
-// parameter or named result in a heap cell. Inlined, that variable belongs to
-// the caller's line.
-func exposesVariable(fn *ssa.Function) bool {
-	if len(fn.Blocks) == 0 || fn.Recover != nil {
-		return false // no body, or a deferred call, which is never inlined
-	}
-	sig, vars := fn.Signature, map[token.Pos]bool{}
-	for _, t := range []*types.Tuple{sig.Params(), sig.Results(), types.NewTuple(sig.Recv())} {
-		for i := range t.Len() {
-			if x := t.At(i); x != nil && x.Pos().IsValid() {
-				vars[x.Pos()] = true
-			}
-		}
-	}
-	for _, b := range fn.Blocks {
-		for _, instr := range b.Instrs {
-			if a, ok := instr.(*ssa.Alloc); ok && a.Heap && vars[a.Pos()] {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // tooLarge reports a type the compiler does not keep on the stack, or one
 // whose size depends on a type parameter.
 func tooLarge(t types.Type) bool {
 	if tuple, ok := t.(*types.Tuple); ok {
-		for i := range tuple.Len() {
-			if tooLarge(tuple.At(i).Type()) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return tooLarge(v.Type()) })
 	}
-	return parametric(t) || gcSizes.Sizeof(t) > stackLimit
+	if _, ok := t.Underlying().(*types.Basic); ok {
+		return false // gcSizes does not know the untyped ones
+	}
+	size := int64(-1) // what gcSizes says about a type too large to count
+	if !parametric(t) {
+		size = gcSizes.Sizeof(t)
+	}
+	return size < 0 || size > stackLimit
 }
 
 // parametric reports whether the size of t depends on a type parameter.
 func parametric(t types.Type) bool {
+	if tuple, ok := t.(*types.Tuple); ok {
+		return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return parametric(v.Type()) })
+	}
 	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
 		return true
 	}

@@ -3,8 +3,10 @@ package coverage
 import (
 	"fmt"
 	"go/types"
+	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/google/pprof/profile"
@@ -371,10 +373,9 @@ type AmbiguousLine struct {
 	// KeptOffHeap are candidates dropped because the compiler, in a message
 	// about that very operation, keeps them off the heap.
 	KeptOffHeap []string `json:"kept_off_heap,omitempty"`
-	// Unseen: the line also has a heap variable that is no site, such as a
-	// parameter of an inlined call. The bytes may be its own, so they go to
-	// no candidate, even a single one.
-	Unseen         bool      `json:"unseen_variable,omitempty"`
+	// Unaccounted is what else on the line may have made the bytes. While
+	// there is anything, they go to no candidate, even a single one.
+	Unaccounted    []string  `json:"unaccounted,omitempty"`
 	Class          string    `json:"class,omitempty"`
 	Evidence       string    `json:"evidence,omitempty"`
 	PrimaryBlocker string    `json:"primary_blocker,omitempty"`
@@ -443,9 +444,12 @@ type Reclamation struct {
 	// shares, while the site that made it stays unknown. It is part of that
 	// class's row. AmbiguousResolved had one candidate left once the
 	// compiler ruled out the others, and is counted at that site.
-	AmbiguousClassKnown Weight          `json:"ambiguous_class_known"`
-	AmbiguousResolved   Weight          `json:"ambiguous_resolved_by_compiler"`
-	AmbiguousLines      []AmbiguousLine `json:"ambiguous_lines,omitempty"`
+	AmbiguousClassKnown Weight `json:"ambiguous_class_known"`
+	AmbiguousResolved   Weight `json:"ambiguous_resolved_by_compiler"`
+	// LifetimeWithheld is cost beside a site with a lifetime, on a line that
+	// is not accounted for in full. It is in the unmatched row.
+	LifetimeWithheld Weight          `json:"lifetime_withheld"`
+	AmbiguousLines   []AmbiguousLine `json:"ambiguous_lines,omitempty"`
 	// Unattributed splits the unmatched row by cause.
 	Unattributed []ClassWeight     `json:"unattributed"`
 	Sites        []ReclamationSite `json:"sites"`
@@ -937,6 +941,30 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	return r
 }
 
+// claimsLifetime reports the classes that say when an allocation dies.
+func claimsLifetime(class string) bool {
+	switch class {
+	case ReclaimReusableStorage, ReclaimUniqueOwner, ReclaimTransferred, ReclaimBoundedBorrow, ReclaimRegion, ReclaimConditional:
+		return true
+	}
+	return false
+}
+
+// openInstances asks the shared ownership decision's instance index (#171)
+// whether every instantiation of the generic function around a site was
+// analysed. Whatever else that decision leaves open is not the question here.
+func openInstances(auth *loopown.Authority) func(*flow.AllocSite) string {
+	return func(site *flow.AllocSite) string {
+		for _, b := range auth.Allocation(site, ownership.Typed, "reset-typed-value").Open {
+			switch b.Name {
+			case loopown.InstantiationNotAnalysed, loopown.TestsNotAnalysed, ownership.CallersNotAnalysed:
+				return "a generic function that may run with other type arguments"
+			}
+		}
+		return ""
+	}
+}
+
 // withoutLifetime reports the site classes that owe a blocker.
 func withoutLifetime(class string) bool {
 	return class == ReclaimUnresolved || class == ReclaimRuntimeBookkeeping
@@ -958,7 +986,7 @@ type reclamationInput struct {
 	allocs   map[string]*flow.AllocSite
 	graph    *flow.Graph
 	compiler *compilerView
-	unseen   *unseen
+	lines    *inventory
 	// wholeProgram: every dependency was analysed.
 	wholeProgram bool
 }
@@ -1117,42 +1145,67 @@ func buildReclamation(in reclamationInput) *Reclamation {
 	ambiguous := Cost{}
 	var shared []func()
 	groupsByLine := slices.Clone(rep.ambiguousGroups)
-	// A lone site on a line with an unseen heap variable is not alone.
-	take := func(n int, position string, lifetime bool, objects, bytes *int64) {
-		if (*objects != 0 || *bytes != 0) && in.unseen.on(position, lifetime) {
+	// unaccounted says why the bytes on the line of candidate n may be
+	// something else's. A lifetime is a claim about every one of them, so all
+	// that can allocate on the line must be known and must agree.
+	unaccounted := func(n int) []string {
+		position := ""
+		if n < len(sites) {
+			if position = sites[n].Position; claimsLifetime(sites[n].Primary) {
+				all, why := in.lines.account(in.allocs[sites[n].AllocationID])
+				cands := []ReclamationSite{sites[n]}
+				for _, i := range all {
+					cands = append(cands, sites[i])
+				}
+				if _, ok := sharedClass(cands); !ok {
+					why = append(why, "an allocation of another class")
+				}
+				return why
+			}
+		} else {
+			position = implicit[n-len(sites)].Position
+		}
+		if m := positionRe.FindStringSubmatch(position); m != nil {
+			if line, err := strconv.Atoi(m[2]); err == nil && in.lines.foreign(filepath.Clean(m[1]), line) {
+				return []string{"a heap variable that is no site"}
+			}
+		}
+		return nil
+	}
+	// A lone site on a line with something else is not alone.
+	take := func(n int, objects, bytes *int64) {
+		if (*objects != 0 || *bytes != 0) && len(unaccounted(n)) > 0 {
 			groupsByLine = append(groupsByLine, &ambiguousGroup{candidates: []int{n}, cost: Cost{Objects: *objects, Bytes: *bytes}})
 			*objects, *bytes = 0, 0
 		}
 	}
 	for i := range sites {
-		take(i, sites[i].Position, sites[i].RetirementBoundary != "", &sites[i].Objects, &sites[i].Bytes)
+		take(i, &sites[i].Objects, &sites[i].Bytes)
 	}
 	for i := range implicit {
-		take(len(sites)+i, implicit[i].Position, false, &implicit[i].Objects, &implicit[i].Bytes)
+		take(len(sites)+i, &implicit[i].Objects, &implicit[i].Bytes)
 	}
 	for _, g := range groupsByLine {
 		var left []int
 		var cands []ReclamationSite
 		line := AmbiguousLine{Objects: g.cost.Objects, Bytes: g.cost.Bytes}
+		claimed := false
 		for _, n := range g.candidates {
-			if n < len(sites) {
-				line.Unseen = line.Unseen || in.unseen.on(sites[n].Position, sites[n].RetirementBoundary != "")
-			} else {
-				line.Unseen = line.Unseen || in.unseen.on(implicit[n-len(sites)].Position, false)
-			}
 			if n < len(sites) && offHeap(n) {
 				line.KeptOffHeap = append(line.KeptOffHeap, sites[n].AllocationID)
 				continue
 			}
+			line.Unaccounted = appendNew(line.Unaccounted, unaccounted(n)...)
 			left = append(left, n)
 			if n < len(sites) {
+				claimed = claimed || claimsLifetime(sites[n].Primary)
 				cands = append(cands, sites[n])
 			} else {
 				cands = append(cands, implicitClass(implicit[n-len(sites)]))
 			}
 			line.Candidates = append(line.Candidates, cands[len(cands)-1].AllocationID)
 		}
-		if len(left) == 1 && !line.Unseen {
+		if len(left) == 1 && len(line.Unaccounted) == 0 {
 			rc.AmbiguousResolved.addCost(0, g.cost.Objects, g.cost.Bytes)
 			n := left[0]
 			shared = append(shared, func() {
@@ -1177,7 +1230,7 @@ func buildReclamation(in reclamationInput) *Reclamation {
 			}
 		}
 		// No candidate left means the profile contradicts the diagnostics.
-		if len(left) > 0 && !line.Unseen {
+		if len(left) > 0 && len(line.Unaccounted) == 0 {
 			// Bytes disprove at least one of several stack guesses.
 			if m, ok := sharedClass(cands); ok && m.Primary != ReclaimStackEligible {
 				line.Class, line.Evidence, line.PrimaryBlocker, line.Blockers = m.Primary, m.Evidence, m.PrimaryBlocker, m.Blockers
@@ -1186,6 +1239,9 @@ func buildReclamation(in reclamationInput) *Reclamation {
 				rc.AmbiguousLines = append(rc.AmbiguousLines, line)
 				continue
 			}
+		}
+		if claimed {
+			rc.LifetimeWithheld.addCost(0, g.cost.Objects, g.cost.Bytes)
 		}
 		ambiguous.Objects += g.cost.Objects
 		ambiguous.Bytes += g.cost.Bytes

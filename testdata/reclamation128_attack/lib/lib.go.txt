@@ -1,0 +1,48 @@
+// Package lib writes the profile, and has code that is inlined elsewhere.
+package lib
+
+import (
+	"os"
+	"runtime"
+	"runtime/debug"
+	"runtime/pprof"
+)
+
+type Big struct{ A [70]int }
+
+var (
+	Keep []any
+	Tot  int
+)
+
+// Leak keeps its parameter, which belongs to the caller's line once inlined.
+func Leak(x Big) int { Keep = append(Keep, &x); return 1 }
+
+// Local keeps a local, which has a line of its own.
+func Local() int { x := new(Big); Keep = append(Keep, x); return 1 }
+
+//go:noinline
+func Use(p []byte) int { return len(p) }
+
+// Run calls every function in turn. No collection runs meanwhile, because one
+// makes the runtime allocate on whatever line started it.
+func Run(fs []func(n int)) {
+	debug.SetGCPercent(-1)
+	runtime.MemProfileRate = 1
+	for range 20 {
+		for _, f := range fs {
+			f(100)
+		}
+	}
+	runtime.MemProfileRate = 0
+	runtime.GC()
+	runtime.GC()
+	f, err := os.Create(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	if err := pprof.Lookup("allocs").WriteTo(f, 0); err != nil {
+		panic(err)
+	}
+	f.Close()
+}

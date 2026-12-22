@@ -49,6 +49,7 @@ func reclamationSite(t *testing.T, rc *coverage.Reclamation, fn string) []covera
 // reclamation; and the ownership classes of the fixture land where the
 // analyser's evidence puts them.
 func TestReclamationClassifiesEachHeapSiteOnce(t *testing.T) {
+	t.Parallel()
 	prog, _ := loadFixture(t, "reclamation128")
 	rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true})
 	if err != nil {
@@ -130,6 +131,7 @@ func TestReclamationClassifiesEachHeapSiteOnce(t *testing.T) {
 // a single confined buffer and an implicit allocation the default report
 // cannot settle.
 func TestReclamationStrictVerdictNeedsACompleteAccount(t *testing.T) {
+	t.Parallel()
 	prog := loadSource(t, `package main
 
 var total int
@@ -164,6 +166,7 @@ func main() {
 
 // A site rewritten only under a trusted contract stays conditional.
 func TestReclamationTransformedConditionalStaysConditional(t *testing.T) {
+	t.Parallel()
 	prog := loadSource(t, `package main
 
 import "bytes"
@@ -199,6 +202,7 @@ func main() {
 
 // With a profile, unmatched cost stays in the denominator as its own row.
 func TestReclamationKeepsUnmatchedCostInTheBaseline(t *testing.T) {
+	t.Parallel()
 	prog, analysis := loadFixture(t, "reclamation128")
 	var spec []sampleSpec
 	for _, s := range analysis.Sites {
@@ -247,6 +251,7 @@ func TestReclamationKeepsUnmatchedCostInTheBaseline(t *testing.T) {
 // issue #128 section 3, including the ones it does not follow. A changed row
 // here means the table must change too.
 func TestReclamationOwnershipShapes(t *testing.T) {
+	t.Parallel()
 	const none = ""
 	type row struct{ fn, primary, boundary, blocker, owes string }
 	for fixture, rows := range map[string][]row{
@@ -339,6 +344,7 @@ func strategy(t *testing.T, rc *coverage.Reclamation, id string) coverage.Strate
 // candidate at all; a region whose bound is merely unproven is one, but its
 // evidence says incomplete and it is in no unconditional total.
 func TestReclamationRegionsAreNotUnconditional(t *testing.T) {
+	t.Parallel()
 	rc := buildReclamation(t, `package main
 
 type node struct {
@@ -442,6 +448,7 @@ func main() {
 // names it, with and without -contracts=builtin. One the analysis inferred
 // from source, or that the language fixes, is not.
 func TestReclamationLibrarySummariesAreConditional(t *testing.T) {
+	t.Parallel()
 	for _, builtin := range []bool{false, true} {
 		prog := loadSource(t, summarySource)
 		if builtin {
@@ -475,6 +482,7 @@ func TestReclamationLibrarySummariesAreConditional(t *testing.T) {
 // Every site has a lifetime, every byte is matched, and the program still
 // does not qualify: the lifetimes themselves owe obligations.
 func TestReclamationStrictVerdictCountsObligations(t *testing.T) {
+	t.Parallel()
 	prog := loadSource(t, `package main
 
 var total int
@@ -512,6 +520,7 @@ func main() {
 
 // The advice in a gap must be something the user has not already done.
 func TestReclamationGapDoesNotAdviseTheFlagInUse(t *testing.T) {
+	t.Parallel()
 	src := `package main
 
 func main() {
@@ -545,6 +554,7 @@ func main() {
 // Elimination, the compiler's stack placement and a guess from SSA are three
 // things, and only the compiler's word takes a site out of the baseline.
 func TestReclamationPlacementIsTheCompilers(t *testing.T) {
+	t.Parallel()
 	src := `package main
 
 var tot int
@@ -623,6 +633,7 @@ func main() {
 // Several allocations on one line. The compiler's word on that very operation
 // drops a candidate; what is left shares the bytes only when it agrees.
 func TestReclamationAmbiguousLines(t *testing.T) {
+	t.Parallel()
 	const src = `package main
 
 import "sync"
@@ -722,6 +733,7 @@ func main() {
 // point inside it, so completion is owed. The bounded model evaluates this
 // plan, which makes the independently evaluated total non-zero.
 func TestReclamationSpawnedReleaseOwesCompletion(t *testing.T) {
+	t.Parallel()
 	rc := buildReclamation(t, `package main
 
 var tot int
@@ -767,6 +779,7 @@ func main() {
 
 // Blockers and obligations are ranked by the bytes they cost.
 func TestReclamationRanksByBytes(t *testing.T) {
+	t.Parallel()
 	prog, analysis := loadFixture(t, "reclamation128")
 	cost := map[string]int64{"Send": 700, "Create": 300, "Confined": 50, "Cycle": 20}
 	var spec []sampleSpec
@@ -794,6 +807,7 @@ func TestReclamationRanksByBytes(t *testing.T) {
 // only the shared ownership decision declines it. The report must say what is
 // open, and every profiled byte must stay in the baseline under that cause.
 func TestReclamationObeysTheSharedOwnershipDecision(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ program, position, source, blocker, group string }{
 		{"typed_self_reference", "main.go:18:12", "stored_in_followed_memory", "unresolved_pointer_alias", coverage.GroupPrecision},
 		{"typed_child_parent", "main.go:21:12", "stored_in_followed_memory", "unresolved_pointer_alias", coverage.GroupPrecision},
@@ -854,6 +868,7 @@ func TestReclamationObeysTheSharedOwnershipDecision(t *testing.T) {
 // the shared decision. The report must still ask: the callee stores the record
 // in itself, and what is loaded from it outlives the iteration.
 func TestReclamationAsksAboutUnsupportedTypes(t *testing.T) {
+	t.Parallel()
 	rc := buildReclamation(t, `package main
 
 type rec struct {
@@ -904,6 +919,7 @@ func main() {
 // when a function in between makes the call. Together with an instance that
 // was not analysed it does not.
 func TestReclamationContractsAndTheSharedDecision(t *testing.T) {
+	t.Parallel()
 	prog := loadSource(t, `package main
 
 import "bytes"
@@ -973,6 +989,7 @@ func main() {
 // A release plan that is right but for a path with two releases, or none, has
 // a cause of its own (#171). It is no missing implementation.
 func TestReclamationReleaseNotUnique(t *testing.T) {
+	t.Parallel()
 	prog, _ := loadFixture(t, "ownership171/release_declined")
 	rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true})
 	if err != nil {
@@ -992,6 +1009,7 @@ func TestReclamationReleaseNotUnique(t *testing.T) {
 // it declines, and so also when slot reuse is switched off: other code can
 // read the slot, which says nothing about a failed or missing analysis.
 func TestReclamationDoesNotDependOnSlotReuse(t *testing.T) {
+	t.Parallel()
 	for program, eligible := range map[string]int{"slot_control": 1, "slot_iface_method": 0} {
 		prog, err := load.Load(load.Options{Dir: filepath.Join(repoRoot(t), "testdata", "ownership171", program), Patterns: []string{"./..."}})
 		if err != nil {

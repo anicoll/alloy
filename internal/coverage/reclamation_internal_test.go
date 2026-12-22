@@ -48,14 +48,14 @@ func TestCompilerViewSilenceNeedsACompiledFile(t *testing.T) {
 
 // A moved variable reported at another position, by line alone, or qualified
 // by the package it was inlined from, still counts against every variable of
-// its name.
+// its name. Past column 255 no message has a column.
 func TestCompilerViewCollectsMovedNames(t *testing.T) {
-	diags, err := ParseEscapeDiagnostics(strings.NewReader("./main.go:9:3: moved to heap: x\n./main.go:12: moved to heap: y\n./main.go:14:7: moved to heap: dep.z\n./main.go:15: other text\n"))
+	diags, err := ParseEscapeDiagnostics(strings.NewReader("./main.go:9:3: moved to heap: x\n./main.go:12: moved to heap: y\n./main.go:14:7: moved to heap: dep.z\n./main.go:15: other text\n./main.go:16: make([]byte, n) escapes to heap\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := newCompilerView(&load.Program{Options: load.Options{Dir: "/m"}}, diags, true)
-	if len(diags) != 3 || len(v.moved) != 3 || !v.moved["x"] || !v.moved["y"] || !v.moved["z"] {
+	if len(diags) != 4 || diags[3].Kind != EscapeHeap || diags[3].Col != 0 || len(v.moved) != 3 || !v.moved["x"] || !v.moved["y"] || !v.moved["z"] {
 		t.Errorf("moved %v from %+v", v.moved, diags)
 	}
 }
