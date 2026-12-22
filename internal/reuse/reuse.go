@@ -200,6 +200,7 @@ func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
 	res := &Result{Files: map[string][]byte{}}
 	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}, trustMemo: map[paramKey]bool{}, shadow: map[*packages.Package]map[string]bool{}}
 	a.indexDecls()
+	a.borrowed = borrowedFiles(pkgs)
 	for _, pkg := range pkgs {
 		for i, file := range pkg.Syntax {
 			if i >= len(pkg.CompiledGoFiles) {
@@ -270,6 +271,9 @@ type analyzer struct {
 	// shadow memoises, per package, the predeclared identifiers the package
 	// redeclares somewhere.
 	shadow map[*packages.Package]map[string]bool
+	// borrowed holds the files whose positions a line directive makes
+	// ambiguous (linedir.go).
+	borrowed map[string]bool
 }
 
 // unlistedMakes rejects the byte makes of a goto function that no for or
@@ -618,7 +622,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 	// Fail closed on a rewrite the passes cannot compose, or one whose text
 	// would not mean what it says.
 	why := ""
-	if !plainGoPackage(pkg) {
+	if a.borrowed[allocid.NormalizeFile(path)] {
+		why = lineDirectiveReason
+	} else if !plainGoPackage(pkg) {
 		why = "cgo_package_overlay_unsupported: the package is built from cgo-generated files, which an overlay of its source files does not replace"
 	} else if overlapping(edits) {
 		why = "rewrites of different passes overlap in the source"
@@ -682,9 +688,16 @@ func plainGoPackage(pkg *packages.Package) bool {
 }
 
 // overwritesAll reports whether stmt is `copy(v, src)` where the make length
-// is exactly len(src) for a side-effect-free src, so every byte of v is
-// overwritten before it can be read.
-func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr, text func(ast.Node) string) bool {
+// is len(src) for the same src, so every byte of v is written before it can be
+// read. The caller passes the statement after the make, so nothing can change
+// src in between. The comparison is by object: the new variable, or any other
+// declaration, may give the same spelling another meaning, as in
+//
+//	d := make([]byte, len(d)) // the outer d
+//	copy(d, d)                // the new one, all of it stale
+//
+// The last parameter is not used; slots.go still passes it.
+func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr, _ func(ast.Node) string) bool {
 	es, ok := stmt.(*ast.ExprStmt)
 	if !ok {
 		return false
@@ -694,28 +707,46 @@ func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.E
 		return false
 	}
 	dst, ok := call.Args[0].(*ast.Ident)
-	if !ok || info.Uses[dst] != v {
-		return false
-	}
-	if !pure(call.Args[1]) {
+	if !ok || v == nil || info.Uses[dst] != v {
 		return false
 	}
 	lc, ok := length.(*ast.CallExpr)
 	if !ok || !isBuiltin(info, lc.Fun, "len") || len(lc.Args) != 1 {
 		return false
 	}
-	return text(lc.Args[0]) == text(call.Args[1])
+	return sameOperand(info, lc.Args[0], call.Args[1], v)
 }
 
-// pure reports whether e is an identifier or selector chain (no calls).
-func pure(e ast.Expr) bool {
-	switch e := e.(type) {
+// sameOperand reports whether a and b are the same variable, constant or chain
+// of struct fields from one, and do not mention v. Neither has side effects.
+func sameOperand(info *types.Info, a, b ast.Expr, v types.Object) bool {
+	switch a := ast.Unparen(a).(type) {
 	case *ast.Ident:
-		return true
+		b, ok := ast.Unparen(b).(*ast.Ident)
+		return ok && sameObject(info.Uses[a], info.Uses[b], v)
 	case *ast.SelectorExpr:
-		return pure(e.X)
-	case *ast.ParenExpr:
-		return pure(e.X)
+		b, ok := ast.Unparen(b).(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		sa, field := info.Selections[a]
+		sb, alsoField := info.Selections[b]
+		if !field && !alsoField { // a variable or constant of another package
+			return sameObject(info.Uses[a.Sel], info.Uses[b.Sel], v)
+		}
+		return field && alsoField && sa.Kind() == types.FieldVal && sb.Kind() == types.FieldVal &&
+			sa.Obj() == sb.Obj() && slices.Equal(sa.Index(), sb.Index()) && sameOperand(info, a.X, b.X, v)
+	}
+	return false
+}
+
+func sameObject(a, b, v types.Object) bool {
+	if a == nil || a != b || a == v {
+		return false
+	}
+	switch a.(type) {
+	case *types.Var, *types.Const:
+		return true
 	}
 	return false
 }

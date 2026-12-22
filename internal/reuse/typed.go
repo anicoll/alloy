@@ -182,7 +182,13 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
-		if shape == "record" && declaresAny(info, body, typeExpr) && types.SizesFor("gc", "amd64").Sizeof(recordOf(info.TypeOf(id))) > maxZeroVar {
+		shadowed := shape == "record" && declaresAny(info, body, typeExpr)
+		if shape == "slice" && !sizeKnown(elemType) || shadowed && !sizeKnown(recordOf(info.TypeOf(id))) {
+			site.Reason = unknownSizeReason
+			out = append(out, site)
+			continue
+		}
+		if shadowed && types.SizesFor("gc", "amd64").Sizeof(recordOf(info.TypeOf(id))) > maxZeroVar {
 			site.Reason = shadowedRecordReason
 			out = append(out, site)
 			continue
@@ -268,7 +274,12 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		name := fresh("alloyRec")
 		var retained []keptField
 		if !positional {
-			retained = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets)
+			var sized bool
+			if retained, sized = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets); !sized {
+				site.Assumption, site.Reason = "", unknownSizeReason
+				out = append(out, site)
+				continue
+			}
 			// The shared decision must allow it as well, in every instantiation.
 			for _, plan := range a.plansAt(a.opts.Typed, fset, anchor) {
 				retained = slices.DeleteFunc(retained, func(f keptField) bool {
@@ -436,6 +447,30 @@ func recordOf(t types.Type) types.Type {
 	return t
 }
 
+// unknownSizeReason declines an allocation in a generic function when the size
+// of what it holds depends on the type arguments: the retention bound is
+// computed from the size, once for the source that every instance shares.
+const unknownSizeReason = "generic_element_size: the size of the allocated type, or of the elements of one of its slices, depends on a type parameter"
+
+// sizeKnown reports whether t has one size, whatever the type arguments of the
+// enclosing function are.
+func sizeKnown(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return sizeKnown(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !sizeKnown(f.Type()) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 const postStatementReason = "post_statement_after_release: the loop's post statement runs after the iteration's storage is cleared and may read it; only i++ or i-- is accepted"
 
 // postReadsNothing reports whether the loop's post statement, if any, cannot
@@ -554,11 +589,12 @@ type keptField struct {
 // the loop body is a length, a range or an element access, never a value that
 // could be stored, resliced, appended to or compared with nil. The record
 // itself may be handed to a decoder, which writes the fields, and to nothing
-// else.
-func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) []keptField {
+// else. It returns false if the size of a field's elements depends on a type
+// parameter.
+func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) ([]keptField, bool) {
 	st, ok := rec.(*types.Struct)
 	if !ok {
-		return nil
+		return nil, true
 	}
 	if ptrForm {
 		if p, ok := rec.(*types.Pointer); ok {
@@ -566,7 +602,7 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		}
 	}
 	if st == nil {
-		return nil
+		return nil, true
 	}
 	bad := map[string]bool{}
 	var body []ast.Node
@@ -574,7 +610,7 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		body = append(body, s)
 	}
 	if a.fieldUses(pkg, body, obj, bad, 0) {
-		return nil
+		return nil, true
 	}
 	var out []keptField
 	sizes := types.SizesFor("gc", "amd64")
@@ -590,6 +626,9 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		if litSets[f.Name()] {
 			continue // the literal sets the field itself
 		}
+		if !sizeKnown(sl.Elem()) {
+			return nil, false
+		}
 		per := sizes.Sizeof(sl.Elem())
 		if per < 1 {
 			per = 1
@@ -600,7 +639,7 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		}
 		out = append(out, keptField{f.Name(), maxN})
 	}
-	return out
+	return out, true
 }
 
 // fieldUses classifies every use of the record variable obj under roots,
