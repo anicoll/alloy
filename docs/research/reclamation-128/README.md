@@ -5,16 +5,27 @@ This is an analysis-only measurement. It implements no reclamation and
 authorises none. The conclusion is in [`decision.md`](decision.md).
 
 `golife coverage -reclamation` produces the report. `reproduce.sh` runs it over
-nine of the programs in `bench/`. They are the nine that run their loop through
-`bench/internal/measure`, which writes the exact profile, the runtime totals and
-the collector figures this needs. Section 6 says what that leaves out. No
-holdout is used.
+three groups of programs. They are never averaged together.
 
-> The figures below were measured before the report's attribution and evidence
-> rules were tightened. The text describes the current rules. The next run on a
-> pinned commit replaces the figures. The largest expected change: most of the
-> unmatched bytes in slogbench move to implicit operations.
-<!-- rerun: remove this note once results/ is regenerated -->
+- **Development.** Nine programs in `bench/`. They run their loop through
+  `bench/internal/measure`, which writes the exact profile, the runtime totals
+  and the collector figures.
+- **Retrospective, not independent evidence.** Holdout v1: `jsonparse` and
+  `mutablecache`, unmodified. An analysis rule was once changed until
+  `jsonparse` passed, so they show nothing about unseen programs.
+- **One program of useful size.** `golife` itself, analysing one small package.
+
+Section 6 says what this leaves out. Holdout v2 is not used.
+
+> **Which figures are current.** Every figure about the nine development
+> workloads, here and in `results/`, was measured before the report's
+> attribution and evidence rules were tightened. They wait for the final rerun
+> on a pinned commit. Those tables and sentences say **"waits for the final
+> rerun"**. The text describes the current rules. The figures for the other two
+> groups come from one trial run with the current rules. The final rerun
+> replaces them too, and puts their tables in `results/`. The largest expected
+> change: most of the unmatched bytes in slogbench move to implicit operations.
+<!-- rerun: remove this note and each "waits for the final rerun" once results/ is regenerated -->
 
 ## 1. What is being distinguished
 
@@ -40,11 +51,26 @@ does not pass `-transform`.
 program needs a tracing collector.
 
 **What leaves the baseline.** Only an allocation with no storage, or one the
-compiler reports it keeps off the heap. The message must be about that very
-operation: same file, same position, same kind. "Does not escape" on a `make`
-of variable size, a map or a channel is not enough, because those still use the
-heap above a small size. A named variable counts as kept off the heap when
-`-escape=auto` compiled its package and the compiler did not report moving it.
+compiler reports it keeps off the heap. For a literal, a `make` or an argument
+array, the message must be about that very operation: same file, same position,
+same kind. "Does not escape" on a `make` of variable size, a map or a channel is
+not enough, because those still use the heap above a small size.
+
+A named variable is different. The compiler names each one it moves to the heap
+and says nothing about the rest, so silence is the only sign that one stays off
+it. The message need not be at the declaration:
+
+- for a closure called where it is written, or any other inlined code, it is at
+  the call
+- past column 255 it has a line and no column
+- for a type switch it is at the `case`
+- for a range-over-func loop it is at the loop
+
+So silence counts only when `-escape=auto` compiled the package and no message
+anywhere says that a variable of that name moved. A variable that shares its
+name with a moved one stays a candidate. That keeps some stack variables in the
+baseline, which is the safe side.
+
 The compiler reports only on the packages named on the command line, so in
 `all` scope the locals of every dependency stay in the baseline as guesses.
 They have no bytes. The site tables count them separately.
@@ -59,10 +85,19 @@ They have no bytes. The site tables count them separately.
   cost is also split by cause (`unattributed`).
 - **Lines with several allocations.** A Go heap profile records a line, not a
   column. Candidates that the compiler keeps off the heap are dropped. If one is
-  left, the bytes are its own. If several are left and all have the same class
-  and the same evidence, the bytes go to that class, and the site stays marked
-  ambiguous (`ambiguous_lines`, `ambiguous_class_known`). Otherwise they stay
-  unmatched.
+  left, the bytes are its own, unless the line has an unseen variable (below).
+  If several are left and all have the same class and the same evidence, the
+  bytes go to that class, and the site stays marked ambiguous
+  (`ambiguous_lines`, `ambiguous_class_known`). Otherwise they stay unmatched.
+- **Unseen variables.** A line can hold a heap variable that is no site there: a
+  parameter or result of a call that the compiler inlined, or a local too large
+  for the stack. When the compiler reports one, no site on the line gets the
+  bytes, not even a single one. They stay ambiguous (`unseen_variable`). Where
+  the compiler gave no word, the report looks for the same shapes in the source.
+  There, a call by interface or function value on the line is also enough to
+  withhold a lifetime, because the compiler may have inlined it.
+- **Disproved guesses.** A site guessed to be on the stack that has profiled
+  heap bytes is unresolved, with a blocker.
 - **Static site and dynamic instance.** `allocation_id` is the canonical
   static identity from #118. `objects` counts its instances in the profile.
   One site is never treated as one object.
@@ -136,7 +171,12 @@ borrow, and a programmer can see it.
 Full tables: [`results/all/summary.md`](results/all/summary.md) (every
 dependency analysed, the standard library included) and
 [`results/application/summary.md`](results/application/summary.md) (the
-workload's own package only). Shares of allocated bytes, `all` scope:
+workload's own package only).
+
+### Development workloads
+
+Shares of allocated bytes, `all` scope. **This table and the points below it
+wait for the final rerun**, except the last point.
 
 <!-- rerun: results/all/summary.md, first table -->
 | Workload | Static, unconditional | Static, contract-dependent | Runtime-assisted | Unresolved | Implicit | Unmatched |
@@ -177,7 +217,67 @@ workload's own package only). Shares of allocated bytes, `all` scope:
   10 MB in total, so tens of kilobytes show. Read differences below half a
   point as noise.
 
+### Retrospective holdouts: not independent evidence
+
+Trial run with the current rules, `all` scope, share of the profiled bytes.
+The final rerun replaces it and writes the full tables to `results/`.
+
+| Workload | Static, unconditional | Static, contract-dependent | Runtime-assisted | Unresolved | Implicit | Unmatched |
+|---|---|---|---|---|---|---|
+| jsonparse | 0.0% | 4.4% | 0.0% | 4.1% | 12.2% | 79.3%, of it reflection 73.2% |
+| mutablecache | 0.0% | 0.0% | 24.4% | 74.9% | 0.0% | 0.6% |
+<!-- rerun: results/all/summary.md, "Retrospective holdouts" -->
+
+These two are here because the issue lists them. They cannot support a claim
+about unseen programs: an analysis rule was changed until `jsonparse` passed
+([`bench/HOLDOUT.md`](../../../bench/HOLDOUT.md)). The one lifetime found in
+`jsonparse`, its document, is that very case. The programs and
+`bench/holdout-v1.json` are unmodified. The runs differ from the nine:
+
+- The programs have no profile flag, so the profile is their test binary's.
+- The test runs both modes. The stock mode runs once and the hand-reuse mode
+  twice. The stock mode makes 71.4% of the bytes in `jsonparse` and 74.9% in
+  `mutablecache`, the hand-reuse mode 19.1% and 24.4%. A stock run alone would
+  have other shares.
+- The fixture and the `testing` package allocate too. The fixture makes 4.9% of
+  `jsonparse`. The rest of the process makes 4.6% there and 0.7% in
+  `mutablecache`. `testing` is not in the analysed program, so its bytes are
+  `outside_analysis_scope`.
+- The input is the test's, not the frozen configuration: 25 operations on 9
+  comments for `jsonparse`, 5,000 puts for `mutablecache`. `-test.count=100`
+  repeats it so that the start of the process carries little weight.
+- There are no runtime totals to check the profile against, and no collector
+  figures.
+
+### A program of useful size: golife
+
+`golife coverage -reclamation` on `bench/cliparse`, run in process by
+`BenchmarkSelfCoverage` in `cmd/golife`. The profile holds 536 MB in 5.1 million
+objects. Trial run with the current rules.
+
+| Analysed | Any lifetime | Runtime-assisted | Unresolved | Implicit | Unmatched |
+|---|---|---|---|---|---|
+| own code | 0.0% | 0.0% | 0.0% | 0.0% | 100.0%, of it outside the scope 99.9% |
+| own code and the top five packages | 0.0% | 0.0% | 27.3% | 56.7% | 16.0%, of it outside the scope 5.8% |
+<!-- rerun: results/application/summary.md and results/top5/summary.md, "A program of useful size" -->
+
+- **Own code** is `cmd/golife` and `internal/`. It makes almost none of the
+  bytes itself. They come from the Go parser and type checker. The type checker
+  records its results in maps, and the growth of maps is 47% of all bytes.
+- **Top five** adds the five packages that allocate most in the profile:
+  `go/types`, `go/parser`, `go/ast`, `os` and `go/scanner`. The rule was fixed
+  as "the top five" and not varied.
+- **Every dependency** was not measured. The analysis was stopped after 25
+  minutes and 5.9 GB of memory.
+- The program comes from the same repository as the analysis. It was not used
+  to change a rule.
+- The profile is a test binary's here too, and there are no runtime totals or
+  collector figures.
+
 ### What blocks a lifetime
+
+The shares in this table and in the paragraph after it **wait for the final
+rerun**. The text in the last column describes the current rules.
 
 <!-- rerun: results/all/summary.md, "Cost without an established lifetime, by primary blocker" -->
 | Cause | Where it dominates | Kind of limit |
@@ -200,6 +300,7 @@ belong to. It would not bound their lifetime.
 ## 4. Tracing or bookkeeping
 
 What else could handle the unresolved cost. A design exercise: none is built.
+The two shares in the reference counting row **wait for the final rerun**.
 
 <!-- rerun: the two shares in the reference counting row, results/all/summary.md, "Runtime-assisted opportunity" -->
 | Mechanism | Covers | Does not cover | Needs |
@@ -252,23 +353,41 @@ needs runs that change one of them at a time.
 
 ## 6. Limits of the measurement
 
-- Nine small programs, one input and one seed each. They are not a sample of
-  Go applications.
+- Nine small programs, two old holdouts and one larger program, one input each.
+  They are not a random sample of Go applications, and nothing here says how
+  common any of their shapes is.
+- Section 9 of the issue names five kinds of workload. This is what fills each:
+
+  | Kind | Filled by |
+  |---|---|
+  | Existing development workloads | reusebuf, typedreuse, pprofparse, httpreq, compress, jsondecode, slogbench, tmplrender, cliparse |
+  | Existing synthetic workloads | the same nine: each is a driver written here with a generated input. reusebuf and typedreuse were written for a transformation |
+  | Existing retrospective holdouts | jsonparse, mutablecache. Not independent evidence |
+  | Dependency-heavy public workloads | in part. pprofparse drives `github.com/google/pprof`, and golife drives `go/types` and `golang.org/x/tools`. Both programs come from this repository. **No public program written by someone else is measured** |
+  | The frozen #119 corpus | **nothing**. It may not be given to `golife` before Phase B of #119 |
+
 - Not every program in `bench/`. The nine share a harness that writes an exact
   profile and runtime totals under one set of flags. `appendgrow`,
   `bytepipeline`, `provdecode`, `regioncohort`, `regionretention` and
   `slotcache` have flags of their own and most were written to exercise one
   transformation, so they would add to the built-for-reuse group.
-- No retrospective holdout. The issue asks for the existing ones. Holdout v1
-  (`jsonparse`, `mutablecache`) cannot run here: it writes no profile and no
-  runtime totals, and adding flags would change frozen programs. Its status is
-  also not clear enough. `bench/HOLDOUT.md` says it is no longer independent
-  evidence, but `bench/README.md` still calls it frozen, and no document
-  retires it. The frozen holdout v2 (#119) may not be given to `golife` before
-  its Phase B.
+- The retrospective holdouts and `golife` are profiled through test binaries.
+  Section 3 lists how that differs. They have no runtime totals to compare the
+  profile with, and no collector figures.
+- The compiler's messages cover only the packages named on the command line. In
+  `all` scope the report judges a dependency's lines from their source. It
+  withholds a lifetime there when in doubt. A site without a lifetime can still
+  take bytes of a variable that an inlined interface call put on its line.
+- The profiled program must be built with the same toolchain and flags as the
+  build that produced the messages. The test binaries are built with default
+  flags, as that build is.
+- The compiler's silence is trusted for a function's own compilation only. A
+  copy inlined into a package compiled without messages is assumed to move
+  nothing that the original keeps on the stack.
 - Operation counts are arbitrary, so pooled figures weight workloads
   arbitrarily. They rank causes within this corpus only.
-- The baseline is the profiled operation loop at rate 1.
+- For the nine, the baseline is the profiled operation loop at rate 1. For the
+  others it is the whole process of the test binary at rate 1.
 - An inferred lifetime is only as good as the analysis. #120 and #170 found
   retention the analysis had missed. A later correction can only lower the
   bounded shares.
@@ -287,7 +406,8 @@ WORKLOADS="reusebuf slogbench" SCOPES=application \
   docs/research/reclamation-128/reproduce.sh /tmp/rc128
 ```
 
-For one workload `W` with `OPS` operations and scope `S`, the script runs:
+For one development workload `W` with `OPS` operations and scope `S`, the script
+runs:
 
 ```sh
 go build -o golife ./cmd/golife
@@ -297,6 +417,30 @@ go build -o W ./bench/W
 ./golife coverage -reclamation -scope=S -escape=auto -profile=W.prof \
   -runtime-metrics=W.metrics.json -format=json -dir bench/W .
 ```
+
+For the other two groups the profile comes from a test binary, run in the
+package's own directory, and there is no `-runtime-metrics`:
+
+```sh
+go test -c -o jsonparse.test ./bench/jsonparse     # or mutablecache
+jsonparse.test -test.count=100 -test.memprofilerate=1 -test.memprofile=W.prof
+
+go test -c -o golife.test ./cmd/golife
+golife.test -test.run='^$' -test.bench='^BenchmarkSelfCoverage$' \
+  -test.benchtime=1x -test.memprofilerate=1 -test.memprofile=W.prof
+./golife coverage -reclamation -scope=application -escape=auto \
+  -profile=W.prof -dir . ./cmd/golife ./internal/...
+# in place of the scope "all": add -top-allocation-packages=5, written to top5/
+```
+
+Time per analysis in the trial run, both output formats side by side, on a shared
+machine with 4 CPUs. `times.txt` records it for every workload.
+
+| Workload | `application` | `all` |
+|---|---|---|
+| jsonparse | 5 s | 43 s |
+| mutablecache | 4 s | 17 s |
+| golife | 12 s | 9 min 15 s for `top5` |
 
 The operation counts are in `reproduce.sh`. `compact.py` reduces each JSON
 report to its aggregates and the sites that allocated. `KEEP_FULL=1` keeps the

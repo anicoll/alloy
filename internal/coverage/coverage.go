@@ -395,9 +395,10 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			p := p
 			plans[p.AllocationID] = &p
 		}
+		view := newCompilerView(prog, diags, opts.EscapePath == "auto")
 		rep.Reclamation = buildReclamation(reclamationInput{
 			rep: rep, analysis: analysis, plans: plans, attrs: attributions, allocs: allocByID, graph: ctx.Graph,
-			compiler:     newCompilerView(prog, diags, opts.EscapePath == "auto"),
+			compiler: view, unseen: newUnseen(prog, view, ctx.Graph, allocByID),
 			wholeProgram: prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit,
 		})
 	}

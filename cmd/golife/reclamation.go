@@ -62,6 +62,13 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 		fmt.Fprintf(w, "Lines with several allocations           %d\n", n)
 		fmt.Fprintf(w, "  one candidate left by the compiler     %5.1f%% bytes=%d (counted at that site)\n", share(rc.AmbiguousResolved), rc.AmbiguousResolved.Bytes)
 		fmt.Fprintf(w, "  same class whichever site it was       %5.1f%% bytes=%d (counted in that class; the site stays ambiguous)\n", share(rc.AmbiguousClassKnown), rc.AmbiguousClassKnown.Bytes)
+		var unseen coverage.Weight
+		for _, l := range rc.AmbiguousLines {
+			if l.Unseen {
+				unseen.Bytes += l.Bytes
+			}
+		}
+		fmt.Fprintf(w, "  beside a heap variable that is no site %5.1f%% bytes=%d (left unmatched)\n", share(unseen), unseen.Bytes)
 	}
 	if len(rc.Unattributed) > 0 {
 		fmt.Fprintln(w, "Unmatched allocation, by cause")

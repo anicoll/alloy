@@ -7,12 +7,23 @@ lifetime of a material share of allocation in the ordinary workloads measured.
 This interprets one analysis-only measurement. It does not close the research
 phase. #129 takes that decision independently.
 
+> **Every share in this file waits for the final rerun**, unless it names
+> jsonparse, mutablecache or golife. The others were measured before the
+> report's rules were tightened.
+<!-- rerun: remove this note once the figures are refreshed -->
+
 **What it rests on is thin.** Nine small programs, seven of them not written for
 reuse, one input each. That is too few to rule the other options out, and it is
 just as few for the option chosen here. The 0.0% figure also meets the issue's
 "Reconsider the original approach" option, which applies when useful lifetime
 coverage stays negligible across representative applications. These programs are
 not a representative sample, so that option is left open, not rejected.
+
+Three further programs point the same way and do not change the choice. The two
+retrospective holdouts have no unconditional lifetime that carries bytes, and
+they are not independent evidence. `golife` itself, the one program of useful
+size, has none either: 0.0% of 536 MB. That is one more observation for the
+"Reconsider" option, not a sample.
 
 **No collector saving is claimed.** A byte share is not a GC saving. The
 collector's work follows the live pointer-bearing heap and how often it runs, not
@@ -23,12 +34,9 @@ without a lifetime. See section 5 of the README.
 |---|---|
 | Analyser decisions | `main` at 8c13d33 (contains #169 and #170). The reporting code is added by the change that contains this file and changes no decision <!-- rerun: pinned commit --> |
 | Toolchain | go1.27.5 linux/amd64 |
-| Workloads | the nine in `bench/` that `reproduce.sh` lists, seed 1. No holdout used, neither v1 nor v2 (README section 6) |
+| Workloads | the nine development workloads in `bench/`, seed 1. Apart from them: holdout v1 (`jsonparse`, `mutablecache`), retrospective and not independent evidence, and `golife` itself. Holdout v2 is not used (README section 6) |
 | Commands | README section 7 |
 | Evidence | [`README.md`](README.md), [`results/`](results) |
-
-The figures here predate a tightening of the report's rules and are due a rerun.
-Each place is marked in the source. <!-- rerun: remove this sentence once the figures are refreshed -->
 
 No threshold was set before the measurement, so none is applied. The choice
 rests on the options the issue lists.
@@ -80,7 +88,7 @@ Shares of allocated bytes, `all` scope. None is implemented or proven.
    cliparse. It says which site the bytes belong to and bounds no lifetime.
 
 The order follows the summary's "Upper bound" table, checked with the current
-rules on slogbench, pprofparse and cliparse only.
+rules on slogbench, pprofparse and cliparse only. It waits for the final rerun.
 <!-- rerun: results/all/summary.md, "Upper bound on what lifting one blocker could recover"; confirm the order -->
 
 Not next: physical reclamation, reference counting, runtime changes, or a wider
