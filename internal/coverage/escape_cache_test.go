@@ -91,10 +91,16 @@ func TestCompilerHeapPositionsLineOutsidePackage(t *testing.T) {
 		"above_module":     {"../../out.y", "../out.y"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Only the first case is about the imported package. The others are
+			// quicker without one, because each run builds everything anew.
+			imports := ""
+			if name == "like_import_path" {
+				imports = "\nimport \"strings\"\n\nvar _ = strings.ToUpper\n"
+			}
 			root := filepath.Join(t.TempDir(), "m")
 			for file, data := range map[string]string{
 				"go.mod": "module example.com/m\n\ngo 1.25\n",
-				"p/p.go": "package p\n\nimport \"strings\"\n\nvar S []byte\n\nvar _ = strings.ToUpper\n\n//line " +
+				"p/p.go": "package p\n" + imports + "\nvar S []byte\n\n//line " +
 					tc.directive + ":10:1\nfunc F() { S = make([]byte, 100000) }\n",
 			} {
 				p := filepath.Join(root, file)
