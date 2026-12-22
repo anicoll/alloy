@@ -827,7 +827,7 @@ be aligned otherwise than a fresh buffer, which only `unsafe` can see.
 
 Failures of the whole run that are now one named decline: `-typed` with `new(value)`
 (`new_of_value`, `typed_new_value`) and with `clear` before Go 1.21
-(`go_version_without_clear`, `typed_no_clear`).
+(`go_version_without_clear`, `typed_no_clear`, `TestTypedReuseWithoutClear`).
 
 ### What the trace does with each instruction
 
