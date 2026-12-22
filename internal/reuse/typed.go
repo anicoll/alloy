@@ -1,10 +1,12 @@
 package reuse
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	goversion "go/version"
 	"slices"
 	"strings"
 
@@ -92,6 +94,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			positional bool            // the literal lists its values without field names
 			elemType   types.Type
 			stmtPos    ast.Node
+			unknown    string // why this form of allocation is not supported
 		)
 		switch s := st.(type) {
 		case *ast.AssignStmt:
@@ -129,6 +132,9 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 					shape, typeText, ptrForm = "record", text(r.Args[0]), true
 					typeExpr = r.Args[0]
 					lit = typeText + "{}"
+					if !info.Types[r.Args[0]].IsType() {
+						unknown = newValueReason
+					}
 				case isBuiltin(info, r.Fun, "make") && len(r.Args) == 2:
 					at, ok := r.Args[0].(*ast.ArrayType)
 					if !ok || at.Len != nil {
@@ -167,8 +173,8 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		if a.opts.Typed == nil {
 			continue
 		}
-		if declined != "" {
-			site.Reason = declined
+		if why := cmp.Or(declined, unknown); why != "" {
+			site.Reason = why
 			out = append(out, site)
 			continue
 		}
@@ -235,6 +241,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				out = append(out, site)
 				continue
 			}
+			if !hasClear(pkg, fd) {
+				site.Assumption, site.Reason = "", noClearReason
+				out = append(out, site)
+				continue
+			}
 			sizes := types.SizesFor("gc", "amd64")
 			per := sizes.Sizeof(elemType)
 			if per < 1 {
@@ -248,7 +259,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			fmt.Fprintf(&hoist, "var %s []%s\nvar %s int\n", buf, typeText, used)
 			fmt.Fprintf(&post, "\n%s, %s = nil, 0", buf, used)
 			var b strings.Builder
-			fmt.Fprintf(&b, "%s := %s\n", n, text(lengthExpr))
+			fmt.Fprintf(&b, "%s\n", lengthIntDecl(info, n, lengthExpr, text))
 			drop := fmt.Sprintf("clear(%s[:%s])\n%s = 0\n", buf, used, used)
 			if a.opts.TypedSeed == SeedNoBufferClear {
 				drop = fmt.Sprintf("_ = %s\n%s = 0\n", used, used)
@@ -285,6 +296,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				retained = slices.DeleteFunc(retained, func(f keptField) bool {
 					return plan.Typed == nil || !slices.Contains(plan.Typed.Keepable, f.name)
 				})
+			}
+			if len(retained) > 0 && !hasClear(pkg, fd) {
+				site.Assumption, site.Reason = "", noClearReason
+				out = append(out, site)
+				continue
 			}
 		}
 		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
@@ -368,6 +384,26 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		}
 	}
 	return out
+}
+
+// newValueReason declines new(v), which Go 1.26 allows: the rewrite needs the
+// type of the record in the source, and here there is only a value.
+const newValueReason = "new_of_value: new is given a value, not a type that the rewrite can spell"
+
+// noClearReason declines a rewrite that would call the builtin clear in a file
+// of a language version without it.
+const noClearReason = "go_version_without_clear: the rewrite uses the builtin clear, and the file is compiled as a Go version before 1.21"
+
+// hasClear reports whether the file of fd is compiled as Go 1.21 or later. An
+// unknown version counts as the toolchain's own.
+func hasClear(pkg *packages.Package, fd *ast.FuncDecl) bool {
+	for _, f := range pkg.Syntax {
+		if f.FileStart <= fd.Pos() && fd.Pos() < f.FileEnd {
+			v := pkg.TypesInfo.FileVersions[f]
+			return v == "" || goversion.Compare(v, "go1.21") >= 0
+		}
+	}
+	return false
 }
 
 // shadowedTypeReason declines a slice whose new variable has the name of

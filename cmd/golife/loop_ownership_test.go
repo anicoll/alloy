@@ -85,10 +85,13 @@ var loopControls = []struct {
 	{"bytes_control", nil, 3},
 	{"bytes_same_line", nil, 1},
 	{"bytes_shadowed_length", nil, 1},
+	{"bytes_length_type", nil, 6},
 	{"growth_control", growthFlag, 1},
 	{"typed_control", typedFlags, 3},
 	{"typed_loaded", typedFlags, 4},
+	{"typed_length_type", typedFlags, 3},
 	{"regions_control", regionsFlag, 3},
+	{"regions_length_type", regionsFlag, 2},
 }
 
 // loopReuse runs golife reuse over a fixture and returns its report, the
@@ -257,6 +260,32 @@ func TestLoopReuseBackendDeclines(t *testing.T) {
 			}
 			if overlay == "" {
 				return
+			}
+			stock, _ := goCmd(t, dir, "run", ".")
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
+	}
+}
+
+// A form that the typed rewrite cannot spell, or not in the file's language
+// version, declines by itself. The other allocations are still rewritten.
+func TestTypedReuseDeclinesUnsupportedForms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range []struct{ fixture, reason string }{
+		{"typed_new_value", "new_of_value:"},
+		{"typed_no_clear", "go_version_without_clear:"},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, _, overlay := loopReuse(t, bin, dir, ".", typedFlags)
+			if strings.Count(rep, "TRANSFORMED") != 1 || strings.Count(rep, tc.reason) != 1 || overlay == "" {
+				t.Fatalf("want one rewrite and one decline naming %s:\n%s", tc.reason, rep)
 			}
 			stock, _ := goCmd(t, dir, "run", ".")
 			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
