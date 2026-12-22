@@ -15,12 +15,20 @@ import (
 type statementText struct {
 	span
 	text       string
-	allocates  bool // directly contains make, new or &T{}
-	anchor     bool // another statement, only used to match the ones around it
+	allocates  bool // see the function allocates
+	anchor     bool // no assignment or declaration, so no site of a case, but it may allocate all the same
 	ambiguous  bool // see changedStatements
 	enclosedBy string
-	// appended is what a statement x = append(x, ...) appends, with its loops.
+	// appended is what a statement x = append(x, ...) appends, with its loops,
+	// and stands where values says.
 	appended string
+	values   span
+	renamed  bool // only x took another name, see changedStatements
+}
+
+func spanOf(fset *token.FileSet, file string, pos, end token.Pos) span {
+	from, to := written(fset, pos), written(fset, end)
+	return span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line}
 }
 
 func parseStatements(file string, src []byte) ([]statementText, error) {
@@ -45,7 +53,8 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 					return true
 				}
 				anchor := func(n ast.Node) {
-					out = append(out, statementText{text: fmt.Sprintf("%d loops: %s", loops, printed(n)), anchor: true, enclosedBy: where})
+					pos, end := extent(m)
+					out = append(out, statementText{span: spanOf(fset, file, pos, end), text: fmt.Sprintf("%d loops: %s", loops, printed(n)), allocates: allocates(n), anchor: true, enclosedBy: where})
 				}
 				switch m := m.(type) {
 				case *ast.ForStmt:
@@ -61,15 +70,15 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 				case *ast.ExprStmt, *ast.IncDecStmt, *ast.ReturnStmt, *ast.SendStmt, *ast.BranchStmt, *ast.DeferStmt, *ast.GoStmt:
 					anchor(m)
 				case *ast.AssignStmt, *ast.DeclStmt:
-					from, to := written(fset, m.Pos()), written(fset, m.End())
 					s := statementText{
-						span:       span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line},
+						span:       spanOf(fset, file, m.Pos(), m.End()),
 						text:       fmt.Sprintf("%d loops: %s", loops, printed(m)),
 						allocates:  allocates(m),
 						enclosedBy: where,
 					}
-					if rest := appended(m); rest != "" {
-						s.appended = fmt.Sprintf("%d loops: %s", loops, rest)
+					if call := appended(m); call != nil {
+						s.appended = fmt.Sprintf("%d loops: %s", loops, printed(&ast.CallExpr{Fun: call.Fun, Args: call.Args[1:], Ellipsis: call.Ellipsis}))
+						s.values = spanOf(fset, file, call.Args[1].Pos(), call.End())
 					}
 					out = append(out, s)
 				}
@@ -77,6 +86,67 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 			})
 		}
 		walk(d, 0)
+	}
+	return out, nil
+}
+
+// extent is where a statement stands: of one with a body, the head alone. The
+// zero positions stand for any other node.
+func extent(n ast.Node) (pos, end token.Pos) {
+	switch n := n.(type) {
+	case *ast.ForStmt:
+		return n.Pos(), n.Body.Lbrace
+	case *ast.RangeStmt:
+		return n.Pos(), n.Body.Lbrace
+	case *ast.IfStmt:
+		return n.Pos(), n.Body.Lbrace
+	case *ast.AssignStmt, *ast.DeclStmt, *ast.ExprStmt, *ast.IncDecStmt, *ast.ReturnStmt, *ast.SendStmt, *ast.BranchStmt, *ast.DeferStmt, *ast.GoStmt:
+		return n.Pos(), n.End()
+	}
+	return token.NoPos, token.NoPos
+}
+
+// spot is a place in the file as written, with the innermost statement around it.
+type spot struct {
+	line, col int
+	in        span
+}
+
+// spots gives, for each position that a tool may report in a file, the places
+// that claim it. Only line directives make that several, or another position
+// than the place itself. A function literal hides the statement it stands in.
+func spots(file string, src []byte, rel func(string) string) (map[string][]spot, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, file, src, 0)
+	if err != nil {
+		return nil, err
+	}
+	first := fset.File(f.Pos()).Pos(0)
+	in := make([]*span, len(src)+1)
+	mark := func(pos, end token.Pos, s *span) {
+		for p := pos; p < end; p++ {
+			in[p-first] = s
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if fn, ok := n.(*ast.FuncLit); ok {
+			mark(fn.Body.Pos(), fn.Body.End(), nil)
+		} else if n != nil {
+			if pos, end := extent(n); pos != token.NoPos {
+				s := spanOf(fset, file, pos, end)
+				mark(pos, end, &s)
+			}
+		}
+		return true
+	})
+	out := map[string][]spot{}
+	for i, s := range in {
+		if s == nil {
+			continue
+		}
+		at, claimed := written(fset, first+token.Pos(i)), fset.Position(first+token.Pos(i))
+		key := fmt.Sprintf("%s:%d:%d", rel(claimed.Filename), claimed.Line, claimed.Column)
+		out[key] = append(out[key], spot{at.Line, at.Column, *s})
 	}
 	return out, nil
 }
@@ -90,38 +160,50 @@ func printed(n ast.Node) string {
 	return b.String()
 }
 
-// appended gives the appended values of a statement x = append(x, ...) where x
-// is a variable.
-func appended(n ast.Node) string {
+// appended gives the call of a statement x = append(x, ...) where x is a
+// variable, and nil for any other.
+func appended(n ast.Node) *ast.CallExpr {
 	st, ok := n.(*ast.AssignStmt)
 	if !ok || st.Tok != token.ASSIGN || len(st.Lhs) != 1 || len(st.Rhs) != 1 {
-		return ""
+		return nil
 	}
 	x, ok := st.Lhs[0].(*ast.Ident)
 	call, isCall := st.Rhs[0].(*ast.CallExpr)
 	if !ok || !isCall || len(call.Args) < 2 {
-		return ""
+		return nil
 	}
 	fn, ok := call.Fun.(*ast.Ident)
 	first, same := call.Args[0].(*ast.Ident)
 	if !ok || fn.Name != "append" || !same || first.Name != x.Name {
-		return ""
+		return nil
 	}
-	return printed(&ast.CallExpr{Fun: fn, Args: call.Args[1:], Ellipsis: call.Ellipsis})
+	return call
 }
 
-// allocates does not look into function literals: their statements are listed
-// on their own.
+// allocates says whether a statement makes storage or begins a slice that will
+// be grown: make, new, &T{}, []T{}, a conversion to []T, a slice declared
+// without a value, and append unless it grows what it is assigned to. It does
+// not look into function literals: their statements are listed on their own.
 func allocates(n ast.Node) bool {
 	found := false
+	grown := map[ast.Expr]bool{} // calls of append that grow what they are assigned to
 	ast.Inspect(n, func(m ast.Node) bool {
 		switch m := m.(type) {
 		case *ast.FuncLit:
 			return false
-		case *ast.CallExpr:
-			if id, ok := m.Fun.(*ast.Ident); ok && (id.Name == "make" || id.Name == "new") {
-				found = true
+		case *ast.AssignStmt:
+			for i, e := range m.Rhs {
+				if call, ok := e.(*ast.CallExpr); ok && m.Tok == token.ASSIGN && len(m.Lhs) == len(m.Rhs) && len(call.Args) > 0 && printed(unsliced(call.Args[0])) == printed(m.Lhs[i]) {
+					grown[call] = true
+				}
 			}
+		case *ast.ValueSpec:
+			found = found || len(m.Values) == 0 && isSlice(m.Type)
+		case *ast.CallExpr:
+			id, ok := m.Fun.(*ast.Ident)
+			found = found || isSlice(m.Fun) || ok && (id.Name == "make" || id.Name == "new" || id.Name == "append" && !grown[m])
+		case *ast.CompositeLit:
+			found = found || isSlice(m.Type)
 		case *ast.UnaryExpr:
 			if _, ok := m.X.(*ast.CompositeLit); ok && m.Op == token.AND {
 				found = true
@@ -130,6 +212,22 @@ func allocates(n ast.Node) bool {
 		return true
 	})
 	return found
+}
+
+func isSlice(t ast.Expr) bool {
+	a, ok := t.(*ast.ArrayType)
+	return ok && a.Len == nil
+}
+
+// unsliced is x of x[i:j].
+func unsliced(e ast.Expr) ast.Expr {
+	for {
+		s, ok := e.(*ast.SliceExpr)
+		if !ok {
+			return e
+		}
+		e = s.X
+	}
 }
 
 // changedStatements gives the statements of before that after no longer has.
@@ -184,12 +282,12 @@ func changedStatements(file string, before, after []byte) ([]statementText, erro
 				dropped = dropped || head[i][j]+tail[i+1][j] == best
 				kept = kept || j < len(b) && s.text == b[j].text && head[i][j]+1+tail[i+1][j+1] == best
 			}
-			if dropped && !s.anchor {
+			if dropped {
 				s.ambiguous = kept
 				if s.appended != "" && count(b, s.appended) >= count(a, s.appended) {
 					// A grown slice took another name. The temporary that is
 					// appended is allocated as before.
-					s.allocates = false
+					s.allocates, s.renamed = false, true
 				}
 				out = append(out, s)
 			}

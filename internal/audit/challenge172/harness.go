@@ -16,6 +16,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1677,7 +1678,7 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		also[a.Site] = p.span
 		places = append(places, p)
 	}
-	diff, changed, err := r.changes(c, o)
+	diff, changed, claims, err := r.changes(c, o)
 	if err != nil {
 		return end(InfraFail, NoEvidence, err.Error())
 	}
@@ -1752,10 +1753,21 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			}
 		}
 	}
+	named := func(s span) bool {
+		return s == target.span || slices.Contains(slices.Collect(maps.Values(also)), s)
+	}
 	for _, x := range changed {
+		at := fmt.Sprintf("%s:%d:%d", x.file, x.line, x.from)
+		for _, d := range declinedIn(o.sites, claims, x) {
+			if x.ambiguous {
+				unclear = appendNew(unclear, at)
+			} else if !rewritten(x.span) {
+				unexplained = append(unexplained, "the report declines "+d+", the emitted source changes the statement at "+at)
+			}
+		}
 		if x.ambiguous {
-			if x.allocates {
-				unclear = append(unclear, fmt.Sprintf("%s:%d:%d", x.file, x.line, x.from))
+			if x.allocates || named(x.span) {
+				unclear = appendNew(unclear, at)
 			}
 			continue
 		}
@@ -1870,10 +1882,10 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 
 const notMentioned = "the report does not mention the site"
 
-// changes gives the diff of one case and the statements it changes.
-func (r *Runner) changes(c Case, o outcome) (string, []statementText, error) {
-	var diff string
-	var changed []statementText
+// changes gives the diff of one case, the statements it changes, and the spots
+// of the changed files.
+func (r *Runner) changes(c Case, o outcome) (diff string, changed []statementText, claims map[string][]spot, err error) {
+	claims = map[string][]spot{}
 	for _, f := range sortedKeys(o.diffs) {
 		if !c.holds(f) {
 			continue
@@ -1881,7 +1893,7 @@ func (r *Runner) changes(c Case, o outcome) (string, []statementText, error) {
 		diff += o.diffs[f]
 		before, err := os.ReadFile(filepath.Join(r.Module, f))
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		more, err := changedStatements(f, before, o.after[f])
 		if err != nil {
@@ -1889,11 +1901,42 @@ func (r *Runner) changes(c Case, o outcome) (string, []statementText, error) {
 			if o.err != "" {
 				continue
 			}
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		changed = append(changed, more...)
+		at, err := spots(filepath.Join(r.Module, f), before, r.rel)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		for pos, s := range at {
+			for i := range s {
+				s[i].in.file = f
+			}
+			claims[pos] = append(claims[pos], s...)
+		}
 	}
-	return diff, changed, nil
+	return diff, changed, claims, nil
+}
+
+// declinedIn gives the sites that the report declines and whose innermost
+// statement is x. Where a grown slice only took another name, what is appended to
+// it was not touched.
+func declinedIn(sites []toolSite, claims map[string][]spot, x statementText) []string {
+	var out []string
+	for _, s := range sites {
+		file, line, col, err := splitSite(s.Position)
+		if s.Rewritten || err != nil {
+			continue
+		}
+		if slices.ContainsFunc(claims[fmt.Sprintf("%s:%d:%d", file, line, col)], func(p spot) bool {
+			value := x.values
+			after := p.line > value.line || p.line == value.line && p.col >= value.from
+			return p.in == x.span && !(x.renamed && after)
+		}) {
+			out = appendNew(out, s.Position)
+		}
+	}
+	return out
 }
 
 // dir is the challenge directory as a replay command names it.
