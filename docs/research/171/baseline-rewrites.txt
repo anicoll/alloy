@@ -397,17 +397,48 @@ testdata/ownership171/bytes_control regions example.com/bytes_control.main#alloc
 testdata/ownership171/bytes_control regions example.com/bytes_control.main#alloc3@main.go:31:12 main.go:31:12
 # testdata/ownership171/bytes_deep_chain
 # testdata/ownership171/bytes_dup_arg
+# testdata/ownership171/bytes_generic_dependency
+testdata/ownership171/bytes_generic_dependency bytes (*example.com/bytes_generic_dependency.log[string]).Run#alloc1@main.go:15:12 main.go:15:12
 # testdata/ownership171/bytes_generic_iface
 testdata/ownership171/bytes_generic_iface bytes (*example.com/bytes_generic_iface.log[string]).run#alloc1@main.go:12:12 main.go:12:12
 # testdata/ownership171/bytes_generic_lib
 # testdata/ownership171/bytes_generic_retains
 # testdata/ownership171/bytes_generic_test
 testdata/ownership171/bytes_generic_test bytes example.com/bytes_generic_test.lines[string]#alloc1@main.go:10:12 main.go:10:12
+# testdata/ownership171/bytes_generic_typefor
+testdata/ownership171/bytes_generic_typefor bytes (*example.com/bytes_generic_typefor.log[string]).Run#alloc1@main.go:14:12 main.go:14:12
+# testdata/ownership171/bytes_length_type
+testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc1@main.go:22:12 main.go:22:12
+testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc2@main.go:23:12 main.go:23:12
+testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc3@main.go:24:12 main.go:24:12
+testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc4@main.go:25:12 main.go:25:12
+testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc5@main.go:26:12 main.go:26:12
+testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc6@main.go:27:12 main.go:27:12
+testdata/ownership171/bytes_length_type regions example.com/m.run#alloc1@main.go:22:12 main.go:22:12
+testdata/ownership171/bytes_length_type regions example.com/m.run#alloc2@main.go:23:12 main.go:23:12
+testdata/ownership171/bytes_length_type regions example.com/m.run#alloc3@main.go:24:12 main.go:24:12
+testdata/ownership171/bytes_length_type regions example.com/m.run#alloc4@main.go:25:12 main.go:25:12
+testdata/ownership171/bytes_length_type regions example.com/m.run#alloc5@main.go:26:12 main.go:26:12
+testdata/ownership171/bytes_length_type regions example.com/m.run#alloc6@main.go:27:12 main.go:27:12
+# testdata/ownership171/bytes_line_directive
+testdata/ownership171/bytes_line_directive bytes (*example.com/bytes_line_directive.copies).Run#alloc1@x.go:10:12 x.go:10:12
+# testdata/ownership171/bytes_line_other_file
+testdata/ownership171/bytes_line_other_file bytes (*example.com/bytes_line_other_file.copies).Run#alloc1@main.go:11:12 main.go:11:12
 # testdata/ownership171/bytes_map_key
 # testdata/ownership171/bytes_method_receiver
+# testdata/ownership171/bytes_pointer_integer
+testdata/ownership171/bytes_pointer_integer bytes example.com/m.main#alloc1@main.go:21:12 main.go:21:12
+testdata/ownership171/bytes_pointer_integer bytes example.com/m.main#alloc3@main.go:26:12 main.go:26:12
+# testdata/ownership171/bytes_reinterpreted
+testdata/ownership171/bytes_reinterpreted bytes example.com/m.main#alloc1@main.go:19:12 main.go:19:12
 # testdata/ownership171/bytes_returned_alias
 # testdata/ownership171/bytes_same_line
 testdata/ownership171/bytes_same_line bytes example.com/bytes_same_line.main#alloc2@main.go:11:12 main.go:11:12
+# testdata/ownership171/bytes_second_main
+# testdata/ownership171/bytes_shadowed_length
+testdata/ownership171/bytes_shadowed_length bytes example.com/bytes_shadowed_length.main#alloc1@main.go:17:12 main.go:17:12
+# testdata/ownership171/bytes_shared_helper
+testdata/ownership171/bytes_shared_helper bytes example.com/bytes_shared_helper.main#alloc1@main.go:16:12 main.go:16:12
 # testdata/ownership171/growth_control
 testdata/ownership171/growth_control growth example.com/growth_control.main#append_growth1@main.go:19:14 main.go:19:14
 testdata/ownership171/growth_control growth example.com/growth_control.main#append_growth2@main.go:21:13 main.go:21:13
@@ -418,6 +449,7 @@ testdata/ownership171/growth_generic_iface growth (*example.com/growth_generic_i
 testdata/ownership171/growth_generic_iface growth (*example.com/growth_generic_iface.log[string]).run#append_growth2@main.go:15:13 main.go:15:13
 # testdata/ownership171/growth_map_key
 # testdata/ownership171/growth_old_subslice
+# testdata/ownership171/growth_pointer_integer
 # testdata/ownership171/growth_returned
 # testdata/ownership171/order_callback
 testdata/ownership171/order_callback slots (*example.com/order_callback.cache).put#alloc1@main.go:8:11 main.go:10:9
@@ -466,8 +498,30 @@ testdata/ownership171/regions_generic_iface bytes (*example.com/regions_generic_
 testdata/ownership171/regions_generic_iface bytes (*example.com/regions_generic_iface.log[string]).run#alloc2@main.go:13:12 main.go:13:12
 testdata/ownership171/regions_generic_iface regions (*example.com/regions_generic_iface.log[string]).run#alloc1@main.go:12:12 main.go:12:12
 testdata/ownership171/regions_generic_iface regions (*example.com/regions_generic_iface.log[string]).run#alloc2@main.go:13:12 main.go:13:12
+# testdata/ownership171/regions_generic_typefor
+testdata/ownership171/regions_generic_typefor bytes (*example.com/regions_generic_typefor.log[string]).Run#alloc1@main.go:14:12 main.go:14:12
+testdata/ownership171/regions_generic_typefor bytes (*example.com/regions_generic_typefor.log[string]).Run#alloc2@main.go:15:12 main.go:15:12
+testdata/ownership171/regions_generic_typefor regions (*example.com/regions_generic_typefor.log[string]).Run#alloc1@main.go:14:12 main.go:14:12
+testdata/ownership171/regions_generic_typefor regions (*example.com/regions_generic_typefor.log[string]).Run#alloc2@main.go:15:12 main.go:15:12
+# testdata/ownership171/regions_length_type
+testdata/ownership171/regions_length_type bytes example.com/m.run#alloc1@main.go:19:12 main.go:19:12
+testdata/ownership171/regions_length_type bytes example.com/m.run#alloc2@main.go:20:12 main.go:20:12
+testdata/ownership171/regions_length_type regions example.com/m.run#alloc1@main.go:19:12 main.go:19:12
+testdata/ownership171/regions_length_type regions example.com/m.run#alloc2@main.go:20:12 main.go:20:12
 # testdata/ownership171/regions_map_key
 testdata/ownership171/regions_map_key bytes example.com/regions_map_key.main#alloc1@main.go:13:12 main.go:13:12
+# testdata/ownership171/regions_pointer_integer
+testdata/ownership171/regions_pointer_integer bytes example.com/m.main#alloc2@main.go:19:12 main.go:19:12
+testdata/ownership171/regions_pointer_integer bytes example.com/m.main#alloc3@main.go:20:12 main.go:20:12
+testdata/ownership171/regions_pointer_integer regions example.com/m.main#alloc2@main.go:19:12 main.go:19:12
+testdata/ownership171/regions_pointer_integer regions example.com/m.main#alloc3@main.go:20:12 main.go:20:12
+# testdata/ownership171/regions_shared_helper
+testdata/ownership171/regions_shared_helper bytes example.com/regions_shared_helper.main#alloc1@main.go:14:12 main.go:14:12
+testdata/ownership171/regions_shared_helper bytes example.com/regions_shared_helper.main#alloc2@main.go:15:12 main.go:15:12
+testdata/ownership171/regions_shared_helper bytes example.com/regions_shared_helper.main#alloc3@main.go:16:12 main.go:16:12
+testdata/ownership171/regions_shared_helper regions example.com/regions_shared_helper.main#alloc1@main.go:14:12 main.go:14:12
+testdata/ownership171/regions_shared_helper regions example.com/regions_shared_helper.main#alloc2@main.go:15:12 main.go:15:12
+testdata/ownership171/regions_shared_helper regions example.com/regions_shared_helper.main#alloc3@main.go:16:12 main.go:16:12
 # testdata/ownership171/release_controls
 # testdata/ownership171/release_declined
 # testdata/ownership171/slot_alias_type
@@ -478,6 +532,16 @@ testdata/ownership171/slot_complit_copy slots (*example.com/slot_complit_copy.ca
 testdata/ownership171/slot_control slots (*example.com/slot_control/lib.Cache).Put#alloc1@lib/lib.go:9:11 lib/lib.go:11:9
 # testdata/ownership171/slot_convert
 testdata/ownership171/slot_convert slots (*example.com/slot_convert.cache).put#alloc1@main.go:8:11 main.go:10:9
+# testdata/ownership171/slot_copy_moves_container
+testdata/ownership171/slot_copy_moves_container slots (*example.com/slot_copy_moves_container.node).put#alloc1@main.go:9:11 main.go:12:11
+# testdata/ownership171/slot_copy_moves_container_star
+testdata/ownership171/slot_copy_moves_container_star slots example.com/slot_copy_moves_container_star.put#alloc1@main.go:8:11 main.go:11:12
+# testdata/ownership171/slot_copy_multi_dst
+testdata/ownership171/slot_copy_multi_dst slots (*example.com/slot_copy_multi_dst.shard).install#alloc1@main.go:15:11 main.go:18:11
+# testdata/ownership171/slot_copy_nil_out
+testdata/ownership171/slot_copy_nil_out slots example.com/slot_copy_nil_out.put#alloc1@main.go:8:11 main.go:11:12
+# testdata/ownership171/slot_copy_pkg_level_chain
+testdata/ownership171/slot_copy_pkg_level_chain slots example.com/slot_copy_pkg_level_chain.put#alloc1@main.go:12:11 main.go:15:14
 # testdata/ownership171/slot_elemaddr_arg
 testdata/ownership171/slot_elemaddr_arg slots (*example.com/slot_elemaddr_arg.cache).put#alloc1@main.go:8:11 main.go:10:9
 # testdata/ownership171/slot_elemaddr_store
@@ -500,6 +564,10 @@ testdata/ownership171/slot_global_assign slots example.com/slot_global_assign.pu
 testdata/ownership171/slot_global_copy slots example.com/slot_global_copy.put#alloc1@main.go:8:11 main.go:10:7
 # testdata/ownership171/slot_iface_method
 testdata/ownership171/slot_iface_method slots (*example.com/slot_iface_method.cache).put#alloc1@main.go:8:11 main.go:10:9
+# testdata/ownership171/slot_line_dup
+testdata/ownership171/slot_line_dup slots example.com/slot_line_dup.put#alloc1@main.go:8:11 gen.go:100:3
+# testdata/ownership171/slot_line_other_file
+testdata/ownership171/slot_line_other_file slots example.com/slot_line_other_file.put#alloc1@put.go:6:11 main.go:10:3
 # testdata/ownership171/slot_linkname
 testdata/ownership171/slot_linkname slots example.com/slot_linkname/lib.Put#alloc1@lib/lib.go:7:11 lib/lib.go:9:7
 # testdata/ownership171/slot_open_world
@@ -521,6 +589,8 @@ testdata/ownership171/slot_slice_append slots (*example.com/slot_slice_append.ca
 testdata/ownership171/slot_test_accessor slots (*example.com/slot_test_accessor.cache).put#alloc1@main.go:8:11 main.go:10:9
 # testdata/ownership171/slot_test_generic
 testdata/ownership171/slot_test_generic slots example.com/slot_test_generic.gput#alloc1@main.go:8:11 main.go:10:3
+# testdata/ownership171/slot_unsafe_slice_neighbour
+testdata/ownership171/slot_unsafe_slice_neighbour slots (*example.com/slot_unsafe_slice_neighbour.cache).put#alloc1@main.go:14:11 main.go:16:9
 # testdata/ownership171/typed_append_record
 # testdata/ownership171/typed_child_parent
 testdata/ownership171/typed_child_parent typed example.com/typed_child_parent.main#alloc2@main.go:21:12 main.go:21:12
@@ -537,6 +607,12 @@ testdata/ownership171/typed_generic_iface typed (*example.com/typed_generic_ifac
 # testdata/ownership171/typed_iface_field
 # testdata/ownership171/typed_interior_pointer
 # testdata/ownership171/typed_kept_field
+# testdata/ownership171/typed_length_type
+testdata/ownership171/typed_length_type typed example.com/m.run#alloc1@main.go:26:12 main.go:26:12
+testdata/ownership171/typed_length_type typed example.com/m.run#alloc3@main.go:28:12 main.go:28:12
+testdata/ownership171/typed_length_type typed example.com/m.run#alloc4@main.go:29:12 main.go:29:12
+# testdata/ownership171/typed_line_directive
+testdata/ownership171/typed_line_directive typed (*example.com/typed_line_directive.copies).Run#alloc1@x.go:10:12 x.go:10:12
 # testdata/ownership171/typed_linked_list
 # testdata/ownership171/typed_loaded
 testdata/ownership171/typed_loaded typed example.com/typed_loaded.main#alloc10@main.go:48:12 main.go:48:12
@@ -544,6 +620,11 @@ testdata/ownership171/typed_loaded typed example.com/typed_loaded.main#alloc14@m
 testdata/ownership171/typed_loaded typed example.com/typed_loaded.main#alloc18@main.go:62:13 main.go:62:13
 testdata/ownership171/typed_loaded typed example.com/typed_loaded.main#alloc2@main.go:37:12 main.go:37:12
 # testdata/ownership171/typed_map_key
+# testdata/ownership171/typed_no_clear
+testdata/ownership171/typed_no_clear typed example.com/m.main#alloc1@main.go:25:13 main.go:25:13
+testdata/ownership171/typed_no_clear typed example.com/m.main#alloc2@main.go:27:12 main.go:27:12
+# testdata/ownership171/typed_pointer_integer
+testdata/ownership171/typed_pointer_integer typed example.com/m.main#alloc1@main.go:23:12 main.go:23:12
 # testdata/ownership171/typed_self_reference
 testdata/ownership171/typed_self_reference typed example.com/typed_self_reference.main#alloc1@main.go:18:12 main.go:18:12
 # testdata/panic_value

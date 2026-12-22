@@ -6,11 +6,10 @@ optimisations for use on an ordinary Go module with the stock toolchain.
 rules, a legacy engine, runtime changes or physical frees, and the garbage
 collector stays responsible for all memory.
 
-The supported subset is exactly the one in
-[`docs/audit/decision.md`](audit/decision.md) §4 and
-[`LIMITATIONS.md`](../LIMITATIONS.md) §9: plan-engine byte-buffer reuse,
-plus opt-in `-typed`, `-growth` and `-regions`. `-slots` is accepted but
-**switched off**: it declines every site as `strategy_disabled`, because it kept
+The supported subset is the one in [`LIMITATIONS.md`](../LIMITATIONS.md) §9:
+plan-engine byte-buffer reuse, plus opt-in `-typed`, `-growth` and `-regions`.
+[`docs/audit/decision.md`](audit/decision.md) §4 also lists `-slots`, which has
+changed since: `-slots` is accepted but **switched off**. It declines every site as `strategy_disabled`, because it kept
 changing what programs do ([`docs/research/171`](research/171/results.md)).
 Trusted assumptions (`-trust-io-contract`, `-trust-decoders`) are off by
 default, are never defaults, and every site relying on one is reported as

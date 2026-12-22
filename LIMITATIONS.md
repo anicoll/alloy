@@ -488,7 +488,8 @@ in the report. Length expressions may be `int`, `int32`, `int64`, `uint`,
 Preserved: zero-initialisation (cleared on reuse, elided only when the next
 statement is `copy(buf, src)` with length `len(src)`), length, capacity
 (full slice expression), non-nil-ness, single evaluation of the length
-expression, and panic behaviour for negative lengths. Lengths above the
+expression, and panic behaviour for negative lengths. The length also keeps the type it has as an argument of `make`,
+where an untyped constant is an `int`. Lengths above the
 retention bound (default 1 MiB) take the original `make` and are never
 retained.
 
@@ -622,6 +623,31 @@ another one (`test_files_not_analysed`). So `alloy test ./lib` rewrites less tha
 
 A file with a `//line` or `/*line*/` directive, or named by one, is never
 rewritten (`line_directive`), because plans are joined to source by position.
+
+A reference converted to an integer, or from or to `unsafe.Pointer`, declines at
+the conversion (`reference_to_integer`, `unsafe_conversion`), in the loop and in
+every callee. This includes conversions that would be harmless, such as reading
+four bytes as a `uint32`.
+
+### 9.3 What a rewrite changes that a program can see
+
+- **Line numbers.** A rewrite adds lines. The numbers after it in the file shift
+  in `runtime.Caller`, `log.Lshortfile` and `log.Llongfile`, stack traces, profiles
+  and coverage.
+- **Embedded source.** `//go:embed` of a file that the rewrite changes embeds the
+  new text.
+
+A test that compares either can fail under `alloy test -optimise` and pass under
+`go test`.
+
+### 9.4 Builds that differ from the analysis
+
+The rewrite is right for the build that was analysed. Using the overlay is
+unsupported for a build with other build tags, another `GOOS` or `GOARCH`, files
+that the analysis left out (a `//go:build ignore` program run by name, for example)
+or packages added since. Such a build can hold a caller or a generic instance that
+no plan is about. `alloy build` and `alloy test` analyse and build in one step with
+the same tags and target; an overlay from `golife reuse -out` does not check.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
