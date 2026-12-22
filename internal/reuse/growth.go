@@ -93,6 +93,9 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 				why = a.growthPlanEligible(fset, appends)
 			}
 		}
+		if why != "" && a.opts.FaultSeed == FaultForceGrowth {
+			why, site.Assumption = "", "SEEDED: growth decline ignored"
+		}
 		if why == "" {
 			why = reentry()
 		}

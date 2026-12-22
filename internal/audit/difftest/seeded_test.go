@@ -2,6 +2,7 @@ package difftest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,11 @@ var seededCases = []seededCase{
 	{"region_overlap", "-fault-seed", "regions", []string{"read(a)"}},
 	{"growth_no_reset", "-fault-seed", "growth", []string{"read(g)"}},
 	{"force_slot", "-fault-seed", "slots", []string{"kept = append(kept, c.slots[i%4])"}},
+	{"force_growth", "-fault-seed", "growth", []string{"kept = append(kept, g)"}},
+	{"force_growth", "-fault-seed", "growth", []string{"gm[i] = z"}},
+	{"force_region", "-fault-seed", "regions", []string{"kept = append(kept, a[1:])"}},
+	{"force_region", "-fault-seed", "regions", []string{"ptrs = append(ptrs, &b[1])"}},
+	{"force_fields", "-fault-seed", "typed", []string{"val.data = append(val.data, byte(i+4), byte(i+5))\n\t\tkept = append(kept, val.data[1:])"}},
 	{"force_lifetime", "-typed-seed", "typed", []string{"keptN = append(keptN, node)"}},
 }
 
@@ -95,96 +101,260 @@ func TestMinimiseKeepsOnlyTheFaultyStatement(t *testing.T) {
 	}
 }
 
-// observeCases are the pools whose retaining statements can be forced past
-// the analyser by a seeded fault, with the family that holds their target.
-var observeCases = []struct {
-	profile, target, seed string
-	pool                  *stmtPools
-}{
-	{"bytes", "buf", "-fault-seed=force_buffer", &bytePools},
-	{"methodvalues", "buf", "-fault-seed=force_buffer", &methodPools},
-	{"reflection", "buf", "-fault-seed=force_buffer", &reflectPools},
-	{"generics", "buf", "-fault-seed=force_buffer", &genericPools},
-	{"slots", "c.slots[i%4]", "-fault-seed=force_slot", &bytePools},
-	{"slots", "c", "-fault-seed=force_slot", &slotPools},
-	{"typed", "node", "-typed-seed=force_lifetime", &nodePools},
-	{"typedslices", "recs", "-typed-seed=force_lifetime", &recPools},
+// observeCase is a pool whose retaining statements are forced past the
+// analyser by seeded faults, with the family that holds their target.
+type observeCase struct {
+	profile, target string
+	seeds           []string
+	pool            *stmtPools
 }
 
-// notObservable are retaining statements a wrong reuse cannot be shown on:
-// even seeded, another check declines the site, or the kept value is not the
-// reused storage. Everything else must diverge when forced.
-var notObservable = map[string]string{
-	"slots: fns = append(fns, func() byte { return $X[0] })":                                       "the closure reads whatever the slot holds when it runs, in stock Go too",
-	"typed: $X.data = append($X.data, byte(i+3))\n\t\tkept = append(kept, $X.data)":                "the reset clears the data field, so the kept array is never the reused one",
-	"typed: $X.data = append($X.data, byte(i+9))\n\t\tkeptV = append(keptV, *$X)":                  "the reset clears the data field, so the kept array is never the reused one",
-	"typedslices: $X[1].data = append($X[1].data, byte(i+5))\n\t\tkept = append(kept, $X[1].data)": "the reset clears the data field, so the kept array is never the reused one",
-
-	// The re-entry guard is a second check that no seed bypasses.
-	"bytes: ch <- $X":       reentryGuard,
-	"bytes: defer read($X)": reentryGuard,
-	"bytes: func() {\n\t\t\tdefer func() {\n\t\t\t\tif r := recover(); r != nil {\n\t\t\t\t\tkept = append(kept, r.([]byte))\n\t\t\t\t}\n\t\t\t}()\n\t\t\tpanic($X)\n\t\t}()":            reentryGuard,
-	"bytes: wg.Add(1)\n\t\tgo func(p []byte) {\n\t\t\tdefer wg.Done()\n\t\t\t<-gate\n\t\t\ts := 0\n\t\t\tfor _, c := range p {\n\t\t\t\ts += int(c)\n\t\t\t}\n\t\t\tgch <- s\n\t\t}($X)": reentryGuard,
-	"methodvalues: apply(acc.hold, $X)":                                                     reentryGuard,
-	"methodvalues: defer apply(acc.sum, $X)":                                                reentryGuard,
-	"methodvalues: {\n\t\t\tf := (*account).hold\n\t\t\tf(acc, $X)\n\t\t}":                  reentryGuard,
-	"methodvalues: {\n\t\t\tf := acc.hold\n\t\t\tf($X)\n\t\t}":                              reentryGuard,
-	"reflection: kept = append(kept, reflect.ValueOf($X).Slice(0, 2).Interface().([]byte))": reentryGuard,
-	"reflection: read(sink)\n\t\treflect.ValueOf(&sink).Elem().Set(reflect.ValueOf($X))":    reentryGuard,
-	"reflection: read(sink)\n\t\tsink = reflect.ValueOf($X).Bytes()":                        reentryGuard,
-	"reflection: reflect.ValueOf(keep).Call([]reflect.Value{reflect.ValueOf($X)})":          reentryGuard,
-	"reflection: rvs = append(rvs, reflect.ValueOf($X))":                                    reentryGuard,
-	"typed: chN <- $X": reentryGuard,
+func (c observeCase) name() string {
+	n := c.profile + "/" + strings.TrimSuffix(c.target, "[i%4]")
+	for _, s := range c.seeds {
+		n += "/" + s[strings.Index(s, "=")+1:]
+	}
+	return n
 }
 
-const reentryGuard = "the loop is declined by the re-entry guard even when seeded"
+var (
+	forceBuffer   = []string{"-fault-seed=force_buffer"}
+	forceSlot     = []string{"-fault-seed=force_slot"}
+	forceGrowth   = []string{"-fault-seed=force_growth"}
+	forceRegion   = []string{"-fault-seed=force_region"}
+	forceLifetime = []string{"-typed-seed=force_lifetime"}
+	// Keeping a field's array takes two wrong decisions when the analyser
+	// also declines the record.
+	forceFields = []string{"-typed-seed=force_lifetime", "-fault-seed=force_fields"}
+)
+
+var observeCases = []observeCase{
+	{"bytes", "buf", forceBuffer, &bytePools},
+	{"methodvalues", "buf", forceBuffer, &methodPools},
+	{"reflection", "buf", forceBuffer, &reflectPools},
+	{"generics", "buf", forceBuffer, &genericPools},
+	{"growth", "g", forceGrowth, &bytePools},
+	{"growth", "z", forceGrowth, &emptyPools},
+	{"regions", "a", forceRegion, &bytePools},
+	{"regions", "b", forceRegion, &bytePools},
+	{"slots", "c.slots[i%4]", forceSlot, &bytePools},
+	{"slots", "c", forceSlot, &slotPools},
+	{"typed", "node", forceLifetime, &nodePools},
+	{"typed", "val", forceFields, &nodeFieldPools},
+	// The rule that rejects a field, with nothing else in its way.
+	{"typed", "val", forceLifetime, &nodeFieldPools},
+	{"typedslices", "recs", forceLifetime, &recPools},
+	{"combined", "buf", forceRegion, &bytePools},
+	{"combined", "g", forceGrowth, &bytePools},
+	{"combined", "a", forceRegion, &bytePools},
+	{"combined", "b", forceRegion, &bytePools},
+	{"combined", "node", forceLifetime, &nodePools},
+	{"combined", "val", forceFields, &nodeFieldPools},
+	{"combined", "recs", forceLifetime, &recPools},
+	{"combined", "c.slots[i%4]", forceSlot, &bytePools},
+	{"combined", "c", forceSlot, &slotPools},
+}
+
+// A retaining statement on which a wrong reuse cannot be shown has one of
+// these reasons, and the test checks that the reason holds.
+const (
+	reentryGuard = "the loop is declined by the re-entry guard even when seeded"
+	liveSlotRead = "the closure reads whatever the slot holds when it runs, in stock Go too"
+	freshField   = "the rewrite resets the data field without keeping its array, so the kept array is never the reused one"
+)
+
+// reentryStatements make the re-entry guard decline the loop, a second check
+// that no seed bypasses. The slot rewrite does not hoist storage out of a
+// loop, so the guard does not apply to it.
+var reentryStatements = map[string]bool{
+	"ch <- $X":       true,
+	"defer read($X)": true,
+	gatedGo:          true,
+	"func() {\n\t\t\tdefer func() {\n\t\t\t\tif r := recover(); r != nil {\n\t\t\t\t\tkept = append(kept, r.([]byte))\n\t\t\t\t}\n\t\t\t}()\n\t\t\tpanic($X)\n\t\t}()": true,
+	"apply(acc.hold, $X)":                                                       true,
+	"defer apply(acc.sum, $X)":                                                  true,
+	"{\n\t\t\tf := (*account).hold\n\t\t\tf(acc, $X)\n\t\t}":                    true,
+	"{\n\t\t\tf := acc.hold\n\t\t\tf($X)\n\t\t}":                                true,
+	"kept = append(kept, reflect.ValueOf($X).Slice(0, 2).Interface().([]byte))": true,
+	"read(sink)\n\t\treflect.ValueOf(&sink).Elem().Set(reflect.ValueOf($X))":    true,
+	"read(sink)\n\t\tsink = reflect.ValueOf($X).Bytes()":                        true,
+	"reflect.ValueOf(keep).Call([]reflect.Value{reflect.ValueOf($X)})":          true,
+	"rvs = append(rvs, reflect.ValueOf($X))":                                    true,
+	"chN <- $X":                                                                 true,
+}
+
+// notObservable returns why a wrong reuse cannot be shown on the statement,
+// or "" when it must diverge.
+func notObservable(c observeCase, st string) string {
+	slot := strings.HasPrefix(c.target, "c")
+	switch {
+	case slot && st == "fns = append(fns, func() byte { return $X[0] })":
+		return liveSlotRead
+	case !slot && reentryStatements[st]:
+		return reentryGuard
+	case len(c.seeds) == 1 && c.seeds[0] == forceLifetime[0] && (strings.Contains(st, ".data") || strings.Contains(st, "holdN(")):
+		return freshField
+	}
+	return ""
+}
+
+// keptFields returns the retained fields of the variable's typed site.
+func keptFields(t *testing.T, report, name string) []string {
+	t.Helper()
+	var rep struct {
+		Sites []struct {
+			Var    string   `json:"var"`
+			Fields []string `json:"retained_fields"`
+		} `json:"sites"`
+	}
+	if err := json.Unmarshal([]byte(report), &rep); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, s := range rep.Sites {
+		if s.Var == name {
+			out = append(out, s.Fields...)
+		}
+	}
+	return out
+}
+
+// observeVars is the default frame with the fewest iterations the generator
+// uses: a reference that shows with these shows with more.
+var observeVars = func() frameVars {
+	v := defaultVars
+	v.Iters = 5
+	return v
+}()
 
 // TestRetainingStatementsAreObservable forces the rewrite of each retaining
 // statement's target, one statement at a time, and requires the output to
 // change. A statement that fails this would let a wrong reuse pass. The same
-// program without the seed must not change.
+// program without the seed must not change. ALLOY_DIFFTEST_OBSERVE_PROFILES
+// names a comma-separated subset of the families.
 func TestRetainingStatementsAreObservable(t *testing.T) {
 	if os.Getenv("ALLOY_DIFFTEST_OBSERVE") == "" {
-		t.Skip("set ALLOY_DIFFTEST_OBSERVE (about 100 programs, each with and without the seed)")
+		t.Skip("set ALLOY_DIFFTEST_OBSERVE (349 programs, each with and without the seed)")
+	}
+	only := map[string]bool{}
+	for _, p := range strings.Split(os.Getenv("ALLOY_DIFFTEST_OBSERVE_PROFILES"), ",") {
+		if p != "" && FlagProfileByName(p) == nil {
+			t.Fatalf("unknown flag profile %q", p)
+		}
+		only[p] = true
 	}
 	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
 	sem := make(chan struct{}, envInt("ALLOY_DIFFTEST_PAR", 3))
 	for _, c := range observeCases {
+		if !only[""] && !only[c.profile] {
+			continue
+		}
 		for i, st := range c.pool.retain {
-			name := fmt.Sprintf("%s/%s/%d", c.profile, strings.Trim(c.target, "[]%4"), i)
-			t.Run(name, func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%d", c.name(), i), func(t *testing.T) {
 				t.Parallel()
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				prof := FlagProfileByName(c.profile)
-				src := (&FlagProgram{Profile: prof, Body: []string{strings.ReplaceAll(st, "$X", c.target)}}).Render()
+				src := (&FlagProgram{Profile: prof, Vars: observeVars, Body: []string{strings.ReplaceAll(st, "$X", c.target)}}).Render()
 				if u := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "u"), src, prof.Flags); u.Err != "" {
 					t.Error(u.Err)
 				} else if u.Diverged {
 					t.Errorf("DIVERGENCE without a seed: %q: stock %q, rewritten %q", c.profile+": "+st, u.Stock, u.Rewritten)
 				}
-				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, append(append([]string{}, prof.Flags...), c.seed))
+				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, append(append([]string{}, prof.Flags...), c.seeds...))
 				if r.Err != "" {
 					t.Fatal(r.Err)
 				}
 				forced, declined := false, ""
 				for _, s := range r.Sites {
-					forced = forced || s.Transformed && s.Holds(c.target)
-					if !s.Transformed && s.Holds(c.target) {
-						declined = s.Reason
+					if !s.Holds(c.target) {
+						continue
+					}
+					if s.Transformed {
+						forced = true
+					} else {
+						declined += s.Reason + "; "
 					}
 				}
-				why, listed := notObservable[c.profile+": "+st]
+				why := notObservable(c, st)
 				switch {
-				case listed && why == reentryGuard && forced:
-					t.Errorf("listed as declined by the re-entry guard, but it was rewritten: %q", st)
-				case r.Diverged && listed:
+				case why != "" && r.Diverged:
 					t.Errorf("listed as not observable (%s) but it diverges: %q", why, st)
-				case !r.Diverged && !listed:
-					t.Errorf("forced=%v but the output is unchanged: %q (%s)", forced, c.profile+": "+st, declined)
+				case why == reentryGuard && (forced || !strings.Contains(declined, "retained_across_unproven_call: ")):
+					t.Errorf("listed as declined by the re-entry guard, but forced=%v, declined for %q: %q", forced, declined, st)
+				case why == liveSlotRead && !forced:
+					t.Errorf("listed as not observable (%s), but it was not rewritten (%s): %q", why, declined, st)
+				case why == freshField && (!forced || len(keptFields(t, r.ToolOut, c.target)) > 0):
+					t.Errorf("listed as not observable (%s), but forced=%v (%s), kept fields %v: %q", why, forced, declined, keptFields(t, r.ToolOut, c.target), st)
+				case why == "" && !(r.Diverged && forced):
+					t.Errorf("forced=%v diverged=%v, want both: %q (%s)", forced, r.Diverged, c.profile+": "+st, declined)
 				}
 			})
 		}
+	}
+}
+
+// TestFieldArrayIsKept shows that the typed and combined frames reach the
+// rewrite that keeps a slice field's array across iterations, and that a use
+// which could keep the array stops it.
+func TestFieldArrayIsKept(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
+	for _, c := range []struct {
+		profile, body string
+		kept          bool
+	}{
+		{"typed", "for j := range val.data {\n\t\t\tval.data[j]++\n\t\t}", true},
+		{"typed", "val.data = append(val.data, byte(i+3))\n\t\tkept = append(kept, val.data)", false},
+		{"combined", "useN(len(val.data) + val.id)", true},
+	} {
+		t.Run(fmt.Sprintf("%s-%v", c.profile, c.kept), func(t *testing.T) {
+			t.Parallel()
+			prof := FlagProfileByName(c.profile)
+			r := h.CheckReuse(context.Background(), t.TempDir(), (&FlagProgram{Profile: prof, Body: []string{c.body}}).Render(), prof.Flags)
+			if r.Err != "" || r.Diverged {
+				t.Fatalf("err=%q diverged=%v", r.Err, r.Diverged)
+			}
+			if got := keptFields(t, r.ToolOut, "val"); (len(got) == 1 && got[0] == "data") != c.kept {
+				t.Errorf("kept fields %v, want data kept: %v", got, c.kept)
+			}
+		})
+	}
+}
+
+// TestFaultSeedFlagIsValidated checks the command line of the seeds: an
+// unknown one, or one without the flag of its rewrite, is an error, and a
+// seeded run says on stderr and at the site that it is wrong on purpose.
+func TestFaultSeedFlagIsValidated(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs golife")
+	}
+	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
+	dir := t.TempDir()
+	src := (&FlagProgram{Profile: FlagProfileByName("growth"), Body: []string{"kept = append(kept, g)"}}).Render()
+	if r := h.CheckReuse(context.Background(), dir, src, nil); r.Err != "" {
+		t.Fatal(r.Err)
+	}
+	reuse := func(flags ...string) (string, string, error) {
+		return run(context.Background(), filepath.Join(dir, "orig"), nil, golifeBin, append(append([]string{"reuse", "-format=json"}, flags...), ".")...)
+	}
+	for _, c := range [][2]string{{"force_growth", "without -growth"}, {"force_region", "without -regions"}, {"force_fields", "without -typed"}, {"FORCE_GROWTH", "must be one of"}} {
+		if _, stderr, err := reuse("-fault-seed=" + c[0]); err == nil || !strings.Contains(stderr, c[1]) {
+			t.Errorf("-fault-seed=%s alone: err=%v stderr=%q, want an error with %q", c[0], err, stderr, c[1])
+		}
+	}
+	stdout, stderr, err := reuse("-growth", "-fault-seed=force_growth")
+	if err != nil || !strings.Contains(stderr, "VERIFICATION ONLY: fault force_growth is seeded") {
+		t.Errorf("err=%v stderr=%q", err, stderr)
+	}
+	if !strings.Contains(stdout, `"assumption": "SEEDED: growth decline ignored"`) {
+		t.Errorf("the forced site is not marked:\n%s", stdout)
+	}
+	stdout, _, err = reuse("-growth", "-fault-seed=")
+	if err != nil || strings.Contains(stdout, "SEEDED") {
+		t.Errorf("an empty seed must be no seed: err=%v\n%s", err, stdout)
 	}
 }
 
