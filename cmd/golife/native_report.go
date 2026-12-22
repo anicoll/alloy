@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/anicoll/alloy/internal/reclaim"
 )
 
 // nativeJSON is the machine-readable result of `run -shadow=native`.
@@ -185,16 +188,22 @@ func measureOverhead(tmpDir string, files map[string]string, instrumentedBin str
 // resolvePlanSites fills each reclamation plan's observed status from the
 // run: allocations and generations seen at its allocation line, and the
 // violations whose message names that allocation.
-func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations []NativeViolation) []planSiteStatus {
+func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations []NativeViolation, released, unvalidated []string) []planSiteStatus {
 	for i := range sites {
 		st := &sites[i]
 		if st.Native == "not_instrumented" {
 			continue
 		}
 		key := fmt.Sprintf("%s:%d", st.file, st.line)
+		objects := map[int]bool{}
+		releases := 0
 		for _, e := range events {
 			if e.Kind == "alloc" && strings.HasSuffix(e.Pos, key) {
 				st.Allocations++
+				objects[e.ObjectID] = true
+			}
+			if e.Kind == "release" && objects[e.ObjectID] {
+				releases++
 			}
 		}
 		st.Generations = st.Allocations
@@ -208,8 +217,14 @@ func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations [
 			st.Native = "not_executed"
 		case st.Violations > 0:
 			st.Native = "violated"
+		case slices.Contains(unvalidated, st.AllocationID) || !slices.Contains(released, st.AllocationID):
+			st.Native = reclaim.Unvalidated
+			st.Reason = "the planned release was not placed"
+		case releases == 0:
+			st.Native = reclaim.Unvalidated
+			st.Reason = "no logical release was observed"
 		default:
-			st.Native = "observed_clean"
+			st.Native = reclaim.ObservedClean
 		}
 	}
 	return sites

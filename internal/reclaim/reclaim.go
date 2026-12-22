@@ -92,6 +92,9 @@ const (
 	NotRun        = "not_run"
 	ObservedClean = "observed_clean" // executed paths showed no violation; not a proof
 	Violated      = "violated"
+	// Unvalidated: the allocation ran, but the planned release was not
+	// placed or never ran, so the run says nothing about the plan.
+	Unvalidated = "unvalidated"
 )
 
 // Position locates an allocation.

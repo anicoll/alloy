@@ -161,6 +161,11 @@ type PlanReport struct {
 	Mapped    int      `json:"mapped"`
 	Ambiguous int      `json:"ambiguous"`
 	Gaps      []string `json:"gaps,omitempty"`
+	// Released names the sites whose planned release was placed in the
+	// output, Unvalidated those with any release that was not. A site in
+	// both, or in neither, has not been validated.
+	Released    []string `json:"released,omitempty"`
+	Unvalidated []string `json:"unvalidated,omitempty"`
 }
 
 // Stats counts static sites and how many the instrumentation covered.
@@ -226,6 +231,7 @@ type transformer struct {
 	appendHandled map[*ast.CallExpr]bool
 	appendSeq     int
 	slotSeq       int
+	panicSeq      int
 	allAppends    []*ast.CallExpr
 	// pendingGoTemps holds argument copies for a lowered named go call; the
 	// spawn's pre statements emit them before the go statement.
@@ -246,7 +252,8 @@ type transformer struct {
 	carried     map[string]bool
 	returnedObj map[*ast.Object]bool
 	gotos       map[*ast.Object]bool
-	noWrap      *ast.RangeStmt // a goto target, which a block cannot wrap
+	weak        map[string]bool // shadowing names observed best-effort (scope.go)
+	noWrap      *ast.RangeStmt  // a goto target, which a block cannot wrap
 	// planByAlloc maps allocation line -> planned releases for this file.
 	planByAlloc map[int][]PlannedRelease
 	// planVars maps a variable to its pending planned releases in the
@@ -275,6 +282,7 @@ func (t *transformer) transform() {
 	// Initialize the tracking maps.
 	t.tracked = map[string]bool{}
 	t.globalTracked = map[string]bool{}
+	t.weak = map[string]bool{}
 
 	t.countStaticSites()
 	t.collectAppends()
@@ -468,6 +476,7 @@ func (t *transformer) addTrackerDecl() {
 func (t *transformer) transformVarDecl(d *ast.GenDecl) {
 	t.tracked = map[string]bool{}
 	t.alias = map[string]bool{}
+	t.weak = map[string]bool{}
 	t.returned = map[string]bool{}
 	t.planVars = map[string][]PlannedRelease{}
 	t.planOwned = map[string]bool{}
@@ -486,6 +495,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 	t.tracked = map[string]bool{}
 	t.alias = map[string]bool{}
+	t.weak = map[string]bool{}
 	t.returned = returnedIdents(fn.Body)
 	t.planVars = map[string][]PlannedRelease{}
 	t.planOwned = map[string]bool{}
@@ -735,6 +745,7 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 					if ident, ok := lhs.(*ast.Ident); ok {
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
+						t.own(ident.Name)
 						t.bindPlan(s, ident.Name, t.rhsFor(s, ident))
 
 						pos := t.positionString(s.Pos())
@@ -829,8 +840,11 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 			}
 
 			// Transform the statement.
-			newStmts = append(newStmts, lastReleases...)
-			lastReleases = nil
+			if len(lastReleases) > 0 {
+				newStmts = append(newStmts, t.hoistPanicArg(s)...)
+				newStmts = append(newStmts, lastReleases...)
+				lastReleases = nil
+			}
 			newStmts = append(newStmts, t.transformStmt(s))
 		}
 		newStmts = append(newStmts, lastReleases...)
@@ -901,6 +915,7 @@ func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStm
 			}
 			t.planDone[p] = true
 			t.planReport.Mapped++
+			t.planReport.Released = append(t.planReport.Released, p.Site)
 			rel = append(rel, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
 				t.ident(v), t.stringLiteral(t.positionString(block.Rbrace)),
 			})})
@@ -910,6 +925,25 @@ func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStm
 		return stmts
 	}
 	return placeReleases(stmts, rel)
+}
+
+// hoistPanicArg evaluates a panic argument that calls something into a
+// temporary, so that a release placed before the panic does not precede the
+// accesses the call makes.
+func (t *transformer) hoistPanicArg(s ast.Stmt) []ast.Stmt {
+	es, ok := s.(*ast.ExprStmt)
+	if !ok {
+		return nil
+	}
+	c, ok := es.X.(*ast.CallExpr)
+	if !ok || len(c.Args) != 1 || !containsCall(c.Args[0]) {
+		return nil
+	}
+	t.panicSeq++
+	tmp := fmt.Sprintf("__alloy_panic%d", t.panicSeq)
+	arg := c.Args[0]
+	c.Args[0] = t.ident(tmp)
+	return []ast.Stmt{&ast.AssignStmt{Lhs: []ast.Expr{t.ident(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{arg}}}
 }
 
 // lastLine is the last source line of a statement list.
@@ -1536,6 +1570,11 @@ func (t *transformer) trackerCall(method string, args []ast.Expr) ast.Expr {
 		t.stats.AllocInstrumented++
 	case "LoadValue", "StoreValue":
 		t.stats.AccessInstrumented++
+		// A weak name may hold storage nobody registered: only an access
+		// to tracked storage is evidence.
+		if id, ok := args[0].(*ast.Ident); ok && t.weak[id.Name] {
+			method = "ObserveValue"
+		}
 	}
 	tracker := &ast.SelectorExpr{
 		X:   t.ident(t.opts.TrackerVar),
@@ -1642,7 +1681,7 @@ func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
 	for i, lhs := range s.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		rhs, ok2 := s.Rhs[i].(*ast.Ident)
-		if ok && ok2 && rhs.Name == "nil" && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+		if ok && ok2 && rhs.Name == "nil" && !t.weak[id.Name] && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
 			out = append(out, id.Name)
 		}
 	}
@@ -1737,6 +1776,9 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 		if sid, ok := src.(*ast.Ident); ok && (t.tracked[sid.Name] || t.globalTracked[sid.Name]) {
 			t.tracked[id.Name] = true
 			t.alias[id.Name] = true
+			if t.weak[sid.Name] {
+				t.weak[id.Name] = true
+			}
 		}
 	}
 }
@@ -2222,6 +2264,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 				continue
 			}
 			t.tracked[name.Name] = true
+			t.own(name.Name)
 			t.bindPlan(vs, name.Name, vs.Values[i])
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			site := t.stringLiteral(t.sitePositionString(vs.Values[i].Pos()))
@@ -2429,6 +2472,7 @@ func (t *transformer) planGap(p PlannedRelease, why string) {
 	}
 	t.planGapSeen[p] = true
 	t.planReport.Ambiguous++
+	t.planReport.Unvalidated = append(t.planReport.Unvalidated, p.Site)
 	t.planReport.Gaps = append(t.planReport.Gaps, fmt.Sprintf("release plan %s: %s; excluded from validated coverage", p.Site, why))
 }
 
@@ -2456,6 +2500,7 @@ func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
 			}
 			t.planDone[p] = true
 			t.planReport.Mapped++
+			t.planReport.Released = append(t.planReport.Released, p.Site)
 			rel := &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
 				t.ident(v), t.stringLiteral(t.positionString(stmt.Pos())),
 			})}

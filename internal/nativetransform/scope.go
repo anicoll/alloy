@@ -17,8 +17,8 @@ type scope struct {
 
 // nameState is what the by-name maps hold for one name.
 type nameState struct {
-	tracked, alias, planOwned, returned, global bool
-	plans                                       []PlannedRelease
+	tracked, alias, planOwned, returned, global, weak bool
+	plans                                             []PlannedRelease
 }
 
 func (t *transformer) openScope() {
@@ -26,6 +26,11 @@ func (t *transformer) openScope() {
 }
 
 // declare starts fresh state for a name declared in the innermost scope.
+//
+// A nested declaration that shadows a tracked name may well hold the same
+// storage (`b := <-ch`, `for _, b := range list`), which nothing syntactic can
+// rule out. Such a name stays "weak": it is observed where it turns out to be
+// tracked storage, and owns nothing unless its declaration allocates.
 func (t *transformer) declare(id *ast.Ident) {
 	if len(t.scopes) == 0 || id == nil || id.Name == "_" {
 		return
@@ -34,12 +39,15 @@ func (t *transformer) declare(id *ast.Ident) {
 	if _, ok := sc.saved[name]; ok {
 		return
 	}
-	sc.saved[name] = nameState{t.tracked[name], t.alias[name], t.planOwned[name], t.returned[name], t.globalTracked[name], t.planVars[name]}
+	sc.saved[name] = nameState{t.tracked[name], t.alias[name], t.planOwned[name], t.returned[name], t.globalTracked[name], t.weak[name], t.planVars[name]}
 	sc.names = append(sc.names, name)
 	// globalTracked also collects the names of top-level locals: a nested
 	// declaration is a different variable from either.
 	nested := len(t.scopes) > 1
-	t.setState(name, nameState{returned: id.Obj != nil && t.returnedObj[id.Obj], global: !nested && t.globalTracked[name]})
+	outer := sc.saved[name]
+	weak := nested && (outer.tracked || outer.global || outer.weak)
+	t.setState(name, nameState{returned: id.Obj != nil && t.returnedObj[id.Obj], global: !nested && outer.global,
+		tracked: weak, alias: weak, weak: weak})
 	// Carried aliases are found ahead of the walk, before their declaration.
 	if t.carried[name] {
 		t.tracked[name], t.alias[name] = true, true
@@ -59,10 +67,20 @@ func (t *transformer) setState(name string, s nameState) {
 	set(t.planOwned, s.planOwned)
 	set(t.returned, s.returned)
 	set(t.globalTracked, s.global)
+	set(t.weak, s.weak)
 	if len(s.plans) > 0 {
 		t.planVars[name] = s.plans
 	} else {
 		delete(t.planVars, name)
+	}
+}
+
+// own marks a name whose declaration or assignment allocates: it is no
+// longer a mere view of whatever it shadows.
+func (t *transformer) own(name string) {
+	if t.weak[name] {
+		delete(t.weak, name)
+		delete(t.alias, name)
 	}
 }
 

@@ -14,6 +14,14 @@ func TestNativeScopes(t *testing.T) {
 		// A nested declaration must not end observation of the outer name.
 		"fc_param":  "unsynchronized_release",
 		"fc_shadow": "unsynchronized_release",
+		// The shadowing declaration may hold the outer storage.
+		"nd_race2":  "unsynchronized_release",
+		"nd_field":  "use_after_free",
+		"nd_map":    "use_after_free",
+		"nd_range":  "use_after_free",
+		"nd_call":   "use_after_free",
+		"nd_recv":   "use_after_free",
+		"nd_assert": "use_after_free",
 		// Builds, and reports no violation.
 		"append_local":      clean,
 		"append_typeswitch": clean,
@@ -21,9 +29,11 @@ func TestNativeScopes(t *testing.T) {
 		"labeled_append":    clean,
 		"if_append":         clean,
 		"panic_clause":      clean,
-		"goto_clause":       clean,
-		"if_goto":           clean,
-		"return_call":       clean,
+		// The argument is evaluated before the release that precedes the panic.
+		"panic_call":  clean,
+		"goto_clause": clean,
+		"if_goto":     clean,
+		"return_call": clean,
 		// Builds. The path taken returns early, which never releases.
 		"plan_panic": "outstanding_release",
 		// The planned release cannot be placed: a named gap, no violation.
@@ -51,6 +61,20 @@ func TestNativeScopes(t *testing.T) {
 				if !r.has(want) {
 					t.Error(r.diagnose(want))
 				}
+			}
+		})
+	}
+}
+
+// A site whose planned release was not placed has not been validated: it must
+// not count as natively observed.
+func TestUnplacedReclaimPlanIsUnvalidated(t *testing.T) {
+	bin := buildGolife(t)
+	for name, mutate := range map[string]string{"rc_clause": "", "rc_block": "", "rc_bad": "force"} {
+		t.Run(name, func(t *testing.T) {
+			r := runReclaimPlan(t, bin, "native_scope/"+name, mutate)
+			if len(r.PlanSites) != 1 || r.PlanSites[0].Native != "unvalidated" {
+				t.Errorf("want one unvalidated site, got %+v", r)
 			}
 		})
 	}

@@ -209,6 +209,7 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	var instrumentedFiles []string
 	nativeGaps := opaqueChannelGaps(pkg, stderr) // NATIVE-OPAQUE-001: fail closed on channels crossing uninstrumented boundaries
 	var planMapped, planAmbiguous int
+	var planReleased, planUnvalidated []string
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		src := files[name]
 		transformOpts.Filename = filepath.Base(name)
@@ -225,6 +226,8 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
 		planMapped += result.Plan.Mapped
+		planReleased = append(planReleased, result.Plan.Released...)
+		planUnvalidated = append(planUnvalidated, result.Plan.Unvalidated...)
 		planAmbiguous += result.Plan.Ambiguous
 		for _, g := range result.Plan.Gaps {
 			nativeGaps = append(nativeGaps, g)
@@ -348,7 +351,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			PlanSites:     resolvePlanSites(planSites, events, violations),
+			PlanSites:     resolvePlanSites(planSites, events, violations, planReleased, planUnvalidated),
 			Regions:       summariseRegions(events),
 			Generations:   summariseGenerations(events),
 			Complete:      reported && run.Completed() && runErr == nil && len(nativeGaps) == 0,
