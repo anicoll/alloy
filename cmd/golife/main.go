@@ -117,7 +117,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 				Scope *load.ScopeResult `json:"scope"`
 			}{rep, prog.ScopeResult}
 		}
-		if err := publish.JSON(stdout, out, prog.ModuleRoot(), *profilePath); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife analyse: %v\n", err)
 			return 1
 		}
@@ -263,7 +263,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 				Scope *scopeReport `json:"scope"`
 			}{rep, scopeOut}
 		}
-		if err := publish.JSON(stdout, out, prog.ModuleRoot(), *profilePath, *nativePlans, *metricsPath, *escapePath); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 			return 1
 		}

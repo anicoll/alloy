@@ -1,14 +1,10 @@
 package coverage
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
 	"sort"
 
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/lifetime"
-	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 )
 
@@ -51,40 +47,17 @@ type Pipeline struct {
 	NativeSource string `json:"native_source,omitempty"`
 }
 
-// nativePlanStatus reads the plan_sites of a `golife run -shadow=native
-// -plan=reclaim -format=json` report into allocation ID → native status.
-func nativePlanStatus(path, root string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var doc struct {
-		PlanSites []struct {
-			AllocationID string `json:"allocation_id"`
-			Native       string `json:"native"`
-		} `json:"plan_sites"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("native plan report %s: %w", path, err)
-	}
-	out := map[string]string{}
-	for _, s := range doc.PlanSites {
-		out[publish.Relative(s.AllocationID, root)] = s.Native
-	}
-	return out, nil
-}
-
 // buildPipeline classifies each heap site by how far its reclamation plan got.
 // Plans derive from the caller's lifetime report over the shared
 // context, so no second model check runs.
 func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, attrs []SiteAttribution, profile *ProfileInfo, nativePath string) (*Pipeline, error) {
-	root := ctx.Prog.ModuleRoot()
 	var native map[string]string
 	if nativePath != "" {
-		var err error
-		if native, err = nativePlanStatus(nativePath, root); err != nil {
+		report, err := nativePlanStatus(nativePath)
+		if err != nil {
 			return nil, err
 		}
+		native = joinNativePlans(ctx, report)
 	}
 	plans := map[string]*reclaim.Plan{}
 	for _, p := range reclaim.BuildFrom(rep, ctx, version).Plans {
@@ -110,12 +83,12 @@ func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, 
 			switch p.Verification.Static {
 			case reclaim.StaticSatisfied:
 				static.add(a)
-				if native[publish.Relative(a.ID, root)] == reclaim.ObservedClean {
+				if native[a.ID] == reclaim.ObservedClean {
 					nativeStatic.add(a)
 				}
 			case reclaim.StaticConditional:
 				conditional.add(a)
-				if native[publish.Relative(a.ID, root)] == reclaim.ObservedClean {
+				if native[a.ID] == reclaim.ObservedClean {
 					nativeCond.add(a)
 				}
 			}

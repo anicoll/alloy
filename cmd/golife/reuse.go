@@ -211,7 +211,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *format == "json" {
-		if err := publish.JSON(stdout, rep, prog.ModuleRoot(), rep.Overlay); err != nil {
+		if err := publish.JSON(stdout, rep, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 			return 1
 		}

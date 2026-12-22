@@ -974,8 +974,14 @@ from `internal/typedreset`.
   (dependencies, the standard library, other workspace modules) stay
   absolute, as do text output, `golife reuse`'s `overlay` and the
   `files[].path` of `alloy analyse` and `alloy diff`, which are meant to be
-  opened. `coverage -native-plans` and `alloy explain -site` accept either
-  form.
+  opened. Source text is never rewritten: diffs, and the output of programs
+  `golife` runs, can still contain absolute paths, so `alloy diff` output
+  differs between checkouts when run from outside them. A path is recognised
+  as the module root at the start of a token followed by a `.go` file name
+  without spaces. `alloy explain -site` accepts either form. `coverage
+  -native-plans` credits an absolute allocation ID as before, and a relative
+  one only when the report's `source_sha256` matches the source of that
+  package and its imports.
 
 ## 17. What the verification labels mean
 

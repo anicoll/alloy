@@ -196,8 +196,11 @@ func ruleOf(s lifetime.SiteReport) string {
 // observed_clean means the executed paths showed no violation; it is not a
 // proof and never promotes a static obligation.
 type planSiteStatus struct {
-	AllocationID string   `json:"allocation_id"`
-	Position     string   `json:"position"`
+	AllocationID string `json:"allocation_id"`
+	Position     string `json:"position"`
+	// SourceSHA256 fingerprints the package source that ran, so that a
+	// module-relative AllocationID is not joined to other source.
+	SourceSHA256 string   `json:"source_sha256,omitempty"`
 	Static       string   `json:"static"`
 	Assumptions  []string `json:"assumptions,omitempty"`
 	ReleaseLine  int      `json:"release_line,omitempty"`
@@ -388,4 +391,21 @@ func iterationReleaseLine(path string, allocLine int, early bool) (int, bool, st
 		return fset.Position(body.Rbrace).Line, true, ""
 	}
 	return fset.Position(body.List[last].End()).Line, false, ""
+}
+
+// stampSources records on each plan site the source hash of its package.
+func stampSources(ctx *analysis.Context, sites []planSiteStatus) []planSiteStatus {
+	pkgOf := map[string]string{}
+	for _, s := range ctx.AllocSites() {
+		pkgOf[s.ID] = s.Key.Package
+	}
+	hashes := map[string]string{}
+	for i := range sites {
+		pkg := pkgOf[sites[i].AllocationID]
+		if _, ok := hashes[pkg]; !ok {
+			hashes[pkg] = ctx.Prog.SourceHash(pkg)
+		}
+		sites[i].SourceSHA256 = hashes[pkg]
+	}
+	return sites
 }

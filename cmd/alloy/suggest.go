@@ -90,7 +90,7 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 			return 2
 		}
 		if f.Format == "json" {
-			if err := publish.JSON(stdout, out, rep.ModuleRoot, f.Profile); err != nil {
+			if err := publish.JSON(stdout, out, rep.ModuleRoot); err != nil {
 				fmt.Fprintf(stderr, "alloy explain: %v\n", err)
 				return 1
 			}
@@ -100,7 +100,7 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 		return 0
 	}
 	if f.Format == "json" {
-		if err := publish.JSON(stdout, rep, rep.ModuleRoot, f.Profile); err != nil {
+		if err := publish.JSON(stdout, rep, rep.ModuleRoot); err != nil {
 			fmt.Fprintf(stderr, "alloy suggest: %v\n", err)
 			return 1
 		}

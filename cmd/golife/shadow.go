@@ -346,7 +346,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			PlanSites:     resolvePlanSites(planSites, events, violations),
+			PlanSites:     stampSources(ctx, resolvePlanSites(planSites, events, violations)),
 			Regions:       summariseRegions(events),
 			Generations:   summariseGenerations(events),
 			Complete:      reported && run.Completed() && runErr == nil && len(nativeGaps) == 0,

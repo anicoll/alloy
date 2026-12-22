@@ -52,7 +52,7 @@ func runAttribute(args []string, stdout, stderr *os.File) int {
 		return 1
 	}
 	if *format == "json" {
-		if err := publish.JSON(stdout, rep, load.ModuleRoot(*dir), *profilePath); err != nil {
+		if err := publish.JSON(stdout, rep, load.ModuleRoot(*dir)); err != nil {
 			fmt.Fprintf(stderr, "golife attribute: %v\n", err)
 			return 1
 		}

@@ -71,7 +71,7 @@ func runDepReport(args []string, stdout, stderr *os.File) int {
 		if err := publish.JSON(stdout, struct {
 			*depclass.Report
 			Scope *load.ScopeResult `json:"scope"`
-		}{rep, prog.ScopeResult}, prog.ModuleRoot(), *profilePath); err != nil {
+		}{rep, prog.ScopeResult}, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife depreport: %v\n", err)
 			return 1
 		}

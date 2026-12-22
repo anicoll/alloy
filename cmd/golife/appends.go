@@ -70,7 +70,7 @@ func runAppends(args []string, stdout, stderr *os.File) int {
 				Weighted *appendgen.Weighted `json:"weighted"`
 			}{rep, weighted}
 		}
-		if err := publish.JSON(stdout, out, prog.ModuleRoot(), *profilePath); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife appends: %v\n", err)
 			return 1
 		}
