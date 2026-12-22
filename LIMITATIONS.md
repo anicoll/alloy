@@ -544,8 +544,8 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   `docs/alloy-cli.md`) propagates the go tool's failure status from its
   optimised build/test and never retries a failed rewrite as a stock success.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,
-  `-growth`, `-slots` and `-regions` flags enable only the supported
-  shapes above, and `-trust-*` assumptions stay off unless named.
+  `-growth` and `-regions` flags enable only the supported shapes above,
+  `-slots` is switched off (§14.2), and `-trust-*` assumptions stay off unless named.
   `alloy suggest`/`explain` (#132, `docs/alloy-suggest.md`) are
   read-only: profile attribution uses the coverage line-level join
   (same-line sites stay ambiguous), provenance is only `verified`
@@ -597,6 +597,31 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
 - The io contract is not assumed when a `Read` or `Write` method in the
   program may keep the slice (`contract_violated_in_program`; #121). See
   "Trusted assumptions" in §15.
+
+### 9.2 The shared ownership decision (#171)
+
+A site is rewritten only if two things agree: the strategy's own checks, and one
+ownership decision that all strategies share (`internal/ownership`). The decision
+collects what may still reach the storage, from the deep flow trace and the callee
+summaries. Each such fact blocks unless a proof listed for that strategy discharges it
+at that instruction. A fact that no one listed blocks. An obligation that a strategy
+does not settle is open, not assumed. `golife reuse -decisions=FILE` writes the records.
+
+What a strategy has to show is in `docs/research/171/decision-table.md`.
+
+The decision is as good as the trace. It does not see code that is not loaded, except
+where a rule names that case, and it does not replace the checks on capacity, nil-ness,
+overlap and order, which each strategy still answers for.
+
+A loop in a generic function is rewritten only if every instantiation that can run was
+analysed. It declines when one is reached only through an interface, reflection or a
+method value (`instantiation_not_analysed`), when the function is in a library and no
+program that uses it is loaded (`callers_not_analysed`), and when a test file uses
+another one (`test_files_not_analysed`). So `alloy test ./lib` rewrites less than
+`alloy test ./...`.
+
+A file with a `//line` or `/*line*/` directive, or named by one, is never
+rewritten (`line_directive`), because plans are joined to source by position.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
@@ -684,6 +709,9 @@ corpus comparison showed the plan engine dominating it: 99 fixtures, 135
 agreeing sites, 3 gained, 0 lost. A conditional plan is declined unless
 every assumption it lists is accepted (`-trust-io-contract` accepts
 `io_no_retain`).
+
+A plan is made eligible only with the shared ownership decision (§9.2). Its
+declines name the open facts, for example `callee_retains` or `store_escape`.
 
 The backend never trusts a plan for transformation semantics. It still checks,
 on its own: the allocation shape (`v := make([]byte, n)` directly in the loop
@@ -824,6 +852,10 @@ While adding this, the individual transformation was found to share one retained
 buffer between *all* rewritten allocations of a loop, which makes two buffers in
 one loop alias. Every non-cohort site now gets its own storage variable (a
 regression test covers both paths).
+
+Every member of a cohort needs the shared ownership decision (§9.2). One open member
+declines the cohort; the others may still get a buffer each, if their own plans allow
+it. A single region is reported and never rewritten.
 
 ### 12.6 Retention hazards and evaluation
 
@@ -967,9 +999,13 @@ with a capacity; methods and function values as callees; cross-call reuse
 bound, and preallocation changes capacity and aliasing a caller can observe.
 Strategy C is record only; Strategy D is never eligible.
 
+Growth reuse replaces the appends `x = append(x, ...)` of one variable. Another append
+to the same buffer that the rewrite does not replace declines the site
+(`append_outside_rewrite`), and so does an open fact of the shared decision (§9.2).
+
 ## 14. Persistent slot ownership (issue #76)
 
-`golife slots` analyses stores into container slots: `c.slots[i] = v`, map updates and deletes, where the element is a slice. The analysis itself rewrites and deallocates nothing; the rewrite is `golife reuse -slots` (§14.2), which keeps the collector and frees nothing. A store or reader is classed concurrent if it is reachable from a `go` statement, **or if any function value that may reach it is not just called synchronously or passed to an analysed callee that only calls it** (`sync.WaitGroup.Go`, `time.AfterFunc`, `context.AfterFunc`, errgroup, stored or sent function values, method values). A container, its owner type, or a pointer to one of its slots converted to an interface or `unsafe.Pointer` blocks reuse (`container_reaches_reflect_or_unsafe`); `runtime.KeepAlive` is exempt. Every replacing store into a container must be a fresh allocation owned by the analysis; one foreign store, or a whole-container assignment from another value, blocks every site of the container (`container_holds_foreign_storage`).
+`golife slots` analyses stores into container slots: `c.slots[i] = v`, map updates and deletes, where the element is a slice. The analysis itself rewrites and deallocates nothing; the rewrite (§14.2) is switched off. A store or reader is classed concurrent if it is reachable from a `go` statement, **or if any function value that may reach it is not just called synchronously or passed to an analysed callee that only calls it** (`sync.WaitGroup.Go`, `time.AfterFunc`, `context.AfterFunc`, errgroup, stored or sent function values, method values). A container, its owner type, or a pointer to one of its slots converted to an interface or `unsafe.Pointer` blocks reuse (`container_reaches_reflect_or_unsafe`); `runtime.KeepAlive` is exempt. Every replacing store into a container must be a fresh allocation owned by the analysis; one foreign store, or a whole-container assignment from another value, blocks every site of the container (`container_holds_foreign_storage`).
 
 A container is a struct field or a package-level variable, identified by type and field name. **Fixed-size arrays are the supported subset**; slices (unknown slot count) and maps (unbounded identity) are recorded and blocked as `unbounded_slot_identity`. A store is eligible for per-slot reuse only if the stored value is a fresh allocation (`make`, `append(nil, ...)`) with no surviving reference, and every reader of the container, in the whole analysed program, is read-only and non-retaining. Readers are classified as read-only, returned alias, retained, published or unknown; one returned, retained, published or unknown reader blocks every store to that container, because the old value may survive through it. A reader in the same function whose value is used after the store (a surviving reader or interior alias) blocks the store. Capacity observation, a stored value that is not owned (`stored_value_borrowed`), pointer-containing elements, a container that escapes (its address or slice leaves) or is copied by value (the copy holds the same headers) also block.
 
@@ -985,13 +1021,29 @@ The instrumenter observes the stores the analysis found (`container[i] = v`, one
 
 Not covered: reads that do not assign to a variable (an argument `use(c.slots[i])` is a read of the slot, not a held alias), stores of several slots on one line, stores through a callee that is not the container's own method, keys of a map, and slot writes by uninstrumented code. A reader that reads the old value into a field or global is not followed. The instrumented build is not behaviour preserving in panic ordering: the index is evaluated once into a temporary and the old value loaded before the store.
 
-### 14.2 Per-slot reuse (`golife reuse -slots`)
+### 14.2 Per-slot reuse (`-slots`): switched off
+
+**`-slots` rewrites nothing.** Five review rounds each found valid programs whose output
+it changed, with a new cause every time, and `docs/audit/decision.md` §6 stops a flag in
+that case. `golife reuse` and `alloy` accept the flag, decline every slot store as
+`strategy_disabled`, and say so on stderr, in the JSON report and in the decision record.
+The exit status and the other strategies do not change. `golife slots` still reports what
+the analysis finds; "eligible" there is not a statement that a rewrite is safe.
+
+`ALLOY_UNSAFE_SLOTS=1` turns the rewrite on for verification. Do not use its output.
+The rest of this section describes that code.
 
 A `d := make([]byte, n)` stored as `X[i] = d` into a fixed-size array slot, where `golife slots` finds the store eligible, reuses the slot's previous storage when it is large enough (`cap(old) >= n`) and no larger than the retention bound (`-max-retain`, default 1 MiB, per slot), and otherwise allocates as before. The slot analysis is the only authority (there is no legacy engine). The value is zeroed unless the only statement between the allocation and the store is a `copy(d, src)` of `len(src)` bytes. Between the allocation and the store only a builtin `copy` between two plain variables is allowed; any other call or statement declines the site, because a recovered panic there would leave the previous entry corrupted. A reused slot keeps the capacity of a fresh `make` (`cap == len`), so a slot is reusable only by a value no longer than the previous one. The peek of the container is guarded by a nil check on every pointer link, including embedded pointers.
 
 Preserved: contents, length, nil-ness (a zero-length value is never a nil slice), the panic for a negative length and the panic for an out-of-range index, with the original order (the previous value is peeked only when the index is in range). Not preserved, and so rejected when observable: capacity of slot values and of the new value, identity of the previous storage.
 
 Retained capacity per slot is at most the bound, so a full cache holds at most slots times the bound, independent of the number of replacements; a larger value is allocated normally and its storage is dropped at the next replacement. Elements other than `byte`, slice and map containers, a length that is not a simple expression, an index that is not a local variable or constant, and values built by statements other than the copy and calls are not rewritten.
+
+Between the allocation and the store only a `copy` into the new value is allowed
+(`slot_may_move`). Files with a `//line` directive decline (`line_directive`). Any use of
+package `unsafe` in the analysed packages, functions included, declines
+(`holder_reaches_reflect_or_unsafe`). Test files count, and so do functions that nothing
+calls. A container in a library declines unless a program that uses it is loaded.
 
 ## 15. Typed reuse for pointer-containing aggregates (issue #78, `golife reuse -typed`)
 
@@ -1037,6 +1089,12 @@ from `internal/typedreset`.
   `-stack-filter=false`, records with finalizers, `weak` or `AddCleanup`,
   pointer comparison of the reused record, method values and goroutine or
   deferred-closure capture are declined.
+- **Shared decision.** A record is reused only with the shared ownership decision
+  (§9.2). A reference to the record that is stored in memory reached from the record,
+  as in `r.next = r` or `r.child.parent = r`, also in a callee, declines it
+  (`stored_in_followed_memory`), even if nothing outlives the iteration. Keeping a child
+  of the record is allowed. The array of a slice field is kept only if a decision of its
+  own authorises that.
 
 ## 16. Provenance, attribution, dependency reports and the summary cache
 
