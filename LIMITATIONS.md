@@ -490,7 +490,10 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   stack-allocates is still judged heap. The escape run uses `-trimpath`, so a
   build cache filled from another working directory no longer changes which
   file a diagnostic names (#121). A heap diagnostic that cannot be mapped to a
-  package directory fails the run. `-typed-escape=false` disables the filter in
+  package directory fails the run. A `//line` directive leaving the package
+  directory makes the compiler print a path relative to the working directory;
+  the escape run is then repeated with `-a`, which is much slower. If the
+  package is also named as `.go` files from another directory, the run fails. `-typed-escape=false` disables the filter in
   every pass, despite its name.
 - **Known defect, RT-001 (P2, #121).** Typed reuse can keep the previous
   iteration's referents reachable until the next iteration overwrites them.

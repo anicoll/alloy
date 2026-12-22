@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -134,7 +135,52 @@ func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmpDir)
+	dirs, hasMain, err := listPackageDirs(prog)
+	if err != nil {
+		return nil, err
+	}
+	// cmd.Dir is where the compiler's "./" and "../" paths start from.
+	cwd, err := filepath.Abs(prog.Options.Dir)
+	if err != nil {
+		return nil, err
+	}
+	own := commandLineFiles(prog)
+	diags, err := buildEscape(prog, tmpDir, hasMain)
+	if err != nil {
+		return nil, err
+	}
+	// Those paths come from //line directives leaving the package directory,
+	// and the build cache replays them relative to whichever directory filled
+	// it. Only a rebuild is current.
+	if slices.ContainsFunc(diags, func(d EscapeDiagnostic) bool {
+		return cwdRelative(d.Path) && own[filepath.ToSlash(d.Path)] == ""
+	}) {
+		if diags, err = buildEscape(prog, tmpDir, hasMain, "-a"); err != nil {
+			return nil, err
+		}
+	}
+	return resolveDiagnosticPaths(diags, dirs, own, cwd)
+}
+
+// commandLineFiles maps "./name.go" to each file of a package named as .go
+// files. -trimpath does not trim those: they are printed relative to the
+// package directory, whatever the cwd.
+func commandLineFiles(prog *load.Program) map[string]string {
+	own := map[string]string{}
+	for _, p := range prog.Packages {
+		if p.PkgPath == "command-line-arguments" {
+			for _, f := range p.GoFiles {
+				own["./"+filepath.Base(f)] = f
+			}
+		}
+	}
+	return own
+}
+
+// buildEscape runs one `go build -gcflags=-m` and parses its output.
+func buildEscape(prog *load.Program, tmpDir string, hasMain bool, extra ...string) ([]EscapeDiagnostic, error) {
 	args := append([]string{"build"}, prog.Options.BuildFlags...)
+	args = append(args, extra...)
 	// The build cache replays -m output with paths relative to whichever
 	// directory first filled it. -trimpath makes them
 	// "importpath/file.go", which resolveDiagnosticPaths maps back.
@@ -144,10 +190,6 @@ func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 	// is an error when none is a main package. Pass it only when the
 	// patterns match at least one main package; library outputs are
 	// discarded either way, and every package is still compiled with -m.
-	dirs, hasMain, err := listPackageDirs(prog)
-	if err != nil {
-		return nil, err
-	}
 	if hasMain {
 		args = append(args, "-o", tmpDir+string(filepath.Separator))
 	}
@@ -173,23 +215,41 @@ func runCompilerEscape(prog *load.Program) ([]EscapeDiagnostic, error) {
 		if perr != nil || len(diags) == 0 {
 			return nil, fmt.Errorf("compiler escape run: %v: %s", err, strings.TrimSpace(stderr.String()))
 		}
-		return resolveDiagnosticPaths(diags, dirs)
+		return diags, nil
 	}
-	diags, err := ParseEscapeDiagnostics(bytes.NewReader(stderr.Bytes()))
-	if err != nil {
-		return nil, err
-	}
-	return resolveDiagnosticPaths(diags, dirs)
+	return ParseEscapeDiagnostics(bytes.NewReader(stderr.Bytes()))
+}
+
+// cwdRelative reports a path cmd/go shortened against its working directory;
+// an import path never starts with "./" or "../".
+func cwdRelative(p string) bool {
+	p = filepath.ToSlash(p)
+	return strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")
 }
 
 // resolveDiagnosticPaths replaces each -trimpath diagnostic path with the
-// absolute file name, using dirs from listPackageDirs. A heap diagnostic
-// that cannot be placed is an error: dropping it would make its allocation
-// look stack-kept.
-func resolveDiagnosticPaths(diags []EscapeDiagnostic, dirs map[string]string) ([]EscapeDiagnostic, error) {
+// absolute file name: own files by name, other cwd-relative paths from a fresh
+// build against cwd, the rest using dirs from listPackageDirs. A heap
+// diagnostic that cannot be placed is an error: dropping it would make its
+// allocation look stack-kept.
+func resolveDiagnosticPaths(diags []EscapeDiagnostic, dirs, own map[string]string, cwd string) ([]EscapeDiagnostic, error) {
+	// With files named from another directory, a relative //line path may
+	// start from either one.
+	ambiguous := false
+	for _, f := range own {
+		ambiguous = filepath.Dir(f) != cwd
+	}
 	for i, d := range diags {
 		p := filepath.ToSlash(d.Path)
 		if filepath.IsAbs(d.Path) {
+			continue
+		}
+		if file := own[p]; file != "" {
+			diags[i].Path = file
+			continue
+		}
+		if cwdRelative(p) && !ambiguous {
+			diags[i].Path = filepath.Join(cwd, p)
 			continue
 		}
 		if file, ok := packageFile(p, dirs); ok {
@@ -198,12 +258,6 @@ func resolveDiagnosticPaths(diags []EscapeDiagnostic, dirs map[string]string) ([
 		}
 		// cgo's generated files have no source on disk to attribute to.
 		if strings.HasPrefix(p, "_cgo_") || strings.HasPrefix(p, "<") {
-			continue
-		}
-		// Packages named as .go files are not trimmed; they share one
-		// directory.
-		if dir, ok := dirs[commandLinePackage]; ok {
-			diags[i].Path = filepath.Join(dir, d.File)
 			continue
 		}
 		if d.Kind == EscapeHeap {
@@ -223,8 +277,6 @@ func packageFile(p string, dirs map[string]string) (string, bool) {
 	}
 	return "", false
 }
-
-const commandLinePackage = "command-line-arguments"
 
 var sitePosRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+)$`)
 

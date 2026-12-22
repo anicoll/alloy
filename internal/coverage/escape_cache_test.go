@@ -78,3 +78,55 @@ func TestCompilerHeapPositionsWarmCache(t *testing.T) {
 		})
 	}
 }
+
+// TestCompilerHeapPositionsLineOutsidePackage: -trimpath builds print a
+// //line target outside the package directory relative to the cwd ("./" or
+// "../"), never as an import path, and the cache replays it verbatim.
+func TestCompilerHeapPositionsLineOutsidePackage(t *testing.T) {
+	for name, tc := range map[string]struct{ directive, want string }{
+		// "./strings/a.y" from the root must not map into GOROOT.
+		"like_import_path": {"../strings/a.y", "strings/a.y"},
+		"module_root":      {"../gram.y", "gram.y"},
+		"sibling":          {"../q/a.y", "q/a.y"},
+		"above_module":     {"../../out.y", "../out.y"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "m")
+			for file, data := range map[string]string{
+				"go.mod": "module example.com/m\n\ngo 1.25\n",
+				"p/p.go": "package p\n\nimport \"strings\"\n\nvar S []byte\n\nvar _ = strings.ToUpper\n\n//line " +
+					tc.directive + ":10:1\nfunc F() { S = make([]byte, 100000) }\n",
+			} {
+				p := filepath.Join(root, file)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("GOCACHE", t.TempDir())
+			t.Setenv("GOWORK", "off")
+			t.Setenv("GOFLAGS", "")
+			want := filepath.Join(root, tc.want)
+			// Fill the cache from the root, then read it from p/.
+			for _, run := range []struct{ dir, pattern string }{{".", "./p"}, {"p", "."}} {
+				prog, err := load.Load(load.Options{Dir: filepath.Join(root, run.dir), Patterns: []string{run.pattern}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				heap, err := coverage.CompilerHeapPositions(prog)
+				if err != nil {
+					t.Fatalf("from %q: %v", run.dir, err)
+				}
+				found := false
+				for _, h := range heap {
+					found = found || h.File == want && h.Line == 10
+				}
+				if !found {
+					t.Errorf("from %q: no heap position at %s:10; got %v", run.dir, want, heap)
+				}
+			}
+		})
+	}
+}
