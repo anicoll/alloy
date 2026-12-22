@@ -280,6 +280,11 @@ func tracked(t gotypes.Type, depth int) bool {
 	return false
 }
 
+func isUnsafePointer(t gotypes.Type) bool {
+	b, ok := t.Underlying().(*gotypes.Basic)
+	return ok && b.Kind() == gotypes.UnsafePointer
+}
+
 func (fa *funcAnalysis) get(v ssa.Value) nset {
 	if v == nil {
 		return nil
@@ -657,6 +662,10 @@ func (fa *funcAnalysis) step(ins ssa.Instruction) {
 			fa.flowTo(x, fa.get(e))
 		}
 	case *ssa.Convert:
+		// Outside the type system the sets no longer say what a value is.
+		if set := fa.get(x.X); len(set) > 0 && (isUnsafePointer(x.X.Type()) || isUnsafePointer(x.Type())) {
+			fa.escapeSet(set, escUnknown, ins, "converted from or to unsafe.Pointer")
+		}
 		fa.flowTo(x, fa.get(x.X))
 	case *ssa.ChangeType:
 		fa.flowTo(x, fa.get(x.X))

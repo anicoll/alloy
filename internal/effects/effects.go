@@ -147,6 +147,13 @@ var unknownCodes = map[string]bool{
 	"unmodelled_use": true, "unmodelled_builtin": true, "unmodelled_callee": true,
 	"dynamic_call": true, "append_may_replace": true, "analysis_limit_exceeded": true,
 	"deferred_use": true, "select_participation": true,
+	flow.ReferenceToInteger: true, flow.UnsafeConversion: true,
+}
+
+// understood reports whether this package knows what a blocker of the trace
+// says about a value. Any other code counts as unknown.
+func understood(code string) bool {
+	return retainedCodes[code] || unknownCodes[code] || code == "channel_reference_transfer" || code == "prints_reference"
 }
 
 func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
@@ -194,7 +201,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 	for _, site := range g.AllocSitesIn(fn) {
 		tr := g.TraceFrom(site, map[ssa.Value][]string{site.Value: {"alloc " + site.Object}}, flow.LocalMode)
 		for _, b := range tr.Blockers {
-			if unknownCodes[b.Code] {
+			if unknownCodes[b.Code] || !understood(b.Code) {
 				addUnknown(b.Code)
 			}
 			if retainedCodes[b.Code] {
@@ -284,11 +291,11 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			case "panic_escape":
 				ps.PanicExit = true
 			}
-			if unknownCodes[b.Code] {
+			if unknownCodes[b.Code] || !understood(b.Code) {
 				ps.Retained = true
 				addUnknown(b.Code)
 			}
-			if b.Code == "send_reference" || b.Code == "channel_reference_transfer" {
+			if b.Code == "channel_reference_transfer" {
 				ps.SentReference = true
 				ps.Retained = true
 			}
