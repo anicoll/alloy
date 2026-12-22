@@ -23,6 +23,11 @@ var (
 // reason is what the report must name at the allocation, fact a blocker that
 // the decision record must hold. Under regions the member of a cohort that ends
 // with its iteration may still get a buffer of its own.
+//
+// Most of them the strategy's own checks decline as well. Only the shared
+// decision declines *_shared_helper, whose buffers are not kept, *_generic_iface,
+// *_generic_typefor, typed_self_reference and typed_child_parent: at least one
+// per strategy, so that a strategy that stops asking fails here.
 var loopDeclines = []struct {
 	strategy, fixture, pattern string
 	flags                      []string
@@ -39,6 +44,7 @@ var loopDeclines = []struct {
 	{"bytes", "bytes_generic_lib", "./...", nil, "alias_stored", "store_escape"},
 	{"bytes", "bytes_generic_typefor", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"bytes", "bytes_generic_dependency", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"bytes", "bytes_shared_helper", ".", nil, "store_escape", "store_escape"},
 	{"growth", "growth_deep_chain", ".", growthFlag, "callee a may retain", "store_escape"},
 	{"growth", "growth_map_key", ".", growthFlag, "callee note may retain", "store_to_map"},
 	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
@@ -60,6 +66,7 @@ var loopDeclines = []struct {
 	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
 	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
 	{"regions", "regions_generic_iface", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"regions", "regions_shared_helper", ".", regionsFlag, "store_escape", "store_escape"},
 	{"regions", "regions_generic_typefor", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
 }
 
