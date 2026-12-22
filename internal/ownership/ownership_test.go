@@ -276,6 +276,72 @@ func main() { f1(); f2(); f3(); f4(); f5(); f6(); f7() }
 }
 
 // A proof is about one instruction: the same fact elsewhere stays open.
+// A store through a pointer that may name a local variable is not harmless when
+// the pointer may name something else. For storage without references the answer
+// has two sources: the trace, and the rule that only a store that names a
+// followed variable directly is accepted.
+func TestStoreThroughAPointerToOneOfSeveral(t *testing.T) {
+	const src = helpers + `
+type point struct{ x, y int }
+var best *point
+var on bool
+var at **point
+func cond(b []byte) { cur := b; dst := &cur; if on { dst = &sink }; *dst = cur }
+func loop(b []byte) { cur := b; dst := &cur; for range 2 { *dst = cur; dst = &sink } }
+func out(o *[]byte, b []byte) { cur := b; dst := &cur; if o != nil { dst = o }; *dst = cur }
+func offer(p *point) { cur := p; dst := &cur; if on { dst = &best }; *dst = cur }
+func locals(b []byte) { x, y := b, b; dst := &x; if on { dst = &y }; *dst = b; _, _ = x, y }
+func direct(b []byte) { cur := b; dst := &cur; *dst = b[1:] }
+func number(b []byte) { l := len(b); dst := &l; if on { dst = &best.x }; *dst = cap(b) }
+func f1() { b := make([]byte, n()); cond(b) }
+func f2() { b := make([]byte, n()); loop(b) }
+func f3() { b := make([]byte, n()); out(nil, b) }
+func f4() { p := &point{1, 2}; offer(p) }
+func f5() { b := make([]byte, n()); locals(b) }
+func f6() { b := make([]byte, n()); direct(b) }
+func f7() { b := make([]byte, n()); number(b) }
+func f8() { var b []byte; b = append(b, 1); cond(b) }
+func main() { f1(); f2(); f3(); f4(); f5(); f6(); f7(); f8() }
+`
+	s := loadSrc(t, src)
+	of := func(fn string) (*Facts, ssa.Instruction) {
+		if fn == "f4" {
+			x := record(t, s, fn, "point")
+			return s.Allocation(x), x.Instr
+		}
+		if fn == "f8" {
+			implicit, _ := s.g.ImplicitSites()
+			for _, x := range implicit {
+				if x.Class == flow.ImplicitAppendGrowth && x.Function.Name() == fn {
+					return s.Growth(x), x.Instr
+				}
+			}
+			t.Fatal("no append")
+		}
+		x := site(t, s, fn)
+		return s.Allocation(x), x.Instr
+	}
+	for _, tc := range []struct{ fn, strategy, open string }{
+		{"f1", Bytes, "callee_unknown store_escape"},
+		{"f1", Regions, "callee_unknown store_escape"},
+		{"f2", Bytes, "callee_unknown store_escape"},
+		// The only caller passes nil, which the trace knows and the summary does not.
+		{"f3", Bytes, "callee_unknown " + StoredInside},
+		{"f4", Typed, "callee_unknown store_escape"},
+		{"f8", Growth, "callee_unknown store_escape"},
+		// Both variables are followed. The stricter rule declines all the same.
+		{"f5", Bytes, StoredInside},
+		{"f6", Bytes, ""},
+		{"f7", Bytes, ""},
+	} {
+		facts, ins := of(tc.fn)
+		d := s.Decide(facts, Operation{Strategy: tc.strategy, At: ins}, settled(tc.strategy)...)
+		if got := names(d.Open()); got != tc.open {
+			t.Errorf("%s, %s: open %q, want %q", tc.fn, tc.strategy, got, tc.open)
+		}
+	}
+}
+
 func TestProofAtAnotherInstructionDoesNotDischarge(t *testing.T) {
 	s := loadSrc(t, helpers+`
 type cache struct{ slots [4][]byte }

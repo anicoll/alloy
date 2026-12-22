@@ -350,6 +350,13 @@ func (s *Set) collect(site *flow.AllocSite, v ssa.Value, alloc ssa.Instruction, 
 			add(code, SourceEffects, describeCallee(e), e.Instr, e.Value)
 		}
 	}
+	if !holdsReferences(v) {
+		for _, st := range s.strayStores(deep, local) {
+			if !slices.ContainsFunc(out, func(x Fact) bool { return x.Instr == st }) {
+				add(StoredInside, SourceTrace, "a reference to the storage is stored otherwise than directly in a local variable", st, st.Val)
+			}
+		}
+	}
 	slices.SortStableFunc(out, func(a, b Fact) int {
 		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.Code, b.Code), cmp.Compare(a.Source, b.Source))
 	})
