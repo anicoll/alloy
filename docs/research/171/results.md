@@ -950,11 +950,88 @@ memory of the largest process, on a shared machine:
 
 The differences are within the noise of the machine.
 
+## Test files that change what other code calls
+
+`go test` compiles in-package test files into their package. It then compiles every
+package that the test binary has, and that depends on this one, against the result. So code
+outside the test files can call something else than in the program that was analysed.
+Confirmed for `260b5be`: a method in a test file hid a promoted one and kept the buffer,
+and a passing test failed on the rewritten source.
+
+### What a test file can change
+
+| Change in the test build | What the analysis does with it |
+|---|---|
+| A method on a type of the package hides one that the type, or a type that embeds it at any depth in any package, gets by promotion. `x.M()`, `x.M` as a value and `T.M` then mean it | **was missed**; now `test_files_change_callee` |
+| The same where `x` has a type parameter as its type, and the type argument embeds the type | the decision missed it, a check of the backend declined; now `test_files_change_callee` |
+| The method hides a promoted field, or a promoted method of an embedded interface | declined as `dynamic_call` before; now the selection counts as well |
+| A package-level declaration has a predeclared name (`copy`, `append`, `len`). The whole package then means it, and so does what the rewrite adds (`cap`, `make`, `clear`) | **was missed**; now `test_files_change_callee` |
+| A method makes a type satisfy an interface, so that a type assertion or switch succeeds or `fmt` calls `String` | declines: a call through an interface is `dynamic_call`, and `fmt` gets the storage as `interface_box` or `unmodelled_callee` |
+| A type of the test file goes into an interface or function parameter | declines: `dynamic_call`. `-trust-io-contract` accepts `Read` and `Write` in the decision, but the backend does not rewrite across a dynamic call |
+| `UnmarshalJSON` or another decoding method on a type in a record that is decoded (`-trust-decoders`) | the decision missed it, a check of the backend declined; now `test_files_change_callee` |
+| `init`, `TestMain` or a test assigns a package variable | declines: a call of a function variable is `dynamic_call`; storage that a variable can hold is `store_escape` |
+| A test calls a function with other arguments, from other goroutines or in a callback | the storage is a local variable of the loop's function. What a parameter keeps or calls is unknown to the analysis in any build |
+| A test instantiates a generic loop with other type arguments | declines: `test_files_not_analysed` |
+| `//go:linkname` in a test file gives access to a variable or function of another package | as assigning the variable or calling the function. It cannot replace a function that has a body: the program does not link |
+| The method makes a selection ambiguous, or a declaration collides with one of the package or an import | the test build does not compile, with or without the rewrite |
+| A method with an unexported name on a type of another package than the hidden one | changes nothing: the two names differ |
+| Declarations of the external test package | change nothing: the package cannot add methods or names to another one. Its test binary matters, because it compiles its imports against the in-package files |
+| Fields, underlying types, constants, method bodies, build tags | a test file cannot change them |
+
+### The rule
+
+`internal/loopown/testbuild.go`. Before a loop strategy is authorised, it looks at the
+function with the allocation and at every function that this one leads to by static calls and
+function values. The decision declines (`same_callees_in_test_build`) if
+
+- a selection in one of them finds its method or field in an embedded field, and a test file
+  declares a method of that name on a type that is embedded less deeply. This is Go's rule for
+  selections, so methods that hide nothing cost nothing;
+- the same holds for a method of a type argument of one of them;
+- its package uses a predeclared name that a test file declares, or the rewrite may add one to
+  the package of the allocation;
+- the proof rests on `decoder_no_retain` and a type in the record gets a decoding method.
+
+The test files are those in the directory of the package that declares the type or the
+function, whether that package was named on the command line or only imported. They are parsed,
+not type-checked or loaded, and only for packages that a question is about. A file counts
+whatever its build constraints say, and one that cannot be parsed declines.
+
+### Tests
+
+`TestLoopReuseCountsCalleesOfTheTestBuild` runs `go test` on nine fixtures, stock and
+rewritten: `bytes_test_override`, `_deep` (two levels, an alias, in a callee), `_dep` (the loop
+is in `q`, the type and the test file in `p`), `_typearg`, `bytes_test_builtin`,
+`growth_test_override`, `typed_test_override`, `typed_test_decoder` and
+`regions_test_override`. Before the change seven were rewritten and their tests failed; the
+other two were authorised and stopped by the backend. The control `test_files_control` has test
+files with methods and functions that hide nothing. All four strategies rewrite it, and output
+and tests stay the same. `TestCalleesOfTheTestBuild` has the variants of one declaration.
+
+Fifty-six more programs were run outside the repository, with all strategies and both trust
+flags. At `260b5be`, 23 of them failed a passing test after the rewrite. Now none does.
+
+### Eligibility lost
+
+- Of the fixtures only the new ones, and nothing in `bench/reusebuf`, `appendgrow`,
+  `typedreuse` and `regioncohort`. Nothing is newly accepted.
+- A package with a test file that does not parse, also one that a build constraint leaves out.
+- A test file under a build constraint counts, although a test without that tag is not affected.
+
+### Slot tests that compared stock with stock
+
+`internal/audit/research120/hypotheses_test.go` called the slot rewrite without the switch:
+`TestARCH008SlotReusePreservesRetainedValue`, `TestOWN004SlotReusePreservesMapKeyTarget` and
+`TestSlotReuseDeclinesStoredContainerAddress`. They set `ALLOY_UNSAFE_SLOTS=1` now, and the slot
+analysis declines all three programs. `TestAnalysisCost` sets it as well.
+`TestLoopReuseSmoke` in `internal/audit/difftest` still passes `-slots` without it, so that flag
+does nothing there; the test belongs to #120. The other tests that use `-slots` set the switch
+or are about its being off.
+
 ### Open
 
-`internal/audit/research120/hypotheses_test.go` calls the slot rewrite without a switch. It
-passes, but it now compares stock with stock. Its owner should set `rep.Switch` as the tests
-in `internal/reuse` do.
+Slot reuse, which is off, analyses the test files of the loaded packages, not those of a
+package that is only imported. The rule above is not applied to it.
 
 ## What step 7 can delete
 

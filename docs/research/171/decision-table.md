@@ -40,7 +40,7 @@ for the whole path to the rewritten source.
 
 | Strategy | Own evidence | Refused as (own codes) | Decided in | Rewritten in |
 |---|---|---|---|---|
-| bytes | no alias crosses the iteration; every instantiation analysed; no re-entry; length type; zeroing | `alias_stored`, `loop_carried_alias`, `instantiation_not_analysed`, `callers_not_analysed`, `test_files_not_analysed`, `retained_across_unproven_call` | `iterlife.go:Analyse`, `reclaim.go:Plan.authorise`, `loopown.go:Authority.Allocation` | `reuse.go:planEligible`, `transformFile` |
+| bytes | no alias crosses the iteration; every instantiation analysed; no re-entry; length type; zeroing | `alias_stored`, `loop_carried_alias`, `instantiation_not_analysed`, `callers_not_analysed`, `test_files_not_analysed`, `test_files_change_callee`, `retained_across_unproven_call` | `iterlife.go:Analyse`, `reclaim.go:Plan.authorise`, `loopown.go:Authority.Allocation` | `reuse.go:planEligible`, `transformFile` |
 | growth | the previous generation is dead; capacity, nil-ness and overlap are not observed; every append of the variable is replaced | `previous_generation_*`, `capacity_observable`, `source_overlaps_destination`, `result_escapes`, `append_outside_rewrite` | `appendgen/decision.go:decider.authorise`, `loopown.go:Authority.Growth` | `growth.go:growthPlanEligible`, `growthSites` |
 | typed | as bytes, and no reference to the record is stored in memory reached from it; the type can be reset; for a kept field array, a decision of its own | `stored_in_followed_memory`, `field_not_only_read`, `record_not_reused`, `post_statement_after_release`, `unsupported_type_*` | `loaded.go:storedInside`, `FieldArrays`; `reclaim.go:Plan.authorise` | `typed.go:typedEligibleOne`, `retainableFields`, `typedSites` |
 | regions | all members allocated and dead in one iteration, no pointers | `spans_regions`, `loop_carried_alias`, `pointer_containing_region`, `external_alias` codes | `region/decision.go:authorise` | `reuse.go:cohortOf` |
@@ -52,12 +52,17 @@ Programs are in `testdata/ownership171` unless a path is given.
 
 | Strategy | Rewritten, same output | Declined, or the output would change | Test |
 |---|---|---|---|
-| bytes | `bytes_control`, `bytes_same_line` | `bytes_deep_chain`, `bytes_map_key`, `bytes_dup_arg`, `bytes_returned_alias`, `bytes_method_receiver`, `bytes_generic_*` | `TestLoopReuseOwnershipControls`, `TestLoopReuseOwnershipDeclines`, `TestLoopReuseCountsTestInstantiations` (`cmd/golife`) |
+| bytes | `bytes_control`, `bytes_same_line` | `bytes_deep_chain`, `bytes_map_key`, `bytes_dup_arg`, `bytes_returned_alias`, `bytes_method_receiver`, `bytes_generic_*`, `bytes_test_*` | `TestLoopReuseOwnershipControls`, `TestLoopReuseOwnershipDeclines`, `TestLoopReuseCountsTestInstantiations`, `TestLoopReuseCountsCalleesOfTheTestBuild` (`cmd/golife`) |
 | growth | `growth_control` | `growth_deep_chain`, `growth_map_key`, `growth_returned`, `growth_old_subslice`, `growth_generic_iface` | the first two of these |
 | typed | `typed_control`, `typed_loaded` | `typed_self_reference`, `typed_child_parent`, `typed_generic_iface` and ten more `typed_*` | the first two of these |
 | regions | `regions_control` | `regions_deep_chain`, `regions_map_key`, `regions_captured`, `regions_generic_iface` | the first two of these |
 | slots, off | none | every `slot_*` and `order_*`, `testdata/slot_reuse`, `testdata/slotgen`: all decline as `strategy_disabled` | `TestSlotReuseIsSwitchedOff` (`cmd/golife`, `cmd/alloy`), `TestSlotSwitchLeavesOtherStrategies`, `TestSlotSwitchInEveryCommand` |
 | slots, `ALLOY_UNSAFE_SLOTS=1` | `slot_control`, `testdata/slot_reuse` | `slot_*`, `order_*` | `TestSlotReuse*`, `TestReuseSlotsEndToEnd`, `TestUnsafeSlotsAreMarked` (`cmd/golife`) |
+
+`test_files_change_callee` (`loopown/testbuild.go`) applies to bytes, growth, typed and regions.
+Its programs are `*_test_override*`, `bytes_test_builtin` and `typed_test_decoder`, and
+`test_files_control` is rewritten under each of the four strategies
+(`TestLoopReuseCountsCalleesOfTheTestBuild`).
 
 `TestLoopOwnershipReasonIsTheSameEverywhere` (`cmd/alloy`) checks that all commands give
 the same answer for the loop strategies.
