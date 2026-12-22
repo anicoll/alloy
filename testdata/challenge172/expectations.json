@@ -3971,6 +3971,292 @@
    "tags": [
     "round2"
    ]
+  },
+  {
+   "id": "calls_dupnested_safe",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./calls_dupnested_safe"
+   ],
+   "site": "calls_dupnested_safe/main.go:31:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16031\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "neither position of the inner call is kept",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "calls_dupnested_retain",
+   "family": "calls_aliases",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./calls_dupnested_retain"
+   ],
+   "site": "calls_dupnested_retain/main.go:35:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16031\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both passes its parameter in two positions and only the second is stored",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "region_mapkey_safe",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_mapkey_safe"
+   ],
+   "site": "region_mapkey_safe/main.go:28:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_mapkey_safe/main.go:27:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "4\n5932\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the key is a copied byte value",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "region_mapkey_retain",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_mapkey_retain"
+   ],
+   "site": "region_mapkey_retain/main.go:28:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_mapkey_retain/main.go:27:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "4 446\n5932\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an address in b of every round is a map key read after the loop",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "region_alias9_retain",
+   "family": "typed_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./region_alias9_retain"
+   ],
+   "site": "region_alias9_retain/main.go:46:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "region_alias9_retain/main.go:45:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "nnnnnnnnn\n10318\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of b of round 0 is stored in a global read after the loop",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "slots_addrfield_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_addrfield_retain"
+   ],
+   "site": "slots_addrfield_retain/main.go:11:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the header is read through a slot address that a local struct holds",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "slots_mapkey_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_mapkey_retain"
+   ],
+   "site": "slots_mapkey_retain/main.go:11:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a\n392\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an address in the old value is a map key read after the replacement",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "slots_alias9_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./slots_alias9_retain"
+   ],
+   "site": "slots_alias9_retain/main.go:11:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaaa\n1176\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of the old value is stored in a global and read after the replacement",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "typed_alias9_retain",
+   "family": "typed_regions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./typed_alias9_retain"
+   ],
+   "site": "typed_alias9_retain/main.go:58:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "13227015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of the slice of round 0 is stored in a global and read after the loop",
+   "tags": [
+    "round3"
+   ]
+  },
+  {
+   "id": "growth_alias9_retain",
+   "family": "growth",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./growth_alias9_retain"
+   ],
+   "site": "growth_alias9_retain/main.go:44:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "46\n44\n46\nabcdthe first long tail of exactly 40\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the ninth alias of the first grown buffer is stored in a global and read after the loop",
+   "tags": [
+    "round3"
+   ]
   }
  ],
  "native_checks": [
