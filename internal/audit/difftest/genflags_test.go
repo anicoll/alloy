@@ -39,10 +39,12 @@ type flagRow struct {
 	// Outcome is the program's class: transformed, declined (sites seen,
 	// none rewritten), no_site, discrepancy or error. Only transformed
 	// programs are evidence about a rewrite.
-	Outcome   string `json:"outcome"`
-	Compiled  bool   `json:"compiled"`
-	Hash      string `json:"program_sha256"`
-	Diverged  bool   `json:"diverged"`
+	Outcome  string `json:"outcome"`
+	Compiled bool   `json:"compiled"`
+	Hash     string `json:"program_sha256"`
+	Diverged bool   `json:"diverged"`
+	// Timeout marks a divergence that is the time limit, not other output.
+	Timeout   bool   `json:"timeout,omitempty"`
 	Err       string `json:"err,omitempty"`
 	Stock     string `json:"stock,omitempty"`
 	Rewritten string `json:"rewritten,omitempty"`
@@ -219,7 +221,7 @@ func TestFlagProfiles(t *testing.T) {
 				r := h.CheckReuse(context.Background(), work, prog.Render(), j.prof.Flags)
 				os.RemoveAll(work)
 				row := flagRow{Profile: j.prof.Name, Seed: j.seed, Mix: FlagMix(j.seed), Flags: j.prof.Flags,
-					Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Err: r.Err,
+					Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Timeout: r.TimedOut, Err: r.Err,
 					Retaining: len(prog.Retained), Compiled: r.Compiled, Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(prog.Render())))}
 				for _, s := range r.Sites {
 					if s.Transformed {
@@ -249,13 +251,16 @@ func TestFlagProfiles(t *testing.T) {
 					row.Stock, row.Rewritten = r.Stock, r.Rewritten
 					// Logged at once: a run that later times out still says
 					// what it found.
-					t.Logf("DIVERGENCE %s seed=%d flags=%v stock=%q rewritten=%q", j.prof.Name, j.seed, j.prof.Flags, r.Stock, r.Rewritten)
+					t.Logf("DIVERGENCE %s seed=%d timeout=%v flags=%v stock=%q rewritten=%q", j.prof.Name, j.seed, r.TimedOut, j.prof.Flags, r.Stock, r.Rewritten)
 					m := 0
 					min := MinimiseFlag(prog, func(src string) bool {
 						m++
 						mw := filepath.Join(root, fmt.Sprintf("w%d-%d-min%d", w, k, m))
 						defer os.RemoveAll(mw)
-						return h.CheckReuse(context.Background(), mw, src, j.prof.Flags).Diverged
+						// The same kind only: a timeout on a loaded machine must
+						// not stand for a difference in output.
+						c := h.CheckReuse(context.Background(), mw, src, j.prof.Flags)
+						return c.Diverged && c.TimedOut == r.TimedOut
 					})
 					row.Minimised = min.Render()
 					if dir := os.Getenv("ALLOY_DIFFTEST_FLAG_FIXTURES"); dir != "" {
@@ -303,7 +308,7 @@ func TestFlagProfiles(t *testing.T) {
 		sites, programs map[string]int
 	}
 	tallies := map[string]*tally{}
-	var div, errs int
+	var div, timeouts, errs int
 	for _, r := range rows {
 		tl := tallies[r.Profile]
 		if tl == nil {
@@ -337,6 +342,9 @@ func TestFlagProfiles(t *testing.T) {
 		if r.Diverged {
 			tl.div++
 			div++
+			if r.Timeout {
+				timeouts++
+			}
 			t.Logf("minimised %s seed=%d:\n%s", r.Profile, r.Seed, r.Minimised)
 		}
 		if r.Err != "" {
@@ -385,6 +393,6 @@ func TestFlagProfiles(t *testing.T) {
 		}
 	}
 	if div > 0 {
-		t.Errorf("%d divergences: a transformation changed program output", div)
+		t.Errorf("%d divergences: in %d a transformation changed program output, in %d the rewritten program hit the time limit", div, div-timeouts, timeouts)
 	}
 }

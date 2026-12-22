@@ -66,8 +66,8 @@ func TestSeededFaultsAreDetected(t *testing.T) {
 			if seeded.Transformed == 0 {
 				t.Fatalf("seed %s rewrote nothing, so it tests nothing:\n%s", c.seed, seeded.ToolOut)
 			}
-			if !seeded.Diverged {
-				t.Errorf("seed %s went undetected: output %q is unchanged", c.seed, seeded.Stock)
+			if !seeded.Diverged || seeded.TimedOut {
+				t.Errorf("seed %s went undetected: stock %q, rewritten %q", c.seed, seeded.Stock, seeded.Rewritten)
 			}
 		})
 	}
@@ -91,7 +91,7 @@ func TestMinimiseKeepsOnlyTheFaultyStatement(t *testing.T) {
 		if r.Err != "" {
 			t.Fatal(r.Err)
 		}
-		return r.Diverged
+		return r.Diverged && !r.TimedOut
 	}
 	if !diverges(prog.Render()) {
 		t.Fatal("the seeded program does not diverge")
@@ -264,6 +264,9 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, append(append([]string{}, prof.Flags...), c.seeds...))
 				if r.Err != "" {
 					t.Fatal(r.Err)
+				}
+				if r.TimedOut {
+					t.Fatalf("the forced rewrite timed out, which shows no change of output: %q", st)
 				}
 				forced, declined := false, ""
 				for _, s := range r.Sites {

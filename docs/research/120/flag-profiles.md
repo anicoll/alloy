@@ -78,6 +78,12 @@ deleting body statements while the rewrite still differs.
 `ALLOY_DIFFTEST_FLAG_FIXTURES` writes the original, the minimised program, both
 outputs, the revision and the reproduction command.
 
+A rewritten program that is still running at the time limit (10 s) is a
+divergence too, because the stock program finished. It may be a hang, or a
+machine too loaded to judge, so its row says `"timeout": true`, and the log and
+the campaign summary count timeouts apart from differences in output. Both fail.
+To tell them apart, run the reproduction command on an idle machine.
+
 Go's test cache does not see the golife binary, so use `-count=1` locally.
 
 ### Seed sets

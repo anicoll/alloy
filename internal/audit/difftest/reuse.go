@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,10 @@ type ReuseResult struct {
 	Stock       string
 	Rewritten   string
 	Diverged    bool
+	// TimedOut says that Diverged rests on the time limit alone: the rewritten
+	// program was killed at Harness.Timeout. That is a hang, or a machine too
+	// loaded to judge.
+	TimedOut bool
 	// Compiled reports that the stock program built and ran cleanly.
 	Compiled bool
 	Err      string
@@ -61,7 +66,9 @@ type ReuseResult struct {
 // and compares behaviour. A run whose report cannot be read is an error:
 // silently reading it as zero transformed sites would skip the comparison
 // (it did between #124 and #120's follow-up). A rewritten program that times
-// out or is killed counts as a divergence, since the stock program finished.
+// out or is killed counts as a divergence, since the stock program finished;
+// TimedOut tells the first from a difference in output. A golife that does
+// not finish within BuildTimeout is an error.
 func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []string) *ReuseResult {
 	res := &ReuseResult{Flags: flags}
 	orig := filepath.Join(work, "orig")
@@ -79,8 +86,15 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 	out := filepath.Join(work, "rewrite")
 	args := append([]string{"reuse", "-format=json", "-dir", orig, "-out", out}, flags...)
 	args = append(args, ".")
-	so, se, err := run(ctx, orig, nil, h.Golife, args...)
+	gctx, gcancel := context.WithTimeout(ctx, BuildTimeout)
+	so, se, err := run(gctx, orig, nil, h.Golife, args...)
+	timedOut := gctx.Err() != nil
+	gcancel()
 	res.ToolOut = so
+	if err != nil && timedOut {
+		res.Err = fmt.Sprintf("golife reuse: timed out after %v", BuildTimeout)
+		return res
+	}
 	if err != nil {
 		res.Err = "golife reuse: " + err.Error() + ": " + firstLines(se, 3)
 		return res
@@ -109,10 +123,17 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 	for i := 0; i < h.Reps; i++ {
 		rctx, cancel := context.WithTimeout(ctx, h.Timeout)
 		o, e, err := run(rctx, orig, nil, bin)
+		expired := rctx.Err() != nil
 		cancel()
 		if err != nil {
 			var ee *exec.ExitError
-			if !errors.As(err, &ee) {
+			exited := errors.As(err, &ee)
+			if expired && !(exited && ee.Exited()) {
+				res.Rewritten = o + fmt.Sprintf("TIMEOUT: killed after %v", h.Timeout)
+				res.Diverged, res.TimedOut = true, true
+				return res
+			}
+			if !exited {
 				res.Err = "rewritten run: " + err.Error()
 				return res
 			}
