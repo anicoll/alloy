@@ -1,10 +1,10 @@
-// Package check independently validates a proposed release for one
-// allocation site against the proof conditions for the v1 subset.
+// Package check validates a proposed release for one allocation site against
+// the proof conditions for the v1 subset.
 //
-// It deliberately re-derives its evidence from the SSA graph (uses,
-// call sites, block structure) rather than trusting the trace that
-// proposed the candidate: the trace supplies paths and blockers, the
-// checker replays the conditions. A candidate requires every condition
+// It is not independent of the analyser. It replays the release conditions
+// over the same SSA graph, and takes returns, spawns, sends, accesses and
+// blockers from the trace that proposed the candidate: a fact flow misses is
+// missed here too (audit VER-007, ARCH-005). A candidate requires every condition
 // to hold and no blockers; anything else is unknown. Even a passing
 // candidate is only a candidate in v1 — panic-path cleanup and lowered
 // pointer liveness are listed as pending checks by the caller.

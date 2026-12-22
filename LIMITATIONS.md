@@ -184,9 +184,9 @@ Known limits, all reported rather than hidden:
 - **Channels handed to uninstrumented code are not tracked.** A channel passed
   to another package, the standard library, an interface method or a function
   value is not instrumented there. Sends and receives in that code can shift
-  the per-message pairing and give a false clean (audit NATIVE-OPAQUE-001,
-  open). The only backstops are the run-time "receive matches no instrumented
-  send" gap and the static gaps below.
+  the per-message pairing. Such a use is a coverage gap, so the run is never
+  complete (audit NATIVE-OPAQUE-001, contained; the rule is below §8.2). The
+  channel traffic itself is still not observed.
 - **The tracker mutex hides races.** Every tracker call takes one global
   mutex, which creates real happens-before between instrumented goroutines.
   `-race` on an instrumented build says nothing about the original program;
@@ -248,16 +248,18 @@ allocation, release and access locations in the diagnostic.
   back to the scope-exit policy. `verify` counts these separately from
   validated releases.
 - Sites the analyser does not propose a release for are not validated at all.
-- Plans bind to an allocation statement by line and column,
-  including `a, b := make(...), make(...)`. Tracker allocation sites are still
-  keyed `file:line`, so two allocations on one line share an event id, and two
-  allocations inside one statement share a plan. A plan point inside a
-  compound statement header can still map to the wrong statement.
-- Cross-function plans (allocation in one function, release in a callee or
-  goroutine function) are not validated at all: the allocation falls back to
-  the scope-exit policy. On `cmd/demo`, `plan_validated` is 0 and the
-  differential's `release_precedes_access` entries blame the analyser for the
-  scope-exit fallback (audit VER-005).
+- Release, generation and slot plans bind to a statement by line and column,
+  and tracker allocation sites are keyed `file:line:col`. A plan without a
+  column binds no generation or slot statement. A slot-read statement is still
+  matched by line. A plan point inside a compound statement header can still
+  map to the wrong statement.
+- A cross-function plan is validated only when its release is in a callee (or
+  `go` target) and every call site passes the planned allocation at that
+  parameter (#117). A release in the caller after the allocating call, closure
+  and generic call sites, and a callee shared by unrelated allocations are
+  gaps: the allocation falls back to the scope-exit policy, and a violation
+  reported under that fallback is not evidence against the analyser's plan
+  (audit VER-005, partly closed).
 
 ### 8.2 Supported subset (native instrumentation)
 
@@ -308,10 +310,16 @@ a gap.
 
 Remaining, without a gap or a fix:
 
-- An alias made in a header (`if c := b; …`) or by `var x = b` is not
-  followed, so later accesses through it are not observed.
 - A package with more than one file does not build instrumented
-  (`__alloy_shadow redeclared`).
+  (`__alloy_shadow redeclared`). Native verification of multi-file packages is
+  unsupported.
+- A tracked value stored into a struct field or element (`s.p = b`) is not
+  followed: after `b = nil`, a read of `s.p[0]` is not reported and the run can
+  be complete and clean. A clean run says nothing about access through a
+  container.
+- With `-plan=scope`, or wherever a plan falls back to scope exit, a `return`
+  or `break` that leaves a scope early skips its release, so a correct program
+  reports `outstanding_release`.
 - A clause body that uses tracked storage can make the instrumented program
   fail to build.
 - Only unobserved statements turn an `observed_clean` plan site into
@@ -543,8 +551,11 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   package directory fails the run. A `//line` directive leaving the package
   directory makes the compiler print a path relative to the working directory;
   the escape run is then repeated with `-a`, which is much slower. If the
-  package is also named as `.go` files from another directory, the run fails. `-typed-escape=false` disables the filter in
-  every pass, despite its name.
+  package is also named as `.go` files from another directory, the run fails.
+  A `//line` directive without a column leaves positions with column 0, which
+  never match a compiler diagnostic: the site is declined as stack-kept even
+  when it is not. `-stack-filter=false` (alias `-typed-escape`) disables the
+  filter in every pass.
 - **Typed retention (RT-001, fixed in #121).** Between iterations the
   retained storage holds nothing of the previous one: it is cleared at the end
   of the loop body and before every `continue` of the loop. `break`, `return`,
@@ -977,9 +988,9 @@ from `internal/typedreset`.
   declined.
 - **GC visibility.** The output is ordinary typed Go. No pointer is hidden in
   unscanned memory and write barriers and type metadata are unchanged.
-- **Stack filter.** With `-typed-escape` (default true) a record the compiler
+- **Stack filter.** With `-stack-filter` (default true; `-typed-escape` is its old name) a record the compiler
   already keeps off the heap is skipped, so only benefit beyond stock Go is
-  claimed. `-typed-escape=false` transforms it too and exists for testing.
+  claimed. `-stack-filter=false` transforms it too and exists for testing.
 - **Retention.** The retained storage is cleared when each iteration ends
   (RT-001, §9 gives the contract and its edges). `MaxRetain` limits each
   retained array.
@@ -1001,7 +1012,7 @@ from `internal/typedreset`.
   (`TestNativeVerifiesTypedPlans`); typed slices are outside that plan and
   are checked only by differential execution (`bench/RESULTS-typed.md`).
 - **Not covered.** Records declared in the loop body's scope with
-  `-typed-escape=false`, records with finalizers, `weak` or `AddCleanup`,
+  `-stack-filter=false`, records with finalizers, `weak` or `AddCleanup`,
   pointer comparison of the reused record, method values and goroutine or
   deferred-closure capture are declined.
 

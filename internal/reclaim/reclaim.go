@@ -39,8 +39,9 @@ const SchemaVersion = 1
 // Strategy is what a backend may do with the allocation.
 type Strategy string
 
-// Strategies. Only BufferReuse is consumed by a backend today; the others
-// are reported so coverage can account for them and are never transformed.
+// Strategies. `golife reuse` transforms BufferReuse plans, and TypedReuse
+// plans with -typed (its region and slot reuse come from their own analyses).
+// The other strategies are reported so coverage can account for them.
 const (
 	RetainGC        Strategy = "retain_gc"
 	StackAllocation Strategy = "stack_allocation"
