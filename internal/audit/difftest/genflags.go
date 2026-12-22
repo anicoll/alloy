@@ -1467,6 +1467,8 @@ func (l *lineHold) run(p []byte) {
 	}
 }
 `},
+	// The copying loop converts nothing: growth declines a buffer that is
+	// converted, and then neither loop would be rewritten.
 	"linegrowth": {decls: `
 type lineCopyG struct{ held []string }
 type lineHoldG struct{ held [][]byte }
@@ -1478,7 +1480,7 @@ func (l *lineCopyG) run(p []byte) {
 		ownL = append(ownL, p[0], byte(k+1))
 //line main.go:5201:1
 		read(ownL)
-		l.held = append(l.held, string(ownL))
+		l.held = append(l.held, "g")
 	}
 }
 

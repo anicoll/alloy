@@ -173,8 +173,9 @@ no statement had the shape. It has now (table in section 2). The rewrite at
 
 A seed counts only if the program without the statement keeps its output. The
 other new statements keep it on this revision and are there for the next one:
-growth declines a conversion of its buffer, and a position shared by two loops
-that static calls reach has a plan for each.
+the growth rewrite checks the uses in each loop's own source, and declines a
+conversion of the buffer; and a position shared by two loops that static calls
+reach has a plan for each.
 
 The observability check and a campaign fail until the fixes land. So does the
 two-seed pull-request corpus: seed 5 of `bytes` holds the loops with one
