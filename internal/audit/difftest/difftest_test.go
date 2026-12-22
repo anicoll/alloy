@@ -36,13 +36,18 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// envInt reads a count or a seed. A value that is not a number stops the run:
+// falling back to the default would run a different, much smaller corpus.
 func envInt(k string, def int) int {
-	if v := os.Getenv(k); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
+	v := os.Getenv(k)
+	if v == "" {
+		return def
 	}
-	return def
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		panic(fmt.Sprintf("%s=%q is not a number", k, v))
+	}
+	return n
 }
 
 // TestGeneratedSmoke is the fast default: a handful of generated programs
@@ -346,9 +351,10 @@ func TestDump(t *testing.T) {
 
 // TestMetamorphic applies ownership-preserving rewrites (extra lexical
 // scope, irrelevant len() reads, a trailing direct read of the root buffer)
-// and requires that no variant is unsafe when its original was safe. A
+// and requires that neither the original nor any variant is unsafe. A
 // trailing direct read in particular must either move the release point
-// behind it or decline the site.
+// behind it or decline the site. An original that is already unsafe fails the
+// test by itself: no variant could then show a new failure.
 func TestMetamorphic(t *testing.T) {
 	if os.Getenv("ALLOY_DIFFTEST_META_N") == "" {
 		t.Skip("set ALLOY_DIFFTEST_META_N (slow)")
@@ -364,6 +370,7 @@ func TestMetamorphic(t *testing.T) {
 		OrigUnsafe, VarUnsafe bool
 		Err                   string
 	}
+	var programs, poisoned, origUnsafe int
 	variants := []string{"wrap", "noise", "trail"}
 	jobs := make(chan int64)
 	var mu sync.Mutex
@@ -382,6 +389,16 @@ func TestMetamorphic(t *testing.T) {
 					continue
 				}
 				ro := h.Check(context.Background(), filepath.Join(root, fmt.Sprintf("o%d-%d", w, s)), base.Render())
+				mu.Lock()
+				programs++
+				if ro.Poisoned > 0 {
+					poisoned++
+				}
+				if ro.Mismatch {
+					origUnsafe++
+					t.Logf("UNSAFE DECISION seed=%d profile=simple before any variant: plan=%s %s", s, ro.Plan, ro.Detail)
+				}
+				mu.Unlock()
 				for _, v := range variants {
 					p := Generate(s, "simple")
 					switch v {
@@ -405,6 +422,13 @@ func TestMetamorphic(t *testing.T) {
 	}
 	close(jobs)
 	wg.Wait()
+	t.Logf("originals=%d with-poisoned-release=%d unsafe=%d", programs, poisoned, origUnsafe)
+	if origUnsafe > 0 {
+		t.Errorf("%d unsafe analyser decisions in programs without a variant", origUnsafe)
+	}
+	if poisoned == 0 {
+		t.Error("no release point was poisoned in any original, so nothing was compared")
+	}
 	stat := map[string][4]int{} // runs, conservativeness failures, candidate count changes, errors
 	for _, r := range all {
 		st := stat[r.Variant]

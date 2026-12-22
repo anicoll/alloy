@@ -111,6 +111,41 @@ func TestFlagProfileGenerationIsDeterministic(t *testing.T) {
 	}
 }
 
+// ownRewrites is what a family's programs must show was rewritten: strategies
+// (ReuseSite.Strategy), or featureStorage. A family rewritten only by another
+// strategy says nothing about its own.
+type ownRewrites struct {
+	always []string // in any run with an all-benign seed
+	large  []string // in a run of largeRun seeds or more
+}
+
+const (
+	largeRun = 100
+	// featureStorage stands for the buffer a family's named feature acts on
+	// in the loop. The method-value and reflection families do not list it:
+	// the re-entry guard declines every such loop, so they rewrite only beside
+	// the feature, and the count in the log says so.
+	featureStorage = "feature storage"
+)
+
+// familyRewrites covers every family. summarise_flags.py holds the same table
+// for a campaign's rows and refuses a family it does not know.
+var familyRewrites = map[string]ownRewrites{
+	"bytes":        {always: []string{"buffer"}},
+	"typed":        {always: []string{"typed_record"}},
+	"typedslices":  {always: []string{"typed_slice"}},
+	"growth":       {always: []string{"growth"}},
+	"slots":        {always: []string{"slot"}},
+	"regions":      {always: []string{"region"}},
+	"generics":     {always: []string{"buffer", "typed_record"}, large: []string{featureStorage}},
+	"methodvalues": {always: []string{"buffer"}},
+	"reflection":   {always: []string{"buffer"}},
+	"combined":     {always: []string{anyStrategy}, large: []string{"buffer", "growth", "region", "slot", "typed_record", "typed_slice"}},
+}
+
+// anyStrategy is met by a rewrite of any kind.
+const anyStrategy = "any strategy"
+
 // TestFlagProfiles runs each flag profile differentially: stock Go against
 // `golife reuse` with that profile's flags. By default two seeds per profile
 // run, so every pull request exercises each enabled transformation.
@@ -120,12 +155,26 @@ func TestFlagProfileGenerationIsDeterministic(t *testing.T) {
 //	ALLOY_DIFFTEST_FLAG_PROFILES  comma-separated subset of profiles
 //	ALLOY_DIFFTEST_FLAG_OUT       write one JSON row per run
 //	ALLOY_DIFFTEST_FLAG_FIXTURES  write each minimised divergence here
+//	ALLOY_DIFFTEST_FLAG_CHUNK     the run is one chunk of a larger range, whose
+//	                              caller applies the positive control
+//
+// The positive control: every family needs a program rewritten by its own
+// strategy, and in a run of 100 seeds or more combined needs one for each of
+// its strategies (familyRewrites). It is a property of a seed range, not of a chunk: a few
+// seeds in a row may all retain, and a sound transformer then declines them
+// all. campaign.sh therefore sets ALLOY_DIFFTEST_FLAG_CHUNK, which only logs
+// what the chunk lacks, and summarise_flags.py applies the control to the
+// whole range. With the variable set, a failing exit status always has a row
+// that explains it.
 //
 // A divergence is minimised by deleting body statements while the rewrite
 // still differs from stock.
 func TestFlagProfiles(t *testing.T) {
 	n := envInt("ALLOY_DIFFTEST_FLAG_N", 2)
 	seed0 := int64(envInt("ALLOY_DIFFTEST_SEED", 4)) // 4 is all benign, 5 mostly retaining
+	if n < 1 {
+		t.Fatalf("ALLOY_DIFFTEST_FLAG_N=%d runs nothing", n)
+	}
 	profiles := FlagProfiles
 	if s := os.Getenv("ALLOY_DIFFTEST_FLAG_PROFILES"); s != "" {
 		profiles = nil
@@ -211,13 +260,16 @@ func TestFlagProfiles(t *testing.T) {
 					row.Minimised = min.Render()
 					if dir := os.Getenv("ALLOY_DIFFTEST_FLAG_FIXTURES"); dir != "" {
 						id := fmt.Sprintf("flag-%s-%d", j.prof.Name, j.seed)
-						WriteFixture(dir, Fixture{
+						err := WriteFixture(dir, Fixture{
 							ID: id, Seed: j.seed, Profile: j.prof.Name,
 							Original: prog.Render(), Minimised: row.Minimised,
 							Expected: r.Stock, Actual: r.Rewritten,
-							Command:     fmt.Sprintf("ALLOY_DIFFTEST_FLAG_PROFILES=%s ALLOY_DIFFTEST_SEED=%d go test ./internal/audit/difftest -run 'TestFlagProfiles$' -v", j.prof.Name, j.seed),
+							Command:     fmt.Sprintf("ALLOY_DIFFTEST_FLAG_PROFILES=%s ALLOY_DIFFTEST_SEED=%d ALLOY_DIFFTEST_FLAG_N=1 go test -count=1 ./internal/audit/difftest -run 'TestFlagProfiles$' -v", j.prof.Name, j.seed),
 							Description: fmt.Sprintf("golife reuse %s changed the output of a generated %s program.", strings.Join(j.prof.Flags, " "), j.prof.Name),
 						})
+						if err != nil {
+							t.Errorf("%s seed=%d: the divergence's fixture was not written: %v", j.prof.Name, j.seed, err)
+						}
 					}
 				}
 				mu.Lock()
@@ -247,14 +299,15 @@ func TestFlagProfiles(t *testing.T) {
 	type tally struct {
 		runs, compiled, withT, retT, featT, declined, noSite, div, errs int
 		distinct                                                        map[string]bool
-		strategies                                                      map[string]int
+		// Rewritten sites and programs by strategy.
+		sites, programs map[string]int
 	}
 	tallies := map[string]*tally{}
 	var div, errs int
 	for _, r := range rows {
 		tl := tallies[r.Profile]
 		if tl == nil {
-			tl = &tally{distinct: map[string]bool{}, strategies: map[string]int{}}
+			tl = &tally{distinct: map[string]bool{}, sites: map[string]int{}, programs: map[string]int{}}
 			tallies[r.Profile] = tl
 		}
 		tl.runs++
@@ -262,11 +315,12 @@ func TestFlagProfiles(t *testing.T) {
 		if r.Compiled {
 			tl.compiled++
 		}
-		for k, n := range r.Strategies {
-			tl.strategies[k] += n
-		}
 		if r.Transformed > 0 && r.Err == "" {
 			tl.withT++
+			for k, n := range r.Strategies {
+				tl.sites[k] += n
+				tl.programs[k]++
+			}
 			if r.RetainedRewritten {
 				tl.retT++
 			}
@@ -293,18 +347,41 @@ func TestFlagProfiles(t *testing.T) {
 	}
 	for _, prof := range profiles {
 		if tl := tallies[prof.Name]; tl != nil {
-			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (retained storage %d, feature storage %d) declined=%d no-site=%d diverged=%d errors=%d sites=%v",
-				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.featT, tl.declined, tl.noSite, tl.div, tl.errs, tl.strategies)
+			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (retained storage %d, feature storage %d) declined=%d no-site=%d diverged=%d errors=%d programs-by-strategy=%v sites-by-strategy=%v",
+				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.featT, tl.declined, tl.noSite, tl.div, tl.errs, tl.programs, tl.sites)
 		}
 	}
 	if errs > 0 {
 		t.Errorf("%d harness errors: those programs were not compared", errs)
 	}
-	// Positive control: a run in which a family rewrote nothing compared
-	// nothing. Every fourth seed is all benign.
+	// Positive control, see the comment above. Every fourth seed is all
+	// benign, so four in a row must show each family's own rewrite.
+	chunk := os.Getenv("ALLOY_DIFFTEST_FLAG_CHUNK") != ""
 	for _, prof := range profiles {
-		if tl := tallies[prof.Name]; tl.withT == 0 && (n >= 4 || seed0%4 == 0) {
-			t.Errorf("%s: no generated program was rewritten, so nothing was compared", prof.Name)
+		tl, own := tallies[prof.Name], familyRewrites[prof.Name]
+		if len(own.always) == 0 {
+			t.Errorf("%s: familyRewrites does not say what the family must rewrite", prof.Name)
+		}
+		for _, c := range []struct {
+			names    []string
+			required bool
+		}{{own.always, n >= 4 || seed0%4 == 0}, {own.large, n >= largeRun}} {
+			for _, name := range c.names {
+				have := tl.programs[name]
+				switch name {
+				case anyStrategy:
+					have = tl.withT
+				case featureStorage:
+					have = tl.featT
+				}
+				switch {
+				case have > 0:
+				case c.required && !chunk:
+					t.Errorf("%s: no generated program was rewritten by %s, so that rewrite was not compared", prof.Name, name)
+				default:
+					t.Logf("%s: no program of this run was rewritten by %s, which only a larger run must show", prof.Name, name)
+				}
+			}
 		}
 	}
 	if div > 0 {
