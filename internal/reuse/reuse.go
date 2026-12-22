@@ -272,6 +272,35 @@ type analyzer struct {
 	shadow map[*packages.Package]map[string]bool
 }
 
+// unlistedMakes rejects the byte makes of a goto function that no for or
+// range statement listed. A loop built with goto would otherwise leave no
+// trace in the report (CF-003).
+func unlistedMakes(fset *token.FileSet, info *types.Info, fd *ast.FuncDecl, reason string, listed []Site) []Site {
+	seen := map[string]bool{}
+	for _, s := range listed {
+		seen[s.Position] = true
+	}
+	var out []Site
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		as, ok := n.(*ast.AssignStmt)
+		if !ok || as.Tok != token.DEFINE || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
+			return true
+		}
+		id, ok := as.Lhs[0].(*ast.Ident)
+		call, isCall := as.Rhs[0].(*ast.CallExpr)
+		if !ok || !isCall || id.Name == "_" || !isBuiltin(info, call.Fun, "make") || !isByteSlice(info.TypeOf(call)) {
+			return true
+		}
+		p := fset.Position(call.Lparen)
+		position := fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
+		if !seen[position] {
+			out = append(out, Site{Position: position, Function: fd.Name.Name, Var: id.Name, Reason: reason})
+		}
+		return true
+	})
+	return out
+}
+
 // indexDecls records every function with a body in the loaded packages,
 // including dependencies, so callee bodies can be inspected.
 func (a *analyzer) indexDecls() {
@@ -578,6 +607,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			handleLoop(loop, body, fset.Position(anchor.Pos()).Offset)
 			return true
 		})
+		if fnDeclined != "" {
+			sites = append(sites, unlistedMakes(fset, info, fd, fnDeclined, sites)...)
+		}
 	}
 
 	if len(edits) == 0 {

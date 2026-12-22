@@ -417,7 +417,8 @@ itself proven non-escaping, to a bounded depth; cycles and interface or
 function-value calls are rejected. Everything else is rejected with its
 reason: reassignment, address-of, closure/goroutine/defer capture, storing,
 returning, sending, variadic or reflective passing, `make` with a capacity, a
-non-`int` length, or a function containing `goto`.
+non-`int` length, or a function containing `goto` (loops built with `goto`
+are not supported; their byte `make`s are reported as rejected, #121).
 
 `-trust-io-contract` additionally accepts a buffer passed to a `Read` or
 `Write` method of signature `func([]byte) (int, error)` on the documented
