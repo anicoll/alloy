@@ -50,25 +50,26 @@ const (
 
 // Fact codes for a store site.
 const (
-	SurvivingReader  = "surviving_reader"                    // a reader uses the old value after this store
-	ReaderReturns    = "reader_returns_alias"                // some reader returns slot content
-	ReaderRetains    = "reader_retains"                      // some reader keeps slot content
-	ReaderUnknown    = "reader_unknown_lifetime"             // some reader's lifetime is not established
-	ContainerEscapes = "container_escapes"                   // the slots are reachable by code not analysed
-	ContainerCopied  = "container_copied"                    // a copy of the container holds the same slot headers
-	ReflectReach     = "container_reaches_reflect_or_unsafe" // the container is converted to an interface or unsafe.Pointer
-	ForeignStorage   = "container_holds_foreign_storage"     // some store into the container is not a fresh allocation owned here
-	CapObservable    = "capacity_observable"                 // capacity of a slot value or of the stored value is observed
-	ConcurrentAccess = "concurrent_access_possible"          // the store or a reader can run concurrently
-	LockProtected    = "lock_protected"                      // a lock is held, which does not bound reader lifetime
-	UnboundedSlots   = "unbounded_slot_identity"             // slice or map slots: not in the supported subset
-	ValueBorrowed    = "stored_value_borrowed"               // the cache does not own the stored value
-	ValueAliased     = "stored_value_aliased"                // the stored value has surviving references
-	ValueUnknown     = "stored_value_unknown"                // origin of the stored value not established
-	PointerElements  = "pointer_containing_elements"         // reuse needs pointer-free element storage
-	FullyOverwritten = "fully_overwritten_by_copy"           // the fresh value is completely written before the store
-	EvictionOnly     = "eviction"                            // a store of nil: the slot is cleared, no value replaces it
-	TestsNotAnalysed = "test_files_not_analysed"             // the package has test files that could not be loaded
+	SurvivingReader    = "surviving_reader"                    // a reader uses the old value after this store
+	ReaderReturns      = "reader_returns_alias"                // some reader returns slot content
+	ReaderRetains      = "reader_retains"                      // some reader keeps slot content
+	ReaderUnknown      = "reader_unknown_lifetime"             // some reader's lifetime is not established
+	ContainerEscapes   = "container_escapes"                   // the slots are reachable by code not analysed
+	ContainerCopied    = "container_copied"                    // a copy of the container holds the same slot headers
+	ReflectReach       = "container_reaches_reflect_or_unsafe" // the container is converted to an interface or unsafe.Pointer
+	ForeignStorage     = "container_holds_foreign_storage"     // some store into the container is not a fresh allocation owned here
+	CapObservable      = "capacity_observable"                 // capacity of a slot value or of the stored value is observed
+	ConcurrentAccess   = "concurrent_access_possible"          // the store or a reader can run concurrently
+	LockProtected      = "lock_protected"                      // a lock is held, which does not bound reader lifetime
+	UnboundedSlots     = "unbounded_slot_identity"             // slice or map slots: not in the supported subset
+	ValueBorrowed      = "stored_value_borrowed"               // the cache does not own the stored value
+	ValueAliased       = "stored_value_aliased"                // the stored value has surviving references
+	ValueUnknown       = "stored_value_unknown"                // origin of the stored value not established
+	PointerElements    = "pointer_containing_elements"         // reuse needs pointer-free element storage
+	FullyOverwritten   = "fully_overwritten_by_copy"           // the fresh value is completely written before the store
+	EvictionOnly       = "eviction"                            // a store of nil: the slot is cleared, no value replaces it
+	ReplacementUnknown = "replacement_order_unknown"           // a call that may run this store, through a function value, an interface or code that is not loaded, happens while an old value is still used
+	TestsNotAnalysed   = "test_files_not_analysed"             // the package has test files that could not be loaded
 )
 
 // Strategy names a transformation the facts would permit.
@@ -134,6 +135,8 @@ type Site struct {
 	// Decision is the shared ownership decision for a replacing store. The
 	// store is eligible only if it authorises.
 	Decision *ownership.Decision `json:"-"`
+	// order is what keeps the old value of the slot from being dead.
+	order []ownership.Blocker
 }
 
 // Summary counts the report.

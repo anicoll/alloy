@@ -130,14 +130,46 @@ func FuncValue(v ssa.Value) *ssa.Function {
 	return nil
 }
 
+// Functions lists every function with a body that the loaded program can run.
+func (s *Set) Functions() []*ssa.Function { return s.theWorld().fns }
+
+// CallersNotLoaded says that code outside the loaded program calls the
+// functions that use the container of store, or "". It may pass in a function
+// that comes back and replaces a slot, or call from two goroutines.
+func (s *Set) CallersNotLoaded(store ssa.Instruction) string {
+	h := &holderTrace{s: s, holdsT: map[types.Type]bool{}}
+	st, ok := store.(*ssa.Store)
+	if !ok || !h.identify(st) {
+		return ""
+	}
+	if covered, _ := h.importers(); covered {
+		return ""
+	}
+	return "the callers of package " + h.pkg.Path() + " are not loaded"
+}
+
 // openTo says why code that is not loaded can reach the container, or "".
 // Only the container's own package names an unexported field, but any code
 // that can name a value of the struct can copy it.
 func (h *holderTrace) openTo() string {
-	prog := h.s.g.Prog
 	if f := h.s.theWorld().opaque[h.pkg.Path()]; f != "" {
 		return "function " + f + " has no Go body"
 	}
+	covered, missing := h.importers()
+	if missing != "" {
+		return "package " + missing + " uses it and is not analysed"
+	}
+	if !covered && h.exposed() {
+		return "package " + h.pkg.Path() + " exposes it and no program that imports it is loaded"
+	}
+	return ""
+}
+
+// importers looks at the packages that lead to the container's. covered says
+// that a program which uses it is loaded; missing names a package in between
+// that is not analysed.
+func (h *holderTrace) importers() (covered bool, missing string) {
+	prog := h.s.g.Prog
 	loaded := map[string]bool{}
 	for _, rp := range prog.Roots {
 		if rp != nil {
@@ -146,7 +178,7 @@ func (h *holderTrace) openTo() string {
 	}
 	// Every package between the container and the programs that use it must
 	// be analysed: a package can copy a value without importing its type.
-	covered, missing := h.s.ClosedWorld || h.pkg.Name() == "main", ""
+	covered = h.s.ClosedWorld || h.pkg.Name() == "main"
 	uses := map[*packages.Package]bool{}
 	seen := map[*packages.Package]bool{}
 	var walk func(p *packages.Package) bool
@@ -169,13 +201,7 @@ func (h *holderTrace) openTo() string {
 			covered = true
 		}
 	}
-	if missing != "" {
-		return "package " + missing + " uses it and is not analysed"
-	}
-	if !covered && h.exposed() {
-		return "package " + h.pkg.Path() + " exposes it and no program that imports it is loaded"
-	}
-	return ""
+	return covered, missing
 }
 
 // exposed reports whether code outside the package can name a value that

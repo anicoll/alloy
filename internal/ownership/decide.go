@@ -50,6 +50,10 @@ type Blocker struct {
 	Name     string `json:"name"`
 	Source   string `json:"source"`
 	Position string `json:"position,omitempty"`
+	// Detail and Evidence are for reports: what happens at Position, and the
+	// other program points it depends on.
+	Detail   string   `json:"-"`
+	Evidence []string `json:"-"`
 }
 
 // Obligation is one thing that must hold, and how it was settled. A strategy
@@ -99,7 +103,7 @@ func (d *Decision) Decline(o Obligation) {
 	o.Status, o.Proof = Open, ""
 	d.blockers = append(d.blockers, o.Blockers...)
 	for _, b := range o.Blockers {
-		o.Evidence = append(o.Evidence, evidence(b.Position)...)
+		o.Evidence = append(append(o.Evidence, evidence(b.Position)...), b.Evidence...)
 	}
 	d.settle(o)
 }
@@ -139,7 +143,7 @@ func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
 		}
 		d.blockers = append(d.blockers, o.Blockers...)
 		for _, b := range o.Blockers {
-			o.Evidence = append(o.Evidence, evidence(b.Position)...)
+			o.Evidence = append(append(o.Evidence, evidence(b.Position)...), b.Evidence...)
 		}
 		d.settle(o)
 	}

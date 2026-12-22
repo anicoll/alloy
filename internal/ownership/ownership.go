@@ -51,6 +51,7 @@ const (
 	HolderReflect        = "holder_reaches_reflect_or_unsafe"
 	HolderNotIdentified  = "holder_not_identified"
 	AccessorNotAnalysed  = "accessor_not_analysed"
+	CallersNotAnalysed   = "callers_not_analysed"
 	stringCopies         = "string_conversion_copies"
 	appendSourceCopied   = "append_source_copied"
 	unmodelledCallee     = "unmodelled_callee"
@@ -87,6 +88,8 @@ type Facts struct {
 	fn     *ssa.Function
 	values map[ssa.Value]bool // every reference the traces reached
 	holder bool               // the slot container was traced as well
+	// starts are the addresses of the slot container, when f is about one.
+	starts map[ssa.Value][]string
 }
 
 // With adds the facts about the slot container an allocation is stored in.

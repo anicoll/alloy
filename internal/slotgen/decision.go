@@ -94,6 +94,17 @@ func declared(ctx *shared.Context, version string) *Report {
 
 func decide(ctx *shared.Context, set *ownership.Set, rep *Report) {
 	stored := storedFacts(ctx, set)
+	stores := map[string][]ssa.Instruction{}
+	for i := range rep.Sites {
+		if s := &rep.Sites[i]; s.Op == "replace" {
+			stores[s.Root] = append(stores[s.Root], s.Store)
+		}
+	}
+	if len(stores) == 0 {
+		return
+	}
+	calls := newCallGraph(ctx.Prog.SSA, set)
+	orders := map[string][]ownership.Blocker{}
 	for i := range rep.Sites {
 		s := &rep.Sites[i]
 		if s.Op != "replace" {
@@ -104,6 +115,10 @@ func decide(ctx *shared.Context, set *ownership.Set, rep *Report) {
 			// Not allocated here: there is no allocation to name.
 			facts = &ownership.Facts{ID: allocid.ID{Function: s.Function}}
 		}
+		if _, done := orders[s.Root]; !done {
+			orders[s.Root] = oldValues(set, calls, stores[s.Root])
+		}
+		s.order = orders[s.Root]
 		op := ownership.Operation{Strategy: ownership.Slots, Name: "replace-slot-value-in-place", At: s.Store}
 		s.Decision = set.Decide(facts.With(set.Holder(s.Store)), op, s.obligations()...)
 	}
@@ -158,12 +173,19 @@ func require(rep, build *Report, failure error, where string) {
 				continue // the store itself, open because of the others
 			}
 			if !slices.ContainsFunc(s.Blockers, func(x Blocker) bool { return x.Code == b.Name }) {
-				s.Blockers = append(s.Blockers, Blocker{Strategy: SlotReuse, Code: b.Name, Detail: strings.TrimSuffix(where+b.Source+" at "+b.Position, " at ")})
+				s.Blockers = append(s.Blockers, Blocker{Strategy: SlotReuse, Code: b.Name, Detail: where + describe(b)})
 			}
 		}
 	}
 	rep.Summary = Summary{}
 	summarise(rep)
+}
+
+func describe(b ownership.Blocker) string {
+	if b.Detail != "" {
+		return b.Detail
+	}
+	return strings.TrimSuffix(b.Source+" at "+b.Position, " at ")
 }
 
 // AnalyseForRewrite is AnalyseWith for a rewrite whose result may also be
@@ -234,6 +256,9 @@ func analyseTests(prog *load.Program, version string) (*Report, error) {
 // order, ownership of the stored values, and the supported subset.
 func (s *Site) obligations() []ownership.Obligation {
 	out := []ownership.Obligation{{Name: ownership.OldValueDead, Proof: "slot_reader_order"}, {Name: ownership.OwnedStorage, Proof: "fresh_stores_only"}, {Name: "supported_slot"}}
+	if len(s.order) > 0 {
+		out[0].Proof, out[0].Blockers = "", slices.Clone(s.order)
+	}
 	for _, b := range s.Blockers {
 		name := obligationOf[b.Code]
 		if name == "" {

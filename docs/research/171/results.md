@@ -162,20 +162,8 @@ Programs outside them will lose:
 - containers used in `t.Run`, benchmarks that run in parallel, or tests that call
   `t.Parallel`.
 
-**Still open: `-slots` must stay frozen.** Four programs still change their
-output, at `8c13d337a` and here. They are not about who can reach the container
-but about order: the old value is read after the store that replaced it, and
-`slotgen.survives` does not see it. They were reported and, by the rule for new
-defects, not fixed in this step.
-
-| Program | What reads the old value late |
-|---|---|
-| `stored_value_read_later` | the variable that was stored: `c.slots[0] = d; c.put(0, w); use(d)` |
-| `interior_pointer` | `p := &c.slots[0][1]; c.put(0, w); use(*p)` |
-| `callback_between` | `old := c.slots[0]; f(); use(old)` where `f` puts |
-| `iface_callback` | the same through a method that library code calls (`fmt.Println(t{})`) |
-
-For these programs a record says `old_value_dead: discharged` and is wrong.
+**Left open by this step.** Four programs still changed their output, because the
+old value is read after the store that replaced it. The next section closes them.
 
 **Cost**, measured as in step 1:
 
@@ -191,3 +179,77 @@ For these programs a record says `old_value_dead: discharged` and is wrong.
 A program with an eligible store and test files is loaded and analysed twice. The
 inputs have few of those, so the means do not show it: `slot_control`, which is
 one, takes 1.6 s (155 MiB) before and 3.1 s (373 MiB) now.
+
+## Step 2c: `old_value_dead`
+
+Step 2b answers who can reach the container. It left the question of order to
+`slotgen.survives`, which looks only at slot loads, only at uses it classifies as
+touches, and only at static calls. Four programs read an old value late and got the
+new contents, with `old_value_dead: discharged` in the record.
+
+**The rule.** No value that may share storage with an earlier value of any slot of
+the container is live across a program point that can run a store into it.
+
+- *Values* (`ownership.Set.OldValues`): everything the deep trace reaches from a
+  slot load or from an allocation that is stored into a slot. That covers headers,
+  subslices, element pointers, phis, local cells and the parameters of callees. If
+  the trace cannot follow one, `old_value_dead` stays open with the trace's code.
+- *Program points* (`internal/slotgen/order.go`): the `make` and the store, a call
+  that may lead to a store, and the deferred calls of a return. The `make` counts
+  because the rewrite writes to the old storage there, not at the store.
+- *Calls* (`internal/slotgen/calls.go`): static calls, defers and recursion at any
+  depth. A call of a function value may run every function value of that type. A call
+  through an interface may run every method of that name of a boxed type. Either may
+  also run code that is not loaded. That code may run every function value that
+  leaves the program's sight and every exported method of a type that reflection
+  reaches from a boxed value.
+- *Order inside a statement*: go/ssa evaluates operands from left to right, the
+  compiler does not. `string(old) + c.replace()` reads `old` after the call. A read
+  in the same statement as a call that may replace it counts as late, unless the
+  read is a function call itself.
+
+The answer is for the container. One late read declines all its stores.
+
+| Blocker | Meaning |
+|---|---|
+| `surviving_reader` | static calls lead to the store |
+| `replacement_order_unknown` | it depends on a function value, an interface or code that is not loaded |
+| `concurrent_access_possible` | also through interfaces and boxed types now, not only static calls |
+| `callers_not_analysed` | the container is in a library and no program that uses it is loaded |
+| `analysis_limit_exceeded` | more than 200000 uses to order |
+
+The position is the late use. The evidence of `old_value_dead` also has where the
+value was obtained and where it may be replaced.
+
+**Tests.** `testdata/ownership171/order_*` has the four reported programs and ten
+found while fixing them. All 14 print something else when rewritten at `f3ecd338c`.
+Now they decline, and `TestSlotReuseKeepsValuesReadLate` checks the late use that
+the record names. `TestOldValueDead` has pairs that differ only in order or target.
+
+**Eligibility lost, although stock and rewritten output agree:**
+
+- a value of one slot is held while another slot, or a container of the same type,
+  gets a store. Slot indexes and instances are not told apart;
+- `d := make([]byte, len(old)); copy(d, old); c.slots[i] = d`, which refreshes a slot
+  from itself or another one;
+- a read and a call that may store in one statement, when the compiler happens to
+  read first;
+- a slot value is held over any library call, or any call through a function value
+  or an interface, in a program where such code could come back to a store;
+- the store or a reader is reachable from an exported method of a boxed type, such
+  as `String` or `ServeHTTP`, also when nothing runs concurrently;
+- an unexported container of a library analysed without a program that uses it.
+
+**Differences against `8c13d337a`** (`TestEnforcement`): slots 0 newly accepted, 5
+newly declined (the step 2b defects), 18 unchanged. The other strategies: 0, 0, 133.
+So no fixture or bench site that step 2b kept is lost. The fixtures have few of the
+shapes above, so this says little about other programs.
+
+**Challenge programs.** 113 small programs, written while trying to break this step,
+were built and run with and without the overlay. None changes its output; 13 are
+rewritten. They were written by the author of the change and are not independent
+evidence. Whether `-slots` stays frozen is for the independent review to say.
+
+**Limits.** The rule relies on the loaded program being all of the program:
+functions entered through `//go:linkname` or cgo exports from other packages are not
+seen as callers. Cost was not measured again.

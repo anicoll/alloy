@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -59,6 +60,42 @@ func (s *Set) Holder(store ssa.Instruction) *Facts {
 	return h.facts
 }
 
+// OldValues lists every value that may share storage with something the
+// container of store holds or held: what is loaded from a slot, and allocs, the
+// allocations that are stored into one, with all their aliases. fromSlot are
+// the ones a load leads to. The addresses of the container and of its slots are
+// not among them. open is what the trace could not follow; with any, the list
+// is not complete.
+func (s *Set) OldValues(store ssa.Instruction, allocs []ssa.Value) (values []ssa.Value, fromSlot map[ssa.Value]bool, open []Fact) {
+	holder := s.Holder(store)
+	starts, addresses := map[ssa.Value][]string{}, map[ssa.Value]bool{}
+	for v := range holder.starts {
+		starts[v], addresses[v] = []string{"holder"}, true
+		for _, u := range s.g.Uses[v] { // a package variable has no Referrers
+			if ia, ok := u.Instr.(*ssa.IndexAddr); ok && ia.X == v {
+				starts[ia], addresses[ia] = []string{"slot"}, true
+			}
+		}
+	}
+	fromSlot = map[ssa.Value]bool{}
+	for v := range s.g.TraceCut(nil, starts, flow.DeepMode, copied).Values {
+		fromSlot[v] = true
+	}
+	for _, v := range allocs {
+		starts[v] = []string{"alloc"}
+	}
+	tr := s.g.TraceCut(nil, starts, flow.DeepMode, copied)
+	h := &holderTrace{s: s, facts: &Facts{Facts: slices.Clip(holder.Facts)}}
+	h.escapes(tr)
+	for _, v := range flow.SortedValues(tr.Values) {
+		if addresses[v] {
+			continue
+		}
+		values = append(values, v)
+	}
+	return values, fromSlot, h.facts.Facts
+}
+
 func (h *holderTrace) identify(st *ssa.Store) bool {
 	ia, ok := st.Addr.(*ssa.IndexAddr)
 	if !ok {
@@ -95,10 +132,18 @@ func pkgOf(fn *ssa.Function) *types.Package {
 func (h *holderTrace) add(code string, ins ssa.Instruction, v ssa.Value) {
 	f := Fact{Code: code, Source: SourceHolder, Instr: ins, Value: v, Position: h.s.g.Position(ins)}
 	if f.Position == "" && ins != nil && ins.Parent() != nil {
-		// Loads and wrappers often have no position of their own.
-		f.Position = h.s.g.Prog.SSA.Fset.Position(near(ins)).String()
+		f.Position = h.s.Near(ins)
 	}
 	h.put(f)
+}
+
+// Near is the position of ins, or of an operand or its function when it has
+// none: loads and wrappers often do not.
+func (s *Set) Near(ins ssa.Instruction) string {
+	if p := s.g.Position(ins); p != "" {
+		return p
+	}
+	return s.g.Prog.SSA.Fset.Position(near(ins)).String()
 }
 
 func (h *holderTrace) put(f Fact) {
@@ -137,7 +182,13 @@ func (h *holderTrace) trace() {
 	if why := h.openTo(); why != "" {
 		h.put(Fact{Code: AccessorNotAnalysed, Source: SourceHolder, Detail: why})
 	}
+	h.facts.starts = h.starts
 	tr := h.s.g.TraceCut(nil, h.starts, flow.DeepMode, copied)
+	h.escapes(tr)
+}
+
+// escapes reports whatever keeps a value the trace could not follow.
+func (h *holderTrace) escapes(tr *flow.Trace) {
 	for _, b := range tr.Blockers {
 		h.add(b.Code, b.Instr, b.Value)
 	}
