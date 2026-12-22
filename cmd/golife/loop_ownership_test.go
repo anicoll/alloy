@@ -47,6 +47,13 @@ var loopDeclines = []struct {
 	{"typed", "typed_interior_pointer", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_kept_field", ".", typedFlags, "retained_across_unproven_call", "store_escape"},
 	{"typed", "typed_generic_retains", ".", typedFlags, "unmodelled_use", "store_escape"},
+	{"typed", "typed_generic_iface", ".", typedFlags, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"typed", "typed_self_reference", ".", typedFlags, "stored_in_followed_memory", "stored_in_followed_memory"},
+	{"typed", "typed_child_parent", ".", typedFlags, "stored_in_followed_memory", "stored_in_followed_memory"},
+	{"typed", "typed_iface_field", ".", typedFlags, "callee_retains", "interface_box"},
+	{"typed", "typed_linked_list", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_elem_pointer", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_append_record", ".", typedFlags, "callee_retains", "store_escape"},
 	{"regions", "regions_deep_chain", ".", regionsFlag, "callee_retains", "store_escape"},
 	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
 	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
@@ -64,6 +71,7 @@ var loopControls = []struct {
 	{"bytes_same_line", nil, 1},
 	{"growth_control", growthFlag, 1},
 	{"typed_control", typedFlags, 3},
+	{"typed_loaded", typedFlags, 4},
 	{"regions_control", regionsFlag, 3},
 }
 

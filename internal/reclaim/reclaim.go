@@ -197,6 +197,9 @@ type TypedPlan struct {
 	// Type is the allocated type: the struct, or the slice's element.
 	Type  string            `json:"type"`
 	Reset *typedreset.Reset `json:"reset"`
+	// Keepable names the slice fields of a record whose arrays the shared
+	// ownership decision lets the backend use again.
+	Keepable []string `json:"-"`
 }
 
 // EligibleTyped reports whether a typed backend may transform the plan.
@@ -392,6 +395,7 @@ func FromSiteWith(sr lifetime.SiteReport, site *flow.AllocSite, topts typedreset
 // strategy and the operation it asks for.
 var operations = map[Strategy][2]string{
 	BufferReuse: {ownership.Bytes, "replace-make-with-reuse"},
+	TypedReuse:  {ownership.Typed, "reset-typed-value"},
 }
 
 // authorise puts a plan that this package would let a backend act on to the
@@ -423,6 +427,9 @@ func (p *Plan) authorise(auth *loopown.Authority, site *flow.AllocSite) {
 		p.Strategy, p.Ownership, p.Requirements = RetainGC, OwnedUnknown, nil
 		p.Verification.Static, p.Verification.Detail = StaticFailed, "the shared ownership decision declines"
 		return
+	}
+	if p.Strategy == TypedReuse {
+		p.Typed.Keepable = auth.KeepableFields(site)
 	}
 	for _, code := range ans.Assumes {
 		if !slices.ContainsFunc(p.Assumptions, func(as iterlife.Assumption) bool { return as.Code == code }) {

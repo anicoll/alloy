@@ -61,14 +61,18 @@ var positives = map[string]string{
 	"testdata/slot_reuse":                ownership.Slots,
 	"testdata/typed_reuse":               ownership.Typed,
 	"testdata/region_cohort":             ownership.Regions,
+	// What the fields hold is kept, here and in typed_reuse.
+	"testdata/ownership171/typed_loaded": ownership.Typed,
 }
 
 // defects are programs whose output changes when a store in them is rewritten,
-// one for each way that was found. The default run has these.
+// or under typed_ the record, one for each way that was found. The default run
+// has these.
 var defects = []string{
 	"slot_elemaddr_store", "slot_elemaddr_arg", "slot_global_addr", "slot_global_copy", "slot_convert",
 	"slot_iface_method", "slot_generic_iface", "slot_result_field", "slot_shared_alloc",
 	"order_stored_value", "order_callback",
+	"typed_self_reference", "typed_child_parent", "typed_generic_iface",
 }
 
 // TestEnforcement compares what the backend rewrites with what the shared
@@ -76,8 +80,8 @@ var defects = []string{
 //
 //   - an allocation is rewritten that its decision declines;
 //   - a slot store is rewritten in a program of testdata/ownership171 other than
-//     the control. Each of those changes its output when it is, whatever the
-//     decision says;
+//     the control, or a record of a typed defect. Each of those changes its
+//     output when it is, whatever the decision says;
 //   - an allocation is rewritten that the baseline did not rewrite;
 //   - a strategy rewrites nothing in its control (positives);
 //   - a record has a blocker without a position, or authorises over one that no
@@ -198,7 +202,9 @@ func TestEnforcement(t *testing.T) {
 			if r.EmittedDiff == "" {
 				continue
 			}
-			if r.Strategy == ownership.Slots && strings.HasPrefix(name, "testdata/ownership171/") && positives[name] == "" {
+			fixture, ours := strings.CutPrefix(name, "testdata/ownership171/")
+			if r.Strategy == ownership.Slots && ours && positives[name] == "" ||
+				r.Strategy == ownership.Typed && strings.HasPrefix(fixture, "typed_") && slices.Contains(defects, fixture) {
 				t.Errorf("REWRITTEN, CHANGES THE OUTPUT %s", line)
 			}
 			if r.Strategy == positives[name] {

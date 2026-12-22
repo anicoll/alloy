@@ -26,6 +26,8 @@ compared.
 | typed | 359 | 25 | 0 | 0 | 25 |
 | regions | 32 | 21 | 0 | 0 | 21 |
 
+The typed row is wrong: it leaves out rewrites on a line with two allocations (step 4).
+
 The five are the confirmed defects in `testdata/ownership171`:
 
 | Fixture | Open fact |
@@ -341,6 +343,7 @@ answer is applied:
 | bytes | `reclaim.Plan.authorise` | the plan: strategy, declines, assumptions | `reuse.planEligible` |
 | growth | `appendgen.decider.authorise` | the append site's eligible strategies | `reuse.growthPlanEligible` |
 | regions | `region.authorise` | the cohort's eligibility | `reuse.cohortOf` |
+| typed (step 4) | `reclaim.Plan.authorise` | the plan | `reuse.typedEligibleOne` |
 
 Every command builds its plans through these packages, so `golife reuse` and `alloy
 analyse`, `diff`, `build`, `test` and `suggest` decline a site with the same named
@@ -404,12 +407,12 @@ each strategy run alone, `decoder_no_retain` accepted for typed:
 |---|---|---|---|---|
 | bytes | 0 | 0 | 58 | 110 |
 | growth | 0 | 0 | 13 | 5 |
-| typed (not enforced, see step 4) | 0 | 0 | 27 | 206 |
+| typed (not enforced at this step) | 0 | 0 | 27 | 206 |
 | regions (sites in a slab) | 0 | 0 | 21 | |
 
 The reasons of the declined sites did not change either. This compares what the backend
 reports, by position. `TestEnforcement` compares decision records, one for each
-instantiation and append, and leaves out some typed sites (step 4), so its numbers
+instantiation and append, and left out some typed sites until step 4, so its numbers
 differ. It also finds 0 gained and 0 lost for these four strategies.
 
 **Challenge programs.** 152 small programs were written while trying to break these
@@ -433,38 +436,152 @@ difference can be told from the noise.
 Looking at the test files costs one more load. It happens only when an otherwise eligible
 loop is in a generic function and a loaded package has test files.
 
-## Step 4: typed reuse, stopped
+## Step 4: typed reuse
 
-**Typed reuse does not consult `Decide` yet.** Enforcing it loses correct rewrites that
-existing tests require:
+A typed allocation is rewritten only if typed reuse's own checks **and** `Decide` accept
+it. The decision is taken in `reclaim.Plan.authorise`, as for bytes, and the backend reads
+it in `reuse.typedEligibleOne`. The rule about generic instantiations applies too.
 
-| Program | Open fact | Where the reference really is |
+### Three output changes at `8c13d337a`, closed
+
+`golife reuse -typed`, without any trust flag, changed the output of these programs. They
+are in `testdata/ownership171`.
+
+| Program | What happens | Stock | Rewritten |
+|---|---|---|---|
+| `typed_self_reference` | a callee does `r.next = r`; the loop keeps `r.next` | `0 1 2` | `0 0 0` |
+| `typed_child_parent` | a callee does `r.c.parent = r`; the loop keeps the child under its own name | `0 1 2` | `0 0 0` |
+| `typed_generic_iface` | `&r.xs[0]` is kept; `xs` is a slice in the analysed instantiation and an array in the one that only an interface reaches | `1 3` twice | `1 3`, `0 0` |
+
+The first two have one cause. The trace takes a store into memory that it follows for an
+access, so neither the trace nor the summary of the callee says that the record is
+retained. `iterlife` rejects such a store only in the loop's own function. The full trace
+does not see the second program either: the kept child is not a value that it reached from
+the record. So enforcing `Decide` alone would not have closed it.
+
+### The rule
+
+The deep trace follows a value loaded from a field as if it were the record. Enforced as
+it was, it would decline `typed_reuse/main.go:81`, which keeps a child, and
+`r.xs = append(r.xs, x)`. The proof `loaded_value_is_not_the_storage` tells them apart:
+
+1. Walk again and follow a load only if it may read a local variable that holds a
+   reference to the storage. A field, an element, a struct or an array is no such variable.
+   What this walk reaches are the references to the storage.
+2. If one of them is stored anywhere but in a local variable that the walk follows, that
+   is a fact, `stored_in_followed_memory`, and no proof discharges it. A store out of
+   reach is `store_escape`, as before.
+3. A fact is discharged for typed if only the full walk finds it, and the value at its
+   instruction is not one of the references or the instruction only moves elements
+   (`append(x, ps...)`, `copy`, `clear`).
+
+**Why that is sound.** Without a fact of rule 2 no memory holds a reference to the
+storage, except local variables, and a load from those is followed. So a load that was
+left out yields a reference to something else. The rewrite never writes to that object: it
+assigns every field of the record, or clears the slice, before the next iteration reads
+it. Interfaces, map entries, closures, channels and calls without a body are facts of
+their own and stay open. So is a struct or an array that the walk meets as a value
+(`held_in_aggregate`), because it could hold a reference among others.
+
+| Value | Answer |
+|---|---|
+| pointer, slice, interface or function loaded from a field; an array or an embedded struct copied by value; the whole record copied | may outlive the iteration |
+| address of a field, of an element of an array field, or of an embedded struct; a slice of an array field | is a reference to the storage |
+| the record stored in itself, in a child, or in its interface field; a method value | declines, also if nothing is kept |
+| elements of a slice of references, one or all at once | may outlive the iteration; the slice may not |
+
+**One loaded value does refer to storage that is reused:** the array of a slice field that
+typed reuse keeps between iterations. That is a second operation, `keep-field-array:F`,
+with a decision and a record of its own (`ownership.FieldArrays`). It declines if the
+program sets the field or takes its address (`field_not_only_read`), copies the whole
+record, or keeps the array or a part of it. The backend keeps an array only if this
+decision and `retainableFields` both allow it. The record may be reused either way.
+
+So an allocation can have several typed records, told apart by `operation`. In
+`typed_kept_field` the record's own decision authorises and that of the array declines
+with `store_escape`. The existing test asks for a typed record that declines so, and finds
+it there; before this step the record's own decision declined. Nothing is rewritten in
+that program, because its decoder is `retained_across_unproven_call`.
+
+The full trace merges the loaded values of all callers of a helper, and a summary that says
+a callee returns its argument also says so for a field of it. Both only add facts.
+
+A prototype of this rule, mentioned in an earlier version of this section, had no rule 2.
+It said that a store is always a fact of its own. That is wrong for the first two programs
+above, and the prototype would have authorised both.
+
+### The baseline list
+
+`decisions.Joiner` gave no answer for a line with two allocations, as in
+`&Parent{Child: &Child{}}`. It now goes from the statement to its allocation through the
+source. `baseline-rewrites.txt` was made again from the strategies of `8c13d337a`: the tree
+of step 1 (`15e2989`), whose `reuse`, `reclaim`, `iterlife`, `effects`, `lifetime`,
+`region` and `appendgen` are those of `8c13d337a`, with this `Joiner` and today's fixtures.
+
+```
+git archive 15e2989                # then: today's fixtures and bench, and this Joiner
+ALLOY_OWNERSHIP_ALL=1 ALLOY_OWNERSHIP_BASELINE=FILE \
+  go test ./internal/ownership/compare -run 'TestEnforcement$' -timeout 50m
+```
+
+In the 361 programs that the list already had, it gains two rewrites and loses none:
+
+| Added | Allocation |
+|---|---|
+| `testdata/typed_reuse` typed | `ChildEscapes`, `main.go:81:15` |
+| `testdata/native_typed_ok` typed | `process`, `main.go:31:12` |
+
+It also gains the 72 programs of `testdata/ownership171` that did not exist then. Their
+rewrites include every defect that was found since, so `TestEnforcement` with all fixtures
+reports those as no longer rewritten.
+
+### Differences against `8c13d337a`
+
+Every typed statement that the backend reports in the 433 fixtures and bench workloads,
+`decoder_no_retain` accepted, stack filter off. 157 programs have one. The strategies of
+`8c13d337a` and of this commit ran on the same sources.
+
+| | Newly accepted | Newly declined | Unchanged, rewritten | Unchanged, declined |
+|---|---|---|---|---|
+| 361 programs of the first list | 0 | 0 | 27 | 206 |
+| `testdata/ownership171` | 0 | 3 | 7 | 36 |
+
+| Newly declined | Why | Output at `8c13d337a` |
 |---|---|---|
-| `typed_reuse/main.go:81` (`ChildEscapes`) | `store_escape` | a child the record points to |
-| `DecodeMarshal` in `typed_test.go` | `interface_box` | a slice field's value |
-| any record with `r.xs = append(r.xs, x)` | `append_may_replace` | a slice field's value |
+| `typed_self_reference/main.go:18` | `stored_in_followed_memory` | wrong |
+| `typed_child_parent/main.go:21` | `stored_in_followed_memory` | wrong |
+| `typed_generic_iface/main.go:17` | `instantiation_not_analysed` | wrong |
 
-The deep trace follows a value loaded from a field as if it were the record. That is right
-for a retention question about everything reachable, and wrong for the question here,
-which is only about the record's own storage.
+The fields whose arrays are kept did not change. No command keeps one today: every
+decoder is `retained_across_unproven_call`.
 
-**The table for step 1 was wrong here.** It says that no typed site would be declined.
-`decisions.Joiner` gives no answer when a line holds two allocations, as
-`&Parent{Child: &Child{}}` does, so those rewrites were neither in
-`baseline-rewrites.txt` nor in the comparison.
+**Challenge programs.** 128 small typed programs, stock against rewritten, `-typed
+-trust-decoders`, stack filter off:
 
-**What the migration needs**, in `internal/ownership`: a proof for typed,
-`loaded_value_is_not_the_storage`. A fact that is gone when loads from inside the storage
-are not followed is about the loaded value. The reference to the storage itself can only
-get into a field through a store, which is a fact of its own. Only addresses that lead to
-the storage qualify (the allocation, a field or element of it, a reslice, a parameter of
-the same type, a merge of those), not a local variable or a captured one: a load from
-those yields the reference itself. A prototype keeps the existing typed tests of `reuse`
-and `reclaim` green and loses none of the 27 typed sites above. It is not part of this
-branch.
+| At `8c13d337a` | Here | Programs |
+|---|---|---|
+| rewritten, output changed | declined | 36 |
+| rewritten, same output | rewritten, same output | 36 |
+| declined | declined | 56 |
 
-With that proof the shared decision no longer looks at the arrays of slice fields that
-typed reuse keeps between iterations. `retainableFields` must stay for them.
+They found two faults in earlier versions of this rule. `append(out, ps...)` and
+`copy(out, ps)` declined without need. A struct returned by a callee switched off the
+check for rule 2, and the output still changed. Both are closed and have unit tests. The
+programs were written by the author of the change and are not independent evidence.
+
+**Eligibility lost.** A generic loop that some instantiation reaches only through an
+interface, as in the other strategies. A record that a callee stores in itself or in an
+object it points to, also if nothing outlives the iteration.
+
+### What typed reuse still decides on its own
+
+- that no alias reaches the next iteration or is read after it (`iterlife`), and the post
+  statement;
+- that the loop is not entered again from a call (`retained_across_unproven_call`);
+- the type: no lock, no finalizer, a name the hoisted declaration can use, its size;
+- the reset, and in `retainableFields` that length, range and element are all that is read
+  from a field whose array is kept. This also covers nil-ness and capacity, which the
+  shared decision does not look at.
 
 ## What step 7 can delete
 
@@ -474,7 +591,7 @@ a question `Decide` now answers.
 | Code | Can go | Must stay |
 |---|---|---|
 | `iterlife.go` `userCall`, `violated`, `contract` | the retention verdicts `callee_retains`, `no_summary`, `interface_method`, `dynamic_call`, `contract_violated_in_program` | following an alias that a callee returns |
-| `iterlife.go` `use` | `alias_stored`, `returned`, `channel_send`, `panic_value`, `goroutine_argument`, `deferred_use`, `closure_capture`, for bytes only until typed is migrated | `back_edge_alias`, `latch_exit_alias`, `cycle_bypasses_header`, `alias_compared`, `alias_converted`, `recordCopy` |
+| `iterlife.go` `use` | `alias_stored`, `returned`, `channel_send`, `panic_value`, `goroutine_argument`, `deferred_use`, `closure_capture`, for bytes only: not examined for typed | `back_edge_alias`, `latch_exit_alias`, `cycle_bypasses_header`, `alias_compared`, `alias_converted`, `recordCopy` |
 | `reuse.go` `nonRetaining`, `retainingImplementer`, `isByteSliceIOMethod`, the callee part of `callArgOK` | all of it; only growth calls it | in `checkUses`, `useOK` and `paramSafe`: capacity, nil-ness and reslicing, in the loop and in callees |
 | `appendgen/uses.go` `classify` | the reasons that make `result_escapes` | `previous_generation_*` with `before` and `after`, `capacity_observable`, `source_overlaps_destination`, `storage_not_exclusive` |
 | `region/derive.go` | the declines that come from `rootEsc` and `childEsc` for cohorts | closure over one root, loop-carried members, `pointer_members`, scope |

@@ -42,11 +42,12 @@ var proofs = map[string][]Proof{
 }
 
 // copyProofs discharge a fact of any code that is only about a copy of the
-// elements. The collector established the condition by following every path
-// that keeps the reference (Fact.copyRule).
+// elements, or about what the storage held. The collector established the
+// condition by following every path that keeps the reference (Fact.copyRule).
 var copyProofs = []Proof{
 	{Name: stringCopies, Strategies: []string{Bytes, Growth, Slots, Typed, Regions}},
 	{Name: appendSourceCopied, Strategies: []string{Bytes, Growth, Typed, Regions}},
+	{Name: loadedValue, Strategies: []string{Typed}, Holds: aboutLoadedValue},
 }
 
 func (s *Set) proofFor(f *Facts, fact Fact, op Operation) *Proof {
@@ -54,7 +55,8 @@ func (s *Set) proofFor(f *Facts, fact Fact, op Operation) *Proof {
 		return nil
 	}
 	for i := range copyProofs {
-		if p := &copyProofs[i]; p.Name == fact.copyRule && slices.Contains(p.Strategies, op.Strategy) {
+		if p := &copyProofs[i]; p.Name == fact.copyRule && slices.Contains(p.Strategies, op.Strategy) &&
+			(p.Holds == nil || fact.Instr != nil && p.Holds(s, f, fact, op)) {
 			return p
 		}
 	}

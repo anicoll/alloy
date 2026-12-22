@@ -45,6 +45,9 @@ type entry struct {
 	// allocation.
 	planID string
 	cohort string
+	// field is the slice field of a typed record whose array the decision is
+	// about; "" for the record itself.
+	field string
 }
 
 type builder struct {
@@ -163,6 +166,8 @@ func (b *builder) emit(strategy string, entries []entry, opts reuse.Options) err
 		reason := "the backend found no statement of a supported shape"
 		for _, s := range at[key] {
 			switch {
+			case s.Transformed && e.field != "" && !slices.Contains(s.RetainedFields, e.field):
+				reason = "the record gets a new array for this field in every iteration"
 			case s.Transformed && Strategy(s) == strategy:
 				r.EmittedDiff = diffs[e.id.File]
 			case s.Transformed:
@@ -238,7 +243,16 @@ func (b *builder) typed() []entry {
 			continue
 		}
 		op := ownership.Operation{Strategy: ownership.Typed, Name: "reset-typed-value", At: s.Instr}
-		out = append(out, entry{id: s.Key, dec: b.set.Decide(b.set.Allocation(s), op, b.planned(b.plans[s.ID], reclaim.TypedReuse, "iteration_confinement"))})
+		facts := b.set.Allocation(s)
+		dec := b.set.Decide(facts, op, b.planned(b.plans[s.ID], reclaim.TypedReuse, "iteration_confinement"))
+		out = append(out, entry{id: s.Key, dec: dec})
+		if !dec.Authorised() {
+			continue
+		}
+		// Keeping the array of a slice field is a second operation on it.
+		for _, d := range b.set.FieldArrays(facts) {
+			out = append(out, entry{id: s.Key, dec: d.Decision, field: d.Field})
+		}
 	}
 	return out
 }

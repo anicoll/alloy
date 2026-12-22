@@ -56,6 +56,18 @@ func (a *Authority) Allocation(site *flow.AllocSite, strategy, operation string,
 	return a.answer(a.set.Allocation(site), op, own)
 }
 
+// KeepableFields names the slice fields of the record allocated at site whose
+// arrays an authorised typed rewrite may also use again.
+func (a *Authority) KeepableFields(site *flow.AllocSite) []string {
+	var out []string
+	for _, d := range a.set.FieldArrays(a.set.Allocation(site)) {
+		if d.Authorised() {
+			out = append(out, d.Field)
+		}
+	}
+	return out
+}
+
 // Growth decides whether the storage that the append of site grows may be kept.
 // group is every append the rewrite replaces together with it.
 func (a *Authority) Growth(site *flow.ImplicitSite, group []ssa.Instruction, operation string, own ...ownership.Obligation) Answer {

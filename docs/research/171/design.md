@@ -150,6 +150,7 @@ These are all the proofs. Everything not listed blocks every strategy.
 | `unmodelled_callee`, `dynamic_call` | `io_no_retain` (assumption) | bytes, regions, growth | `Read`/`Write` shape or a listed forwarding function; no retaining implementer in the program |
 | `interface_box`, `unmodelled_callee` | `decoder_no_retain` (assumption) | typed | the record's own pointer, only used as the destination of a listed decoder, no custom decoding methods |
 | `store_escape` | `slot_store_is_operation` | slots | the instruction *is* `Operation.At`, and the holder facts are all clear |
+| any fact about a value loaded from the storage | `loaded_value_is_not_the_storage` | typed | no reference to the storage is in memory, and the value at the instruction is not one ([results.md](results.md), step 4). The array of a slice field that is kept has a decision of its own, `keep-field-array` |
 | any fact whose path crosses `string([]byte)` | `string_conversion_copies` | all | the conversion is on every path to the fact; a language rule |
 
 The last proof needs the trace to keep string copies apart. It is applied when

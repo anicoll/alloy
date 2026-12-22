@@ -296,7 +296,7 @@ func evidence(pos string) []string {
 func obligationOf(code string) string {
 	switch code {
 	case storeEscape, "store_to_map", interfaceBox, "panic_escape", "closure_capture_escape", appendMayReplace,
-		CalleeRetains, "prints_reference", HolderCopied:
+		CalleeRetains, "prints_reference", HolderCopied, StoredInside, HeldInAggregate:
 		return NoRetention
 	case Returned, "returned_to_unknown_caller", Captured, Spawned, CalleeSpawns, "spawn_in_sync_callee",
 		"channel_reference_transfer", "select_participation", HolderPublished, HolderConverted:

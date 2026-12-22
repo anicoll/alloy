@@ -53,12 +53,23 @@ const (
 	AccessorNotAnalysed  = "accessor_not_analysed"
 	CallersNotAnalysed   = "callers_not_analysed"
 	MethodsNotEnumerated = "methods_not_enumerated"
+	// StoredInside: a reference to the storage is stored in memory that the
+	// trace follows, such as the storage itself or an object it points to. No
+	// proof discharges it: from there on a load may yield the reference.
+	StoredInside = "stored_in_followed_memory"
+	// HeldInAggregate: a struct or an array that the walk reached as a value
+	// may hold a reference to the storage among others.
+	HeldInAggregate = "held_in_aggregate"
+	// FieldNotOnlyRead: a slice field whose array would be kept is set by the
+	// program, or its address is taken.
+	FieldNotOnlyRead     = "field_not_only_read"
 	UnknownStrategy      = "unknown_strategy"
 	OperationUnknown     = "operation_not_identified"
 	OperationMismatch    = "operation_not_about_allocation"
 	HolderNotTraced      = "holder_not_traced"
 	stringCopies         = "string_conversion_copies"
 	appendSourceCopied   = "append_source_copied"
+	loadedValue          = "loaded_value_is_not_the_storage"
 	unmodelledCallee     = "unmodelled_callee"
 	dynamicCall          = "dynamic_call"
 	storeEscape          = "store_escape"
@@ -76,8 +87,9 @@ type Fact struct {
 	Value    ssa.Value       // the reference it is about, when known
 	Position string
 	Detail   string // for people
-	// copyRule names the language rule that copies the elements on every path
-	// from the storage to this fact; "" when some path keeps the reference.
+	// copyRule names the rule by which every path from the storage to this
+	// fact loses the reference: a copy of the elements, or a load of what the
+	// storage holds. "" when some path keeps the reference.
 	copyRule string
 }
 
@@ -93,7 +105,10 @@ type Facts struct {
 	instr  ssa.Instruction // allocates the storage
 	fn     *ssa.Function
 	values map[ssa.Value]bool // every reference the traces reached
-	holder bool               // the slot container was traced as well
+	// refs is the part of values that can refer to the storage itself, without
+	// what was loaded from it (loaded.go). nil if the storage holds no references.
+	refs   map[ssa.Value]bool
+	holder bool // the slot container was traced as well
 	// container names the slot container that was traced, "" if the store
 	// does not name one.
 	container string
@@ -169,14 +184,7 @@ func (s *Set) about(id allocid.ID, site *flow.AllocSite, ins ssa.Instruction, v 
 	stopped := func(facts []Fact) bool {
 		return slices.ContainsFunc(facts, func(x Fact) bool { return limit(x.Code) })
 	}
-	missing := func(rule string, on bool, cut func(ssa.Value, flow.Use) bool) {
-		if !on || stopped(full) {
-			return
-		}
-		rest := s.collect(site, v, ins, cut, map[ssa.Value]bool{})
-		if stopped(rest) {
-			return
-		}
+	discharge := func(rule string, rest []Fact) {
 		left := map[Fact]bool{}
 		for _, x := range rest {
 			left[x.key()] = true
@@ -187,9 +195,36 @@ func (s *Set) about(id allocid.ID, site *flow.AllocSite, ins ssa.Instruction, v 
 			}
 		}
 	}
+	missing := func(rule string, on bool, cut func(ssa.Value, flow.Use) bool) {
+		if !on || stopped(full) {
+			return
+		}
+		rest := s.collect(site, v, ins, cut, map[ssa.Value]bool{})
+		if stopped(rest) {
+			return
+		}
+		discharge(rule, rest)
+	}
 	missing(stringCopies, str, copiesToString)
 	missing(appendSourceCopied, app, copiedByAppend)
 	missing(appendSourceCopied, str && app, copied)
+	if holdsReferences(v) && !stopped(full) {
+		refs := map[ssa.Value]bool{}
+		rest := s.collect(site, v, ins, loadsContent, refs)
+		rest = append(rest, s.storedInside(f, refs, rest)...)
+		// What the full walk took for a store into its own memory can be an
+		// escape here, and a store inside is a fact whether or not anything is
+		// loaded.
+		for _, x := range rest {
+			if !slices.ContainsFunc(full, func(y Fact) bool { return y.key() == x.key() }) {
+				full = append(full, x)
+			}
+		}
+		if !stopped(rest) {
+			f.refs = refs
+			discharge(loadedValue, rest)
+		}
+	}
 	f.Facts = full
 	if s.sites[fn] == nil {
 		s.sites[fn] = map[ssa.Instruction]*Facts{}
