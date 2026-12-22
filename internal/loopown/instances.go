@@ -43,7 +43,8 @@ type instances struct {
 
 // index lists instantiations by the generic function they come from.
 type index struct {
-	args map[string]map[string]string // function -> type arguments -> a name to print
+	of   map[*ssa.Function]map[*ssa.Function]bool // the instances themselves, for one load
+	args map[string]map[string]string             // function -> type arguments -> a name to print
 	// types is the same for what the source mentions: generic types and
 	// functions, with written or inferred type arguments.
 	types map[string]map[string]string
@@ -51,7 +52,7 @@ type index struct {
 }
 
 func newIndex() *index {
-	return &index{args: map[string]map[string]string{}, types: map[string]map[string]string{}}
+	return &index{of: map[*ssa.Function]map[*ssa.Function]bool{}, args: map[string]map[string]string{}, types: map[string]map[string]string{}}
 }
 
 func note(m map[string]map[string]string, name, args, print string) {
@@ -112,6 +113,13 @@ func (x *instances) unknown(origin *ssa.Function, in *index) string {
 	name := origin.RelString(nil)
 	known := x.analysed.args[name]
 	first := ""
+	if in != x.tests { // the same load: compare the functions themselves
+		for f := range in.of[origin] {
+			if s := f.String(); !x.analysed.of[origin][f] && (first == "" || s < first) {
+				first = s
+			}
+		}
+	}
 	for args, f := range in.args[name] {
 		if _, ok := known[args]; !ok && (first == "" || f < first) {
 			first = f
@@ -194,6 +202,10 @@ func (x *index) function(fn *ssa.Function) {
 	// which never runs as such.
 	if args, concrete := argsKey(fn.Prog, fn.TypeArgs()); concrete {
 		note(x.args, o.RelString(nil), args, fn.String())
+		if x.of[o] == nil {
+			x.of[o] = map[*ssa.Function]bool{}
+		}
+		x.of[o][fn] = true
 	}
 }
 
@@ -208,7 +220,9 @@ func argsKey(prog *ssa.Program, ts []types.Type) (string, bool) {
 		}
 		key.WriteString(ownership.TypeKey(t))
 		// What TypeKey leaves out.
-		visitTypes(t, map[types.Type]bool{}, func(t types.Type) {
+		seen := map[types.Type]bool{}
+		var add func(t types.Type)
+		add = func(t types.Type) {
 			switch t := t.(type) {
 			case *types.Struct:
 				for i := range t.NumFields() {
@@ -217,14 +231,16 @@ func argsKey(prog *ssa.Program, ts []types.Type) (string, bool) {
 					}
 				}
 			case *types.Named:
-				// Two functions may each declare a type of this name. The
-				// position is the real one: a //line directive could give both
-				// the same.
+				// Two functions may each declare a type of this name, and so may
+				// two instances of one function. The position is the real one: a
+				// //line directive could give both the same.
 				if obj := t.Obj(); obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope() {
-					key.WriteString("@" + prog.Fset.PositionFor(obj.Pos(), false).String())
+					key.WriteString("@" + prog.Fset.PositionFor(obj.Pos(), false).String() + "=" + ownership.TypeKey(t.Underlying()))
+					visitTypes(t.Underlying(), seen, add)
 				}
 			}
-		})
+		}
+		visitTypes(t, seen, add)
 		key.WriteString(";")
 	}
 	return key.String(), true

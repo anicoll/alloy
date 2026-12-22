@@ -106,6 +106,55 @@ func main() {
 }
 `,
 		}},
+		{"a local type of two instances of a generic function", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"main.go": `package main
+
+type list[T any] struct{ last T }
+
+func (l *list[T]) run(n int) (s string) {
+	for range n {
+		b := make([]byte, n)
+		s += string(b)
+	}
+	return s
+}
+
+type w[T any] struct{}
+
+func (w[T]) Do() {
+	type t struct{ v T }
+	new(list[t]).run(2)
+}
+
+func main() {
+	w[int]{}.Do()
+	var x interface{ Do() } = w[[]byte]{}
+	x.Do()
+}
+`,
+		}},
+		{"a test uses another instance through a local type", ".", loopown.TestsNotAnalysed, map[string]string{
+			"main.go": `package main
+
+type list[T any] struct{ last T }
+
+func (l *list[T]) run(n int) (s string) {
+	for range n {
+		b := make([]byte, n)
+		s += string(b)
+	}
+	return s
+}
+
+func local[T any]() string {
+	type t struct{ v T }
+	return new(list[t]).run(2)
+}
+
+func main() { println(local[int]()) }
+`,
+			"main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestLocal(t *testing.T) { local[[]byte]() }\n",
+		}},
 		{"local types that a line directive puts in one place", ".", loopown.InstantiationNotAnalysed, map[string]string{
 			"main.go": "package main\n" + generic + `
 func a() {

@@ -385,7 +385,7 @@ in a test file.
 | Blocker | Meaning |
 |---|---|
 | `instantiation_not_analysed` | the loaded program can run another instantiation: through an interface, reflection, an embedded field or a method value |
-| `callers_not_analysed` | the function is in a library and no program that uses it is loaded, or a package in between is not |
+| `callers_not_analysed` | the function is in a library and no program that uses it is loaded, or a package of the module that uses it is not (step 4b) |
 | `test_files_not_analysed` | a test file uses another instantiation, or the test files do not load |
 
 Functions without type parameters do not have this problem. A method that no static call
@@ -583,7 +583,135 @@ object it points to, also if nothing outlives the iteration.
   from a field whose array is kept. This also covers nil-ness and capacity, which the
   shared decision does not look at.
 
+## Step 4b: findings of the second independent review
+
+An independent review of `27bba76` rejected bytes and regions. Its programs were
+reproduced at `8c13d337a` and at `23417c5` and are closed here. All of them changed the
+output without a trust flag; two needed `-typed`, one `-regions`, the rest no flag at all.
+
+| Cause | Rule now | Tests |
+|---|---|---|
+| **Instances.** The list of instantiations that can run came from go/ssa's reachable functions. Only root packages have bodies, so an instance that is named only as a type argument (`reflect.TypeFor[log[[]byte]]`), or called only by a dependency's generic code, was missing | Below | `TestEveryInstantiationIsAnalysed`, `bytes_generic_typefor`, `bytes_generic_dependency`, `regions_generic_typefor`, `typed_generic_iface` |
+| **Names.** `d := make([]byte, len(d)); copy(d, d)` was taken for a full overwrite, because the two operands are spelled alike. The buffer kept its old bytes. `-slots` uses the same helper | Zeroing is dropped only if both operands are the same variable or constant, or the same path of fields from one, and that is not the new variable. The copy must be the next statement, so nothing can change the operand in between | `TestZeroingIsKeptUnlessTheCopyIsOfTheMeasuredValue`, `bytes_shadowed_length` |
+| **Positions.** Plans are joined by file, line and column, and a `//line` directive chooses these | A file with a `//line` or `/*line*/` comment declines for every strategy with `line_directive`. So does a file that a directive in any loaded package names | `bytes_line_directive`, `bytes_line_other_file`, `typed_line_directive` |
+| **A second program.** `golife reuse ./cmd/a ./lib` counted as full coverage of the library, and the overlay was then used for `./cmd/b` | Below | `TestLoopReuseCountsOtherPrograms`, `bytes_second_main` |
+| **A panic.** `-typed` asked for the size of `[]entry[K]`'s element in a generic function | Declines with `generic_element_size`. The bound on what is kept is computed once for all instances | `typed_generic_element` |
+
+### Which instances can run
+
+A loop in a generic function, or in a method of a generic type, is authorised only if every
+instance of it that can run has a plan. The list is the union of three sources:
+
+1. `flow.Runnable`: every declared function, what a listed body names, and the methods of
+   every type that a listed body, signature or declaration mentions, type arguments
+   included. How a method is called makes no difference.
+2. go/ssa's reachable functions, as before.
+3. The instantiations that the type checker recorded in the source of the root packages.
+
+Dependencies stay without bodies. They can only run an instance that a root package
+mentions: to name another, they must import the package of the generic function. Then the
+next rule declines.
+
+- `flow.Runnable` gives up after 100000 types. Then the loop declines.
+- A function that was analysed with free type parameters declines.
+- Within one load the functions themselves are compared. For the test files, which are a
+  second load, a key is: package paths, struct tags, and for local types the real position
+  and the definition. The old key was the same for the local type of two instances of one
+  generic function, so an instance could count as analysed because of the other.
+
+A generic function in a package other than main needs more:
+
+- a program that uses the package is loaded, with every package in between (as before);
+- every package of the module, or of every module of the workspace, that uses it directly or
+  not is loaded, whether its own code or only its test files do
+  (`load.Program.UnloadedUser`, one `go list` without type checking);
+- its package belongs to that module.
+
+### Comparisons of names in `internal/reuse`
+
+Every place that compares spelled names, printed expressions or position strings:
+
+| Place | Compares | Verdict |
+|---|---|---|
+| `overwritesAll` | was: the text of two expressions | wrong, fixed. It was the only comparison of printed expressions that authorised anything |
+| `plansAt`, `cohortOf`, `growthPlanEligible`, `slotPlanFor` | positions as strings | wrong with a line directive, fixed by declining the file |
+| `retainableFields`, `fieldUses`, `Keepable`, `litSets` | field names of one struct | sound: names are unique in a struct, and promoted or embedded fields switch keeping off. A blank slice field did not compile; it is not kept now |
+| `typeTextHazard`, `declaresAny` | names in a copied type with names declared in the loop | sound: one name in common is enough to decline or to use the hoisted zero value |
+| `typedSites`, `slotSites`, the length in `transformFile` | copy source text to another place | sound: the length and the literal stay in their statement, before the new variable is declared; types go through `typeTextHazard` and `hoistableType` |
+| `shadowedInEdits`, `fresh`, `constName` | names in generated text with names of the package or file | sound: a match declines or picks another name |
+| `continuesOf` | label names | sound: labels are unique in a function, and function literals are skipped |
+| `useOK` | `nil` by name, then by object | sound |
+| `nonRetaining`, `leafStdlib`, `fmtPrint`, `summary.DecoderTarget` | import path and function name | sound: for the last two of `reuse` the package must also be in GOROOT; an import path of the standard library cannot name another package |
+| `isByteSliceIOMethod`, `retainingImplementer` | method name and signature | by design: that is what the io contract is about |
+| `simpleExpr` (slots) | `len` by name only | a redeclared `len` is caught later by `shadowedInEdits`. Better by object |
+| `slotBetween`, `mayReadContainer` (slots) | the container's text, and any use of its last name | only choose between two reasons for declining |
+| `unlistedMakes` | positions | report only |
+
+### Controls that only the shared decision declines
+
+Most adversarial controls also fail a check of the strategy itself, so they did not show
+whether the strategy still asks. `bytes_shared_helper` and `regions_shared_helper` are
+harmless programs that the strategies accept and the deep trace declines, because it merges
+two callers of one helper. Mutations in a scratch copy, `TestLoopReuseOwnershipDeclines`:
+
+| Mutation | Fails |
+|---|---|
+| bytes does not ask | `bytes_shared_helper`, `bytes_generic_iface`, `bytes_generic_typefor`, and the three regions programs |
+| growth does not ask | `growth_generic_iface` |
+| typed does not ask | `typed_self_reference`, `typed_child_parent`, `typed_generic_iface` |
+| regions does not ask | `regions_shared_helper` only |
+| every fact is dropped, only the instance rule is kept | `bytes_shared_helper`, `regions_shared_helper`, `typed_self_reference`, `typed_child_parent` |
+
+For growth no program was found in which a fact of the shared decision alone declines: its
+own checks and `appendgen` are stricter at every use that was tried. Only the instance rule
+shows that growth asks.
+
+### Challenge programs
+
+103 new programs: 53 about how an instance is reached, 17 about names, 12 about types and
+generic records, 10 about line directives, 11 about packages, tests and workspaces. By flag:
+60 with the default flags, 34 with `-typed`, 6 with `-regions`, 3 with `-growth`. Each was
+built and run with and without the overlay, and its tests where they matter.
+
+| | Output differs | Panics | Same output, rewritten | Nothing rewritten |
+|---|---|---|---|---|
+| `8c13d337a` | 63 | 2 | 28 | 9 |
+| Now | 0 | 0 | 27 | 76 |
+
+One more did not compile when rewritten at `8c13d337a` (the blank field) and is rewritten
+correctly now. No other site is gained. They were written by the author of the change and are
+not independent evidence.
+
+@@SITES@@
+### Eligibility lost
+
+All of it is in generic code, except the first line:
+
+- any file with a line directive, so the output of `goyacc`, `templ` and similar generators,
+  and any file such a directive names;
+- a generic loop when the program mentions another instantiation of its type and never calls
+  the method statically. An unused method of a type that is only mentioned is enough;
+- a generic loop in a library, unless every package of the module that uses it is loaded. In
+  practice: load `./...`, not one command. A package that uses it only in its tests counts;
+- a generic loop in a library of another module, also a replaced one, even if named on the
+  command line;
+- typed: `make([]T, n)` in a generic function where the size of T depends on a type parameter,
+  which panicked before.
+
+### Limits
+
+- Files that the build tags leave out are not listed: `go run -overlay=... gen.go` with a
+  `//go:build ignore` file that instantiates the library's loop is not covered. Neither is a
+  build with other tags than the analysis.
+- Modules that use this one and are not in its workspace are not seen.
+- **Open, not closed here:** `-slots` has the same gap for a second program. A container of a
+  library counts as covered by one loaded program that uses it, and another program of the
+  module may still hold an old slot value. The holder analysis can ask `UnloadedUser`.
+
 ## What step 7 can delete
+
+**Not to be done.** A review showed that the old checks are not redundant: removing them is not
+safe. The table is kept as a record of which questions overlap.
 
 Not done here: it comes after integration. The names are of 8c13d337a's checks that repeat
 a question `Decide` now answers.

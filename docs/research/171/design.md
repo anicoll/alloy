@@ -104,7 +104,8 @@ trace.
 - The key is `allocid.ID` + strategy + operation + position of `Operation.At`.
   Growth uses the existing `append_growth` IDs from `flow.ImplicitSites`.
 - `allocid.DynamicInstance` and `allocid.Generation` never appear in a decision.
-- The rewriter joins by exact file, line, column. All IDs at one position must
+- The rewriter joins by exact file, line, column. A file whose positions a line
+  directive can move declines. All IDs at one position must
   authorise. Several IDs with the same generic origin and ordinal are
   instantiations. Anything else at one position is
   `ambiguous_allocation_identity`. No match is `no_decision_for_allocation`.
@@ -231,7 +232,9 @@ changes output today. That order is the orchestrator's decision.
 
 Step 6 does not depend on the others.
 
-Step 7 is where eligibility could grow by accident. The fixtures show what the
+Step 7 is off: a review showed that deleting the old checks is not safe
+([results.md](results.md), "What step 7 can delete"). It is also
+where eligibility could grow by accident. The fixtures show what the
 shared facts do not cover and must stay as named strategy obligations:
 loop-carried aliases, capacity, overlap, previous generation, foreign storage,
 concurrency, reflection and pointer elements. In 19 development slot stores only
