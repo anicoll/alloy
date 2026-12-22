@@ -1,0 +1,11 @@
+[
+ {"case": "slots_address_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
+ {"case": "slots_addrparam_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
+ {"case": "slots_snapshot_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
+ {"case": "slots_snapappend_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
+ {"case": "slots_snapglobal_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
+ {"case": "slots_snapouter_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
+ {"case": "calls_carried_retain", "kind": "native", "flags": "-plan=reclaim", "report": "docs/research/172/baseline-results.md (false alarm B172-3)"},
+ {"case": "slots_generations_safe", "kind": "native", "flags": "-plan=slots", "report": "docs/research/172/baseline-results.md (false alarm B172-4)"},
+ {"case": "cf_release_branch", "kind": "plan", "flags": "", "report": "docs/research/120/baseline.md (F120-4)"}
+]
