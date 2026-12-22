@@ -76,7 +76,7 @@ Causes are described from outside, by what the programs have in common.
 
 All programs of a strategy were also named on one command line. The results for bytes, growth, typed and regions are the same as alone.
 
-For slots they are not: with 46 programs together nothing is rewritten, not even the control, and all seven changed programs in that set print the stock output. One reduced pair shows it: `gx_slots_plain_safe` is rewritten alone and declined as `container_reaches_reflect_or_unsafe` next to `gx_slots_ifaceget_retain`, also with different type and field names. A check of a fix must therefore run each slots program alone, or it hides both lost rewrites and wrong ones.
+For slots they are not: with 46 programs together nothing is rewritten, not even the control. `gx_slots_plain_safe` is declined as `container_reaches_reflect_or_unsafe` next to `gx_slots_ifaceget_retain`. The harness therefore runs each slots program of this directory alone.
 
 ## Order of work and corrections
 

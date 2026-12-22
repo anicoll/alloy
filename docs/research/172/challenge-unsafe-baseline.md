@@ -93,17 +93,16 @@ No program changed because two names were confused. `golife` does report a file 
 | `backslash_files`, `colon_files` | same output; the keeping site is declined, the other three are rewritten |
 | `newline_files` | both tools stop with a load error; stock Go builds it |
 
-## Repeat
+## Replay
+
+One program, with its name in place of the pattern; [baseline-results.md](baseline-results.md) has the other modes:
 
 ```sh
-cd testdata/challenge172_unsafe     # or the case's module directory
-golife reuse -out "$OUT" <flags> <patterns>
-go run -overlay "$OUT/overlay.json" <package>
-go test -count=1 -overlay "$OUT/overlay.json" -run <test> <patterns>
-alloy build -optimise <flags> -o "$BIN" <package> && "$BIN"
-alloy test -optimise <flags> -count=1 -run <test> <patterns>
+ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_unsafe ALLOY_CHALLENGE_RUN='^ux_bytes_twostep_retain$' go test -count=1 -v ./internal/audit/challenge172
 ```
+
+The modules of `setup.sh` are not in the harness: run `golife reuse -out OUT <flags> <patterns>` and `go test -count=1 -overlay OUT/overlay.json <patterns>` in them.
 
 The tools report a `make` at its opening parenthesis, or for typed slices at the start of the statement. `site` in the JSON is the `make` token, as in `testdata/challenge172`. Match by file and line.
 
-The harness in `internal/audit/challenge172` does not read this directory or the new keys yet; these runs used a separate script.
+These runs used a separate script. The harness in `internal/audit/challenge172` reads this directory since then and gives the same 16 changed programs, the same 7 failed builds and the same 2 sites that are not reported, for each strategy alone and all together. They are on record as [B172-19](discrepancies/B172-19/README.md) (cause 1), [B172-20](discrepancies/B172-20/README.md) (cause 2), [B172-21](discrepancies/B172-21/README.md) (cause 3) and [B172-22](discrepancies/B172-22/README.md).

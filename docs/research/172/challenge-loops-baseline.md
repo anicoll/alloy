@@ -50,11 +50,10 @@ Safe programs that lose reuse include: a function value called in the loop (`lx_
 
 ## Replay
 
+One program, with its name in place of the pattern; [baseline-results.md](baseline-results.md) has the other modes:
+
 ```sh
-cd testdata/challenge172_loops
-golife reuse -growth -typed -regions -out /tmp/lx ./...
-mkdir -p /tmp/lxbin && go build -overlay /tmp/lx/overlay.json -o /tmp/lxbin/ ./...
-alloy build -optimise -typed -o /tmp/one ./lx_t_innerslice_safe && /tmp/one
+ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_loops ALLOY_CHALLENGE_RUN='^lx_t_innerslice_safe$' go test -count=1 -v ./internal/audit/challenge172
 ```
 
-Compare with `expected` in `expectations.json`. The `site` there is the `make`, `new` or `&` token; the tools report the opening parenthesis or the start of the statement. The harness in `internal/audit/challenge172` checks this directory too, see [baseline-results.md](baseline-results.md).
+The `site` in `expectations.json` is the `make`, `new` or `&` token; the tools report the opening parenthesis or the start of the statement.

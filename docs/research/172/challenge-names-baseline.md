@@ -16,11 +16,7 @@ On record: [B172-15](discrepancies/B172-15/README.md) (shadowed copy source), [B
 | Tools | `golife reuse` with the flags of the case, again with `-stack-filter=false`, and `alloy build` or `alloy test` with `-optimise` |
 
 ```sh
-cd testdata/challenge172_names          # or the case's module directory
-golife reuse -format=json -out $O [-tags=T] <flags> <patterns>
-go build -overlay $O/overlay.json -o $B [-tags=T] <run> && $B
-go test -count=1 -v -overlay $O/overlay.json <test>        # cases with a test key
-alloy build -optimise [-tags=T] <flags> -o $B <run> && $B
+ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_names ALLOY_CHALLENGE_RUN='^nx_t_owner_first$' go test -count=1 -v ./internal/audit/challenge172
 ```
 
 Output, exit status and the first panic line are compared with stock Go. `expectations.json` explains every key. Each program was also run with a wrong rewrite made by hand, and its output then differs from stock (`if_reused`, `if_not_cleared`). The tool's own wrong output can differ from that record: typed reuse also clears the record at the end of each iteration, so a kept record reads as zero instead of as the last one.
