@@ -622,10 +622,10 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 	// Fail closed on a rewrite the passes cannot compose, or one whose text
 	// would not mean what it says.
 	why := ""
-	if a.borrowed[allocid.NormalizeFile(path)] {
-		why = lineDirectiveReason
-	} else if !plainGoPackage(pkg) {
+	if !plainGoPackage(pkg) {
 		why = "cgo_package_overlay_unsupported: the package is built from cgo-generated files, which an overlay of its source files does not replace"
+	} else if a.borrowed[allocid.NormalizeFile(path)] {
+		why = lineDirectiveReason
 	} else if overlapping(edits) {
 		why = "rewrites of different passes overlap in the source"
 	} else if name := a.shadowedInEdits(pkg, edits); name != "" {

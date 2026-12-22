@@ -668,15 +668,16 @@ shows that growth asks.
 
 ### Challenge programs
 
-103 new programs: 53 about how an instance is reached, 17 about names, 12 about types and
-generic records, 10 about line directives, 11 about packages, tests and workspaces. By flag:
-60 with the default flags, 34 with `-typed`, 6 with `-regions`, 3 with `-growth`. Each was
+111 new programs: 59 about how an instance is reached, 17 about names, 14 about types,
+generic records and plain loops, 10 about line directives, 11 about packages, tests and
+workspaces. By flag:
+65 with the default flags, 35 with `-typed`, 6 with `-regions`, 5 with `-growth`. Each was
 built and run with and without the overlay, and its tests where they matter.
 
 | | Output differs | Panics | Same output, rewritten | Nothing rewritten |
 |---|---|---|---|---|
-| `8c13d337a` | 63 | 2 | 28 | 9 |
-| Now | 0 | 0 | 27 | 76 |
+| `8c13d337a` | 66 | 2 | 33 | 9 |
+| Now | 0 | 0 | 29 | 82 |
 
 One more did not compile when rewritten at `8c13d337a` (the blank field) and is rewritten
 correctly now. No other site is gained. They were written by the author of the change and are
