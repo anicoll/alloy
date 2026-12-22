@@ -76,6 +76,8 @@ type TransformOptions struct {
 type PlannedSlot struct {
 	File string
 	Line int
+	// Col is the column of the store's index bracket; 0 binds nothing.
+	Col  int
 	Root string
 	// RetirePrevious claims the replaced value is dead: the instrumentation
 	// retires it, so a surviving reader is caught at its next access.
@@ -93,6 +95,9 @@ type PlannedSlotRead struct {
 type PlannedAppend struct {
 	File string
 	Line int
+	// Col is the column of the append call's opening parenthesis; 0 binds
+	// nothing.
+	Col int
 	// Class is the expected storage behaviour (append_in_place,
 	// append_replaces_storage); empty for append_may_replace_storage.
 	Class string
@@ -194,8 +199,8 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 
 	t.transform()
 
-	var buf bytes.Buffer
-	if err := format.Node(&buf, t.fset, t.file); err != nil {
+	code, err := t.render()
+	if err != nil {
 		return &TransformResult{
 			Errors: []error{fmt.Errorf("render: %w", err)},
 		}
@@ -203,13 +208,120 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 
 	unobserved := unobservedGaps(src, opts.Filename)
 	return &TransformResult{
-		Code:        buf.Bytes(),
+		Code:        code,
 		Imports:     t.importList(),
 		Unsupported: append(t.unsupported, unobserved...),
 		Unobserved:  len(unobserved),
 		Stats:       t.stats,
 		Plan:        t.planReport,
 	}
+}
+
+// render prints the instrumented file without its free comments: inserted
+// statements have no positions, so free comments drift into them and can
+// misplace a compiler directive (CF-001). With no comment list the printer
+// still prints each declaration's doc comment, so directives are kept there.
+// A //go: directive standing alone is moved to the next declaration, and the
+// file-level ones are written by hand. An embed that cannot be carried over
+// is an error: dropping it would silently leave the variable empty.
+func (t *transformer) render() ([]byte, error) {
+	docs := map[*ast.CommentGroup]bool{t.file.Doc: true}
+	ast.Inspect(t.file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			docs[n.Doc] = true
+		case *ast.GenDecl:
+			docs[n.Doc] = true
+		case *ast.ValueSpec:
+			docs[n.Doc] = true
+		case *ast.TypeSpec:
+			docs[n.Doc] = true
+		case *ast.Field:
+			docs[n.Doc] = true
+		}
+		return true
+	})
+	var head, tail bytes.Buffer
+	// Last first: each group is put in front of what the declaration has.
+	for _, g := range slices.Backward(t.file.Comments) {
+		if docs[g] {
+			continue
+		}
+		var moved []*ast.Comment
+		embed := false
+		for _, c := range g.List {
+			switch {
+			case !strings.HasPrefix(c.Text, "//go:"), strings.HasPrefix(c.Text, "//go:linkname "):
+			case strings.HasPrefix(c.Text, "//go:build "), strings.HasPrefix(c.Text, "//go:debug "):
+				// Only meaningful above the package clause.
+				if c.Pos() < t.file.Package {
+					fmt.Fprintf(&head, "%s\n\n", c.Text)
+				}
+			default:
+				moved = append(moved, c)
+				embed = embed || strings.HasPrefix(c.Text, "//go:embed ")
+			}
+		}
+		if len(moved) == 0 {
+			continue
+		}
+		doc := t.declAfter(g)
+		if doc == nil {
+			if embed {
+				return nil, fmt.Errorf("%s: cannot keep a //go:embed directive in instrumented output", t.fset.Position(g.Pos()))
+			}
+			continue
+		}
+		if *doc != nil {
+			moved = append(moved, (*doc).List...)
+		}
+		*doc = &ast.CommentGroup{List: moved}
+	}
+	for _, g := range t.file.Comments {
+		for _, c := range g.List {
+			if strings.HasPrefix(c.Text, "//go:linkname ") && !docs[g] {
+				fmt.Fprintf(&tail, "\n%s\n", c.Text)
+			}
+		}
+	}
+	t.file.Comments = nil
+	buf := bytes.NewBuffer(head.Bytes())
+	if err := format.Node(buf, t.fset, t.file); err != nil {
+		return nil, err
+	}
+	buf.Write(tail.Bytes())
+	return buf.Bytes(), nil
+}
+
+// declAfter returns the doc comment slot of the package-level declaration, or
+// grouped var spec, that follows g; nil when g is inside a function or ends
+// the file.
+func (t *transformer) declAfter(g *ast.CommentGroup) **ast.CommentGroup {
+	source := t.fset.File(t.file.Package)
+	for _, d := range t.file.Decls {
+		// Declarations the instrumentation added are not in the source.
+		if !d.Pos().IsValid() || t.fset.File(d.Pos()) != source || d.End() <= g.Pos() {
+			continue
+		}
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Pos() >= g.End() {
+				return &d.Doc
+			}
+			return nil
+		case *ast.GenDecl:
+			if d.Pos() >= g.End() {
+				return &d.Doc
+			}
+			for _, spec := range d.Specs {
+				if vs, ok := spec.(*ast.ValueSpec); ok && vs.Pos() >= g.End() {
+					return &vs.Doc
+				}
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // transformer holds the state for a single file transformation.
@@ -367,11 +479,11 @@ func appendAssign(s *ast.AssignStmt) (string, *ast.CallExpr, bool) {
 	return lhs.Name, call, true
 }
 
-// plannedAppend finds the generation plan for the statement's line.
-func (t *transformer) plannedAppend(s ast.Stmt) *PlannedAppend {
-	line := t.fset.Position(s.Pos()).Line
+// plannedAppend finds the generation plan for one append call.
+func (t *transformer) plannedAppend(call *ast.CallExpr) *PlannedAppend {
+	at := t.fset.Position(call.Lparen)
 	for i := range t.opts.Appends {
-		if p := &t.opts.Appends[i]; p.File == t.opts.Filename && p.Line == line {
+		if p := &t.opts.Appends[i]; p.File == t.opts.Filename && p.Line == at.Line && p.Col == at.Column {
 			return p
 		}
 	}
@@ -387,7 +499,7 @@ func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *as
 	pos := t.stringLiteral(t.positionString(s.Pos()))
 	pre = append(pre, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(old)}, Tok: token.DEFINE, Rhs: []ast.Expr{t.ident(name)}})
 	class := ""
-	plan := t.plannedAppend(s)
+	plan := t.plannedAppend(call)
 	if plan != nil {
 		class = plan.Class
 	}
@@ -2723,17 +2835,18 @@ func (t *transformer) collectChanVars() {
 	})
 }
 
-// plannedSlot finds the slot plan for an assignment's line.
+// plannedSlot finds the slot plan for a store.
 func (t *transformer) plannedSlot(s *ast.AssignStmt) *PlannedSlot {
 	if s.Tok != token.ASSIGN || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 		return nil
 	}
-	if _, ok := s.Lhs[0].(*ast.IndexExpr); !ok {
+	ie, ok := s.Lhs[0].(*ast.IndexExpr)
+	if !ok {
 		return nil
 	}
-	line := t.fset.Position(s.Pos()).Line
+	at := t.fset.Position(ie.Lbrack)
 	for i := range t.opts.Slots {
-		if p := &t.opts.Slots[i]; p.File == t.opts.Filename && p.Line == line {
+		if p := &t.opts.Slots[i]; p.File == t.opts.Filename && p.Line == at.Line && p.Col == at.Column {
 			return p
 		}
 	}

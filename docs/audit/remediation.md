@@ -189,6 +189,8 @@ After all fixes, no public workload meets the 10% CPU criterion ([performance.md
 
 ## 8. Prioritised backlog of open items
 
+The backlog below is the consolidation-time record. Current dispositions of the #121 items are in §10.
+
 **Follow-up issues (closeout, 2026-12-21).** Every open item is tracked in one of five GitHub issues:
 
 | Issue | Workstream | Backlog items |
@@ -261,3 +263,55 @@ The owner's closeout request listed outstanding items against the audit's own ac
 
 Verification found real defects in two of the five PRs (#122 and #125). In #122 both defects were loud failures, not false cleans. In #125 they were false cleans. As in the main audit, they were closed only once the rule checked each destination's type positively, not when more cases were listed.
 
+## 10. Issue #121 dispositions
+
+Checked against the code and tests on `main` after #161, plus the closing #121 change. "Contained" means conservatively contained: the tool declines or names a gap.
+
+### Listed items
+
+| Item | Disposition | Evidence | Residual risk or rationale |
+|---|---|---|---|
+| RT-001 typed retention (B8) | Fixed (#163) | `TestTypedSliceRetentionRT001`, `TestTypedRetentionExitsRT001`, `TestRetainedFieldsDoNotPinReferentsWhileIdle` | Retention within one iteration (LIMITATIONS §9). |
+| Build-failure exit status (B10) | Fixed (#123 `verify`, #159 `reuse`) | `TestReuseReportsBuildFailureB10` | `compiled: ok` says nothing about behaviour. |
+| `growthPlanEligible` line matching | Fixed (#118 B7, `5f9e595`) | `TestGrowthReuseTwoAppendsOnOneLine` | None known. |
+| Trusted assumptions (B14, TR-007, VER-006) | Contained (#158) | `TestViolatingImplementerDeclinesIOContract`, `TestContractThroughCalleeStaysConditional`, `TestDecoderCustomMethodsDecline` | Implementations outside the loaded packages are not seen (LIMITATIONS §17). |
+| Native runtime guard for assumptions | Deferred | LIMITATIONS §17 | A guard sees only that the call returned, so a clean one is not independent evidence. |
+| Stamp-window limitation (R-1, B15) | Deferred | LIMITATIONS §8 | Two racing senders can be mispaired: a theoretical false clean, never seen in 70 perturbed runs. |
+| `-race` with instrumentation (B15) | Contained (#153, #160) | `TestNativeRaceIsNeverClean` | Run `-race` on the uninstrumented program. |
+| `goto` loops (CF-003, B16) | Explicitly unsupported (#164) | `TestGotoLoopIsRejectedByName` | Not rewritten; named in the report. |
+| Named goroutine coverage (`go w.run()`, function values, computed or variadic arguments) | Explicitly unsupported | `TestNamedGoDeclineReasons` | Each is a named gap. Plain same-file functions with simple arguments are supported (LIMITATIONS §8.2). |
+| Native generation and slot plan matching | Fixed (#121) | `TestSlotAndAppendPlansBindByColumn` | Slot-read statements are still matched by line. |
+| False-clean reporting: unobserved statements | Contained (#166) | `TestUnobservedStatementsAreNotClean` | See "clause bodies" below. |
+| False-clean reporting: opaque channel boundary | Contained (#125) | `TestNativeOpaqueChannelBoundaryFailsClosed` | Any program handing a channel to a library is incomplete. |
+| Cross-function native plans (VER-005) | Contained (#117, #162) | `TestNativeCrossFunctionPlanValidated` | Unsupported shapes fall back to scope exit (LIMITATIONS §8.1). |
+| B17 RT-002 window precision | Deferred | `TestAuditFixturesKeepBehaviour` (`rt002*`) keeps the whole-loop proof | Precision only. Two liveness windows were unsound; a new one needs the obligations in #121 Phase 3 and must not be tuned on the frozen holdouts. |
+| Deterministic JSON (B18, ARCH-003) | Fixed (#154) | `TestRepeatedAnalysisIsDeterministic`; 8 identical runs on `testdata/compiler_native133/goroutines` | None known. |
+| Stable source identifiers | Deferred (edit-stable ids) | paths are stable across checkouts (#161) | IDs carry line and column, so an edit above a site changes them. A plan does not record the source version it was made from, so a stale one can bind a moved allocation. |
+| Absolute paths (B20, BASE-006) | Fixed (#161) | `cmd/golife/relative_paths_test.go` | Text output, overlay paths and files outside the module stay absolute on purpose. |
+| Stale comments and docs (B21, BASE-007, ARCH-005) | Fixed (#121) | comments in `reclaim.go`, `check.go`; LIMITATIONS §8 and §8.1; the `trace.go` determinism comment was already removed by #154 | None known. |
+| Compiler directives (B23, CF-001) | Fixed (#121) | `TestCompilerDirectivesStayAttached`, `TestFreeDirectivesAreReattached`, `TestInstrumentedDirectivesKeepBehaviour` | Instrumented output drops non-directive free comments. A `//go:embed` program still does not build instrumented (data files are not copied), and fails loudly. |
+| Duplicated tables (B22, ARCH-011) | Deferred | legacy engine removed (#118 B22) | `reuse.nonRetaining` and `summary.packageSummaries` can disagree; the gap only declines. |
+| `proven_safe` field name | Fixed (#156) | `TestProvenSafeIsQualified` | The deprecated key is removed in the first tagged release. |
+| R5 `unsupported` basis never assigned | Explicitly unsupported (#156) | LIMITATIONS §17 | Read `verification` and `model_unsupported`. |
+| `verify -differential` JSON, coverage ratio, provenance and verify wording, `bench/reproduce.sh` timeout | Fixed (#156) | `TestDifferentialJSONVerdict`, `TestDifferentialVerdictCountsModelShortfalls` | `ok` stays true with model gaps; consumers read `verdict`. |
+| RT-003 escape filter and build cache | Fixed (#157) | `TestCompilerHeapPositionsWarmCache`, `TestResolveDiagnosticPathsFailsClosed` | See the `//line` residual below. |
+| RT-003 small variable-size makes | Deferred | LIMITATIONS §9 | A claimed gain may be false. No unsafety. |
+| `-typed-escape` flag name | Fixed (#121) | `TestReuseStackFilterAlias` | `-stack-filter` is the name; the old one is an alias. |
+| `golife reuse` build check of its overlay (B10) | Fixed (#159) | `TestReuseReportsBuildFailureB10` | Tests are built, not run. |
+
+### Residuals found while validating
+
+| Residual | Disposition | Effect |
+|---|---|---|
+| Clause bodies, labeled statements and headers are not instrumented | Contained (#166); full instrumentation deferred, with the #155 branch (`issue-121-1-native-clauses`) as prior work | Run is incomplete. A clause body using tracked storage can also fail to build. |
+| Function literals in nested blocks are instrumented twice | Contained (#166) | A gap when they synchronise. |
+| Alias by `var x = b` or in a statement header | Contained (#121), `TestDeclAndHeaderAliasesAreGapsOnly` | Was a clean run over a use after release. Now a gap; not instrumented, because following these by name alone broke builds and reported false violations. |
+| Reference stored where the tracker does not follow it (`s.p = b`, elements, maps, literals, sends, interfaces, receivers, opaque callees) | Contained (#121), `TestStoredReferencesAreNotClean` | Was a clean run over a use after release. Now a `reference leaves tracked variables` gap; instrumentation unchanged, so the access is still not observed. Trusted to keep nothing: audited read-only functions, `fmt` printing (their `String` methods are not examined), decoder destinations, `sync`. Full field and element identity is deferred. |
+| `p := new([]byte)` with `*p = b` fails to build instrumented; field writes on a `var s T` can report `unknown_access` | Deferred | Both predate #121. Non-zero exit or a false violation, never a false clean. |
+| `switch` on a tracked value can fail to build instrumented; `x := b; x = nil` reports a false release | Deferred | Both predate #121. Non-zero exit or a false violation, never a false clean. |
+| Multi-file packages: `__alloy_shadow redeclared` | Explicitly unsupported | Native build fails; non-zero exit. |
+| Early `return` or `break` under scope release | Deferred | False `outstanding_release` on correct programs. Fails loud. |
+| `verify -differential`: model positions have columns, native event positions do not | Deferred | Cosmetic in reports; two events on one line cannot be told apart. |
+| `//line` directive without a column | Deferred | The stack filter declines a heap site with a misleading reason. Fails closed. |
+| Source hashes cover Go files only (summary cache); the plan fingerprint covers no source | Deferred | A change to assembly, embedded or C header files does not invalidate the cache. Analysis does not read those bodies. |
+| Coverage gaps other than unobserved statements leave a plan site `observed_clean` | Deferred | The run is still incomplete. |

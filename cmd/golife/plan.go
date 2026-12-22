@@ -103,7 +103,7 @@ func buildAppendPlanWith(ctx *analysis.Context, mutate string) []nativetransform
 		if !ok || perLine[fmt.Sprintf("%s:%d", k.file, k.line)] != 1 {
 			continue
 		}
-		p := nativetransform.PlannedAppend{File: k.file, Line: k.line}
+		p := nativetransform.PlannedAppend{File: k.file, Line: k.line, Col: posCol(s.Position)}
 		switch s.Class {
 		case appendgen.AppendInPlace:
 			p.Class = nativeshadow.ExpectInPlace
@@ -147,7 +147,7 @@ func buildSlotPlanWith(ctx *analysis.Context, mutate string) ([]nativetransform.
 			continue
 		}
 		retire := len(s.Eligible) > 0 || (mutate == "retire" && s.Op == "replace")
-		slots = append(slots, nativetransform.PlannedSlot{File: file, Line: line, Root: s.Root, RetirePrevious: retire})
+		slots = append(slots, nativetransform.PlannedSlot{File: file, Line: line, Col: posCol(s.Position), Root: s.Root, RetirePrevious: retire})
 	}
 	var reads []nativetransform.PlannedSlotRead
 	getters := map[string]bool{}

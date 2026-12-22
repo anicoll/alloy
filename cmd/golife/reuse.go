@@ -68,7 +68,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
-	typedEscape := fs.Bool("typed-escape", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
+	var stackFilter bool
+	fs.BoolVar(&stackFilter, "stack-filter", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
+	fs.BoolVar(&stackFilter, "typed-escape", true, "deprecated alias for -stack-filter")
 	trustDecoders := fs.Bool("trust-decoders", false, "accept a record passed as the destination of a standard-library decoder (encoding/json, xml, gob) on the observed no-retain behaviour (an assumption, reported per site); needed for decode loops")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
@@ -132,7 +134,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		base.Regions = region.AnalyseWith(ctx, toolVersion)
 	}
 	base.Growth = *growth
-	if *typedEscape {
+	if stackFilter {
 		// RT-003: every pass declines an allocation the stock compiler keeps
 		// off the heap, not only -typed.
 		heap, err := coverage.CompilerHeapPositions(prog)

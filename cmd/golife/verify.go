@@ -298,6 +298,9 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	var unsupported []string
+	if len(prog.Packages) > 0 {
+		unsupported = append(opaqueChannelGaps(prog.Packages[0], stderr), storedReferenceGaps(prog.Packages[0], stderr)...)
+	}
 	var releasePlan []nativetransform.PlannedRelease
 	if plan.mode == "analyser" {
 		releasePlan = buildReleasePlanWith(analysis.Build(prog), toolVersion)
