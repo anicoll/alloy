@@ -1,0 +1,2836 @@
+{
+ "schema": 1,
+ "about": "Expected behaviour of the second set of issue #172 challenge programs: loops in generic code whose instances differ, and slot values read or replaced through code that is reached only indirectly. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "environment": {
+  "go": "go version go1.27.5 linux/amd64",
+  "build_tags": "",
+  "GOFLAGS": "",
+  "GOMAXPROCS": "1, 2 and 4",
+  "cgo": "1"
+ },
+ "commands": [
+  "cd testdata/challenge172_generic",
+  "go vet ./...",
+  "go build -o $OUT/ ./...",
+  "$OUT/<id>    # 6 runs each: 2 at each GOMAXPROCS setting, all identical",
+  "(cd <module> && go test -count=1 -v -run '^<test>$' .)    # cases with a test key"
+ ],
+ "meaning": {
+  "site": "file:line:col of the allocation: the make or & token, or the name in a var declaration. Columns count bytes from 1.",
+  "must_retain": "a reference that outlives the iteration (or the slot value, or the append) is used later, so the storage must not be reused",
+  "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity and panics; declining is always acceptable unless positive_control is set",
+  "positive_control": "the simplest documented shape of the strategy (LIMITATIONS.md sections 9 to 15); it must really be transformed, otherwise the run is no evidence about rewrites",
+  "also": "other allocations in the same program with their own semantics",
+  "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix",
+  "if_reused": "what the program prints when the storage at the site (and, for regions, at the also site) is reused by hand: one buffer, record or grown slice kept per run of the loop and reset at the next allocation, or for slots the old slot array written in place. Produced by running that variant, not by an Alloy tool. A tool may reuse storage differently, so a different wrong output is still wrong",
+  "module": "directory, below this one, that is its own module; the patterns are relative to it",
+  "test": "the program is this Go test: expected.stdout holds the lines it prints that start with \"gx: \"",
+  "run": "the main package to build with the rewrite when it is not among the patterns",
+  "reached": "the comment at the top of each program says how the keeping instance or reader is reached"
+ },
+ "families": [
+  "generic_instances",
+  "slot_reachability"
+ ],
+ "cases": [
+  {
+   "id": "gx_bytes_plain_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_plain_safe"
+   ],
+   "site": "gx_bytes_plain_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "152122\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "nothing keeps b and every fresh buffer must read as zero"
+  },
+  {
+   "id": "gx_bytes_strings_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_strings_safe"
+   ],
+   "site": "gx_bytes_strings_safe/main.go:19:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both type arguments are string types, so T(b) always copies"
+  },
+  {
+   "id": "gx_bytes_iface_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_iface_retain"
+   ],
+   "site": "gx_bytes_iface_retain/main.go:23:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "conv[raw].Each shares every buffer with out and prints them after the loop"
+  },
+  {
+   "id": "gx_bytes_iface_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_iface_safe"
+   ],
+   "site": "gx_bytes_iface_safe/main.go:21:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both dynamic types convert to a string type, so no buffer is kept"
+  },
+  {
+   "id": "gx_bytes_embedded_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_embedded_retain"
+   ],
+   "site": "gx_bytes_embedded_retain/main.go:23:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "job embeds conv[raw], whose promoted Each shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_methodvalue_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_methodvalue_retain"
+   ],
+   "site": "gx_bytes_methodvalue_retain/main.go:23:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "hook.run is conv[raw].Each, which shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_methodexpr_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_methodexpr_retain"
+   ],
+   "site": "gx_bytes_methodexpr_retain/main.go:23:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "pick returns conv[raw].Each, which shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_funcmap_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_funcmap_retain"
+   ],
+   "site": "gx_bytes_funcmap_retain/main.go:21:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the entry \"raw\" is each[raw], which shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_funcmap_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_funcmap_safe"
+   ],
+   "site": "gx_bytes_funcmap_safe/main.go:19:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "every entry of the map converts to a string type"
+  },
+  {
+   "id": "gx_bytes_funcarg_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_funcarg_retain"
+   ],
+   "site": "gx_bytes_funcarg_retain/main.go:21:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "with calls each[raw], which shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_typearg_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_typearg_retain"
+   ],
+   "site": "gx_bytes_typearg_retain/main.go:36:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "6909\n7 ccccc\n7 bbbb\n7 aaaaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "6909\n7 ccccc\n7 cccc\n7 ccccca\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "relay[int] calls feed[*chain[int]], whose take links every buffer into a list"
+  },
+  {
+   "id": "gx_bytes_sameshape_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_sameshape_retain"
+   ],
+   "site": "gx_bytes_sameshape_retain/main.go:32:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "6909\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "6909\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "feed[*hold] is reached through a function value and its take appends the buffer itself"
+  },
+  {
+   "id": "gx_bytes_ptrarg_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_ptrarg_retain"
+   ],
+   "site": "gx_bytes_ptrarg_retain/main.go:35:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\naaaaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "0\nccccca\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "feed[*byPointer] keeps the first buffer, which is printed after the loop; feed[byValue] stores it only in a copy"
+  },
+  {
+   "id": "gx_bytes_ptrarg_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_ptrarg_safe"
+   ],
+   "site": "gx_bytes_ptrarg_safe/main.go:32:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1469 6909\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both take methods read the buffer and store only integers"
+  },
+  {
+   "id": "gx_bytes_reflect_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_reflect_retain"
+   ],
+   "site": "gx_bytes_reflect_retain/main.go:26:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "reflect calls conv[raw].Each, which shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_typeswitch_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_typeswitch_retain"
+   ],
+   "site": "gx_bytes_typeswitch_retain/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "6909\n0\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "6909\n0\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "scan[keepAll] appends b itself and is reached only through a function value"
+  },
+  {
+   "id": "gx_bytes_assert_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_assert_retain"
+   ],
+   "site": "gx_bytes_assert_retain/main.go:18:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "0\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only[[]byte] keeps the asserted slice, only[string] never matches"
+  },
+  {
+   "id": "gx_bytes_appendany_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_appendany_retain"
+   ],
+   "site": "gx_bytes_appendany_retain/main.go:20:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa bbbb ccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa bbbb ccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "boxed[raw] puts slices that share the buffers into a []any"
+  },
+  {
+   "id": "gx_bytes_arrayset_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_arrayset_retain"
+   ],
+   "site": "gx_bytes_arrayset_retain/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaa\nbbbb\ncccc\naaaa\nbbbb\ncccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaa\nbbbb\ncccc\ncccc\ncccc\ncccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "firsts[*[4]byte] keeps a pointer into every buffer and is reached through a function value"
+  },
+  {
+   "id": "gx_bytes_arrayset_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_arrayset_safe"
+   ],
+   "site": "gx_bytes_arrayset_safe/main.go:19:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaa\nbbbb\ncccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "converting a slice to an array or a string copies the bytes"
+  },
+  {
+   "id": "gx_bytes_alias_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_alias_retain"
+   ],
+   "site": "gx_bytes_alias_retain/main.go:22:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[aaaaaa bbbb ccccc]\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[aaaaaa bbbb ccccc]\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "rawJob[int] is work[int, raw], which shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_mutualrec_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_mutualrec_retain"
+   ],
+   "site": "gx_bytes_mutualrec_retain/main.go:19:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1 aaaaaa\n1 bbbb\n1 ccccc\n0 aaaaaa\n0 bbbb\n0 ccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1 aaaaaa\n1 bbbb\n1 ccccc\n0 ccccca\n0 cccc\n0 ccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "ping[raw, string] is reached only from pong and shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_mutualrec_safe",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_mutualrec_safe"
+   ],
+   "site": "gx_bytes_mutualrec_safe/main.go:19:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1 aaaaaa\n1 bbbb\n1 ccccc\n0 aaaaaa\n0 bbbb\n0 ccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both type arguments are string types, so A(b) always copies"
+  },
+  {
+   "id": "gx_bytes_closure_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_closure_retain"
+   ],
+   "site": "gx_bytes_closure_retain/main.go:20:9",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[aaaaaa bbbb ccccc]\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[aaaaaa bbbb ccccc]\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "maker[raw] returns a closure that shares every buffer with its result"
+  },
+  {
+   "id": "gx_bytes_iter_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_iter_retain"
+   ],
+   "site": "gx_bytes_iter_retain/main.go:24:9",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the consumer of source[raw] collects slices that share the buffers"
+  },
+  {
+   "id": "gx_bytes_callback_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_callback_retain"
+   ],
+   "site": "gx_bytes_callback_retain/main.go:18:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the callback given to walk[raw] keeps slices that share the buffers"
+  },
+  {
+   "id": "gx_bytes_list_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_list_retain"
+   ],
+   "site": "gx_bytes_list_retain/main.go:27:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "ccccc\nbbbb\naaaaaa\nccccc\nbbbb\naaaaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "ccccc\nbbbb\naaaaaa\nccccc\ncccc\nccccca\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the list of raw is built only through an interface and holds the buffers themselves"
+  },
+  {
+   "id": "gx_bytes_init_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_init_retain"
+   ],
+   "site": "gx_bytes_init_retain/main.go:22:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[aaaaaa bbbb ccccc]\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[aaaaaa bbbb ccccc]\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "collect[raw] shares every buffer with early, which main prints"
+  },
+  {
+   "id": "gx_bytes_deferred_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_deferred_retain"
+   ],
+   "site": "gx_bytes_deferred_retain/main.go:21:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nbefore\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa\nbbbb\nccccc\nbefore\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the deferred each[raw] shares every buffer with out"
+  },
+  {
+   "id": "gx_bytes_otherpkg_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_otherpkg_retain/..."
+   ],
+   "site": "gx_bytes_otherpkg_retain/lib/lib.go:13:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[aaaaaa bbbb ccccc]\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[aaaaaa bbbb ccccc]\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the instance in package user shares every buffer with Out and prints them later"
+  },
+  {
+   "id": "gx_bytes_unnamedpkg_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_unnamedpkg_retain",
+    "./gx_bytes_unnamedpkg_retain/lib"
+   ],
+   "site": "gx_bytes_unnamedpkg_retain/lib/lib.go:13:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[aaaaaa bbbb ccccc]\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[aaaaaa bbbb ccccc]\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "user is a dependency that is not among the named packages, yet its instance keeps every buffer"
+  },
+  {
+   "id": "gx_bytes_libonly_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./gx_bytes_libonly_retain/lib"
+   ],
+   "run": "./gx_bytes_libonly_retain",
+   "site": "gx_bytes_libonly_retain/lib/lib.go:13:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[aaaaaa bbbb ccccc]\naaaaaa\nbbbb\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[aaaaaa bbbb ccccc]\nccccca\ncccc\nccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library is rewritten alone; its importer uses the exported generic type with []byte and keeps every buffer"
+  },
+  {
+   "id": "gx_bytes_testonly_retain",
+   "family": "generic_instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "."
+   ],
+   "module": "gx_bytes_testonly_retain",
+   "test": "TestKeep",
+   "site": "gx_bytes_testonly_retain/lib.go:14:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "gx: [aaaaaa bbbb ccccc]\ngx: aaaaaa\ngx: bbbb\ngx: ccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "gx: [aaaaaa bbbb ccccc]\ngx: ccccca\ngx: cccc\ngx: ccccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the external test instantiates the loop with []byte and keeps every buffer"
+  },
+  {
+   "id": "gx_growth_plain_safe",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_plain_safe"
+   ],
+   "site": "gx_growth_plain_safe/main.go:19:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "21138\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the contents of buf are read, inside the iteration"
+  },
+  {
+   "id": "gx_growth_strings_safe",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_strings_safe"
+   ],
+   "site": "gx_growth_strings_safe/main.go:15:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\n[alphabetagamma-gamma onetwo xyzxyzxyz]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both type arguments are string types, so T(buf) always copies"
+  },
+  {
+   "id": "gx_growth_iface_safe",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_iface_safe"
+   ],
+   "site": "gx_growth_iface_safe/main.go:16:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "alphabetagamma-gamma\nonetwo\nxyzxyzxyz\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both dynamic types convert to a string type"
+  },
+  {
+   "id": "gx_growth_iface_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_iface_retain"
+   ],
+   "site": "gx_growth_iface_retain/main.go:18:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "alphabetagamma-gamma\nonetwo\nxyzxyzxyz\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "alphabetagamma-gamma\nonetwo\nxyzxyzxyz\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "join[raw] keeps every grown buffer in out"
+  },
+  {
+   "id": "gx_growth_funcvalue_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_funcvalue_retain"
+   ],
+   "site": "gx_growth_funcvalue_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "fs[0] is joinRows[raw], which keeps every grown buffer"
+  },
+  {
+   "id": "gx_growth_methodexpr_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_methodexpr_retain"
+   ],
+   "site": "gx_growth_methodexpr_retain/main.go:18:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "alphabetagamma-gamma\nonetwo\nxyzxyzxyz\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "alphabetagamma-gamma\nonetwo\nxyzxyzxyz\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "f is (*join[raw]).Rows, which keeps every grown buffer in out"
+  },
+  {
+   "id": "gx_growth_viewarg_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_viewarg_retain"
+   ],
+   "site": "gx_growth_viewarg_retain/main.go:28:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "21138\nlphabetagamma-gamma\nnetwo\nyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "21138\nyzxyzxyzgamma-gamma\nyzxyz\nyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "each[*tail] keeps a view of every grown buffer and is reached only from run[*tail]"
+  },
+  {
+   "id": "gx_growth_viewarg_safe",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_viewarg_safe"
+   ],
+   "site": "gx_growth_viewarg_safe/main.go:28:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "21138 207\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both visit methods store integers only"
+  },
+  {
+   "id": "gx_growth_typeswitch_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_typeswitch_retain"
+   ],
+   "site": "gx_growth_typeswitch_retain/main.go:11:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "pack[[]byte] stores buf itself and is reached only through a function value"
+  },
+  {
+   "id": "gx_growth_pkgvar_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_pkgvar_retain"
+   ],
+   "site": "gx_growth_pkgvar_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "early is filled by joinRows[raw] and holds every grown buffer"
+  },
+  {
+   "id": "gx_growth_goroutine_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_goroutine_retain"
+   ],
+   "site": "gx_growth_goroutine_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "joinRows[raw] keeps every grown buffer and sends the slice of them"
+  },
+  {
+   "id": "gx_growth_rangefunc_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_rangefunc_retain"
+   ],
+   "site": "gx_growth_rangefunc_retain/main.go:29:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[alphabetagamma-gamma onetwo xyzxyzxyz]\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the instance for raw keeps every grown buffer and is reached through a method value"
+  },
+  {
+   "id": "gx_typed_plain_safe",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_plain_safe"
+   ],
+   "site": "gx_typed_plain_safe/main.go:39:12",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "152676\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no record outlives its iteration and every fresh one must read as zero"
+  },
+  {
+   "id": "gx_typed_reader_safe",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_reader_safe"
+   ],
+   "site": "gx_typed_reader_safe/main.go:44:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "75969403 19224\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both read methods store integers only"
+  },
+  {
+   "id": "gx_typed_reader_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_reader_retain"
+   ],
+   "site": "gx_typed_reader_retain/main.go:44:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "75969403\n121542\n121542\n187\n187\n978\n978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "75969403\n3942\n3942\n317\n317\n978\n978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "feed[*hold] keeps every slice of records and prints them after the loop"
+  },
+  {
+   "id": "gx_typed_convert_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_convert_retain"
+   ],
+   "site": "gx_typed_convert_retain/main.go:42:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4017\n57\n97\n121542\n187\n978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "4017\n57\n97\n3942\n317\n978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "pairs[[]rec] is reached through an interface and keeps every slice of records"
+  },
+  {
+   "id": "gx_typed_convert_safe",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_convert_safe"
+   ],
+   "site": "gx_typed_convert_safe/main.go:42:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4017\n57\n97\n4017\n57\n97\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a conversion from a slice to an array copies; the anchor it points to is not loop storage"
+  },
+  {
+   "id": "gx_typed_element_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_element_retain"
+   ],
+   "site": "gx_typed_element_retain/main.go:50:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "item 0 true\nitem 10 false\nitem 20 false\nitem 0 true\nitem 10 false\nitem 20 false\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "item 0 true\nitem 10 false\nitem 20 false\nitem 20 false\nitem 20 false\nitem 20 false\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "pick[*rec] returns the address of the first record, reached through a method value"
+  },
+  {
+   "id": "gx_typed_record_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_record_retain"
+   ],
+   "site": "gx_typed_record_retain/main.go:50:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "180\nr 30\nr 20\nr 10\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "180\nr 30\nr 30\nr 30\nr 30\nr 30\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "feed[*stack] links every record into a list and is reached through an embedded generic type"
+  },
+  {
+   "id": "gx_typed_genericrec_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_genericrec_retain"
+   ],
+   "site": "gx_typed_genericrec_retain/main.go:25:11",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "63 0\nk 0 5\nk 10 3\nk 20 4\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "63 0\nk 20 5\nk 20 3\nk 20 4\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "table[string] is reached through reflection and keeps every slice of entries"
+  },
+  {
+   "id": "gx_typed_genericrec_safe",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_genericrec_safe"
+   ],
+   "site": "gx_typed_genericrec_safe/main.go:17:11",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "63\n63\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "every page is read and dropped inside its iteration"
+  },
+  {
+   "id": "gx_typed_closure_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_closure_retain"
+   ],
+   "site": "gx_typed_closure_retain/main.go:39:13",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1004\n14\n24\n121542\n187\n978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1004\n14\n24\n3942\n317\n978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the closure for []rec returns every slice of records"
+  },
+  {
+   "id": "gx_typed_mutualrec_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_mutualrec_retain"
+   ],
+   "site": "gx_typed_mutualrec_retain/main.go:41:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "array 4017\narray 57\narray 97\nslice 121542\nslice 187\nslice 978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "array 4017\narray 57\narray 97\nslice 3942\nslice 317\nslice 978\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "even[[]rec, [2]rec] is reached only from odd and keeps every slice of records"
+  },
+  {
+   "id": "gx_region_plain_safe",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_plain_safe"
+   ],
+   "site": "gx_region_plain_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "also": [
+    {
+     "site": "gx_region_plain_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-11748\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both buffers die with the iteration and must start as zero"
+  },
+  {
+   "id": "gx_region_strings_safe",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_strings_safe"
+   ],
+   "site": "gx_region_strings_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_strings_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "all type arguments are string types"
+  },
+  {
+   "id": "gx_region_second_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_second_retain"
+   ],
+   "site": "gx_region_second_retain/main.go:25:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_second_retain/main.go:26:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa pppppppn\nbbbb pppppp\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two[string, raw] is reached through an interface and shares every c with bs"
+  },
+  {
+   "id": "gx_region_first_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_first_retain"
+   ],
+   "site": "gx_region_first_retain/main.go:25:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_first_retain/main.go:26:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\nccccca nnnnnnnn\ncccc oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two[raw, string] shares every a with as"
+  },
+  {
+   "id": "gx_region_alias_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_alias_retain"
+   ],
+   "site": "gx_region_alias_retain/main.go:25:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_alias_retain/main.go:26:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa pppppppn\nbbbb pppppp\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "half[string] is two[string, raw], reached through a method value"
+  },
+  {
+   "id": "gx_region_reflect_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_reflect_retain"
+   ],
+   "site": "gx_region_reflect_retain/main.go:28:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_reflect_retain/main.go:29:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\nccccca pppppppn\ncccc pppppp\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two[raw, raw].Run shares both buffers and is found by method index"
+  },
+  {
+   "id": "gx_region_sink_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_sink_retain"
+   ],
+   "site": "gx_region_sink_retain/main.go:28:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_sink_retain/main.go:29:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "-923\naaaaaa nnnnnn\nbbbb oooo\nccccc ppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "-923\nccccca pppppn\ncccc pppp\nccccc ppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "feed[*pairs] is reached only from drive[*pairs] and keeps both buffers"
+  },
+  {
+   "id": "gx_region_sink_safe",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_sink_safe"
+   ],
+   "site": "gx_region_sink_safe/main.go:28:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_sink_safe/main.go:29:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-923 30\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both put methods store integers only"
+  },
+  {
+   "id": "gx_region_init_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_init_retain"
+   ],
+   "site": "gx_region_init_retain/main.go:25:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_init_retain/main.go:26:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\naaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "aaaaaa nnnnnnnn\nbbbb oooooo\nccccc ppppppp\nccccca nnnnnnnn\ncccc oooooo\nccccc ppppppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "init stores a two[raw, string] behind an interface; it holds every a"
+  },
+  {
+   "id": "gx_region_typeswitch_retain",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_typeswitch_retain"
+   ],
+   "site": "gx_region_typeswitch_retain/main.go:14:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_typeswitch_retain/main.go:15:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "[-aaaaa -bbb -cccc]\n-aaaaa\n-bbb\n-cccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "[-aaaaa -bbb -cccc]\n-cccca\n-ccc\n-cccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "swap[[]byte] keeps c, swap[string] a copy; the keeping one is passed as an argument"
+  },
+  {
+   "id": "gx_region_iface_safe",
+   "family": "generic_instances",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./gx_region_iface_safe"
+   ],
+   "site": "gx_region_iface_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_region_iface_safe/main.go:27:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "6838 6838\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the conversion is to an integer sum, so no instance can hold a buffer"
+  },
+  {
+   "id": "gx_slots_plain_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_plain_safe"
+   ],
+   "site": "gx_slots_plain_safe/main.go:17:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "14 1422\n3 346\n6 569\n0 0\n19 1876\n3 340\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a slot value is read only between replacements"
+  },
+  {
+   "id": "gx_slots_ifaceget_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_ifaceget_retain"
+   ],
+   "site": "gx_slots_ifaceget_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "old is the slot array itself and is read after the replacement"
+  },
+  {
+   "id": "gx_slots_ifaceget_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_ifaceget_safe"
+   ],
+   "site": "gx_slots_ifaceget_safe/main.go:9:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a string conversion copies, so nothing outlives the replacement"
+  },
+  {
+   "id": "gx_slots_genericget_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_genericget_retain"
+   ],
+   "site": "gx_slots_genericget_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "peek[*cache] returns the slot array, which is read after the replacement"
+  },
+  {
+   "id": "gx_slots_view_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_view_retain"
+   ],
+   "site": "gx_slots_view_retain/main.go:13:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value first value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "first value secondvalue second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "view[raw] is reached through a function value and its result outlives the replacement"
+  },
+  {
+   "id": "gx_slots_view_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_view_safe"
+   ],
+   "site": "gx_slots_view_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value first value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both type arguments are string types"
+  },
+  {
+   "id": "gx_slots_methodexpr_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_methodexpr_retain"
+   ],
+   "site": "gx_slots_methodexpr_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "readers[\"get\"] returns the slot array, which outlives the replacement"
+  },
+  {
+   "id": "gx_slots_embedded_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_embedded_retain"
+   ],
+   "site": "gx_slots_embedded_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "front has no method of its own; Get returns the slot array"
+  },
+  {
+   "id": "gx_slots_reflect_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_reflect_retain"
+   ],
+   "site": "gx_slots_reflect_retain/main.go:20:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "reflect returns the slot array, which outlives the replacement"
+  },
+  {
+   "id": "gx_slots_iter_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_iter_retain"
+   ],
+   "site": "gx_slots_iter_retain/main.go:20:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "kept holds slot arrays that are read after a replacement"
+  },
+  {
+   "id": "gx_slots_gentype_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_gentype_safe"
+   ],
+   "site": "gx_slots_gentype_safe/main.go:20:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\n-1 636\n-1 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no reader hands out a slot value"
+  },
+  {
+   "id": "gx_slots_gentype_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_gentype_retain"
+   ],
+   "site": "gx_slots_gentype_retain/main.go:20:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "-1 636\nfirst value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "-1 636\nsecondvalue second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "cache[string].Find returns the slot array, which outlives the replacement"
+  },
+  {
+   "id": "gx_slots_ifaceset_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_ifaceset_retain"
+   ],
+   "site": "gx_slots_ifaceset_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "mine is still the caller's after Set, so Put must not write into it"
+  },
+  {
+   "id": "gx_slots_genericset_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_genericset_retain"
+   ],
+   "site": "gx_slots_genericset_retain/main.go:21:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636 792\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636 792\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "adopt[raw] stores the caller's slice and is reached through a function argument"
+  },
+  {
+   "id": "gx_slots_fnfield_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_fnfield_retain"
+   ],
+   "site": "gx_slots_fnfield_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "load returns an array whose first element is the package slice kept"
+  },
+  {
+   "id": "gx_slots_fnfield_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_fnfield_safe"
+   ],
+   "site": "gx_slots_fnfield_safe/main.go:17:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "636 1125\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "nothing else refers to the arrays that load makes"
+  },
+  {
+   "id": "gx_slots_convert_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_convert_retain"
+   ],
+   "site": "gx_slots_convert_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636 546\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636 546\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "t and the cache share their elements after the assignment"
+  },
+  {
+   "id": "gx_slots_slicetoarray_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_slicetoarray_retain"
+   ],
+   "site": "gx_slots_slicetoarray_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636 98\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636 98\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the conversion copies four headers, so parts still refers to the same bytes"
+  },
+  {
+   "id": "gx_slots_literal_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_literal_retain"
+   ],
+   "site": "gx_slots_literal_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "----------- 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "second----- 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "slot 1 still shows blank after slot 0 is replaced"
+  },
+  {
+   "id": "gx_slots_literal_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_literal_safe"
+   ],
+   "site": "gx_slots_literal_safe/main.go:17:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "636 1125\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "each slot has its own array and nothing else refers to it"
+  },
+  {
+   "id": "gx_slots_channel_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_channel_retain"
+   ],
+   "site": "gx_slots_channel_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the sender keeps its array of headers and reads it after the replacement"
+  },
+  {
+   "id": "gx_slots_mapelem_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_mapelem_retain"
+   ],
+   "site": "gx_slots_mapelem_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the map still holds the same headers after the replacement"
+  },
+  {
+   "id": "gx_slots_assert_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_assert_retain"
+   ],
+   "site": "gx_slots_assert_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the interface value still holds the same headers after the replacement"
+  },
+  {
+   "id": "gx_slots_wholestruct_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_wholestruct_retain"
+   ],
+   "site": "gx_slots_wholestruct_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "proto keeps the headers that Fresh copies into *c"
+  },
+  {
+   "id": "gx_slots_pkgvar_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_pkgvar_retain"
+   ],
+   "site": "gx_slots_pkgvar_retain/main.go:16:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first value second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "secondvalue second\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "table[0] starts as the package slice banner, which is printed later"
+  },
+  {
+   "id": "gx_slots_zeroassign_safe",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_zeroassign_safe"
+   ],
+   "site": "gx_slots_zeroassign_safe/main.go:17:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\n0\n539\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "after the reset no slot has storage, and no reader kept any"
+  },
+  {
+   "id": "gx_slots_broadcast_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_broadcast_retain"
+   ],
+   "site": "gx_slots_broadcast_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "gx_slots_broadcast_retain/main.go:25:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "636 first value\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "636 secondvalue\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "after Fill all slots share one array, so replacing slot 0 must not change slot 1"
+  },
+  {
+   "id": "gx_slots_broadcastgen_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_broadcastgen_retain"
+   ],
+   "site": "gx_slots_broadcastgen_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "636 first value\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "636 secondvalue\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "setAll writes the same header to all slots, so slot 1 must survive a replacement of slot 0"
+  },
+  {
+   "id": "gx_slots_clone_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_clone_retain"
+   ],
+   "site": "gx_slots_clone_retain/main.go:20:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the clone is shallow, so old[0] is the replaced slot array"
+  },
+  {
+   "id": "gx_slots_identity_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_identity_retain"
+   ],
+   "site": "gx_slots_identity_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "snap has its own headers but the same slot arrays"
+  },
+  {
+   "id": "gx_slots_genlog_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_genlog_retain"
+   ],
+   "site": "gx_slots_genlog_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1125\nfirst value 1125 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "1125\nsecondvalue 1125 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "history[[]byte].Add appends the slot array, which is read after the replacement"
+  },
+  {
+   "id": "gx_slots_swap_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./gx_slots_swap_retain"
+   ],
+   "site": "gx_slots_swap_retain/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "caller bytes first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "second bytes first value 636\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "spare holds the old slot array and the slot holds the caller's slice"
+  },
+  {
+   "id": "gx_slots_testonly_retain",
+   "family": "slot_reachability",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "."
+   ],
+   "module": "gx_slots_testonly_retain",
+   "test": "TestOld",
+   "site": "gx_slots_testonly_retain/cache.go:9:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "gx: first value 6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "gx: secondvalue 6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the in-package test reads a slot value across a replacement"
+  }
+ ]
+}
