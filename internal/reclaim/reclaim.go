@@ -470,7 +470,7 @@ func categoryOfBlocker(code string) string {
 	switch code {
 	case "unmodelled_callee", "dynamic_call", "unmodelled_builtin", "unmodelled_use", "analysis_limit_exceeded",
 		ownership.CalleeRetains, ownership.CalleeUnknown, ownership.SummaryNotConverged, ownership.CallersNotAnalysed,
-		loopown.InstantiationNotAnalysed, loopown.TestsNotAnalysed:
+		loopown.InstantiationNotAnalysed, loopown.TestsNotAnalysed, loopown.TestFilesChangeCallee:
 		return iterlife.CatUnknownCallEffect
 	case "store_escape", "store_to_map", "interface_box", "append_may_replace", "returned_to_unknown_caller", "prints_reference":
 		return iterlife.CatUnresolvedBacking

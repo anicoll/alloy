@@ -208,6 +208,80 @@ func TestLoopReuseCountsTestInstantiations(t *testing.T) {
 	}
 }
 
+// testFileChanges are programs whose own output a rewrite keeps, but in whose
+// test build a call of a loop goes to a function of the test file, which keeps
+// the storage. blocker is the reason that report and record name.
+var testFileChanges = []struct {
+	strategy, fixture string
+	flags             []string
+}{
+	{"bytes", "bytes_test_override", nil},
+	{"bytes", "bytes_test_override_deep", nil},
+	{"bytes", "bytes_test_override_dep", nil},
+	{"bytes", "bytes_test_override_typearg", nil},
+	{"bytes", "bytes_test_builtin", nil},
+	{"growth", "growth_test_override", growthFlag},
+	{"typed", "typed_test_override", typedFlags},
+	{"typed", "typed_test_decoder", typedFlags},
+	{"regions", "regions_test_override", regionsFlag},
+}
+
+// go test compiles in-package test files into the package, also for the packages
+// that import it. A method there can hide a promoted one, and a function a builtin,
+// so that code outside the test files calls something else.
+func TestLoopReuseCountsCalleesOfTheTestBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range testFileChanges {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, recs, overlay := loopReuse(t, bin, dir, "./...", tc.flags)
+			if out, err := goCmd(t, dir, "test", "-count=1", "./..."); err != nil {
+				t.Fatalf("stock test: %v\n%s", err, out)
+			}
+			if overlay != "" {
+				if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "./..."); err != nil {
+					t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+				}
+			}
+			const blocker = "test_files_change_callee"
+			if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, blocker) {
+				t.Errorf("want a decline naming %s:\n%s", blocker, rep)
+			}
+			if !slices.ContainsFunc(recs, func(r ownership.Record) bool {
+				return r.Strategy == tc.strategy && r.Decision == "decline" &&
+					slices.ContainsFunc(r.Blockers, func(b ownership.Blocker) bool { return b.Name == blocker })
+			}) {
+				t.Errorf("no %s record declines with %s", tc.strategy, blocker)
+			}
+		})
+	}
+	// Test files that change no callee cost nothing.
+	for strategy, flags := range map[string][]string{"bytes": nil, "growth": growthFlag, "typed": typedFlags, "regions": regionsFlag} {
+		t.Run("test_files_control/"+strategy, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", "test_files_control")
+			rep, recs, overlay := loopReuse(t, bin, dir, "./...", flags)
+			if overlay == "" || !slices.ContainsFunc(recs, func(r ownership.Record) bool { return r.Strategy == strategy && r.EmittedDiff != "" }) {
+				t.Fatalf("no %s rewrite:\n%s", strategy, rep)
+			}
+			stock, err := goCmd(t, dir, "run", ".")
+			if err != nil {
+				t.Fatalf("stock: %v\n%s", err, stock)
+			}
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+			if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "./..."); err != nil {
+				t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 // The overlay may be used with any program of the module. One that was not loaded
 // can run a generic loop of a library with other type arguments.
 func TestLoopReuseCountsOtherPrograms(t *testing.T) {
