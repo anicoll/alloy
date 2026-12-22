@@ -1,0 +1,118 @@
+# The programs an ordinary `go test` checks. Large mode checks all of them.
+# control: a positive control. defect: the program showed a wrong answer of the
+# tools at some revision; the line stays after the fix. family: a spread over
+# families. seed: shows a fault that golife can seed. The choice is pinned: see
+# TestCasesArePinned.
+
+challenge172/calls_alias66_retain defect before #170
+challenge172/calls_alias9_retain defect before #170
+challenge172/calls_cap1m_safe control
+challenge172/calls_carried_masked_retain defect B172-3
+challenge172/calls_carried_retain defect B172-3
+challenge172/calls_direct_safe control
+challenge172/calls_dup_safe family
+challenge172/calls_dupnested_retain defect before #170
+challenge172/calls_mapkey_retain defect before #170
+challenge172/calls_result_retain family
+challenge172/cf_bounds_safe control
+challenge172/cf_branch_safe control
+challenge172/cf_continue_safe control
+challenge172/cf_neglen_safe control
+challenge172/cf_nested_retain family
+challenge172/cf_panicheld_retain family
+challenge172/cf_rangefunc_retain family
+challenge172/cf_release_branch defect F120-4
+challenge172/cf_release_single family
+challenge172/growth_bytewise_safe control
+challenge172/growth_cap1m_safe control
+challenge172/growth_cap_retain family
+challenge172/growth_nil_retain family
+challenge172/growth_oldsub_retain family
+challenge172/growth_plain_safe control
+challenge172/id_basename_retain family
+challenge172/id_basename_safe family
+challenge172/id_calls_retain family
+challenge172/id_reenter_safe family
+challenge172/id_sameline_retain family
+challenge172/id_sameline_safe family
+challenge172/refs_iface_retain family
+challenge172/region_alias9_retain defect before #170
+challenge172/region_append_safe family
+challenge172/region_cap1m_safe control
+challenge172/region_mapkey_retain defect before #170
+challenge172/region_overflow_safe control
+challenge172/region_pair_safe control
+challenge172/slots_address_retain defect B172-1
+challenge172/slots_addrfield_retain defect B172-1
+challenge172/slots_addrparam_retain defect B172-1
+challenge172/slots_alias9_retain defect before #170
+challenge172/slots_cap1m_safe control
+challenge172/slots_generations_safe defect B172-4 control
+challenge172/slots_global_safe control
+challenge172/slots_mapkey_retain defect before #170
+challenge172/slots_oldreader_retain family
+challenge172/slots_snapappend_retain defect B172-2
+challenge172/slots_snapglobal_retain defect B172-2
+challenge172/slots_snapouter_retain defect B172-2
+challenge172/slots_snapshot_retain defect B172-2
+challenge172/sync_signal_retain family
+challenge172/sync_signal_safe family
+challenge172/sync_slot_retain family
+challenge172/sync_slot_safe family
+challenge172/sync_token_safe family
+challenge172/sync_wggo_retain family
+challenge172/typed_alias9_retain defect before #170
+challenge172/typed_cap32768_safe control
+challenge172/typed_carried_retain family
+challenge172/typed_elemcopy_retain family
+challenge172/typed_fieldback_retain family
+challenge172/typed_mapkey_retain defect before #170
+challenge172/typed_plain_safe control
+challenge172/typed_tags_safe seed no_reset
+
+challenge172_slots/sx_appendgrow_retain defect B172-5
+challenge172_slots/sx_arrayrow_retain family
+challenge172_slots/sx_basic_safe control
+challenge172_slots/sx_chanstruct_retain defect B172-2
+challenge172_slots/sx_constindex_safe control
+challenge172_slots/sx_copybuiltin_retain defect B172-5
+challenge172_slots/sx_embeddedrange_retain defect B172-2
+challenge172_slots/sx_global_safe control
+challenge172_slots/sx_hook_retain family
+challenge172_slots/sx_ifacedispatch_retain defect B172-6
+challenge172_slots/sx_methodvalue_retain defect B172-6
+challenge172_slots/sx_pkgcopy_safe family
+challenge172_slots/sx_rangecopy_retain family
+challenge172_slots/sx_recursion_safe family
+challenge172_slots/sx_sortslice_retain family
+challenge172_slots/sx_testfile_retain defect B172-7
+
+challenge172_loops/lx_b_clauseloop_safe control
+challenge172_loops/lx_b_closurereslice_retain family
+challenge172_loops/lx_b_genericsecond_retain family
+challenge172_loops/lx_b_mapvalue_retain family
+challenge172_loops/lx_b_nestedbranch_safe control
+challenge172_loops/lx_b_samelinesecond_retain family
+challenge172_loops/lx_b_staletail_safe family
+challenge172_loops/lx_b_stringcopy_safe control
+challenge172_loops/lx_g_calleesum_safe control
+challenge172_loops/lx_g_channel_retain family
+challenge172_loops/lx_g_escape_safe control
+challenge172_loops/lx_g_reverse_safe control
+challenge172_loops/lx_g_rows_retain family
+challenge172_loops/lx_g_selfspread_safe family
+challenge172_loops/lx_g_twoappends_retain family
+challenge172_loops/lx_r_calleetransform_safe control
+challenge172_loops/lx_r_choose_retain family
+challenge172_loops/lx_r_encode_safe control
+challenge172_loops/lx_r_global_retain family
+challenge172_loops/lx_r_partialcopy_safe family
+challenge172_loops/lx_r_split_retain family
+challenge172_loops/lx_r_threesizes_safe control
+challenge172_loops/lx_t_bestelement_retain family
+challenge172_loops/lx_t_embeddedpointer_safe control
+challenge172_loops/lx_t_global_retain family
+challenge172_loops/lx_t_innerslice_safe family
+challenge172_loops/lx_t_largerecord_safe control
+challenge172_loops/lx_t_pointers_safe control
+challenge172_loops/lx_t_selfpointer_retain family

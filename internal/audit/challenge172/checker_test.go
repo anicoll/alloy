@@ -561,17 +561,25 @@ func TestPinsShowEveryChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pinned := Pins(e, fs)
+	pins := func(e *Expectations, fs *Faults) []string {
+		t.Helper()
+		p, err := Pins(module(), e, fs, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	pinned := pins(e, fs)
 	less := *e
 	less.Cases = e.Cases[1:]
-	if d := PinChanges(pinned, Pins(&less, fs)); len(d) != 3 { // the count, twice, and the case
+	if d := PinChanges(pinned, pins(&less, fs)); len(d) != 3 { // the count, twice, and the case
 		t.Errorf("a dropped case gives %q", d)
 	}
 	flipped := *e
 	flipped.Cases = slices.Clone(e.Cases)
 	i := slices.IndexFunc(flipped.Cases, func(c Case) bool { return c.ID == "calls_carried_retain" })
 	flipped.Cases[i].Semantic = "may_reuse"
-	if d := PinChanges(pinned, Pins(&flipped, fs)); len(d) != 2 {
+	if d := PinChanges(pinned, pins(&flipped, fs)); len(d) != 2 {
 		t.Errorf("a flipped expectation gives %q", d)
 	}
 	if d := Contradictions(&flipped, fs); len(d) != 1 {
@@ -663,7 +671,7 @@ func TestTypedSeeds(t *testing.T) {
 		}
 	}
 	sort.Strings(seeds)
-	recs := parallel(r.Workers, seeds, func(_ int, seed string) []Record {
+	recs := parallelSettled(r, seeds, func(_ int, seed string) []Record {
 		return r.batch(batch{Tools[0], []string{"-typed-seed=" + seed}, typed}, "typed-seed", "seed-"+seed)
 	})
 	for i, seed := range seeds {

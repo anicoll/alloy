@@ -172,7 +172,7 @@
    "allocations_observed": 4,
    "logical_releases": 4
   },
-  "report": "docs/research/172/baseline-results.md (false alarm B172-3)"
+  "report": "docs/research/172/discrepancies/B172-3"
  },
  {
   "case": "calls_carried_retain",
@@ -201,7 +201,7 @@
    "logical_releases": 4,
    "unseeded_result": "violation"
   },
-  "report": "docs/research/172/baseline-results.md (false alarm B172-3)"
+  "report": "docs/research/172/discrepancies/B172-3"
  },
  {
   "case": "calls_carried_masked_retain",
@@ -234,7 +234,7 @@
    "logical_releases": 4,
    "unseeded_result": "violation"
   },
-  "report": "docs/research/172/baseline-results.md (no evidence about the seed because of B172-3)"
+  "report": "docs/research/172/discrepancies/B172-3"
  },
  {
   "case": "slots_generations_safe",
@@ -264,7 +264,7 @@
    "allocations_observed": 6,
    "logical_releases": 1
   },
-  "report": "docs/research/172/baseline-results.md (false alarm B172-4)"
+  "report": "docs/research/172/discrepancies/B172-4"
  },
  {
   "case": "cf_release_branch",

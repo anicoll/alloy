@@ -13,14 +13,16 @@ import (
 	"time"
 )
 
-// Environment:
+// An ordinary run checks the programs listed in fast.txt, large mode all of
+// them. Environment:
 //
 //	ALLOY_CHALLENGE_TREE  Alloy source tree whose tools are checked (default: this one)
 //	ALLOY_CHALLENGE_ROOTS challenge directories, separated as in PATH (default:
-//	                      testdata/challenge172 and every testdata/challenge172_*
-//	                      that has an expectations.json)
-//	ALLOY_CHALLENGE_FULL  1: also run every case alone, and with all strategies at once, three runs each
-//	ALLOY_CHALLENGE_RUN   regexp on case IDs
+//	                      testdata/challenge172 and every testdata/challenge172_*)
+//	ALLOY_CHALLENGE_FULL  1: large mode, every program in batches, alone, and with all strategies at once, three runs each
+//	ALLOY_CHALLENGE_RUN   regexp on case IDs, chosen from all programs; "." is every program once
+//	ALLOY_CHALLENGE_DEADLINE when all work ends, for example 15m (default: 10m, in large mode only the -timeout of go test).
+//	                      What is not done by then is incomplete and fails
 //	ALLOY_CHALLENGE_OUT   write the records to this .jsonl file, and the diffs to .diffs.json beside it
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
@@ -55,12 +57,48 @@ func roots() ([]string, error) {
 	if env := os.Getenv("ALLOY_CHALLENGE_ROOTS"); env != "" {
 		return filepath.SplitList(env), nil
 	}
-	more, err := filepath.Glob(filepath.Join(module()+"_*", "expectations.json"))
-	out := []string{module()}
-	for _, m := range more {
-		out = append(out, filepath.Dir(m))
+	return Roots(filepath.Dir(module()))
+}
+
+const (
+	fastFile     = "fast.txt"
+	fastDeadline = 10 * time.Minute
+)
+
+// deadline gives the time at which all work ends. It is before the -timeout of
+// go test, which would end the process without a summary.
+func deadline(now, testEnd time.Time) (time.Time, error) {
+	end := now.Add(fastDeadline)
+	if full() {
+		end = now.Add(24 * time.Hour)
 	}
-	return out, err
+	if env := os.Getenv("ALLOY_CHALLENGE_DEADLINE"); env != "" {
+		d, err := time.ParseDuration(env)
+		if err != nil {
+			return end, err
+		}
+		end = now.Add(d)
+	}
+	if last := testEnd.Add(-testEnd.Sub(now) / 10); !testEnd.IsZero() && last.Before(end) {
+		end = last
+	}
+	return end, nil
+}
+
+// choose gives the cases of one directory that this run checks.
+func choose(e *Expectations, fast map[string]string) []Case {
+	if run := os.Getenv("ALLOY_CHALLENGE_RUN"); run != "" || full() || len(fast) == 0 {
+		// One directory may have no match, all of them together may not.
+		cases, _ := Select(e.Cases, run)
+		return cases
+	}
+	var out []Case
+	for _, c := range e.Cases {
+		if fast[c.ID] != "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func full() bool { return os.Getenv("ALLOY_CHALLENGE_FULL") == "1" }
@@ -106,7 +144,11 @@ func countGiven() bool {
 	return given
 }
 
-func start() ([]*corpus, error) {
+func start(testEnd time.Time) ([]*corpus, error) {
+	end, err := deadline(time.Now(), testEnd)
+	if err != nil {
+		return nil, err
+	}
 	var external []string
 	for _, v := range []string{"TREE", "ROOTS", "OUT", "BASE"} {
 		if os.Getenv("ALLOY_CHALLENGE_"+v) != "" {
@@ -127,10 +169,15 @@ func start() ([]*corpus, error) {
 	if err != nil {
 		return nil, err
 	}
+	fast, err := LoadFast(fastFile)
+	if err != nil {
+		return nil, err
+	}
 	tools, err := BuildTools(tree, workDir)
 	if err != nil {
 		return nil, err
 	}
+	tools.Deadline = end
 	var out []*corpus
 	selected := 0
 	for i, dir := range dirs {
@@ -142,8 +189,7 @@ func start() ([]*corpus, error) {
 		if c.known, err = LoadKnown(dir); err != nil {
 			return nil, err
 		}
-		// One directory may have no match, all of them together may not.
-		c.cases, _ = Select(exp.Cases, os.Getenv("ALLOY_CHALLENGE_RUN"))
+		c.cases = choose(exp, fast[filepath.Base(dir)])
 		selected += len(c.cases)
 		if c.Runner, err = NewRunner(dir, filepath.Join(workDir, strconv.Itoa(i)), tools, c.cases, exp); err != nil {
 			return nil, err
@@ -167,7 +213,10 @@ func theCorpora(t *testing.T) []*corpus {
 	if testing.Short() {
 		t.Skip("builds and runs the challenge programs")
 	}
-	setup.Do(func() { corpora, setupE = start() })
+	setup.Do(func() {
+		end, _ := t.Deadline()
+		corpora, setupE = start(end)
+	})
 	if setupE != nil {
 		t.Fatal(setupE)
 	}
@@ -235,13 +284,13 @@ func TestMain(m *testing.M) {
 	}
 	workDir = dir
 	code := m.Run()
-	all := slices.Concat(rewrites, natives, plans)
+	all := slices.Concat(rewrites, natives, plans, faultRecords)
 	if err := announce(openRecords(all)); err != nil {
 		println(err.Error())
 		code = 1
 	}
 	if out := os.Getenv("ALLOY_CHALLENGE_OUT"); out != "" {
-		if err := WriteJSONL(out, append(all, faultRecords...)); err != nil {
+		if err := WriteJSONL(out, all); err != nil {
 			println(err.Error())
 			code = 1
 		}
@@ -250,13 +299,27 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// openRecords lists what is not a pass, one line per finding.
+// openRecords lists what is not a pass, one line per finding. Work that ran out
+// of time and sites a case accepts as not mentioned take one line together.
 func openRecords(recs []Record) []string {
 	var out []string
+	late, gaps := 0, map[string]bool{}
 	for _, r := range recs {
-		if !r.Clean() && r.Kind != "fault" && !outsideLoop(r) {
+		switch {
+		case r.Clean() || r.Kind == "fault" && !strings.HasPrefix(r.Detail, outOfTime):
+		case r.Accepted != "":
+			gaps[r.Corpus+"/"+r.Case] = true
+		case strings.HasPrefix(r.Detail, outOfTime):
+			late++
+		default:
 			out = appendNew(out, fmt.Sprintf("%s: %s/%s, %s %s: %s", strings.ToUpper(r.Verdict), r.Corpus, r.Case, r.Tool, strings.Join(r.Flags, " "), r.Detail))
 		}
+	}
+	if late > 0 {
+		out = append(out, fmt.Sprintf("INCOMPLETE: %d checks were %s", late, outOfTime))
+	}
+	if len(gaps) > 0 {
+		out = append(out, "NO EVIDENCE, accepted: the tool does not mention the site of "+strings.Join(sortedKeys(gaps), ", "))
 	}
 	return out
 }
@@ -291,29 +354,14 @@ func (r Record) String() string {
 		"\n  tool said: " + r.ToolReason + "\n  replay: " + r.Replay + "\n" + r.EmittedDiff
 }
 
-// outsideLoop is the one tolerated gap: a program made for the plan checks
-// whose allocation is not in a loop, so the reuse tools say nothing about it.
-// It is no evidence and never a pass.
-func outsideLoop(r Record) bool {
-	if r.Kind != "rewrite" || r.ExecutionStatus != Incomplete || r.Detail != notMentioned {
-		return false
-	}
-	for _, c := range corpora {
-		if c.Corpus == r.Corpus {
-			return slices.Contains(c.find(r.Case).Tags, "outside_loop")
-		}
-	}
-	return false
-}
-
 // Every record is a pass: the rewritten program behaves as stock Go does, the
 // tool answered for the site, it kept what must be kept, and what it built is
 // what it reported.
 func TestRewrittenProgramsMatchStock(t *testing.T) {
 	recs := rewriteRecords(t)
 	for _, r := range recs {
-		if outsideLoop(r) {
-			t.Logf("no evidence: %s | %s | %s | %s", r.Case, r.Tool, r.Mode, r.Detail)
+		if r.Accepted != "" {
+			t.Logf("no evidence: %s | %s | %s | %s: %s", r.Case, r.Tool, r.Mode, r.Detail, r.Accepted)
 		} else if !r.Clean() {
 			problem(t, r)
 		}
@@ -332,7 +380,7 @@ func TestRetainedStorageIsDeclined(t *testing.T) {
 			continue
 		}
 		n++
-		if r.ExecutionStatus != Declined {
+		if r.ExecutionStatus != Declined && r.Accepted == "" { // see TestRewrittenProgramsMatchStock
 			problem(t, r)
 		}
 	}
@@ -406,25 +454,14 @@ func TestOpenDiscrepancies(t *testing.T) {
 	for _, c := range corpora {
 		for _, k := range c.known {
 			t.Run(k.Kind+"/"+k.Case, func(t *testing.T) {
-				open := 0
-				for _, r := range all {
-					switch {
-					case !k.about(r):
-					case k.matches(r):
-						open++
-					default:
-						t.Errorf("differs from the entry on record (%s); correct or remove it:\n%s", k.Report, r)
-					}
-				}
-				if open == 0 && !t.Failed() && !c.selected(k.Case) {
+				if !c.selected(k.Case) {
 					t.Skip("not selected")
 				}
-				if open == 0 && !t.Failed() {
-					t.Fatalf("no check of this run is about the entry (%s)", k.Report)
+				open, err := k.Check(all)
+				if err != nil {
+					t.Fatal(err)
 				}
-				if !t.Failed() {
-					t.Skipf("OPEN, NOT A PASS (%d records): %s, %s: %s", open, k.Report, k.Status, k.Detail)
-				}
+				t.Skipf("OPEN, NOT A PASS (%d records): %s, %s: %s", open, k.Report, k.Status, k.Detail)
 			})
 		}
 	}
@@ -445,9 +482,15 @@ func TestEligibilityChanges(t *testing.T) {
 	t.Logf("%d status changes since %s\n%s", len(changes), base, strings.Join(changes, "\n"))
 }
 
-// The cases, checks and faults of every challenge directory are pinned.
+// The cases, checks, faults and programs of every challenge directory are
+// pinned, and so is the choice of the fast subset. To change one on purpose,
+// delete pins/<directory>.txt and write it again with ALLOY_CHALLENGE_PIN=1.
 func TestCasesArePinned(t *testing.T) {
 	dirs, err := roots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast, err := LoadFast(fastFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +509,19 @@ func TestCasesArePinned(t *testing.T) {
 		for _, c := range Contradictions(e, fs) {
 			t.Error(c)
 		}
-		now := Pins(e, fs)
+		if os.Getenv("ALLOY_CHALLENGE_ROOTS") == "" {
+			known, err := LoadKnown(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range fast.Problems(name, e, known) {
+				t.Errorf("%s, %s: %s", fastFile, name, p)
+			}
+		}
+		now, err := Pins(dir, e, fs, fast[name])
+		if err != nil {
+			t.Fatal(err)
+		}
 		path := filepath.Join("pins", name+".txt")
 		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
@@ -488,6 +543,11 @@ func TestCasesArePinned(t *testing.T) {
 	}
 	if os.Getenv("ALLOY_CHALLENGE_ROOTS") != "" {
 		return
+	}
+	for name := range fast {
+		if !found[name+".txt"] {
+			t.Errorf("%s names %s, which is no challenge directory", fastFile, name)
+		}
 	}
 	pins, err := os.ReadDir("pins")
 	if err != nil {
