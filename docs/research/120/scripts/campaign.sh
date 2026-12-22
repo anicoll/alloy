@@ -30,13 +30,17 @@
 # added, and writes OUTDIR/summary.md. The exit status is non-zero for a
 # missing program, an error, a divergence, or a family whose own strategy
 # rewrote nothing over the whole range. Minimised divergences go to
-# OUTDIR/fixtures.
+# OUTDIR/fixtures. The families slots and combinedslots test a strategy that is
+# off by default. They have a section of their own in the summary, and never
+# count as evidence about an enabled strategy.
 set -euo pipefail
 die() { echo "campaign: $*" >&2; exit 1; }
 number='^[1-9][0-9]{0,8}$'
 [[ ${2:-} =~ $number && ${3:-} =~ $number && ${4:-50} =~ $number ]] || die "usage: campaign.sh OUTDIR FIRST_SEED SEEDS [CHUNK]"
 FIRST=$2 SEEDS=$3 CHUNK=${4:-50}
-KNOWN=bytes,typed,typedslices,growth,slots,regions,generics,methodvalues,reflection,combined
+# The last two test -slots, which golife switches off by default. The harness
+# permits it for those runs alone, and the summary reports them apart.
+KNOWN=bytes,typed,typedslices,growth,regions,generics,methodvalues,reflection,combined,slots,combinedslots
 FAMILIES=${PROFILES:-$KNOWN}
 FAMILIES=${FAMILIES// /}
 # Checked before OUTDIR/config is written: a config with a mistyped family
@@ -137,4 +141,4 @@ for ((s = FIRST; s < FIRST + SEEDS; s += CHUNK)); do
 done
 python3 "$HERE/summarise_flags.py" --first "$FIRST" --seeds "$SEEDS" --families "$FAMILIES" "$OUT" > "$OUT/summary.md" ||
   die "failed; see $OUT/summary.md"
-echo "passed; see $OUT/summary.md"
+echo "passed; see $OUT/summary.md (slot reuse is off by default and reported apart, for verification only)"

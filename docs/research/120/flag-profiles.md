@@ -31,12 +31,28 @@ statements.
 | `typed` | `-typed` | loop-local `&Node{}` with a slice and a string field, and a second record declared by value whose field array the rewrite may keep |
 | `typedslices` | `-typed` | loop-local `make([]Rec, n)` |
 | `growth` | `-growth` | loop-local `var g []byte` grown only by `append` |
-| `slots` | `-slots` | `d := make; copy(d, in); c.slots[i] = d` in a method |
 | `regions` | `-regions` | three sibling buffers per iteration (a cohort) |
 | `generics` | `-typed` | a generic function with two instantiations sharing one rewrite |
 | `methodvalues` | (default) | a buffer passed through a bound method or method expression |
 | `reflection` | (default) | a buffer read, kept or called through package `reflect` |
-| `combined` | all four | every shape above the generics row (interaction). In 3 of 4 seeds the typed values sit in an outer loop, since one pointer-containing member stops a cohort |
+| `combined` | `-typed -growth -regions` | the shapes of `bytes`, `typed`, `typedslices`, `growth` and `regions` together: how the enabled strategies interact. In 3 of 4 seeds the typed values sit in an outer loop, since one pointer-containing member stops a cohort |
+
+Two more families test slot reuse, which is **switched off by default and here
+for verification only**:
+
+| Family | Flags | Shape |
+|---|---|---|
+| `slots` | `-slots` | `d := make; copy(d, in); c.slots[i] = d` in a method |
+| `combinedslots` | `-slots` and those of `combined` | the frame of `combined` with a container of slots beside it. Its statements act on the container and on one plain buffer, because the other combinations are `combined`'s subject |
+
+golife declines every slot site by name unless `ALLOY_UNSAFE_SLOTS=1` is in its
+environment. `CheckReuse` sets that variable for golife when, and only when, the
+flags contain `-slots` (`TestOnlySlotFamiliesPermitSlots`), so it need not and
+must not be set for the whole run. A golife from before the switch ignores it.
+The test log, the campaign's `summary.md` and the scheduled run's summary and
+issue report these two families apart, with a table and a total of their own. A
+row that shows a slot rewrite in any other family is an error. A divergence in
+them still fails a run.
 
 `-typed` runs with `-typed-escape=false`. With the stack filter on, the
 compiler keeps the generated `*Node` off the heap and nothing is rewritten.
@@ -55,16 +71,33 @@ deferred and loop-carried retention, and for slots every way found to read an
 old slot value without naming the slot: the slot's address, a copy of the
 array, a copy of the container, a converted container type and an accessor.
 
+Some statements are about storage they allocate themselves, in a loop of their
+own (`storageOf` in `genflags.go`). They hold the shapes behind the second set
+of silent miscompiles that #171 and #172 confirmed on `main` (section 3):
+
+| Shape | Families | Statements |
+|---|---|---|
+| Shadowed names: `d := make([]byte, len(d)); copy(d, d)`, where every byte must be zero | `bytes`; `regions` with a sibling buffer; `combined`; `typedslices` without the copy; `slots` with a parameter | the shadowed name in the length and the source, in the length only, in the source only; a package-level variable; a package-level `copy` that fills half of the buffer; the names the rewrite gives its own variables. A package that redeclares `make`, `len`, `cap` or `clear` is declined, so that one is a near-miss |
+| A generic loop whose keeping instance no static call reaches, beside one that copies | `bytes`, `generics`, `growth`, `regions`: through an interface; `bytes`, `generics`: a func value; `methodvalues`: a method value; `reflection`, `generics`: named only as a type argument | byte buffers, growth, cohorts and, in `generics`, records. A method of the type argument that keeps the buffer is in `methodvalues` |
+| Values that point back to the record: stored in the record or in its child, loaded and read an iteration later | `typed`, `combined`; `typedslices` for one element that refers to another | by a callee or in the loop; the record, one of its fields, an array in it, and the kept array of a slice field |
+| Two loops with one `//line` position, of which one keeps | `bytes`, `growth`, `regions`, `typed`, `combined`; `slots` for two stores | the keeping loop reached through an interface or by a call |
+
+The two loops of the last shape fit in a statement: they are methods in an
+on-demand part of the prelude, and the statement calls both. The shape needs no
+frame of its own.
+
 ### Would a wrong reuse show?
 
 A retained reference is read at the end of `main`. A variable that is
 overwritten is read just before each overwrite. `TestRetainingStatementsAreObservable`
 checks that this works. For each retaining statement it forces the declined
 rewrite with a seeded fault and requires the output to change, and it requires
-the same program without the seed to stay the same. It covers every
-family and target, 412 programs, at 5 iterations, the fewest the generator
+the same program without the seed to stay the same. For a statement that
+only reads zeroed storage, the fault is the missing zeroing (`no_zero`, or
+`no_buffer_clear` for a typed slice). It covers every
+family and target, 482 programs, at 5 iterations, the fewest the generator
 picks. The exceptions are listed in the test, which checks the reason of each:
-55 that the re-entry guard declines even when seeded, 15 whose array is never
+60 that the re-entry guard declines even when seeded, 17 whose array is never
 reused, and 2 closures that read the live slot, as stock Go does.
 `TestObserveCasesCoverEveryStatement` prints these counts and fails if a family
 draws from a pool that is not covered.
@@ -76,8 +109,9 @@ statements must keep the output even when the rewrite is forced.
 `TestFlagProfiles` runs two seeds per family on every pull request, one benign
 and one mostly retaining. It fails if a family has no program rewritten by its
 own strategy, so a `regions` program rewritten only as plain buffers does not
-count. With `ALLOY_DIFFTEST_FLAG_N` it runs more, and from 100 seeds up
-`combined` must show each of its strategies. A divergence is minimised by
+count. The log lists the families of the enabled strategies first and those of
+slot reuse under a heading of their own. With `ALLOY_DIFFTEST_FLAG_N` it runs more, and from 100 seeds up
+`combined` and `combinedslots` must show each of their strategies. A divergence is minimised by
 deleting body statements while the rewrite still differs.
 `ALLOY_DIFFTEST_FLAG_FIXTURES` writes the original, the minimised program, both
 outputs, the revision and the reproduction command.
@@ -99,7 +133,9 @@ Go's test cache does not see the golife binary, so use `-count=1` locally.
 | 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below; not used for any fix |
 | 10,000,000 and up | reserved for the #129 independent validation; never used here |
 
-## 3. Defect found: slot reuse ignored other routes to the slot
+## 3. Defects found on `main`
+
+### Slot reuse ignored other routes to the slot
 
 On `main` at 8c13d33, `golife reuse -slots` overwrites a slot's old value while
 the program can still reach it through the slot's address, a copied container, a
@@ -107,15 +143,48 @@ converted container type or an accessor that takes the address. The output
 changes silently. It was reported by the ownership work (#171, #172). The first
 version of this generator missed it, because no statement reached the slot by
 another route. Fifteen of the 19 container statements now diverge on that
-revision without a seeded fault, and so do 8 of the 120 `slots` and `combined`
-programs of seeds 1 to 60.
-The observability check and a campaign therefore fail until the fix lands. The
-two-seed pull-request corpus does not reach the defect.
+revision without a seeded fault, and so did 8 of 120 `slots` and `combined`
+programs in the version of the generator that added them.
+
+Slot reuse is being switched off by default instead (section 2).
+
+### Shadowed names, unreached generic instances, values that point back, shared positions
+
+These also change the output silently, and most need no flag or only `-typed`.
+The ownership work confirmed them, and this generator did not find them, because
+no statement had the shape. It has now (table in section 2). The rewrite at
+8c13d33, which this branch still has, gets these wrong without a seeded fault:
+
+| Shape | Family | First seed that finds it |
+|---|---|---|
+| shadowed name in length and source | `bytes`, `regions`, `combined`, `slots`, `combinedslots` | 53, 7, 83, 143, 143 |
+| shadowed package-level variable | `bytes` | 7 |
+| generic loop reached through an interface | `bytes`, `generics`, `regions` | 85, 1, 91 |
+| the same with a record | `generics` | 137 |
+| generic loop reached through a method value | `methodvalues` | 19 |
+| generic instance named only as a type argument | `reflection`, `generics` (record) | 17, 9 |
+| a callee stores the record in itself | `typed`, `combined` | 79, 65 |
+| a callee stores the record in its child | `typed`, `combined` | 103, 9 |
+| a callee stores the address of a field in the record | `typed` | 85 |
+| a callee stores a slice of an array in the record | `typed` | 51 |
+| a callee stores one element's address in another | `typedslices`, `combined` | 5, 189 |
+| two loops with one position, the keeping one behind an interface | `bytes`, `regions`, `typed`, `combined` (buffer, record) | 5, 9, 71, 13, 21 |
+| two slot stores with one position | `slots`, `combinedslots` | 11, 11 |
+
+A seed counts only if the program without the statement keeps its output. The
+other new statements keep it on this revision and are there for the next one:
+growth declines a conversion of its buffer, and a position shared by two loops
+that static calls reach has a plan for each.
+
+The observability check and a campaign fail until the fixes land. So does the
+two-seed pull-request corpus: seed 5 of `bytes` holds the loops with one
+position, and seed 5 of `typedslices` the element that refers to another.
 
 ## 4. Fresh-seed evaluation
 
 Not run yet. It runs once, with `scripts/campaign.sh DIR 2000000 1500`, on the
-integrated revision that contains the fix above.
+integrated revision that contains the fixes above. That is 1,500 seeds for each of
+the 11 families, 16,500 programs.
 
 A pass means more than no divergence. Every chunk's exit status must be
 explained by its rows. Revision, toolchain, range and families are fixed when
@@ -124,6 +193,10 @@ divergence is retried by the next run of the same command. The summary lists
 each attempt that was set aside and its errors. A chunk with a divergence is
 never repeated. Every seed of every family must be
 present, and every family must hold programs rewritten by its own strategy.
+`summary.md` gives the enabled strategies and slot reuse separate tables, totals
+and problem lists. Only the first says anything about what golife does by
+default. The campaign fails if either has a problem. `PROFILES` can leave the
+slot families out.
 
 ## 5. Seeded faults
 
@@ -136,6 +209,7 @@ output; the unseeded run must not.
 | `force_buffer` | `golife reuse -fault-seed` | byte-buffer reuse accepted although the plan declined it (alias kept in a map) | `TestSeededFaultsAreDetected` |
 | `region_overlap` | `-regions -fault-seed` | each region member carved one byte short, so neighbours overlap (slab sizing) | same |
 | `growth_no_reset` | `-growth -fault-seed` | the growth buffer keeps the previous iteration's contents | same |
+| `no_zero` | `-fault-seed` | a reused buffer, cohort member or slot is not zeroed | same |
 | `force_slot` | `-slots -fault-seed` | a slot store reused although the slot analysis declined it | same |
 | `force_growth` | `-growth -fault-seed` | a growth buffer reused although the growth analysis declined it | same |
 | `force_region` | `-regions -fault-seed` | every byte buffer of a loop put in one cohort although the plan declined it | same |
@@ -199,8 +273,10 @@ result, and the final table comes from the integrated revision. It found:
 - `difftest`: `TestFlagProfiles` (100 fresh seeds per family by default),
   `TestLoopReuseSmoke` (60) and `TestMetamorphic` (30), strict, with seeds from
   `scheduled-seeds.sh`, all with `-count=1`. A manual run takes at most 250 seeds
-  per family, which is about an hour. Then both observability checks of
-  section 2, about 17 minutes.
+  per family, which is about 65 minutes. Then both observability checks of
+  section 2, about 20 minutes. The job summary holds the tables of
+  `summarise_flags.py`, with slot reuse apart from the enabled strategies, and
+  the issue names the families that diverged and says which of them test it.
 - `stress`: the native concurrency fixtures with `ALLOY_STRESS_REPS=20`, as
   the closeout `ci.md` recommended.
 - `report`: on a scheduled failure, opens an issue titled
@@ -217,7 +293,10 @@ result, and the final table comes from the integrated revision. It found:
 
 ## 8. Not covered
 
-- Cross-package ownership is not generated: every program is one package.
+- Cross-package ownership is not generated: every program is one package. So a
+  generic instance that is named only in a dependency, or a second main package
+  that uses a rewritten library, never comes up here. Fixed programs of #172
+  cover those shapes, and this generator does not.
 - Reflection and method values are rewritten only beside the feature, not
   through it, because the re-entry guard declines the loop. The summary shows
   0 rewrites of the feature's own storage for both.

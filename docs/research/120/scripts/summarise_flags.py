@@ -11,8 +11,8 @@ The first form prints the tables and exits 1 when they do not support a claim:
   counted apart, and both fail;
 - a line does not parse, or a row contradicts itself;
 - a family has no program rewritten by its own strategy (OWN), or, in a range
-  of 100 seeds or more, `combined` lacks one of its strategies or `generics` a
-  rewrite of the storage its feature acts on. A smaller range prints a note;
+  of 100 seeds or more, `combined` or `combinedslots` lacks one of its
+  strategies or `generics` a rewrite of the storage its feature acts on. A smaller range prints a note;
 - with RANGE, the rows are not exactly those seeds of those families;
 - in a campaign directory, a chunk differs from what its .status file sealed
   (the test's exit status and the chunk's SHA-256), or that exit status is not
@@ -33,6 +33,12 @@ campaign at the end. The control on strategies is not applied to
 a chunk either. It is a property of the range: a few seeds in a row may all
 hold retaining bodies, which a sound transformer declines.
 
+The families with -slots (OFF) test a strategy that golife switches off by
+default. They run it with ALLOY_UNSAFE_SLOTS=1, which is for verification only.
+Their table, total, notes and problems stand apart under their own heading, and
+the totals of the enabled strategies never include them. A problem there fails
+the campaign too: it is reported apart, not excused.
+
 Every denominator is kept. "Transformed" counts any rewrite; "own strategy"
 counts the programs that say something about the family. A declined program ran
 stock Go only. "Feature storage" and "retained storage" count programs that
@@ -48,8 +54,11 @@ LARGE = 100
 OWN = {
     "bytes": ["buffer"], "typed": ["typed_record"], "typedslices": ["typed_slice"], "growth": ["growth"], "slots": ["slot"],
     "regions": ["region"], "generics": ["buffer", "typed_record"], "methodvalues": ["buffer"], "reflection": ["buffer"],
-    "combined": ["buffer", "growth", "region", "slot", "typed_record", "typed_slice"],
+    "combined": ["buffer", "growth", "region", "typed_record", "typed_slice"],
+    "combinedslots": ["buffer", "growth", "region", "slot", "typed_record", "typed_slice"],
 }
+# The families of a strategy that is off by default.
+OFF = ("slots", "combinedslots")
 FEATURE = ("generics", "methodvalues", "reflection")
 
 
@@ -59,9 +68,14 @@ def rewritten(r):
 
 
 def own(r):
-    """Whether the family's own strategy (combined: any) rewrote the program."""
+    """Whether the family's own strategy rewrote the program: for combined any,
+    for combinedslots the slot rewrite."""
     st = rewritten(r)
-    return bool(st) if r["profile"] == "combined" else all(s in st for s in OWN[r["profile"]])
+    return bool(st) if r["profile"] == "combined" else all(s in st for s in needed(r["profile"]))
+
+
+def needed(p):
+    return ["slot"] if p == "combinedslots" else OWN[p]
 
 
 def contradiction(r):
@@ -76,6 +90,11 @@ def contradiction(r):
         return "outcome %s, but the other fields say %s" % (r["outcome"], outcome)
     if sum((r.get("strategies") or {}).values()) != r["transformed"]:
         return "%d transformed sites, but strategies %s" % (r["transformed"], r.get("strategies"))
+    off = r["profile"] in OFF
+    if off != ("-slots" in (r.get("flags") or [])):
+        return "-slots is set for a family of the enabled strategies, or missing from one that tests it"
+    if not off and "slot" in (r.get("strategies") or {}):
+        return "a slot rewrite in a family of the enabled strategies"
     if r.get("timeout") and not r["diverged"]:
         return "a timeout, but not a divergence"
     if not r["compiled"] and outcome != "error":
@@ -182,8 +201,8 @@ def controls(p, rs, seeds):
     problems, notes, large = [], [], []
     if not any(own(r) for r in rs):
         problems.append("%s: no program was rewritten by the family's own strategy (%s), so nothing was compared"
-                        % (p, "any" if p == "combined" else " and ".join(OWN[p])))
-    if p == "combined":
+                        % (p, "any" if p == "combined" else " and ".join(needed(p))))
+    if p in ("combined", "combinedslots"):
         large = [s for s in OWN[p] if not count[s]]
     if p in FEATURE and not any(rewritten(r) and r.get("feature_rewritten") for r in rs):
         if p == "generics":
@@ -215,6 +234,33 @@ def line(name, rs):
     print("| " + " | ".join(str(c) for c in cells) + " |")
 
 
+def section(title, families, by, total):
+    """Print the table of the families with rows and what is wrong with them.
+    Return the problems."""
+    rows = [r for p in families for r in by[p]]
+    problems, notes = [], []
+    print("## %s\n" % title)
+    if not rows:
+        print("No programs.\n")
+        return []
+    print("| Family | Generated | Distinct | Compiled | Transformed | Own strategy rewritten | Feature storage rewritten | Retained storage rewritten"
+          " | Declined | No site | Harness errors | Output differences | Timeouts | Rewritten programs (sites) by strategy |")
+    print("|" + "---|" * 14)
+    for p in families:
+        if by[p]:
+            line(p, by[p])
+            why, note = controls(p, by[p], len({r["seed"] for r in by[p]}))
+            problems += why
+            notes += note
+    line("**%s**" % total, rows)
+    problems += [bad(r) for r in rows if r["outcome"] in ("error", "discrepancy") and not r.get("timeout")]
+    problems += [bad(r) for r in rows if r.get("timeout")]
+    if notes:
+        print("\nNotes:\n\n" + "\n".join("- " + n for n in notes))
+    print("\nProblems:" + ("\n\n" + "\n".join("- " + p for p in problems) if problems else " none.") + "\n")
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--first", type=int)
@@ -244,30 +290,20 @@ def main():
     if a.exit_status is not None:
         problems += unexplained(rows, a.exit_status)
     else:
-        by, notes = defaultdict(list), []
+        by = defaultdict(list)
         for r in rows:
             by[r["profile"]].append(r)
-        print("| Family | Generated | Distinct | Compiled | Transformed | Own strategy rewritten | Feature storage rewritten | Retained storage rewritten"
-              " | Declined | No site | Harness errors | Output differences | Timeouts | Rewritten programs (sites) by strategy |")
-        print("|" + "---|" * 14)
-        for p in [p for p in OWN if p in by]:
-            line(p, by[p])
-            why, note = controls(p, by[p], len({r["seed"] for r in by[p]}))
-            problems += why
-            notes += note
-        if rows:
-            line("**total**", rows)
-        else:
+        general = list(problems)
+        problems += section("Enabled strategies", [p for p in OWN if p not in OFF], by, "total, enabled strategies")
+        problems += section("Slot reuse: switched off by default, verification only", OFF, by, "total, off by default")
+        if not rows:
+            general.append("no rows")
             problems.append("no rows")
-        problems += [bad(r) for r in rows if r["outcome"] in ("error", "discrepancy") and not r.get("timeout")]
-        problems += [bad(r) for r in rows if r.get("timeout")]
         if retried:
-            print("\n## Retried chunks\n\n%d attempts of %d chunks were set aside for harness errors.\n" % (len(retried), len({seed for seed, _, _ in retried})))
+            print("## Retried chunks\n\n%d attempts of %d chunks were set aside for harness errors.\n" % (len(retried), len({seed for seed, _, _ in retried})))
             for _, title, errors in retried:
                 print("- " + title + "".join("\n  - " + e for e in errors))
-        if notes:
-            print("\n## Notes\n\n" + "\n".join("- " + n for n in notes))
-        print("\n## Problems\n\n" + ("\n".join("- " + p for p in problems) or "None."))
+        print("%s## Problems of the rows and files\n\n%s" % ("\n" if retried else "", "\n".join("- " + p for p in general) or "None."))
     for p in problems:
         print(p, file=sys.stderr)
     retry = a.exit_status is not None and any(r["outcome"] == "error" for r in rows) and not any(r["diverged"] for r in rows)

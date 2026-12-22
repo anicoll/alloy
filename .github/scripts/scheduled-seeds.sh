@@ -12,19 +12,19 @@
 # Neither may be entered: a seed that ran here is no longer fresh there.
 #
 # The cap: one program costs about 4.8 CPU-seconds, so 1.2 s of wall time on
-# the runner's 4 CPUs. A run of N seeds has 10 N family programs, 360 loop
+# the runner's 4 CPUs. A run of N seeds has 11 N family programs, 360 loop
 # comparisons (60 seeds, 2 kinds, 3 flag sets) and 120 metamorphic checks (30
 # seeds, 4 programs):
-#   N =  250: 1.2 x (2,500 + 480) = 3,576 s = 60 min
-#   N = 1000: 1.2 x (10,000 + 480) = 12,576 s = 210 min
-# The test's own limit is 110 minutes, so 250 leaves 1.8 times the estimate
+#   N =  250: 1.2 x (2,750 + 480) = 3,876 s = 65 min
+#   N = 1000: 1.2 x (11,000 + 480) = 13,776 s = 230 min
+# The test's own limit is 110 minutes, so 250 leaves 1.7 times the estimate
 # for a slower runner and for minimising divergences.
 #
-# The observability step does not depend on N. It has 412 retaining programs and
+# The observability step does not depend on N. It has 482 retaining programs and
 # 13 harmless slot ones, each run with and without the seed:
-#   1.2 x 2 x (412 + 13) = 1,020 s = 17 min
-# Its own limit is 30 minutes, again 1.8 times the estimate. The two limits make
-# 140 of the job's 150 minutes and leave 10 for the checkout, the toolchain and
+#   1.2 x 2 x (482 + 13) = 1,188 s = 20 min
+# Its own limit is 37 minutes, 1.8 times the estimate. The two limits make
+# 147 of the job's 160 minutes and leave 13 for the checkout, the toolchain and
 # building golife. Raise the job's limit with either of them.
 set -euo pipefail
 max=250
