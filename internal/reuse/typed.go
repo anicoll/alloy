@@ -22,27 +22,40 @@ import (
 //
 // becomes
 //
-//	var alloyRec T
+//	var alloyRec, alloyZero T
 //	for ... {
 //		alloyRec = T{...}     // the whole value, every iteration
 //		r := &alloyRec
 //		decode(r); use(r)
+//		alloyRec = alloyZero  // and before every continue of this loop
 //	}
-//	alloyRec = T{}
 //
 // The reset is an assignment of the original literal (or the zero value), so
 // every field, including every reference, is replaced exactly as a fresh
 // allocation would have it; no field of the previous iteration can be seen.
 // Slice fields whose only uses are length, range and element access keep
-// their backing array, cleared over its whole capacity, so references hidden
-// in unused capacity do not outlive the iteration that wrote them.
-// `items := make([]T, n)` of a pointer-containing T becomes one retained
-// backing array, cleared before reuse and capped to length with a full slice
-// expression so capacity stays what make would give.
+// their backing array, cleared over its whole capacity when the iteration
+// ends. `items := make([]T, n)` of a pointer-containing T becomes one
+// retained backing array, its used part cleared when the iteration ends and
+// capped to length with a full slice expression so capacity stays what make
+// would give.
+//
+// Retention contract (RT-001): between iterations the retained storage holds
+// nothing of the previous one. It is cleared at the end of the body and
+// before every continue of this loop. break, return, panic and a jump to an
+// outer loop need nothing: the hoisted variables are dead on those paths, so
+// the collector does not scan them (goto is declined). Within an iteration
+// the storage may be kept after its last use, until the iteration ends.
+//
+// The plan rejects a reference that reaches the next iteration, but not one
+// still read after this one: by the post statement, which runs after the
+// clear (so only none, ident++ and ident-- are accepted), or after a break,
+// where the object must be left as it is (so nothing writes to the storage
+// once the loop is over).
 //
 // The reclamation plan decides lifetime; this function owns only the
 // structural conditions and the reset.
-func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, body *ast.BlockStmt, insertAt int,
+func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.Stmt, label string, body *ast.BlockStmt, insertAt int,
 	declined string, reentry func() string, fresh func(string) string, text func(ast.Node) string, edits *[]edit) []Site {
 	fset, info := pkg.Fset, pkg.TypesInfo
 	var out []Site
@@ -52,6 +65,13 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 	if f, ok := loop.(*ast.ForStmt); ok && f.Cond == nil {
 		canPost = false // an infinite loop is a terminating statement: nothing may follow it
 	}
+	// release holds, per transformed site, the code that drops the
+	// iteration's references and the offset after which it applies.
+	type release struct {
+		after token.Pos
+		code  string
+	}
+	var releases []release
 	posOf := func(n ast.Node) string {
 		p := fset.Position(n.Pos())
 		return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
@@ -66,6 +86,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			lit        string // the literal to assign each iteration
 			ptrForm    bool   // the variable is a pointer to the storage
 			lengthExpr ast.Expr
+			typeExpr   ast.Expr        // the source of typeText
 			litSets    map[string]bool // fields the literal sets itself
 			positional bool            // the literal lists its values without field names
 			elemType   types.Type
@@ -88,6 +109,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 					continue
 				}
 				shape, typeText, lit, ptrForm = "record", text(cl.Type), text(cl), true
+				typeExpr = cl.Type
 				litSets = map[string]bool{}
 				for _, el := range cl.Elts {
 					kv, ok := el.(*ast.KeyValueExpr)
@@ -104,6 +126,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				switch {
 				case isBuiltin(info, r.Fun, "new") && len(r.Args) == 1 && isStruct(info.TypeOf(r.Args[0])):
 					shape, typeText, ptrForm = "record", text(r.Args[0]), true
+					typeExpr = r.Args[0]
 					lit = typeText + "{}"
 				case isBuiltin(info, r.Fun, "make") && len(r.Args) == 2:
 					at, ok := r.Args[0].(*ast.ArrayType)
@@ -111,6 +134,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 						continue
 					}
 					shape, typeText, lengthExpr, elemType = "slice", text(at.Elt), r.Args[1], info.TypeOf(at.Elt)
+					typeExpr = at.Elt
 				default:
 					continue
 				}
@@ -128,7 +152,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				continue
 			}
 			id, stmtPos = vs.Names[0], s
-			shape, typeText = "record", text(vs.Type)
+			shape, typeText, typeExpr = "record", text(vs.Type), vs.Type
 			lit = typeText + "{}"
 			from, to, anchor = id.Pos(), id.End(), id.Pos()
 		default:
@@ -147,7 +171,22 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
+		if !postReadsNothing(loop) {
+			site.Reason = postStatementReason
+			out = append(out, site)
+			continue
+		}
 		if why := hoistableType(pkg.Types, loop, info.TypeOf(id)); why != "" {
+			site.Reason = why
+			out = append(out, site)
+			continue
+		}
+		if shape == "record" && declaresAny(info, body, typeExpr) && types.SizesFor("gc", "amd64").Sizeof(recordOf(info.TypeOf(id))) > maxZeroVar {
+			site.Reason = shadowedRecordReason
+			out = append(out, site)
+			continue
+		}
+		if why := typeTextHazard(info, loop, typeExpr, id.Name, shape); why != "" {
 			site.Reason = why
 			out = append(out, site)
 			continue
@@ -203,11 +242,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			fmt.Fprintf(&post, "\n%s, %s = nil, 0", buf, used)
 			var b strings.Builder
 			fmt.Fprintf(&b, "%s := %s\n", n, text(lengthExpr))
+			drop := fmt.Sprintf("clear(%s[:%s])\n%s = 0\n", buf, used, used)
 			if a.opts.TypedSeed == SeedNoBufferClear {
-				fmt.Fprintf(&b, "_ = %s\n%s = 0\n", used, used)
-			} else {
-				fmt.Fprintf(&b, "clear(%s[:%s])\n%s = 0\n", buf, used, used)
+				drop = fmt.Sprintf("_ = %s\n%s = 0\n", used, used)
 			}
+			releases = append(releases, release{stmtPos.End(), drop})
 			fmt.Fprintf(&b, "var %s []%s\n", id.Name, typeText)
 			reuseIf, bound := fmt.Sprintf("%s > 0 && %s <= cap(%s)", n, n, buf), fmt.Sprintf("%s:%s", n, n)
 			if a.opts.TypedSeed == SeedReuseEmpty {
@@ -231,23 +270,37 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			retained = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets)
 		}
 		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
-		fmt.Fprintf(&post, "\n%s = %s{}", name, typeText)
-		var b strings.Builder
+		// b starts the iteration, drop ends it.
+		var b, drop strings.Builder
 		var keeps []string
 		for _, f := range retained {
 			k := fresh("alloyKeep")
 			keeps = append(keeps, k)
 			fmt.Fprintf(&b, "%s := %s.%s\n", k, name, f.name)
-			fmt.Fprintf(&b, "if cap(%s) > %d {\n%s = nil\n}\n", k, f.maxN, k)
+			fmt.Fprintf(&drop, "%s := %s.%s\n", k, name, f.name)
+			fmt.Fprintf(&drop, "if cap(%s) > %d {\n%s = nil\n}\n", k, f.maxN, k)
 			if a.opts.TypedSeed != SeedNoFieldClear {
-				fmt.Fprintf(&b, "clear(%s[:cap(%s)])\n", k, k)
+				fmt.Fprintf(&drop, "clear(%s[:cap(%s)])\n", k, k)
 			}
 		}
 		if a.opts.TypedSeed != SeedNoReset {
 			fmt.Fprintf(&b, "%s = %s\n", name, lit)
+			// Where a name in the type is declared again in the body, the
+			// type cannot be spelled at the end of the iteration: assign a
+			// hoisted zero value instead.
+			zero := typeText + "{}"
+			if declaresAny(info, body, typeExpr) {
+				zero = fresh("alloyZero")
+				fmt.Fprintf(&hoist, "var %s %s\n", zero, typeText)
+			}
+			fmt.Fprintf(&drop, "%s = %s\n", name, zero)
 		}
 		for j, f := range retained {
 			fmt.Fprintf(&b, "%s.%s = %s[:0]\n", name, f.name, keeps[j])
+			fmt.Fprintf(&drop, "%s.%s = %s[:0]\n", name, f.name, keeps[j])
+		}
+		if drop.Len() > 0 {
+			releases = append(releases, release{stmtPos.End(), "{\n" + drop.String() + "}\n"})
 		}
 		if ptrForm {
 			fmt.Fprintf(&b, "%s := &%s", id.Name, name)
@@ -270,12 +323,154 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		site.Transformed = true
 		out = append(out, site)
 	}
+	if len(releases) > 0 {
+		at := func(p token.Pos, all bool) {
+			var b strings.Builder
+			for _, r := range releases {
+				if all || p > r.after {
+					b.WriteString(r.code)
+				}
+			}
+			if b.Len() > 0 {
+				off := fset.Position(p).Offset
+				*edits = append(*edits, edit{off, off, "\n" + b.String()})
+			}
+		}
+		for _, c := range continuesOf(body, label) {
+			at(c.Pos(), false)
+		}
+		// Always emitted, even after a terminating statement: it is also
+		// what uses the bookkeeping variables.
+		at(body.Rbrace, true)
+	}
 	if hoist.Len() > 0 {
 		*edits = append(*edits, edit{insertAt, insertAt, hoist.String()})
-		if canPost {
+		if canPost && post.Len() > 0 {
 			*edits = append(*edits, edit{afterAt, afterAt, post.String()})
 		}
 	}
+	return out
+}
+
+// shadowedTypeReason declines a slice whose new variable has the name of
+// something its element type mentions: the rewrite declares the variable
+// first and spells the element type after it.
+const shadowedTypeReason = "shadowed_element_type: the variable name also appears in the element type, which the rewrite spells after declaring the variable"
+
+// typeTextHazard checks the names in the copied type expression, which the
+// rewrite spells elsewhere than the source did. Every name must be declared
+// outside the loop body (an array length may be a local constant), and for a
+// slice none may be the allocated variable's. Records spell the type only
+// before the variable's declaration.
+func typeTextHazard(info *types.Info, loop ast.Node, typeExpr ast.Expr, name, shape string) string {
+	why := ""
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			ast.Inspect(n.X, visit) // the selected name is not looked up in scope
+			return false
+		case *ast.Ident:
+			obj := info.Uses[n]
+			if obj == nil {
+				break
+			}
+			if shape == "slice" && n.Name == name {
+				why = shadowedTypeReason
+			}
+			if sc := obj.Parent(); sc != nil && obj.Pkg() != nil && sc != obj.Pkg().Scope() && (loop.Pos() < sc.Pos() || sc.End() < loop.End()) {
+				why = localTypeReason
+			}
+		}
+		return why == ""
+	}
+	ast.Inspect(typeExpr, visit)
+	return why
+}
+
+// maxZeroVar is the largest record given a hoisted zero variable. A much
+// larger one would be allocated on the heap, doubling what the site costs.
+const maxZeroVar = 64 << 10
+
+const shadowedRecordReason = "shadowed_record_type: the loop body declares a name the record type mentions, and the record is too large to reset from a zero variable"
+
+// declaresAny reports whether body declares a name that typeExpr mentions.
+func declaresAny(info *types.Info, body *ast.BlockStmt, typeExpr ast.Expr) bool {
+	names := map[string]bool{}
+	ast.Inspect(typeExpr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			names[id.Name] = true
+		}
+		return true
+	})
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			found = found || info.Defs[n] != nil && names[n.Name]
+		case *ast.TypeSwitchStmt:
+			// The switch variable has no Defs entry.
+			if as, ok := n.Assign.(*ast.AssignStmt); ok {
+				id, ok := as.Lhs[0].(*ast.Ident)
+				found = found || ok && names[id.Name]
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// recordOf is the record type behind a variable's type: itself, or what the
+// pointer points to.
+func recordOf(t types.Type) types.Type {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		return p.Elem()
+	}
+	return t
+}
+
+const postStatementReason = "post_statement_after_release: the loop's post statement runs after the iteration's storage is cleared and may read it; only i++ or i-- is accepted"
+
+// postReadsNothing reports whether the loop's post statement, if any, cannot
+// read an iteration's object: it only steps a variable.
+func postReadsNothing(loop ast.Stmt) bool {
+	f, ok := loop.(*ast.ForStmt)
+	if !ok || f.Post == nil {
+		return true
+	}
+	step, ok := f.Post.(*ast.IncDecStmt)
+	if !ok {
+		return false
+	}
+	_, ok = step.X.(*ast.Ident)
+	return ok
+}
+
+// continuesOf returns the continue statements that end an iteration of the
+// loop with this body and label ("" when unlabeled).
+func continuesOf(body *ast.BlockStmt, label string) []*ast.BranchStmt {
+	var out []*ast.BranchStmt
+	var walk func(n ast.Node, nested bool)
+	walk = func(root ast.Node, nested bool) {
+		ast.Inspect(root, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ForStmt:
+				walk(n.Body, true)
+				return false
+			case *ast.RangeStmt:
+				walk(n.Body, true)
+				return false
+			case *ast.BranchStmt:
+				if n.Tok == token.CONTINUE && (n.Label == nil && !nested || n.Label != nil && n.Label.Name == label) {
+					out = append(out, n)
+				}
+			}
+			return true
+		})
+	}
+	walk(body, false)
 	return out
 }
 

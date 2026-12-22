@@ -199,7 +199,7 @@ After all fixes, no public workload meets the 10% CPU criterion ([performance.md
 | #120 | D. Adversarial differential verification | the generator for every flag, mutation gaps, seeded faults per transformation, hypotheses, scheduled stress runs |
 | #121 | E. Remaining correctness and reporting remediation | B8 (RT-001 known defect), the B10 residuals, B14 to B18, B20, B21, B23, the `proven_safe` field name and the RT-003 build-cache residual |
 
-Closed in the closeout: B1 (contained, #125), B9 (RT-003 contained, #122), the TR-004 and TR-006 parts of B10 (contained, #122), the `verify` build-failure exit status in B10 (#123), and B19 (#123). The B2 slot was removed during consolidation.
+Closed in the closeout: B1 (contained, #125), B9 (RT-003 contained, #122), the TR-004 and TR-006 parts of B10 (contained, #122), the `verify` build-failure exit status in B10 (#123), and B19 (#123). The `reuse` build-failure exit status in B10 is fixed in #121 (`TestReuseReportsBuildFailureB10`), as are two shadowing rewrite defects (`TestReuseShadowedNames`). The B2 slot was removed during consolidation.
 
 Ordering is by risk to the guiding question (can Alloy wrongly conclude an allocation is safe to reclaim, replace, reset, transfer or reuse?), then by the cost of the fix. The "§15 response" column is the response the issue requires for that severity.
 
@@ -218,7 +218,7 @@ Ordering is by risk to the guiding question (can Alloy wrongly conclude an alloc
 | B5 | DIFF-002: the model adds no verification on realistic programs. | 1033 of 1041 sites unsupported. | Task: model calls into the standard library as summaries (or accept it as a documented limit). |
 | B6 | ARCH-006: no shared analysis context. | 9 `flow.Build`, 6 `effects.ComputeAll` call sites; the model checker runs twice in `golife reuse`. Not measured. | Measure cost, then introduce one analysis value built once. Prerequisite for any new strategy. |
 | B7 | ARCH-001(b) residual: the tracker site id is still `file:line`. | Misattribution gives spurious violations only. No false clean was built. | One typed allocation key (package path, file, line, column) in `load` and fail-closed ambiguity checks at each join. |
-| B8 | RT-001: typed reuse pins the previous iteration's object graph while idle. | +24 MiB and +32 MiB in the two fixtures. Bounded to one iteration. | Reset at iteration end, or restrict typed reuse to pointer-free referents. Until then it is a documented limit. |
+| B8 | RT-001: typed reuse pins the previous iteration's object graph while idle. | +24 MiB and +32 MiB in the two fixtures. Bounded to one iteration. | **Fixed (#121):** reset at iteration end and before `continue`. |
 | B9 | RT-003: byte-buffer reuse turns a stack allocation into a heap allocation. | 0 to 1.00004 mallocs and 64 bytes per call. | Apply the `StackAllocated` filter used by typed reuse to the byte, growth and slot paths. |
 | B10 | TR-004, TR-006, build-failure exit, `growthPlanEligible` by line. | A false TRANSFORMED report, or a build failure with exit 0. | Decline when the declaring scope is the loop body (TR-004). Decline cgo files (TR-006). Exit non-zero when the rewritten output does not build. Match append sites by column. |
 | B11 | PERF-008 and PERF-H3: ~10% build-layout artefact. | Gains under 10% between stock and overlay builds cannot be attributed. | Add an A/A control (empty overlay) beside every generated-against-stock ratio. |

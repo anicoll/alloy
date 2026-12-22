@@ -22,6 +22,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -85,6 +86,8 @@ type Assumption struct {
 	Function string           `json:"function,omitempty"`
 	Position string           `json:"position,omitempty"`
 	Evidence summary.Evidence `json:"evidence"`
+	// Source names what the premise is believed on.
+	Source string `json:"source"`
 }
 
 // Alias is one value that refers to the site's backing storage.
@@ -141,12 +144,15 @@ type Verdict struct {
 }
 
 type analysis struct {
-	g     *flow.Graph
-	site  *flow.AllocSite
-	sums  effects.Summaries
-	loop  map[*ssa.BasicBlock]bool
-	hdr   *ssa.BasicBlock
-	set   map[ssa.Value]bool
+	g    *flow.Graph
+	site *flow.AllocSite
+	sums effects.Summaries
+	loop map[*ssa.BasicBlock]bool
+	hdr  *ssa.BasicBlock
+	set  map[ssa.Value]bool
+	// late holds the blocks outside the loop that run after it was left from
+	// a back-edge block, that is after an iteration ran to its end.
+	late  map[*ssa.BasicBlock]bool
 	queue []ssa.Value
 	v     *Verdict
 	seenR map[string]bool
@@ -168,6 +174,7 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 		return v
 	}
 	a.loop, a.hdr = blocks, hdr
+	a.late = lateBlocks(hdr, blocks, latches)
 	v.Loop = &Loop{Header: blockPos(g, hdr), Blocks: len(blocks)}
 	for _, l := range latches {
 		v.Loop.Latches = append(v.Loop.Latches, blockPos(g, l))
@@ -186,9 +193,13 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 			continue
 		}
 		for _, ins := range *refs {
-			// A use outside the natural loop is on an exit path taken in the
-			// same iteration; values only reach a later iteration through a
-			// merge at the loop header, which use() rejects.
+			// A value reaches a later iteration only through a merge at the
+			// loop header, which use() rejects. It can also outlive its
+			// iteration by leaving the loop from a back-edge block.
+			if a.outlives(x, ins) {
+				a.reject(CatLoopCarriedAlias, "latch_exit_alias", "a reference derived from an iteration's allocation is used after the loop is left from its back edge, when that iteration has ended", ins)
+				continue
+			}
 			a.use(x, ins)
 		}
 	}
@@ -230,6 +241,54 @@ func (a *analysis) assume(as Assumption) {
 	}
 	a.seenA[key] = true
 	a.v.Assumptions = append(a.v.Assumptions, as)
+}
+
+// lateBlocks returns the blocks outside the loop reachable from an exit of a
+// latch. A loop that tests for its exit after the body (go/ssa lowers
+// "for range n" so) is left there once the iteration has completed, so what
+// runs next is not part of that iteration; an exit from anywhere else is a
+// break or return inside it, or the header, which a surviving value reaches
+// only through a header merge.
+func lateBlocks(hdr *ssa.BasicBlock, loop map[*ssa.BasicBlock]bool, latches []*ssa.BasicBlock) map[*ssa.BasicBlock]bool {
+	late := map[*ssa.BasicBlock]bool{}
+	var stack []*ssa.BasicBlock
+	for _, l := range latches {
+		// A header that is its own latch exits after its body as well.
+		stack = append(stack, l.Succs...)
+	}
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if loop[x] || late[x] {
+			continue
+		}
+		late[x] = true
+		stack = append(stack, x.Succs...)
+	}
+	return late
+}
+
+// outlives reports whether ins uses x, a value made inside the loop, after a
+// latch exit: directly in a late block, or as the incoming value of a merge
+// along an edge from a latch or a late block.
+func (a *analysis) outlives(x ssa.Value, ins ssa.Instruction) bool {
+	def, ok := x.(ssa.Instruction)
+	if !ok || !a.loop[def.Block()] || a.loop[ins.Block()] {
+		return false
+	}
+	switch ins := ins.(type) {
+	case *ssa.DebugRef:
+		return false
+	case *ssa.Phi:
+		for i, e := range ins.Edges {
+			pred := ins.Block().Preds[i]
+			if e == x && (a.late[pred] || a.loop[pred] && slices.Contains(pred.Succs, a.hdr)) {
+				return true
+			}
+		}
+		return false
+	}
+	return a.late[ins.Block()]
 }
 
 // use classifies one instruction that refers to the tracked value x.
@@ -368,6 +427,12 @@ func (a *analysis) boxed(x ssa.Value, mi *ssa.MakeInterface) {
 			// contract table counts parameters after it.
 			idx--
 		}
+		// json/v2 options can carry caller functions that receive pointers
+		// into the destination.
+		if args := call.Common().Args; strings.HasPrefix(name, "encoding/json/v2.") && !isNil(args[len(args)-1]) {
+			a.reject(CatUnknownCallEffect, "decoder_options", "decoder options may supply functions that keep a pointer to the destination", call)
+			return
+		}
 		eff, ok := summary.DecoderTarget(name, idx)
 		if !ok {
 			reject("interface_box", "alias boxed into an interface passed to "+name+", which has no decoder contract")
@@ -382,6 +447,7 @@ func (a *analysis) boxed(x ssa.Value, mi *ssa.MakeInterface) {
 		pos := a.g.Position(call)
 		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: idx, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
 		a.assume(Assumption{
+			Source:   "observed behaviour of the standard library",
 			Code:     "decoder_no_retain",
 			Detail:   "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
 			Function: name, Position: pos, Evidence: summary.EvidenceTrustedContract,
@@ -434,6 +500,9 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		// For an invoke call the receiver is not in Args, so the argument
 		// index is the method parameter index.
 		if eff, ok := summary.IOContract(c.Method.Name(), sig); ok && i == 0 {
+			if a.violated(call) {
+				return
+			}
 			a.contract(call, c.Method.FullName(), eff, i, pos)
 			return
 		}
@@ -468,7 +537,18 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 				return
 			}
 		}
-		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: summary.EvidenceInferredStatic,
+		evidence := summary.EvidenceInferredStatic
+		if len(s.RelyingOn) > 0 {
+			// The summary is only as good as the contracts under it.
+			evidence = summary.EvidenceTrustedContract
+			on := strings.Join(s.RelyingOn, "; ")
+			a.assume(Assumption{
+				Code:     "external_contract",
+				Detail:   "explicit external contracts hold (not checked): " + on,
+				Function: name, Position: pos, Evidence: evidence, Source: on,
+			})
+		}
+		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: evidence,
 			Note: "parameter is neither retained, spawned, captured nor sent"})
 		return
 	}
@@ -477,12 +557,18 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		return
 	}
 	if eff, ok := summary.Contract(name, i); ok {
+		if a.violated(call) {
+			return
+		}
 		a.contract(call, name, eff, i, pos)
 		return
 	}
 	// A concrete method with the Read/Write shape of an io contract.
 	if callee.Signature.Recv() != nil && i >= 1 {
 		if eff, ok := summary.IOContract(callee.Name(), callee.Signature); ok && i == 1 {
+			if a.violated(call) {
+				return
+			}
 			a.contract(call, name, eff, i, pos)
 			return
 		}
@@ -490,12 +576,24 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 	a.reject(CatUnknownCallEffect, "no_summary", fmt.Sprintf("callee %s has no body in scope and no summary", name), call)
 }
 
+// violated rejects the site when a method in the program breaks the io
+// contract the caller is about to assume.
+func (a *analysis) violated(call *ssa.Call) bool {
+	fn := effects.RetainingImplementer(a.g)
+	if fn == nil {
+		return false
+	}
+	a.reject(CatUnverifiedContract, "contract_violated_in_program", "the io no-retain contract is not assumed: "+fn.String()+" may retain the slice", call)
+	return true
+}
+
 func (a *analysis) contract(call *ssa.Call, fn string, eff summary.ParamEffect, i int, pos string) {
 	a.v.Calls = append(a.v.Calls, CallUse{Callee: fn, ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
 	a.assume(Assumption{
 		Code:     "io_no_retain",
-		Detail:   "implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked)",
+		Detail:   "implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (source: io.Reader and io.Writer documentation; not checked)",
 		Function: fn, Position: pos, Evidence: summary.EvidenceTrustedContract,
+		Source: "io.Reader and io.Writer documentation",
 	})
 }
 

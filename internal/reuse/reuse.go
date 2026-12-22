@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +47,7 @@ import (
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/slotgen"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // stackKeptReason is the decline reason for an allocation the stock compiler
@@ -270,6 +272,35 @@ type analyzer struct {
 	shadow map[*packages.Package]map[string]bool
 }
 
+// unlistedMakes rejects the byte makes of a goto function that no for or
+// range statement listed. A loop built with goto would otherwise leave no
+// trace in the report (CF-003).
+func unlistedMakes(fset *token.FileSet, info *types.Info, fd *ast.FuncDecl, reason string, listed []Site) []Site {
+	seen := map[string]bool{}
+	for _, s := range listed {
+		seen[s.Position] = true
+	}
+	var out []Site
+	ast.Inspect(fd.Body, func(n ast.Node) bool {
+		as, ok := n.(*ast.AssignStmt)
+		if !ok || as.Tok != token.DEFINE || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
+			return true
+		}
+		id, ok := as.Lhs[0].(*ast.Ident)
+		call, isCall := as.Rhs[0].(*ast.CallExpr)
+		if !ok || !isCall || id.Name == "_" || !isBuiltin(info, call.Fun, "make") || !isByteSlice(info.TypeOf(call)) {
+			return true
+		}
+		p := fset.Position(call.Lparen)
+		position := fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
+		if !seen[position] {
+			out = append(out, Site{Position: position, Function: fd.Name.Name, Var: id.Name, Reason: reason})
+		}
+		return true
+	})
+	return out
+}
+
 // indexDecls records every function with a body in the loaded packages,
 // including dependencies, so callee bodies can be inspected.
 func (a *analyzer) indexDecls() {
@@ -372,9 +403,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			sites = append(sites, a.slotSites(pkg, fd, fresh, constName, text, &edits, &needConst)...)
 		}
 
-		handleLoop := func(loop ast.Stmt, body *ast.BlockStmt, insertAt int) {
+		handleLoop := func(loop ast.Stmt, label string, body *ast.BlockStmt, insertAt int) {
 			if a.opts.Typed != nil {
-				sites = append(sites, a.typedSites(pkg, fd, loop, body, insertAt, declined, reentry, fresh, text, &edits)...)
+				sites = append(sites, a.typedSites(pkg, fd, loop, label, body, insertAt, declined, reentry, fresh, text, &edits)...)
 			}
 			if a.opts.Growth {
 				for _, st := range a.growthSites(pkg, fd, body, insertAt, declined, reentry, fresh, constName, text, &edits, &needConst) {
@@ -423,6 +454,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				}
 				if b, ok := basic(info.TypeOf(call.Args[1])); !ok || !retainableLengthKind(b.Kind()) {
 					site.Reason = "length expression is not of type int, int32, int64, uint, uint32 or uint64"
+					sites = append(sites, site)
+					continue
+				}
+				if !isPlainByteSlice(info.TypeOf(call)) {
+					site.Reason = namedByteReason
 					sites = append(sites, site)
 					continue
 				}
@@ -560,17 +596,20 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			default:
 				return true
 			}
-			anchor := n
+			anchor, label := n, ""
 			if len(stack) >= 2 {
 				if ls, ok := stack[len(stack)-2].(*ast.LabeledStmt); ok {
-					anchor = ls
+					anchor, label = ls, ls.Label.Name
 				}
 			}
 			loop := n.(ast.Stmt)
 			reentry = func() string { return a.reentryReason(pkg, fd, loop, body) }
-			handleLoop(loop, body, fset.Position(anchor.Pos()).Offset)
+			handleLoop(loop, label, body, fset.Position(anchor.Pos()).Offset)
 			return true
 		})
+		if fnDeclined != "" {
+			sites = append(sites, unlistedMakes(fset, info, fd, fnDeclined, sites)...)
+		}
 	}
 
 	if len(edits) == 0 {
@@ -707,6 +746,17 @@ func isByteSlice(t types.Type) bool {
 	}
 	b, ok := s.Elem().Underlying().(*types.Basic)
 	return ok && b.Kind() == types.Uint8
+}
+
+// namedByteReason declines a slice of a named byte type: the rewrite spells
+// its storage []byte, which is a different type.
+const namedByteReason = "named_byte_element: the element is a named type, and the rewrite would declare []byte"
+
+// isPlainByteSlice reports whether t is []byte itself, not a slice of a
+// named type whose underlying type is byte.
+func isPlainByteSlice(t types.Type) bool {
+	s, ok := t.(*types.Slice)
+	return ok && types.Identical(s.Elem(), types.Typ[types.Uint8])
 }
 
 func basic(t types.Type) (*types.Basic, bool) {
@@ -912,8 +962,22 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 		}
 	}
 	if a.opts.TrustIOContract && idx == 0 && len(call.Args) == 1 && isByteSliceIOMethod(info, call.Fun) {
-		a.trusted++
-		return ""
+		// The assumption covers only code that cannot be read here. A
+		// concrete body in scope is checked like any other callee.
+		switch fn := calleeFunc(info, call.Fun); {
+		case fn == nil:
+			if impl := a.retainingImplementer(depth); impl != "" {
+				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
+			}
+			a.trusted++
+			return ""
+		case a.decls[fn.Origin()] == nil: // bodies are indexed by the generic method
+			if impl := a.retainingImplementer(depth); impl != "" {
+				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
+			}
+			a.trusted++
+			return ""
+		}
 	}
 	fn := calleeFunc(info, call.Fun)
 	if fn == nil {
@@ -939,6 +1003,24 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 	return "callee " + fn.Name() + " may retain the buffer"
 }
 
+// retainingImplementer names a Read or Write method of the root packages that
+// may keep its slice, which falsifies the io contract; "" when there is none.
+func (a *analyzer) retainingImplementer(depth int) string {
+	found := ""
+	for fn, d := range a.decls {
+		if (fn.Name() != "Read" && fn.Name() != "Write") || d.decl.Recv == nil || !slices.Contains(a.pkgs, d.pkg) {
+			continue
+		}
+		if _, ok := summary.IOContract(fn.Name(), fn.Type().(*types.Signature)); !ok {
+			continue
+		}
+		if !a.paramSafe(fn, 0, depth+1) && (found == "" || fn.FullName() < found) {
+			found = fn.FullName()
+		}
+	}
+	return found
+}
+
 // isByteSliceIOMethod reports whether fun is a method selector named Read or
 // Write with signature func([]byte) (int, error).
 func isByteSliceIOMethod(info *types.Info, fun ast.Expr) bool {
@@ -947,8 +1029,8 @@ func isByteSliceIOMethod(info *types.Info, fun ast.Expr) bool {
 		return false
 	}
 	s, ok := info.Selections[sel]
-	if !ok {
-		return false
+	if !ok || s.Kind() != types.MethodVal {
+		return false // a func-typed field is not an implementation of the interface
 	}
 	sig, ok := s.Type().(*types.Signature)
 	if !ok || sig.Params().Len() != 1 || sig.Results().Len() != 2 || !isByteSlice(sig.Params().At(0).Type()) {
@@ -1527,10 +1609,14 @@ func (a *analyzer) shadowedPredeclared(pkg *packages.Package) map[string]bool {
 		}
 		m[id.Name] = true
 	}
-	// A file-scope import or dot-import can shadow as well.
+	// A file-scope import or dot-import can shadow as well, and so can a
+	// type switch variable, which is recorded per case.
 	for _, obj := range pkg.TypesInfo.Implicits {
-		if pn, ok := obj.(*types.PkgName); ok && types.Universe.Lookup(pn.Name()) != nil {
-			m[pn.Name()] = true
+		switch obj.(type) {
+		case *types.PkgName, *types.Var:
+			if obj.Name() != "" && types.Universe.Lookup(obj.Name()) != nil {
+				m[obj.Name()] = true
+			}
 		}
 	}
 	a.shadow[pkg] = m

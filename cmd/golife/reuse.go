@@ -44,6 +44,13 @@ type reuseOutput struct {
 	Sites       []reuseSite `json:"sites"`
 	Overlay     string      `json:"overlay,omitempty"`
 	Engine      string      `json:"engine"`
+	// Compiled says whether the rewritten source, test packages included,
+	// compiles: "ok", "failed", "incomplete" (the same build step fails
+	// without the rewrite, so nothing can be attributed to it) or "not_run"
+	// (nothing was rewritten).
+	// Transformed counts rewritten sites only; it promises no build.
+	Compiled     string `json:"compiled"`
+	CompileError string `json:"compile_error,omitempty"`
 }
 
 // runReuse implements `golife reuse`: the restricted automatic
@@ -75,7 +82,19 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
-	opts := load.Options{Patterns: patterns, Dir: *dir}
+	// One resolved directory for the load and the compile check: the overlay
+	// is keyed on the loaded paths, and Go silently ignores an overlay whose
+	// paths differ from the ones it sees, as through a symlinked directory.
+	spelled, err := filepath.Abs(*dir)
+	var root string
+	if err == nil {
+		root, err = filepath.EvalSymlinks(spelled)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "golife reuse: -dir: %v\n", err)
+		return 1
+	}
+	opts := load.Options{Patterns: patterns, Dir: root}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -161,7 +180,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	for _, s := range lifetimeRep.Sites {
 		verdict[s.Position] = s
 	}
-	rep := reuseOutput{Engine: "plan"}
+	rep := reuseOutput{Engine: "plan", Compiled: "not_run"}
 	for _, s := range res.Sites {
 		rs := reuseSite{Site: s}
 		if v, ok := verdict[s.Position]; ok {
@@ -182,32 +201,37 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		rep.Sites = append(rep.Sites, rs)
 	}
 
-	if *out != "" && len(res.Files) > 0 {
-		overlay := map[string]map[string]string{"Replace": {}}
-		paths := make([]string, 0, len(res.Files))
-		for p := range res.Files {
-			paths = append(paths, p)
-		}
-		sort.Strings(paths)
-		if err := os.MkdirAll(*out, 0o755); err != nil {
-			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
-			return 1
-		}
-		abs, _ := filepath.Abs(*out)
-		for i, p := range paths {
-			dst := filepath.Join(abs, fmt.Sprintf("%d_%s", i, filepath.Base(p)))
-			if err := os.WriteFile(dst, res.Files[p], 0o644); err != nil {
+	if len(res.Files) > 0 {
+		// Without -out the overlay only serves the compile check.
+		outDir := *out
+		if outDir == "" {
+			tmp, err := os.MkdirTemp("", "golife-reuse-")
+			if err != nil {
 				fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 				return 1
 			}
-			overlay["Replace"][p] = dst
+			defer os.RemoveAll(tmp)
+			outDir = tmp
 		}
-		data, _ := json.MarshalIndent(overlay, "", "  ")
-		rep.Overlay = filepath.Join(abs, "overlay.json")
-		if err := os.WriteFile(rep.Overlay, append(data, '\n'), 0o644); err != nil {
+		overlay, err := writeOverlay(outDir, res.Files, root, spelled)
+		if err != nil {
 			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 			return 1
 		}
+		if *out != "" {
+			rep.Overlay = overlay
+		}
+		rep.Compiled = "ok"
+		rep.Compiled, rep.CompileError = compileOverlay(root, overlay, opts.BuildFlags, buildPatterns(prog, patterns), patterns)
+	}
+	code := 0
+	switch rep.Compiled {
+	case "failed":
+		fmt.Fprintf(stderr, "golife reuse: the rewritten source does not compile:\n%s\n", rep.CompileError)
+		code = 1
+	case "incomplete":
+		fmt.Fprintf(stderr, "golife reuse: verification is incomplete, the package already fails to build without the rewrite:\n%s\n", rep.CompileError)
+		code = 1
 	}
 
 	if *format == "json" {
@@ -215,7 +239,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 			return 1
 		}
-		return 0
+		return code
 	}
 	fmt.Fprintf(stdout, "golife reuse: %d transformed (%d conditional on trusted assumptions), %d rejected (stock garbage collector retained; no memory is freed)\n", rep.Transformed, rep.Conditional, rep.Rejected)
 	for _, s := range rep.Sites {
@@ -223,6 +247,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		note := s.Reason
 		if s.Transformed {
 			state = "TRANSFORMED"
+			if rep.Compiled != "ok" {
+				state = "REWRITTEN  "
+			}
 			note = "buffer reused across iterations"
 			if s.Kind == "slot" {
 				note = "slot value reuses the previous entry's storage (bounded, zeroed unless overwritten)"
@@ -248,5 +275,113 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if rep.Overlay != "" {
 		fmt.Fprintf(stdout, "overlay: %s  (go build -overlay %s)\n", rep.Overlay, rep.Overlay)
 	}
-	return 0
+	switch rep.Compiled {
+	case "ok":
+		fmt.Fprintln(stdout, "compiled: ok (rewritten packages and their tests; nothing was executed, behaviour is not verified)")
+	case "failed":
+		fmt.Fprintln(stdout, "compiled: FAILED (see stderr)")
+	case "incomplete":
+		fmt.Fprintln(stdout, "compiled: INCOMPLETE (already fails to build without the rewrite; see stderr)")
+	default:
+		fmt.Fprintln(stdout, "compiled: not run (nothing was rewritten)")
+	}
+	return code
+}
+
+// writeOverlay writes the rewritten files and a go -overlay file to dir and
+// returns the overlay file's path. files are keyed below root, the resolved
+// form of spelled. Go matches overlay paths as text, so when the two differ
+// each file is also listed as spelled: a build run from either directory
+// then applies the rewrite instead of silently ignoring it.
+func writeOverlay(dir string, files map[string][]byte, root, spelled string) (string, error) {
+	overlay := map[string]map[string]string{"Replace": {}}
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for i, p := range paths {
+		// The leading underscore keeps the go tool from reading the file as
+		// part of a package when the output directory is inside the module.
+		dst := filepath.Join(abs, fmt.Sprintf("_%d_%s", i, filepath.Base(p)))
+		if err := os.WriteFile(dst, files[p], 0o644); err != nil {
+			return "", err
+		}
+		overlay["Replace"][p] = dst
+		if root == spelled {
+			continue
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return "", err
+		}
+		// Only a path that names the same file: ".." does not commute with
+		// symlinks, and a wrong key would add a file to another directory.
+		alias := filepath.Join(spelled, rel)
+		if real, err := filepath.EvalSymlinks(alias); err == nil && real == p {
+			overlay["Replace"][alias] = dst
+		}
+	}
+	data, err := json.MarshalIndent(overlay, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(abs, "overlay.json")
+	return name, os.WriteFile(name, append(data, '\n'), 0o644)
+}
+
+// buildPatterns are the arguments for go build, which rejects a package made
+// of test files only: then the other loaded packages are named instead.
+func buildPatterns(prog *load.Program, patterns []string) []string {
+	var paths []string
+	testOnly := false
+	for _, p := range prog.Packages {
+		if len(p.GoFiles) == 0 {
+			testOnly = true
+			continue
+		}
+		paths = append(paths, p.PkgPath)
+	}
+	if testOnly {
+		return paths
+	}
+	return patterns
+}
+
+// compileOverlay compiles the packages, and their test binaries, with the
+// overlay applied. Nothing is run. It returns "ok", or "failed" or
+// "incomplete" with what the go tool reported; a failing step is incomplete
+// when it also fails without the overlay.
+func compileOverlay(dir, overlay string, buildFlags, buildPkgs, testPkgs []string) (status, msg string) {
+	for _, step := range []struct {
+		verb, pkgs []string
+	}{{[]string{"build"}, buildPkgs}, {[]string{"test", "-c"}, testPkgs}} {
+		run := func(extra ...string) string {
+			args := append(append([]string{}, step.verb...), "-o", os.DevNull)
+			args = append(append(append(args, extra...), buildFlags...), step.pkgs...)
+			r := runBounded(dir, buildStepTimeout, "go", args...)
+			name := "go " + strings.Join(step.verb, " ")
+			if r.TimedOut {
+				return fmt.Sprintf("%s timed out after %v", name, buildStepTimeout)
+			}
+			if r.Err != nil {
+				return fmt.Sprintf("%s: %v\n%s", name, r.Err, r.Output)
+			}
+			return ""
+		}
+		if got := run("-overlay=" + overlay); got != "" {
+			if stock := run(); stock != "" {
+				return "incomplete", stock
+			}
+			return "failed", got
+		}
+	}
+	return "ok", ""
 }

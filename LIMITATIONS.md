@@ -290,6 +290,34 @@ through a call result, an ambiguous release plan); other constructs are simply u
 event is not evidence that an access did not happen. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
+**Statements not observed (#121, conservatively contained).** The statement
+walker does not instrument switch, type-switch or select clause bodies,
+labeled statements, `if`/`for`/`switch` headers, or function literals in
+package-level initializers. Where such code could touch memory (a clause body
+or labeled statement that names a variable or calls anything; a header, case
+expression, `var` value, range slice bound, or range operand other than a
+plain or resliced variable that indexes, dereferences, selects, calls, sends
+or builds a literal; a `for … = range` assigning to anything but a plain
+variable) the run reports a `not observed` gap, so it is incomplete and never clean, and a `-plan=reclaim` or `regions`
+site that would read `observed_clean` reads `unvalidated`. The instrumented
+program itself is unchanged: clause bodies are still not observed, and a
+violation or its absence in them means nothing. A function literal inside a
+block, `if`, `for`, `switch` or `select` is instrumented twice; if it sends,
+receives, closes, starts a goroutine, locks or uses a WaitGroup, that is also
+a gap.
+
+Remaining, without a gap or a fix:
+
+- An alias made in a header (`if c := b; …`) or by `var x = b` is not
+  followed, so later accesses through it are not observed.
+- A package with more than one file does not build instrumented
+  (`__alloy_shadow redeclared`).
+- A clause body that uses tracked storage can make the instrumented program
+  fail to build.
+- Only unobserved statements turn an `observed_clean` plan site into
+  `unvalidated`; other coverage gaps mark the run incomplete but leave the
+  site status.
+
 **Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92
 closeout, #125).** Only the analysed package is instrumented. A channel that
 reaches code outside it can carry sends and receives the tracker never sees,
@@ -311,10 +339,22 @@ method-value callee, a conversion to an interface (including `...any` and
 and a channel obtained from opaque code. A package that imports `unsafe` or has
 a `//go:linkname` directive, or that has no type information, is a run-level
 gap. As a result, any program that hands a channel to a library is never
-reported complete. A precise answer needs a runtime channel wrapper, which is
-follow-up #117. Other packages' struct types (such as `*time.Timer`) are not
+reported complete. Other packages' struct types (such as `*time.Timer`) are not
 treated as channel-containing. A tracked channel can reach them only through a
 use the rule already reports as a gap.
+
+**B1 decision (#117, 2026-12-22): no runtime channel wrapper; conservative
+rejection retained.** A wrapper would require runtime interposition on
+channel operations (a runtime channel type or `//go:linkname`), which risks
+changing synchronization semantics (buffering, `select`, `close` races) and
+introducing new observer effects into the independent verifier. Measured
+frequency does not justify that risk: on `cmd/demo` the native run reports
+exactly one distinct opaque-boundary site (two gap lines for one call),
+already contained by declining; the bench corpus shows the same pattern
+(declines, never false cleans). The containment in #125 stays: a channel
+crossing an uninstrumented boundary is an explicit gap, not a clean result.
+Revisiting requires a wrapper design that preserves `select`/`close`
+semantics and is shown not to perturb the observed schedule space.
 
 **Subprocesses and timeouts (#123).** `go mod tidy` and the build of the
 instrumented program are each limited to 5 minutes. The instrumented run,
@@ -405,7 +445,8 @@ itself proven non-escaping, to a bounded depth; cycles and interface or
 function-value calls are rejected. Everything else is rejected with its
 reason: reassignment, address-of, closure/goroutine/defer capture, storing,
 returning, sending, variadic or reflective passing, `make` with a capacity, a
-non-`int` length, or a function containing `goto`.
+non-`int` length, or a function containing `goto` (loops built with `goto`
+are not supported; their byte `make`s are reported as rejected, #121).
 
 `-trust-io-contract` additionally accepts a buffer passed to a `Read` or
 `Write` method of signature `func([]byte) (int, error)` on the documented
@@ -463,10 +504,15 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   engine. The plan engine dominated the legacy one on the corpus:
   99 fixtures, 135 agreeing sites, 3 gained (reslices/aliases the plan
   tracks and legacy declined), 0 lost.
-- `golife reuse` does not exit non-zero when the rewritten output fails to
-  build (B10, #121). The `cmd/alloy` wrapper (#131, `docs/alloy-cli.md`)
-  does not inherit this: its optimised build/test propagate the go tool's
-  failure status and never retry a failed rewrite as a stock success.
+- `golife reuse` compiles the rewritten packages and their tests (with or
+  without `-out`, running nothing) and exits 1 when that fails (B10, #121).
+  `transformed` counts rewritten sites; `compiled` reports the check:
+  `failed`, or `incomplete` (also exit 1) when the same step fails without the
+  rewrite. Compiling shows nothing about behaviour. The overlay lists files
+  by resolved path and by the `-dir` (or working-directory) spelling; Go
+  silently ignores it when built through some other symlink. The `cmd/alloy` wrapper (#131,
+  `docs/alloy-cli.md`) propagates the go tool's failure status from its
+  optimised build/test and never retries a failed rewrite as a stock success.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,
   `-growth`, `-slots` and `-regions` flags enable only the supported
   shapes above, and `-trust-*` assumptions stay off unless named.
@@ -481,25 +527,43 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.
 - Typed reuse declines a type declared inside the loop body
-  (`local_type_declared_in_loop`, TR-004, #122). Types at package level or in
-  an enclosing scope are still allowed.
+  (`local_type_declared_in_loop`, TR-004, #122), including an array length
+  that is a constant declared there. Types at package level or in an enclosing
+  scope are still allowed. A slice variable named like something its element
+  type mentions is declined (`shadowed_element_type`, #121). Byte-buffer,
+  growth and slot reuse decline a slice of a named byte type
+  (`named_byte_element`).
 - Every pass runs the compiler's escape analysis (`go build -gcflags=-m`) and
   declines a constant-size allocation the stock compiler already keeps off the
   heap (RT-003, #122). It covers any package pattern, including library-only
   and multi-package patterns. A small variable-size `make` the compiler
-  stack-allocates is still judged heap. A build cache filled from a different
-  working directory can replay paths that make a heap site look stack-kept.
-  The site is then declined with a misleading reason, which fails closed
-  (#121). `-typed-escape=false` disables the filter in every pass, despite its
-  name.
-- **Known defect, RT-001 (P2, #121).** Typed reuse can keep the previous
-  iteration's referents reachable until the next iteration overwrites them.
-  In `typed_slice_min` the idle heap is 32 MiB against 0. The test
-  `TestKnownDefectRT001TypedSliceRetention` asserts the correct behaviour and
-  runs only with `ALLOY_KNOWN_DEFECTS=1`.
-- `-trust-io-contract` ignores an implementer visible in the program that
-  violates the contract. The assumption is reported per site and is not
-  checked by any layer.
+  stack-allocates is still judged heap. The escape run uses `-trimpath`, so a
+  build cache filled from another working directory no longer changes which
+  file a diagnostic names (#121). A heap diagnostic that cannot be mapped to a
+  package directory fails the run. A `//line` directive leaving the package
+  directory makes the compiler print a path relative to the working directory;
+  the escape run is then repeated with `-a`, which is much slower. If the
+  package is also named as `.go` files from another directory, the run fails. `-typed-escape=false` disables the filter in
+  every pass, despite its name.
+- **Typed retention (RT-001, fixed in #121).** Between iterations the
+  retained storage holds nothing of the previous one: it is cleared at the end
+  of the loop body and before every `continue` of the loop. `break`, `return`,
+  panic and jumps to an outer loop rely on the hoisted variables being dead.
+  Nothing writes to the storage after the loop, so a reference taken on a
+  `break` path stays valid. The post statement runs after the clear, so typed
+  reuse declines any but none, `ident++` and `ident--`
+  (`post_statement_after_release`). A record larger than 64 KiB is declined
+  when the loop body declares a name its type mentions
+  (`shadowed_record_type`).
+  Within an iteration the referents may be kept after their last use until it
+  ends (stock Go could collect them earlier), which matters only if that
+  iteration stalls, for example printing to a blocked pipe; loop bodies with
+  channel operations or `select` are declined. A panic whose deferred function
+  blocks can also keep the current iteration's referents. The backing array
+  itself stays allocated, up to `MaxRetain` per array.
+- The io contract is not assumed when a `Read` or `Write` method in the
+  program may keep the slice (`contract_violated_in_program`; #121). See
+  "Trusted assumptions" in §15.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
@@ -549,7 +613,10 @@ whose parameter is inferred non-retaining, audited library summaries, and
 (`loop_carried_alias`, `unknown_call_effect`, `unresolved_backing_storage`,
 `concurrent_surviving_alias`, `unsupported_control_flow`,
 `unresolved_panic_path`, `observable_identity`): a reference reaching the loop
-header through a merge, storing, boxing, returning, sending, closure or
+header through a merge, a use after the loop is left from a back-edge block
+(`latch_exit_alias`: `for range n` exits there once an iteration has ended;
+some loops with a conditional back edge are declined the same way), storing,
+boxing, returning, sending, closure or
 goroutine capture, `defer`, `append(b, ...)` of the buffer itself, taking its
 address into other memory, conversions that may share storage, printing, and
 callees with no summary. Control flow handled: `continue`, `break`, labelled
@@ -903,7 +970,7 @@ from `internal/typedreset`.
 
 - **Reset.** Every field is zeroed by assigning the original literal. Slice
   fields the loop only reads by length, range or index keep their backing array
-  (cleared over full capacity). Typed slices are cleared over the used prefix,
+  (cleared over full capacity when the iteration ends). Typed slices are cleared over the used prefix,
   resliced with a 3-index expression so capacity equals a fresh `make`, bounded
   by the retention limit, and released after the loop. Maps, channels, locks,
   `sync/atomic`, `unsafe.Pointer`, finalized types and type parameters are
@@ -913,11 +980,9 @@ from `internal/typedreset`.
 - **Stack filter.** With `-typed-escape` (default true) a record the compiler
   already keeps off the heap is skipped, so only benefit beyond stock Go is
   claimed. `-typed-escape=false` transforms it too and exists for testing.
-- **Retention.** The retained variable holds the previous iteration's record or
-  array, and everything it references, until the next iteration's reset runs.
-  An idle loop pins the largest iteration's object graph (24 MiB and 32 MiB in
-  the audit fixtures). `MaxRetain` limits the array, not its referents. For a
-  `for {}` loop the post-loop reset is not emitted (audit RT-001, open).
+- **Retention.** The retained storage is cleared when each iteration ends
+  (RT-001, §9 gives the contract and its edges). `MaxRetain` limits each
+  retained array.
 - **`-trust-decoders`.** A record passed as the destination of a
   standard-library decoder (`encoding/json`, `xml`, `gob`) is accepted only on
   the assumption `decoder_no_retain`: the decoder does not retain the
@@ -1021,6 +1086,32 @@ from `internal/typedreset`.
   `conditional:true`. `coverage -transform` follows the plan engine and
   counts assumption-dependent sites separately
   (`automatically_optimised_with_assumptions`).
+- **Trusted assumptions (#121).** Each has a named source:
+  `io_no_retain` (`io.Reader`/`io.Writer` documentation),
+  `decoder_no_retain` (observed standard-library behaviour) and
+  `external_contract` (the `source` in the `-contracts` file or the audited
+  table), including a contract reached through a callee. No transforming
+  command accepts `external_contract`.
+  - The io contract is declined when a `Read` or `Write` method outside the
+    standard library may keep its slice. Either name declines calls to both,
+    because one can hand its slice to the other (`io.TeeReader`). Methods are
+    matched by name and signature, so an unrelated retaining method also
+    declines. Methods with no built body are not seen: dependencies that were
+    not loaded, and **packages of your own module that the pattern does not
+    match**, even when an analysed package imports them (use `./...`).
+    Standard-library implementations and code loaded at run time are not seen
+    either.
+  - The growth transform's check is stricter than the analyser's: it also
+    counts a method that only forwards through an interface as retaining, so
+    such a program loses the assumption there (precision only).
+  - `bufio.ScanBytes` has no contract: its token aliases the argument.
+  - Decoder sites are declined for types with `UnmarshalJSONFrom` or
+    `UnmarshalXMLAttr` methods as well, and for `json/v2` calls with options.
+  - **No runtime guard (deferred).** A guard at the call would see only that
+    the call returned. A kept slice shows only through a later access, which
+    the native tracker observes only in code it instruments and only on an
+    executed path, so a clean guard is not independent evidence. The residual
+    risk is a violating implementation outside what is listed above.
 - **Evidence basis (#124, #126).** Each `analyse` site carries JSON
   `assurance {basis, independently_checked, pending, authorises_reclamation}`,
   and the report carries a `verification_summary`. `basis` is the first of

@@ -22,9 +22,9 @@ import (
 //
 // becomes, when the slot analysis finds the store eligible,
 //
+//	alloyN := N
 //	var d []byte
 //	{
-//		alloyN := N
 //		var alloyOld []byte
 //		if c != nil && uint(i) < uint(len(c.slots)) { alloyOld = c.slots[i] }
 //		if alloyN >= 0 && cap(alloyOld) > 0 && alloyN <= cap(alloyOld) && cap(alloyOld) <= Max {
@@ -97,7 +97,7 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 			}
 			mk := blk.List[mi].(*ast.AssignStmt)
 			call, ok := mk.Rhs[0].(*ast.CallExpr)
-			if !ok || !isBuiltin(info, call.Fun, "make") || len(call.Args) != 2 || !isByteSlice(info.TypeOf(call)) {
+			if !ok || !isBuiltin(info, call.Fun, "make") || len(call.Args) != 2 || !isPlainByteSlice(info.TypeOf(call)) {
 				site.Reason = "the allocation is not make([]byte, n)"
 				out = append(out, site)
 				continue
@@ -148,7 +148,9 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 
 			nName, oldName := fresh("alloyN"), fresh("alloyOld")
 			var b strings.Builder
-			fmt.Fprintf(&b, "var %s []byte\n{\n%s := %s\nvar %s []byte\n", rid.Name, nName, text(call.Args[1]), oldName)
+			// The length is evaluated before the new variable is declared: it may
+			// name an outer variable that the new one shadows.
+			fmt.Fprintf(&b, "%s := %s\nvar %s []byte\n{\nvar %s []byte\n", nName, text(call.Args[1]), rid.Name, oldName)
 			// The peek must not panic where the store would panic later:
 			// a nil link of the container chain is left to the store.
 			guard := ""

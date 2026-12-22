@@ -480,7 +480,7 @@ func contractUses(tr *flow.Trace) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, c := range tr.Contracts {
-		k := fmt.Sprintf("%s arg%d [%s]", c.Callee, c.ArgIndex, c.Evidence)
+		k := fmt.Sprintf("%s arg%d [%s: %s]", c.Callee, c.ArgIndex, c.Evidence, c.Source)
 		if !seen[k] {
 			seen[k] = true
 			out = append(out, k)

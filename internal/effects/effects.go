@@ -177,9 +177,9 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 		cs := prev[callee]
 		if cs == nil && argIdx >= 0 {
 			if eff, ok := g.Prog.Contracts.Lookup(callee.String(), argIdx); ok && eff.NonRetaining() && eff.Evidence != summary.EvidenceUnknown {
-				cs = &Summary{Function: callee.String(), Evidence: eff.Evidence, Known: true, Params: make([]ParamSummary, len(callee.Params))}
-				cs.Params[min(argIdx, len(cs.Params)-1)] = ParamSummary{Index: argIdx, Read: eff.Read || eff.Write, Written: eff.Write}
-				cs.RelyingOn = []string{callee.String() + " [" + string(eff.Evidence) + "]"}
+				cs = &Summary{Function: callee.String(), Evidence: eff.Evidence, Known: true, Params: make([]ParamSummary, max(len(callee.Params), argIdx+1))} // a bodiless callee has no SSA params
+				cs.Params[argIdx] = ParamSummary{Index: argIdx, Read: eff.Read || eff.Write, Written: eff.Write}
+				cs.RelyingOn = []string{callee.String() + " [" + string(eff.Evidence) + ": " + eff.Source + "]"}
 			}
 		}
 		if cs != nil {

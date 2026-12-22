@@ -76,17 +76,26 @@ func TestNativeValidatesAnalyserReleasePlan(t *testing.T) {
 	}
 }
 
-// TestNativeAmbiguousPlanIsAGap: a proposed release outside the allocating
-// function cannot be mapped to a statement; it must be an explicit gap and
-// excluded from validated coverage, not silently dropped.
-func TestNativeAmbiguousPlanIsAGap(t *testing.T) {
+// TestNativeCrossFunctionPlanValidated: branch_two_exits proposes two
+// releases in consume, not in the allocating build. Native places both
+// on the callee parameter (#117 B4) and validates them instead of
+// gapping them as cross-function.
+func TestNativeCrossFunctionPlanValidated(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs instrumented programs")
 	}
 	bin := buildGolife(t)
-	out := runNative(t, bin, filepath.Join("..", "..", "testdata", "branch_two_exits"), nil)
-	if !strings.Contains(out, "native shadow gap: release plan") || !strings.Contains(out, "excluded from validated coverage") {
-		t.Fatalf("expected an ambiguous release-plan gap, got:\n%s", out)
+	out, _ := testexec.Command(bin, "run", "-shadow=native", "-format=json",
+		"-dir", filepath.Join("..", "..", "testdata", "branch_two_exits"), ".").CombinedOutput()
+	var rep struct {
+		PlanValidated int `json:"plan_validated"`
+		PlanAmbiguous int `json:"plan_ambiguous"`
+	}
+	if jerr := json.Unmarshal(out[strings.IndexByte(string(out), '{'):], &rep); jerr != nil {
+		t.Fatalf("bad json: %v\n%s", jerr, out)
+	}
+	if rep.PlanValidated != 2 || rep.PlanAmbiguous != 0 {
+		t.Fatalf("want 2 validated cross-function plans, got %+v\n%s", rep, out)
 	}
 }
 

@@ -111,10 +111,9 @@ independently on each side:
 
 Any mismatch is reported field by field, exits non-zero, and **never**
 falls back to a stock build. The same no-fallback rule applies when the
-optimised build/test itself fails: its exit status is propagated verbatim
-(`golife reuse` on its own still exits 0 when rewritten output fails to
-build — that is open item B10 of #121; the alloy wrapper does not inherit
-it, and coordinates with #121 rather than changing `golife`).
+optimised build/test itself fails: its exit status is propagated verbatim.
+(`golife reuse` on its own compile-checks its overlay and exits 1 on
+failure, B10 of #121.)
 
 ## Temporary files, concurrency, cancellation
 

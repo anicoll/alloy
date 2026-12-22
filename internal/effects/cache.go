@@ -20,7 +20,7 @@ import (
 
 // RuleVersion identifies the summary rules. Bump it whenever a change to
 // this package can alter any summary, so older cache entries stop matching.
-const RuleVersion = "effects/3"
+const RuleVersion = "effects/4"
 
 // CacheConfig configures ComputeCached.
 type CacheConfig struct {

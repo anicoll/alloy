@@ -158,11 +158,11 @@ func TestGrowthDoesNotAddHeapAllocationRT003(t *testing.T) {
 
 var idleHeapRe = regexp.MustCompile(`heap MiB while idle: ([0-9]+)`)
 
-// KNOWN DEFECT RT-001: typed reuse keeps the previous iteration's referents
-// reachable. Asserts the correct behaviour (idle heap no larger than stock).
-func TestKnownDefectRT001TypedSliceRetention(t *testing.T) {
-	if os.Getenv("ALLOY_KNOWN_DEFECTS") != "1" {
-		t.Skip("known defect RT-001: typed reuse keeps the previous iteration's object graph reachable (idle heap above stock); tracked in docs/audit/closeout; set ALLOY_KNOWN_DEFECTS=1 to reproduce")
+// RT-001 (#121): typed reuse must not keep the previous iteration's referents
+// reachable while the program is idle.
+func TestTypedSliceRetentionRT001(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
 	}
 	bin := buildGolife(t)
 	dir, rep := reuseDir(t, bin, closeoutDir("RT-001", "typed_slice_min"), "-typed")
@@ -184,6 +184,54 @@ func TestKnownDefectRT001TypedSliceRetention(t *testing.T) {
 	for i := range orig {
 		if rewritten[i] > orig[i]+1 {
 			t.Errorf("idle heap MiB: rewritten %v exceeds stock %v", rewritten, orig)
+		}
+	}
+}
+
+// The same contract on every way out of an iteration, by live and by
+// pointer-scannable heap.
+func TestTypedRetentionExitsRT001(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	dir, rep := reuseDir(t, bin, filepath.Join("..", "..", "testdata", "closeout", "rt001_retention"), "-typed", "-typed-escape=false")
+	done := map[string]bool{}
+	for _, s := range rep.Sites {
+		done[s.Function] = done[s.Function] || s.Transformed
+		if s.Function == "blocked" && !strings.Contains(s.Reason, "retained_across_unproven_call") {
+			t.Errorf("an iteration that can block on a channel must be declined: %+v", s)
+		}
+	}
+	measure := func(out string) map[string][2]int {
+		m := map[string][2]int{}
+		for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+			f := strings.Fields(line)
+			if len(f) != 3 {
+				t.Fatalf("unexpected output %q", out)
+			}
+			heap, _ := strconv.Atoi(f[1])
+			scan, _ := strconv.Atoi(f[2])
+			m[f[0]] = [2]int{heap, scan}
+		}
+		return m
+	}
+	stock, got := measure(buildAndRun(t, dir, "")), measure(buildAndRun(t, dir, rep.Overlay))
+	for _, c := range []string{"fallThrough", "continued", "labeledContinue", "broke", "brokeOuter", "nested", "panicked", "record", "recordValue", "recordLarge", "recordBreak", "recordBreakCond", "recordBreakNested", "brokeCond"} {
+		fn := c
+		if c == "panicked" {
+			fn = "boom"
+		}
+		if !done[fn] {
+			t.Errorf("%s: premise: the site must be transformed: %+v", c, rep.Sites)
+			continue
+		}
+		s, ok := stock[c]
+		g, ok2 := got[c]
+		if !ok || !ok2 {
+			t.Errorf("%s: no measurement", c)
+		} else if g[0] > s[0]+2 || g[1] > s[1]+2 {
+			t.Errorf("%s: idle heap/scan MiB: rewritten %v exceeds stock %v", c, g, s)
 		}
 	}
 }
