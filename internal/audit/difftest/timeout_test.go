@@ -2,6 +2,7 @@ package difftest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -129,6 +130,53 @@ func TestOnlySlotFamiliesPermitSlots(t *testing.T) {
 		}
 		if string(got) != want || slot != prof.OffByDefault() {
 			t.Errorf("%s: golife ran with ALLOY_UNSAFE_SLOTS=%q, want %q; slot sites: %v", name, got, want, slot)
+		}
+	}
+}
+
+// A fault seed must not switch slot reuse on either. force_slot ignores the
+// verdict of the slot analysis, which also says that the strategy is disabled.
+func TestFaultSeedsLeaveSlotsSwitchedOff(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs golife")
+	}
+	prof := FlagProfileByName("slots")
+	dir := t.TempDir()
+	src := (&FlagProgram{Profile: prof, Body: []string{"kept = append(kept, c.slots[i%4])"}}).Render()
+	if err := WriteProgram(dir, src); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		env, seed string
+		rewritten bool
+	}{
+		{"", "force_slot", false}, {"true", "force_slot", false}, {"", "no_zero", false},
+		{"1", "force_slot", true}, // the positive control
+	} {
+		env := append([]string{"ALLOY_UNSAFE_SLOTS=" + c.env}, toolEnv...)
+		out, stderr, err := run(context.Background(), dir, env, golifeBin, "reuse", "-format=json", "-slots", "-fault-seed="+c.seed, ".")
+		var rep struct {
+			Sites []ReuseSite `json:"sites"`
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &rep)
+		}
+		if err != nil {
+			t.Fatalf("%+v: %v\n%s", c, err, stderr)
+		}
+		slots, rewritten := 0, false
+		for _, s := range rep.Sites {
+			if s.Strategy() != "slot" {
+				continue
+			}
+			slots++
+			rewritten = rewritten || s.Transformed
+			if !c.rewritten && !strings.HasPrefix(s.Reason, "strategy_disabled:") {
+				t.Errorf("%+v: %s declined for %q, want strategy_disabled", c, s.Position, s.Reason)
+			}
+		}
+		if slots == 0 || rewritten != c.rewritten {
+			t.Errorf("%+v: %d slot sites, rewritten: %v", c, slots, rewritten)
 		}
 	}
 }
