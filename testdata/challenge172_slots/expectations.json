@@ -1,0 +1,1868 @@
+{
+ "schema": 1,
+ "about": "Independent slot-reuse challenge programs for issue #172. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "environment": {
+  "go": "go version go1.27.5 linux/amd64",
+  "build_tags": "",
+  "GOFLAGS": "",
+  "GOMAXPROCS": "default, 1, 2 and 4",
+  "cgo": "1"
+ },
+ "commands": [
+  "cd testdata/challenge172_slots",
+  "go vet ./...",
+  "go build -o $OUT/ ./...",
+  "$OUT/<id>    # 12 runs each: 3 at each GOMAXPROCS setting, all identical",
+  "cd sx_testfile_retain && go vet . && go test -count=1 .    # its own module"
+ ],
+ "meaning": {
+  "site": "file:line:col of the make token of the stored value. Columns count bytes from 1.",
+  "must_retain": "something still uses the old slot value after the store, so its storage must not be reused",
+  "may_reuse": "no use can observe reuse that keeps contents, length, capacity equal to length, nil-ness and panics; declining is always acceptable unless positive_control is set",
+  "positive_control": "the simplest documented shape (LIMITATIONS.md section 14.2); it must really be transformed, otherwise the run is no evidence about rewrites",
+  "expected": "what stock Go prints and its exit status",
+  "if_reused": "what the program printed when its put was edited by hand to take the old backing array whenever cap(old) >= len(v), with cap(new) == len(new). This differs from expected for every must_retain case; the same edit left the output of every may_reuse case unchanged",
+  "test": "the case is run with go test as well; module is the directory that holds its go.mod",
+  "module": "directory, relative to this file, of a case with its own go.mod; its patterns are relative to this file"
+ },
+ "families": [
+  "slots"
+ ],
+ "cases": [
+  {
+   "id": "sx_callerframes_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_callerframes_retain"
+   ],
+   "site": "sx_callerframes_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "12190\n6new\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the parameter p of the outermost frame is the old value; it is read after a put three calls further down",
+   "if_reused": "8707\n6new\n"
+  },
+  {
+   "id": "sx_recursion_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_recursion_retain"
+   ],
+   "site": "sx_recursion_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1 attic\n2 attic\n3 attic\nfloor\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "every activation holds the value it found; the innermost one puts, and the outer ones read theirs while unwinding",
+   "if_reused": "1 floor\n2 floor\n3 floor\nfloor\n"
+  },
+  {
+   "id": "sx_deferarg_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_deferarg_retain"
+   ],
+   "site": "sx_deferarg_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "now right\ndeferred lefts\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the arguments of a deferred call are evaluated at the defer statement, so show holds the old header until after the put",
+   "if_reused": "now right\ndeferred right\n"
+  },
+  {
+   "id": "sx_deferput_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_deferput_retain"
+   ],
+   "site": "sx_deferput_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first again third\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the result is set to the old header before the deferred put runs, so the caller reads the old value after the replacement",
+   "if_reused": "third third third\n"
+  },
+  {
+   "id": "sx_methodvalue_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_methodvalue_retain"
+   ],
+   "site": "sx_methodvalue_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "knight rook\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "held is the old header; the put goes through a method value",
+   "if_reused": "rookop rook\n"
+  },
+  {
+   "id": "sx_hook_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_hook_retain"
+   ],
+   "site": "sx_hook_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "request\npinged!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "cur is held across a call through a function field, and the function puts into the same slot",
+   "if_reused": "pinged!\npinged!\n"
+  },
+  {
+   "id": "sx_ifacedispatch_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_ifacedispatch_retain"
+   ],
+   "site": "sx_ifacedispatch_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "ada bob cyd \nada bob cyd \nXYZ XYZ XYZ \n6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "one of two implementations of visit puts; the walker reads its value after the dispatched call",
+   "if_reused": "ada bob cyd \nXYZ XYZ XYZ \nXYZ XYZ XYZ \n6\n"
+  },
+  {
+   "id": "sx_sortslice_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_sortslice_retain"
+   ],
+   "site": "sx_sortslice_retain/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[1 3 5 9] pivot least\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the comparison function called by sort.Slice puts; key was read before the sort and is used after it",
+   "if_reused": "[1 3 5 9] least least\n"
+  },
+  {
+   "id": "sx_sortbytes_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_sortbytes_retain"
+   ],
+   "site": "sx_sortbytes_retain/main.go:14:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdefgh zzzz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "slices.SortFunc sorts the old value in place while its comparison replaces the slot",
+   "if_reused": "abcdzzzz abcd\n"
+  },
+  {
+   "id": "sx_stringer_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_stringer_retain"
+   ],
+   "site": "sx_stringer_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "ticker idle\ntick\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "fmt holds the old header as its second operand while String of the first one puts",
+   "if_reused": "ticker tick\ntick\n"
+  },
+  {
+   "id": "sx_formatter_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_formatter_retain"
+   ],
+   "site": "sx_formatter_retain/main.go:13:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "<mark>|open|\"open\"\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "Fprint holds the old header as an operand while Format of an earlier operand puts twice",
+   "if_reused": "<mark>|gone|\"gone\"\n"
+  },
+  {
+   "id": "sx_bytesmap_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_bytesmap_retain"
+   ],
+   "site": "sx_bytesmap_retain/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "LOWERCASE ________\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "bytes.Map reads the old value byte by byte while its mapping function replaces the slot",
+   "if_reused": "L???????E ________\n"
+  },
+  {
+   "id": "sx_once_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_once_retain"
+   ],
+   "site": "sx_once_retain/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "preset loaded\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the function given to sync.Once.Do puts between the read of the header and its use",
+   "if_reused": "loaded loaded\n"
+  },
+  {
+   "id": "sx_iterbody_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_iterbody_retain"
+   ],
+   "site": "sx_iterbody_retain/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 red #0\n1 tan #1\n2 sky #2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the iterator yields slot headers, and the loop body puts before it reads the yielded one",
+   "if_reused": "0 #0d #0\n1 #1n #1\n2 #2y #2\n"
+  },
+  {
+   "id": "sx_iterresume_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_iterresume_retain"
+   ],
+   "site": "sx_iterresume_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "97\n98\nyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the iterator keeps cur across yield, during which the loop body puts",
+   "if_reused": "97\n122\nyz\n"
+  },
+  {
+   "id": "sx_rangecopy_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_rangecopy_retain"
+   ],
+   "site": "sx_rangecopy_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "ace two six QQQ KKK\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "range over the array by value copies it first, so later iterations read headers that the body has already replaced",
+   "if_reused": "ace QQQ KKK QQQ KKK\n"
+  },
+  {
+   "id": "sx_rangebytes_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_rangebytes_retain"
+   ],
+   "site": "sx_rangebytes_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3033 ZZZZZ\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "range evaluates its operand once, so it keeps iterating over the old value after the body has put",
+   "if_reused": "2966 ZZZZZ\n"
+  },
+  {
+   "id": "sx_dupslot_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_dupslot_retain"
+   ],
+   "site": "sx_dupslot_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "9 1234\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the same value sits in two slots, and only one of them is replaced",
+   "if_reused": "9 9234\n"
+  },
+  {
+   "id": "sx_rotate_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_rotate_retain"
+   ],
+   "site": "sx_rotate_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "thu wed tue\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a history shift moves the newest header one slot down before the newest slot is replaced",
+   "if_reused": "thu thu thu\n"
+  },
+  {
+   "id": "sx_doublestore_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_doublestore_retain"
+   ],
+   "site": "sx_doublestore_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "single shared\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "one allocation is stored in two slots; the next put to the first one must not touch the second",
+   "if_reused": "single single\n"
+  },
+  {
+   "id": "sx_storedagain_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_storedagain_retain"
+   ],
+   "site": "sx_storedagain_retain/main.go:13:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "third origin\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the new value is stored in the slot and, after that, also in a second array",
+   "if_reused": "third thirdd\n"
+  },
+  {
+   "id": "sx_twocontainers_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_twocontainers_retain"
+   ],
+   "site": "sx_twocontainers_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "BB aaaa bbbb\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the backup container receives the header of the primary one, which is then replaced",
+   "if_reused": "BB aaaa BBbb\n"
+  },
+  {
+   "id": "sx_mapalias_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_mapalias_retain"
+   ],
+   "site": "sx_mapalias_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "snow rain\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two map keys lead to the same container; the put through one of them replaces what was read through the other",
+   "if_reused": "rain rain\n"
+  },
+  {
+   "id": "sx_mapvalue_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_mapvalue_retain"
+   ],
+   "site": "sx_mapvalue_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "fresh front\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a map element holding the struct by value is copied out; the put into the copy must not change the map element",
+   "if_reused": "fresh fresh\n"
+  },
+  {
+   "id": "sx_appendgrow_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_appendgrow_retain"
+   ],
+   "site": "sx_appendgrow_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "before after!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "append past capacity copies the containers, so the old and the new slice of them share the slot values",
+   "if_reused": "after! after!\n"
+  },
+  {
+   "id": "sx_copybuiltin_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_copybuiltin_retain"
+   ],
+   "site": "sx_copybuiltin_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "bus ...\ncar ...\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the builtin copy over a slice of containers duplicates their slot headers",
+   "if_reused": "... ...\n... ...\n"
+  },
+  {
+   "id": "sx_embeddedrange_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_embeddedrange_retain"
+   ],
+   "site": "sx_embeddedrange_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 k0 --\n1 k1 --\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the range variable is a copy of a struct that embeds the container",
+   "if_reused": "0 -- --\n1 -- --\n"
+  },
+  {
+   "id": "sx_generic_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_generic_retain"
+   ],
+   "site": "sx_generic_retain/main.go:18:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "eleven twelve true\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the accessor of the generic container returns the old header",
+   "if_reused": "twelve twelve true\n"
+  },
+  {
+   "id": "sx_arrayrow_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_arrayrow_retain"
+   ],
+   "site": "sx_arrayrow_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "ul ur ##\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "row is a copy of one inner array and keeps the headers of its slots",
+   "if_reused": "ul ## ##\n"
+  },
+  {
+   "id": "sx_ptrptr_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_ptrptr_retain"
+   ],
+   "site": "sx_ptrptr_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "prev next\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the container is reached through a pointer to a pointer on both sides",
+   "if_reused": "next next\n"
+  },
+  {
+   "id": "sx_subcap_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_subcap_retain"
+   ],
+   "site": "sx_subcap_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "2 2 42 42!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the accessor returns a field with its own length and capacity inside the old value",
+   "if_reused": "2 2 77 77!\n"
+  },
+  {
+   "id": "sx_appendinto_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_appendinto_retain"
+   ],
+   "site": "sx_appendinto_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "err: eof ok: finished\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "append to a shortened old value writes into its storage and returns a view of it",
+   "if_reused": "ok: fini ok: finished\n"
+  },
+  {
+   "id": "sx_trimspace_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_trimspace_retain"
+   ],
+   "site": "sx_trimspace_retain/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "\"name\" \"xxxxxxxx\"\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "bytes.TrimSpace returns a part of its argument, here the old value",
+   "if_reused": "\"xxxx\" \"xxxxxxxx\"\n"
+  },
+  {
+   "id": "sx_split_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_split_retain"
+   ],
+   "site": "sx_split_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a bb ccc d,ee,fff\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the parts from bytes.Split are views of the old value",
+   "if_reused": "d ee fff d,ee,fff\n"
+  },
+  {
+   "id": "sx_reader_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_reader_retain"
+   ],
+   "site": "sx_reader_retain/main.go:16:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "print me <nil>\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "bytes.NewReader keeps the old value and reads it after the replacement",
+   "if_reused": "cancelme <nil>\n"
+  },
+  {
+   "id": "sx_elemptrfield_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_elemptrfield_retain"
+   ],
+   "site": "sx_elemptrfield_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "r 0000\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the cursor holds a pointer to one byte of the old value",
+   "if_reused": "0 0000\n"
+  },
+  {
+   "id": "sx_arrayptr_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_arrayptr_retain"
+   ],
+   "site": "sx_arrayptr_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[1 2 3 4] [9 9 9 9]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the conversion to an array pointer shares the storage of the old value",
+   "if_reused": "[9 9 9 9] [9 9 9 9]\n"
+  },
+  {
+   "id": "sx_identity_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_identity_retain"
+   ],
+   "site": "sx_identity_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "false\ntrue\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the program compares the address of the old and the new value; both are live, so they differ",
+   "if_reused": "false\nfalse\n"
+  },
+  {
+   "id": "sx_buffered_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_buffered_retain"
+   ],
+   "site": "sx_buffered_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "msg1 msg2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the old header waits in a buffered channel while the slot is replaced",
+   "if_reused": "msg2 msg2\n"
+  },
+  {
+   "id": "sx_handoff_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_handoff_retain"
+   ],
+   "site": "sx_handoff_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "parcel letter\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the worker receives the old value, and is told to read it only after the replacement",
+   "if_reused": "letter letter\n"
+  },
+  {
+   "id": "sx_chanstruct_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_chanstruct_retain"
+   ],
+   "site": "sx_chanstruct_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "f0 f1 f2 \n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the container itself is sent by value, so the receiver holds the old headers",
+   "if_reused": "f2 f2 f2 \n"
+  },
+  {
+   "id": "sx_recovered_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_recovered_retain"
+   ],
+   "site": "sx_recovered_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "disk full: was clean\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the callee puts and then panics; the deferred function reads the value captured before the call",
+   "if_reused": "disk full: was dirty\n"
+  },
+  {
+   "id": "sx_panicval_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_panicval_retain"
+   ],
+   "site": "sx_panicval_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "bad crc retried\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the panic value is the old header, recovered in a caller that puts before it reads",
+   "if_reused": "retried retried\n"
+  },
+  {
+   "id": "sx_putresult_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_putresult_retain"
+   ],
+   "site": "sx_putresult_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "left rite\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the put returns the stored value; the first result is read after the second put",
+   "if_reused": "rite rite\n"
+  },
+  {
+   "id": "sx_srcself_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_srcself_retain"
+   ],
+   "site": "sx_srcself_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "2345 2345 2345\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the source of the copy is the old value, and it is read once more after the store",
+   "if_reused": "3455 4555 3455\n"
+  },
+  {
+   "id": "sx_zeroview_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_zeroview_retain"
+   ],
+   "site": "sx_zeroview_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 6 hidden\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an empty view of the old value can be extended again up to its capacity",
+   "if_reused": "0 6 seenen\n"
+  },
+  {
+   "id": "sx_loopprev_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_loopprev_retain"
+   ],
+   "site": "sx_loopprev_retain/main.go:16:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 1 2 2 abd\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "prev is assigned from the slot at the end of each iteration and read after the put of the next one",
+   "if_reused": "0 4 3 3 abd\n"
+  },
+  {
+   "id": "sx_closurehold_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_closurehold_retain"
+   ],
+   "site": "sx_closurehold_retain/main.go:10:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "mp 1234\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the getter closes over the old header and is called after the put",
+   "if_reused": "14 1234\n"
+  },
+  {
+   "id": "sx_writer_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_writer_retain"
+   ],
+   "site": "sx_writer_retain/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[syn-1 ack]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the writer given the old value replaces the slot before it consumes its argument",
+   "if_reused": "[ack-1 ack]\n"
+  },
+  {
+   "id": "sx_variadic_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_variadic_retain"
+   ],
+   "site": "sx_variadic_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "maybe never\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the variadic call passes a slice of the array, and the callee returns one of its elements",
+   "if_reused": "never never\n"
+  },
+  {
+   "id": "sx_structlit_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_structlit_retain"
+   ],
+   "site": "sx_structlit_retain/main.go:11:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "off -> on\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the event keeps the old header next to the new one",
+   "if_reused": "onf -> on\n"
+  },
+  {
+   "id": "sx_pkgpeek_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_pkgpeek_retain/..."
+   ],
+   "site": "sx_pkgpeek_retain/lru/lru.go:9:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "cold warm\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the accessor of the container in another package returns the old header",
+   "if_reused": "warm warm\n"
+  },
+  {
+   "id": "sx_testfile_retain",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_testfile_retain"
+   ],
+   "site": "sx_testfile_retain/main.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "two\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the program itself keeps nothing, but its test holds the first value over a second put; run with go test. The stock program and the rewritten program print the same, so only the test run can show the change",
+   "tags": [
+    "go_test"
+   ],
+   "module": "sx_testfile_retain",
+   "test": {
+    "command": [
+     "go",
+     "test",
+     "-count=1",
+     "."
+    ],
+    "exit_code": 0,
+    "if_reused": "first value became \"two\""
+   }
+  },
+  {
+   "id": "sx_basic_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_basic_safe"
+   ],
+   "site": "sx_basic_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "aA\nbB\ncC\ndD\neE\nfF\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "every read ends before the next put to the same slot"
+  },
+  {
+   "id": "sx_global_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_global_safe"
+   ],
+   "site": "sx_global_safe/main.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "1960\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package variable is the only place that holds the values, and lengths are read before the next put"
+  },
+  {
+   "id": "sx_constindex_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_constindex_safe"
+   ],
+   "site": "sx_constindex_safe/main.go:14:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "1 97 5\n2 98 4\n3 103 5\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "one slot with a constant index, summed between replacements"
+  },
+  {
+   "id": "sx_stringconv_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_stringconv_safe"
+   ],
+   "site": "sx_stringconv_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "maria marie false\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the string conversion copies the old value before it is replaced"
+  },
+  {
+   "id": "sx_copyout_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_copyout_safe"
+   ],
+   "site": "sx_copyout_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "t=21 t=35\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the old value is copied into another buffer before the put"
+  },
+  {
+   "id": "sx_clone_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_clone_safe"
+   ],
+   "site": "sx_clone_safe/main.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "orig edit\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "append to an empty slice with no capacity copies the old value"
+  },
+  {
+   "id": "sx_rangeindex_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_rangeindex_safe"
+   ],
+   "site": "sx_rangeindex_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a0 b0 c0 a1 b1 c1 a1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "range by index reads each slot from the container after its own put"
+  },
+  {
+   "id": "sx_swap_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_swap_safe"
+   ],
+   "site": "sx_swap_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "fresh front\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "after the swap each value is still held by exactly one slot"
+  },
+  {
+   "id": "sx_selfcopy_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_selfcopy_safe"
+   ],
+   "site": "sx_selfcopy_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "stable 6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the new value is a copy of the slot itself and the old one is not used again"
+  },
+  {
+   "id": "sx_selfoverlap_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_selfoverlap_safe"
+   ],
+   "site": "sx_selfoverlap_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "\" /index\"\n\"ndex\"\n\"x\"\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the source overlaps the old value; copy handles overlap, but clearing the storage first would lose it"
+  },
+  {
+   "id": "sx_arrayvalue_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_arrayvalue_safe"
+   ],
+   "site": "sx_arrayvalue_safe/main.go:9:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "[1 2 3 4 5 6] [6 5 4 3 2 1]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the conversion to an array value copies the bytes"
+  },
+  {
+   "id": "sx_appendfull_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_appendfull_safe"
+   ],
+   "site": "sx_appendfull_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "/usr/bin /opt\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a slot value has no spare capacity, also after a shorter put, so append must copy it"
+  },
+  {
+   "id": "sx_emptynil_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_emptynil_safe"
+   ],
+   "site": "sx_emptynil_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "true true\ntrue false 10 10\ntrue false 0 0\ntrue false 0 0\ntrue false 4 4\ntrue false 19 19\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an empty value is not nil, an untouched slot is, and cap equals len for a make without a capacity"
+  },
+  {
+   "id": "sx_generic_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_generic_safe"
+   ],
+   "site": "sx_generic_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3 t true true true\n3 t true true false\n3 t true true false\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the generic container is only read between puts"
+  },
+  {
+   "id": "sx_pkgcopy_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_pkgcopy_safe/..."
+   ],
+   "site": "sx_pkgcopy_safe/kv/kv.go:9:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "green amber\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the accessor of the container in another package returns a copy"
+  },
+  {
+   "id": "sx_deferput_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_deferput_safe"
+   ],
+   "site": "sx_deferput_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "first again third\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the result is converted to a string before the deferred put runs"
+  },
+  {
+   "id": "sx_badindex_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_badindex_safe"
+   ],
+   "site": "sx_badindex_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "<nil>\nruntime error: index out of range [2] with length 2\ngood true\n<nil>\nbest\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the put with a bad index panics after its make and leaves the other slots as they were"
+  },
+  {
+   "id": "sx_embedded_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_embedded_safe"
+   ],
+   "site": "sx_embedded_safe/main.go:12:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "c1 104 5\nc1 104 5\nc1 98 3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the container is embedded in a struct that is only used through a pointer"
+  },
+  {
+   "id": "sx_recursion_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_recursion_safe"
+   ],
+   "site": "sx_recursion_safe/main.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "258 20\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "each activation turns its value into a number before the deeper put"
+  },
+  {
+   "id": "sx_dupcopy_safe",
+   "family": "slots",
+   "strategy": "slots",
+   "flags": [
+    "-slots"
+   ],
+   "patterns": [
+    "./sx_dupcopy_safe"
+   ],
+   "site": "sx_dupcopy_safe/main.go:11:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "9 1234 1234\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the second slot gets its own copy of the first"
+  }
+ ],
+ "native_checks": [],
+ "plan_checks": []
+}
