@@ -62,8 +62,13 @@ jobs:
         if: matrix.part == 'packages'
         run: |
           set -euo pipefail
-          pkgs=$(go list ./... | grep -v '/cmd/golife$')
+          pkgs=$(go list ./... | grep -v -e '/cmd/golife$' -e '/internal/audit/difftest$')
           go test -timeout 20m $pkgs
+      # On its own for -count=1: difftest runs golife as a program and does not
+      # import it, so Go would serve a cached pass for a changed transformer.
+      - name: Test (internal/audit/difftest)
+        if: ${{ !cancelled() && matrix.part == 'packages' }}
+        run: go test -count=1 -timeout 20m ./internal/audit/difftest
       # Every third test by position, so new tests are picked up automatically.
       # The shard count here must match the golife entries in the matrix.
       - name: Test (cmd/golife shard)

@@ -6,13 +6,17 @@ name: Scheduled difftest
 #   loop and metamorphic corpora.
 # - The native concurrency fixtures under ALLOY_STRESS_REPS.
 # A failure opens an issue, or comments on the open one with the same title,
-# and says whether it looks like a correctness failure (a divergence or an
-# unsafe decision) or an infrastructure failure (anything else).
+# and says whether it looks like a correctness failure (a divergence, a
+# rewrite that does not compile or an unsafe decision) or an infrastructure
+# failure (anything else).
 #
-# Seeds: run N uses 1,000,000 + N * 1,000 onward, so runs never reuse each
-# other's seeds. Seeds from 10,000,000 up are reserved for the final
-# independent validation (#129) and are never used here or for remediation.
+# Seeds: .github/scripts/scheduled-seeds.sh gives each run 1,000 seeds of its
+# own, outside the campaign and the reserved ranges, and caps how many it uses.
 # See docs/research/120/flag-profiles.md.
+#
+# Every `go test` here has -count=1: the difftest package runs golife as a
+# program and does not import it, so Go would serve a cached pass for a
+# changed transformer (setup-go restores the test cache between runs).
 
 on:
   schedule:
@@ -20,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       seeds:
-        description: Seeds per flag profile, 1 to 1000 (one run owns 1,000 seeds)
+        description: Seeds per flag profile, 1 to 250 (what fits the time limit, see scheduled-seeds.sh)
         default: "100"
 
 permissions:
@@ -54,11 +58,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/out"
-          [[ "$ALLOY_DIFFTEST_FLAG_N" =~ ^[0-9]{1,4}$ ]] && ((ALLOY_DIFFTEST_FLAG_N >= 1 && ALLOY_DIFFTEST_FLAG_N <= 1000)) ||
-            { echo "seeds must be 1 to 1000" >&2; exit 1; }
-          export ALLOY_DIFFTEST_SEED=$((1000000 + GITHUB_RUN_NUMBER * 1000))
+          ALLOY_DIFFTEST_SEED=$(.github/scripts/scheduled-seeds.sh "$GITHUB_RUN_NUMBER" "$ALLOY_DIFFTEST_FLAG_N")
+          export ALLOY_DIFFTEST_SEED
           echo "first seed $ALLOY_DIFFTEST_SEED" | tee "$RUNNER_TEMP/out/seed.txt"
-          go test -timeout 140m -v -run '^(TestFlagProfiles|TestLoopReuseSmoke|TestMetamorphic)$' \
+          go test -count=1 -timeout 110m -v -run '^(TestFlagProfiles|TestLoopReuseSmoke|TestMetamorphic)$' \
             ./internal/audit/difftest 2>&1 | tee "$RUNNER_TEMP/out/difftest.log"
       # The corpora prove nothing if a wrong reuse would not show in their
       # output, so force one behind every retaining statement.
@@ -67,11 +70,14 @@ jobs:
           GOLIFE_BIN: ${{ runner.temp }}/golife
           ALLOY_DIFFTEST_OBSERVE: "1"
           ALLOY_DIFFTEST_PAR: "4"
-        run: go test -timeout 30m -v -run '^TestRetainingStatementsAreObservable$' ./internal/audit/difftest
+        run: |
+          set -euo pipefail
+          go test -count=1 -timeout 30m -v -run '^TestRetainingStatementsAreObservable$' \
+            ./internal/audit/difftest 2>&1 | tee "$RUNNER_TEMP/out/observe.log"
       - name: Classify failure
         id: classify
         if: failure()
-        run: echo "kind=$(.github/scripts/classify-failure.sh difftest "$RUNNER_TEMP/out/difftest.log" "$RUNNER_TEMP"/out/*.jsonl)" >> "$GITHUB_OUTPUT"
+        run: echo "kind=$(.github/scripts/classify-failure.sh difftest "$RUNNER_TEMP"/out/*.log "$RUNNER_TEMP"/out/*.jsonl)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -95,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/out"
-          go test -timeout 50m -v -run '^(TestNativeAdversarialDetection|TestNamedGoroutineSpawnIsTracked|TestUnsynchronisedFixturesAreNotAcceptedAsSafe|TestNativeRunResultSeparatesDiagnostics)$' \
+          go test -count=1 -timeout 50m -v -run '^(TestNativeAdversarialDetection|TestNamedGoroutineSpawnIsTracked|TestUnsynchronisedFixturesAreNotAcceptedAsSafe|TestNativeRunResultSeparatesDiagnostics)$' \
             ./cmd/golife 2>&1 | tee "$RUNNER_TEMP/out/stress.log"
       - name: Classify failure
         id: classify
