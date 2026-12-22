@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -160,4 +161,63 @@ func TestStockMismatchIsNotAViolation(t *testing.T) {
 	if status, detail, _ := r.compare(c, filepath.Join(r.stockDir, c.ID)); status != InfraFail {
 		t.Errorf("got %s: %s", status, detail)
 	}
+}
+
+// golife reuse can seed one fault at a time into its own typed rewrite. The
+// comparison must notice a seeded rewrite in at least one typed program; a
+// seed that no program notices is a blind spot of this corpus and is listed.
+func TestTypedSeeds(t *testing.T) {
+	r := theRunner(t)
+	if os.Getenv("ALLOY_CHALLENGE_RUN") != "" {
+		t.Skip("needs every typed case")
+	}
+	var typed []Case
+	for _, c := range cases {
+		if c.Strategy == "typed" {
+			typed = append(typed, c)
+		}
+	}
+	blind := map[string]string{}
+	seeds := []string{}
+	for seed, why := range typedSeeds {
+		seeds = append(seeds, seed)
+		if why != "" {
+			blind[seed] = why
+		}
+	}
+	sort.Strings(seeds)
+	recs := parallel(r.Workers, seeds, func(_ int, seed string) []Record {
+		return r.batch(batch{Tools[0], []string{"-typed-seed=" + seed}, typed}, "typed-seed", "seed-"+seed)
+	})
+	for i, seed := range seeds {
+		var caught []string
+		rewritten := 0
+		for _, rec := range recs[i*len(typed) : (i+1)*len(typed)] {
+			if rec.ExecutionStatus == Violation {
+				caught = append(caught, rec.Case)
+			}
+			if rec.ExecutionStatus == Violation || rec.ExecutionStatus == Transformed {
+				rewritten++
+			}
+			if rec.ExecutionStatus == InfraFail || rec.ExecutionStatus == Incomplete {
+				t.Errorf("%s", rec)
+			}
+		}
+		t.Logf("%s: %d rewritten, caught by %v %s", seed, rewritten, caught, blind[seed])
+		if (len(caught) == 0) != (blind[seed] != "") {
+			t.Errorf("%s: caught by %v, recorded as blind spot: %q", seed, caught, blind[seed])
+		}
+	}
+}
+
+// typedSeeds maps each seed to why no program here can show it, if so. The
+// repository's own TestSeededTypedFaultsAreDetected covers these four.
+var typedSeeds = map[string]string{
+	"force_lifetime":   "",
+	"no_buffer_clear":  "",
+	"no_reset":         "",
+	"keep_nil_checked": "no rewritten record keeps a slice field whose nil-ness is observed",
+	"no_field_clear":   "no rewritten record keeps a slice field between iterations",
+	"reuse_empty":      "no rewritten typed slice is empty and compared with nil",
+	"uncapped":         "no rewritten typed slice has its capacity observed",
 }
