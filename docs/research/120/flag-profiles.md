@@ -62,10 +62,14 @@ overwritten is read just before each overwrite. `TestRetainingStatementsAreObser
 checks that this works. For each retaining statement it forces the declined
 rewrite with a seeded fault and requires the output to change, and it requires
 the same program without the seed to stay the same. It covers every
-family and target, 349 programs, at 5 iterations, the fewest the generator
+family and target, 412 programs, at 5 iterations, the fewest the generator
 picks. The exceptions are listed in the test, which checks the reason of each:
-43 that the re-entry guard declines even when seeded, 15 whose array is never
+55 that the re-entry guard declines even when seeded, 15 whose array is never
 reused, and 2 closures that read the live slot, as stock Go does.
+`TestObserveCasesCoverEveryStatement` prints these counts and fails if a family
+draws from a pool that is not covered.
+`TestHarmlessSlotStatementsKeepOutput` is the other direction: 13 harmless slot
+statements must keep the output even when the rewrite is forced.
 
 ### Running it
 
