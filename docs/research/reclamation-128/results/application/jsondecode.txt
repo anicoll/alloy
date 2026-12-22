@@ -3,7 +3,7 @@ Allocation sites                 9
 Heap allocation sites             6
 Excluded non-heap sites           3
 Build                             go1.27.5 linux/amd64 patterns .
-Profile                           /tmp/tmp.BRaBmqqTTP/jsondecode.prof (63 samples, 80085 alloc objects, 13527440 alloc bytes)
+Profile                           /tmp/tmp.JjISsi7mpL/jsondecode.prof (61 samples, 80084 alloc objects, 13527328 alloc bytes)
 Escape diagnostics              auto (go build -gcflags=-m) (21 total, 7 escapes to heap, 0 leaking, 5 no-escape, 9 inline; 3 matched sites, 0 ambiguous, 18 unmatched)
 
 Classification
@@ -14,9 +14,9 @@ region_candidate         sites=0 objects=0 bytes=0
 transformed              sites=0 objects=0 bytes=0
 unknown                  sites=5 objects=2000 bytes=160000
 ambiguous                objects=0 bytes=0
-unmatched                objects=78085 bytes=13367440
-  runtime                objects=11 bytes=6160
-  other                  objects=78074 bytes=13361280
+unmatched                objects=78084 bytes=13367328
+  runtime                objects=10 bytes=6144
+  other                  objects=78074 bytes=13361184
 
 Implicit allocations (never eligible; in no category above)
 closure                  sites=1 heap=0 stack=1 unverified=0 objects=0 bytes=0
@@ -32,11 +32,11 @@ Allocated-byte coverage         0.0% (bytes)
 Checked-byte coverage           0.0% (bytes)
 Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
 Allocated-byte bounds           [0.0%, 98.8%] (unattributed samples could move it)
-Runtime totals                  13679016 bytes, 80668 objects; profile/runtime bytes 0.99, objects 0.99
+Runtime totals                  13673768 bytes, 80663 objects; profile/runtime bytes 0.99, objects 0.99
 
 Deterministic reclamation feasibility (weighted by bytes)
 analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
-Baseline heap allocation                 sites=7 objects=80085 bytes=13527440
+Baseline heap allocation                 sites=7 objects=80084 bytes=13527328
 Outside the heap baseline (compiler)     sites=3
 Primary class (mutually exclusive)
   stack_eligible                           0.0% sites=0 bytes=0
@@ -49,16 +49,26 @@ Primary class (mutually exclusive)
   runtime_bookkeeping_required             0.0% sites=0 bytes=0
   unresolved_lifetime                      1.2% sites=5 bytes=160000
   implicit_allocation                      0.0% sites=1 bytes=0
-  unmatched_allocation                    98.8% sites=0 bytes=13367440
+  unmatched_allocation                    98.8% sites=0 bytes=13367328
 Evidence
-  none                                   100.0% sites=6 bytes=13527440
+  none                                   100.0% sites=6 bytes=13527328
   static_unconditional                     0.0% sites=1 bytes=0
 Independently evaluated (model checker)  sites=0 bytes=0
-Unresolved lifetime, by primary blocker
+Candidate retirement, unconditional        0.0% sites=1 bytes=0
+Candidate retirement, contract-dependent   0.0% sites=0 bytes=0
+Candidates are inferred boundaries; none authorises reclamation
+Unmatched allocation, by cause
+  reflection_created_storage              92.7% sites=0 bytes=12544000 [dynamic_information_unavailable_statically]
+  outside_analysis_scope                   6.0% sites=0 bytes=817184 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=6144 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  reflection_created_storage              92.7% sites=0 bytes=12544000 [dynamic_information_unavailable_statically]
+  outside_analysis_scope                   6.0% sites=0 bytes=817184 [missing_dependency_information]
   unresolved_pointer_alias                 1.2% sites=1 bytes=160000 [missing_analysis_precision]
+  runtime_internal_allocation              0.0% sites=0 bytes=6144 [missing_compiler_implementation]
   shared_mutable_state                     0.0% sites=2 bytes=0 [semantic_limitation_of_ownership_strategy]
   unknown_call_effect                      0.0% sites=2 bytes=0 [missing_dependency_information]
-  ambiguous_allocation_identity            0.0% sites=1 bytes=0 [missing_compiler_implementation]
+  model_unsupported                        0.0% sites=1 bytes=0 [missing_compiler_implementation]
 Hypothetical strategies (not implemented or proven)
   A   static lifetime inference only                         0.0%
   B   static inference plus inferred regions                 0.0%
@@ -73,6 +83,6 @@ store_escape                        0.0% bytes=0 sites=2
 unmodelled_callee                   0.0% bytes=0 sites=2
 
 Compiler escape diagnostics by site
-/home/claude/alloy/bench/jsondecode/main.go:37:80 unknown: []string{...} escapes to heap
-/home/claude/alloy/bench/jsondecode/main.go:37:124 unknown: map[string]string{...} escapes to heap
-/home/claude/alloy/bench/jsondecode/main.go:46:7 unknown: moved to heap: q
+/home/claude/wt/w120/bench/jsondecode/main.go:37:80 unknown: []string{...} escapes to heap
+/home/claude/wt/w120/bench/jsondecode/main.go:37:124 unknown: map[string]string{...} escapes to heap
+/home/claude/wt/w120/bench/jsondecode/main.go:46:7 unknown: moved to heap: q

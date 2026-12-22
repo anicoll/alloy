@@ -222,6 +222,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 		}
 		if r.Err != "" {
 			errs++
+			t.Logf("ERROR %s seed=%d flags=%v: %s", r.Kind, r.Seed, r.Flags, r.Err)
 		}
 	}
 	t.Logf("runs=%d sites-transformed=%d runs-with-transform=%d diverged=%d errors=%d", len(rows), tr, withT, div, errs)
@@ -234,8 +235,11 @@ func TestLoopReuseSmoke(t *testing.T) {
 			f.Close()
 		}
 	}
-	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && div > 0 {
-		t.Fatalf("%d divergences", div)
+	if div > 0 {
+		t.Errorf("%d divergences: a transformation changed program output", div)
+	}
+	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && errs > 0 {
+		t.Errorf("%d harness errors", errs)
 	}
 }
 

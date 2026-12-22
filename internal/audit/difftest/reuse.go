@@ -2,13 +2,33 @@ package difftest
 
 import (
 	"context"
-	"fmt"
-	"os"
+	"encoding/json"
+	"errors"
+	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 )
+
+// ReuseSite is the part of a `golife reuse` site report the harness reads.
+type ReuseSite struct {
+	Position    string `json:"position"`
+	Function    string `json:"function"`
+	Kind        string `json:"kind"`
+	Region      string `json:"region"`
+	Transformed bool   `json:"transformed"`
+	Reason      string `json:"reason"`
+}
+
+// Strategy names the rewrite that decided the site.
+func (s ReuseSite) Strategy() string {
+	switch {
+	case s.Region != "":
+		return "region"
+	case s.Kind != "":
+		return s.Kind
+	}
+	return "buffer"
+}
 
 // ReuseResult is the outcome of differential execution of one program
 // through `golife reuse`.
@@ -16,28 +36,24 @@ type ReuseResult struct {
 	Flags       []string
 	Transformed int
 	Rejected    int
+	Sites       []ReuseSite
 	Stock       string
 	Rewritten   string
 	Diverged    bool
-	Err         string
-	ToolOut     string
+	// Compiled reports that the stock program built and ran cleanly.
+	Compiled bool
+	Err      string
+	ToolOut  string
 }
 
-// reuseSummary matches the summary line of `golife reuse`, with or without
-// the "(N conditional on trusted assumptions)" clause. A run whose output has
-// no summary is an error: silently reading it as zero transformed sites would
-// skip the differential comparison.
-var reuseSummary = regexp.MustCompile(`golife reuse: (\d+) transformed(?: \([^)]*\))?, (\d+) rejected`)
-
 // CheckReuse runs the program stock and through golife reuse with flags,
-// and compares behaviour.
+// and compares behaviour. A run whose report cannot be read is an error:
+// silently reading it as zero transformed sites would skip the comparison
+// (it did between #124 and #120's follow-up). A rewritten program that times
+// out or is killed counts as a divergence, since the stock program finished.
 func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []string) *ReuseResult {
 	res := &ReuseResult{Flags: flags}
 	orig := filepath.Join(work, "orig")
-	if err := WriteProgram(orig, src); err != nil {
-		res.Err = err.Error()
-		return res
-	}
 	stock, err := h.buildRun(ctx, work, src, "orig")
 	if err != nil {
 		res.Err = "stock: " + err.Error()
@@ -48,8 +64,9 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 		res.Err = "stock nondeterministic or failing: " + firstLines(stock, 3)
 		return res
 	}
+	res.Compiled = true
 	out := filepath.Join(work, "rewrite")
-	args := append([]string{"reuse", "-dir", orig, "-out", out}, flags...)
+	args := append([]string{"reuse", "-format=json", "-dir", orig, "-out", out}, flags...)
 	args = append(args, ".")
 	so, se, err := run(ctx, orig, nil, h.Golife, args...)
 	res.ToolOut = so
@@ -57,40 +74,46 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 		res.Err = "golife reuse: " + err.Error() + ": " + firstLines(se, 3)
 		return res
 	}
-	m := reuseSummary.FindStringSubmatch(so)
-	if m == nil {
-		res.Err = "golife reuse: no summary line in output: " + firstLines(so, 3)
+	var rep struct {
+		Transformed *int        `json:"transformed"`
+		Rejected    *int        `json:"rejected"`
+		Sites       []ReuseSite `json:"sites"`
+	}
+	if err := json.Unmarshal([]byte(so), &rep); err != nil || rep.Transformed == nil || rep.Rejected == nil {
+		res.Err = "golife reuse: unreadable report: " + firstLines(so, 3)
 		return res
 	}
-	res.Transformed, _ = strconv.Atoi(m[1])
-	res.Rejected, _ = strconv.Atoi(m[2])
+	res.Transformed, res.Rejected, res.Sites = *rep.Transformed, *rep.Rejected, rep.Sites
 	if res.Transformed == 0 {
 		return res
 	}
 	bin := filepath.Join(work, "rewritten.bin")
-	if _, se, err := run(ctx, orig, nil, "go", "build", "-overlay", filepath.Join(out, "overlay.json"), "-o", bin, "."); err != nil {
+	bctx, bcancel := context.WithTimeout(ctx, BuildTimeout)
+	_, se, err = run(bctx, orig, nil, "go", "build", "-overlay", filepath.Join(out, "overlay.json"), "-o", bin, ".")
+	bcancel()
+	if err != nil {
 		res.Err = "rewritten build: " + firstLines(se, 4)
 		return res
 	}
-	var outs []string
 	for i := 0; i < h.Reps; i++ {
 		rctx, cancel := context.WithTimeout(ctx, h.Timeout)
 		o, e, err := run(rctx, orig, nil, bin)
 		cancel()
 		if err != nil {
+			var ee *exec.ExitError
+			if !errors.As(err, &ee) {
+				res.Err = "rewritten run: " + err.Error()
+				return res
+			}
 			o += "EXIT:" + err.Error() + " " + firstLines(e, 3)
 		}
-		outs = append(outs, o)
-	}
-	res.Rewritten = outs[0]
-	for _, o := range outs {
-		if o != stock {
+		if i == 0 || o != stock {
 			res.Rewritten = o
+		}
+		if o != stock {
 			res.Diverged = true
-			break
+			return res
 		}
 	}
-	_ = fmt.Sprint
-	_ = os.Stderr
 	return res
 }

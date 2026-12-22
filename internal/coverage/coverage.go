@@ -122,6 +122,9 @@ type Report struct {
 	// UnmatchedByKind splits unmatched samples into compiler-generated
 	// wrappers, the Go runtime, and everything else.
 	UnmatchedByKind map[string]Cost `json:"unmatched_by_kind,omitempty"`
+	// unmatchedCauses refines UnmatchedByKind's "other" for the reclamation
+	// report (reflection, out of scope) without changing the published kinds.
+	unmatchedCauses map[string]Cost
 	// InlinedBytes counts matched bytes whose samples carried inline frames.
 	InlinedBytes int64 `json:"inlined_bytes,omitempty"`
 
@@ -302,7 +305,7 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		for i, s := range implicitSites {
 			implicitFuncs[i] = mainProfileName(implicit[i].Function, s.Function)
 		}
-		if err := rep.attributeProfile(profilePath, profileFunc, attributions, scratch, implicitFuncs, implicit); err != nil {
+		if err := rep.attributeProfile(profilePath, profileFunc, attributions, scratch, implicitFuncs, implicit, analysedPackages(prog)); err != nil {
 			return nil, err
 		}
 	}
@@ -564,7 +567,7 @@ func dominantReason(site lifetime.SiteReport) string {
 	return "unknown"
 }
 
-func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, scratch []bool, implicitFuncs []string, implicit []ImplicitAttribution) error {
+func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, scratch []bool, implicitFuncs []string, implicit []ImplicitAttribution, analysed map[string]bool) error {
 	f, err := os.Open(profilePath)
 	if err != nil {
 		return err
@@ -622,6 +625,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		}
 	}
 	rep.UnmatchedByKind = map[string]Cost{}
+	rep.unmatchedCauses = map[string]Cost{}
 
 	for _, sample := range prof.Sample {
 		if objectsIdx >= len(sample.Value) || bytesIdx >= len(sample.Value) {
@@ -641,11 +645,15 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		case 0:
 			rep.UnmatchedObjects += objects
 			rep.UnmatchedBytes += bytes
+			add := func(m map[string]Cost, kind string) {
+				c := m[kind]
+				c.Objects += objects
+				c.Bytes += bytes
+				m[kind] = c
+			}
 			kind := unmatchedKind(sample)
-			c := rep.UnmatchedByKind[kind]
-			c.Objects += objects
-			c.Bytes += bytes
-			rep.UnmatchedByKind[kind] = c
+			add(rep.UnmatchedByKind, kind)
+			add(rep.unmatchedCauses, unmatchedCauseOf(sample, kind, analysed))
 		case 1:
 			if n := matches[0] - len(attributions); n >= 0 {
 				implicit[n].Objects += objects
@@ -782,7 +790,7 @@ func mergeSorted(a, b []string) []string {
 const (
 	UnmatchedCompilerGenerated = "compiler_generated"
 	UnmatchedRuntime           = "runtime"
-	UnmatchedOther             = "other"
+	UnmatchedOther      = "other"
 )
 
 func unmatchedKind(sample *profile.Sample) string {

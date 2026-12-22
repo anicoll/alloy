@@ -5,8 +5,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/google/pprof/profile"
+
+	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
+	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/reclaim"
 )
 
@@ -83,6 +87,8 @@ var blockerMap = map[string][2]string{
 	"store_escape":               {"shared_mutable_state", GroupSemantic},
 	"store_to_map":               {"shared_mutable_state", GroupSemantic},
 	"channel_reference_transfer": {"channel_ownership_unknown", GroupPrecision},
+	"alias_stored":               {"shared_mutable_state", GroupSemantic},
+	"returned":                   {"cross_package_retention", GroupDependency},
 	"select_participation":       {"channel_ownership_unknown", GroupPrecision},
 	"deferred_use":               {"unresolved_panic_cleanup", GroupImplementation},
 	"panic_escape":               {"unresolved_panic_cleanup", GroupImplementation},
@@ -90,7 +96,8 @@ var blockerMap = map[string][2]string{
 	"analysis_limit_exceeded":    {"analysis_limit", GroupPrecision},
 	"model_checker_violation":    {"model_unsupported", GroupVerification},
 	// failed check conditions, used only when no root cause is reported
-	"terminal_release_point":      {"model_unsupported", GroupVerification},
+	"terminal_release_point":      {"no_release_point_found", GroupPrecision},
+	"waitgroup_join_proof_failed": {"unjoined_goroutine", GroupPrecision},
 	"not_in_loop":                 {"model_unsupported", GroupImplementation},
 	"supported_site_kind":         {"incomplete_frontend", GroupImplementation},
 	"no_deferred_or_panic_use":    {"unresolved_panic_cleanup", GroupImplementation},
@@ -109,6 +116,59 @@ var blockerMap = map[string][2]string{
 	"observable_identity":        {"shared_mutable_state", GroupSemantic},
 	"concurrent_surviving_alias": {"unjoined_goroutine", GroupVerification},
 	"unsupported_transformation": {"model_unsupported", GroupImplementation},
+}
+
+// Causes that refine the "other" unmatched kind.
+const (
+	// causeReflection is storage package reflect creates for a type known
+	// only at run time (reflect.New, MakeSlice, Value.Call, growth).
+	causeReflection = "reflection"
+	// causeOutOfScope is source in a package the analysis scope left out.
+	causeOutOfScope = "outside_scope"
+)
+
+// analysedPackages is the set of packages the scope admitted, nil when the
+// scope is not recorded.
+func analysedPackages(prog *load.Program) map[string]bool {
+	if prog.ScopeResult == nil || len(prog.ScopeResult.Packages) == 0 {
+		return nil
+	}
+	out := map[string]bool{"main": true} // profiles name every main package "main"
+	for _, p := range prog.ScopeResult.Packages {
+		out[p] = true
+	}
+	return out
+}
+
+// unmatchedCauseOf refines kind for the leaf frame that allocated.
+func unmatchedCauseOf(sample *profile.Sample, kind string, analysed map[string]bool) string {
+	if kind != UnmatchedOther {
+		return kind
+	}
+	for _, loc := range sample.Location {
+		for _, line := range loc.Line {
+			if line.Function == nil {
+				continue
+			}
+			switch name := line.Function.Name; {
+			case strings.HasPrefix(name, "reflect."):
+				return causeReflection
+			case analysed != nil && !analysed[attribution.PackageOf(name)]:
+				return causeOutOfScope
+			}
+			return kind
+		}
+	}
+	return kind
+}
+
+// unmatchedCause maps a kind of unmatched profile cost to a blocker.
+var unmatchedCause = map[string][2]string{
+	causeReflection:            {"reflection_created_storage", GroupDynamic},
+	causeOutOfScope:            {"outside_analysis_scope", GroupDependency},
+	UnmatchedRuntime:           {"runtime_internal_allocation", GroupImplementation},
+	UnmatchedCompilerGenerated: {"no_static_site", GroupImplementation},
+	UnmatchedOther:             {"no_static_site", GroupImplementation},
 }
 
 // runtimeAssistable are blockers whose ownership follows a dynamic hand-off
@@ -152,12 +212,15 @@ type ReclamationSite struct {
 	Evidence       string `json:"evidence"`
 	// CandidateReleases counts proposed release points. They are
 	// candidates only: AuthorisesReclamation is always false.
-	CandidateReleases     int    `json:"candidate_releases"`
-	AuthorisesReclamation bool   `json:"authorises_reclamation"`
-	PointerFree           *bool  `json:"pointer_free,omitempty"`
-	GCClass               string `json:"gc_class"`
-	Objects               int64  `json:"objects"`
-	Bytes                 int64  `json:"bytes"`
+	CandidateReleases     int  `json:"candidate_releases"`
+	AuthorisesReclamation bool `json:"authorises_reclamation"`
+	// RetirementBoundary names where the lifetime is inferred to end:
+	// release_point, iteration_end, region_end, or empty when unresolved.
+	RetirementBoundary string `json:"retirement_boundary,omitempty"`
+	PointerFree        *bool  `json:"pointer_free,omitempty"`
+	GCClass            string `json:"gc_class"`
+	Objects            int64  `json:"objects"`
+	Bytes              int64  `json:"bytes"`
 }
 
 // ClassWeight is one row of a weighted breakdown.
@@ -202,8 +265,14 @@ type Reclamation struct {
 	// IndependentlyEvaluated is the share of baseline whose lifetime was
 	// checked by the independent model checker; it is reported apart from
 	// the analyser's own conclusions.
-	IndependentlyEvaluated Weight            `json:"independently_evaluated"`
-	Sites                  []ReclamationSite `json:"sites"`
+	IndependentlyEvaluated Weight `json:"independently_evaluated"`
+	// Candidate retirement by evidence: a boundary inferred without, and
+	// only under, an external contract. Never added together silently.
+	CandidateRetirement            Weight `json:"candidate_retirement_unconditional"`
+	CandidateRetirementConditional Weight `json:"candidate_retirement_conditional"`
+	// Unattributed splits the unmatched row by cause.
+	Unattributed []ClassWeight     `json:"unattributed"`
+	Sites        []ReclamationSite `json:"sites"`
 }
 
 func (w *Weight) addCost(sites int, objects, bytes int64) {
@@ -257,7 +326,7 @@ func hasPointers(t types.Type, seen map[types.Type]bool) bool {
 	}
 }
 
-func blockersOf(s lifetime.SiteReport, p *reclaim.Plan) []Blocker {
+func blockersOf(s lifetime.SiteReport) []Blocker {
 	var out []Blocker
 	seen := map[string]bool{}
 	add := func(src string) {
@@ -283,18 +352,32 @@ func blockersOf(s lifetime.SiteReport, p *reclaim.Plan) []Blocker {
 		}
 		out = append(out, Blocker{Code: m[0], Group: m[1], Source: src})
 	}
-	// Root causes first: the analyser's blocker codes and the iteration
-	// decline categories. A failed check condition (no_blockers,
-	// terminal_release_point, ...) is a consequence of those and only
-	// stands in when no root cause is reported.
+	// Root causes only. The analyser's blocker codes come first, then the
+	// iteration analysis's own reasons (more specific code first, category
+	// as fallback). reclaim.Plan.Declines are not consulted: without an
+	// iteration analysis they repeat the analyser's codes under coarser
+	// categories, and counting that echo as a second blocker would make
+	// every unresolved site look aliased. A failed check condition is a
+	// consequence and stands in only when no root cause is reported.
 	for _, r := range s.Reasons {
 		if !checkConditions[r.Code] {
 			add(r.Code)
 		}
 	}
-	if p != nil {
-		for _, d := range p.Declines {
-			add(d.Category)
+	if s.Iteration != nil {
+		for _, r := range s.Iteration.Reasons {
+			if _, ok := blockerMap[r.Code]; ok {
+				add(r.Code)
+			} else {
+				add(r.Category)
+			}
+		}
+	}
+	if len(out) == 0 {
+		for _, r := range s.Reasons {
+			if strings.HasPrefix(r.Detail, waitGroupJoinFailed) {
+				add("waitgroup_join_proof_failed")
+			}
 		}
 	}
 	if len(out) == 0 {
@@ -306,6 +389,10 @@ func blockersOf(s lifetime.SiteReport, p *reclaim.Plan) []Blocker {
 	}
 	return out
 }
+
+// waitGroupJoinFailed starts the detail of a terminal_release_point
+// condition that failed because a spawned borrower's join was not proven.
+const waitGroupJoinFailed = "waitgroup join proof failed"
 
 // checkConditions are the analyser's candidate conditions; a failed one is
 // reported as a reason alongside the blocker that caused it.
@@ -336,7 +423,7 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	if r.CandidateReleases == 0 && s.Release != nil {
 		r.CandidateReleases = 1
 	}
-	r.Blockers = blockersOf(s, p)
+	r.Blockers = blockersOf(s)
 	if len(r.Blockers) > 0 {
 		r.PrimaryBlocker = r.Blockers[0].Code
 	}
@@ -373,6 +460,14 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	region := s.Decision == lifetime.DecisionRegionCandidate || (p != nil && (p.Strategy == reclaim.RegionReuse || p.Ownership == reclaim.OwnedByRegion))
 	stack := p != nil && p.Strategy == reclaim.StackAllocation || s.Strategy == lifetime.StrategyStackOrEliminated
 	candidate := s.Decision == lifetime.DecisionCandidate || s.Decision == lifetime.DecisionIterationCandidate
+	switch {
+	case s.Decision == lifetime.DecisionCandidate:
+		r.RetirementBoundary = "release_point"
+	case s.Decision == lifetime.DecisionIterationCandidate, reuse:
+		r.RetirementBoundary = "iteration_end"
+	case region:
+		r.RetirementBoundary = "region_end"
+	}
 	if stack {
 		opp[ReclaimStackEligible] = true
 	}
@@ -472,6 +567,7 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 	contributing := map[string]*Weight{}
 	obligations := map[string]*Weight{}
 	gc := map[string]*Weight{}
+	unattributed := map[string]*Weight{}
 	bump := func(m map[string]*Weight, k string, sites int, o, b int64) {
 		w := m[k]
 		if w == nil {
@@ -500,6 +596,13 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 			bump(opps, o, 1, a.Objects, a.Bytes)
 		}
 		bump(evidence, r.Evidence, 1, a.Objects, a.Bytes)
+		switch {
+		case r.RetirementBoundary == "":
+		case r.Evidence == EvidenceConditional:
+			rc.CandidateRetirementConditional.addCost(1, a.Objects, a.Bytes)
+		default:
+			rc.CandidateRetirement.addCost(1, a.Objects, a.Bytes)
+		}
 		if r.Evidence == EvidenceModelChecked {
 			rc.IndependentlyEvaluated.addCost(1, a.Objects, a.Bytes)
 		}
@@ -535,8 +638,8 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 			rc.Baseline.addCost(1, s.Objects, s.Bytes)
 			bump(primary, ReclaimImplicit, 1, s.Objects, s.Bytes)
 			bump(evidence, EvidenceNone, 1, s.Objects, s.Bytes)
-			bump(blockers, "ambiguous_allocation_identity", 1, s.Objects, s.Bytes)
-			blockerGroup["ambiguous_allocation_identity"] = GroupImplementation
+			bump(blockers, "model_unsupported", 1, s.Objects, s.Bytes)
+			blockerGroup["model_unsupported"] = GroupImplementation
 			bump(groups, GroupImplementation, 1, s.Objects, s.Bytes)
 			bump(gc, "unknown_type", 1, s.Objects, s.Bytes)
 		}
@@ -547,6 +650,25 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 		rc.Baseline.addCost(0, uo, ub)
 		bump(primary, ReclaimUnmatched, 0, uo, ub)
 		bump(evidence, EvidenceNone, 0, uo, ub)
+		// Each unattributed byte still has one cause, so the primary blocker
+		// rows cover everything without an established lifetime.
+		cause := func(code, group string, o, b int64) {
+			if o == 0 && b == 0 {
+				return
+			}
+			bump(unattributed, code, 0, o, b)
+			bump(blockers, code, 0, o, b)
+			blockerGroup[code] = group
+			bump(groups, group, 0, o, b)
+		}
+		cause("ambiguous_allocation_identity", GroupImplementation, rep.AmbiguousObjects, rep.AmbiguousBytes)
+		for kind, c := range rep.unmatchedCauses {
+			m, ok := unmatchedCause[kind]
+			if !ok {
+				m = [2]string{"no_static_site", GroupImplementation}
+			}
+			cause(m[0], m[1], c.Objects, c.Bytes)
+		}
 		if rt := rep.UnmatchedByKind["runtime"]; rt.Bytes > 0 {
 			bump(gc, "runtime_managed", 0, rt.Objects, rt.Bytes)
 			bump(gc, "unknown_type", 0, uo-rt.Objects, ub-rt.Bytes)
@@ -601,6 +723,7 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 	rc.ContributingCodes = rows(contributing, nil, nil)
 	rc.Obligations = rows(obligations, nil, nil)
 	rc.GCClasses = rows(gc, nil, nil)
+	rc.Unattributed = rows(unattributed, nil, blockerGroup)
 
 	sum := func(classes ...string) Weight {
 		var w Weight

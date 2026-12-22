@@ -2,6 +2,7 @@ package difftest
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"go/parser"
@@ -19,30 +20,35 @@ import (
 type flagRow struct {
 	Profile     string   `json:"profile"`
 	Seed        int64    `json:"seed"`
-	Bias        float64  `json:"bias"`
+	Mix         Mix      `json:"mix"`
 	Flags       []string `json:"flags"`
 	Transformed int      `json:"transformed"`
 	Rejected    int      `json:"rejected"`
-	Diverged    bool     `json:"diverged"`
-	Err         string   `json:"err,omitempty"`
-	Stock       string   `json:"stock,omitempty"`
-	Rewritten   string   `json:"rewritten,omitempty"`
-	Minimised   string   `json:"minimised,omitempty"`
+	// Strategies counts transformed sites by the rewrite that decided them.
+	Strategies map[string]int `json:"strategies,omitempty"`
+	Retaining  int            `json:"retaining_statements"`
+	// Outcome is the program's class: transformed, declined (sites seen,
+	// none rewritten), no_site, discrepancy or error. Only transformed
+	// programs are evidence about a rewrite.
+	Outcome   string `json:"outcome"`
+	Compiled  bool   `json:"compiled"`
+	Hash      string `json:"program_sha256"`
+	Diverged  bool   `json:"diverged"`
+	Err       string `json:"err,omitempty"`
+	Stock     string `json:"stock,omitempty"`
+	Rewritten string `json:"rewritten,omitempty"`
+	Minimised string `json:"minimised,omitempty"`
 }
-
-// flagBias is the retaining share for a seed: benign, mixed or mostly
-// retaining, in turn.
-func flagBias(seed int64) float64 { return []float64{0.0, 0.3, 0.7}[seed%3] }
 
 // TestFlagProfilesParse checks that every profile renders Go that parses,
 // for a spread of seeds and both extremes of the retaining share.
 func TestFlagProfilesParse(t *testing.T) {
 	for _, prof := range FlagProfiles {
 		for seed := int64(1); seed <= 40; seed++ {
-			for _, bias := range []float64{0, 1} {
-				src := GenerateFlag(prof, seed, bias).Render()
+			for _, mix := range []Mix{FlagMix(seed), {1, 0}, {0, 1}} {
+				src := generateFlag(prof, seed, mix).Render()
 				if _, err := parser.ParseFile(token.NewFileSet(), "main.go", src, 0); err != nil {
-					t.Fatalf("%s seed %d bias %v: %v\n%s", prof.Name, seed, bias, err, src)
+					t.Fatalf("%s seed %d mix %v: %v\n%s", prof.Name, seed, mix, err, src)
 				}
 			}
 		}
@@ -52,8 +58,8 @@ func TestFlagProfilesParse(t *testing.T) {
 // TestFlagProfileGenerationIsDeterministic pins that a seed names one program.
 func TestFlagProfileGenerationIsDeterministic(t *testing.T) {
 	for _, prof := range FlagProfiles {
-		a := GenerateFlag(prof, 77, 0.5).Render()
-		b := GenerateFlag(prof, 77, 0.5).Render()
+		a := GenerateFlag(prof, 77).Render()
+		b := GenerateFlag(prof, 77).Render()
 		if a != b {
 			t.Fatalf("%s: seed 77 rendered two different programs", prof.Name)
 		}
@@ -61,11 +67,11 @@ func TestFlagProfileGenerationIsDeterministic(t *testing.T) {
 }
 
 // TestFlagProfiles runs each flag profile differentially: stock Go against
-// `golife reuse` with that profile's flags. By default one seed per profile
-// runs, so every pull request exercises each enabled transformation.
+// `golife reuse` with that profile's flags. By default two seeds per profile
+// run, so every pull request exercises each enabled transformation.
 //
-//	ALLOY_DIFFTEST_FLAG_N         seeds per profile (default 1)
-//	ALLOY_DIFFTEST_SEED           first seed (default 1)
+//	ALLOY_DIFFTEST_FLAG_N         seeds per profile (default 2)
+//	ALLOY_DIFFTEST_SEED           first seed (default 4)
 //	ALLOY_DIFFTEST_FLAG_PROFILES  comma-separated subset of profiles
 //	ALLOY_DIFFTEST_FLAG_OUT       write one JSON row per run
 //	ALLOY_DIFFTEST_FLAG_FIXTURES  write each minimised divergence here
@@ -74,8 +80,8 @@ func TestFlagProfileGenerationIsDeterministic(t *testing.T) {
 // A divergence is minimised by deleting body statements while the rewrite
 // still differs from stock.
 func TestFlagProfiles(t *testing.T) {
-	n := envInt("ALLOY_DIFFTEST_FLAG_N", 1)
-	seed0 := int64(envInt("ALLOY_DIFFTEST_SEED", 1))
+	n := envInt("ALLOY_DIFFTEST_FLAG_N", 2)
+	seed0 := int64(envInt("ALLOY_DIFFTEST_SEED", 4)) // 4 is all benign, 5 mostly retaining
 	profiles := FlagProfiles
 	if s := os.Getenv("ALLOY_DIFFTEST_FLAG_PROFILES"); s != "" {
 		profiles = nil
@@ -105,13 +111,33 @@ func TestFlagProfiles(t *testing.T) {
 			k := 0
 			for j := range jobs {
 				k++
-				bias := flagBias(j.seed)
-				prog := GenerateFlag(j.prof, j.seed, bias)
+				prog := GenerateFlag(j.prof, j.seed)
 				work := filepath.Join(root, fmt.Sprintf("w%d-%d", w, k))
 				r := h.CheckReuse(context.Background(), work, prog.Render(), j.prof.Flags)
 				os.RemoveAll(work)
-				row := flagRow{Profile: j.prof.Name, Seed: j.seed, Bias: bias, Flags: j.prof.Flags,
-					Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Err: r.Err}
+				row := flagRow{Profile: j.prof.Name, Seed: j.seed, Mix: FlagMix(j.seed), Flags: j.prof.Flags,
+					Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Err: r.Err,
+					Retaining: prog.Retaining, Compiled: r.Compiled, Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(prog.Render())))}
+				for _, s := range r.Sites {
+					if s.Transformed {
+						if row.Strategies == nil {
+							row.Strategies = map[string]int{}
+						}
+						row.Strategies[s.Strategy()]++
+					}
+				}
+				switch {
+				case r.Err != "":
+					row.Outcome = "error"
+				case r.Diverged:
+					row.Outcome = "discrepancy"
+				case r.Transformed > 0:
+					row.Outcome = "transformed"
+				case r.Rejected > 0:
+					row.Outcome = "declined"
+				default:
+					row.Outcome = "no_site"
+				}
 				if r.Diverged {
 					row.Stock, row.Rewritten = r.Stock, r.Rewritten
 					m := 0
@@ -152,20 +178,38 @@ func TestFlagProfiles(t *testing.T) {
 		}
 		return rows[i].Seed < rows[j].Seed
 	})
-	type tally struct{ runs, withT, sites, declined, div, errs int }
+	type tally struct {
+		runs, compiled, withT, retT, declined, noSite, div, errs int
+		distinct                                                 map[string]bool
+		strategies                                               map[string]int
+	}
 	tallies := map[string]*tally{}
 	var div, errs int
 	for _, r := range rows {
 		tl := tallies[r.Profile]
 		if tl == nil {
-			tl = &tally{}
+			tl = &tally{distinct: map[string]bool{}, strategies: map[string]int{}}
 			tallies[r.Profile] = tl
 		}
 		tl.runs++
-		tl.sites += r.Transformed
-		tl.declined += r.Rejected
-		if r.Transformed > 0 {
+		tl.distinct[r.Hash] = true
+		if r.Compiled {
+			tl.compiled++
+		}
+		for k, n := range r.Strategies {
+			tl.strategies[k] += n
+		}
+		if r.Transformed > 0 && r.Err == "" {
 			tl.withT++
+			if r.Retaining > 0 {
+				tl.retT++
+			}
+		}
+		switch r.Outcome {
+		case "declined":
+			tl.declined++
+		case "no_site":
+			tl.noSite++
 		}
 		if r.Diverged {
 			tl.div++
@@ -180,8 +224,8 @@ func TestFlagProfiles(t *testing.T) {
 	}
 	for _, prof := range profiles {
 		if tl := tallies[prof.Name]; tl != nil {
-			t.Logf("%-8s programs=%d transformed-programs=%d transformed-sites=%d declined-sites=%d diverged=%d errors=%d",
-				prof.Name, tl.runs, tl.withT, tl.sites, tl.declined, tl.div, tl.errs)
+			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (with a retaining statement %d) declined=%d no-site=%d diverged=%d errors=%d sites=%v",
+				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.declined, tl.noSite, tl.div, tl.errs, tl.strategies)
 		}
 	}
 	if out := os.Getenv("ALLOY_DIFFTEST_FLAG_OUT"); out != "" {

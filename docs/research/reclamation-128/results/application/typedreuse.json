@@ -1,2843 +1,667 @@
 {
-  "tool": "golife",
-  "schema_version": 1,
-  "version": "0.1.0-dev",
-  "fingerprint": "1b77b4aa732fa5ee6847d129212675832dfcbba8208ff008ae695034237a0d3a",
-  "build": {
-    "go_version": "go1.27.5",
-    "goos": "linux",
-    "goarch": "amd64",
-    "patterns": [
-      "."
-    ],
-    "packages": [
-      {
-        "path": "github.com/anicoll/alloy/bench/typedreuse"
-      }
-    ]
-  },
-  "profile": {
-    "path": "/tmp/tmp.BRaBmqqTTP/typedreuse.prof",
-    "samples": 35,
-    "alloc_objects": 200088,
-    "alloc_bytes": 9633440,
-    "period": 1
-  },
-  "escape_info": {
-    "source": "auto (go build -gcflags=-m)",
-    "total": 115,
-    "escapes_to_heap": 33,
-    "leaking_param": 7,
-    "does_not_escape": 26,
-    "inline": 49,
-    "matched_diagnostics": 23,
-    "ambiguous_diagnostics": 0,
-    "unmatched_diagnostics": 92,
-    "matched_sites": 23
-  },
-  "static_sites": 41,
-  "heap_sites": 33,
-  "excluded_non_heap_sites": 8,
-  "sites_by_category": {
-    "candidate": 0,
-    "checked": 0,
-    "iteration_candidate": 7,
-    "region_candidate": 0,
-    "stack": 2,
-    "transformed": 0,
-    "unknown": 24
-  },
-  "objects_by_category": {
-    "candidate": 0,
-    "checked": 0,
-    "iteration_candidate": 200006,
-    "region_candidate": 0,
-    "stack": 0,
-    "transformed": 0,
-    "unknown": 0
-  },
-  "bytes_by_category": {
-    "candidate": 0,
-    "checked": 0,
-    "iteration_candidate": 9600288,
-    "region_candidate": 0,
-    "stack": 0,
-    "transformed": 0,
-    "unknown": 0
-  },
-  "unmatched_by_kind": {
-    "other": {
-      "objects": 72,
-      "bytes": 27008
-    },
-    "runtime": {
-      "objects": 10,
-      "bytes": 6144
-    }
+ "tool": "golife",
+ "version": "0.1.0-dev",
+ "build": {
+  "go_version": "go1.27.5",
+  "goos": "linux",
+  "goarch": "amd64",
+  "patterns": [
+   "."
+  ],
+  "packages": [
+   {
+    "path": "github.com/anicoll/alloy/bench/typedreuse"
+   }
+  ]
+ },
+ "profile": {
+  "path": "/tmp/tmp.JjISsi7mpL/typedreuse.prof",
+  "samples": 35,
+  "alloc_objects": 200080,
+  "alloc_bytes": 9627912,
+  "period": 1
+ },
+ "runtime": {
+  "path": "/home/claude/out/rc128/typedreuse.metrics.json",
+  "alloc_bytes": 9736568,
+  "alloc_objects": 200525,
+  "profile_byte_ratio": 0.9888404209779051,
+  "profile_object_ratio": 0.9977808253334995,
+  "allocated_byte_coverage": 0.9859917786226112,
+  "transformed_byte_coverage": 0
+ },
+ "unmatched_by_kind": {
+  "other": {
+   "objects": 65,
+   "bytes": 21592
   },
   "runtime": {
-    "path": "/home/user/work/rc128/typedreuse.metrics.json",
-    "alloc_bytes": 9742072,
-    "alloc_objects": 200532,
-    "profile_byte_ratio": 0.9888491893716245,
-    "profile_object_ratio": 0.99778588953384,
-    "allocated_byte_coverage": 0.9854462171907578,
-    "transformed_byte_coverage": 0
+   "objects": 10,
+   "bytes": 6144
+  }
+ },
+ "ambiguous_bytes": 0,
+ "unmatched_bytes": 27736,
+ "reclamation": {
+  "note": "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
+  "weighted_by": "bytes",
+  "baseline": {
+   "sites": 33,
+   "objects": 200080,
+   "bytes": 9627912
   },
-  "implicit_allocations": {
-    "sites": [
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing1@bench/typedreuse/main.go:85:19",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:85:19",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#closure1@bench/typedreuse/main.go:86:8",
-        "class": "closure",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:86:8",
-        "position_source": "function_literal",
-        "in_loop": false,
-        "escape": "stack",
-        "escape_diagnostics": [
-          "func literal does not escape"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing2@bench/typedreuse/main.go:88:19",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:88:19",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#closure2@bench/typedreuse/main.go:89:8",
-        "class": "closure",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:89:8",
-        "position_source": "function_literal",
-        "in_loop": false,
-        "escape": "stack",
-        "escape_diagnostics": [
-          "func literal does not escape"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing3@bench/typedreuse/main.go:91:19",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:91:19",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#closure3@bench/typedreuse/main.go:92:8",
-        "class": "closure",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:92:8",
-        "position_source": "function_literal",
-        "in_loop": false,
-        "escape": "stack",
-        "escape_diagnostics": [
-          "func literal does not escape"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing4@bench/typedreuse/main.go:95:19",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:95:19",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#closure4@bench/typedreuse/main.go:96:8",
-        "class": "closure",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:96:8",
-        "position_source": "function_literal",
-        "in_loop": false,
-        "escape": "stack",
-        "escape_diagnostics": [
-          "func literal does not escape"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing5@bench/typedreuse/main.go:101:73",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:101:73",
-        "position_source": "use",
-        "in_loop": true,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#append_growth1@bench/typedreuse/main.go:101:22",
-        "class": "append_growth",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:101:22",
-        "position_source": "instruction",
-        "in_loop": true,
-        "escape": "heap",
-        "escape_diagnostics": [
-          "append escapes to heap"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing6@bench/typedreuse/main.go:103:19",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:103:19",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#closure5@bench/typedreuse/main.go:104:8",
-        "class": "closure",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:104:8",
-        "position_source": "function_literal",
-        "in_loop": false,
-        "escape": "stack",
-        "escape_diagnostics": [
-          "func literal does not escape"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#closure6@bench/typedreuse/main.go:111:8",
-        "class": "closure",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:111:8",
-        "position_source": "function_literal",
-        "in_loop": false,
-        "escape": "stack",
-        "escape_diagnostics": [
-          "func literal does not escape"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#string_concat1@bench/typedreuse/main.go:117:29",
-        "class": "string_concat",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:117:29",
-        "position_source": "instruction",
-        "in_loop": false,
-        "escape": "heap",
-        "escape_diagnostics": [
-          "\"unknown workload \" + *workload escapes to heap",
-          "\"unknown workload \" + *workload escapes to heap"
-        ],
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing7@bench/typedreuse/main.go:117:8",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:117:8",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing8@bench/typedreuse/main.go:129:114",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:129:114",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing9@bench/typedreuse/main.go:129:127",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:129:127",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing10@bench/typedreuse/main.go:129:135",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:129:135",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing11@bench/typedreuse/main.go:129:142",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:129:142",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "id": "github.com/anicoll/alloy/bench/typedreuse.main#boxing12@bench/typedreuse/main.go:129:155",
-        "class": "boxing",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:129:155",
-        "position_source": "use",
-        "in_loop": false,
-        "escape": "unverified",
-        "objects": 0,
-        "bytes": 0
-      }
-    ],
-    "summary": [
-      {
-        "class": "closure",
-        "sites": 6,
-        "heap": 0,
-        "stack": 6,
-        "unverified": 0,
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "class": "boxing",
-        "sites": 12,
-        "heap": 0,
-        "stack": 0,
-        "unverified": 12,
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "class": "append_growth",
-        "sites": 1,
-        "heap": 1,
-        "stack": 0,
-        "unverified": 0,
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "class": "string_concat",
-        "sites": 1,
-        "heap": 1,
-        "stack": 0,
-        "unverified": 0,
-        "objects": 0,
-        "bytes": 0
-      }
-    ],
-    "excluded": [
-      {
-        "class": "boxing",
-        "reason": "constant_value",
-        "count": 1
-      },
-      {
-        "class": "boxing",
-        "reason": "pointer_shaped_value",
-        "count": 10
-      },
-      {
-        "class": "map_growth",
-        "reason": "counted_with_make_map",
-        "count": 2
-      }
-    ]
+  "outside_heap_baseline": {
+   "sites": 10,
+   "objects": 0,
+   "bytes": 0
   },
-  "transformed_byte_coverage": 0,
-  "allocated_byte_bounds": {
-    "low": 0.996558654021824,
-    "high": 1
-  },
-  "checked_byte_bounds": {
-    "low": 0,
-    "high": 0.0034413459781760204
-  },
-  "transformed_byte_bounds": {
-    "low": 0,
-    "high": 0.0034413459781760204
-  },
-  "ambiguous_objects": 0,
-  "ambiguous_bytes": 0,
-  "unmatched_objects": 82,
-  "unmatched_bytes": 33152,
-  "candidate_site_coverage": 0.22580645161290322,
-  "dynamic_object_coverage": 0.9995901803206589,
-  "allocated_byte_coverage": 0.996558654021824,
-  "checked_byte_coverage": 0,
-  "candidate_assumption_dependent_sites": 5,
-  "candidate_site_coverage_unconditional": 0.06451612903225806,
-  "reclamation": {
-    "note": "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
-    "weighted_by": "bytes",
-    "baseline": {
-      "sites": 33,
-      "objects": 200088,
-      "bytes": 9633440
+  "primary": [
+   {
+    "class": "stack_eligible",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
     },
-    "outside_heap_baseline": {
-      "sites": 10,
-      "objects": 0,
-      "bytes": 0
+    "share": 0
+   },
+   {
+    "class": "reusable_storage",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
     },
-    "primary": [
-      {
-        "class": "stack_eligible",
-        "weight": {
-          "sites": 0,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "reusable_storage",
-        "weight": {
-          "sites": 1,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unique_owner_lifetime",
-        "weight": {
-          "sites": 1,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "transferred_ownership",
-        "weight": {
-          "sites": 0,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "bounded_borrow_lifetime",
-        "weight": {
-          "sites": 0,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "region_lifetime",
-        "weight": {
-          "sites": 0,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "conditional_lifetime",
-        "weight": {
-          "sites": 5,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "class": "runtime_bookkeeping_required",
-        "weight": {
-          "sites": 0,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unresolved_lifetime",
-        "weight": {
-          "sites": 24,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "implicit_allocation",
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unmatched_allocation",
-        "weight": {
-          "sites": 0,
-          "objects": 82,
-          "bytes": 33152
-        },
-        "share": 0.0034413459781760204
-      }
+    "share": 0
+   },
+   {
+    "class": "unique_owner_lifetime",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "transferred_ownership",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "bounded_borrow_lifetime",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "region_lifetime",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "runtime_bookkeeping_required",
+    "weight": {
+     "sites": 3,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unresolved_lifetime",
+    "weight": {
+     "sites": 21,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "implicit_allocation",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unmatched_allocation",
+    "weight": {
+     "sites": 0,
+     "objects": 75,
+     "bytes": 27736
+    },
+    "share": 0.002880790767510131
+   }
+  ],
+  "opportunities": [
+   {
+    "class": "unique_owner_lifetime",
+    "weight": {
+     "sites": 7,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "reusable_storage",
+    "weight": {
+     "sites": 6,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "runtime_bookkeeping_required",
+    "weight": {
+     "sites": 6,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "evidence": [
+   {
+    "class": "static_conditional",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "none",
+    "weight": {
+     "sites": 26,
+     "objects": 75,
+     "bytes": 27736
+    },
+    "share": 0.002880790767510131
+   },
+   {
+    "class": "static_unconditional",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "primary_blockers": [
+   {
+    "class": "outside_analysis_scope",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 0,
+     "objects": 65,
+     "bytes": 21592
+    },
+    "share": 0.002242646172918905
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   },
+   {
+    "class": "shared_mutable_state",
+    "group": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 8,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unknown_call_effect",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 8,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unresolved_pointer_alias",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 7,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "model_unsupported",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "incomplete_frontend",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "blocker_groups": [
+   {
+    "class": "missing_dependency_information",
+    "weight": {
+     "sites": 8,
+     "objects": 65,
+     "bytes": 21592
+    },
+    "share": 0.002242646172918905
+   },
+   {
+    "class": "missing_compiler_implementation",
+    "weight": {
+     "sites": 3,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   },
+   {
+    "class": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 8,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "missing_analysis_precision",
+    "weight": {
+     "sites": 7,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "contributing_blockers": [
+   {
+    "class": "unresolved_pointer_alias",
+    "weight": {
+     "sites": 15,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unknown_call_effect",
+    "weight": {
+     "sites": 13,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "shared_mutable_state",
+    "weight": {
+     "sites": 8,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "incomplete_frontend",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "outstanding_obligations": [
+   {
+    "class": "transformation_backend_checks",
+    "weight": {
+     "sites": 7,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "no_retention_by_callee",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   }
+  ],
+  "gc_classes": [
+   {
+    "class": "short_lived_pointer_containing",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "unknown_type",
+    "weight": {
+     "sites": 2,
+     "objects": 65,
+     "bytes": 21592
+    },
+    "share": 0.002242646172918905
+   },
+   {
+    "class": "runtime_managed",
+    "weight": {
+     "sites": 0,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   },
+   {
+    "class": "long_or_unknown_lived_pointer_containing",
+    "weight": {
+     "sites": 18,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "long_or_unknown_lived_pointer_free",
+    "weight": {
+     "sites": 6,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "short_lived_pointer_free",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "strategies": [
+   {
+    "id": "A",
+    "name": "static lifetime inference only",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime"
     ],
+    "assumptions": [
+     "no dynamic bookkeeping",
+     "unconditional static conclusions only (conditional lifetimes excluded)",
+     "candidate release points would still need independent verification before any reclamation"
+    ],
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "B",
+    "name": "static inference plus inferred regions",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime"
+    ],
+    "assumptions": [
+     "as A",
+     "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"
+    ],
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "C",
+    "name": "static inference plus runtime-assisted ownership",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "as B",
+     "runtime bookkeeping (reference counting or goroutine-local ownership) for pointer-free objects handed between goroutines or stored in shared state",
+     "pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"
+    ],
+    "weight": {
+     "sites": 5,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "C+",
+    "name": "C plus accepted contract assumptions",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required",
+     "conditional_lifetime"
+    ],
+    "assumptions": [
+     "as C",
+     "every listed external contract (io, decoder) is accepted as true"
+    ],
+    "weight": {
+     "sites": 10,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "id": "D",
+    "name": "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "as C for the covered weight",
+     "the existing collector stays responsible for everything else"
+    ],
+    "weight": {
+     "sites": 5,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "E",
+    "name": "strict GC-free compilation",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"
+    ],
+    "weight": {
+     "sites": 5,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0,
+    "applicable": false
+   }
+  ],
+  "independently_evaluated": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_unconditional": {
+   "sites": 2,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_conditional": {
+   "sites": 5,
+   "objects": 200005,
+   "bytes": 9600176
+  },
+  "unattributed": [
+   {
+    "class": "outside_analysis_scope",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 0,
+     "objects": 65,
+     "bytes": 21592
+    },
+    "share": 0.002242646172918905
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   }
+  ],
+  "sites": [
+   {
+    "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings#alloc2@bench/typedreuse/main.go:169:7",
+    "function": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings",
+    "position": "bench/typedreuse/main.go:169:7",
+    "heap": true,
+    "ownership": "iteration_local",
+    "lifetime": "iteration",
+    "primary": "conditional_lifetime",
     "opportunities": [
-      {
-        "class": "unique_owner_lifetime",
-        "weight": {
-          "sites": 7,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "class": "reusable_storage",
-        "weight": {
-          "sites": 6,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "class": "conditional_lifetime",
-        "weight": {
-          "sites": 5,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      }
-    ],
-    "evidence": [
-      {
-        "class": "static_conditional",
-        "weight": {
-          "sites": 5,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "class": "none",
-        "weight": {
-          "sites": 26,
-          "objects": 82,
-          "bytes": 33152
-        },
-        "share": 0.0034413459781760204
-      },
-      {
-        "class": "static_unconditional",
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      }
-    ],
-    "primary_blockers": [
-      {
-        "class": "shared_mutable_state",
-        "group": "semantic_limitation_of_ownership_strategy",
-        "weight": {
-          "sites": 8,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unknown_call_effect",
-        "group": "missing_dependency_information",
-        "weight": {
-          "sites": 8,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unresolved_pointer_alias",
-        "group": "missing_analysis_precision",
-        "weight": {
-          "sites": 7,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "ambiguous_allocation_identity",
-        "group": "missing_compiler_implementation",
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "incomplete_frontend",
-        "group": "missing_compiler_implementation",
-        "weight": {
-          "sites": 1,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      }
-    ],
-    "blocker_groups": [
-      {
-        "class": "missing_dependency_information",
-        "weight": {
-          "sites": 8,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "semantic_limitation_of_ownership_strategy",
-        "weight": {
-          "sites": 8,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "missing_analysis_precision",
-        "weight": {
-          "sites": 7,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "missing_compiler_implementation",
-        "weight": {
-          "sites": 3,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      }
-    ],
-    "contributing_blockers": [
-      {
-        "class": "unresolved_pointer_alias",
-        "weight": {
-          "sites": 23,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unknown_call_effect",
-        "weight": {
-          "sites": 13,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "unjoined_goroutine",
-        "weight": {
-          "sites": 9,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "shared_mutable_state",
-        "weight": {
-          "sites": 8,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "incomplete_frontend",
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      }
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "conditional_lifetime"
     ],
     "outstanding_obligations": [
-      {
-        "class": "transformation_backend_checks",
-        "weight": {
-          "sites": 7,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "class": "no_retention_by_callee",
-        "weight": {
-          "sites": 5,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      }
+     "no_retention_by_callee",
+     "transformation_backend_checks"
     ],
-    "gc_classes": [
-      {
-        "class": "short_lived_pointer_containing",
-        "weight": {
-          "sites": 5,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "class": "unknown_type",
-        "weight": {
-          "sites": 2,
-          "objects": 72,
-          "bytes": 27008
-        },
-        "share": 0.0028035675729542095
-      },
-      {
-        "class": "runtime_managed",
-        "weight": {
-          "sites": 0,
-          "objects": 10,
-          "bytes": 6144
-        },
-        "share": 0.0006377784052218107
-      },
-      {
-        "class": "long_or_unknown_lived_pointer_containing",
-        "weight": {
-          "sites": 18,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "long_or_unknown_lived_pointer_free",
-        "weight": {
-          "sites": 6,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "class": "short_lived_pointer_free",
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      }
+    "assumptions": [
+     "decoder_no_retain"
     ],
-    "strategies": [
-      {
-        "id": "A",
-        "name": "static lifetime inference only",
-        "classes": [
-          "stack_eligible",
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "transferred_ownership",
-          "bounded_borrow_lifetime"
-        ],
-        "assumptions": [
-          "no dynamic bookkeeping",
-          "unconditional static conclusions only (conditional lifetimes excluded)",
-          "candidate release points would still need independent verification before any reclamation"
-        ],
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "id": "B",
-        "name": "static inference plus inferred regions",
-        "classes": [
-          "stack_eligible",
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "transferred_ownership",
-          "bounded_borrow_lifetime",
-          "region_lifetime"
-        ],
-        "assumptions": [
-          "as A",
-          "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"
-        ],
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "id": "C",
-        "name": "static inference plus runtime-assisted ownership",
-        "classes": [
-          "stack_eligible",
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "transferred_ownership",
-          "bounded_borrow_lifetime",
-          "region_lifetime",
-          "runtime_bookkeeping_required"
-        ],
-        "assumptions": [
-          "as B",
-          "runtime bookkeeping (reference counting or goroutine-local ownership) for pointer-free objects handed between goroutines or stored in shared state",
-          "pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"
-        ],
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "id": "C+",
-        "name": "C plus accepted contract assumptions",
-        "classes": [
-          "stack_eligible",
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "transferred_ownership",
-          "bounded_borrow_lifetime",
-          "region_lifetime",
-          "runtime_bookkeeping_required",
-          "conditional_lifetime"
-        ],
-        "assumptions": [
-          "as C",
-          "every listed external contract (io, decoder) is accepted as true"
-        ],
-        "weight": {
-          "sites": 7,
-          "objects": 200006,
-          "bytes": 9600288
-        },
-        "share": 0.996558654021824
-      },
-      {
-        "id": "D",
-        "name": "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)",
-        "classes": [
-          "stack_eligible",
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "transferred_ownership",
-          "bounded_borrow_lifetime",
-          "region_lifetime",
-          "runtime_bookkeeping_required"
-        ],
-        "assumptions": [
-          "as C for the covered weight",
-          "the existing collector stays responsible for everything else"
-        ],
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0
-      },
-      {
-        "id": "E",
-        "name": "strict GC-free compilation",
-        "classes": [
-          "stack_eligible",
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "transferred_ownership",
-          "bounded_borrow_lifetime",
-          "region_lifetime",
-          "runtime_bookkeeping_required"
-        ],
-        "assumptions": [
-          "the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"
-        ],
-        "weight": {
-          "sites": 2,
-          "objects": 0,
-          "bytes": 0
-        },
-        "share": 0,
-        "applicable": false
-      }
-    ],
-    "independently_evaluated": {
-      "sites": 0,
-      "objects": 0,
-      "bytes": 0
-    },
-    "sites": [
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.buildNodes#alloc1@bench/typedreuse/main.go:268:14",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.buildNodes",
-        "position": "bench/typedreuse/main.go:268:14",
-        "heap": true,
-        "ownership": "escaping_or_shared",
-        "lifetime": "unbounded",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "incomplete_frontend",
-            "group": "missing_compiler_implementation",
-            "source": "unmodelled_builtin"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "loop_carried_alias"
-          }
-        ],
-        "primary_blocker": "incomplete_frontend",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.buildNodes#alloc2@bench/typedreuse/main.go:285:13",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.buildNodes",
-        "position": "bench/typedreuse/main.go:285:13",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime"
-        ],
-        "outstanding_obligations": [
-          "transformation_backend_checks"
-        ],
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeNested#alloc1@bench/typedreuse/main.go:225:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeNested",
-        "position": "bench/typedreuse/main.go:225:7",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "incomplete_frontend",
-            "group": "missing_compiler_implementation",
-            "source": "unmodelled_builtin"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeNested#alloc2@bench/typedreuse/main.go:243:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeNested",
-        "position": "bench/typedreuse/main.go:243:7",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "conditional_lifetime",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "conditional_lifetime"
-        ],
-        "outstanding_obligations": [
-          "no_retention_by_callee",
-          "transformation_backend_checks"
-        ],
-        "assumptions": [
-          "decoder_no_retain"
-        ],
-        "evidence": "static_conditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs#alloc1@bench/typedreuse/main.go:204:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs",
-        "position": "bench/typedreuse/main.go:204:7",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs#alloc2@bench/typedreuse/main.go:215:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs",
-        "position": "bench/typedreuse/main.go:215:7",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "conditional_lifetime",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "conditional_lifetime"
-        ],
-        "outstanding_obligations": [
-          "no_retention_by_callee",
-          "transformation_backend_checks"
-        ],
-        "assumptions": [
-          "decoder_no_retain"
-        ],
-        "evidence": "static_conditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar#alloc1@bench/typedreuse/main.go:137:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar",
-        "position": "bench/typedreuse/main.go:137:7",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar#alloc2@bench/typedreuse/main.go:148:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar",
-        "position": "bench/typedreuse/main.go:148:7",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "conditional_lifetime",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "conditional_lifetime"
-        ],
-        "outstanding_obligations": [
-          "no_retention_by_callee",
-          "transformation_backend_checks"
-        ],
-        "assumptions": [
-          "decoder_no_retain"
-        ],
-        "evidence": "static_conditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "short_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices#alloc1@bench/typedreuse/main.go:179:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices",
-        "position": "bench/typedreuse/main.go:179:7",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices#alloc2@bench/typedreuse/main.go:194:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices",
-        "position": "bench/typedreuse/main.go:194:7",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "conditional_lifetime",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "conditional_lifetime"
-        ],
-        "outstanding_obligations": [
-          "no_retention_by_callee",
-          "transformation_backend_checks"
-        ],
-        "assumptions": [
-          "decoder_no_retain"
-        ],
-        "evidence": "static_conditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings#alloc1@bench/typedreuse/main.go:158:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings",
-        "position": "bench/typedreuse/main.go:158:7",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings#alloc2@bench/typedreuse/main.go:169:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings",
-        "position": "bench/typedreuse/main.go:169:7",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "conditional_lifetime",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime",
-          "conditional_lifetime"
-        ],
-        "outstanding_obligations": [
-          "no_retention_by_callee",
-          "transformation_backend_checks"
-        ],
-        "assumptions": [
-          "decoder_no_retain"
-        ],
-        "evidence": "static_conditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 200006,
-        "bytes": 9600288
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc10@bench/typedreuse/main.go:94:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:94:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc11@bench/typedreuse/main.go:94:17",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:94:17",
-        "heap": false,
-        "ownership": "function_local",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible",
-          "unique_owner_lifetime"
-        ],
-        "outstanding_obligations": [
-          "panic_cleanup",
-          "lowered_pointer_liveness"
-        ],
-        "blockers": [
-          {
-            "code": "model_unsupported",
-            "group": "missing_compiler_implementation",
-            "source": "unsupported_transformation"
-          }
-        ],
-        "primary_blocker": "model_unsupported",
-        "evidence": "not_applicable",
-        "candidate_releases": 3,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "short_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc12@bench/typedreuse/main.go:95:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:95:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc13@bench/typedreuse/main.go:95:27",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:95:27",
-        "heap": false,
-        "ownership": "stack",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible"
-        ],
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc14@bench/typedreuse/main.go:95:51",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:95:51",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc15@bench/typedreuse/main.go:98:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:98:3",
-        "heap": false,
-        "ownership": "stack",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible"
-        ],
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "append_may_replace"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc16@bench/typedreuse/main.go:98:11",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:98:11",
-        "heap": false,
-        "ownership": "stack",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible"
-        ],
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "append_may_replace"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc17@bench/typedreuse/main.go:98:89",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:98:89",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc18@bench/typedreuse/main.go:106:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:106:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc19@bench/typedreuse/main.go:106:17",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:106:17",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc1@bench/typedreuse/main.go:80:2",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:80:2",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc20@bench/typedreuse/main.go:107:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:107:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc21@bench/typedreuse/main.go:107:16",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:107:16",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "already_eliminated",
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc22@bench/typedreuse/main.go:100:4",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:100:4",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc23@bench/typedreuse/main.go:101:40",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:101:40",
-        "heap": false,
-        "ownership": "stack",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible",
-          "runtime_bookkeeping_required"
-        ],
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc24@bench/typedreuse/main.go:101:75",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:101:75",
-        "heap": true,
-        "ownership": "escaping_or_shared",
-        "lifetime": "unbounded",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc25@bench/typedreuse/main.go:101:120",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:101:120",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "unique_owner_lifetime",
-        "opportunities": [
-          "unique_owner_lifetime"
-        ],
-        "outstanding_obligations": [
-          "transformation_backend_checks"
-        ],
-        "blockers": [
-          {
-            "code": "model_unsupported",
-            "group": "missing_compiler_implementation",
-            "source": "unsupported_transformation"
-          }
-        ],
-        "primary_blocker": "model_unsupported",
-        "evidence": "static_unconditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc26@bench/typedreuse/main.go:103:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:103:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc27@bench/typedreuse/main.go:127:7",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:127:7",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc28@bench/typedreuse/main.go:129:164",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:129:164",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc2@bench/typedreuse/main.go:85:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:85:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc3@bench/typedreuse/main.go:85:29",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:85:29",
-        "heap": false,
-        "ownership": "function_local",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible",
-          "unique_owner_lifetime"
-        ],
-        "outstanding_obligations": [
-          "panic_cleanup",
-          "lowered_pointer_liveness"
-        ],
-        "blockers": [
-          {
-            "code": "model_unsupported",
-            "group": "missing_compiler_implementation",
-            "source": "unsupported_transformation"
-          }
-        ],
-        "primary_blocker": "model_unsupported",
-        "evidence": "not_applicable",
-        "candidate_releases": 3,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "short_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc4@bench/typedreuse/main.go:88:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:88:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc5@bench/typedreuse/main.go:88:30",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:88:30",
-        "heap": false,
-        "ownership": "function_local",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible",
-          "unique_owner_lifetime"
-        ],
-        "outstanding_obligations": [
-          "panic_cleanup",
-          "lowered_pointer_liveness"
-        ],
-        "blockers": [
-          {
-            "code": "model_unsupported",
-            "group": "missing_compiler_implementation",
-            "source": "unsupported_transformation"
-          }
-        ],
-        "primary_blocker": "model_unsupported",
-        "evidence": "not_applicable",
-        "candidate_releases": 3,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc6@bench/typedreuse/main.go:91:3",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:91:3",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "closure_capture_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          },
-          {
-            "code": "unjoined_goroutine",
-            "group": "missing_verification_capability",
-            "source": "concurrent_surviving_alias"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unknown_call_effect"
-          }
-        ],
-        "primary_blocker": "unknown_call_effect",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc7@bench/typedreuse/main.go:91:29",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:91:29",
-        "heap": false,
-        "ownership": "stack",
-        "lifetime": "function",
-        "primary": "already_eliminated",
-        "opportunities": [
-          "stack_eligible"
-        ],
-        "blockers": [
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "interface_box"
-          },
-          {
-            "code": "unknown_call_effect",
-            "group": "missing_dependency_information",
-            "source": "unmodelled_callee"
-          }
-        ],
-        "primary_blocker": "unresolved_pointer_alias",
-        "evidence": "not_applicable",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "short_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc8@bench/typedreuse/main.go:91:40",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:91:40",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "long_or_unknown_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc9@bench/typedreuse/main.go:91:81",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-        "position": "bench/typedreuse/main.go:91:81",
-        "heap": true,
-        "ownership": "unknown",
-        "lifetime": "unknown",
-        "primary": "unresolved_lifetime",
-        "blockers": [
-          {
-            "code": "shared_mutable_state",
-            "group": "semantic_limitation_of_ownership_strategy",
-            "source": "store_escape"
-          },
-          {
-            "code": "unresolved_pointer_alias",
-            "group": "missing_analysis_precision",
-            "source": "unresolved_backing_storage"
-          }
-        ],
-        "primary_blocker": "shared_mutable_state",
-        "evidence": "none",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": false,
-        "gc_class": "long_or_unknown_lived_pointer_containing",
-        "objects": 0,
-        "bytes": 0
-      },
-      {
-        "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.stackRec#alloc1@bench/typedreuse/main.go:301:18",
-        "function": "github.com/anicoll/alloy/bench/typedreuse.stackRec",
-        "position": "bench/typedreuse/main.go:301:18",
-        "heap": true,
-        "ownership": "iteration_local",
-        "lifetime": "iteration",
-        "primary": "reusable_storage",
-        "opportunities": [
-          "reusable_storage",
-          "unique_owner_lifetime"
-        ],
-        "outstanding_obligations": [
-          "transformation_backend_checks"
-        ],
-        "evidence": "static_unconditional",
-        "candidate_releases": 0,
-        "authorises_reclamation": false,
-        "pointer_free": true,
-        "gc_class": "short_lived_pointer_free",
-        "objects": 0,
-        "bytes": 0
-      }
-    ]
-  },
-  "unsupported_patterns": [
-    {
-      "reason": "store_escape",
-      "sites": 8,
-      "objects": 0,
-      "bytes": 0,
-      "byte_share": 0
-    },
-    {
-      "reason": "unmodelled_callee",
-      "sites": 8,
-      "objects": 0,
-      "bytes": 0,
-      "byte_share": 0
-    },
-    {
-      "reason": "interface_box",
-      "sites": 5,
-      "objects": 0,
-      "bytes": 0,
-      "byte_share": 0
-    },
-    {
-      "reason": "closure_capture_escape",
-      "sites": 2,
-      "objects": 0,
-      "bytes": 0,
-      "byte_share": 0
-    },
-    {
-      "reason": "unmodelled_builtin",
-      "sites": 1,
-      "objects": 0,
-      "bytes": 0,
-      "byte_share": 0
-    }
+    "evidence": "static_conditional",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "retirement_boundary": "iteration_end",
+    "pointer_free": false,
+    "gc_class": "short_lived_pointer_containing",
+    "objects": 200005,
+    "bytes": 9600176
+   }
   ],
-  "site_attributions": [
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.buildNodes#alloc1@bench/typedreuse/main.go:268:14",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.buildNodes",
-      "position": "bench/typedreuse/main.go:268:14",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "make([]node, n) escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.buildNodes#alloc2@bench/typedreuse/main.go:285:13",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.buildNodes",
-      "position": "bench/typedreuse/main.go:285:13",
-      "decision": "iteration_candidate",
-      "category": "stack",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "make([]node, n) does not escape"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeNested#alloc1@bench/typedreuse/main.go:225:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeNested",
-      "position": "bench/typedreuse/main.go:225:7",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: d"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeNested#alloc2@bench/typedreuse/main.go:243:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeNested",
-      "position": "bench/typedreuse/main.go:243:7",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: d"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs#alloc1@bench/typedreuse/main.go:204:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs",
-      "position": "bench/typedreuse/main.go:204:7",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs#alloc2@bench/typedreuse/main.go:215:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodePtrs",
-      "position": "bench/typedreuse/main.go:215:7",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar#alloc1@bench/typedreuse/main.go:137:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar",
-      "position": "bench/typedreuse/main.go:137:7",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar#alloc2@bench/typedreuse/main.go:148:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeScalar",
-      "position": "bench/typedreuse/main.go:148:7",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices#alloc1@bench/typedreuse/main.go:179:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices",
-      "position": "bench/typedreuse/main.go:179:7",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices#alloc2@bench/typedreuse/main.go:194:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeSlices",
-      "position": "bench/typedreuse/main.go:194:7",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings#alloc1@bench/typedreuse/main.go:158:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings",
-      "position": "bench/typedreuse/main.go:158:7",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings#alloc2@bench/typedreuse/main.go:169:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings",
-      "position": "bench/typedreuse/main.go:169:7",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 200006,
-      "bytes": 9600288,
-      "escape_diagnostics": [
-        "moved to heap: r"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc10@bench/typedreuse/main.go:94:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:94:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: s"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc11@bench/typedreuse/main.go:94:17",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:94:17",
-      "decision": "candidate",
-      "category": "candidate",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc12@bench/typedreuse/main.go:95:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:95:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc13@bench/typedreuse/main.go:95:27",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:95:27",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "recPtrs{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc14@bench/typedreuse/main.go:95:51",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:95:51",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc15@bench/typedreuse/main.go:98:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:98:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc16@bench/typedreuse/main.go:98:11",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:98:11",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc17@bench/typedreuse/main.go:98:89",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:98:89",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "map[string]string{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc18@bench/typedreuse/main.go:106:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:106:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc19@bench/typedreuse/main.go:106:17",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:106:17",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "make([]remark, 8) escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc1@bench/typedreuse/main.go:80:2",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:80:2",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc20@bench/typedreuse/main.go:107:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:107:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc21@bench/typedreuse/main.go:107:16",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:107:16",
-      "decision": "unknown",
-      "category": "stack",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "make([]int, 64) does not escape"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc22@bench/typedreuse/main.go:100:4",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:100:4",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "moved to heap: sc"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc23@bench/typedreuse/main.go:101:40",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:101:40",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc24@bench/typedreuse/main.go:101:75",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:101:75",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc25@bench/typedreuse/main.go:101:120",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:101:120",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc26@bench/typedreuse/main.go:103:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:103:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc27@bench/typedreuse/main.go:127:7",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:127:7",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc28@bench/typedreuse/main.go:129:164",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:129:164",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc2@bench/typedreuse/main.go:85:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:85:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc3@bench/typedreuse/main.go:85:29",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:85:29",
-      "decision": "candidate",
-      "category": "candidate",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "recScalar{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc4@bench/typedreuse/main.go:88:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:88:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc5@bench/typedreuse/main.go:88:30",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:88:30",
-      "decision": "candidate",
-      "category": "candidate",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "recStrings{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc6@bench/typedreuse/main.go:91:3",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:91:3",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc7@bench/typedreuse/main.go:91:29",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:91:29",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": false,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "recSlices{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc8@bench/typedreuse/main.go:91:40",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:91:40",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "[]int{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.main#alloc9@bench/typedreuse/main.go:91:81",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.main",
-      "position": "bench/typedreuse/main.go:91:81",
-      "decision": "unknown",
-      "category": "unknown",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0,
-      "escape_diagnostics": [
-        "[]string{...} escapes to heap"
-      ]
-    },
-    {
-      "id": "github.com/anicoll/alloy/bench/typedreuse.stackRec#alloc1@bench/typedreuse/main.go:301:18",
-      "function": "github.com/anicoll/alloy/bench/typedreuse.stackRec",
-      "position": "bench/typedreuse/main.go:301:18",
-      "decision": "iteration_candidate",
-      "category": "iteration_candidate",
-      "heap": true,
-      "objects": 0,
-      "bytes": 0
-    }
-  ]
+  "sites_without_profiled_bytes": {
+   "unresolved_lifetime": 21,
+   "already_eliminated": 10,
+   "conditional_lifetime": 4,
+   "runtime_bookkeeping_required": 3,
+   "unique_owner_lifetime": 1,
+   "reusable_storage": 1
+  }
+ }
 }

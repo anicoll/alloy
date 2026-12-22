@@ -3,7 +3,7 @@ Allocation sites                 7
 Heap allocation sites             5
 Excluded non-heap sites           2
 Build                             go1.27.5 linux/amd64 patterns .
-Profile                           /tmp/tmp.BRaBmqqTTP/tmplrender.prof (142 samples, 5112306 alloc objects, 121271184 alloc bytes)
+Profile                           /tmp/tmp.JjISsi7mpL/tmplrender.prof (135 samples, 5112313 alloc objects, 121271256 alloc bytes)
 Escape diagnostics              auto (go build -gcflags=-m) (21 total, 9 escapes to heap, 0 leaking, 3 no-escape, 9 inline; 1 matched sites, 0 ambiguous, 20 unmatched)
 
 Classification
@@ -14,9 +14,9 @@ region_candidate         sites=0 objects=0 bytes=0
 transformed              sites=0 objects=0 bytes=0
 unknown                  sites=5 objects=0 bytes=0
 ambiguous                objects=0 bytes=0
-unmatched                objects=5096306 bytes=120887184
-  runtime                objects=25 bytes=12088
-  other                  objects=5096281 bytes=120875096
+unmatched                objects=5096313 bytes=120887256
+  runtime                objects=28 bytes=12424
+  other                  objects=5096285 bytes=120874832
 
 Implicit allocations (never eligible; in no category above)
 closure                  sites=1 heap=0 stack=1 unverified=0 objects=0 bytes=0
@@ -29,11 +29,11 @@ Allocated-byte coverage         0.0% (bytes)
 Checked-byte coverage           0.0% (bytes)
 Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
 Allocated-byte bounds           [0.0%, 99.7%] (unattributed samples could move it)
-Runtime totals                  121386672 bytes, 5112861 objects; profile/runtime bytes 1.00, objects 1.00
+Runtime totals                  121386768 bytes, 5112869 objects; profile/runtime bytes 1.00, objects 1.00
 
 Deterministic reclamation feasibility (weighted by bytes)
 analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
-Baseline heap allocation                 sites=6 objects=5112306 bytes=121271184
+Baseline heap allocation                 sites=6 objects=5112313 bytes=121271256
 Outside the heap baseline (compiler)     sites=2
 Primary class (mutually exclusive)
   stack_eligible                           0.0% sites=0 bytes=0
@@ -46,12 +46,22 @@ Primary class (mutually exclusive)
   runtime_bookkeeping_required             0.0% sites=0 bytes=0
   unresolved_lifetime                      0.0% sites=5 bytes=0
   implicit_allocation                      0.3% sites=1 bytes=384000
-  unmatched_allocation                    99.7% sites=0 bytes=120887184
+  unmatched_allocation                    99.7% sites=0 bytes=120887256
 Evidence
-  none                                   100.0% sites=6 bytes=121271184
+  none                                   100.0% sites=6 bytes=121271256
 Independently evaluated (model checker)  sites=0 bytes=0
-Unresolved lifetime, by primary blocker
-  ambiguous_allocation_identity            0.3% sites=1 bytes=384000 [missing_compiler_implementation]
+Candidate retirement, unconditional        0.0% sites=0 bytes=0
+Candidate retirement, contract-dependent   0.0% sites=0 bytes=0
+Candidates are inferred boundaries; none authorises reclamation
+Unmatched allocation, by cause
+  reflection_created_storage              69.4% sites=0 bytes=84101936 [dynamic_information_unavailable_statically]
+  outside_analysis_scope                  30.3% sites=0 bytes=36772896 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=12424 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  reflection_created_storage              69.4% sites=0 bytes=84101936 [dynamic_information_unavailable_statically]
+  outside_analysis_scope                  30.3% sites=0 bytes=36772896 [missing_dependency_information]
+  model_unsupported                        0.3% sites=1 bytes=384000 [missing_compiler_implementation]
+  runtime_internal_allocation              0.0% sites=0 bytes=12424 [missing_compiler_implementation]
   shared_mutable_state                     0.0% sites=2 bytes=0 [semantic_limitation_of_ownership_strategy]
   unknown_call_effect                      0.0% sites=2 bytes=0 [missing_dependency_information]
   unresolved_pointer_alias                 0.0% sites=1 bytes=0 [missing_analysis_precision]
@@ -69,4 +79,4 @@ unmodelled_callee                   0.0% bytes=0 sites=2
 interface_box                       0.0% bytes=0 sites=1
 
 Compiler escape diagnostics by site
-/home/claude/alloy/bench/tmplrender/main.go:34:15 unknown: make([]item, 24) escapes to heap
+/home/claude/wt/w120/bench/tmplrender/main.go:34:15 unknown: make([]item, 24) escapes to heap

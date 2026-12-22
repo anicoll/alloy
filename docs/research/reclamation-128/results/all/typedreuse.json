@@ -1,0 +1,982 @@
+{
+ "tool": "golife",
+ "version": "0.1.0-dev",
+ "build": {
+  "go_version": "go1.27.5",
+  "goos": "linux",
+  "goarch": "amd64",
+  "patterns": [
+   "."
+  ],
+  "packages": [
+   {
+    "path": "github.com/anicoll/alloy/bench/typedreuse",
+    "module": "github.com/anicoll/alloy"
+   }
+  ]
+ },
+ "profile": {
+  "path": "/tmp/tmp.JjISsi7mpL/typedreuse.prof",
+  "samples": 35,
+  "alloc_objects": 200080,
+  "alloc_bytes": 9627912,
+  "period": 1
+ },
+ "runtime": {
+  "path": "/home/claude/out/rc128/typedreuse.metrics.json",
+  "alloc_bytes": 9736568,
+  "alloc_objects": 200525,
+  "profile_byte_ratio": 0.9888404209779051,
+  "profile_object_ratio": 0.9977808253334995,
+  "allocated_byte_coverage": 0.9859917786226112,
+  "transformed_byte_coverage": 0
+ },
+ "unmatched_by_kind": {
+  "other": {
+   "objects": 48,
+   "bytes": 9416
+  },
+  "runtime": {
+   "objects": 10,
+   "bytes": 6144
+  }
+ },
+ "ambiguous_bytes": 0,
+ "unmatched_bytes": 15560,
+ "reclamation": {
+  "note": "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
+  "weighted_by": "bytes",
+  "baseline": {
+   "sites": 2393,
+   "objects": 200080,
+   "bytes": 9627912
+  },
+  "outside_heap_baseline": {
+   "sites": 9906,
+   "objects": 0,
+   "bytes": 0
+  },
+  "primary": [
+   {
+    "class": "stack_eligible",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "reusable_storage",
+    "weight": {
+     "sites": 69,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unique_owner_lifetime",
+    "weight": {
+     "sites": 112,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "transferred_ownership",
+    "weight": {
+     "sites": 3,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "bounded_borrow_lifetime",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "region_lifetime",
+    "weight": {
+     "sites": 10,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "runtime_bookkeeping_required",
+    "weight": {
+     "sites": 581,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unresolved_lifetime",
+    "weight": {
+     "sites": 1608,
+     "objects": 8,
+     "bytes": 12032
+    },
+    "share": 0.0012496998310744844
+   },
+   {
+    "class": "implicit_allocation",
+    "weight": {
+     "sites": 5,
+     "objects": 9,
+     "bytes": 144
+    },
+    "share": 1.495651393573186e-05
+   },
+   {
+    "class": "unmatched_allocation",
+    "weight": {
+     "sites": 0,
+     "objects": 58,
+     "bytes": 15560
+    },
+    "share": 0.0016161344224999148
+   }
+  ],
+  "opportunities": [
+   {
+    "class": "unique_owner_lifetime",
+    "weight": {
+     "sites": 186,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "reusable_storage",
+    "weight": {
+     "sites": 74,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "runtime_bookkeeping_required",
+    "weight": {
+     "sites": 1060,
+     "objects": 2,
+     "bytes": 9728
+    },
+    "share": 0.0010103956081027746
+   },
+   {
+    "class": "region_lifetime",
+    "weight": {
+     "sites": 10,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "transferred_ownership",
+    "weight": {
+     "sites": 3,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "evidence": [
+   {
+    "class": "static_conditional",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "none",
+    "weight": {
+     "sites": 2194,
+     "objects": 75,
+     "bytes": 27736
+    },
+    "share": 0.002880790767510131
+   },
+   {
+    "class": "static_unconditional",
+    "weight": {
+     "sites": 194,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "primary_blockers": [
+   {
+    "class": "shared_mutable_state",
+    "group": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 1269,
+     "objects": 2,
+     "bytes": 9728
+    },
+    "share": 0.0010103956081027746
+   },
+   {
+    "class": "no_static_site",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 48,
+     "bytes": 9416
+    },
+    "share": 0.0009779898279086887
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   },
+   {
+    "class": "unknown_call_effect",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 143,
+     "objects": 4,
+     "bytes": 1664
+    },
+    "share": 0.0001728308277017904
+   },
+   {
+    "class": "unresolved_pointer_alias",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 537,
+     "objects": 2,
+     "bytes": 640
+    },
+    "share": 6.647339526991937e-05
+   },
+   {
+    "class": "model_unsupported",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 5,
+     "objects": 9,
+     "bytes": 144
+    },
+    "share": 1.495651393573186e-05
+   },
+   {
+    "class": "no_release_point_found",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 133,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unresolved_panic_cleanup",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 83,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "incomplete_frontend",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 10,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unknown_interface_target",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 8,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "cross_package_retention",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 6,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "blocker_groups": [
+   {
+    "class": "missing_compiler_implementation",
+    "weight": {
+     "sites": 98,
+     "objects": 67,
+     "bytes": 15704
+    },
+    "share": 0.0016310909364356467
+   },
+   {
+    "class": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 1269,
+     "objects": 2,
+     "bytes": 9728
+    },
+    "share": 0.0010103956081027746
+   },
+   {
+    "class": "missing_dependency_information",
+    "weight": {
+     "sites": 149,
+     "objects": 4,
+     "bytes": 1664
+    },
+    "share": 0.0001728308277017904
+   },
+   {
+    "class": "missing_analysis_precision",
+    "weight": {
+     "sites": 678,
+     "objects": 2,
+     "bytes": 640
+    },
+    "share": 6.647339526991937e-05
+   }
+  ],
+  "contributing_blockers": [
+   {
+    "class": "shared_mutable_state",
+    "weight": {
+     "sites": 1635,
+     "objects": 5,
+     "bytes": 11264
+    },
+    "share": 0.001169931756750581
+   },
+   {
+    "class": "unresolved_pointer_alias",
+    "weight": {
+     "sites": 887,
+     "objects": 5,
+     "bytes": 2176
+    },
+    "share": 0.00022600954391772588
+   },
+   {
+    "class": "cross_package_retention",
+    "weight": {
+     "sites": 171,
+     "objects": 5,
+     "bytes": 2176
+    },
+    "share": 0.00022600954391772588
+   },
+   {
+    "class": "unknown_call_effect",
+    "weight": {
+     "sites": 489,
+     "objects": 4,
+     "bytes": 1664
+    },
+    "share": 0.0001728308277017904
+   },
+   {
+    "class": "unjoined_goroutine",
+    "weight": {
+     "sites": 362,
+     "objects": 3,
+     "bytes": 1536
+    },
+    "share": 0.0001595361486478065
+   },
+   {
+    "class": "unresolved_panic_cleanup",
+    "weight": {
+     "sites": 286,
+     "objects": 3,
+     "bytes": 1536
+    },
+    "share": 0.0001595361486478065
+   },
+   {
+    "class": "unknown_interface_target",
+    "weight": {
+     "sites": 274,
+     "objects": 3,
+     "bytes": 1536
+    },
+    "share": 0.0001595361486478065
+   },
+   {
+    "class": "incomplete_frontend",
+    "weight": {
+     "sites": 227,
+     "objects": 3,
+     "bytes": 1536
+    },
+    "share": 0.0001595361486478065
+   },
+   {
+    "class": "no_release_point_found",
+    "weight": {
+     "sites": 136,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "outstanding_obligations": [
+   {
+    "class": "transformation_backend_checks",
+    "weight": {
+     "sites": 94,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "no_retention_by_callee",
+    "weight": {
+     "sites": 5,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "lowered_pointer_liveness",
+    "weight": {
+     "sites": 105,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "panic_cleanup",
+    "weight": {
+     "sites": 105,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "bounded_lifetime",
+    "weight": {
+     "sites": 10,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "region_or_per_iteration_lifetime",
+    "weight": {
+     "sites": 10,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "traversal_termination",
+    "weight": {
+     "sites": 10,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "gc_classes": [
+   {
+    "class": "short_lived_pointer_containing",
+    "weight": {
+     "sites": 47,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "class": "long_or_unknown_lived_pointer_containing",
+    "weight": {
+     "sites": 1202,
+     "objects": 8,
+     "bytes": 12032
+    },
+    "share": 0.0012496998310744844
+   },
+   {
+    "class": "unknown_type",
+    "weight": {
+     "sites": 5,
+     "objects": 57,
+     "bytes": 9560
+    },
+    "share": 0.0009929463418444206
+   },
+   {
+    "class": "runtime_managed",
+    "weight": {
+     "sites": 0,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   },
+   {
+    "class": "long_or_unknown_lived_pointer_free",
+    "weight": {
+     "sites": 987,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "short_lived_pointer_free",
+    "weight": {
+     "sites": 152,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "strategies": [
+   {
+    "id": "A",
+    "name": "static lifetime inference only",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime"
+    ],
+    "assumptions": [
+     "no dynamic bookkeeping",
+     "unconditional static conclusions only (conditional lifetimes excluded)",
+     "candidate release points would still need independent verification before any reclamation"
+    ],
+    "weight": {
+     "sites": 184,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "B",
+    "name": "static inference plus inferred regions",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime"
+    ],
+    "assumptions": [
+     "as A",
+     "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"
+    ],
+    "weight": {
+     "sites": 194,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "C",
+    "name": "static inference plus runtime-assisted ownership",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "as B",
+     "runtime bookkeeping (reference counting or goroutine-local ownership) for pointer-free objects handed between goroutines or stored in shared state",
+     "pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"
+    ],
+    "weight": {
+     "sites": 775,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "C+",
+    "name": "C plus accepted contract assumptions",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required",
+     "conditional_lifetime"
+    ],
+    "assumptions": [
+     "as C",
+     "every listed external contract (io, decoder) is accepted as true"
+    ],
+    "weight": {
+     "sites": 780,
+     "objects": 200005,
+     "bytes": 9600176
+    },
+    "share": 0.9971192092324899
+   },
+   {
+    "id": "D",
+    "name": "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "as C for the covered weight",
+     "the existing collector stays responsible for everything else"
+    ],
+    "weight": {
+     "sites": 775,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "E",
+    "name": "strict GC-free compilation",
+    "classes": [
+     "stack_eligible",
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"
+    ],
+    "weight": {
+     "sites": 775,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0,
+    "applicable": false
+   }
+  ],
+  "independently_evaluated": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_unconditional": {
+   "sites": 194,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_conditional": {
+   "sites": 5,
+   "objects": 200005,
+   "bytes": 9600176
+  },
+  "unattributed": [
+   {
+    "class": "no_static_site",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 48,
+     "bytes": 9416
+    },
+    "share": 0.0009779898279086887
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 10,
+     "bytes": 6144
+    },
+    "share": 0.000638144594591226
+   }
+  ],
+  "sites": [
+   {
+    "allocation_id": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings#alloc2@bench/typedreuse/main.go:169:7",
+    "function": "github.com/anicoll/alloy/bench/typedreuse.decodeStrings",
+    "position": "bench/typedreuse/main.go:169:7",
+    "heap": true,
+    "ownership": "iteration_local",
+    "lifetime": "iteration",
+    "primary": "conditional_lifetime",
+    "opportunities": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "conditional_lifetime"
+    ],
+    "outstanding_obligations": [
+     "no_retention_by_callee",
+     "transformation_backend_checks"
+    ],
+    "assumptions": [
+     "decoder_no_retain"
+    ],
+    "evidence": "static_conditional",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "retirement_boundary": "iteration_end",
+    "pointer_free": false,
+    "gc_class": "short_lived_pointer_containing",
+    "objects": 200005,
+    "bytes": 9600176
+   },
+   {
+    "allocation_id": "encoding/json/v2.makeStringArshaler$2#alloc2@/usr/local/go1.27.5/src/encoding/json/v2/arshal_default.go:299:25",
+    "function": "encoding/json/v2.makeStringArshaler$2",
+    "position": "/usr/local/go1.27.5/src/encoding/json/v2/arshal_default.go:299:25",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 9728
+   },
+   {
+    "allocation_id": "(*sync.Pool).pinSlow#alloc4@/usr/local/go1.27.5/src/sync/pool.go:242:15",
+    "function": "(*sync.Pool).pinSlow",
+    "position": "/usr/local/go1.27.5/src/sync/pool.go:242:15",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "blockers": [
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_panic_cleanup",
+      "group": "missing_compiler_implementation",
+      "source": "deferred_use"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_builtin"
+     },
+     {
+      "code": "unknown_interface_target",
+      "group": "missing_analysis_precision",
+      "source": "dynamic_call"
+     },
+     {
+      "code": "unresolved_panic_cleanup",
+      "group": "missing_compiler_implementation",
+      "source": "panic_escape"
+     },
+     {
+      "code": "cross_package_retention",
+      "group": "missing_dependency_information",
+      "source": "returned_to_unknown_caller"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_use"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_verification_capability",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "unknown_call_effect",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 3,
+    "bytes": 1536
+   },
+   {
+    "allocation_id": "encoding/json/jsontext.init$4#alloc1@/usr/local/go1.27.5/src/encoding/json/jsontext/pools.go:119:63",
+    "function": "encoding/json/jsontext.init$4",
+    "position": "/usr/local/go1.27.5/src/encoding/json/jsontext/pools.go:119:63",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "cross_package_retention",
+      "group": "missing_dependency_information",
+      "source": "returned_to_unknown_caller"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 640
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/bench/internal/measure.totals#alloc1@bench/internal/measure/measure.go:90:23",
+    "function": "github.com/anicoll/alloy/bench/internal/measure.totals",
+    "position": "bench/internal/measure/measure.go:90:23",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "blockers": [
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "primary_blocker": "unknown_call_effect",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 128
+   }
+  ],
+  "sites_without_profiled_bytes": {
+   "runtime_bookkeeping_required": 581,
+   "unresolved_lifetime": 1604,
+   "already_eliminated": 9906,
+   "reusable_storage": 69,
+   "unique_owner_lifetime": 112,
+   "region_lifetime": 10,
+   "conditional_lifetime": 4,
+   "transferred_ownership": 3
+  }
+ }
+}

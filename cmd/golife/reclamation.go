@@ -30,7 +30,25 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 		row(c)
 	}
 	fmt.Fprintf(w, "Independently evaluated (model checker)  sites=%d bytes=%d\n", rc.IndependentlyEvaluated.Sites, rc.IndependentlyEvaluated.Bytes)
-	fmt.Fprintln(w, "Unresolved lifetime, by primary blocker")
+	share := func(x coverage.Weight) float64 {
+		switch {
+		case rc.WeightedBy == "bytes" && rc.Baseline.Bytes > 0:
+			return 100 * float64(x.Bytes) / float64(rc.Baseline.Bytes)
+		case rc.WeightedBy != "bytes" && rc.Baseline.Sites > 0:
+			return 100 * float64(x.Sites) / float64(rc.Baseline.Sites)
+		}
+		return 0
+	}
+	fmt.Fprintf(w, "Candidate retirement, unconditional      %5.1f%% sites=%d bytes=%d\n", share(rc.CandidateRetirement), rc.CandidateRetirement.Sites, rc.CandidateRetirement.Bytes)
+	fmt.Fprintf(w, "Candidate retirement, contract-dependent %5.1f%% sites=%d bytes=%d\n", share(rc.CandidateRetirementConditional), rc.CandidateRetirementConditional.Sites, rc.CandidateRetirementConditional.Bytes)
+	fmt.Fprintln(w, "Candidates are inferred boundaries; none authorises reclamation")
+	if len(rc.Unattributed) > 0 {
+		fmt.Fprintln(w, "Unmatched allocation, by cause")
+		for _, c := range rc.Unattributed {
+			row(c)
+		}
+	}
+	fmt.Fprintln(w, "No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)")
 	for _, c := range rc.Blockers {
 		row(c)
 	}

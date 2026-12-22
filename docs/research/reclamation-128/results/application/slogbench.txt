@@ -3,7 +3,7 @@ Allocation sites                 3
 Heap allocation sites             3
 Excluded non-heap sites           0
 Build                             go1.27.5 linux/amd64 patterns .
-Profile                           /tmp/tmp.BRaBmqqTTP/slogbench.prof (49 samples, 111684 alloc objects, 1819136 alloc bytes)
+Profile                           /tmp/tmp.JjISsi7mpL/slogbench.prof (53 samples, 111685 alloc objects, 1821184 alloc bytes)
 Escape diagnostics              auto (go build -gcflags=-m) (29 total, 14 escapes to heap, 0 leaking, 5 no-escape, 10 inline; 0 matched sites, 0 ambiguous, 29 unmatched)
 
 Classification
@@ -13,10 +13,10 @@ checked                  sites=0 objects=0 bytes=0
 region_candidate         sites=0 objects=0 bytes=0
 transformed              sites=0 objects=0 bytes=0
 unknown                  sites=3 objects=0 bytes=0
-ambiguous                objects=111588 bytes=1785408
-unmatched                objects=96 bytes=33728
-  runtime                objects=10 bytes=6144
-  other                  objects=86 bytes=27584
+ambiguous                objects=111589 bytes=1785424
+unmatched                objects=96 bytes=35760
+  runtime                objects=15 bytes=9416
+  other                  objects=81 bytes=26344
 
 Implicit allocations (never eligible; in no category above)
 closure                  sites=1 heap=0 stack=1 unverified=0 objects=0 bytes=0
@@ -31,11 +31,11 @@ Allocated-byte coverage         0.0% (bytes)
 Checked-byte coverage           0.0% (bytes)
 Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
 Allocated-byte bounds           [0.0%, 100.0%] (unattributed samples could move it)
-Runtime totals                  1924456 bytes, 112096 objects; profile/runtime bytes 0.95, objects 1.00
+Runtime totals                  1923256 bytes, 112093 objects; profile/runtime bytes 0.95, objects 1.00
 
 Deterministic reclamation feasibility (weighted by bytes)
 analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
-Baseline heap allocation                 sites=3 objects=111684 bytes=1819136
+Baseline heap allocation                 sites=3 objects=111685 bytes=1821184
 Outside the heap baseline (compiler)     sites=0
 Primary class (mutually exclusive)
   stack_eligible                           0.0% sites=0 bytes=0
@@ -48,11 +48,21 @@ Primary class (mutually exclusive)
   runtime_bookkeeping_required             0.0% sites=0 bytes=0
   unresolved_lifetime                      0.0% sites=3 bytes=0
   implicit_allocation                      0.0% sites=0 bytes=0
-  unmatched_allocation                   100.0% sites=0 bytes=1819136
+  unmatched_allocation                   100.0% sites=0 bytes=1821184
 Evidence
-  none                                   100.0% sites=3 bytes=1819136
+  none                                   100.0% sites=3 bytes=1821184
 Independently evaluated (model checker)  sites=0 bytes=0
-Unresolved lifetime, by primary blocker
+Candidate retirement, unconditional        0.0% sites=0 bytes=0
+Candidate retirement, contract-dependent   0.0% sites=0 bytes=0
+Candidates are inferred boundaries; none authorises reclamation
+Unmatched allocation, by cause
+  ambiguous_allocation_identity           98.0% sites=0 bytes=1785424 [missing_compiler_implementation]
+  outside_analysis_scope                   1.4% sites=0 bytes=26344 [missing_dependency_information]
+  runtime_internal_allocation              0.5% sites=0 bytes=9416 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  ambiguous_allocation_identity           98.0% sites=0 bytes=1785424 [missing_compiler_implementation]
+  outside_analysis_scope                   1.4% sites=0 bytes=26344 [missing_dependency_information]
+  runtime_internal_allocation              0.5% sites=0 bytes=9416 [missing_compiler_implementation]
   unknown_call_effect                      0.0% sites=3 bytes=0 [missing_dependency_information]
 Hypothetical strategies (not implemented or proven)
   A   static lifetime inference only                         0.0%

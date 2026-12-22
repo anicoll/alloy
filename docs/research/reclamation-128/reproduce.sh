@@ -4,28 +4,50 @@
 # NOT used: its protocol forbids running golife on it before Phase B.
 #
 # usage: docs/research/reclamation-128/reproduce.sh [outdir]
-# Run from the repository root. Writes, per workload, an exact (rate 1)
-# allocation profile, runtime totals and `golife coverage -reclamation`
-# in text and JSON at two analysis scopes (application: the workload's own
-# package; all: every dependency, the standard library included), then
-# summarise.py renders the tables in results/<scope>/summary.md.
+#   GOLIFE=path   use a built golife instead of building ./cmd/golife
+#   SCOPES="application all"   analysis scopes
+#   WORKLOADS="reusebuf ..."   subset of the workloads
+# Run from the repository root. Per workload it writes
+#   W.metrics.json   runtime totals of the profiled run
+#   W.run.json       one ordinary run: GC cycles, GC CPU, scan bytes, live heap
+#   SCOPE/W.{json,txt}   (json reduced by compact.py; KEEP_FULL=1 keeps the full
+#                    report, up to about 30 MB each) golife coverage -reclamation (application: the
+#                    workload's own package; all: every dependency, the
+#                    standard library included)
+# and summarise.py renders SCOPE/summary.md.
 set -euo pipefail
 OUT=${1:-docs/research/reclamation-128/results}
+SCOPES=${SCOPES:-application all}
+WORKLOADS=${WORKLOADS:-reusebuf httpreq compress pprofparse jsondecode slogbench tmplrender cliparse typedreuse}
 BIN=$(mktemp -d)
 trap 'rm -rf "$BIN"' EXIT
 mkdir -p "$OUT"
-go build -o "$BIN/golife" ./cmd/golife
+if [ -z "${GOLIFE:-}" ]; then
+  go build -o "$BIN/golife" ./cmd/golife
+  GOLIFE="$BIN/golife"
+fi
 declare -A OPS=([reusebuf]=5000 [httpreq]=5000 [compress]=3000 [pprofparse]=1500 [jsondecode]=2000 [slogbench]=2000 [tmplrender]=2000 [cliparse]=2000 [typedreuse]=2000)
-for W in reusebuf httpreq compress pprofparse jsondecode slogbench tmplrender cliparse typedreuse; do
+for W in $WORKLOADS; do
   go build -o "$BIN/$W" "./bench/$W"
   "$BIN/$W" -mode=stock -ops="${OPS[$W]}" -seed=1 -memprofile="$BIN/$W.prof" -metrics-out="$OUT/$W.metrics.json" >/dev/null
-  for SC in application all; do
+  "$BIN/$W" -mode=stock -ops="${OPS[$W]}" -seed=1 > "$OUT/$W.run.json"
+  for SC in $SCOPES; do
     mkdir -p "$OUT/$SC"
-    "$BIN/golife" coverage -reclamation -scope=$SC -escape=auto -profile="$BIN/$W.prof" -runtime-metrics="$OUT/$W.metrics.json" -dir "bench/$W" . > "$OUT/$SC/$W.txt"
-    "$BIN/golife" coverage -reclamation -scope=$SC -escape=auto -profile="$BIN/$W.prof" -runtime-metrics="$OUT/$W.metrics.json" -format=json -dir "bench/$W" . > "$OUT/$SC/$W.json"
+    for F in text json; do
+      EXT=json; [ $F = text ] && EXT=txt
+      "$GOLIFE" coverage -reclamation -scope="$SC" -escape=auto -profile="$BIN/$W.prof" -runtime-metrics="$OUT/$W.metrics.json" -format=$F -dir "bench/$W" . > "$OUT/$SC/$W.full.$EXT" &
+    done
+    wait -n; wait -n
+    mv "$OUT/$SC/$W.full.txt" "$OUT/$SC/$W.txt"
+    python3 docs/research/reclamation-128/compact.py < "$OUT/$SC/$W.full.json" > "$OUT/$SC/$W.json"
+    [ -n "${KEEP_FULL:-}" ] || rm "$OUT/$SC/$W.full.json"
   done
   echo "$W done"
 done
-for SC in application all; do
+# Reports must not carry this machine's paths.
+for SC in $SCOPES; do
+  sed -i -e "s#$BIN/##g" -e "s#$PWD/##g" -e "s#$(cd "$OUT" && pwd)/##g" "$OUT/$SC"/*.txt "$OUT/$SC"/*.json
+done
+for SC in $SCOPES; do
   python3 docs/research/reclamation-128/summarise.py "$OUT/$SC" > "$OUT/$SC/summary.md"
 done

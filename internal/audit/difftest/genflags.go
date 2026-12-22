@@ -3,45 +3,85 @@ package difftest
 import (
 	"fmt"
 	"math/rand"
+	"sort"
 	"strings"
 )
 
-// Flag profiles (issue #120): one generated program family per enabled
-// `golife reuse` transformation, run differentially (stock against the
-// rewrite) with that transformation's flag. Each program is a fixed shape
-// that the transformation accepts when the body is benign, plus a body of
-// independently removable statements drawn from a benign pool and a
-// retaining pool. Retaining statements make the site ineligible; a sound
-// transformer declines it, an unsound one changes the output.
+// Flag profiles (issue #120): generated program families for the enabled
+// `golife reuse` transformations and the language features decision.md §6
+// names (generics, method values, reflection). Each program is run
+// differentially, stock against the rewrite. A program is a frame, with one
+// or more allocations its transformation accepts when the body is benign,
+// plus a body of independently removable statements. Statements come from a
+// benign pool and a retaining pool. A retaining statement makes a reuse
+// observable: a sound transformer declines the site, an unsound one changes
+// the output.
 //
-// The retaining pool includes the shapes behind the #120 P0s: an alias chain
-// longer than the old eight-round cap (keep9), a pointer map key stored by a
-// callee (remember) or inline, and a value passed in two argument positions
-// (twice).
+// Every generated program is free of data races and deterministic under
+// stock Go: a goroutine that outlives its iteration waits for the gate that
+// finish opens, after the last write of the main goroutine.
+
+// target is an expression body statements act on, with its statement pools.
+type target struct {
+	Expr  string
+	pools *stmtPools
+}
+
+// stmtPools hold the statements for one kind of target. A benign statement
+// leaves the rewrite applicable; a near one keeps nothing either but uses a
+// form the transformer declines (a closure, a joined goroutine, boxing);
+// a retaining one keeps a reference past the iteration.
+type stmtPools struct{ benign, near, retain []string }
+
+// Mix is the share of body statements drawn from each non-benign pool.
+type Mix struct{ Near, Retain float64 }
+
+// FlagMix is the mix a seed uses, in rotation: all benign, mostly retention,
+// near-eligible, some of each.
+func FlagMix(seed int64) Mix {
+	return []Mix{{0, 0}, {0, 0.7}, {0.4, 0}, {0.2, 0.3}}[seed%4]
+}
+
+// frameVars are the parts of a frame the seed varies.
+type frameVars struct {
+	Len    string // length expression of the per-iteration buffer
+	Off    string // source offset expression
+	Grow   string // number of appended elements
+	Iters  int
+	Nested bool // the loop runs inside an outer loop
+	Twice  bool // the function is called twice: a second generation of storage
+}
 
 // FlagProfile describes one generated family.
 type FlagProfile struct {
 	Name  string
 	Flags []string
-	// Targets are the expressions the body statements act on; one is chosen
-	// per statement.
-	Targets []string
-	// Index is the loop variable in scope at the body.
-	Index string
-	pools stmtPools
-	frame func(body string) string
+	// Must, when set, is the pool one statement of every body is drawn from,
+	// so that each program of the family has the feature it is named for.
+	Must    *stmtPools
+	Targets []target
+	parts   []string // prelude parts beyond the byte part
+	// mustAfter lets the Must statement run after the loop instead of in it.
+	mustAfter bool
+	frame     func(v frameVars, body, after string) string
 }
 
-type stmtPools struct{ benign, retain []string }
+var combinedFlags = []string{"-typed", "-typed-escape=false", "-growth", "-slots", "-regions"}
 
 // FlagProfiles lists the families in a fixed order.
 var FlagProfiles = []*FlagProfile{
-	{Name: "bytes", Flags: nil, Targets: []string{"buf"}, Index: "i", pools: bytePools, frame: frameBytes},
-	{Name: "typed", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []string{"node"}, Index: "i", pools: nodePools, frame: frameTyped},
-	{Name: "growth", Flags: []string{"-growth"}, Targets: []string{"g"}, Index: "i", pools: bytePools, frame: frameGrowth},
-	{Name: "slots", Flags: []string{"-slots"}, Targets: []string{"c.slots[i%4]"}, Index: "i", pools: bytePools, frame: frameSlots},
-	{Name: "regions", Flags: []string{"-regions"}, Targets: []string{"a", "b"}, Index: "i", pools: bytePools, frame: frameRegions},
-	{Name: "combined", Flags: []string{"-typed", "-growth", "-slots", "-regions"}, Targets: []string{"buf", "g", "a", "b"}, Index: "i", pools: bytePools, frame: frameCombined},
+	{Name: "bytes", Targets: []target{{"buf", &bytePools}}, frame: frameBytes},
+	{Name: "typed", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"node", &nodePools}}, parts: []string{"node"}, frame: frameTyped},
+	{Name: "typedslices", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"recs", &recPools}}, parts: []string{"rec"}, frame: frameTypedSlices},
+	{Name: "growth", Flags: []string{"-growth"}, Targets: []target{{"g", &bytePools}, {"z", &emptyPools}}, frame: frameGrowth},
+	{Name: "slots", Flags: []string{"-slots"}, Targets: []target{{"c.slots[i%4]", &bytePools}, {"c", &slotPools}}, parts: []string{"slot"}, frame: frameSlots},
+	{Name: "regions", Flags: []string{"-regions"}, Targets: []target{{"a", &bytePools}, {"b", &bytePools}}, frame: frameRegions},
+	{Name: "generics", Flags: []string{"-typed", "-typed-escape=false"}, Must: &genericPools, Targets: []target{{"buf", &bytePools}}, parts: []string{"generic"}, frame: frameGenerics},
+	{Name: "methodvalues", Must: &methodPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"method"}, frame: frameAux},
+	{Name: "reflection", Must: &reflectPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"reflect"}, frame: frameAux},
+	{Name: "combined", Flags: combinedFlags, Targets: []target{
+		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"recs", &recPools}, {"c.slots[i%4]", &bytePools},
+	}, parts: []string{"node", "rec", "slot"}, frame: frameCombined},
 }
 
 // FlagProfileByName returns the profile or nil.
@@ -58,75 +98,148 @@ func FlagProfileByName(name string) *FlagProfile {
 type FlagProgram struct {
 	Profile *FlagProfile
 	Seed    int64
+	Vars    frameVars
 	Body    []string
+	// After statements run once after the loop, on a buffer of their own
+	// (frameAux only).
+	After []string
+	// Retaining counts the body statements drawn from a retaining pool.
+	Retaining int
 }
 
-// GenerateFlag builds a program; retainBias in [0,1] is the share of body
-// statements drawn from the retaining pool.
-func GenerateFlag(prof *FlagProfile, seed int64, retainBias float64) *FlagProgram {
+var (
+	lenChoices  = []string{"4 + i%5", "9 - i%6", "3 + (i*7)%11", "16"}
+	offChoices  = []string{"i%7", "(i*3)%7", "0"}
+	growChoices = []string{"3 + i%4", "8 - i%5", "5"}
+)
+
+// defaultVars is the frame hand-written cases use.
+var defaultVars = frameVars{Len: lenChoices[0], Off: offChoices[0], Grow: growChoices[0], Iters: 9}
+
+// GenerateFlag builds the program a seed names.
+func GenerateFlag(prof *FlagProfile, seed int64) *FlagProgram {
+	return generateFlag(prof, seed, FlagMix(seed))
+}
+
+func generateFlag(prof *FlagProfile, seed int64, mix Mix) *FlagProgram {
 	r := rand.New(rand.NewSource(seed))
-	p := &FlagProgram{Profile: prof, Seed: seed}
+	p := &FlagProgram{Profile: prof, Seed: seed, Vars: frameVars{
+		Len:    lenChoices[r.Intn(len(lenChoices))],
+		Off:    offChoices[r.Intn(len(offChoices))],
+		Grow:   growChoices[r.Intn(len(growChoices))],
+		Iters:  5 + r.Intn(8),
+		Nested: r.Intn(4) == 0,
+		Twice:  r.Intn(3) == 0,
+	}}
 	n := 1 + r.Intn(4)
+	must := -1
+	if prof.Must != nil {
+		must = r.Intn(n)
+	}
+	after := prof.mustAfter && r.Intn(2) == 0
 	for k := 0; k < n; k++ {
-		pool := prof.pools.benign
-		if r.Float64() < retainBias {
-			pool = prof.pools.retain
+		t := prof.Targets[r.Intn(len(prof.Targets))]
+		pools := t.pools
+		if k == must {
+			pools = prof.Must
 		}
-		t := pool[r.Intn(len(pool))]
-		x := prof.Targets[r.Intn(len(prof.Targets))]
-		s := strings.ReplaceAll(t, "$X", x)
-		s = strings.ReplaceAll(s, "$K", prof.Index)
-		p.Body = append(p.Body, s)
+		pool := pools.benign
+		switch x := r.Float64(); {
+		case x < mix.Retain:
+			pool = pools.retain
+			p.Retaining++
+		case x < mix.Retain+mix.Near && len(pools.near) > 0:
+			pool = pools.near
+		}
+		text := pool[r.Intn(len(pool))]
+		if k == must && after {
+			p.After = append(p.After, strings.ReplaceAll(text, "$X", "last"))
+			continue
+		}
+		p.Body = append(p.Body, strings.ReplaceAll(text, "$X", t.Expr))
 	}
 	return p
 }
 
 // Render returns the program source.
 func (p *FlagProgram) Render() string {
+	v := p.Vars
+	if v.Iters == 0 {
+		v = defaultVars
+	}
 	var b strings.Builder
 	for _, s := range p.Body {
 		fmt.Fprintf(&b, "\t\t%s\n", s)
 	}
-	return p.Profile.frame(b.String())
+	parts := append([]string{}, p.Profile.parts...)
+	for _, d := range onDemand {
+		if strings.Contains(b.String(), d.token) {
+			parts = append(parts, d.part)
+		}
+	}
+	return prelude(parts) + p.Profile.frame(v, b.String(), strings.Join(p.After, "\n\t\t"))
 }
 
 // MinimiseFlag deletes body statements while pred holds.
 func MinimiseFlag(p *FlagProgram, pred func(src string) bool) *FlagProgram {
-	cur := &FlagProgram{Profile: p.Profile, Seed: p.Seed, Body: append([]string{}, p.Body...)}
+	cur := *p
+	cur.Body = append([]string{}, p.Body...)
 	for changed := true; changed; {
 		changed = false
 		for i := 0; i < len(cur.Body); i++ {
-			cand := &FlagProgram{Profile: p.Profile, Seed: p.Seed, Body: append(append([]string{}, cur.Body[:i]...), cur.Body[i+1:]...)}
+			cand := cur
+			cand.Body = append(append([]string{}, cur.Body[:i]...), cur.Body[i+1:]...)
 			if pred(cand.Render()) {
 				cur = cand
 				changed = true
 				i--
 			}
 		}
+		if len(cur.After) > 0 {
+			cand := cur
+			cand.After = nil
+			if pred(cand.Render()) {
+				cur = cand
+				changed = true
+			}
+		}
 	}
-	return cur
+	return &cur
 }
 
+// gatedGo hands $X to a goroutine that reads it only after finish opens the
+// gate: a reader that certainly outlives the iteration, without a race.
+const gatedGo = "wg.Add(1)\n\t\tgo func(p []byte) {\n\t\t\tdefer wg.Done()\n\t\t\t<-gate\n\t\t\ts := 0\n\t\t\tfor _, c := range p {\n\t\t\t\ts += int(c)\n\t\t\t}\n\t\t\tgch <- s\n\t\t}($X)"
+
+// bytePools act on a non-empty []byte of at least three elements.
 var bytePools = stmtPools{
 	benign: []string{
 		"read($X)",
 		"use($X[0])",
-		"fill($X, $K)",
-		"copy($X, src[$K%len(src):])",
-		"$X[len($X)-1] = byte($K + 1)",
+		"fill($X, i)",
+		"copy($X, src[i%len(src):])",
+		"$X[len($X)-1] = byte(i + 1)",
 		"{\n\t\t\ttmp := $X[:len($X)/2]\n\t\t\tread(tmp)\n\t\t}",
 		"out = append(out, string($X))",
 		"read(id($X))",
 		"readBoth($X, $X)",
-		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\tuse(ifc.([]byte)[0])\n\t\t}",
 		"for j := range $X {\n\t\t\tuse($X[j])\n\t\t}",
 		"{\n\t\t\th := $X\n\t\t\tfor len(h) > 0 {\n\t\t\t\tuse(h[0])\n\t\t\t\th = h[1:]\n\t\t\t}\n\t\t}",
-		"if $K%2 == 0 {\n\t\t\tread($X)\n\t\t} else {\n\t\t\tuse($X[1])\n\t\t}",
+		"if i%2 == 0 {\n\t\t\tread($X)\n\t\t} else {\n\t\t\tuse($X[1])\n\t\t}",
+		"if i%3 == 1 {\n\t\t\tread($X)\n\t\t\tcontinue\n\t\t}",
+	},
+	near: []string{
+		"use(byte(cap($X)))",
+		"{\n\t\t\ty := append($X[:len($X):len($X)], byte(i))\n\t\t\tread(y)\n\t\t\tread($X)\n\t\t}",
+		"{\n\t\t\ty := append($X, byte(i+1))\n\t\t\ty[0]++\n\t\t\tread(y)\n\t\t}",
+		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\tuse(ifc.([]byte)[0])\n\t\t}",
+		"{\n\t\t\tdone := make(chan int)\n\t\t\tgo func(p []byte) { done <- int(p[0]) }($X)\n\t\t\tuse(byte(<-done))\n\t\t}",
+		"func() { use($X[1]) }()",
 	},
 	retain: []string{
 		"sink = $X",
 		"kept = append(kept, $X)",
-		"gm[$K] = $X",
+		"gm[i] = $X",
 		"keep($X)",
 		"keep9($X)",
 		"remember($X)",
@@ -134,25 +247,172 @@ var bytePools = stmtPools{
 		"twice($X, $X)",
 		"ch <- $X",
 		"fns = append(fns, func() byte { return $X[0] })",
+		"{\n\t\t\tx := $X\n\t\t\tfns = append(fns, func() byte { return x[len(x)-1] })\n\t\t}",
 		"ss = append(ss, S{p: $X})",
 		"res = $X[:2]",
 		"read(prev)\n\t\tprev = $X",
-		"if $K%2 == 0 {\n\t\t\tkept = append(kept, $X[1:])\n\t\t}",
+		"if i%2 == 0 {\n\t\t\tkept = append(kept, $X[1:])\n\t\t}",
 		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\tsinkI = ifc\n\t\t}",
-		"wg.Add(1)\n\t\tgo func(p []byte) {\n\t\t\tdefer wg.Done()\n\t\t\ts := 0\n\t\t\tfor _, c := range p {\n\t\t\t\ts += int(c)\n\t\t\t}\n\t\t\tgch <- s\n\t\t}($X)",
+		gatedGo,
 		"defer read($X)",
+		"func() {\n\t\t\tdefer func() {\n\t\t\t\tif r := recover(); r != nil {\n\t\t\t\t\tkept = append(kept, r.([]byte))\n\t\t\t\t}\n\t\t\t}()\n\t\t\tpanic($X)\n\t\t}()",
+		"ptrs = append(ptrs, &$X[1])",
+		"arr[i%3] = $X",
 	},
 }
 
-// bytePrelude is shared by the []byte families. Every retained reference is
-// read at the end of main, so retention is observable.
-const bytePrelude = `package main
+// emptyPools act on a []byte that may be nil or empty.
+var emptyPools = stmtPools{
+	benign: []string{
+		"read($X)",
+		"use(byte(len($X)))",
+		"if $X == nil {\n\t\t\tuse(7)\n\t\t}",
+		"out = append(out, string($X))",
+	},
+	retain: []string{
+		"kept = append(kept, $X)",
+		"sink = $X",
+		"if $X == nil {\n\t\t\tuse(9)\n\t\t} else {\n\t\t\tgm[i] = $X\n\t\t}",
+	},
+}
 
-import (
-	"fmt"
-	"sync"
-)
+// methodPools pass the buffer through method values and method expressions.
+var methodPools = stmtPools{
+	benign: []string{
+		"{\n\t\t\tf := acc.sum\n\t\t\tf($X)\n\t\t}",
+		"apply(acc.sum, $X)",
+		"{\n\t\t\tf := (*account).sum\n\t\t\tf(acc, $X)\n\t\t}",
+		"{\n\t\t\tf := box{p: $X}.first\n\t\t\tuse(f())\n\t\t}",
+	},
+	retain: []string{
+		"{\n\t\t\tf := acc.hold\n\t\t\tf($X)\n\t\t}",
+		"apply(acc.hold, $X)",
+		"{\n\t\t\tf := (*account).hold\n\t\t\tf(acc, $X)\n\t\t}",
+		"fns = append(fns, box{p: $X}.first)",
+		"fns = append(fns, (&box{p: $X}).last)",
+		"defer apply(acc.sum, $X)",
+	},
+}
 
+// genericPools pass the buffer through generic functions and types.
+var genericPools = stmtPools{
+	benign: []string{
+		"read(idG($X))",
+		"{\n\t\t\tvar h holderG[[]byte]\n\t\t\th.set($X)\n\t\t\tread(h.get())\n\t\t}",
+		"mapG($X, func(c byte) byte { return c + 1 })",
+		"use(byte(countG($X)))",
+		"show(v)",
+	},
+	retain: []string{
+		"storeG(&sink, $X)",
+		"kept = pushG(kept, $X)",
+		"held.set($X)",
+		"putG(gm, i, idG($X))",
+		"pairs = append(pairs, pairG[T, []byte]{v, $X}.second())",
+	},
+}
+
+// reflectPools pass the buffer through package reflect.
+var reflectPools = stmtPools{
+	benign: []string{
+		"use(byte(reflect.ValueOf($X).Len()))",
+		"use(byte(reflect.ValueOf($X).Index(1).Uint()))",
+		"read(reflect.ValueOf($X).Bytes())",
+		"reflect.ValueOf($X).Index(0).SetUint(uint64(i + 1))",
+		"reflect.Copy(reflect.ValueOf($X), reflect.ValueOf(src))",
+		"if reflect.DeepEqual($X, src[:len($X)]) {\n\t\t\tuse(1)\n\t\t}",
+	},
+	retain: []string{
+		"sink = reflect.ValueOf($X).Bytes()",
+		"rvs = append(rvs, reflect.ValueOf($X))",
+		"kept = append(kept, reflect.ValueOf($X).Slice(0, 2).Interface().([]byte))",
+		"reflect.ValueOf(&sink).Elem().Set(reflect.ValueOf($X))",
+		"reflect.ValueOf(keep).Call([]reflect.Value{reflect.ValueOf($X)})",
+	},
+}
+
+// slotPools act on the container itself.
+var slotPools = stmtPools{
+	benign: []string{
+		"read($X.slots[(i+1)%4])",
+		"use(byte(len($X.slots)))",
+		"read($X.Get(i % 4))",
+	},
+	retain: []string{
+		"kept = append(kept, $X.Get(i%4))",
+		"slotPtrs = append(slotPtrs, &$X.slots[i%4])\n\t\tkept = append(kept, *slotPtrs[0])",
+		"snaps = append(snaps, *$X)",
+		"$X.slots[(i+1)%4] = $X.slots[i%4]",
+	},
+}
+
+var nodePools = stmtPools{
+	benign: []string{
+		"readN($X)",
+		"$X.data = append($X.data[:0], byte(i), byte(i+1))",
+		"$X.tag = \"t\"",
+		"useN($X.id * 3)",
+		"readN(idN($X))",
+		"if i%2 == 0 {\n\t\t\treadN($X)\n\t\t}",
+		"{\n\t\t\tcp := *$X\n\t\t\treadN(&cp)\n\t\t}",
+	},
+	near: []string{
+		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\treadN(ifc.(*Node))\n\t\t}",
+		"func() { readN($X) }()",
+		"{\n\t\t\tdone := make(chan int)\n\t\t\tgo func(n *Node) { done <- n.id }($X)\n\t\t\tuseN(<-done)\n\t\t}",
+	},
+	retain: []string{
+		"sinkN = $X",
+		"keptN = append(keptN, $X)",
+		"gmN[i] = $X",
+		"keepN($X)",
+		"keepN9($X)",
+		"rememberN($X)",
+		"seenN[$X] = true",
+		"twiceN($X, $X)",
+		"readN(prevN)\n\t\tprevN = $X",
+		"$X.data = append($X.data, byte(i+3))\n\t\tkept = append(kept, $X.data)",
+		"chN <- $X",
+		"fnsN = append(fnsN, func() int { return $X.id })",
+		"idPtrs = append(idPtrs, &$X.id)",
+		"keptV = append(keptV, *$X)",
+		"$X.next = prevN\n\t\tprevN = $X",
+		"if i%2 == 0 {\n\t\t\tkeptN = append(keptN, $X)\n\t\t}",
+	},
+}
+
+var recPools = stmtPools{
+	benign: []string{
+		"readR($X)",
+		"$X[0].id = i + 1",
+		"$X[len($X)-1].data = append($X[len($X)-1].data[:0], byte(i))",
+		"for j := range $X {\n\t\t\t$X[j].tag = \"r\"\n\t\t}",
+		"readR($X[:1])",
+		"for _, r := range $X {\n\t\t\tuse(byte(r.id + len(r.data)))\n\t\t}",
+	},
+	near: []string{
+		"func() { readR($X) }()",
+		"{\n\t\t\ty := append($X, Rec{id: i})\n\t\t\ty[0].id++\n\t\t\treadR(y)\n\t\t}",
+		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\treadR(ifc.([]Rec))\n\t\t}",
+	},
+	retain: []string{
+		"keptR = append(keptR, $X)",
+		"gmR[i] = $X[1:]",
+		"recPtrs = append(recPtrs, &$X[0])",
+		"$X[1].data = append($X[1].data, byte(i+5))\n\t\tkept = append(kept, $X[1].data)",
+		"keepR($X)",
+		"fnsN = append(fnsN, func() int { return $X[0].id })",
+		"idPtrs = append(idPtrs, &$X[1].id)",
+	},
+}
+
+// preludePart is a slice of the shared declarations with the reads finish
+// performs on them, so that every retained reference is observed.
+type preludePart struct{ imports, decls, finish string }
+
+var preludeParts = map[string]preludePart{
+	"byte": {
+		decls: `
 type S struct{ p []byte }
 
 var (
@@ -161,15 +421,18 @@ var (
 	sink  []byte
 	sinkI interface{}
 	kept  [][]byte
+	arr   [3][]byte
 	gm    = map[int][]byte{}
 	seen  = map[*byte]bool{}
+	ptrs  []*byte
 	fns   []func() byte
 	ss    []S
 	res   []byte
 	out   []string
 	prev  []byte
-	ch    = make(chan []byte, 256)
-	gch   = make(chan int, 256)
+	ch    = make(chan []byte, 1024)
+	gch   = make(chan int, 1024)
+	gate  = make(chan struct{})
 	wg    sync.WaitGroup
 	src   = []byte("abcdefghijklmnopqrstuvwxyz")
 )
@@ -212,8 +475,8 @@ func readBoth(p, q []byte) {
 	read(p)
 	use(q[0])
 }
-
-func finish() {
+`,
+		finish: `	close(gate)
 	wg.Wait()
 	close(gch)
 	for s := range gch {
@@ -231,7 +494,10 @@ func finish() {
 	for _, k := range kept {
 		read(k)
 	}
-	for k := 0; k < 16; k++ {
+	for _, k := range arr {
+		read(k)
+	}
+	for k := 0; k < 64; k++ {
 		read(gm[k])
 	}
 	n := 0
@@ -239,6 +505,10 @@ func finish() {
 		n += int(*p)
 	}
 	use(byte(n))
+	use(byte(len(seen)))
+	for _, p := range ptrs {
+		use(*p)
+	}
 	for _, f := range fns {
 		use(f())
 	}
@@ -247,163 +517,26 @@ func finish() {
 	}
 	read(res)
 	for _, o := range out {
-		use(byte(len(o)))
+		read([]byte(o))
 	}
-	fmt.Println(sum, gsum)
-}
-`
-
-func frameBytes(body string) string {
-	return bytePrelude + `
-func work(n int) {
-	for i := 0; i < n; i++ {
-		L := 4 + i%5
-		buf := make([]byte, L)
-		copy(buf, src[i%7:])
-` + body + `	}
-}
-
-func main() {
-	work(9)
-	finish()
-}
-`
-}
-
-func frameGrowth(body string) string {
-	return bytePrelude + `
-func work(n int) {
-	for i := 0; i < n; i++ {
-		var g []byte
-		for j := 0; j < 3+i%4; j++ {
-			g = append(g, src[(i+j)%len(src)])
-		}
-` + body + `	}
-}
-
-func main() {
-	work(9)
-	finish()
-}
-`
-}
-
-func frameSlots(body string) string {
-	return bytePrelude + `
-type Cache struct{ slots [4][]byte }
-
-func (c *Cache) Put(i int, in []byte) {
-	d := make([]byte, len(in))
-	copy(d, in)
-	c.slots[i] = d
-}
-
-func main() {
-	c := &Cache{}
-	for i := 0; i < 12; i++ {
-		c.Put(i%4, src[i%5:i%5+3+i%4])
-` + body + `	}
-	for k := range c.slots {
-		read(c.slots[k])
-	}
-	finish()
-}
-`
-}
-
-func frameRegions(body string) string {
-	return bytePrelude + `
-func work(n int) {
-	for i := 0; i < n; i++ {
-		m := 8 + i%5
-		a := make([]byte, m)
-		b := make([]byte, m+3)
-		a[0] = byte('a' + i)
-		b[0] = byte(i + 1)
-` + body + `	}
-}
-
-func main() {
-	work(9)
-	finish()
-}
-`
-}
-
-func frameCombined(body string) string {
-	return bytePrelude + `
-func work(n int) {
-	for i := 0; i < n; i++ {
-		L := 4 + i%5
-		buf := make([]byte, L)
-		copy(buf, src[i%7:])
-		var g []byte
-		for j := 0; j < 3+i%4; j++ {
-			g = append(g, src[(i+j)%len(src)])
-		}
-		m := 8 + i%5
-		a := make([]byte, m)
-		b := make([]byte, m+3)
-		a[0] = byte('a' + i)
-		b[0] = byte(i + 1)
-` + body + `	}
-}
-
-func main() {
-	work(9)
-	finish()
-}
-`
-}
-
-var nodePools = stmtPools{
-	benign: []string{
-		"readN($X)",
-		"$X.data = append($X.data[:0], byte($K))",
-		"$X.tag = \"t\"",
-		"useN($X.id * 3)",
-		"readN(idN($X))",
-		"if $K%2 == 0 {\n\t\t\treadN($X)\n\t\t}",
-		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\treadN(ifc.(*Node))\n\t\t}",
-	},
-	retain: []string{
-		"sinkN = $X",
-		"keptN = append(keptN, $X)",
-		"gmN[$K] = $X",
-		"keepN($X)",
-		"keepN9($X)",
-		"rememberN($X)",
-		"seenN[$X] = true",
-		"twiceN($X, $X)",
-		"prevN = $X",
-		"keptD = append(keptD, $X.data)",
-		"chN <- $X",
-		"fnsN = append(fnsN, func() int { return $X.id })",
-		"if $K%2 == 0 {\n\t\t\tkeptN = append(keptN, $X)\n\t\t}",
-	},
-}
-
-func frameTyped(body string) string {
-	return `package main
-
-import "fmt"
-
+`},
+	"node": {
+		decls: `
 type Node struct {
 	id   int
 	data []byte
 	tag  string
+	next *Node
 }
 
 var (
-	sum   int
 	sinkN *Node
 	prevN *Node
 	keptN []*Node
-	keptD [][]byte
+	keptV []Node
 	gmN   = map[int]*Node{}
 	seenN = map[*Node]bool{}
-	fnsN  []func() int
-	chN   = make(chan *Node, 256)
+	chN   = make(chan *Node, 1024)
 )
 
 func useN(v int) { sum = sum*31 + v }
@@ -412,8 +545,11 @@ func readN(n *Node) {
 		return
 	}
 	useN(n.id)
-	useN(len(n.data))
+	read(n.data)
 	useN(len(n.tag))
+	if n.next != nil {
+		useN(n.next.id)
+	}
 }
 func idN(n *Node) *Node { return n }
 func keepN(n *Node)     { sinkN = n }
@@ -434,17 +570,8 @@ func twiceN(p, q *Node) {
 	useN(p.id)
 	keptN = append(keptN, q)
 }
-
-func work(n int) {
-	for i := 0; i < n; i++ {
-		node := &Node{id: i}
-		_ = node
-` + body + `	}
-}
-
-func main() {
-	work(9)
-	close(chN)
+`,
+		finish: `	close(chN)
 	for c := range chN {
 		readN(c)
 	}
@@ -453,10 +580,10 @@ func main() {
 	for _, k := range keptN {
 		readN(k)
 	}
-	for _, d := range keptD {
-		useN(len(d))
+	for k := range keptV {
+		readN(&keptV[k])
 	}
-	for k := 0; k < 16; k++ {
+	for k := 0; k < 64; k++ {
 		readN(gmN[k])
 	}
 	t := 0
@@ -464,10 +591,258 @@ func main() {
 		t += k.id
 	}
 	useN(t)
-	for _, f := range fnsN {
-		useN(f())
-	}
-	fmt.Println(sum)
+	useN(len(seenN))
+`},
+	"rec": {
+		decls: `
+type Rec struct {
+	id   int
+	data []byte
+	tag  string
 }
-`
+
+var (
+	keptR   [][]Rec
+	recPtrs []*Rec
+	gmR     = map[int][]Rec{}
+)
+
+func readR(rs []Rec) {
+	for _, r := range rs {
+		sum = sum*31 + r.id
+		read(r.data)
+		use(byte(len(r.tag)))
+	}
+}
+func keepR(rs []Rec) { keptR = append(keptR, rs[:1]) }
+`,
+		finish: `	for _, k := range keptR {
+		readR(k)
+	}
+	for _, p := range recPtrs {
+		readR([]Rec{*p})
+	}
+	for k := 0; k < 64; k++ {
+		readR(gmR[k])
+	}
+`},
+	"ints": { // shared by node and rec
+		decls: `
+var (
+	fnsN   []func() int
+	idPtrs []*int
+)
+`,
+		finish: `	for _, f := range fnsN {
+		sum = sum*31 + f()
+	}
+	for _, p := range idPtrs {
+		sum = sum*31 + *p
+	}
+`},
+	"slot": {
+		decls: `
+type Cache struct{ slots [4][]byte }
+
+func (c *Cache) Put(i int, in []byte) {
+	d := make([]byte, len(in))
+	copy(d, in)
+	c.slots[i] = d
+}
+`},
+	// The slot analysis reasons about every use of the container type in the
+	// program, so these are declared only when a body statement needs them.
+	"slotget": {decls: "\nfunc (c *Cache) Get(i int) []byte { return c.slots[i] }\n"},
+	"slotptrs": {
+		decls:  "\nvar slotPtrs []*[]byte\n",
+		finish: "\tfor _, p := range slotPtrs {\n\t\tread(*p)\n\t}\n",
+	},
+	"snaps": {
+		decls:  "\nvar snaps []Cache\n",
+		finish: "\tfor _, s := range snaps {\n\t\tfor _, p := range s.slots {\n\t\t\tread(p)\n\t\t}\n\t}\n",
+	},
+	"method": {
+		decls: `
+type account struct{ held [][]byte }
+
+func (a *account) sum(p []byte)  { read(p) }
+func (a *account) hold(p []byte) { a.held = append(a.held, p) }
+
+type box struct{ p []byte }
+
+func (b box) first() byte { return b.p[0] }
+func (b *box) last() byte { return b.p[len(b.p)-1] }
+
+func apply(f func([]byte), p []byte) { f(p) }
+
+var acc = &account{}
+`,
+		finish: `	for _, p := range acc.held {
+		read(p)
+	}
+`},
+	"generic": {
+		decls: `
+type holderG[E any] struct{ v E }
+
+func (h *holderG[E]) set(v E) { h.v = v }
+func (h *holderG[E]) get() E  { return h.v }
+
+type pairG[A, B any] struct {
+	a A
+	b B
+}
+
+func (p pairG[A, B]) second() B { return p.b }
+
+func idG[E any](v E) E               { return v }
+func storeG[E any](p *E, v E)        { *p = v }
+func pushG[E any](s []E, v E) []E    { return append(s, v) }
+func putG[E any](m map[int]E, k int, v E) { m[k] = v }
+func countG[E comparable](s []E) (n int) {
+	var z E
+	for _, v := range s {
+		if v == z {
+			n++
+		}
+	}
+	return n
+}
+func mapG[E any](s []E, f func(E) E) {
+	for i := range s {
+		s[i] = f(s[i])
+	}
+}
+
+type recG[E any] struct {
+	v    E
+	data []byte
+}
+
+func show(v any) { out = append(out, fmt.Sprint(v)) }
+
+var (
+	held  holderG[[]byte]
+	pairs [][]byte
+)
+`,
+		finish: `	read(held.get())
+	for _, p := range pairs {
+		read(p)
+	}
+`},
+	"reflect": {
+		imports: "\t\"reflect\"\n",
+		decls:   "\nvar rvs []reflect.Value\n",
+		finish: `	for _, v := range rvs {
+		read(v.Bytes())
+	}
+`},
+}
+
+// onDemand maps a token of a body statement to the part that declares it.
+var onDemand = []struct{ token, part string }{
+	{".Get(", "slotget"}, {"slotPtrs", "slotptrs"}, {"snaps", "snaps"},
+}
+
+// prelude returns the file header, declarations and finish for the parts.
+func prelude(parts []string) string {
+	want := map[string]bool{}
+	for _, p := range parts {
+		want[p] = true
+	}
+	want["ints"] = want["node"] || want["rec"]
+	names := []string{}
+	for n, ok := range want {
+		if ok {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	names = append([]string{"byte"}, names...)
+	var imports, decls, finish strings.Builder
+	for _, n := range names {
+		p := preludeParts[n]
+		imports.WriteString(p.imports)
+		decls.WriteString(p.decls)
+		finish.WriteString(p.finish)
+	}
+	return "package main\n\nimport (\n\t\"fmt\"\n" + imports.String() + "\t\"sync\"\n)\n" + decls.String() +
+		"\nfunc finish() {\n" + finish.String() + "\tfmt.Println(sum, gsum)\n}\n"
+}
+
+// loop wraps the per-iteration statements and calls to the enclosing
+// function as the frame variant asks.
+func (v frameVars) work(sig, call, setup, iter, body, tail string) string {
+	open, close := "", ""
+	if v.Nested {
+		open, close = "\tfor rep := 0; rep < 2; rep++ {\n", "\t}\n"
+	}
+	calls := "\t" + call + "\n"
+	if v.Twice {
+		calls += calls
+	}
+	return "\nfunc " + sig + " {\n" + setup + open + "\tfor i := 0; i < n; i++ {\n" + iter + body + "\t}\n" + close + tail + "}\n\nfunc main() {\n" + calls + "\tfinish()\n}\n"
+}
+
+func (v frameVars) call(fn string) string { return fmt.Sprintf("%s(%d)", fn, v.Iters) }
+
+func (v frameVars) bufDecl(name string) string {
+	return fmt.Sprintf("\t\t%s := make([]byte, %s)\n\t\tcopy(%s, src[%s:])\n", name, v.Len, name, v.Off)
+}
+
+func (v frameVars) growDecl(name, count string) string {
+	return fmt.Sprintf("\t\tvar %s []byte\n\t\tfor j := 0; j < %s; j++ {\n\t\t\t%s = append(%s, src[(i+j)%%len(src)])\n\t\t}\n", name, count, name, name)
+}
+
+const regionDecl = "\t\tm := 8 + i%5\n\t\ta := make([]byte, m)\n\t\tb := make([]byte, m+3)\n\t\ta[0] = byte('a' + i)\n\t\tb[0] = byte(i + 1)\n"
+
+func frameBytes(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "", v.bufDecl("buf"), body, "")
+}
+
+func frameTyped(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "", "\t\tnode := &Node{id: i}\n\t\treadN(node)\n", body, "")
+}
+
+func frameTypedSlices(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "", "\t\trecs := make([]Rec, 2+(i*5)%4)\n\t\treadR(recs)\n\t\trecs[0].id = i\n", body, "")
+}
+
+func frameGrowth(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "", v.growDecl("g", v.Grow)+v.growDecl("z", "(i+2)%3"), body+"\t\tuse(byte(len(z)))\n", "")
+}
+
+func frameSlots(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "\tc := &Cache{}\n", "\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n", body, "\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n")
+}
+
+func frameRegions(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "", regionDecl, body, "")
+}
+
+// frameAux is the bytes frame with the feature statement either in the loop,
+// on its buffer, or after it, on a buffer of its own. In the loop the
+// re-entry proof declines the whole loop for any call through a method value
+// or package reflect, so only the second placement can exercise a rewrite.
+func frameAux(v frameVars, body, after string) string {
+	tail := ""
+	if after != "" {
+		tail = "\t{\n\t\ti := n\n\t\tlast := make([]byte, 5+i%4)\n\t\tcopy(last, src[i%7:])\n\t\t" + after + "\n\t}\n"
+	}
+	return v.work("work(n int)", v.call("work"), "", v.bufDecl("buf"), body+"\t\tread(buf)\n", tail)
+}
+
+// frameGenerics allocates inside a generic function with two
+// instantiations, which share one rewrite.
+func frameGenerics(v frameVars, body, after string) string {
+	calls := fmt.Sprintf("work(%d, 7)\n\twork(%d, \"seven\")", v.Iters, v.Iters-2)
+	return v.work("work[T any](n int, v T)", calls, "", v.bufDecl("buf")+
+		"\t\taux := make([]byte, 5+i%4)\n\t\tread(aux)\n\t\tfill(aux, i)\n\t\trec := &recG[T]{v: v}\n\t\tread(rec.data)\n\t\trec.data = append(rec.data, byte(i))\n", body+"\t\tread(aux)\n\t\tread(rec.data)\n", "")
+}
+
+func frameCombined(v frameVars, body, after string) string {
+	return v.work("work(n int)", v.call("work"), "\tc := &Cache{}\n",
+		v.bufDecl("buf")+v.growDecl("g", v.Grow)+regionDecl+"\t\tnode := &Node{id: i}\n\t\trecs := make([]Rec, 2+i%3)\n\t\trecs[0].id = i\n\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n",
+		body+"\t\treadN(node)\n\t\treadR(recs)\n", "\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n")
 }

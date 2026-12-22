@@ -37,7 +37,7 @@ var loopStmts = []struct {
 	{"ss = append(ss, S{p: buf})", true},
 	{"read(prev)\n\t\tprev = buf", true},
 	{"res = buf[:2]", true},
-	{"wg.Add(1)\n\t\tgo func(b []byte) {\n\t\t\tdefer wg.Done()\n\t\t\ts := 0\n\t\t\tfor _, c := range b {\n\t\t\t\ts += int(c)\n\t\t\t}\n\t\t\tmu.Lock()\n\t\t\tgsum += s\n\t\t\tmu.Unlock()\n\t\t}(buf)", true},
+	{"wg.Add(1)\n\t\tgo func(b []byte) {\n\t\t\tdefer wg.Done()\n\t\t\t<-gate\n\t\t\ts := 0\n\t\t\tfor _, c := range b {\n\t\t\t\ts += int(c)\n\t\t\t}\n\t\t\tmu.Lock()\n\t\t\tgsum += s\n\t\t\tmu.Unlock()\n\t\t}(buf)", true},
 	{"if i%2 == 0 {\n\t\t\tkept = append(kept, buf[1:])\n\t\t}", true},
 	{"buf = append(buf, byte(i))\n\t\tuse(buf[len(buf)-1])", false},
 	{"tmp := buf[:L/2]\n\t\tread(tmp)", false},
@@ -108,6 +108,7 @@ func work(n int, src []byte) {
 	var prev []byte
 	_ = prev
 	var wg sync.WaitGroup
+	gate := make(chan struct{}) // opened after the last write: no race
 	ch := make(chan []byte, 64)
 	for i := 0; i < n; i++ {
 		L := 4 + i%5
@@ -118,6 +119,7 @@ func work(n int, src []byte) {
 		fmt.Fprintf(&b, "\t\t%s\n", s)
 	}
 	b.WriteString(`	}
+	close(gate)
 	wg.Wait()
 	close(ch)
 	for c := range ch {
@@ -173,7 +175,7 @@ var typedStmts = []struct {
 	{"keptD = append(keptD, node.data)", true},
 	{"ssN = append(ssN, W{n: node})", true},
 	{"ch <- node", true},
-	{"wg.Add(1)\n\t\tgo func(n *Node) {\n\t\t\tdefer wg.Done()\n\t\t\tmu.Lock()\n\t\t\tgsum += n.id + len(n.data)\n\t\t\tmu.Unlock()\n\t\t}(node)", true},
+	{"wg.Add(1)\n\t\tgo func(n *Node) {\n\t\t\tdefer wg.Done()\n\t\t\t<-gate\n\t\t\tmu.Lock()\n\t\t\tgsum += n.id + len(n.data)\n\t\t\tmu.Unlock()\n\t\t}(node)", true},
 	{"p2 := &node.data\n\t\tkeptP = append(keptP, p2)", true},
 }
 
@@ -247,6 +249,7 @@ func readN(n *Node) {
 func work(n int) {
 	var prev *Node
 	var wg sync.WaitGroup
+	gate := make(chan struct{}) // opened after the last write: no race
 	ch := make(chan *Node, 64)
 	for i := 0; i < n; i++ {
 `)
@@ -263,6 +266,7 @@ func work(n int) {
 		fmt.Fprintf(&b, "\t\t%s\n", s)
 	}
 	b.WriteString(`	}
+	close(gate)
 	wg.Wait()
 	close(ch)
 	for c := range ch {

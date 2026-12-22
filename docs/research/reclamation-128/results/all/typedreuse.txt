@@ -3,7 +3,7 @@ Allocation sites                 12294
 Heap allocation sites             2390
 Excluded non-heap sites           9904
 Build                             go1.27.5 linux/amd64 patterns .
-Profile                           /tmp/tmp.BRaBmqqTTP/typedreuse.prof (35 samples, 200088 alloc objects, 9633440 alloc bytes)
+Profile                           /tmp/tmp.JjISsi7mpL/typedreuse.prof (35 samples, 200080 alloc objects, 9627912 alloc bytes)
 Escape diagnostics              auto (go build -gcflags=-m) (115 total, 33 escapes to heap, 7 leaking, 26 no-escape, 49 inline; 23 matched sites, 0 ambiguous, 92 unmatched)
 
 Classification
@@ -12,7 +12,7 @@ candidate                sites=95 objects=0 bytes=0
 checked                  sites=0 objects=0 bytes=0
 region_candidate         sites=10 objects=0 bytes=0
 transformed              sites=0 objects=0 bytes=0
-unknown                  sites=2189 objects=12 bytes=17392
+unknown                  sites=2189 objects=8 bytes=12032
 ambiguous                objects=0 bytes=0
 unmatched                objects=58 bytes=15560
   runtime                objects=10 bytes=6144
@@ -21,9 +21,9 @@ unmatched                objects=58 bytes=15560
 Implicit allocations (never eligible; in no category above)
 closure                  sites=222 heap=0 stack=6 unverified=216 objects=0 bytes=0
 boxing                   sites=267 heap=0 stack=0 unverified=267 objects=0 bytes=0
-append_growth            sites=290 heap=1 stack=0 unverified=289 objects=6 bytes=80
+append_growth            sites=290 heap=1 stack=0 unverified=289 objects=5 bytes=64
 string_concat            sites=93 heap=1 stack=0 unverified=92 objects=0 bytes=0
-string_conversion        sites=130 heap=0 stack=0 unverified=130 objects=6 bytes=120
+string_conversion        sites=130 heap=0 stack=0 unverified=130 objects=4 bytes=80
 map_growth               sites=336 heap=0 stack=0 unverified=336 objects=0 bytes=0
 goroutine_closure        sites=1 heap=0 stack=0 unverified=1 objects=0 bytes=0
   excluded boxing: constant_value (290)
@@ -34,19 +34,19 @@ goroutine_closure        sites=1 heap=0 stack=0 unverified=1 objects=0 bytes=0
   excluded goroutine_closure: no_wrapper_closure (3)
   excluded map_growth: counted_with_make_map (8)
   excluded string_conversion: zero_copy_conversion (27)
-inlined                  bytes=48 (matched samples carrying inline frames)
+inlined                  bytes=32 (matched samples carrying inline frames)
 
 Candidate coverage              7.9% (static sites; includes 5 assumption-dependent)
 Dynamic allocation coverage     100.0% (objects)
 Allocated-byte coverage         99.7% (bytes)
 Checked-byte coverage           0.0% (bytes)
 Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
-Allocated-byte bounds           [99.7%, 99.8%] (unattributed samples could move it)
-Runtime totals                  9742072 bytes, 200532 objects; profile/runtime bytes 0.99, objects 1.00
+Allocated-byte bounds           [99.7%, 99.9%] (unattributed samples could move it)
+Runtime totals                  9736568 bytes, 200525 objects; profile/runtime bytes 0.99, objects 1.00
 
 Deterministic reclamation feasibility (weighted by bytes)
 analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
-Baseline heap allocation                 sites=2393 objects=200088 bytes=9633440
+Baseline heap allocation                 sites=2393 objects=200080 bytes=9627912
 Outside the heap baseline (compiler)     sites=9906
 Primary class (mutually exclusive)
   stack_eligible                           0.0% sites=0 bytes=0
@@ -55,24 +55,33 @@ Primary class (mutually exclusive)
   transferred_ownership                    0.0% sites=3 bytes=0
   bounded_borrow_lifetime                  0.0% sites=0 bytes=0
   region_lifetime                          0.0% sites=10 bytes=0
-  conditional_lifetime                    99.7% sites=5 bytes=9600288
-  runtime_bookkeeping_required             0.0% sites=0 bytes=0
-  unresolved_lifetime                      0.2% sites=2189 bytes=17392
-  implicit_allocation                      0.0% sites=5 bytes=200
+  conditional_lifetime                    99.7% sites=5 bytes=9600176
+  runtime_bookkeeping_required             0.0% sites=581 bytes=0
+  unresolved_lifetime                      0.1% sites=1608 bytes=12032
+  implicit_allocation                      0.0% sites=5 bytes=144
   unmatched_allocation                     0.2% sites=0 bytes=15560
 Evidence
-  static_conditional                      99.7% sites=5 bytes=9600288
-  none                                     0.3% sites=2194 bytes=33152
+  static_conditional                      99.7% sites=5 bytes=9600176
+  none                                     0.3% sites=2194 bytes=27736
   static_unconditional                     0.0% sites=194 bytes=0
 Independently evaluated (model checker)  sites=0 bytes=0
-Unresolved lifetime, by primary blocker
-  shared_mutable_state                     0.2% sites=1269 bytes=14768 [semantic_limitation_of_ownership_strategy]
+Candidate retirement, unconditional        0.0% sites=194 bytes=0
+Candidate retirement, contract-dependent  99.7% sites=5 bytes=9600176
+Candidates are inferred boundaries; none authorises reclamation
+Unmatched allocation, by cause
+  no_static_site                           0.1% sites=0 bytes=9416 [missing_compiler_implementation]
+  runtime_internal_allocation              0.1% sites=0 bytes=6144 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  shared_mutable_state                     0.1% sites=1269 bytes=9728 [semantic_limitation_of_ownership_strategy]
+  no_static_site                           0.1% sites=0 bytes=9416 [missing_compiler_implementation]
+  runtime_internal_allocation              0.1% sites=0 bytes=6144 [missing_compiler_implementation]
   unknown_call_effect                      0.0% sites=143 bytes=1664 [missing_dependency_information]
-  unresolved_pointer_alias                 0.0% sites=673 bytes=960 [missing_analysis_precision]
-  ambiguous_allocation_identity            0.0% sites=5 bytes=200 [missing_compiler_implementation]
+  unresolved_pointer_alias                 0.0% sites=537 bytes=640 [missing_analysis_precision]
+  model_unsupported                        0.0% sites=5 bytes=144 [missing_compiler_implementation]
+  no_release_point_found                   0.0% sites=133 bytes=0 [missing_analysis_precision]
   unresolved_panic_cleanup                 0.0% sites=83 bytes=0 [missing_compiler_implementation]
+  incomplete_frontend                      0.0% sites=10 bytes=0 [missing_compiler_implementation]
   unknown_interface_target                 0.0% sites=8 bytes=0 [missing_analysis_precision]
-  incomplete_frontend                      0.0% sites=7 bytes=0 [missing_compiler_implementation]
   cross_package_retention                  0.0% sites=6 bytes=0 [missing_dependency_information]
 Hypothetical strategies (not implemented or proven)
   A   static lifetime inference only                         0.0%
@@ -83,9 +92,9 @@ Hypothetical strategies (not implemented or proven)
   E   strict GC-free compilation                             0.0% program qualifies: false
 
 Unsupported patterns by allocated bytes
-store_escape                        0.2% bytes=14768 sites=1266
+store_escape                        0.1% bytes=9728 sites=1266
 unmodelled_callee                   0.0% bytes=1664 sites=121
-interface_box                       0.0% bytes=960 sites=178
+interface_box                       0.0% bytes=640 sites=178
 closure_capture_escape              0.0% bytes=0 sites=198
 append_may_replace                  0.0% bytes=0 sites=161
 terminal_release_point              0.0% bytes=0 sites=135
@@ -100,29 +109,29 @@ unmodelled_use                      0.0% bytes=0 sites=2
 spawn_not_in_loop                   0.0% bytes=0 sites=1
 
 Compiler escape diagnostics by site
-/home/claude/alloy/bench/typedreuse/main.go:268:14 unknown: make([]node, n) escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:285:13 iteration_candidate: make([]node, n) does not escape
-/home/claude/alloy/bench/typedreuse/main.go:225:7 unknown: moved to heap: d
-/home/claude/alloy/bench/typedreuse/main.go:243:7 iteration_candidate: moved to heap: d
-/home/claude/alloy/bench/typedreuse/main.go:204:7 unknown: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:215:7 iteration_candidate: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:137:7 unknown: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:148:7 iteration_candidate: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:179:7 unknown: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:194:7 iteration_candidate: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:158:7 unknown: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:169:7 iteration_candidate: moved to heap: r
-/home/claude/alloy/bench/typedreuse/main.go:94:3 unknown: moved to heap: s
-/home/claude/alloy/bench/typedreuse/main.go:95:27 unknown: recPtrs{...} escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:98:89 unknown: map[string]string{...} escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:106:17 unknown: make([]remark, 8) escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:107:16 unknown: make([]int, 64) does not escape
-/home/claude/alloy/bench/typedreuse/main.go:100:4 unknown: moved to heap: sc
-/home/claude/alloy/bench/typedreuse/main.go:85:29 candidate: recScalar{...} escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:88:30 candidate: recStrings{...} escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:91:29 unknown: recSlices{...} escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:91:40 unknown: []int{...} escapes to heap
-/home/claude/alloy/bench/typedreuse/main.go:91:81 unknown: []string{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:268:14 unknown: make([]node, n) escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:285:13 iteration_candidate: make([]node, n) does not escape
+/home/claude/wt/w120/bench/typedreuse/main.go:225:7 unknown: moved to heap: d
+/home/claude/wt/w120/bench/typedreuse/main.go:243:7 iteration_candidate: moved to heap: d
+/home/claude/wt/w120/bench/typedreuse/main.go:204:7 unknown: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:215:7 iteration_candidate: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:137:7 unknown: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:148:7 iteration_candidate: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:179:7 unknown: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:194:7 iteration_candidate: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:158:7 unknown: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:169:7 iteration_candidate: moved to heap: r
+/home/claude/wt/w120/bench/typedreuse/main.go:94:3 unknown: moved to heap: s
+/home/claude/wt/w120/bench/typedreuse/main.go:95:27 unknown: recPtrs{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:98:89 unknown: map[string]string{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:106:17 unknown: make([]remark, 8) escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:107:16 unknown: make([]int, 64) does not escape
+/home/claude/wt/w120/bench/typedreuse/main.go:100:4 unknown: moved to heap: sc
+/home/claude/wt/w120/bench/typedreuse/main.go:85:29 candidate: recScalar{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:88:30 candidate: recStrings{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:91:29 unknown: recSlices{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:91:40 unknown: []int{...} escapes to heap
+/home/claude/wt/w120/bench/typedreuse/main.go:91:81 unknown: []string{...} escapes to heap
 
 scope     all  (3901 function(s) in 87 package(s))
-unanalysed allocation  0 bytes (0.0% of profile) outside the scope; analysed 9617880 bytes; runtime/generated/unresolved 15560 bytes
+unanalysed allocation  0 bytes (0.0% of profile) outside the scope; analysed 9612352 bytes; runtime/generated/unresolved 15560 bytes
