@@ -142,9 +142,9 @@ func (s *Set) storedInside(f *Facts, refs map[ssa.Value]bool, known []Fact) []Fa
 }
 
 // strayStores is the same question for storage that holds no references. No
-// reference to it can be stored inside it, so every store of one must name a
-// local variable that the walk follows. The answer does not depend on what the
-// trace takes for internal.
+// reference to it can be stored inside it, so every store of one must go to a
+// local variable that the walk follows, by name or through a merge of nothing but
+// such names. The answer does not depend on what the trace takes for internal.
 func (s *Set) strayStores(traces ...*flow.Trace) []*ssa.Store {
 	var out []*ssa.Store
 	for _, tr := range traces {
@@ -157,17 +157,33 @@ func (s *Set) strayStores(traces ...*flow.Trace) []*ssa.Store {
 				if !ok || st.Val != v {
 					continue
 				}
-				if slot, ok := st.Addr.(*ssa.Alloc); ok && isValue(tr, slot) {
-					continue
+				if !variables(tr, st.Addr, map[ssa.Value]bool{}) {
+					out = append(out, st)
 				}
-				out = append(out, st)
 			}
 		}
 	}
 	return out
 }
 
-func isValue(tr *flow.Trace, v ssa.Value) bool { _, ok := tr.Values[v]; return ok }
+// variables reports whether addr is the address of a local variable that tr
+// follows, whichever way it was reached.
+func variables(tr *flow.Trace, addr ssa.Value, seen map[ssa.Value]bool) bool {
+	switch x := addr.(type) {
+	case *ssa.Alloc:
+		_, followed := tr.Values[x]
+		return followed
+	case *ssa.Const:
+		return x.IsNil()
+	case *ssa.Phi:
+		if seen[x] {
+			return true // being shown
+		}
+		seen[x] = true
+		return !slices.ContainsFunc(x.Edges, func(e ssa.Value) bool { return !variables(tr, e, seen) })
+	}
+	return false
+}
 
 // aboutLoadedValue: the reference that the fact's instruction uses is one that
 // the storage held, not one to the storage, or the instruction only moves or

@@ -278,8 +278,8 @@ func main() { f1(); f2(); f3(); f4(); f5(); f6(); f7() }
 // A proof is about one instruction: the same fact elsewhere stays open.
 // A store through a pointer that may name a local variable is not harmless when
 // the pointer may name something else. For storage without references the answer
-// has two sources: the trace, and the rule that only a store that names a
-// followed variable directly is accepted.
+// has two sources: the trace, and the rule that such a store may only go to
+// followed variables.
 func TestStoreThroughAPointerToOneOfSeveral(t *testing.T) {
 	const src = helpers + `
 type point struct{ x, y int }
@@ -325,12 +325,11 @@ func main() { f1(); f2(); f3(); f4(); f5(); f6(); f7(); f8() }
 		{"f1", Bytes, "callee_unknown store_escape"},
 		{"f1", Regions, "callee_unknown store_escape"},
 		{"f2", Bytes, "callee_unknown store_escape"},
-		// The only caller passes nil, which the trace knows and the summary does not.
+		// The only caller passes nil. The trace knows, the other two do not.
 		{"f3", Bytes, "callee_unknown " + StoredInside},
 		{"f4", Typed, "callee_unknown store_escape"},
 		{"f8", Growth, "callee_unknown store_escape"},
-		// Both variables are followed. The stricter rule declines all the same.
-		{"f5", Bytes, StoredInside},
+		{"f5", Bytes, ""},
 		{"f6", Bytes, ""},
 		{"f7", Bytes, ""},
 	} {

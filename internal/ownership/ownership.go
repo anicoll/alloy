@@ -353,7 +353,7 @@ func (s *Set) collect(site *flow.AllocSite, v ssa.Value, alloc ssa.Instruction, 
 	if !holdsReferences(v) {
 		for _, st := range s.strayStores(deep, local) {
 			if !slices.ContainsFunc(out, func(x Fact) bool { return x.Instr == st }) {
-				add(StoredInside, SourceTrace, "a reference to the storage is stored otherwise than directly in a local variable", st, st.Val)
+				add(StoredInside, SourceTrace, "a reference to the storage is stored in something else than a local variable", st, st.Val)
 			}
 		}
 	}
