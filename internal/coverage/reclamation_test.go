@@ -1018,3 +1018,48 @@ func TestReclamationDoesNotDependOnSlotReuse(t *testing.T) {
 		}
 	}
 }
+
+// An object in a field of a local variable is not known to be shared: the trace
+// does not follow the variable. One in the argument array of append is passed
+// on to the slice.
+func TestReclamationStoreIntoALocalIsNoSharing(t *testing.T) {
+	t.Parallel()
+	rc := buildReclamation(t, `package main
+
+type holder struct{ p []byte }
+
+var (
+	tot  int
+	keep [][]byte
+)
+
+//go:noinline
+func show(x *holder) { tot += len(x.p) }
+
+func Field(n int) {
+	b := make([]byte, n)
+	var x holder
+	x.p = b
+	show(&x)
+}
+
+func Appended(n int) {
+	b := make([]byte, n)
+	keep = append(keep, b)
+}
+
+func main() {
+	Field(8)
+	Appended(8)
+	println(tot, len(keep))
+}
+`, coverage.Options{})
+	for fn, want := range map[string]coverage.Blocker{
+		"Field":    {Code: "unresolved_pointer_alias", Group: coverage.GroupPrecision, Source: "store_escape_into_local"},
+		"Appended": {Code: "shared_mutable_state", Group: coverage.GroupSemantic, Source: "store_escape"},
+	} {
+		if s := reclamationSite(t, rc, fn)[0]; len(s.Blockers) == 0 || s.Blockers[0] != want || s.PrimaryBlocker != want.Code {
+			t.Errorf("%s: blockers %+v, want %+v first", fn, s.Blockers, want)
+		}
+	}
+}

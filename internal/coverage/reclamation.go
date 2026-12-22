@@ -118,6 +118,7 @@ var blockerMap = map[string][2]string{
 	"unmodelled_builtin":         {"incomplete_frontend", GroupImplementation},
 	"unmodelled_use":             {"incomplete_frontend", GroupImplementation},
 	"store_escape":               {"shared_mutable_state", GroupSemantic},
+	storeIntoLocal:               {"unresolved_pointer_alias", GroupPrecision},
 	"store_to_map":               {"shared_mutable_state", GroupSemantic},
 	"channel_reference_transfer": {"channel_ownership_unknown", GroupPrecision},
 	"alias_stored":               {"shared_mutable_state", GroupSemantic},
@@ -153,6 +154,55 @@ var blockerMap = map[string][2]string{
 	"unsupported_transformation": {"model_unsupported", GroupImplementation},
 }
 
+// storeIntoLocal is the part of store_escape that names no sharing: the object
+// is stored into a local variable that the trace does not follow. Whether
+// others can read that variable is not known.
+const storeIntoLocal = "store_escape_into_local"
+
+// storesIntoLocals answers whether a store_escape of one allocation is a store
+// into a variable. Package flow words that the same as a store into the
+// argument array of append or into another allocated object, which do pass the
+// object on.
+type storesIntoLocals struct {
+	at  map[string]bool // by position
+	all bool            // of every such store, for one whose position differs
+}
+
+const intoLocal = "stored into an address-taken local"
+
+func localStores(g *flow.Graph, alloc *flow.AllocSite) storesIntoLocals {
+	out := storesIntoLocals{at: map[string]bool{}}
+	if g == nil || alloc == nil {
+		return out
+	}
+	out.all = true
+	for _, b := range g.TraceFrom(alloc, map[ssa.Value][]string{alloc.Value: nil}, flow.DeepMode).Blockers {
+		st, ok := b.Instr.(*ssa.Store)
+		if !ok || !strings.Contains(b.Detail, intoLocal) {
+			continue
+		}
+		a, ok := flow.RootOfAddr(st.Addr).(*ssa.Alloc)
+		ok = ok && !slices.Contains([]string{"varargs", "complit", "slicelit", "makeslice", "new"}, a.Comment)
+		out.all = out.all && ok
+		if pos := g.Position(st); pos != "" {
+			before, seen := out.at[pos]
+			out.at[pos] = ok && (before || !seen)
+		}
+	}
+	return out
+}
+
+// refined splits store_escape by what the object was stored in.
+func (l storesIntoLocals) refined(code, detail, position string) string {
+	if code != "store_escape" || !strings.Contains(detail, intoLocal) {
+		return code
+	}
+	if local, ok := l.at[position]; ok && !local || !ok && !l.all {
+		return code
+	}
+	return storeIntoLocal
+}
+
 // sharedBlockerMap does the same for the names that only the shared ownership
 // decision uses (packages ownership and loopown, issue #171). Its other
 // blockers carry the analyser's own codes and use blockerMap.
@@ -181,8 +231,11 @@ var sharedBlockerMap = map[string][2]string{
 	ownership.UnknownStrategy:   {"model_unsupported", GroupImplementation},
 	ownership.OperationUnknown:  {"model_unsupported", GroupImplementation},
 	ownership.OperationMismatch: {"model_unsupported", GroupImplementation},
-	// Slot containers and slice fields. No plan asks about them, so no site
-	// has these today.
+	// Slot containers, slice fields, and obligations a strategy forgot. No
+	// plan asks about them, so no site has these today.
+	ownership.HolderElsewhere:     {"model_unsupported", GroupImplementation},
+	ownership.ObligationNotPassed: {"model_unsupported", GroupImplementation},
+	ownership.RecordNotReused:     {"model_unsupported", GroupImplementation},
 	ownership.HolderNotTraced:     {"model_unsupported", GroupImplementation},
 	ownership.HolderNotIdentified: {"unresolved_pointer_alias", GroupPrecision},
 	ownership.HolderPublished:     {"shared_mutable_state", GroupSemantic},
@@ -541,14 +594,14 @@ func restsOnContract(open []reclaim.Decline, premises []string) bool {
 // would not help. What a callee's summary says about an argument repeats, in
 // coarser words, what the trace found inside the callee, so it stands in only
 // when the trace names no cause.
-func sharedBlockers(open []reclaim.Decline) []Blocker {
+func sharedBlockers(open []reclaim.Decline, local storesIntoLocals) []Blocker {
 	traced := slices.ContainsFunc(open, func(d reclaim.Decline) bool {
 		_, ok := blockerMap[d.Code]
 		return ok && d.Code != ownership.Returned
 	})
 	var out, contracts []Blocker
 	for _, d := range open {
-		b := blockerOf(d.Code)
+		b := blockerOf(local.refined(d.Code, d.Detail, d.Position))
 		switch {
 		case slices.Contains(out, b) || slices.Contains(contracts, b):
 		case traced && (d.Code == ownership.CalleeRetains || d.Code == ownership.CalleeSpawns || d.Code == ownership.CalleeUnknown):
@@ -561,7 +614,7 @@ func sharedBlockers(open []reclaim.Decline) []Blocker {
 	return append(out, contracts...)
 }
 
-func blockersOf(s lifetime.SiteReport) []Blocker {
+func blockersOf(s lifetime.SiteReport, local storesIntoLocals) []Blocker {
 	var out []Blocker
 	seen := map[string]bool{}
 	add := func(src string) {
@@ -581,13 +634,13 @@ func blockersOf(s lifetime.SiteReport) []Blocker {
 	// consequence and stands in only when no root cause is reported.
 	for _, r := range s.Reasons {
 		if !checkConditions[r.Code] {
-			add(r.Code)
+			add(local.refined(r.Code, r.Detail, r.Position))
 		}
 	}
 	if s.Iteration != nil {
 		for _, r := range s.Iteration.Reasons {
 			if _, ok := blockerMap[r.Code]; ok {
-				add(r.Code)
+				add(local.refined(r.Code, r.Detail, r.Position))
 			} else {
 				add(r.Category)
 			}
@@ -749,8 +802,13 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	if r.CandidateReleases == 0 && s.Release != nil {
 		r.CandidateReleases = 1
 	}
-	if r.Blockers = blockersOf(s); declined {
-		r.Blockers = sharedBlockers(open)
+	var local storesIntoLocals
+	if slices.ContainsFunc(s.Reasons, func(r lifetime.Reason) bool { return strings.Contains(r.Detail, intoLocal) }) ||
+		slices.ContainsFunc(open, func(d reclaim.Decline) bool { return strings.Contains(d.Detail, intoLocal) }) {
+		local = localStores(g, alloc)
+	}
+	if r.Blockers = blockersOf(s, local); declined {
+		r.Blockers = sharedBlockers(open, local)
 	}
 	conditional := !unresolved && (a.TransformedConditional || len(r.Assumptions) > 0 ||
 		s.Assurance.Basis == lifetime.BasisConditional || (p != nil && p.Verification.Static == reclaim.StaticConditional))
