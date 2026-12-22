@@ -7,7 +7,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
@@ -27,7 +28,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
@@ -47,7 +49,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
@@ -67,7 +70,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
@@ -87,7 +91,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
@@ -107,7 +112,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
@@ -127,7 +133,8 @@
    "alloy build -optimise"
   ],
   "flags": [
-   "-slots"
+   "-slots",
+   "-growth -slots -typed -regions"
   ],
   "status": "violation",
   "verdict": "discrepant",
