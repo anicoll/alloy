@@ -195,6 +195,9 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		if why != "" && a.opts.TypedSeed == SeedForceLifetime {
 			why, assumed = "", "SEEDED: lifetime verdict ignored"
 		}
+		if why != "" && a.opts.FaultSeed == FaultTrustCustomDecoder && strings.Contains(why, "custom_decoder") {
+			why, assumed = "", "SEEDED: decoder assumption extended to a custom decoder"
+		}
 		if why != "" {
 			site.Reason = why
 			out = append(out, site)

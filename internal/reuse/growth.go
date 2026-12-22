@@ -108,6 +108,9 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 
 		name := fresh("alloyGrow")
 		reset := fmt.Sprintf("if cap(%s) > %s {\n%s = nil\n}\n%s = %s[:0]", name, constName, name, name, name)
+		if a.opts.FaultSeed == FaultGrowthNoReset {
+			reset = fmt.Sprintf("if cap(%s) > %s {\n%s = nil\n}", name, constName, name)
+		}
 		*edits = append(*edits, edit{fset.Position(ds.Pos()).Offset, fset.Position(ds.End()).Offset, reset})
 		for _, s := range body.List[i+1:] {
 			ast.Inspect(s, func(n ast.Node) bool {

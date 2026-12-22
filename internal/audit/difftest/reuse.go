@@ -23,7 +23,11 @@ type ReuseResult struct {
 	ToolOut     string
 }
 
-var reuseSummary = regexp.MustCompile(`golife reuse: (\d+) transformed, (\d+) rejected`)
+// reuseSummary matches the summary line of `golife reuse`, with or without
+// the "(N conditional on trusted assumptions)" clause. A run whose output has
+// no summary is an error: silently reading it as zero transformed sites would
+// skip the differential comparison.
+var reuseSummary = regexp.MustCompile(`golife reuse: (\d+) transformed(?: \([^)]*\))?, (\d+) rejected`)
 
 // CheckReuse runs the program stock and through golife reuse with flags,
 // and compares behaviour.
@@ -53,10 +57,13 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 		res.Err = "golife reuse: " + err.Error() + ": " + firstLines(se, 3)
 		return res
 	}
-	if m := reuseSummary.FindStringSubmatch(so); m != nil {
-		res.Transformed, _ = strconv.Atoi(m[1])
-		res.Rejected, _ = strconv.Atoi(m[2])
+	m := reuseSummary.FindStringSubmatch(so)
+	if m == nil {
+		res.Err = "golife reuse: no summary line in output: " + firstLines(so, 3)
+		return res
 	}
+	res.Transformed, _ = strconv.Atoi(m[1])
+	res.Rejected, _ = strconv.Atoi(m[2])
 	if res.Transformed == 0 {
 		return res
 	}

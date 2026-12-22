@@ -216,6 +216,9 @@ func (a *analyzer) slotPlanFor(fset *token.FileSet, as *ast.AssignStmt) (Site, *
 			return site, s
 		}
 	}
+	if a.opts.FaultSeed == FaultForceSlot {
+		return site, s
+	}
 	code := "not eligible"
 	if len(s.Blockers) > 0 {
 		var codes []string

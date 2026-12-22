@@ -130,12 +130,44 @@ type Options struct {
 	// SeedForceLifetime, SeedNoFieldClear, SeedNoReset, SeedNoBufferClear,
 	// SeedUncapped, SeedKeepNilChecked or SeedReuseEmpty.
 	TypedSeed string
+	// FaultSeed injects one deliberate fault into a byte-buffer, region,
+	// growth or slot rewrite, or into a trusted assumption, so that a
+	// verification run can show an independent mechanism (differential
+	// execution) detects it (issue #120). It is a verification tool: a
+	// seeded program is wrong on purpose. One of the Fault* constants.
+	FaultSeed string
 
 	// assumeNoReentry skips the re-entry proof. Tests of the io contract use
 	// it: the contract's calls are interface Writes, which the proof declines.
 	// It is not reachable from the command line.
 	assumeNoReentry bool
 }
+
+// Seeded faults for the other transformations and the trusted assumptions
+// (issue #120). Each is a wrong decision or a wrong rewrite.
+const (
+	// FaultForceBuffer rewrites a byte buffer whose plan declined reuse
+	// (for example because an alias survives the iteration).
+	FaultForceBuffer = "force_buffer"
+	// FaultRegionOverlap carves each region member one byte short, so the
+	// next member of the cohort overlaps the last byte of the previous one:
+	// a slab sizing error.
+	FaultRegionOverlap = "region_overlap"
+	// FaultGrowthNoReset keeps a growth buffer's previous contents instead
+	// of truncating it at the start of each iteration.
+	FaultGrowthNoReset = "growth_no_reset"
+	// FaultForceSlot rewrites a slot store that the slot analysis declined.
+	FaultForceSlot = "force_slot"
+	// FaultTrustIOImplementers assumes the io no-retain contract even when
+	// an implementation in the program keeps the buffer.
+	FaultTrustIOImplementers = "trust_io_implementers"
+	// FaultTrustCustomDecoder extends the decoder no-retain assumption to a
+	// destination type with decoding methods of its own.
+	FaultTrustCustomDecoder = "trust_custom_decoder"
+)
+
+// FaultSeeds lists the Fault* seeds.
+var FaultSeeds = []string{FaultForceBuffer, FaultRegionOverlap, FaultGrowthNoReset, FaultForceSlot, FaultTrustIOImplementers, FaultTrustCustomDecoder}
 
 // Seeded typed faults.
 const (
@@ -481,6 +513,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				if plan != nil {
 					site.PlanID = plan.AllocationID
 				}
+				if why != "" && plan != nil && a.opts.FaultSeed == FaultForceBuffer && strings.Contains(why, "plan declines:") {
+					why, assumed = "", "SEEDED: buffer plan decline ignored"
+				}
 				if why != "" {
 					site.Reason = why
 					sites = append(sites, site)
@@ -550,7 +585,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					fmt.Fprintf(&b, "if %s+%s > %s {\n%s = make([]byte, %s)\n} else {\n", off, mName, constName, id.Name, nName)
 					fmt.Fprintf(&b, "if cap(%s) < %s+%s {\n%s := 2 * cap(%s)\nif %s < %s {\n%s = %s\n}\nif %s > %s {\n%s = %s\n}\n%s = make([]byte, %s)\n%s = 0\n}\n",
 						sl, off, mName, gName, sl, gName, mName, gName, mName, gName, constName, gName, constName, sl, gName, off)
-					fmt.Fprintf(&b, "%s = %s[%s : %s+%s : %s+%s]\n%s += %s\n", id.Name, sl, off, off, mName, off, mName, off, mName)
+					advance := mName
+					if a.opts.FaultSeed == FaultRegionOverlap {
+						advance = mName + " - 1"
+					}
+					fmt.Fprintf(&b, "%s = %s[%s : %s+%s : %s+%s]\n%s += %s\n", id.Name, sl, off, off, mName, off, mName, off, advance)
 					zero()
 					fmt.Fprintf(&b, "}\n} else {\n%s = make([]byte, %s)\n}", id.Name, nName)
 					p.site.Region = p.region
@@ -966,13 +1005,13 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 		// concrete body in scope is checked like any other callee.
 		switch fn := calleeFunc(info, call.Fun); {
 		case fn == nil:
-			if impl := a.retainingImplementer(depth); impl != "" {
+			if impl := a.retainingImplementer(depth); impl != "" && a.opts.FaultSeed != FaultTrustIOImplementers {
 				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
 			}
 			a.trusted++
 			return ""
 		case a.decls[fn.Origin()] == nil: // bodies are indexed by the generic method
-			if impl := a.retainingImplementer(depth); impl != "" {
+			if impl := a.retainingImplementer(depth); impl != "" && a.opts.FaultSeed != FaultTrustIOImplementers {
 				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
 			}
 			a.trusted++

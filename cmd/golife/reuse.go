@@ -68,6 +68,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
+	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth or slot rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(reuse.FaultSeeds, ", ")+")")
 	var stackFilter bool
 	fs.BoolVar(&stackFilter, "stack-filter", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
 	fs.BoolVar(&stackFilter, "typed-escape", true, "deprecated alias for -stack-filter")
@@ -116,6 +117,16 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		}
 		*typed = true
 	}
+	if *faultSeed != "" {
+		ok := false
+		for _, sd := range reuse.FaultSeeds {
+			ok = ok || sd == *faultSeed
+		}
+		if !ok {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed must be one of %s, got %q\n", strings.Join(reuse.FaultSeeds, ", "), *faultSeed)
+			return 2
+		}
+	}
 	var accept []string
 	if *trustIO {
 		accept = append(accept, "io_no_retain")
@@ -160,6 +171,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	// removed). Plans derive from the one lifetime report below.
 	planOpts := base
 	planOpts.Plans = reclaim.BuildFrom(lifetimeRep, ctx, toolVersion)
+	planOpts.FaultSeed = *faultSeed
 	if *growth {
 		planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}

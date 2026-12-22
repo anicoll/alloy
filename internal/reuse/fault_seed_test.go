@@ -1,0 +1,151 @@
+package reuse
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/anicoll/alloy/internal/appendgen"
+	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/reclaim"
+)
+
+// Issue #120: a seeded fault in each trusted assumption. Each program breaks
+// the assumption (a Write that keeps the buffer, a decoder method that keeps
+// the destination). Unseeded, the transformer declines it; seeded, it
+// rewrites the site, and running the program against the original exposes
+// the fault without consulting the analyser.
+
+const trustIOFaultProgram = `package main
+
+import (
+	"fmt"
+	"io"
+)
+
+type sink struct{ kept [][]byte }
+
+func (s *sink) Write(p []byte) (int, error) { s.kept = append(s.kept, p); return len(p), nil }
+
+func emit(w io.Writer, msgs []string) {
+	for _, m := range msgs {
+		var buf []byte
+		buf = append(buf, m...)
+		w.Write(buf)
+	}
+}
+
+func main() {
+	s := &sink{}
+	emit(s, []string{"aa", "bb", "cc"})
+	for _, k := range s.kept {
+		fmt.Println(string(k))
+	}
+}
+`
+
+const trustDecoderFaultProgram = `package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Rec struct {
+	N    int
+	Tags []string
+}
+
+var seen []*Rec
+
+func (r *Rec) UnmarshalJSON(b []byte) error {
+	r.N = len(b)
+	seen = append(seen, r)
+	return nil
+}
+
+func Decode(inputs [][]byte) {
+	for _, in := range inputs {
+		r := &Rec{}
+		json.Unmarshal(in, r)
+	}
+}
+
+func main() {
+	Decode([][]byte{[]byte("1"), []byte("22"), []byte("333")})
+	for _, r := range seen {
+		fmt.Println(r.N)
+	}
+}
+`
+
+func trustIOFault(t *testing.T, dir, seed string) *Result {
+	t.Helper()
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Admit every append so the transformer's own trust handling decides.
+	appends := appendgen.Analyse(prog, "test")
+	for i := range appends.Sites {
+		appends.Sites[i].Eligible = []appendgen.Strategy{appendgen.GrowthReuse}
+	}
+	res, err := Transform(prog.Packages, Options{Growth: true, Appends: appends, TrustIOContract: true,
+		AcceptAssumptions: []string{"io_no_retain"}, assumeNoReentry: true, FaultSeed: seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func trustDecoderFault(t *testing.T, dir, seed string) *Result {
+	t.Helper()
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := reclaim.Build(prog, "test")
+	res, err := Transform(prog.Packages, Options{Typed: set, Plans: set, MaxRetain: 1 << 20,
+		AcceptAssumptions: []string{"decoder_no_retain"}, assumeNoReentry: true, FaultSeed: seed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestSeededTrustFaultsAreDetected(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	cases := []struct {
+		seed, src, fn, kind string
+		rewrite            func(*testing.T, string, string) *Result
+	}{
+		{FaultTrustIOImplementers, trustIOFaultProgram, "emit", "growth", trustIOFault},
+		{FaultTrustCustomDecoder, trustDecoderFaultProgram, "Decode", "typed_record", trustDecoderFault},
+	}
+	for _, c := range cases {
+		dir := writeModule(t, c.src)
+		original := runProgram(t, dir, "")
+		find := func(res *Result) *Site {
+			for i := range res.Sites {
+				if res.Sites[i].Function == c.fn && res.Sites[i].Kind == c.kind {
+					return &res.Sites[i]
+				}
+			}
+			return nil
+		}
+		clean := c.rewrite(t, dir, "")
+		if s := find(clean); s == nil || s.Transformed {
+			t.Fatalf("%s: unseeded, the violating program must be declined: %+v", c.seed, s)
+		}
+		seeded := c.rewrite(t, dir, c.seed)
+		s := find(seeded)
+		if s == nil || !s.Transformed || !strings.Contains(s.Assumption, "SEEDED") && c.seed == FaultTrustCustomDecoder {
+			t.Fatalf("%s: the seed must rewrite the site: %+v", c.seed, s)
+		}
+		if out := runProgram(t, dir, overlayFor(t, seeded)); out == original {
+			t.Errorf("%s went undetected: output %q is unchanged", c.seed, original)
+		}
+	}
+}

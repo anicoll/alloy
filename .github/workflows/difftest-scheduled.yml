@@ -1,0 +1,143 @@
+name: Scheduled difftest
+
+# Issue #120: independent regression that is too slow for every pull request.
+# - The flag-profile differential corpus (one generated family per enabled
+#   `golife reuse` transformation) on fresh seeds each run, plus the older
+#   loop and metamorphic corpora.
+# - The native concurrency fixtures under ALLOY_STRESS_REPS.
+# A failure opens an issue, or comments on the open one with the same title,
+# and says whether it looks like a correctness failure (a divergence or an
+# unsafe decision) or an infrastructure failure (anything else).
+#
+# Seeds: run N uses 1,000,000 + N * 1,000 onward, so runs never reuse each
+# other's seeds. Seeds from 10,000,000 up are reserved for the final
+# independent validation (#129) and are never used here or for remediation.
+# See docs/research/120/flag-profiles.md.
+
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds per flag profile
+        default: "100"
+
+permissions:
+  contents: read
+
+jobs:
+  difftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    outputs:
+      kind: ${{ steps.classify.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build golife
+        run: go build -o "$RUNNER_TEMP/golife" ./cmd/golife
+      - name: Differential corpora
+        id: run
+        env:
+          GOLIFE_BIN: ${{ runner.temp }}/golife
+          ALLOY_DIFFTEST_STRICT: "1"
+          ALLOY_DIFFTEST_PAR: "4"
+          ALLOY_DIFFTEST_FLAG_N: ${{ github.event.inputs.seeds || '100' }}
+          ALLOY_DIFFTEST_LOOP_N: "60"
+          ALLOY_DIFFTEST_META_N: "30"
+          ALLOY_DIFFTEST_FLAG_OUT: ${{ runner.temp }}/out/flag-profiles.jsonl
+          ALLOY_DIFFTEST_LOOP_OUT: ${{ runner.temp }}/out/loop.jsonl
+          ALLOY_DIFFTEST_FLAG_FIXTURES: ${{ runner.temp }}/out/fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          export ALLOY_DIFFTEST_SEED=$((1000000 + GITHUB_RUN_NUMBER * 1000))
+          echo "first seed $ALLOY_DIFFTEST_SEED" | tee "$RUNNER_TEMP/out/seed.txt"
+          go test -timeout 140m -v -run '^(TestFlagProfiles|TestLoopReuseSmoke|TestMetamorphic)$' \
+            ./internal/audit/difftest 2>&1 | tee "$RUNNER_TEMP/out/difftest.log"
+      - name: Classify failure
+        id: classify
+        if: failure()
+        run: |
+          if grep -qE 'DIVERGENCE|divergences|unsafe analyser decisions|UNSAFE' "$RUNNER_TEMP/out/difftest.log" 2>/dev/null; then
+            echo "kind=correctness" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=infrastructure" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: difftest-${{ github.run_number }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      kind: ${{ steps.classify.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Native concurrency fixtures under repetition
+        env:
+          ALLOY_STRESS_REPS: "20"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          go test -timeout 50m -v -run '^(TestNativeAdversarialDetection|TestNamedGoroutineSpawnIsTracked|TestUnsynchronisedFixturesAreNotAcceptedAsSafe|TestNativeRunResultSeparatesDiagnostics)$' \
+            ./cmd/golife 2>&1 | tee "$RUNNER_TEMP/out/stress.log"
+      - name: Classify failure
+        id: classify
+        if: failure()
+        run: |
+          if grep -qE '^\s+--- FAIL|^--- FAIL' "$RUNNER_TEMP/out/stress.log" 2>/dev/null; then
+            echo "kind=correctness" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=infrastructure" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stress-${{ github.run_number }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  report:
+    needs: [difftest, stress]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DIFF: ${{ needs.difftest.result }}
+          DIFF_KIND: ${{ needs.difftest.outputs.kind }}
+          STRESS: ${{ needs.stress.result }}
+          STRESS_KIND: ${{ needs.stress.outputs.kind }}
+        run: |
+          set -euo pipefail
+          kind=infrastructure
+          if [ "$DIFF_KIND" = correctness ] || [ "$STRESS_KIND" = correctness ]; then
+            kind=correctness
+          fi
+          title="Scheduled difftest: $kind failure"
+          body=$(printf 'Run: %s\n\n- difftest: %s (%s)\n- stress: %s (%s)\n\nArtefacts (logs, JSON rows, minimised fixtures with seed and reproduction command) are attached to the run.\n' \
+            "$RUN_URL" "$DIFF" "${DIFF_KIND:-n/a}" "$STRESS" "${STRESS_KIND:-n/a}")
+          existing=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+          if [ -n "$existing" ]; then
+            gh api "repos/$REPO/issues/$existing/comments" -f body="$body" > /dev/null
+            echo "commented on #$existing"
+          else
+            gh api "repos/$REPO/issues" -f title="$title" -f body="$body" > /dev/null
+            echo "opened an issue"
+          fi
