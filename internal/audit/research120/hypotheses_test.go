@@ -136,14 +136,17 @@ func TestOWN004TypedReuseDeclinesMapKey(t *testing.T) {
 	}
 }
 
-func siteWithPath(t *testing.T, name, callee string) lifetime.SiteReport {
+// bufferSite returns the report for the fixture's 16-byte buffer handed to
+// callee. The fixtures also allocate a channel that reaches callee, so the
+// object type is part of the match.
+func bufferSite(t *testing.T, name, callee string) lifetime.SiteReport {
 	t.Helper()
 	for _, s := range lifetime.Analyse(loadFixture(t, name), "test").Sites {
-		if strings.Contains(s.EscapePath+strings.Join(s.Path, " "), callee) {
+		if strings.Contains(s.Object, "[16]byte") && strings.Contains(s.EscapePath+strings.Join(s.Path, " "), callee) {
 			return s
 		}
 	}
-	t.Fatalf("%s: no site reaching %s", name, callee)
+	t.Fatalf("%s: no buffer site reaching %s", name, callee)
 	return lifetime.SiteReport{}
 }
 
@@ -151,7 +154,7 @@ func siteWithPath(t *testing.T, name, callee string) lifetime.SiteReport {
 // the address stays reachable as a map key.
 func TestOWN004NoReleaseCandidateForMapKey(t *testing.T) {
 	knownDefect(t, "F120-3 OWN-004 P2")
-	if s := siteWithPath(t, "own004_release", "consume"); s.Decision == "candidate" {
+	if s := bufferSite(t, "own004_release", "consume"); s.Decision == "candidate" {
 		t.Errorf("decision %q with releases %+v", s.Decision, s.Releases)
 	}
 }
@@ -160,7 +163,7 @@ func TestOWN004NoReleaseCandidateForMapKey(t *testing.T) {
 // on one path.
 func TestOWN003OneReleasePerPath(t *testing.T) {
 	knownDefect(t, "F120-4 OWN-003 P2")
-	if s := siteWithPath(t, "own003", "consume"); len(s.Releases) > 1 {
+	if s := bufferSite(t, "own003", "consume"); len(s.Releases) > 1 {
 		t.Errorf("%d releases on the single return path: %+v", len(s.Releases), s.Releases)
 	}
 }
@@ -223,5 +226,91 @@ func TestARCH004LifetimeAndSlotEnginesAgree(t *testing.T) {
 				t.Errorf("%s: slotgen eligible %v at %s while lifetime reports store_escape", name, s.Eligible, s.Position)
 			}
 		}
+	}
+}
+
+func buildCmd(t *testing.T, name string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), name)
+	if out, err := testexec.Command("go", "build", "-o", bin, "../../../cmd/"+name).CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", name, err, out)
+	}
+	return bin
+}
+
+// reuseRun applies `golife reuse` with flags to the fixture and returns the
+// stock and rewritten output.
+func reuseRun(t *testing.T, bin, name string, flags ...string) (stock, rewritten string) {
+	t.Helper()
+	dir := fixture(t, name)
+	out := t.TempDir()
+	args := append(append([]string{"reuse"}, flags...), "-dir", dir, "-out", out, ".")
+	if b, err := testexec.Command(bin, args...).CombinedOutput(); err != nil {
+		t.Fatalf("golife reuse: %v\n%s", err, b)
+	}
+	stock = run(t, dir)
+	overlay := filepath.Join(out, "overlay.json")
+	if _, err := os.Stat(overlay); os.IsNotExist(err) {
+		return stock, stock
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return stock, run(t, dir, "-overlay="+overlay)
+}
+
+// F120-1 and F120-2 are not confined to -slots: every reuse pass that trusts
+// the effect summaries must preserve output. The -growth cases are declined
+// by a separate AST check and pin that.
+func TestReusePreservesRetainedStorage(t *testing.T) {
+	bin := buildCmd(t, "golife")
+	for _, tc := range []struct {
+		fixture, finding string
+		flags            []string
+	}{
+		{"default_chain", "F120-1 ARCH-008 P0", nil},
+		{"default_key", "F120-2 OWN-004 P0", nil},
+		{"typed_chain", "F120-1 ARCH-008 P0", []string{"-typed"}},
+		{"typed_key_callee", "F120-2 OWN-004 P0", []string{"-typed"}},
+		{"typed_key_field", "F120-2 OWN-004 P0", []string{"-typed"}},
+		{"cohort_chain", "F120-1 ARCH-008 P0", []string{"-regions"}},
+		{"cohort_key", "F120-2 OWN-004 P0", []string{"-regions"}},
+		{"growth_chain", "", []string{"-growth"}},
+		{"growth_key", "", []string{"-growth"}},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			if tc.finding != "" {
+				knownDefect(t, tc.finding)
+			}
+			if stock, got := reuseRun(t, bin, tc.fixture, tc.flags...); got != stock {
+				t.Errorf("rewritten output %q, stock %q", got, stock)
+			}
+		})
+	}
+}
+
+// The same defects reach `alloy build -optimise`.
+func TestAlloyBuildOptimisePreservesRetainedStorage(t *testing.T) {
+	bin := buildCmd(t, "alloy")
+	for _, tc := range []struct{ fixture, finding string }{
+		{"default_chain", "F120-1 ARCH-008 P0"},
+		{"default_key", "F120-2 OWN-004 P0"},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			knownDefect(t, tc.finding)
+			dir := fixture(t, tc.fixture)
+			out := filepath.Join(t.TempDir(), "app")
+			cmd := testexec.Command(bin, "build", "-optimise", "-o", out, ".")
+			cmd.Dir = dir
+			if b, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("alloy build: %v\n%s", err, b)
+			}
+			got, err := testexec.Command(out).CombinedOutput()
+			if err != nil {
+				t.Fatalf("run: %v\n%s", err, got)
+			}
+			if stock := run(t, dir); string(got) != stock {
+				t.Errorf("rewritten output %q, stock %q", got, stock)
+			}
+		})
 	}
 }

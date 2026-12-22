@@ -2,7 +2,9 @@
 
 Discovery only. No implementation code changed.
 
-> **Two P0 defects are confirmed in `-slots`, a supported flag.** `golife reuse -slots` and `alloy build -optimise -slots` silently change program output (F120-1, F120-2). Under [decision.md §6](../../audit/decision.md), a new P0 in the restricted subset freezes the affected flag until it is fixed and independently verified.
+> **Two P0 root causes are confirmed, and they are not confined to `-slots`.** An alias chain past the `effects.traceParam` round cap (F120-1) and a pointer used only as a map key (F120-2) silently change program output under `golife reuse` with no flags, `-typed`, `-regions` and `-slots`, and under `alloy build -optimise`. Under [decision.md §6](../../audit/decision.md), a new P0 in the restricted subset freezes the affected flag until it is fixed and independently verified.
+>
+> The first version of this report said both were confined to `-slots`. An independent verification pass disproved that.
 
 ## 1. Pinned baseline
 
@@ -18,11 +20,11 @@ Discovery only. No implementation code changed.
 
 | Flag | Status |
 |---|---|
-| default (plan engine, byte-buffer reuse) | supported |
-| `-typed` (`-typed-escape`, default true) | supported; RT-001 retention |
+| default (plan engine, byte-buffer reuse) | supported; **unsafe, see F120-1 and F120-2** |
+| `-typed` (`-typed-escape`, default true) | supported; RT-001 retention; **unsafe, see F120-1 and F120-2** |
 | `-growth` | supported; `var buf []byte` grown only by `append` |
 | `-slots` | supported, one shape; **unsafe, see F120-1 and F120-2** |
-| `-regions` | supported; pointer-free cohorts |
+| `-regions` | supported; pointer-free cohorts; **unsafe, see F120-1 and F120-2** (the failing rewrite is byte-buffer reuse) |
 | `-trust-io-contract`, `-trust-decoders` | restricted (unchecked assumption) |
 | `-typed-escape=false`, `-typed-seed` | verification only |
 | `-max-retain`, `-tags`, `-dir`, `-out`, `-format` | configuration |
@@ -87,23 +89,41 @@ Fixtures: `testdata/research120/`. Tests: `internal/audit/research120/`. Tests o
 | ARCH-004 | **confirmed**: engines disagree in the unsafe direction | F120-7 |
 | ARCH-008 | **confirmed**, both caps | F120-1 (P0), F120-5 |
 
-### F120-1 (P0): retention through eight call-result aliases is missed, and `-slots` miscompiles
+### F120-1 (P0): retention through eight call-result aliases is missed, and reuse miscompiles
 
 - Reproducer: `arch008_effects`. `keep` does `r1 := id(p)` ... `r8 := id(r7); sink = r8`, and receives a slot's old value.
 - Expected: output `aaaa`; the store is not eligible.
 - Actual: the summary of `keep` is `Known`, "not retained". `golife slots` says ELIGIBLE, and the rewritten program prints `bbbb`. `compiled: ok`, no warning.
 - Cause: `effects.traceParam` stops after 8 rounds (`internal/effects/effects.go`). The alias added in the last round is never traced, and no blocker or flag records it.
 - Test: `TestARCH008SlotReusePreservesRetainedValue`, `TestARCH008EffectsAliasChainRetention`.
-- The same summaries feed `iterlife`, `appendgen`, `region` and `depclass`. In byte-buffer and growth reuse, the AST check in `reuse` separately declines returned parameters. No miscompile was demonstrated outside `-slots`.
+- The same summaries feed `iterlife`, `appendgen`, `region` and `depclass`. 
+- Outside `-slots` (output checked against stock):
 
-### F120-2 (P0): a pointer map key is not a retention, and `-slots` miscompiles
+| Fixture | Command | Stock | Rewritten |
+|---|---|---|---|
+| `default_chain` | `golife reuse`, `alloy build -optimise` | `a` | `c` |
+| `typed_chain` | `golife reuse -typed` | `1` | `0` |
+| `cohort_chain` | `golife reuse -regions` | `a` | `c` |
+
+- `growth_chain` is declined: `-growth` has its own AST check for the callee.
+
+### F120-2 (P0): a pointer map key is not a retention, and reuse miscompiles
 
 - Reproducer: `own004_slot`. A callee does `seen[&b[0]] = true` with a slot's old value.
 - Expected: output `a`.
 - Actual: the callee summary is "not retained"; `golife reuse -slots` and `alloy build -optimise -slots` transform; the program prints `b`.
 - Cause: the `ssa.MapUpdate` case of `flow.step` blocks only `ins.Value == v`, never `ins.Key == v`. No deep call chain is needed.
 - Test: `TestOWN004SlotReusePreservesMapKeyTarget`.
-- `-typed` declines the analogous record key (`unmodelled_use`), pinned by `TestOWN004TypedReuseDeclinesMapKey`.
+- Outside `-slots`:
+
+| Fixture | Command | Stock | Rewritten |
+|---|---|---|---|
+| `default_key` | `golife reuse`, `alloy build -optimise` | `abc 3` | wrong contents |
+| `typed_key_callee` | `golife reuse -typed` | `3` | `1` |
+| `typed_key_field` | `golife reuse -typed` | `3` | `1` |
+| `cohort_key` | `golife reuse -regions` | `3` | `1` |
+
+- A key stored **inline** in the loop is declined (`unmodelled_use`), as is the `own004_typed` shape with `-typed-escape=false` (`TestOWN004TypedReuseDeclinesMapKey`). The hole is a key stored by a **callee**, because only the callee summary is consulted. `growth_key` is declined by the `-growth` AST check.
 
 ### F120-3 (P2): the analyser proposes a release for an address held as a map key
 
@@ -124,6 +144,8 @@ Fixtures: `testdata/research120/`. Tests: `internal/audit/research120/`. Tests o
 ### F120-7 (ARCH-004): the alias engines disagree
 
 On `arch008_effects` and `own004_slot` the lifetime analyser (deep `flow` trace) reports `store_escape` for the stored buffer while `slotgen` (effects summaries) reports it eligible; `golife reuse` even prints the analyser's `store_escape` beside `TRANSFORMED`. Test: `TestARCH004LifetimeAndSlotEnginesAgree`. Severity is carried by F120-1 and F120-2. Fixing those two root causes would not by itself add the missing cross-check.
+
+The non-`-slots` cases are pinned by `TestReusePreservesRetainedStorage` and `TestAlloyBuildOptimisePreservesRetainedStorage`.
 
 ## 8. Not done in this stage
 
