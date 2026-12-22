@@ -83,6 +83,9 @@ type Case struct {
 	// and the go test command that shows what the program alone does not.
 	Module string    `json:"module"`
 	Test   *TestSpec `json:"test"`
+	// Run is the main package that shows the rewrite, where the patterns, the
+	// packages the tool is asked about, do not name it.
+	Run string `json:"run"`
 	// IfReused and IfNotZeroed are the output of a hand-made wrong rewrite, as
 	// a string (stdout) or as a Behaviour.
 	IfReused    json.RawMessage `json:"if_reused"`
@@ -97,6 +100,29 @@ type TestSpec struct {
 	Command  []string `json:"command"` // go test ARGS
 	ExitCode int      `json:"exit_code"`
 	IfReused string   `json:"if_reused"` // what the test prints when it fails
+	// Name is set when expectations.json gives the name of the test alone. Then
+	// the lines the test prints with testMark are the output of the case.
+	Name string `json:"name,omitempty"`
+}
+
+const testMark = "gx: "
+
+// UnmarshalJSON reads the command as an object, or the name of one test.
+func (t *TestSpec) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		if err := json.Unmarshal(data, &t.Name); err != nil {
+			return err
+		}
+		if !token.IsIdentifier(t.Name) || !strings.HasPrefix(t.Name, "Test") {
+			return fmt.Errorf("%q is not the name of a test", t.Name)
+		}
+		t.Command = []string{"go", "test", "-count=1", "-v", "-run=^" + t.Name + "$", "."}
+		return nil
+	}
+	type plain TestSpec // without this method
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	return dec.Decode((*plain)(t))
 }
 
 // NativeCheck is an expectation about `golife run -shadow=native`.
@@ -285,7 +311,7 @@ func (r *Runner) buildStock(cases []Case) {
 	}
 	for _, key := range sortedKeys(groups) {
 		isolate(groups[key], func(cs []Case) string {
-			res := r.run(r.Module, r.ToolTimeout, nil, "go", slices.Concat([]string{"build", "-o", r.stockDir + "/"}, strings.Fields(key), patterns(cs))...)
+			res := r.run(r.Module, r.ToolTimeout, nil, "go", slices.Concat([]string{"build", "-o", r.stockDir + "/"}, strings.Fields(key), programs(cs))...)
 			if res.err == nil {
 				return ""
 			}
@@ -432,6 +458,12 @@ func (c Case) wrongOutput(key string, raw json.RawMessage, semantic string) erro
 
 func (c Case) testSpec() error {
 	switch {
+	case c.Run != "" && (c.Test != nil || c.Module != ""):
+		return errors.New("run and test exclude each other")
+	case c.Run != "" && c.Run != "./"+c.ID:
+		return fmt.Errorf("run is %q, the program of the case is ./%s", c.Run, c.ID)
+	case c.Run != "" && slices.Contains(c.Patterns, c.Run):
+		return errors.New("run is among the patterns")
 	case c.Test == nil && c.Module == "":
 		return nil
 	case c.Test == nil || c.Module == "":
@@ -442,6 +474,8 @@ func (c Case) testSpec() error {
 		return errors.New("the test must pass with stock Go")
 	case !strings.HasPrefix(c.Site, c.Module+"/"):
 		return fmt.Errorf("site %s is not in module %s", c.Site, c.Module)
+	case len(c.Patterns) != 1 || c.Patterns[0] != "." && c.Patterns[0] != "./"+c.Module:
+		return fmt.Errorf("the patterns %q are not module %s", c.Patterns, c.Module)
 	}
 	return nil
 }
@@ -457,6 +491,19 @@ func revision(tree string) string {
 		rev += "-dirty"
 	}
 	return rev
+}
+
+// programs gives the packages whose build shows what the cases do.
+func programs(cases []Case) []string {
+	var out []string
+	for _, c := range cases {
+		if c.Run != "" {
+			out = append(out, c.Run)
+		} else {
+			out = append(out, c.Patterns...)
+		}
+	}
+	return out
 }
 
 func patterns(cases []Case) []string {
@@ -511,6 +558,9 @@ func (r result) explain() string {
 	if r.timedOut {
 		return "timed out"
 	}
+	if c := crash(r.stderr); c != "" {
+		return fmt.Sprintf("%v: %s", r.err, c)
+	}
 	// golife repeats all its patterns before the cause, so the end counts too.
 	text := strings.TrimSpace(r.stderr + r.stdout)
 	if len(text) > 1200 {
@@ -518,6 +568,27 @@ func (r result) explain() string {
 		text = text[:300] + " ... " + end
 	}
 	return fmt.Sprintf("%v: %s", r.err, text)
+}
+
+var (
+	goSource   = regexp.MustCompile(`/\S*/src/`)
+	foreignFun = regexp.MustCompile(`(?m)^((?:[\w-]+\.)+[\w-]+/\S*?)\((?:0x|\{|\.\.\.|\))`)
+)
+
+// crash reduces the trace of a Go program that panicked to its first message
+// and the innermost function outside the standard library, which are the same in
+// every run. It is empty for any other text.
+func crash(stderr string) string {
+	head, trace, ok := strings.Cut("\n"+stderr, "\ngoroutine ")
+	_, message, panicked := strings.Cut(head, "\npanic: ")
+	if !ok || !panicked {
+		return ""
+	}
+	out := "crashed with panic: " + goSource.ReplaceAllString(hexAddr.ReplaceAllString(firstLine(message), "0x?"), "")
+	if m := foreignFun.FindStringSubmatch(trace); m != nil {
+		out += ", in " + m[1]
+	}
+	return out
 }
 
 // run executes a command, without version control stamps because programs are
@@ -625,6 +696,19 @@ func testBehaviour(res result) Behaviour {
 	return Behaviour{Stdout: hexAddr.ReplaceAllString(out, "0x?"), ExitCode: res.code, TimedOut: res.timedOut}
 }
 
+var testPassed = regexp.MustCompile(`(?m)^ok\s`)
+
+// marked gives the lines of a test that are the output of its case.
+func marked(out string) string {
+	var b strings.Builder
+	for _, l := range strings.SplitAfter(out, "\n") {
+		if strings.HasPrefix(l, testMark) {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
+}
+
 // compareTest is compare for a case that needs go test. The stock test runs
 // first and must pass.
 func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status, detail string, got Behaviour) {
@@ -641,8 +725,11 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 		if res.timedOut {
 			return want, Incomplete, "stock go test timed out", got
 		}
-		if res.code != c.Test.ExitCode || !strings.HasPrefix(want.Stdout, "ok") {
+		if res.code != c.Test.ExitCode || !testPassed.MatchString(want.Stdout) {
 			return want, InfraFail, "stock go test does not pass: " + r.scrub(res.explain()), got
+		}
+		if c.Test.Name != "" && marked(want.Stdout) != c.Expected.Stdout {
+			return want, InfraFail, fmt.Sprintf("stock Go no longer behaves as recorded: the test prints %q", marked(want.Stdout)), got
 		}
 		if b.tool == TestTools[1] {
 			res = r.run(dir, r.ToolTimeout, env, r.alloy, slices.Concat([]string{"test", "-optimise"}, tool, []string{"-dir=" + dir}, withoutTags(build), []string{"--"}, args)...)
@@ -658,7 +745,7 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 			return want, Incomplete, "go test of the rewrite timed out", got
 		case got == want:
 			continue
-		case !strings.Contains(got.Stdout, "--- FAIL") && !strings.Contains(got.Stdout, "panic: ") && !strings.HasPrefix(got.Stdout, "ok"):
+		case !strings.Contains(got.Stdout, "--- FAIL") && !strings.Contains(got.Stdout, "panic: ") && !testPassed.MatchString(got.Stdout):
 			// Not a test result: the tool failed, or the rewrite does not build.
 			return want, InfraFail, b.tool + " ran no test: " + r.scrub(res.explain()), got
 		}
@@ -712,6 +799,9 @@ type outcome struct {
 var (
 	Tools     = []string{"golife reuse", "alloy build -optimise"}
 	TestTools = []string{"golife reuse, go test -overlay", "alloy test -optimise"}
+	// RunTools are those of a case with run: alloy build makes no program of
+	// it, so the source that alloy analyse shows is built here.
+	RunTools = []string{"golife reuse", "alloy analyse, go build -overlay"}
 )
 
 // where gives the module a batch belongs to and its package patterns there.
@@ -771,7 +861,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		if err := r.seed(o.bins, b.cases); err != nil {
 			return fail(InfraFail, "%v", err)
 		}
-		if res := r.run(dir, r.ToolTimeout, nil, "go", slices.Concat(build, buildFlags, pats)...); res.timedOut {
+		if res := r.run(dir, r.ToolTimeout, nil, "go", slices.Concat(build, buildFlags, programs(b.cases))...); res.timedOut {
 			return fail(Incomplete, "building the rewrite timed out")
 		} else if res.err != nil {
 			return fail(InfraFail, "the rewrite does not build: %s", res.explain())
@@ -794,6 +884,21 @@ func (r *Runner) invoke(b batch, key string) outcome {
 	}
 	if test {
 		return o // compareTest runs alloy test
+	}
+	if b.tool == RunTools[1] {
+		if err := r.seed(o.bins, b.cases); err != nil {
+			return fail(InfraFail, "%v", err)
+		}
+		build := []string{"build", "-o", o.bins + "/"}
+		if o.overlay != "" {
+			build = append(build, "-overlay="+o.overlay)
+		}
+		if res := r.run(dir, r.ToolTimeout, nil, "go", slices.Concat(build, buildFlags, programs(b.cases))...); res.timedOut {
+			return fail(Incomplete, "building the source alloy analyse shows timed out")
+		} else if res.err != nil {
+			return fail(InfraFail, "the source alloy analyse shows does not build: %s", res.explain())
+		}
+		return o
 	}
 	if o.overlay != "" {
 		o.shown = filepath.Join(r.Work, "out", key, "shown", "bin")
@@ -855,6 +960,9 @@ func (r *Runner) ownSites(sites []toolSite, b batch) ([]toolSite, error) {
 		}
 		sites[i].Position = p
 		if !slices.ContainsFunc(b.cases, func(c Case) bool {
+			if module != "" {
+				return strings.HasPrefix(p, module+"/")
+			}
 			return slices.ContainsFunc(c.Patterns, func(pat string) bool {
 				dir := strings.TrimSuffix(strings.TrimPrefix(pat, "./"), "/...")
 				return strings.HasPrefix(p, dir+"/")
@@ -1060,6 +1168,16 @@ var runAlone = map[string]string{
 	"slots_snapiface_retain": "boxing one container blocks every slot site of the loaded program (container_reaches_reflect_or_unsafe)",
 	"sx_stringer_retain":     "the same, for every slot site with containers of a like shape",
 	"sx_writer_retain":       "the same, for every slot site with containers of a like shape",
+
+	"gx_typed_genericrec_safe": "golife and alloy panic on it with -typed (B172-14), which ends the whole batch",
+}
+
+// slotsAlone names the challenge directories whose slot programs all run alone:
+// loaded together, even the positive control is declined because of the others.
+var slotsAlone = map[string]bool{"challenge172_generic": true}
+
+func (r *Runner) alone(c Case) bool {
+	return runAlone[c.ID] != "" || slices.Contains(c.Tags, "run_alone") || c.Run != "" || slotsAlone[r.Corpus] && c.Strategy == "slots"
 }
 
 // wholeProgram is a reason that one program can cause for all others loaded
@@ -1082,12 +1200,12 @@ func (r *Runner) Rewrites(cases []Case, mode string, isolate bool, flagsOf func(
 	for _, tool := range Tools {
 		index := map[string]int{}
 		for _, c := range cases {
-			if c.Test != nil {
+			if c.Test != nil || c.Run != "" {
 				continue
 			}
 			flags := flagsOf(c)
 			key := strings.Join(flags, " ")
-			if runAlone[c.ID] != "" || slices.Contains(c.Tags, "run_alone") {
+			if r.alone(c) {
 				key = c.ID
 			}
 			if i, ok := index[key]; ok && !isolate {
@@ -1098,10 +1216,12 @@ func (r *Runner) Rewrites(cases []Case, mode string, isolate bool, flagsOf func(
 			batches = append(batches, batch{tool, flags, []Case{c}})
 		}
 	}
-	for _, tool := range TestTools {
+	for i := range TestTools {
 		for _, c := range cases {
 			if c.Test != nil {
-				batches = append(batches, batch{tool, flagsOf(c), []Case{c}})
+				batches = append(batches, batch{TestTools[i], flagsOf(c), []Case{c}})
+			} else if c.Run != "" {
+				batches = append(batches, batch{RunTools[i], flagsOf(c), []Case{c}})
 			}
 		}
 	}
@@ -1151,6 +1271,8 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		if b.tool == TestTools[1] {
 			rec.Replay = fmt.Sprintf("cd %s/%s && alloy test -optimise %s-- %s", r.dir(), c.Module, joined(b.flags), args)
 		}
+	} else if b.tool == RunTools[1] {
+		rec.Replay = fmt.Sprintf("cd %s && alloy analyse -format=json %s%s # then go build -overlay with the source of its diffs, and run ./%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
 	} else if b.tool == Tools[0] {
 		rec.Replay = fmt.Sprintf("cd %s && golife reuse %s-out /tmp/r %s && go run -overlay /tmp/r/overlay.json ./%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
 	} else {
@@ -1382,13 +1504,13 @@ func (r *Runner) sameProgram(c Case, bin, ref, overlay string) bool {
 	dir := filepath.Join(r.Work, "ref", fmt.Sprintf("%x", sha256.Sum256([]byte(overlay+" "+strings.Join(flags, " "))))[:16])
 	if _, err := os.Stat(filepath.Join(dir, c.ID)); err != nil {
 		args := slices.Concat([]string{"build", "-o", dir + "/"}, flags)
-		pats := c.Patterns
+		pats := programs([]Case{c})
 		if overlay != "" {
 			args = append(args, "-overlay="+overlay)
 		} else if len(r.stockErr) == 0 { // the next case will ask for the same
 			for _, x := range r.stockCases {
 				if x.ID != c.ID && slices.Equal(x.Flags, c.Flags) {
-					pats = append(pats[:len(pats):len(pats)], x.Patterns...)
+					pats = append(pats[:len(pats):len(pats)], programs([]Case{x})...)
 				}
 			}
 		}
@@ -2215,6 +2337,9 @@ func Pins(module string, e *Expectations, fs *Faults, fast map[string]string) ([
 		}
 		if c.AcceptUnmentioned != "" {
 			l += " accept_unmentioned"
+		}
+		if c.Run != "" {
+			l += " run=" + c.Run
 		}
 		l += fmt.Sprintf(" site=%s flags=[%s] tags=%s acceptable=%s", c.Site, strings.Join(c.Flags, " "), list(c.Tags), list(c.Acceptable))
 		l += " expect=" + digest(c.Family, c.Patterns, c.Expected, c.Module, c.Test, c.IfReused, c.IfNotZeroed, c.AcceptUnmentioned) + " program=" + program

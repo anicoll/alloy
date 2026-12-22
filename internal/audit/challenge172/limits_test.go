@@ -367,6 +367,12 @@ func TestCaseFieldsAreChecked(t *testing.T) {
 		"a key nobody reads":    {`"semantic":"must_retain","modul":"a"`, "unknown field"},
 		"module without a test": {`"semantic":"must_retain","module":"a"`, "need each other"},
 		"not go test":           {`"semantic":"must_retain","module":"a","test":{"command":["true"]}`, "not go test"},
+		"run":                   {`"semantic":"must_retain","run":"./a"`, "among the patterns"},
+		"run elsewhere":         {`"semantic":"must_retain","run":"./b"`, "the program of the case is ./a"},
+		"named test":            {`"semantic":"must_retain","module":"a","test":"TestKeep"`, ""},
+		"named test, no module": {`"semantic":"must_retain","test":"TestKeep"`, "need each other"},
+		"not a test name":       {`"semantic":"must_retain","module":"a","test":"Keep|Drop"`, "not the name of a test"},
+		"unknown key of a test": {`"semantic":"must_retain","module":"a","test":{"command":["go","test","."],"x":1}`, "unknown field"},
 		"stock test may fail":   {`"semantic":"must_retain","module":"a","test":{"command":["go","test","."],"exit_code":1}`, "must pass"},
 	} {
 		dir := t.TempDir()
