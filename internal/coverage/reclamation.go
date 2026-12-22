@@ -660,7 +660,7 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	case stack && !transformed:
 		// A guess about placement is not a lifetime conclusion.
 		r.Primary, r.Evidence, r.RetirementBoundary = ReclaimStackEligible, EvidenceSSAGuess, ""
-		r.Obligations = appendNew(r.Obligations, ObligationStackPlacement)
+		r.Obligations = []string{ObligationStackPlacement}
 	case !conditional && (transformed || reuseUnconditional):
 		r.Primary = ReclaimReusableStorage
 	case region && !transformed:
@@ -1083,22 +1083,22 @@ func buildReclamation(in reclamationInput) *Reclamation {
 		gaps = append(gaps, gap)
 	}
 	if n := sum(ReclaimStackEligible).Sites; n > 0 {
-		gaps = append(gaps, fmt.Sprintf("%d allocations are only guessed to be on the stack", n))
+		gaps = append(gaps, fmt.Sprintf("allocations only guessed to be on the stack: %d", n))
 	}
 	if n := sum(ReclaimRegion).Sites; n > 0 {
-		gaps = append(gaps, fmt.Sprintf("%d region allocations have no established bound", n))
+		gaps = append(gaps, fmt.Sprintf("region allocations without an established bound: %d", n))
 	}
 	if n := sum(ReclaimRuntimeBookkeeping).Sites; n > 0 {
-		gaps = append(gaps, fmt.Sprintf("%d allocations would need runtime bookkeeping, which does not exist", n))
+		gaps = append(gaps, fmt.Sprintf("allocations that would need runtime bookkeeping, which does not exist: %d", n))
 	}
 	owing := 0
 	for _, r := range rc.Sites {
-		if r.Evidence != EvidenceNotApplicable && len(r.Obligations) > 0 {
+		if r.Evidence != EvidenceNotApplicable && r.Evidence != EvidenceSSAGuess && len(r.Obligations) > 0 {
 			owing++
 		}
 	}
 	if owing > 0 {
-		gaps = append(gaps, fmt.Sprintf("%d baseline allocations have outstanding obligations", owing))
+		gaps = append(gaps, fmt.Sprintf("baseline allocations with outstanding obligations: %d", owing))
 	}
 	ok := len(gaps) == 0 && rest.Sites == 0 && rest.Bytes == 0
 	rc.Strategies = append(rc.Strategies, Strategy{ID: "E", Name: "strict GC-free compilation", Classes: static, Weight: established, Share: share(established),

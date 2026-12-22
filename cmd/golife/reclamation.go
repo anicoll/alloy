@@ -13,6 +13,11 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 	fmt.Fprintf(w, "\nDeterministic reclamation feasibility (weighted by %s)\n", rc.WeightedBy)
 	fmt.Fprintf(w, "%s\n", rc.Note)
 	fmt.Fprintf(w, "Baseline heap allocation                 sites=%d objects=%d bytes=%d\n", rc.Baseline.Sites, rc.Baseline.Objects, rc.Baseline.Bytes)
+	for _, c := range rc.Primary {
+		if c.Class == coverage.ReclaimStackEligible && c.Weight.Sites > 0 {
+			fmt.Fprintf(w, "  of which only guessed to be on stack   sites=%d (%s: no compiler verdict)\n", c.Weight.Sites, c.Class)
+		}
+	}
 	if rc.UnverifiedImplicitSites > 0 {
 		fmt.Fprintf(w, "Not accounted for                        %d implicit operations may allocate: no compiler verdict and no profiled bytes of their own\n", rc.UnverifiedImplicitSites)
 	}
