@@ -157,6 +157,13 @@ type walkItem struct {
 // TraceFrom walks provenance from starts (value -> initial path).
 // site may be nil for abstract origins (parameters).
 func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode Mode) *Trace {
+	return g.TraceCut(site, starts, mode, nil)
+}
+
+// TraceCut is TraceFrom without the uses for which cut reports true. What the
+// full walk finds and the cut one does not is reachable only through those
+// uses (issue #171: language-rule copies).
+func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mode, cut func(v ssa.Value, u Use) bool) *Trace {
 	const maxValues = 20000
 	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}}
 	var queue []walkItem
@@ -185,6 +192,9 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 		queue = queue[1:]
 		v, path := it.v, it.path
 		for _, u := range g.Uses[v] {
+			if cut != nil && cut(v, u) {
+				continue
+			}
 			g.step(tr, v, path, u, enqueue)
 		}
 	}
@@ -364,6 +374,9 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 		for i, b := range ins.Bindings {
 			if b == v {
 				tr.Captures = append(tr.Captures, Capture{Closure: ins, ClosureFunc: cf, Instr: ins, Binding: v, FreeVarIndex: i, Path: path})
+				if tr.Mode == DeepMode && cf != nil && !g.member[cf] {
+					tr.addBlocker(Blocker{Code: "unmodelled_callee", Detail: fmt.Sprintf("tracked value captured by %s, which is not analysed", cf.String()), Func: fn, Instr: instr, Value: v, Path: path})
+				}
 				if tr.Mode == DeepMode && cf != nil && i < len(cf.FreeVars) {
 					enqueue(cf.FreeVars[i], path, fmt.Sprintf("captured by %s", cf.String()))
 				}
@@ -416,6 +429,9 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 		if rv := g.ResultValue(cs.Instr, idx); rv != nil {
 			enqueue(rv, path, fmt.Sprintf("result%d -> %s", idx, cs.Caller.String()))
 		}
+	}
+	if g.Prog.ScopeResult != nil && g.Prog.ScopeResult.LimitHit {
+		tr.addBlocker(Blocker{Code: "analysis_limit_exceeded", Detail: fmt.Sprintf("tracked value returned from %s, and not every function was analysed", fn.String()), Func: fn, Instr: ret, Path: path})
 	}
 	if !found {
 		tr.addBlocker(Blocker{Code: "returned_to_unknown_caller", Detail: fmt.Sprintf("tracked value returned from %s but no modelled caller call site exists", fn.String()), Func: fn, Instr: ret, Path: path})
@@ -667,7 +683,7 @@ func (g *Graph) stepArg(tr *Trace, v ssa.Value, path []string, fn *ssa.Function,
 		tr.addBlocker(Blocker{Code: "dynamic_call", Detail: "tracked value passed to a dynamically-dispatched (interface) call", Func: fn, Instr: instr, Value: v, Path: path})
 		return
 	}
-	if callee == nil || !g.inScope(callee) || len(callee.Blocks) == 0 {
+	if callee == nil || !g.inScope(callee) || !g.member[callee] || len(callee.Blocks) == 0 {
 		if callee != nil && g.applyContract(tr, v, fn, instr, callee, argIdx) {
 			return
 		}

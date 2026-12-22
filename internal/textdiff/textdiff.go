@@ -1,4 +1,5 @@
-package main
+// Package textdiff renders the preview diff of a rewritten file.
+package textdiff
 
 import (
 	"fmt"
@@ -12,13 +13,13 @@ type diffOp struct {
 	new  int // 0-based index into rewritten lines, -1 for '-'
 }
 
-// unifiedDiff renders a minimal unified diff (3 lines of context) between
+// Unified renders a minimal unified diff (3 lines of context) between
 // the original and rewritten contents of one file. It is a preview aid
 // only: the authoritative rewritten bytes are reuse.Result.Files, applied
 // through the -overlay. Trimming the common prefix/suffix first keeps the
 // LCS table small; a middle section too large for the table is emitted as
 // a plain delete/add block, which is still a correct diff.
-func unifiedDiff(path string, orig, rewritten []byte) string {
+func Unified(path string, orig, rewritten []byte) string {
 	a := splitLines(string(orig))
 	b := splitLines(string(rewritten))
 	prefix := 0

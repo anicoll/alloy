@@ -31,6 +31,9 @@ type Graph struct {
 	Uses       map[ssa.Value][]Use
 	CallSites  map[*ssa.Function][]CallSiteRef
 	ModulePath string
+	// member holds Functions as a set. A function in scope is missing only
+	// when Scope.MaxFunctions cut the graph off.
+	member map[*ssa.Function]bool
 }
 
 // Use is one instruction operand occurrence.
@@ -70,7 +73,18 @@ type AllocSite struct {
 // packages plus same-module static callees and nested closures found in
 // them, discovered transitively. Calls outside that scope have no body
 // here and are treated as unmodelled by the walker.
-func Build(p *load.Program) *Graph {
+func Build(p *load.Program) *Graph { return build(p, nil) }
+
+// BuildDeclared is Build with every function that the loaded packages can run
+// (Runnable), also those that no static call reaches: a method may be called
+// through an interface, and code that is not loaded may call an exported one.
+// It leaves p as it is.
+func BuildDeclared(p *load.Program) *Graph {
+	own := *p
+	return build(&own, Runnable(p).Functions)
+}
+
+func build(p *load.Program, extra []*ssa.Function) *Graph {
 	g := &Graph{
 		Prog:       p,
 		funcOf:     map[ssa.Instruction]*ssa.Function{},
@@ -79,6 +93,7 @@ func Build(p *load.Program) *Graph {
 		ModulePath: p.ModulePath,
 	}
 	inScope := map[*ssa.Function]bool{}
+	g.member = inScope
 	excluded := map[*ssa.Function]bool{}
 	scopeRes := load.NewScopeResult(p.Scope)
 	rootsDone := false
@@ -132,6 +147,9 @@ func Build(p *load.Program) *Graph {
 				add(fn)
 			}
 		}
+	}
+	for _, fn := range extra {
+		add(fn)
 	}
 	rootsDone = true
 	for len(queue) > 0 {

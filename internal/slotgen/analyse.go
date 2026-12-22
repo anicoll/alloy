@@ -5,6 +5,7 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/ownership"
 )
 
 // Analyse reports the slot stores of every container in application scope.
@@ -21,10 +23,18 @@ func Analyse(prog *load.Program, version string) *Report {
 	return AnalyseWith(shared.Build(prog), version)
 }
 
-// AnalyseWith is Analyse over an existing shared context.
+// AnalyseWith is Analyse over an existing shared context. A store is eligible
+// only if this package's own checks accept it and the shared ownership decision
+// authorises it (decision.go).
 func AnalyseWith(ctx *shared.Context, version string) *Report {
+	rep := analyse(ctx, version)
+	require(rep, declared(ctx, version), nil, "")
+	return rep
+}
+
+func analyse(ctx *shared.Context, version string) *Report {
 	a := &analysis{g: ctx.Graph, sums: ctx.Summaries, roots: map[string]*rootInfo{}}
-	a.fns = a.reachableFunctions()
+	a.fns = ownership.Reachable(a.g)
 	a.spawned()
 	for _, fn := range a.fns {
 		if fn.Blocks != nil {
@@ -82,57 +92,6 @@ type analysis struct {
 	fns []*ssa.Function
 }
 
-// reachableFunctions extends the flow graph's functions with the same-package
-// functions reached through function values and the bodies of wrappers
-// ($bound, $thunk), so readers started via wg.Go(c.Loop) are scanned.
-func (a *analysis) reachableFunctions() []*ssa.Function {
-	fns := append([]*ssa.Function(nil), a.g.Functions...)
-	known := map[*ssa.Function]bool{}
-	pkgs := map[*ssa.Package]bool{}
-	for _, fn := range fns {
-		known[fn] = true
-		if fn.Pkg != nil {
-			pkgs[fn.Pkg] = true
-		}
-	}
-	var visit func(f *ssa.Function)
-	add := func(f *ssa.Function) {
-		if f == nil || known[f] || f.Blocks == nil {
-			return
-		}
-		if f.Synthetic == "" && (f.Pkg == nil || !pkgs[f.Pkg]) {
-			return
-		}
-		if f.TypeParams() != nil && f.Origin() == nil {
-			return
-		}
-		known[f] = true
-		fns = append(fns, f)
-		visit(f)
-	}
-	visit = func(f *ssa.Function) {
-		for _, anon := range f.AnonFuncs {
-			add(anon)
-		}
-		for _, b := range f.Blocks {
-			for _, ins := range b.Instrs {
-				if cc, ok := ins.(ssa.CallInstruction); ok {
-					add(cc.Common().StaticCallee())
-				}
-				for _, op := range ins.Operands(nil) {
-					if *op != nil {
-						add(funcValue(*op))
-					}
-				}
-			}
-		}
-	}
-	for _, fn := range a.g.Functions {
-		visit(fn)
-	}
-	return fns
-}
-
 // spawned finds the functions that can run on another goroutine.
 func (a *analysis) spawned() {
 	a.concurrent = map[*ssa.Function]bool{}
@@ -158,7 +117,7 @@ func (a *analysis) spawned() {
 				case *ssa.DebugRef:
 				case *ssa.MakeClosure:
 					for _, bv := range x.Bindings {
-						if f := funcValue(bv); f != nil {
+						if f := ownership.FuncValue(bv); f != nil {
 							seeds = append(seeds, f)
 						}
 					}
@@ -171,7 +130,7 @@ func (a *analysis) spawned() {
 						}
 					}
 					for i, arg := range com.Args {
-						f := funcValue(arg)
+						f := ownership.FuncValue(arg)
 						if f == nil {
 							continue
 						}
@@ -183,7 +142,7 @@ func (a *analysis) spawned() {
 				default:
 					for _, op := range ins.Operands(nil) {
 						if *op != nil {
-							if f := funcValue(*op); f != nil {
+							if f := ownership.FuncValue(*op); f != nil {
 								seeds = append(seeds, f)
 							}
 						}
@@ -198,6 +157,9 @@ func (a *analysis) spawned() {
 					switch callee.String() {
 					case "(*sync.Mutex).Lock", "(*sync.RWMutex).Lock", "(*sync.RWMutex).RLock":
 						a.locked[fn] = true
+					case "(*testing.T).Parallel":
+						// Any two test functions may now overlap.
+						a.concurrentUnknown = true
 					}
 				}
 				if _, isGo := ins.(*ssa.Go); isGo {
@@ -262,18 +224,6 @@ func (a *analysis) spawned() {
 	}
 }
 
-// funcValue returns the function behind a closure or function value.
-func funcValue(v ssa.Value) *ssa.Function {
-	switch x := v.(type) {
-	case *ssa.MakeClosure:
-		f, _ := x.Fn.(*ssa.Function)
-		return f
-	case *ssa.Function:
-		return x
-	}
-	return nil
-}
-
 // onlyCalled reports whether every use of a function-typed parameter is a
 // synchronous call of it.
 func onlyCalled(p *ssa.Parameter) bool {
@@ -317,7 +267,8 @@ func fieldKey(fa *ssa.FieldAddr) (string, gotypes.Type) {
 	if !ok || fa.Field >= st.NumFields() {
 		return "", nil
 	}
-	return gotypes.TypeString(pt.Elem(), func(p *gotypes.Package) string { return p.Path() }) + "." + st.Field(fa.Field).Name(), pt.Elem()
+	// The type itself, not a spelling of it: an alias names the same memory.
+	return ownership.TypeKey(pt.Elem()) + "." + st.Field(fa.Field).Name(), pt.Elem()
 }
 
 // container identifies the slots a store or load addresses. It returns the
@@ -635,7 +586,7 @@ func (a *analysis) reflectReach() {
 				what := ""
 				switch x := ins.(type) {
 				case *ssa.MakeInterface:
-					if onlyKeepAlive(x) {
+					if ownership.OnlyKeptAlive(x) {
 						continue // runtime.KeepAlive does not read its argument
 					}
 					t, what = x.X.Type(), "converted to an interface (reflect or fmt may read it)"
@@ -662,28 +613,6 @@ func (a *analysis) reflectReach() {
 			}
 		}
 	}
-}
-
-// onlyKeepAlive reports whether the interface value is used only as the
-// argument of runtime.KeepAlive, which never reads it.
-func onlyKeepAlive(mi *ssa.MakeInterface) bool {
-	refs := mi.Referrers()
-	if refs == nil || len(*refs) == 0 {
-		return false
-	}
-	for _, r := range *refs {
-		if _, ok := r.(*ssa.DebugRef); ok {
-			continue
-		}
-		c, ok := r.(*ssa.Call)
-		if !ok {
-			return false
-		}
-		if f := c.Call.StaticCallee(); f == nil || f.String() != "runtime.KeepAlive" {
-			return false
-		}
-	}
-	return true
 }
 
 // typeHolds reports whether a value of type t contains or points to a value
@@ -992,6 +921,13 @@ func (a *analysis) fresh(s *storeInfo, root ssa.Value, stored ssa.Value, skip ma
 			s.facts[ValueAliased] = true
 		}
 	}
+	// Every run of the store must put in an allocation of its own. If the store
+	// can run again before the allocation does, two slots, of one container or
+	// of two, get the same storage, and rewriting either changes the other.
+	if passes(s.ins, root, s.ins, s.ins.Block()) {
+		state = Aliased
+		s.facts[ValueNotFresh] = true
+	}
 	if mk, ok := root.(*ssa.MakeSlice); ok {
 		// make(n) immediately overwritten by copy(dst, src) of len(src).
 		if call, ok := mk.Len.(*ssa.Call); ok && builtinName(&call.Call) == "len" && len(call.Call.Args) == 1 {
@@ -1006,23 +942,6 @@ func (a *analysis) fresh(s *storeInfo, root ssa.Value, stored ssa.Value, skip ma
 	return state
 }
 
-func pointerFree(t gotypes.Type) bool {
-	switch u := t.Underlying().(type) {
-	case *gotypes.Basic:
-		return u.Kind() != gotypes.String && u.Kind() != gotypes.UnsafePointer && u.Kind() != gotypes.UntypedNil
-	case *gotypes.Array:
-		return pointerFree(u.Elem())
-	case *gotypes.Struct:
-		for i := 0; i < u.NumFields(); i++ {
-			if !pointerFree(u.Field(i).Type()) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
-
 func (a *analysis) report(version string) *Report {
 	rep := &Report{SchemaVersion: SchemaVersion, Tool: version}
 	keys := make([]string, 0, len(a.roots))
@@ -1030,6 +949,7 @@ func (a *analysis) report(version string) *Report {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	directives := lineDirectives(a.g.Prog)
 	for _, k := range keys {
 		r := a.roots[k]
 		if len(r.stores) == 0 && len(r.readers) == 0 {
@@ -1054,7 +974,7 @@ func (a *analysis) report(version string) *Report {
 			lockedRoot = lockedRoot || a.locked[rd.fn]
 		}
 		for _, s := range r.stores {
-			site := Site{ID: s.fn.String() + "@" + a.g.Position(s.ins), Root: r.ID, Function: s.fn.String(), Position: a.g.Position(s.ins), Op: s.op, Value: s.value}
+			site := Site{ID: s.fn.String() + "@" + a.g.Position(s.ins), Root: r.ID, Function: s.fn.String(), Position: a.g.Position(s.ins), Op: s.op, Value: s.value, Store: s.ins}
 			facts := map[string]bool{}
 			for f := range s.facts {
 				facts[f] = true
@@ -1075,6 +995,9 @@ func (a *analysis) report(version string) *Report {
 				}
 			} else {
 				block(EvictionOnly, "no value replaces the entry, so there is no new storage to reuse")
+			}
+			if facts[ValueNotFresh] {
+				block(ValueNotFresh, "the store can run again without a new allocation, so two slots may share one")
 			}
 			if r.Kind != FixedArray {
 				facts[UnboundedSlots] = true
@@ -1128,10 +1051,13 @@ func (a *analysis) report(version string) *Report {
 				facts[LockProtected] = true
 			}
 			if r.elem != nil {
-				if st, ok := r.elem.Underlying().(*gotypes.Slice); ok && !pointerFree(st.Elem()) {
+				if st, ok := r.elem.Underlying().(*gotypes.Slice); ok && !ownership.PointerFree(st.Elem()) {
 					facts[PointerElements] = true
 					block(PointerElements, "reuse is limited to pointer-free element types")
 				}
+			}
+			if directives[a.g.Prog.SSA.Fset.PositionFor(s.ins.Pos(), false).Filename] {
+				block(LineDirective, "the file has a //line directive, so a position in it can be that of other code")
 			}
 			if s.op == "replace" && len(site.Blockers) == 0 {
 				site.Eligible = []Strategy{SlotReuse}
@@ -1147,6 +1073,24 @@ func (a *analysis) report(version string) *Report {
 	sort.Slice(rep.Sites, func(i, j int) bool { return rep.Sites[i].ID < rep.Sites[j].ID })
 	summarise(rep)
 	return rep
+}
+
+// lineDirectives names the files that have a comment which may be a line
+// directive, by the name they have on disk.
+func lineDirectives(prog *load.Program) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range prog.Packages {
+		for _, f := range p.Syntax {
+			for _, g := range f.Comments {
+				for _, c := range g.List {
+					if strings.HasPrefix(c.Text, "//line ") || strings.HasPrefix(c.Text, "/*line ") {
+						out[p.Fset.PositionFor(f.FileStart, false).Filename] = true
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 func summarise(rep *Report) {

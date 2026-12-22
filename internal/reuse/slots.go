@@ -69,6 +69,14 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 			}
 			rid, ok := as.Rhs[0].(*ast.Ident)
 			site.Function = fd.Name.Name
+			if sw := a.opts.Slots.Switch; sw != nil && sw.State == slotgen.StateDisabled {
+				if ok {
+					site.Var = rid.Name
+				}
+				site.Reason = sw.Reason + ": slot reuse is switched off, see " + sw.See
+				out = append(out, site)
+				continue
+			}
 			if !ok {
 				site.Reason = "the stored value is not a plain variable"
 				out = append(out, site)
@@ -180,7 +188,10 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 // and the eligible analysis site, or neither when the statement is not a
 // reported store. The join anchor is the index bracket, not the
 // assignment: slotgen reports f.g.Position(*ssa.Store), whose Pos is the
-// IndexAddr position, i.e. ast.IndexExpr.Lbrack.
+// IndexAddr position, i.e. ast.IndexExpr.Lbrack. The position as text is not
+// enough: a //line directive can give a store that the analysis never saw the
+// position of one that it accepts. So the instruction must come from this very
+// bracket.
 func (a *analyzer) slotPlanFor(fset *token.FileSet, as *ast.AssignStmt) (Site, *slotgen.Site) {
 	p := fset.Position(as.Pos())
 	site := Site{Position: fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column), Kind: "slot", Engine: "plan"}
@@ -190,6 +201,7 @@ func (a *analyzer) slotPlanFor(fset *token.FileSet, as *ast.AssignStmt) (Site, *
 	}
 	want := allocid.FromTokenPosition(fset.Position(anchor), "", "", "", 0)
 	var matched []*slotgen.Site
+	unseen := false
 	for i := range a.opts.Slots.Sites {
 		s := &a.opts.Slots.Sites[i]
 		if s.Op != "replace" {
@@ -198,11 +210,18 @@ func (a *analyzer) slotPlanFor(fset *token.FileSet, as *ast.AssignStmt) (Site, *
 		// A site without a column cannot be told apart from
 		// another store on the line: it does not match.
 		if id, ok := allocid.ParsePositionString(s.Position); ok && id.Column != 0 && want.SameStaticSite(id) {
+			if s.Store == nil || s.Store.Pos() != anchor {
+				unseen = true
+				continue
+			}
 			matched = append(matched, s)
 		}
 	}
 	switch len(matched) {
 	case 0:
+		if unseen {
+			site.Reason = "store_not_analysed: the analysis reports another store at this position"
+		}
 		return site, nil
 	case 1:
 	default:
@@ -258,6 +277,11 @@ func (a *analyzer) slotBetween(pkg *packages.Package, stmts []ast.Stmt, obj type
 				if _, isIdent := arg.(*ast.Ident); !isIdent {
 					plain = false
 				}
+			}
+			if dst, _ := call.Args[0].(*ast.Ident); plain && info.Uses[dst] != obj {
+				// The rewrite looks the slot up at the allocation. A copy into
+				// anything else can change which one the store names.
+				return false, "slot_may_move: a copy between the allocation and the store writes to something other than the new value"
 			}
 			if plain {
 				if overwritesAll(info, s, obj, length, text) {

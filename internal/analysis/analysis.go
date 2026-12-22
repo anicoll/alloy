@@ -34,6 +34,22 @@ type Context struct {
 	Fingerprint string // prog.Fingerprint: the configuration this context belongs to
 
 	sites []*flow.AllocSite // cached allocation-site inventory; read-only
+	memo  map[any]any       // see Memo
+}
+
+// Memo returns the value kept under key, making it on first use, so analyses
+// over one context share an expensive index of it. The package that defines
+// the key's type owns the value. Not safe for concurrent use.
+func (c *Context) Memo(key any, make func() any) any {
+	v, ok := c.memo[key]
+	if !ok {
+		v = make()
+		if c.memo == nil {
+			c.memo = map[any]any{}
+		}
+		c.memo[key] = v
+	}
+	return v
 }
 
 // Build constructs the context for prog: one flow.Build and one
@@ -47,6 +63,13 @@ func Build(prog *load.Program) *Context {
 		Fingerprint: prog.Fingerprint,
 		sites:       g.AllocSites(),
 	}
+}
+
+// BuildDeclared is Build over every function the root packages declare, called
+// or not (flow.BuildDeclared).
+func BuildDeclared(prog *load.Program) *Context {
+	g := flow.BuildDeclared(prog)
+	return BuildWithSummaries(prog, g, effects.ComputeAll(g))
 }
 
 // BuildWithSummaries constructs a context over prog's graph with

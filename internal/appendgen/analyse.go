@@ -26,11 +26,12 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 	g := ctx.Graph
 	sums := ctx.Summaries
 	rep := &Report{SchemaVersion: SchemaVersion, Tool: version}
+	d := &decider{ctx: ctx}
 	for _, fn := range g.Functions {
 		if fn.Blocks == nil {
 			continue
 		}
-		f := &funcAnalysis{g: g, sums: sums, fn: fn, state: map[ssa.Value]*info{}, gens: map[any]*gen{}}
+		f := &funcAnalysis{g: g, sums: sums, decider: d, fn: fn, state: map[ssa.Value]*info{}, gens: map[any]*gen{}}
 		f.run(rep)
 	}
 	sort.Slice(rep.Sites, func(i, j int) bool { return rep.Sites[i].ID < rep.Sites[j].ID })
@@ -60,10 +61,12 @@ func (a Abstract) join(b Abstract) Abstract {
 }
 
 type funcAnalysis struct {
-	g     *flow.Graph
-	sums  effects.Summaries
-	fn    *ssa.Function
-	state map[ssa.Value]*info
+	g    *flow.Graph
+	sums effects.Summaries
+	// decider asks the shared ownership decision.
+	decider *decider
+	fn      *ssa.Function
+	state   map[ssa.Value]*info
 	// gens interns generations by the value or call that creates them.
 	gens    map[any]*gen
 	order   []*gen
@@ -436,6 +439,7 @@ func (f *funcAnalysis) finish(rep *Report) {
 			site.Created = idOf[cg]
 		}
 		f.decide(&site, c, op, st)
+		f.decider.authorise(&site, c)
 		rep.Sites = append(rep.Sites, site)
 	}
 }

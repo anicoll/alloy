@@ -49,7 +49,7 @@ go run ./cmd/golife appends ./cmd/demo            # append and growth-storage an
 go run ./cmd/golife slots ./cmd/demo              # persistent slot ownership analysis
 go run ./cmd/golife provenance ./cmd/demo         # decode and reflection creation sites with destination field trees
 go run ./cmd/golife reuse -out /tmp/o ./bench/reusebuf  # source-to-source reuse transformation, writes rewritten files and a go build -overlay file
-go run ./cmd/golife reuse -growth -slots -typed -regions -out /tmp/o ./pkg  # opt-in strategies (see LIMITATIONS.md)
+go run ./cmd/golife reuse -growth -typed -regions -out /tmp/o ./pkg  # opt-in strategies (see LIMITATIONS.md)
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
 
@@ -127,7 +127,7 @@ with the [consolidated audit](docs/audit/README.md), the
   - plan-engine byte buffers;
   - `-typed`;
   - `-growth`;
-  - `-slots`, with one shape only;
+  - `-slots`, switched off (#171): every site declines;
   - `-regions`.
 
   Each declines with a named reason whenever its proof does not hold.
