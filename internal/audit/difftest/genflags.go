@@ -136,7 +136,7 @@ func generateFlag(prof *FlagProfile, seed int64, mix Mix) *FlagProgram {
 	if prof.Must != nil {
 		must = r.Intn(n)
 	}
-	after := prof.mustAfter && r.Intn(2) == 0
+	after := prof.mustAfter && (mix == Mix{} || r.Intn(2) == 0)
 	for k := 0; k < n; k++ {
 		t := prof.Targets[r.Intn(len(prof.Targets))]
 		pools := t.pools
@@ -299,8 +299,11 @@ var genericPools = stmtPools{
 	benign: []string{
 		"read(idG($X))",
 		"{\n\t\t\tvar h holderG[[]byte]\n\t\t\th.set($X)\n\t\t\tread(h.get())\n\t\t}",
-		"mapG($X, func(c byte) byte { return c + 1 })",
 		"use(byte(countG($X)))",
+		"fillG($X, byte(i+1))",
+	},
+	near: []string{
+		"mapG($X, func(c byte) byte { return c + 1 })",
 		"show(v)",
 	},
 	retain: []string{
@@ -707,6 +710,11 @@ func countG[E comparable](s []E) (n int) {
 		}
 	}
 	return n
+}
+func fillG[E any](s []E, v E) {
+	for i := range s[1:] {
+		s[i] = v
+	}
 }
 func mapG[E any](s []E, f func(E) E) {
 	for i := range s {

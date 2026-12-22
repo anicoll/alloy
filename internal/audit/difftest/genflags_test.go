@@ -246,6 +246,13 @@ func TestFlagProfiles(t *testing.T) {
 	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && (div > 0 || errs > 0) {
 		t.Fatalf("%d divergences, %d harness errors", div, errs)
 	}
+	// Positive control: a run in which a family rewrote nothing compared
+	// nothing. Every fourth seed is all benign.
+	for _, prof := range profiles {
+		if tl := tallies[prof.Name]; tl.withT == 0 && tl.errs == 0 && (n >= 4 || seed0%4 == 0) {
+			t.Errorf("%s: no generated program was rewritten, so nothing was compared", prof.Name)
+		}
+	}
 	if div > 0 {
 		t.Errorf("%d divergences: a transformation changed program output", div)
 	}

@@ -64,3 +64,31 @@ func TestSeededFaultsAreDetected(t *testing.T) {
 		})
 	}
 }
+
+// TestMinimiseKeepsOnlyTheFaultyStatement shows the minimiser at work on a
+// real divergence: a seeded fault in a program of four statements, one of
+// which matters.
+func TestMinimiseKeepsOnlyTheFaultyStatement(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	t.Parallel()
+	const culprit = "kept = append(kept, buf)"
+	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
+	prog := &FlagProgram{Profile: FlagProfileByName("bytes"), Body: []string{"use(buf[0])", culprit, "fill(buf, i)", "read(buf)"}}
+	root, n := t.TempDir(), 0
+	diverges := func(src string) bool {
+		n++
+		r := h.CheckReuse(context.Background(), filepath.Join(root, fmt.Sprint(n)), src, []string{"-fault-seed=force_buffer"})
+		if r.Err != "" {
+			t.Fatal(r.Err)
+		}
+		return r.Diverged
+	}
+	if !diverges(prog.Render()) {
+		t.Fatal("the seeded program does not diverge")
+	}
+	if got := MinimiseFlag(prog, diverges).Body; len(got) != 1 || got[0] != culprit {
+		t.Errorf("minimised to %q, want only %q", got, culprit)
+	}
+}
