@@ -1635,7 +1635,7 @@
    "edits": [
     {
      "old": "b := make([]byte, n[1])",
-     "new": "b := badMake[byte](\"b\", n[1])"
+     "new": "b := badMake[byte](\"b\", 1<<20+1)[:n[1]]"
     }
    ],
    "want": "violation",
