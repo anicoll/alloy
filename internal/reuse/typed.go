@@ -405,8 +405,15 @@ func declaresAny(info *types.Info, body *ast.BlockStmt, typeExpr ast.Expr) bool 
 	})
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && info.Defs[id] != nil && names[id.Name] {
-			found = true
+		switch n := n.(type) {
+		case *ast.Ident:
+			found = found || info.Defs[n] != nil && names[n.Name]
+		case *ast.TypeSwitchStmt:
+			// The switch variable has no Defs entry.
+			if as, ok := n.Assign.(*ast.AssignStmt); ok {
+				id, ok := as.Lhs[0].(*ast.Ident)
+				found = found || ok && names[id.Name]
+			}
 		}
 		return !found
 	})

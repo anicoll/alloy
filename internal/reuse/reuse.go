@@ -1609,10 +1609,14 @@ func (a *analyzer) shadowedPredeclared(pkg *packages.Package) map[string]bool {
 		}
 		m[id.Name] = true
 	}
-	// A file-scope import or dot-import can shadow as well.
+	// A file-scope import or dot-import can shadow as well, and so can a
+	// type switch variable, which is recorded per case.
 	for _, obj := range pkg.TypesInfo.Implicits {
-		if pn, ok := obj.(*types.PkgName); ok && types.Universe.Lookup(pn.Name()) != nil {
-			m[pn.Name()] = true
+		switch obj.(type) {
+		case *types.PkgName, *types.Var:
+			if obj.Name() != "" && types.Universe.Lookup(obj.Name()) != nil {
+				m[obj.Name()] = true
+			}
 		}
 	}
 	a.shadow[pkg] = m
