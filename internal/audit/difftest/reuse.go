@@ -2,11 +2,8 @@ package difftest
 
 import (
 	"context"
-	"fmt"
-	"os"
+	"encoding/json"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -23,10 +20,9 @@ type ReuseResult struct {
 	ToolOut     string
 }
 
-var reuseSummary = regexp.MustCompile(`golife reuse: (\d+) transformed, (\d+) rejected`)
-
 // CheckReuse runs the program stock and through golife reuse with flags,
-// and compares behaviour.
+// and compares behaviour. A report that cannot be read is an error: reading
+// it as zero transformed sites would silently skip the comparison.
 func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []string) *ReuseResult {
 	res := &ReuseResult{Flags: flags}
 	orig := filepath.Join(work, "orig")
@@ -45,7 +41,7 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 		return res
 	}
 	out := filepath.Join(work, "rewrite")
-	args := append([]string{"reuse", "-dir", orig, "-out", out}, flags...)
+	args := append([]string{"reuse", "-format=json", "-dir", orig, "-out", out}, flags...)
 	args = append(args, ".")
 	so, se, err := run(ctx, orig, nil, h.Golife, args...)
 	res.ToolOut = so
@@ -53,10 +49,15 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 		res.Err = "golife reuse: " + err.Error() + ": " + firstLines(se, 3)
 		return res
 	}
-	if m := reuseSummary.FindStringSubmatch(so); m != nil {
-		res.Transformed, _ = strconv.Atoi(m[1])
-		res.Rejected, _ = strconv.Atoi(m[2])
+	var rep struct {
+		Transformed *int `json:"transformed"`
+		Rejected    *int `json:"rejected"`
 	}
+	if err := json.Unmarshal([]byte(so), &rep); err != nil || rep.Transformed == nil || rep.Rejected == nil {
+		res.Err = "golife reuse: unreadable report: " + firstLines(so, 3)
+		return res
+	}
+	res.Transformed, res.Rejected = *rep.Transformed, *rep.Rejected
 	if res.Transformed == 0 {
 		return res
 	}
@@ -83,7 +84,5 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 			break
 		}
 	}
-	_ = fmt.Sprint
-	_ = os.Stderr
 	return res
 }

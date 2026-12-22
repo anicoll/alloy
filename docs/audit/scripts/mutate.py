@@ -134,7 +134,7 @@ def main():
                 killed_native = True
         res["native"] = "killed" if killed_native else ("not-detected" if res["native_checked"] else "no candidate-changing program")
         if m["file"].startswith("internal/reuse"):
-            env = dict(GOLIFE_BIN=binary, ALLOY_DIFFTEST_LOOP_N="40", ALLOY_DIFFTEST_PAR=a.par,
+            env = dict(GOLIFE_BIN=binary, ALLOY_DIFFTEST_LOOP_N="40", ALLOY_DIFFTEST_SEED="1", ALLOY_DIFFTEST_PAR=a.par,
                        ALLOY_DIFFTEST_LOOP_OUT=os.path.join(a.out, m["id"] + ".loop.jsonl"))
             rcl, outl = sh("go test ./internal/audit/difftest -run TestLoopReuseSmoke -count=1 -v -timeout 60m", a.audit_tree, env=env, timeout=3600)
             mm = re.search(r"diverged=(\d+)", outl)
