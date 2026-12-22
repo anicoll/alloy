@@ -465,9 +465,9 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   without `-out`, running nothing) and exits 1 when that fails (B10, #121).
   `transformed` counts rewritten sites; `compiled` reports the check:
   `failed`, or `incomplete` (also exit 1) when the same step fails without the
-  rewrite. Compiling shows nothing about behaviour. The overlay is keyed on
-  resolved paths, and `go build -overlay` run from a symlinked directory
-  silently ignores it, building the original: build from the real path. The `cmd/alloy` wrapper (#131,
+  rewrite. Compiling shows nothing about behaviour. The overlay lists files
+  by resolved path and by the `-dir` (or working-directory) spelling; Go
+  silently ignores it when built through some other symlink. The `cmd/alloy` wrapper (#131,
   `docs/alloy-cli.md`) propagates the go tool's failure status from its
   optimised build/test and never retries a failed rewrite as a stock success.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,

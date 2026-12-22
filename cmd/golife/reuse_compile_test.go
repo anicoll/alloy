@@ -268,3 +268,54 @@ func main() {
 		t.Errorf("both sites must be declined (%v):\n%s", err, raw)
 	}
 }
+
+// The user builds the overlay from the directory they ran golife in. Through a
+// symlink that spells every path differently, and Go ignores keys it does not
+// see, building the original without a word.
+func TestReuseOverlayAppliesThroughSymlink(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the compiler")
+	}
+	bin := buildGolife(t)
+	lib := "package a\n\nvar Sink int\n\nfunc F(n int) {\n\tfor i := 0; i < 3; i++ {\n\t\tbuf := make([]byte, n)\n\t\tSink += len(buf)\n\t}\n}\n"
+	real := writeTree(t, map[string]string{"main.go": loopMain, "a/a.go": lib})
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	out := t.TempDir()
+	reuse := exec.Command(bin, "reuse", "-out", out, "./...")
+	reuse.Dir = link
+	if b, err := reuse.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, b)
+	}
+	build := func(dir string) error {
+		cmd := exec.Command("go", "build", "-overlay", filepath.Join(out, "overlay.json"), "-o", os.DevNull, "./...")
+		cmd.Dir = dir
+		b, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Logf("%s: %s", dir, b)
+		}
+		return err
+	}
+	for _, dir := range []string{link, real} {
+		if err := build(dir); err != nil {
+			t.Fatalf("the rewrite must build from %s: %v", dir, err)
+		}
+	}
+	// A broken replacement must break the build from both spellings.
+	ents, err := filepath.Glob(filepath.Join(out, "_*.go"))
+	if err != nil || len(ents) != 2 {
+		t.Fatalf("want two replacement files: %v %v", ents, err)
+	}
+	for _, f := range ents {
+		if err := os.WriteFile(f, []byte("not go"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{link, real} {
+		if build(dir) == nil {
+			t.Errorf("the overlay was ignored when building from %s", dir)
+		}
+	}
+}

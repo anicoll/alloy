@@ -84,9 +84,10 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	// One resolved directory for the load and the compile check: the overlay
 	// is keyed on the loaded paths, and Go silently ignores an overlay whose
 	// paths differ from the ones it sees, as through a symlinked directory.
-	root, err := filepath.Abs(*dir)
+	spelled, err := filepath.Abs(*dir)
+	var root string
 	if err == nil {
-		root, err = filepath.EvalSymlinks(root)
+		root, err = filepath.EvalSymlinks(spelled)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "golife reuse: -dir: %v\n", err)
@@ -211,7 +212,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			defer os.RemoveAll(tmp)
 			outDir = tmp
 		}
-		overlay, err := writeOverlay(outDir, res.Files)
+		overlay, err := writeOverlay(outDir, res.Files, root, spelled)
 		if err != nil {
 			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 			return 1
@@ -289,8 +290,11 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 }
 
 // writeOverlay writes the rewritten files and a go -overlay file to dir and
-// returns the overlay file's path.
-func writeOverlay(dir string, files map[string][]byte) (string, error) {
+// returns the overlay file's path. files are keyed below root, the resolved
+// form of spelled. Go matches overlay paths as text, so when the two differ
+// each file is also listed as spelled: a build run from either directory
+// then applies the rewrite instead of silently ignoring it.
+func writeOverlay(dir string, files map[string][]byte, root, spelled string) (string, error) {
 	overlay := map[string]map[string]string{"Replace": {}}
 	paths := make([]string, 0, len(files))
 	for p := range files {
@@ -312,6 +316,19 @@ func writeOverlay(dir string, files map[string][]byte) (string, error) {
 			return "", err
 		}
 		overlay["Replace"][p] = dst
+		if root == spelled {
+			continue
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return "", err
+		}
+		// Only a path that names the same file: ".." does not commute with
+		// symlinks, and a wrong key would add a file to another directory.
+		alias := filepath.Join(spelled, rel)
+		if real, err := filepath.EvalSymlinks(alias); err == nil && real == p {
+			overlay["Replace"][alias] = dst
+		}
 	}
 	data, err := json.MarshalIndent(overlay, "", "  ")
 	if err != nil {
