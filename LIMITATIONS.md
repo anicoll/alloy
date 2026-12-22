@@ -521,6 +521,10 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   retained storage holds nothing of the previous one: it is cleared at the end
   of the loop body and before every `continue` of the loop. `break`, `return`,
   panic and jumps to an outer loop rely on the hoisted variables being dead.
+  Nothing writes to the storage after the loop, so a reference taken on a
+  `break` path stays valid. The post statement runs after the clear, so typed
+  reuse declines any but none, `ident++` and `ident--`
+  (`post_statement_after_release`).
   Within an iteration the referents may be kept after their last use until it
   ends (stock Go could collect them earlier), which matters only if that
   iteration stalls, for example printing to a blocked pipe; loop bodies with

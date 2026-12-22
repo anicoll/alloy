@@ -217,7 +217,7 @@ func TestTypedRetentionExitsRT001(t *testing.T) {
 		return m
 	}
 	stock, got := measure(buildAndRun(t, dir, "")), measure(buildAndRun(t, dir, rep.Overlay))
-	for _, c := range []string{"fallThrough", "continued", "labeledContinue", "broke", "brokeOuter", "nested", "panicked", "record", "recordValue", "recordLarge"} {
+	for _, c := range []string{"fallThrough", "continued", "labeledContinue", "broke", "brokeOuter", "nested", "panicked", "record", "recordValue", "recordLarge", "recordBreak", "recordBreakCond", "recordBreakNested", "brokeCond"} {
 		fn := c
 		if c == "panicked" {
 			fn = "boom"

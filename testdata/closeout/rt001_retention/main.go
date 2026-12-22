@@ -222,6 +222,60 @@ func recordLarge(reqs <-chan int, _ <-chan int) {
 	}
 }
 
+// A break leaves the record as it is: only liveness can release it.
+func recordBreak(reqs <-chan int, gate <-chan int) {
+	n := <-reqs
+	for {
+		r := &Big{}
+		setBig(r)
+		sink += readBig(r)
+		if sink > 0 {
+			break
+		}
+	}
+	sink += n
+	<-gate
+}
+
+func recordBreakCond(reqs <-chan int, gate <-chan int) {
+	n := <-reqs
+	for i := 0; i < n; i++ {
+		r := &Big{}
+		setBig(r)
+		sink += readBig(r)
+		if sink > 0 {
+			break
+		}
+	}
+	<-gate
+}
+
+func recordBreakNested(reqs <-chan int, _ <-chan int) {
+	for n := range reqs {
+		for i := 0; i < n; i++ {
+			r := &Big{}
+			setBig(r)
+			sink += readBig(r)
+			if sink > 0 {
+				break
+			}
+		}
+	}
+}
+
+func brokeCond(reqs <-chan int, gate <-chan int) {
+	n := <-reqs
+	for i := 0; i < n; i++ {
+		items := make([]Item, n)
+		fill(items)
+		sink += use(items)
+		if sink > 0 {
+			break
+		}
+	}
+	<-gate
+}
+
 func idle(name string) {
 	runtime.GC()
 	runtime.GC()
@@ -247,6 +301,10 @@ func main() {
 		{"record", record},
 		{"recordValue", recordValue},
 		{"recordLarge", recordLarge},
+		{"recordBreak", recordBreak},
+		{"recordBreakCond", recordBreakCond},
+		{"recordBreakNested", recordBreakNested},
+		{"brokeCond", brokeCond},
 		{"blocked", blocked},
 	} {
 		reqs, gate := make(chan int), make(chan int)

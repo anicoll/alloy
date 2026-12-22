@@ -29,7 +29,6 @@ import (
 //		decode(r); use(r)
 //		alloyRec = alloyZero  // and before every continue of this loop
 //	}
-//	alloyRec = T{}
 //
 // The reset is an assignment of the original literal (or the zero value), so
 // every field, including every reference, is replaced exactly as a fresh
@@ -47,6 +46,12 @@ import (
 // outer loop need nothing: the hoisted variables are dead on those paths, so
 // the collector does not scan them (goto is declined). Within an iteration
 // the storage may be kept after its last use, until the iteration ends.
+//
+// The plan rejects a reference that reaches the next iteration, but not one
+// still read after this one: by the post statement, which runs after the
+// clear (so only none, ident++ and ident-- are accepted), or after a break,
+// where the object must be left as it is (so nothing writes to the storage
+// once the loop is over).
 //
 // The reclamation plan decides lifetime; this function owns only the
 // structural conditions and the reset.
@@ -166,6 +171,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
+		if !postReadsNothing(loop) {
+			site.Reason = postStatementReason
+			out = append(out, site)
+			continue
+		}
 		if why := hoistableType(pkg.Types, loop, info.TypeOf(id)); why != "" {
 			site.Reason = why
 			out = append(out, site)
@@ -255,7 +265,6 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			retained = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets)
 		}
 		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
-		fmt.Fprintf(&post, "\n%s = %s{}", name, typeText)
 		// b starts the iteration, drop ends it.
 		var b, drop strings.Builder
 		var keeps []string
@@ -327,7 +336,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 	}
 	if hoist.Len() > 0 {
 		*edits = append(*edits, edit{insertAt, insertAt, hoist.String()})
-		if canPost {
+		if canPost && post.Len() > 0 {
 			*edits = append(*edits, edit{afterAt, afterAt, post.String()})
 		}
 	}
@@ -368,6 +377,23 @@ func typeTextHazard(info *types.Info, loop ast.Node, typeExpr ast.Expr, name, sh
 	}
 	ast.Inspect(typeExpr, visit)
 	return why
+}
+
+const postStatementReason = "post_statement_after_release: the loop's post statement runs after the iteration's storage is cleared and may read it; only i++ or i-- is accepted"
+
+// postReadsNothing reports whether the loop's post statement, if any, cannot
+// read an iteration's object: it only steps a variable.
+func postReadsNothing(loop ast.Stmt) bool {
+	f, ok := loop.(*ast.ForStmt)
+	if !ok || f.Post == nil {
+		return true
+	}
+	step, ok := f.Post.(*ast.IncDecStmt)
+	if !ok {
+		return false
+	}
+	_, ok = step.X.(*ast.Ident)
+	return ok
 }
 
 // continuesOf returns the continue statements that end an iteration of the
