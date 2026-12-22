@@ -36,11 +36,18 @@ func main() {
 		}
 	}
 	bin := buildGolife(t)
-	out := runNative(t, bin, dir, nil, "-race")
-	if strings.Contains(out, "build failed") {
-		t.Skipf("race detector unavailable: %s", out)
-	}
-	if strings.Contains(out, nativeCleanText) || !strings.Contains(out, "-race cannot find races") {
-		t.Fatalf("a -race run must report the gap and not read as clean:\n%s", out)
+	for name, run := range map[string]struct{ env, args []string }{
+		"flag":    {args: []string{"-race"}},
+		"GOFLAGS": {env: []string{"GOFLAGS=-race"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := runNative(t, bin, dir, run.env, run.args...)
+			if strings.Contains(out, "build failed") {
+				t.Skipf("race detector unavailable: %s", out)
+			}
+			if strings.Contains(out, nativeCleanText) || !strings.Contains(out, "-race cannot find races") {
+				t.Fatalf("a race-detector run must report the gap and not read as clean:\n%s", out)
+			}
+		})
 	}
 }
