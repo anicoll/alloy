@@ -73,9 +73,9 @@ const unsafeSlots = "ALLOY_UNSAFE_SLOTS=1"
 // by accident.
 func golifeEnv(flags []string) []string {
 	if usesSlots(flags) {
-		return []string{unsafeSlots}
+		return append([]string{unsafeSlots}, toolEnv...)
 	}
-	return nil
+	return toolEnv
 }
 
 func usesSlots(flags []string) bool { return slices.Contains(flags, "-slots") }
@@ -132,7 +132,7 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 	}
 	bin := filepath.Join(work, "rewritten.bin")
 	bctx, bcancel := context.WithTimeout(ctx, BuildTimeout)
-	_, se, err = run(bctx, orig, nil, "go", "build", "-overlay", filepath.Join(out, "overlay.json"), "-o", bin, ".")
+	_, se, err = run(bctx, orig, toolEnv, "go", "build", "-overlay", filepath.Join(out, "overlay.json"), "-o", bin, ".")
 	bcancel()
 	if err != nil {
 		res.Err = "rewritten build: " + firstLines(se, 4)
