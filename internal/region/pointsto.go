@@ -127,13 +127,17 @@ type freshInfo struct {
 	// freshStores[j]: the function stores its own fresh allocations into
 	// storage reachable from parameter j.
 	freshStores map[int]bool
+	// other holds the results that may also refer to storage that is neither
+	// fresh nor a parameter's: a package variable, a captured one, the result
+	// of an unknown call.
+	other map[int]bool
 }
 
 func (a *freshInfo) equal(b *freshInfo) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if len(a.fresh) != len(b.fresh) || len(a.params) != len(b.params) || len(a.esc) != len(b.esc) || len(a.stores) != len(b.stores) || len(a.freshStores) != len(b.freshStores) {
+	if len(a.other) != len(b.other) || len(a.fresh) != len(b.fresh) || len(a.params) != len(b.params) || len(a.esc) != len(b.esc) || len(a.stores) != len(b.stores) || len(a.freshStores) != len(b.freshStores) {
 		return false
 	}
 	for k, v := range a.esc {
@@ -148,6 +152,11 @@ func (a *freshInfo) equal(b *freshInfo) bool {
 	}
 	for k := range a.freshStores {
 		if !b.freshStores[k] {
+			return false
+		}
+	}
+	for k := range a.other {
+		if !b.other[k] {
 			return false
 		}
 	}
@@ -172,7 +181,7 @@ func (a *freshInfo) equal(b *freshInfo) bool {
 
 // freshResults derives the function's freshInfo from its returns.
 func (fa *funcAnalysis) freshResults() *freshInfo {
-	fi := &freshInfo{fresh: map[int]bool{}, params: map[int][]int{}, esc: fa.pesc, stores: fa.pstores, freshStores: fa.pfresh}
+	fi := &freshInfo{fresh: map[int]bool{}, other: map[int]bool{}, params: map[int][]int{}, esc: fa.pesc, stores: fa.pstores, freshStores: fa.pfresh}
 	for _, b := range fa.fn.Blocks {
 		for _, ins := range b.Instrs {
 			ret, ok := ins.(*ssa.Return)
@@ -185,7 +194,9 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 					case n.cell:
 					case n.external && n.param > 0:
 						fi.params[idx] = appendUniq(fi.params[idx], n.param-1)
-					case !n.external:
+					case n.external:
+						fi.other[idx] = true
+					default:
 						fi.fresh[idx] = true
 					}
 				}
@@ -596,8 +607,24 @@ func (fa *funcAnalysis) run() {
 			break
 		}
 	}
+	fa.unknownStores()
 	fa.recordUses()
 	fa.propagateCells()
+}
+
+// unknownStores treats a store through an address that the sets say nothing
+// about as one into unknown memory. An address points somewhere: an empty set
+// means that the analysis lost it, not that nothing is written.
+func (fa *funcAnalysis) unknownStores() {
+	for _, b := range fa.fn.Blocks {
+		for _, ins := range b.Instrs {
+			if st, ok := ins.(*ssa.Store); ok && len(fa.get(st.Addr)) == 0 {
+				if _, null := st.Addr.(*ssa.Const); !null {
+					fa.escapeSet(fa.get(st.Val), escUnknown, ins, "stored through an address that is not known")
+				}
+			}
+		}
+	}
 }
 
 // recordUses stamps every node with the latest source position at which a
@@ -773,7 +800,11 @@ func (fa *funcAnalysis) callNode(call *ssa.Call, idx int, callee *ssa.Function) 
 	if n, ok := fa.callNodes[key]; ok {
 		return n
 	}
-	n := &node{id: len(fa.nodes), kind: "call_result", label: fa.g.Position(call), producer: callee, block: call.Block(), typ: call.Type(), contents: nset{}, escSeen: map[string]bool{}, borrows: map[*node]string{}}
+	typ := call.Type()
+	if results, ok := typ.(*gotypes.Tuple); ok {
+		typ = results.At(idx).Type()
+	}
+	n := &node{id: len(fa.nodes), kind: "call_result", label: fa.g.Position(call), producer: callee, block: call.Block(), typ: typ, contents: nset{}, escSeen: map[string]bool{}, borrows: map[*node]string{}}
 	fa.nodes = append(fa.nodes, n)
 	fa.callNodes[key] = n
 	return n
@@ -803,7 +834,7 @@ func (fa *funcAnalysis) callResult(call *ssa.Call, idx int) nset {
 					out.addAll(fa.get(c.Args[ai]))
 				}
 			}
-			if len(out) > 0 {
+			if len(out) > 0 && !fi.other[idx] {
 				return out
 			}
 		}
