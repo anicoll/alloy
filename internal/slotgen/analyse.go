@@ -22,8 +22,16 @@ func Analyse(prog *load.Program, version string) *Report {
 	return AnalyseWith(shared.Build(prog), version)
 }
 
-// AnalyseWith is Analyse over an existing shared context.
+// AnalyseWith is Analyse over an existing shared context. A store is eligible
+// only if this package's own checks accept it and the shared ownership decision
+// authorises it (decision.go).
 func AnalyseWith(ctx *shared.Context, version string) *Report {
+	rep := analyse(ctx, version)
+	require(rep, declared(ctx, version), nil, "")
+	return rep
+}
+
+func analyse(ctx *shared.Context, version string) *Report {
 	a := &analysis{g: ctx.Graph, sums: ctx.Summaries, roots: map[string]*rootInfo{}}
 	a.fns = ownership.Reachable(a.g)
 	a.spawned()
@@ -148,6 +156,9 @@ func (a *analysis) spawned() {
 					switch callee.String() {
 					case "(*sync.Mutex).Lock", "(*sync.RWMutex).Lock", "(*sync.RWMutex).RLock":
 						a.locked[fn] = true
+					case "(*testing.T).Parallel":
+						// Any two test functions may now overlap.
+						a.concurrentUnknown = true
 					}
 				}
 				if _, isGo := ins.(*ssa.Go); isGo {
@@ -255,7 +266,8 @@ func fieldKey(fa *ssa.FieldAddr) (string, gotypes.Type) {
 	if !ok || fa.Field >= st.NumFields() {
 		return "", nil
 	}
-	return gotypes.TypeString(pt.Elem(), func(p *gotypes.Package) string { return p.Path() }) + "." + st.Field(fa.Field).Name(), pt.Elem()
+	// The type itself, not a spelling of it: an alias names the same memory.
+	return ownership.TypeKey(pt.Elem()) + "." + st.Field(fa.Field).Name(), pt.Elem()
 }
 
 // container identifies the slots a store or load addresses. It returns the

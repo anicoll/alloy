@@ -14,7 +14,11 @@
 // recorded but not eligible (issue #76 section 2: fixed slots first).
 package slotgen
 
-import "golang.org/x/tools/go/ssa"
+import (
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/ownership"
+)
 
 // SchemaVersion is the report JSON schema version.
 const SchemaVersion = 1
@@ -64,6 +68,7 @@ const (
 	PointerElements  = "pointer_containing_elements"         // reuse needs pointer-free element storage
 	FullyOverwritten = "fully_overwritten_by_copy"           // the fresh value is completely written before the store
 	EvictionOnly     = "eviction"                            // a store of nil: the slot is cleared, no value replaces it
+	TestsNotAnalysed = "test_files_not_analysed"             // the package has test files that could not be loaded
 )
 
 // Strategy names a transformation the facts would permit.
@@ -126,6 +131,9 @@ type Site struct {
 	Blockers []Blocker  `json:"blockers,omitempty"`
 	// Store is the instruction the site is about.
 	Store ssa.Instruction `json:"-"`
+	// Decision is the shared ownership decision for a replacing store. The
+	// store is eligible only if it authorises.
+	Decision *ownership.Decision `json:"-"`
 }
 
 // Summary counts the report.

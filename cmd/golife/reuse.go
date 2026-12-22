@@ -168,7 +168,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}
 	if *slots {
-		planOpts.Slots = slotgen.AnalyseWith(ctx, toolVersion)
+		planOpts.Slots = slotgen.AnalyseForRewrite(ctx, toolVersion)
 	}
 	if *typed {
 		planOpts.Typed = planOpts.Plans

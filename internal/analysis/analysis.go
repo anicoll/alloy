@@ -49,6 +49,13 @@ func Build(prog *load.Program) *Context {
 	}
 }
 
+// BuildDeclared is Build over every function the root packages declare, called
+// or not (flow.BuildDeclared).
+func BuildDeclared(prog *load.Program) *Context {
+	g := flow.BuildDeclared(prog)
+	return BuildWithSummaries(prog, g, effects.ComputeAll(g))
+}
+
 // BuildWithSummaries constructs a context over prog's graph with
 // caller-supplied summaries (the effects disk-cache path). The
 // caller must have computed the summaries over the same graph.

@@ -70,7 +70,48 @@ type AllocSite struct {
 // packages plus same-module static callees and nested closures found in
 // them, discovered transitively. Calls outside that scope have no body
 // here and are treated as unmodelled by the walker.
-func Build(p *load.Program) *Graph {
+func Build(p *load.Program) *Graph { return build(p, nil) }
+
+// BuildDeclared is Build with every function and method that the root packages
+// declare, also those that no static call reaches: a method may be called
+// through an interface, and code that is not loaded may call an exported one.
+// It leaves p as it is.
+func BuildDeclared(p *load.Program) *Graph {
+	own := *p
+	return build(&own, Declared(p))
+}
+
+// Declared lists the functions and methods with a body that the root packages
+// declare. Generic ones are left out; their instantiations are found where
+// they are used.
+func Declared(p *load.Program) []*ssa.Function {
+	var out []*ssa.Function
+	add := func(obj gotypes.Object) {
+		if f, ok := obj.(*gotypes.Func); ok {
+			if fn := p.SSA.FuncValue(f); fn != nil && fn.Blocks != nil && fn.TypeParams() == nil {
+				out = append(out, fn)
+			}
+		}
+	}
+	for _, rp := range p.Roots {
+		if rp == nil {
+			continue
+		}
+		scope := rp.Pkg.Scope()
+		for _, name := range scope.Names() {
+			obj := scope.Lookup(name)
+			add(obj)
+			if n, ok := gotypes.Unalias(obj.Type()).(*gotypes.Named); ok && n.Obj() == obj && n.TypeParams() == nil {
+				for m := range n.Methods() {
+					add(m)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func build(p *load.Program, extra []*ssa.Function) *Graph {
 	g := &Graph{
 		Prog:       p,
 		funcOf:     map[ssa.Instruction]*ssa.Function{},
@@ -132,6 +173,9 @@ func Build(p *load.Program) *Graph {
 				add(fn)
 			}
 		}
+	}
+	for _, fn := range extra {
+		add(fn)
 	}
 	rootsDone = true
 	for len(queue) > 0 {

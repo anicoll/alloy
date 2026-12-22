@@ -20,8 +20,8 @@ import (
 //
 //   - &c.slots is indexed, or overwritten with an empty container;
 //   - &c.slots[i] is loaded from or stored through;
-//   - a struct that holds the container is moved by value only while its slots
-//     are provably nil;
+//   - a container, or a struct that holds it, is moved by value only while its
+//     slots are provably nil;
 //   - a loaded slot value goes where the deep flow trace can follow it, and
 //     that trace finds no escape.
 //
@@ -191,7 +191,7 @@ func (h *holderTrace) scan(fn *ssa.Function, analysed bool) bool {
 					continue
 				}
 				// A global is its own address; it has no defining instruction.
-				if g, ok := (*op).(*ssa.Global); ok && g == h.global {
+				if g, ok := (*op).(*ssa.Global); ok && h.isGlobal(g) {
 					touched = true
 					h.address(ins, g, analysed, report)
 				}
@@ -289,6 +289,12 @@ func (h *holderTrace) address(use ssa.Instruction, addr ssa.Value, analysed bool
 		}
 	}
 	report(HolderPublished, use, addr)
+}
+
+// isGlobal compares by name: a package and its test variant each have their own
+// copy of a variable.
+func (h *holderTrace) isGlobal(g *ssa.Global) bool {
+	return h.global != nil && g.Name() == h.global.Name() && g.Pkg.Pkg.Path() == h.pkg.Path()
 }
 
 func (h *holderTrace) isContainer(fa *ssa.FieldAddr) bool {
@@ -413,25 +419,21 @@ func (h *holderTrace) empty(v ssa.Value, seen map[ssa.Value]bool) bool {
 		return h.empty(x.X, seen)
 	case *ssa.Extract:
 		c, ok := x.Tuple.(*ssa.Call)
-		return ok && h.emptyResults(c, seen)
+		return ok && h.emptyResult(c, x.Index, seen)
 	case *ssa.Call:
-		return h.emptyResults(x, seen)
+		return h.emptyResult(x, 0, seen)
 	}
 	return false
 }
 
-func (h *holderTrace) emptyResults(c *ssa.Call, seen map[ssa.Value]bool) bool {
+func (h *holderTrace) emptyResult(c *ssa.Call, index int, seen map[ssa.Value]bool) bool {
 	fn := c.Call.StaticCallee()
 	if fn == nil || fn.Blocks == nil || fn.Recover != nil {
 		return false
 	}
 	for _, b := range fn.Blocks {
-		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok {
-			for _, v := range r.Results {
-				if h.holds(v.Type()) && !h.empty(v, seen) {
-					return false
-				}
-			}
+		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && !h.empty(r.Results[index], seen) {
+			return false
 		}
 	}
 	return true
@@ -466,7 +468,33 @@ func (h *holderTrace) emptyCell(addr ssa.Value, seen map[ssa.Value]bool) bool {
 				return false
 			}
 		case *ssa.IndexAddr:
-			if h.holds(pointee(x.Type())) && !h.emptyCell(x, seen) {
+			// An element either holds the container itself, or is a slot of
+			// an array on its way into it.
+			if h.holds(pointee(x.Type())) {
+				if !h.emptyCell(x, seen) {
+					return false
+				}
+			} else if !nilSlot(x) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// nilSlot reports whether a slot is only read, or set to nil.
+func nilSlot(slot *ssa.IndexAddr) bool {
+	for _, r := range *slot.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		case *ssa.Store:
+			if c, ok := x.Val.(*ssa.Const); !ok || !c.IsNil() || x.Addr != ssa.Value(slot) {
 				return false
 			}
 		default:
@@ -561,6 +589,22 @@ func TypeKey(t types.Type) string {
 			fs = append(fs, name+TypeKey(f.Type()))
 		}
 		return "struct{" + strings.Join(fs, "; ") + "}"
+	case *types.Chan:
+		return fmt.Sprintf("chan%d %s", t.Dir(), TypeKey(t.Elem()))
+	case *types.Tuple:
+		var vs []string
+		for v := range t.Variables() {
+			vs = append(vs, TypeKey(v.Type()))
+		}
+		return "(" + strings.Join(vs, ", ") + ")"
+	case *types.Signature:
+		return fmt.Sprintf("func%s%v%s", TypeKey(t.Params()), t.Variadic(), TypeKey(t.Results()))
+	case *types.Interface:
+		var ms []string
+		for m := range t.Methods() { // sorted by name
+			ms = append(ms, m.Id()+TypeKey(m.Type()))
+		}
+		return "interface{" + strings.Join(ms, "; ") + "}"
 	default:
 		return types.TypeString(t, func(p *types.Package) string { return p.Path() })
 	}

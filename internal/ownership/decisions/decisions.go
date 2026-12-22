@@ -26,7 +26,6 @@ import (
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
-	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/internal/textdiff"
 )
 
@@ -312,31 +311,13 @@ func (b *builder) growth() []entry {
 	return out
 }
 
+// slots reports the decisions the slot analysis already made and obeys.
 func (b *builder) slots() []entry {
-	byInstr := map[ssa.Instruction]*ownership.Facts{}
-	for _, s := range b.in.Ctx.AllocSites() {
-		byInstr[s.Instr] = b.set.Allocation(s)
-	}
-	implicit, _ := b.in.Ctx.Graph.ImplicitSites()
-	for _, s := range implicit {
-		if s.Class == flow.ImplicitAppendGrowth {
-			byInstr[s.Instr] = b.set.Growth(s)
-		}
-	}
 	var out []entry
 	for i := range b.in.Options.Slots.Sites {
-		s := &b.in.Options.Slots.Sites[i]
-		if s.Op != "replace" {
-			continue
+		if s := &b.in.Options.Slots.Sites[i]; s.Decision != nil {
+			out = append(out, entry{id: s.Decision.Allocation(), planID: s.ID, dec: s.Decision})
 		}
-		facts := byInstr[slotgen.StoredAllocation(s.Store)]
-		if facts == nil {
-			// The value was not allocated here; the store names it.
-			facts = &ownership.Facts{ID: allocid.ID{Function: s.Function}}
-		}
-		op := ownership.Operation{Strategy: ownership.Slots, Name: "replace-slot-value-in-place", At: s.Store}
-		dec := b.set.Decide(facts.With(b.set.Holder(s.Store)), op, s.Obligations()...)
-		out = append(out, entry{id: facts.ID, planID: s.ID, dec: dec})
 	}
 	return out
 }

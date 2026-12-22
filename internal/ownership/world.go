@@ -2,6 +2,7 @@ package ownership
 
 import (
 	"go/types"
+	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/packages"
@@ -38,27 +39,16 @@ func (s *Set) theWorld() *world {
 		w.analysed[fn] = true
 		add(fn)
 	}
-	declared := func(obj types.Object) {
-		if f, ok := obj.(*types.Func); ok {
-			fn := s.g.Prog.SSA.FuncValue(f)
-			if fn != nil && fn.Blocks == nil && f.Type().(*types.Signature).TypeParams() == nil {
-				w.opaque[f.Pkg().Path()] = f.FullName()
-			}
-			add(fn)
-		}
+	for _, fn := range flow.Declared(s.g.Prog) {
+		add(fn)
 	}
 	for _, rp := range s.g.Prog.Roots {
 		if rp == nil {
 			continue
 		}
-		scope := rp.Pkg.Scope()
-		for _, name := range scope.Names() {
-			obj := scope.Lookup(name)
-			declared(obj)
-			if n, ok := types.Unalias(obj.Type()).(*types.Named); ok && n.TypeParams() == nil && n.Obj() == obj {
-				for m := range n.Methods() {
-					declared(m)
-				}
+		for _, name := range slices.Sorted(maps.Keys(rp.Members)) {
+			if fn, ok := rp.Members[name].(*ssa.Function); ok && fn.Blocks == nil && fn.TypeParams() == nil {
+				w.opaque[rp.Pkg.Path()] = fn.String()
 			}
 		}
 	}

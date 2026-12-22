@@ -76,6 +76,9 @@ type Decision struct {
 	declined    bool
 }
 
+// Allocation is the canonical identity the decision is about.
+func (d *Decision) Allocation() allocid.ID { return d.id }
+
 // Authorised reports whether every obligation is settled.
 func (d *Decision) Authorised() bool { return d != nil && d.obligations != nil && !d.declined }
 
@@ -88,6 +91,17 @@ func (d *Decision) Open() []Blocker {
 		}
 	}
 	return out
+}
+
+// Decline adds an obligation that something outside the analysed program leaves
+// open. It can only take an authorisation away.
+func (d *Decision) Decline(o Obligation) {
+	o.Status, o.Proof = Open, ""
+	d.blockers = append(d.blockers, o.Blockers...)
+	for _, b := range o.Blockers {
+		o.Evidence = append(o.Evidence, evidence(b.Position)...)
+	}
+	d.settle(o)
 }
 
 // Decide settles op for the allocation f is about. own are the strategy's

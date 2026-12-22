@@ -319,6 +319,25 @@ func main() { f(); gen(1); gen("x") }
 	}
 }
 
+func TestTypeKeyIgnoresSpelling(t *testing.T) {
+	s := loadSrc(t, `
+type named struct{ n int }
+type A = named
+type B = func(A) []A
+var x struct { s [2][]A; f func(A, ...int) B; m map[string]*A; c <-chan A; i interface{ M(A) }; e any }
+var y struct { s [2][]named; f func(named, ...int) func(named) []named; m map[string]*named; c <-chan named; i interface{ M(named) }; e interface{} }
+var z struct { s [2][]named; f func(named, []int) func(named) []named; m map[string]*named; c <-chan named; i interface{ M(named) }; e interface{} }
+func main() {}
+`)
+	key := func(name string) string { return TypeKey(pointee(s.g.Prog.Roots[0].Var(name).Type())) }
+	if key("x") != key("y") {
+		t.Errorf("identical types:\n%s\n%s", key("x"), key("y"))
+	}
+	if key("y") == key("z") {
+		t.Error("different types share a key")
+	}
+}
+
 const container = `
 import (
 	"fmt"
@@ -413,6 +432,12 @@ func TestHolder(t *testing.T) {
 			func main() { var o outer; o.c.put(0, []byte("a")); o.c.sum(0); p := o; p.c.sum(0) }`, "holder_copied"},
 		{"array of outer", `type outer struct { c [2]cache }
 			func main() { var o outer; o.c[0].put(0, []byte("a")); o.c[0].sum(0); p := o.c; p[1].sum(0) }`, "holder_copied"},
+
+		{"filled array assigned", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); x := [4][]byte{[]byte("b")}; c.slots = x }`, "holder_copied"},
+		{"filled array returned", `func mk(b []byte) [4][]byte { return [4][]byte{0: b} }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); c.slots = mk(nil) }`, "holder_copied"},
+		{"filled literal", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); x := [4][]byte{[]byte("b")}; d := cache{slots: x}; d.sum(0); *c = d }`, "holder_copied"},
+		{"emptied", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); c.slots = [4][]byte{}; x := [4][]byte{nil}; c.slots = x; *c = cache{} }`, ""},
 
 		{"pointer converted", `type view cache
 			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); _ = (*view)(c).n }`, "holder_type_converted"},

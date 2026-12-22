@@ -48,7 +48,7 @@ func records(dir string) ([]ownership.Record, error) {
 	plans := reclaim.BuildFrom(lifetime.AnalyseWith(ctx, "compare"), ctx, "compare")
 	return decisions.Build(decisions.Input{Ctx: ctx, Revision: "test", Options: reuse.Options{
 		Plans: plans, Typed: plans, Growth: true, Appends: appendgen.AnalyseWith(ctx, "compare"),
-		Slots: slotgen.AnalyseWith(ctx, "compare"), Regions: region.AnalyseWith(ctx, "compare"),
+		Slots: slotgen.AnalyseForRewrite(ctx, "compare"), Regions: region.AnalyseWith(ctx, "compare"),
 	}})
 }
 

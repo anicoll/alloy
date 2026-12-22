@@ -133,7 +133,7 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		base.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}
 	if f.Slots {
-		base.Slots = slotgen.AnalyseWith(ctx, toolVersion)
+		base.Slots = slotgen.AnalyseForRewrite(ctx, toolVersion)
 	}
 	if f.Typed {
 		base.Typed = plans
