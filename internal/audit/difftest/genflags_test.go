@@ -5,8 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -58,6 +61,42 @@ func TestFlagProfilesParse(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestFlagStatementsCompile type-checks each statement on its own, twice in
+// one body, which finds a missing on-demand part or a redeclaration, and then
+// every statement of the family together.
+func TestFlagStatementsCompile(t *testing.T) {
+	fset := token.NewFileSet()
+	conf := gotypes.Config{Importer: importer.ForCompiler(fset, "source", nil)}
+	check := func(prof *FlagProfile, body []string) {
+		t.Helper()
+		src := (&FlagProgram{Profile: prof, Body: body}).Render()
+		f, err := parser.ParseFile(fset, "main.go", src, 0)
+		if err == nil {
+			_, err = conf.Check("main", fset, []*ast.File{f}, nil)
+		}
+		if err != nil {
+			t.Errorf("%s: %v\n%s", prof.Name, err, src)
+		}
+	}
+	for _, prof := range FlagProfiles {
+		targets := prof.Targets
+		if prof.Must != nil {
+			targets = append([]target{{targets[0].Expr, prof.Must}}, targets...)
+		}
+		var all []string
+		for _, tg := range targets {
+			for _, pool := range [][]string{tg.pools.benign, tg.pools.near, tg.pools.retain} {
+				for _, st := range pool {
+					st = strings.ReplaceAll(st, "$X", tg.Expr)
+					check(prof, []string{st, st})
+					all = append(all, st)
+				}
+			}
+		}
+		check(prof, append(all, all...))
 	}
 }
 

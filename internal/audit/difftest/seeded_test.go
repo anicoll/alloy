@@ -145,7 +145,7 @@ const reentryGuard = "the loop is declined by the re-entry guard even when seede
 // program without the seed must not change.
 func TestRetainingStatementsAreObservable(t *testing.T) {
 	if os.Getenv("ALLOY_DIFFTEST_OBSERVE") == "" {
-		t.Skip("set ALLOY_DIFFTEST_OBSERVE (about 90 programs, each with and without the seed)")
+		t.Skip("set ALLOY_DIFFTEST_OBSERVE (about 100 programs, each with and without the seed)")
 	}
 	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
 	sem := make(chan struct{}, envInt("ALLOY_DIFFTEST_PAR", 3))
@@ -185,5 +185,42 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestHarmlessSlotStatementsKeepOutput is the other direction: a slot
+// statement that is not in the retaining pool reads nothing a Put replaced,
+// so the output must not change even when the rewrite is forced. A statement
+// that fails this seeded is in the wrong pool.
+func TestHarmlessSlotStatementsKeepOutput(t *testing.T) {
+	if os.Getenv("ALLOY_DIFFTEST_OBSERVE") == "" {
+		t.Skip("set ALLOY_DIFFTEST_OBSERVE (13 programs, each with and without the seed)")
+	}
+	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
+	sem := make(chan struct{}, envInt("ALLOY_DIFFTEST_PAR", 3))
+	prof := FlagProfileByName("slots")
+	for i, st := range append(append([]string{}, slotPools.benign...), slotPools.near...) {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			src := (&FlagProgram{Profile: prof, Body: []string{strings.ReplaceAll(st, "$X", "c")}}).Render()
+			for _, seed := range []string{"", "-fault-seed=force_slot"} {
+				flags := append([]string{}, prof.Flags...)
+				if seed != "" {
+					flags = append(flags, seed)
+				}
+				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, flags)
+				switch {
+				case r.Err != "":
+					t.Errorf("seed %q: %s", seed, r.Err)
+				case r.Diverged:
+					t.Errorf("seed %q: DIVERGENCE on a harmless statement %q: stock %q, rewritten %q", seed, st, r.Stock, r.Rewritten)
+				case seed != "" && r.Transformed == 0:
+					t.Errorf("forced, but nothing was rewritten: %q", st)
+				}
+				t.Logf("seed=%q transformed=%d %q", seed, r.Transformed, st)
+			}
+		})
 	}
 }

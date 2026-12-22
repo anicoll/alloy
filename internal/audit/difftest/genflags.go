@@ -347,12 +347,41 @@ var reflectPools = stmtPools{
 	},
 }
 
-// slotPools act on the container itself.
+// The values body statements put into a slot. For every i a frame uses, they
+// differ in each byte from one another, from the frame's own Put and from
+// slotTail, so a stale reference to any of them is seen, whatever statement
+// ran before.
+const (
+	slotNew   = "src[i%7+9:i%7+12]"
+	slotOther = "src[i%5+6:i%5+9]"
+)
+
+// slotPools act on the container itself. The last nine retaining statements
+// each read a replaced value by a way that is easy to miss; the last benign
+// ones and the near ones are the same shapes with the read before the Put.
+// The near ones return the value from an accessor or hide the reader itself
+// (behind an alias, an interface, a copy, or a store of the whole array), so
+// declining them is expected.
+// A shape that needs a container of its own (an outer struct, a slice of
+// containers, a global array) does not mention $X: building one from *$X
+// would add a copy of the container that hides the shape.
 var slotPools = stmtPools{
 	benign: []string{
 		"read($X.slots[(i+1)%4])",
 		"use(byte(len($X.slots)))",
+		"{\n\t\t\told := $X.slots[i%4]\n\t\t\tread(old)\n\t\t\t$X.Put(i%4, " + slotOther + ")\n\t\t}",
+		"{\n\t\t\tin := src[i%7 : i%7+3]\n\t\t\td := make([]byte, len(in))\n\t\t\tcopy(d, in)\n\t\t\t$X.slots[i%4] = d\n\t\t\tread(d)\n\t\t\t$X.Put(i%4, " + slotOther + ")\n\t\t}",
+		"{\n\t\t\tp := &$X.slots[i%4][1]\n\t\t\tuse(*p)\n\t\t\t$X.Put(i%4, " + slotOther + ")\n\t\t}",
+		"$X.ReadBefore(i%4, func() { $X.Put(i%4, " + slotOther + ") })",
+	},
+	near: []string{
 		"read($X.Get(i % 4))",
+		"read($X.slots[i%4])\n\t\ttheCache = $X\n\t\tout = append(out, fmt.Sprint(putStringer(i)))",
+		"read(aliasGet($X, i%4))\n\t\t$X.Put(i%4, " + slotOther + ")",
+		"{\n\t\t\ttheCache = $X\n\t\t\tvar g slotGetter = cacheGetter{}\n\t\t\tread(g.get(i % 4))\n\t\t\t$X.Put(i%4, " + slotOther + ")\n\t\t}",
+		"{\n\t\t\tvar o outerCache\n\t\t\to.c.Put(i%4, src[i%7:i%7+3])\n\t\t\tsnap := o\n\t\t\tread(snap.c.slots[i%4])\n\t\t\to.c.Put(i%4, " + slotOther + ")\n\t\t}",
+		"{\n\t\t\txs := make([]Cache, 1)\n\t\t\txs[0].Put(i%4, src[i%7:i%7+3])\n\t\t\tys := append([]Cache(nil), xs...)\n\t\t\tread(ys[0].slots[i%4])\n\t\t\txs[0].Put(i%4, " + slotOther + ")\n\t\t}",
+		"{\n\t\t\told := []byte{byte(i + 1), byte(i + 2), byte(i + 3)}\n\t\t\tx := [4][]byte{old}\n\t\t\tgslots = x\n\t\t\tread(old)\n\t\t\tputGlobal(0, " + slotOther + ")\n\t\t}",
 	},
 	retain: []string{
 		"kept = append(kept, $X.Get(i%4))",
@@ -365,6 +394,26 @@ var slotPools = stmtPools{
 		"slotPtrs = append(slotPtrs, &$X.slots[i%4])\n\t\tkept = append(kept, *slotPtrs[0])",
 		"snaps = append(snaps, *$X)",
 		"$X.slots[(i+1)%4] = $X.slots[i%4]",
+		// The local that was stored, read after a later Put replaced it.
+		// The length is a len(...): a constant one compiles to an array the
+		// analysis does not take for a fresh slice, which declines the site.
+		"{\n\t\t\tin := src[i%7 : i%7+3]\n\t\t\td := make([]byte, len(in))\n\t\t\tcopy(d, in)\n\t\t\t$X.slots[i%4] = d\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(d)\n\t\t}",
+		// An interior pointer that does not outlive the block.
+		"{\n\t\t\tp := &$X.slots[i%4][1]\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tuse(*p)\n\t\t}",
+		// The Put runs in a callback, between a method's load and its read.
+		"$X.ReadAfter(i%4, func() { $X.Put(i%4, " + slotNew + ") })",
+		// The Put runs in a String method that fmt calls.
+		"{\n\t\t\told := $X.slots[i%4]\n\t\t\ttheCache = $X\n\t\t\tout = append(out, fmt.Sprint(putStringer(i)))\n\t\t\tread(old)\n\t\t}",
+		// The accessor takes the container under an alias of its type.
+		"{\n\t\t\told := aliasGet($X, i%4)\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+		// The accessor is only ever called through an interface.
+		"{\n\t\t\ttheCache = $X\n\t\t\tvar g slotGetter = cacheGetter{}\n\t\t\told := g.get(i % 4)\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+		// The copy is of a struct that encloses the container's struct.
+		"{\n\t\t\tvar o outerCache\n\t\t\to.c.Put(i%4, src[i%7:i%7+3])\n\t\t\tsnap := o\n\t\t\to.c.Put(i%4, " + slotNew + ")\n\t\t\tread(snap.c.slots[i%4])\n\t\t}",
+		// The copy is made by append, with no load of the container.
+		"{\n\t\t\txs := make([]Cache, 1)\n\t\t\txs[0].Put(i%4, src[i%7:i%7+3])\n\t\t\tys := append([]Cache(nil), xs...)\n\t\t\txs[0].Put(i%4, " + slotNew + ")\n\t\t\tread(ys[0].slots[i%4])\n\t\t}",
+		// A global container is assigned whole, with storage owned elsewhere.
+		"{\n\t\t\told := []byte{byte(i + 1), byte(i + 2), byte(i + 3)}\n\t\t\tx := [4][]byte{old}\n\t\t\tgslots = x\n\t\t\tputGlobal(0, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
 	},
 }
 
@@ -696,6 +745,54 @@ func (c *Cache) Put(i int, in []byte) {
 	"loadslot":  {decls: "\nfunc loadSlot(p *[]byte) []byte { return *p }\n"},
 	"cacheview": {decls: "\ntype cacheView Cache\n"},
 	"shelf":     {decls: "\nvar shelf struct{ c Cache }\n"},
+	"readafter": {decls: `
+func (c *Cache) ReadAfter(i int, f func()) {
+	old := c.slots[i]
+	f()
+	read(old)
+}
+`},
+	"readbefore": {decls: `
+func (c *Cache) ReadBefore(i int, f func()) {
+	old := c.slots[i]
+	read(old)
+	f()
+}
+`},
+	// putStringer and cacheGetter reach the container through theCache: a
+	// field holding it would show the container to fmt or to the interface
+	// conversion, which declines the site for another reason.
+	"thecache": {decls: "\nvar theCache *Cache\n"},
+	"putstringer": {decls: `
+type putStringer int
+
+func (p putStringer) String() string {
+	i := int(p)
+	theCache.Put(i%4, ` + slotNew + `)
+	return "x"
+}
+`},
+	"slotgetter": {decls: `
+type slotGetter interface{ get(i int) []byte }
+type cacheGetter struct{}
+
+func (cacheGetter) get(i int) []byte { return theCache.slots[i] }
+`},
+	"aliasget": {decls: `
+type cacheAlias = Cache
+
+func aliasGet(c *cacheAlias, i int) []byte { return c.slots[i] }
+`},
+	"outercache": {decls: "\ntype outerCache struct{ c Cache }\n"},
+	"gslots": {decls: `
+var gslots [4][]byte
+
+func putGlobal(i int, in []byte) {
+	d := make([]byte, len(in))
+	copy(d, in)
+	gslots[i] = d
+}
+`},
 	"method": {
 		decls: `
 type account struct{ held [][]byte }
@@ -784,6 +881,9 @@ var (
 var onDemand = []struct{ token, part string }{
 	{".Get(", "slotget"}, {"slotPtrs", "slotptrs"}, {"snaps", "snaps"},
 	{"loadSlot(", "loadslot"}, {"cacheView", "cacheview"}, {"shelf.", "shelf"},
+	{".ReadAfter(", "readafter"}, {".ReadBefore(", "readbefore"}, {"theCache", "thecache"},
+	{"putStringer(", "putstringer"}, {"slotGetter", "slotgetter"}, {"aliasGet(", "aliasget"},
+	{"outerCache", "outercache"}, {"gslots", "gslots"},
 }
 
 // prelude returns the file header, declarations and finish for the parts.
