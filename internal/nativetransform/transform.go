@@ -2582,8 +2582,6 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 			// Gapped cross plans are skipped here (already reported
 			// by the prescan) and keep the scope-exit fallback.
 			continue
-			t.planGap(p, "release lies in a different function ("+p.ReleaseFunc+") than the allocation")
-			continue
 		}
 		t.planVars[name] = append(t.planVars[name], p)
 		t.planOwned[name] = true
