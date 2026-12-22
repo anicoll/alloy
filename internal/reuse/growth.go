@@ -12,6 +12,9 @@ import (
 	"github.com/anicoll/alloy/internal/appendgen"
 )
 
+// ioAssumption is recorded on a growth site that relies on the io contract.
+const ioAssumption = "implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (source: io.Reader and io.Writer documentation; not checked)"
+
 // growthSites rewrites growth buffers declared in a loop body (issue #75).
 //
 //	for ... {
@@ -72,6 +75,7 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 		}
 		ga := *a
 		ga.memo, ga.trustMemo, ga.strictObserve = map[paramKey]int{}, map[paramKey]bool{}, true
+		trustedBefore := ga.trusted
 		appends, why := ga.growthUses(pkg, body.List[i+1:], obj)
 		if why == "" && len(appends) == 0 {
 			why = "the buffer is never grown by append in this loop body"
@@ -91,6 +95,10 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 			site.Reason = why
 			out = append(out, site)
 			continue
+		}
+
+		if ga.trusted != trustedBefore {
+			site.Assumption = ioAssumption
 		}
 
 		name := fresh("alloyGrow")

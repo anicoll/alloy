@@ -47,16 +47,18 @@ func reasonCodes(v *iterlife.Verdict) string {
 func TestPerIterationEligibility(t *testing.T) {
 	vs := verdicts(t, "iterlife")
 	want := map[string]struct{ elig, reason string }{
-		"p_copy":                   {iterlife.Static, ""},
-		"p_alias":                  {iterlife.Static, ""},
-		"p_fullslice":              {iterlife.Static, ""},
-		"p_control":                {iterlife.Static, ""},
-		"p_merge":                  {iterlife.Static, ""},
-		"p_element":                {iterlife.Static, ""},
-		"p_string":                 {iterlife.Static, ""},
-		"p_defer_elsewhere":        {iterlife.Static, ""},
-		"p_conforming_concrete":    {iterlife.Static, ""},
-		"c_writer":                 {iterlife.Conditional, ""},
+		"p_copy":                {iterlife.Static, ""},
+		"p_alias":               {iterlife.Static, ""},
+		"p_fullslice":           {iterlife.Static, ""},
+		"p_control":             {iterlife.Static, ""},
+		"p_merge":               {iterlife.Static, ""},
+		"p_element":             {iterlife.Static, ""},
+		"p_string":              {iterlife.Static, ""},
+		"p_defer_elsewhere":     {iterlife.Static, ""},
+		"p_conforming_concrete": {iterlife.Static, ""},
+		// badWriter in the fixture keeps the slice, so the io contract is
+		// not assumed (#121).
+		"c_writer":                 {iterlife.Ineligible, "unverified_contract:contract_violated_in_program"},
 		"n_loop_carried":           {iterlife.Ineligible, "loop_carried_alias:back_edge_alias"},
 		"n_outlives":               {iterlife.Ineligible, "loop_carried_alias"},
 		"n_global":                 {iterlife.Ineligible, "unresolved_backing_storage:alias_stored"},
@@ -119,9 +121,30 @@ func TestBackingStorageAliasesTrackedIndependentlyOfHeaders(t *testing.T) {
 }
 
 func TestAssumptionsAreExplicitAndConditionalIsNotStatic(t *testing.T) {
-	v := verdicts(t, "iterlife")["c_writer"][0]
-	if v.Eligibility != iterlife.Conditional || len(v.Assumptions) == 0 || v.Assumptions[0].Code != "io_no_retain" {
-		t.Fatalf("an io.Writer call must be conditional on a named assumption: %+v", v)
+	v := trustVerdicts(t, "", map[string]string{"main.go": `package main
+
+import "io"
+
+type counter struct{ n int }
+
+func (c *counter) Write(p []byte) (int, error) { c.n += len(p); return len(p), nil }
+
+// forward hands the slice on; the next Write is checked in its own right.
+type forward struct{ w io.Writer }
+
+func (f forward) Write(p []byte) (int, error) { return f.w.Write(p) }
+
+func c_writer(w io.Writer, n int) {
+	for i := 0; i < n; i++ {
+		buf := make([]byte, 8)
+		w.Write(buf)
+	}
+}
+
+func main() { c_writer(forward{&counter{}}, 2) }
+`})["c_writer"]
+	if v == nil || v.Eligibility != iterlife.Conditional || len(v.Assumptions) == 0 || v.Assumptions[0].Code != "io_no_retain" || v.Assumptions[0].Source == "" {
+		t.Fatalf("an io.Writer call must be conditional on a named, sourced assumption: %+v", v)
 	}
 	for _, o := range v.Obligations {
 		if o.Code == "no_retention_by_callee" && o.Status != iterlife.Assumed {

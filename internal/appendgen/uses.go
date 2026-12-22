@@ -54,7 +54,7 @@ func (f *funcAnalysis) classify(val ssa.Value, ref ssa.Instruction) use {
 		}
 		callee := r.Call.StaticCallee()
 		sum := f.sums[callee]
-		if callee == nil || sum == nil || !sum.Known {
+		if callee == nil || sum == nil || !sum.Known || len(sum.RelyingOn) > 0 {
 			return use{kind: useEscape, ins: ref, why: "passed to a call with no known summary"}
 		}
 		for i, a := range r.Call.Args {

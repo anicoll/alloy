@@ -231,7 +231,7 @@ func CustomDecoder(t types.Type) (string, bool) {
 			return "", false
 		}
 		seen[t] = true
-		for _, name := range []string{"UnmarshalJSON", "UnmarshalText", "UnmarshalXML", "GobDecode", "UnmarshalBinary"} {
+		for _, name := range []string{"UnmarshalJSON", "UnmarshalJSONFrom", "UnmarshalText", "UnmarshalXML", "UnmarshalXMLAttr", "GobDecode", "UnmarshalBinary"} {
 			obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name)
 			if _, ok := obj.(*types.Func); ok {
 				if path == "" {

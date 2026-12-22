@@ -22,6 +22,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -85,6 +86,8 @@ type Assumption struct {
 	Function string           `json:"function,omitempty"`
 	Position string           `json:"position,omitempty"`
 	Evidence summary.Evidence `json:"evidence"`
+	// Source names what the premise is believed on.
+	Source string `json:"source"`
 }
 
 // Alias is one value that refers to the site's backing storage.
@@ -368,6 +371,12 @@ func (a *analysis) boxed(x ssa.Value, mi *ssa.MakeInterface) {
 			// contract table counts parameters after it.
 			idx--
 		}
+		// json/v2 options can carry caller functions that receive pointers
+		// into the destination.
+		if args := call.Common().Args; strings.HasPrefix(name, "encoding/json/v2.") && !isNil(args[len(args)-1]) {
+			a.reject(CatUnknownCallEffect, "decoder_options", "decoder options may supply functions that keep a pointer to the destination", call)
+			return
+		}
 		eff, ok := summary.DecoderTarget(name, idx)
 		if !ok {
 			reject("interface_box", "alias boxed into an interface passed to "+name+", which has no decoder contract")
@@ -382,6 +391,7 @@ func (a *analysis) boxed(x ssa.Value, mi *ssa.MakeInterface) {
 		pos := a.g.Position(call)
 		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: idx, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
 		a.assume(Assumption{
+			Source:   "observed behaviour of the standard library",
 			Code:     "decoder_no_retain",
 			Detail:   "a standard-library decoder writes through its destination during the call and keeps no reference to it (observed behaviour, not a documented guarantee)",
 			Function: name, Position: pos, Evidence: summary.EvidenceTrustedContract,
@@ -434,6 +444,9 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		// For an invoke call the receiver is not in Args, so the argument
 		// index is the method parameter index.
 		if eff, ok := summary.IOContract(c.Method.Name(), sig); ok && i == 0 {
+			if a.violated(call) {
+				return
+			}
 			a.contract(call, c.Method.FullName(), eff, i, pos)
 			return
 		}
@@ -468,7 +481,18 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 				return
 			}
 		}
-		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: summary.EvidenceInferredStatic,
+		evidence := summary.EvidenceInferredStatic
+		if len(s.RelyingOn) > 0 {
+			// The summary is only as good as the contracts under it.
+			evidence = summary.EvidenceTrustedContract
+			on := strings.Join(s.RelyingOn, "; ")
+			a.assume(Assumption{
+				Code:     "external_contract",
+				Detail:   "explicit external contracts hold (not checked): " + on,
+				Function: name, Position: pos, Evidence: evidence, Source: on,
+			})
+		}
+		a.v.Calls = append(a.v.Calls, CallUse{Callee: name, ArgIndex: i, Position: pos, Evidence: evidence,
 			Note: "parameter is neither retained, spawned, captured nor sent"})
 		return
 	}
@@ -477,12 +501,18 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		return
 	}
 	if eff, ok := summary.Contract(name, i); ok {
+		if a.violated(call) {
+			return
+		}
 		a.contract(call, name, eff, i, pos)
 		return
 	}
 	// A concrete method with the Read/Write shape of an io contract.
 	if callee.Signature.Recv() != nil && i >= 1 {
 		if eff, ok := summary.IOContract(callee.Name(), callee.Signature); ok && i == 1 {
+			if a.violated(call) {
+				return
+			}
 			a.contract(call, name, eff, i, pos)
 			return
 		}
@@ -490,12 +520,24 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 	a.reject(CatUnknownCallEffect, "no_summary", fmt.Sprintf("callee %s has no body in scope and no summary", name), call)
 }
 
+// violated rejects the site when a method in the program breaks the io
+// contract the caller is about to assume.
+func (a *analysis) violated(call *ssa.Call) bool {
+	fn := effects.RetainingImplementer(a.g)
+	if fn == nil {
+		return false
+	}
+	a.reject(CatUnverifiedContract, "contract_violated_in_program", "the io no-retain contract is not assumed: "+fn.String()+" may retain the slice", call)
+	return true
+}
+
 func (a *analysis) contract(call *ssa.Call, fn string, eff summary.ParamEffect, i int, pos string) {
 	a.v.Calls = append(a.v.Calls, CallUse{Callee: fn, ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
 	a.assume(Assumption{
 		Code:     "io_no_retain",
-		Detail:   "implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (documented contract, not checked)",
+		Detail:   "implementations of io.Reader.Read / io.Writer.Write do not retain the slice they are given (source: io.Reader and io.Writer documentation; not checked)",
 		Function: fn, Position: pos, Evidence: summary.EvidenceTrustedContract,
+		Source: "io.Reader and io.Writer documentation",
 	})
 }
 

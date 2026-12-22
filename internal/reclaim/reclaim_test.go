@@ -15,7 +15,12 @@ import (
 func plans(t *testing.T) map[string]reclaim.Plan {
 	t.Helper()
 	wd, _ := os.Getwd()
-	prog, err := load.Load(load.Options{Dir: filepath.Join(filepath.Dir(filepath.Dir(wd)), "testdata", "iterlife"), Patterns: []string{"."}})
+	return plansIn(t, filepath.Join(filepath.Dir(filepath.Dir(wd)), "testdata", "iterlife"))
+}
+
+func plansIn(t *testing.T, dir string) map[string]reclaim.Plan {
+	t.Helper()
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +64,26 @@ func TestPlansUseAnalyserAllocationIdentity(t *testing.T) {
 }
 
 func TestConditionalPlansListTheirAssumptions(t *testing.T) {
-	p := plans(t)["c_writer"]
+	// testdata/iterlife has a retaining Writer, so it cannot show this (#121).
+	dir := t.TempDir()
+	for name, src := range map[string]string{"go.mod": "module conditional\n\ngo 1.21\n", "main.go": `package main
+
+import "io"
+
+func c_writer(w io.Writer, n int) {
+	for i := 0; i < n; i++ {
+		buf := make([]byte, 8)
+		w.Write(buf)
+	}
+}
+
+func main() { c_writer(io.Discard, 2) }
+`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := plansIn(t, dir)["c_writer"]
 	if p.Strategy != reclaim.BufferReuse || p.Verification.Static != reclaim.StaticConditional || len(p.Assumptions) == 0 {
 		t.Fatalf("an io.Writer buffer is conditionally eligible with a named assumption: %+v", p)
 	}
