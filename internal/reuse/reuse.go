@@ -131,7 +131,7 @@ type Options struct {
 	// SeedUncapped, SeedKeepNilChecked or SeedReuseEmpty.
 	TypedSeed string
 	// FaultSeed injects one deliberate fault into a byte-buffer, region,
-	// growth or slot rewrite, or into a trusted assumption, so that a
+	// growth, slot or typed rewrite, or into a trusted assumption, so that a
 	// verification run can show an independent mechanism (differential
 	// execution) detects it (issue #120). It is a verification tool: a
 	// seeded program is wrong on purpose. One of the Fault* constants.
@@ -158,6 +158,15 @@ const (
 	FaultGrowthNoReset = "growth_no_reset"
 	// FaultForceSlot rewrites a slot store that the slot analysis declined.
 	FaultForceSlot = "force_slot"
+	// FaultForceGrowth rewrites a growth buffer that the growth decision
+	// declined: its uses, or the append analysis.
+	FaultForceGrowth = "force_growth"
+	// FaultForceRegion puts every byte buffer of a loop in one cohort,
+	// whether or not its plan and the region analysis accept it.
+	FaultForceRegion = "force_region"
+	// FaultForceFields keeps the backing array of every slice field of a
+	// typed record, whatever the uses of the field are.
+	FaultForceFields = "force_fields"
 	// FaultTrustIOImplementers assumes the io no-retain contract even when
 	// an implementation in the program keeps the buffer.
 	FaultTrustIOImplementers = "trust_io_implementers"
@@ -167,7 +176,7 @@ const (
 )
 
 // FaultSeeds lists the Fault* seeds.
-var FaultSeeds = []string{FaultForceBuffer, FaultRegionOverlap, FaultGrowthNoReset, FaultForceSlot, FaultTrustIOImplementers, FaultTrustCustomDecoder}
+var FaultSeeds = []string{FaultForceBuffer, FaultRegionOverlap, FaultGrowthNoReset, FaultForceSlot, FaultForceGrowth, FaultForceRegion, FaultForceFields, FaultTrustIOImplementers, FaultTrustCustomDecoder}
 
 // Seeded typed faults.
 const (
@@ -516,7 +525,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				if plan != nil {
 					site.PlanID = plan.AllocationID
 				}
-				if why != "" && plan != nil && a.opts.FaultSeed == FaultForceBuffer && strings.Contains(why, "plan declines:") {
+				if why != "" && plan != nil && (a.opts.FaultSeed == FaultForceBuffer || a.opts.FaultSeed == FaultForceRegion) && strings.Contains(why, "plan declines:") {
 					why, assumed = "", "SEEDED: buffer plan decline ignored"
 				}
 				if why != "" {
@@ -1284,6 +1293,9 @@ func (a *analyzer) plansAt(set *reclaim.Set, fset *token.FileSet, pos token.Pos)
 func (a *analyzer) cohortOf(fset *token.FileSet, call *ast.CallExpr) string {
 	if a.opts.Regions == nil {
 		return ""
+	}
+	if a.opts.FaultSeed == FaultForceRegion {
+		return "seeded_cohort"
 	}
 	want := allocid.FromTokenPosition(fset.Position(call.Lparen), "", "", "", 0)
 	found := ""

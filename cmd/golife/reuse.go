@@ -68,7 +68,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
-	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth or slot rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(reuse.FaultSeeds, ", ")+")")
+	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth, slot or typed rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(reuse.FaultSeeds, ", ")+")")
 	var stackFilter bool
 	fs.BoolVar(&stackFilter, "stack-filter", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
 	fs.BoolVar(&stackFilter, "typed-escape", true, "deprecated alias for -stack-filter")
@@ -133,6 +133,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			reuse.FaultRegionOverlap:       {*regions, "-regions"},
 			reuse.FaultGrowthNoReset:       {*growth, "-growth"},
 			reuse.FaultForceSlot:           {*slots, "-slots"},
+			reuse.FaultForceGrowth:         {*growth, "-growth"},
+			reuse.FaultForceRegion:         {*regions, "-regions"},
+			reuse.FaultForceFields:         {*typed, "-typed"},
 			reuse.FaultTrustIOImplementers: {*trustIO, "-trust-io-contract"},
 			reuse.FaultTrustCustomDecoder:  {*typed && *trustDecoders, "-typed -trust-decoders"},
 		}

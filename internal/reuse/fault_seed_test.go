@@ -149,3 +149,57 @@ func TestSeededTrustFaultsAreDetected(t *testing.T) {
 		}
 	}
 }
+
+// fieldFaultProgram fills a record's slice field with a decoder, the only way
+// to fill a field whose array the rewrite may keep, and stores the field.
+const fieldFaultProgram = `package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type Rec struct {
+	N    int
+	Tags []string
+}
+
+var held [][]string
+
+func Decode(inputs [][]byte) {
+	for _, in := range inputs {
+		var r Rec
+		json.Unmarshal(in, &r)
+		held = append(held, r.Tags)
+	}
+}
+
+func main() {
+	Decode([][]byte{[]byte("{\"Tags\":[\"a\",\"b\"]}"), []byte("{\"Tags\":[\"c\"]}"), []byte("{\"Tags\":[\"d\",\"e\"]}")})
+	for _, h := range held {
+		fmt.Println(h)
+	}
+}
+`
+
+// TestSeededFieldFaultIsDetected: the rewrite may reuse the record but not the
+// array of a field that is stored. The re-entry guard declines this loop from
+// the command line, so the test runs in-process (trustDecoderFault).
+func TestSeededFieldFaultIsDetected(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	dir := writeModule(t, fieldFaultProgram)
+	original := runProgram(t, dir, "")
+	for _, seed := range []string{"", FaultForceFields} {
+		res := trustDecoderFault(t, dir, seed)
+		s := typedSite(res, "Decode", "record")
+		if s == nil || !s.Transformed || (len(s.RetainedFields) == 1) != (seed != "") || strings.Contains(s.Assumption, "SEEDED") != (seed != "") {
+			t.Fatalf("seed %q: %+v", seed, s)
+		}
+		if out := runProgram(t, dir, overlayFor(t, res)); (out != original) != (seed != "") {
+			t.Errorf("seed %q: original output %q, rewritten %q", seed, original, out)
+		}
+	}
+}
