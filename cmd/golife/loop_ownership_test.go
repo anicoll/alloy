@@ -13,6 +13,8 @@ import (
 	"github.com/anicoll/alloy/internal/testexec"
 )
 
+var growthFlag = []string{"-growth"}
+
 // loopDeclines are programs that keep a loop's storage past the iteration.
 // reason is what the report must name at the allocation, fact a blocker that
 // the decision record must hold.
@@ -30,6 +32,11 @@ var loopDeclines = []struct {
 	{"bytes", "bytes_generic_iface", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"bytes", "bytes_generic_lib", "./lib", nil, "callers_not_analysed", "callers_not_analysed"},
 	{"bytes", "bytes_generic_lib", "./...", nil, "alias_stored", "store_escape"},
+	{"growth", "growth_deep_chain", ".", growthFlag, "callee a may retain", "store_escape"},
+	{"growth", "growth_map_key", ".", growthFlag, "callee note may retain", "store_to_map"},
+	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
+	{"growth", "growth_old_subslice", ".", growthFlag, "reslice up to a bound", "previous_generation_retained"},
+	{"growth", "growth_generic_iface", ".", growthFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
 }
 
 // loopControls are programs in which every use ends with the iteration. want is
@@ -41,6 +48,7 @@ var loopControls = []struct {
 }{
 	{"bytes_control", nil, 3},
 	{"bytes_same_line", nil, 1},
+	{"growth_control", growthFlag, 1},
 }
 
 // loopReuse runs golife reuse over a fixture and returns its report, the
