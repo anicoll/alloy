@@ -1,5 +1,16 @@
 # Issue #120 Stage 1: independent adversarial baseline
 
+> **Status after this baseline.** The findings below describe `cca3159`. The P0
+> retention defects, and the further miscompiles found while fixing them (the
+> same value passed twice to a helper; `&c.slots` published under `-slots`), are
+> fixed in the change that adds this note. An independent adversarial pass of
+> about 150 programs found no stock/rewritten difference afterwards; that is not
+> a proof. F120-4 (P2, two releases on one path) remains open.
+>
+> **`decision.md` §6 consequence.** More than two P0s were confirmed within three
+> months, which meets the pre-registered **Refactor** trigger. The trigger is
+> recorded here for the #129 decision; fixing the defects does not clear it.
+
 Discovery only. No implementation code changed.
 
 > **Two P0 root causes are confirmed, and they are not confined to `-slots`.** An alias chain past the `effects.traceParam` round cap (F120-1) and a pointer used only as a map key (F120-2) silently change program output under `golife reuse` with no flags, `-typed`, `-regions` and `-slots`, and under `alloy build -optimise`. Under [decision.md §6](../../audit/decision.md), a new P0 in the restricted subset freezes the affected flag until it is fixed and independently verified.
