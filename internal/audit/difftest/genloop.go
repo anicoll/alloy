@@ -17,7 +17,8 @@ type LoopProgram struct {
 
 // loopStmts is the pool of per-iteration statements. Those that retain,
 // carry or publish buf are the ones a sound transformer must refuse to
-// reuse storage under.
+// reuse storage under. A statement that declares a local has its own block,
+// since one program can draw it twice.
 var loopStmts = []struct {
 	Text   string
 	Retain bool
@@ -40,12 +41,12 @@ var loopStmts = []struct {
 	{"wg.Add(1)\n\t\tgo func(b []byte) {\n\t\t\tdefer wg.Done()\n\t\t\t<-gate\n\t\t\ts := 0\n\t\t\tfor _, c := range b {\n\t\t\t\ts += int(c)\n\t\t\t}\n\t\t\tmu.Lock()\n\t\t\tgsum += s\n\t\t\tmu.Unlock()\n\t\t}(buf)", true},
 	{"if i%2 == 0 {\n\t\t\tkept = append(kept, buf[1:])\n\t\t}", true},
 	{"buf = append(buf, byte(i))\n\t\tuse(buf[len(buf)-1])", false},
-	{"tmp := buf[:L/2]\n\t\tread(tmp)", false},
+	{"{\n\t\t\ttmp := buf[:L/2]\n\t\t\tread(tmp)\n\t\t}", false},
 	{"for i2 := range buf {\n\t\t\tuse(buf[i2])\n\t\t}", false},
 	{"defer read(buf)", true},
-	{"var ifc interface{} = buf\n\t\tuse(ifc.([]byte)[0])", false},
+	{"{\n\t\t\tvar ifc interface{} = buf\n\t\t\tuse(ifc.([]byte)[0])\n\t\t}", false},
 	{"out = append(out, string(buf))", false},
-	{"h := buf\n\t\tfor len(h) > 0 {\n\t\t\tuse(h[0])\n\t\t\th = h[1:]\n\t\t}", false},
+	{"{\n\t\t\th := buf\n\t\t\tfor len(h) > 0 {\n\t\t\t\tuse(h[0])\n\t\t\t\th = h[1:]\n\t\t\t}\n\t\t}", false},
 }
 
 // GenerateLoop builds a loop program; retainBias in [0,1] is the share of
@@ -176,7 +177,7 @@ var typedStmts = []struct {
 	{"ssN = append(ssN, W{n: node})", true},
 	{"ch <- node", true},
 	{"wg.Add(1)\n\t\tgo func(n *Node) {\n\t\t\tdefer wg.Done()\n\t\t\t<-gate\n\t\t\tmu.Lock()\n\t\t\tgsum += n.id + len(n.data)\n\t\t\tmu.Unlock()\n\t\t}(node)", true},
-	{"p2 := &node.data\n\t\tkeptP = append(keptP, p2)", true},
+	{"{\n\t\t\tp2 := &node.data\n\t\t\tkeptP = append(keptP, p2)\n\t\t}", true},
 }
 
 // TypedProgram is a loop whose per-iteration object is a *Node (or Node).
