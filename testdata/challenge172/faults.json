@@ -1258,6 +1258,122 @@
    "why": "the storage is reused although after the swap the saved value is the second buffer"
   },
   {
+   "case": "calls_dupnested_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_dupnested_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although both passes its parameter in two positions and only the second is stored"
+  },
+  {
+   "case": "region_mapkey_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_mapkey_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although an address in b of every round is a map key read after the loop"
+  },
+  {
+   "case": "region_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of b of round 0 is stored in a global read after the loop"
+  },
+  {
+   "case": "slots_addrfield_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_addrfield_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the header is read through a slot address that a local struct holds"
+  },
+  {
+   "case": "slots_mapkey_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_mapkey_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although an address in the old value is a map key read after the replacement"
+  },
+  {
+   "case": "slots_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of the old value is stored in a global and read after the replacement"
+  },
+  {
+   "case": "typed_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of the slice of round 0 is stored in a global and read after the loop"
+  },
+  {
+   "case": "growth_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of the first grown buffer is stored in a global and read after the loop"
+  },
+  {
    "case": "calls_direct_safe",
    "kind": "missing_zero",
    "strategy": "bytes",

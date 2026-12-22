@@ -1,6 +1,7 @@
 [
  {"case": "slots_address_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
  {"case": "slots_addrparam_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
+ {"case": "slots_addrfield_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
  {"case": "slots_snapshot_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
  {"case": "slots_snapappend_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
  {"case": "slots_snapglobal_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},

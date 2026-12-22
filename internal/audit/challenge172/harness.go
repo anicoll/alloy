@@ -399,7 +399,7 @@ func (r *Runner) invoke(tool, key string, flags, pats []string) outcome {
 			return fail(InfraFail, "golife reuse gave no report: %s", res.explain())
 		}
 		for _, s := range rep.Sites {
-			o.sites = append(o.sites, toolSite{s.Position, s.Transformed, s.Reason, s.PlanID})
+			o.sites = append(o.sites, toolSite{r.position(s.Position), s.Transformed, s.Reason, s.PlanID})
 		}
 		switch rep.Compiled {
 		case "ok", "not_run":
@@ -442,7 +442,7 @@ func (r *Runner) invoke(tool, key string, flags, pats []string) outcome {
 		return fail(InfraFail, "alloy analyse gave no report: %s", res.explain())
 	}
 	for _, s := range rep.Sites {
-		o.sites = append(o.sites, toolSite{s.Position, s.Proposed, s.Reason, s.SiteID})
+		o.sites = append(o.sites, toolSite{r.position(s.Position), s.Proposed, s.Reason, s.SiteID})
 	}
 	for _, f := range rep.Files {
 		if f.Diff != "" {
@@ -496,6 +496,10 @@ func (r *Runner) rel(path string) string {
 	}
 	return path
 }
+
+// position makes a reported position module-relative. Revisions before #161
+// print absolute ones.
+func (r *Runner) position(p string) string { return strings.TrimPrefix(p, r.Module+"/") }
 
 // scrub removes the directories that differ between two machines or runs.
 func (r *Runner) scrub(s string) string {
@@ -849,7 +853,7 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 			return none(err.Error())
 		}
 		for _, s := range rep.Sites {
-			if !target.contains(s.Position) {
+			if !target.contains(r.position(s.Position)) {
 				continue
 			}
 			rec.Reported, rec.ToolReason = true, s.Decision
@@ -868,7 +872,7 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 						n++
 						continue
 					}
-					if _, line, _, err := splitSite(rel.Position); err == nil && slices.Contains(path, line) {
+					if _, line, _, err := splitSite(r.position(rel.Position)); err == nil && slices.Contains(path, line) {
 						n++
 					}
 				}
