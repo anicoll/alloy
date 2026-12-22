@@ -104,6 +104,7 @@ challenge172_loops/lx_g_selfspread_safe family
 challenge172_loops/lx_g_twoappends_retain family
 challenge172_loops/lx_r_calleetransform_safe control
 challenge172_loops/lx_r_choose_retain family
+challenge172_loops/lx_r_conditional_retain defect B172-8
 challenge172_loops/lx_r_encode_safe control
 challenge172_loops/lx_r_global_retain family
 challenge172_loops/lx_r_partialcopy_safe family

@@ -4058,7 +4058,6 @@
     "declined",
     "unchanged"
    ],
-   "accept_unmentioned": "the baseline tools do not list a make in a nested block of the loop body",
    "also": [
     {
      "site": "lx_r_conditional_retain/main.go:25:8",

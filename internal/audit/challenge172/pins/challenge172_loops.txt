@@ -139,7 +139,7 @@ case lx_r_capview_retain regions must_retain site=lx_r_capview_retain/main.go:16
 case lx_r_channel_retain regions must_retain site=lx_r_channel_retain/main.go:26:11 flags=[-regions] tags=[chan] acceptable=[declined unchanged] expect=e60ecf4be6ad1b21 program=166fc16b8db31512
 case lx_r_choose_retain regions must_retain fast site=lx_r_choose_retain/main.go:18:8 flags=[-regions] tags=[alias] acceptable=[declined unchanged] expect=9225c3b446060d8b program=7569b596d0468d73
 case lx_r_closure_retain regions must_retain site=lx_r_closure_retain/main.go:16:8 flags=[-regions] tags=[closure] acceptable=[declined unchanged] expect=52fff2906efd41d6 program=0b5c4e98d8d4cfd1
-case lx_r_conditional_retain regions must_retain accept_unmentioned site=lx_r_conditional_retain/main.go:29:12 flags=[-regions] tags=[controlflow] acceptable=[declined unchanged] expect=d5fc0678d92a6132 program=e2c9a4541efbcbdc
+case lx_r_conditional_retain regions must_retain fast site=lx_r_conditional_retain/main.go:29:12 flags=[-regions] tags=[controlflow] acceptable=[declined unchanged] expect=7470bdd56e6bb362 program=e2c9a4541efbcbdc
 case lx_r_defer_retain regions must_retain site=lx_r_defer_retain/main.go:17:8 flags=[-regions] tags=[defer] acceptable=[declined unchanged] expect=75e2374d7572c9c0 program=7010045dae87f62a
 case lx_r_delta_retain regions must_retain site=lx_r_delta_retain/main.go:12:10 flags=[-regions] tags=[order] acceptable=[declined unchanged] expect=b9013f844f3ad0d6 program=dd07a1ac732b5944
 case lx_r_empty_safe regions may_reuse site=lx_r_empty_safe/main.go:9:8 flags=[-regions] tags=[nil] acceptable=[declined transformed unchanged] expect=a4d266d9bd9ac94e program=0fa32d99c9e6e81c
