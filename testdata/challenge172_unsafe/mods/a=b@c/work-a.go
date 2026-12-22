@@ -1,0 +1,15 @@
+package main
+
+func dashed(sizes []int) int {
+	total := 0
+	for i, n := range sizes {
+		b := make([]byte, n)
+		total += 1000 * tally(b)
+		fill(b, byte('a'+i))
+		if i == 0 {
+			total++
+		}
+		total = total*3 + tally(b)
+	}
+	return total
+}

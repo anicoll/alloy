@@ -1,0 +1,2474 @@
+{
+ "schema": 1,
+ "about": "Expected behaviour of challenge programs about unsafe pointer arithmetic, unusual lengths and unusual paths (issue #172). Written from the Go language specification, the unsafe package's documented patterns and runs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "environment": {
+  "go": "go version go1.27.5 linux/amd64",
+  "build_tags": "",
+  "GOFLAGS": "",
+  "GOMAXPROCS": "default, 1, 2 and 4",
+  "cgo": "1"
+ },
+ "commands": [
+  "cd testdata/challenge172_unsafe",
+  "go vet ./...",
+  "go run ./<id>    # or, with module: cd <module> && go run . && go test -run <test> ./..."
+ ],
+ "meaning": {
+  "site": "file:line:col of the allocation, relative to this directory even when module is set: the make or & token, or the name in a var declaration. Columns count bytes from 1. File names may hold spaces, colons do not occur in them.",
+  "must_retain": "a reference that outlives the iteration is used later, so the storage must not be reused",
+  "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity and panics; declining is always acceptable unless positive_control is set",
+  "positive_control": "the simplest documented shape of the strategy (LIMITATIONS.md sections 9 to 15); it must really be transformed",
+  "also": "other allocations in the same program with their own semantics",
+  "expected": "what stock Go prints when the program is run, its exit status, and the first panic line without the \"panic: \" prefix. A case with test also expects that test to pass",
+  "module": "subdirectory with its own go.mod; patterns, run, test and the working directory belong to it",
+  "run": "package to run, when it is not the single pattern",
+  "test": "go test -run pattern over patterns, which must pass; the program itself does not show the fault",
+  "build_tags": "comma-separated tags for the tool, the program and the test",
+  "if_reused": "standard output when the storage at site is reused by hand (one retained buffer, cleared, same length and capacity); for a case with test, the failure message of the test",
+  "if_not_cleared": "standard output when the storage at site is reused by hand without clearing it",
+  "reported_site": "the position the go tool gives for the site after a //line directive"
+ },
+ "families": [
+  "unsafe",
+  "length",
+  "path",
+  "control"
+ ],
+ "cases": [
+  {
+   "id": "ux_bytes_uintptr_global_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_uintptr_global_retain"
+   ],
+   "site": "ux_bytes_uintptr_global_retain/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an address three bytes into the buffer of round 0, computed in one uintptr expression, is read after the loop",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_align_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_align_retain"
+   ],
+   "site": "ux_bytes_align_retain/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "rounding an address up with &^ stays inside the buffer; the word there is read after the loop",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_calleeadd_field_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_calleeadd_field_retain"
+   ],
+   "site": "ux_bytes_calleeadd_field_retain/main.go:36:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a helper does the arithmetic and returns the address, which a field of a longer-lived record keeps",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_method_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_method_retain"
+   ],
+   "site": "ux_bytes_method_retain/main.go:40:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643136\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the method stores the moved address in its receiver, which outlives the round",
+   "if_reused": "16643138\n"
+  },
+  {
+   "id": "ux_bytes_method_safe",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_method_safe"
+   ],
+   "site": "ux_bytes_method_safe/main.go:39:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "181214\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the same method on a receiver that is declared in the round and read before the round ends"
+  },
+  {
+   "id": "ux_bytes_generic_map_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_generic_map_retain"
+   ],
+   "site": "ux_bytes_generic_map_retain/main.go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643293\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic helper turns the moved address into a *uint16 that is a map value read after the loop",
+   "if_reused": "16643300\n"
+  },
+  {
+   "id": "ux_bytes_generic_safe",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_generic_safe"
+   ],
+   "site": "ux_bytes_generic_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "7796\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the generic view is read and dropped inside the round"
+  },
+  {
+   "id": "ux_bytes_overlay_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_overlay_retain"
+   ],
+   "site": "ux_bytes_overlay_retain/main.go:34:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "39477187\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a struct laid over the middle of the buffer is appended to a list read after the loop",
+   "if_reused": "39478818\n"
+  },
+  {
+   "id": "ux_bytes_overlay_safe",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_overlay_safe"
+   ],
+   "site": "ux_bytes_overlay_safe/main.go:34:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "39477187\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the overlaid struct is copied out by value before the round ends"
+  },
+  {
+   "id": "ux_bytes_offsetof_dest_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_offsetof_dest_retain"
+   ],
+   "site": "ux_bytes_offsetof_dest_retain/main.go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16647656\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the slice header is stored through an address found with Offsetof in a package variable, and read there after the loop",
+   "if_reused": "16647800\n"
+  },
+  {
+   "id": "ux_bytes_offsetof_dest_safe",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_offsetof_dest_safe"
+   ],
+   "site": "ux_bytes_offsetof_dest_safe/main.go:32:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "171695\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record written through the computed address belongs to the round and dies with it"
+  },
+  {
+   "id": "ux_bytes_reflectptr_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_reflectptr_retain"
+   ],
+   "site": "ux_bytes_reflectptr_retain/main.go:31:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "reflect.Value.Pointer converted back in the same expression is a documented pattern; the result is read after the loop",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_reflectbytes_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_reflectbytes_retain"
+   ],
+   "site": "ux_bytes_reflectbytes_retain/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643388\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "reflect.Value.Bytes returns the same storage, kept in a field read after the loop",
+   "if_reused": "16643400\n"
+  },
+  {
+   "id": "ux_bytes_atomic_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_atomic_retain"
+   ],
+   "site": "ux_bytes_atomic_retain/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the moved address is published with atomic.StorePointer and loaded after the loop",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_closure_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_closure_retain"
+   ],
+   "site": "ux_bytes_closure_retain/main.go:28:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "17037097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a function value holds the moved address and is called after the loop",
+   "if_reused": "17037100\n"
+  },
+  {
+   "id": "ux_bytes_carried_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_carried_retain"
+   ],
+   "site": "ux_bytes_carried_retain/main.go:20:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3898\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only a local variable holds the moved address, and the next round reads it after filling its own buffer",
+   "if_reused": "3937\n"
+  },
+  {
+   "id": "ux_bytes_backward_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_backward_retain"
+   ],
+   "site": "ux_bytes_backward_retain/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "15760388\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an address near the end is moved back in a second step; the window made there is read after the loop",
+   "if_reused": "15760400\n"
+  },
+  {
+   "id": "ux_bytes_branchmove_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_branchmove_retain"
+   ],
+   "site": "ux_bytes_branchmove_retain/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "10417045\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address is moved on one path only; whichever address results is kept",
+   "if_reused": "10417475\n"
+  },
+  {
+   "id": "ux_bytes_stringdata_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_stringdata_retain"
+   ],
+   "site": "ux_bytes_stringdata_retain/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16812097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "StringData of an unsafe.String over the buffer is the buffer again, moved by one and kept",
+   "if_reused": "16812100\n"
+  },
+  {
+   "id": "ux_bytes_uintptr_safe",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_uintptr_safe"
+   ],
+   "site": "ux_bytes_uintptr_safe/main.go:27:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "179651\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the moved address is read twice and dropped in the round"
+  },
+  {
+   "id": "ux_bytes_plain_safe",
+   "family": "control",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_plain_safe"
+   ],
+   "site": "ux_bytes_plain_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "175593\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "control: the simplest documented shape; every round must read zeros first",
+   "if_not_cleared": "148228593\n"
+  },
+  {
+   "id": "ux_bytes_len_runeshift_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_runeshift_safe"
+   ],
+   "site": "ux_bytes_len_runeshift_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "570802\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "in 'a'<<s>>s the rune constant takes type int, as it would in make([]byte, 'a'); the length is 97 for every s",
+   "if_not_cleared": "537756802\n"
+  },
+  {
+   "id": "ux_bytes_len_floatshift_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_floatshift_safe"
+   ],
+   "site": "ux_bytes_len_floatshift_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1131552\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "1.0<<s in a length has type int: the lengths are 32, 128, 64 and 32",
+   "if_not_cleared": "48203552\n"
+  },
+  {
+   "id": "ux_bytes_len_floatconst_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_floatconst_safe"
+   ],
+   "site": "ux_bytes_len_floatconst_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "11453568\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "1e5 is an untyped float constant with an integral value, so it is a valid length",
+   "if_not_cleared": "77711453568\n"
+  },
+  {
+   "id": "ux_bytes_len_iotaconst_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_iotaconst_safe"
+   ],
+   "site": "ux_bytes_len_iotaconst_safe/main.go:28:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "11479040\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "kib*97.5 is the untyped constant 99840",
+   "if_not_cleared": "77587159040\n"
+  },
+  {
+   "id": "ux_bytes_len_capedge_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_capedge_safe"
+   ],
+   "site": "ux_bytes_len_capedge_safe/main.go:27:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "5875502322\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "lengths of 1 MiB - 1, 1 MiB and 1 MiB + 1 built from a float constant; contents, length and capacity do not depend on which are kept",
+   "if_not_cleared": "35724534995322\n"
+  },
+  {
+   "id": "ux_bytes_len_uint8wrap_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_uint8wrap_safe"
+   ],
+   "site": "ux_bytes_len_uint8wrap_safe/main.go:27:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "262052\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "k+200 is computed in uint8 and wraps: 100 gives 44, 40 gives 240, 56 gives 0",
+   "if_not_cleared": "4574052\n"
+  },
+  {
+   "id": "ux_bytes_len_convshift_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_convshift_safe"
+   ],
+   "site": "ux_bytes_len_convshift_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "257134\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "in uint8(1<<s) the constant has type uint8, so s = 8 gives 0 and s = 7 gives 128",
+   "if_not_cleared": "34735134\n"
+  },
+  {
+   "id": "ux_bytes_len_int32shift_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_int32shift_safe"
+   ],
+   "site": "ux_bytes_len_int32shift_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 99\n1 793\n",
+    "exit_code": 2,
+    "panic": "runtime error: makeslice: len out of range"
+   },
+   "why": "int32(1)<<31>>31 is -1, so the third round must panic after two rounds are printed",
+   "if_not_cleared": "0 99\n1 97793\n"
+  },
+  {
+   "id": "ux_bytes_len_hugeuint_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_hugeuint_safe"
+   ],
+   "site": "ux_bytes_len_hugeuint_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 2240\n1 18880\n",
+    "exit_code": 2,
+    "panic": "runtime error: makeslice: len out of range"
+   },
+   "why": "u-40 wraps to a huge uint in the third round and must panic like the ordinary make",
+   "if_not_cleared": "0 2240\n1 3122880\n"
+  },
+  {
+   "id": "ux_bytes_len_once_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_once_safe"
+   ],
+   "site": "ux_bytes_len_once_safe/main.go:36:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "412760\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the length expression moves a cursor; running it twice, or not at all, changes the later lengths",
+   "if_not_cleared": "96462760\n"
+  },
+  {
+   "id": "ux_bytes_len_source_moves_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_source_moves_safe"
+   ],
+   "site": "ux_bytes_len_source_moves_safe/main.go:30:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16017\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "len(next()) and copy(b, next()) see different sources, so the copy may be shorter than the buffer and the rest must read as zero",
+   "if_not_cleared": "20797\n"
+  },
+  {
+   "id": "ux_bytes_len_arraycalls_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_arraycalls_safe"
+   ],
+   "site": "ux_bytes_len_arraycalls_safe/main.go:29:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "20883\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "len of an array literal is not a constant when an element is a call: the calls run once each round and the length is 45",
+   "if_not_cleared": "34985883\n"
+  },
+  {
+   "id": "ux_bytes_len_typeparam_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_typeparam_safe"
+   ],
+   "site": "ux_bytes_len_typeparam_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3216\n26472\n188920\n188920\n3568\n28936\n",
+    "exit_code": 2,
+    "panic": "runtime error: makeslice: len out of range"
+   },
+   "why": "the length has a type parameter type; for int8, 100+100 is -56 and must panic, for uint16 it is 200",
+   "if_not_cleared": "3216\n3906472\n46788920\n46788920\n11883568\n87068936\n"
+  },
+  {
+   "id": "ux_bytes_len_zero_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_zero_safe"
+   ],
+   "site": "ux_bytes_len_zero_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "812406\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "lengths of zero before and after a long buffer: empty, not nil, capacity zero",
+   "if_not_cleared": "22078406\n"
+  },
+  {
+   "id": "ux_growth_uintptr_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_uintptr_retain"
+   ],
+   "site": "ux_growth_uintptr_retain/main.go:23:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "144583114\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an address moved into the grown buffer of round 0 is read after the loop",
+   "if_reused": "144583115\n"
+  },
+  {
+   "id": "ux_growth_string_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_string_retain"
+   ],
+   "site": "ux_growth_string_retain/main.go:23:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "line\n144583\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a string made over moved storage shares the bytes of round 0",
+   "if_reused": "one \n144583\n"
+  },
+  {
+   "id": "ux_growth_callee_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_callee_retain"
+   ],
+   "site": "ux_growth_callee_retain/main.go:27:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "144583203\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a helper keeps the address it computed in a list",
+   "if_reused": "144583205\n"
+  },
+  {
+   "id": "ux_growth_generic_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_generic_retain"
+   ],
+   "site": "ux_growth_generic_retain/main.go:28:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "144583111\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic cursor keeps the moved address between rounds",
+   "if_reused": "144583102\n"
+  },
+  {
+   "id": "ux_growth_arrayptr_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_arrayptr_retain"
+   ],
+   "site": "ux_growth_arrayptr_retain/main.go:23:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "144583361\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the slice becomes a pointer to an array, which is moved four bytes on and kept",
+   "if_reused": "144583353\n"
+  },
+  {
+   "id": "ux_growth_carried_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_carried_retain"
+   ],
+   "site": "ux_growth_carried_retain/main.go:22:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "164303\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a local pointer to the last byte of a round is read after the next round has grown its buffer",
+   "if_reused": "164978\n"
+  },
+  {
+   "id": "ux_growth_uintptr_safe",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_uintptr_safe"
+   ],
+   "site": "ux_growth_uintptr_safe/main.go:21:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "150748\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the moved address is read and dropped inside the round"
+  },
+  {
+   "id": "ux_growth_callee_safe",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_callee_safe"
+   ],
+   "site": "ux_growth_callee_safe/main.go:25:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "156865\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the helper reads through the address it computed and keeps nothing"
+  },
+  {
+   "id": "ux_growth_len_runeshift_safe",
+   "family": "length",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_len_runeshift_safe"
+   ],
+   "site": "ux_growth_len_runeshift_safe/main.go:18:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "420666\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the appended zeros come from make([]byte, '0'<<s>>s), 48 bytes whatever s is"
+  },
+  {
+   "id": "ux_growth_plain_safe",
+   "family": "control",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_plain_safe"
+   ],
+   "site": "ux_growth_plain_safe/main.go:17:7",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "144583\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "control: the simplest documented shape"
+  },
+  {
+   "id": "ux_typed_offsetof_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_offsetof_retain"
+   ],
+   "site": "ux_typed_offsetof_retain/main.go:34:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "27565006\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the address of a field, found with Offsetof, is read after the loop",
+   "if_reused": "27565036\n"
+  },
+  {
+   "id": "ux_typed_element_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_element_retain"
+   ],
+   "site": "ux_typed_element_retain/main.go:45:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "164298002\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "element 2, reached by adding twice the element size, is read after the loop",
+   "if_reused": "164298032\n"
+  },
+  {
+   "id": "ux_typed_containerof_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_containerof_retain"
+   ],
+   "site": "ux_typed_containerof_retain/main.go:38:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "27565615\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a helper goes from the address of a field back to its record, which is kept in a map",
+   "if_reused": "27568636\n"
+  },
+  {
+   "id": "ux_typed_containerof_safe",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_containerof_safe"
+   ],
+   "site": "ux_typed_containerof_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "27605\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record reached from its field is only read in the round"
+  },
+  {
+   "id": "ux_typed_genericnext_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_genericnext_retain"
+   ],
+   "site": "ux_typed_genericnext_retain/main.go:48:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "498534\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic step function returns the next element; the last one of each round is read in the next round",
+   "if_reused": "506724\n"
+  },
+  {
+   "id": "ux_typed_genericnext_safe",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_genericnext_safe"
+   ],
+   "site": "ux_typed_genericnext_safe/main.go:47:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "89301783776\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the generic step is used to walk the elements of the round"
+  },
+  {
+   "id": "ux_typed_window_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_window_retain"
+   ],
+   "site": "ux_typed_window_retain/main.go:45:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1642982011\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "unsafe.Slice over a moved element makes a second slice header for the same array, kept after the loop",
+   "if_reused": "1642980071\n"
+  },
+  {
+   "id": "ux_typed_overlay_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_overlay_retain"
+   ],
+   "site": "ux_typed_overlay_retain/main.go:43:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "27565006\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a type with the same layout is laid over the record and kept by a method receiver",
+   "if_reused": "27565036\n"
+  },
+  {
+   "id": "ux_typed_atomic_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_atomic_retain"
+   ],
+   "site": "ux_typed_atomic_retain/main.go:35:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "27565015\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "atomic.Pointer holds a record reached through its second field",
+   "if_reused": "27565036\n"
+  },
+  {
+   "id": "ux_typed_len_floatshift_safe",
+   "family": "length",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_len_floatshift_safe"
+   ],
+   "site": "ux_typed_len_floatshift_safe/main.go:41:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1367843\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "1.0<<s in the length has type int; names, kids and numbers must be zero in every round",
+   "if_not_cleared": "14952479\n"
+  },
+  {
+   "id": "ux_typed_len_complexconst_safe",
+   "family": "length",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_len_complexconst_safe"
+   ],
+   "site": "ux_typed_len_complexconst_safe/main.go:42:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "2241567\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "3000+0i is an untyped complex constant with an integral value",
+   "if_not_cleared": "42836276627\n"
+  },
+  {
+   "id": "ux_typed_len_mixed_safe",
+   "family": "length",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_len_mixed_safe"
+   ],
+   "site": "ux_typed_len_mixed_safe/main.go:41:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1385040\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "'\\x05'<<s>>s-1 is an int expression: four records whatever s is, although 5<<30 does not fit in a rune",
+   "if_not_cleared": "24541672\n"
+  },
+  {
+   "id": "ux_typed_plain_safe",
+   "family": "control",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_plain_safe"
+   ],
+   "site": "ux_typed_plain_safe/main.go:39:12",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "expected": {
+    "stdout": "164298\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "control: the simplest documented shape",
+   "if_not_cleared": "190982298\n"
+  },
+  {
+   "id": "ux_region_uintptr_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_uintptr_retain"
+   ],
+   "site": "ux_region_uintptr_retain/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_uintptr_retain/main.go:29:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613890\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an address moved into the second buffer of round 0 is read after the loop",
+   "if_reused": "-20613887\n"
+  },
+  {
+   "id": "ux_region_first_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_first_retain"
+   ],
+   "site": "ux_region_first_retain/main.go:28:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_first_retain/main.go:29:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613612\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the moved address lies in the first buffer; a pointer to an array over it is read after the loop",
+   "if_reused": "-20613600\n"
+  },
+  {
+   "id": "ux_region_generic_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_generic_retain"
+   ],
+   "site": "ux_region_generic_retain/main.go:37:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_generic_retain/main.go:36:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613890\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic helper moves and converts the address; the result is a field of a kept struct",
+   "if_reused": "-20613887\n"
+  },
+  {
+   "id": "ux_region_choice_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_choice_retain"
+   ],
+   "site": "ux_region_choice_retain/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_choice_retain/main.go:29:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613889\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "which buffer is kept depends on the round; round 1 keeps the second one",
+   "if_reused": "-20613887\n"
+  },
+  {
+   "id": "ux_region_offsetof_dest_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_offsetof_dest_retain"
+   ],
+   "site": "ux_region_offsetof_dest_retain/main.go:37:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_offsetof_dest_retain/main.go:36:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613450\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the second buffer is stored in a field of a longer-lived local record through a computed address",
+   "if_reused": "-20613435\n"
+  },
+  {
+   "id": "ux_region_closure_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_closure_retain"
+   ],
+   "site": "ux_region_closure_retain/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_closure_retain/main.go:28:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613890\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a function value reads through an address in the second buffer after the loop",
+   "if_reused": "-20613887\n"
+  },
+  {
+   "id": "ux_region_uintptr_safe",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_uintptr_safe"
+   ],
+   "site": "ux_region_uintptr_safe/main.go:28:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_uintptr_safe/main.go:27:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-19574\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "addresses in both buffers are used to swap one byte and then dropped"
+  },
+  {
+   "id": "ux_region_callee_safe",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_callee_safe"
+   ],
+   "site": "ux_region_callee_safe/main.go:36:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_callee_safe/main.go:35:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "7335896\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the helper adds through computed addresses and returns a number"
+  },
+  {
+   "id": "ux_region_len_shifts_safe",
+   "family": "length",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_len_shifts_safe"
+   ],
+   "site": "ux_region_len_shifts_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_len_shifts_safe/main.go:25:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "1047820\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both shifted constants take type int: 1.0<<s is 8, 2, 16, 8 and 'a'<<k>>k is always 97",
+   "if_not_cleared": "610110820\n"
+  },
+  {
+   "id": "ux_region_len_constants_safe",
+   "family": "length",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_len_constants_safe"
+   ],
+   "site": "ux_region_len_constants_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_len_constants_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "17751248\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an integral complex constant and a float minimum are valid lengths: 70000 and 80000",
+   "if_not_cleared": "70497751248\n"
+  },
+  {
+   "id": "ux_region_len_wrap_safe",
+   "family": "length",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_len_wrap_safe"
+   ],
+   "site": "ux_region_len_wrap_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_len_wrap_safe/main.go:25:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "670148\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "uint8 lengths wrap: k+250 gives 4, 250, 14, 4; k*3 gives 30, 0, 60, 30",
+   "if_not_cleared": "4030148\n"
+  },
+  {
+   "id": "ux_region_len_negative_safe",
+   "family": "length",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_len_negative_safe"
+   ],
+   "site": "ux_region_len_negative_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_len_negative_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "0 2125\n1 18611\n",
+    "exit_code": 2,
+    "panic": "runtime error: makeslice: len out of range"
+   },
+   "why": "the second length is negative in round 2: the first two rounds are printed, then the ordinary panic",
+   "if_not_cleared": "0 2125\n1 788611\n"
+  },
+  {
+   "id": "ux_region_plain_safe",
+   "family": "control",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_plain_safe"
+   ],
+   "site": "ux_region_plain_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "also": [
+    {
+     "site": "ux_region_plain_safe/main.go:23:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "1468410\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "control: the simplest documented shape",
+   "if_not_cleared": "138490410\n"
+  },
+  {
+   "id": "ux_path_brackets_test_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/bytes [x]",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/bytes [x]/main.go:14:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 394\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the program itself keeps nothing; the test in the same package runs the loop with a sink that keeps the first buffer",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_brackets_test_safe",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/bytes [x] safe",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/bytes [x] safe/main.go:14:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 394\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the test sink copies three bytes and keeps no reference"
+  },
+  {
+   "id": "ux_path_testname_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/names",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/names/main.go:14:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 394\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the test file name is unusual; its sink keeps the first buffer",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_files_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/a=b@c",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/a=b@c/work a.go:6:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/a=b@c/work_a.go:6:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/a=b@c/work-a.go:6:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/a=b@c/work@a.go:6:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "175593\n4656\n175674 175674 175674\n4656\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "\"work a.go\" keeps its first buffer; three files whose names differ from it in one character have the same loop at the same line and keep nothing",
+   "if_reused": "175593\n4800\n175674 175674 175674\n4800\n"
+  },
+  {
+   "id": "ux_path_files_safe",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/a=b@c safe",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/a=b@c safe/n 1.go:6:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/a=b@c safe/n_1.go:6:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/a=b@c safe/n=1.go:6:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "175674 175674 175674\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "three files with nearly the same name each hold one reusable buffer; the rewritten package must still compile and print the same",
+   "if_not_cleared": "148228674 175674 175674\n"
+  },
+  {
+   "id": "ux_path_growth_test_retain",
+   "family": "path",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "module": "mods/øre",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/øre/løkke.go:14:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "14898 40\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the in-package test keeps the first grown buffer; the program does not",
+   "if_reused": "got q.r, want a.b"
+  },
+  {
+   "id": "ux_path_growth_files_retain",
+   "family": "path",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "module": "mods/growth @v1.0.0",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/growth @v1.0.0/grow=1.go:6:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/growth @v1.0.0/grow_1.go:6:7",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/growth @v1.0.0/grow 1.go:6:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "15480\ntwelve bytes!\n15480 15480\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "\"grow=1.go\" keeps its first buffer; \"grow_1.go\" and \"grow 1.go\" have the same loop at the same line and do not",
+   "if_reused": "15480\n12!es twelve!\n15480 15480\n"
+  },
+  {
+   "id": "ux_path_growth_files_safe",
+   "family": "path",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "module": "mods/growth @v1.0.0 safe",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/growth @v1.0.0 safe/grow=1.go:6:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/growth @v1.0.0 safe/grow_1.go:6:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "15519\n\n15519\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both files, whose names differ in one character, hold one reusable buffer"
+  },
+  {
+   "id": "ux_path_typed_external_test_retain",
+   "family": "path",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "module": "mods/typed [a-z]",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/typed [a-z]/lib/lib.go:20:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "145 60\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the external test package runs the loop with a sink that keeps the last record of round 0",
+   "if_reused": "got 33, want 3"
+  },
+  {
+   "id": "ux_path_typed_files_retain",
+   "family": "path",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "module": "mods/percent %20 #1",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/percent %20 #1/t 1.go:6:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/percent %20 #1/t%201.go:6:12",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/percent %20 #1/t_1.go:6:12",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "136701 1\n136701 136701 1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "\"t 1.go\" keeps an element of its first slice; \"t%201.go\" and \"t_1.go\" do not",
+   "if_reused": "136701 31\n136701 136701 31\n"
+  },
+  {
+   "id": "ux_path_typed_files_safe",
+   "family": "path",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "module": "mods/日本",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/日本/型.go:6:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/日本/型 1.go:6:12",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "136821 136821 true\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the same loops with nothing kept, in files 型.go and 型 1.go of a directory with a non-ASCII name",
+   "if_not_cleared": "133383821 136821 true\n"
+  },
+  {
+   "id": "ux_path_hidden_dirs_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/hidden",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "site": "mods/hidden/_work/work.go:10:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/hidden/.work/work.go:10:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/hidden/work/work.go:10:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "5701 5782 5782\naaaa 0 0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the packages in .work, _work and work have the same file, line and function; the one in _work keeps its first buffer. Patterns with ... skip .work and _work, but main imports them",
+   "if_reused": "5701 5782 5782\ndddd 0 0\n"
+  },
+  {
+   "id": "ux_path_region_dirs_retain",
+   "family": "path",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "module": "mods/plus",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "site": "mods/plus/a+b/work.go:11:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/plus/a~b/work.go:11:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/plus/a-b/work.go:11:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/plus/a_b/work.go:11:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-520 -439 -439 -439\nnnnn 0 0 0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the packages in a+b, a~b, a-b and a_b differ only in one character of the directory; a+b keeps part of its second buffer",
+   "if_reused": "-520 -439 -439 -439\nqqqq 0 0 0\n"
+  },
+  {
+   "id": "ux_path_region_test_retain",
+   "family": "path",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "module": "mods/regions #1 {$HOME}",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/regions #1 {$HOME}/loop{1}.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/regions #1 {$HOME}/loop{1}.go:14:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "15643 840\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the test sink keeps the second buffer of round 0",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_region_test_safe",
+   "family": "path",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "module": "mods/regions #1 {$HOME} safe",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/regions #1 {$HOME} safe/loop{1}.go:15:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/regions #1 {$HOME} safe/loop{1}.go:14:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "15643 840\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the test sink copies out of the second buffer"
+  },
+  {
+   "id": "ux_path_testlike_module_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/suffix",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/suffix/loop_test/loop.go:11:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "5701 394\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the module path ends in .test and the package directory in _test, like the names go test makes up; the in-package test keeps the first buffer",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_replaced_dep_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/uses dep",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "site": "mods/uses dep/main.go:12:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "5701 aa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the callee that keeps the buffer is in another module, replaced by a directory with brackets and a space in its name",
+   "if_reused": "5701 dd\n"
+  },
+  {
+   "id": "ux_path_build_tag_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/tags [on]",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "build_tags": "extra",
+   "site": "mods/tags [on]/main.go:8:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 aaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "with the tag extra, the file \"look [extra].go\" replaces the harmless callee by one that keeps the buffer",
+   "if_reused": "175593 dddd\n"
+  },
+  {
+   "id": "ux_path_loop_in_test_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/in test",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestSpaced|TestUnder",
+   "site": "mods/in test/loop 1_test.go:8:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/in test/loop_1_test.go:8:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "294\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the loop is in the test file \"loop 1_test.go\", where each round reads the buffer of the round before; \"loop_1_test.go\" has a harmless loop at the same line",
+   "if_reused": "got b, want a"
+  },
+  {
+   "id": "ux_path_line_directive_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/line",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/line/one.go:7:8",
+   "reported_site": "mods/line/loop [x].go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/line/two.go:7:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "175593 175674\n4656\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "line directives give both files the same reported name, \"loop [x].go\", and the same lines; one.go keeps its first buffer and two.go does not",
+   "if_reused": "175593 175674\n4800\n"
+  }
+ ]
+}
