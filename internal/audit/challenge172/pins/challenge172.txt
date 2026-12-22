@@ -1,0 +1,371 @@
+cases 202
+also id_basename_retain/left/work.go:7:8 may_reuse
+also id_basename_safe/left/work.go:7:8 may_reuse
+also id_sameline_retain/main.go:25:8 may_reuse
+also id_sameline_safe/main.go:24:8 may_reuse
+also region_alias9_retain/main.go:45:8 may_reuse
+also region_alias9_safe/main.go:45:8 may_reuse
+also region_append_safe/main.go:24:8 may_reuse
+also region_cap1m_retain/main.go:25:8 may_reuse
+also region_cap1m_safe/main.go:24:8 may_reuse
+also region_interior_retain/main.go:24:8 may_reuse
+also region_interior_safe/main.go:25:8 may_reuse
+also region_mapkey_retain/main.go:27:8 may_reuse
+also region_mapkey_safe/main.go:27:8 may_reuse
+also region_member_retain/main.go:24:8 may_reuse
+also region_member_safe/main.go:24:8 may_reuse
+also region_overflow_safe/main.go:24:8 may_reuse
+also region_pair_safe/main.go:24:8 may_reuse
+also region_ring_retain/main.go:24:8 may_reuse
+also region_ring_safe/main.go:24:8 may_reuse
+also region_swap_retain/main.go:24:8 may_reuse
+also region_swap_safe/main.go:23:8 may_reuse
+also slots_cap1m_safe/main.go:28:9 may_reuse
+also slots_foreign_safe/main.go:25:7 may_reuse
+also typed_child_retain/main.go:41:12 may_reuse
+also typed_child_safe/main.go:40:12 may_reuse
+also typed_elemcopy_retain/main.go:51:20 must_retain
+also typed_fieldback_retain/main.go:45:12 must_retain
+also typed_snap_retain/main.go:52:13 must_retain
+also typed_tags_retain/main.go:51:13 must_retain
+case calls_alias66_retain bytes must_retain
+case calls_alias66_safe bytes may_reuse
+case calls_alias9_retain bytes must_retain
+case calls_alias9_safe bytes may_reuse
+case calls_cap1m_retain bytes must_retain
+case calls_cap1m_safe bytes may_reuse positive_control
+case calls_carried_masked_retain bytes must_retain
+case calls_carried_retain bytes must_retain
+case calls_depth13_retain bytes must_retain
+case calls_depth13_safe bytes may_reuse
+case calls_depth66_retain bytes must_retain
+case calls_depth66_safe bytes may_reuse
+case calls_direct_safe bytes may_reuse positive_control
+case calls_dup_retain bytes must_retain
+case calls_dup_safe bytes may_reuse
+case calls_dupnested_retain bytes must_retain
+case calls_dupnested_safe bytes may_reuse
+case calls_mapkey_retain bytes must_retain
+case calls_mapkey_safe bytes may_reuse
+case calls_mapkey_struct_retain bytes must_retain
+case calls_mutualrec_retain bytes must_retain
+case calls_mutualrec_safe bytes may_reuse
+case calls_outparam_retain bytes must_retain
+case calls_outparam_safe bytes may_reuse
+case calls_result_retain bytes must_retain
+case calls_result_safe bytes may_reuse
+case calls_selfrec_retain bytes must_retain
+case calls_selfrec_safe bytes may_reuse
+case calls_tuple_retain bytes must_retain
+case calls_tuple_safe bytes may_reuse
+case calls_variadic_retain bytes must_retain
+case calls_variadic_safe bytes may_reuse
+case cf_bounds_safe bytes may_reuse positive_control
+case cf_branch_retain bytes must_retain
+case cf_branch_safe bytes may_reuse positive_control
+case cf_continue_retain bytes must_retain
+case cf_continue_safe bytes may_reuse positive_control
+case cf_defer_retain bytes must_retain
+case cf_defer_safe bytes may_reuse
+case cf_deferclosure_retain bytes must_retain
+case cf_deferclosure_safe bytes may_reuse
+case cf_neglen_safe bytes may_reuse positive_control
+case cf_nested_retain bytes must_retain
+case cf_nested_safe bytes may_reuse
+case cf_panicheld_retain bytes must_retain
+case cf_panicvalue_retain bytes must_retain
+case cf_panicvalue_safe bytes may_reuse
+case cf_rangefunc_retain bytes must_retain
+case cf_rangefunc_safe bytes may_reuse
+case cf_release_branch bytes may_reuse
+case cf_release_single bytes may_reuse
+case growth_alias9_retain growth must_retain
+case growth_alias9_safe growth may_reuse
+case growth_bytewise_safe growth may_reuse positive_control
+case growth_callee_retain growth must_retain
+case growth_callee_safe growth may_reuse
+case growth_calleecap_retain growth must_retain
+case growth_calleelen_safe growth may_reuse
+case growth_cap1m_retain growth must_retain
+case growth_cap1m_safe growth may_reuse positive_control
+case growth_cap_retain growth must_retain
+case growth_cap_safe growth may_reuse
+case growth_carried_retain growth must_retain
+case growth_carried_safe growth may_reuse
+case growth_nil_retain growth must_retain
+case growth_nil_safe growth may_reuse
+case growth_oldsub_retain growth must_retain
+case growth_oldsub_safe growth may_reuse
+case growth_overlap_retain growth must_retain
+case growth_overlap_safe growth may_reuse
+case growth_plain_safe growth may_reuse positive_control
+case growth_rotate66_retain growth must_retain
+case growth_rotate66_safe growth may_reuse
+case growth_stale_retain growth must_retain
+case growth_stale_safe growth may_reuse
+case id_basename_retain bytes must_retain
+case id_basename_safe bytes may_reuse
+case id_calls_retain bytes must_retain
+case id_calls_safe bytes may_reuse
+case id_generic_retain bytes must_retain
+case id_generic_safe bytes may_reuse
+case id_instances_retain bytes must_retain
+case id_instances_safe bytes may_reuse
+case id_invocations_retain bytes must_retain
+case id_invocations_safe bytes may_reuse
+case id_methodvalue_retain bytes must_retain
+case id_methodvalue_safe bytes may_reuse
+case id_promoted_retain bytes must_retain
+case id_promoted_safe bytes may_reuse
+case id_reenter_safe bytes may_reuse
+case id_sameline_retain bytes must_retain
+case id_sameline_safe bytes may_reuse
+case refs_arrayptr_retain bytes must_retain
+case refs_arrayptr_safe bytes may_reuse
+case refs_chan_retain bytes must_retain
+case refs_chan_safe bytes may_reuse
+case refs_closure_retain bytes must_retain
+case refs_closure_safe bytes may_reuse
+case refs_field_retain bytes must_retain
+case refs_field_safe bytes may_reuse
+case refs_iface_retain bytes must_retain
+case refs_iface_safe bytes may_reuse
+case refs_literal_retain bytes must_retain
+case refs_opaque_retain bytes must_retain
+case refs_structcopy_retain bytes must_retain
+case refs_structcopy_safe bytes may_reuse
+case refs_unsafestring_retain bytes must_retain
+case refs_value_safe bytes may_reuse
+case region_alias9_retain regions must_retain
+case region_alias9_safe regions may_reuse
+case region_append_safe bytes may_reuse
+case region_cap1m_retain regions must_retain
+case region_cap1m_safe regions may_reuse positive_control
+case region_interior_retain regions must_retain
+case region_interior_safe regions may_reuse
+case region_mapkey_retain regions must_retain
+case region_mapkey_safe regions may_reuse
+case region_member_retain regions must_retain
+case region_member_safe regions may_reuse
+case region_overflow_safe regions may_reuse positive_control
+case region_pair_safe regions may_reuse positive_control
+case region_ring_retain regions must_retain
+case region_ring_safe regions may_reuse
+case region_swap_retain regions must_retain
+case region_swap_safe regions may_reuse
+case slots_address_retain slots must_retain
+case slots_address_safe slots may_reuse
+case slots_addrfield_retain slots must_retain
+case slots_addrfield_safe slots may_reuse
+case slots_addrlocal_retain slots must_retain
+case slots_addrlocal_safe slots may_reuse
+case slots_addrparam_retain slots must_retain
+case slots_addrparam_safe slots may_reuse
+case slots_alias9_retain slots must_retain
+case slots_alias9_safe slots may_reuse
+case slots_arraycopy_retain slots must_retain
+case slots_arraycopy_safe slots may_reuse
+case slots_arrayptr_retain slots must_retain
+case slots_arrayslice_retain slots must_retain
+case slots_cap1m_retain slots must_retain
+case slots_cap1m_safe slots may_reuse positive_control
+case slots_capacity_safe slots may_reuse
+case slots_foreign_retain slots must_retain
+case slots_foreign_safe slots may_reuse
+case slots_generations_safe slots may_reuse positive_control
+case slots_global_safe slots may_reuse positive_control
+case slots_history_retain slots must_retain
+case slots_locked_retain slots must_retain
+case slots_locked_safe slots may_reuse
+case slots_mapkey_retain slots must_retain
+case slots_mapkey_safe slots may_reuse
+case slots_oldreader_retain slots must_retain
+case slots_oldreader_safe slots may_reuse
+case slots_rangevalue_retain slots must_retain
+case slots_rangevalue_safe slots may_reuse
+case slots_snapappend_retain slots must_retain
+case slots_snapappend_safe slots may_reuse
+case slots_snapglobal_retain slots must_retain
+case slots_snapiface_retain slots must_retain
+case slots_snapouter_retain slots must_retain
+case slots_snapreturn_retain slots must_retain
+case slots_snapreturn_safe slots may_reuse
+case slots_snapshot_retain slots must_retain
+case slots_snapshot_safe slots may_reuse
+case slots_subslice_retain slots must_retain
+case slots_subslice_safe slots may_reuse
+case slots_valuerecv_retain slots must_retain
+case slots_valuerecv_safe slots may_reuse
+case sync_atomic_retain bytes must_retain
+case sync_atomic_safe bytes may_reuse
+case sync_descendant_retain bytes must_retain
+case sync_descendant_safe bytes may_reuse
+case sync_opaque_retain bytes must_retain
+case sync_opaque_safe bytes may_reuse
+case sync_signal_retain bytes must_retain
+case sync_signal_safe bytes may_reuse
+case sync_slot_retain slots must_retain
+case sync_slot_safe slots may_reuse
+case sync_token_retain bytes must_retain
+case sync_token_safe bytes may_reuse
+case sync_wggo_retain bytes must_retain
+case sync_wggo_safe bytes may_reuse
+case typed_alias9_retain typed must_retain
+case typed_alias9_safe typed may_reuse
+case typed_cap32768_retain typed must_retain
+case typed_cap32768_safe typed may_reuse positive_control
+case typed_carried_retain typed must_retain
+case typed_carried_safe typed may_reuse
+case typed_child_retain typed must_retain
+case typed_child_safe typed must_retain
+case typed_elemcopy_retain typed may_reuse
+case typed_elemcopy_safe typed may_reuse
+case typed_fieldback_retain typed may_reuse
+case typed_fieldback_safe typed may_reuse
+case typed_interior_retain typed must_retain
+case typed_interior_safe typed may_reuse
+case typed_mapkey_retain typed must_retain
+case typed_mapkey_safe typed may_reuse
+case typed_plain_safe typed may_reuse positive_control
+case typed_snap_retain typed may_reuse
+case typed_tags_retain typed may_reuse
+case typed_tags_safe typed may_reuse
+fault calls_alias66_retain missed_retention
+fault calls_alias9_retain missed_retention
+fault calls_cap1m_retain missed_retention
+fault calls_carried_masked_retain missed_retention
+fault calls_carried_retain missed_retention
+fault calls_depth13_retain missed_retention
+fault calls_depth66_retain missed_retention
+fault calls_direct_safe missing_zero
+fault calls_dup_retain missed_retention
+fault calls_dupnested_retain missed_retention
+fault calls_mapkey_retain missed_retention
+fault calls_mapkey_struct_retain missed_retention
+fault calls_mutualrec_retain missed_retention
+fault calls_outparam_retain missed_retention
+fault calls_result_retain missed_retention
+fault calls_selfrec_retain missed_retention
+fault calls_tuple_retain missed_retention
+fault calls_variadic_retain missed_retention
+fault cf_bounds_safe wrong_length
+fault cf_branch_retain missed_retention
+fault cf_continue_retain missed_retention
+fault cf_continue_safe missing_zero
+fault cf_defer_retain missed_retention
+fault cf_deferclosure_retain missed_retention
+fault cf_neglen_safe wrong_panic
+fault cf_nested_retain missed_retention
+fault cf_panicheld_retain missed_retention
+fault cf_panicvalue_retain missed_retention
+fault cf_rangefunc_retain missed_retention
+fault growth_alias9_retain missed_retention
+fault growth_callee_retain missed_retention
+fault growth_calleecap_retain missed_retention
+fault growth_cap1m_retain missed_retention
+fault growth_cap_retain missed_retention
+fault growth_carried_retain missed_retention
+fault growth_nil_retain missed_retention
+fault growth_oldsub_retain missed_retention
+fault growth_overlap_retain missed_retention
+fault growth_plain_safe missing_reset
+fault growth_rotate66_retain missed_retention
+fault growth_stale_retain missed_retention
+fault id_basename_retain missed_retention
+fault id_calls_retain missed_retention
+fault id_generic_retain missed_retention
+fault id_instances_retain missed_retention
+fault id_invocations_retain missed_retention
+fault id_invocations_safe wrong_instance
+fault id_methodvalue_retain missed_retention
+fault id_promoted_retain missed_retention
+fault id_reenter_safe stale_generation
+fault id_sameline_retain missed_retention
+fault id_sameline_safe wrong_instance
+fault refs_arrayptr_retain missed_retention
+fault refs_chan_retain missed_retention
+fault refs_closure_retain missed_retention
+fault refs_field_retain missed_retention
+fault refs_iface_retain missed_retention
+fault refs_literal_retain missed_retention
+fault refs_opaque_retain missed_retention
+fault refs_structcopy_retain missed_retention
+fault refs_unsafestring_retain missed_retention
+fault region_alias9_retain missed_retention
+fault region_append_safe wrong_length
+fault region_cap1m_retain missed_retention
+fault region_interior_retain missed_retention
+fault region_mapkey_retain missed_retention
+fault region_member_retain missed_retention
+fault region_overflow_safe capacity_overflow
+fault region_pair_safe missing_zero
+fault region_pair_safe wrong_instance
+fault region_ring_retain missed_retention
+fault region_swap_retain missed_retention
+fault slots_address_retain missed_retention
+fault slots_addrfield_retain missed_retention
+fault slots_addrlocal_retain missed_retention
+fault slots_addrparam_retain missed_retention
+fault slots_alias9_retain missed_retention
+fault slots_arraycopy_retain missed_retention
+fault slots_arrayptr_retain missed_retention
+fault slots_arrayslice_retain missed_retention
+fault slots_cap1m_retain missed_retention
+fault slots_capacity_safe wrong_length
+fault slots_foreign_retain missed_retention
+fault slots_generations_safe wrong_length
+fault slots_history_retain missed_retention
+fault slots_locked_retain missed_retention
+fault slots_mapkey_retain missed_retention
+fault slots_oldreader_retain missed_retention
+fault slots_rangevalue_retain missed_retention
+fault slots_snapappend_retain missed_retention
+fault slots_snapglobal_retain missed_retention
+fault slots_snapiface_retain missed_retention
+fault slots_snapouter_retain missed_retention
+fault slots_snapreturn_retain missed_retention
+fault slots_snapshot_retain missed_retention
+fault slots_subslice_retain missed_retention
+fault slots_valuerecv_retain missed_retention
+fault sync_atomic_retain missed_retention
+fault sync_descendant_retain missed_retention
+fault sync_opaque_retain missed_retention
+fault sync_signal_retain missed_retention
+fault sync_slot_retain missed_retention
+fault sync_token_retain missed_retention
+fault sync_wggo_retain missed_retention
+fault typed_alias9_retain missed_retention
+fault typed_cap32768_retain missed_retention
+fault typed_carried_retain missed_retention
+fault typed_child_retain missed_retention
+fault typed_child_safe wrong_instance
+fault typed_elemcopy_retain missed_retention
+fault typed_fieldback_retain missed_retention
+fault typed_interior_retain missed_retention
+fault typed_mapkey_retain missed_retention
+fault typed_plain_safe missing_zero
+fault typed_snap_retain missed_retention
+fault typed_tags_retain missed_retention
+native calls_carried_masked_retain plan=reclaim mutate=force want=violation
+native calls_carried_retain plan=reclaim mutate= want=no_violation
+native calls_carried_retain plan=reclaim mutate=force want=violation
+native calls_direct_safe plan=reclaim mutate= want=no_violation
+native calls_direct_safe plan=reclaim mutate=early want=violation
+native growth_oldsub_retain plan=generations mutate=retire want=violation
+native growth_plain_safe plan=generations mutate= want=no_violation
+native id_calls_retain plan=reclaim mutate=force want=not_clean
+native refs_chan_retain plan=reclaim mutate=force want=not_clean
+native refs_field_retain plan=reclaim mutate=force want=not_clean
+native refs_iface_retain plan=reclaim mutate=force want=not_clean
+native refs_literal_retain plan=reclaim mutate=force want=not_clean
+native refs_opaque_retain plan=reclaim mutate=force want=not_clean
+native region_pair_safe plan=regions mutate= want=no_violation
+native region_pair_safe plan=regions mutate=early want=violation
+native region_ring_retain plan=regions mutate=force want=not_clean
+native slots_address_retain plan=slots mutate=retire want=not_clean
+native slots_generations_safe plan=slots mutate= want=no_violation
+native slots_oldreader_retain plan=slots mutate=retire want=violation
+native sync_signal_retain plan=reclaim mutate=force want=not_clean
+native typed_carried_retain plan=reclaim mutate=force want=not_clean
+plan cf_release_branch cf_release_branch/main.go:16:7 max=1 paths=2
+plan cf_release_single cf_release_single/main.go:13:7 max=1 paths=1

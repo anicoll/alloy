@@ -1,9 +1,11 @@
 package challenge172
 
 import (
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,20 +16,30 @@ import (
 // Environment:
 //
 //	ALLOY_CHALLENGE_TREE  Alloy source tree whose tools are checked (default: this one)
+//	ALLOY_CHALLENGE_ROOTS challenge directories, separated as in PATH (default:
+//	                      testdata/challenge172 and every testdata/challenge172_*
+//	                      that has an expectations.json)
 //	ALLOY_CHALLENGE_FULL  1: also run every case alone, and with all strategies at once, three runs each
 //	ALLOY_CHALLENGE_RUN   regexp on case IDs
-//	ALLOY_CHALLENGE_OUT   write the records to this file, one JSON object per line
+//	ALLOY_CHALLENGE_OUT   write the records to this .jsonl file, and the diffs to .diffs.json beside it
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
+//	ALLOY_CHALLENGE_PIN   1: write pins/<directory>.txt for a challenge directory that has none
 //	ALLOY_CHALLENGE_P     parallel jobs (default: at most 4)
+//
+// TREE, ROOTS, OUT and BASE need an explicit -count=1.
+type corpus struct {
+	*Runner
+	dir   string
+	cases []Case
+	known []Known
+}
+
 var (
 	setup   sync.Once
-	runner  *Runner
+	corpora []*corpus
 	setupE  error
 	workDir string
-	exp     *Expectations
-	cases   []Case
-	known   []Known
 
 	rewrites, natives, plans []Record
 	once                     [3]sync.Once
@@ -35,7 +47,21 @@ var (
 
 var allFlags = []string{"-growth", "-slots", "-typed", "-regions"}
 
-func module() string { return filepath.Join("..", "..", "..", "testdata", "challenge172") }
+const mainCorpus = "challenge172"
+
+func module() string { return filepath.Join("..", "..", "..", "testdata", mainCorpus) }
+
+func roots() ([]string, error) {
+	if env := os.Getenv("ALLOY_CHALLENGE_ROOTS"); env != "" {
+		return filepath.SplitList(env), nil
+	}
+	more, err := filepath.Glob(filepath.Join(module()+"_*", "expectations.json"))
+	out := []string{module()}
+	for _, m := range more {
+		out = append(out, filepath.Dir(m))
+	}
+	return out, err
+}
 
 func full() bool { return os.Getenv("ALLOY_CHALLENGE_FULL") == "1" }
 
@@ -45,99 +71,156 @@ func strict() bool {
 	return os.Getenv("ALLOY_CHALLENGE_STRICT") == "1" || os.Getenv("ALLOY_CHALLENGE_TREE") != ""
 }
 
-// problem fails the test, or for a discrepancy on record says that it is not
-// a pass.
+// onRecord finds the known entry that names exactly what r shows.
+func onRecord(known []Known, r Record) *Known {
+	for i := range known {
+		if known[i].matches(r) {
+			return &known[i]
+		}
+	}
+	return nil
+}
+
+func allKnown() []Known {
+	var out []Known
+	for _, c := range corpora {
+		out = append(out, c.known...)
+	}
+	return out
+}
+
+// problem fails the test, except for a result on record, which
+// TestOpenDiscrepancies reports.
 func problem(t *testing.T, r Record) {
 	t.Helper()
-	if !strict() && r.Verdict == Discrepant {
-		for _, k := range known {
-			if k.matches(r) {
-				t.Logf("NOT A PASS, already on record in %s: %s | %s | %s", k.Report, r.Case, r.Tool, r.Detail)
-				return
-			}
-		}
+	if !strict() && onRecord(allKnown(), r) != nil {
+		t.Logf("NOT A PASS, on record: %s | %s | %s", r.Case, r.Tool, r.Detail)
+		return
 	}
 	t.Errorf("%s", r)
 }
 
-func selected(id string) bool {
-	return regexp.MustCompile(os.Getenv("ALLOY_CHALLENGE_RUN")).MatchString(id)
+func countGiven() bool {
+	given := false
+	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "test.count" })
+	return given
 }
 
-func theRunner(t *testing.T) *Runner {
+func start() ([]*corpus, error) {
+	var external []string
+	for _, v := range []string{"TREE", "ROOTS", "OUT", "BASE"} {
+		if os.Getenv("ALLOY_CHALLENGE_"+v) != "" {
+			external = append(external, "ALLOY_CHALLENGE_"+v)
+		}
+	}
+	if err := NeedsCount(external, countGiven()); err != nil {
+		return nil, err
+	}
+	tree := os.Getenv("ALLOY_CHALLENGE_TREE")
+	if tree == "" {
+		tree = filepath.Join("..", "..", "..")
+		if n, err := ReadInputs(tree); err != nil || n == 0 {
+			return nil, fmt.Errorf("read the analyser sources: %d files, %v", n, err)
+		}
+	}
+	dirs, err := roots()
+	if err != nil {
+		return nil, err
+	}
+	tools, err := BuildTools(tree, workDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []*corpus
+	selected := 0
+	for i, dir := range dirs {
+		exp, err := LoadExpectations(dir)
+		if err != nil {
+			return nil, err
+		}
+		c := &corpus{dir: dir}
+		if c.known, err = LoadKnown(dir); err != nil {
+			return nil, err
+		}
+		// One directory may have no match, all of them together may not.
+		c.cases, _ = Select(exp.Cases, os.Getenv("ALLOY_CHALLENGE_RUN"))
+		selected += len(c.cases)
+		if c.Runner, err = NewRunner(dir, filepath.Join(workDir, strconv.Itoa(i)), tools, c.cases, exp); err != nil {
+			return nil, err
+		}
+		if full() {
+			c.Repeats = 3
+		}
+		if n, err := strconv.Atoi(os.Getenv("ALLOY_CHALLENGE_P")); err == nil && n > 0 {
+			c.Workers = n
+		}
+		out = append(out, c)
+	}
+	if selected == 0 {
+		return nil, fmt.Errorf("no case matches ALLOY_CHALLENGE_RUN=%q", os.Getenv("ALLOY_CHALLENGE_RUN"))
+	}
+	return out, nil
+}
+
+func theCorpora(t *testing.T) []*corpus {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("builds and runs the challenge programs")
 	}
-	setup.Do(func() {
-		if exp, setupE = LoadExpectations(module()); setupE != nil {
-			return
-		}
-		if known, setupE = LoadKnown(module()); setupE != nil {
-			return
-		}
-		for _, c := range exp.Cases {
-			if selected(c.ID) {
-				cases = append(cases, c)
-			}
-		}
-		tree := os.Getenv("ALLOY_CHALLENGE_TREE")
-		if tree == "" {
-			tree = filepath.Join("..", "..", "..")
-		}
-		if runner, setupE = NewRunner(module(), tree, workDir, cases, exp); setupE != nil {
-			return
-		}
-		if full() {
-			runner.Repeats = 3
-		}
-		if n, err := strconv.Atoi(os.Getenv("ALLOY_CHALLENGE_P")); err == nil && n > 0 {
-			runner.Workers = n
-		}
-	})
+	setup.Do(func() { corpora, setupE = start() })
 	if setupE != nil {
 		t.Fatal(setupE)
 	}
-	return runner
+	return corpora
+}
+
+func (c *corpus) selected(id string) bool {
+	return slices.ContainsFunc(c.cases, func(x Case) bool { return x.ID == id })
 }
 
 func rewriteRecords(t *testing.T) []Record {
-	r := theRunner(t)
+	cs := theCorpora(t)
 	once[0].Do(func() {
 		own := func(c Case) []string { return c.Flags }
-		rewrites = r.Rewrites(cases, "batch", false, own)
-		if full() {
-			rewrites = append(rewrites, r.Rewrites(cases, "isolated", true, own)...)
-			rewrites = append(rewrites, r.Rewrites(cases, "all-flags", true, func(Case) []string { return allFlags })...)
+		for _, c := range cs {
+			rewrites = append(rewrites, c.Rewrites(c.cases, "batch", false, own)...)
+			if full() {
+				rewrites = append(rewrites, c.Rewrites(c.cases, "isolated", true, own)...)
+				rewrites = append(rewrites, c.Rewrites(c.cases, "all-flags", true, func(Case) []string { return allFlags })...)
+			}
 		}
 	})
 	return rewrites
 }
 
 func nativeRecords(t *testing.T) []Record {
-	r := theRunner(t)
+	cs := theCorpora(t)
 	once[1].Do(func() {
-		var checks []NativeCheck
-		for _, n := range exp.NativeChecks {
-			if selected(n.Case) {
-				checks = append(checks, n)
+		for _, c := range cs {
+			var checks []NativeCheck
+			for _, n := range c.Exp.NativeChecks {
+				if c.selected(n.Case) {
+					checks = append(checks, n)
+				}
 			}
+			natives = append(natives, c.Native(checks)...)
 		}
-		natives = r.Native(checks)
 	})
 	return natives
 }
 
 func planRecords(t *testing.T) []Record {
-	r := theRunner(t)
+	cs := theCorpora(t)
 	once[2].Do(func() {
-		var checks []PlanCheck
-		for _, p := range exp.PlanChecks {
-			if selected(p.Case) {
-				checks = append(checks, p)
+		for _, c := range cs {
+			var checks []PlanCheck
+			for _, p := range c.Exp.PlanChecks {
+				if c.selected(p.Case) {
+					checks = append(checks, p)
+				}
 			}
+			plans = append(plans, c.Plans(checks)...)
 		}
-		plans = r.Plans(checks)
 	})
 	return plans
 }
@@ -152,8 +235,12 @@ func TestMain(m *testing.M) {
 	}
 	workDir = dir
 	code := m.Run()
+	all := slices.Concat(rewrites, natives, plans)
+	if err := announce(openRecords(all)); err != nil {
+		println(err.Error())
+		code = 1
+	}
 	if out := os.Getenv("ALLOY_CHALLENGE_OUT"); out != "" {
-		all := append(append(append([]Record{}, rewrites...), natives...), plans...)
 		if err := WriteJSONL(out, append(all, faultRecords...)); err != nil {
 			println(err.Error())
 			code = 1
@@ -163,22 +250,77 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// openRecords lists what is not a pass, one line per finding.
+func openRecords(recs []Record) []string {
+	var out []string
+	for _, r := range recs {
+		if !r.Clean() && r.Kind != "fault" && !outsideLoop(r) {
+			out = appendNew(out, fmt.Sprintf("%s: %s/%s, %s %s: %s", strings.ToUpper(r.Verdict), r.Corpus, r.Case, r.Tool, strings.Join(r.Flags, " "), r.Detail))
+		}
+	}
+	return out
+}
+
+// announce prints open findings where a run without -v can show them. The go
+// command drops all output of a passing package when packages are named on
+// its command line, stderr included, and offers a test no other channel; so
+// under GitHub Actions they also go to the summary page of the step.
+func announce(open []string) error {
+	if len(open) == 0 {
+		return nil
+	}
+	text := fmt.Sprintf("challenge172: %d results are NOT A PASS\n  %s\n", len(open), strings.Join(open, "\n  "))
+	fmt.Fprint(os.Stderr, text)
+	page := os.Getenv("GITHUB_STEP_SUMMARY")
+	if page == "" {
+		return nil
+	}
+	f, err := os.OpenFile(page, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(f, "```\n%s```\n", text)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	return err
+}
+
 func (r Record) String() string {
-	return strings.Join([]string{r.Case, r.Tool, r.Mode, strings.Join(r.Flags, " "), r.ExecutionStatus, r.Verdict, r.Detail}, " | ") +
+	return strings.Join([]string{r.Corpus + "/" + r.Case, r.Tool, r.Mode, strings.Join(r.Flags, " "), r.ExecutionStatus, r.Verdict, r.Detail}, " | ") +
 		"\n  tool said: " + r.ToolReason + "\n  replay: " + r.Replay + "\n" + r.EmittedDiff
 }
 
-// Every rewritten program behaves as stock Go does, and no answer is missing.
+// outsideLoop is the one tolerated gap: a program made for the plan checks
+// whose allocation is not in a loop, so the reuse tools say nothing about it.
+// It is no evidence and never a pass.
+func outsideLoop(r Record) bool {
+	if r.Kind != "rewrite" || r.ExecutionStatus != Incomplete || r.Detail != notMentioned {
+		return false
+	}
+	for _, c := range corpora {
+		if c.Corpus == r.Corpus {
+			return slices.Contains(c.find(r.Case).Tags, "outside_loop")
+		}
+	}
+	return false
+}
+
+// Every record is a pass: the rewritten program behaves as stock Go does, the
+// tool answered for the site, it kept what must be kept, and what it built is
+// what it reported.
 func TestRewrittenProgramsMatchStock(t *testing.T) {
 	recs := rewriteRecords(t)
 	for _, r := range recs {
-		if r.ExecutionStatus == Violation || r.ExecutionStatus == Incomplete || r.ExecutionStatus == InfraFail {
+		if outsideLoop(r) {
+			t.Logf("no evidence: %s | %s | %s | %s", r.Case, r.Tool, r.Mode, r.Detail)
+		} else if !r.Clean() {
 			problem(t, r)
 		}
 	}
-	t.Logf("revision %s\n%s\n%s", runner.Revision,
+	t.Logf("revision %s\n%s\n%s", corpora[0].Revision,
 		Table("tool / mode / strategy", Count(recs, func(r Record) string { return r.Tool + " / " + r.Mode + " / " + r.Strategy })),
-		Table("family", Count(recs, func(r Record) string { return r.Family })))
+		Table("corpus / family", Count(recs, func(r Record) string { return r.Corpus + " / " + r.Family })))
 }
 
 // Storage that Go semantics say is still in use is declined, even when this
@@ -186,11 +328,11 @@ func TestRewrittenProgramsMatchStock(t *testing.T) {
 func TestRetainedStorageIsDeclined(t *testing.T) {
 	n := 0
 	for _, r := range rewriteRecords(t) {
-		if r.Semantic != "must_retain" {
+		if r.Kind != "rewrite" || r.Semantic != "must_retain" {
 			continue
 		}
 		n++
-		if r.ExecutionStatus != Declined && r.ExecutionStatus != Unchanged {
+		if r.ExecutionStatus != Declined {
 			problem(t, r)
 		}
 	}
@@ -208,7 +350,7 @@ func TestPositiveControlsAreTransformed(t *testing.T) {
 		}
 		key := r.Tool + "/" + r.Strategy
 		want[key] = true
-		if r.ExecutionStatus == Transformed {
+		if r.ExecutionStatus == Transformed && r.Clean() {
 			done[key]++
 		} else {
 			t.Errorf("%s", r)
@@ -223,14 +365,24 @@ func TestPositiveControlsAreTransformed(t *testing.T) {
 }
 
 // The native run reports seeded wrong plans, never calls a run clean when a
-// reference left what it can follow, and raises no false alarm.
+// reference left what it can follow, and raises no false alarm. A seeded fault
+// counts as caught only through a use that the same run without the seed does
+// not name.
 func TestNativeObservation(t *testing.T) {
+	caught, seeded := 0, 0
 	for _, r := range nativeRecords(t) {
 		t.Logf("%s %v: want %v, got %+v", r.Case, r.Flags, r.Expected, r.Observed)
+		if obs, ok := r.Observed.(NativeResult); ok && obs.Unseeded != "" {
+			seeded++
+			if len(obs.Attributable) > 0 {
+				caught++
+			}
+		}
 		if !r.Clean() {
 			problem(t, r)
 		}
 	}
+	t.Logf("%d of %d seeded faults are named by the seeded run only", caught, seeded)
 }
 
 // A plan releases storage at most once on a path.
@@ -243,31 +395,37 @@ func TestPlansReleaseOncePerPath(t *testing.T) {
 	}
 }
 
-// Storage named beside the site under test is kept too.
-func TestRetainedNeighboursAreKept(t *testing.T) {
-	for _, r := range rewriteRecords(t) {
-		if r.Verdict == Discrepant && r.Semantic == "may_reuse" && r.ExecutionStatus != Violation {
-			problem(t, r)
-		}
-	}
-}
-
-// An entry of known_discrepancies.json that no longer happens is removed, so
-// the list cannot hide a later regression.
-func TestKnownDiscrepanciesStillHappen(t *testing.T) {
+// What is on record in known_discrepancies.json is open, not passed: each
+// entry shows as a skipped test with its reason. An entry that stops happening
+// fails until it is removed, so the list cannot hide a later regression.
+func TestOpenDiscrepancies(t *testing.T) {
 	if strict() {
-		t.Skip("the list is not used")
+		t.Skip("the list is not used: every entry fails in the test that finds it")
 	}
-	all := append(append(append([]Record{}, rewriteRecords(t)...), nativeRecords(t)...), planRecords(t)...)
-	for _, k := range known {
-		seen, open := false, false
-		for _, r := range all {
-			if k.matches(r) && r.Mode != "all-flags" {
-				seen, open = true, open || !r.Clean()
-			}
-		}
-		if seen && !open {
-			t.Errorf("%s (%s) no longer happens: remove it from known_discrepancies.json", k.Case, k.Report)
+	all := slices.Concat(rewriteRecords(t), nativeRecords(t), planRecords(t))
+	for _, c := range corpora {
+		for _, k := range c.known {
+			t.Run(k.Kind+"/"+k.Case, func(t *testing.T) {
+				open := 0
+				for _, r := range all {
+					switch {
+					case !k.about(r):
+					case k.matches(r):
+						open++
+					default:
+						t.Errorf("differs from the entry on record (%s); correct or remove it:\n%s", k.Report, r)
+					}
+				}
+				if open == 0 && !t.Failed() && !c.selected(k.Case) {
+					t.Skip("not selected")
+				}
+				if open == 0 && !t.Failed() {
+					t.Fatalf("no check of this run is about the entry (%s)", k.Report)
+				}
+				if !t.Failed() {
+					t.Skipf("OPEN, NOT A PASS (%d records): %s, %s: %s", open, k.Report, k.Status, k.Detail)
+				}
+			})
 		}
 	}
 }
@@ -287,12 +445,77 @@ func TestEligibilityChanges(t *testing.T) {
 	t.Logf("%d status changes since %s\n%s", len(changes), base, strings.Join(changes, "\n"))
 }
 
-func TestExpectationsAreWellFormed(t *testing.T) {
-	e, err := LoadExpectations(module())
+// The cases, checks and faults of every challenge directory are pinned.
+func TestCasesArePinned(t *testing.T) {
+	dirs, err := roots()
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod, err := resolve(module())
+	found := map[string]bool{}
+	for _, dir := range dirs {
+		name := filepath.Base(dir)
+		found[name+".txt"] = true
+		e, err := LoadExpectations(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs, err := LoadFaults(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range Contradictions(e, fs) {
+			t.Error(c)
+		}
+		now := Pins(e, fs)
+		path := filepath.Join("pins", name+".txt")
+		data, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			if os.Getenv("ALLOY_CHALLENGE_PIN") != "1" {
+				t.Errorf("%s is not pinned: run this test once with ALLOY_CHALLENGE_PIN=1 and commit %s", name, path)
+				continue
+			}
+			if err := os.WriteFile(path, []byte(strings.Join(now, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := PinChanges(strings.Split(strings.TrimSpace(string(data)), "\n"), now); len(d) > 0 {
+			t.Errorf("%s differs from %s:\n%s", name, path, strings.Join(d, "\n"))
+		}
+	}
+	if os.Getenv("ALLOY_CHALLENGE_ROOTS") != "" {
+		return
+	}
+	pins, err := os.ReadDir("pins")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pins {
+		if !found[p.Name()] {
+			t.Errorf("pins/%s has no challenge directory any more", p.Name())
+		}
+	}
+}
+
+func TestExpectationsAreWellFormed(t *testing.T) {
+	dirs, err := roots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
+		t.Run(filepath.Base(dir), func(t *testing.T) { wellFormed(t, dir) })
+	}
+}
+
+func wellFormed(t *testing.T, dir string) {
+	e, err := LoadExpectations(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := resolve(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,23 +544,26 @@ func TestExpectationsAreWellFormed(t *testing.T) {
 		}
 		kinds[c.Family][c.Semantic]++
 	}
+	entries, err := os.ReadDir(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range entries {
+		if _, err := os.Stat(filepath.Join(mod, d.Name(), "main.go")); err == nil && !seen[d.Name()] {
+			t.Errorf("program %s has no expectation", d.Name())
+		}
+	}
+	if filepath.Base(dir) != mainCorpus {
+		return // a later round need not cover every family and strategy
+	}
 	for _, f := range e.Families {
 		if kinds[f]["must_retain"] == 0 || kinds[f]["may_reuse"] == 0 {
 			t.Errorf("family %s needs both kinds, has %v", f, kinds[f])
 		}
 	}
 	for _, s := range []string{"bytes", "growth", "slots", "typed", "regions"} {
-		if pos[s] == 0 {
-			t.Errorf("strategy %s has no positive control", s)
-		}
-	}
-	entries, err := os.ReadDir(mod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range entries {
-		if d.IsDir() && !seen[d.Name()] {
-			t.Errorf("program %s has no expectation", d.Name())
+		if pos[s] < 2 {
+			t.Errorf("strategy %s has %d positive controls, want at least 2", s, pos[s])
 		}
 	}
 }

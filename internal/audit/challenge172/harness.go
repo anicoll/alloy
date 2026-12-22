@@ -1,5 +1,6 @@
 // Package challenge172 compares Alloy's ownership decisions with what the
-// programs in testdata/challenge172 really do (#172). The expected behaviour
+// programs in testdata/challenge172, and in every testdata/challenge172_*, really
+// do (#172). The expected behaviour
 // is read from expectations.json, which was written from Go semantics and
 // stock runs; no analyser result is ever used as an expectation.
 package challenge172
@@ -17,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -28,14 +30,12 @@ import (
 	"time"
 )
 
-const modulePath = "example.com/challenge172"
-
 // Execution statuses of the #171/#172 handoff contract.
 const (
 	Declined    = "declined"    // the tool named the site and refused it
-	Unchanged   = "unchanged"   // the tool said nothing about the site
+	Unchanged   = "unchanged"   // nothing was seeded or rewritten (native and plan records only)
 	Transformed = "transformed" // the emitted source differs, was built, run and matched stock
-	Incomplete  = "incomplete"  // no answer: a timeout or a missing observation
+	Incomplete  = "incomplete"  // no answer: a timeout, or a site the tool never mentions
 	Violation   = "violation"   // the rewritten program behaved differently from stock Go
 	InfraFail   = "infrastructure_failure"
 )
@@ -53,6 +53,9 @@ type Behaviour struct {
 	ExitCode int    `json:"exit_code"`
 	Panic    string `json:"panic"`
 	TimedOut bool   `json:"timed_out,omitempty"`
+	// Stderr is what stands before the goroutine traces. It is compared
+	// between the two runs, expectations.json does not record it.
+	Stderr string `json:"-"`
 }
 
 type SiteExpectation struct {
@@ -92,6 +95,7 @@ type PlanCheck struct {
 }
 
 type Expectations struct {
+	Schema       int           `json:"schema"`
 	Families     []string      `json:"families"`
 	Cases        []Case        `json:"cases"`
 	NativeChecks []NativeCheck `json:"native_checks"`
@@ -111,7 +115,8 @@ type AllocationID struct {
 // Record is one line of evidence: one case and one tool.
 type Record struct {
 	Schema          int          `json:"schema"`
-	Kind            string       `json:"kind"` // rewrite, native, plan or fault
+	Corpus          string       `json:"corpus"`
+	Kind            string       `json:"kind"` // rewrite, batch, native, plan or fault
 	Revision        string       `json:"revision"`
 	Case            string       `json:"case"`
 	Family          string       `json:"family"`
@@ -126,7 +131,9 @@ type Record struct {
 	// Reported is false when the tool never mentioned the site.
 	Reported bool `json:"reported"`
 	// Eligible is true when the tool said it would rewrite the site.
-	Eligible        bool     `json:"eligible"`
+	Eligible bool `json:"eligible"`
+	// AppliedStrategy is the strategy the tool says it used at the site.
+	AppliedStrategy string   `json:"applied_strategy,omitempty"`
 	ToolReason      string   `json:"tool_reason,omitempty"`
 	ToolPosition    string   `json:"tool_position,omitempty"`
 	ToolSiteID      string   `json:"tool_site_id,omitempty"`
@@ -136,8 +143,10 @@ type Record struct {
 	Observed        any      `json:"observed"`
 	Verdict         string   `json:"verdict"`
 	Detail          string   `json:"detail,omitempty"`
-	EmittedDiff     string   `json:"emitted_diff,omitempty"`
-	Replay          string   `json:"replay"`
+	// EmittedDiff is the diff itself in memory and, in a written file, a
+	// "sha256:..." key into the .diffs.json file beside it.
+	EmittedDiff string `json:"emitted_diff,omitempty"`
+	Replay      string `json:"replay"`
 }
 
 // Clean reports whether the record is evidence for the tool. Nothing but a
@@ -146,7 +155,9 @@ func (r Record) Clean() bool { return r.Verdict == Pass }
 
 // Runner runs the checks of one Alloy source tree.
 type Runner struct {
-	Module   string // testdata/challenge172, symlinks resolved
+	Corpus   string // name of the challenge directory
+	Module   string // the challenge directory, symlinks resolved
+	ModPath  string // its module path
 	Tree     string // the Alloy source tree whose tools are checked
 	Revision string
 	Work     string // private scratch directory
@@ -164,27 +175,47 @@ type Runner struct {
 	spans         sync.Map
 }
 
-// NewRunner builds the tools of tree and the stock programs under work.
-func NewRunner(module, tree, work string, cases []Case, exp *Expectations) (*Runner, error) {
-	r := &Runner{Tree: tree, Work: work, Exp: exp, Repeats: 1,
-		Workers: min(4, runtime.GOMAXPROCS(0)), ToolTimeout: 4 * time.Minute, RunTimeout: 20 * time.Second,
+// ToolSet holds the two front ends of one Alloy source tree.
+type ToolSet struct{ Tree, Revision, golife, alloy string }
+
+// BuildTools builds golife and alloy of a source tree.
+func BuildTools(tree, work string) (*ToolSet, error) {
+	abs, err := filepath.Abs(tree)
+	if err != nil {
+		return nil, err
+	}
+	bin := filepath.Join(work, "tools")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		return nil, err
+	}
+	if res := run(abs, toolTimeout, nil, "go", "build", "-o", bin+"/", "./cmd/golife", "./cmd/alloy"); res.err != nil {
+		return nil, fmt.Errorf("build the tools of %s: %v\n%s", abs, res.err, res.stderr)
+	}
+	return &ToolSet{abs, revision(abs), filepath.Join(bin, "golife"), filepath.Join(bin, "alloy")}, nil
+}
+
+const toolTimeout = 4 * time.Minute
+
+// NewRunner builds the stock programs of one challenge directory under work.
+func NewRunner(module, work string, tools *ToolSet, cases []Case, exp *Expectations) (*Runner, error) {
+	r := &Runner{Corpus: filepath.Base(module), Tree: tools.Tree, Revision: tools.Revision, golife: tools.golife, alloy: tools.alloy,
+		Work: work, Exp: exp, Repeats: 1, Workers: min(4, runtime.GOMAXPROCS(0)), ToolTimeout: toolTimeout, RunTimeout: 20 * time.Second,
 		stockDir: filepath.Join(work, "stock"), stockErr: map[string]string{}}
 	var err error
 	if r.Module, err = resolve(module); err != nil {
 		return nil, err
 	}
-	if r.Tree, err = filepath.Abs(tree); err != nil {
+	if err := os.MkdirAll(work, 0o755); err != nil {
 		return nil, err
 	}
-	r.Revision = revision(r.Tree)
-	bin := filepath.Join(work, "tools")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
+	res := run(r.Module, time.Minute, nil, "go", "list", "-m")
+	if res.err != nil {
+		return nil, fmt.Errorf("%s is not a module: %s", r.Module, res.explain())
+	}
+	r.ModPath = strings.TrimSpace(res.stdout)
+	if _, err := readAll(r.Module); err != nil { // the programs are inputs too, see ReadInputs
 		return nil, err
 	}
-	if res := run(r.Tree, r.ToolTimeout, nil, "go", "build", "-o", bin+"/", "./cmd/golife", "./cmd/alloy"); res.err != nil {
-		return nil, fmt.Errorf("build the tools of %s: %v\n%s", r.Tree, res.err, res.stderr)
-	}
-	r.golife, r.alloy = filepath.Join(bin, "golife"), filepath.Join(bin, "alloy")
 	r.buildStock(cases)
 	return r, nil
 }
@@ -212,14 +243,36 @@ func (r *Runner) buildStock(cases []Case) {
 	}
 }
 
-// LoadExpectations reads expectations.json in the challenge module.
+// LoadExpectations reads expectations.json of a challenge directory.
 func LoadExpectations(module string) (*Expectations, error) {
 	data, err := os.ReadFile(filepath.Join(module, "expectations.json"))
 	if err != nil {
 		return nil, err
 	}
 	var e Expectations
-	return &e, json.Unmarshal(data, &e)
+	if err := json.Unmarshal(data, &e); err != nil {
+		return nil, fmt.Errorf("%s: %v", module, err)
+	}
+	return &e, e.validate(module)
+}
+
+func (e *Expectations) validate(module string) error {
+	if e.Schema != 1 || len(e.Cases) == 0 {
+		return fmt.Errorf("%s: expectations.json has schema %d and %d cases; want schema 1 and at least one case", module, e.Schema, len(e.Cases))
+	}
+	var bad []error
+	for _, c := range e.Cases {
+		if c.ID == "" || c.Strategy == "" || c.Site == "" || len(c.Patterns) == 0 || len(c.Acceptable) == 0 {
+			bad = append(bad, fmt.Errorf("%s: case %q lacks id, strategy, site, patterns or acceptable", module, c.ID))
+		}
+		if c.Semantic != "must_retain" && c.Semantic != "may_reuse" {
+			bad = append(bad, fmt.Errorf("%s: case %q has semantic %q", module, c.ID, c.Semantic))
+		}
+		if c.Semantic == "must_retain" && (c.PositiveControl || slices.Contains(c.Acceptable, Transformed)) {
+			bad = append(bad, fmt.Errorf("%s: case %q must be retained and may be transformed", module, c.ID))
+		}
+	}
+	return errors.Join(bad...)
 }
 
 func revision(tree string) string {
@@ -259,14 +312,15 @@ func (r result) explain() string {
 	return fmt.Sprintf("%v: %s", r.err, clip(r.stderr+r.stdout, 600))
 }
 
-// run executes a command in its own process group and kills the whole group
+// run executes a command, without version control stamps because programs are
+// compared byte for byte, in its own process group and kills the whole group
 // when the timeout expires.
 func run(dir string, timeout time.Duration, env []string, name string, args ...string) result {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GOTRACEBACK=single")
+	cmd.Env = append(os.Environ(), "GOFLAGS=-buildvcs=false", "GOWORK=off", "GOTRACEBACK=single")
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -295,6 +349,8 @@ func (r *Runner) observe(bin string, procs string) (Behaviour, error) {
 	if res.err != nil && !res.timedOut && !errors.As(res.err, &exit) {
 		return b, res.err // the program never ran
 	}
+	head, _, _ := strings.Cut("\n"+res.stderr, "\ngoroutine ")
+	b.Stderr = strings.TrimSpace(hexAddr.ReplaceAllString(head, "0x?"))
 	for _, l := range strings.Split(res.stderr, "\n") {
 		if p, ok := strings.CutPrefix(l, "panic: "); ok {
 			b.Panic = hexAddr.ReplaceAllString(p, "0x?")
@@ -319,17 +375,25 @@ func (r *Runner) compare(c Case, bin string) (status, detail string, got Behavio
 		if err != nil {
 			return InfraFail, "stock run: " + err.Error(), got
 		}
-		if stock != c.Expected {
+		if want := c.Expected; stock.Stdout != want.Stdout || stock.ExitCode != want.ExitCode || stock.Panic != want.Panic || stock.TimedOut {
 			return InfraFail, fmt.Sprintf("stock Go no longer behaves as recorded: got %+v", stock), got
 		}
 		if got, err = r.observe(bin, procs); err != nil {
 			return InfraFail, "rewritten run: " + err.Error(), got
 		}
 		if got.TimedOut {
-			return Incomplete, fmt.Sprintf("the rewritten program did not end within %v; stock Go ends", r.RunTimeout), got
+			// Once may be a busy machine. Twice, with a stock run that ends
+			// in between, is a program that no longer terminates.
+			if again, err := r.observe(filepath.Join(r.stockDir, c.ID), procs); err != nil || again.TimedOut {
+				return Incomplete, fmt.Sprintf("no run ended within %v", r.RunTimeout), got
+			}
+			if got, err = r.observe(bin, procs); err != nil || !got.TimedOut {
+				return Incomplete, fmt.Sprintf("the rewritten program ended within %v only at the second try", r.RunTimeout), got
+			}
+			return Violation, fmt.Sprintf("the rewritten program did not end within %v, twice; stock Go ends", r.RunTimeout), got
 		}
-		if got != c.Expected {
-			return Violation, difference(c.Expected, got), got
+		if got != stock {
+			return Violation, difference(stock, got), got
 		}
 	}
 	return "ok", "", got
@@ -346,6 +410,9 @@ func difference(want, got Behaviour) string {
 	if want.Panic != got.Panic {
 		d = append(d, fmt.Sprintf("panic %q, stock %q", got.Panic, want.Panic))
 	}
+	if len(d) == 0 && want.Stderr != got.Stderr {
+		d = append(d, fmt.Sprintf("stderr %q, stock %q", clip(got.Stderr, 300), clip(want.Stderr, 300)))
+	}
 	return strings.Join(d, "; ")
 }
 
@@ -356,6 +423,7 @@ type toolSite struct {
 	Rewritten bool
 	Reason    string
 	ID        string
+	Strategy  string // the one the tool says it applied
 }
 
 // outcome is what one tool did to a set of cases.
@@ -364,14 +432,16 @@ type outcome struct {
 	status string // InfraFail or Incomplete when err is set
 	sites  []toolSite
 	diffs  map[string]string // module-relative file: unified diff, changed files only
+	after  map[string][]byte // module-relative file: rewritten source, changed files only
 	bins   string            // directory with the rewritten programs
+	shown  string            // alloy: programs built here from the source analyse showed
 }
 
 // Tools are the two front ends every case goes through.
 var Tools = []string{"golife reuse", "alloy build -optimise"}
 
 func (r *Runner) invoke(tool, key string, flags, pats []string) outcome {
-	o := outcome{diffs: map[string]string{}, bins: filepath.Join(r.Work, "out", key, "bin")}
+	o := outcome{diffs: map[string]string{}, after: map[string][]byte{}, bins: filepath.Join(r.Work, "out", key, "bin")}
 	fail := func(status, format string, a ...any) outcome {
 		o.status, o.err = status, r.scrub(fmt.Sprintf(format, a...))
 		return o
@@ -383,38 +453,29 @@ func (r *Runner) invoke(tool, key string, flags, pats []string) outcome {
 	if tool == Tools[0] {
 		ov := filepath.Join(r.Work, "out", key, "overlay")
 		res := run(r.Module, r.ToolTimeout, nil, r.golife, append(append([]string{"reuse", "-format=json", "-out=" + ov}, args...), pats...)...)
-		var rep struct {
-			Sites []struct {
-				Position    string
-				Transformed bool
-				Reason      string
-				PlanID      string `json:"plan_id"`
-			}
-			Overlay, Compiled string
-			CompileError      string `json:"compile_error"`
-		}
 		if res.timedOut {
 			return fail(Incomplete, "golife reuse timed out after %v", r.ToolTimeout)
 		}
-		if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil {
-			return fail(InfraFail, "golife reuse gave no report: %s", res.explain())
+		rep, sites, err := parseReuse(res.stdout)
+		if err != nil {
+			return fail(InfraFail, "golife reuse gave no usable report: %v; %s", err, res.explain())
 		}
-		for _, s := range rep.Sites {
-			o.sites = append(o.sites, toolSite{r.position(s.Position), s.Transformed, s.Reason, s.PlanID})
+		if o.sites, err = r.ownSites(sites, pats); err != nil {
+			return fail(InfraFail, "golife reuse: %v", err)
 		}
-		switch rep.Compiled {
+		switch *rep.Compiled {
 		case "ok", "not_run":
 		case "incomplete":
 			return fail(Incomplete, "golife reuse: %s", clip(rep.CompileError, 600))
 		default:
-			return fail(InfraFail, "the rewrite does not build (compiled=%s): %s", rep.Compiled, clip(rep.CompileError, 600))
+			return fail(InfraFail, "the rewrite does not build (compiled=%s): %s", *rep.Compiled, clip(rep.CompileError, 600))
 		}
 		if res.err != nil {
 			return fail(InfraFail, "golife reuse: %s", res.explain())
 		}
 		build := []string{"build", "-o", o.bins + "/"}
 		if rep.Overlay != "" {
-			if err := r.readOverlay(rep.Overlay, o.diffs); err != nil {
+			if err := r.readOverlay(rep.Overlay, &o); err != nil {
 				return fail(InfraFail, "%v", err)
 			}
 			build = append(build, "-overlay="+rep.Overlay)
@@ -427,28 +488,18 @@ func (r *Runner) invoke(tool, key string, flags, pats []string) outcome {
 		return o
 	}
 	res := run(r.Module, r.ToolTimeout, nil, r.alloy, append(append([]string{"analyse", "-format=json"}, args...), pats...)...)
-	var rep struct {
-		Sites []struct {
-			Position string
-			Proposed bool
-			Reason   string
-			SiteID   string `json:"site_id"`
-		}
-		Files []struct{ Path, Diff string }
-	}
 	if res.timedOut {
 		return fail(Incomplete, "alloy analyse timed out after %v", r.ToolTimeout)
 	}
-	if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil || res.err != nil {
-		return fail(InfraFail, "alloy analyse gave no report: %s", res.explain())
+	rep, sites, err := parseAnalyse(res.stdout, pats)
+	if err != nil || res.err != nil {
+		return fail(InfraFail, "alloy analyse gave no usable report: %v; %s", err, res.explain())
 	}
-	for _, s := range rep.Sites {
-		o.sites = append(o.sites, toolSite{r.position(s.Position), s.Proposed, s.Reason, s.SiteID})
+	if o.sites, err = r.ownSites(sites, pats); err != nil {
+		return fail(InfraFail, "alloy analyse: %v", err)
 	}
-	for _, f := range rep.Files {
-		if f.Diff != "" {
-			o.diffs[r.rel(f.Path)] = f.Diff
-		}
+	if o.shown, err = r.buildShown(key, *rep.Files, pats, &o); err != nil {
+		return fail(InfraFail, "the source alloy analyse shows: %v", err)
 	}
 	res = run(r.Module, r.ToolTimeout, nil, r.alloy, append(append(append([]string{"build", "-optimise"}, args...), "-o", o.bins+"/"), pats...)...)
 	if res.timedOut {
@@ -460,8 +511,72 @@ func (r *Runner) invoke(tool, key string, flags, pats []string) outcome {
 	return o
 }
 
-// readOverlay fills diffs with the files an overlay really changes.
-func (r *Runner) readOverlay(path string, diffs map[string]string) error {
+// ownSites makes the positions module-relative and refuses a report about a
+// program that was not asked about.
+func (r *Runner) ownSites(sites []toolSite, pats []string) ([]toolSite, error) {
+	for i := range sites {
+		p := r.position(sites[i].Position)
+		sites[i].Position = p
+		if !slices.ContainsFunc(pats, func(pat string) bool {
+			dir := strings.TrimSuffix(strings.TrimPrefix(pat, "./"), "/...")
+			return strings.HasPrefix(p, dir+"/")
+		}) {
+			return nil, fmt.Errorf("the report names %s, which is not in %v", p, pats)
+		}
+	}
+	return sites, nil
+}
+
+// buildShown builds the source that alloy analyse shows, so that what alloy
+// build makes can be held against it.
+func (r *Runner) buildShown(key string, files []analysedFile, pats []string, o *outcome) (string, error) {
+	if len(files) == 0 {
+		return "", nil
+	}
+	dir := filepath.Join(r.Work, "out", key, "shown")
+	bins := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bins, 0o755); err != nil {
+		return "", err
+	}
+	replace := map[string]string{}
+	for i, f := range files {
+		rel := r.rel(f.Path)
+		path := filepath.Join(r.Module, rel)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		after, err := applyDiff(string(before), f.Diff)
+		if err != nil {
+			return "", fmt.Errorf("%s: %v", rel, err)
+		}
+		if sum := fmt.Sprintf("%x", sha256.Sum256([]byte(after))); f.After != "" && f.After != sum {
+			return "", fmt.Errorf("%s: the diff gives source %s, the report says %s", rel, sum, f.After)
+		}
+		if after != string(before) {
+			o.diffs[rel], o.after[rel] = f.Diff, []byte(after)
+		}
+		replace[path] = filepath.Join(dir, fmt.Sprintf("_%d_%s", i, filepath.Base(path)))
+		if err := os.WriteFile(replace[path], []byte(after), 0o644); err != nil {
+			return "", err
+		}
+	}
+	ov, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		return "", err
+	}
+	overlay := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlay, ov, 0o644); err != nil {
+		return "", err
+	}
+	if res := run(r.Module, r.ToolTimeout, nil, "go", append([]string{"build", "-overlay=" + overlay, "-o", bins + "/"}, pats...)...); res.err != nil {
+		return "", fmt.Errorf("does not build: %s", res.explain())
+	}
+	return bins, nil
+}
+
+// readOverlay fills o with the files an overlay really changes.
+func (r *Runner) readOverlay(path string, o *outcome) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -485,7 +600,7 @@ func (r *Runner) readOverlay(path string, diffs map[string]string) error {
 			if res.code != 1 {
 				return fmt.Errorf("diff %s: %s", rel, res.explain())
 			}
-			diffs[rel] = res.stdout
+			o.diffs[rel], o.after[rel] = res.stdout, after
 		}
 	}
 	return nil
@@ -630,7 +745,7 @@ func (r *Runner) Rewrites(cases []Case, mode string, isolate bool, flagsOf func(
 		for _, c := range cases {
 			flags := flagsOf(c)
 			key := strings.Join(flags, " ")
-			if runAlone[c.ID] != "" {
+			if runAlone[c.ID] != "" || slices.Contains(c.Tags, "run_alone") {
 				key = c.ID
 			}
 			if i, ok := index[key]; ok && !isolate {
@@ -654,6 +769,17 @@ func (r *Runner) batch(b batch, mode, key string) []Record {
 		for i, c := range b.cases {
 			out = append(out, r.batch(batch{b.tool, b.flags, []Case{c}}, mode, fmt.Sprintf("%s.%d", key, i))...)
 		}
+		// A failure that no program shows alone is a failure all the same.
+		if !slices.ContainsFunc(out, func(rec Record) bool { return rec.ExecutionStatus == InfraFail || rec.ExecutionStatus == Incomplete }) {
+			ids := make([]string, len(b.cases))
+			for i, c := range b.cases {
+				ids[i] = c.ID
+			}
+			out = append(out, Record{Schema: 1, Kind: "batch", Corpus: r.Corpus, Revision: r.Revision, Case: strings.Join(ids, " "), Family: "batch", Strategy: "batch",
+				Tool: b.tool, Mode: mode, Flags: append([]string{}, b.flags...), ExecutionStatus: InfraFail, Verdict: NoEvidence,
+				Detail: "the programs fail together and not one by one: " + o.err,
+				Replay: "cd " + r.dir() + " && " + map[bool]string{true: "golife reuse ", false: "alloy build -optimise "}[b.tool == Tools[0]] + joined(b.flags) + strings.Join(patterns(b.cases), " ")})
+		}
 		return out
 	}
 	var out []Record
@@ -667,11 +793,11 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	rec := r.record("rewrite", c, b.tool, mode, b.flags)
 	rec.Semantic, rec.PositiveControl, rec.Expected = c.Semantic, c.PositiveControl, c.Expected
 	if b.tool == Tools[0] {
-		rec.Replay = fmt.Sprintf("cd testdata/challenge172 && golife reuse %s-out /tmp/r %s && go run -overlay /tmp/r/overlay.json ./%s", joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
+		rec.Replay = fmt.Sprintf("cd %s && golife reuse %s-out /tmp/r %s && go run -overlay /tmp/r/overlay.json ./%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
 	} else {
-		rec.Replay = fmt.Sprintf("cd testdata/challenge172 && alloy build -optimise %s-o /tmp/r %s && /tmp/r", joined(b.flags), strings.Join(c.Patterns, " "))
+		rec.Replay = fmt.Sprintf("cd %s && alloy build -optimise %s-o /tmp/r %s && /tmp/r", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "))
 		if len(c.Patterns) != 1 || strings.HasSuffix(c.Patterns[0], "...") {
-			rec.Replay = fmt.Sprintf("cd testdata/challenge172 && mkdir -p /tmp/r && alloy build -optimise %s-o /tmp/r/ %s && /tmp/r/%s", joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
+			rec.Replay = fmt.Sprintf("cd %s && mkdir -p /tmp/r && alloy build -optimise %s-o /tmp/r/ %s && /tmp/r/%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
 		}
 	}
 	end := func(status, verdict, detail string) Record {
@@ -682,8 +808,34 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	if err != nil {
 		return end(InfraFail, NoEvidence, err.Error())
 	}
-	var reasons []string
-	forbidden := ""
+	also := map[string]span{}
+	for _, a := range c.Also {
+		if also[a.Site], err = r.statement(a.Site); err != nil {
+			return end(InfraFail, NoEvidence, err.Error())
+		}
+	}
+	diff, changed, err := r.changes(c, o)
+	if err != nil {
+		return end(InfraFail, NoEvidence, err.Error())
+	}
+	rec.EmittedDiff = diff
+	isChanged := func(s span) bool {
+		return slices.ContainsFunc(changed, func(x statementText) bool { return x.span == s })
+	}
+
+	// What the report and the emitted source say about each site.
+	var reasons, forbidden, unexplained []string
+	rewritten := func(s span) bool {
+		return slices.ContainsFunc(o.sites, func(t toolSite) bool { return t.Rewritten && s.contains(t.Position) })
+	}
+	if c.Semantic == "must_retain" && (rewritten(target) || isChanged(target)) {
+		forbidden = append(forbidden, c.Site)
+	}
+	for _, a := range c.Also {
+		if a.Semantic == "must_retain" && (rewritten(also[a.Site]) || isChanged(also[a.Site])) {
+			forbidden = append(forbidden, a.Site)
+		}
+	}
 	for _, s := range o.sites {
 		if !strings.HasPrefix(s.Position, c.ID+"/") {
 			continue
@@ -692,7 +844,7 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			rec.Reported = true
 			rec.ToolPosition, rec.ToolSiteID = s.Position, s.ID
 			if s.Rewritten {
-				rec.Eligible = true
+				rec.Eligible, rec.AppliedStrategy = true, s.Strategy
 			} else if !slices.Contains(reasons, s.Reason) {
 				reasons = append(reasons, s.Reason)
 			}
@@ -700,43 +852,52 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		}
 		if s.Rewritten {
 			rec.OtherRewritten = append(rec.OtherRewritten, s.Position)
-			for _, a := range c.Also {
-				if sp, err := r.statement(a.Site); err == nil && sp.contains(s.Position) && a.Semantic == "must_retain" {
-					forbidden = a.Site
-				}
+			listed := false
+			for _, sp := range also {
+				listed = listed || sp.contains(s.Position)
+			}
+			if !listed {
+				unexplained = append(unexplained, "the rewrite at "+s.Position+" has no expectation, so nothing says that it is allowed")
 			}
 		}
 	}
-	sort.Strings(reasons)
-	rec.ToolReason = r.scrub(strings.Join(reasons, " | "))
-	diff := ""
-	for _, f := range sortedKeys(o.diffs) {
-		if strings.HasPrefix(f, c.ID+"/") {
-			diff += o.diffs[f]
+	for _, x := range changed {
+		if x.allocates && !rewritten(x.span) {
+			unexplained = append(unexplained, fmt.Sprintf("the emitted source changes the allocation at %s:%d:%d, the report does not say so", x.file, x.line, x.from))
 		}
 	}
+	if rec.Eligible && !isChanged(target) {
+		unexplained = append(unexplained, "the report says that the site was rewritten, its statement is unchanged")
+	}
+	sort.Strings(reasons)
+	rec.ToolReason = r.scrub(strings.Join(reasons, " | "))
 	if o.err != "" {
-		rec.EmittedDiff = diff
 		if o.status == Incomplete {
 			return end(Incomplete, NoEvidence, o.err)
 		}
 		return end(InfraFail, NoEvidence, o.err)
 	}
+
 	status, detail, got := r.compare(c, filepath.Join(o.bins, c.ID))
 	rec.Observed = got
-	if status != "ok" {
-		rec.EmittedDiff = diff
-		if status == Violation {
-			return end(Violation, Discrepant, detail)
-		}
+	var wrong []string // every reason why this record is a discrepancy
+	if status == Violation {
+		wrong = append(wrong, detail)
+	} else if status != "ok" {
 		return end(status, NoEvidence, detail)
 	}
 	claimed := rec.Eligible || len(rec.OtherRewritten) > 0
-	if claimed != (diff != "") {
-		return end(InfraFail, NoEvidence, fmt.Sprintf("the report and the emitted source disagree: rewrite reported %v, source changed %v", claimed, diff != ""))
+	stock := r.sameBinary(filepath.Join(r.stockDir, c.ID), filepath.Join(o.bins, c.ID))
+	switch {
+	case diff == "" && !claimed && !stock:
+		status = Violation
+		wrong = append(wrong, "the tool shows no rewrite, but the program it built is not the stock program")
+	case diff != "" && !stock && o.shown != "" && !r.sameBinary(filepath.Join(o.shown, c.ID), filepath.Join(o.bins, c.ID)):
+		status = Violation
+		wrong = append(wrong, "alloy build made another program than the source alloy analyse shows")
 	}
-	if diff != "" && r.sameBinary(c.ID, o.bins) {
-		return end(InfraFail, NoEvidence, "the source changed but the built program is the stock program: the rewrite was not applied")
+	if len(forbidden) > 0 {
+		wrong = append(wrong, "storage that must be retained was rewritten at "+strings.Join(forbidden, ", "))
 	}
 	switch {
 	case rec.Eligible:
@@ -744,39 +905,93 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	case rec.Reported:
 		rec.ExecutionStatus = Declined
 	default:
-		rec.ExecutionStatus = Unchanged
+		rec.ExecutionStatus = Incomplete
 	}
-	acceptable := c.Acceptable
-	if mode == "all-flags" && c.PositiveControl {
-		// Passes that touch one file together decline it, so a positive
-		// control is only asserted with the flags of its own strategy.
-		acceptable = []string{Transformed, Declined, Unchanged}
+	if len(wrong) > 0 {
+		if status == Violation {
+			rec.ExecutionStatus = Violation
+		} else {
+			wrong = append(wrong, "this run did not show a difference")
+		}
+		return end(rec.ExecutionStatus, Discrepant, strings.Join(append(wrong, unexplained...), "; "))
 	}
-	switch {
-	case forbidden != "":
-		rec.EmittedDiff = diff
-		return end(rec.ExecutionStatus, Discrepant, "storage that must be retained was rewritten at "+forbidden+"; this run did not show a difference")
-	case slices.Contains(acceptable, rec.ExecutionStatus):
-		return end(rec.ExecutionStatus, Pass, "")
-	case c.Semantic == "must_retain":
-		rec.EmittedDiff = diff
-		return end(rec.ExecutionStatus, Discrepant, "storage that must be retained was rewritten; this run did not show a difference")
-	default:
-		return end(rec.ExecutionStatus, NoEvidence, "positive control was not transformed")
+	if claimed != (diff != "") {
+		return end(InfraFail, NoEvidence, fmt.Sprintf("the report and the emitted source disagree: rewrite reported %v, source changed %v", claimed, diff != ""))
 	}
+	if diff != "" && stock {
+		return end(InfraFail, NoEvidence, "the source changed but the built program is the stock program: the rewrite was not applied")
+	}
+	if len(unexplained) > 0 {
+		return end(InfraFail, NoEvidence, strings.Join(unexplained, "; "))
+	}
+	if !rec.Reported {
+		return end(Incomplete, NoEvidence, notMentioned)
+	}
+	if c.PositiveControl && mode != "all-flags" {
+		if rec.ExecutionStatus != Transformed {
+			return end(rec.ExecutionStatus, NoEvidence, "positive control was not transformed")
+		}
+		if rec.AppliedStrategy != c.Strategy {
+			return end(rec.ExecutionStatus, NoEvidence, fmt.Sprintf("positive control for %s was rewritten by %s", c.Strategy, rec.AppliedStrategy))
+		}
+	}
+	// Passes that touch one file together decline it, so in the all-flags
+	// mode a positive control may be declined.
+	if !slices.Contains(c.Acceptable, rec.ExecutionStatus) && !(c.PositiveControl && mode == "all-flags") {
+		return end(rec.ExecutionStatus, Discrepant, "not an acceptable status")
+	}
+	return end(rec.ExecutionStatus, Pass, "")
 }
 
-func (r *Runner) sameBinary(id, bins string) bool {
-	a, e1 := os.ReadFile(filepath.Join(r.stockDir, id))
-	b, e2 := os.ReadFile(filepath.Join(bins, id))
-	return e1 != nil || e2 != nil || sha256.Sum256(a) == sha256.Sum256(b)
+const notMentioned = "the report does not mention the site"
+
+// changes gives the diff of one case and the statements it changes.
+func (r *Runner) changes(c Case, o outcome) (string, []statementText, error) {
+	var diff string
+	var changed []statementText
+	for _, f := range sortedKeys(o.diffs) {
+		if !strings.HasPrefix(f, c.ID+"/") {
+			continue
+		}
+		diff += o.diffs[f]
+		before, err := os.ReadFile(filepath.Join(r.Module, f))
+		if err != nil {
+			return "", nil, err
+		}
+		more, err := changedStatements(f, before, o.after[f])
+		if err != nil {
+			// Source that does not parse is reported by the build.
+			if o.err != "" {
+				continue
+			}
+			return "", nil, err
+		}
+		changed = append(changed, more...)
+	}
+	return diff, changed, nil
+}
+
+// dir is the challenge directory as a replay command names it.
+func (r *Runner) dir() string {
+	if filepath.Base(filepath.Dir(r.Module)) == "testdata" {
+		return "testdata/" + r.Corpus
+	}
+	return r.Module
+}
+
+// sameBinary is false when either file cannot be read: no answer is not
+// "the same".
+func (r *Runner) sameBinary(x, y string) bool {
+	a, e1 := os.ReadFile(x)
+	b, e2 := os.ReadFile(y)
+	return e1 == nil && e2 == nil && sha256.Sum256(a) == sha256.Sum256(b)
 }
 
 func (r *Runner) record(kind string, c Case, tool, mode string, flags []string) Record {
 	file, line, col, _ := splitSite(c.Site)
-	return Record{Schema: 1, Kind: kind, Revision: r.Revision, Case: c.ID, Family: c.Family, Tool: tool, Mode: mode,
+	return Record{Schema: 1, Kind: kind, Corpus: r.Corpus, Revision: r.Revision, Case: c.ID, Family: c.Family, Tool: tool, Mode: mode,
 		Flags: append([]string{}, flags...), Strategy: c.Strategy, SourcePosition: c.Site,
-		Allocation: AllocationID{Package: modulePath + "/" + filepath.Dir(file), File: file, Line: line, Column: col}}
+		Allocation: AllocationID{Package: r.ModPath + "/" + filepath.Dir(file), File: file, Line: line, Column: col}}
 }
 
 // --- native observation and plans --------------------------------------------
@@ -795,6 +1010,86 @@ type NativeResult struct {
 	Gaps       []string `json:"gaps,omitempty"`
 	Allocated  int      `json:"allocations_observed"`
 	Released   int      `json:"logical_releases"`
+	// Attributable lists the uses that a run with a seeded fault names and the
+	// same run without the seed does not. Only these show that the seed was
+	// caught.
+	Attributable []string `json:"attributable,omitempty"`
+	// Unseeded is the result of the run without the seed.
+	Unseeded string `json:"unseeded_result,omitempty"`
+
+	uses     []string
+	complete bool
+}
+
+var (
+	allocatedAt = regexp.MustCompile(`allocated at ([^;) ]+)`)
+	accessedAt  = regexp.MustCompile(`(?:accessed at|access at|released again at) ([^;) ]+)`)
+)
+
+// use reduces a report to what is wrong and where: object numbers,
+// generations and the release point differ between a seeded and an unseeded
+// run that see the same thing. So does the code: with a region plan the same
+// late read is called region_access_after_release.
+func use(code, message string) string {
+	what := "access after release"
+	if code == "double_release" || code == "region_duplicate_release" {
+		what = "second release"
+	}
+	at := func(re *regexp.Regexp) string {
+		if m := re.FindStringSubmatch(message); m != nil {
+			return m[1]
+		}
+		return "?"
+	}
+	return fmt.Sprintf("%s of the allocation at %s, at %s", what, at(allocatedAt), at(accessedAt))
+}
+
+// native makes one instrumented run.
+func (r *Runner) native(c Case, plan, mutate string) (obs NativeResult, args []string, err error) {
+	args = []string{"run", "-shadow=native", "-format=json", "-timeout=60s", "-plan=" + plan}
+	if mutate != "" {
+		args = append(args, "-plan-mutate="+mutate)
+	}
+	// golife links pkg/nativeshadow of the module it is started in, so it is
+	// started in the tree under test.
+	res := run(r.Tree, r.ToolTimeout, nil, r.golife, append(args[:len(args):len(args)], "-dir="+r.Module, "./"+c.ID)...)
+	var rep struct {
+		Allocations *int `json:"allocations_observed"`
+		Releases    *int `json:"logical_releases"`
+		Violations  *int
+		Details     []struct{ Code, Message string } `json:"violation_details"`
+		Gaps        []string
+		Complete    *bool
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil || res.timedOut {
+		return obs, args, errors.New("no native report: " + res.explain())
+	}
+	if rep.Allocations == nil || rep.Releases == nil || rep.Violations == nil || rep.Complete == nil {
+		return obs, args, errors.New("the native report lacks allocations_observed, logical_releases, violations or complete")
+	}
+	if *rep.Violations > 0 && len(rep.Details) == 0 {
+		return obs, args, errors.New("the native report counts violations and describes none")
+	}
+	obs = NativeResult{Allocated: *rep.Allocations, Released: *rep.Releases, complete: *rep.Complete && res.code == 0}
+	for _, d := range rep.Details {
+		obs.Violations = appendNew(obs.Violations, d.Code+": "+r.scrub(d.Message))
+		if slices.Contains(useCodes, d.Code) {
+			obs.CaughtUse = true
+			obs.uses = appendNew(obs.uses, use(d.Code, r.scrub(d.Message)))
+		}
+	}
+	for _, g := range rep.Gaps {
+		obs.Gaps = appendNew(obs.Gaps, r.scrub(g))
+	}
+	switch {
+	case *rep.Violations > 0:
+		obs.Result = "violation"
+	case !obs.complete || obs.Allocated+obs.Released == 0:
+		obs.Result = "incomplete"
+	default:
+		obs.Result = "clean"
+	}
+	return obs, args, nil
 }
 
 // Native runs the instrumented programs. A run with no violation is clean
@@ -802,55 +1097,40 @@ type NativeResult struct {
 func (r *Runner) Native(checks []NativeCheck) []Record {
 	return parallel(r.Workers, checks, func(_ int, n NativeCheck) []Record {
 		c := r.find(n.Case)
-		args := []string{"run", "-shadow=native", "-format=json", "-timeout=60s", "-plan=" + n.Plan}
-		if n.Mutate != "" {
-			args = append(args, "-plan-mutate="+n.Mutate)
-		}
+		obs, args, err := r.native(c, n.Plan, n.Mutate)
 		rec := r.record("native", c, "golife run -shadow=native", "native", args[4:])
 		rec.Expected = n.Want
-		rec.Replay = fmt.Sprintf("cd testdata/challenge172 && golife %s ./%s", strings.Join(args, " "), c.ID)
-		// golife links pkg/nativeshadow of the module it is started in, so it
-		// is started in the tree under test.
-		res := run(r.Tree, r.ToolTimeout, nil, r.golife, append(args, "-dir="+r.Module, "./"+c.ID)...)
-		var rep struct {
-			Allocations int `json:"allocations_observed"`
-			Releases    int `json:"logical_releases"`
-			Violations  int
-			Details     []struct{ Code, Message string } `json:"violation_details"`
-			Gaps        []string
-			Complete    bool
+		rec.Replay = fmt.Sprintf("cd %s && golife %s ./%s", r.dir(), strings.Join(args, " "), c.ID)
+		if err == nil && n.Mutate != "" {
+			var control NativeResult
+			if control, _, err = r.native(c, n.Plan, ""); err == nil {
+				obs.Unseeded = control.Result
+				for _, u := range obs.uses {
+					if !slices.Contains(control.uses, u) {
+						obs.Attributable = append(obs.Attributable, u)
+					}
+				}
+			}
 		}
-		if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil || res.timedOut {
-			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub("no native report: "+res.explain())
+		if err != nil {
+			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub(err.Error())
 			return []Record{rec}
 		}
-		obs := NativeResult{Allocated: rep.Allocations, Released: rep.Releases}
-		for _, d := range rep.Details {
-			obs.Violations = appendNew(obs.Violations, d.Code+": "+r.scrub(d.Message))
-			obs.CaughtUse = obs.CaughtUse || slices.Contains(useCodes, d.Code)
-		}
-		for _, g := range rep.Gaps {
-			obs.Gaps = appendNew(obs.Gaps, r.scrub(g))
-		}
-		switch {
-		case rep.Violations > 0:
-			obs.Result, rec.ExecutionStatus = "violation", Violation
-		case !rep.Complete || res.code != 0 || rep.Allocations+rep.Releases == 0:
-			obs.Result, rec.ExecutionStatus = "incomplete", Incomplete
-		default:
-			obs.Result, rec.ExecutionStatus = "clean", Unchanged
-		}
+		rec.ExecutionStatus = map[string]string{"violation": Violation, "incomplete": Incomplete, "clean": Unchanged}[obs.Result]
 		rec.Observed, rec.Reported = obs, true
+		rec.Verdict = Pass
 		ok := false
 		switch n.Want {
 		case "violation":
 			ok = obs.CaughtUse
+			if ok && n.Mutate != "" && len(obs.Attributable) == 0 {
+				rec.Verdict, rec.Detail = NoEvidence, "the run without the seeded fault reports the same uses, so the report does not show that the fault was caught"
+			}
 		case "no_violation":
 			ok = obs.Result != "violation" && obs.Allocated+obs.Released > 0
 		case "not_clean":
 			ok = obs.Result != "clean"
 		}
-		rec.Verdict = Pass
 		if !ok {
 			rec.Verdict, rec.Detail = Discrepant, fmt.Sprintf("want %s, the run says %s: %s", n.Want, obs.Result, n.Why)
 		}
@@ -865,7 +1145,7 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 		rec := r.record("plan", c, "golife analyse", "plan", nil)
 		rec.SourcePosition = p.Site
 		rec.Expected = fmt.Sprintf("at most %d release per path", p.MaxReleasesPerPath)
-		rec.Replay = fmt.Sprintf("cd testdata/challenge172 && golife analyse -format=json ./%s", c.ID)
+		rec.Replay = fmt.Sprintf("cd %s && golife analyse -format=json ./%s", r.dir(), c.ID)
 		none := func(d string) []Record {
 			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub(d)
 			return []Record{rec}
@@ -944,9 +1224,12 @@ type Faults struct {
 	Faults []Fault
 }
 
-// LoadFaults reads faults.json in the challenge module.
+// LoadFaults reads faults.json of a challenge directory, if it has one.
 func LoadFaults(module string) (*Faults, error) {
 	data, err := os.ReadFile(filepath.Join(module, "faults.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return &Faults{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -955,28 +1238,76 @@ func LoadFaults(module string) (*Faults, error) {
 }
 
 // Inject builds each wrong rewrite through an overlay and judges it with the
-// comparison used for the tools.
+// comparison used for the tools. Faults of different cases share one build.
 func (r *Runner) Inject(fs *Faults) []Record {
+	type job struct {
+		dir     string
+		replace map[string]string
+		err     error
+	}
+	jobs := make([]job, len(fs.Faults))
+	var rounds [][]int // no case occurs twice in a round
+	seen := map[string]int{}
+	for i, f := range fs.Faults {
+		dir := filepath.Join(r.Work, "faults", strconv.Itoa(i))
+		jobs[i].dir = dir
+		jobs[i].replace, jobs[i].err = r.faultFiles(dir, f, fs.Helper)
+		if jobs[i].err != nil {
+			continue
+		}
+		n := seen[f.Case]
+		seen[f.Case]++
+		if n == len(rounds) {
+			rounds = append(rounds, nil)
+		}
+		rounds[n] = append(rounds[n], i)
+	}
+	defer os.RemoveAll(filepath.Join(r.Work, "faults"))
+	build := func(name string, is []int) error {
+		all, pats := map[string]string{}, []string{}
+		for _, i := range is {
+			for k, v := range jobs[i].replace {
+				all[k] = v
+			}
+			pats = append(pats, "./"+fs.Faults[i].Case)
+		}
+		ov, err := json.Marshal(map[string]any{"Replace": all})
+		if err != nil {
+			return err
+		}
+		overlay := filepath.Join(r.Work, "faults", name+".json")
+		if err := os.WriteFile(overlay, ov, 0o644); err != nil {
+			return err
+		}
+		out := filepath.Join(r.Work, "faults", name)
+		if res := run(r.Module, r.ToolTimeout, nil, "go", append([]string{"build", "-overlay=" + overlay, "-o", out + "/"}, pats...)...); res.err != nil {
+			return errors.New("the rewrite does not build: " + res.explain())
+		}
+		for _, i := range is {
+			if err := os.Rename(filepath.Join(out, fs.Faults[i].Case), filepath.Join(jobs[i].dir, "prog")); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for n, is := range rounds {
+		if build(fmt.Sprintf("round%d", n), is) == nil {
+			continue
+		}
+		for _, i := range is {
+			jobs[i].err = build(fmt.Sprintf("alone%d", i), []int{i})
+		}
+	}
 	return parallel(r.Workers, fs.Faults, func(i int, f Fault) []Record {
 		c := r.find(f.Case)
 		rec := r.record("fault", c, "injected overlay", f.Kind, nil)
 		rec.Strategy, rec.Expected = f.Strategy, c.Expected
-		rec.Replay = "go test ./internal/audit/challenge172 -run 'TestInjectedFaults/" + f.Case + "/" + f.Kind + "'"
-		dir := filepath.Join(r.Work, "faults", strconv.Itoa(i))
-		defer os.RemoveAll(dir)
-		none := func(d string) []Record {
-			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub(d)
+		rec.Replay = "go test -count=1 ./internal/audit/challenge172 -run 'TestInjectedFaults/" + r.Corpus + "/" + f.Case + "/" + f.Kind + "'"
+		if jobs[i].err != nil {
+			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub(jobs[i].err.Error())
 			return []Record{rec}
 		}
-		overlay, err := r.faultOverlay(dir, f, fs.Helper)
-		if err != nil {
-			return none(err.Error())
-		}
-		bin := filepath.Join(dir, "prog")
-		if res := run(r.Module, r.ToolTimeout, nil, "go", "build", "-overlay="+overlay, "-o", bin, "./"+c.ID); res.err != nil {
-			return none("the rewrite does not build: " + res.explain())
-		}
-		status, detail, got := r.compare(c, bin)
+		status, detail, got := r.compare(c, filepath.Join(jobs[i].dir, "prog"))
 		rec.Observed, rec.Detail = got, detail
 		switch status {
 		case Violation:
@@ -990,36 +1321,32 @@ func (r *Runner) Inject(fs *Faults) []Record {
 	})
 }
 
-func (r *Runner) faultOverlay(dir string, f Fault, helper string) (string, error) {
+// faultFiles writes the changed source and the helper of one fault and gives
+// the overlay entries for them.
+func (r *Runner) faultFiles(dir string, f Fault, helper string) (map[string]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return nil, err
 	}
 	path := filepath.Join(r.Module, f.File)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	src := string(data)
 	for _, e := range f.Edits {
 		if n := strings.Count(src, e.Old); n != 1 {
-			return "", fmt.Errorf("fault %s/%s: %q occurs %d times in %s", f.Case, f.Kind, e.Old, n, f.File)
+			return nil, fmt.Errorf("fault %s/%s: %q occurs %d times in %s", f.Case, f.Kind, e.Old, n, f.File)
 		}
 		src = strings.Replace(src, e.Old, e.New, 1)
 	}
 	pf, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	replace := map[string]string{path: filepath.Join(dir, "main.go"), filepath.Join(filepath.Dir(path), "bad_helper.go"): filepath.Join(dir, "helper.go")}
-	ov, err := json.Marshal(map[string]any{"Replace": replace})
-	if err != nil {
-		return "", err
-	}
-	name := filepath.Join(dir, "overlay.json")
-	return name, errors.Join(
-		os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644),
-		os.WriteFile(filepath.Join(dir, "helper.go"), []byte(fmt.Sprintf(helper, pf.Name.Name)), 0o644),
-		os.WriteFile(name, ov, 0o644))
+	main, help := filepath.Join(dir, "main.go"), filepath.Join(dir, "helper.go")
+	return map[string]string{path: main, filepath.Join(filepath.Dir(path), "bad_helper.go"): help}, errors.Join(
+		os.WriteFile(main, []byte(src), 0o644),
+		os.WriteFile(help, []byte(fmt.Sprintf(helper, pf.Name.Name)), 0o644))
 }
 
 // --- summary -----------------------------------------------------------------
@@ -1031,7 +1358,7 @@ type Tally struct {
 	Eligible    int // the tool authorised the site
 	Transformed int
 	Declined    int
-	Unsupported int // the tool never reported the site (status unchanged)
+	Unmentioned int // the tool never reported the site; also counted as incomplete
 	Incomplete  int
 	Violation   int
 	Infra       int
@@ -1063,10 +1390,11 @@ func Count(recs []Record, key func(Record) string) map[string]*Tally {
 			t.Transformed++
 		case Declined:
 			t.Declined++
-		case Unchanged:
-			t.Unsupported++
 		case Incomplete:
 			t.Incomplete++
+			if r.Detail == notMentioned {
+				t.Unmentioned++
+			}
 		case Violation:
 			t.Violation++
 		case InfraFail:
@@ -1075,7 +1403,7 @@ func Count(recs []Record, key func(Record) string) map[string]*Tally {
 		if r.Verdict == Discrepant {
 			t.Discrepant++
 		}
-		if r.PositiveControl && r.Mode != "all-flags" && r.ExecutionStatus != Transformed {
+		if r.PositiveControl && r.Mode != "all-flags" && !(r.ExecutionStatus == Transformed && r.Clean()) {
 			t.NotPositive++
 		}
 	}
@@ -1085,60 +1413,125 @@ func Count(recs []Record, key func(Record) string) map[string]*Tally {
 // Table renders tallies as a Markdown table.
 func Table(name string, ts map[string]*Tally) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "| %s | generated | compiled | eligible | transformed | declined | unsupported (unchanged) | incomplete | violation | infrastructure failure | discrepant | positive control missed |\n", name)
+	fmt.Fprintf(&b, "| %s | generated | compiled | eligible | transformed | declined | not mentioned | incomplete | violation | infrastructure failure | discrepant | positive control missed |\n", name)
 	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
 	for _, k := range sortedKeys(ts) {
 		t := ts[k]
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", k, t.Generated, t.Compiled, t.Eligible, t.Transformed, t.Declined, t.Unsupported, t.Incomplete, t.Violation, t.Infra, t.Discrepant, t.NotPositive)
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", k, t.Generated, t.Compiled, t.Eligible, t.Transformed, t.Declined, t.Unmentioned, t.Incomplete, t.Violation, t.Infra, t.Discrepant, t.NotPositive)
 	}
 	return b.String()
 }
 
-// WriteJSONL writes one record per line in a fixed order.
+// WriteJSONL writes one record per line in a fixed order, and the emitted
+// diffs once each to a second file, named by their digest.
 func WriteJSONL(path string, recs []Record) error {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
+	diffs := map[string]string{}
 	for _, r := range recs {
+		if r.EmittedDiff != "" && !strings.HasPrefix(r.EmittedDiff, "sha256:") {
+			key := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(r.EmittedDiff)))
+			diffs[key], r.EmittedDiff = r.EmittedDiff, key
+		}
 		if err := enc.Encode(r); err != nil {
 			return err
 		}
 	}
-	return os.WriteFile(path, b.Bytes(), 0o644)
+	var d bytes.Buffer
+	enc = json.NewEncoder(&d)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", " ")
+	return errors.Join(enc.Encode(diffs), os.WriteFile(path, b.Bytes(), 0o644), os.WriteFile(DiffsFile(path), d.Bytes(), 0o644))
 }
 
-// Known is a discrepancy that is already on record. It stays a discrepancy in
-// every record; only the ordinary test run of this tree does not fail on it.
+// DiffsFile is the file with the diffs of a record file.
+func DiffsFile(path string) string { return strings.TrimSuffix(path, ".jsonl") + ".diffs.json" }
+
+// Known is a result on record that is not a pass. The entry changes neither
+// status nor verdict; it only keeps the ordinary test run of this tree from
+// failing, and only while everything it names is exactly as recorded.
 type Known struct {
-	Case, Kind, Flags, Report string
+	Case     string          `json:"case"`
+	Kind     string          `json:"kind"`
+	Tools    []string        `json:"tools"`
+	Flags    []string        `json:"flags"` // each entry is one full flag list
+	Status   string          `json:"status"`
+	Verdict  string          `json:"verdict"`
+	Detail   string          `json:"detail"`
+	Observed json.RawMessage `json:"observed"`
+	Report   string          `json:"report"`
+
+	corpus string
 }
 
-// LoadKnown reads known_discrepancies.json in the challenge module.
+// LoadKnown reads known_discrepancies.json of a challenge directory, if it has
+// one.
 func LoadKnown(module string) ([]Known, error) {
 	data, err := os.ReadFile(filepath.Join(module, "known_discrepancies.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	var k []Known
-	err = json.Unmarshal(data, &k)
-	return k, err
+	if err := json.Unmarshal(data, &k); err != nil {
+		return nil, err
+	}
+	for i := range k {
+		k[i].corpus = filepath.Base(module)
+		if k[i].Verdict == Pass || k[i].Status == "" || k[i].Detail == "" || len(k[i].Observed) == 0 || k[i].Report == "" {
+			return nil, fmt.Errorf("%s: the known entry for %s is incomplete", module, k[i].Case)
+		}
+	}
+	return k, nil
+}
+
+// about says whether the entry is about this check; matches also compares
+// everything that was seen.
+func (k Known) about(r Record) bool {
+	return k.corpus == r.Corpus && k.Case == r.Case && k.Kind == r.Kind && slices.Contains(k.Tools, r.Tool) && slices.Contains(k.Flags, strings.Join(r.Flags, " "))
 }
 
 func (k Known) matches(r Record) bool {
-	return k.Case == r.Case && k.Kind == r.Kind && (r.Mode == "all-flags" || k.Flags == strings.Join(r.Flags, " "))
+	got, err := json.Marshal(r.Observed)
+	if err != nil || !k.about(r) || k.Status != r.ExecutionStatus || k.Verdict != r.Verdict || k.Detail != r.Detail {
+		return false
+	}
+	var a, b any
+	return json.Unmarshal(got, &a) == nil && json.Unmarshal(k.Observed, &b) == nil && reflect.DeepEqual(a, b)
 }
 
 // Eligibility lists the sites whose rewrite status differs between two sets
 // of records of the same mode.
 func Eligibility(before, after []Record) []string {
-	key := func(r Record) string { return r.Case + " " + r.Tool + " " + r.Mode }
-	old := map[string]Record{}
+	key := func(r Record) string {
+		where := "" // records before the corpus field are about challenge172
+		if r.Corpus != "" && r.Corpus != "challenge172" {
+			where = r.Corpus + "/"
+		}
+		return where + r.Case + " " + r.Tool + " " + r.Mode
+	}
+	old, gone := map[string]Record{}, map[string]bool{}
 	for _, r := range before {
 		if r.Kind == "rewrite" {
-			old[key(r)] = r
+			old[key(r)], gone[key(r)] = r, true
+		}
+	}
+	modes := map[string]bool{}
+	for _, r := range after {
+		if r.Kind == "rewrite" {
+			delete(gone, key(r))
+			modes[r.Mode] = true
 		}
 	}
 	var out []string
+	for _, k := range sortedKeys(gone) {
+		if modes[old[k].Mode] {
+			out = append(out, k+": was "+old[k].ExecutionStatus+", is no longer checked")
+		}
+	}
 	for _, r := range after {
 		o, ok := old[key(r)]
 		if r.Kind == "rewrite" && ok && o.ExecutionStatus != r.ExecutionStatus {
@@ -1216,4 +1609,133 @@ func clip(s string, n int) string {
 		return s[:n] + "..."
 	}
 	return s
+}
+
+// --- selection and pins ------------------------------------------------------
+
+// Select gives the cases whose id matches; none at all is an error, because a
+// run of nothing would look green.
+func Select(cases []Case, pattern string) ([]Case, error) {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	var out []Case
+	for _, c := range cases {
+		if re.MatchString(c.ID) {
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no case matches %q", pattern)
+	}
+	return out, nil
+}
+
+// Pins lists everything one challenge directory checks, one line each. The
+// list is kept beside this harness, away from the programs, so that a case, a
+// check or a fault cannot be dropped or turned around with its expectation.
+func Pins(e *Expectations, fs *Faults) []string {
+	var out []string
+	for _, c := range e.Cases {
+		l := "case " + c.ID + " " + c.Strategy + " " + c.Semantic
+		if c.PositiveControl {
+			l += " positive_control"
+		}
+		out = append(out, l)
+		for _, a := range c.Also {
+			out = append(out, "also "+a.Site+" "+a.Semantic)
+		}
+	}
+	for _, n := range e.NativeChecks {
+		out = append(out, fmt.Sprintf("native %s plan=%s mutate=%s want=%s", n.Case, n.Plan, n.Mutate, n.Want))
+	}
+	for _, p := range e.PlanChecks {
+		out = append(out, fmt.Sprintf("plan %s %s max=%d paths=%d", p.Case, p.Site, p.MaxReleasesPerPath, len(p.Paths)))
+	}
+	if fs != nil {
+		for _, f := range fs.Faults {
+			out = append(out, "fault "+f.Case+" "+f.Kind)
+		}
+	}
+	sort.Strings(out)
+	return append([]string{fmt.Sprintf("cases %d", len(e.Cases))}, out...)
+}
+
+// PinChanges compares the pinned lines with the present ones.
+func PinChanges(pinned, now []string) []string {
+	var out []string
+	for _, l := range pinned {
+		if !slices.Contains(now, l) {
+			out = append(out, "- "+l)
+		}
+	}
+	for _, l := range now {
+		if !slices.Contains(pinned, l) {
+			out = append(out, "+ "+l)
+		}
+	}
+	return out
+}
+
+// Contradictions finds an expectation that its own fault contradicts: a
+// missed_retention fault says that some storage of the case must be kept.
+func Contradictions(e *Expectations, fs *Faults) []string {
+	keeps := map[string]bool{}
+	for _, c := range e.Cases {
+		keeps[c.ID] = c.Semantic == "must_retain" || slices.ContainsFunc(c.Also, func(a SiteExpectation) bool { return a.Semantic == "must_retain" })
+	}
+	var out []string
+	for _, f := range fs.Faults {
+		if f.Kind == "missed_retention" && !keeps[f.Case] {
+			out = append(out, f.Case+" has a missed_retention fault and no must_retain site")
+		}
+	}
+	return out
+}
+
+// ReadInputs reads every file the tools of tree are built from. The tools are
+// built in a child process, which the go command does not see; a file that the
+// test itself opens is part of the key of a cached test result, so a cached
+// pass is only possible while none of them has changed. The go command does
+// not track files outside the module of the test: see NeedsCount.
+func ReadInputs(tree string) (files int, err error) {
+	for _, top := range []string{"cmd", "internal", "pkg", "go.mod", "go.sum"} {
+		n, e := readAll(filepath.Join(tree, top))
+		files, err = files+n, errors.Join(err, e)
+	}
+	return files, err
+}
+
+func readAll(root string) (files int, err error) {
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) && path == root {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		files++
+		_, err = os.ReadFile(path)
+		return err
+	})
+	return files, err
+}
+
+// NeedsCount refuses a run whose result the go command could cache although it
+// depends on files that it does not track. An explicit -count is never cached.
+func NeedsCount(external []string, countGiven bool) error {
+	if len(external) == 0 || countGiven {
+		return nil
+	}
+	return fmt.Errorf("%s names files outside this module, whose changes do not invalidate a cached test result: run go test with -count=1", strings.Join(external, ", "))
 }

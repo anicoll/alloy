@@ -1,12 +1,294 @@
 [
- {"case": "slots_address_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
- {"case": "slots_addrparam_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
- {"case": "slots_addrfield_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-1"},
- {"case": "slots_snapshot_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
- {"case": "slots_snapappend_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
- {"case": "slots_snapglobal_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
- {"case": "slots_snapouter_retain", "kind": "rewrite", "flags": "-slots", "report": "docs/research/172/discrepancies/B172-2"},
- {"case": "calls_carried_retain", "kind": "native", "flags": "-plan=reclaim", "report": "docs/research/172/baseline-results.md (false alarm B172-3)"},
- {"case": "slots_generations_safe", "kind": "native", "flags": "-plan=slots", "report": "docs/research/172/baseline-results.md (false alarm B172-4)"},
- {"case": "cf_release_branch", "kind": "plan", "flags": "", "report": "docs/research/120/baseline.md (F120-4)"}
+ {
+  "case": "slots_address_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa bbbb\\n392\\n\", stock \"aaaaaa bbbb\\n392\\n\"; storage that must be retained was rewritten at slots_address_retain/main.go:12:7",
+  "observed": {
+   "stdout": "bbbbaa bbbb\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-1"
+ },
+ {
+  "case": "slots_snapshot_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa\\n392\\n\", stock \"aaaaaa\\n392\\n\"; storage that must be retained was rewritten at slots_snapshot_retain/main.go:11:7",
+  "observed": {
+   "stdout": "bbbbaa\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-2"
+ },
+ {
+  "case": "slots_addrparam_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa\\n392\\n\", stock \"aaaaaa\\n392\\n\"; storage that must be retained was rewritten at slots_addrparam_retain/main.go:12:7",
+  "observed": {
+   "stdout": "bbbbaa\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-1"
+ },
+ {
+  "case": "slots_snapappend_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa\\n392\\n\", stock \"aaaaaa\\n392\\n\"; storage that must be retained was rewritten at slots_snapappend_retain/main.go:11:7",
+  "observed": {
+   "stdout": "bbbbaa\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-2"
+ },
+ {
+  "case": "slots_snapglobal_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa\\n392\\n\", stock \"aaaaaa\\n392\\n\"; storage that must be retained was rewritten at slots_snapglobal_retain/main.go:11:7",
+  "observed": {
+   "stdout": "bbbbaa\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-2"
+ },
+ {
+  "case": "slots_snapouter_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa\\n392\\n\", stock \"aaaaaa\\n392\\n\"; storage that must be retained was rewritten at slots_snapouter_retain/main.go:11:7",
+  "observed": {
+   "stdout": "bbbbaa\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-2"
+ },
+ {
+  "case": "slots_addrfield_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"bbbbaa\\n392\\n\", stock \"aaaaaa\\n392\\n\"; storage that must be retained was rewritten at slots_addrfield_retain/main.go:11:7",
+  "observed": {
+   "stdout": "bbbbaa\n392\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-1"
+ },
+ {
+  "case": "calls_carried_retain",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "want no_violation, the run says violation: a declined site has no release, so nothing can be used after it; this is a safe decline, not evidence of a safe rewrite",
+  "observed": {
+   "result": "violation",
+   "caught_use": true,
+   "violations": [
+    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:29; accessed at main.go:15; generation 1)",
+    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:29; accessed at main.go:27; generation 1)",
+    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:29; accessed at main.go:15; generation 2)",
+    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:29; accessed at main.go:27; generation 2)",
+    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:29; accessed at main.go:15; generation 3)",
+    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:29; accessed at main.go:27; generation 3)"
+   ],
+   "allocations_observed": 4,
+   "logical_releases": 4
+  },
+  "report": "docs/research/172/baseline-results.md (false alarm B172-3)"
+ },
+ {
+  "case": "calls_carried_retain",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim -plan-mutate=force"
+  ],
+  "status": "violation",
+  "verdict": "no_evidence",
+  "detail": "the run without the seeded fault reports the same uses, so the report does not show that the fault was caught",
+  "observed": {
+   "result": "violation",
+   "caught_use": true,
+   "violations": [
+    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:28; accessed at main.go:15; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
+    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:28; accessed at main.go:27; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
+    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:28; accessed at main.go:15; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
+    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:28; accessed at main.go:27; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
+    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:28; accessed at main.go:15; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation",
+    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:28; accessed at main.go:27; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation"
+   ],
+   "allocations_observed": 4,
+   "logical_releases": 4,
+   "unseeded_result": "violation"
+  },
+  "report": "docs/research/172/baseline-results.md (false alarm B172-3)"
+ },
+ {
+  "case": "calls_carried_masked_retain",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim -plan-mutate=force"
+  ],
+  "status": "violation",
+  "verdict": "no_evidence",
+  "detail": "the run without the seeded fault reports the same uses, so the report does not show that the fault was caught",
+  "observed": {
+   "result": "violation",
+   "caught_use": true,
+   "violations": [
+    "use_after_free: access to freed object #1 (allocated at main.go:30; released at main.go:33; accessed at main.go:15; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
+    "use_after_free: access to freed object #1 (allocated at main.go:30; released at main.go:33; accessed at main.go:32; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
+    "use_after_free: access to freed object #2 (allocated at main.go:30; released at main.go:33; accessed at main.go:15; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
+    "use_after_free: access to freed object #2 (allocated at main.go:30; released at main.go:33; accessed at main.go:32; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
+    "use_after_free: access to freed object #3 (allocated at main.go:30; released at main.go:33; accessed at main.go:15; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation",
+    "use_after_free: access to freed object #3 (allocated at main.go:30; released at main.go:33; accessed at main.go:32; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation"
+   ],
+   "gaps": [
+    "main.go:26: select send: channel synchronization not tracked",
+    "main.go:25: select: channel synchronization not tracked"
+   ],
+   "allocations_observed": 4,
+   "logical_releases": 4,
+   "unseeded_result": "violation"
+  },
+  "report": "docs/research/172/baseline-results.md (no evidence about the seed because of B172-3)"
+ },
+ {
+  "case": "slots_generations_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=slots"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "want no_violation, the run says violation: no reader outlives a replacement",
+  "observed": {
+   "result": "violation",
+   "caught_use": false,
+   "violations": [
+    "unknown_access: access to untracked object"
+   ],
+   "gaps": [
+    "reference leaves tracked variables at main.go:14 (stored in a field, element or package variable): later use is not observed",
+    "reference leaves tracked variables at main.go:28 (method receiver of c.Put): later use is not observed",
+    "reference leaves tracked variables at main.go:29 (method receiver of c.Sum): later use is not observed",
+    "main.go:19: range operand: not observed",
+    "main.go:27: range operand: not observed"
+   ],
+   "allocations_observed": 6,
+   "logical_releases": 1
+  },
+  "report": "docs/research/172/baseline-results.md (false alarm B172-4)"
+ },
+ {
+  "case": "cf_release_branch",
+  "kind": "plan",
+  "tools": [
+   "golife analyse"
+  ],
+  "flags": [
+   ""
+  ],
+  "status": "unchanged",
+  "verdict": "discrepant",
+  "detail": "storage dies once per path, so a plan with a release in the branch must not also release at the shared return of that path",
+  "observed": {
+   "releases": [
+    {
+     "Function": "example.com/challenge172/cf_release_branch.finish",
+     "Kind": "load_scalar",
+     "Position": "cf_release_branch/main.go:9:12"
+    },
+    {
+     "Function": "example.com/challenge172/cf_release_branch.finish",
+     "Kind": "exit",
+     "Position": ""
+    }
+   ],
+   "releases_per_path": [
+    2,
+    1
+   ]
+  },
+  "report": "docs/research/120/baseline.md (F120-4)"
+ }
 ]
