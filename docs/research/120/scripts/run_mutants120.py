@@ -63,8 +63,9 @@ def failing(out):
 
 
 def stages(m, scratch):
-    stage1 = m["stage1"].split()
-    yield "stage1", "go test -count=1 -failfast -timeout 60m " + m["stage1"], None
+    packages = m.get("stage1") or m["tests"]
+    stage1 = packages.split()
+    yield "stage1", "go test -count=1 -failfast -timeout 60m " + packages, None
     yield "probes", "go test -count=1 -failfast -timeout 30m ./internal/audit/research120", None
     yield "difftest", "go test -count=1 -timeout 60m -run 'TestFlagProfiles$|TestSeededFaults' ./internal/audit/difftest", {
         "ALLOY_DIFFTEST_FLAG_N": "8", "ALLOY_DIFFTEST_STRICT": "1", "ALLOY_DIFFTEST_PAR": "4"}
