@@ -128,6 +128,7 @@ type Record struct {
 	// Eligible is true when the tool said it would rewrite the site.
 	Eligible        bool     `json:"eligible"`
 	ToolReason      string   `json:"tool_reason,omitempty"`
+	ToolPosition    string   `json:"tool_position,omitempty"`
 	ToolSiteID      string   `json:"tool_site_id,omitempty"`
 	OtherRewritten  []string `json:"other_rewritten,omitempty"`
 	ExecutionStatus string   `json:"execution_status"`
@@ -530,19 +531,28 @@ func splitSite(site string) (file string, line, col int, err error) {
 // parenthesis, the variable), so a report belongs to the site when it lies in
 // that range. Two sites on one line are two statements and stay distinct.
 func (r *Runner) statement(site string) (span, error) {
+	s, _, err := r.statements(site)
+	return s, err
+}
+
+// statements also gives the statements that store the allocated variable in an
+// element (`c.slots[i] = d`): a declined slot rewrite is reported there, while
+// an applied one is reported at the allocation.
+func (r *Runner) statements(site string) (span, []span, error) {
 	if s, ok := r.spans.Load(site); ok {
-		return s.(span), nil
+		all := s.([]span)
+		return all[0], all[1:], nil
 	}
 	file, line, col, err := splitSite(site)
 	if err != nil {
-		return span{}, err
+		return span{}, nil, err
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, filepath.Join(r.Module, file), nil, 0)
 	if err != nil {
-		return span{}, err
+		return span{}, nil, err
 	}
-	var best ast.Node
+	var best, body ast.Node // body is the innermost enclosing function
 	ast.Inspect(f, func(n ast.Node) bool {
 		if n == nil {
 			return false
@@ -554,16 +564,38 @@ func (r *Runner) statement(site string) (span, error) {
 			if in {
 				best = n
 			}
+		case *ast.FuncDecl, *ast.FuncLit:
+			if in {
+				body = n
+			}
 		}
 		return in
 	})
 	if best == nil {
-		return span{}, fmt.Errorf("%s is not inside an assignment or declaration", site)
+		return span{}, nil, fmt.Errorf("%s is not inside an assignment or declaration", site)
 	}
-	from, to := fset.Position(best.Pos()), fset.Position(best.End())
-	s := span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line}
-	r.spans.Store(site, s)
-	return s, nil
+	at := func(n ast.Node) span {
+		from, to := fset.Position(n.Pos()), fset.Position(n.End())
+		return span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line}
+	}
+	all := []span{at(best)}
+	if def, ok := best.(*ast.AssignStmt); ok && len(def.Lhs) == 1 && body != nil {
+		if v, ok := def.Lhs[0].(*ast.Ident); ok {
+			ast.Inspect(body, func(n ast.Node) bool {
+				st, ok := n.(*ast.AssignStmt)
+				if !ok || len(st.Lhs) != 1 || len(st.Rhs) != 1 {
+					return true
+				}
+				_, element := st.Lhs[0].(*ast.IndexExpr)
+				if from, ok := st.Rhs[0].(*ast.Ident); ok && element && from.Name == v.Name {
+					all = append(all, at(st))
+				}
+				return true
+			})
+		}
+	}
+	r.spans.Store(site, all)
+	return all[0], all[1:], nil
 }
 
 func (s span) contains(pos string) bool {
@@ -646,7 +678,7 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		rec.ExecutionStatus, rec.Verdict, rec.Detail = status, verdict, detail
 		return rec
 	}
-	target, err := r.statement(c.Site)
+	target, stores, err := r.statements(c.Site)
 	if err != nil {
 		return end(InfraFail, NoEvidence, err.Error())
 	}
@@ -656,9 +688,9 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		if !strings.HasPrefix(s.Position, c.ID+"/") {
 			continue
 		}
-		if target.contains(s.Position) {
+		if target.contains(s.Position) || slices.ContainsFunc(stores, func(st span) bool { return st.contains(s.Position) }) {
 			rec.Reported = true
-			rec.ToolSiteID = s.ID
+			rec.ToolPosition, rec.ToolSiteID = s.Position, s.ID
 			if s.Rewritten {
 				rec.Eligible = true
 			} else if !slices.Contains(reasons, s.Reason) {
