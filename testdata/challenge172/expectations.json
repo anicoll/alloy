@@ -2182,7 +2182,8 @@
    },
    "why": "the reader has one path: one read, then one return",
    "tags": [
-    "plan_check"
+    "plan_check",
+    "outside_loop"
    ]
   },
   {
@@ -2208,7 +2209,8 @@
    },
    "why": "one path reads and then reaches the return shared with the other path; the storage dies once per path",
    "tags": [
-    "plan_check"
+    "plan_check",
+    "outside_loop"
    ]
   },
   {
@@ -5118,6 +5120,12 @@
    "positive_control": true,
    "acceptable": [
     "transformed"
+   ],
+   "also": [
+    {
+     "site": "slots_cap1m_safe/main.go:28:9",
+     "semantic": "may_reuse"
+    }
    ],
    "expected": {
     "stdout": "1048576 101711872\n5 490\n1048577 103809123\n9 900\n1048575 105906075\n1048576 106954752\n0 0\n3 312\n",

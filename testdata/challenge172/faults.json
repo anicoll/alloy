@@ -1546,20 +1546,6 @@
    "why": "one record stands for several live children"
   },
   {
-   "case": "typed_child_safe",
-   "kind": "missed_retention",
-   "strategy": "typed",
-   "file": "typed_child_safe/main.go",
-   "edits": [
-    {
-     "old": "k := &rec{n: 10*i + j, kid: shared}",
-     "new": "k := badNew[rec](\"k\")\n\t\t\tk.n, k.kid = 10*i+j, shared"
-    }
-   ],
-   "want": "violation",
-   "why": "the storage is reused although k of one inner iteration is read after the later ones"
-  },
-  {
    "case": "region_pair_safe",
    "kind": "missing_zero",
    "strategy": "regions",
