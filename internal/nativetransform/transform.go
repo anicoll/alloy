@@ -36,6 +36,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/anicoll/alloy/internal/allocid"
 )
@@ -257,6 +258,20 @@ type transformer struct {
 	// unknown-column plan bound to a second allocation, no later
 	// allocation on the line may bind it either.
 	planUnbindable map[PlannedRelease]bool
+	// calleePlans holds cross-function plans registered under the
+	// callee parameter that receives the allocated variable, seeded
+	// into planVars when that function is transformed. crossHandled
+	// marks plans prescanCrossPlans bound (or gapped) so bindPlan
+	// does not gap them a second time; crossBound marks only the
+	// bound ones, whose caller scope-exit release is suppressed.
+	calleePlans  map[declKey]map[string][]PlannedRelease
+	crossHandled map[PlannedRelease]bool
+	crossBound   map[PlannedRelease]bool
+	// planReturnFuncs names functions that return a value allocated
+	// under a bound cross-function plan: call results from them
+	// inherit the plan's ownership, so their scope-exit release is
+	// suppressed.
+	planReturnFuncs map[declKey]bool
 	// returned names tracked locals the current function returns: ownership
 	// moves to the caller, so they are not released at scope exit.
 	returned    map[string]bool
@@ -276,6 +291,7 @@ func (t *transformer) transform() {
 	t.collectAppends()
 	t.indexPlan()
 	t.collectAllocFuncs()
+	t.prescanCrossPlans()
 	t.collectChanVars()
 	t.noteUnmodelledSync()
 	t.rewriteReceives()
@@ -462,6 +478,14 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.returned = returnedIdents(fn.Body)
 	t.planVars = map[string][]PlannedRelease{}
 	t.planOwned = map[string]bool{}
+	decl := declKey(fn.Name.Name)
+	if fn.Recv != nil {
+		decl = declKey("method:" + fn.Name.Name)
+	}
+	for param, ps := range t.calleePlans[decl] {
+		t.planVars[param] = append(t.planVars[param], ps...)
+		t.planOwned[param] = true
+	}
 	t.planFunc = fn.Name.Name
 	t.funcBody = fn.Body
 	t.declStack = nil
@@ -643,6 +667,13 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 							t.noteDecl(ident.Name)
 						}
 						t.bindPlan(s, ident.Name, t.rhsFor(s, ident))
+						rhs := t.rhsFor(s, ident)
+						if rhs == nil && len(s.Rhs) == 1 {
+							rhs = s.Rhs[0]
+						}
+						if call, ok := rhs.(*ast.CallExpr); ok && t.returnsPlanStorage(call.Fun) {
+							t.planOwned[ident.Name] = true
+						}
 
 						pos := t.positionString(s.Pos())
 						// Site identity comes from the allocation
@@ -1506,6 +1537,24 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 	if g, ok := stmt.(*ast.GoStmt); ok {
 		goArgs = g.Call.Args
 	}
+	// Ownership transfer: handing a tracked value to another goroutine or
+	// over a channel is an access of its storage at that point, so a
+	// transfer of a released value is caught as access-after-release.
+	// Argument accesses are evaluated before the spawn, so they must be
+	// recorded before GoSpawn or a callee release looks unordered.
+	transferred := func(e ast.Expr) {
+		if id, ok := e.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+			pre = append(pre, call("LoadValue", t.ident(id.Name), pos))
+		}
+	}
+	switch s := stmt.(type) {
+	case *ast.SendStmt:
+		transferred(s.Value)
+	case *ast.GoStmt:
+		for _, a := range goArgs {
+			transferred(a)
+		}
+	}
 	if _, ok := stmt.(*ast.SelectStmt); ok {
 		t.noteUnsupported(stmt, "select: channel synchronization not tracked")
 	}
@@ -1549,23 +1598,6 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 		}
 		return false
 	})
-
-	// Ownership transfer: handing a tracked value to another goroutine or
-	// over a channel is an access of its storage at that point, so a
-	// transfer of a released value is caught as access-after-release.
-	transferred := func(e ast.Expr) {
-		if id, ok := e.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
-			pre = append(pre, call("LoadValue", t.ident(id.Name), pos))
-		}
-	}
-	switch s := stmt.(type) {
-	case *ast.SendStmt:
-		transferred(s.Value)
-	case *ast.GoStmt:
-		for _, a := range goArgs {
-			transferred(a)
-		}
-	}
 
 	// Synchronization effects of the statement itself. A channel operand
 	// that contains a call is evaluated once into a temporary (it is both
@@ -1951,6 +1983,9 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			t.tracked[name.Name] = true
 			t.noteDecl(name.Name)
 			t.bindPlan(vs, name.Name, vs.Values[i])
+			if call, ok := vs.Values[i].(*ast.CallExpr); ok && t.returnsPlanStorage(call.Fun) {
+				t.planOwned[name.Name] = true
+			}
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			site := t.stringLiteral(t.sitePositionString(vs.Values[i].Pos()))
 			for _, rp := range t.planVars[name.Name] {
@@ -2064,6 +2099,412 @@ func (t *transformer) noteCallPropagation(s ast.Stmt, rhs ast.Expr, lhs string) 
 	}
 }
 
+// declKey disambiguates methods from plain functions in the native
+// transformer's cross-function plan bookkeeping.
+type declKey string
+
+// returnsPlanStorage reports whether a call target returns storage
+// allocated under a bound cross-function plan.
+func (t *transformer) returnsPlanStorage(fun ast.Expr) bool {
+	switch f := fun.(type) {
+	case *ast.Ident:
+		return t.planReturnFuncs[declKey(f.Name)]
+	case *ast.SelectorExpr:
+		return t.planReturnFuncs[declKey("method:"+f.Sel.Name)]
+	}
+	return false
+}
+
+// shortFuncName reduces an SSA function rendering
+// (example.com/pkg.launch, pkg.(*T).run) to the FuncDecl name.
+func shortFuncName(fn string) string {
+	if i := strings.LastIndex(fn, "."); i >= 0 {
+		return fn[i+1:]
+	}
+	return fn
+}
+
+// prescanCrossPlans binds cross-function plans to callee parameters.
+// A plan whose release lies in a different function is placed in the
+// callee only when every call site passing that parameter position
+// passes storage tainted by the planned allocation. Taint is a least
+// fixpoint anchored at the planned allocation: a variable is tainted
+// only when every assignment to it denotes the planned allocation,
+// and a function is returning-tainted only when every return denotes
+// it. Anything else
+// is a gap: placing a static release in the callee must not release
+// unrelated calls or allocation instances. Closures and cross-package
+// callees are gapped.
+func (t *transformer) prescanCrossPlans() {
+	t.calleePlans = map[declKey]map[string][]PlannedRelease{}
+	t.crossHandled = map[PlannedRelease]bool{}
+	t.crossBound = map[PlannedRelease]bool{}
+	t.planReturnFuncs = map[declKey]bool{}
+	// Decl keys disambiguate methods from plain functions: plain
+	// functions key by name, unique-named methods by "method:name".
+	// Methods sharing a name are ambiguous and never bound.
+	funcs := map[declKey]*ast.FuncDecl{}
+	methodCount := map[string]int{}
+	for _, d := range t.file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil {
+			if fn.Recv != nil {
+				methodCount[fn.Name.Name]++
+			} else {
+				funcs[declKey(fn.Name.Name)] = fn
+			}
+		}
+	}
+	for _, d := range t.file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && fn.Recv != nil && methodCount[fn.Name.Name] == 1 {
+			funcs[declKey("method:"+fn.Name.Name)] = fn
+		}
+	}
+	if len(funcs) == 0 {
+		return
+	}
+	lookup := func(short string) (declKey, bool) {
+		if _, ok := funcs[declKey(short)]; ok {
+			return declKey(short), true
+		}
+		if _, ok := funcs[declKey("method:"+short)]; ok {
+			return declKey("method:" + short), true
+		}
+		return "", false
+	}
+	paramNames := map[declKey][]string{}
+	for k, fn := range funcs {
+		if fn.Type.Params != nil {
+			for _, field := range fn.Type.Params.List {
+				for _, nm := range field.Names {
+					paramNames[k] = append(paramNames[k], nm.Name)
+				}
+			}
+		}
+	}
+	// Call sites per callee, recording the caller declaration.
+	type callSite struct {
+		caller declKey
+		idx    int
+		arg    string // "" for a non-identifier argument
+	}
+	callSites := map[declKey][]callSite{}
+	record := func(caller declKey, callee declKey, call *ast.CallExpr) {
+		if _, ok := funcs[callee]; !ok {
+			return
+		}
+		for i, arg := range call.Args {
+			site := callSite{caller: caller, idx: i}
+			if id, ok := arg.(*ast.Ident); ok {
+				site.arg = id.Name
+			}
+			callSites[callee] = append(callSites[callee], site)
+		}
+	}
+	callTarget := func(caller declKey, fun ast.Expr) (declKey, bool) {
+		switch f := fun.(type) {
+		case *ast.Ident:
+			return declKey(f.Name), true
+		case *ast.SelectorExpr:
+			if methodCount[f.Sel.Name] != 1 {
+				return "", false
+			}
+			return declKey("method:" + f.Sel.Name), true
+		}
+		return "", false
+	}
+	for k, fn := range funcs {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.CallExpr:
+				if callee, ok := callTarget(k, x.Fun); ok {
+					record(k, callee, x)
+				}
+			case *ast.GoStmt:
+				if callee, ok := callTarget(k, x.Call.Fun); ok {
+					record(k, callee, x.Call)
+				}
+			}
+			return true
+		})
+	}
+	// Assignments and returns per declaration, including function
+	// literal bodies (name-based taint over-approximates there, and
+	// the all-assignments rule keeps it sound).
+	type assignRecord struct {
+		expr ast.Expr
+		line int
+	}
+	assigns := map[declKey]map[string][]assignRecord{}
+	returns := map[declKey][]ast.Expr{}
+	for k, fn := range funcs {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.AssignStmt:
+				if len(x.Lhs) != len(x.Rhs) {
+					return true
+				}
+				for i, lhs := range x.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok && id.Name != "_" {
+						if assigns[k] == nil {
+							assigns[k] = map[string][]assignRecord{}
+						}
+						assigns[k][id.Name] = append(assigns[k][id.Name], assignRecord{expr: x.Rhs[i], line: t.fset.Position(x.Pos()).Line})
+					}
+				}
+			case *ast.GenDecl:
+				if x.Tok != token.VAR {
+					return true
+				}
+				for _, spec := range x.Specs {
+					if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Values) == len(vs.Names) {
+						for i, name := range vs.Names {
+							if name.Name != "_" {
+								if assigns[k] == nil {
+									assigns[k] = map[string][]assignRecord{}
+								}
+								assigns[k][name.Name] = append(assigns[k][name.Name], assignRecord{expr: vs.Values[i], line: t.fset.Position(vs.Pos()).Line})
+							}
+						}
+					}
+				}
+			case *ast.ReturnStmt:
+				returns[k] = append(returns[k], x.Results...)
+			}
+			return true
+		})
+	}
+	// identityFuncs: functions whose every return is the same
+	// parameter (pass-through helpers).
+	identityFuncs := map[declKey]map[int]bool{}
+	for k, res := range returns {
+		if len(res) == 0 {
+			continue
+		}
+		idx := -1
+		for _, r := range res {
+			id, ok := r.(*ast.Ident)
+			if !ok {
+				idx = -2
+				break
+			}
+			found := -1
+			for i, pn := range paramNames[k] {
+				if pn == id.Name {
+					found = i
+					break
+				}
+			}
+			if found < 0 || (idx >= 0 && idx != found) {
+				idx = -2
+				break
+			}
+			idx = found
+		}
+		if idx >= 0 {
+			identityFuncs[k] = map[int]bool{idx: true}
+		}
+	}
+
+	for _, p := range t.opts.Plan {
+		if p.File != t.opts.Filename || p.AllocFunc == "" || p.ReleaseFunc == "" || p.AllocFunc == p.ReleaseFunc {
+			continue
+		}
+		allocKey, ok := lookup(shortFuncName(p.AllocFunc))
+		if !ok {
+			t.planGap(p, "release lies in a different function ("+p.ReleaseFunc+") than the allocation")
+			t.crossHandled[p] = true
+			continue
+		}
+		varName, nCand := t.crossAllocVar(funcs[allocKey], p)
+		if nCand == 0 {
+			// No allocation statement bindPlan would see (e.g. a
+			// synthetic alloc for `var w worker`): leave the plan
+			// untouched, as before the prescan existed.
+			continue
+		}
+		if nCand != 1 {
+			t.planGap(p, "cross-function release: allocation variable on line "+strconv.Itoa(p.AllocLine)+" not uniquely identified")
+			t.crossHandled[p] = true
+			continue
+		}
+		callee, ok := lookup(shortFuncName(p.ReleaseFunc))
+		if !ok {
+			t.planGap(p, "cross-function release: release function "+p.ReleaseFunc+" is not a function in this file")
+			t.crossHandled[p] = true
+			continue
+		}
+		// Least fixpoint anchored at the planned allocation: a
+		// variable is tainted only when every assignment to it
+		// denotes the planned allocation, and a function is
+		// returning-tainted only when every return denotes it.
+		// Starting from empty sets means self-sustaining cycles
+		// (x = y; y = x) never become tainted.
+		tainted := map[declKey]map[string]bool{}
+		returning := map[declKey]bool{}
+		var denotes func(e ast.Expr, k declKey, seen map[declKey]bool) bool
+		denotes = func(e ast.Expr, k declKey, seen map[declKey]bool) bool {
+			switch s := e.(type) {
+			case *ast.Ident:
+				return tainted[k][s.Name]
+			case *ast.SliceExpr:
+				return denotes(s.X, k, seen)
+			case *ast.ParenExpr:
+				return denotes(s.X, k, seen)
+			case *ast.CallExpr:
+				calleeKey, ok := callTarget(k, s.Fun)
+				if !ok || seen[calleeKey] {
+					return false
+				}
+				if returning[calleeKey] {
+					return true
+				}
+				if identityFuncs[calleeKey] == nil {
+					return false
+				}
+				seen[calleeKey] = true
+				for i, a := range s.Args {
+					if identityFuncs[calleeKey][i] && denotes(a, k, seen) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		for changed := true; changed; {
+			changed = false
+			for k, vars := range assigns {
+				for v, rhss := range vars {
+					if tainted[k][v] {
+						continue
+					}
+					all := true
+					for _, rec := range rhss {
+						if k == allocKey && v == varName && rec.line == p.AllocLine && t.stmtContainsAllocation(&ast.ExprStmt{X: rec.expr}) {
+							continue // the planned allocation itself
+						}
+						if !denotes(rec.expr, k, map[declKey]bool{}) {
+							all = false
+							break
+						}
+					}
+					if all && len(rhss) > 0 {
+						if tainted[k] == nil {
+							tainted[k] = map[string]bool{}
+						}
+						tainted[k][v] = true
+						changed = true
+					}
+				}
+			}
+			for k, res := range returns {
+				if returning[k] || len(res) == 0 {
+					continue
+				}
+				all := true
+				for _, r := range res {
+					if !denotes(r, k, map[declKey]bool{}) {
+						all = false
+						break
+					}
+				}
+				if all {
+					returning[k] = true
+					changed = true
+				}
+			}
+		}
+		// A parameter position qualifies when every call site passing
+		// that position passes a tainted variable. A position that
+		// ever receives anything else would make a static release
+		// release unrelated calls.
+		byIdx := map[int]bool{}
+		for _, site := range callSites[callee] {
+			byIdx[site.idx] = true
+		}
+		var found []string
+		for idx := range byIdx {
+			ok := true
+			for _, site := range callSites[callee] {
+				if site.idx == idx && (site.arg == "" || !tainted[site.caller][site.arg]) {
+					ok = false
+				}
+			}
+			if ok && idx < len(paramNames[callee]) {
+				found = append(found, paramNames[callee][idx])
+			}
+		}
+		if len(found) != 1 {
+			t.planGap(p, "cross-function release: planned storage reaches "+shortFuncName(p.ReleaseFunc)+" at "+strconv.Itoa(len(found))+" unambiguous parameter positions, want exactly one")
+			t.crossHandled[p] = true
+			continue
+		}
+		byParam, ok := t.calleePlans[callee]
+		if !ok {
+			byParam = map[string][]PlannedRelease{}
+			t.calleePlans[callee] = byParam
+		}
+		byParam[found[0]] = append(byParam[found[0]], p)
+		t.crossHandled[p] = true
+		t.crossBound[p] = true
+		for f := range returning {
+			t.planReturnFuncs[f] = true
+		}
+	}
+}
+
+// crossAllocVar finds the variable an allocation statement defines,
+// mirroring bindPlan's line/column matching. It returns the variable
+// and the candidate count (0: no allocation statement; >1: ambiguous).
+func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string, int) {
+	var candidates []string
+	spanCovers := func(span ast.Node) bool {
+		if span == nil || p.AllocCol == 0 {
+			return true
+		}
+		st, en := t.fset.Position(span.Pos()), t.fset.Position(span.End())
+		return en.Line == st.Line && p.AllocCol >= st.Column && p.AllocCol < en.Column
+	}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.AssignStmt:
+			if t.fset.Position(x.Pos()).Line != p.AllocLine || !t.stmtContainsAllocation(x) {
+				return true
+			}
+			for _, lhs := range t.assignTarget(x) {
+				ident, ok := lhs.(*ast.Ident)
+				if !ok {
+					continue
+				}
+				if spanCovers(t.rhsFor(x, ident)) {
+					candidates = append(candidates, ident.Name)
+				}
+			}
+		case *ast.GenDecl:
+			if x.Tok != token.VAR {
+				return true
+			}
+			for _, spec := range x.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok || len(vs.Values) != len(vs.Names) || t.fset.Position(vs.Pos()).Line != p.AllocLine {
+					continue
+				}
+				for i, name := range vs.Names {
+					if name.Name != "_" && t.exprAllocates(vs.Values[i]) && spanCovers(vs.Values[i]) {
+						candidates = append(candidates, name.Name)
+					}
+				}
+			}
+		}
+		return true
+	})
+	if len(candidates) != 1 {
+		return "", len(candidates)
+	}
+	return candidates[0], 1
+}
+
 // indexPlan selects this file's plan entries by allocation line.
 func (t *transformer) indexPlan() {
 	t.planByAlloc = map[int][]PlannedRelease{}
@@ -2140,7 +2581,14 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 			}
 		}
 		if p.AllocFunc != "" && p.ReleaseFunc != "" && p.AllocFunc != p.ReleaseFunc {
-			t.planGap(p, "release lies in a different function ("+p.ReleaseFunc+") than the allocation")
+			if t.crossBound[p] {
+				// Prescan bound this plan to a callee parameter; the
+				// release is placed there. Suppress the caller's
+				// scope-exit release for this variable.
+				t.planOwned[name] = true
+			}
+			// Gapped cross plans are skipped here (already reported
+			// by the prescan) and keep the scope-exit fallback.
 			continue
 		}
 		t.planVars[name] = append(t.planVars[name], p)
