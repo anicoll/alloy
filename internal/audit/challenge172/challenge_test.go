@@ -33,6 +33,8 @@ import (
 //	                      join them in ALLOY_CHALLENGE_OUT
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
+//	ALLOY_CHALLENGE_RETIRE with -run TestRetire. list: name the entries of known_discrepancies.json that the tree no
+//	                      longer shows. write: also remove them from the challenge directories
 //	ALLOY_CHALLENGE_PIN   1: write pins/<directory>.txt for a challenge directory that has none
 //	ALLOY_CHALLENGE_P     parallel jobs (default: at most 4)
 //	ALLOY_UNSAFE_SLOTS    1: passed on to golife and alloy, and all results are labelled unsafe. Without it no
@@ -207,6 +209,11 @@ func start() ([]*corpus, error) {
 			return nil, err
 		}
 		c.cases = choose(exp, fast[filepath.Base(dir)])
+		if retiring() {
+			c.cases = slices.DeleteFunc(slices.Clone(exp.Cases), func(x Case) bool {
+				return !slices.ContainsFunc(c.known, func(k Known) bool { return k.Case == x.ID })
+			})
+		}
 		selected += len(c.cases)
 		if c.Runner, err = NewRunner(dir, filepath.Join(workDir, strconv.Itoa(i)), tools, c.cases, exp); err != nil {
 			return nil, err
@@ -220,7 +227,7 @@ func start() ([]*corpus, error) {
 				c.loud[k.Case] = true
 			}
 		}
-		if os.Getenv("ALLOY_CHALLENGE_RUN") == "" && !full() {
+		if os.Getenv("ALLOY_CHALLENGE_RUN") == "" && !full() && !retiring() {
 			for _, x := range c.cases {
 				c.oneTool[x.ID] = fast.OneTool(filepath.Base(dir), x)
 			}
@@ -262,6 +269,8 @@ func rewriteRecords(t *testing.T) []Record {
 			rewrites = append(rewrites, c.Rewrites(c.cases, "batch", false, own)...)
 			if full() {
 				rewrites = append(rewrites, c.Rewrites(c.cases, "isolated", true, own)...)
+			}
+			if full() || retiring() {
 				rewrites = append(rewrites, c.Rewrites(c.cases, "all-flags", true, everyFlag)...)
 			}
 		}
