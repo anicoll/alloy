@@ -67,8 +67,16 @@ type SiteClass struct {
 	Packages []string `json:"packages"`
 	// Blockers are the distinct blocker codes behind the class.
 	Blockers []string `json:"blockers,omitempty"`
-	// ProvenSafe: the analyser's own checker accepted a release point.
+	// CheckerAccepted: the analyser's own checker accepted a release point.
 	// Classification alone never implies this.
+	CheckerAccepted bool `json:"checker_accepted"`
+	// IndependentlyChecked is always false: nothing outside the analyser's
+	// own flow facts examines the release point.
+	IndependentlyChecked bool `json:"independently_checked"`
+	// ProvenSafe has the value of CheckerAccepted. The name overstates it.
+	//
+	// Deprecated: read CheckerAccepted. The proven_safe key is removed in the
+	// first tagged release (LIMITATIONS §17).
 	ProvenSafe bool `json:"proven_safe"`
 	// ConditionalOn lists the explicit contracts the trace relied on; such
 	// a site is never counted as unconditionally eligible.
@@ -94,7 +102,8 @@ func classify(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) SiteC
 		Module: o.Module, Version: o.Version, Origin: o.Class}
 	tr := g.TraceFrom(site, map[ssa.Value][]string{site.Value: {"alloc " + site.Object}}, flow.DeepMode)
 	verdict := check.Check(g, site, tr, sums)
-	sc.ProvenSafe = verdict.Candidate && verdict.Release != nil
+	sc.CheckerAccepted = verdict.Candidate && verdict.Release != nil
+	sc.ProvenSafe = sc.CheckerAccepted
 	sc.Bounded = len(verdict.Blockers) == 0
 	seenContract := map[string]bool{}
 	for _, c := range tr.Contracts {

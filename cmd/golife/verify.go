@@ -23,6 +23,9 @@ type verifyOutput struct {
 	Native *NativeReport       `json:"native"`
 	Diff   *DifferentialResult `json:"differential"`
 	OK     bool                `json:"ok"`
+	// Verdict is the one field to read: OK stays true with model gaps and
+	// with nothing compared. See differentialVerdict.
+	Verdict string `json:"verdict"`
 }
 
 type NativeReport struct {
@@ -32,7 +35,8 @@ type NativeReport struct {
 	// Static is the approximate, syntactic instrumentation coverage.
 	Static nativetransform.Stats `json:"static_coverage"`
 	// PlanMapped / PlanAmbiguous count analyser-proposed releases that were
-	// validated natively and those excluded from validated coverage.
+	// inserted into the instrumentation (whether or not they ran) and those
+	// excluded from it.
 	PlanMapped int `json:"plan_mapped"`
 	// PlanSites are the allocation positions (file:line) of analyser-planned releases.
 	PlanSites     []string `json:"plan_sites,omitempty"`
@@ -146,6 +150,8 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		Native: nativeRep,
 		Diff:   diff,
 		OK:     ok,
+
+		Verdict: differentialVerdict(diff, nativeRep, len(modelRep.Gaps)),
 	}
 
 	if *format == "json" {
@@ -207,9 +213,9 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	fmt.Fprintf(stdout, "Model discrepancies                 %6d\n", len(out.Diff.Discrepancies))
 	fmt.Fprintf(stdout, "\nInstrumented allocation coverage    %6s (approximate, syntactic)\n", pct(st.AllocInstrumented, st.AllocSites))
 	fmt.Fprintf(stdout, "Instrumented access coverage        %6s (approximate, syntactic)\n", pct(st.AccessInstrumented, st.AccessSites))
-	fmt.Fprintf(stdout, "Analyser releases validated          %6d\n", nativeRep.PlanMapped)
+	fmt.Fprintf(stdout, "Analyser releases instrumented       %6d\n", nativeRep.PlanMapped)
 	if unval := st.AllocSites - nativeRep.PlanMapped; unval > 0 {
-		fmt.Fprintf(stdout, "Sites without a validated release   %6d (no analyser release proposed or plan ambiguous; not validating the analyser)\n", unval)
+		fmt.Fprintf(stdout, "Sites without an instrumented release %4d (no analyser release proposed or plan ambiguous; not validating the analyser)\n", unval)
 	}
 	fmt.Fprintf(stdout, "Ambiguous release plans (excluded)  %6d\n", nativeRep.PlanAmbiguous)
 	fmt.Fprintf(stdout, "Unsupported constructs              %6d (native %d, model %d)\n", out.Diff.ModelGaps+out.Diff.NativeGaps, out.Diff.NativeGaps, out.Diff.ModelGaps)
