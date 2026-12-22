@@ -34,7 +34,8 @@ stages in the order they ran. It stops at the first that fails:
   probes     internal/audit/research120: the pinned hypotheses and the guards
              of earlier survivors
   difftest   internal/audit/difftest with a golife built from the mutant:
-             the flag profiles at 8 seeds each, strict, and the seeded faults
+             the flag profiles at 8 seeds each, strict, the fixed shapes and
+             the seeded faults
   stage2     every other package except cmd/golife
   stage3     cmd/golife, in three shards as CI runs it
   verdict    killed (and by which stage) or SURVIVED
