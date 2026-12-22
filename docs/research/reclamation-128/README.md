@@ -24,7 +24,10 @@ Section 6 says what this leaves out. Holdout v2 is not used.
 > rerun"**. The text describes the current rules. The figures for the other two
 > groups come from one trial run with the current rules. The final rerun
 > replaces them too, and puts their tables in `results/`. The largest expected
-> change: most of the unmatched bytes in slogbench move to implicit operations.
+> change is typedreuse in `all` scope: 99.7% contract-dependent falls to 0.0%,
+> because the shared ownership decision of #171 declines the site. It stays at
+> 99.5% in application scope. Next is slogbench, where most of the unmatched
+> bytes move to implicit operations.
 <!-- rerun: remove this note and each "waits for the final rerun" once results/ is regenerated -->
 
 ## 1. What is being distinguished
@@ -75,6 +78,70 @@ The compiler reports only on the packages named on the command line, so in
 `all` scope the locals of every dependency stay in the baseline as guesses.
 They have no bytes. The site tables count them separately.
 
+### Which bytes may have a lifetime
+
+A Go heap profile records a function and a line. It records no column and no
+type arguments. So the bytes of a (function, line) key enter a lifetime class,
+unconditional or conditional, **only if the report accounts for everything on
+that line that can allocate on the heap**. Otherwise they stay unmatched, under
+`ambiguous_allocation_identity`. `ambiguous_lines` then says what was in doubt
+(`unaccounted`), and `lifetime_withheld` adds up the cost.
+
+The report reads every statement that touches the line, in any function. All of
+these must hold:
+
+1. Every operation on the line is a site of the analysis (`make`, `new`, a
+   pointer or slice literal, a variable that can move to the heap) or is on a
+   list of harmless ones. Whatever is on neither list is a doubt.
+2. All of these sites have the same class and the same evidence.
+3. Every heap message of the compiler on the line is about one of these sites.
+   A message without a column, past column 255, is about none.
+4. If the function is generic, every instantiation that can run was analysed.
+   The check is that of #171.
+5. The package has no `//line` directive.
+6. If the line can panic in the runtime (a `make` of a size that is not known to
+   fit, a pointer access, a division), no deferred call in the loaded program
+   may allocate in a compiler-made wrapper. Such a wrapper runs on top of the
+   line that panicked, and the profile charges that line.
+
+**Harmless** are names, constants, arithmetic, field and pointer access,
+comparisons without interfaces, map reads whose key holds no interface,
+conversions that keep the storage, `len`, `cap`, `copy`, `min`, `max`, `print`,
+`println`, `real`, `imag`, `complex`, and some direct calls. A call is harmless
+if the callee has a loaded Go body or is standard library assembly, is not
+generic, is not in package `runtime`, and has no parameter, receiver or result
+that can move to the heap. What the body allocates is charged to its own lines,
+also when it is inlined.
+
+**So these always withhold a lifetime** from their line: an index or slice bound
+that can panic, a conversion to an interface, a string conversion or
+concatenation, `append`, a map write or literal, a function literal, a method
+value, `go`, `defer`, a channel operation, a dynamic type check, a call through
+an interface or a function value, and a return from a function that defers.
+
+A variable counts as staying off the heap only by the compiler's silence, as
+above, and only if no package compiled without messages can inline it. Without
+messages the source alone decides.
+
+**What the rule cannot rule out:**
+
+- *The collector's bookkeeping.* The allocation that starts or helps a
+  collection makes the runtime's own small objects on its line. In a run of
+  20,000 buffers and 10 GB, the buffer's line also held 1,120 bytes that stayed.
+- *A wrong lifetime.* The rule says which site made the bytes. That the site's
+  lifetime is right rests on the analysis, and for conditional bytes on the
+  named contract.
+- *Another toolchain.* The rule follows Go 1.27: which frames `runtime/pprof`
+  drops, when a closure copies a variable, and that assembly in the standard
+  library allocates nothing.
+- *Code that was not loaded*, such as a plugin, or a profile of other source.
+
+`TestReclamationNeverCreditsRetainedMemory` attacks the rule. Its programs keep
+heap memory on the line of a buffer that dies, by more than 60 routes. The
+oracle is the profile alone: what is still in use after two collections is
+retained. `ALLOY_ATTACK=full` adds 768 generated functions and repeats all of it
+in `all` scope and with other builds.
+
 ## 2. The report
 
 - **One primary class per heap site.** The rows add up to the baseline.
@@ -85,17 +152,14 @@ They have no bytes. The site tables count them separately.
   cost is also split by cause (`unattributed`).
 - **Lines with several allocations.** A Go heap profile records a line, not a
   column. Candidates that the compiler keeps off the heap are dropped. If one is
-  left, the bytes are its own, unless the line has an unseen variable (below).
-  If several are left and all have the same class and the same evidence, the
-  bytes go to that class, and the site stays marked ambiguous
-  (`ambiguous_lines`, `ambiguous_class_known`). Otherwise they stay unmatched.
-- **Unseen variables.** A line can hold a heap variable that is no site there: a
-  parameter or result of a call that the compiler inlined, or a local too large
-  for the stack. When the compiler reports one, no site on the line gets the
-  bytes, not even a single one. They stay ambiguous (`unseen_variable`). Where
-  the compiler gave no word, the report looks for the same shapes in the source.
-  There, a call by interface or function value on the line is also enough to
-  withhold a lifetime, because the compiler may have inlined it.
+  left, the bytes are its own. If several are left and all have the same class
+  and the same evidence, the bytes go to that class, and the site stays marked
+  ambiguous (`ambiguous_lines`, `ambiguous_class_known`). Otherwise they stay
+  unmatched. A lifetime class also needs the whole rule of section 1.
+- **Bytes without a lifetime** need less. They stay with their site unless the
+  line holds a heap variable that is no site: a parameter or result of an
+  inlined call, or a local too large for the stack. The compiler's message
+  decides, or the source where there is none.
 - **Disproved guesses.** A site guessed to be on the stack that has profiled
   heap bytes is unresolved, with a blocker.
 - **Static site and dynamic instance.** `allocation_id` is the canonical
@@ -200,7 +264,8 @@ wait for the final rerun**, except the last point.
 | typedreuse (built for reuse) | 0.0% | 99.7% | 0.0% | 0.1% | 0.0% | 0.2% |
 
 - **No ordinary workload has a byte-significant unconditional lifetime.** Only
-  reusebuf does. typedreuse has lifetimes that depend on a named contract.
+  reusebuf does. typedreuse has lifetimes that depend on a named contract, and
+  with the current rules only in application scope.
   Both were written to exercise the transformations, so a pooled or mean
   figure over all nine would mislead. The summary's "Ordinary workloads and
   those built for reuse" table keeps the two groups apart.
@@ -232,14 +297,15 @@ The final rerun replaces it and writes the full tables to `results/`.
 
 | Workload | Static, unconditional | Static, contract-dependent | Runtime-assisted | Unresolved | Implicit | Unmatched |
 |---|---|---|---|---|---|---|
-| jsonparse | 0.0% | 4.4% | 0.0% | 4.1% | 12.2% | 79.3%, of it reflection 73.2% |
+| jsonparse | 0.0% | 0.0% | 0.0% | 8.5% | 12.2% | 79.3%, of it reflection 73.0% |
 | mutablecache | 0.0% | 0.0% | 24.4% | 74.9% | 0.0% | 0.6% |
 <!-- rerun: results/all/summary.md, "Retrospective holdouts" -->
 
 These two are here because the issue lists them. They cannot support a claim
 about unseen programs: an analysis rule was changed until `jsonparse` passed
-([`bench/HOLDOUT.md`](../../../bench/HOLDOUT.md)). The one lifetime found in
-`jsonparse`, its document, is that very case. The programs and
+([`bench/HOLDOUT.md`](../../../bench/HOLDOUT.md)). That case is its
+document, 4.4% of the bytes. It has a contract-dependent lifetime in application
+scope only. With the decoder in scope it has none. The programs and
 `bench/holdout-v1.json` are unmodified. The runs differ from the nine:
 
 - The programs have no profile flag, so the profile is their test binary's.
@@ -294,6 +360,7 @@ rerun**. The text in the last column describes the current rules.
 | `ambiguous_allocation_identity` | slogbench 98.2%, pprofparse 25.3% | Alloy: several allocations on one line, and a Go heap profile records no column. In slogbench the current rules settle the class: three operations share the line, the compiler keeps the argument array off the heap, and the other two both box a value |
 | `unknown_call_effect`, `unknown_interface_target` | compress 99.7%, httpreq 60.8% | Alloy: summaries and dynamic targets in dependencies |
 | `shared_mutable_state` | pprofparse 55.5%, cliparse 31.8%, httpreq 31.4% | the program: the object is stored where others read it |
+| `unresolved_pointer_alias` | typedreuse in `all` scope | Alloy: among others, the object is stored into a local variable that the trace does not follow (source `store_escape_into_local`). Nothing says that others read it |
 | implicit operations (`model_unsupported`) | cliparse 42.9%, pprofparse 15.8% | Alloy: closures, boxing and append growth have no lifetime analysis |
 
 The summary's "upper bound" table asks what one added capability could recover
@@ -383,15 +450,16 @@ needs runs that change one of them at a time.
   Section 3 lists how that differs. They have no runtime totals to compare the
   profile with, and no collector figures.
 - The compiler's messages cover only the packages named on the command line. In
-  `all` scope the report judges a dependency's lines from their source. It
-  withholds a lifetime there when in doubt. A site without a lifetime can still
-  take bytes of a variable that an inlined interface call put on its line.
+  `all` scope the report judges a dependency's lines from their source.
+- The rule of section 1 is strict for lifetimes only. A site without one can
+  still take bytes of an operation beside it that is no site.
 - The profiled program must be built with the same toolchain and flags as the
   build that produced the messages. The test binaries are built with default
   flags, as that build is.
-- The compiler's silence is trusted for a function's own compilation only. A
-  copy inlined into a package compiled without messages is assumed to move
-  nothing that the original keeps on the stack.
+- "Does not escape" on a literal is about the function's own compilation. An
+  inlined copy can still allocate. The site then leaves the baseline without
+  bytes, and the copy's bytes stay unmatched or with a neighbour that has no
+  lifetime.
 - Operation counts are arbitrary, so pooled figures weight workloads
   arbitrarily. They rank causes within this corpus only.
 - For the nine, the baseline is the profiled operation loop at rate 1. For the

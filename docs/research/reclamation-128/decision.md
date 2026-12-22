@@ -32,7 +32,7 @@ without a lifetime. See section 5 of the README.
 
 | Item | Value |
 |---|---|
-| Analyser decisions | `main` at 8c13d33 (contains #169 and #170). The reporting code is added by the change that contains this file and changes no decision <!-- rerun: pinned commit --> |
+| Analyser decisions | the figures: `main` at 8c13d33 (contains #169 and #170). The rules described: that revision with #171. The reporting code changes no decision <!-- rerun: pinned commit --> |
 | Toolchain | go1.27.5 linux/amd64 |
 | Workloads | the nine development workloads in `bench/`, seed 1. Apart from them: holdout v1 (`jsonparse`, `mutablecache`), retrospective and not independent evidence, and `golife` itself. Holdout v2 is not used (README section 6) |
 | Commands | README section 7 |
@@ -58,10 +58,10 @@ Shares of allocated bytes, `all` scope. None is implemented or proven.
 <!-- rerun: results/all/summary.md, "Hypothetical strategies" -->
 | Strategy | Ordinary workloads (7) | Workloads built for reuse (2) | Extra assumptions |
 |---|---|---|---|
-| A static inference only | 0.0% each | 100% and 0.0% | none beyond the analysis |
+| A static inference only | 0.0% each | reusebuf 100%, typedreuse 0.0% | none beyond the analysis |
 | B plus inferred regions | 0.0% each | as A | a region's retention is bounded |
 | C plus runtime bookkeeping | 29.6% httpreq, 5.7% pprofparse, 0.0% the rest | as A | a write barrier; no cycles among covered objects |
-| C+ plus accepted contracts | as C | 100% and 99.7% | the `io` and decoder contracts and the hand-written library summaries hold |
+| C+ plus accepted contracts | as C | reusebuf 100%, typedreuse 0.0%. It was 99.7% before #171 and is 99.5% in application scope only | the `io` and decoder contracts and the hand-written library summaries hold |
 | D hybrid with the collector | as C; the collector keeps the rest | as A | none for the rest |
 | E strict GC-free | no workload qualifies | no workload qualifies | every allocation has an unconditional lifetime and owes nothing. No candidate meets that today: each still owes at least one obligation |
 
@@ -96,7 +96,8 @@ set of trusted contracts.
 
 ## Open points
 
-- The ownership refactor (#171) may change decisions. Rerun `reproduce.sh` on
-  the integrated revision before #129 relies on these numbers. Sites it
-  declines can only lower the bounded shares.
+- The shared ownership decision (#171) is part of this revision. In a trial it
+  took the contract-dependent lifetimes of typedreuse and jsonparse away in `all`
+  scope. Rerun `reproduce.sh` on the pinned commit before #129 relies on these
+  numbers.
 - The frozen corpus is unmeasured. #119 owns that run.
