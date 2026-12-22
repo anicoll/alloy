@@ -1,6 +1,7 @@
 package slotgen
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,41 +16,11 @@ import (
 	"github.com/anicoll/alloy/internal/ownership"
 )
 
-// StoredAllocation returns the instruction that allocates the value a slot
-// store puts in, or nil when the value does not come from one in this function.
-func StoredAllocation(store ssa.Instruction) ssa.Instruction {
-	var v ssa.Value
-	switch x := store.(type) {
-	case *ssa.Store:
-		v = x.Val
-	case *ssa.MapUpdate:
-		v = x.Value
-	}
-	for {
-		sl, ok := v.(*ssa.Slice)
-		if !ok {
-			break
-		}
-		v = sl.X
-	}
-	switch x := v.(type) {
-	case *ssa.MakeSlice:
-		return x
-	case *ssa.Alloc:
-		return x
-	case *ssa.Call:
-		if builtinName(&x.Call) == "append" {
-			return x
-		}
-	}
-	return nil
-}
-
 // obligationOf names what each blocker of this package leaves open.
 var obligationOf = map[string]string{
 	ReaderReturns: ownership.OldValueDead, ReaderRetains: ownership.OldValueDead, ReaderUnknown: ownership.OldValueDead,
 	SurvivingReader: ownership.OldValueDead, ConcurrentAccess: ownership.OldValueDead,
-	ValueBorrowed: ownership.OwnedStorage, ValueUnknown: ownership.OwnedStorage, ValueAliased: ownership.OwnedStorage, ForeignStorage: ownership.OwnedStorage,
+	ValueBorrowed: ownership.OwnedStorage, ValueUnknown: ownership.OwnedStorage, ValueAliased: ownership.OwnedStorage, ValueNotFresh: ownership.OwnedStorage, ForeignStorage: ownership.OwnedStorage,
 	ContainerEscapes: ownership.NoPublication, ContainerCopied: ownership.NoRetention, ReflectReach: ownership.NoUnknownEffect,
 }
 
@@ -110,7 +81,7 @@ func decide(ctx *shared.Context, set *ownership.Set, rep *Report) {
 		if s.Op != "replace" {
 			continue
 		}
-		facts := stored(StoredAllocation(s.Store))
+		facts := stored(ownership.Stored(s.Store))
 		if facts == nil {
 			// Not allocated here: there is no allocation to name.
 			facts = &ownership.Facts{ID: allocid.ID{Function: s.Function}}
@@ -182,10 +153,11 @@ func require(rep, build *Report, failure error, where string) {
 }
 
 func describe(b ownership.Blocker) string {
-	if b.Detail != "" {
-		return b.Detail
+	what := cmp.Or(b.Detail, b.Source)
+	if b.Position == "" || strings.Contains(what, b.Position) {
+		return what
 	}
-	return strings.TrimSuffix(b.Source+" at "+b.Position, " at ")
+	return what + " at " + b.Position
 }
 
 // AnalyseForRewrite is AnalyseWith for a rewrite whose result may also be

@@ -64,6 +64,7 @@ const (
 	UnboundedSlots     = "unbounded_slot_identity"             // slice or map slots: not in the supported subset
 	ValueBorrowed      = "stored_value_borrowed"               // the cache does not own the stored value
 	ValueAliased       = "stored_value_aliased"                // the stored value has surviving references
+	ValueNotFresh      = "stored_value_not_fresh"              // the store can run again without running the allocation again
 	ValueUnknown       = "stored_value_unknown"                // origin of the stored value not established
 	PointerElements    = "pointer_containing_elements"         // reuse needs pointer-free element storage
 	FullyOverwritten   = "fully_overwritten_by_copy"           // the fresh value is completely written before the store

@@ -28,7 +28,20 @@ var slotDefects = []struct{ fixture, pattern, run, blocker string }{
 	{"slot_global_assign", ".", ".", "holder_copied"},
 	{"slot_alias_type", ".", ".", "reader_returns_alias"},
 	{"slot_iface_method", ".", ".", "reader_returns_alias"},
+	// Reported against f3ecd338c: methods of generic types that are called only
+	// through an interface, and a container copied out of another struct.
+	{"slot_generic_iface", ".", ".", "reader_returns_alias"},
+	{"slot_generic_embedded", ".", ".", "reader_returns_alias"},
+	{"slot_generic_indirect", ".", ".", "reader_returns_alias"},
+	{"slot_generic_closer", ".", ".", "reader_retains"},
+	{"slot_generic_storer", ".", ".", "container_holds_foreign_storage"},
+	{"slot_result_field", ".", ".", "holder_copied"},
+	{"slot_linkname", "./...", ".", "holder_reaches_reflect_or_unsafe"},
 }
+
+// slotSharedDefects put one allocation in several slots by running one store
+// repeatedly, also reported against f3ecd338c.
+var slotSharedDefects = []string{"slot_shared_alloc", "slot_shared_two_objects", "slot_shared_goto", "slot_shared_conditional"}
 
 func goCmd(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
@@ -81,25 +94,60 @@ func TestSlotReusePreservesReachableOldValues(t *testing.T) {
 	}
 }
 
+// Issue #171: two slots that share an allocation are not rewritten in place,
+// and the decline names the store that shares it.
+func TestSlotReuseNeedsAFreshAllocationPerStore(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, fixture := range slotSharedDefects {
+		t.Run(fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", fixture)
+			rep, overlay := slotReuse(t, bin, dir, ".")
+			stock, err := goCmd(t, dir, "run", ".")
+			if err != nil || stock == "" {
+				t.Fatalf("stock: %v %q", err, stock)
+			}
+			if overlay != "" {
+				if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+					t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+				}
+			}
+			sites, err := testexec.Command(bin, "slots", "-dir", dir, ".").CombinedOutput()
+			if err != nil || strings.Contains(rep, "TRANSFORMED") || strings.Contains(string(sites), "ELIGIBLE") || !strings.Contains(string(sites), "stored_value_not_fresh") {
+				t.Errorf("want a decline naming stored_value_not_fresh (%v):\n%s\n%s", err, rep, sites)
+			}
+		})
+	}
+}
+
 // A test file can read a slot in a way the package does not. The overlay may
-// be used with go test, so the test files count.
+// be used with go test, so the test files count, for golife slots as well.
 func TestSlotReuseCountsTestFiles(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
 	bin := buildGolife(t)
-	dir := fixtureDir("ownership171", "slot_test_accessor")
-	rep, overlay := slotReuse(t, bin, dir, ".")
-	if out, err := goCmd(t, dir, "test", "-count=1", "."); err != nil {
-		t.Fatalf("stock test: %v\n%s", err, out)
-	}
-	if overlay != "" {
-		if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "."); err != nil {
-			t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+	for _, fixture := range []string{"slot_test_accessor", "slot_test_generic"} {
+		dir := fixtureDir("ownership171", fixture)
+		rep, overlay := slotReuse(t, bin, dir, ".")
+		if out, err := goCmd(t, dir, "test", "-count=1", "."); err != nil {
+			t.Fatalf("stock test: %v\n%s", err, out)
 		}
-	}
-	if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, "reader_returns_alias") {
-		t.Errorf("want a decline that names the test's reader:\n%s", rep)
+		if overlay != "" {
+			if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "."); err != nil {
+				t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+			}
+		}
+		if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, "reader_returns_alias") {
+			t.Errorf("%s: want a decline that names the test's reader:\n%s", fixture, rep)
+		}
+		sites, err := testexec.Command(bin, "slots", "-dir", dir, ".").CombinedOutput()
+		if err != nil || strings.Contains(string(sites), "ELIGIBLE") || !strings.Contains(string(sites), "reader_returns_alias") {
+			t.Errorf("%s: golife slots must give the answer that golife reuse acts on: %v\n%s", fixture, err, sites)
+		}
 	}
 }
 

@@ -56,7 +56,7 @@ func oldValues(set *ownership.Set, calls *callGraph, stores []ssa.Instruction) [
 	o := &orderCheck{set: set, calls: calls, stores: stores, storedBy: map[ssa.Value][]ssa.Instruction{}, budget: maxOrderQueries, seen: map[string]bool{}}
 	var allocs []ssa.Value
 	for _, st := range stores {
-		if a, ok := StoredAllocation(st).(ssa.Value); ok {
+		if a, ok := ownership.Stored(st).(ssa.Value); ok {
 			allocs = append(allocs, a)
 			o.storedBy[a] = append(o.storedBy[a], st)
 		}
@@ -163,7 +163,7 @@ func (o *orderCheck) runs(fn *ssa.Function, may []*reach) []run {
 	// before the store.
 	replaces := map[ssa.Instruction]bool{}
 	for _, st := range o.stores {
-		replaces[st], replaces[StoredAllocation(st)] = true, true
+		replaces[st], replaces[ownership.Stored(st)] = true, true
 	}
 	for _, b := range fn.Blocks {
 		for _, ins := range b.Instrs {
