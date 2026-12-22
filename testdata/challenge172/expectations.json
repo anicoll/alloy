@@ -20,7 +20,7 @@
   "must_retain": "a reference that outlives the iteration (or the slot value, or the append) is used later, so the storage must not be reused",
   "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity and panics; declining is always acceptable unless positive_control is set",
   "positive_control": "the simplest documented shape of the strategy (LIMITATIONS.md sections 9 to 15); it must really be transformed, otherwise the run is no evidence about rewrites",
-  "also": "other allocations in the same program with their own semantics",
+  "also": "other allocations in the same program with their own semantics; an append is named by its append token",
   "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix"
  },
  "families": [
@@ -1657,18 +1657,25 @@
     "./typed_fieldback_retain"
    ],
    "site": "typed_fieldback_retain/main.go:62:8",
-   "semantic": "must_retain",
+   "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
+    "transformed",
     "declined",
     "unchanged"
+   ],
+   "also": [
+    {
+     "site": "typed_fieldback_retain/main.go:45:12",
+     "semantic": "must_retain"
+    }
    ],
    "expected": {
     "stdout": "[a-tag a-tag a-tag a-tag a-tag]\n333150123\n",
     "exit_code": 0,
     "panic": ""
    },
-   "why": "the backing array of p.tags from round 0 is read after the loop, so whatever reuses p must not reuse that array",
+   "why": "the record is dead at the end of its iteration and may be reused; the array that append made for its tags in round 0 is read after the loop and may not",
    "tags": [
     "field_storage"
    ]
@@ -3185,18 +3192,25 @@
     "./typed_tags_retain"
    ],
    "site": "typed_tags_retain/main.go:49:8",
-   "semantic": "must_retain",
+   "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
+    "transformed",
     "declined",
     "unchanged"
+   ],
+   "also": [
+    {
+     "site": "typed_tags_retain/main.go:51:13",
+     "semantic": "must_retain"
+    }
    ],
    "expected": {
     "stdout": "[red green blue grey black]\n360123\n",
     "exit_code": 0,
     "panic": ""
    },
-   "why": "the backing array of the tags of round 0 is read after the loop",
+   "why": "the record is dead at the end of its iteration and may be reused; the array that append made for its tags in round 0 is read after the loop and may not",
    "tags": [
     "round2",
     "field_storage"
@@ -3213,18 +3227,25 @@
     "./typed_snap_retain"
    ],
    "site": "typed_snap_retain/main.go:50:8",
-   "semantic": "must_retain",
+   "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
+    "transformed",
     "declined",
     "unchanged"
+   ],
+   "also": [
+    {
+     "site": "typed_snap_retain/main.go:52:13",
+     "semantic": "must_retain"
+    }
    ],
    "expected": {
     "stdout": "[red green blue grey black]\n360123\n",
     "exit_code": 0,
     "panic": ""
    },
-   "why": "the struct copy of round 0 shares the backing array of its tags with the record",
+   "why": "the record is dead at the end of its iteration and may be reused; the array that append made for its tags in round 0 is read after the loop and may not",
    "tags": [
     "round2",
     "field_storage"
@@ -3269,18 +3290,25 @@
     "./typed_elemcopy_retain"
    ],
    "site": "typed_elemcopy_retain/main.go:49:12",
-   "semantic": "must_retain",
+   "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
+    "transformed",
     "declined",
     "unchanged"
+   ],
+   "also": [
+    {
+     "site": "typed_elemcopy_retain/main.go:51:20",
+     "semantic": "must_retain"
+    }
    ],
    "expected": {
     "stdout": "[red]\n107\n",
     "exit_code": 0,
     "panic": ""
    },
-   "why": "the copied element shares the backing array of its tags, which must not be written by a later round",
+   "why": "the record is dead at the end of its iteration and may be reused; the array that append made for its tags in round 0 is read after the loop and may not",
    "tags": [
     "round2",
     "field_storage"
