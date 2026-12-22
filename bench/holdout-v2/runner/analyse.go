@@ -206,6 +206,9 @@ func sessionProblems(sessions []*Session) []string {
 		if len(s.Unmet) > 0 && s.Evidence {
 			out = append(out, fmt.Sprintf("session %d has unmet preconditions", s.Number))
 		}
+		if s.ManifestSHA256 != frozenManifestSHA256 {
+			out = append(out, fmt.Sprintf("session %d did not use the frozen manifest", s.Number))
+		}
 		if s.Holdout != "v2" || s.TargetBlocks != sessionBlocks {
 			out = append(out, fmt.Sprintf("session %d is not a v2 holdout session of %d blocks", s.Number, sessionBlocks))
 		}
@@ -229,10 +232,18 @@ func sessionProblems(sessions []*Session) []string {
 }
 
 // Analyse computes every interval and, for two evidence sessions, the verdict.
-func Analyse(sessions []*Session) Analysis {
+// Void sessions may be given as well: they are not timed, but their
+// correctness failures count.
+func Analyse(all []*Session) Analysis {
+	var sessions []*Session
+	for _, s := range all {
+		if s.Status != StatusVoid {
+			sessions = append(sessions, s)
+		}
+	}
 	a := Analysis{Problems: sessionProblems(sessions), Verdict: VerdictNone, Evidence: true}
 	var names []string
-	for _, s := range sessions {
+	for _, s := range all {
 		a.Evidence = a.Evidence && s.Evidence
 		for _, n := range s.Workloads {
 			if !slices.Contains(names, n) {
@@ -246,6 +257,8 @@ func Analyse(sessions []*Session) Analysis {
 		var correctness []string
 		for _, s := range sessions {
 			w.Sessions = append(w.Sessions, workloadSession(s, name))
+		}
+		for _, s := range all {
 			if b := s.Built[name]; b != nil {
 				correctness = append(correctness, b.Correctness...)
 			}

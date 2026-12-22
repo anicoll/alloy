@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -208,7 +209,8 @@ func suspended(start, end time.Time) bool {
 }
 
 // classify decides a block's status from its environment and run outcomes,
-// never from timings.
+// never from timings. Any run error other than an outside signal is a
+// correctness failure.
 func classify(b *Block, suspend bool) {
 	var env []string
 	if b.Before.Throttle >= 0 && b.After.Throttle > b.Before.Throttle {
@@ -235,11 +237,12 @@ func classify(b *Block, suspend bool) {
 		}
 	}
 	switch {
-	case len(env) > 0:
-		// A failure in a disturbed block is still shown.
-		b.Status, b.Causes = BlockInvalid, append(env, failed...)
 	case len(failed) > 0:
-		b.Status, b.Causes = BlockCorrectness, failed
+		// A disturbance never excuses a wrong or failed run. The block is
+		// not valid, so its timings are not used either way.
+		b.Status, b.Causes = BlockCorrectness, append(failed, env...)
+	case len(env) > 0:
+		b.Status, b.Causes = BlockInvalid, env
 	default:
 		b.Status = BlockValid
 	}
@@ -277,8 +280,8 @@ func preconditions(c Config, host hostinfo.FS, cpus []int, st hostinfo.State, m 
 	if c.AlloyRevision == "" {
 		bad("-alloy-revision not given")
 	}
-	if m.Holdout != "v2" {
-		bad("manifest is %q, not the v2 holdout", m.Holdout)
+	if m.SHA256 != frozenManifestSHA256 {
+		bad("manifest %s is not the frozen holdout v2 manifest", m.SHA256)
 	}
 	return unmet
 }
@@ -328,6 +331,26 @@ func revision(dir string) string {
 	return rev
 }
 
+// builtRevision is the commit the running binary was built from, as the go
+// command stamped it.
+func builtRevision(info *debug.BuildInfo, ok bool) string {
+	var rev, dirty string
+	if ok {
+		for _, s := range info.Settings {
+			switch {
+			case s.Key == "vcs.revision":
+				rev = s.Value
+			case s.Key == "vcs.modified" && s.Value == "true":
+				dirty = "-dirty"
+			}
+		}
+	}
+	if rev == "" {
+		return "unstamped"
+	}
+	return rev + dirty
+}
+
 // checkAlloy requires a clean checkout at the pinned commit, which is on main.
 func checkAlloy(dir, want string) error {
 	if got := revision(dir); got != want {
@@ -366,7 +389,7 @@ func RunSession(c Config, log io.Writer) (*Session, error) {
 		Evidence: !c.DryRun, Number: c.Number, Status: StatusRunning, Holdout: m.Holdout,
 		ManifestSHA256: m.SHA256, Seed: c.Seed, TargetBlocks: blocks, Started: time.Now(),
 		CPUs: cpus, Host: host.Static(), StartState: host.State(cpus),
-		RunnerRevision: revision(filepath.Dir(c.Manifest)), AlloyRevision: c.AlloyRevision,
+		RunnerRevision: builtRevision(debug.ReadBuildInfo()), AlloyRevision: c.AlloyRevision,
 		Built: map[string]*Built{},
 	}
 	s.Notice = "evidence session under PROTOCOL.md"
@@ -375,8 +398,8 @@ func RunSession(c Config, log io.Writer) (*Session, error) {
 		fmt.Fprintln(log, s.Notice)
 	}
 	s.Unmet = preconditions(c, host, cpus, s.StartState, m)
-	if strings.HasSuffix(s.RunnerRevision, "-dirty") || s.RunnerRevision == "unknown" {
-		s.Unmet = append(s.Unmet, "the corpus and runner checkout is not a clean commit: "+s.RunnerRevision)
+	if corpus := revision(filepath.Dir(c.Manifest)); s.RunnerRevision != corpus || strings.HasSuffix(corpus, "-dirty") || corpus == "unknown" {
+		s.Unmet = append(s.Unmet, fmt.Sprintf("the runner binary (%s) is not built from the clean corpus checkout (%s); use go build, not go run", s.RunnerRevision, corpus))
 	}
 	// Refuse before golife can see a holdout workload.
 	if !c.DryRun {

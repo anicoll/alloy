@@ -14,6 +14,10 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 )
 
+// frozenManifestSHA256 is bench/holdout-v2/manifest.json as frozen with the
+// corpus. No other manifest can give evidence.
+const frozenManifestSHA256 = "2dfb70749e6f9d75755f6197beee6592b5a12c96721ff8df10c7e35ed6f9fdc1"
+
 // Manifest is the part of manifest.json the runner acts on.
 type Manifest struct {
 	Holdout string `json:"holdout"`

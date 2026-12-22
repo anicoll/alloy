@@ -1,9 +1,12 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"syscall"
 	"testing"
@@ -89,6 +92,14 @@ func TestClassify(t *testing.T) {
 		"killed":   {func(b *Block) { b.Runs[0] = Run{Config: "E", Error: "x", Signal: "outside: killed"} }, false, BlockInvalid},
 		"segfault": {func(b *Block) { b.Runs[0] = Run{Config: "E", Error: "x", Signal: "segmentation fault"} }, false, BlockCorrectness},
 		"checksum": {func(b *Block) { b.Runs[0].Error = "checksum" }, false, BlockCorrectness},
+		"disturbed mismatch": {func(b *Block) {
+			b.Runs[0].Error = "checksum"
+			b.After.Throttle++
+			b.After.SwapPages++
+		}, true, BlockCorrectness},
+		"killed and mismatch": {func(b *Block) {
+			b.Runs = []Run{{Config: "A", Error: "x", Signal: "outside: killed"}, {Config: "E", Error: "checksum"}}
+		}, false, BlockCorrectness},
 	} {
 		b := block()
 		tc.change(b)
@@ -110,7 +121,7 @@ func TestClassify(t *testing.T) {
 // alternation, so that intervals have a width.
 func fake(n int, boot string, cpu, rss, p99 float64) *Session {
 	s := &Session{Evidence: true, Number: n, Status: StatusComplete, Holdout: "v2", TargetBlocks: 20,
-		Workloads: []string{"w1", "w2"}, Built: map[string]*Built{}}
+		Workloads: []string{"w1", "w2"}, Built: map[string]*Built{}, ManifestSHA256: frozenManifestSHA256}
 	s.Host.BootID = boot
 	for _, w := range s.Workloads {
 		for i := range 20 {
@@ -161,6 +172,48 @@ func TestPassRule(t *testing.T) {
 	}
 	if a := Analyse([]*Session{fake(1, "a", 95, 1000, 10), fake(2, "a", 95, 1000, 10)}); a.Verdict != VerdictNone {
 		t.Errorf("no reboot: %s", a.Verdict)
+	}
+}
+
+// A disturbed block with a mismatch fails the workload, in a complete session
+// or in a void one that was run again.
+func TestCorrectnessCannotBeDiscarded(t *testing.T) {
+	mismatch := Block{Workload: "w1", Status: BlockValid, Runs: []Run{{Config: "E", Error: "checksum"}}, UtilPost: 0.5}
+	classify(&mismatch, false)
+	one, two := fake(1, "a", 95, 1000, 10), fake(2, "b", 95, 1000, 10)
+	void := &Session{Evidence: true, Number: 1, Status: StatusVoid, Holdout: "v2", Workloads: []string{"w1"}, Blocks: []Block{mismatch}}
+	a := Analyse([]*Session{void, one, two})
+	if a.Verdict != VerdictReconsider || a.Workloads[0].Passes || len(a.Problems) != 0 || len(a.Workloads[0].Sessions) != 2 {
+		t.Errorf("void session: %+v", a)
+	}
+	one.Blocks = append(one.Blocks, mismatch)
+	if a := Analyse([]*Session{one, two}); a.Workloads[0].Passes || !a.Workloads[1].Passes {
+		t.Errorf("complete session: %+v", a)
+	}
+}
+
+func TestOtherManifestGivesNoVerdict(t *testing.T) {
+	b, err := os.ReadFile("../manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != frozenManifestSHA256 {
+		t.Errorf("manifest.json is not the frozen one")
+	}
+	one, two := fake(1, "a", 95, 1000, 10), fake(2, "b", 95, 1000, 10)
+	one.ManifestSHA256, two.ManifestSHA256 = "other", "other"
+	if a := Analyse([]*Session{one, two}); a.Verdict != VerdictNone {
+		t.Errorf("verdict %s", a.Verdict)
+	}
+}
+
+func TestBuiltRevision(t *testing.T) {
+	info := &debug.BuildInfo{Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}}
+	if got := builtRevision(info, true); got != "abc-dirty" {
+		t.Error(got)
+	}
+	if got := builtRevision(&debug.BuildInfo{}, true); got != "unstamped" {
+		t.Error(got)
 	}
 }
 

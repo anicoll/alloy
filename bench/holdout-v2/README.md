@@ -54,6 +54,11 @@ go build -o /tmp/runner ./bench/holdout-v2/runner
 /tmp/runner analyse ~/holdout/session1.json ~/holdout/session2.json
 ```
 
+Build the runner from the clean corpus checkout: an evidence session refuses
+unless the commit stamped into the binary is that checkout's HEAD. Pass any
+void session to `analyse` too; its timings are ignored and its correctness
+failures count.
+
 `-alloy-dir` is a clean checkout of the pinned Phase B commit, which must be on
 `origin/main`. `-work` keeps the sources, binaries and golife reports; it must
 be empty, and should not be under `/tmp`, which a reboot clears. `raw.json` is
