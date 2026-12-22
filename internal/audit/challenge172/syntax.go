@@ -16,6 +16,8 @@ type statementText struct {
 	span
 	text       string
 	allocates  bool // directly contains make, new or &T{}
+	anchor     bool // another statement, only used to match the ones around it
+	ambiguous  bool // see changedStatements
 	enclosedBy string
 }
 
@@ -40,10 +42,22 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 				if m == nil || m == n {
 					return true
 				}
+				anchor := func(n ast.Node) {
+					out = append(out, statementText{text: fmt.Sprintf("%d loops: %s", loops, printed(n)), anchor: true, enclosedBy: where})
+				}
 				switch m := m.(type) {
-				case *ast.ForStmt, *ast.RangeStmt:
+				case *ast.ForStmt:
+					anchor(&ast.ForStmt{Init: m.Init, Cond: m.Cond, Post: m.Post, Body: &ast.BlockStmt{}})
 					walk(m, loops+1)
 					return false
+				case *ast.RangeStmt:
+					anchor(&ast.RangeStmt{Key: m.Key, Value: m.Value, Tok: m.Tok, X: m.X, Body: &ast.BlockStmt{}})
+					walk(m, loops+1)
+					return false
+				case *ast.IfStmt:
+					anchor(&ast.IfStmt{Init: m.Init, Cond: m.Cond, Body: &ast.BlockStmt{}})
+				case *ast.ExprStmt, *ast.IncDecStmt, *ast.ReturnStmt, *ast.SendStmt, *ast.BranchStmt, *ast.DeferStmt, *ast.GoStmt:
+					anchor(m)
 				case *ast.AssignStmt, *ast.DeclStmt:
 					from, to := fset.Position(m.Pos()), fset.Position(m.End())
 					out = append(out, statementText{
@@ -93,8 +107,9 @@ func allocates(n ast.Node) bool {
 }
 
 // changedStatements gives the statements of before that after no longer has.
-// Statements are matched in order, function by function, so of two equal ones
-// only the rewritten one counts as changed.
+// Statements are matched in order, function by function, with the statements
+// around them. Where several best matches disagree about a statement, for
+// example because it stands beside an equal one, it is given as ambiguous.
 func changedStatements(file string, before, after []byte) ([]statementText, error) {
 	old, err := parseStatements(file, before)
 	if err != nil {
@@ -115,31 +130,47 @@ func changedStatements(file string, before, after []byte) ([]statementText, erro
 	var out []statementText
 	for _, fn := range sortedKeys(was) {
 		a, b := was[fn], is[fn]
-		// common[i][j] is the longest common subsequence of a[i:] and b[j:].
-		common := make([][]int, len(a)+1)
-		for i := range common {
-			common[i] = make([]int, len(b)+1)
+		// head[i][j] and tail[i][j] are the lengths of the longest common
+		// subsequences of a[:i], b[:j] and of a[i:], b[j:].
+		head, tail := grid(len(a), len(b)), grid(len(a), len(b))
+		for i := range a {
+			for j := range b {
+				if a[i].text == b[j].text {
+					head[i+1][j+1] = head[i][j] + 1
+				} else {
+					head[i+1][j+1] = max(head[i][j+1], head[i+1][j])
+				}
+			}
 		}
 		for i := len(a) - 1; i >= 0; i-- {
 			for j := len(b) - 1; j >= 0; j-- {
 				if a[i].text == b[j].text {
-					common[i][j] = common[i+1][j+1] + 1
+					tail[i][j] = tail[i+1][j+1] + 1
 				} else {
-					common[i][j] = max(common[i+1][j], common[i][j+1])
+					tail[i][j] = max(tail[i+1][j], tail[i][j+1])
 				}
 			}
 		}
-		for i, j := 0, 0; i < len(a); {
-			switch {
-			case j < len(b) && a[i].text == b[j].text:
-				i, j = i+1, j+1
-			case j < len(b) && common[i][j+1] >= common[i+1][j]:
-				j++
-			default:
-				out = append(out, a[i])
-				i++
+		best := tail[0][0]
+		for i, s := range a {
+			kept, dropped := false, false
+			for j := range len(b) + 1 {
+				dropped = dropped || head[i][j]+tail[i+1][j] == best
+				kept = kept || j < len(b) && s.text == b[j].text && head[i][j]+1+tail[i+1][j+1] == best
+			}
+			if dropped && !s.anchor {
+				s.ambiguous = kept
+				out = append(out, s)
 			}
 		}
 	}
 	return out, nil
+}
+
+func grid(n, m int) [][]int {
+	g := make([][]int, n+1)
+	for i := range g {
+		g[i] = make([]int, m+1)
+	}
+	return g
 }
