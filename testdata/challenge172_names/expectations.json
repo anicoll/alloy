@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Second set of issue #172 programs: shadowed names, coinciding source positions, callers outside the analysed set, and records stored in themselves or in what they point to. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "about": "Second set of issue #172 programs: shadowed names, coinciding source positions, callers outside the analysed set, and records stored in themselves or in what they point to. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them (see added). Nothing here comes from an analyser.",
  "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
  "environment": {
   "go": "go version go1.27.5 linux/amd64",
@@ -30,6 +30,7 @@
   "module": "directory, relative to this one, of the module the tool is run in; default this directory",
   "run_module": "directory of the module that run is resolved in; default module",
   "build_tags": "comma-separated tags for the tool and for the go command",
+  "added": "present on the programs that were written after the first tool run; the others were all committed before it",
   "reported_site": "what the go tools report for site because of a line directive; several sites of the program share it on purpose"
  },
  "families": [
@@ -52,7 +53,7 @@
   "typed": {
    "may_reuse, safe": 8,
    "must_retain": 14,
-   "may_reuse, contents at risk": 3
+   "may_reuse, contents at risk": 5
   },
   "regions": {
    "may_reuse, contents at risk": 8,
@@ -3844,6 +3845,70 @@
     "panic": ""
    },
    "why": "each length call counts itself; the total count is printed"
+  },
+  {
+   "id": "nx_t_new_proto_value",
+   "family": "names",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_new_proto_value"
+   ],
+   "site": "nx_t_new_proto_value/main.go:16:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "added": "after the first tool run",
+   "expected": {
+    "stdout": "7 true\n0\n7 true\n1\n7 true\n2\n7\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse reset to the zero value, not to proto",
+   "if_reused": {
+    "stdout": "0 true\n0\n0 true\n1\n0 true\n2\n7\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "new takes a variable here, not a type, so each record starts as a copy of proto. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_t_new_literal_value",
+   "family": "names",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_new_literal_value"
+   ],
+   "site": "nx_t_new_literal_value/main.go:16:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "added": "after the first tool run",
+   "expected": {
+    "stdout": "7 true\n0\n7 true\n1\n7 true\n2\n1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse reset to the zero value, not to the literal",
+   "if_reused": {
+    "stdout": "0 true\n0\n0 true\n1\n0 true\n2\n1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "new takes a composite literal here, not a type, so each record starts with n set. Reuse is allowed, but contents, length and capacity must be as fresh"
   }
  ]
 }
