@@ -1,78 +1,220 @@
 #!/usr/bin/env python3
-"""Tables for a flag-profile campaign (campaign.sh output, or .jsonl files).
+"""Tables and checks for flag-profile rows (campaign.sh output, or .jsonl files).
 
-usage: summarise_flags.py [--first SEED --seeds N --families K] DIR_OR_JSONL...
+usage: summarise_flags.py [RANGE] DIR_OR_JSONL...
+       summarise_flags.py RANGE --exit-status N CHUNK
+RANGE: --first SEED --seeds N --families bytes,typed,...
 
-With a range, every family must hold exactly those seeds. The exit status is 1
-when a program is missing, was not judged, or diverged.
+The first form prints the tables and exits 1 when they do not support a claim:
+- a program was not judged, or diverged;
+- a line does not parse, or a row contradicts itself;
+- a family has no program rewritten by its own strategy (OWN), or, in a range
+  of 100 seeds or more, `combined` lacks one of its strategies or `generics` a
+  rewrite of the storage its feature acts on. A smaller range prints a note;
+- with RANGE, the rows are not exactly those seeds of those families;
+- in a campaign directory, a chunk differs from what its .status file sealed
+  (the test's exit status and the chunk's SHA-256), or that exit status is not
+  explained by the chunk's rows.
 
-Every denominator is kept. Only the "transformed" column is evidence about a
-rewrite: a declined program ran stock Go only. "Retained storage rewritten"
-counts programs that rewrote the very storage a body statement keeps, where a
-wrong decision would show; the others test a neighbouring site or a harmless
-body.
+The second form checks one chunk as campaign.sh finishes it: rows complete and
+consistent, exit status explained. Errors and divergences are allowed there;
+they fail the campaign at the end. The control on strategies is not applied to
+a chunk either. It is a property of the range: a few seeds in a row may all
+hold retaining bodies, which a sound transformer declines.
+
+Every denominator is kept. "Transformed" counts any rewrite; "own strategy"
+counts the programs that say something about the family. A declined program ran
+stock Go only. "Feature storage" and "retained storage" count programs that
+rewrote the storage the family's feature acts on in the loop, or the very
+storage a body statement keeps, where a wrong decision would show.
 """
-import argparse, glob, json, os, sys
+import argparse, glob, hashlib, json, os, sys
 from collections import Counter, defaultdict
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--first", type=int)
-ap.add_argument("--seeds", type=int)
-ap.add_argument("--families", type=int)
-ap.add_argument("paths", nargs="+")
-args = ap.parse_args()
-rows, seen = [], set()
-for a in args.paths:
-    for p in sorted(glob.glob(os.path.join(a, "*.jsonl"))) if os.path.isdir(a) else [a]:
-        for line in open(p):
-            r = json.loads(line)
-            if (r["profile"], r["seed"]) in seen:
-                sys.exit("duplicate %s seed %d in %s" % (r["profile"], r["seed"], p))
-            seen.add((r["profile"], r["seed"]))
+LARGE = 100
+# The rewrites each family is there to exercise, as familyRewrites in
+# internal/audit/difftest/genflags_test.go. A new family must be added here.
+OWN = {
+    "bytes": ["buffer"], "typed": ["typed_record"], "typedslices": ["typed_slice"], "growth": ["growth"], "slots": ["slot"],
+    "regions": ["region"], "generics": ["buffer", "typed_record"], "methodvalues": ["buffer"], "reflection": ["buffer"],
+    "combined": ["buffer", "growth", "region", "slot", "typed_record", "typed_slice"],
+}
+FEATURE = ("generics", "methodvalues", "reflection")
+
+
+def rewritten(r):
+    """The sites by strategy whose rewrite ran in a comparison."""
+    return r.get("strategies") or {} if r["outcome"] in ("transformed", "discrepancy") else {}
+
+
+def own(r):
+    """Whether the family's own strategy (combined: any) rewrote the program."""
+    st = rewritten(r)
+    return bool(st) if r["profile"] == "combined" else all(s in st for s in OWN[r["profile"]])
+
+
+def contradiction(r):
+    """Say how a row contradicts itself, or return ""."""
+    if r["profile"] not in OWN:
+        return "unknown family"
+    if type(r["seed"]) is not int or not r["program_sha256"]:
+        return "no seed or program hash"
+    outcome = ("error" if r.get("err") else "discrepancy" if r["diverged"] else "transformed" if r["transformed"] > 0
+               else "declined" if r["rejected"] > 0 else "no_site")
+    if r["outcome"] != outcome:
+        return "outcome %s, but the other fields say %s" % (r["outcome"], outcome)
+    if sum((r.get("strategies") or {}).values()) != r["transformed"]:
+        return "%d transformed sites, but strategies %s" % (r["transformed"], r.get("strategies"))
+    if not r["compiled"] and outcome != "error":
+        return "not compiled, but no error"
+    return ""
+
+
+def read(path):
+    """Return the usable rows of a file and the problems found in it."""
+    rows, problems = [], []
+    data = open(path, "rb").read()
+    if data and not data.endswith(b"\n"):
+        problems.append("%s: the last line is cut off" % path)
+    for i, text in enumerate(data.splitlines(), 1):
+        try:
+            r = json.loads(text)
+            why = contradiction(r)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            why = "unreadable row: %r" % e
+        if why:
+            problems.append("%s line %d: %s" % (path, i, why))
+        else:
             rows.append(r)
-if not rows:
-    sys.exit("no rows")
-by, order = defaultdict(list), []
-for r in rows:
-    if r["profile"] not in by:
-        order.append(r["profile"])
-    by[r["profile"]].append(r)
-pref = ["bytes", "typed", "typedslices", "growth", "slots", "regions", "generics", "methodvalues", "reflection", "combined"]
-order.sort(key=lambda p: pref.index(p) if p in pref else 99)
-print("| Family | Generated | Distinct | Compiled | Transformed | Retained storage rewritten | Declined | No site | Harness errors | Discrepancies | Rewritten sites by strategy |")
-print("|---|---|---|---|---|---|---|---|---|---|---|")
+    return rows, problems
+
+
+def unexplained(rows, status):
+    """A Go test exits 1 when it failed, and otherwise when it panicked, timed
+    out or was killed. Only the first is explained by an error or divergence
+    row, and each such row must cause it."""
+    bad = sum(r["outcome"] in ("error", "discrepancy") for r in rows)
+    if status == (1 if bad else 0):
+        return []
+    return ["the test's exit status was %d, with %d errors and divergences in its rows" % (status, bad)]
+
+
+def sealed(path, rows):
+    """Check a campaign chunk against its .status file."""
+    try:
+        status, digest = open(path[:-len(".jsonl")] + ".status").read().split()
+        status = int(status)
+    except (OSError, ValueError):
+        return ["%s: no readable .status file, so the test's exit status is unknown" % path]
+    if hashlib.sha256(open(path, "rb").read()).hexdigest() != digest:
+        return ["%s changed after the campaign wrote it; delete it and rerun" % path]
+    return ["%s: %s" % (path, why) for why in unexplained(rows, status)]
+
+
+def coverage(rows, first, seeds, families):
+    """Check that the rows are exactly the range's programs."""
+    want, got = set(range(first, first + seeds)), defaultdict(set)
+    for r in rows:
+        got[r["profile"]].add(r["seed"])
+    problems = ["INCOMPLETE: %s lacks %d seeds and has %d outside the range" % (p, len(want - got[p]), len(got[p] - want))
+                for p in families if got[p] != want]
+    return problems + ["UNEXPECTED family: " + p for p in sorted(set(got) - set(families))]
+
+
+def controls(p, rs, seeds):
+    """Return (problems, notes) about what the family's rows never rewrote."""
+    count = Counter()
+    for r in rs:
+        count.update(rewritten(r).keys())
+    problems, notes, large = [], [], []
+    if not any(own(r) for r in rs):
+        problems.append("%s: no program was rewritten by the family's own strategy (%s), so nothing was compared"
+                        % (p, "any" if p == "combined" else " and ".join(OWN[p])))
+    if p == "combined":
+        large = [s for s in OWN[p] if not count[s]]
+    if p in FEATURE and not any(rewritten(r) and r.get("feature_rewritten") for r in rs):
+        if p == "generics":
+            large.append("feature storage")
+        else:
+            notes.append("%s: no program rewrote the storage its feature acts on; the rewrites are beside the feature" % p)
+    for s in large:
+        if seeds >= LARGE:
+            problems.append("%s: no program was rewritten by %s in %d seeds" % (p, s, seeds))
+        else:
+            notes.append("%s: no program was rewritten by %s; %d seeds are too few to require it" % (p, s, seeds))
+    return problems, notes
 
 
 def line(name, rs):
     o = Counter(r["outcome"] for r in rs)
-    st = Counter()
+    programs, sites = Counter(), Counter()
     for r in rs:
-        st.update(r.get("strategies") or {})
-    # A discrepancy ran a rewritten program too.
-    tr = [r for r in rs if r["outcome"] in ("transformed", "discrepancy")]
-    print("| %s | %d | %d | %d | %d (%.0f%%) | %d | %d | %d | %d | %d | %s |" % (
-        name, len(rs), len({r["program_sha256"] for r in rs}), sum(r["compiled"] for r in rs), len(tr), 100.0 * len(tr) / len(rs),
-        sum(1 for r in tr if r.get("retained_rewritten")), o["declined"], o["no_site"], o["error"], o["discrepancy"],
-        ", ".join("%s %d" % kv for kv in sorted(st.items())) or "none"))
+        programs.update(rewritten(r).keys())
+        sites.update(rewritten(r))
+    tr = [r for r in rs if rewritten(r)]
+    featured = [r for r in rs if r["profile"] in FEATURE]
+    cells = [name, len(rs), len({r["program_sha256"] for r in rs}), sum(r["compiled"] for r in rs),
+             "%d (%.0f%%)" % (len(tr), 100.0 * len(tr) / len(rs)), sum(own(r) for r in rs),
+             sum(1 for r in featured if rewritten(r) and r.get("feature_rewritten")) if featured else "-",
+             sum(1 for r in tr if r.get("retained_rewritten")), o["declined"], o["no_site"], o["error"], o["discrepancy"],
+             ", ".join("%s %d (%d)" % (s, programs[s], sites[s]) for s in sorted(programs)) or "none"]
+    print("| " + " | ".join(str(c) for c in cells) + " |")
 
 
-for p in order:
-    line(p, by[p])
-line("**total**", rows)
-bad = [r for r in rows if r["outcome"] in ("error", "discrepancy")]
-if bad:
-    print("\n## Errors and discrepancies\n")
-    for r in bad:
-        print("- %s seed %d: %s" % (r["profile"], r["seed"], r.get("err") or "stock %r, rewritten %r" % (r.get("stock"), r.get("rewritten"))))
-problems = len(bad)
-if args.seeds:
-    want = set(range(args.first, args.first + args.seeds))
-    if len(by) != args.families:
-        problems += 1
-        print("\nINCOMPLETE: %d of %d families" % (len(by), args.families))
-    for p in order:
-        got = {r["seed"] for r in by[p]}
-        if got != want:
-            problems += 1
-            print("\nINCOMPLETE: %s lacks %d seeds and has %d outside the range" % (p, len(want - got), len(got - want)))
-sys.exit(1 if problems else 0)
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--first", type=int)
+    ap.add_argument("--seeds", type=int)
+    ap.add_argument("--families")
+    ap.add_argument("--exit-status", type=int)
+    ap.add_argument("paths", nargs="+")
+    a = ap.parse_args()
+    ranged = {a.first is not None, a.seeds is not None, a.families is not None}
+    if len(ranged) > 1 or a.exit_status is not None and False in ranged:
+        ap.error("--first, --seeds and --families go together, and --exit-status needs them")
+    families = a.families.split(",") if a.families is not None else None
+    if families and (set(families) - set(OWN) or len(set(families)) != len(families)):
+        ap.error("--families names an unknown family, or one twice; known: " + ",".join(OWN))
+
+    rows, problems = [], []
+    for path in a.paths:
+        campaign = os.path.isdir(path)
+        for f in sorted(glob.glob(os.path.join(path, "*.jsonl"))) if campaign else [path]:
+            rs, why = read(f)
+            rows += rs
+            problems += why + (sealed(f, rs) if campaign else [])
+    twice = [k for k, n in Counter((r["profile"], r["seed"]) for r in rows).items() if n > 1]
+    problems += ["DUPLICATE: %s seed %d" % k for k in twice]
+    if families:
+        problems += coverage(rows, a.first, a.seeds, families)
+
+    if a.exit_status is not None:
+        problems += unexplained(rows, a.exit_status)
+    else:
+        by, notes = defaultdict(list), []
+        for r in rows:
+            by[r["profile"]].append(r)
+        print("| Family | Generated | Distinct | Compiled | Transformed | Own strategy rewritten | Feature storage rewritten | Retained storage rewritten"
+              " | Declined | No site | Harness errors | Discrepancies | Rewritten programs (sites) by strategy |")
+        print("|" + "---|" * 13)
+        for p in [p for p in OWN if p in by]:
+            line(p, by[p])
+            why, note = controls(p, by[p], len({r["seed"] for r in by[p]}))
+            problems += why
+            notes += note
+        if rows:
+            line("**total**", rows)
+        else:
+            problems.append("no rows")
+        problems += ["%s seed %d: %s" % (r["profile"], r["seed"], r.get("err") or "stock %r, rewritten %r" % (r.get("stock"), r.get("rewritten")))
+                     for r in rows if r["outcome"] in ("error", "discrepancy")]
+        if notes:
+            print("\n## Notes\n\n" + "\n".join("- " + n for n in notes))
+        print("\n## Problems\n\n" + ("\n".join("- " + p for p in problems) or "None."))
+    for p in problems:
+        print(p, file=sys.stderr)
+    sys.exit(1 if problems else 0)
+
+
+if __name__ == "__main__":
+    main()
