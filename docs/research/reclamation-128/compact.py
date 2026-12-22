@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Reduce a `golife coverage -reclamation -format=json` report to what the
-issue #128 tables need: every aggregate, and the sites that allocated bytes
-in the profiled run. Sites with no bytes are counted, not listed.
+issue #128 tables need: every aggregate, the lines whose bytes several sites
+share, and the sites that allocated bytes in the profiled run. Sites with no
+bytes of their own are counted by class, not listed.
 
 usage: compact.py < full.json > compact.json
 """

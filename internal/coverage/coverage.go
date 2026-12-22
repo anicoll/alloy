@@ -125,6 +125,9 @@ type Report struct {
 	// unmatchedCauses refines UnmatchedByKind's "other" for the reclamation
 	// report (reflection, out of scope) without changing the published kinds.
 	unmatchedCauses map[string]Cost
+	// ambiguousGroups keeps the candidates behind AmbiguousBytes, for the
+	// reclamation report. The published ambiguous totals do not use it.
+	ambiguousGroups []*ambiguousGroup
 	// InlinedBytes counts matched bytes whose samples carried inline frames.
 	InlinedBytes int64 `json:"inlined_bytes,omitempty"`
 
@@ -166,6 +169,13 @@ type Report struct {
 
 	UnsupportedPatterns []PatternRank     `json:"unsupported_patterns,omitempty"`
 	SiteAttributions    []SiteAttribution `json:"site_attributions,omitempty"`
+}
+
+// ambiguousGroup is profile cost whose line holds several allocations.
+// candidates index the site attributions, then the implicit sites.
+type ambiguousGroup struct {
+	candidates []int
+	cost       Cost
 }
 
 // Cost is an object/byte pair.
@@ -385,7 +395,11 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			p := p
 			plans[p.AllocationID] = &p
 		}
-		rep.Reclamation = buildReclamation(rep, analysis, plans, attributions, allocByID, prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit)
+		rep.Reclamation = buildReclamation(reclamationInput{
+			rep: rep, analysis: analysis, plans: plans, attrs: attributions, allocs: allocByID, graph: ctx.Graph,
+			compiler:     newCompilerView(prog, diags, opts.EscapePath == "auto"),
+			wholeProgram: prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit,
+		})
 	}
 
 	if relevant > 0 {
@@ -626,6 +640,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 	}
 	rep.UnmatchedByKind = map[string]Cost{}
 	rep.unmatchedCauses = map[string]Cost{}
+	groups := map[string]*ambiguousGroup{}
 
 	for _, sample := range prof.Sample {
 		if objectsIdx >= len(sample.Value) || bytesIdx >= len(sample.Value) {
@@ -674,6 +689,14 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		default:
 			rep.AmbiguousObjects += objects
 			rep.AmbiguousBytes += bytes
+			g := groups[key]
+			if g == nil {
+				g = &ambiguousGroup{candidates: matches}
+				groups[key] = g
+				rep.ambiguousGroups = append(rep.ambiguousGroups, g)
+			}
+			g.cost.Objects += objects
+			g.cost.Bytes += bytes
 		}
 	}
 	return nil

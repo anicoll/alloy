@@ -1,17 +1,22 @@
 package coverage
 
 import (
+	"fmt"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/google/pprof/profile"
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/reclaim"
+	"github.com/anicoll/alloy/internal/summary"
 )
 
 // Deterministic reclamation feasibility (issue #128).
@@ -27,6 +32,9 @@ import (
 // weights add up without double counting. The two non-site rows (implicit
 // operations and unmatched profile cost) complete the denominator.
 const (
+	// ReclaimStackEligible is a guess, not a verdict: SSA shows a local
+	// whose address stays in the function, and the compiler was not asked
+	// or did not say. It stays in the baseline, in no lifetime total.
 	ReclaimStackEligible      = "stack_eligible"
 	ReclaimReusableStorage    = "reusable_storage"
 	ReclaimUniqueOwner        = "unique_owner_lifetime"
@@ -38,9 +46,11 @@ const (
 	ReclaimUnresolved         = "unresolved_lifetime"
 	ReclaimImplicit           = "implicit_allocation"
 	ReclaimUnmatched          = "unmatched_allocation"
-	// ReclaimAlreadyEliminated is outside the heap baseline: the compiler
-	// already keeps these sites off the heap.
-	ReclaimAlreadyEliminated = "already_eliminated"
+	// Outside the heap baseline, and not the same thing: an eliminated
+	// allocation has no storage at all, a stack-placed one has storage the
+	// compiler reports it keeps off the heap.
+	ReclaimEliminated    = "allocation_eliminated"
+	ReclaimCompilerStack = "compiler_stack_placed"
 )
 
 var reclaimOrder = []string{
@@ -52,12 +62,29 @@ var reclaimOrder = []string{
 // Evidence classes, from strongest to none. Conditional evidence is never
 // merged with unconditional evidence.
 const (
-	EvidenceModelChecked  = "independently_model_checked"
-	EvidenceStatic        = "static_unconditional"
-	EvidenceConditional   = "static_conditional"
-	EvidenceIncomplete    = "static_incomplete"
+	EvidenceModelChecked = "independently_model_checked"
+	EvidenceStatic       = "static_unconditional"
+	EvidenceConditional  = "static_conditional"
+	// EvidenceIncomplete: a shape was recognised but its bound is not
+	// established. A region's bounded lifetime and the termination of its
+	// traversal are among its own outstanding obligations.
+	EvidenceIncomplete = "static_incomplete"
+	// EvidenceSSAGuess: placement read off SSA without a compiler verdict.
+	EvidenceSSAGuess      = "ssa_placement_guess"
 	EvidenceNone          = "none"
 	EvidenceNotApplicable = "not_applicable"
+)
+
+// Obligations the report adds to the analyser's own.
+const (
+	// ObligationBorrowerCompletion: the release point is inside a spawned
+	// function and nothing joins it. A goroutine that blocks before its
+	// last use never reaches the point.
+	ObligationBorrowerCompletion = "borrower_completion"
+	// ObligationNoRetention: a callee is believed, not shown, to keep nothing.
+	ObligationNoRetention = "no_retention_by_callee"
+	// ObligationStackPlacement: only the compiler can settle an SSA guess.
+	ObligationStackPlacement = "compiler_stack_placement"
 )
 
 // Blocker groups (issue #128 section 6).
@@ -200,11 +227,16 @@ type ReclamationSite struct {
 	Ownership    string `json:"ownership,omitempty"`
 	Lifetime     string `json:"lifetime,omitempty"`
 	Primary      string `json:"primary"`
+	// Placement says where the storage lives and who says so (Placement*).
+	Placement string `json:"placement"`
 	// Opportunities are every class the site could reach (they overlap);
 	// Primary is the one counted in totals.
 	Opportunities []string `json:"opportunities,omitempty"`
-	// Obligations are the lifetime obligations still outstanding.
-	Obligations []string  `json:"outstanding_obligations,omitempty"`
+	// Obligations are the lifetime obligations still outstanding. For a site
+	// without a lifetime they are the conditions the analysis found failed.
+	Obligations []string `json:"outstanding_obligations,omitempty"`
+	// Assumptions name each contract or library summary the lifetime rests
+	// on, as "kind: function ...".
 	Assumptions []string  `json:"assumptions,omitempty"`
 	Blockers    []Blocker `json:"blockers,omitempty"`
 	// PrimaryBlocker is the first blocker, used for cost-weighted totals.
@@ -219,8 +251,28 @@ type ReclamationSite struct {
 	RetirementBoundary string `json:"retirement_boundary,omitempty"`
 	PointerFree        *bool  `json:"pointer_free,omitempty"`
 	GCClass            string `json:"gc_class"`
-	Objects            int64  `json:"objects"`
-	Bytes              int64  `json:"bytes"`
+	// AmbiguousIdentity: profiled bytes landed on this site's line that
+	// another allocation there may have made. They are not in Bytes; see
+	// AmbiguousLine.
+	AmbiguousIdentity bool  `json:"ambiguous_identity,omitempty"`
+	Objects           int64 `json:"objects"`
+	Bytes             int64 `json:"bytes"`
+}
+
+// AmbiguousLine is profile cost on a line with several allocations. Which
+// one made it stays unknown. Class is set only when every candidate left
+// would put the bytes in that same class.
+type AmbiguousLine struct {
+	Candidates []string `json:"candidates"`
+	// KeptOffHeap are candidates dropped because the compiler, in a message
+	// about that very operation, keeps them off the heap.
+	KeptOffHeap    []string  `json:"kept_off_heap,omitempty"`
+	Class          string    `json:"class,omitempty"`
+	Evidence       string    `json:"evidence,omitempty"`
+	PrimaryBlocker string    `json:"primary_blocker,omitempty"`
+	Blockers       []Blocker `json:"blockers,omitempty"`
+	Objects        int64     `json:"objects"`
+	Bytes          int64     `json:"bytes"`
 }
 
 // ClassWeight is one row of a weighted breakdown.
@@ -258,6 +310,7 @@ type Reclamation struct {
 	// report with any of them is not a complete account of the program.
 	UnverifiedImplicitSites int           `json:"unverified_implicit_sites"`
 	OutsideHeap             Weight        `json:"outside_heap_baseline"`
+	OutsideHeapClasses      []ClassWeight `json:"outside_heap_classes"`
 	Primary                 []ClassWeight `json:"primary"`
 	Opportunities           []ClassWeight `json:"opportunities"`
 	Evidence                []ClassWeight `json:"evidence"`
@@ -275,6 +328,16 @@ type Reclamation struct {
 	// only under, an external contract. Never added together silently.
 	CandidateRetirement            Weight `json:"candidate_retirement_unconditional"`
 	CandidateRetirementConditional Weight `json:"candidate_retirement_conditional"`
+	// CandidateRetirementIncomplete is a proposed boundary whose bound is
+	// not established (regions). It is in neither total above.
+	CandidateRetirementIncomplete Weight `json:"candidate_retirement_incomplete"`
+	// AmbiguousClassKnown is cost whose class every candidate on the line
+	// shares, while the site that made it stays unknown. It is part of that
+	// class's row. AmbiguousResolved had one candidate left once the
+	// compiler ruled out the others, and is counted at that site.
+	AmbiguousClassKnown Weight          `json:"ambiguous_class_known"`
+	AmbiguousResolved   Weight          `json:"ambiguous_resolved_by_compiler"`
+	AmbiguousLines      []AmbiguousLine `json:"ambiguous_lines,omitempty"`
 	// Unattributed splits the unmatched row by cause.
 	Unattributed []ClassWeight     `json:"unattributed"`
 	Sites        []ReclamationSite `json:"sites"`
@@ -407,35 +470,126 @@ var checkConditions = map[string]bool{
 	"no_parent_alias_after_spawn": true, "no_deferred_or_panic_use": true, "channel_transfer_proof": true,
 }
 
-func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttribution, alloc *flow.AllocSite) ReclamationSite {
+// appendNew appends the values not yet in list.
+func appendNew(list []string, values ...string) []string {
+	for _, v := range values {
+		if !slices.Contains(list, v) {
+			list = append(list, v)
+		}
+	}
+	return list
+}
+
+// externalPremises names every contract and hand-written library summary the
+// site's lifetime rests on. A summary is conditional like a contract: nobody
+// checked the library's body. Effects inferred from source or fixed by the
+// language are not premises.
+func externalPremises(s lifetime.SiteReport, p *reclaim.Plan) []string {
+	var out []string
+	if p != nil {
+		for _, as := range p.Assumptions {
+			text := as.Code
+			if as.Function != "" {
+				text += ": " + as.Function
+			}
+			if as.Source != "" {
+				text += " (" + as.Source + ")"
+			}
+			out = appendNew(out, text)
+		}
+		for _, c := range p.Calls {
+			if c.Evidence == summary.EvidencePackageSummary {
+				out = appendNew(out, string(c.Evidence)+": "+c.Callee+" ("+c.Note+")")
+			}
+		}
+	}
+	for _, use := range s.ConditionalOn {
+		out = appendNew(out, "external_contract: "+use)
+	}
+	return out
+}
+
+// releasedBySpawn reports whether a release point of the site lies in a
+// function the storage was handed to with a go statement.
+func releasedBySpawn(g *flow.Graph, alloc *flow.AllocSite, releases []lifetime.ReleaseReport) bool {
+	if g == nil || alloc == nil || len(releases) == 0 {
+		return false
+	}
+	in := map[string]bool{}
+	for _, r := range releases {
+		if r.Kind != "wait_join" {
+			in[r.Function] = true
+		}
+	}
+	if len(in) == 0 {
+		return false
+	}
+	tr := g.TraceFrom(alloc, map[ssa.Value][]string{alloc.Value: nil}, flow.DeepMode)
+	for _, sp := range tr.Spawns {
+		if sp.Callee != nil && in[sp.Callee.String()] {
+			return true
+		}
+	}
+	// A candidate's capturing closures are only ever spawned; any other
+	// capture is a blocker.
+	for _, c := range tr.Captures {
+		if c.ClosureFunc != nil && in[c.ClosureFunc.String()] {
+			return true
+		}
+	}
+	return false
+}
+
+func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttribution, alloc *flow.AllocSite, g *flow.Graph, placement string) ReclamationSite {
 	r := ReclamationSite{AllocationID: s.ID, Function: s.Function, Position: s.Position, Heap: a.Heap,
-		Objects: a.Objects, Bytes: a.Bytes, PointerFree: pointerFree(alloc)}
+		Placement: placement, Objects: a.Objects, Bytes: a.Bytes, PointerFree: pointerFree(alloc)}
+	transformed := a.Category == CategoryTransformed
+	// A region shape whose plan the analysis marked failed or unbounded (a
+	// list that keeps growing in a loop) has no lifetime, whatever its shape.
+	unresolved := !transformed && (s.Decision == lifetime.DecisionUnknown ||
+		p != nil && (p.Verification.Static == reclaim.StaticFailed || p.Lifetime.Scope == reclaim.ScopeUnbounded))
+	releases := append(append([]lifetime.ReleaseReport{}, s.Releases...), derefRelease(s.Release)...)
 	if p != nil {
 		r.Ownership, r.Lifetime = string(p.Ownership), string(p.Lifetime.Scope)
 		for _, o := range p.Obligations {
 			if o.Status != "satisfied" && o.Status != "discharged" {
-				r.Obligations = append(r.Obligations, o.Code)
+				r.Obligations = appendNew(r.Obligations, o.Code)
 			}
 		}
-		for _, as := range p.Assumptions {
-			r.Assumptions = append(r.Assumptions, as.Code)
-		}
 	}
-	for _, pc := range s.Assurance.Pending {
-		r.Obligations = append(r.Obligations, pc)
+	r.Obligations = appendNew(r.Obligations, s.Assurance.Pending...)
+	if unresolved {
+		for _, c := range s.Conditions {
+			if !c.OK {
+				r.Obligations = appendNew(r.Obligations, c.Code)
+			}
+		}
+		if s.Iteration != nil {
+			for _, o := range s.Iteration.Obligations {
+				if o.Status != iterlife.Satisfied {
+					r.Obligations = appendNew(r.Obligations, o.Code)
+				}
+			}
+		}
+	} else if r.Assumptions = externalPremises(s, p); len(r.Assumptions) > 0 {
+		r.Obligations = appendNew(r.Obligations, ObligationNoRetention)
+	}
+	if s.Decision == lifetime.DecisionCandidate && releasedBySpawn(g, alloc, releases) {
+		r.Obligations = appendNew(r.Obligations, ObligationBorrowerCompletion)
 	}
 	r.CandidateReleases = len(s.Releases)
 	if r.CandidateReleases == 0 && s.Release != nil {
 		r.CandidateReleases = 1
 	}
 	r.Blockers = blockersOf(s)
-	if len(r.Blockers) > 0 {
-		r.PrimaryBlocker = r.Blockers[0].Code
-	}
-	conditional := a.TransformedConditional || s.Assurance.Basis == lifetime.BasisConditional || (p != nil && p.Verification.Static == reclaim.StaticConditional)
+	conditional := !unresolved && (a.TransformedConditional || len(r.Assumptions) > 0 ||
+		s.Assurance.Basis == lifetime.BasisConditional || (p != nil && p.Verification.Static == reclaim.StaticConditional))
+	region := !unresolved && (s.Decision == lifetime.DecisionRegionCandidate || (p != nil && (p.Strategy == reclaim.RegionReuse || p.Ownership == reclaim.OwnedByRegion)))
 	switch {
-	case s.Decision == lifetime.DecisionUnknown && a.Category != CategoryTransformed:
+	case unresolved:
 		r.Evidence = EvidenceNone
+	case region && !transformed:
+		r.Evidence = EvidenceIncomplete
 	case conditional:
 		r.Evidence = EvidenceConditional
 	case s.Assurance.IndependentlyChecked:
@@ -452,7 +606,7 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	// release in another function than the allocating one is ownership
 	// that moved there.
 	waitJoin, transferred := false, false
-	for _, rel := range append(append([]lifetime.ReleaseReport{}, s.Releases...), derefRelease(s.Release)...) {
+	for _, rel := range releases {
 		if rel.Kind == "wait_join" {
 			waitJoin = true
 		}
@@ -462,9 +616,8 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	}
 	reuse := p != nil && (p.Strategy == reclaim.BufferReuse || p.Strategy == reclaim.TypedReuse)
 	reuseUnconditional := p != nil && (p.Eligible(false) || p.EligibleTyped(false))
-	region := s.Decision == lifetime.DecisionRegionCandidate || (p != nil && (p.Strategy == reclaim.RegionReuse || p.Ownership == reclaim.OwnedByRegion))
-	stack := p != nil && p.Strategy == reclaim.StackAllocation || s.Strategy == lifetime.StrategyStackOrEliminated
-	candidate := s.Decision == lifetime.DecisionCandidate || s.Decision == lifetime.DecisionIterationCandidate
+	stack := placement == PlacementSSAGuess
+	candidate := !unresolved && (s.Decision == lifetime.DecisionCandidate || s.Decision == lifetime.DecisionIterationCandidate)
 	switch {
 	case s.Decision == lifetime.DecisionCandidate:
 		r.RetirementBoundary = "release_point"
@@ -495,7 +648,7 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	if conditional {
 		opp[ReclaimConditional] = true
 	}
-	assistable := s.Decision == lifetime.DecisionUnknown && len(r.Blockers) > 0
+	assistable := unresolved && len(r.Blockers) > 0
 	for _, b := range r.Blockers {
 		assistable = assistable && runtimeAssistable[b.Code]
 	}
@@ -504,14 +657,16 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	}
 
 	switch {
-	case !conditional && (a.Category == CategoryTransformed || reuseUnconditional):
+	case stack && !transformed:
+		// A guess about placement is not a lifetime conclusion.
+		r.Primary, r.Evidence, r.RetirementBoundary = ReclaimStackEligible, EvidenceSSAGuess, ""
+		r.Obligations = []string{ObligationStackPlacement}
+	case !conditional && (transformed || reuseUnconditional):
 		r.Primary = ReclaimReusableStorage
-	case stack && !conditional:
-		r.Primary = ReclaimStackEligible
-	case conditional && (candidate || region || reuse || a.Category == CategoryTransformed):
-		r.Primary = ReclaimConditional
-	case region:
+	case region && !transformed:
 		r.Primary = ReclaimRegion
+	case conditional && (candidate || reuse || transformed):
+		r.Primary = ReclaimConditional
 	case candidate && waitJoin:
 		r.Primary = ReclaimBoundedBorrow
 	case candidate && transferred:
@@ -522,6 +677,12 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 		r.Primary = ReclaimRuntimeBookkeeping
 	default:
 		r.Primary = ReclaimUnresolved
+	}
+	if withoutLifetime(r.Primary) && len(r.Blockers) == 0 {
+		r.Blockers = []Blocker{{Code: "no_reason_reported", Group: GroupImplementation}}
+	}
+	if len(r.Blockers) > 0 {
+		r.PrimaryBlocker = r.Blockers[0].Code
 	}
 	for _, c := range reclaimOrder {
 		if opp[c] {
@@ -545,6 +706,11 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	return r
 }
 
+// withoutLifetime reports the site classes that owe a blocker.
+func withoutLifetime(class string) bool {
+	return class == ReclaimUnresolved || class == ReclaimRuntimeBookkeeping
+}
+
 func derefRelease(r *lifetime.ReleaseReport) []lifetime.ReleaseReport {
 	if r == nil {
 		return nil
@@ -552,9 +718,63 @@ func derefRelease(r *lifetime.ReleaseReport) []lifetime.ReleaseReport {
 	return []lifetime.ReleaseReport{*r}
 }
 
+// reclamationInput is what the report is built from.
+type reclamationInput struct {
+	rep      *Report
+	analysis *lifetime.Report
+	plans    map[string]*reclaim.Plan
+	attrs    []SiteAttribution
+	allocs   map[string]*flow.AllocSite
+	graph    *flow.Graph
+	compiler *compilerView
+	// wholeProgram: every dependency was analysed.
+	wholeProgram bool
+}
+
+// implicitClass is how an implicit operation counts: it has no analysed
+// site, so no lifetime.
+func implicitClass(s ImplicitAttribution) ReclamationSite {
+	return ReclamationSite{AllocationID: s.ID, Function: s.Function, Position: s.Position, Heap: true,
+		Primary: ReclaimImplicit, Evidence: EvidenceNone, GCClass: "unknown_type", PrimaryBlocker: "model_unsupported",
+		Blockers: []Blocker{{Code: "model_unsupported", Group: GroupImplementation, Source: s.Class}}}
+}
+
+// sharedClass is the assessment that holds for the bytes whichever of the
+// candidates made them, or false when they do not agree. Evidence must agree
+// as well as class, so a lifetime is never claimed from the stronger of two
+// candidates. Obligations and contributing blockers are the union: each may
+// be outstanding.
+func sharedClass(cands []ReclamationSite) (ReclamationSite, bool) {
+	m := cands[0]
+	m.Obligations, m.Blockers = nil, nil
+	for _, c := range cands {
+		if c.Primary != m.Primary || c.Evidence != m.Evidence {
+			return ReclamationSite{}, false
+		}
+		if c.GCClass != m.GCClass {
+			m.GCClass = "unknown_type"
+		}
+		if c.RetirementBoundary == "" {
+			m.RetirementBoundary = ""
+		}
+		if c.PrimaryBlocker != m.PrimaryBlocker {
+			m.PrimaryBlocker = "ambiguous_allocation_identity"
+		}
+		m.Opportunities = slices.DeleteFunc(slices.Clone(m.Opportunities), func(o string) bool { return !slices.Contains(c.Opportunities, o) })
+		m.Obligations = appendNew(m.Obligations, c.Obligations...)
+		for _, b := range c.Blockers {
+			if !slices.ContainsFunc(m.Blockers, func(x Blocker) bool { return x.Code == b.Code }) {
+				m.Blockers = append(m.Blockers, b)
+			}
+		}
+	}
+	return m, true
+}
+
 // buildReclamation classifies every analysed site and completes the
 // denominator with implicit and unmatched profile cost.
-func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*reclaim.Plan, attrs []SiteAttribution, allocByID map[string]*flow.AllocSite, wholeProgram bool) *Reclamation {
+func buildReclamation(in reclamationInput) *Reclamation {
+	rep, attrs := in.rep, in.attrs
 	rc := &Reclamation{
 		Note: "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
 	}
@@ -564,6 +784,7 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 		rc.WeightedBy = "bytes"
 	}
 	primary := map[string]*Weight{}
+	outside := map[string]*Weight{}
 	opps := map[string]*Weight{}
 	evidence := map[string]*Weight{}
 	blockers := map[string]*Weight{}
@@ -573,6 +794,9 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 	obligations := map[string]*Weight{}
 	gc := map[string]*Weight{}
 	unattributed := map[string]*Weight{}
+	// established is the cost whose lifetime needs nothing more.
+	var established Weight
+	static := []string{ReclaimReusableStorage, ReclaimUniqueOwner, ReclaimTransferred, ReclaimBoundedBorrow}
 	bump := func(m map[string]*Weight, k string, sites int, o, b int64) {
 		w := m[k]
 		if w == nil {
@@ -581,80 +805,154 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 		}
 		w.addCost(sites, o, b)
 	}
-	for i, s := range analysis.Sites {
-		a := attrs[i]
-		r := classifyReclamation(s, plans[s.ID], a, allocByID[s.ID])
-		// A site the compiler keeps off the heap is outside the baseline only
-		// when no profiled byte landed on it: a non-escaping make with a
-		// variable length is still heap allocated above a small size, and
-		// those bytes are heap work.
-		if (!a.Heap || a.Category == CategoryStack) && a.Objects == 0 && a.Bytes == 0 {
-			r.Primary = ReclaimAlreadyEliminated
-			r.Evidence = EvidenceNotApplicable
-			rc.OutsideHeap.addCost(1, a.Objects, a.Bytes)
-			rc.Sites = append(rc.Sites, r)
-			continue
+	count := func(r ReclamationSite, sites int, o, b int64) {
+		rc.Baseline.addCost(sites, o, b)
+		bump(primary, r.Primary, sites, o, b)
+		for _, c := range r.Opportunities {
+			bump(opps, c, sites, o, b)
 		}
-		rc.Baseline.addCost(1, a.Objects, a.Bytes)
-		bump(primary, r.Primary, 1, a.Objects, a.Bytes)
-		for _, o := range r.Opportunities {
-			bump(opps, o, 1, a.Objects, a.Bytes)
-		}
-		bump(evidence, r.Evidence, 1, a.Objects, a.Bytes)
-		switch {
-		case r.RetirementBoundary == "":
-		case r.Evidence == EvidenceConditional:
-			rc.CandidateRetirementConditional.addCost(1, a.Objects, a.Bytes)
-		default:
-			rc.CandidateRetirement.addCost(1, a.Objects, a.Bytes)
+		bump(evidence, r.Evidence, sites, o, b)
+		if r.RetirementBoundary != "" {
+			switch r.Evidence {
+			case EvidenceStatic, EvidenceModelChecked:
+				rc.CandidateRetirement.addCost(sites, o, b)
+			case EvidenceConditional:
+				rc.CandidateRetirementConditional.addCost(sites, o, b)
+			default:
+				rc.CandidateRetirementIncomplete.addCost(sites, o, b)
+			}
 		}
 		if r.Evidence == EvidenceModelChecked {
-			rc.IndependentlyEvaluated.addCost(1, a.Objects, a.Bytes)
+			rc.IndependentlyEvaluated.addCost(sites, o, b)
 		}
-		if r.Primary == ReclaimUnresolved || r.Primary == ReclaimRuntimeBookkeeping {
-			if len(r.Blockers) == 0 {
-				r.Blockers = []Blocker{{Code: "no_reason_reported", Group: GroupImplementation}}
-				r.PrimaryBlocker = "no_reason_reported"
-			}
-			bump(blockers, r.PrimaryBlocker, 1, a.Objects, a.Bytes)
-			blockerGroup[r.PrimaryBlocker] = r.Blockers[0].Group
-			bump(groups, r.Blockers[0].Group, 1, a.Objects, a.Bytes)
-			seen := map[string]bool{}
-			for _, b := range r.Blockers {
-				if !seen[b.Code] {
-					seen[b.Code] = true
-					bump(contributing, b.Code, 1, a.Objects, a.Bytes)
+		if withoutLifetime(r.Primary) || r.Primary == ReclaimImplicit {
+			group := GroupImplementation
+			for i, x := range r.Blockers {
+				blockerGroup[x.Code] = x.Group
+				if x.Code == r.PrimaryBlocker {
+					group = x.Group
+				}
+				if !slices.ContainsFunc(r.Blockers[:i], func(y Blocker) bool { return y.Code == x.Code }) {
+					bump(contributing, x.Code, sites, o, b)
 				}
 			}
+			bump(blockers, r.PrimaryBlocker, sites, o, b)
+			blockerGroup[r.PrimaryBlocker] = group
+			bump(groups, group, sites, o, b)
 		}
-		for _, o := range r.Obligations {
-			bump(obligations, o, 1, a.Objects, a.Bytes)
+		for _, c := range r.Obligations {
+			bump(obligations, c, sites, o, b)
 		}
-		bump(gc, r.GCClass, 1, a.Objects, a.Bytes)
-		rc.Sites = append(rc.Sites, r)
+		if len(r.Obligations) == 0 && slices.Contains(static, r.Primary) && (r.Evidence == EvidenceStatic || r.Evidence == EvidenceModelChecked) {
+			established.addCost(sites, o, b)
+		}
+		bump(gc, r.GCClass, sites, o, b)
 	}
-	// Implicit heap operations (closures, boxing, append growth, ...) have no
-	// analysed site, so no lifetime: they count as their own class.
+
+	// Classify first: what a shared line costs depends on every candidate.
+	sites := make([]ReclamationSite, len(in.analysis.Sites))
+	for i, s := range in.analysis.Sites {
+		alloc := in.allocs[s.ID]
+		sites[i] = classifyReclamation(s, in.plans[s.ID], attrs[i], alloc, in.graph, in.compiler.placementOf(alloc, attrs[i].Heap))
+	}
+	var implicit []ImplicitAttribution
 	if rep.Implicit != nil {
-		for _, s := range rep.Implicit.Sites {
-			if s.Escape != ImplicitHeap && s.Bytes == 0 {
-				if s.Escape == ImplicitUnverified {
-					rc.UnverifiedImplicitSites++
-				}
+		implicit = slices.Clone(rep.Implicit.Sites)
+	}
+	// offHeap: the compiler rules out heap work and no profiled byte says
+	// otherwise. A rewritten site is the rewrite's business, not placement's.
+	offHeap := func(i int) bool {
+		r := sites[i]
+		return (r.Placement == PlacementEliminated || r.Placement == PlacementCompilerStack) &&
+			attrs[i].Category != CategoryTransformed && r.Objects == 0 && r.Bytes == 0
+	}
+	ambiguous := Cost{}
+	var shared []func()
+	for _, g := range rep.ambiguousGroups {
+		var left []int
+		var cands []ReclamationSite
+		line := AmbiguousLine{Objects: g.cost.Objects, Bytes: g.cost.Bytes}
+		for _, n := range g.candidates {
+			if n < len(sites) && offHeap(n) {
+				line.KeptOffHeap = append(line.KeptOffHeap, sites[n].AllocationID)
 				continue
 			}
-			rc.Baseline.addCost(1, s.Objects, s.Bytes)
-			bump(primary, ReclaimImplicit, 1, s.Objects, s.Bytes)
-			bump(evidence, EvidenceNone, 1, s.Objects, s.Bytes)
-			bump(blockers, "model_unsupported", 1, s.Objects, s.Bytes)
-			blockerGroup["model_unsupported"] = GroupImplementation
-			bump(groups, GroupImplementation, 1, s.Objects, s.Bytes)
-			bump(gc, "unknown_type", 1, s.Objects, s.Bytes)
+			left = append(left, n)
+			if n < len(sites) {
+				cands = append(cands, sites[n])
+			} else {
+				cands = append(cands, implicitClass(implicit[n-len(sites)]))
+			}
+			line.Candidates = append(line.Candidates, cands[len(cands)-1].AllocationID)
 		}
+		if len(left) == 1 {
+			rc.AmbiguousResolved.addCost(0, g.cost.Objects, g.cost.Bytes)
+			n := left[0]
+			shared = append(shared, func() {
+				if n < len(sites) {
+					sites[n].Objects += g.cost.Objects
+					sites[n].Bytes += g.cost.Bytes
+				} else {
+					implicit[n-len(sites)].Objects += g.cost.Objects
+					implicit[n-len(sites)].Bytes += g.cost.Bytes
+				}
+			})
+			line.Class, line.Evidence, line.PrimaryBlocker, line.Blockers = cands[0].Primary, cands[0].Evidence, cands[0].PrimaryBlocker, cands[0].Blockers
+			rc.AmbiguousLines = append(rc.AmbiguousLines, line)
+			continue
+		}
+		for _, n := range left {
+			if n < len(sites) {
+				sites[n].AmbiguousIdentity = true
+			}
+		}
+		// No candidate left means the profile contradicts the diagnostics.
+		if len(left) > 0 {
+			if m, ok := sharedClass(cands); ok {
+				line.Class, line.Evidence, line.PrimaryBlocker, line.Blockers = m.Primary, m.Evidence, m.PrimaryBlocker, m.Blockers
+				rc.AmbiguousClassKnown.addCost(0, g.cost.Objects, g.cost.Bytes)
+				count(m, 0, g.cost.Objects, g.cost.Bytes)
+				rc.AmbiguousLines = append(rc.AmbiguousLines, line)
+				continue
+			}
+		}
+		ambiguous.Objects += g.cost.Objects
+		ambiguous.Bytes += g.cost.Bytes
+		rc.AmbiguousLines = append(rc.AmbiguousLines, line)
+	}
+	sort.SliceStable(rc.AmbiguousLines, func(i, j int) bool { return rc.AmbiguousLines[i].Bytes > rc.AmbiguousLines[j].Bytes })
+	for _, apply := range shared {
+		apply()
+	}
+	for i, r := range sites {
+		// Outside the baseline only on the compiler's word. "Does not
+		// escape" on a make of variable size is not that: it is heap
+		// allocated above a small size.
+		if offHeap(i) {
+			r.Primary, r.Evidence = ReclaimCompilerStack, EvidenceNotApplicable
+			if r.Placement == PlacementEliminated {
+				r.Primary = ReclaimEliminated
+			}
+			rc.OutsideHeap.addCost(1, 0, 0)
+			bump(outside, r.Primary, 1, 0, 0)
+		} else {
+			count(r, 1, r.Objects, r.Bytes)
+		}
+		rc.Sites = append(rc.Sites, r)
+	}
+	// Implicit heap operations: closures, boxing, append growth and others.
+	for _, s := range implicit {
+		if s.Escape != ImplicitHeap && s.Bytes == 0 {
+			if s.Escape == ImplicitUnverified {
+				rc.UnverifiedImplicitSites++
+			}
+			continue
+		}
+		count(implicitClass(s), 1, s.Objects, s.Bytes)
 	}
 	// Unmatched and ambiguous profile cost stays in the denominator.
 	if byBytes {
-		uo, ub := rep.UnmatchedObjects+rep.AmbiguousObjects, rep.UnmatchedBytes+rep.AmbiguousBytes
+		uo, ub := rep.UnmatchedObjects+ambiguous.Objects, rep.UnmatchedBytes+ambiguous.Bytes
 		rc.Baseline.addCost(0, uo, ub)
 		bump(primary, ReclaimUnmatched, 0, uo, ub)
 		bump(evidence, EvidenceNone, 0, uo, ub)
@@ -666,10 +964,11 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 			}
 			bump(unattributed, code, 0, o, b)
 			bump(blockers, code, 0, o, b)
+			bump(contributing, code, 0, o, b)
 			blockerGroup[code] = group
 			bump(groups, group, 0, o, b)
 		}
-		cause("ambiguous_allocation_identity", GroupImplementation, rep.AmbiguousObjects, rep.AmbiguousBytes)
+		cause("ambiguous_allocation_identity", GroupImplementation, ambiguous.Objects, ambiguous.Bytes)
 		for kind, c := range rep.unmatchedCauses {
 			m, ok := unmatchedCause[kind]
 			if !ok {
@@ -724,11 +1023,12 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 		return out
 	}
 	rc.Primary = rows(primary, reclaimOrder, nil)
+	rc.OutsideHeapClasses = rows(outside, []string{ReclaimEliminated, ReclaimCompilerStack}, nil)
 	rc.Opportunities = rows(opps, nil, nil)
 	rc.Evidence = rows(evidence, nil, nil)
 	rc.Blockers = rows(blockers, nil, blockerGroup)
 	rc.BlockerGroups = rows(groups, nil, nil)
-	rc.ContributingCodes = rows(contributing, nil, nil)
+	rc.ContributingCodes = rows(contributing, nil, blockerGroup)
 	rc.Obligations = rows(obligations, nil, nil)
 	rc.GCClasses = rows(gc, nil, nil)
 	rc.Unattributed = rows(unattributed, nil, blockerGroup)
@@ -742,7 +1042,6 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 		}
 		return w
 	}
-	static := []string{ReclaimStackEligible, ReclaimReusableStorage, ReclaimUniqueOwner, ReclaimTransferred, ReclaimBoundedBorrow}
 	withRegions := append(append([]string{}, static...), ReclaimRegion)
 	withRuntime := append(append([]string{}, withRegions...), ReclaimRuntimeBookkeeping)
 	strat := func(id, name string, classes, assumptions []string) Strategy {
@@ -751,7 +1050,7 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 	}
 	rc.Strategies = []Strategy{
 		strat("A", "static lifetime inference only", static, []string{
-			"no dynamic bookkeeping", "unconditional static conclusions only (conditional lifetimes excluded)",
+			"no dynamic bookkeeping", "unconditional static conclusions only (conditional lifetimes and stack guesses excluded)",
 			"candidate release points would still need independent verification before any reclamation"}),
 		strat("B", "static inference plus inferred regions", withRegions, []string{
 			"as A", "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"}),
@@ -759,30 +1058,53 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 			"as B", "runtime bookkeeping (reference counting or goroutine-local ownership) for pointer-free objects handed between goroutines or stored in shared state",
 			"pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"}),
 		strat("C+", "C plus accepted contract assumptions", append(append([]string{}, withRuntime...), ReclaimConditional), []string{
-			"as C", "every listed external contract (io, decoder) is accepted as true"}),
+			"as C", "every external contract and library summary a site names is accepted as true"}),
 	}
 	d := strat("D", "hybrid compiler and tracing collector", withRuntime, []string{
 		"as C for the covered weight", "the existing collector stays responsible for everything else"})
 	d.Name = "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)"
 	rc.Strategies = append(rc.Strategies, d)
-	rest := sum(ReclaimUnresolved, ReclaimImplicit, ReclaimUnmatched, ReclaimConditional)
+	rest := sum(ReclaimUnresolved, ReclaimImplicit, ReclaimUnmatched, ReclaimConditional, ReclaimStackEligible)
 	// "Qualifies" is a claim about the whole program, so it needs a complete
-	// account of it: every dependency analysed, a profile, and a compiler
-	// verdict for every implicit operation.
+	// account of it: every dependency analysed, a profile, a compiler
+	// verdict for every implicit operation, and nothing still owed.
 	var gaps []string
-	if !wholeProgram {
+	if !in.wholeProgram {
 		gaps = append(gaps, "dependencies are outside the analysis scope (use -scope=all)")
 	}
 	if !byBytes {
 		gaps = append(gaps, "no allocation profile")
 	}
 	if rc.UnverifiedImplicitSites > 0 {
-		gaps = append(gaps, "implicit operations without a compiler verdict (use -escape=auto)")
+		gap := "implicit operations without a compiler verdict (use -escape=auto)"
+		if rep.EscapeInfo != nil {
+			gap = "implicit operations without a compiler verdict (the diagnostics given do not settle them; the compiler reports only on the packages named on the command line)"
+		}
+		gaps = append(gaps, gap)
+	}
+	if n := sum(ReclaimStackEligible).Sites; n > 0 {
+		gaps = append(gaps, fmt.Sprintf("allocations only guessed to be on the stack: %d", n))
+	}
+	if n := sum(ReclaimRegion).Sites; n > 0 {
+		gaps = append(gaps, fmt.Sprintf("region allocations without an established bound: %d", n))
+	}
+	if n := sum(ReclaimRuntimeBookkeeping).Sites; n > 0 {
+		gaps = append(gaps, fmt.Sprintf("allocations that would need runtime bookkeeping, which does not exist: %d", n))
+	}
+	owing := 0
+	for _, r := range rc.Sites {
+		if r.Evidence != EvidenceNotApplicable && r.Evidence != EvidenceSSAGuess && len(r.Obligations) > 0 {
+			owing++
+		}
+	}
+	if owing > 0 {
+		gaps = append(gaps, fmt.Sprintf("baseline allocations with outstanding obligations: %d", owing))
 	}
 	ok := len(gaps) == 0 && rest.Sites == 0 && rest.Bytes == 0
-	e := strat("E", "strict GC-free compilation", withRuntime, []string{
-		"the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"})
-	e.Applicable, e.Unestablished = &ok, gaps
-	rc.Strategies = append(rc.Strategies, e)
+	rc.Strategies = append(rc.Strategies, Strategy{ID: "E", Name: "strict GC-free compilation", Classes: static, Weight: established, Share: share(established),
+		Assumptions: []string{
+			"counts only allocations with an unconditional lifetime and no outstanding obligation",
+			"the program qualifies only if that is every allocation: none unresolved, implicit, unmatched, conditional, regional or bookkept"},
+		Applicable: &ok, Unestablished: gaps})
 	return rc
 }
