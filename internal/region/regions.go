@@ -30,7 +30,12 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 	// Producer results are resolved to a fixed point first: a function
 	// returning the fresh result of another producer is itself a producer.
 	info := map[*ssa.Function]*freshInfo{}
-	for round := 0; round < 6; round++ {
+	// A stable pass needs at most one round per level of the call graph.
+	// Partial results can omit a parameter a result derives from, so if the
+	// bound is reached without stability (recursion that keeps changing),
+	// they are all discarded and every in-scope call is treated as unknown.
+	stable := false
+	for round := 0; !stable && round <= len(g.Functions)+1; round++ {
 		next := map[*ssa.Function]*freshInfo{}
 		for _, fn := range g.Functions {
 			if fn.Blocks == nil {
@@ -40,16 +45,16 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 			fa.run()
 			next[fn] = fa.freshResults()
 		}
-		stable := len(next) == len(info)
+		stable = len(next) == len(info)
 		for fn, fi := range next {
 			if !fi.equal(info[fn]) {
 				stable = false
 			}
 		}
 		info = next
-		if stable {
-			break
-		}
+	}
+	if !stable {
+		info = map[*ssa.Function]*freshInfo{}
 	}
 	var consumers []*pendingConsumer
 	for _, fn := range g.Functions {

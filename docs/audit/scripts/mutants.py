@@ -43,7 +43,7 @@ add("M08", "remove an escape edge", T, blocker("closure_capture_escape"), ANALYS
 add("M09", "remove an escape edge", T, blocker("append_may_replace"), ANALYSER, "drop the append_may_replace blocker")
 add("M10", "ignore a surviving parent reference", C, ret("func parentAliasOK(g *flow.Graph, tr *flow.Trace) (bool, string) {", "return true, \"mutant\""), ANALYSER, "parentAliasOK always true")
 add("M11", "accept a duplicate transfer", C, ("\t\tif n > 1 {", "\t\tif n > 1000 {"), ANALYSER, "unique_spawn_transfer tolerates repeated spawns of one value")
-add("M12", "ignore a loop back edge", C, ("flow.BlockInLoop(s.Instr.Block())", "false"), ANALYSER, "spawn_not_in_loop ignores spawns in loops")
+add("M12", "ignore a loop back edge", C, ("s.Instr.Block() != nil && flow.BlockInLoop(s.Instr.Block())", "false"), ANALYSER, "spawn_not_in_loop ignores spawns in loops")
 add("M13", "ignore a deferred access", C, ("b.Code == \"deferred_use\" || b.Code == \"panic_escape\"", "false"), ANALYSER, "no_deferred_or_panic_use never fails")
 add("M14", "ignore a loop back edge", C, ("\t\tif reachableAccessAfter(b) {", "\t\tif false {"), ANALYSER, "release point ignores accesses reachable after the chosen block")
 add("M15", "retire early", C, ("if orderInBlock(b, a.Instr) > orderInBlock(b, last.Instr) {", "if orderInBlock(b, a.Instr) < orderInBlock(b, last.Instr) {"), ANALYSER, "release after the FIRST tracked access in a block instead of the last")

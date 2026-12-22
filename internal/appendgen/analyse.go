@@ -301,7 +301,9 @@ func (f *funcAnalysis) run(rep *Report) {
 			}
 		}
 	}
-	for iter := 0; iter < 64; iter++ {
+	// Iterate to a true fixpoint: widen is monotone over a finite lattice
+	// (generations only accumulate, lengths only become unknown).
+	for {
 		changed := false
 		for _, v := range values {
 			ns := f.eval(v)
