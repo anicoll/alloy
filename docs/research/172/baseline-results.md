@@ -38,7 +38,7 @@ This version answers three independent reviews. The last one accepted the harnes
 | Toolchain | go1.27.5 linux/amd64, cgo enabled, no build tags, `GOFLAGS=-buildvcs=false` because programs are compared byte for byte |
 | Programs and expectations | six directories, 787 programs: `testdata/challenge172` (202), `testdata/challenge172_slots` (73, [results](challenge-slots-baseline.md)), `testdata/challenge172_loops` (155, [results](challenge-loops-baseline.md)), `testdata/challenge172_generic` (118, [results](challenge-generic-baseline.md)), `testdata/challenge172_names` (121, [results](challenge-names-baseline.md)), `testdata/challenge172_unsafe` (118, [results](challenge-unsafe-baseline.md)). Unless a section says otherwise, the numbers below are about the first, commits `742d33e`, `770fe7c`, `cc901e6`, `37d8591`; corrections `05d9f87`, `bb94a22`, `268f9e4` |
 | Harness | `internal/audit/challenge172` |
-| Records | not committed, 2 MB. [baseline-table.md](baseline-table.md) is their summary and has the command that writes them |
+| Records | not committed, 4 MB. [baseline-table.md](baseline-table.md) is their summary and has the command that writes them |
 
 ```sh
 # fast mode, what ordinary CI runs: the programs of fast.txt
