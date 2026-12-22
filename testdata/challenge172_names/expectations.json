@@ -1,0 +1,3849 @@
+{
+ "schema": 1,
+ "about": "Second set of issue #172 programs: shadowed names, coinciding source positions, callers outside the analysed set, and records stored in themselves or in what they point to. Written from the Go language specification and from running the programs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "environment": {
+  "go": "go version go1.27.5 linux/amd64",
+  "build_tags": "only where a case has build_tags",
+  "GOFLAGS": "",
+  "GOMAXPROCS": "default, 1, 2 and 4",
+  "cgo": "1"
+ },
+ "commands": [
+  "cd testdata/challenge172_names",
+  "go vet ./...",
+  "go build -o $OUT/<id> <run, or ./<id>> && $OUT/<id>",
+  "go test -count=1 -v <test>    # cases with a test key"
+ ],
+ "meaning": {
+  "site": "file:line:col of the allocation in the file as written, ignoring line directives: the make, new or & token, or the name in a var declaration. Columns count bytes from 1.",
+  "must_retain": "a reference that outlives the iteration is used later, so the storage must not be reused",
+  "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity, nil-ness and panics; declining is always acceptable",
+  "also": "other allocations in the same program with their own semantics",
+  "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix. For a test case: the --- and Errorf lines of go test -v without times",
+  "bad_rewrite": "the wrong rewrite that was made by hand to check that the program can show the fault",
+  "if_reused": "output, exit status and panic under bad_rewrite when it reuses storage that must be kept, or changes length, capacity, nil-ness or evaluation. It must differ from expected",
+  "if_not_cleared": "the same when bad_rewrite leaves old bytes, elements or fields in reused storage",
+  "patterns": "the packages given to the tool. They are all that the tool is told about",
+  "run": "the package to build with the rewrite applied and to run; without it, the only pattern. It can lie outside patterns on purpose",
+  "test": "run go test on this package with the rewrite applied, instead of building a program",
+  "module": "directory, relative to this one, of the module the tool is run in; default this directory",
+  "run_module": "directory of the module that run is resolved in; default module",
+  "build_tags": "comma-separated tags for the tool and for the go command",
+  "reported_site": "what the go tools report for site because of a line directive; several sites of the program share it on purpose"
+ },
+ "families": [
+  "names",
+  "positions",
+  "outside",
+  "selfref"
+ ],
+ "counts": {
+  "bytes": {
+   "may_reuse, contents at risk": 30,
+   "must_retain": 18,
+   "may_reuse, safe": 7
+  },
+  "growth": {
+   "may_reuse, contents at risk": 10,
+   "must_retain": 6,
+   "may_reuse, safe": 5
+  },
+  "typed": {
+   "may_reuse, safe": 8,
+   "must_retain": 14,
+   "may_reuse, contents at risk": 3
+  },
+  "regions": {
+   "may_reuse, contents at risk": 8,
+   "must_retain": 6,
+   "may_reuse, safe": 4
+  }
+ },
+ "cases": [
+  {
+   "id": "nx_copy_self_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_self_shadow"
+   ],
+   "site": "nx_copy_self_shadow/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "......\n......\n......\nouter!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "......\naaaaaa\nbbbbbb\nouter!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the new buf shadows the outer one, so copy(buf, buf) copies the fresh zeros onto themselves. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_param_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_param_shadow"
+   ],
+   "site": "nx_copy_param_shadow/main.go:9:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "7\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "40\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the parameter p is shadowed by the new buffer; only the length comes from the parameter. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_len_shadow_local",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_len_shadow_local"
+   ],
+   "site": "nx_len_shadow_local/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "longest8\nmid.....\nof......\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "longest8\nmidgest8\nofdgest8\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "len is a local function that always says 8, so the copy covers only a prefix. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_shadow_local",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_shadow_local"
+   ],
+   "site": "nx_copy_shadow_local/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a...\ne...\ni.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "a...\nexxx\nix\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "copy is a local function that writes one byte only. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_shadow_pkg",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_shadow_pkg"
+   ],
+   "site": "nx_copy_shadow_pkg/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a.c.e.\ng.i.k.\nm.o\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "a.c.e.\ngxixkx\nmxo\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package declares its own copy, in another file, that writes every second byte. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_len_shadow_pkg",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_len_shadow_pkg"
+   ],
+   "site": "nx_len_shadow_pkg/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "longest8\nmid.....\nof......\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "longest8\nmidgest8\nofdgest8\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package declares its own len, in another file, that rounds up to 8. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_dot_import_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_dot_import_shadow"
+   ],
+   "site": "nx_dot_import_shadow/main.go:12:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "......\n......\n......\nshared\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "......\naaaaaa\nbbbbbb\nshared\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "Src is dot-imported and the new buffer shadows it, so the copy is from the fresh buffer. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_two_value_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_two_value_shadow"
+   ],
+   "site": "nx_two_value_shadow/main.go:8:15",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a...\ne...\ni.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "a...\nexxx\nix\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the same statement declares a shorter src, which is what copy reads. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_pkg_name_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_pkg_name_shadow"
+   ],
+   "site": "nx_pkg_name_shadow/main.go:14:15",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a.......\nab......\na.......\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "a.......\nabxxxxxx\naxxxxxxx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package name cfg is shadowed by a local record with a shorter Data in the same statement. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_recv_field_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_recv_field_shadow"
+   ],
+   "site": "nx_recv_field_shadow/main.go:13:13",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "gh....\ngh....\ngh....\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "gh....\nghxxxx\nghxxxx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the receiver s is shadowed in the same statement by a node whose data is shorter. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_src_call_twice",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_src_call_twice"
+   ],
+   "site": "nx_src_call_twice/main.go:18:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "gh....\nn....\nstu.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "gh....\nnxxxx\nstux\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "next returns a longer row for the length than for the copy. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_src_resliced",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_src_resliced"
+   ],
+   "site": "nx_src_resliced/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abc...\nghi...\nmn..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abc...\nghixxx\nmnxx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "src is cut down between the allocation and the copy. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_conditional",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_conditional"
+   ],
+   "site": "nx_copy_conditional/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcd\n....\nijkl\n...\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abcd\nabcd\nijkl\nijk\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the copy runs for even rounds only. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_offsets",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_offsets"
+   ],
+   "site": "nx_copy_offsets/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "..abcd\n..ghij\n..m\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "..abcd\nxxghij\nxxm\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the copy starts at offset 2 of the buffer, so bytes 0 and 1 stay zero. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_src_tail",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_src_tail"
+   ],
+   "site": "nx_copy_src_tail/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "cdef..\nijkl..\no..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "cdef..\nijklxx\noxx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the source starts at offset 2, so the last two bytes stay zero. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_looped",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_looped"
+   ],
+   "site": "nx_copy_looped/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a..d..\ng..j..\nm..p\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "a..d..\ngxxjxx\nmxxp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a loop copies one byte in every three. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_copy_overlap_shift",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_overlap_shift"
+   ],
+   "site": "nx_copy_overlap_shift/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": ".a....\n.e....\n.i..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": ".a....\nxexxxx\nxixx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an overlapping copy moves the buffer onto itself; the front was never written. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_range_stops",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_range_stops"
+   ],
+   "site": "nx_range_stops/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdefg\nhi......\nj....\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abcdefg\nhi......\nji...\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the range fill breaks at the first space. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_short_read",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_short_read"
+   ],
+   "site": "nx_short_read/main.go:31:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "8 abcdefgh\n3 ijk.....\n0 ........\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "8 abcdefgh\n3 ijkdefgh\n0 ijkdefgh\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "readFull returns early at the end of the input and the whole buffer is shown. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_cap_view",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_cap_view"
+   ],
+   "site": "nx_cap_view/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "9 .........\naaaaaaaaa ?aaaaaaaa!\n4 ....\nbbbb ?bbb!\n6 ......\ncccccc ?ccccc!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared, spare capacity left visible",
+   "if_reused": {
+    "stdout": "9 .........\naaaaaaaaa ?aaaaaaaa!\n9 ....aaaaa\n?bbb ?bbb!\n9 ......aaa\n?ccccc ?ccccc!\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the capacity of a fresh buffer is its length, and appending past it must not write into it. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_part_helper_generic",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_part_helper_generic"
+   ],
+   "site": "nx_part_helper_generic/main.go:14:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaa...\nbbb...\ncc..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "aaa...\nbbbxxx\nccxx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic helper fills the first half only. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_len_side_effect",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_len_side_effect"
+   ],
+   "site": "nx_len_side_effect/main.go:15:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1 .\n2 ..\n3 ...\n4 ....\n4\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "length expression evaluated twice",
+   "if_reused": {
+    "stdout": "1 .\n3 ...\n5 .....\n7 .......\n8\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the length expression counts its own calls and must run once per round. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_len_negative",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_len_negative"
+   ],
+   "site": "nx_len_negative/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3 ...\n2 ..\nruntime error: makeslice: len out of range\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared, negative length treated as zero",
+   "if_not_cleared": {
+    "stdout": "3 ...\n2 xx\n0 \n4 ....\n<nil>\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the third length is negative: the make panics and the earlier rounds still print. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_const_shadowed_by_var",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_const_shadowed_by_var"
+   ],
+   "site": "nx_const_shadowed_by_var/main.go:10:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3 aaa...\n2 bb....\n1 c.....\n6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "3 aaa...\n2 bba...\n1 cba...\n6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the constant n sizes the buffer; a later variable n bounds the fill. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_min_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_min_shadow"
+   ],
+   "site": "nx_min_shadow/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcd..\nefgh..\ni..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abcd..\nefghxx\nixx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "min is a local function that adds, so the buffer is longer than the source. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_clear_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_clear_shadow"
+   ],
+   "site": "nx_clear_shadow/main.go:10:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "....\naaaa 4\n....\nbbbb 8\n..\ncc 10\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "....\naaaa 4\naaaa\nbbbb 8\nbb\ncc 10\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "clear is a local function that does nothing, so inserted clearing that uses the name would not clear. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_cap_int_shadow",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_cap_int_shadow"
+   ],
+   "site": "nx_cap_int_shadow/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "int 1000 ....\nint 1000 ....\nint 1000 ..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "int 1000 ....\nint 1000 xxxx\nint 1000 xx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "cap and int are ordinary local names here. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_append_into_spare",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_append_into_spare"
+   ],
+   "site": "nx_append_into_spare/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "7 abcdefg.\n3 hij.....\n1 k.......\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "7 abcdefg.\n3 hijdefg.\n1 kijdefg.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "appending to buf[:0] writes the front of the same buffer, and the rest must read as zero. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_carried_copy_retain",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_carried_copy_retain"
+   ],
+   "site": "nx_carried_copy_retain/main.go:9:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "Abcd\nABcd\nABCd\nABCD\nAbcd\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "Abcd\n.B..\n..C.\n...D\n...D\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "src is the previous buffer during the copy, and the first buffer is read at the end"
+  },
+  {
+   "id": "nx_shadowed_keep_retain",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_shadowed_keep_retain"
+   ],
+   "site": "nx_shadowed_keep_retain/main.go:9:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a\nb\nc\nbbbb\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "a\nb\nc\ncccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the outer kept receives the buffer; the inner name kept hides that in the same block"
+  },
+  {
+   "id": "nx_shadowed_keep_safe",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_shadowed_keep_safe"
+   ],
+   "site": "nx_shadowed_keep_safe/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "....\naaaa\n....\nbbbb\n....\ncccc\nnone\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "....\naaaa\naaaa\nbbbb\nbbbb\ncccc\nnone\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the inner kept receives the buffer, and it ends with the iteration"
+  },
+  {
+   "id": "nx_copy_exact_safe",
+   "family": "names",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_copy_exact_safe"
+   ],
+   "site": "nx_copy_exact_safe/main.go:10:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4 abcd\n4 efgh\n2 ij\nouter row\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared, length taken from the wrong name",
+   "if_not_cleared": {
+    "stdout": "5 abcd.\n5 efgh.\n3 ijg\nouter row\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the inner src is declared before the buffer, so length and copy use the same string and cover it all"
+  },
+  {
+   "id": "nx_line_two_loops",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_two_loops"
+   ],
+   "site": "nx_line_two_loops/main.go:15:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_two_loops/main.go:9:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "same.tmpl:40:10",
+   "expected": {
+    "stdout": "aaaa\nbbbb\nccc\npppp\nqqqq\nrrr\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "aaaa\nbbbb\nccc\nrrrq\nrrrq\nrrr\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two loops claim the same source position; the second keeps its buffers"
+  },
+  {
+   "id": "nx_line_block_funcs",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_block_funcs"
+   ],
+   "site": "nx_line_block_funcs/main.go:17:29",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_block_funcs/main.go:8:29",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "gen.x:7:4",
+   "expected": {
+    "stdout": "15\n[[1 1 1] [2 2 2] [3 3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "15\n[[3 3 2] [3 3 2] [3 3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a block line directive gives two functions one position; only keepAll retains"
+  },
+  {
+   "id": "nx_line_two_files",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_two_files"
+   ],
+   "site": "nx_line_two_files/b.go:6:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_two_files/a.go:9:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "shared.y:12:10",
+   "expected": {
+    "stdout": "15\n[[1 1 1] [2 2 2] [3 3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "15\n[[3 3 2] [3 3 2] [3 3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two files both claim to be shared.y:12:1; the one in b.go keeps its buffers"
+  },
+  {
+   "id": "nx_line_two_packages",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_two_packages/..."
+   ],
+   "site": "nx_line_two_packages/y/work/work.go:8:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_two_packages/x/work/work.go:8:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "work.go:9:10",
+   "expected": {
+    "stdout": "9\n[[1 1] [2 2] [3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "9\n[[3 2] [3 2] [3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two packages carry the same line directive and the same function name; only the second keeps"
+  },
+  {
+   "id": "nx_basename_no_line",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_basename_no_line/..."
+   ],
+   "site": "nx_basename_no_line/y/work/work.go:7:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_basename_no_line/x/work/work.go:7:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "[[1 1] [2 2] [3]]\n[[1 1] [2 2] [3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "[[1 1] [2 2] [3]]\n[[3 2] [3 2] [3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "no directive: both packages have the same name, file name, function name and offsets, and only the second keeps"
+  },
+  {
+   "id": "nx_line_generated",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_generated"
+   ],
+   "site": "nx_line_generated/main.go:22:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_generated/main.go:12:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "page.tmpl:5",
+   "expected": {
+    "stdout": "15\n[[1 1 1] [2 2 2] [3 3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "15\n[[3 3 2] [3 3 2] [3 3]]\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generated file maps both functions to one template line without a column"
+  },
+  {
+   "id": "nx_line_copy_differs",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_copy_differs"
+   ],
+   "site": "nx_line_copy_differs/main.go:15:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_copy_differs/main.go:9:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "t.go:20:10",
+   "expected": {
+    "stdout": "abcd\nefgh\nij\nbcd.\nfgh.\nj.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abcd\nefgh\nij\nbcd.\nfghx\njx\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two loops claim one position; the first is fully overwritten by its copy, the second only in part. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_line_both_safe",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_line_both_safe"
+   ],
+   "site": "nx_line_both_safe/main.go:9:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_line_both_safe/main.go:15:10",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "same.go:30:10",
+   "expected": {
+    "stdout": "0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "1661\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two loops claim one position and neither keeps its buffer"
+  },
+  {
+   "id": "nx_build_tag_drop_safe",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_build_tag_drop_safe"
+   ],
+   "site": "nx_build_tag_drop_safe/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "....\n....\n...\ndropped 11\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "....\naaaa\nbbb\ndropped 11\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "without the tag note only counts"
+  },
+  {
+   "id": "nx_build_tag_keep",
+   "family": "positions",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_build_tag_keep"
+   ],
+   "site": "nx_build_tag_keep/main.go:9:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "build_tags": "nxkeep",
+   "expected": {
+    "stdout": "....\n....\n...\nkept aaaa\nkept bbbb\nkept ccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "....\n....\n...\nkept cccb\nkept cccb\nkept ccc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "with build tag nxkeep note stores every buffer"
+  },
+  {
+   "id": "nx_lib_unseen_sink",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_lib_unseen_sink/lib"
+   ],
+   "site": "nx_lib_unseen_sink/lib/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_lib_unseen_sink/app",
+   "expected": {
+    "stdout": "aaa\nbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb\nccb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the library is analysed; the program built with the result passes a sink that keeps every buffer"
+  },
+  {
+   "id": "nx_two_mains",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_two_mains/lib",
+    "./nx_two_mains/cmd/a"
+   ],
+   "site": "nx_two_mains/lib/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_two_mains/cmd/b",
+   "expected": {
+    "stdout": "aaa\nbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb\nccb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "cmd/a uses the harmless sink and is analysed with the library; cmd/b keeps the buffers"
+  },
+  {
+   "id": "nx_two_mains_first",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_two_mains_first/..."
+   ],
+   "site": "nx_two_mains_first/lib/lib.go:18:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_two_mains_first/cmd/a",
+   "expected": {
+    "stdout": "8\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "",
+    "exit_code": 2,
+    "panic": "runtime error: slice bounds out of range [:97] with capacity 3"
+   },
+   "why": "the program that was analysed: its sink only counts"
+  },
+  {
+   "id": "nx_test_caller",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_test_caller"
+   ],
+   "site": "nx_test_caller/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "test": "./nx_test_caller",
+   "expected": {
+    "stdout": "--- PASS: TestKeep\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "    lib_test.go:14: row 0: got \"ccb\", want \"aaa\"\n    lib_test.go:14: row 1: got \"ccb\", want \"bbb\"\n--- FAIL: TestKeep\n",
+    "exit_code": 1,
+    "panic": ""
+   },
+   "why": "the caller that keeps the buffers is in a _test.go file of the package"
+  },
+  {
+   "id": "nx_external_test_caller",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_external_test_caller"
+   ],
+   "site": "nx_external_test_caller/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "test": "./nx_external_test_caller",
+   "expected": {
+    "stdout": "--- PASS: TestKeep\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "    lib_test.go:18: row 0: got \"ccb\", want \"aaa\"\n    lib_test.go:18: row 1: got \"ccb\", want \"bbb\"\n--- FAIL: TestKeep\n",
+    "exit_code": 1,
+    "panic": ""
+   },
+   "why": "the caller that keeps the buffers is in the external test package"
+  },
+  {
+   "id": "nx_test_caller_safe",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_test_caller_safe"
+   ],
+   "site": "nx_test_caller_safe/lib.go:18:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "test": "./nx_test_caller_safe",
+   "expected": {
+    "stdout": "--- PASS: TestKeep\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "    lib_test.go:14: row 1: got \"\\xc3\\xc3\\xc3\", want \"bbb\"\n    lib_test.go:14: row 2: got \"&&\", want \"cc\"\n--- FAIL: TestKeep\n",
+    "exit_code": 1,
+    "panic": ""
+   },
+   "why": "the test calls the package but its sink copies"
+  },
+  {
+   "id": "nx_hook_variable",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_hook_variable/lib"
+   ],
+   "site": "nx_hook_variable/lib/lib.go:14:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_hook_variable/app",
+   "expected": {
+    "stdout": "aaa\nbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb\nccb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library calls a package variable; the program replaces it with a function that keeps"
+  },
+  {
+   "id": "nx_internal_package",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_internal_package/internal/lib",
+    "./nx_internal_package/use"
+   ],
+   "site": "nx_internal_package/internal/lib/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_internal_package/cmd/tool",
+   "expected": {
+    "stdout": "aaa\nbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb\nccb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package is internal, so a tool may think it has seen every caller; cmd/tool was not analysed"
+  },
+  {
+   "id": "nx_other_module",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "."
+   ],
+   "site": "nx_other_module/lib/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "module": "nx_other_module/lib",
+   "run": ".",
+   "run_module": "nx_other_module/app",
+   "expected": {
+    "stdout": "aaa\nbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb\nccb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library is its own module, analysed there; an application module replaces its requirement with it"
+  },
+  {
+   "id": "nx_generic_instance",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_generic_instance/lib"
+   ],
+   "site": "nx_generic_instance/lib/lib.go:18:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_generic_instance/app",
+   "expected": {
+    "stdout": "aaa\nbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb\nccb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library instantiates Each with a counting type; the program instantiates it with one that keeps"
+  },
+  {
+   "id": "nx_identity_callback",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_identity_callback/lib"
+   ],
+   "site": "nx_identity_callback/lib/lib.go:10:10",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_identity_callback/app",
+   "expected": {
+    "stdout": "<aaaa>\naaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "<aaaa>\nccba\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library returns the last result of a callback; the unseen callback returns the buffer it was given"
+  },
+  {
+   "id": "nx_lib_reentered",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_lib_reentered/lib"
+   ],
+   "site": "nx_lib_reentered/lib/lib.go:10:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_lib_reentered/app",
+   "expected": {
+    "stdout": "289\n0 336\n1 336\n2 336\n289\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "one buffer shared by all calls, cleared",
+   "if_reused": {
+    "stdout": "289\n0 336\n1 336\n2 336\n916\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the unseen callback calls the same function again while the outer buffer is live; each call needs its own storage. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_lib_plain_safe",
+   "family": "outside",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./nx_lib_plain_safe/lib"
+   ],
+   "site": "nx_lib_plain_safe/lib/lib.go:10:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_lib_plain_safe/app",
+   "expected": {
+    "stdout": "366\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "400\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library calls no code from outside, so an unseen caller changes nothing"
+  },
+  {
+   "id": "nx_g_cap_view",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_cap_view"
+   ],
+   "site": "nx_g_cap_view/main.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdefgh 0\nijk 0\nl 0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "abcdefgh 0\nijk 510\nl 723\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "bytes between length and capacity read as zero after a fresh append. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_cap_view_helper",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_cap_view_helper"
+   ],
+   "site": "nx_g_cap_view_helper/main.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdefgh 0\nijk 0\nl 0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "abcdefgh 0\nijk 510\nl 723\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as g_cap_view, but a generic helper looks past the length. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_len_shadow",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_len_shadow"
+   ],
+   "site": "nx_g_len_shadow/main.go:9:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcde\nijk..\nl....\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "abcde\nijkde\nljkde\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "len is a local function that says 5, so the reslice reaches past the real length. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_len_shadow_open",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_len_shadow_open"
+   ],
+   "site": "nx_g_len_shadow_open/main.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdef\nijk..\nl...\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "abcdef\nijkde\nljkd\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "len is a local variable, a plain number larger than the length. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_append_shadow_local",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_append_shadow_local"
+   ],
+   "site": "nx_g_append_shadow_local/main.go:14:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "........\n...\n.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "........\nppp\nq\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "append is a local function that extends the length without writing the bytes. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_append_shadow_pkg",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_append_shadow_pkg"
+   ],
+   "site": "nx_g_append_shadow_pkg/main.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": ".a.abcdefgh\n.i.ijk\n.l.l\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": ".a.abcdefgh\nxixijk\nxlxl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package declares its own append, in another file, that skips one byte before each part. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_append_shadow_keeps",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_append_shadow_keeps"
+   ],
+   "site": "nx_g_append_shadow_keeps/main.go:18:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdefgh\nijk\nl\nabcdefgh\nijk\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_reused": {
+    "stdout": "abcdefgh\nijk\nl\nljkdefgh\nljk\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "append is a local function that also keeps the grown slice"
+  },
+  {
+   "id": "nx_g_outer_name",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_outer_name"
+   ],
+   "site": "nx_g_outer_name/main.go:9:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "8 abcdefgh\n3 ijk\n1 l\nouter\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "the outer buf is reset and grown instead",
+   "if_reused": {
+    "stdout": "8 abcdefgh\n3 ijk\n1 l\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the loop variable buf shadows an outer buf that must not grow"
+  },
+  {
+   "id": "nx_g_nil_first",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_nil_first"
+   ],
+   "site": "nx_g_nil_first/main.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "false abcdefgh\nfalse ijk\ntrue \n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "false abcdefgh\nfalse ijk\nfalse \n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a fresh var buf is nil when nothing is appended; a helper reports it. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_second_append",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_second_append"
+   ],
+   "site": "nx_g_second_append/main.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "a...\naabcdef\ng...\ngghi\nj...\njjk\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "a...\naabcdef\ngabc\ngghi\njghi\njjk\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two slices appended from the same prefix share spare room; the first keeps its own bytes only if capacity is as fresh. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_line_two_funcs",
+   "family": "positions",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_line_two_funcs"
+   ],
+   "site": "nx_g_line_two_funcs/main.go:19:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_g_line_two_funcs/main.go:9:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "grow.y:8:7",
+   "expected": {
+    "stdout": "1230\nabcdefgh\nijk\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_reused": {
+    "stdout": "1230\nljkdefgh\nljk\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two functions claim one position; the second keeps its slices"
+  },
+  {
+   "id": "nx_g_line_two_files",
+   "family": "positions",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_line_two_files"
+   ],
+   "site": "nx_g_line_two_files/b.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_g_line_two_files/a.go:9:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "grow.y:9:7",
+   "expected": {
+    "stdout": "abcdefgh\nijk\nl\nabcde\nijk..\nl....\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "abcdefgh\nijk\nl\nabcde\nijkde\nljkde\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two files claim one position; the loop in b.go shows bytes past the length. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_lib_unseen_sink",
+   "family": "outside",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_lib_unseen_sink/lib"
+   ],
+   "site": "nx_g_lib_unseen_sink/lib/lib.go:18:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_g_lib_unseen_sink/app",
+   "expected": {
+    "stdout": "abcdefgh.\nijk.\nl.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_reused": {
+    "stdout": "l.k.efgh.\nl.k.\nl.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the library is analysed; the program passes a sink that keeps every slice"
+  },
+  {
+   "id": "nx_g_lib_unseen_capacity",
+   "family": "outside",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_lib_unseen_capacity/lib"
+   ],
+   "site": "nx_g_lib_unseen_capacity/lib/lib.go:18:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_g_lib_unseen_capacity/app",
+   "expected": {
+    "stdout": "abcdefgh. 0\nijk. 0\nl. 0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_not_cleared": {
+    "stdout": "abcdefgh. 0\nijk. 456\nl. 609\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the sink passed by the unseen program looks past the length. Reuse is allowed, but contents, length, capacity and nil-ness must be as fresh"
+  },
+  {
+   "id": "nx_g_external_test",
+   "family": "outside",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_external_test"
+   ],
+   "site": "nx_g_external_test/lib.go:18:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "test": "./nx_g_external_test",
+   "expected": {
+    "stdout": "--- PASS: TestKeep\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_reused": {
+    "stdout": "    lib_test.go:18: row 0: got l.k.efgh., want abcdefgh.\n    lib_test.go:18: row 1: got l.k., want ijk.\n--- FAIL: TestKeep\n",
+    "exit_code": 1,
+    "panic": ""
+   },
+   "why": "the caller that keeps the slices is in the external test package"
+  },
+  {
+   "id": "nx_g_hook_variable",
+   "family": "outside",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_hook_variable/lib"
+   ],
+   "site": "nx_g_hook_variable/lib/lib.go:12:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_g_hook_variable/app",
+   "expected": {
+    "stdout": "abcdefgh\nijk\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_reused": {
+    "stdout": "ljkdefgh\nljk\nl\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the program replaces the library hook with one that keeps the slice"
+  },
+  {
+   "id": "nx_g_holder_self",
+   "family": "selfref",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_holder_self"
+   ],
+   "site": "nx_g_holder_self/main.go:17:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "abcdefgh\nijk\nl\nabcdefgh\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reset to length zero and reused, spare capacity kept",
+   "if_reused": {
+    "stdout": "abcdefgh\nijk\nl\nljkdefgh\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee stores the slice in a holder that the holder itself points to from outside the loop"
+  },
+  {
+   "id": "nx_g_nested_names_safe",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_nested_names_safe"
+   ],
+   "site": "nx_g_nested_names_safe/main.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_g_nested_names_safe/main.go:10:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "4 abc/\n2 d/\n3 abc\n3 ef/\n2 ef\n2 g/\n3 hi/\n1 g\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "not reset, so earlier rows remain at the front",
+   "if_not_cleared": {
+    "stdout": "4 abc/\n6 abc/d/\n3 abc\n9 abc/d/ef/\n5 abcef\n11 abc/d/ef/g/\n14 abc/d/ef/g/hi/\n6 abcefg\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an outer and an inner loop each declare a buf; neither outlives its iteration"
+  },
+  {
+   "id": "nx_g_siblings_safe",
+   "family": "names",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_siblings_safe"
+   ],
+   "site": "nx_g_siblings_safe/main.go:8:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_g_siblings_safe/main.go:13:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "8 abcdefgh\n3 ijk\n1 l\n1 a\n1 i\n1 l\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "not reset, so earlier rows remain at the front",
+   "if_not_cleared": {
+    "stdout": "8 abcdefgh\n11 abcdefghijk\n12 abcdefghijkl\n13 abcdefghijkla\n14 abcdefghijklai\n15 abcdefghijklail\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two loops in sequence use the same name"
+  },
+  {
+   "id": "nx_g_lib_plain_safe",
+   "family": "outside",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_lib_plain_safe/lib"
+   ],
+   "site": "nx_g_lib_plain_safe/lib/lib.go:10:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_g_lib_plain_safe/app",
+   "expected": {
+    "stdout": "1609\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "not reset, so earlier rows remain at the front",
+   "if_not_cleared": {
+    "stdout": "2609\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library calls nothing from outside, so an unseen caller changes nothing"
+  },
+  {
+   "id": "nx_g_line_safe",
+   "family": "positions",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./nx_g_line_safe"
+   ],
+   "site": "nx_g_line_safe/main.go:9:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_g_line_safe/main.go:19:7",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "grow.y:8:7",
+   "expected": {
+    "stdout": "321 1680\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "not reset, so earlier rows remain at the front",
+   "if_not_cleared": {
+    "stdout": "356 2763\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two functions claim one position and neither keeps its slice"
+  },
+  {
+   "id": "nx_t_self_field_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_self_field_safe"
+   ],
+   "site": "nx_t_self_field_safe/main.go:26:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true true\n1\n0 true true\n2\n0 true true\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true true\n1\n1 false true\n2\n2 false true\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "link stores the record in its own field and nothing else can reach it"
+  },
+  {
+   "id": "nx_t_child_parent_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_child_parent_safe"
+   ],
+   "site": "nx_t_child_parent_safe/main.go:29:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true true\n10\n0 true true\n20\n0 true true\n30\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true true\n10\n1 true false\n20\n2 true false\n30\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the child is made in the iteration and points back at its parent"
+  },
+  {
+   "id": "nx_t_owner_first",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_owner_first"
+   ],
+   "site": "nx_t_owner_first/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1 3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3 3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "link stores the record in the owner it points to, and the owner outlives the loop"
+  },
+  {
+   "id": "nx_t_owner_through_self",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_owner_through_self"
+   ],
+   "site": "nx_t_owner_through_self/main.go:30:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record is first stored in itself and then reached through itself when the owner stores it"
+  },
+  {
+   "id": "nx_t_owner_deep",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_owner_deep"
+   ],
+   "site": "nx_t_owner_deep/main.go:29:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the callee climbs three links from the record before it stores it"
+  },
+  {
+   "id": "nx_t_owner_fresh_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_owner_fresh_safe"
+   ],
+   "site": "nx_t_owner_fresh_safe/main.go:30:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true true\n2\n0 true true\n4\n0 true true\n6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true true\n2\n1 true true\n4\n2 true true\n6\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as nx_t_owner_first, but the owner is made in the iteration"
+  },
+  {
+   "id": "nx_t_own_slice_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_own_slice_safe"
+   ],
+   "site": "nx_t_own_slice_safe/main.go:15:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 0\n1\n0 0\n2\n0 0\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 0\n1\n1 1\n2\n2 2\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record is appended to its own slice field"
+  },
+  {
+   "id": "nx_t_shared_slice",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_shared_slice"
+   ],
+   "site": "nx_t_shared_slice/main.go:16:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\n1\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "2\n2\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the slice field shares its array with a table outside the loop"
+  },
+  {
+   "id": "nx_t_ring_insert",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_ring_insert"
+   ],
+   "site": "nx_t_ring_insert/main.go:22:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\n1\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse from the second round on, cleared",
+   "if_reused": {
+    "stdout": "0\n2\n2\n2\n2\n2\n2\n2\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record joins a circular list whose head is outside the loop"
+  },
+  {
+   "id": "nx_t_ring_alone_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_ring_alone_safe"
+   ],
+   "site": "nx_t_ring_alone_safe/main.go:15:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true\n1\n0 true\n2\n0 true\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true\n1\n1 false\n2\n2 false\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record is a circular list of one and is dropped"
+  },
+  {
+   "id": "nx_t_iface_field_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_iface_field_safe"
+   ],
+   "site": "nx_t_iface_field_safe/main.go:18:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true\n1\n0 true\n2\n0 true\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true\n1\n1 false\n2\n2 false\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "an interface field of the record holds the record"
+  },
+  {
+   "id": "nx_t_iface_box",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_iface_box"
+   ],
+   "site": "nx_t_iface_box/main.go:23:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record goes into an interface field of a box it points to, and the box outlives the loop"
+  },
+  {
+   "id": "nx_t_closure_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_closure_safe"
+   ],
+   "site": "nx_t_closure_safe/main.go:18:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true\n1\n0 true\n2\n0 true\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true\n1\n1 false\n2\n2 false\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a closure over the record is stored in the record"
+  },
+  {
+   "id": "nx_t_closure_registry",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_closure_registry"
+   ],
+   "site": "nx_t_closure_registry/main.go:22:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1\n2\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n3\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the closure stored in the record is also appended to a registry the record points to"
+  },
+  {
+   "id": "nx_t_pointer_to_slot",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_pointer_to_slot"
+   ],
+   "site": "nx_t_pointer_to_slot/main.go:20:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record holds the address of a variable outside the loop and stores itself there"
+  },
+  {
+   "id": "nx_t_map_owned",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_map_owned"
+   ],
+   "site": "nx_t_map_owned/main.go:16:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\n1\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "2\n2\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record files itself in an index it points to"
+  },
+  {
+   "id": "nx_t_elements_linked_safe",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_elements_linked_safe"
+   ],
+   "site": "nx_t_elements_linked_safe/main.go:22:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true\n3\n0 true\n33\n0 true\n20\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true\n3\n0 false\n33\n10 false\n43\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "elements of one slice are linked to each other; last round has fewer, unlinked elements"
+  },
+  {
+   "id": "nx_t_elements_head",
+   "family": "selfref",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_elements_head"
+   ],
+   "site": "nx_t_elements_head/main.go:26:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\n1\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "20\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the first element stores its own address in a list it points to"
+  },
+  {
+   "id": "nx_t_partial_load",
+   "family": "names",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_partial_load"
+   ],
+   "site": "nx_t_partial_load/main.go:14:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "4 4\n3 3\n2 2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "4 4\n3 4\n2 4\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "n is shadowed by a smaller number, so later elements are never written. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_t_new_value",
+   "family": "names",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_new_value"
+   ],
+   "site": "nx_t_new_value/main.go:16:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "7 true\n0\n7 true\n1\n7 true\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse reset to the zero value, not to base",
+   "if_reused": {
+    "stdout": "0 true\n0\n0 true\n1\n0 true\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "new copies the variable base, which hides a type of that name, so the record does not start at zero. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_t_type_name_shadow",
+   "family": "names",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_type_name_shadow"
+   ],
+   "site": "nx_t_type_name_shadow/main.go:25:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0 true true\n0 true true\n0 true true\n1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "0 true true\n1 false false\n2 false false\n1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "rec names another type inside run than it does in the package. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_t_line_two_funcs",
+   "family": "positions",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_line_two_funcs"
+   ],
+   "site": "nx_t_line_two_funcs/main.go:27:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_t_line_two_funcs/main.go:16:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "rec.y:4:8",
+   "expected": {
+    "stdout": "12\n0\n1\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "12\n2\n2\n2\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two functions claim one position; the second keeps its records"
+  },
+  {
+   "id": "nx_t_lib_unseen_visitor",
+   "family": "outside",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_lib_unseen_visitor/lib"
+   ],
+   "site": "nx_t_lib_unseen_visitor/lib/lib.go:26:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_t_lib_unseen_visitor/app",
+   "expected": {
+    "stdout": "1\n2\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n3\n3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the library is analysed; the program passes a visitor that keeps each record"
+  },
+  {
+   "id": "nx_t_test_caller",
+   "family": "outside",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_test_caller"
+   ],
+   "site": "nx_t_test_caller/lib.go:26:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "test": "./nx_t_test_caller",
+   "expected": {
+    "stdout": "--- PASS: TestKeep\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "    lib_test.go:14: record 0: got 3\n    lib_test.go:14: record 1: got 3\n--- FAIL: TestKeep\n",
+    "exit_code": 1,
+    "panic": ""
+   },
+   "why": "a test in the package passes a visitor that keeps each record"
+  },
+  {
+   "id": "nx_t_lib_owner_param",
+   "family": "outside",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./nx_t_lib_owner_param/lib"
+   ],
+   "site": "nx_t_lib_owner_param/lib/lib.go:24:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "run": "./nx_t_lib_owner_param/app",
+   "expected": {
+    "stdout": "1\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "3\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the owner comes from the caller; the one caller analysed makes a fresh owner, the program passes its own"
+  },
+  {
+   "id": "nx_r_copy_self_shadow",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_copy_self_shadow"
+   ],
+   "site": "nx_r_copy_self_shadow/main.go:10:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_copy_self_shadow/main.go:9:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": ".... .....\n.... .....\n.... .....\nouter\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": ".... .....\naaaa ppppp\nbbbb qqqqq\nouter\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the second buffer shadows its own source, so the copy is from fresh zeros. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_src_becomes_new",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_src_becomes_new"
+   ],
+   "site": "nx_r_src_becomes_new/main.go:8:10",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_src_becomes_new/main.go:10:11",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": ".... ....\n.... ....\n.. ..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": ".... ....\nyyyy yyyy\nyy yy\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "src names the row when buf is sized and the second fresh buffer when it is copied. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_len_shadow",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_len_shadow"
+   ],
+   "site": "nx_r_len_shadow/main.go:9:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_len_shadow/main.go:11:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "abcdefg bcdefg.\nhij.... ij.....\nkl..... l......\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abcdefg bcdefg.\nhijdefg ijdefg.\nkljdefg ljdefg.\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "len is a local function that always says 7. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_copy_shadow_pkg",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_copy_shadow_pkg"
+   ],
+   "site": "nx_r_copy_shadow_pkg/main.go:8:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_copy_shadow_pkg/main.go:10:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": ".b.d.f -b.d.f\n.h.j.l -h.j.l\nm.o -.o\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": ".b.d.f -b.d.f\nxhxjxl -h.j.l\nmxo -ho\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the package declares its own copy, in another file, that writes from the back. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_src_call_twice",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_src_call_twice"
+   ],
+   "site": "nx_r_src_call_twice/main.go:18:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_src_call_twice/main.go:20:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "ef.. k...\np... uv..\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "ef.. k...\npxxx uvyy\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the function that gives the length gives a shorter row to the copy. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_range_stops",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_range_stops"
+   ],
+   "site": "nx_r_range_stops/main.go:17:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_range_stops/main.go:18:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "abcdef bcdef.\ngh.... h.....\nl.. ...\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "abcdef bcdef.\nghcdef hcdef.\nlhc hcd\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both fills stop at a comma. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_cap_neighbour",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_cap_neighbour"
+   ],
+   "site": "nx_r_cap_neighbour/main.go:8:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_cap_neighbour/main.go:9:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "4 ....\n....! aaaa\n4 ....\n....! bbbb\n2 ..\n..! cc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "one slab per iteration, cleared, each carving keeps the rest of the slab as capacity",
+   "if_reused": {
+    "stdout": "64 ....\n....! !aaa\n64 ....\n....! !bbb\n64 ..\n..! !c\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the capacity of the first buffer must not reach into the second. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_conditional_second",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_conditional_second"
+   ],
+   "site": "nx_r_conditional_second/main.go:8:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_conditional_second/main.go:10:9",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "nx_r_conditional_second/main.go:14:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": ".....\n.... ....\n.... ....\n....\n... ...\n..... .....\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": ".....\n.... bbbb\naaaa cccc\ncccc\naaa bbb\n..... cccbb\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the second buffer exists in some rounds only, so its place in shared storage changes. Reuse is allowed, but contents, length and capacity must be as fresh"
+  },
+  {
+   "id": "nx_r_line_same_statement",
+   "family": "positions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_line_same_statement"
+   ],
+   "site": "nx_r_line_same_statement/main.go:10:25",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_line_same_statement/main.go:9:25",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "r.y:3:4",
+   "expected": {
+    "stdout": "aaaa\nbbbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccbb\nccbb\ncc\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a block directive gives both buffers of one iteration the same position; only the second is kept"
+  },
+  {
+   "id": "nx_r_line_two_loops",
+   "family": "positions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_line_two_loops"
+   ],
+   "site": "nx_r_line_two_loops/main.go:17:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_line_two_loops/main.go:9:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "nx_r_line_two_loops/main.go:10:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "nx_r_line_two_loops/main.go:18:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "r.y:20:8",
+   "expected": {
+    "stdout": "aaaa aaaa\nbbbb bbbb\ncc cc\npppp\nqqqq\nrr\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "aaaa aaaa\nbbbb bbbb\ncc cc\nrrqq\nrrqq\nrr\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "two loops with two buffers each claim the same two positions; the second loop keeps one"
+  },
+  {
+   "id": "nx_r_lib_unseen_sink",
+   "family": "outside",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_lib_unseen_sink/lib"
+   ],
+   "site": "nx_r_lib_unseen_sink/lib/lib.go:19:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_lib_unseen_sink/lib/lib.go:18:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "run": "./nx_r_lib_unseen_sink/app",
+   "expected": {
+    "stdout": "ppp\nqqq\nrr\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "rrq\nrrq\nrr\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only the library is analysed; the program passes a sink that keeps the second buffer"
+  },
+  {
+   "id": "nx_r_external_test",
+   "family": "outside",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_external_test"
+   ],
+   "site": "nx_r_external_test/lib.go:18:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_external_test/lib.go:19:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "test": "./nx_r_external_test",
+   "expected": {
+    "stdout": "--- PASS: TestKeep\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "    lib_test.go:18: row 0: got ccb, want aaa\n    lib_test.go:18: row 1: got ccb, want bbb\n--- FAIL: TestKeep\n",
+    "exit_code": 1,
+    "panic": ""
+   },
+   "why": "the external test package passes a sink that keeps the first buffer"
+  },
+  {
+   "id": "nx_r_two_mains",
+   "family": "outside",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_two_mains/lib",
+    "./nx_r_two_mains/cmd/a"
+   ],
+   "site": "nx_r_two_mains/lib/lib.go:18:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_two_mains/lib/lib.go:19:8",
+     "semantic": "must_retain"
+    }
+   ],
+   "run": "./nx_r_two_mains/cmd/b",
+   "expected": {
+    "stdout": "aaa ppp\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccb rrq\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "cmd/a is analysed with the library; cmd/b keeps both buffers"
+  },
+  {
+   "id": "nx_r_holder_child",
+   "family": "selfref",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_holder_child"
+   ],
+   "site": "nx_r_holder_child/main.go:22:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_holder_child/main.go:21:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "aaaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, cleared",
+   "if_reused": {
+    "stdout": "ccbb\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a callee stores one buffer in the parent of the holder it is given"
+  },
+  {
+   "id": "nx_r_names_safe",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_names_safe"
+   ],
+   "site": "nx_r_names_safe/main.go:8:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_names_safe/main.go:9:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "537\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "713\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "inner blocks reuse the names a and b for reslices; nothing leaves the iteration"
+  },
+  {
+   "id": "nx_r_line_safe",
+   "family": "positions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_line_safe"
+   ],
+   "site": "nx_r_line_safe/main.go:8:25",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_line_safe/main.go:9:25",
+     "semantic": "may_reuse"
+    }
+   ],
+   "reported_site": "r.y:3:4",
+   "expected": {
+    "stdout": "51\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "125\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "both buffers claim one position and neither is kept"
+  },
+  {
+   "id": "nx_r_lib_plain_safe",
+   "family": "outside",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_lib_plain_safe/lib"
+   ],
+   "site": "nx_r_lib_plain_safe/lib/lib.go:9:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_lib_plain_safe/lib/lib.go:10:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "run": "./nx_r_lib_plain_safe/app",
+   "expected": {
+    "stdout": "616\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "804\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the library calls nothing from outside, so an unseen caller changes nothing"
+  },
+  {
+   "id": "nx_r_len_side_effect_safe",
+   "family": "names",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./nx_r_len_side_effect_safe"
+   ],
+   "site": "nx_r_len_side_effect_safe/main.go:15:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "nx_r_len_side_effect_safe/main.go:16:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "292 8\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "bad_rewrite": "reuse, not cleared",
+   "if_not_cleared": {
+    "stdout": "447 8\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "each length call counts itself; the total count is printed"
+  }
+ ]
+}
