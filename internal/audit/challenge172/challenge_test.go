@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// An ordinary run checks the programs listed in fast.txt, large mode all of
-// them. Environment:
+// An ordinary run checks the programs listed in fast.txt. The wide mode, which
+// is ALLOY_CHALLENGE_RUN=., and the large mode check all of them. Environment:
 //
 //	ALLOY_CHALLENGE_TREE  Alloy source tree whose tools are checked (default: this one)
 //	ALLOY_CHALLENGE_ROOTS challenge directories, separated as in PATH (default:
