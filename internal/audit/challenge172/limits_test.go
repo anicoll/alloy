@@ -557,23 +557,29 @@ func TestTheFastSubsetHasItsParts(t *testing.T) {
 	}
 }
 
-// Of the slots strategy, which is switched off, a control and a defect do.
+// The slots strategy is switched off: a control and three defects of it do, in
+// whatever directory. No other strategy is sampled.
 func TestTheFastSubsetSamplesSlots(t *testing.T) {
-	e := &Expectations{Cases: []Case{{ID: "c1", Strategy: "slots", Family: "f", Semantic: "may_reuse", PositiveControl: true}, {ID: "c2", Strategy: "slots", Family: "f", Semantic: "may_reuse", PositiveControl: true},
+	e := &Expectations{Cases: []Case{{ID: "c1", Strategy: "slots", Family: "f", Semantic: "may_reuse", PositiveControl: true},
 		{ID: "d1", Strategy: "slots", Family: "f", Semantic: "must_retain"}, {ID: "d2", Strategy: "slots", Family: "f", Semantic: "must_retain"}}}
 	known := []Known{{Case: "d1"}, {Case: "d2"}}
-	if p := (Fast{"c": {"c2": "control", "d1": "defect B172-0"}}).Problems("c", e, known); len(p) != 0 {
+	if p := (Fast{"c": {}}).Problems("c", e, known); len(p) != 0 {
+		t.Errorf("a directory of slots alone: %q", p)
+	}
+	exps := map[string]*Expectations{"c": e, "d": {Cases: []Case{{ID: "d3", Strategy: "slots"}, {ID: "b", Strategy: "bytes", PositiveControl: true}}}}
+	sample := Fast{"c": {"c1": "control", "d1": "defect B172-1", "d2": "defect B172-2"}, "d": {"d3": "defect B172-3"}}
+	if p := sample.SlotsSample(exps); len(p) != 0 {
 		t.Errorf("a sample: %q", p)
 	}
-	p := strings.Join((Fast{"c": {"d1": "family", "c1": "family"}}).Problems("c", e, known), "\n")
-	if !strings.Contains(p, "no slots control") || !strings.Contains(p, "no slots defect") {
+	sample["c"]["c1"], sample["d"]["b"], sample["d"]["d3"] = "", "control", "defect B172-2"
+	if p := strings.Join(sample.SlotsSample(exps), "\n"); !strings.Contains(p, "no positive control") || !strings.Contains(p, "2 slots defects") {
 		t.Errorf("no sample: %q", p)
 	}
 	for i := range e.Cases {
 		e.Cases[i].Strategy = "bytes"
 	}
-	p = strings.Join((Fast{"c": {"c2": "control", "d1": "defect B172-0"}}).Problems("c", e, known), "\n")
+	p := strings.Join((Fast{"c": {"d1": "defect B172-0"}}).Problems("c", e, known), "\n")
 	if !strings.Contains(p, "c1 is a positive control") || !strings.Contains(p, "d2 is in known") {
-		t.Errorf("an enabled strategy is never sampled: %q", p)
+		t.Errorf("an enabled strategy: %q", p)
 	}
 }

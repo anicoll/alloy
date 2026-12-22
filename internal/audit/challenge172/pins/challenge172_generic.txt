@@ -99,14 +99,14 @@ case gx_slots_mapelem_retain slots must_retain site=gx_slots_mapelem_retain/main
 case gx_slots_methodexpr_retain slots must_retain site=gx_slots_methodexpr_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=30ed5d0b947dc5f8 program=c71d3054c306aedb
 case gx_slots_outer_retain slots must_retain site=gx_slots_outer_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=feafc4d439f7371e program=74347da1d777701b
 case gx_slots_pkgvar_retain slots must_retain site=gx_slots_pkgvar_retain/main.go:16:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=aa740f4df1acff5c program=1f971239d6fe3758
-case gx_slots_plain_safe slots may_reuse positive_control fast site=gx_slots_plain_safe/main.go:17:7 flags=[-slots] tags=[] acceptable=[transformed] expect=897aa61c2f02296b program=aa5ed9205ee05b17
+case gx_slots_plain_safe slots may_reuse positive_control site=gx_slots_plain_safe/main.go:17:7 flags=[-slots] tags=[] acceptable=[transformed] expect=897aa61c2f02296b program=aa5ed9205ee05b17
 case gx_slots_reflect_retain slots must_retain site=gx_slots_reflect_retain/main.go:20:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=54d28f5b0a507f0f program=e5ad0e79e8804245
 case gx_slots_slicetoarray_retain slots must_retain site=gx_slots_slicetoarray_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=203dc66ba944a5b4 program=3ac939d903682977
 case gx_slots_swap_retain slots must_retain site=gx_slots_swap_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=e65868dbc1b20599 program=1200123681d3fced
 case gx_slots_tablegeneric_retain slots must_retain site=gx_slots_tablegeneric_retain/main.go:21:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=d86991048956d3f4 program=4dea29714a07669e
 case gx_slots_tablegeneric_safe slots may_reuse site=gx_slots_tablegeneric_safe/main.go:19:7 flags=[-slots] tags=[second_batch] acceptable=[declined transformed unchanged] expect=9b0d3d6461f2550e program=b206c26fc8b95dd6
 case gx_slots_tableiface_retain slots must_retain site=gx_slots_tableiface_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=a958297de19d8bf6 program=216f5da5ccfdb407
-case gx_slots_tableinit_retain slots must_retain fast site=gx_slots_tableinit_retain/main.go:11:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=aa9949bb8c830c14 program=53c25bc7c5a9d40c
+case gx_slots_tableinit_retain slots must_retain site=gx_slots_tableinit_retain/main.go:11:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=aa9949bb8c830c14 program=53c25bc7c5a9d40c
 case gx_slots_tableinit_safe slots may_reuse site=gx_slots_tableinit_safe/main.go:16:7 flags=[-slots] tags=[second_batch] acceptable=[declined transformed unchanged] expect=be031522261b7996 program=2731bff2b34a9dc9
 case gx_slots_tablelend_retain slots must_retain site=gx_slots_tablelend_retain/main.go:21:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=7185b9a668b4b692 program=f7fd2737fa46b44a
 case gx_slots_tableload_retain slots must_retain site=gx_slots_tableload_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=8a9bc218167d42ca program=a1f547b406688d62

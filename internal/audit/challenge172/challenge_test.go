@@ -116,6 +116,12 @@ func choose(e *Expectations, fast map[string]string) []Case {
 
 func full() bool { return os.Getenv("ALLOY_CHALLENGE_FULL") == "1" }
 
+// everyProgram is on in the wide mode, and in the large one without a selection.
+func everyProgram() bool {
+	run := os.Getenv("ALLOY_CHALLENGE_RUN")
+	return run == "." || full() && run == ""
+}
+
 // strict is on when another tree is challenged: a candidate gets no credit for
 // a discrepancy that is on record for the baseline.
 func strict() bool {
@@ -579,7 +585,7 @@ func TestCasesArePinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := map[string]bool{}
+	found, exps := map[string]bool{}, map[string]*Expectations{}
 	for _, dir := range dirs {
 		name := filepath.Base(dir)
 		found[name+".txt"] = true
@@ -587,6 +593,7 @@ func TestCasesArePinned(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		exps[name] = e
 		fs, err := LoadFaults(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -628,6 +635,9 @@ func TestCasesArePinned(t *testing.T) {
 	}
 	if os.Getenv("ALLOY_CHALLENGE_ROOTS") != "" {
 		return
+	}
+	for _, p := range fast.SlotsSample(exps) {
+		t.Errorf("%s: %s", fastFile, p)
 	}
 	for name := range fast {
 		if !found[name+".txt"] {

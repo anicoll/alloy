@@ -270,6 +270,7 @@ type Runner struct {
 	spans         sync.Map
 	stockCases    []Case
 	refMu         sync.Mutex // guards the programs sameProgram builds
+	nativeRuns    sync.Map   // by tool, case, plan and seed: a check and the controls of others share one run
 }
 
 // ToolSet holds the two front ends of one Alloy source tree.
@@ -1000,8 +1001,9 @@ func (r *Runner) invoke(b batch, key string) outcome {
 	flags, buildFlags := splitFlags(b.flags)
 	args := append(flags, "-dir="+dir)
 	// The analysers are short and allocate much: a third of their time is
-	// garbage collection. The programs they build never run with this.
-	quick := []string{"GOGC=400"}
+	// garbage collection, and none needs a gigabyte. The programs they build
+	// never run with this.
+	quick := []string{"GOGC=1000"}
 	if b.tool == Tools[0] || b.tool == TestTools[0] {
 		ov := filepath.Join(r.Work, "out", key, "overlay")
 		res := r.run(dir, r.ToolTimeout, quick, r.golife, slices.Concat([]string{"reuse", "-format=json", "-out=" + ov}, args, pats)...)
@@ -1841,7 +1843,7 @@ func buildWay(bin string) []string {
 func (r *Runner) sameBinary(x, y string) bool {
 	a, e1 := os.ReadFile(x)
 	b, e2 := os.ReadFile(y)
-	return e1 == nil && e2 == nil && sha256.Sum256(a) == sha256.Sum256(b)
+	return e1 == nil && e2 == nil && bytes.Equal(a, b)
 }
 
 func (r *Runner) record(kind string, c Case, tool, mode string, flags []string) Record {
@@ -1901,8 +1903,22 @@ func use(code, message string) string {
 	return fmt.Sprintf("%s of the allocation at %s, at %s", what, at(allocatedAt), at(accessedAt))
 }
 
-// native makes one instrumented run.
-func (r *Runner) native(c Case, plan, mutate string) (obs NativeResult, args []string, err error) {
+// native makes one instrumented run, or gives the result of the one it made.
+func (r *Runner) native(c Case, plan, mutate string) (NativeResult, []string, error) {
+	type answer struct {
+		obs  NativeResult
+		args []string
+		err  error
+	}
+	once, _ := r.nativeRuns.LoadOrStore([4]string{r.golife, c.ID, plan, mutate}, sync.OnceValue(func() (a answer) {
+		a.obs, a.args, a.err = r.runNative(c, plan, mutate)
+		return a
+	}))
+	a := once.(func() answer)()
+	return a.obs, a.args, a.err
+}
+
+func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args []string, err error) {
 	args = []string{"run", "-shadow=native", "-format=json", "-timeout=60s", "-plan=" + plan}
 	if mutate != "" {
 		args = append(args, "-plan-mutate="+mutate)
@@ -2613,8 +2629,7 @@ const spread = 1
 
 // Problems says what the fast subset of one directory lacks: it holds every
 // positive control, every program that ever showed a defect, and some of each
-// family. The slots strategy is switched off and only sampled: one control and
-// one defect, where the directory has them.
+// family. The slots strategy is switched off and only sampled, see SlotsSample.
 func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	var out []string
 	in, all, kinds := map[string]int{}, map[string]int{}, map[string]bool{}
@@ -2622,37 +2637,25 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	for id := range f[corpus] {
 		left[id] = true
 	}
-	slot, sample := map[string]bool{}, map[string]int{} // by what the sample must hold: 1 is missing, 2 is there
-	sampled := func(what, id string) {
-		if sample[what] = max(sample[what], 1); strings.Contains(f[corpus][id], what) {
-			sample[what] = 2
-		}
-	}
+	slot := map[string]bool{}
 	for _, c := range e.Cases {
-		slot[c.ID] = c.Strategy == "slots"
+		if slot[c.ID] = c.Strategy == "slots"; slot[c.ID] {
+			delete(left, c.ID)
+			continue
+		}
 		kind := c.Family + " " + c.Semantic
 		kinds[kind] = true
 		all[kind]++
 		if f[corpus][c.ID] != "" {
 			in[kind]++
 			delete(left, c.ID)
-		} else if c.PositiveControl && !slot[c.ID] {
+		} else if c.PositiveControl {
 			out = append(out, c.ID+" is a positive control")
-		}
-		if c.PositiveControl && slot[c.ID] {
-			sampled("control", c.ID)
 		}
 	}
 	for _, k := range known {
-		if slot[k.Case] {
-			sampled("defect ", k.Case)
-		} else if !strings.HasPrefix(f[corpus][k.Case], "defect ") {
+		if !slot[k.Case] && !strings.HasPrefix(f[corpus][k.Case], "defect ") {
 			out = appendNew(out, k.Case+" is in known_discrepancies.json and not listed as a defect")
-		}
-	}
-	for _, what := range sortedKeys(sample) {
-		if sample[what] < 2 {
-			out = append(out, "no slots "+strings.TrimSpace(what)+" is listed")
 		}
 	}
 	for _, id := range sortedKeys(left) {
@@ -2662,6 +2665,31 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 		if in[k] < min(spread, all[k]) {
 			out = append(out, fmt.Sprintf("%s has %d programs, want at least %d", k, in[k], min(spread, all[k])))
 		}
+	}
+	return out
+}
+
+// SlotsSample says what the fast subset lacks of the slots strategy over all
+// directories: a positive control, and programs of three different defects. The
+// strategy is switched off; the wide and the large mode check all of it.
+func (f Fast) SlotsSample(exps map[string]*Expectations) []string {
+	control, reports := false, map[string]bool{}
+	for corpus, e := range exps {
+		for _, c := range e.Cases {
+			if reason := f[corpus][c.ID]; c.Strategy == "slots" && reason != "" {
+				control = control || c.PositiveControl
+				if report, ok := strings.CutPrefix(reason, "defect "); ok {
+					reports[report] = true
+				}
+			}
+		}
+	}
+	var out []string
+	if !control {
+		out = append(out, "no positive control of slots is listed")
+	}
+	if len(reports) < 3 {
+		out = append(out, fmt.Sprintf("programs of %d slots defects are listed, want at least 3", len(reports)))
 	}
 	return out
 }

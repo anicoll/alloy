@@ -4,9 +4,10 @@
 # control: a positive control, all of them except those of slots. defect: the
 # program showed a wrong answer of the tools at some revision; the line stays
 # after the fix. Of the slots strategy, which is switched off, there is only a
-# sample: a control and some defects of each directory. family: one program that
-# may reuse and one that must retain in each family. seed: shows a fault that
-# golife can seed. The choice is pinned: see TestCasesArePinned.
+# sample, from one directory, because each further one costs three tool runs.
+# family: one program that may reuse and one that must retain in each family.
+# seed: shows a fault that golife can seed. The choice is pinned: see
+# TestCasesArePinned.
 
 challenge172/calls_alias66_retain defect before #170
 challenge172/calls_alias9_retain defect before #170
@@ -33,13 +34,10 @@ challenge172/region_cap1m_safe control
 challenge172/region_mapkey_retain defect before #170
 challenge172/region_overflow_safe control
 challenge172/region_pair_safe control
-challenge172/slots_address_retain defect B172-1
-challenge172/slots_generations_safe defect B172-4 control
 challenge172/sync_token_safe family
 challenge172/sync_wggo_retain family
 challenge172/typed_alias9_retain defect before #170
 challenge172/typed_cap32768_safe control
-challenge172/typed_carried_retain family
 challenge172/typed_mapkey_retain defect before #170
 challenge172/typed_plain_safe control
 challenge172/typed_tags_safe seed no_reset
@@ -89,8 +87,6 @@ challenge172_generic/gx_region_init_retain defect B172-9
 challenge172_generic/gx_region_plain_safe control
 challenge172_generic/gx_region_reflect_retain defect B172-9
 challenge172_generic/gx_region_second_retain defect B172-9
-challenge172_generic/gx_slots_plain_safe control
-challenge172_generic/gx_slots_tableinit_retain defect B172-12
 challenge172_generic/gx_typed_genericrec_safe defect B172-14
 challenge172_generic/gx_typed_plain_safe control
 

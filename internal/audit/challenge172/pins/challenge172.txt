@@ -153,7 +153,7 @@ case region_ring_retain regions must_retain site=region_ring_retain/main.go:25:8
 case region_ring_safe regions may_reuse site=region_ring_safe/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=0ba919057e4aa197 program=7cb9b9e3fd3276d5
 case region_swap_retain regions must_retain site=region_swap_retain/main.go:25:8 flags=[-regions] tags=[round2] acceptable=[declined unchanged] expect=4d3b6fb2e13a248c program=0d42167ba87695cc
 case region_swap_safe regions may_reuse site=region_swap_safe/main.go:24:8 flags=[-regions] tags=[round2] acceptable=[declined transformed unchanged] expect=79bd6ee8367d1ee8 program=93b2f9a20a585d4b
-case slots_address_retain slots must_retain fast site=slots_address_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=fdad91174cef8ff4 program=87555a2a5d58aad8
+case slots_address_retain slots must_retain site=slots_address_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=fdad91174cef8ff4 program=87555a2a5d58aad8
 case slots_address_safe slots may_reuse site=slots_address_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=de35b3ae93cfe586 program=112633b09a8f5ff9
 case slots_addrfield_retain slots must_retain site=slots_addrfield_retain/main.go:11:7 flags=[-slots] tags=[round3] acceptable=[declined unchanged] expect=531fd231836dbe7d program=33f95c25bc2d1041
 case slots_addrfield_safe slots may_reuse site=slots_addrfield_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=563e9bc087dcd0a1 program=c3a595d5dd8f4381
@@ -172,7 +172,7 @@ case slots_cap1m_safe slots may_reuse positive_control site=slots_cap1m_safe/mai
 case slots_capacity_safe slots may_reuse site=slots_capacity_safe/main.go:11:7 flags=[-slots] tags=[observable_cap] acceptable=[declined transformed unchanged] expect=6df607a20a30123f program=7e12c1066efe785c
 case slots_foreign_retain slots must_retain site=slots_foreign_retain/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=8ba56da75b103058 program=61dc55b099f4ef38
 case slots_foreign_safe slots may_reuse site=slots_foreign_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=fc7222369313a353 program=4b807f217ac00160
-case slots_generations_safe slots may_reuse positive_control fast site=slots_generations_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[transformed] expect=5e2abe1d8bf5d234 program=6a716e7b23b0dca0
+case slots_generations_safe slots may_reuse positive_control site=slots_generations_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[transformed] expect=5e2abe1d8bf5d234 program=6a716e7b23b0dca0
 case slots_global_safe slots may_reuse positive_control site=slots_global_safe/main.go:10:7 flags=[-slots] tags=[] acceptable=[transformed] expect=9b800a0d149c7026 program=136d4a4f81c44440
 case slots_history_retain slots must_retain site=slots_history_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=d55432957aaf9104 program=69078529dd4326f8
 case slots_locked_retain slots must_retain site=slots_locked_retain/main.go:15:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=4cee8b9db04b46f0 program=ea707e50a4ae2c91
@@ -214,7 +214,7 @@ case typed_alias9_retain typed must_retain fast site=typed_alias9_retain/main.go
 case typed_alias9_safe typed may_reuse site=typed_alias9_safe/main.go:58:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=9e55eee3df970a8d program=91b5034a60697b94
 case typed_cap32768_retain typed must_retain site=typed_cap32768_retain/main.go:40:12 flags=[-typed] tags=[capacity_bound] acceptable=[declined unchanged] expect=f7acca8c99da8eb6 program=75a7ef5297b6d67d
 case typed_cap32768_safe typed may_reuse positive_control fast site=typed_cap32768_safe/main.go:40:12 flags=[-typed] tags=[capacity_bound] acceptable=[transformed] expect=b8617ea4dd5c2271 program=7979d4ddbe936fd2
-case typed_carried_retain typed must_retain fast site=typed_carried_retain/main.go:40:12 flags=[-typed] tags=[native_typed] acceptable=[declined unchanged] expect=5374b5b91a22f27e program=5a542c6f58e3d239
+case typed_carried_retain typed must_retain site=typed_carried_retain/main.go:40:12 flags=[-typed] tags=[native_typed] acceptable=[declined unchanged] expect=5374b5b91a22f27e program=5a542c6f58e3d239
 case typed_carried_safe typed may_reuse site=typed_carried_safe/main.go:41:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=8d40c863800bdc11 program=30f8683dcb1a21e9
 case typed_child_retain typed must_retain site=typed_child_retain/main.go:43:9 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=c1f4d85ce8fb223f program=28932cbc5d3e28e3
 case typed_child_safe typed must_retain site=typed_child_safe/main.go:42:9 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=64b3810f27d59828 program=fa3e257d351b5e6a

@@ -4,6 +4,8 @@
 
 This is bounded evidence from small programs, one execution each. A program that is declined says nothing about the rewrite.
 
+On record: [B172-15](discrepancies/B172-15/README.md) (shadowed copy source), [B172-16](discrepancies/B172-16/README.md) (record stored through itself), [B172-17](discrepancies/B172-17/README.md) (failed builds) and [B172-18](discrepancies/B172-18/README.md) (not reported). The harness found the same 13 and 3 programs through `golife reuse`.
+
 ## What was run
 
 | Item | Value |

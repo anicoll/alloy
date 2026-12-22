@@ -44,6 +44,9 @@ func injectFaults(t *testing.T, c *corpus) {
 		case len(fs.Faults) > 0:
 			t.Errorf("%s has no missed_retention fault", x.ID)
 		case x.showsCapacity():
+		case x.Semantic != "must_retain" && !everyProgram():
+			// Neither program nor edit depends on the tools, and the wide mode
+			// shows that the edit alone changes no safe program.
 		default: // no hand-written fault in this directory
 			f, err := c.Mechanical(x)
 			if err != nil {
@@ -685,6 +688,26 @@ func TestApplyDiff(t *testing.T) {
 	}
 }
 
+// The run without a seed is the control of every seed of the same plan, and may
+// be a check of its own. It is made once.
+func TestNativeControlsAreShared(t *testing.T) {
+	r, _ := stubRunner(t, "calls_carried_retain")
+	log := filepath.Join(t.TempDir(), "log")
+	r.golife = script(t, "echo \"$*\" >>"+log+`
+echo '{"allocations_observed":4,"logical_releases":4,"violations":0,"complete":true,"gaps":[]}'
+`)
+	id := "calls_carried_retain"
+	recs := r.Native([]NativeCheck{{Case: id, Plan: "reclaim", Want: "no_violation"}, {Case: id, Plan: "reclaim", Mutate: "early", Want: "not_clean"}, {Case: id, Plan: "reclaim", Mutate: "force", Want: "not_clean"}, {Case: id, Plan: "slots", Want: "no_violation"}})
+	if n := strings.Count(read(t, log), "\n"); n != 4 || len(recs) != 4 {
+		t.Errorf("%d runs for %d records, want 4 for 4:\n%s", n, len(recs), read(t, log))
+	}
+	for i, want := range []string{Pass, Discrepant, Discrepant, Pass} {
+		if recs[i].Verdict != want {
+			t.Errorf("want %s, got %s", want, recs[i])
+		}
+	}
+}
+
 // golife reuse can seed one fault at a time into its own typed rewrite. The
 // comparison must notice a seeded rewrite in at least one typed program; a
 // seed that no program notices is a blind spot of this corpus and is listed.
@@ -703,6 +726,9 @@ func TestTypedSeeds(t *testing.T) {
 	blind := map[string]string{}
 	seeds := []string{}
 	for seed, why := range typedSeeds {
+		if seed != "no_reset" && !full() {
+			continue // one shows that a seed is noticed; the others need every typed program anyway
+		}
 		seeds = append(seeds, seed)
 		if why != "" {
 			blind[seed] = why
