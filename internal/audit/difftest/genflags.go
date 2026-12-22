@@ -54,6 +54,7 @@ type frameVars struct {
 	Iters  int
 	Nested bool // the loop runs inside an outer loop
 	Twice  bool // the function is called twice: a second generation of storage
+	Split  bool // frameCombined: the typed values live in an outer loop
 }
 
 // FlagProfile describes one generated family.
@@ -75,7 +76,7 @@ var combinedFlags = []string{"-typed", "-typed-escape=false", "-growth", "-slots
 // FlagProfiles lists the families in a fixed order.
 var FlagProfiles = []*FlagProfile{
 	{Name: "bytes", Targets: []target{{"buf", &bytePools}}, frame: frameBytes},
-	{Name: "typed", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"node", &nodePools}}, parts: []string{"node"}, frame: frameTyped},
+	{Name: "typed", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"node", &nodePools}, {"val", &nodeFieldPools}}, parts: []string{"node"}, frame: frameTyped},
 	{Name: "typedslices", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"recs", &recPools}}, parts: []string{"rec"}, frame: frameTypedSlices},
 	{Name: "growth", Flags: []string{"-growth"}, Targets: []target{{"g", &bytePools}, {"z", &emptyPools}}, frame: frameGrowth},
 	{Name: "slots", Flags: []string{"-slots"}, Targets: []target{{"c.slots[i%4]", &bytePools}, {"c", &slotPools}}, parts: []string{"slot"}, frame: frameSlots},
@@ -84,7 +85,7 @@ var FlagProfiles = []*FlagProfile{
 	{Name: "methodvalues", Must: &methodPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"method"}, frame: frameAux},
 	{Name: "reflection", Must: &reflectPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"reflect"}, frame: frameAux},
 	{Name: "combined", Flags: combinedFlags, Targets: []target{
-		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"recs", &recPools}, {"c.slots[i%4]", &bytePools}, {"c", &slotPools},
+		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"val", &nodeFieldPools}, {"recs", &recPools}, {"c.slots[i%4]", &bytePools}, {"c", &slotPools},
 	}, parts: []string{"node", "rec", "slot"}, frame: frameCombined},
 }
 
@@ -114,13 +115,15 @@ type FlagProgram struct {
 }
 
 var (
-	lenChoices  = []string{"4 + i%5", "9 - i%6", "3 + (i*7)%11", "16"}
+	// No choice only grows for as long as the shortest loop runs: a length
+	// above every earlier one is a fresh allocation, and nothing is reused.
+	lenChoices  = []string{"8 - (i*3)%5", "9 - i%6", "3 + (i*7)%11", "16"}
 	offChoices  = []string{"i%7", "(i*3)%7", "0"}
 	growChoices = []string{"3 + i%4", "8 - i%5", "5"}
 )
 
 // defaultVars is the frame hand-written cases use.
-var defaultVars = frameVars{Len: lenChoices[0], Off: offChoices[0], Grow: growChoices[0], Iters: 9}
+var defaultVars = frameVars{Len: lenChoices[0], Off: offChoices[0], Grow: growChoices[0], Iters: 9, Split: true}
 
 // GenerateFlag builds the program a seed names.
 func GenerateFlag(prof *FlagProfile, seed int64) *FlagProgram {
@@ -136,6 +139,7 @@ func generateFlag(prof *FlagProfile, seed int64, mix Mix) *FlagProgram {
 		Iters:  5 + r.Intn(8),
 		Nested: r.Intn(4) == 0,
 		Twice:  r.Intn(3) == 0,
+		Split:  seed/4%4 != 3, // three in four, for each mix
 	}}
 	n := 1 + r.Intn(4)
 	must := -1
@@ -385,12 +389,12 @@ var slotPools = stmtPools{
 	},
 	retain: []string{
 		"kept = append(kept, $X.Get(i%4))",
-		"{\n\t\t\told := *$X\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old.slots[i%4])\n\t\t}",
-		"{\n\t\t\told := $X.slots\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old[i%4])\n\t\t}",
-		"{\n\t\t\tp := &$X.slots[i%4]\n\t\t\told := *p\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old)\n\t\t}",
-		"{\n\t\t\told := loadSlot(&$X.slots[i%4])\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old)\n\t\t}",
-		"{\n\t\t\told := (*cacheView)($X).slots[i%4]\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old)\n\t\t}",
-		"shelf.c = *$X\n\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\tread(shelf.c.slots[i%4])",
+		"{\n\t\t\told := *$X\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old.slots[i%4])\n\t\t}",
+		"{\n\t\t\told := $X.slots\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old[i%4])\n\t\t}",
+		"{\n\t\t\tp := &$X.slots[i%4]\n\t\t\told := *p\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+		"{\n\t\t\told := loadSlot(&$X.slots[i%4])\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+		"{\n\t\t\told := (*cacheView)($X).slots[i%4]\n\t\t\t$X.Put(i%4, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+		"shelf.c = *$X\n\t\t$X.Put(i%4, " + slotNew + ")\n\t\tread(shelf.c.slots[i%4])",
 		"slotPtrs = append(slotPtrs, &$X.slots[i%4])\n\t\tkept = append(kept, *slotPtrs[0])",
 		"snaps = append(snaps, *$X)",
 		"$X.slots[(i+1)%4] = $X.slots[i%4]",
@@ -417,14 +421,16 @@ var slotPools = stmtPools{
 	},
 }
 
+// nodePools act on a record allocated behind a pointer. The typed rewrite
+// never keeps a field's array for one (see nodeFieldPools).
 var nodePools = stmtPools{
 	benign: []string{
-		"readN($X)",
+		"scanN($X)",
 		"$X.data = append($X.data[:0], byte(i), byte(i+1))",
 		"$X.tag = \"t\"",
 		"useN($X.id * 3)",
 		"readN(idN($X))",
-		"if i%2 == 0 {\n\t\t\treadN($X)\n\t\t}",
+		"if i%2 == 0 {\n\t\t\tscanN($X)\n\t\t}",
 		"{\n\t\t\tcp := *$X\n\t\t\treadN(&cp)\n\t\t}",
 	},
 	near: []string{
@@ -449,6 +455,48 @@ var nodePools = stmtPools{
 		"$X.data = append($X.data, byte(i+9))\n\t\tkeptV = append(keptV, *$X)",
 		"$X.next = prevN\n\t\tprevN = $X",
 		"if i%2 == 0 {\n\t\t\tkeptN = append(keptN, $X)\n\t\t}",
+	},
+}
+
+// nodeFieldPools act on a record declared by value (var x Node), the one form
+// whose slice fields the typed rewrite can keep across iterations. It keeps a
+// field's backing array when the field's only uses are length, range and
+// element access, here and in the functions the record's address is passed to
+// (retainableFields in internal/reuse), so scanN ranges over the field instead
+// of passing it on. Each retaining statement but the last three fills the
+// array and keeps it, part of it or an address in it, by a use that rule must
+// reject.
+//
+// Without a seed a kept field is always empty: only a decoder can fill one,
+// and the re-entry guard declines every loop that calls a decoder. The
+// force_fields fault keeps the filled ones.
+var nodeFieldPools = stmtPools{
+	benign: []string{
+		"scanN(&$X)",
+		"useN(len($X.data) + $X.id)",
+		"for _, c := range $X.data {\n\t\t\tuse(c)\n\t\t}",
+		"for j := range $X.data {\n\t\t\t$X.data[j]++\n\t\t}",
+		"if len($X.data) > 1 {\n\t\t\tuse($X.data[1])\n\t\t}",
+		"$X.data = append($X.data[:0], byte(i), byte(i+1))",
+		"$X.data = append($X.data, byte(i+1), byte(i*3+2))\n\t\tread($X.data[1:])",
+	},
+	near: []string{
+		"fillN(&$X, i)\n\t\tscanN(&$X)",
+		"if $X.data == nil {\n\t\t\tuse(3)\n\t\t}",
+	},
+	retain: []string{
+		"$X.data = append($X.data, byte(i+3))\n\t\tkept = append(kept, $X.data)",
+		"$X.data = append($X.data, byte(i+4), byte(i+5))\n\t\tkept = append(kept, $X.data[1:])",
+		"$X.data = append($X.data, byte(i+9))\n\t\tkeptV = append(keptV, $X)",
+		"$X.data = append($X.data, byte(i+1), byte(i*3+2))\n\t\tptrs = append(ptrs, &$X.data[0])",
+		"$X.data = append($X.data, byte(i+1), byte(i*3+2))\n\t\tptrs = append(ptrs, &($X.data[1]))",
+		"{\n\t\t\t$X.data = append($X.data, byte(i+6))\n\t\t\td := $X.data\n\t\t\tread(sink)\n\t\t\tsink = d\n\t\t}",
+		"fillN(&$X, i)\n\t\tkept = append(kept, $X.data)",
+		"fillN(&$X, i)\n\t\tholdN(&$X)",
+		"fillN(&$X, i)\n\t\tkept = append(kept, idN(&$X).data[:1])",
+		"keptN = append(keptN, &$X)",
+		"idPtrs = append(idPtrs, &$X.id)",
+		"fnsN = append(fnsN, func() int { return $X.id })",
 	},
 }
 
@@ -619,13 +667,22 @@ func readN(n *Node) {
 	if n == nil {
 		return
 	}
+	scanN(n)
+}
+
+// scanN uses no field in a way that stops the rewrite from keeping its array.
+func scanN(n *Node) {
 	useN(n.id)
-	read(n.data)
+	for _, c := range n.data {
+		use(c)
+	}
 	useN(len(n.tag))
 	if n.next != nil {
 		useN(n.next.id)
 	}
 }
+func fillN(n *Node, k int) { n.data = append(n.data, byte(k+1), byte(k*3+2)) }
+func holdN(n *Node)        { kept = append(kept, n.data) }
 func idN(n *Node) *Node { return n }
 func keepN(n *Node) {
 	readN(sinkN)
@@ -936,18 +993,36 @@ func (v frameVars) growDecl(name, count string) string {
 	return fmt.Sprintf("\t\tvar %s []byte\n\t\tfor j := 0; j < %s; j++ {\n\t\t\t%s = append(%s, src[(i+j)%%len(src)])\n\t\t}\n", name, count, name, name)
 }
 
-const regionDecl = "\t\tm := 8 + i%5\n\t\ta := make([]byte, m)\n\t\tb := make([]byte, m+3)\n\t\ta[0] = byte('a' + i)\n\t\tb[0] = byte(i + 1)\n"
+// regionDecl declares two sibling buffers. Each is read while it must still be
+// zero, and then every byte is set to a value that depends on the iteration,
+// so a stale reference to any part of either is seen.
+const regionDecl = `		m := 8 + i%5
+		a := make([]byte, m)
+		b := make([]byte, m+3)
+		read(a)
+		read(b)
+		for j := range a {
+			a[j] = byte(i*16 + j + 1)
+		}
+		for j := range b {
+			b[j] = byte(200 - i*16 - j)
+		}
+`
 
 func frameBytes(v frameVars, body, after string) string {
 	return v.work("work(n int)", v.call("work"), "", v.bufDecl("buf"), body, "")
 }
 
+// frameTyped has one record behind a pointer and one declared by value: only
+// the second can keep the array of its slice field.
 func frameTyped(v frameVars, body, after string) string {
-	return v.work("work(n int)", v.call("work"), "", "\t\tnode := &Node{id: i}\n\t\treadN(node)\n", body, "")
+	return v.work("work(n int)", v.call("work"), "", recordDecl+"\t\tscanN(node)\n\t\tscanN(&val)\n", body, "")
 }
 
+const recordDecl = "\t\tnode := &Node{id: i}\n\t\tvar val Node\n\t\tval.id = i*3 + 1\n"
+
 func frameTypedSlices(v frameVars, body, after string) string {
-	return v.work("work(n int)", v.call("work"), "", "\t\trecs := make([]Rec, 2+(i*5)%4)\n\t\treadR(recs)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n", body, "")
+	return v.work("work(n int)", v.call("work"), "", "\t\trecs := make([]Rec, 2+(i*3)%4)\n\t\treadR(recs)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n", body, "")
 }
 
 func frameGrowth(v frameVars, body, after string) string {
@@ -959,11 +1034,15 @@ func frameSlots(v frameVars, body, after string) string {
 }
 
 // slotTail replaces every slot once more, so that a reference to a slot's last
-// value is stale too, and then reads the container.
-const slotTail = "\tfor k := range c.slots {\n\t\tc.Put(k, src[20-k:22])\n\t}\n\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n"
+// value is stale too, and then reads the container. The new values are shorter
+// than any other: one that did not fit would get fresh storage.
+const slotTail = "\tfor k := range c.slots {\n\t\tc.Put(k, src[20-k:22-k])\n\t}\n\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n"
 
+// frameRegions has a third sibling that no body statement names, so that a
+// cohort still forms beside a buffer that is declined.
 func frameRegions(v frameVars, body, after string) string {
-	return v.work("work(n int)", v.call("work"), "", regionDecl, body, "")
+	return v.work("work(n int)", v.call("work"), "", regionDecl+
+		"\t\tw := make([]byte, m/2)\n\t\tread(w)\n\t\tcopy(w, src[i%9:])\n", body+"\t\tread(w)\n", "")
 }
 
 // frameAux is the bytes frame with the feature statement either in the loop,
@@ -986,8 +1065,22 @@ func frameGenerics(v frameVars, body, after string) string {
 		"\t\taux := make([]byte, 5+i%4)\n\t\tread(aux)\n\t\tfill(aux, i)\n\t\trec := &recG[T]{v: v}\n\t\tread(rec.data)\n\t\trec.data = append(rec.data, byte(i))\n", body+"\t\tread(aux)\n\t\tread(rec.data)\n", "")
 }
 
+// frameCombined has the storage of every rewrite. One loop holds all of it, or,
+// split, an outer loop holds the typed values and an inner one the rest: a
+// cohort takes in every allocation confined to its loop, and the region
+// analysis declines one with a member that contains pointers, so the flat form
+// never has one. Reused storage lasts for one run of the loop it is declared
+// before, so the inner loop has the frame's full iteration count. Its i
+// continues where the last run stopped: each iteration has its own, below 64.
 func frameCombined(v frameVars, body, after string) string {
-	return v.work("work(n int)", v.call("work"), "\tc := &Cache{}\n",
-		v.bufDecl("buf")+v.growDecl("g", v.Grow)+regionDecl+"\t\tnode := &Node{id: i}\n\t\trecs := make([]Rec, 2+i%3)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n",
-		body+"\t\treadN(node)\n\t\treadR(recs)\n", slotTail)
+	typed := recordDecl + "\t\trecs := make([]Rec, 2+(i*2)%3)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n"
+	bytes := v.bufDecl("buf") + v.growDecl("g", v.Grow) + regionDecl
+	put := "\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n"
+	iter, call := bytes+typed+put, v.call("work")
+	if v.Split {
+		iter = typed + fmt.Sprintf("\t\tfor i, end := i*%d, i*%[1]d+%[1]d; i < end; i++ {\n", v.Iters) + bytes + put
+		body += "\t\t}\n"
+		call = "work(4)"
+	}
+	return v.work("work(n int)", call, "\tc := &Cache{}\n", iter, body+"\t\tscanN(node)\n\t\tscanN(&val)\n\t\treadR(recs)\n", slotTail)
 }
