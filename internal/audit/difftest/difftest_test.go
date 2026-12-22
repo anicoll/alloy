@@ -153,10 +153,11 @@ func runCorpus(t *testing.T, n int, seed0 int64, profiles []string, out string) 
 	}
 }
 
-// reuseFlagSets are the transformer configurations exercised.
+// reuseFlagSets are the transformer configurations exercised. -slots is off by
+// default and has flag profiles of its own.
 var reuseFlagSets = [][]string{
 	{},
-	{"-growth", "-slots", "-typed", "-regions"},
+	{"-growth", "-typed", "-regions"},
 	{"-typed", "-typed-escape=false"},
 }
 

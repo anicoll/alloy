@@ -3,6 +3,7 @@ package difftest
 import (
 	"fmt"
 	"math/rand"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -35,7 +36,21 @@ type target struct {
 // reference is therefore read before it is overwritten: read once at the end
 // it would show the last iteration's storage, which nothing overwrites.
 // TestRetainingStatementsAreObservable checks this statement by statement.
+//
+// Some retaining statements are about storage they allocate themselves
+// (storageOf), in a loop of their own. Among those are the ones that keep
+// nothing but read storage that make must have zeroed: a sound transformer
+// reuses it and zeroes it, an unsound one leaves out the zeroing.
 type stmtPools struct{ benign, near, retain []string }
+
+// with returns the pools of p and of each extra one together.
+func (p stmtPools) with(extra ...stmtPools) stmtPools {
+	join := func(a, b []string) []string { return append(append([]string{}, a...), b...) }
+	for _, e := range extra {
+		p = stmtPools{join(p.benign, e.benign), join(p.near, e.near), join(p.retain, e.retain)}
+	}
+	return p
+}
 
 // Mix is the share of body statements drawn from each non-benign pool.
 type Mix struct{ Near, Retain float64 }
@@ -54,7 +69,7 @@ type frameVars struct {
 	Iters  int
 	Nested bool // the loop runs inside an outer loop
 	Twice  bool // the function is called twice: a second generation of storage
-	Split  bool // frameCombined: the typed values live in an outer loop
+	Split  bool // frameCombined and frameCombinedSlots: the typed values live in an outer loop
 }
 
 // FlagProfile describes one generated family.
@@ -71,23 +86,39 @@ type FlagProfile struct {
 	frame     func(v frameVars, body, after string) string
 }
 
-var combinedFlags = []string{"-typed", "-typed-escape=false", "-growth", "-slots", "-regions"}
+// The enabled strategies together. -slots is off by default and is not one of
+// them: see combinedslots.
+var combinedFlags = []string{"-typed", "-typed-escape=false", "-growth", "-regions"}
 
-// FlagProfiles lists the families in a fixed order.
+// FlagProfiles lists the families in a fixed order. The families with -slots
+// test a strategy that is off by default, for verification only
+// (FlagProfile.OffByDefault).
 var FlagProfiles = []*FlagProfile{
-	{Name: "bytes", Targets: []target{{"buf", &bytePools}}, frame: frameBytes},
-	{Name: "typed", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"node", &nodePools}, {"val", &nodeFieldPools}}, parts: []string{"node"}, frame: frameTyped},
+	{Name: "bytes", Targets: []target{{"buf", &bytesFamilyPools}}, frame: frameBytes},
+	{Name: "typed", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"node", &nodeFamilyPools}, {"val", &valFamilyPools}}, parts: []string{"node"}, frame: frameTyped},
 	{Name: "typedslices", Flags: []string{"-typed", "-typed-escape=false"}, Targets: []target{{"recs", &recPools}}, parts: []string{"rec"}, frame: frameTypedSlices},
-	{Name: "growth", Flags: []string{"-growth"}, Targets: []target{{"g", &bytePools}, {"z", &emptyPools}}, frame: frameGrowth},
+	{Name: "growth", Flags: []string{"-growth"}, Targets: []target{{"g", &growthFamilyPools}, {"z", &emptyPools}}, frame: frameGrowth},
 	{Name: "slots", Flags: []string{"-slots"}, Targets: []target{{"c.slots[i%4]", &bytePools}, {"c", &slotPools}}, parts: []string{"slot"}, frame: frameSlots},
-	{Name: "regions", Flags: []string{"-regions"}, Targets: []target{{"a", &bytePools}, {"b", &bytePools}}, frame: frameRegions},
-	{Name: "generics", Flags: []string{"-typed", "-typed-escape=false"}, Must: &genericPools, Targets: []target{{"buf", &bytePools}}, parts: []string{"generic"}, frame: frameGenerics},
-	{Name: "methodvalues", Must: &methodPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"method"}, frame: frameAux},
-	{Name: "reflection", Must: &reflectPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"reflect"}, frame: frameAux},
+	{Name: "regions", Flags: []string{"-regions"}, Targets: []target{{"a", &regionFamilyPools}, {"b", &bytePools}}, frame: frameRegions},
+	{Name: "generics", Flags: []string{"-typed", "-typed-escape=false"}, Must: &genericFamilyPools, Targets: []target{{"buf", &bytePools}}, parts: []string{"generic"}, frame: frameGenerics},
+	{Name: "methodvalues", Must: &methodFamilyPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"method"}, frame: frameAux},
+	{Name: "reflection", Must: &reflectFamilyPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"reflect"}, frame: frameAux},
 	{Name: "combined", Flags: combinedFlags, Targets: []target{
-		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"val", &nodeFieldPools}, {"recs", &recPools}, {"c.slots[i%4]", &bytePools}, {"c", &slotPools},
-	}, parts: []string{"node", "rec", "slot"}, frame: frameCombined},
+		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"val", &nodeFieldPools}, {"recs", &recPools},
+		{"buf", &combinedShapePools},
+	}, parts: []string{"node", "rec"}, frame: frameCombined},
+	// Slot reuse beside every enabled strategy. Its statements act on the
+	// container and on one plain buffer: what the others do together is
+	// combined's subject.
+	{Name: "combinedslots", Flags: append([]string{"-slots"}, combinedFlags...), Targets: []target{
+		{"buf", &bytePools}, {"c.slots[i%4]", &bytePools}, {"c", &slotPools},
+	}, parts: []string{"node", "rec", "slot"}, frame: frameCombinedSlots},
 }
+
+// OffByDefault says that the family needs a strategy golife switches off by
+// default. Its results are verification only and are reported apart from those
+// of the enabled strategies.
+func (p *FlagProfile) OffByDefault() bool { return usesSlots(p.Flags) }
 
 // FlagProfileByName returns the profile or nil.
 func FlagProfileByName(name string) *FlagProfile {
@@ -108,8 +139,9 @@ type FlagProgram struct {
 	// After statements run once after the loop, on a buffer of their own
 	// (frameAux only).
 	After []string
-	// Retained lists the target of each statement from a retaining pool;
-	// Feature is the target of the Must statement when it is in the loop.
+	// Retained lists the storage each statement from a retaining pool is about
+	// (storageOf); Feature is the target of the Must statement when it is in
+	// the loop.
 	Retained []string
 	Feature  string
 }
@@ -168,7 +200,7 @@ func generateFlag(prof *FlagProfile, seed int64, mix Mix) *FlagProgram {
 			continue
 		}
 		if retained {
-			p.Retained = append(p.Retained, t.Expr)
+			p.Retained = append(p.Retained, storageOf(text, t.Expr))
 		}
 		if k == must {
 			p.Feature = t.Expr
@@ -188,13 +220,43 @@ func (p *FlagProgram) Render() string {
 	for _, s := range p.Body {
 		fmt.Fprintf(&b, "\t\t%s\n", s)
 	}
-	parts := append([]string{}, p.Profile.parts...)
-	for _, d := range onDemand {
-		if strings.Contains(b.String(), d.token) {
-			parts = append(parts, d.part)
+	after := strings.Join(p.After, "\n\t\t")
+	return prelude(append(partsOf(b.String()+after), p.Profile.parts...)) + p.Profile.frame(v, b.String(), after)
+}
+
+// partsOf lists the on-demand parts that text needs, and the ones those need.
+func partsOf(text string) []string {
+	var parts []string
+	have := map[string]bool{}
+	for more := true; more; {
+		more = false
+		for _, d := range onDemand {
+			if !have[d.part] && strings.Contains(text, d.token) {
+				have[d.part], more = true, true
+				parts = append(parts, d.part)
+				text += preludeParts[d.part].decls
+			}
 		}
 	}
-	return prelude(parts) + p.Profile.frame(v, b.String(), strings.Join(p.After, "\n\t\t"))
+	return parts
+}
+
+// ownVar matches the name of storage that a statement allocates itself, in its
+// text or in the part it calls, instead of keeping its target. For ownX the
+// fault to look for is a reuse although something keeps the storage; zeroX may
+// be reused, and the fault is that it is not zeroed.
+var ownVar = regexp.MustCompile(`\b(own|zero)[A-Z]\w*`)
+
+// storageOf returns the variable behind the storage a statement on target expr
+// is about.
+func storageOf(st, expr string) string {
+	for _, p := range partsOf(st) {
+		st += preludeParts[p].decls
+	}
+	if own := ownVar.FindString(st); own != "" {
+		return own
+	}
+	return expr
 }
 
 // MinimiseFlag deletes body statements while pred holds.
@@ -360,9 +422,10 @@ const (
 	slotOther = "src[i%5+6:i%5+9]"
 )
 
-// slotPools act on the container itself. The last nine retaining statements
-// each read a replaced value by a way that is easy to miss; the last benign
-// ones and the near ones are the same shapes with the read before the Put.
+// slotPools act on the container itself. Nine retaining statements read a
+// replaced value by a way that is easy to miss; the last benign ones and the
+// near ones are the same shapes with the read before the Put. The last two
+// retaining ones are shapes of shadowPools and linePair.
 // The near ones return the value from an accessor or hide the reader itself
 // (behind an alias, an interface, a copy, or a store of the whole array), so
 // declining them is expected.
@@ -418,6 +481,11 @@ var slotPools = stmtPools{
 		"{\n\t\t\txs := make([]Cache, 1)\n\t\t\txs[0].Put(i%4, src[i%7:i%7+3])\n\t\t\tys := append([]Cache(nil), xs...)\n\t\t\txs[0].Put(i%4, " + slotNew + ")\n\t\t\tread(ys[0].slots[i%4])\n\t\t}",
 		// A global container is assigned whole, with storage owned elsewhere.
 		"{\n\t\t\told := []byte{byte(i + 1), byte(i + 2), byte(i + 3)}\n\t\t\tx := [4][]byte{old}\n\t\t\tgslots = x\n\t\t\tputGlobal(0, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+		// The copy's source is the new value itself, so every byte is zero.
+		"$X.PutZero(i%4, " + slotNew + ")\n\t\tread($X.slots[i%4])",
+		// Two stores with one //line position, of which only the second one's
+		// container has a copy of the old value.
+		"{\n\t\t\tlinePut(i%2, " + slotOther + ")\n\t\t\tvar x [2][]byte\n\t\t\tlineFill(&x, 0, " + slotOther + ")\n\t\t\told := x[0]\n\t\t\tlineFill(&x, 0, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
 	},
 }
 
@@ -522,8 +590,406 @@ var recPools = stmtPools{
 		"keepR($X)",
 		"fnsN = append(fnsN, func() int { return $X[0].id })",
 		"idPtrs = append(idPtrs, &$X[1].id)",
+		// Measured by the outer slice of the same name; every element is zero.
+		`{
+			zeroR := $X
+			for k := 0; k < 4; k++ {
+				zeroR := make([]Rec, len(zeroR))
+				readR(zeroR)
+				zeroR[len(zeroR)-1].id = i + k + 1
+				zeroR[0].tag = "z"
+			}
+		}`,
+		// One element refers to another, and only that reference is kept.
+		`{
+			var last *Ring
+			for k := 0; k < 4; k++ {
+				ownR := make([]Ring, 2+k%2)
+				if last != nil {
+					use(byte(last.id))
+				}
+				ownR[1].id = i*7 + k + 1
+				linkNext(ownR)
+				last = ownR[0].up
+			}
+		}`,
 	},
 }
+
+// shadowPools allocate in a loop of their own under a name that is also the
+// name of something outside the loop. `d := make([]byte, len(d)); copy(d, d)`
+// measures the outer d and copies the inner one onto itself, so every byte must
+// be zero, although the text reads like a copy that fills the buffer. Each
+// retaining statement keeps nothing: it reads what make zeroed, and then writes
+// to all of it, so that zeroing left out shows in the next iteration.
+var shadowPools = stmtPools{
+	benign: []string{
+		// The copy does fill the buffer.
+		`{
+			e := $X
+			for k := 0; k < 3; k++ {
+				d := make([]byte, len(e))
+				copy(d, e)
+				d[0] += byte(k)
+				read(d)
+			}
+		}`,
+		// Shadowed, but written in full before it is read.
+		`{
+			d := $X
+			for k := 0; k < 3; k++ {
+				d := make([]byte, len(d))
+				scribble(d, k)
+				read(d)
+			}
+		}`,
+	},
+	near: []string{
+		// The rewrite uses these predeclared names, so it declines the file.
+		`{
+			make, cap, clear, len := int($X[0]), int($X[1]), 2, 3
+			use(byte(make + cap*clear + len))
+		}`,
+	},
+	retain: []string{
+		`{
+			zeroB := $X
+			for k := 0; k < 4; k++ {
+				zeroB := make([]byte, len(zeroB))
+				copy(zeroB, zeroB)
+				read(zeroB)
+				scribble(zeroB, k)
+			}
+		}`,
+		// Shadowed in the length only.
+		`{
+			e, zeroB := $X[:1], $X
+			for k := 0; k < 4; k++ {
+				zeroB := make([]byte, len(zeroB))
+				copy(zeroB, e)
+				read(zeroB)
+				scribble(zeroB, k)
+			}
+		}`,
+		// Shadowed in the copy's source only.
+		`{
+			e, zeroB := $X, $X
+			read(zeroB)
+			for k := 0; k < 4; k++ {
+				zeroB := make([]byte, len(e))
+				copy(zeroB, zeroB)
+				read(zeroB)
+				scribble(zeroB, k)
+			}
+		}`,
+		// The outer name is a variable of the package.
+		`for k := 0; k < 4; k++ {
+			zeroP := make([]byte, len(zeroP))
+			copy(zeroP, zeroP)
+			read(zeroP)
+			scribble(zeroP, k)
+		}`,
+		// copy is a function of the package that writes half of the bytes.
+		"halfCopies($X)",
+		// The names the rewrite gives its own variables are taken.
+		`{
+			alloyReuseStorage, alloyReuseN, alloyReuseMaxRetain_0 := $X, 4, 1
+			for alloyReuseI := 0; alloyReuseI < alloyReuseN; alloyReuseI++ {
+				zeroB := make([]byte, len(alloyReuseStorage)-alloyReuseMaxRetain_0)
+				read(zeroB)
+				scribble(zeroB, alloyReuseI)
+			}
+		}`,
+	},
+}
+
+// regionShadowPools is the shadowed copy with a sibling, which makes a cohort.
+var regionShadowPools = stmtPools{
+	retain: []string{`{
+			zeroB := $X
+			for k := 0; k < 4; k++ {
+				zeroB := make([]byte, len(zeroB))
+				copy(zeroB, zeroB)
+				w := make([]byte, 2+k%2)
+				read(zeroB)
+				read(w)
+				scribble(zeroB, k)
+				scribble(w, k+5)
+			}
+		}`},
+}
+
+// linePair returns two statements that run two loops whose allocations have one
+// //line position. The first loop copies the storage and the second keeps it: a
+// decision looked up by position can give both loops the first one's. In the
+// first statement the keeping loop is reached only through an interface, so
+// that an analysis which follows static calls sees one loop there; in the
+// second it is called directly. The types are those of one line* part.
+func linePair(copies, holds, arg, read string) stmtPools {
+	stmt := func(call string) string {
+		return fmt.Sprintf(`{
+			x, y := &%s{}, &%s{}
+			x.run(%s)
+			%s(%[3]s)
+			for _, p := range y.held {
+				%[5]s
+			}
+			out = append(out, x.held...)
+		}`, copies, holds, arg, call, read)
+	}
+	return stmtPools{retain: []string{stmt("interface{ run([]byte) }(y).run"), stmt("y.run")}}
+}
+
+// The generic loops. Each part has one loop in generic code, which a type
+// argument makes keep its storage: T(b) copies b for a string and aliases it
+// for a []byte. Every statement calls the instance that copies directly and
+// the one that keeps only through a value, so that an analysis which follows
+// static calls sees the first alone, while both have one source text.
+var genericLoopPools = stmtPools{
+	near: []string{
+		// Neither instance keeps the storage.
+		`{
+			x := &LogG[string]{}
+			x.Run($X)
+			var r runnerG = &LogG[label]{}
+			r.Run($X)
+			out = append(out, x.Lines...)
+		}`,
+	},
+	retain: []string{
+		// Through an interface.
+		`{
+			x, y := &LogG[string]{}, &LogG[[]byte]{}
+			x.Run($X)
+			var r runnerG = y
+			r.Run($X)
+			out = append(out, x.Lines...)
+			readAll(y.Lines)
+		}`,
+		// Through a func value.
+		`{
+			var x []string
+			var y [][]byte
+			logFuncG(&x, $X)
+			for _, f := range []func(*[][]byte, []byte){logFuncG[[]byte]} {
+				f(&y, $X)
+			}
+			out = append(out, x...)
+			readAll(y)
+		}`,
+	},
+}
+
+// methodLoopPools reach the keeping instance through a method value.
+var methodLoopPools = stmtPools{
+	retain: []string{
+		`{
+			x, y := &LogG[string]{}, &LogG[[]byte]{}
+			x.Run($X)
+			applyG(y.Run, $X)
+			out = append(out, x.Lines...)
+			readAll(y.Lines)
+		}`,
+		// A method of the type argument keeps the buffer.
+		`{
+			x, y := &FeedG[*lookG]{To: &lookG{}}, &FeedG[*holdG]{To: &holdG{}}
+			x.Run($X)
+			applyG(y.Run, $X)
+			readAll(y.To.held)
+		}`,
+	},
+}
+
+// reflectLoopPools name the keeping instance only as a type argument.
+var reflectLoopPools = stmtPools{
+	retain: []string{`{
+			x := &LogG[string]{}
+			x.Run($X)
+			v := reflect.New(reflect.TypeFor[LogG[[]byte]]())
+			v.MethodByName("Run").Call([]reflect.Value{reflect.ValueOf($X)})
+			out = append(out, x.Lines...)
+			readAll(v.Interface().(*LogG[[]byte]).Lines)
+		}`},
+}
+
+// typedGenericPools do the same with a record: &r.v[0] is in the record for an
+// array and in other storage for a slice.
+var typedGenericPools = stmtPools{
+	retain: []string{`{
+			x, y := &TapeG[[]int]{}, &TapeG[[2]int]{}
+			x.Run([][]int{{i, 1}, {i + 1, 2}, {i + 2, 3}})
+			var r interface{ Run([][2]int) } = y
+			r.Run([][2]int{{i + 3, 1}, {i + 4, 2}, {i + 5, 3}})
+			for _, p := range append(x.Out, y.Out...) {
+				use(byte(*p))
+			}
+		}`,
+		// Named only as a type argument.
+		`{
+			x := &TapeG[[]int]{}
+			x.Run([][]int{{i, 1}, {i + 1, 2}, {i + 2, 3}})
+			v := reflect.New(reflect.TypeFor[TapeG[[2]int]]())
+			v.MethodByName("Run").Call([]reflect.Value{reflect.ValueOf([][2]int{{i + 3, 1}, {i + 4, 2}, {i + 5, 3}})})
+			for _, p := range append(x.Out, v.Interface().(*TapeG[[2]int]).Out...) {
+				use(byte(*p))
+			}
+		}`},
+}
+
+// loopThrough is a generic loop reached through an interface, for the type a
+// strategy needs.
+func loopThrough(typ string) stmtPools {
+	return stmtPools{retain: []string{fmt.Sprintf(`{
+			x, y := &%s[string]{}, &%[1]s[[]byte]{}
+			x.Run($X)
+			var r runnerG = y
+			r.Run($X)
+			out = append(out, x.Lines...)
+			readAll(y.Lines)
+		}`, typ)}}
+}
+
+// ringBenign keeps nothing: the reference to the child leaves the record alone.
+var ringBenign = []string{`for k := 0; k < 3; k++ {
+			r := &Ring{id: i*7 + k + 1, kid: &Leaf{}}
+			useN(r.id)
+			if r.kid.up != nil {
+				useN(5)
+			}
+		}`}
+
+// ringPools keep a record by a reference to it, to storage in it or to the
+// array of one of its fields that was first stored in the record itself or in
+// its child, and then loaded back. The callee that stores it returns nothing.
+var ringPools = stmtPools{
+	benign: ringBenign,
+	near: []string{
+		`for k := 0; k < 3; k++ {
+			r := &Ring{id: i*7 + k + 1}
+			linkSelf(r)
+			useN(r.up.id)
+		}`,
+	},
+	retain: []string{
+		// A callee stores the record in itself.
+		`{
+			var held []*Ring
+			for k := 0; k < 4; k++ {
+				ownT := &Ring{id: i*7 + k + 1}
+				linkSelf(ownT)
+				held = append(held, ownT.up)
+			}
+			for _, r := range held {
+				useN(r.id)
+			}
+		}`,
+		// A callee stores it in the child it points to, which is kept.
+		`{
+			var held []*Leaf
+			for k := 0; k < 4; k++ {
+				kid := &Leaf{}
+				ownT := &Ring{id: i*7 + k + 1, kid: kid}
+				linkKid(ownT)
+				held = append(held, kid)
+			}
+			for _, l := range held {
+				useN(l.up.id)
+			}
+		}`,
+		// Loaded from the record, read in the next iteration.
+		`{
+			last := &Ring{}
+			for k := 0; k < 4; k++ {
+				ownT := &Ring{id: i*7 + k + 1}
+				useN(last.id)
+				ownT.up = ownT
+				last = ownT.up
+			}
+		}`,
+		// The same through the child.
+		`{
+			last := &Ring{}
+			for k := 0; k < 4; k++ {
+				ownT := &Ring{id: i*7 + k + 1, kid: &Leaf{}}
+				useN(last.id)
+				ownT.kid.up = ownT
+				last = ownT.kid.up
+			}
+		}`,
+		// A field that points to another field of the record.
+		`{
+			last := new(int)
+			for k := 0; k < 4; k++ {
+				ownT := &Ring{id: i*7 + k + 1}
+				useN(*last)
+				linkID(ownT)
+				last = ownT.idp
+			}
+		}`,
+		// A slice field over an array in the record.
+		`{
+			var last []byte
+			for k := 0; k < 4; k++ {
+				ownT := &Ring{id: k}
+				read(last)
+				scribble(ownT.arr[:], i+k)
+				linkArr(ownT)
+				last = ownT.view
+			}
+		}`,
+	},
+}
+
+// ringFieldPools are the same for the array of a slice field, which only the
+// rewrite of a record declared by value can keep (see nodeFieldPools).
+var ringFieldPools = stmtPools{
+	retain: []string{
+		`{
+			var last []byte
+			for k := 0; k < 4; k++ {
+				var ownT Ring
+				ownT.data = append(ownT.data, byte(i+k*3+1), byte(i+k*5+2))
+				read(last)
+				linkData(&ownT)
+				last = ownT.view
+			}
+		}`,
+		`{
+			var last []byte
+			for k := 0; k < 4; k++ {
+				var ownT Ring
+				ownT.data = append(ownT.data, byte(i+k*3+1), byte(i+k*5+2))
+				read(last)
+				ownT.view = ownT.data[:1]
+				last = ownT.view
+			}
+		}`,
+	},
+}
+
+// The pools of the families that hold shapes of their own.
+var (
+	bytesFamilyPools  = bytePools.with(shadowPools, linePair("lineCopy", "lineHold", "$X", "read(p)"), genericLoopPools)
+	growthFamilyPools = bytePools.with(linePair("lineCopyG", "lineHoldG", "$X", "read(p)"), loopThrough("GrowG"))
+	regionFamilyPools = bytePools.with(regionShadowPools, linePair("lineCopyR", "lineHoldR", "$X", "read(p)"), loopThrough("SibG"))
+	nodeFamilyPools   = nodePools.with(ringPools, linePair("lineCopyT", "lineHoldT", "src[i%5:]", "useN(p.id)"))
+	valFamilyPools    = nodeFieldPools.with(ringFieldPools)
+
+	// combined takes few of the shapes, one for each way to go wrong, so that
+	// each comes up often enough among its many targets.
+	combinedShapePools = stmtPools{
+		benign: append(append([]string{}, shadowPools.benign...), ringBenign...),
+		retain: []string{
+			regionShadowPools.retain[0], ringPools.retain[0], ringPools.retain[1],
+			linePair("lineCopy", "lineHold", "$X", "read(p)").retain[0],
+			linePair("lineCopyT", "lineHoldT", "src[i%5:]", "useN(p.id)").retain[0],
+		},
+	}
+
+	genericFamilyPools = genericPools.with(genericLoopPools, typedGenericPools)
+	methodFamilyPools  = methodPools.with(methodLoopPools)
+	reflectFamilyPools = reflectPools.with(reflectLoopPools)
+)
 
 // preludePart is a slice of the shared declarations with the reads finish
 // performs on them, so that every retained reference is observed.
@@ -850,6 +1316,278 @@ func putGlobal(i int, in []byte) {
 	gslots[i] = d
 }
 `},
+	"putzero": {decls: `
+func (c *Cache) PutZero(i int, zeroS []byte) {
+	{
+		zeroS := make([]byte, len(zeroS))
+		copy(zeroS, zeroS)
+		c.slots[i] = zeroS
+	}
+}
+`},
+	// The parts below belong to statements with storage of their own.
+	"scribble": {decls: `
+// scribble sets every byte to a value other than zero.
+func scribble(p []byte, k int) {
+	for j := range p {
+		p[j] = byte(k*5 + j + 1)
+	}
+}
+`},
+	"zerop": {decls: "\nvar zeroP = []byte(\"package level\")\n"},
+	"halfcopies": {decls: `
+// copy stands for the builtin in the whole program and fills half of dst.
+func copy(dst, src []byte) int {
+	n := (len(dst) + 1) / 2
+	for j := 0; j < n && j < len(src); j++ {
+		dst[j] = src[j]
+	}
+	return n
+}
+func halfCopies(p []byte) {
+	for k := 0; k < 4; k++ {
+		zeroC := make([]byte, len(p))
+		copy(zeroC, p)
+		read(zeroC)
+		scribble(zeroC, k)
+	}
+}
+`},
+	"readall": {decls: `
+func readAll(ps [][]byte) {
+	for _, p := range ps {
+		read(p)
+	}
+}
+`},
+	"textg":   {decls: "\ntype textG interface{ ~string | ~[]byte }\ntype label string\n"},
+	"runnerg": {decls: "\ntype runnerG interface{ Run([]byte) }\n"},
+	"applyg":  {decls: "\nfunc applyG(f func([]byte), p []byte) { f(p) }\n"},
+	"logg": {decls: `
+type LogG[T textG] struct{ Lines []T }
+
+func (l *LogG[T]) Run(p []byte) {
+	for k := 0; k < 4; k++ {
+		ownG := make([]byte, 3+k%2)
+		ownG[0], ownG[1] = p[0], byte(k+1)
+		l.Lines = append(l.Lines, T(ownG))
+	}
+}
+`},
+	"logfuncg": {decls: `
+func logFuncG[T textG](to *[]T, p []byte) {
+	for k := 0; k < 4; k++ {
+		ownF := make([]byte, 3+k%2)
+		ownF[0], ownF[1] = p[0], byte(k+1)
+		*to = append(*to, T(ownF))
+	}
+}
+`},
+	"feedg": {decls: `
+type takerG interface{ take([]byte) }
+type lookG struct{}
+type holdG struct{ held [][]byte }
+
+func (*lookG) take(p []byte)   { read(p) }
+func (h *holdG) take(p []byte) { h.held = append(h.held, p) }
+
+type FeedG[K takerG] struct{ To K }
+
+func (f *FeedG[K]) Run(p []byte) {
+	for k := 0; k < 4; k++ {
+		ownK := make([]byte, 3+k%2)
+		ownK[0], ownK[1] = p[0], byte(k+1)
+		f.To.take(ownK)
+	}
+}
+`},
+	"tapeg": {decls: `
+type cellG[T ~[]int | ~[2]int] struct {
+	v T
+	n int
+}
+type TapeG[T ~[]int | ~[2]int] struct{ Out []*int }
+
+func (t *TapeG[T]) Run(vs []T) {
+	for _, v := range vs {
+		ownV := &cellG[T]{v: v}
+		t.Out = append(t.Out, &ownV.v[0])
+	}
+}
+`},
+	"growg": {decls: `
+type GrowG[T textG] struct{ Lines []T }
+
+func (l *GrowG[T]) Run(p []byte) {
+	for k := 0; k < 4; k++ {
+		var ownG []byte
+		for j := 0; j < 3; j++ {
+			ownG = append(ownG, p[0]+byte(j*4+k))
+		}
+		l.Lines = append(l.Lines, T(ownG))
+	}
+}
+`},
+	"sibg": {decls: `
+type SibG[T textG] struct{ Lines []T }
+
+func (l *SibG[T]) Run(p []byte) {
+	for k := 0; k < 4; k++ {
+		x := make([]byte, 3)
+		ownG := make([]byte, 3+k%2)
+		x[0] = p[0] + byte(k)
+		copy(ownG, x)
+		l.Lines = append(l.Lines, T(ownG))
+	}
+}
+`},
+	// The allocations of the two loops of a part have one //line position.
+	// Every position after them is one that nothing else has.
+	"linebytes": {decls: `
+type lineCopy struct{ held []string }
+type lineHold struct{ held [][]byte }
+
+func (l *lineCopy) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:10:1
+		ownL := make([]byte, 3+k%2)
+//line main.go:5101:1
+		ownL[0], ownL[1] = p[0], byte(k+1)
+		l.held = append(l.held, string(ownL))
+	}
+}
+
+func (l *lineHold) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:10:1
+		ownL := make([]byte, 3+k%2)
+//line main.go:5151:1
+		ownL[0], ownL[1] = p[0], byte(k+1)
+		l.held = append(l.held, ownL)
+	}
+}
+`},
+	"linegrowth": {decls: `
+type lineCopyG struct{ held []string }
+type lineHoldG struct{ held [][]byte }
+
+func (l *lineCopyG) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:20:1
+		var ownL []byte
+		ownL = append(ownL, p[0], byte(k+1))
+//line main.go:5201:1
+		read(ownL)
+		l.held = append(l.held, string(ownL))
+	}
+}
+
+func (l *lineHoldG) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:20:1
+		var ownL []byte
+		ownL = append(ownL, p[0], byte(k+1))
+//line main.go:5251:1
+		read(ownL)
+		l.held = append(l.held, ownL)
+	}
+}
+`},
+	"lineregion": {decls: `
+type lineCopyR struct{ held []string }
+type lineHoldR struct{ held [][]byte }
+
+func (l *lineCopyR) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:30:1
+		x := make([]byte, 3)
+		ownL := make([]byte, 3+k%2)
+//line main.go:5301:1
+		x[0] = p[0] + byte(k)
+		copy(ownL, x)
+		l.held = append(l.held, string(ownL))
+	}
+}
+
+func (l *lineHoldR) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:30:1
+		x := make([]byte, 3)
+		ownL := make([]byte, 3+k%2)
+//line main.go:5351:1
+		x[0] = p[0] + byte(k)
+		copy(ownL, x)
+		l.held = append(l.held, ownL)
+	}
+}
+`},
+	"linetyped": {decls: `
+type lineRec struct {
+	id  int
+	pad [8]byte
+}
+type lineCopyT struct{ held []string }
+type lineHoldT struct{ held []*lineRec }
+
+func (l *lineCopyT) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:40:1
+		ownL := &lineRec{id: k + 1}
+//line main.go:5401:1
+		ownL.id += int(p[0])
+		l.held = append(l.held, string(ownL.pad[:]))
+	}
+}
+
+func (l *lineHoldT) run(p []byte) {
+	for k := 0; k < 4; k++ {
+//line shared.go:40:1
+		ownL := &lineRec{id: k + 1}
+//line main.go:5451:1
+		ownL.id += int(p[0])
+		l.held = append(l.held, ownL)
+	}
+}
+`},
+	"lineslots": {decls: `
+// The two stores need the same column too, hence the parameter's name.
+var lineSlots [2][]byte
+
+func linePut(i int, in []byte) {
+	ownL := make([]byte, len(in))
+	copy(ownL, in)
+//line shared.go:50:1
+	lineSlots[i] = ownL
+//line main.go:5501:1
+}
+
+func lineFill(lineSlots *[2][]byte, i int, in []byte) {
+	ownL := make([]byte, len(in))
+	copy(ownL, in)
+//line shared.go:50:1
+	lineSlots[i] = ownL
+//line main.go:5551:1
+}
+`},
+	"ring": {decls: `
+type Ring struct {
+	id   int
+	data []byte
+	view []byte
+	arr  [4]byte
+	up   *Ring
+	kid  *Leaf
+	idp  *int
+}
+type Leaf struct{ up *Ring }
+
+func linkSelf(r *Ring)    { r.up = r }
+func linkKid(r *Ring)     { r.kid.up = r }
+func linkID(r *Ring)      { r.idp = &r.id }
+func linkArr(r *Ring)     { r.view = r.arr[:] }
+func linkData(r *Ring)    { r.view = r.data[:2] }
+func linkNext(rs []Ring)  { rs[0].up = &rs[1] }
+`},
 	"method": {
 		decls: `
 type account struct{ held [][]byte }
@@ -940,7 +1678,12 @@ var onDemand = []struct{ token, part string }{
 	{"loadSlot(", "loadslot"}, {"cacheView", "cacheview"}, {"shelf.", "shelf"},
 	{".ReadAfter(", "readafter"}, {".ReadBefore(", "readbefore"}, {"theCache", "thecache"},
 	{"putStringer(", "putstringer"}, {"slotGetter", "slotgetter"}, {"aliasGet(", "aliasget"},
-	{"outerCache", "outercache"}, {"gslots", "gslots"},
+	{"outerCache", "outercache"}, {"gslots", "gslots"}, {".PutZero(", "putzero"}, {"linePut(", "lineslots"},
+	{"scribble(", "scribble"}, {"zeroP", "zerop"}, {"halfCopies(", "halfcopies"},
+	{"LogG[", "logg"}, {"logFuncG[", "logfuncg"}, {"FeedG[", "feedg"}, {"TapeG[", "tapeg"}, {"GrowG[", "growg"}, {"SibG[", "sibg"},
+	{"textG", "textg"}, {"runnerG", "runnerg"}, {"applyG(", "applyg"}, {"readAll(", "readall"},
+	{"lineCopy{", "linebytes"}, {"lineCopyG{", "linegrowth"}, {"lineCopyR{", "lineregion"}, {"lineCopyT{", "linetyped"},
+	{"Ring", "ring"}, {"reflect.", "reflect"},
 }
 
 // prelude returns the file header, declarations and finish for the parts.
@@ -1065,22 +1808,28 @@ func frameGenerics(v frameVars, body, after string) string {
 		"\t\taux := make([]byte, 5+i%4)\n\t\tread(aux)\n\t\tfill(aux, i)\n\t\trec := &recG[T]{v: v}\n\t\tread(rec.data)\n\t\trec.data = append(rec.data, byte(i))\n", body+"\t\tread(aux)\n\t\tread(rec.data)\n", "")
 }
 
-// frameCombined has the storage of every rewrite. One loop holds all of it, or,
+// frameCombined has the storage of every enabled rewrite. One loop holds all of it, or,
 // split, an outer loop holds the typed values and an inner one the rest: a
 // cohort takes in every allocation confined to its loop, and the region
 // analysis declines one with a member that contains pointers, so the flat form
 // never has one. Reused storage lasts for one run of the loop it is declared
 // before, so the inner loop has the frame's full iteration count. Its i
 // continues where the last run stopped: each iteration has its own, below 64.
-func frameCombined(v frameVars, body, after string) string {
+func frameCombined(v frameVars, body, after string) string { return v.combined("", "", body, "") }
+
+// frameCombinedSlots is frameCombined with a container of slots beside it.
+func frameCombinedSlots(v frameVars, body, after string) string {
+	return v.combined("\tc := &Cache{}\n", "\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n", body, slotTail)
+}
+
+func (v frameVars) combined(setup, put, body, tail string) string {
 	typed := recordDecl + "\t\trecs := make([]Rec, 2+(i*2)%3)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n"
 	bytes := v.bufDecl("buf") + v.growDecl("g", v.Grow) + regionDecl
-	put := "\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n"
 	iter, call := bytes+typed+put, v.call("work")
 	if v.Split {
 		iter = typed + fmt.Sprintf("\t\tfor i, end := i*%d, i*%[1]d+%[1]d; i < end; i++ {\n", v.Iters) + bytes + put
 		body += "\t\t}\n"
 		call = "work(4)"
 	}
-	return v.work("work(n int)", call, "\tc := &Cache{}\n", iter, body+"\t\tscanN(node)\n\t\tscanN(&val)\n\t\treadR(recs)\n", slotTail)
+	return v.work("work(n int)", call, setup, iter, body+"\t\tscanN(node)\n\t\tscanN(&val)\n\t\treadR(recs)\n", tail)
 }

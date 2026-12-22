@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -62,6 +63,23 @@ type ReuseResult struct {
 	ToolOut  string
 }
 
+// unsafeSlots permits -slots, which golife switches off by default: without it
+// every slot site is declined by name. It is for verification only. A golife
+// from before that change ignores it.
+const unsafeSlots = "ALLOY_UNSAFE_SLOTS=1"
+
+// golifeEnv is what golife's environment needs beyond the harness's own. Only a
+// run with -slots gets the permission, so no other family can rewrite a slot
+// by accident.
+func golifeEnv(flags []string) []string {
+	if usesSlots(flags) {
+		return []string{unsafeSlots}
+	}
+	return nil
+}
+
+func usesSlots(flags []string) bool { return slices.Contains(flags, "-slots") }
+
 // CheckReuse runs the program stock and through golife reuse with flags,
 // and compares behaviour. A run whose report cannot be read is an error:
 // silently reading it as zero transformed sites would skip the comparison
@@ -87,7 +105,7 @@ func (h *Harness) CheckReuse(ctx context.Context, work, src string, flags []stri
 	args := append([]string{"reuse", "-format=json", "-dir", orig, "-out", out}, flags...)
 	args = append(args, ".")
 	gctx, gcancel := context.WithTimeout(ctx, BuildTimeout)
-	so, se, err := run(gctx, orig, nil, h.Golife, args...)
+	so, se, err := run(gctx, orig, golifeEnv(flags), h.Golife, args...)
 	timedOut := gctx.Err() != nil
 	gcancel()
 	res.ToolOut = so

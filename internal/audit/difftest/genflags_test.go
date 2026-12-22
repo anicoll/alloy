@@ -142,7 +142,9 @@ var familyRewrites = map[string]ownRewrites{
 	"generics":     {always: []string{"buffer", "typed_record"}, large: []string{featureStorage}},
 	"methodvalues": {always: []string{"buffer"}},
 	"reflection":   {always: []string{"buffer"}},
-	"combined":     {always: []string{anyStrategy}, large: []string{"buffer", "growth", "region", "slot", "typed_record", "typed_slice"}},
+	"combined":     {always: []string{anyStrategy}, large: []string{"buffer", "growth", "region", "typed_record", "typed_slice"}},
+	// The slot strategy beside each enabled one.
+	"combinedslots": {always: []string{"slot"}, large: []string{"buffer", "growth", "region", "slot", "typed_record", "typed_slice"}},
 }
 
 // anyStrategy is met by a rewrite of any kind.
@@ -353,10 +355,22 @@ func TestFlagProfiles(t *testing.T) {
 			t.Logf("ERROR %s seed=%d: %s", r.Profile, r.Seed, r.Err)
 		}
 	}
-	for _, prof := range profiles {
+	report := func(prof *FlagProfile) {
 		if tl := tallies[prof.Name]; tl != nil {
-			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (retained storage %d, feature storage %d) declined=%d no-site=%d diverged=%d errors=%d programs-by-strategy=%v sites-by-strategy=%v",
+			t.Logf("%-13s programs=%d distinct=%d compiled=%d transformed=%d (retained storage %d, feature storage %d) declined=%d no-site=%d diverged=%d errors=%d programs-by-strategy=%v sites-by-strategy=%v",
 				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.featT, tl.declined, tl.noSite, tl.div, tl.errs, tl.programs, tl.sites)
+		}
+	}
+	t.Log("== enabled strategies ==")
+	for _, prof := range profiles {
+		if !prof.OffByDefault() {
+			report(prof)
+		}
+	}
+	t.Log("== -slots: switched off by default, verification only ==")
+	for _, prof := range profiles {
+		if prof.OffByDefault() {
+			report(prof)
 		}
 	}
 	if errs > 0 {

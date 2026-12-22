@@ -92,3 +92,43 @@ echo '{"transformed":1,"rejected":0,"sites":[]}'
 		})
 	}
 }
+
+// Slot reuse is off by default: golife declines every slot site unless
+// ALLOY_UNSAFE_SLOTS=1. The wrapper stands for that golife and records what
+// each run was given: only the families with -slots may get the permission.
+func TestOnlySlotFamiliesPermitSlots(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	t.Setenv("ALLOY_UNSAFE_SLOTS", "")
+	dir := t.TempDir()
+	log, wrapper := filepath.Join(dir, "log"), filepath.Join(dir, "golife")
+	script := fmt.Sprintf("#!/bin/sh\necho \"[$ALLOY_UNSAFE_SLOTS]\" >> %q\nexec %q \"$@\"\n", log, golifeBin)
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := &Harness{Golife: wrapper, Timeout: 10 * time.Second, Reps: 1}
+	for _, name := range []string{"slots", "combinedslots", "combined", "bytes"} {
+		os.Remove(log)
+		prof := FlagProfileByName(name)
+		r := h.CheckReuse(context.Background(), filepath.Join(dir, name), (&FlagProgram{Profile: prof}).Render(), prof.Flags)
+		if r.Err != "" || r.Diverged {
+			t.Fatalf("%s: err=%q diverged=%v", name, r.Err, r.Diverged)
+		}
+		slot := false
+		for _, s := range r.Sites {
+			slot = slot || s.Strategy() == "slot"
+		}
+		want := "[]\n"
+		if prof.OffByDefault() {
+			want = "[1]\n"
+		}
+		got, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want || slot != prof.OffByDefault() {
+			t.Errorf("%s: golife ran with ALLOY_UNSAFE_SLOTS=%q, want %q; slot sites: %v", name, got, want, slot)
+		}
+	}
+}

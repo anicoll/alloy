@@ -29,6 +29,8 @@ var seededCases = []seededCase{
 	{"force_buffer", "-fault-seed", "bytes", []string{"kept = append(kept, buf)"}},
 	{"region_overlap", "-fault-seed", "regions", []string{"read(a)"}},
 	{"growth_no_reset", "-fault-seed", "growth", []string{"read(g)"}},
+	{"no_zero", "-fault-seed", "bytes", []string{"for k := 0; k < 3; k++ {\n\t\t\td := make([]byte, len(buf))\n\t\t\tread(d)\n\t\t\td[0] = byte(k + 1)\n\t\t}"}},
+	{"no_zero", "-fault-seed", "regions", []string{"read(a)"}},
 	{"force_slot", "-fault-seed", "slots", []string{"kept = append(kept, c.slots[i%4])"}},
 	{"force_growth", "-fault-seed", "growth", []string{"kept = append(kept, g)"}},
 	{"force_growth", "-fault-seed", "growth", []string{"gm[i] = z"}},
@@ -118,6 +120,9 @@ func (c observeCase) name() string {
 	if c.pool == FlagProfileByName(c.profile).Must {
 		n += "/feature"
 	}
+	if c.pool == &combinedShapePools {
+		n += "/shapes"
+	}
 	return n
 }
 
@@ -133,33 +138,52 @@ var (
 )
 
 var observeCases = []observeCase{
-	{"bytes", "buf", forceBuffer, &bytePools},
-	{"methodvalues", "buf", forceBuffer, &methodPools},
+	{"bytes", "buf", forceBuffer, &bytesFamilyPools},
+	{"methodvalues", "buf", forceBuffer, &methodFamilyPools},
 	{"methodvalues", "buf", forceBuffer, &bytePools},
-	{"reflection", "buf", forceBuffer, &reflectPools},
+	{"reflection", "buf", forceBuffer, &reflectFamilyPools},
 	{"reflection", "buf", forceBuffer, &bytePools},
-	{"generics", "buf", forceBuffer, &genericPools},
+	{"generics", "buf", forceBuffer, &genericFamilyPools},
 	{"generics", "buf", forceBuffer, &bytePools},
-	{"growth", "g", forceGrowth, &bytePools},
+	{"growth", "g", forceGrowth, &growthFamilyPools},
 	{"growth", "z", forceGrowth, &emptyPools},
-	{"regions", "a", forceRegion, &bytePools},
+	{"regions", "a", forceRegion, &regionFamilyPools},
 	{"regions", "b", forceRegion, &bytePools},
 	{"slots", "c.slots[i%4]", forceSlot, &bytePools},
 	{"slots", "c", forceSlot, &slotPools},
-	{"typed", "node", forceLifetime, &nodePools},
-	{"typed", "val", forceFields, &nodeFieldPools},
+	{"typed", "node", forceLifetime, &nodeFamilyPools},
+	{"typed", "val", forceFields, &valFamilyPools},
 	// The rule that rejects a field, with nothing else in its way.
-	{"typed", "val", forceLifetime, &nodeFieldPools},
+	{"typed", "val", forceLifetime, &valFamilyPools},
 	{"typedslices", "recs", forceLifetime, &recPools},
 	{"combined", "buf", forceRegion, &bytePools},
+	{"combined", "buf", forceRegion, &combinedShapePools},
 	{"combined", "g", forceGrowth, &bytePools},
 	{"combined", "a", forceRegion, &bytePools},
 	{"combined", "b", forceRegion, &bytePools},
 	{"combined", "node", forceLifetime, &nodePools},
 	{"combined", "val", forceFields, &nodeFieldPools},
 	{"combined", "recs", forceLifetime, &recPools},
-	{"combined", "c.slots[i%4]", forceSlot, &bytePools},
-	{"combined", "c", forceSlot, &slotPools},
+	{"combinedslots", "buf", forceRegion, &bytePools},
+	{"combinedslots", "c.slots[i%4]", forceSlot, &bytePools},
+	{"combinedslots", "c", forceSlot, &slotPools},
+}
+
+// seedsFor returns the faults that show the statement: the case's, or, for a
+// statement with storage of its own, the ones of the pass that rewrites it.
+func seedsFor(c observeCase, st string) []string {
+	switch own := storageOf(st, ""); {
+	case own == "zeroR":
+		return []string{"-typed-seed=no_buffer_clear"}
+	case strings.HasPrefix(own, "zero"):
+		return []string{"-fault-seed=no_zero"}
+	case own == "ownV", own == "ownT", strings.Contains(st, "lineCopyT{"):
+		// Unless the case is about the record's fields.
+		if c.target != "val" {
+			return forceLifetime
+		}
+	}
+	return c.seeds
 }
 
 // A retaining statement on which a wrong reuse cannot be shown has one of
@@ -172,7 +196,8 @@ const (
 
 // reentryStatements make the re-entry guard decline the loop, a second check
 // that no seed bypasses. The slot rewrite does not hoist storage out of a
-// loop, so the guard does not apply to it.
+// loop, so the guard does not apply to it. The loop over ownK calls a method of
+// its type argument, which is a dynamic call too.
 var reentryStatements = map[string]bool{
 	"ch <- $X":       true,
 	"defer read($X)": true,
@@ -197,7 +222,7 @@ func notObservable(c observeCase, st string) string {
 	switch {
 	case slot && st == "fns = append(fns, func() byte { return $X[0] })":
 		return liveSlotRead
-	case !slot && reentryStatements[st]:
+	case !slot && (reentryStatements[st] || storageOf(st, "") == "ownK"):
 		return reentryGuard
 	case len(c.seeds) == 1 && c.seeds[0] == forceLifetime[0] && (strings.Contains(st, ".data") || strings.Contains(st, "holdN(")):
 		return freshField
@@ -303,12 +328,13 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 				defer func() { <-sem }()
 				prof := FlagProfileByName(c.profile)
 				src := (&FlagProgram{Profile: prof, Vars: observeVars, Body: []string{strings.ReplaceAll(st, "$X", c.target)}}).Render()
+				storage := storageOf(st, c.target)
 				if u := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "u"), src, prof.Flags); u.Err != "" {
 					t.Error(u.Err)
 				} else if u.Diverged {
 					t.Errorf("DIVERGENCE without a seed: %q: stock %q, rewritten %q", c.profile+": "+st, u.Stock, u.Rewritten)
 				}
-				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, append(append([]string{}, prof.Flags...), c.seeds...))
+				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, append(append([]string{}, prof.Flags...), seedsFor(c, st)...))
 				if r.Err != "" {
 					t.Fatal(r.Err)
 				}
@@ -317,7 +343,7 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 				}
 				forced, declined := false, ""
 				for _, s := range r.Sites {
-					if !s.Holds(c.target) {
+					if !s.Holds(storage) {
 						continue
 					}
 					if s.Transformed {
@@ -334,8 +360,8 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 					t.Errorf("listed as declined by the re-entry guard, but forced=%v, declined for %q: %q", forced, declined, st)
 				case why == liveSlotRead && !forced:
 					t.Errorf("listed as not observable (%s), but it was not rewritten (%s): %q", why, declined, st)
-				case why == freshField && (!forced || len(keptFields(t, r.ToolOut, c.target)) > 0):
-					t.Errorf("listed as not observable (%s), but forced=%v (%s), kept fields %v: %q", why, forced, declined, keptFields(t, r.ToolOut, c.target), st)
+				case why == freshField && (!forced || len(keptFields(t, r.ToolOut, storage)) > 0):
+					t.Errorf("listed as not observable (%s), but forced=%v (%s), kept fields %v: %q", why, forced, declined, keptFields(t, r.ToolOut, storage), st)
 				case why == "" && !(r.Diverged && forced):
 					t.Errorf("forced=%v diverged=%v, want both: %q (%s)", forced, r.Diverged, c.profile+": "+st, declined)
 				}
