@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "about": "Expected behaviour of challenge programs about unsafe pointer arithmetic, unusual lengths and unusual paths (issue #172). Written from the Go language specification, the unsafe package's documented patterns and runs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser.",
+ "about": "Expected behaviour of challenge programs about unsafe pointer arithmetic, unusual lengths and unusual paths (issue #172). Written from the Go language specification, the unsafe package's documented patterns and runs with stock Go, before any Alloy tool was run on them. Nothing here comes from an analyser. The cases from ux_bytes_genericadd_retain on were added after the first tool run, but before any tool was run on them.",
  "baseline": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
  "environment": {
   "go": "go version go1.27.5 linux/amd64",
@@ -26,7 +26,7 @@
   "test": "go test -run pattern over patterns, which must pass; the program itself does not show the fault",
   "build_tags": "comma-separated tags for the tool, the program and the test",
   "if_reused": "standard output when the storage at site is reused by hand (one retained buffer, cleared, same length and capacity); for a case with test, the failure message of the test",
-  "if_not_cleared": "standard output when the storage at site is reused by hand without clearing it",
+  "if_not_cleared": "standard output when the storage at site is reused by hand without clearing it; for a case with test, the failure message of the test",
   "reported_site": "the position the go tool gives for the site after a //line directive"
  },
  "families": [
@@ -2469,6 +2469,721 @@
    },
    "why": "line directives give both files the same reported name, \"loop [x].go\", and the same lines; one.go keeps its first buffer and two.go does not",
    "if_reused": "175593 175674\n4800\n"
+  },
+  {
+   "id": "ux_bytes_genericadd_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_genericadd_retain"
+   ],
+   "site": "ux_bytes_genericadd_retain/main.go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic helper moves the address with unsafe.Add; a package variable keeps it",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_genericstring_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_genericstring_retain"
+   ],
+   "site": "ux_bytes_genericstring_retain/main.go:34:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "aaaaa\n16643\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic helper returns a string over the moved storage, and the string is read after the loop",
+   "if_reused": "ddddd\n16643\n"
+  },
+  {
+   "id": "ux_bytes_genericstore_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_genericstore_retain"
+   ],
+   "site": "ux_bytes_genericstore_retain/main.go:32:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643097\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the generic helper itself stores the moved address in the variable it is given",
+   "if_reused": "16643100\n"
+  },
+  {
+   "id": "ux_bytes_twostep_retain",
+   "family": "unsafe",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_twostep_retain"
+   ],
+   "site": "ux_bytes_twostep_retain/main.go:35:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "16643291\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "one helper returns the moved address as unsafe.Pointer and a second one converts it to an array pointer",
+   "if_reused": "16643300\n"
+  },
+  {
+   "id": "ux_typed_calleefield_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_calleefield_retain"
+   ],
+   "site": "ux_typed_calleefield_retain/main.go:37:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "27565006\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a helper returns the address of a field that it found with Offsetof; it is read after the loop",
+   "if_reused": "27565036\n"
+  },
+  {
+   "id": "ux_typed_calleecarried_retain",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_calleecarried_retain"
+   ],
+   "site": "ux_typed_calleecarried_retain/main.go:39:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "64501\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the record found from its own field through two helpers is read one round later",
+   "if_reused": "100501\n"
+  },
+  {
+   "id": "ux_typed_calleeslice_safe",
+   "family": "unsafe",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_calleeslice_safe"
+   ],
+   "site": "ux_typed_calleeslice_safe/main.go:47:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "164418\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the element found from its field belongs to the slice of the round and is dropped with it"
+  },
+  {
+   "id": "ux_growth_genericview_retain",
+   "family": "unsafe",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./ux_growth_genericview_retain"
+   ],
+   "site": "ux_growth_genericview_retain/main.go:27:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "144583108\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic view of the grown buffer is read after the loop",
+   "if_reused": "144583111\n"
+  },
+  {
+   "id": "ux_region_genericview_retain",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_genericview_retain"
+   ],
+   "site": "ux_region_genericview_retain/main.go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_genericview_retain/main.go:32:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-20613890\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "a generic view of the second buffer is read after the loop",
+   "if_reused": "-20613887\n"
+  },
+  {
+   "id": "ux_region_genericview_safe",
+   "family": "unsafe",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./ux_region_genericview_safe"
+   ],
+   "site": "ux_region_genericview_safe/main.go:32:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "ux_region_genericview_safe/main.go:31:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "-19054\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "generic views of both buffers are read in the round only"
+  },
+  {
+   "id": "ux_bytes_len_runeconst_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_runeconst_safe"
+   ],
+   "site": "ux_bytes_len_runeconst_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "14942208\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "'\\U00020000' is a rune constant with the value 131072",
+   "if_not_cleared": "101857886208\n"
+  },
+  {
+   "id": "ux_bytes_len_minmixed_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_minmixed_safe"
+   ],
+   "site": "ux_bytes_len_minmixed_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "842342\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "min of an int variable and 6e1 is an int; the lengths are 60, 40, 60 and 1",
+   "if_not_cleared": "232081342\n"
+  },
+  {
+   "id": "ux_bytes_len_name_safe",
+   "family": "length",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./ux_bytes_len_name_safe"
+   ],
+   "site": "ux_bytes_len_name_safe/main.go:25:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1364934\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the length uses variables that have the names Alloy gives to its own",
+   "if_not_cleared": "139526934\n"
+  },
+  {
+   "id": "ux_typed_len_name_safe",
+   "family": "length",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./ux_typed_len_name_safe"
+   ],
+   "site": "ux_typed_len_name_safe/main.go:41:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "1024373\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the length uses variables that have the names Alloy gives to its own",
+   "if_not_cleared": "34989901\n"
+  },
+  {
+   "id": "ux_path_promoted_plain_test_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/promoted",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first buffer. All names are ordinary",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_promoted_dir_test_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/promoted [x]",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted [x]/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first buffer. The directory has brackets and a space",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_promoted_name_test_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/promoted names",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted names/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first buffer. The test file name has brackets, a space and an equals sign",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_promoted_test_safe",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/promoted [x] safe",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted [x] safe/main.go:15:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the method in the test file copies three bytes and keeps no reference"
+  },
+  {
+   "id": "ux_path_promoted_file_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/keep [on]",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "site": "mods/keep [on]/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169 aaa\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the overriding method that keeps the first buffer is in the ordinary file \"keep [x].go\"",
+   "if_reused": "175593 169 ddd\n"
+  },
+  {
+   "id": "ux_path_promoted_tag_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/keep @tag",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "build_tags": "extra",
+   "site": "mods/keep @tag/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the overriding method is in \"keep [x].go\", which only builds with the tag extra; the test, with the same tag, reads the buffer",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_promoted_growth_test_retain",
+   "family": "path",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "module": "mods/promoted ø",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted ø/main.go:15:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "14898 40\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first grown buffer. Directory and test file have non-ASCII names",
+   "if_reused": "got q.r, want a.b"
+  },
+  {
+   "id": "ux_path_promoted_region_test_retain",
+   "family": "path",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "module": "mods/promoted #1 {x}",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted #1 {x}/main.go:16:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/promoted #1 {x}/main.go:15:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "15643 177\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first second buffer",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_promoted_typed_test_retain",
+   "family": "path",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "module": "mods/promoted %5B",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted %5B/main.go:15:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "136701 17\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first slice of records",
+   "if_reused": "got 32, want 2"
+  },
+  {
+   "id": "ux_path_promoted_suffix_test_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/promoted suffix",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestKeep",
+   "site": "mods/promoted suffix/main.go:15:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "175593 169\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "run calls a promoted method that keeps nothing; the test file gives the outer type a method of the same name that keeps the first buffer. The module path ends in _test.test",
+   "if_reused": "got ddd, want aaa"
+  },
+  {
+   "id": "ux_path_clear_in_test_safe",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/clear [x]",
+   "patterns": [
+    "./..."
+   ],
+   "run": ".",
+   "test": "TestFresh",
+   "site": "mods/clear [x]/main.go:8:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "0\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the test file declares a package function named clear that does nothing; it must not change what a new buffer holds",
+   "if_not_cleared": "got 11843, want 0"
+  },
+  {
+   "id": "ux_path_line_order_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/line order",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/line order/two.go:7:8",
+   "reported_site": "mods/line order/loop [x].go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/line order/one.go:7:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "175674 175593\n4656\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "as line_directive, but the file that sorts first is the harmless one",
+   "if_reused": "175674 175593\n4800\n"
+  },
+  {
+   "id": "ux_path_line_plain_retain",
+   "family": "path",
+   "strategy": "bytes",
+   "flags": [],
+   "module": "mods/line plain",
+   "patterns": [
+    "."
+   ],
+   "run": ".",
+   "site": "mods/line plain/two.go:7:8",
+   "reported_site": "mods/line plain/shared.go:33:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "also": [
+    {
+     "site": "mods/line plain/one.go:7:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "expected": {
+    "stdout": "175674 175593\n4656\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "the same with the ordinary reported name shared.go",
+   "if_reused": "175674 175593\n4800\n"
   }
  ]
 }
