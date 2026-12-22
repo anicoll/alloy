@@ -19,7 +19,11 @@ import (
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
 	"github.com/anicoll/alloy/internal/slotgen"
+	"github.com/anicoll/alloy/internal/textdiff"
 )
+
+// unifiedDiff renders a file's rewrite for people.
+var unifiedDiff = textdiff.Unified
 
 // previewSite is one candidate site in an alloy preview: the proposed
 // rewrite (or the plan engine's decline reason), its exact site ID, any

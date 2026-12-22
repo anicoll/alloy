@@ -157,6 +157,13 @@ type walkItem struct {
 // TraceFrom walks provenance from starts (value -> initial path).
 // site may be nil for abstract origins (parameters).
 func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode Mode) *Trace {
+	return g.TraceCut(site, starts, mode, nil)
+}
+
+// TraceCut is TraceFrom without the uses for which cut reports true. What the
+// full walk finds and the cut one does not is reachable only through those
+// uses (issue #171: language-rule copies).
+func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mode, cut func(v ssa.Value, u Use) bool) *Trace {
 	const maxValues = 20000
 	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}}
 	var queue []walkItem
@@ -185,6 +192,9 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 		queue = queue[1:]
 		v, path := it.v, it.path
 		for _, u := range g.Uses[v] {
+			if cut != nil && cut(v, u) {
+				continue
+			}
 			g.step(tr, v, path, u, enqueue)
 		}
 	}

@@ -1,0 +1,517 @@
+# bench/appendgrow
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.concat#append_growth1@bench/appendgrow/main.go:43:16 bench/appendgrow/main.go:43:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.encoder#append_growth1@bench/appendgrow/main.go:62:16 bench/appendgrow/main.go:62:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.encoder#append_growth2@bench/appendgrow/main.go:63:16 bench/appendgrow/main.go:63:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth1@bench/appendgrow/main.go:75:15 bench/appendgrow/main.go:75:15
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth2@bench/appendgrow/main.go:76:15 bench/appendgrow/main.go:76:15
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth3@bench/appendgrow/main.go:78:16 bench/appendgrow/main.go:78:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth4@bench/appendgrow/main.go:79:16 bench/appendgrow/main.go:79:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth5@bench/appendgrow/main.go:80:16 bench/appendgrow/main.go:80:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth6@bench/appendgrow/main.go:81:16 bench/appendgrow/main.go:81:16
+bench/appendgrow growth github.com/anicoll/alloy/bench/appendgrow.logline#append_growth7@bench/appendgrow/main.go:82:16 bench/appendgrow/main.go:82:16
+# bench/regioncohort
+bench/regioncohort bytes github.com/anicoll/alloy/bench/regioncohort.run#alloc1@bench/regioncohort/main.go:33:12 bench/regioncohort/main.go:33:12
+bench/regioncohort bytes github.com/anicoll/alloy/bench/regioncohort.run#alloc2@bench/regioncohort/main.go:34:12 bench/regioncohort/main.go:34:12
+bench/regioncohort bytes github.com/anicoll/alloy/bench/regioncohort.run#alloc3@bench/regioncohort/main.go:35:12 bench/regioncohort/main.go:35:12
+bench/regioncohort regions github.com/anicoll/alloy/bench/regioncohort.run#alloc1@bench/regioncohort/main.go:33:12 bench/regioncohort/main.go:33:12
+bench/regioncohort regions github.com/anicoll/alloy/bench/regioncohort.run#alloc2@bench/regioncohort/main.go:34:12 bench/regioncohort/main.go:34:12
+bench/regioncohort regions github.com/anicoll/alloy/bench/regioncohort.run#alloc3@bench/regioncohort/main.go:35:12 bench/regioncohort/main.go:35:12
+# bench/reusebuf
+bench/reusebuf bytes github.com/anicoll/alloy/bench/reusebuf.process#alloc1@bench/reusebuf/main.go:30:17 bench/reusebuf/main.go:30:17
+# bench/slotcache
+# bench/typedreuse
+bench/typedreuse typed github.com/anicoll/alloy/bench/typedreuse.buildNodes#alloc2@bench/typedreuse/main.go:285:13 bench/typedreuse/main.go:285:13
+bench/typedreuse typed github.com/anicoll/alloy/bench/typedreuse.stackRec#alloc1@bench/typedreuse/main.go:301:18 bench/typedreuse/main.go:301:18
+# internal/reuse/testdata/audit/fm001_defer
+# internal/reuse/testdata/audit/fm001_go
+# internal/reuse/testdata/audit/fm002_amp_paren
+# internal/reuse/testdata/audit/fm002_paren
+# internal/reuse/testdata/audit/own002_generic_benign
+internal/reuse/testdata/audit/own002_generic_benign bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_benign.Run[int]#alloc1@internal/reuse/testdata/audit/own002_generic_benign/main.go:17:14 internal/reuse/testdata/audit/own002_generic_benign/main.go:17:14
+internal/reuse/testdata/audit/own002_generic_benign bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_benign.Run[string]#alloc1@internal/reuse/testdata/audit/own002_generic_benign/main.go:17:14 internal/reuse/testdata/audit/own002_generic_benign/main.go:17:14
+# internal/reuse/testdata/audit/own002_generic_bytes
+# internal/reuse/testdata/audit/own002_generic_order
+# internal/reuse/testdata/audit/own002_generic_typed
+# internal/reuse/testdata/audit/own002_nested_make
+# internal/reuse/testdata/audit/rt002_callback
+# internal/reuse/testdata/audit/rt002_closure
+# internal/reuse/testdata/audit/rt002_ctl_generic_implicit
+# internal/reuse/testdata/audit/rt002_ctl_iife
+# internal/reuse/testdata/audit/rt002_ctl_method
+# internal/reuse/testdata/audit/rt002_ctl_mutual
+# internal/reuse/testdata/audit/rt002_funcvalue
+# internal/reuse/testdata/audit/rt002_generic
+# internal/reuse/testdata/audit/rt002_iface
+# internal/reuse/testdata/audit/rt002_methodvalue
+# internal/reuse/testdata/audit/rt002_recursion
+# internal/reuse/testdata/audit/rt002_recursion_mine
+# internal/reuse/testdata/audit/rt002v_after_loop
+internal/reuse/testdata/audit/rt002v_after_loop bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_after_loop.walk#alloc1@internal/reuse/testdata/audit/rt002v_after_loop/main.go:35:14 internal/reuse/testdata/audit/rt002v_after_loop/main.go:35:14
+# internal/reuse/testdata/audit/rt002v_callback_map
+# internal/reuse/testdata/audit/rt002v_chan_driven
+# internal/reuse/testdata/audit/rt002v_closure_method
+# internal/reuse/testdata/audit/rt002v_closure_wrapper
+# internal/reuse/testdata/audit/rt002v_defer_after
+# internal/reuse/testdata/audit/rt002v_embed_iface
+# internal/reuse/testdata/audit/rt002v_embed_iface2
+# internal/reuse/testdata/audit/rt002v_embed_iface_promoted
+# internal/reuse/testdata/audit/rt002v_fmt_stringer
+# internal/reuse/testdata/audit/rt002v_fmt_stringer_any
+# internal/reuse/testdata/audit/rt002v_generic_type_method
+# internal/reuse/testdata/audit/rt002v_goroutine_lit
+# internal/reuse/testdata/audit/rt002v_helper_dyn
+# internal/reuse/testdata/audit/rt002v_http_handler
+# internal/reuse/testdata/audit/rt002v_log_setoutput
+# internal/reuse/testdata/audit/rt002v_method_expr
+# internal/reuse/testdata/audit/rt002v_method_expr_ptr
+# internal/reuse/testdata/audit/rt002v_method_expr_var
+# internal/reuse/testdata/audit/rt002v_mutual_fv
+# internal/reuse/testdata/audit/rt002v_mutual_one
+# internal/reuse/testdata/audit/rt002v_promoted_outer
+# internal/reuse/testdata/audit/rt002v_reflect_call
+# internal/reuse/testdata/audit/rt002v_reflect_method
+# internal/reuse/testdata/audit/rt002v_slices_sortfunc
+# internal/reuse/testdata/audit/rt002v_sort_slice
+# internal/reuse/testdata/audit/rt002v_sync_once
+# internal/reuse/testdata/audit/rt002v_via_static_from_value
+# internal/reuse/testdata/audit/rt002w_live_call
+# internal/reuse/testdata/audit/rt002w_passdown
+# internal/reuse/testdata/audit/rt002x_alias_before_call
+# internal/reuse/testdata/audit/rt002x_alias_reassign
+# internal/reuse/testdata/audit/rt002x_atomic_value
+# internal/reuse/testdata/audit/rt002x_big_int
+# internal/reuse/testdata/audit/rt002x_bytes_buffer_reader
+# internal/reuse/testdata/audit/rt002x_closure_lastuse
+# internal/reuse/testdata/audit/rt002x_container_store
+# internal/reuse/testdata/audit/rt002x_crc_table
+# internal/reuse/testdata/audit/rt002x_defer_lastuse
+# internal/reuse/testdata/audit/rt002x_derived_byte
+# internal/reuse/testdata/audit/rt002x_derived_len
+# internal/reuse/testdata/audit/rt002x_goto_label
+# internal/reuse/testdata/audit/rt002x_ifelse_lastuse
+# internal/reuse/testdata/audit/rt002x_labelled_continue
+# internal/reuse/testdata/audit/rt002x_nested_loop_lastuse
+# internal/reuse/testdata/audit/rt002x_panic_recover
+# internal/reuse/testdata/audit/rt002x_rangefunc
+# internal/reuse/testdata/audit/rt002x_reenter_before_lastuse
+# internal/reuse/testdata/audit/rt002x_strings_map
+# internal/reuse/testdata/audit/st005_regions_nil
+internal/reuse/testdata/audit/st005_regions_nil bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil.cohort#alloc1@internal/reuse/testdata/audit/st005_regions_nil/main.go:25:12 internal/reuse/testdata/audit/st005_regions_nil/main.go:25:12
+internal/reuse/testdata/audit/st005_regions_nil bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil.cohort#alloc2@internal/reuse/testdata/audit/st005_regions_nil/main.go:26:12 internal/reuse/testdata/audit/st005_regions_nil/main.go:26:12
+internal/reuse/testdata/audit/st005_regions_nil regions github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil.cohort#alloc1@internal/reuse/testdata/audit/st005_regions_nil/main.go:25:12 internal/reuse/testdata/audit/st005_regions_nil/main.go:25:12
+internal/reuse/testdata/audit/st005_regions_nil regions github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil.cohort#alloc2@internal/reuse/testdata/audit/st005_regions_nil/main.go:26:12 internal/reuse/testdata/audit/st005_regions_nil/main.go:26:12
+# internal/reuse/testdata/audit/st005_regions_nil_mine
+internal/reuse/testdata/audit/st005_regions_nil_mine bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil_mine.classify#alloc1@internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:7:12 internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:7:12
+internal/reuse/testdata/audit/st005_regions_nil_mine bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil_mine.classify#alloc2@internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:8:12 internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:8:12
+internal/reuse/testdata/audit/st005_regions_nil_mine regions github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil_mine.classify#alloc1@internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:7:12 internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:7:12
+internal/reuse/testdata/audit/st005_regions_nil_mine regions github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil_mine.classify#alloc2@internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:8:12 internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:8:12
+# internal/reuse/testdata/audit/tr001_byte_plan_first
+# internal/reuse/testdata/audit/tr001_regions
+# internal/reuse/testdata/audit/tr001_typed
+# internal/reuse/testdata/audit/tr002_names
+internal/reuse/testdata/audit/tr002_names bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fa#alloc1@internal/reuse/testdata/audit/tr002_names/a-b.go:6:14 internal/reuse/testdata/audit/tr002_names/a-b.go:6:14
+internal/reuse/testdata/audit/tr002_names bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fb#alloc1@internal/reuse/testdata/audit/tr002_names/a_b.go:6:14 internal/reuse/testdata/audit/tr002_names/a_b.go:6:14
+internal/reuse/testdata/audit/tr002_names bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fc#alloc1@internal/reuse/testdata/audit/tr002_names/a.b.go:6:14 internal/reuse/testdata/audit/tr002_names/a.b.go:6:14
+internal/reuse/testdata/audit/tr002_names bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fd#alloc1@internal/reuse/testdata/audit/tr002_names/é.go:6:14 internal/reuse/testdata/audit/tr002_names/é.go:6:14
+internal/reuse/testdata/audit/tr002_names bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fe#alloc1@internal/reuse/testdata/audit/tr002_names/è.go:6:14 internal/reuse/testdata/audit/tr002_names/è.go:6:14
+# internal/reuse/testdata/audit/tr002_two_files
+internal/reuse/testdata/audit/tr002_two_files bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_two_files.a#alloc1@internal/reuse/testdata/audit/tr002_two_files/a.go:6:14 internal/reuse/testdata/audit/tr002_two_files/a.go:6:14
+internal/reuse/testdata/audit/tr002_two_files bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_two_files.b#alloc1@internal/reuse/testdata/audit/tr002_two_files/b.go:6:14 internal/reuse/testdata/audit/tr002_two_files/b.go:6:14
+# internal/reuse/testdata/audit/tr003_local_cap
+# internal/reuse/testdata/audit/tr003_pkg_cap
+# internal/reuse/testdata/audit/tr003_pkg_cap_varying
+# internal/reuse/testdata/audit/tr005_growth_with_make
+internal/reuse/testdata/audit/tr005_growth_with_make bytes github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#alloc2@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:19:14 internal/reuse/testdata/audit/tr005_growth_with_make/main.go:19:14
+internal/reuse/testdata/audit/tr005_growth_with_make growth github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#append_growth1@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:17:16 internal/reuse/testdata/audit/tr005_growth_with_make/main.go:17:16
+internal/reuse/testdata/audit/tr005_growth_with_make growth github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#append_growth2@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:18:16 internal/reuse/testdata/audit/tr005_growth_with_make/main.go:18:16
+# internal/reuse/testdata/audit/tr005_growth_with_slot
+internal/reuse/testdata/audit/tr005_growth_with_slot growth (*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_slot.Cache).Fill#append_growth1@internal/reuse/testdata/audit/tr005_growth_with_slot/main.go:11:21 internal/reuse/testdata/audit/tr005_growth_with_slot/main.go:11:21
+internal/reuse/testdata/audit/tr005_growth_with_slot slots (*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_slot.Cache).Fill#alloc1@internal/reuse/testdata/audit/tr005_growth_with_slot/main.go:12:12 internal/reuse/testdata/audit/tr005_growth_with_slot/main.go:14:10
+# internal/reuse/testdata/audit/tr005_growth_with_slot_global
+internal/reuse/testdata/audit/tr005_growth_with_slot_global growth (*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_slot_global.Cache).Fill#append_growth1@internal/reuse/testdata/audit/tr005_growth_with_slot_global/main.go:13:21 internal/reuse/testdata/audit/tr005_growth_with_slot_global/main.go:13:21
+internal/reuse/testdata/audit/tr005_growth_with_slot_global slots (*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_slot_global.Cache).Fill#alloc1@internal/reuse/testdata/audit/tr005_growth_with_slot_global/main.go:14:12 internal/reuse/testdata/audit/tr005_growth_with_slot_global/main.go:16:10
+# internal/reuse/testdata/closeout/kitchen
+internal/reuse/testdata/closeout/kitchen bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:51:12 internal/reuse/testdata/closeout/kitchen/main.go:51:12
+internal/reuse/testdata/closeout/kitchen bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen/main.go:53:12 internal/reuse/testdata/closeout/kitchen/main.go:53:12
+internal/reuse/testdata/closeout/kitchen growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#append_growth1@internal/reuse/testdata/closeout/kitchen/main.go:58:13 internal/reuse/testdata/closeout/kitchen/main.go:58:13
+internal/reuse/testdata/closeout/kitchen growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#append_growth2@internal/reuse/testdata/closeout/kitchen/main.go:59:13 internal/reuse/testdata/closeout/kitchen/main.go:59:13
+internal/reuse/testdata/closeout/kitchen slots (*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Cache).Put#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:15:11 internal/reuse/testdata/closeout/kitchen/main.go:17:9
+internal/reuse/testdata/closeout/kitchen typed github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Typed#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:69:15 internal/reuse/testdata/closeout/kitchen/main.go:69:15
+internal/reuse/testdata/closeout/kitchen typed github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Typed#alloc2@internal/reuse/testdata/closeout/kitchen/main.go:72:16 internal/reuse/testdata/closeout/kitchen/main.go:72:16
+internal/reuse/testdata/closeout/kitchen regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:51:12 internal/reuse/testdata/closeout/kitchen/main.go:51:12
+internal/reuse/testdata/closeout/kitchen regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen/main.go:53:12 internal/reuse/testdata/closeout/kitchen/main.go:53:12
+# internal/reuse/testdata/closeout/kitchen_generic
+internal/reuse/testdata/closeout/kitchen_generic bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:54:12 internal/reuse/testdata/closeout/kitchen_generic/main.go:54:12
+internal/reuse/testdata/closeout/kitchen_generic bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc2@internal/reuse/testdata/closeout/kitchen_generic/main.go:56:12 internal/reuse/testdata/closeout/kitchen_generic/main.go:56:12
+internal/reuse/testdata/closeout/kitchen_generic growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#append_growth1@internal/reuse/testdata/closeout/kitchen_generic/main.go:61:13 internal/reuse/testdata/closeout/kitchen_generic/main.go:61:13
+internal/reuse/testdata/closeout/kitchen_generic growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#append_growth2@internal/reuse/testdata/closeout/kitchen_generic/main.go:62:13 internal/reuse/testdata/closeout/kitchen_generic/main.go:62:13
+internal/reuse/testdata/closeout/kitchen_generic slots (*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Cache[int]).Put#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:18:11 internal/reuse/testdata/closeout/kitchen_generic/main.go:20:9
+internal/reuse/testdata/closeout/kitchen_generic typed github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Typed[string]#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:72:15 internal/reuse/testdata/closeout/kitchen_generic/main.go:72:15
+internal/reuse/testdata/closeout/kitchen_generic typed github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Typed[string]#alloc2@internal/reuse/testdata/closeout/kitchen_generic/main.go:75:16 internal/reuse/testdata/closeout/kitchen_generic/main.go:75:16
+internal/reuse/testdata/closeout/kitchen_generic regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:54:12 internal/reuse/testdata/closeout/kitchen_generic/main.go:54:12
+internal/reuse/testdata/closeout/kitchen_generic regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc2@internal/reuse/testdata/closeout/kitchen_generic/main.go:56:12 internal/reuse/testdata/closeout/kitchen_generic/main.go:56:12
+# internal/reuse/testdata/closeout/kitchen_localtype
+internal/reuse/testdata/closeout/kitchen_localtype bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:51:12 internal/reuse/testdata/closeout/kitchen_localtype/main.go:51:12
+internal/reuse/testdata/closeout/kitchen_localtype bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen_localtype/main.go:53:12 internal/reuse/testdata/closeout/kitchen_localtype/main.go:53:12
+internal/reuse/testdata/closeout/kitchen_localtype growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#append_growth1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:58:13 internal/reuse/testdata/closeout/kitchen_localtype/main.go:58:13
+internal/reuse/testdata/closeout/kitchen_localtype growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#append_growth2@internal/reuse/testdata/closeout/kitchen_localtype/main.go:59:13 internal/reuse/testdata/closeout/kitchen_localtype/main.go:59:13
+internal/reuse/testdata/closeout/kitchen_localtype slots (*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Cache).Put#alloc1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:15:11 internal/reuse/testdata/closeout/kitchen_localtype/main.go:17:9
+internal/reuse/testdata/closeout/kitchen_localtype regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:51:12 internal/reuse/testdata/closeout/kitchen_localtype/main.go:51:12
+internal/reuse/testdata/closeout/kitchen_localtype regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen_localtype/main.go:53:12 internal/reuse/testdata/closeout/kitchen_localtype/main.go:53:12
+# internal/reuse/testdata/closeout/kitchen_multifile
+internal/reuse/testdata/closeout/kitchen_multifile bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:7:12 internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:7:12
+internal/reuse/testdata/closeout/kitchen_multifile bytes github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:9:12 internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:9:12
+internal/reuse/testdata/closeout/kitchen_multifile growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#append_growth1@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:14:13 internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:14:13
+internal/reuse/testdata/closeout/kitchen_multifile growth github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#append_growth2@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:15:13 internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:15:13
+internal/reuse/testdata/closeout/kitchen_multifile slots (*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Cache).Put#alloc1@internal/reuse/testdata/closeout/kitchen_multifile/cache.go:5:11 internal/reuse/testdata/closeout/kitchen_multifile/cache.go:7:9
+internal/reuse/testdata/closeout/kitchen_multifile typed github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Typed#alloc1@internal/reuse/testdata/closeout/kitchen_multifile/typed.go:7:15 internal/reuse/testdata/closeout/kitchen_multifile/typed.go:7:15
+internal/reuse/testdata/closeout/kitchen_multifile typed github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Typed#alloc2@internal/reuse/testdata/closeout/kitchen_multifile/typed.go:10:16 internal/reuse/testdata/closeout/kitchen_multifile/typed.go:10:16
+internal/reuse/testdata/closeout/kitchen_multifile regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:7:12 internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:7:12
+internal/reuse/testdata/closeout/kitchen_multifile regions github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:9:12 internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:9:12
+# testdata/adversarial/channel_signal_class
+# testdata/adversarial/channel_signal_class_unsync
+# testdata/adversarial/closure_alias
+# testdata/adversarial/closure_alias_observed
+# testdata/adversarial/deferred_chain
+# testdata/adversarial/duplicate_release
+# testdata/adversarial/early_waitgroup_done
+# testdata/adversarial/early_waitgroup_done_unsync
+# testdata/adversarial/interior_pointer
+# testdata/adversarial/release_before_goroutine
+# testdata/adversarial/release_before_goroutine_observed
+# testdata/adversarial/release_before_read
+# testdata/adversarial/reuse_alloc
+# testdata/adversarial/surviving_subslice
+# testdata/adversarial/transfer_after_release
+# testdata/adversarial_gaps/append_shape
+# testdata/adversarial_gaps/go_computed_arg
+# testdata/adversarial_gaps/go_func_value
+# testdata/adversarial_gaps/go_method
+# testdata/adversarial_gaps/select_gap
+# testdata/append_escape
+# testdata/appendgen
+# testdata/branch_two_exits
+# testdata/cached_singleton
+# testdata/channel_buffered
+# testdata/channel_unbuffered_handshake
+# testdata/closeout/b10_testpkg
+testdata/closeout/b10_testpkg bytes b10case.serve#alloc1@main.go:7:14 main.go:7:14
+# testdata/closeout/lib_single
+testdata/closeout/lib_single bytes libsingle.Work#alloc1@lib.go:9:14 lib.go:9:14
+# testdata/closeout/libs_nested
+testdata/closeout/libs_nested bytes libsnested.Work#alloc1@root.go:9:14 root.go:9:14
+testdata/closeout/libs_nested bytes libsnested/a.Work#alloc1@a/a.go:9:14 a/a.go:9:14
+testdata/closeout/libs_nested bytes libsnested/a/b.Work#alloc1@a/b/b.go:9:14 a/b/b.go:9:14
+# testdata/closeout/multipkg
+testdata/closeout/multipkg bytes multipkg.work#alloc1@main.go:15:14 main.go:15:14
+testdata/closeout/multipkg bytes multipkg/sub.Work#alloc1@sub/sub.go:9:14 sub/sub.go:9:14
+# testdata/closeout/rt001_retention
+testdata/closeout/rt001_retention typed retentioncase.boom#alloc1@main.go:133:16 main.go:133:16
+testdata/closeout/rt001_retention typed retentioncase.broke#alloc1@main.go:91:16 main.go:91:16
+testdata/closeout/rt001_retention typed retentioncase.brokeCond#alloc1@main.go:269:16 main.go:269:16
+testdata/closeout/rt001_retention typed retentioncase.brokeOuter#alloc1@main.go:106:17 main.go:106:17
+testdata/closeout/rt001_retention typed retentioncase.continued#alloc1@main.go:63:16 main.go:63:16
+testdata/closeout/rt001_retention typed retentioncase.fallThrough#alloc1@main.go:55:16 main.go:55:16
+testdata/closeout/rt001_retention typed retentioncase.labeledContinue#alloc1@main.go:76:16 main.go:76:16
+testdata/closeout/rt001_retention typed retentioncase.nested#alloc1@main.go:120:17 main.go:120:17
+testdata/closeout/rt001_retention typed retentioncase.record#alloc1@main.go:153:12 main.go:153:12
+testdata/closeout/rt001_retention typed retentioncase.recordBreak#alloc1@main.go:229:12 main.go:229:12
+testdata/closeout/rt001_retention typed retentioncase.recordBreakCond#alloc1@main.go:243:12 main.go:243:12
+testdata/closeout/rt001_retention typed retentioncase.recordBreakNested#alloc1@main.go:256:13 main.go:256:13
+testdata/closeout/rt001_retention typed retentioncase.recordLarge#alloc1@main.go:219:12 main.go:219:12
+testdata/closeout/rt001_retention typed retentioncase.recordValue#alloc1@main.go:161:7 main.go:161:7
+# testdata/closeout/rt003_growth
+testdata/closeout/rt003_growth growth github.com/anicoll/alloy/testdata/closeout/rt003_growth.work#append_growth1@testdata/closeout/rt003_growth/main.go:14:15 testdata/closeout/rt003_growth/main.go:14:15
+testdata/closeout/rt003_growth growth github.com/anicoll/alloy/testdata/closeout/rt003_growth.work#append_growth2@testdata/closeout/rt003_growth/main.go:15:15 testdata/closeout/rt003_growth/main.go:15:15
+testdata/closeout/rt003_growth growth github.com/anicoll/alloy/testdata/closeout/rt003_growth.work#append_growth3@testdata/closeout/rt003_growth/main.go:16:15 testdata/closeout/rt003_growth/main.go:16:15
+# testdata/closeout/shadow_elem
+testdata/closeout/shadow_elem slots (*shadowcase.cache).put#alloc1@main.go:55:12 main.go:57:10
+testdata/closeout/shadow_elem typed shadowcase.plain#alloc1@main.go:35:16 main.go:35:16
+# testdata/closure_spawn
+# testdata/compiler_native133
+testdata/compiler_native133 growth example.com/compiler133/append.localAppend#append_growth1@append/main.go:23:16 append/main.go:23:16
+# testdata/coverage_ambiguous
+# testdata/cyclic_graph_global
+# testdata/cyclic_graph_local
+# testdata/deferred_read
+# testdata/diff001_ambiguous_10
+# testdata/diff001_concurrent_135
+# testdata/diff001_concurrent_172
+# testdata/diff001_simple_116
+# testdata/diff001_simple_14
+# testdata/diff001_simple_19
+# testdata/diff001_simple_4
+# testdata/global_store
+# testdata/grandchild_chain
+# testdata/growth_loop
+testdata/growth_loop growth github.com/anicoll/alloy/testdata/growth_loop.record#append_growth1@testdata/growth_loop/main.go:20:17 testdata/growth_loop/main.go:20:17
+testdata/growth_loop growth github.com/anicoll/alloy/testdata/growth_loop.record#append_growth2@testdata/growth_loop/main.go:21:17 testdata/growth_loop/main.go:21:17
+# testdata/interface_send
+# testdata/iterlife
+testdata/iterlife bytes iterlife.n_append_spread#alloc1@main.go:175:14 main.go:175:14
+testdata/iterlife bytes iterlife.p_alias#alloc1@main.go:50:15 main.go:50:15
+testdata/iterlife bytes iterlife.p_conforming_concrete#alloc1@main.go:279:14 main.go:279:14
+testdata/iterlife bytes iterlife.p_control#alloc1@main.go:72:15 main.go:72:15
+testdata/iterlife bytes iterlife.p_copy#alloc1@main.go:39:17 main.go:39:17
+testdata/iterlife bytes iterlife.p_defer_elsewhere#alloc2@main.go:120:14 main.go:120:14
+testdata/iterlife bytes iterlife.p_element#alloc1@main.go:102:14 main.go:102:14
+testdata/iterlife bytes iterlife.p_fullslice#alloc1@main.go:61:15 main.go:61:15
+testdata/iterlife bytes iterlife.p_merge#alloc1@main.go:91:14 main.go:91:14
+testdata/iterlife bytes iterlife.p_string#alloc1@main.go:111:14 main.go:111:14
+# testdata/library_unknown_caller
+# testdata/linked_list_global
+# testdata/linked_list_region
+# testdata/long_lived_cache
+# testdata/long_lived_collection
+# testdata/loop_alloc
+# testdata/map_store
+# testdata/model_checked_join
+# testdata/model_checked_scope_end
+# testdata/model_violation_local_spawn
+# testdata/model_violation_unrelated_unsupported
+# testdata/mut001_defer_read
+# testdata/mutex_publication
+# testdata/native_append/escaped_previous
+# testdata/native_append/in_place
+# testdata/native_append/loop_dead
+# testdata/native_append/retained_alias
+# testdata/native_clause_gap/header
+# testdata/native_clause_gap/labeled
+# testdata/native_clause_gap/plain
+# testdata/native_clause_gap/reclaim
+testdata/native_clause_gap/reclaim bytes example.com/native_reclaim_ok.process#alloc1@main.go:16:17 main.go:16:17
+# testdata/native_clause_gap/s_double
+# testdata/native_clause_gap/s_range_bound
+# testdata/native_clause_gap/s_range_kv
+# testdata/native_clause_gap/switch
+# testdata/native_clause_gap/typeswitch
+# testdata/native_identity_coverage
+# testdata/native_loop/loop_instances
+testdata/native_loop/loop_instances bytes github.com/anicoll/alloy/testdata/native_loop/loop_instances.main#alloc1@testdata/native_loop/loop_instances/main.go:9:12 testdata/native_loop/loop_instances/main.go:9:12
+# testdata/native_loop/range_chan
+# testdata/native_loop/range_chan_late_read
+# testdata/native_opaque/a1_std_signal
+# testdata/native_opaque/a2_std_template_recv
+# testdata/native_opaque/b0_other_module
+# testdata/native_opaque/b1_pkg_send
+# testdata/native_opaque/b1_pkg_send_control_fin
+# testdata/native_opaque/c1_iface
+# testdata/native_opaque/clean_intrapackage
+# testdata/native_opaque/d1_funcvalue
+# testdata/native_opaque/e1_struct
+# testdata/native_opaque/e2_chan_of_chan
+# testdata/native_opaque/e3_method_value
+# testdata/native_opaque/e4_generic
+# testdata/native_opaque/e5_global_registry
+# testdata/native_opaque/helper
+# testdata/native_opaque/helper2
+# testdata/native_opaque/n13_range_local_ok
+# testdata/native_opaque/n1b_append_in_fn
+# testdata/native_opaque/n2_range_into_any
+# testdata/native_opaque/n3b_tuple_call_any
+# testdata/native_opaque/n4_tuple_return_any
+# testdata/native_opaque/n9b_linkname_reflect
+# testdata/native_opaque/p1_own_sends_violating
+# testdata/native_opaque/r1_pkg_recv
+# testdata/native_osexit/osexit
+# testdata/native_osexit/osexit_control
+# testdata/native_osexit/syscall_exit
+# testdata/native_plan/final_subslice_read
+# testdata/native_reclaim_carried
+# testdata/native_reclaim_goroutine
+# testdata/native_reclaim_ifend
+testdata/native_reclaim_ifend bytes example.com/native_reclaim_ifend.process#alloc1@main.go:18:17 main.go:18:17
+# testdata/native_reclaim_ok
+testdata/native_reclaim_ok bytes example.com/native_reclaim_ok.process#alloc1@main.go:16:17 main.go:16:17
+# testdata/native_region_ok
+testdata/native_region_ok bytes example.com/golife/nativeregionok.process#alloc1@main.go:16:12 main.go:16:12
+testdata/native_region_ok bytes example.com/golife/nativeregionok.process#alloc2@main.go:17:12 main.go:17:12
+testdata/native_region_ok bytes example.com/golife/nativeregionok.process#alloc3@main.go:18:12 main.go:18:12
+testdata/native_region_ok regions example.com/golife/nativeregionok.process#alloc1@main.go:16:12 main.go:16:12
+testdata/native_region_ok regions example.com/golife/nativeregionok.process#alloc2@main.go:17:12 main.go:17:12
+testdata/native_region_ok regions example.com/golife/nativeregionok.process#alloc3@main.go:18:12 main.go:18:12
+# testdata/native_shadow_direct_api
+# testdata/native_shadow_test
+# testdata/native_shadow_use_after_free
+# testdata/native_shadow_violation
+# testdata/native_shadow_violation2
+# testdata/native_slots/borrowed_input
+# testdata/native_slots/clean_replace
+testdata/native_slots/clean_replace slots (*clean_replace.Cache).Put#alloc1@main.go:8:11 main.go:10:9
+# testdata/native_slots/concurrent_reader
+# testdata/native_slots/evict
+testdata/native_slots/evict slots (*evict.Cache).Put#alloc1@main.go:8:11 main.go:10:9
+# testdata/native_slots/locked_getter
+# testdata/native_slots/returned_alias
+# testdata/native_slots/surviving_reader
+# testdata/native_sync/chan_operand_once
+# testdata/native_sync/clean/buffered_done
+# testdata/native_sync/clean/cancel_abandoned
+# testdata/native_sync/clean/close_done
+# testdata/native_sync/clean/conditional_chan
+# testdata/native_sync/clean/joined_descendant
+# testdata/native_sync/clean/mutex_protected
+# testdata/native_sync/clean/named_goroutine_arg_snapshot
+# testdata/native_sync/clean/named_goroutine_joined
+# testdata/native_sync/clean/scalar_done
+# testdata/native_sync/clean/waitgroup_joined
+# testdata/native_sync/n1_desync_ifrecv
+# testdata/native_sync/n1_desync_rangeparam
+# testdata/native_sync/n1_desync_return
+# testdata/native_sync/n1_desync_selrecv
+# testdata/native_sync/n1_recv_expr3
+# testdata/native_sync/n1_try_lock
+# testdata/native_sync/n1_tuple1
+# testdata/native_sync/n1r2_t1_R_reflrecv
+# testdata/native_sync/n1r2_t1_R_reflsel
+# testdata/native_sync/n1r2_t2_S_refl
+# testdata/native_sync/n1r2_t2_S_reflsel
+# testdata/native_sync/n1r3_v3b_dotselect
+# testdata/native_sync/n1r3_v5_methodbyname
+# testdata/native_sync/seeded/abandoned_work
+# testdata/native_sync/seeded/branch_release
+# testdata/native_sync/seeded/buffered_premature_release
+# testdata/native_sync/seeded/close_before_access
+# testdata/native_sync/seeded/conditional_skipped
+# testdata/native_sync/seeded/incorrect_goroutine_transfer
+# testdata/native_sync/seeded/missing_alias_call
+# testdata/native_sync/seeded/missing_channel_sync
+# testdata/native_sync/seeded/mutex_retained_after_unlock
+# testdata/native_sync/seeded/named_goroutine_early_release
+# testdata/native_sync/seeded/signal_before_access
+# testdata/native_sync/seeded/stale_generation
+# testdata/native_sync/seeded/unjoined_descendant
+# testdata/native_typed_carried
+# testdata/native_typed_ok
+# testdata/own001_goroutine_chain
+# testdata/own001_slice_literal
+# testdata/own001_sync_callee
+# testdata/own001_sync_callee_spawn
+# testdata/ownership171/slot_convert
+testdata/ownership171/slot_convert slots (*example.com/slot_convert.cache).put#alloc1@main.go:8:11 main.go:10:9
+# testdata/ownership171/slot_elemaddr_arg
+testdata/ownership171/slot_elemaddr_arg slots (*example.com/slot_elemaddr_arg.cache).put#alloc1@main.go:8:11 main.go:10:9
+# testdata/ownership171/slot_elemaddr_store
+testdata/ownership171/slot_elemaddr_store slots (*example.com/slot_elemaddr_store.cache).put#alloc1@main.go:8:11 main.go:10:9
+# testdata/ownership171/slot_global_addr
+testdata/ownership171/slot_global_addr slots example.com/slot_global_addr.put#alloc1@main.go:8:11 main.go:10:7
+# testdata/ownership171/slot_global_copy
+testdata/ownership171/slot_global_copy slots example.com/slot_global_copy.put#alloc1@main.go:8:11 main.go:10:7
+# testdata/ownership171/slot_open_world
+# testdata/panic_value
+# testdata/parent_read
+# testdata/provenance
+# testdata/recursive_passthrough
+# testdata/region_agg
+# testdata/region_cache
+# testdata/region_cohort
+testdata/region_cohort bytes example.com/golife/regioncohort.cohort#alloc1@main.go:23:12 main.go:23:12
+testdata/region_cohort bytes example.com/golife/regioncohort.cohort#alloc2@main.go:24:12 main.go:24:12
+testdata/region_cohort bytes example.com/golife/regioncohort.cohort#alloc3@main.go:25:12 main.go:25:12
+testdata/region_cohort bytes example.com/golife/regioncohort.leaky#alloc1@main.go:40:12 main.go:40:12
+testdata/region_cohort regions example.com/golife/regioncohort.cohort#alloc1@main.go:23:12 main.go:23:12
+testdata/region_cohort regions example.com/golife/regioncohort.cohort#alloc2@main.go:24:12 main.go:24:12
+testdata/region_cohort regions example.com/golife/regioncohort.cohort#alloc3@main.go:25:12 main.go:25:12
+# testdata/region_cycles
+# testdata/region_escape
+# testdata/reporting/checked
+# testdata/reporting/clean
+# testdata/reporting/empty
+# testdata/reporting/trusted
+# testdata/research120/arch008_appendgen
+# testdata/research120/arch008_effects
+# testdata/research120/cf005
+# testdata/research120/cohort_chain
+testdata/research120/cohort_chain bytes cohort_chain.cohort#alloc2@main.go:25:12 main.go:25:12
+# testdata/research120/cohort_key
+testdata/research120/cohort_key bytes cohort_key.cohort#alloc2@main.go:15:12 main.go:15:12
+# testdata/research120/default_chain
+# testdata/research120/default_key
+# testdata/research120/dup_arg
+# testdata/research120/growth_chain
+# testdata/research120/growth_key
+# testdata/research120/own003
+# testdata/research120/own004_release
+# testdata/research120/own004_slot
+# testdata/research120/own004_typed
+# testdata/research120/slot_fieldaddr
+# testdata/research120/typed_chain
+# testdata/research120/typed_key_callee
+# testdata/research120/typed_key_field
+# testdata/return_field
+# testdata/reuse_loop_buffer
+testdata/reuse_loop_buffer bytes github.com/anicoll/alloy/testdata/reuse_loop_buffer.process#alloc1@testdata/reuse_loop_buffer/main.go:15:17 testdata/reuse_loop_buffer/main.go:15:17
+# testdata/scope_deps/app
+# testdata/scope_deps/dep
+# testdata/select_send
+# testdata/slice_send
+# testdata/slot_reuse
+testdata/slot_reuse bytes slotreuse.main#alloc3@main.go:39:13 main.go:39:13
+testdata/slot_reuse slots (*slotreuse.Cache).Put#alloc1@main.go:10:11 main.go:12:9
+# testdata/slotgen
+testdata/slotgen slots (*slotgen.Before).PutAfterRead#alloc1@main.go:73:11 main.go:75:9
+testdata/slotgen slots (*slotgen.Evicting).PutEvicting#alloc1@main.go:271:11 main.go:273:9
+testdata/slotgen slots (*slotgen.Fresh).PutFresh#alloc1@main.go:28:11 main.go:30:9
+testdata/slotgen slots (*slotgen.LockedCopy).PutLockedCopy#alloc1@main.go:217:11 main.go:219:9
+testdata/slotgen slots (*slotgen.NilChecked).PutNilChecked#alloc1@main.go:151:11 main.go:153:9
+testdata/slotgen slots (*slotgen.Ranged).PutRanged#alloc1@main.go:117:11 main.go:119:9
+testdata/slotgen slots slotgen.PutTable#alloc1@main.go:61:11 main.go:63:7
+# testdata/slots_audit/cc004_afterfunc
+# testdata/slots_audit/cc004_wg_go
+# testdata/slots_audit/st001_reslice_cap
+testdata/slots_audit/st001_reslice_cap slots (*slotfix.A).Put#alloc1@main.go:8:11 main.go:10:9
+# testdata/slots_audit/st002_panic_between
+# testdata/slots_audit/st003_nil_container
+# testdata/slots_audit/st004_reflect_unsafe
+# testdata/slots_audit/verify_A2
+# testdata/slots_audit/verify_A3
+# testdata/slots_audit/verify_C
+# testdata/slots_audit/verify_I3
+# testdata/slots_audit/verify_I4
+# testdata/slots_audit/verify_N1
+# testdata/slots_audit/verify_O8
+# testdata/slots_audit/verify_O9
+# testdata/slots_audit/verify_P1
+# testdata/slots_audit/verify_P2
+# testdata/slots_audit/verify_P3
+# testdata/slots_audit/verify_U1
+# testdata/spawn_return_fork
+# testdata/subslice_closure
+# testdata/summaries
+# testdata/target_transfer
+# testdata/timeouts/deadlock
+# testdata/timeouts/sleep_20s
+# testdata/timeouts/sleep_forever
+# testdata/timeouts/spin_after_use
+# testdata/typed_reuse
+testdata/typed_reuse typed typedfixture.Confined#alloc1@main.go:37:15 main.go:37:15
+testdata/typed_reuse typed typedfixture.TypedSlice#alloc1@main.go:55:16 main.go:55:16
+# testdata/ver001_scope_end
+# testdata/waitgroup_alias
+# testdata/waitgroup_conditional_wait
+# testdata/waitgroup_counter
+# testdata/waitgroup_deferred_access
+# testdata/waitgroup_deferred_done
+# testdata/waitgroup_early_done
+# testdata/waitgroup_grandchild
+# testdata/waitgroup_joined
+# testdata/waitgroup_mutex_dones
+# testdata/waitgroup_no_add
+# testdata/waitgroup_parent_done
+# testdata/waitgroup_partial_done
+# testdata/waitgroup_partial_done_single
+# testdata/waitgroup_reuse
+# testdata/waitgroup_unrelated_done
+# testdata/waitgroup_variable_delta
+# testdata/worker_pool
+# testdata/xpkg/app_alias
+# testdata/xpkg/app_borrow
+# testdata/xpkg/app_kinds
+# testdata/xpkg/app_ownalloc
+# testdata/xpkg/app_publish
+# testdata/xpkg/app_recursive
+# testdata/xpkg/app_shapes
+# testdata/xpkg/kinds
+# testdata/xpkg/processor_ok
+# testdata/xpkg/processor_retain
+# testdata/xpkg/storage

@@ -9,7 +9,6 @@ package compare
 
 import (
 	"fmt"
-	"go/ast"
 	"go/token"
 	"go/types"
 	"slices"
@@ -28,6 +27,7 @@ import (
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/ownership/decisions"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
@@ -533,7 +533,7 @@ func (c *comparer) backend(regions *region.Report, appends *appendgen.Report, sl
 		allSlots.Sites[i].Eligible = []slotgen.Strategy{slotgen.SlotReuse}
 	}
 
-	declOf := c.growthDecls()
+	join := decisions.NewJoiner(c.ctx)
 	for _, run := range []struct {
 		name   string
 		opts   reuse.Options
@@ -554,15 +554,14 @@ func (c *comparer) backend(regions *region.Report, appends *appendgen.Report, sl
 			return fmt.Errorf("%s: %w", run.name, err)
 		}
 		for _, s := range res.Sites {
-			kind := map[string]string{"": "bytes", "growth": "growth", "slot": "slots", "typed_record": "typed", "typed_slice": "typed"}[s.Kind]
-			if s.Region != "" {
-				kind = "regions"
-			}
+			kind := decisions.Strategy(s)
 			if kind != run.name {
 				continue
 			}
-			for _, r := range c.rowsFor(s, declOf) {
+			for _, id := range join.For(s) {
+				r := c.byID[id.String()]
 				switch {
+				case r == nil:
 				case run.forced && s.Transformed:
 					r.add(EngineAST, nil)
 				case run.forced:
@@ -580,70 +579,6 @@ func (c *comparer) backend(regions *region.Report, appends *appendgen.Report, sl
 func reasonCode(s string) string {
 	s, _, _ = strings.Cut(s, ":")
 	return strings.ReplaceAll(s, " ", "_")
-}
-
-// rowsFor finds the allocations a backend site is about. The backend reports
-// the allocation for bytes, but the declaration for growth and the statement
-// for typed and declined slot sites, so those are joined through the source.
-func (c *comparer) rowsFor(s reuse.Site, declOf map[string][]string) []*Row {
-	if s.Kind == "growth" {
-		var out []*Row
-		for _, p := range declOf[s.Position] {
-			out = append(out, c.byPos[p]...)
-		}
-		return out
-	}
-	if rows := c.byPos[s.Position]; len(rows) > 0 || s.Kind == "" || s.Kind == "slot" {
-		return rows
-	}
-	want, ok := allocid.ParsePositionString(s.Position)
-	if !ok {
-		return nil
-	}
-	// Typed: the allocations on the statement's first line. Two source
-	// allocations there are ambiguous and give no answer.
-	var out []*Row
-	cols := map[int]bool{}
-	for _, r := range c.rows {
-		if r.ID.File == want.File && r.ID.Line == want.Line && (r.ID.Kind == "alloc" || r.ID.Kind == "make_slice") {
-			out = append(out, r)
-			cols[r.ID.Column] = true
-		}
-	}
-	if len(cols) != 1 {
-		return nil
-	}
-	return out
-}
-
-// growthDecls maps a slice variable's declaration to its appends.
-func (c *comparer) growthDecls() map[string][]string {
-	out := map[string][]string{}
-	for _, pkg := range c.ctx.Prog.Packages {
-		at := func(p token.Pos) string {
-			q := pkg.Fset.Position(p)
-			return fmt.Sprintf("%s:%d:%d", q.Filename, q.Line, q.Column)
-		}
-		for _, f := range pkg.Syntax {
-			ast.Inspect(f, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok || len(call.Args) == 0 {
-					return true
-				}
-				fun, ok := call.Fun.(*ast.Ident)
-				if !ok || fun.Name != "append" {
-					return true
-				}
-				if id, ok := call.Args[0].(*ast.Ident); ok {
-					if v, ok := pkg.TypesInfo.Uses[id].(*types.Var); ok {
-						out[at(v.Pos())] = append(out[at(v.Pos())], at(call.Lparen))
-					}
-				}
-				return true
-			})
-		}
-	}
-	return out
 }
 
 // releasesOverlap reports whether a path from the entry of a terminal function

@@ -12,6 +12,7 @@ import (
 	"github.com/anicoll/alloy/internal/effects"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/ownership"
 )
 
 // Analyse reports the slot stores of every container in application scope.
@@ -24,7 +25,7 @@ func Analyse(prog *load.Program, version string) *Report {
 // AnalyseWith is Analyse over an existing shared context.
 func AnalyseWith(ctx *shared.Context, version string) *Report {
 	a := &analysis{g: ctx.Graph, sums: ctx.Summaries, roots: map[string]*rootInfo{}}
-	a.fns = a.reachableFunctions()
+	a.fns = ownership.Reachable(a.g)
 	a.spawned()
 	for _, fn := range a.fns {
 		if fn.Blocks != nil {
@@ -82,57 +83,6 @@ type analysis struct {
 	fns []*ssa.Function
 }
 
-// reachableFunctions extends the flow graph's functions with the same-package
-// functions reached through function values and the bodies of wrappers
-// ($bound, $thunk), so readers started via wg.Go(c.Loop) are scanned.
-func (a *analysis) reachableFunctions() []*ssa.Function {
-	fns := append([]*ssa.Function(nil), a.g.Functions...)
-	known := map[*ssa.Function]bool{}
-	pkgs := map[*ssa.Package]bool{}
-	for _, fn := range fns {
-		known[fn] = true
-		if fn.Pkg != nil {
-			pkgs[fn.Pkg] = true
-		}
-	}
-	var visit func(f *ssa.Function)
-	add := func(f *ssa.Function) {
-		if f == nil || known[f] || f.Blocks == nil {
-			return
-		}
-		if f.Synthetic == "" && (f.Pkg == nil || !pkgs[f.Pkg]) {
-			return
-		}
-		if f.TypeParams() != nil && f.Origin() == nil {
-			return
-		}
-		known[f] = true
-		fns = append(fns, f)
-		visit(f)
-	}
-	visit = func(f *ssa.Function) {
-		for _, anon := range f.AnonFuncs {
-			add(anon)
-		}
-		for _, b := range f.Blocks {
-			for _, ins := range b.Instrs {
-				if cc, ok := ins.(ssa.CallInstruction); ok {
-					add(cc.Common().StaticCallee())
-				}
-				for _, op := range ins.Operands(nil) {
-					if *op != nil {
-						add(funcValue(*op))
-					}
-				}
-			}
-		}
-	}
-	for _, fn := range a.g.Functions {
-		visit(fn)
-	}
-	return fns
-}
-
 // spawned finds the functions that can run on another goroutine.
 func (a *analysis) spawned() {
 	a.concurrent = map[*ssa.Function]bool{}
@@ -158,7 +108,7 @@ func (a *analysis) spawned() {
 				case *ssa.DebugRef:
 				case *ssa.MakeClosure:
 					for _, bv := range x.Bindings {
-						if f := funcValue(bv); f != nil {
+						if f := ownership.FuncValue(bv); f != nil {
 							seeds = append(seeds, f)
 						}
 					}
@@ -171,7 +121,7 @@ func (a *analysis) spawned() {
 						}
 					}
 					for i, arg := range com.Args {
-						f := funcValue(arg)
+						f := ownership.FuncValue(arg)
 						if f == nil {
 							continue
 						}
@@ -183,7 +133,7 @@ func (a *analysis) spawned() {
 				default:
 					for _, op := range ins.Operands(nil) {
 						if *op != nil {
-							if f := funcValue(*op); f != nil {
+							if f := ownership.FuncValue(*op); f != nil {
 								seeds = append(seeds, f)
 							}
 						}
@@ -260,18 +210,6 @@ func (a *analysis) spawned() {
 	for _, s := range seeds {
 		walk(s)
 	}
-}
-
-// funcValue returns the function behind a closure or function value.
-func funcValue(v ssa.Value) *ssa.Function {
-	switch x := v.(type) {
-	case *ssa.MakeClosure:
-		f, _ := x.Fn.(*ssa.Function)
-		return f
-	case *ssa.Function:
-		return x
-	}
-	return nil
 }
 
 // onlyCalled reports whether every use of a function-typed parameter is a
@@ -1054,7 +992,7 @@ func (a *analysis) report(version string) *Report {
 			lockedRoot = lockedRoot || a.locked[rd.fn]
 		}
 		for _, s := range r.stores {
-			site := Site{ID: s.fn.String() + "@" + a.g.Position(s.ins), Root: r.ID, Function: s.fn.String(), Position: a.g.Position(s.ins), Op: s.op, Value: s.value}
+			site := Site{ID: s.fn.String() + "@" + a.g.Position(s.ins), Root: r.ID, Function: s.fn.String(), Position: a.g.Position(s.ins), Op: s.op, Value: s.value, Store: s.ins}
 			facts := map[string]bool{}
 			for f := range s.facts {
 				facts[f] = true

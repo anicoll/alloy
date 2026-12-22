@@ -1,0 +1,567 @@
+package ownership
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/flow"
+)
+
+// The holder trace answers, for a slot container (an array of slices in a
+// struct field or a package variable), who can still reach a value that a
+// store takes out of it.
+//
+// It does not look for known ways out. It accepts four uses of the container's
+// memory and reports every other one:
+//
+//   - &c.slots is indexed, or overwritten with an empty container;
+//   - &c.slots[i] is loaded from or stored through;
+//   - a struct that holds the container is moved by value only while its slots
+//     are provably nil;
+//   - a loaded slot value goes where the deep flow trace can follow it, and
+//     that trace finds no escape.
+//
+// Memory is identified by the struct type and field, so the trace also reports
+// whatever lets the same memory go by another type, and any code that can
+// touch it and is not analysed.
+type holderTrace struct {
+	s      *Set
+	pkg    *types.Package
+	global *ssa.Global // a package-level array, or
+	owner  string      // the key of the struct type that has the field
+	field  int
+	holdsT map[types.Type]bool
+	facts  *Facts
+	starts map[ssa.Value][]string
+}
+
+// Holder returns the facts about the container that a slot store writes to.
+func (s *Set) Holder(store ssa.Instruction) *Facts {
+	h := &holderTrace{s: s, holdsT: map[types.Type]bool{}, starts: map[ssa.Value][]string{}, facts: &Facts{values: map[ssa.Value]bool{}, holder: true}}
+	st, ok := store.(*ssa.Store)
+	if !ok || !h.identify(st) {
+		h.add(HolderNotIdentified, store, nil)
+		return h.facts
+	}
+	key := h.owner + "." + fmt.Sprint(h.field)
+	if h.global != nil {
+		key = "var " + h.global.RelString(nil)
+	}
+	if f := s.holders[key]; f != nil {
+		return f
+	}
+	h.trace()
+	s.holders[key] = h.facts
+	return h.facts
+}
+
+func (h *holderTrace) identify(st *ssa.Store) bool {
+	ia, ok := st.Addr.(*ssa.IndexAddr)
+	if !ok {
+		return false
+	}
+	switch x := ia.X.(type) {
+	case *ssa.Global:
+		h.global, h.pkg = x, x.Pkg.Pkg
+		return true
+	case *ssa.FieldAddr:
+		t := types.Unalias(pointee(x.X.Type()))
+		h.owner, h.field, h.pkg = TypeKey(t), x.Field, pkgOf(st.Parent())
+		if n, ok := t.(*types.Named); ok && n.Obj().Pkg() != nil {
+			h.pkg = n.Obj().Pkg()
+		}
+		return h.pkg != nil
+	}
+	return false
+}
+
+func pkgOf(fn *ssa.Function) *types.Package {
+	for fn.Parent() != nil {
+		fn = fn.Parent()
+	}
+	if o := fn.Origin(); o != nil {
+		fn = o
+	}
+	if fn.Pkg == nil {
+		return nil
+	}
+	return fn.Pkg.Pkg
+}
+
+func (h *holderTrace) add(code string, ins ssa.Instruction, v ssa.Value) {
+	f := Fact{Code: code, Source: SourceHolder, Instr: ins, Value: v, Position: h.s.g.Position(ins)}
+	if f.Position == "" && ins != nil && ins.Parent() != nil {
+		// Loads and wrappers often have no position of their own.
+		f.Position = h.s.g.Prog.SSA.Fset.Position(near(ins)).String()
+	}
+	h.put(f)
+}
+
+func (h *holderTrace) put(f Fact) {
+	for _, x := range h.facts.Facts {
+		if x.key() == f.key() {
+			return
+		}
+	}
+	h.facts.Facts = append(h.facts.Facts, f)
+}
+
+func near(ins ssa.Instruction) token.Pos {
+	for _, op := range ins.Operands(nil) {
+		if *op != nil && (*op).Pos().IsValid() {
+			return (*op).Pos()
+		}
+	}
+	return ins.Parent().Pos()
+}
+
+func (h *holderTrace) trace() {
+	w := h.s.theWorld()
+	touches := map[*ssa.Function]bool{}
+	for _, fn := range w.fns {
+		if h.scan(fn, w.analysed[fn]) {
+			touches[fn] = true
+		}
+	}
+	// The order and concurrency questions are answered over the analysed
+	// functions, so one outside them must not lead to the container either.
+	for _, fn := range w.fns {
+		if !w.analysed[fn] && reaches(fn, touches, map[*ssa.Function]bool{}) {
+			h.put(Fact{Code: AccessorNotAnalysed, Source: SourceHolder, Position: h.s.g.Prog.SSA.Fset.Position(fn.Pos()).String(), Detail: fn.String() + " is not called by analysed code"})
+		}
+	}
+	if why := h.openTo(); why != "" {
+		h.put(Fact{Code: AccessorNotAnalysed, Source: SourceHolder, Detail: why})
+	}
+	tr := h.s.g.TraceCut(nil, h.starts, flow.DeepMode, copied)
+	for _, b := range tr.Blockers {
+		h.add(b.Code, b.Instr, b.Value)
+	}
+	for _, r := range tr.Returns {
+		h.add(Returned, r.Instr, r.Value)
+	}
+	for _, c := range tr.Captures {
+		h.add(Captured, c.Instr, c.Binding)
+	}
+	for _, sp := range tr.Spawns {
+		h.add(Spawned, sp.Instr, sp.Value)
+	}
+	for _, c := range tr.Contracts {
+		h.add(ExternalContract, c.Instr, nil)
+	}
+}
+
+func reaches(fn *ssa.Function, target, seen map[*ssa.Function]bool) bool {
+	if fn == nil || seen[fn] {
+		return false
+	}
+	if target[fn] {
+		return true
+	}
+	seen[fn] = true
+	for _, x := range referenced(fn) {
+		if reaches(x, target, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// scan checks every instruction of fn against the accepted uses. It reports
+// whether fn touches the container.
+func (h *holderTrace) scan(fn *ssa.Function, analysed bool) bool {
+	touched := false
+	report := func(code string, ins ssa.Instruction, v ssa.Value) {
+		touched = true
+		h.add(code, ins, v)
+	}
+	for _, p := range fn.Params {
+		if h.holds(p.Type()) && !unread(p) {
+			report(HolderCopied, first(fn), p)
+		}
+	}
+	for _, b := range fn.Blocks {
+		for _, ins := range b.Instrs {
+			for _, op := range ins.Operands(nil) {
+				if *op == nil {
+					continue
+				}
+				// A global is its own address; it has no defining instruction.
+				if g, ok := (*op).(*ssa.Global); ok && g == h.global {
+					touched = true
+					h.address(ins, g, analysed, report)
+				}
+				if f := FuncValue(*op); f != nil && f.Blocks == nil && h.about(f) {
+					report(AccessorNotAnalysed, ins, *op)
+				}
+			}
+			switch x := ins.(type) {
+			case *ssa.FieldAddr:
+				if h.isContainer(x) {
+					touched = true
+					for _, r := range *x.Referrers() {
+						h.address(r, x, analysed, report)
+					}
+				}
+			case *ssa.MakeInterface:
+				if h.leadsTo(x.X.Type(), map[types.Type]bool{}) && !onlyKeptAlive(x) {
+					report(HolderReflect, ins, x.X)
+				}
+			case *ssa.ChangeType:
+				if h.retypes(x.X.Type(), x.Type()) {
+					report(HolderConverted, ins, x.X)
+				}
+			case *ssa.MultiConvert:
+				if h.retypes(x.X.Type(), x.Type()) {
+					report(HolderConverted, ins, x.X)
+				}
+			case *ssa.Convert:
+				// Pointer arithmetic can reach the container from any
+				// address, so no use of unsafe.Pointer is followed.
+				if isUnsafe(x.X.Type()) || isUnsafe(x.Type()) {
+					h.add(HolderReflect, ins, x.X)
+				} else if h.retypes(x.X.Type(), x.Type()) {
+					report(HolderConverted, ins, x.X)
+				}
+			case *ssa.Call:
+				// These two copy elements without a value of their type.
+				if n := builtin(&x.Call); n == "append" || n == "copy" {
+					if sl, ok := x.Call.Args[0].Type().Underlying().(*types.Slice); ok && h.holds(sl.Elem()) {
+						report(HolderCopied, ins, x)
+					}
+				}
+			}
+			if v, ok := ins.(ssa.Value); ok && h.holds(v.Type()) && !unread(v) && !h.empty(v, map[ssa.Value]bool{}) {
+				report(HolderCopied, ins, v)
+			}
+		}
+	}
+	return touched
+}
+
+// address checks one use of the container's address.
+func (h *holderTrace) address(use ssa.Instruction, addr ssa.Value, analysed bool, report func(string, ssa.Instruction, ssa.Value)) {
+	if analysed {
+		h.starts[addr] = []string{"holder"}
+	} else {
+		report(AccessorNotAnalysed, use, addr)
+	}
+	switch x := use.(type) {
+	case *ssa.DebugRef:
+		return
+	case *ssa.IndexAddr:
+		if x.X != addr {
+			break
+		}
+		for _, r := range *x.Referrers() {
+			switch y := r.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.UnOp:
+				if y.Op == token.MUL {
+					continue
+				}
+			case *ssa.Store:
+				if y.Addr == ssa.Value(x) && y.Val != ssa.Value(x) {
+					continue
+				}
+			}
+			report(HolderPublished, r, x)
+		}
+		return
+	case *ssa.Store:
+		if x.Addr == addr {
+			if !h.empty(x.Val, map[ssa.Value]bool{}) {
+				report(HolderCopied, use, x.Val)
+			}
+			return
+		}
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			if !unread(x) {
+				report(HolderCopied, use, x)
+			}
+			return
+		}
+	}
+	report(HolderPublished, use, addr)
+}
+
+func (h *holderTrace) isContainer(fa *ssa.FieldAddr) bool {
+	return h.global == nil && fa.Field == h.field && TypeKey(pointee(fa.X.Type())) == h.owner
+}
+
+// holds reports whether a value of type t has the container inside it, so
+// that moving the value moves the slot headers.
+func (h *holderTrace) holds(t types.Type) bool {
+	if h.global != nil || t == nil {
+		return false
+	}
+	if r, ok := h.holdsT[t]; ok {
+		return r
+	}
+	h.holdsT[t] = false
+	r := false
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		r = TypeKey(t) == h.owner
+		for f := range u.Fields() {
+			r = r || h.holds(f.Type())
+		}
+	case *types.Array:
+		r = h.holds(u.Elem())
+	case *types.Tuple:
+		for v := range u.Variables() {
+			r = r || h.holds(v.Type())
+		}
+	}
+	h.holdsT[t] = r
+	return r
+}
+
+// retypes reports a conversion after which memory that holds the container is
+// addressed as another type.
+func (h *holderTrace) retypes(from, to types.Type) bool {
+	f, t := pointee(from), pointee(to)
+	return (h.holds(f) || h.holds(t)) && TypeKey(f) != TypeKey(t)
+}
+
+// about reports whether a function without a body handles the container's
+// type. Only an instance of another package's generic function can: anything
+// else would have to name the type, and then its package is a user of it.
+func (h *holderTrace) about(fn *ssa.Function) bool {
+	for _, t := range fn.TypeArgs() {
+		if h.leadsTo(t, map[types.Type]bool{}) {
+			return true
+		}
+	}
+	return h.leadsTo(fn.Signature, map[types.Type]bool{}) || fn.Signature.Recv() != nil && h.leadsTo(fn.Signature.Recv().Type(), map[types.Type]bool{})
+}
+
+func (h *holderTrace) leadsTo(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	if h.holds(t) {
+		return true
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		for a := range n.TypeArgs().Types() {
+			if h.leadsTo(a, seen) {
+				return true
+			}
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return h.leadsTo(u.Elem(), seen)
+	case *types.Slice:
+		return h.leadsTo(u.Elem(), seen)
+	case *types.Array:
+		return h.leadsTo(u.Elem(), seen)
+	case *types.Chan:
+		return h.leadsTo(u.Elem(), seen)
+	case *types.Map:
+		return h.leadsTo(u.Key(), seen) || h.leadsTo(u.Elem(), seen)
+	case *types.Signature:
+		return h.leadsTo(u.Params(), seen) || h.leadsTo(u.Results(), seen)
+	case *types.Tuple:
+		for v := range u.Variables() {
+			if h.leadsTo(v.Type(), seen) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for f := range u.Fields() {
+			if h.leadsTo(f.Type(), seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// empty reports whether every slot in v is provably nil, so that a copy of v
+// shares nothing: zero values, literals that set no slot, and functions that
+// return them.
+func (h *holderTrace) empty(v ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[v] {
+		return true
+	}
+	seen[v] = true
+	switch x := v.(type) {
+	case *ssa.Const:
+		return true
+	case *ssa.UnOp:
+		al, ok := x.X.(*ssa.Alloc)
+		return ok && x.Op == token.MUL && h.emptyCell(al, seen)
+	case *ssa.Phi:
+		for _, e := range x.Edges {
+			if !h.empty(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *ssa.ChangeType:
+		return h.empty(x.X, seen)
+	case *ssa.Field:
+		return h.empty(x.X, seen)
+	case *ssa.Extract:
+		c, ok := x.Tuple.(*ssa.Call)
+		return ok && h.emptyResults(c, seen)
+	case *ssa.Call:
+		return h.emptyResults(x, seen)
+	}
+	return false
+}
+
+func (h *holderTrace) emptyResults(c *ssa.Call, seen map[ssa.Value]bool) bool {
+	fn := c.Call.StaticCallee()
+	if fn == nil || fn.Blocks == nil || fn.Recover != nil {
+		return false
+	}
+	for _, b := range fn.Blocks {
+		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok {
+			for _, v := range r.Results {
+				if h.holds(v.Type()) && !h.empty(v, seen) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// emptyCell reports whether nothing can have put a slot value into the memory
+// at addr: it is only read, or filled with empty values.
+func (h *holderTrace) emptyCell(addr ssa.Value, seen map[ssa.Value]bool) bool {
+	for _, r := range *addr.Referrers() {
+		switch x := r.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		case *ssa.Store:
+			if x.Addr != addr || !h.empty(x.Val, seen) {
+				return false
+			}
+		case *ssa.FieldAddr:
+			if h.isContainer(x) {
+				for _, y := range *x.Referrers() {
+					st, ok := y.(*ssa.Store)
+					if _, dbg := y.(*ssa.DebugRef); dbg {
+						continue
+					}
+					if !ok || st.Addr != ssa.Value(x) || !h.empty(st.Val, seen) {
+						return false
+					}
+				}
+			} else if h.holds(pointee(x.Type())) && !h.emptyCell(x, seen) {
+				return false
+			}
+		case *ssa.IndexAddr:
+			if h.holds(pointee(x.Type())) && !h.emptyCell(x, seen) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// unread reports a value nothing looks at, such as the array that
+// `for i := range c.slots` evaluates.
+func unread(v ssa.Value) bool {
+	refs := v.Referrers()
+	if refs == nil {
+		return false
+	}
+	for _, r := range *refs {
+		if c, ok := r.(*ssa.Call); ok && builtin(&c.Call) == "len" {
+			continue
+		}
+		if _, ok := r.(*ssa.DebugRef); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyKeptAlive reports an interface value that only runtime.KeepAlive gets;
+// it does not read its argument.
+func onlyKeptAlive(mi *ssa.MakeInterface) bool {
+	kept := false
+	for _, r := range *mi.Referrers() {
+		if _, ok := r.(*ssa.DebugRef); ok {
+			continue
+		}
+		c, ok := r.(*ssa.Call)
+		if !ok || c.Call.StaticCallee() == nil || c.Call.StaticCallee().String() != "runtime.KeepAlive" {
+			return false
+		}
+		kept = true
+	}
+	return kept
+}
+
+func first(fn *ssa.Function) ssa.Instruction { return fn.Blocks[0].Instrs[0] }
+
+func pointee(t types.Type) types.Type {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		return p.Elem()
+	}
+	return t
+}
+
+func isUnsafe(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Kind() == types.UnsafePointer
+}
+
+// TypeKey names a type so that every spelling of it, through any alias and in
+// any build variant of its package, gives the same key. Types declared in
+// different functions under one name share a key, which only merges them.
+func TypeKey(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		var b strings.Builder
+		if p := t.Obj().Pkg(); p != nil {
+			b.WriteString(p.Path() + ".")
+		}
+		b.WriteString(t.Obj().Name())
+		for i := range t.TypeArgs().Len() {
+			b.WriteString(map[bool]string{true: "[", false: ","}[i == 0] + TypeKey(t.TypeArgs().At(i)))
+		}
+		if t.TypeArgs().Len() > 0 {
+			b.WriteString("]")
+		}
+		return b.String()
+	case *types.Pointer:
+		return "*" + TypeKey(t.Elem())
+	case *types.Slice:
+		return "[]" + TypeKey(t.Elem())
+	case *types.Array:
+		return fmt.Sprintf("[%d]%s", t.Len(), TypeKey(t.Elem()))
+	case *types.Map:
+		return "map[" + TypeKey(t.Key()) + "]" + TypeKey(t.Elem())
+	case *types.Struct:
+		var fs []string
+		for f := range t.Fields() {
+			name := f.Name() + " "
+			if f.Embedded() {
+				name = ""
+			}
+			fs = append(fs, name+TypeKey(f.Type()))
+		}
+		return "struct{" + strings.Join(fs, "; ") + "}"
+	default:
+		return types.TypeString(t, func(p *types.Package) string { return p.Path() })
+	}
+}

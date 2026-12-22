@@ -1,0 +1,529 @@
+package ownership
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/allocid"
+	"github.com/anicoll/alloy/internal/analysis"
+	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/load"
+)
+
+func loadFiles(t *testing.T, files map[string]string, patterns ...string) *Set {
+	t.Helper()
+	dir := t.TempDir()
+	files["go.mod"] = "module example.com/m\n\ngo 1.24\n"
+	for name, src := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(patterns) == 0 {
+		patterns = []string{"."}
+	}
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: patterns})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(analysis.Build(prog))
+}
+
+func loadSrc(t *testing.T, src string) *Set {
+	t.Helper()
+	return loadFiles(t, map[string]string{"main.go": "package main\n\n" + src})
+}
+
+// site returns the only make in fn.
+func site(t *testing.T, s *Set, fn string) *flow.AllocSite {
+	t.Helper()
+	var found *flow.AllocSite
+	for _, x := range s.ctx.AllocSites() {
+		if x.Function.Name() == fn && x.Kind == "make_slice" {
+			if found != nil {
+				t.Fatalf("%s has two makes", fn)
+			}
+			found = x
+		}
+	}
+	if found == nil {
+		t.Fatalf("%s has no make", fn)
+	}
+	return found
+}
+
+func names(bs []Blocker) string {
+	var out []string
+	for _, b := range bs {
+		if !slices.Contains(out, b.Name) {
+			out = append(out, b.Name)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
+const helpers = `
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+)
+
+var _ = bytes.Equal
+var _ = json.Unmarshal
+var _ io.Writer
+var sink []byte
+var str string
+func use(b []byte) int { return len(b) + int(b[0]) }
+func keep(b []byte) { sink = b }
+func n() int { return 3 }
+`
+
+// Each proof discharges its fact where the design says so, and the same shape
+// with the condition broken stays blocked by the named fact.
+func TestDecide(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		body     string
+		strategy string
+		accept   []string
+		open     string // the open blockers; "" when authorised
+		proof    string // a proof some obligation must name
+	}{
+		{name: "nothing found", body: `b := make([]byte, n()); use(b)`, strategy: Bytes},
+		{name: "retained by a callee", body: `b := make([]byte, n()); keep(b)`, strategy: Bytes, open: "callee_retains store_escape"},
+		{name: "copied to a string", body: `b := make([]byte, n()); str = string(b)`, strategy: Bytes, proof: "string_conversion_copies"},
+		{name: "copied and also retained", body: `b := make([]byte, n()); str = string(b); sink = b`, strategy: Bytes, open: "store_escape"},
+		{name: "append source", body: `b := make([]byte, n()); sink = append(sink, b...)`, strategy: Bytes, proof: "append_source_copied"},
+		{name: "appended to itself", body: `b := make([]byte, n()); sink = append(b, b[:1]...)`, strategy: Bytes, open: "append_may_replace store_escape"},
+		{name: "audited callee", body: `b := make([]byte, n()); _ = bytes.Equal(b, sink)`, strategy: Bytes, proof: "audited_summary"},
+		{name: "audited callee, other strategy", body: `b := make([]byte, n()); _ = bytes.Equal(b, sink)`, strategy: Typed, open: "unmodelled_callee"},
+		{name: "unaudited callee", body: `b := make([]byte, n()); _ = bytes.Clone(b)`, strategy: Bytes, open: "unmodelled_callee"},
+		{name: "io contract not accepted", body: `b := make([]byte, n()); var w io.Writer; w.Write(b)`, strategy: Bytes, open: "dynamic_call"},
+		{name: "io contract accepted", body: `b := make([]byte, n()); var w io.Writer; w.Write(b)`, strategy: Bytes, accept: []string{IONoRetain}, proof: IONoRetain},
+		{name: "returned", body: `b := make([]byte, n()); return b`, strategy: Bytes, open: "returned returned_to_unknown_caller"},
+		{name: "captured", body: `b := make([]byte, n()); f := func() int { return use(b) }; f()`, strategy: Bytes, open: "captured closure_capture_escape"},
+		{name: "spawned", body: `b := make([]byte, n()); go use(b)`, strategy: Bytes, open: "spawned"},
+		{name: "a store is only the slots' operation", body: `b := make([]byte, n()); sink = b`, strategy: Slots, open: "store_escape"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ret := "\treturn nil\n"
+			if strings.Contains(tc.body, "return b") && !strings.Contains(tc.body, "func()") {
+				ret = ""
+			}
+			s := loadSrc(t, helpers+"func f() []byte {\n\t"+tc.body+"\n"+ret+"}\nfunc main() {}\n")
+			s.Accept = tc.accept
+			x := site(t, s, "f")
+			d := s.Decide(s.Allocation(x), Operation{Strategy: tc.strategy, At: x.Instr})
+			if got := names(d.Open()); got != tc.open || d.Authorised() != (tc.open == "") {
+				t.Errorf("open %q, want %q (authorised %v)", got, tc.open, d.Authorised())
+			}
+			if tc.proof != "" && !slices.ContainsFunc(d.obligations, func(o Obligation) bool { return o.Proof == tc.proof && o.Status != Open }) {
+				t.Errorf("no obligation names proof %s: %+v", tc.proof, d.obligations)
+			}
+			if len(tc.accept) > 0 && !slices.Equal(d.Record("").Assumptions, tc.accept) {
+				t.Errorf("assumptions %v", d.Record("").Assumptions)
+			}
+		})
+	}
+}
+
+func TestDecideDecoder(t *testing.T) {
+	const body = `
+type rec struct{ N int }
+func f(data []byte) { p := new(rec); json.Unmarshal(data, p) }
+func main() {}
+`
+	s := loadSrc(t, helpers+body)
+	i := slices.IndexFunc(s.ctx.AllocSites(), func(x *flow.AllocSite) bool { return x.Function.Name() == "f" })
+	x := s.ctx.AllocSites()[i]
+	op := Operation{Strategy: Typed, At: x.Instr}
+	if d := s.Decide(s.Allocation(x), op); d.Authorised() {
+		t.Error("the decoder contract is not accepted by default")
+	}
+	s.Accept = []string{DecoderNoRetain}
+	if d := s.Decide(s.Allocation(x), op); !d.Authorised() || d.Record("").Assumptions[0] != DecoderNoRetain {
+		t.Errorf("the accepted contract must authorise as an assumption: %v", d.Open())
+	}
+	op.Strategy = Bytes
+	if d := s.Decide(s.Allocation(x), op); d.Authorised() {
+		t.Error("the decoder contract is a proof for typed reuse only")
+	}
+}
+
+func TestUnknownFactBlocksEveryStrategy(t *testing.T) {
+	s := loadSrc(t, helpers+"func f() { b := make([]byte, n()); use(b) }\nfunc main() {}\n")
+	x := site(t, s, "f")
+	for _, strategy := range []string{Bytes, Growth, Slots, Typed, Regions} {
+		f := *s.Allocation(x)
+		f.Facts = append(slices.Clone(f.Facts), Fact{Code: "code_of_next_year", Source: SourceTrace, Instr: x.Instr})
+		d := s.Decide(&f, Operation{Strategy: strategy, At: x.Instr})
+		if d.Authorised() || names(d.Open()) != "code_of_next_year" {
+			t.Errorf("%s: a code without a proof must block: %v", strategy, d.Open())
+		}
+	}
+	var zero Decision
+	if zero.Authorised() {
+		t.Error("a decision that Decide did not make must not authorise")
+	}
+}
+
+// A proof is about one instruction: the same fact elsewhere stays open.
+func TestProofAtAnotherInstructionDoesNotDischarge(t *testing.T) {
+	s := loadSrc(t, helpers+`
+type cache struct{ slots [4][]byte }
+func f(c, d *cache) {
+	b := make([]byte, n())
+	c.slots[0] = b
+	d.slots[1] = b
+}
+func g(c *cache) {
+	b := make([]byte, n())
+	c.slots[0] = b
+}
+func h() {
+	var a, b []byte
+	for i := 0; i < 3; i++ {
+		a = append(a, 1)
+		b = append(b, 2)
+	}
+	use(a)
+	use(b)
+}
+func main() { var c, d cache; f(&c, &d); g(&c); h() }
+`)
+	stores := func(x *flow.AllocSite) []ssa.Instruction {
+		var out []ssa.Instruction
+		for _, u := range *x.Value.Referrers() {
+			if st, ok := u.(*ssa.Store); ok {
+				out = append(out, st)
+			}
+		}
+		return out
+	}
+	g := site(t, s, "g")
+	at := stores(g)[0]
+	if d := s.Decide(s.Allocation(g).With(s.Holder(at)), Operation{Strategy: Slots, At: at}); !d.Authorised() {
+		t.Errorf("the slot store itself is the operation: %v", d.Open())
+	}
+	if d := s.Decide(s.Allocation(g), Operation{Strategy: Slots, At: at}); d.Authorised() {
+		t.Error("the container was not traced")
+	}
+	f := site(t, s, "f")
+	for _, at := range stores(f) {
+		d := s.Decide(s.Allocation(f).With(s.Holder(at)), Operation{Strategy: Slots, At: at})
+		if d.Authorised() || names(d.Open()) != "store_escape" {
+			t.Errorf("a second store of the value must stay open: %v", d.Open())
+		}
+	}
+	// Growth: appends of another variable are not this buffer's operation.
+	implicit, _ := s.g.ImplicitSites()
+	var ours []*flow.ImplicitSite
+	for _, x := range implicit {
+		if x.Class == flow.ImplicitAppendGrowth && x.Function.Name() == "h" {
+			ours = append(ours, x)
+		}
+	}
+	if len(ours) != 2 {
+		t.Fatalf("%d appends", len(ours))
+	}
+	if d := s.Decide(s.Growth(ours[0]), Operation{Strategy: Growth, At: ours[0].Instr}); !d.Authorised() {
+		t.Errorf("a self append is the operation: %v", d.Open())
+	}
+	if d := s.Decide(s.Growth(ours[0]), Operation{Strategy: Growth, At: ours[1].Instr}); d.Authorised() {
+		t.Error("another append was accepted as the operation")
+	}
+}
+
+func TestRecursionDeclines(t *testing.T) {
+	s := loadSrc(t, helpers+`
+func even(b []byte, i int) { if i > 0 { odd(b, i-1) } }
+func odd(b []byte, i int) { if i > 0 { even(b, i-1) } }
+func f() { b := make([]byte, n()); even(b, 4) }
+func main() { f() }
+`)
+	x := site(t, s, "f")
+	if d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}); names(d.Open()) != CalleeUnknown {
+		t.Errorf("want %s, got %v", CalleeUnknown, d.Open())
+	}
+}
+
+// Both limits are named facts, and no proof exists for either.
+func TestForcedLimitsDecline(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(helpers + "func f() {\n\tb := make([]byte, n())\n")
+	for range 10001 { // two references each; the trace follows 20000
+		b.WriteString("\tb[1:][0] = 1\n")
+	}
+	b.WriteString("\tuse(b)\n}\n")
+	// Each round summarises one more level, and 12 rounds are not enough.
+	b.WriteString("func g() { b := make([]byte, n()); d0(b) }\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "func d%d(b []byte) { d%d(b) }\n", i, i+1)
+	}
+	b.WriteString("func d40(b []byte) { use(b) }\nfunc main() { f(); g() }\n")
+	s := loadSrc(t, b.String())
+	for fn, want := range map[string]string{"f": analysisLimitReached, "g": SummaryNotConverged} {
+		x := site(t, s, fn)
+		d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr})
+		if d.Authorised() || names(d.Open()) != want {
+			t.Errorf("%s: want %s, got %v", fn, want, d.Open())
+		}
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	s := loadSrc(t, helpers+`
+func f() { b := make([]byte, n()); use(b) }
+func gen[T any](v T) { b := make([]byte, n()); use(b); func() { c := make([]byte, n()); use(c) }() }
+func main() { f(); gen(1); gen("x") }
+`)
+	x := site(t, s, "f")
+	op := Operation{Strategy: Bytes, At: x.Instr}
+	gens := 0
+	for _, y := range s.ctx.AllocSites() {
+		if strings.HasPrefix(y.Function.Name(), "gen") && y.Kind == "make_slice" {
+			gens++
+			if code := s.identity(y.Key); code != "" {
+				t.Errorf("%s: instantiations of one source allocation are not ambiguous: %s", y.ID, code)
+			}
+		}
+	}
+	if gens != 4 {
+		t.Fatalf("%d generic allocations", gens)
+	}
+	for _, bad := range []allocid.ID{{}, {File: x.Key.File, Line: x.Key.Line, Function: "f", Ordinal: 1}, {File: "other.go", Line: 1, Column: 1, Function: "f", Ordinal: 1}} {
+		f := *s.Allocation(x)
+		f.ID = bad
+		if d := s.Decide(&f, op); names(d.Open()) != NoDecision {
+			t.Errorf("%+v: want %s, got %v", bad, NoDecision, d.Open())
+		}
+	}
+	// A different allocation at the position the rewriter joins on.
+	other := x.Key
+	other.Ordinal++
+	s.byPos[posKey(x.Key)] = append(s.byPos[posKey(x.Key)], allocated{other, x.Function})
+	if d := s.Decide(s.Allocation(x), op); names(d.Open()) != AmbiguousIdentity {
+		t.Errorf("want %s, got %v", AmbiguousIdentity, d.Open())
+	}
+}
+
+const container = `
+import (
+	"fmt"
+	"unsafe"
+)
+var _ = fmt.Sprint
+var _ unsafe.Pointer
+type cache struct { slots [4][]byte; n int }
+func (c *cache) put(i int, v []byte) {
+	d := make([]byte, len(v))
+	copy(d, v)
+	c.slots[i] = d
+}
+func sum(b []byte) int { return len(b) + int(b[0]) }
+func (c *cache) sum(i int) int { return sum(c.slots[i]) }
+`
+
+func holderFacts(t *testing.T, s *Set, fn string) string {
+	t.Helper()
+	for f := range s.theWorld().analysed {
+		if f.Name() != fn {
+			continue
+		}
+		for _, b := range f.Blocks {
+			for _, ins := range b.Instrs {
+				if st, ok := ins.(*ssa.Store); ok {
+					if _, ok := st.Addr.(*ssa.IndexAddr); ok {
+						var bs []Blocker
+						for _, x := range s.Holder(st).Facts {
+							bs = append(bs, Blocker{Name: x.Code})
+						}
+						return names(bs)
+					}
+				}
+			}
+		}
+	}
+	t.Fatalf("%s has no slot store", fn)
+	return ""
+}
+
+// Every way a slot, the container or a copy of it can be reached other than
+// through the loads and stores the trace follows is a named fact.
+func TestHolder(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"read only", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0) }`, ""},
+		{"struct variable", `func main() { var c cache; c.put(0, []byte("a")); c.sum(0) }`, ""},
+		{"kept alive", `import "runtime"
+			func main() { var c cache; c.put(0, []byte("a")); c.sum(0); runtime.KeepAlive(&c) }`, ""},
+		{"copied out", `func (c *cache) out(d []byte) []byte { return append(d, c.slots[0]...) }
+			func (c *cache) str() string { return string(c.slots[0]) }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); c.out(nil); fmt.Println(c.str()) }`, ""},
+		{"index range", `func main() { c := &cache{}; c.put(0, []byte("a")); for i := range c.slots { c.sum(i) } }`, ""},
+		{"empty values move", `type outer struct { a int; c cache }
+			func mk(n int) cache { return cache{n: n} }
+			func mk2() (cache, error) { var c cache; c.n = 2; return c, nil }
+			func main() {
+				c := mk(1); c.put(0, []byte("a")); c.sum(0)
+				o := outer{a: 1, c: cache{n: 3}}; o.c.put(0, nil)
+				d, _ := mk2(); d.put(0, nil)
+				c = cache{}; m := map[int]*cache{1: {}}; m[1].put(0, nil)
+			}`, ""},
+
+		{"slot address stored", `var p *[]byte
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p = &c.slots[0] }`, "holder_published store_escape"},
+		{"slot address passed", `func rd(p *[]byte) int { return len(*p) }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); rd(&c.slots[0]) }`, "holder_published"},
+		{"slot address merged", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p := &c.slots[0]; if c.n > 0 { p = &c.slots[1] }; *p = nil }`, "holder_published"},
+		{"container address passed", `func rd(p *[4][]byte) int { return len(p[0]) }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); rd(&c.slots) }`, "holder_published"},
+		{"container sliced", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); s := c.slots[:]; _ = len(s[0]) }`, "holder_published"},
+
+		{"assigned", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); d := *c; d.sum(0) }`, "holder_copied"},
+		{"argument", `func f(c cache) int { return c.n }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); f(*c) }`, "holder_copied"},
+		{"value receiver", `func (c cache) val() int { return sum(c.slots[0]) }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); c.val() }`, "holder_copied"},
+		{"returned by value", `func (c *cache) all() [4][]byte { return c.slots }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); c.all() }`, "holder_copied returned"},
+		{"filled, then returned", `func mk() cache { var c cache; c.put(0, []byte("a")); return c }
+			func main() { a := mk(); a.put(0, nil); a.sum(0) }`, "holder_copied"},
+		{"appended", `func main() { xs := make([]cache, 1); xs[0].put(0, []byte("a")); xs[0].sum(0); ys := append([]cache(nil), xs...); ys[0].sum(0) }`, "holder_copied"},
+		{"copy builtin", `func main() { xs := make([]cache, 1); xs[0].put(0, []byte("a")); xs[0].sum(0); ys := make([]cache, 1); copy(ys, xs) }`, "holder_copied"},
+		{"composite literal", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); d := cache{slots: c.slots}; d.sum(0) }`, "holder_copied"},
+		{"range value", `func main() { xs := []cache{{}}; xs[0].put(0, []byte("a")); xs[0].sum(0); for _, x := range xs { x.sum(0) } }`, "holder_copied"},
+		{"range slots by value", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); for _, b := range c.slots { sum(b) } }`, "holder_copied"},
+		{"boxed", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); var x any = *c; _ = x }`, "holder_copied holder_reaches_reflect_or_unsafe"},
+		{"boxed pointer", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); fmt.Println(c) }`, "holder_reaches_reflect_or_unsafe"},
+		{"channel", `func main() { ch := make(chan cache, 1); c := &cache{}; c.put(0, []byte("a")); c.sum(0); ch <- *c; d := <-ch; d.sum(0) }`, "holder_copied"},
+		{"map value", `func main() { m := map[int]cache{}; c := &cache{}; c.put(0, []byte("a")); c.sum(0); m[0] = *c; d, _ := m[0]; d.sum(0) }`, "holder_copied"},
+		{"outer struct copied", `type outer struct { c cache }
+			func main() { var o outer; o.c.put(0, []byte("a")); o.c.sum(0); p := o; p.c.sum(0) }`, "holder_copied"},
+		{"array of outer", `type outer struct { c [2]cache }
+			func main() { var o outer; o.c[0].put(0, []byte("a")); o.c[0].sum(0); p := o.c; p[1].sum(0) }`, "holder_copied"},
+
+		{"pointer converted", `type view cache
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); _ = (*view)(c).n }`, "holder_type_converted"},
+		{"converted from the other type", `type view cache
+			func main() { v := &view{}; c := (*cache)(v); c.put(0, []byte("a")); c.sum(0) }`, "holder_type_converted"},
+		{"unnamed type", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p := (*struct { slots [4][]byte; n int })(c); _ = p.n }`, "holder_type_converted"},
+		{"alias is the same type", `type other = cache
+			func rd(o *other) []byte { return o.slots[0] }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); rd(c) }`, "returned"},
+		{"unsafe", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p := unsafe.Pointer(&c.n); _ = p }`, "holder_reaches_reflect_or_unsafe"},
+
+		{"interface method", `type t struct{}
+			var c cache
+			func (t) get() []byte { return c.slots[0] }
+			func main() { c.put(0, []byte("a")); c.sum(0); var g interface{ get() []byte } = t{}; g.get() }`, "accessor_not_analysed"},
+		{"uncalled method that calls an accessor", `var c cache
+			type t struct{}
+			func (t) run() { go c.sum(0) }
+			func main() { c.put(0, []byte("a")); c.sum(0) }`, "accessor_not_analysed"},
+		{"another package's generic", `import "sync/atomic"
+			var p atomic.Pointer[cache]
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p.Store(c) }`, "accessor_not_analysed"},
+		{"never instantiated", `func peek[T any](c *cache, _ T) []byte { return c.slots[0] }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0) }`, ""},
+		{"instantiated by an uncalled method", `func peek[T any](c *cache, _ T) []byte { return c.slots[0] }
+			type t struct{ c *cache }
+			func (x t) get() []byte { return peek(x.c, 1) }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0) }`, "accessor_not_analysed"},
+		{"generic accessor", `func peek[T any](c *cache, _ T) []byte { return c.slots[0] }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); peek(c, 1) }`, "returned"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src, body := container, tc.src
+			if im, rest, ok := strings.Cut(body, "\n"); ok && strings.HasPrefix(im, "import") {
+				src, body = im+"\n"+src, rest
+			}
+			if got := holderFacts(t, loadSrc(t, src+"\n"+body), "put"); got != tc.want {
+				t.Errorf("facts %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A generic container is judged by its instantiations: in a closed program
+// nothing else can run.
+func TestHolderGeneric(t *testing.T) {
+	const src = `
+type cache[T any] struct { slots [4][]T }
+func (c *cache[T]) put(i int, v []T) { d := make([]T, len(v)); copy(d, v); c.slots[i] = d }
+func (c *cache[T]) size(i int) int { return len(c.slots[i]) }
+func (c *cache[T]) get(i int) []T { return c.slots[i] }
+type t struct{}
+var g cache[byte]
+func (t) leak() []byte { return LEAK }
+func main() { var c cache[byte]; c.put(0, []byte("a")); c.size(0); USE }
+`
+	for _, tc := range []struct{ leak, use, want string }{
+		{"nil", "", ""},
+		{"nil", "c.get(0)", "returned"},
+		{"nil", "var o cache[int]; o.get(0)", ""}, // another instantiation is another type
+		{"g.get(0)", "", "accessor_not_analysed"},
+	} {
+		if got := holderFacts(t, loadSrc(t, strings.NewReplacer("LEAK", tc.leak, "USE", tc.use).Replace(src)), "put"); got != tc.want {
+			t.Errorf("%+v: facts %q, want %q", tc, got, tc.want)
+		}
+	}
+}
+
+// Code that is not loaded counts: a container another package can copy or read
+// is closed only when a program that imports it is loaded with everything in
+// between.
+func TestHolderOpenWorld(t *testing.T) {
+	const body = `
+func (c *Cache) Put(i int, v []byte) { d := make([]byte, len(v)); copy(d, v); c.slots[i] = d }
+func (c *Cache) Sum(i int) int { return len(c.slots[i]) }
+func run() { c := &Cache{}; c.Put(0, nil); c.Sum(0) }
+func init() { run() }
+`
+	const user = "package main\n\nimport \"example.com/m/lib\"\n\nfunc main() { lib.Use() }\n"
+	for _, tc := range []struct {
+		name, lib string
+		patterns  []string
+		want      string
+	}{
+		{"exported type", "type Cache struct{ slots [4][]byte }" + body + "func Use() {}", []string{"./lib"}, AccessorNotAnalysed},
+		{"a program that imports it", "type Cache struct{ slots [4][]byte }" + body + "func Use() {}", []string{"./..."}, ""},
+		{"a user in between is not loaded", "type Cache struct{ slots [4][]byte }" + body + "func Use() {}", []string{".", "./lib"}, AccessorNotAnalysed},
+		{"never leaves the package", "type c struct{ slots [4][]byte }" + strings.ReplaceAll(body, "Cache", "c") + "func Use() {}", []string{"./lib"}, ""},
+		{"returned by an exported function", "type c struct{ slots [4][]byte }" + strings.ReplaceAll(body, "Cache", "c") + "func Use() *c { return nil }", []string{"./lib"}, AccessorNotAnalysed},
+		{"inside an exported struct", "type c struct{ slots [4][]byte }\ntype Box struct { c }" + strings.ReplaceAll(body, "Cache", "c") + "func Use() {}", []string{"./lib"}, AccessorNotAnalysed},
+		{"pointer in an unexported field", "type c struct{ slots [4][]byte }\ntype Box struct { p *c }" + strings.ReplaceAll(body, "Cache", "c") + "func Use() {}", []string{"./lib"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			files := map[string]string{"lib/lib.go": "package lib\n\n" + tc.lib + "\n", "main.go": user}
+			if strings.HasPrefix(tc.name, "a user in between") {
+				files["mid/mid.go"] = "package mid\n\nimport \"example.com/m/lib\"\n\nfunc Use() { lib.Use() }\n"
+				files["main.go"] = strings.ReplaceAll(user, "lib", "mid")
+			}
+			if got := holderFacts(t, loadFiles(t, files, tc.patterns...), "Put"); got != tc.want {
+				t.Errorf("facts %q, want %q", got, tc.want)
+			}
+		})
+	}
+	t.Run("package variables", func(t *testing.T) {
+		for name, want := range map[string]string{"Table": AccessorNotAnalysed, "table": ""} {
+			src := "package lib\n\nvar NAME [4][]byte\n\nfunc Put(i int, v []byte) { d := make([]byte, len(v)); copy(d, v); NAME[i] = d }\nfunc Len(i int) int { return len(NAME[i]) }\n"
+			if got := holderFacts(t, loadFiles(t, map[string]string{"lib/lib.go": strings.ReplaceAll(src, "NAME", name)}, "./lib"), "Put"); got != want {
+				t.Errorf("%s: facts %q, want %q", name, got, want)
+			}
+		}
+	})
+}

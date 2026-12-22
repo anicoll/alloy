@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/anicoll/alloy/internal/appendgen"
@@ -9,6 +10,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/ownership/decisions"
 	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
@@ -71,6 +74,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	var stackFilter bool
 	fs.BoolVar(&stackFilter, "stack-filter", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
 	fs.BoolVar(&stackFilter, "typed-escape", true, "deprecated alias for -stack-filter")
+	decisionsOut := fs.String("decisions", "", "write one JSON object per allocation, strategy and operation to this file: the shared ownership decision with its obligations and blockers (issue #171); it changes nothing else")
 	trustDecoders := fs.Bool("trust-decoders", false, "accept a record passed as the destination of a standard-library decoder (encoding/json, xml, gob) on the observed no-retain behaviour (an assumption, reported per site); needed for decode loops")
 	trustIO := fs.Bool("trust-io-contract", false, "accept buffers passed to Read/Write methods on the documented io no-retain contract (an assumption, reported per site)")
 	if err := fs.Parse(args); err != nil {
@@ -174,6 +178,12 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
+	}
+	if *decisionsOut != "" {
+		if err := writeDecisions(*decisionsOut, ctx, planOpts, decisionFlags(fs)); err != nil {
+			fmt.Fprintf(stderr, "golife reuse: -decisions: %v\n", err)
+			return 1
+		}
 	}
 
 	// The analyser's verdict per allocation site, for comparison:
@@ -288,6 +298,47 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stdout, "compiled: not run (nothing was rewritten)")
 	}
 	return code
+}
+
+// writeDecisions writes the ownership decision records of this invocation.
+func writeDecisions(path string, ctx *analysis.Context, opts reuse.Options, flags []string) error {
+	recs, err := decisions.Build(decisions.Input{Ctx: ctx, Options: opts, Revision: analyserRevision(), Flags: flags})
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(decisions.Write(f, recs), f.Close())
+}
+
+// decisionFlags lists the flags that can change a decision.
+func decisionFlags(fs *flag.FlagSet) []string {
+	var out []string
+	for _, name := range []string{"growth", "regions", "slots", "typed", "typed-seed", "trust-decoders", "trust-io-contract", "stack-filter", "max-retain", "tags"} {
+		if f := fs.Lookup(name); f.Value.String() != f.DefValue || name == "stack-filter" {
+			out = append(out, "-"+name+"="+f.Value.String())
+		}
+	}
+	return out
+}
+
+// analyserRevision is the commit this binary was built from, with "+dirty"
+// when the tree had other changes, or "unknown".
+func analyserRevision() string {
+	rev, dirty := "unknown", ""
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			switch {
+			case s.Key == "vcs.revision":
+				rev = s.Value
+			case s.Key == "vcs.modified" && s.Value == "true":
+				dirty = "+dirty"
+			}
+		}
+	}
+	return rev + dirty
 }
 
 // writeOverlay writes the rewritten files and a go -overlay file to dir and

@@ -1,0 +1,384 @@
+// Package ownership holds the one decision every reuse strategy shares: may
+// storage be reused at a program point, given everything that may still reach
+// it (issue #171, docs/research/171/design.md)?
+//
+// Facts come from the deep flow trace, the effect summaries and, for a slot
+// container, the holder trace. A fact blocks unless the proof table has a row
+// that discharges its code for the strategy and that row's condition holds at
+// the fact's own instruction. A strategy cannot remove a fact; it can only add
+// obligations of its own.
+//
+// The package imports none of the strategies.
+package ownership
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/allocid"
+	"github.com/anicoll/alloy/internal/analysis"
+	"github.com/anicoll/alloy/internal/effects"
+	"github.com/anicoll/alloy/internal/flow"
+)
+
+// Fact sources.
+const (
+	SourceTrace   = "flow.trace"
+	SourceEffects = "effects.summary"
+	SourceHolder  = "ownership.holder"
+	SourceID      = "ownership.identity"
+)
+
+// Fact codes that neither flow nor effects defines.
+const (
+	Returned             = "returned"
+	Captured             = "captured"
+	Spawned              = "spawned"
+	CalleeRetains        = "callee_retains"
+	CalleeSpawns         = "callee_spawns"
+	CalleeUnknown        = "callee_unknown"
+	SummaryNotConverged  = "summary_not_converged"
+	ExternalContract     = "external_contract"
+	AmbiguousIdentity    = "ambiguous_allocation_identity"
+	NoDecision           = "no_decision_for_allocation"
+	HolderPublished      = "holder_published"
+	HolderCopied         = "holder_copied"
+	HolderConverted      = "holder_type_converted"
+	HolderReflect        = "holder_reaches_reflect_or_unsafe"
+	HolderNotIdentified  = "holder_not_identified"
+	AccessorNotAnalysed  = "accessor_not_analysed"
+	stringCopies         = "string_conversion_copies"
+	appendSourceCopied   = "append_source_copied"
+	unmodelledCallee     = "unmodelled_callee"
+	dynamicCall          = "dynamic_call"
+	storeEscape          = "store_escape"
+	interfaceBox         = "interface_box"
+	appendMayReplace     = "append_may_replace"
+	analysisLimitReached = "analysis_limit_exceeded"
+)
+
+// Fact is one thing that may keep storage reachable, or that the analysis
+// could not follow.
+type Fact struct {
+	Code     string
+	Source   string
+	Instr    ssa.Instruction // the program point; nil only for limits
+	Value    ssa.Value       // the reference it is about, when known
+	Position string
+	Detail   string // for people
+	// copyRule names the language rule that copies the elements on every path
+	// from the storage to this fact; "" when some path keeps the reference.
+	copyRule string
+}
+
+func (f Fact) key() Fact { f.Value, f.copyRule, f.Detail = nil, "", ""; return f }
+
+// Facts is everything known about one allocation. No facts means nothing was
+// found and everything was followed.
+type Facts struct {
+	ID    allocid.ID
+	Facts []Fact
+
+	value  ssa.Value
+	fn     *ssa.Function
+	values map[ssa.Value]bool // every reference the traces reached
+	holder bool               // the slot container was traced as well
+}
+
+// With adds the facts about the slot container an allocation is stored in.
+func (f *Facts) With(holder *Facts) *Facts {
+	u := *f
+	u.Facts = append(slices.Clone(f.Facts), holder.Facts...)
+	u.holder = true
+	return &u
+}
+
+// Set computes facts over one analysis context and keeps them: a site is
+// traced once however many strategies ask.
+type Set struct {
+	ctx  *analysis.Context
+	g    *flow.Graph
+	sums effects.Summaries
+	// Accept lists the trusted assumptions in force. A proof that rests on
+	// any other one leaves its obligation open.
+	Accept []string
+	// ClosedWorld says that no code outside the loaded program can run
+	// against it: the program is a set of test binaries.
+	ClosedWorld bool
+
+	sites    map[*ssa.Function]map[ssa.Instruction]*Facts
+	byPos    map[allocid.PositionKey][]allocated
+	byName   map[string]*effects.Summary
+	holders  map[string]*Facts
+	world    *world
+	retainer *struct{ fn *ssa.Function }
+}
+
+type allocated struct {
+	id allocid.ID
+	fn *ssa.Function
+}
+
+// New returns an empty set over ctx.
+func New(ctx *analysis.Context) *Set {
+	return &Set{ctx: ctx, g: ctx.Graph, sums: ctx.Summaries, sites: map[*ssa.Function]map[ssa.Instruction]*Facts{}, holders: map[string]*Facts{}}
+}
+
+// Allocation returns the facts about the storage site allocates.
+func (s *Set) Allocation(site *flow.AllocSite) *Facts {
+	return s.about(site.Key, site, site.Instr, site.Value)
+}
+
+// Growth returns the facts about the storage a growing append may allocate.
+func (s *Set) Growth(site *flow.ImplicitSite) *Facts {
+	v, _ := site.Instr.(ssa.Value)
+	return s.about(site.Key, nil, site.Instr, v)
+}
+
+func (s *Set) about(id allocid.ID, site *flow.AllocSite, ins ssa.Instruction, v ssa.Value) *Facts {
+	fn := ins.Parent()
+	if f := s.sites[fn][ins]; f != nil {
+		return f
+	}
+	f := &Facts{ID: id, value: v, fn: fn, values: map[ssa.Value]bool{}}
+	full := s.collect(site, v, fn, nil, f.values)
+	var str, app bool
+	for v := range f.values {
+		for _, u := range s.g.Uses[v] {
+			str, app = str || copiesToString(v, u), app || copiedByAppend(v, u)
+		}
+	}
+	// A fact that disappears when a copy is not followed is about the copy.
+	missing := func(rule string, on bool, cut func(ssa.Value, flow.Use) bool) {
+		if !on {
+			return
+		}
+		left := map[Fact]bool{}
+		for _, x := range s.collect(site, v, fn, cut, map[ssa.Value]bool{}) {
+			left[x.key()] = true
+		}
+		for i := range full {
+			if full[i].copyRule == "" && !left[full[i].key()] {
+				full[i].copyRule = rule
+			}
+		}
+	}
+	missing(stringCopies, str, copiesToString)
+	missing(appendSourceCopied, app, copiedByAppend)
+	missing(appendSourceCopied, str && app, copied)
+	f.Facts = full
+	if s.sites[fn] == nil {
+		s.sites[fn] = map[ssa.Instruction]*Facts{}
+	}
+	s.sites[fn][ins] = f
+	return f
+}
+
+// copiesToString reports string(v) of a slice, which copies the elements.
+func copiesToString(v ssa.Value, u flow.Use) bool {
+	c, ok := u.Instr.(*ssa.Convert)
+	return ok && c.X == v && isSlice(v.Type()) && isString(c.Type())
+}
+
+// copiedByAppend reports append(x, v...) where v is only the source and its
+// elements hold no pointers: the elements are copied and v is not kept.
+func copiedByAppend(v ssa.Value, u flow.Use) bool {
+	c, ok := u.Instr.(*ssa.Call)
+	return ok && builtin(&c.Call) == "append" && len(c.Call.Args) == 2 &&
+		c.Call.Args[1] == v && c.Call.Args[0] != v && pointerFreeElems(v.Type())
+}
+
+func copied(v ssa.Value, u flow.Use) bool { return copiesToString(v, u) || copiedByAppend(v, u) }
+
+// collect unites what the deep trace and the callee summaries say. Either one
+// holding a fact is enough, so a gap in one is covered by the other.
+func (s *Set) collect(site *flow.AllocSite, v ssa.Value, fn *ssa.Function, cut func(ssa.Value, flow.Use) bool, values map[ssa.Value]bool) []Fact {
+	var out []Fact
+	add := func(code, source string, ins ssa.Instruction, val ssa.Value) {
+		f := Fact{Code: code, Source: source, Instr: ins, Value: val, Position: s.g.Position(ins)}
+		if !slices.ContainsFunc(out, func(x Fact) bool { return x.key() == f.key() }) {
+			out = append(out, f)
+		}
+	}
+	deep := s.g.TraceCut(site, map[ssa.Value][]string{v: {"alloc"}}, flow.DeepMode, cut)
+	for v := range deep.Values {
+		values[v] = true
+	}
+	for _, b := range deep.Blockers {
+		add(b.Code, SourceTrace, b.Instr, b.Value)
+	}
+	for _, r := range deep.Returns {
+		if r.Func == fn {
+			add(Returned, SourceTrace, r.Instr, r.Value)
+		}
+	}
+	for _, c := range deep.Captures {
+		add(Captured, SourceTrace, c.Instr, c.Binding)
+	}
+	for _, sp := range deep.Spawns {
+		add(Spawned, SourceTrace, sp.Instr, sp.Value)
+	}
+	for _, c := range deep.Contracts {
+		add(ExternalContract, SourceTrace, c.Instr, nil)
+	}
+
+	starts := map[ssa.Value][]string{v: {"alloc"}}
+	var local *flow.Trace
+	for added := true; added; {
+		added = false
+		local = s.g.TraceCut(site, starts, flow.LocalMode, cut)
+		for _, e := range local.Edges {
+			sum := s.sums[e.Callee]
+			if e.Kind != "call" || sum == nil {
+				continue
+			}
+			for res := range sum.ReturnsFromParam {
+				if !sum.ReturnsArgAsResult(res, e.ArgIndex) {
+					continue
+				}
+				if rv := s.g.ResultValue(e.Instr, res); rv != nil && starts[rv] == nil {
+					starts[rv], added = []string{"result"}, true
+				}
+			}
+		}
+	}
+	for v := range local.Values {
+		values[v] = true
+	}
+	for _, b := range local.Blockers {
+		add(b.Code, SourceEffects, b.Instr, b.Value)
+	}
+	for _, r := range local.Returns {
+		add(Returned, SourceEffects, r.Instr, r.Value)
+	}
+	for _, c := range local.Captures {
+		add(Captured, SourceEffects, c.Instr, c.Binding)
+	}
+	for _, e := range local.Edges {
+		if e.ArgIndex < 0 {
+			continue
+		}
+		if code := s.calleeFact(e); code != "" {
+			add(code, SourceEffects, e.Instr, e.Value)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Fact) int {
+		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.Code, b.Code), cmp.Compare(a.Source, b.Source))
+	})
+	return out
+}
+
+// calleeFact is what the callee's summary says about the argument at e.
+func (s *Set) calleeFact(e flow.CallEdge) string {
+	switch {
+	case e.Kind == "go":
+		return Spawned
+	case e.Kind != "call":
+		return "deferred_use"
+	case e.Callee == nil:
+		return dynamicCall
+	}
+	sum := s.sums[e.Callee]
+	if sum == nil || len(sum.Params) <= e.ArgIndex {
+		return unmodelledCallee
+	}
+	p := sum.Params[e.ArgIndex]
+	switch {
+	case p.Retained && !sum.Known && s.stale(sum):
+		return SummaryNotConverged
+	case p.Retained && !sum.Known:
+		return CalleeUnknown
+	case p.Retained || p.Captured || p.SentReference || p.PanicExit:
+		return CalleeRetains
+	case p.Spawned:
+		return CalleeSpawns
+	case len(sum.RelyingOn) > 0:
+		return ExternalContract
+	}
+	return ""
+}
+
+// stale reports a summary whose computation stopped at the round limit: it
+// still calls a callee unknown that the last round summarised.
+func (s *Set) stale(sum *effects.Summary) bool {
+	if s.byName == nil {
+		s.byName = map[string]*effects.Summary{}
+		for fn, x := range s.sums {
+			s.byName[fn.String()] = x
+		}
+	}
+	seen := map[*effects.Summary]bool{}
+	var walk func(x *effects.Summary) bool
+	walk = func(x *effects.Summary) bool {
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		for _, why := range x.UnknownReasons {
+			name, ok := strings.CutPrefix(why, "callee_unknown:")
+			if c := s.byName[name]; ok && c != nil && (c.Known || walk(c)) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(sum)
+}
+
+// identity checks that the rewriter, which joins on file, line and column,
+// can mean only this allocation or other instantiations of it.
+func (s *Set) identity(id allocid.ID) string {
+	if id.Synthetic() || id.Column == 0 || !id.Disambiguated() {
+		return NoDecision
+	}
+	if s.byPos == nil {
+		s.byPos = map[allocid.PositionKey][]allocated{}
+		add := func(id allocid.ID, fn *ssa.Function) {
+			k := posKey(id)
+			s.byPos[k] = append(s.byPos[k], allocated{id, fn})
+		}
+		for _, x := range s.ctx.AllocSites() {
+			if a, ok := x.Instr.(*ssa.Alloc); ok && !a.Heap {
+				continue
+			}
+			add(x.Key, x.Function)
+		}
+		implicit, _ := s.g.ImplicitSites()
+		for _, x := range implicit {
+			if x.Class == flow.ImplicitAppendGrowth {
+				add(x.Key, x.Function)
+			}
+		}
+	}
+	at := s.byPos[posKey(id)]
+	if len(at) == 0 {
+		return NoDecision
+	}
+	for _, x := range at[1:] {
+		if x.id.Kind != at[0].id.Kind || x.id.Ordinal != at[0].id.Ordinal || origin(x.fn) != origin(at[0].fn) {
+			return AmbiguousIdentity
+		}
+	}
+	return ""
+}
+
+func posKey(id allocid.ID) allocid.PositionKey {
+	return allocid.PositionKey{File: id.File, Line: id.Line, Column: id.Column}
+}
+
+// origin names the source function: instantiations of one generic function,
+// and the closures inside them, share it.
+func origin(fn *ssa.Function) string {
+	name := ""
+	for p := fn.Parent(); p != nil; fn, p = p, p.Parent() {
+		name = fmt.Sprintf("$%d%s", slices.Index(p.AnonFuncs, fn), name)
+	}
+	if o := fn.Origin(); o != nil {
+		fn = o
+	}
+	return fn.RelString(nil) + name
+}

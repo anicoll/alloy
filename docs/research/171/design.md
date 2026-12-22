@@ -1,6 +1,7 @@
 # Issue #171 A1/A2: one ownership decision per allocation and strategy
 
-Status: proposal. No production code follows it yet. Evidence:
+Status: adopted, slots before bytes. What each step did, and where it departs
+from this text, is in [results.md](results.md). Evidence:
 [inventory.md](inventory.md).
 
 ## 1. Problem

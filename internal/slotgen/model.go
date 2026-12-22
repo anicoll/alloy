@@ -14,6 +14,8 @@
 // recorded but not eligible (issue #76 section 2: fixed slots first).
 package slotgen
 
+import "golang.org/x/tools/go/ssa"
+
 // SchemaVersion is the report JSON schema version.
 const SchemaVersion = 1
 
@@ -122,6 +124,8 @@ type Site struct {
 	Facts    []string   `json:"facts"`
 	Eligible []Strategy `json:"eligible_strategies"`
 	Blockers []Blocker  `json:"blockers,omitempty"`
+	// Store is the instruction the site is about.
+	Store ssa.Instruction `json:"-"`
 }
 
 // Summary counts the report.
