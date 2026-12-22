@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Issue #128: deterministic reclamation feasibility over the development
-# workloads. Analysis only. The frozen holdout v2 (bench/holdout-v2, #119) is
-# NOT used: its protocol forbids running golife on it before Phase B.
+# Issue #128: deterministic reclamation feasibility over nine development
+# workloads: every program in bench/ that runs its loop through
+# bench/internal/measure and so writes the exact profile, runtime totals and
+# collector figures this needs. Analysis only.
+#
+# Holdouts are NOT used. The frozen holdout v2 (bench/holdout-v2, #119) may
+# not be given to golife before Phase B. Holdout v1 (jsonparse, mutablecache)
+# has no -memprofile, -metrics-out, -ops or -seed; see README.md section 6.
 #
 # usage: docs/research/reclamation-128/reproduce.sh [outdir]
 #   GOLIFE=path   use a built golife instead of building ./cmd/golife
@@ -9,7 +14,7 @@
 #   WORKLOADS="reusebuf ..."   subset of the workloads
 # Run from the repository root. Per workload it writes
 #   W.metrics.json   runtime totals of the profiled run
-#   W.run.json       one ordinary run: GC cycles, GC CPU, scan bytes, live heap
+#   W.run.json       one ordinary run: GC cycles, GC CPU, scannable space, heap at end
 #   SCOPE/W.{json,txt}   (json reduced by compact.py; KEEP_FULL=1 keeps the full
 #                    report, up to about 30 MB each) golife coverage -reclamation (application: the
 #                    workload's own package; all: every dependency, the
@@ -44,9 +49,13 @@ for W in $WORKLOADS; do
   done
   echo "$W done"
 done
-# Reports must not carry this machine's paths.
+# Reports must not carry this machine's paths. In `all` scope that includes
+# the standard library's, under GOROOT, and other modules', under GOMODCACHE.
+# GOROOT goes first: a downloaded toolchain lives inside the module cache.
+GOROOT_DIR=$(go env GOROOT)
+MODCACHE_DIR=$(go env GOMODCACHE)
 for SC in $SCOPES; do
-  sed -i -e "s#$BIN/##g" -e "s#$PWD/##g" -e "s#$(cd "$OUT" && pwd)/##g" "$OUT/$SC"/*.txt "$OUT/$SC"/*.json
+  sed -i -e "s#$BIN/##g" -e "s#$PWD/##g" -e "s#$GOROOT_DIR/##g" -e "s#$MODCACHE_DIR/##g" -e "s#$(cd "$OUT" && pwd)/##g" "$OUT/$SC"/*.txt "$OUT/$SC"/*.json
 done
 for SC in $SCOPES; do
   python3 docs/research/reclamation-128/summarise.py "$OUT/$SC" > "$OUT/$SC/summary.md"

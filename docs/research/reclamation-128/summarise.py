@@ -37,25 +37,51 @@ def prim(rc, cls):
     return 0
 
 
-LIFETIME = ["stack_eligible", "reusable_storage", "unique_owner_lifetime", "transferred_ownership",
-            "bounded_borrow_lifetime", "region_lifetime", "conditional_lifetime"]
+def prim_sites(rc, cls):
+    for c in rc["primary"]:
+        if c["class"] == cls:
+            return c["weight"]["sites"]
+    return 0
+
+
+def weight(rc, key):
+    return rc.get(key, {}).get("bytes", 0)
+
+
+def cls_sum(rows_, names):
+    return sum(c["weight"]["bytes"] for c in rows_ if c["class"] in names)
+
+
+# A region has a recognised shape but no established bound, and a stack guess
+# is about placement, so neither is an inferred lifetime.
+LIFETIME = ["reusable_storage", "unique_owner_lifetime", "transferred_ownership",
+            "bounded_borrow_lifetime", "conditional_lifetime"]
+UNDERSTOOD = ["independently_model_checked", "static_unconditional", "static_conditional", "static_incomplete"]
+# Written to exercise Alloy's own transformations. A mean over these and the
+# rest would say nothing about ordinary programs.
+BUILT_FOR_REUSE = {"reusebuf", "typedreuse"}
+SPLIT = [("ordinary", [r for r in rows if r[0] not in BUILT_FOR_REUSE]),
+         ("built for reuse", [r for r in rows if r[0] in BUILT_FOR_REUSE])]
 
 print("# Deterministic reclamation feasibility: development workloads\n")
 print("Analysis only. Bytes are from an exact (rate 1) allocation profile of one stock run (seed 1).")
 print("Shares are of the baseline: every profiled heap byte, including implicit operations and unmatched samples.\n")
 
-metrics = ["Baseline allocated bytes", "Known allocation identity", "Ownership understood", "Lifetime inferred",
+metrics = ["Baseline allocated bytes", "Known allocation identity", "Class known, identity ambiguous", "Ownership understood", "Lifetime inferred",
            "Candidate retirement (unconditional)", "Candidate retirement (contract-dependent)", "Independently evaluated", "Contract-dependent", "Runtime-assisted opportunity",
-           "Unresolved", "Implicit operations", "Unmatched"]
+           "Region shape, bound not shown", "Unresolved", "Implicit operations", "Unmatched"]
 print("| Metric | " + " | ".join(w for w, _, _ in rows) + " |")
 print("|---|" + "---|" * len(rows))
 table = defaultdict(list)
 for w, rep, rc in rows:
     b = rc["baseline"]["bytes"]
-    understood = sum(s["bytes"] for s in rc["sites"] if s["evidence"] not in ("none", "not_applicable"))
+    understood = cls_sum(rc["evidence"], UNDERSTOOD)
+    shared = weight(rc, "ambiguous_class_known")
     vals = {
         "Baseline allocated bytes": "%d" % b,
-        "Known allocation identity": pct(b - prim(rc, "unmatched_allocation"), b),
+        "Known allocation identity": pct(b - prim(rc, "unmatched_allocation") - shared, b),
+        "Class known, identity ambiguous": pct(shared, b),
+        "Region shape, bound not shown": pct(prim(rc, "region_lifetime"), b),
         "Ownership understood": pct(understood, b),
         "Lifetime inferred": pct(sum(prim(rc, c) for c in LIFETIME), b),
         "Candidate retirement (unconditional)": pct(rc["candidate_retirement_unconditional"]["bytes"], b),
@@ -71,6 +97,43 @@ for w, rep, rc in rows:
         table[m].append(vals[m])
 for m in metrics:
     print("| %s | %s |" % (m, " | ".join(table[m])))
+
+print("\n## Ordinary workloads and those built for reuse\n")
+print("Mean of the workloads' shares, with the lowest and highest. Built for reuse: %s.\n" % ", ".join(sorted(BUILT_FOR_REUSE)))
+print("| Share of baseline bytes | " + " | ".join("%s (%d)" % (n, len(g)) for n, g in SPLIT) + " |")
+print("|---|" + "---|" * len(SPLIT))
+
+
+def spread(group, f):
+    parts = [(f(rc), rc["baseline"]["bytes"]) for _, _, rc in group]
+    if not parts:
+        return "n/a"
+    shares = [100.0 * n / t if t else 0 for n, t in parts]
+    return "%s (%.1f%% to %.1f%%)" % (mean(parts), min(shares), max(shares))
+
+
+for name, f in [
+        ("Unconditional lifetime", lambda rc: weight(rc, "candidate_retirement_unconditional")),
+        ("Contract-dependent lifetime", lambda rc: weight(rc, "candidate_retirement_conditional")),
+        ("Independently evaluated", lambda rc: weight(rc, "independently_evaluated")),
+        ("Runtime-assisted opportunity", lambda rc: prim(rc, "runtime_bookkeeping_required")),
+        ("Unresolved", lambda rc: prim(rc, "unresolved_lifetime")),
+        ("Implicit operations", lambda rc: prim(rc, "implicit_allocation")),
+        ("Unmatched", lambda rc: prim(rc, "unmatched_allocation"))]:
+    print("| %s | %s |" % (name, " | ".join(spread(g, f) for _, g in SPLIT)))
+
+print("\n## Sites\n")
+print("Static sites, not bytes. Heap sites leave out the ones only guessed to be on the stack. A region is not counted as an inferred lifetime.\n")
+print("| Workload | Heap sites | With an inferred lifetime | Bytes those carry | Region shape | Guessed on the stack | Stack, by the compiler | Eliminated |")
+print("|---|---|---|---|---|---|---|---|")
+for w, _, rc in rows:
+    guess = prim_sites(rc, "stack_eligible")
+    heap = rc["baseline"]["sites"] - guess
+    n = sum(prim_sites(rc, c) for c in LIFETIME)
+    out = {c["class"]: c["weight"]["sites"] for c in rc.get("outside_heap_classes") or []}
+    print("| %s | %d | %d (%s) | %s | %d | %d | %s | %s |" % (
+        w, heap, n, pct(n, heap), pct(sum(prim(rc, c) for c in LIFETIME), rc["baseline"]["bytes"]), prim_sites(rc, "region_lifetime"), guess,
+        out.get("compiler_stack_placed", "n/a"), out.get("allocation_eliminated", "n/a")))
 
 print("\n## Primary class by workload (share of baseline bytes)\n")
 classes = [c["class"] for c in rows[0][2]["primary"]] if rows else []
@@ -129,6 +192,13 @@ for w, _, rc in rows:
             codes = {b["code"] for b in x.get("blockers") or []}
             if len(codes) == 1:
                 sole[codes.pop()][w] += x["bytes"]
+    for x in rc.get("ambiguous_lines") or []:
+        # The site is unknown, but every candidate has the same one blocker.
+        # A line with one candidate left is already counted at its site.
+        if len(x["candidates"] or []) > 1 and x.get("class") in ("unresolved_lifetime", "runtime_bookkeeping_required"):
+            codes = {b["code"] for b in x.get("blockers") or []}
+            if len(codes) == 1:
+                sole[codes.pop()][w] += x["bytes"]
     for c in rc["unattributed"]:
         sole[c["class"]][w] += c["weight"]["bytes"]
     sole["model_unsupported"][w] += prim(rc, "implicit_allocation")
@@ -158,15 +228,32 @@ print("|---|---|")
 for k, v in sorted(ob.items(), key=lambda kv: -kv[1]):
     print("| %s | %d |" % (k, v))
 
+print("\n## Pointer density (share of baseline bytes)\n")
+print("Whether the allocated type can hold pointers, for sites whose type is known. It says nothing about how many of an object's words are pointers: a heap profile does not record that.\n")
+print("| Workload | Pointer-free | Pointer-containing | Type unknown or runtime |")
+print("|---|---|---|---|")
+for w, _, rc in rows:
+    b = rc["baseline"]["bytes"]
+    free = cls_sum(rc["gc_classes"], ["short_lived_pointer_free", "long_or_unknown_lived_pointer_free"])
+    ptr = cls_sum(rc["gc_classes"], ["short_lived_pointer_containing", "long_or_unknown_lived_pointer_containing"])
+    print("| %s | %s | %s | %s |" % (w, pct(free, b), pct(ptr, b), pct(b - free - ptr, b)))
+
 runs = [(w, os.path.join(d, "..", w + ".run.json")) for w, _, _ in rows]
 runs = [(w, json.load(open(p))) for w, p in runs if os.path.exists(p)]
 if runs:
     print("\n## Collector cost in one ordinary run (descriptive, not a benchmark)\n")
-    print("Default GC settings, no profiling, one process on a shared machine. Scannable is the pointer-bearing heap, stack and global space at the last collection: what one cycle walks.\n")
-    print("| Workload | Allocated | Objects | GC cycles | GC CPU share | Scannable | Live heap at end | Peak RSS |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("Default GC settings, no profiling, one process on a shared machine. Rates are over the wall time of the operation loop.")
+    print("Scannable is the pointer-bearing heap, stack and global space at the last collection: what one cycle walks.")
+    print("Heap at end is what was allocated and not yet swept when the loop ended, dead objects included. No collection is forced, so it is not the live heap and not the heap after drain.\n")
+    print("| Workload | Allocated | Objects | Allocation rate | GC cycles | Cycles per second | GC CPU share | Scannable | Heap at end | Peak RSS |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
     for w, r in runs:
-        print("| %s | %.1f MB | %d | %d | %.1f%% | %.2f MB | %.2f MB | %.1f MB |" % (
-            w, r["alloc_bytes_total"] / 1e6, r["alloc_objects_total"], r["gc_cycles"],
+        wall = r["wall_sec"]
+        # Runs recorded before the field existed have no usable figure.
+        scan = "%.2f MB" % (r["scannable_bytes"] / 1e6) if "scannable_bytes" in r else "not recorded"
+        print("| %s | %.1f MB | %d | %s | %d | %s | %.1f%% | %s | %.2f MB | %.1f MB |" % (
+            w, r["alloc_bytes_total"] / 1e6, r["alloc_objects_total"], "%.0f MB/s" % (r["alloc_bytes_total"] / 1e6 / wall) if wall else "n/a",
+            r["gc_cycles"], "%.0f" % (r["gc_cycles"] / wall) if wall else "n/a",
             100.0 * r["gc_cpu_sec"] / r["cpu_sec"] if r["cpu_sec"] else 0,
-            r["scannable_bytes"] / 1e6, r["live_heap_bytes"] / 1e6, r["peak_rss_kb"] / 1e3))
+            scan, r["live_heap_bytes"] / 1e6, r["peak_rss_kb"] / 1e3))
+    print("\nNot measured: how long objects live, the live heap, and the heap after drain.")
