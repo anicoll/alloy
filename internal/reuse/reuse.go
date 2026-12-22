@@ -554,7 +554,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				}
 				elide := false
 				if i+1 < len(body.List) {
-					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1], text)
+					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1])
 				}
 				elide = elide || a.opts.FaultSeed == FaultNoZero
 				site.ClearElided = elide
@@ -579,10 +579,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			for _, p := range todo {
 				nName := fresh("alloyReuseN")
 				iName := fresh("alloyReuseI")
-				lenExpr := text(p.call.Args[1])
 				id := p.id
 				var b strings.Builder
-				fmt.Fprintf(&b, "%s := %s\n", nName, lenExpr)
+				fmt.Fprintf(&b, "%s\n", lengthDecl(info, nName, p.call.Args[1], text))
 				fmt.Fprintf(&b, "var %s []byte\n", id.Name)
 				zero := func() {
 					if !p.elide {
@@ -750,9 +749,7 @@ func plainGoPackage(pkg *packages.Package) bool {
 //
 //	d := make([]byte, len(d)) // the outer d
 //	copy(d, d)                // the new one, all of it stale
-//
-// The last parameter is not used; slots.go still passes it.
-func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr, _ func(ast.Node) string) bool {
+func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr) bool {
 	es, ok := stmt.(*ast.ExprStmt)
 	if !ok {
 		return false

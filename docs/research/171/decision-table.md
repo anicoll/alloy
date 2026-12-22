@@ -26,7 +26,7 @@ Every strategy needs these. The facts come from the deep trace and the callee su
 | `identity_unique` | `ambiguous_allocation_identity`, `no_decision_for_allocation` |
 | `no_retention` | `store_escape`, `store_to_map`, `interface_box`, `panic_escape`, `closure_capture_escape`, `append_may_replace`, `callee_retains`, `prints_reference`, `stored_in_followed_memory`, `held_in_aggregate`, `holder_copied` |
 | `no_publication` | `returned`, `returned_to_unknown_caller`, `captured`, `spawned`, `callee_spawns`, `spawn_in_sync_callee`, `channel_reference_transfer`, `select_participation`, `holder_published`, `holder_type_converted` |
-| `no_unknown_effect` | `dynamic_call`, `unmodelled_callee`, `callee_unknown`, `external_contract`, `accessor_not_analysed`, `holder_reaches_reflect_or_unsafe`, and every code that is not listed |
+| `no_unknown_effect` | `dynamic_call`, `unmodelled_callee`, `callee_unknown`, `external_contract`, `accessor_not_analysed`, `holder_reaches_reflect_or_unsafe`, `reference_to_integer`, `unsafe_conversion`, and every code that is not listed |
 | `analysis_complete` | `analysis_limit_exceeded`, `summary_not_converged`, `methods_not_enumerated`; no proof discharges these |
 | `operation_valid` | `unknown_strategy`, `operation_not_identified`, `operation_not_about_allocation`, `holder_not_traced` |
 | any owed obligation | `obligation_not_passed` |

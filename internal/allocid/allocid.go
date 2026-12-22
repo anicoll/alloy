@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"go/token"
 	pathpkg "path"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -223,17 +224,23 @@ func (id ID) SameAllocation(other ID) bool {
 	return true
 }
 
-// NormalizeFile converts path separators to slashes and cleans the
-// path, on every platform (a Windows path keeps its backslashes
-// through filepath.Clean on Linux). Cleaning collapses "./", "//"
-// and "a/../" spellings of the same file, which is the point: two
-// FileSets must not produce two identities for one file. The empty
-// path stays empty.
+// NormalizeFile cleans path and, where a backslash separates directories,
+// writes slashes instead. That is so on Windows, and in a path that starts with
+// a drive on any system. Elsewhere a backslash is part of the name: "a\b.go" and
+// "a/b.go" are two files, and one must not get the plan of the other.
 func NormalizeFile(path string) string {
 	if path == "" {
 		return ""
 	}
-	return pathpkg.Clean(strings.ReplaceAll(path, "\\", "/"))
+	if runtime.GOOS == "windows" || hasDrive(path) {
+		path = strings.ReplaceAll(path, "\\", "/")
+	}
+	return pathpkg.Clean(path)
+}
+
+func hasDrive(p string) bool {
+	return len(p) >= 3 && p[1] == ':' && (p[2] == '/' || p[2] == '\\') &&
+		((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z'))
 }
 
 // RelativeTo returns the ID with File made relative to root when both
@@ -247,7 +254,10 @@ func (id ID) RelativeTo(root string) ID {
 	if root == "" || id.File == "" {
 		return id
 	}
-	rootSlash := pathpkg.Clean(strings.ReplaceAll(root, "\\", "/"))
+	if strings.HasPrefix(root, "\\") { // no absolute path but on Windows
+		root = strings.ReplaceAll(root, "\\", "/")
+	}
+	rootSlash := NormalizeFile(root)
 	if !isAbsSlash(rootSlash) || !isAbsSlash(id.File) {
 		return id
 	}

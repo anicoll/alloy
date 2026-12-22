@@ -37,20 +37,114 @@ var benches = []string{"bench/slotcache", "bench/reusebuf", "bench/appendgrow", 
 // and without the compiler stack filter, so that as many sites as possible are
 // compared.
 func records(dir string) ([]ownership.Record, error) {
+	ctx, opts, err := analyse(dir)
+	if err != nil {
+		return nil, err
+	}
+	return decisions.Build(decisions.Input{Ctx: ctx, Revision: "test", Options: opts})
+}
+
+func analyse(dir string) (*analysis.Context, reuse.Options, error) {
 	pattern := "./..."
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
 		pattern = "."
 	}
 	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{pattern}})
 	if err != nil {
-		return nil, err
+		return nil, reuse.Options{}, err
 	}
 	ctx := analysis.Build(prog)
 	plans := reclaim.BuildFrom(lifetime.AnalyseWith(ctx, "compare"), ctx, "compare")
-	return decisions.Build(decisions.Input{Ctx: ctx, Revision: "test", Options: reuse.Options{
+	slots := slotgen.AnalyseForRewrite(ctx, "compare")
+	slots.Switch = &slotgen.Switch{State: slotgen.StateUnsafe} // slot reuse is off without it
+	return ctx, reuse.Options{
 		Plans: plans, Typed: plans, Growth: true, Appends: appendgen.AnalyseWith(ctx, "compare"),
-		Slots: slotgen.AnalyseForRewrite(ctx, "compare"), Regions: region.AnalyseWith(ctx, "compare"),
-	}})
+		Slots: slots, Regions: region.AnalyseWith(ctx, "compare"),
+	}, nil
+}
+
+// The records are written by asking package ownership a second time. Under the
+// assumptions that the rewrite's authority accepts, the second answer must be
+// the one the rewrite obeyed: the plan, the append site or the region, each of
+// which carries it.
+func TestRecordsAgreeWithObeyedDecisions(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(400))
+	authorised := map[string]int{}
+	for _, name := range []string{
+		"testdata/iterlife", "testdata/growth_loop", "testdata/typed_reuse", "testdata/region_cohort",
+		"testdata/ownership171/typed_loaded", "testdata/ownership171/typed_self_reference",
+		"testdata/ownership171/bytes_generic_iface", "testdata/ownership171/growth_generic_iface", "testdata/ownership171/regions_generic_iface",
+	} {
+		ctx, opts, err := analyse(filepath.Join("..", "..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.Slots = nil // these records are the obeyed decisions themselves
+		opts.AcceptAssumptions = []string{ownership.IONoRetain, ownership.DecoderNoRetain}
+		recs, err := decisions.Build(decisions.Input{Ctx: ctx, Options: opts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		obeyed := map[string]string{} // strategy and allocation -> assumptions, if authorised
+		for _, p := range opts.Plans.Plans {
+			var codes []string
+			for _, a := range p.Assumptions {
+				codes = append(codes, a.Code)
+			}
+			slices.Sort(codes)
+			as := strings.Join(slices.Compact(codes), " ")
+			switch p.Strategy {
+			case reclaim.BufferReuse:
+				obeyed[ownership.Bytes+" "+p.AllocationID] = as
+			case reclaim.TypedReuse:
+				obeyed[ownership.Typed+" "+p.AllocationID] = as
+			}
+		}
+		for _, r := range opts.Regions.Regions {
+			if r.Kind != region.KindCohort || r.Properties.Eligibility != region.Eligible || r.Strategy != "region_reuse" {
+				continue
+			}
+			for _, m := range r.Members {
+				if as, ok := obeyed[ownership.Bytes+" "+m.Site]; ok {
+					obeyed[ownership.Regions+" "+m.Site] = as
+				}
+			}
+		}
+		ids := map[string]string{}
+		for _, s := range ctx.AllocSites() {
+			ids[s.Key.RelativeTo(ctx.Prog.ModuleRoot()).String()] = s.ID
+		}
+		implicit, _ := ctx.Graph.ImplicitSites()
+		for _, s := range implicit {
+			id := s.Key.RelativeTo(ctx.Prog.ModuleRoot()).String()
+			ids[id] = id
+			for _, a := range opts.Appends.Sites {
+				if a.Function == s.Function.String() && a.Position == ctx.Graph.Position(s.Instr) && slices.Contains(a.Eligible, appendgen.GrowthReuse) {
+					obeyed[ownership.Growth+" "+id] = ""
+				}
+			}
+		}
+		for _, r := range recs {
+			if r.Operation != "" && strings.HasPrefix(r.Operation, "keep") {
+				continue // the array of a field
+			}
+			key := r.Strategy + " " + ids[r.AllocationID.String()]
+			as, ok := obeyed[key]
+			got := slices.Clone(r.Assumptions)
+			slices.Sort(got)
+			if ok != (r.Decision == "authorise") || ok && as != strings.Join(got, " ") {
+				t.Errorf("%s: %s: the record says %s %v, the rewrite obeyed %v %q", name, key, r.Decision, got, ok, as)
+			}
+			if ok {
+				authorised[r.Strategy]++
+			}
+		}
+	}
+	for _, s := range []string{ownership.Bytes, ownership.Growth, ownership.Typed, ownership.Regions} {
+		if authorised[s] == 0 {
+			t.Errorf("no %s decision was authorised: nothing was compared", s)
+		}
+	}
 }
 
 // positives are programs in which each strategy must still rewrite something:

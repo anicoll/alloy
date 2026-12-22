@@ -45,11 +45,14 @@ var loopDeclines = []struct {
 	{"bytes", "bytes_generic_typefor", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"bytes", "bytes_generic_dependency", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"bytes", "bytes_shared_helper", ".", nil, "store_escape", "store_escape"},
+	{"bytes", "bytes_pointer_integer", ".", nil, "callee_retains", "reference_to_integer"},
+	{"bytes", "bytes_reinterpreted", ".", nil, "callee_retains", "unsafe_conversion"},
 	{"growth", "growth_deep_chain", ".", growthFlag, "callee a may retain", "store_escape"},
 	{"growth", "growth_map_key", ".", growthFlag, "callee note may retain", "store_to_map"},
 	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
 	{"growth", "growth_old_subslice", ".", growthFlag, "reslice up to a bound", "previous_generation_retained"},
 	{"growth", "growth_generic_iface", ".", growthFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"growth", "growth_pointer_integer", ".", growthFlag, "callee second may retain", "reference_to_integer"},
 	{"typed", "typed_deep_chain", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_map_key", ".", typedFlags, "callee_retains", "store_to_map"},
 	{"typed", "typed_interior_pointer", ".", typedFlags, "callee_retains", "store_escape"},
@@ -62,10 +65,12 @@ var loopDeclines = []struct {
 	{"typed", "typed_linked_list", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_elem_pointer", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_append_record", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_pointer_integer", ".", typedFlags, "callee_retains", "reference_to_integer"},
 	{"regions", "regions_deep_chain", ".", regionsFlag, "callee_retains", "store_escape"},
 	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
 	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
 	{"regions", "regions_generic_iface", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"regions", "regions_pointer_integer", ".", regionsFlag, "callee_retains", "reference_to_integer"},
 	{"regions", "regions_shared_helper", ".", regionsFlag, "store_escape", "store_escape"},
 	{"regions", "regions_generic_typefor", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
 }
@@ -80,10 +85,13 @@ var loopControls = []struct {
 	{"bytes_control", nil, 3},
 	{"bytes_same_line", nil, 1},
 	{"bytes_shadowed_length", nil, 1},
+	{"bytes_length_type", nil, 6},
 	{"growth_control", growthFlag, 1},
 	{"typed_control", typedFlags, 3},
 	{"typed_loaded", typedFlags, 4},
+	{"typed_length_type", typedFlags, 3},
 	{"regions_control", regionsFlag, 3},
+	{"regions_length_type", regionsFlag, 2},
 }
 
 // loopReuse runs golife reuse over a fixture and returns its report, the
@@ -256,6 +264,102 @@ func TestLoopReuseBackendDeclines(t *testing.T) {
 			stock, _ := goCmd(t, dir, "run", ".")
 			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
 				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
+	}
+}
+
+// A form that the typed rewrite cannot spell, or not in the file's language
+// version, declines by itself. The other allocations are still rewritten.
+func TestTypedReuseDeclinesUnsupportedForms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range []struct{ fixture, reason string }{
+		{"typed_new_value", "new_of_value:"},
+		{"typed_no_clear", "go_version_without_clear:"},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, _, overlay := loopReuse(t, bin, dir, ".", typedFlags)
+			if strings.Count(rep, "TRANSFORMED") != 1 || strings.Count(rep, tc.reason) != 1 || overlay == "" {
+				t.Fatalf("want one rewrite and one decline naming %s:\n%s", tc.reason, rep)
+			}
+			stock, _ := goCmd(t, dir, "run", ".")
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
+	}
+}
+
+// On a system where a backslash is a character like any other, a\b.go and a/b.go
+// are two files. A plan for one must not rewrite the other.
+func TestLoopReuseTellsBackslashNamesApart(t *testing.T) {
+	if testing.Short() || filepath.Separator == '\\' {
+		t.Skip("builds and runs programs whose file names Windows does not allow")
+	}
+	const loop = `(in []string) (out [][]byte) {
+	for _, s := range in {
+		b := make([]byte, len(s)+2)
+		copy(b, s)
+		out = append(out, %s)
+	}
+	return out
+}
+`
+	dir := t.TempDir()
+	write := func(name, src string) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.24\n")
+	write("a/b.go", "package a\n\nfunc Loop"+strings.Replace(loop, "%s", "[]byte(string(b))", 1))
+	write(`a\b.go`, "package main\n\nfunc loop"+strings.Replace(loop, "%s", "b", 1)) // the same position
+	write("main.go", `package main
+
+import (
+	"fmt"
+
+	"example.com/m/a"
+)
+
+func main() { fmt.Printf("%q %q\n", a.Loop([]string{"x", "y"}), loop([]string{"x", "y"})) }
+`)
+	rep, _, overlay := loopReuse(t, buildGolife(t), dir, "./...", nil)
+	if strings.Count(rep, "TRANSFORMED") != 1 || overlay == "" {
+		t.Fatalf("want a rewrite of a/b.go alone:\n%s", rep)
+	}
+	stock, _ := goCmd(t, dir, "run", ".")
+	if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+		t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+	}
+}
+
+// The module may lie anywhere. In a glob pattern the directory name here would
+// stand for others, and the test file that instantiates the loop be missed.
+func TestLoopReuseFindsTestFilesInAnyDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, name := range []string{"br[ack]", "a b=c@d", "\u00fcml\u00e4ut", "x*?"} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), name)
+			if err := os.CopyFS(dir, os.DirFS(fixtureDir("ownership171", "bytes_generic_test"))); err != nil {
+				t.Skip(err)
+			}
+			rep, _, overlay := loopReuse(t, bin, dir, ".", nil)
+			if overlay != "" || !strings.Contains(rep, "test_files_not_analysed") {
+				t.Errorf("want a decline that names the test files:\n%s", rep)
 			}
 		})
 	}

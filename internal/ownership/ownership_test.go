@@ -229,6 +229,52 @@ func TestUnknownFactBlocksEveryStrategy(t *testing.T) {
 	}
 }
 
+// A reference that leaves the type system is lost where it is converted, in the
+// function itself and in a callee, whatever becomes of it, for every strategy.
+func TestLostReferencesDecline(t *testing.T) {
+	const src = helpers + `
+var _ unsafe.Pointer
+type rec struct { self *rec; n int }
+func byteAt(b []byte) byte { u := uintptr(unsafe.Pointer(&b[0])); u++; return *(*byte)(unsafe.Pointer(u)) }
+func addr(p unsafe.Pointer) uintptr { return uintptr(p) }
+func number(b []byte) bool { return addr(unsafe.Pointer(&b[0])) == 0 }
+func read(r *rec) int { r.self = r; return int(*(*uintptr)(unsafe.Pointer(&r.self))) }
+func word(b []byte) uint32 { return *(*uint32)(unsafe.Pointer(&b[0])) }
+func text(b []byte) int { return len(unsafe.String(unsafe.SliceData(b), 1)) }
+func view(b []byte) int { return len(unsafe.Slice(&b[0], 1)) }
+func same(b []byte, p *byte) bool { return &b[0] == p }
+func f1() { b := make([]byte, n()); byteAt(b) }
+func f2() { b := make([]byte, n()); number(b) }
+func f3() { r := new(rec); read(r) }
+func f4() { b := make([]byte, n()); word(b) }
+func f5() { b := make([]byte, n()); text(b) }
+func f6() { b := make([]byte, n()); view(b) }
+func f7() { b := make([]byte, n()); same(b, nil) }
+func main() { f1(); f2(); f3(); f4(); f5(); f6(); f7() }
+`
+	s := loadSrc(t, strings.Replace(src, "import (", "import (\n\t\"unsafe\"", 1))
+	for fn, want := range map[string]string{
+		"f1": "callee_unknown reference_to_integer unsafe_conversion",
+		"f2": "callee_unknown reference_to_integer unsafe_conversion",
+		"f3": "callee_unknown unsafe_conversion",
+		"f4": "callee_unknown unsafe_conversion",
+		"f5": "callee_unknown unmodelled_builtin",
+		"f6": "callee_unknown unmodelled_builtin",
+		"f7": "", // a comparison keeps nothing
+	} {
+		sites := s.ctx.AllocSites()
+		x := sites[slices.IndexFunc(sites, func(x *flow.AllocSite) bool { return x.Function.Name() == fn })]
+		for _, strategy := range []string{Bytes, Growth, Typed, Regions} {
+			d := s.Decide(s.Allocation(x), Operation{Strategy: strategy, At: x.Instr}, settled(strategy)...)
+			got := strings.TrimSuffix(names(d.Open()), " stored_in_followed_memory")
+			got = strings.Replace(got, "stored_in_followed_memory ", "", 1)
+			if got != want {
+				t.Errorf("%s of %s: open %q, want %q", strategy, fn, got, want)
+			}
+		}
+	}
+}
+
 // A proof is about one instruction: the same fact elsewhere stays open.
 func TestProofAtAnotherInstructionDoesNotDischarge(t *testing.T) {
 	s := loadSrc(t, helpers+`

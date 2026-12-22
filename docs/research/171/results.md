@@ -761,16 +761,9 @@ are in `testdata/ownership171`, `TestSlotReuseRewritesTheAnalysedStore` runs the
 | `slot_line_other_file` (found here) | the same, with the directive in another file | `store_not_analysed`: a store is matched by its place in the source, not by its position as text |
 | `slot_unsafe_slice_neighbour` | `unsafe.Slice` from a field next to the container reaches it without an `unsafe.Pointer` conversion | `holder_reaches_reflect_or_unsafe` for all functions of package `unsafe` |
 
-**Open.** With `ALLOY_UNSAFE_SLOTS=1` these still change their output at this commit:
-
-| Program | Cause |
-|---|---|
-| `shadow_len_d`: `d := make([]byte, len(d)); copy(d, d); X[i] = d` | the check that a copy fills the new value compares names, and `d` in the length is an outer variable. The zeroing is left out |
-| `shadow_selector_len`: the same with `buf` in a method | the same |
-
-That check is `overwritesAll` in `internal/reuse/reuse.go`. Byte reuse uses it too, so two
-programs of the same kind change their output **with the default flags** at this commit
-(`bytes_shadow_len`, `bytes_shadow_big`). The fix is on `work/171-loops`.
+The check that a copy fills the new value compared names, so `d := make([]byte, len(d));
+copy(d, d); X[i] = d` kept old bytes, for slots and for bytes. It compares variables since
+step 4b (`overwritesAll`, `TestZeroingIsKeptUnlessTheCopyIsOfTheMeasuredValue`).
 
 Five rounds with a new cause each say more than this list does: expect others.
 
@@ -815,6 +808,153 @@ The default runs of `internal/ownership/...` take 52 s of CPU time, `TestEnforce
 
 The modules in `testdata/ownership171` do not slow down `go vet ./...`: the go tool does not
 enter `testdata`. It takes 1.7 s with them and without them.
+
+## Findings of the third independent review
+
+A review of `ce7ecaf` found programs whose output changes with the default flags, at
+`8c13d337a` as well. Causes and rules:
+
+| Cause | Rule now | Tests |
+|---|---|---|
+| **Pointer arithmetic.** An alias went through `unsafe.Pointer` to an integer, and the trace ended at the arithmetic | A tracked reference converted to an integer blocks at the conversion (`reference_to_integer`), and one converted from or to `unsafe.Pointer` as well (`unsafe_conversion`): in the deep trace, the local trace, the callee summaries and the regions. No proof discharges either | `TestConversionsThatLoseAReference`, `TestLostReferencesDecline`, `bytes_`, `growth_`, `typed_` and `regions_pointer_integer`, `bytes_reinterpreted` |
+| **Length context.** `make([]byte, 'a'<<k>>k)` became `N := 'a'<<k>>k`, where `'a'` is a rune and overflows | The length is declared with the type it has in `make`: `var N int = ...` unless the expression has type `int` wherever it is written | `bytes_length_type`, `regions_length_type`, `typed_length_type` |
+| **File names.** A backslash was taken for a slash on every system, so `a\b.go` and `a/b.go` shared a plan | A backslash separates only on Windows, and in a path that starts with a drive | `TestNormalizeFileKeepsNamesApart`, `TestLoopReuseTellsBackslashNamesApart` |
+| **Test files** were looked up with a glob pattern made from the directory name | The directory is listed, by one function for slots and loops (`load.Program.HasTestFiles`) | `TestLoopReuseFindsTestFilesInAnyDirectory` |
+
+Why `unsafe.Pointer` blocks by itself: memory seen as another type can hand a reference out as
+a plain number (`bytes_reinterpreted` converts no pointer to an integer), and a slab member can
+be aligned otherwise than a fresh buffer, which only `unsafe` can see.
+
+Failures of the whole run that are now one named decline: `-typed` with `new(value)`
+(`new_of_value`, `typed_new_value`) and with `clear` before Go 1.21
+(`go_version_without_clear`, `typed_no_clear`, `TestTypedReuseWithoutClear`).
+
+### What the trace does with each instruction
+
+Every kind of instruction in go/ssa that can use a tracked value (`flow.Graph.step`).
+`TestEveryInstructionKindIsTreated` fails when go/ssa has one that is not in its table, and
+an instruction without a case blocks as `unmodelled_use`.
+
+| Instruction | Treatment |
+|---|---|
+| `ChangeType`, `Extract`, `Field`, `FieldAddr`, `Index`, `IndexAddr`, `Lookup`, `Next`, `Phi`, `Range`, `Slice`, `SliceToArrayPointer`, `TypeAssert` | the result is followed |
+| `UnOp` | a load that yields a reference, and a receive, are followed; a load of a number is an access; `!`, `-` and `^` take scalars |
+| `Convert` | followed. Also blocks: to an integer (`reference_to_integer`), from or to `unsafe.Pointer` (`unsafe_conversion`) |
+| `BinOp` | a comparison or arithmetic yields no reference. String concatenation is followed, because `x + ""` may be `x` |
+| `If`, `DebugRef` | nothing: a condition, a note |
+| `MakeSlice`, `MakeMap`, `MakeChan` | nothing: a size |
+| `Store` | through the reference: an access. Of the reference: followed into a local variable or the storage itself, otherwise `store_escape` |
+| `Call` | into the callee, by trace and by summary. Without a body `unmodelled_callee`, through an interface `dynamic_call`. Builtins: `len`, `cap` and the parts of a complex number read no element; `copy` and `clear` are accesses, or block if the elements hold references; `append` blocks; `print` blocks on a reference; every other one, all of package `unsafe` included, blocks as `unmodelled_builtin` |
+| `Go` | `spawned` |
+| `Defer` | `deferred_use` |
+| `Return` | followed to every caller, `returned` |
+| `MakeClosure` | `captured`, and followed into the closure |
+| `MakeInterface` | `interface_box`, and followed |
+| `Send`, `Select`, `MapUpdate`, `Panic` | block. A string or a number that is sent is a copy |
+| `ChangeInterface`, `MultiConvert` | block as `unmodelled_use` |
+| `Alloc`, `Jump`, `RunDefers` | have no operands |
+
+The other walks have a default that blocks (`iterlife`, `appendgen`, `slotgen`,
+`effects.keepsSlice`), and all but `region` reject every conversion that does not copy.
+`region` now treats a conversion from or to `unsafe.Pointer` as an escape. A blocker code that
+the summaries do not know counts as retained.
+
+### User paths
+
+`filepath.Glob` on the test-file lookup was the only pattern made from a user path. The go tool
+gets the user's own patterns, and otherwise import paths. Modules in directories named
+`br[ack]`, `st*r`, `q?`, `sp ace`, `a=b`, `at@v1.2`, `dots...`, `üñ`, `co:lon`, `col:3:4`,
+`back\slash`, `{a,b}`, `per%20cent` and `qu'ote"`, with matching file names where the go tool
+allows them, were analysed, built with the overlay and tested: the overlay applies, output and
+tests are those of stock Go, and a generic loop that only a test instantiates otherwise is
+declined. go/packages refuses file names with `#`, `$` or a bracket, and names that start with a dash.
+
+### Own programs
+
+Stock against rewritten, no filter, without flags and with `-growth -typed -regions`:
+
+- 56 whose reference leaves a buffer or a record through `unsafe`, integers, floats, strings,
+  maps, channels, closures, iterators, method values, panics, pools or cleanups: 9 change
+  their output at `ce7ecaf`, none now;
+- 21 about lengths: 3 changed and 6 failed to build at `ce7ecaf`, none now;
+- 293 random length expressions in two loops each: none differs. At `ce7ecaf` the program does
+  not build;
+- the 14 directories above, each with and without the test file.
+
+### Smaller changes
+
+- A slot report without a switch rewrites nothing. The tests about the slot rewrite set it.
+- The growth records keep a grouping of their own. It is narrower than the append chain of the
+  growth analysis, which also has `k = append(a, ...)`. The rewrite does not replace that
+  append, and `TestGrowthGroupIsOneVariable` wants it open in the record.
+- `-decisions` still asks again for the loop strategies, because a record answers under the
+  assumptions this run accepts. `TestRecordsAgreeWithObeyedDecisions` compares both answers for
+  every record of nine fixtures.
+
+### Differences against `8c13d337a`
+
+All fixtures and five bench workloads, all strategies:
+
+```
+ALLOY_OWNERSHIP_ALL=1 go test ./internal/ownership/compare -run 'TestEnforcement$' -v -timeout 50m
+```
+
+`baseline-rewrites.txt` got the fixtures of `testdata/ownership171` that it did not have,
+from `golife reuse` built at `8c13d337a`, one run per strategy.
+
+| Strategy | Records | Rewritten | Newly accepted | No longer rewritten | Authorised, not emitted |
+|---|---|---|---|---|---|
+| bytes | 814 | 81 | 0 | 17 | 108 |
+| growth | 183 | 31 | 0 | 2 | 22 |
+| typed | 471 | 40 | 0 | 6 | 22 |
+| regions | 60 | 34 | 0 | 9 | 2 |
+| slots | 133 | 19, and 0 by the commands | 0 | 49 | 14 |
+
+No allocation is rewritten that its decision declines. Everything that is no longer
+rewritten is in `testdata/ownership171`; the numbers are higher than in the tables before
+because eighteen older programs there are now compared as well. Of these, `ce7ecaf` still
+rewrote only what the new `*_pointer_integer`, `bytes_reinterpreted` and `typed_no_clear`
+hold: 5 for bytes, 2 for typed, 2 for regions. Not compared: `typed_new_value` and
+`typed_generic_element`, for which `8c13d337a` has no result, because it fails there with an
+error and a panic.
+
+**Loud failures that are now correct rewrites.** The baseline list counts them as rewritten,
+because the old backend did emit them; the program then did not build:
+
+| Site | What it is |
+|---|---|
+| `bytes_length_type/main.go`, 6 sites, as many with `-regions` | of a program that did not build because of `1.0<<j`, `1e3` and `min(n, 9.0)` |
+| `typed_length_type/main.go`, 3 sites | `'a'<<k>>k`, and two of a type defined as `int` |
+| `typed_no_clear/main.go:27` | a record that needs no `clear`, next to a slice that does |
+| `typed_new_value/main.go:17` | `new(rec)`, next to a `new(rec{...})` for which the whole run failed. Not in the list |
+
+### Eligibility lost
+
+- A buffer or a record that a callee converts to `unsafe.Pointer`, harmless or not, such as
+  reading four bytes as a `uint32`. The loop's own function already declined it. The same for a
+  record when the conversion is of an array that one of its fields refers to.
+- Files compiled as Go 1.20 or older: typed slices and records with a kept field.
+- No fixture or bench workload outside `testdata/ownership171` loses a rewrite.
+
+### Cost
+
+`golife reuse`, CPU time of the command with the go tool it runs (least of three) and peak
+memory of the largest process, on a shared machine:
+
+| Program | No flag, `8c13d337a` | No flag, now | `-growth -typed -regions`, `8c13d337a` | the same, now |
+|---|---|---|---|---|
+| `./cmd/demo` | 3.2 s, 321 MiB | 2.9 s, 317 MiB | 3.0 s, 306 MiB | 3.1 s, 316 MiB |
+| `./bench/reusebuf` | 4.7 s, 351 MiB | 4.3 s, 357 MiB | 4.8 s, 353 MiB | 4.0 s, 356 MiB |
+| `./bench/appendgrow` | 3.5 s, 357 MiB | 3.4 s, 353 MiB | 3.8 s, 357 MiB | 4.1 s, 357 MiB |
+| `./bench/typedreuse` | 3.9 s, 381 MiB | 3.7 s, 374 MiB | 4.4 s, 380 MiB | 4.2 s, 380 MiB |
+
+The differences are within the noise of the machine.
+
+### Open
+
+`internal/audit/research120/hypotheses_test.go` calls the slot rewrite without a switch. It
+passes, but it now compares stock with stock. Its owner should set `rep.Switch` as the tests
+in `internal/reuse` do.
 
 ## What step 7 can delete
 

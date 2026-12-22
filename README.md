@@ -104,6 +104,8 @@ build tags and module versions so results are reproducible.
 | `internal/region` | aggregate ownership and region inference |
 | `internal/appendgen` | append and storage-generation analysis |
 | `internal/slotgen` | persistent slot ownership analysis |
+| `internal/ownership` | the ownership decision that every reuse strategy obeys, and its records (#171) |
+| `internal/loopown` | asks that decision for the loop strategies; checks that every generic instance was analysed |
 | `internal/typedreset` | reset obligations for typed reuse |
 | `internal/reuse` | source-to-source reuse backend (buffers, typed, growth, slots, regions) |
 | `internal/nativetransform` | native shadow instrumenter |
@@ -127,10 +129,11 @@ with the [consolidated audit](docs/audit/README.md), the
   - plan-engine byte buffers;
   - `-typed`;
   - `-growth`;
-  - `-slots`, switched off (#171): every site declines;
   - `-regions`.
 
   Each declines with a named reason whenever its proof does not hold.
+- **Switched off.** `-slots` is accepted but rewrites nothing; every store
+  declines as `strategy_disabled` (#171).
 - **Reuse is not reclamation.** A rewrite reuses storage the program already
   owns. The Go garbage collector stays responsible for all memory, nothing is
   freed, and there is no physical reclamation backend.

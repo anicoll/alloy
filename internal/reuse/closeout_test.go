@@ -37,6 +37,7 @@ func (p passes) options(prog *load.Program) Options {
 	}
 	if p.slots {
 		opts.Slots = slotgen.Analyse(prog, "test")
+		opts.Slots.Switch = &slotgen.Switch{State: slotgen.StateUnsafe} // slot reuse is off without it
 	}
 	if p.regions {
 		opts.Regions = region.Analyse(prog, "test")

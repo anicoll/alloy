@@ -3,8 +3,6 @@ package loopown
 import (
 	"fmt"
 	"go/types"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -328,7 +326,7 @@ func (x *instances) loadTests() {
 		return
 	}
 	x.loaded = true
-	if x.ctx.Prog.Options.Tests || !hasTestFiles(x.ctx.Prog) {
+	if x.ctx.Prog.Options.Tests || !x.ctx.Prog.HasTestFiles() {
 		return
 	}
 	opts := x.ctx.Prog.Options
@@ -339,17 +337,4 @@ func (x *instances) loadTests() {
 		return
 	}
 	x.tests = indexOf(prog)
-}
-
-func hasTestFiles(prog *load.Program) bool {
-	for _, p := range prog.Packages {
-		if len(p.GoFiles) == 0 {
-			return true
-		}
-		names, err := filepath.Glob(filepath.Join(filepath.Dir(p.GoFiles[0]), "*_test.go"))
-		if _, statErr := os.Stat(filepath.Dir(p.GoFiles[0])); err != nil || statErr != nil || len(names) > 0 {
-			return true
-		}
-	}
-	return false
 }

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 // Regression coverage from the #92 closeout. The fixtures are the audit
@@ -105,6 +107,7 @@ func TestReuseDoesNotAddHeapAllocationRT003(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	for _, args := range [][]string{
 		nil,
@@ -244,6 +247,7 @@ func TestGoexitDeferredReadersSafeCF004(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs instrumented programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	cases := []struct {
 		fixture string

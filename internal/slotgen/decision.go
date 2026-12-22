@@ -2,8 +2,6 @@ package slotgen
 
 import (
 	"cmp"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -165,7 +163,7 @@ func describe(b ownership.Blocker) string {
 // container or start a goroutine that the package itself does not.
 func AnalyseForRewrite(ctx *shared.Context, version string) *Report {
 	rep := AnalyseWith(ctx, version)
-	if rep.Summary.Eligible > 0 && hasTestFiles(ctx.Prog) {
+	if rep.Summary.Eligible > 0 && ctx.Prog.HasTestFiles() {
 		tests, err := analyseTests(ctx.Prog, version)
 		require(rep, tests, err, "with test files: ")
 	}
@@ -173,26 +171,6 @@ func AnalyseForRewrite(ctx *shared.Context, version string) *Report {
 }
 
 func firstLine(s string) string { s, _, _ = strings.Cut(s, "\n"); return s }
-
-// hasTestFiles reports whether a loaded package's directory has test files,
-// whatever their build constraints say.
-func hasTestFiles(prog *load.Program) bool {
-	for _, p := range prog.Packages {
-		if len(p.GoFiles) == 0 {
-			return true
-		}
-		entries, err := os.ReadDir(filepath.Dir(p.GoFiles[0]))
-		if err != nil {
-			return true
-		}
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), "_test.go") {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 // analyseTests analyses the same packages as go test builds them: each package
 // alone, each with its test files, and the external test packages. Types and

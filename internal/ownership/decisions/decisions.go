@@ -1,9 +1,11 @@
-// Package decisions asks package ownership about every allocation a reuse
-// strategy could rewrite, and writes the answers in the form shared with the
-// independent evaluation (issue #171).
+// Package decisions writes one record per allocation, strategy and operation:
+// what package ownership decides about it and what the backend emits, in the
+// form shared with the independent evaluation (issue #171).
 //
-// It reads the strategies' own reports for their obligations and runs the
-// backend for what it emits. It decides nothing itself.
+// The slot records are the decisions that the rewrite obeyed. For the other
+// strategies package ownership is asked again, with the assumptions that this
+// run accepts; TestRecordsAgreeWithObeyedDecisions (package compare) checks that
+// the answers are those the rewrite obeyed.
 package decisions
 
 import (
@@ -455,6 +457,9 @@ func growthDecls(ctx *analysis.Context) map[string][]string {
 }
 
 // selfAppends maps the position of each x = append(x, ...) to the variable x.
+// This is narrower than the chain that package appendgen follows, which also has
+// y = append(x, ...): the rewrite does not replace that one, and the backend
+// declines a chain that has it.
 func selfAppends(ctx *analysis.Context) map[string]*types.Var {
 	out := map[string]*types.Var{}
 	for _, pkg := range ctx.Prog.Packages {
