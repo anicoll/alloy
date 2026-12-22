@@ -76,6 +76,8 @@ type TransformOptions struct {
 type PlannedSlot struct {
 	File string
 	Line int
+	// Col is the column of the store's index bracket; 0 binds nothing.
+	Col  int
 	Root string
 	// RetirePrevious claims the replaced value is dead: the instrumentation
 	// retires it, so a surviving reader is caught at its next access.
@@ -93,6 +95,9 @@ type PlannedSlotRead struct {
 type PlannedAppend struct {
 	File string
 	Line int
+	// Col is the column of the append call's opening parenthesis; 0 binds
+	// nothing.
+	Col int
 	// Class is the expected storage behaviour (append_in_place,
 	// append_replaces_storage); empty for append_may_replace_storage.
 	Class string
@@ -367,11 +372,11 @@ func appendAssign(s *ast.AssignStmt) (string, *ast.CallExpr, bool) {
 	return lhs.Name, call, true
 }
 
-// plannedAppend finds the generation plan for the statement's line.
-func (t *transformer) plannedAppend(s ast.Stmt) *PlannedAppend {
-	line := t.fset.Position(s.Pos()).Line
+// plannedAppend finds the generation plan for one append call.
+func (t *transformer) plannedAppend(call *ast.CallExpr) *PlannedAppend {
+	at := t.fset.Position(call.Lparen)
 	for i := range t.opts.Appends {
-		if p := &t.opts.Appends[i]; p.File == t.opts.Filename && p.Line == line {
+		if p := &t.opts.Appends[i]; p.File == t.opts.Filename && p.Line == at.Line && p.Col == at.Column {
 			return p
 		}
 	}
@@ -387,7 +392,7 @@ func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *as
 	pos := t.stringLiteral(t.positionString(s.Pos()))
 	pre = append(pre, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(old)}, Tok: token.DEFINE, Rhs: []ast.Expr{t.ident(name)}})
 	class := ""
-	plan := t.plannedAppend(s)
+	plan := t.plannedAppend(call)
 	if plan != nil {
 		class = plan.Class
 	}
@@ -2723,17 +2728,18 @@ func (t *transformer) collectChanVars() {
 	})
 }
 
-// plannedSlot finds the slot plan for an assignment's line.
+// plannedSlot finds the slot plan for a store.
 func (t *transformer) plannedSlot(s *ast.AssignStmt) *PlannedSlot {
 	if s.Tok != token.ASSIGN || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 		return nil
 	}
-	if _, ok := s.Lhs[0].(*ast.IndexExpr); !ok {
+	ie, ok := s.Lhs[0].(*ast.IndexExpr)
+	if !ok {
 		return nil
 	}
-	line := t.fset.Position(s.Pos()).Line
+	at := t.fset.Position(ie.Lbrack)
 	for i := range t.opts.Slots {
-		if p := &t.opts.Slots[i]; p.File == t.opts.Filename && p.Line == line {
+		if p := &t.opts.Slots[i]; p.File == t.opts.Filename && p.Line == at.Line && p.Col == at.Column {
 			return p
 		}
 	}
