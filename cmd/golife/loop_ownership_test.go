@@ -294,3 +294,73 @@ func TestTypedReuseDeclinesUnsupportedForms(t *testing.T) {
 		})
 	}
 }
+
+// On a system where a backslash is a character like any other, a\b.go and a/b.go
+// are two files. A plan for one must not rewrite the other.
+func TestLoopReuseTellsBackslashNamesApart(t *testing.T) {
+	if testing.Short() || filepath.Separator == '\\' {
+		t.Skip("builds and runs programs whose file names Windows does not allow")
+	}
+	const loop = `(in []string) (out [][]byte) {
+	for _, s := range in {
+		b := make([]byte, len(s)+2)
+		copy(b, s)
+		out = append(out, %s)
+	}
+	return out
+}
+`
+	dir := t.TempDir()
+	write := func(name, src string) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.24\n")
+	write("a/b.go", "package a\n\nfunc Loop"+strings.Replace(loop, "%s", "[]byte(string(b))", 1))
+	write(`a\b.go`, "package main\n\nfunc loop"+strings.Replace(loop, "%s", "b", 1)) // the same position
+	write("main.go", `package main
+
+import (
+	"fmt"
+
+	"example.com/m/a"
+)
+
+func main() { fmt.Printf("%q %q\n", a.Loop([]string{"x", "y"}), loop([]string{"x", "y"})) }
+`)
+	rep, _, overlay := loopReuse(t, buildGolife(t), dir, "./...", nil)
+	if strings.Count(rep, "TRANSFORMED") != 1 || overlay == "" {
+		t.Fatalf("want a rewrite of a/b.go alone:\n%s", rep)
+	}
+	stock, _ := goCmd(t, dir, "run", ".")
+	if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+		t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+	}
+}
+
+// The module may lie anywhere. In a glob pattern the directory name here would
+// stand for others, and the test file that instantiates the loop be missed.
+func TestLoopReuseFindsTestFilesInAnyDirectory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, name := range []string{"br[ack]", "a b=c@d", "\u00fcml\u00e4ut", "x*?"} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), name)
+			if err := os.CopyFS(dir, os.DirFS(fixtureDir("ownership171", "bytes_generic_test"))); err != nil {
+				t.Skip(err)
+			}
+			rep, _, overlay := loopReuse(t, bin, dir, ".", nil)
+			if overlay != "" || !strings.Contains(rep, "test_files_not_analysed") {
+				t.Errorf("want a decline that names the test files:\n%s", rep)
+			}
+		})
+	}
+}

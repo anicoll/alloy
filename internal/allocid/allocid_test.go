@@ -2,6 +2,7 @@ package allocid_test
 
 import (
 	"go/token"
+	"runtime"
 	"testing"
 
 	"github.com/anicoll/alloy/internal/allocid"
@@ -29,6 +30,26 @@ func TestParsePositionString(t *testing.T) {
 		if ok != c.ok || got != c.want {
 			t.Errorf("ParsePositionString(%q) = %v, %v; want %v, %v", c.in, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// Only on Windows, or after a drive, does a backslash separate directories.
+func TestNormalizeFileKeepsNamesApart(t *testing.T) {
+	windows := runtime.GOOS == "windows"
+	for in, want := range map[string]string{
+		`C:\p\a.go`: "C:/p/a.go", "/p//x/../a.go": "/p/a.go", "": "",
+	} {
+		if got := allocid.NormalizeFile(in); got != want {
+			t.Errorf("NormalizeFile(%q) = %q, want %q", in, got, want)
+		}
+	}
+	a, _ := allocid.ParsePositionString(`/p/a\b.go:3:4`)
+	b, _ := allocid.ParsePositionString("/p/a/b.go:3:4")
+	if a.SameStaticSite(b) != windows || (a.PositionKey() == b.PositionKey()) != windows {
+		t.Errorf("%v and %v are one site: want %v", a, b, windows)
+	}
+	if got := a.RelativeTo("/p").File; !windows && got != `a\b.go` {
+		t.Errorf("relative to /p: %q", got)
 	}
 }
 
