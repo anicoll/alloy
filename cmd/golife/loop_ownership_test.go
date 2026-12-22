@@ -13,11 +13,16 @@ import (
 	"github.com/anicoll/alloy/internal/testexec"
 )
 
-var growthFlag = []string{"-growth"}
+var (
+	growthFlag  = []string{"-growth"}
+	typedFlags  = []string{"-typed", "-trust-decoders"}
+	regionsFlag = []string{"-regions"}
+)
 
 // loopDeclines are programs that keep a loop's storage past the iteration.
 // reason is what the report must name at the allocation, fact a blocker that
-// the decision record must hold.
+// the decision record must hold. Under regions the member of a cohort that ends
+// with its iteration may still get a buffer of its own.
 var loopDeclines = []struct {
 	strategy, fixture, pattern string
 	flags                      []string
@@ -37,6 +42,11 @@ var loopDeclines = []struct {
 	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
 	{"growth", "growth_old_subslice", ".", growthFlag, "reslice up to a bound", "previous_generation_retained"},
 	{"growth", "growth_generic_iface", ".", growthFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"typed", "typed_deep_chain", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_map_key", ".", typedFlags, "callee_retains", "store_to_map"},
+	{"typed", "typed_interior_pointer", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_kept_field", ".", typedFlags, "retained_across_unproven_call", "store_escape"},
+	{"typed", "typed_generic_retains", ".", typedFlags, "unmodelled_use", "store_escape"},
 }
 
 // loopControls are programs in which every use ends with the iteration. want is
@@ -49,6 +59,7 @@ var loopControls = []struct {
 	{"bytes_control", nil, 3},
 	{"bytes_same_line", nil, 1},
 	{"growth_control", growthFlag, 1},
+	{"typed_control", typedFlags, 3},
 }
 
 // loopReuse runs golife reuse over a fixture and returns its report, the
@@ -93,11 +104,16 @@ func TestLoopReuseOwnershipDeclines(t *testing.T) {
 			t.Parallel()
 			dir := fixtureDir("ownership171", tc.fixture)
 			rep, recs, overlay := loopReuse(t, bin, dir, tc.pattern, tc.flags)
-			if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, tc.reason) {
+			rewritten, strategies := "TRANSFORMED", []string{tc.strategy}
+			if tc.strategy == ownership.Regions {
+				rewritten = "per-iteration slab"
+				strategies = append(strategies, ownership.Bytes) // a member outside the cohort
+			}
+			if strings.Contains(rep, rewritten) || !strings.Contains(rep, tc.reason) {
 				t.Errorf("want a decline naming %s:\n%s", tc.reason, rep)
 			}
 			if !slices.ContainsFunc(recs, func(r ownership.Record) bool {
-				return r.Strategy == tc.strategy && r.Decision == "decline" && r.EmittedDiff == "" &&
+				return slices.Contains(strategies, r.Strategy) && r.Decision == "decline" && r.EmittedDiff == "" &&
 					slices.ContainsFunc(r.Blockers, func(b ownership.Blocker) bool { return b.Name == tc.fact })
 			}) {
 				t.Errorf("no %s record declines with %s: %+v", tc.strategy, tc.fact, recs)
