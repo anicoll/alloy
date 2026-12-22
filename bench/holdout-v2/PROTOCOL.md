@@ -36,6 +36,12 @@ one invocation over all targets fails, run one per package, merge the overlays
 of those that succeed and record the failures. Runs with other flags are
 exploratory, are labelled so and never count toward the gate.
 
+**Target rule.** The rewrite targets are the packages listed in the manifest's
+`transformation_targets`, fixed with the corpus. They are drawn from the
+upstream module and the workload. The list is not every non-stdlib dependency:
+dns leaves out `golang.org/x/net` and `golang.org/x/sys`, and logging leaves
+out `go.uber.org/multierr`.
+
 The harness is never a target. Record every rewritten file, every declined
 site and each binary's SHA-256. Where an unexpected A'/A or E/A' difference
 appears, compare symbols and machine code (`go tool nm`, `go tool objdump`).
@@ -92,13 +98,16 @@ For block *i*, with metric value *X*:
 
     d_i = ln(E_i / A_i) - ln(A'_i / A_i)
 
-This is the generated-against-stock ratio divided by the A/A ratio. Over the
+This is the generated-against-stock ratio divided by the A/A ratio.
+Algebraically it equals `ln(E_i / A'_i)`: stock A cancels within a block, so A
+affects only the A/A report, not the verdict. Over the
 *n* = 20 blocks of a session, the estimate is `exp(mean(d))` and the interval
 is `exp(mean(d) ± t(0.975, 19) * sd(d) / sqrt(20))`. The "95% upper bound" is
 the upper end of this two-sided interval.
 
 Metrics: CPU/op is `cpu_ns_per_op` (user plus system, all threads); peak RSS is
-`peak_rss_bytes`; p99 is `p99_ns`.
+`peak_rss_bytes`; p99 is `p99_ns`. Peak RSS is the process high-water mark,
+so it includes dataset loading and warmup in every configuration.
 
 Always report E/A, A'/A, B/A, C/A and E/C with the same kind of interval, and
 every other runner metric. If the A'/A interval lies outside 0.95 to 1.05,
@@ -131,7 +140,9 @@ change the verdict.
 ## Correctness criteria
 
 - Every run's checksum equals `expected_checksum`, and its byte count matches
-  the verification pass (the harness checks this).
+  the verification pass (the harness checks this). The checksum covers the
+  verification pass after the timed loop; the timed loop itself is checked by
+  byte count only, so same-length corruption confined to it would be missed.
 - `go test` of each workload passes under stock and with the E overlay.
 - Upstream tests of each rewritten package that pass under A also pass with the
   E overlay.
@@ -151,7 +162,8 @@ the correctness gate of section 6.
 - A harness bug that affects all configurations equally may be fixed if the fix
   is committed with its reason, both sessions are rerun for every workload and
   the old data stays published. `work.go`, datasets, targets and flags do not
-  change.
+  change. After such a rerun the gate passes only if the rerun passes; the
+  original verdict is reported beside it.
 - If a holdout result leads to a change in Alloy, that workload is no longer
   independent. The pinned-revision result stands; later results are labelled
   development results.
@@ -190,8 +202,10 @@ RT-001), #155 and #166 (native instrumentation), #161 (report paths) and #130
 (research notes).
 
 Why selection is still independent of those changes: the workloads did not
-exist in the repository and were named nowhere before this commit, so no
-earlier rule could have been tuned on them; they were chosen for how common the
+exist in the repository and no result for them had been recorded, so no
+earlier rule could have been tuned on them (protobuf encoding is mentioned as
+not built in `bench/WORKLOADS-DEPS.md`, and `goldmark` appears in the module
+graph in `docs/audit/baseline.md`); they were chosen for how common the
 library and the task are; and the selecting agent did not read `internal/`, did
 not run `golife` or `alloy` on any candidate, and did not read
 `bench/RESULTS*`.
