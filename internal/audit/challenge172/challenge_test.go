@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -681,7 +682,11 @@ func wellFormed(t *testing.T, dir string) {
 			t.Errorf("%s: %v", id, err)
 			return
 		}
-		if p.moved != want {
+		if strings.Contains(want, "/") { // from the challenge directory
+			if !p.contains(want) || path.Base(want) != p.moved {
+				t.Errorf("%s: line directives move %s to %v, reported_site is %q", id, site, p.claimed, want)
+			}
+		} else if p.moved != want {
 			t.Errorf("%s: line directives move %s to %q, reported_site is %q", id, site, p.moved, want)
 		}
 	}
@@ -716,6 +721,9 @@ func wellFormed(t *testing.T, dir string) {
 			t.Errorf("program %s has no expectation", d.Name())
 		}
 	}
+	for _, m := range unusedModules(t, mod, e) {
+		t.Errorf("module %s belongs to no expectation", m)
+	}
 	if filepath.Base(dir) != mainCorpus {
 		return // a later round need not cover every family and strategy
 	}
@@ -729,6 +737,26 @@ func wellFormed(t *testing.T, dir string) {
 			t.Errorf("strategy %s has %d positive controls, want at least 2", s, pos[s])
 		}
 	}
+}
+
+// unusedModules lists the modules below mods that no case names or takes from
+// beside its own.
+func unusedModules(t *testing.T, module string, e *Expectations) []string {
+	used := map[string]bool{}
+	for _, c := range e.Cases {
+		dirs, err := caseDirs(module, c)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, d := range dirs {
+			used[d] = true
+		}
+	}
+	found, err := filepath.Glob(filepath.Join(module, "mods", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.DeleteFunc(found, func(d string) bool { return used[d] })
 }
 
 const testTimeout = 3 * time.Second
