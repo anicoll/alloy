@@ -8,9 +8,8 @@ import (
 	"github.com/anicoll/alloy/internal/ownership"
 )
 
-// Slot reuse is switched off. Five review rounds in a row each found programs
-// whose output it changes, and docs/audit/decision.md section 6 stops a flag in
-// that case. The code stays for research; docs/research/171 has the history.
+// Slot reuse is switched off because it changes the output of some programs
+// (docs/research/171). The code stays for research.
 
 // UnsafeEnv, set to "1", lets the commands rewrite slot stores all the same. It
 // is for the tests and the independent check of issue #172 only.

@@ -305,6 +305,7 @@ func slotRewrite(t *testing.T, dir string) (*Result, *slotgen.Report) {
 		t.Fatal(err)
 	}
 	rep := slotgen.Analyse(prog, "test")
+	rep.Switch = &slotgen.Switch{State: slotgen.StateUnsafe} // slot reuse is off without it
 	res, err := Transform(prog.Packages, Options{Slots: rep, MaxRetain: 64})
 	if err != nil {
 		t.Fatal(err)
@@ -407,6 +408,7 @@ func TestSlotReuseHonoursTheAnalysisVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := slotgen.Analyse(prog, "test")
+	rep.Switch = &slotgen.Switch{State: slotgen.StateUnsafe} // slot reuse is off without it
 	for i := range rep.Sites {
 		rep.Sites[i].Eligible = nil
 	}

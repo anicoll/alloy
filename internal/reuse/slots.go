@@ -69,11 +69,14 @@ func (a *analyzer) slotSites(pkg *packages.Package, fd *ast.FuncDecl, fresh func
 			}
 			rid, ok := as.Rhs[0].(*ast.Ident)
 			site.Function = fd.Name.Name
-			if sw := a.opts.Slots.Switch; sw != nil && sw.State == slotgen.StateDisabled {
+			if sw := a.opts.Slots.Switch; sw == nil || sw.State != slotgen.StateUnsafe {
 				if ok {
 					site.Var = rid.Name
 				}
-				site.Reason = sw.Reason + ": slot reuse is switched off, see " + sw.See
+				site.Reason = slotgen.StrategyDisabled + ": slot reuse is switched off"
+				if sw != nil {
+					site.Reason += ", see " + sw.See
+				}
 				out = append(out, site)
 				continue
 			}
