@@ -105,7 +105,6 @@ func slotRun(t *testing.T, name string) (stock, rewritten string) {
 // F120-1 (ARCH-008, P0): -slots rewrites a store whose old value a callee
 // retains through more call-result aliases than effects.traceParam follows.
 func TestARCH008SlotReusePreservesRetainedValue(t *testing.T) {
-	knownDefect(t, "F120-1 ARCH-008 P0")
 	if stock, got := slotRun(t, "arch008_effects"); got != stock {
 		t.Errorf("rewritten output %q, stock %q", got, stock)
 	}
@@ -114,7 +113,6 @@ func TestARCH008SlotReusePreservesRetainedValue(t *testing.T) {
 // F120-2 (OWN-004, P0): -slots rewrites a store whose old value is retained
 // only as a pointer map key.
 func TestOWN004SlotReusePreservesMapKeyTarget(t *testing.T) {
-	knownDefect(t, "F120-2 OWN-004 P0")
 	if stock, got := slotRun(t, "own004_slot"); got != stock {
 		t.Errorf("rewritten output %q, stock %q", got, stock)
 	}
@@ -153,7 +151,6 @@ func bufferSite(t *testing.T, name, callee string) lifetime.SiteReport {
 // F120-3 (OWN-004, P2, report only): the analyser proposes a release although
 // the address stays reachable as a map key.
 func TestOWN004NoReleaseCandidateForMapKey(t *testing.T) {
-	knownDefect(t, "F120-3 OWN-004 P2")
 	if s := bufferSite(t, "own004_release", "consume"); s.Decision == "candidate" {
 		t.Errorf("decision %q with releases %+v", s.Decision, s.Releases)
 	}
@@ -171,7 +168,6 @@ func TestOWN003OneReleasePerPath(t *testing.T) {
 // F120-1 (ARCH-008, P0), root cause: eight call-result aliases hide a
 // retention from the effects summary.
 func TestARCH008EffectsAliasChainRetention(t *testing.T) {
-	knownDefect(t, "F120-1 ARCH-008 P0")
 	s := summaries(t, "arch008_effects")["keep"]
 	if s.Known && !s.Params[0].Retained {
 		t.Errorf("keep: known and not retained: %+v", s.Params[0])
@@ -181,7 +177,6 @@ func TestARCH008EffectsAliasChainRetention(t *testing.T) {
 // F120-5 (ARCH-008, P1): the 64-round appendgen cap stops before borrowed
 // storage reaches the append, which is then reported as in place.
 func TestARCH008AppendgenRotation(t *testing.T) {
-	knownDefect(t, "F120-5 ARCH-008 P1")
 	for _, s := range appendgen.Analyse(loadFixture(t, "arch008_appendgen"), "test").Sites {
 		if strings.HasSuffix(s.Function, ".long") && s.Class == appendgen.AppendInPlace {
 			t.Errorf("long: classified %s; capacity is exceeded at run time", s.Class)
@@ -212,7 +207,6 @@ func TestCF005RoundLimitStaysConservative(t *testing.T) {
 // F120-7 (ARCH-004, confirmed): on one program the lifetime analyser reports
 // an escape while the slot analysis calls the same value reusable.
 func TestARCH004LifetimeAndSlotEnginesAgree(t *testing.T) {
-	knownDefect(t, "F120-7 ARCH-004")
 	for _, name := range []string{"arch008_effects", "own004_slot"} {
 		prog := loadFixture(t, name)
 		escaped := false
@@ -264,23 +258,21 @@ func reuseRun(t *testing.T, bin, name string, flags ...string) (stock, rewritten
 func TestReusePreservesRetainedStorage(t *testing.T) {
 	bin := buildCmd(t, "golife")
 	for _, tc := range []struct {
-		fixture, finding string
-		flags            []string
+		fixture string
+		flags   []string
 	}{
-		{"default_chain", "F120-1 ARCH-008 P0", nil},
-		{"default_key", "F120-2 OWN-004 P0", nil},
-		{"typed_chain", "F120-1 ARCH-008 P0", []string{"-typed"}},
-		{"typed_key_callee", "F120-2 OWN-004 P0", []string{"-typed"}},
-		{"typed_key_field", "F120-2 OWN-004 P0", []string{"-typed"}},
-		{"cohort_chain", "F120-1 ARCH-008 P0", []string{"-regions"}},
-		{"cohort_key", "F120-2 OWN-004 P0", []string{"-regions"}},
-		{"growth_chain", "", []string{"-growth"}},
-		{"growth_key", "", []string{"-growth"}},
+		{"default_chain", nil},
+		{"default_key", nil},
+		{"typed_chain", []string{"-typed"}},
+		{"typed_key_callee", []string{"-typed"}},
+		{"typed_key_field", []string{"-typed"}},
+		{"cohort_chain", []string{"-regions"}},
+		{"cohort_key", []string{"-regions"}},
+		{"growth_chain", []string{"-growth"}},
+		{"growth_key", []string{"-growth"}},
+		{"dup_arg", nil},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			if tc.finding != "" {
-				knownDefect(t, tc.finding)
-			}
 			if stock, got := reuseRun(t, bin, tc.fixture, tc.flags...); got != stock {
 				t.Errorf("rewritten output %q, stock %q", got, stock)
 			}
@@ -291,12 +283,11 @@ func TestReusePreservesRetainedStorage(t *testing.T) {
 // The same defects reach `alloy build -optimise`.
 func TestAlloyBuildOptimisePreservesRetainedStorage(t *testing.T) {
 	bin := buildCmd(t, "alloy")
-	for _, tc := range []struct{ fixture, finding string }{
-		{"default_chain", "F120-1 ARCH-008 P0"},
-		{"default_key", "F120-2 OWN-004 P0"},
+	for _, tc := range []struct{ fixture string }{
+		{"default_chain"},
+		{"default_key"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
-			knownDefect(t, tc.finding)
 			dir := fixture(t, tc.fixture)
 			out := filepath.Join(t.TempDir(), "app")
 			cmd := testexec.Command(bin, "build", "-optimise", "-o", out, ".")
@@ -312,5 +303,12 @@ func TestAlloyBuildOptimisePreservesRetainedStorage(t *testing.T) {
 				t.Errorf("rewritten output %q, stock %q", got, stock)
 			}
 		})
+	}
+}
+
+// A published container address keeps every old slot value reachable.
+func TestSlotReuseDeclinesStoredContainerAddress(t *testing.T) {
+	if stock, got := slotRun(t, "slot_fieldaddr"); got != stock {
+		t.Errorf("rewritten output %q, stock %q", got, stock)
 	}
 }

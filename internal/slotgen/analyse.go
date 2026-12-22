@@ -512,6 +512,11 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 		switch x := ref.(type) {
 		case *ssa.DebugRef, *ssa.IndexAddr:
 		case *ssa.Store:
+			// &c.slots kept elsewhere reaches every slot later.
+			if x.Val == ssa.Value(fa) {
+				r.Escapes = true
+				r.note(a.g.Position(x), "the container's address is stored")
+			}
 			// c.slots = fresh container: the old container leaves with
 			// its entries; not an escape of the slots. A container filled
 			// from anything but a zero value holds storage owned elsewhere.
@@ -550,7 +555,14 @@ func (a *analysis) containerUse(fa *ssa.FieldAddr) {
 			}
 			for _, lr := range *x.Referrers() {
 				switch y := lr.(type) {
-				case *ssa.DebugRef, *ssa.IndexAddr, *ssa.Lookup, *ssa.MapUpdate, *ssa.Range:
+				case *ssa.DebugRef, *ssa.IndexAddr, *ssa.Lookup, *ssa.Range:
+				case *ssa.MapUpdate:
+					// Updating this container is fine; putting it into a
+					// map, as key or value, lets it out.
+					if y.Key == ssa.Value(x) || y.Value == ssa.Value(x) {
+						r.Escapes = true
+						r.note(a.g.Position(y), "the container is stored into a map")
+					}
 				case *ssa.Call:
 					switch builtinName(&y.Call) {
 					case "len", "delete", "cap":

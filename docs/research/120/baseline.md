@@ -6,6 +6,10 @@ Discovery only. No implementation code changed.
 >
 > The first version of this report said both were confined to `-slots`. An independent verification pass disproved that.
 
+> **Status on the fix branch.** Sections 1 to 8 describe the pinned baseline. F120-1, F120-2, F120-3, F120-5 and F120-7 are fixed afterwards and their tests are no longer skipped. F120-4 stays open. F120-6 is unchanged (conservative).
+>
+> Three further defects of the same kinds were found and fixed: a value passed in two argument positions was followed through the first only (`dup_arg`, a default-flag miscompile); the address of a slot array stored elsewhere was not an escape (`slot_fieldaddr`, a `-slots` miscompile); and two `region` round caps stopped silently.
+
 ## 1. Pinned baseline
 
 | Item | Value |

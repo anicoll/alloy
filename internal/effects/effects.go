@@ -352,7 +352,10 @@ func (s *Summary) SentReferenceParam(i int) bool {
 func traceParam(g *flow.Graph, fn *ssa.Function, p *ssa.Parameter, idx int, prev Summaries, addUnknown func(string)) *flow.Trace {
 	starts := map[ssa.Value][]string{p: {fmt.Sprintf("arg%d %s", idx, p.Name())}}
 	var tr *flow.Trace
-	for iter := 0; iter < 8; iter++ {
+	// Iterate to a true fixpoint: starts only grows and is bounded by the
+	// SSA values in the program, so this terminates. Stopping early would
+	// silently lose whatever the last-added alias retains.
+	for {
 		tr = g.TraceFrom(nil, starts, flow.LocalMode)
 		added := false
 		for _, e := range tr.Edges {

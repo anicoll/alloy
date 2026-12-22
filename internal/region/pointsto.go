@@ -5,6 +5,7 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -328,9 +329,12 @@ func (fa *funcAnalysis) escapeSet(set nset, kind string, ins ssa.Instruction, de
 		if n.external {
 			if n.param > 0 && kind != escReturned && kind != escParamMem {
 				idx := n.param - 1
+				// Compare what happens, not the chain of callees it came
+				// through: recursion lengthens that chain without end, and
+				// the summaries would never stabilise.
 				dup := false
 				for _, e := range fa.pesc[idx] {
-					if e.kind == kind && e.detail == detail {
+					if e.kind == kind && rootDetail(e.detail) == rootDetail(detail) {
 						dup = true
 					}
 				}
@@ -349,6 +353,18 @@ func (fa *funcAnalysis) escapeSet(set nset, kind string, ins ssa.Instruction, de
 		n.esc = append(n.esc, escape{kind: kind, pos: fa.pos(ins), detail: detail})
 		fa.changed = true
 	}
+}
+
+// rootDetail drops the "callee f: " prefixes of an escape detail.
+func rootDetail(detail string) string {
+	for strings.HasPrefix(detail, "callee ") {
+		_, rest, ok := strings.Cut(detail, ": ")
+		if !ok {
+			break
+		}
+		detail = rest
+	}
+	return detail
 }
 
 func (fa *funcAnalysis) touch(set nset, ins ssa.Instruction) {
@@ -562,7 +578,9 @@ func appendHolds(t gotypes.Type) bool {
 }
 
 func (fa *funcAnalysis) run() {
-	for round := 0; round < 80; round++ {
+	// Iterate to a true fixpoint: nodes are memoised per instruction and
+	// every set only grows.
+	for {
 		fa.changed = false
 		for _, b := range fa.fn.Blocks {
 			for _, ins := range b.Instrs {
@@ -600,7 +618,10 @@ func (fa *funcAnalysis) recordUses() {
 // propagateCells makes anything escaping through a variable cell escape
 // for the values the cell carries.
 func (fa *funcAnalysis) propagateCells() {
-	for round := 0; round < 8; round++ {
+	// The via-cell suffix is applied once, so a cycle of cells has finitely
+	// many escapes and this reaches a fixpoint.
+	const via = " (via variable cell)"
+	for {
 		changed := false
 		for _, n := range fa.nodes {
 			if !n.cell {
@@ -608,12 +629,13 @@ func (fa *funcAnalysis) propagateCells() {
 			}
 			for _, e := range n.esc {
 				for c := range n.contents {
-					key := e.kind + "@" + e.pos + e.detail + "(via cell)"
+					detail := strings.TrimSuffix(e.detail, via)
+					key := e.kind + "@" + e.pos + detail + "(via cell)"
 					if c.escSeen[key] {
 						continue
 					}
 					c.escSeen[key] = true
-					c.esc = append(c.esc, escape{kind: e.kind, pos: e.pos, detail: e.detail + " (via variable cell)"})
+					c.esc = append(c.esc, escape{kind: e.kind, pos: e.pos, detail: detail + via})
 					changed = true
 				}
 			}

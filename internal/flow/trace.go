@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	gotypes "go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -369,6 +370,10 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 			}
 		}
 	case *ssa.MapUpdate:
+		// A key is held by the map exactly as a value is.
+		if ins.Key == v {
+			tr.addBlocker(Blocker{Code: "store_to_map", Detail: "tracked value used as a map key", Func: fn, Instr: instr, Value: v, Path: path})
+		}
 		if ins.Value == v {
 			tr.addBlocker(Blocker{Code: "store_to_map", Detail: "tracked value stored into a map", Func: fn, Instr: instr, Value: v, Path: path})
 		}
@@ -627,13 +632,25 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 		}
 		return
 	}
-	argIdx := -1
+	// One value may fill several parameters; each one may treat it
+	// differently, so every position is followed.
+	var argIdxs []int
 	for i, a := range c.Args {
 		if a == v {
-			argIdx = i
-			break
+			argIdxs = append(argIdxs, i)
 		}
 	}
+	if len(argIdxs) == 0 {
+		argIdxs = []int{-1}
+	}
+	for _, argIdx := range argIdxs {
+		g.stepArg(tr, v, path, fn, instr, c, kind, argIdx, resultVal, enqueue)
+	}
+}
+
+// stepArg follows v through argument position argIdx of a non-builtin call
+// (-1 when v is used by the call other than as an argument).
+func (g *Graph) stepArg(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, instr ssa.Instruction, c *ssa.CallCommon, kind string, argIdx int, resultVal ssa.Value, enqueue enqueuer) {
 	callee := calleeOf(c)
 	tr.Edges = append(tr.Edges, CallEdge{Kind: kind, Instr: instr, Caller: fn, Callee: callee, ArgIndex: argIdx, Value: v, Result: resultVal})
 	if kind == "go" && argIdx >= 0 {
@@ -668,7 +685,9 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 	// accesses can precede the call (#92 OWN-001). Deferred calls are
 	// blocked separately (deferred_use); go calls are a transfer.
 	if kind == "call" {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "call_use", Func: fn, Instr: instr, Value: v})
+		if !slices.ContainsFunc(tr.Accesses, func(a Access) bool { return a.Kind == "call_use" && a.Instr == instr && a.Value == v }) {
+			tr.Accesses = append(tr.Accesses, Access{Kind: "call_use", Func: fn, Instr: instr, Value: v})
+		}
 		if tr.enteredByCall == nil {
 			tr.enteredByCall = map[*ssa.Function]bool{}
 		}
