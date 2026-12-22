@@ -1,0 +1,110 @@
+Alloy — Ownership Coverage
+Allocation sites                 12818
+Heap allocation sites             2814
+Excluded non-heap sites           10004
+Build                             go1.27.5 linux/amd64 patterns .
+Profile                           /tmp/tmp.BRaBmqqTTP/pprofparse.prof (189 samples, 9316691 alloc objects, 949538712 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (39 total, 20 escapes to heap, 1 leaking, 7 no-escape, 11 inline; 6 matched sites, 0 ambiguous, 33 unmatched)
+
+Classification
+stack                    sites=0 objects=0 bytes=0
+candidate                sites=98 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=11 objects=0 bytes=0
+transformed              sites=0 objects=0 bytes=0
+unknown                  sites=2542 objects=2935512 bytes=558594272
+ambiguous                objects=2268000 bytes=240552000
+unmatched                objects=123 bytes=31432
+  runtime                objects=70 bytes=21776
+  other                  objects=53 bytes=9656
+
+Implicit allocations (never eligible; in no category above)
+closure                  sites=227 heap=0 stack=1 unverified=226 objects=0 bytes=0
+boxing                   sites=287 heap=0 stack=0 unverified=287 objects=0 bytes=0
+append_growth            sites=413 heap=4 stack=0 unverified=409 objects=3891504 bytes=145328176
+string_concat            sites=99 heap=0 stack=0 unverified=99 objects=0 bytes=0
+string_conversion        sites=145 heap=0 stack=0 unverified=145 objects=221552 bytes=5032832
+map_growth               sites=395 heap=0 stack=0 unverified=395 objects=0 bytes=0
+goroutine_closure        sites=1 heap=0 stack=0 unverified=1 objects=0 bytes=0
+  excluded boxing: constant_value (311)
+  excluded boxing: pointer_shaped_value (435)
+  excluded boxing: single_byte_value (5)
+  excluded boxing: zero_size_value (6)
+  excluded defer_record: defer_not_in_loop (56)
+  excluded goroutine_closure: no_wrapper_closure (3)
+  excluded map_growth: counted_with_make_map (8)
+  excluded string_conversion: zero_copy_conversion (27)
+inlined                  bytes=69850240 (matched samples carrying inline frames)
+
+Candidate coverage              9.3% (static sites; includes 0 assumption-dependent)
+Dynamic allocation coverage     0.0% (objects)
+Allocated-byte coverage         0.0% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
+Allocated-byte bounds           [0.0%, 25.3%] (unattributed samples could move it)
+Runtime totals                  949665304 bytes, 9319039 objects; profile/runtime bytes 1.00, objects 1.00
+
+Deterministic reclamation feasibility (weighted by bytes)
+analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
+Baseline heap allocation                 sites=2828 objects=9316691 bytes=949538712
+Outside the heap baseline (compiler)     sites=10004
+Primary class (mutually exclusive)
+  stack_eligible                           0.0% sites=0 bytes=0
+  reusable_storage                         0.0% sites=94 bytes=0
+  unique_owner_lifetime                    0.0% sites=164 bytes=0
+  transferred_ownership                    0.0% sites=3 bytes=0
+  bounded_borrow_lifetime                  0.0% sites=0 bytes=0
+  region_lifetime                          0.0% sites=11 bytes=0
+  conditional_lifetime                     0.0% sites=0 bytes=0
+  runtime_bookkeeping_required             0.0% sites=0 bytes=0
+  unresolved_lifetime                     58.8% sites=2542 bytes=558594272
+  implicit_allocation                     15.8% sites=14 bytes=150361008
+  unmatched_allocation                    25.3% sites=0 bytes=240583432
+Evidence
+  none                                   100.0% sites=2556 bytes=949538712
+  static_unconditional                     0.0% sites=272 bytes=0
+Independently evaluated (model checker)  sites=0 bytes=0
+Unresolved lifetime, by primary blocker
+  shared_mutable_state                    55.5% sites=1491 bytes=526704624 [semantic_limitation_of_ownership_strategy]
+  ambiguous_allocation_identity           15.8% sites=14 bytes=150361008 [missing_compiler_implementation]
+  unresolved_pointer_alias                 3.3% sites=788 bytes=30977520 [missing_analysis_precision]
+  unknown_interface_target                 0.1% sites=12 bytes=768000 [missing_analysis_precision]
+  unknown_call_effect                      0.0% sites=147 bytes=144128 [missing_dependency_information]
+  unresolved_panic_cleanup                 0.0% sites=83 bytes=0 [missing_compiler_implementation]
+  cross_package_retention                  0.0% sites=13 bytes=0 [missing_dependency_information]
+  incomplete_frontend                      0.0% sites=8 bytes=0 [missing_compiler_implementation]
+Hypothetical strategies (not implemented or proven)
+  A   static lifetime inference only                         0.0%
+  B   static inference plus inferred regions                 0.0%
+  C   static inference plus runtime-assisted ownership       0.0%
+  C+  C plus accepted contract assumptions                   0.0%
+  D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)   0.0%
+  E   strict GC-free compilation                             0.0% program qualifies: false
+
+Unsupported patterns by allocated bytes
+store_escape                       55.5% bytes=526704624 sites=1483
+terminal_release_point              2.3% bytes=21624000 sites=156
+interface_box                       1.0% bytes=9353520 sites=203
+dynamic_call                        0.1% bytes=768000 sites=12
+unmodelled_callee                   0.0% bytes=144128 sites=125
+closure_capture_escape              0.0% bytes=0 sites=216
+append_may_replace                  0.0% bytes=0 sites=212
+deferred_use                        0.0% bytes=0 sites=78
+prints_reference                    0.0% bytes=0 sites=22
+returned_to_unknown_caller          0.0% bytes=0 sites=13
+store_to_map                        0.0% bytes=0 sites=8
+unmodelled_builtin                  0.0% bytes=0 sites=6
+panic_escape                        0.0% bytes=0 sites=5
+unmodelled_use                      0.0% bytes=0 sites=2
+spawn_not_in_loop                   0.0% bytes=0 sites=1
+
+Compiler escape diagnostics by site
+/home/claude/alloy/bench/pprofparse/main.go:32:101 unknown: []profile.Line{...} escapes to heap
+/home/claude/alloy/bench/pprofparse/main.go:37:38 unknown: []int64{...} escapes to heap
+/home/claude/alloy/bench/pprofparse/main.go:43:6 unknown: moved to heap: buf
+/home/claude/alloy/bench/pprofparse/main.go:21:35 unknown: []*profile.ValueType{...} escapes to heap
+/home/claude/alloy/bench/pprofparse/main.go:21:36 unknown: &profile.ValueType{...} escapes to heap
+/home/claude/alloy/bench/pprofparse/main.go:21:76 unknown: &profile.ValueType{...} escapes to heap
+
+scope     all  (4229 function(s) in 91 package(s))
+unanalysed allocation  0 bytes (0.0% of profile) outside the scope; analysed 949507520 bytes; runtime/generated/unresolved 31192 bytes

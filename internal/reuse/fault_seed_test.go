@@ -119,7 +119,7 @@ func TestSeededTrustFaultsAreDetected(t *testing.T) {
 	}
 	cases := []struct {
 		seed, src, fn, kind string
-		rewrite            func(*testing.T, string, string) *Result
+		rewrite             func(*testing.T, string, string) *Result
 	}{
 		{FaultTrustIOImplementers, trustIOFaultProgram, "emit", "growth", trustIOFault},
 		{FaultTrustCustomDecoder, trustDecoderFaultProgram, "Decode", "typed_record", trustDecoderFault},

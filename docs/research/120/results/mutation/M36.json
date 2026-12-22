@@ -1,0 +1,13 @@
+{
+ "id": "M36",
+ "area": "join analysis",
+ "file": "internal/check/check.go",
+ "desc": "a Wait on a different group is accepted as joining the spawned group",
+ "applied": true,
+ "compiles": true,
+ "stage1": "passed (survived)",
+ "stage2": "passed (survived)",
+ "difftest": "passed (survived)",
+ "stage3": "interrupted at handover after about 8 minutes of go test ./cmd/golife",
+ "verdict": "INCOMPLETE: survived stages 1, 2 and the flag-profile difftest; stage 3 not finished"
+}

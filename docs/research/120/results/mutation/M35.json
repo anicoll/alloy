@@ -1,0 +1,14 @@
+{
+ "id": "M35",
+ "area": "join analysis",
+ "file": "internal/check/check.go",
+ "desc": "a WaitGroup Done executed outside the spawned child is accepted as the child's completion signal",
+ "applied": true,
+ "compiles": true,
+ "stage1": {
+  "rc": 1,
+  "seconds": 87,
+  "first_failure": "TestWaitGroupParentDoneIsNotAJoin"
+ },
+ "verdict": "killed (stage 1)"
+}

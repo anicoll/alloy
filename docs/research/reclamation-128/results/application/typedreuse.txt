@@ -1,0 +1,103 @@
+Alloy — Ownership Coverage
+Allocation sites                 41
+Heap allocation sites             33
+Excluded non-heap sites           8
+Build                             go1.27.5 linux/amd64 patterns .
+Profile                           /tmp/tmp.BRaBmqqTTP/typedreuse.prof (35 samples, 200088 alloc objects, 9633440 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (115 total, 33 escapes to heap, 7 leaking, 26 no-escape, 49 inline; 23 matched sites, 0 ambiguous, 92 unmatched)
+
+Classification
+stack                    sites=2 objects=0 bytes=0
+candidate                sites=0 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=0 objects=0 bytes=0
+transformed              sites=0 objects=0 bytes=0
+unknown                  sites=24 objects=0 bytes=0
+ambiguous                objects=0 bytes=0
+unmatched                objects=82 bytes=33152
+  runtime                objects=10 bytes=6144
+  other                  objects=72 bytes=27008
+
+Implicit allocations (never eligible; in no category above)
+closure                  sites=6 heap=0 stack=6 unverified=0 objects=0 bytes=0
+boxing                   sites=12 heap=0 stack=0 unverified=12 objects=0 bytes=0
+append_growth            sites=1 heap=1 stack=0 unverified=0 objects=0 bytes=0
+string_concat            sites=1 heap=1 stack=0 unverified=0 objects=0 bytes=0
+  excluded boxing: constant_value (1)
+  excluded boxing: pointer_shaped_value (10)
+  excluded map_growth: counted_with_make_map (2)
+
+Candidate coverage              22.6% (static sites; includes 5 assumption-dependent)
+Dynamic allocation coverage     100.0% (objects)
+Allocated-byte coverage         99.7% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
+Allocated-byte bounds           [99.7%, 100.0%] (unattributed samples could move it)
+Runtime totals                  9742072 bytes, 200532 objects; profile/runtime bytes 0.99, objects 1.00
+
+Deterministic reclamation feasibility (weighted by bytes)
+analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
+Baseline heap allocation                 sites=33 objects=200088 bytes=9633440
+Outside the heap baseline (compiler)     sites=10
+Primary class (mutually exclusive)
+  stack_eligible                           0.0% sites=0 bytes=0
+  reusable_storage                         0.0% sites=1 bytes=0
+  unique_owner_lifetime                    0.0% sites=1 bytes=0
+  transferred_ownership                    0.0% sites=0 bytes=0
+  bounded_borrow_lifetime                  0.0% sites=0 bytes=0
+  region_lifetime                          0.0% sites=0 bytes=0
+  conditional_lifetime                    99.7% sites=5 bytes=9600288
+  runtime_bookkeeping_required             0.0% sites=0 bytes=0
+  unresolved_lifetime                      0.0% sites=24 bytes=0
+  implicit_allocation                      0.0% sites=2 bytes=0
+  unmatched_allocation                     0.3% sites=0 bytes=33152
+Evidence
+  static_conditional                      99.7% sites=5 bytes=9600288
+  none                                     0.3% sites=26 bytes=33152
+  static_unconditional                     0.0% sites=2 bytes=0
+Independently evaluated (model checker)  sites=0 bytes=0
+Unresolved lifetime, by primary blocker
+  shared_mutable_state                     0.0% sites=8 bytes=0 [semantic_limitation_of_ownership_strategy]
+  unknown_call_effect                      0.0% sites=8 bytes=0 [missing_dependency_information]
+  unresolved_pointer_alias                 0.0% sites=7 bytes=0 [missing_analysis_precision]
+  ambiguous_allocation_identity            0.0% sites=2 bytes=0 [missing_compiler_implementation]
+  incomplete_frontend                      0.0% sites=1 bytes=0 [missing_compiler_implementation]
+Hypothetical strategies (not implemented or proven)
+  A   static lifetime inference only                         0.0%
+  B   static inference plus inferred regions                 0.0%
+  C   static inference plus runtime-assisted ownership       0.0%
+  C+  C plus accepted contract assumptions                  99.7%
+  D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)   0.0%
+  E   strict GC-free compilation                             0.0% program qualifies: false
+
+Unsupported patterns by allocated bytes
+store_escape                        0.0% bytes=0 sites=8
+unmodelled_callee                   0.0% bytes=0 sites=8
+interface_box                       0.0% bytes=0 sites=5
+closure_capture_escape              0.0% bytes=0 sites=2
+unmodelled_builtin                  0.0% bytes=0 sites=1
+
+Compiler escape diagnostics by site
+/home/claude/alloy/bench/typedreuse/main.go:268:14 unknown: make([]node, n) escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:285:13 iteration_candidate: make([]node, n) does not escape
+/home/claude/alloy/bench/typedreuse/main.go:225:7 unknown: moved to heap: d
+/home/claude/alloy/bench/typedreuse/main.go:243:7 iteration_candidate: moved to heap: d
+/home/claude/alloy/bench/typedreuse/main.go:204:7 unknown: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:215:7 iteration_candidate: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:137:7 unknown: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:148:7 iteration_candidate: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:179:7 unknown: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:194:7 iteration_candidate: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:158:7 unknown: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:169:7 iteration_candidate: moved to heap: r
+/home/claude/alloy/bench/typedreuse/main.go:94:3 unknown: moved to heap: s
+/home/claude/alloy/bench/typedreuse/main.go:95:27 unknown: recPtrs{...} escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:98:89 unknown: map[string]string{...} escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:106:17 unknown: make([]remark, 8) escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:107:16 unknown: make([]int, 64) does not escape
+/home/claude/alloy/bench/typedreuse/main.go:100:4 unknown: moved to heap: sc
+/home/claude/alloy/bench/typedreuse/main.go:85:29 candidate: recScalar{...} escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:88:30 candidate: recStrings{...} escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:91:29 unknown: recSlices{...} escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:91:40 unknown: []int{...} escapes to heap
+/home/claude/alloy/bench/typedreuse/main.go:91:81 unknown: []string{...} escapes to heap

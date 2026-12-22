@@ -1,0 +1,1672 @@
+{
+  "tool": "golife",
+  "schema_version": 1,
+  "version": "0.1.0-dev",
+  "fingerprint": "674e5562e4a2193f833cfe4212667e399b0b14644e0760570121ac9f6717484c",
+  "build": {
+    "go_version": "go1.27.5",
+    "goos": "linux",
+    "goarch": "amd64",
+    "patterns": [
+      "."
+    ],
+    "packages": [
+      {
+        "path": "github.com/anicoll/alloy/bench/pprofparse"
+      }
+    ]
+  },
+  "profile": {
+    "path": "/tmp/tmp.BRaBmqqTTP/pprofparse.prof",
+    "samples": 189,
+    "alloc_objects": 9316691,
+    "alloc_bytes": 949538712,
+    "period": 1
+  },
+  "escape_info": {
+    "source": "auto (go build -gcflags=-m)",
+    "total": 39,
+    "escapes_to_heap": 20,
+    "leaking_param": 1,
+    "does_not_escape": 7,
+    "inline": 11,
+    "matched_diagnostics": 6,
+    "ambiguous_diagnostics": 0,
+    "unmatched_diagnostics": 33,
+    "matched_sites": 6
+  },
+  "static_sites": 21,
+  "heap_sites": 20,
+  "excluded_non_heap_sites": 1,
+  "sites_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 6,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 14
+  },
+  "objects_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "bytes_by_category": {
+    "candidate": 0,
+    "checked": 0,
+    "iteration_candidate": 0,
+    "region_candidate": 0,
+    "stack": 0,
+    "transformed": 0,
+    "unknown": 0
+  },
+  "unmatched_by_kind": {
+    "other": {
+      "objects": 9316620,
+      "bytes": 949516904
+    },
+    "runtime": {
+      "objects": 70,
+      "bytes": 21776
+    }
+  },
+  "runtime": {
+    "path": "/home/user/work/rc128/pprofparse.metrics.json",
+    "alloc_bytes": 949665304,
+    "alloc_objects": 9319039,
+    "profile_byte_ratio": 0.9998666982994253,
+    "profile_object_ratio": 0.9997480426898095,
+    "allocated_byte_coverage": 0,
+    "transformed_byte_coverage": 0
+  },
+  "implicit_allocations": {
+    "sites": [
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#boxing1@bench/pprofparse/main.go:26:93",
+        "class": "boxing",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:26:93",
+        "position_source": "use",
+        "in_loop": true,
+        "escape": "unverified",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#boxing2@bench/pprofparse/main.go:26:98",
+        "class": "boxing",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:26:98",
+        "position_source": "use",
+        "in_loop": true,
+        "escape": "unverified",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#boxing3@bench/pprofparse/main.go:26:138",
+        "class": "boxing",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:26:138",
+        "position_source": "use",
+        "in_loop": true,
+        "escape": "unverified",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#append_growth1@bench/pprofparse/main.go:27:15",
+        "class": "append_growth",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:27:15",
+        "position_source": "instruction",
+        "in_loop": true,
+        "escape": "unverified",
+        "escape_diagnostics": [
+          "append does not escape"
+        ],
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#append_growth2@bench/pprofparse/main.go:28:22",
+        "class": "append_growth",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:28:22",
+        "position_source": "instruction",
+        "in_loop": true,
+        "escape": "heap",
+        "escape_diagnostics": [
+          "append escapes to heap"
+        ],
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#append_growth3@bench/pprofparse/main.go:33:16",
+        "class": "append_growth",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:33:16",
+        "position_source": "instruction",
+        "in_loop": true,
+        "escape": "unverified",
+        "escape_diagnostics": [
+          "append does not escape"
+        ],
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#append_growth4@bench/pprofparse/main.go:34:22",
+        "class": "append_growth",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:34:22",
+        "position_source": "instruction",
+        "in_loop": true,
+        "escape": "heap",
+        "escape_diagnostics": [
+          "append escapes to heap"
+        ],
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#append_growth5@bench/pprofparse/main.go:39:23",
+        "class": "append_growth",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:39:23",
+        "position_source": "instruction",
+        "in_loop": true,
+        "escape": "heap",
+        "escape_diagnostics": [
+          "append escapes to heap"
+        ],
+        "objects": 1,
+        "bytes": 32
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#append_growth6@bench/pprofparse/main.go:41:20",
+        "class": "append_growth",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:41:20",
+        "position_source": "instruction",
+        "in_loop": true,
+        "escape": "heap",
+        "escape_diagnostics": [
+          "append escapes to heap"
+        ],
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "id": "github.com/anicoll/alloy/bench/pprofparse.main#closure1@bench/pprofparse/main.go:61:31",
+        "class": "closure",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.main",
+        "position": "bench/pprofparse/main.go:61:31",
+        "position_source": "function_literal",
+        "in_loop": false,
+        "escape": "stack",
+        "escape_diagnostics": [
+          "func literal does not escape"
+        ],
+        "objects": 0,
+        "bytes": 0
+      }
+    ],
+    "summary": [
+      {
+        "class": "closure",
+        "sites": 1,
+        "heap": 0,
+        "stack": 1,
+        "unverified": 0,
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "class": "boxing",
+        "sites": 3,
+        "heap": 0,
+        "stack": 0,
+        "unverified": 3,
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "class": "append_growth",
+        "sites": 6,
+        "heap": 4,
+        "stack": 0,
+        "unverified": 2,
+        "objects": 1,
+        "bytes": 32
+      }
+    ],
+    "excluded": [
+      {
+        "class": "boxing",
+        "reason": "constant_value",
+        "count": 1
+      },
+      {
+        "class": "boxing",
+        "reason": "pointer_shaped_value",
+        "count": 1
+      }
+    ]
+  },
+  "transformed_byte_coverage": 0,
+  "allocated_byte_bounds": {
+    "low": 0,
+    "high": 0.9999999662994256
+  },
+  "checked_byte_bounds": {
+    "low": 0,
+    "high": 0.9999999662994256
+  },
+  "transformed_byte_bounds": {
+    "low": 0,
+    "high": 0.9999999662994256
+  },
+  "ambiguous_objects": 0,
+  "ambiguous_bytes": 0,
+  "unmatched_objects": 9316690,
+  "unmatched_bytes": 949538680,
+  "candidate_site_coverage": 0.3,
+  "dynamic_object_coverage": 0,
+  "allocated_byte_coverage": 0,
+  "checked_byte_coverage": 0,
+  "candidate_assumption_dependent_sites": 0,
+  "candidate_site_coverage_unconditional": 0.3,
+  "reclamation": {
+    "note": "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
+    "weighted_by": "bytes",
+    "baseline": {
+      "sites": 24,
+      "objects": 9316691,
+      "bytes": 949538712
+    },
+    "outside_heap_baseline": {
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0
+    },
+    "primary": [
+      {
+        "class": "stack_eligible",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "reusable_storage",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "unique_owner_lifetime",
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "transferred_ownership",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "bounded_borrow_lifetime",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "region_lifetime",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "conditional_lifetime",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "runtime_bookkeeping_required",
+        "weight": {
+          "sites": 0,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "unresolved_lifetime",
+        "weight": {
+          "sites": 14,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "implicit_allocation",
+        "weight": {
+          "sites": 4,
+          "objects": 1,
+          "bytes": 32
+        },
+        "share": 3.370057439006236e-8
+      },
+      {
+        "class": "unmatched_allocation",
+        "weight": {
+          "sites": 0,
+          "objects": 9316690,
+          "bytes": 949538680
+        },
+        "share": 0.9999999662994256
+      }
+    ],
+    "opportunities": [
+      {
+        "class": "unique_owner_lifetime",
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "evidence": [
+      {
+        "class": "none",
+        "weight": {
+          "sites": 18,
+          "objects": 9316691,
+          "bytes": 949538712
+        },
+        "share": 1
+      },
+      {
+        "class": "static_unconditional",
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "primary_blockers": [
+      {
+        "class": "ambiguous_allocation_identity",
+        "group": "missing_compiler_implementation",
+        "weight": {
+          "sites": 4,
+          "objects": 1,
+          "bytes": 32
+        },
+        "share": 3.370057439006236e-8
+      },
+      {
+        "class": "shared_mutable_state",
+        "group": "semantic_limitation_of_ownership_strategy",
+        "weight": {
+          "sites": 9,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "unknown_call_effect",
+        "group": "missing_dependency_information",
+        "weight": {
+          "sites": 4,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "unresolved_pointer_alias",
+        "group": "missing_analysis_precision",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "blocker_groups": [
+      {
+        "class": "missing_compiler_implementation",
+        "weight": {
+          "sites": 4,
+          "objects": 1,
+          "bytes": 32
+        },
+        "share": 3.370057439006236e-8
+      },
+      {
+        "class": "semantic_limitation_of_ownership_strategy",
+        "weight": {
+          "sites": 9,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "missing_dependency_information",
+        "weight": {
+          "sites": 4,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "missing_analysis_precision",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "contributing_blockers": [
+      {
+        "class": "unresolved_pointer_alias",
+        "weight": {
+          "sites": 12,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "shared_mutable_state",
+        "weight": {
+          "sites": 9,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "unknown_call_effect",
+        "weight": {
+          "sites": 5,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "unjoined_goroutine",
+        "weight": {
+          "sites": 2,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "outstanding_obligations": [
+      {
+        "class": "transformation_backend_checks",
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "gc_classes": [
+      {
+        "class": "unknown_type",
+        "weight": {
+          "sites": 4,
+          "objects": 9316621,
+          "bytes": 949516936
+        },
+        "share": 0.9999770667591276
+      },
+      {
+        "class": "runtime_managed",
+        "weight": {
+          "sites": 0,
+          "objects": 70,
+          "bytes": 21776
+        },
+        "share": 0.000022933240872437436
+      },
+      {
+        "class": "long_or_unknown_lived_pointer_containing",
+        "weight": {
+          "sites": 13,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "short_lived_pointer_containing",
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "class": "long_or_unknown_lived_pointer_free",
+        "weight": {
+          "sites": 1,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      }
+    ],
+    "strategies": [
+      {
+        "id": "A",
+        "name": "static lifetime inference only",
+        "classes": [
+          "stack_eligible",
+          "reusable_storage",
+          "unique_owner_lifetime",
+          "transferred_ownership",
+          "bounded_borrow_lifetime"
+        ],
+        "assumptions": [
+          "no dynamic bookkeeping",
+          "unconditional static conclusions only (conditional lifetimes excluded)",
+          "candidate release points would still need independent verification before any reclamation"
+        ],
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "id": "B",
+        "name": "static inference plus inferred regions",
+        "classes": [
+          "stack_eligible",
+          "reusable_storage",
+          "unique_owner_lifetime",
+          "transferred_ownership",
+          "bounded_borrow_lifetime",
+          "region_lifetime"
+        ],
+        "assumptions": [
+          "as A",
+          "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"
+        ],
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "id": "C",
+        "name": "static inference plus runtime-assisted ownership",
+        "classes": [
+          "stack_eligible",
+          "reusable_storage",
+          "unique_owner_lifetime",
+          "transferred_ownership",
+          "bounded_borrow_lifetime",
+          "region_lifetime",
+          "runtime_bookkeeping_required"
+        ],
+        "assumptions": [
+          "as B",
+          "runtime bookkeeping (reference counting or goroutine-local ownership) for pointer-free objects handed between goroutines or stored in shared state",
+          "pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"
+        ],
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "id": "C+",
+        "name": "C plus accepted contract assumptions",
+        "classes": [
+          "stack_eligible",
+          "reusable_storage",
+          "unique_owner_lifetime",
+          "transferred_ownership",
+          "bounded_borrow_lifetime",
+          "region_lifetime",
+          "runtime_bookkeeping_required",
+          "conditional_lifetime"
+        ],
+        "assumptions": [
+          "as C",
+          "every listed external contract (io, decoder) is accepted as true"
+        ],
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "id": "D",
+        "name": "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)",
+        "classes": [
+          "stack_eligible",
+          "reusable_storage",
+          "unique_owner_lifetime",
+          "transferred_ownership",
+          "bounded_borrow_lifetime",
+          "region_lifetime",
+          "runtime_bookkeeping_required"
+        ],
+        "assumptions": [
+          "as C for the covered weight",
+          "the existing collector stays responsible for everything else"
+        ],
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0
+      },
+      {
+        "id": "E",
+        "name": "strict GC-free compilation",
+        "classes": [
+          "stack_eligible",
+          "reusable_storage",
+          "unique_owner_lifetime",
+          "transferred_ownership",
+          "bounded_borrow_lifetime",
+          "region_lifetime",
+          "runtime_bookkeeping_required"
+        ],
+        "assumptions": [
+          "the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"
+        ],
+        "weight": {
+          "sites": 6,
+          "objects": 0,
+          "bytes": 0
+        },
+        "share": 0,
+        "applicable": false
+      }
+    ],
+    "independently_evaluated": {
+      "sites": 0,
+      "objects": 0,
+      "bytes": 0
+    },
+    "sites": [
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc10@bench/pprofparse/main.go:28:37",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:28:37",
+        "heap": true,
+        "ownership": "iteration_local",
+        "lifetime": "iteration",
+        "primary": "unique_owner_lifetime",
+        "opportunities": [
+          "unique_owner_lifetime"
+        ],
+        "outstanding_obligations": [
+          "transformation_backend_checks"
+        ],
+        "blockers": [
+          {
+            "code": "model_unsupported",
+            "group": "missing_compiler_implementation",
+            "source": "unsupported_transformation"
+          }
+        ],
+        "primary_blocker": "model_unsupported",
+        "evidence": "static_unconditional",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc11@bench/pprofparse/main.go:32:27",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:32:27",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc12@bench/pprofparse/main.go:32:101",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:32:101",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc13@bench/pprofparse/main.go:32:102",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:32:102",
+        "heap": false,
+        "ownership": "stack",
+        "lifetime": "function",
+        "primary": "already_eliminated",
+        "opportunities": [
+          "stack_eligible",
+          "runtime_bookkeeping_required"
+        ],
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "not_applicable",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc14@bench/pprofparse/main.go:33:26",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:33:26",
+        "heap": true,
+        "ownership": "iteration_local",
+        "lifetime": "iteration",
+        "primary": "unique_owner_lifetime",
+        "opportunities": [
+          "unique_owner_lifetime"
+        ],
+        "outstanding_obligations": [
+          "transformation_backend_checks"
+        ],
+        "blockers": [
+          {
+            "code": "model_unsupported",
+            "group": "missing_compiler_implementation",
+            "source": "unsupported_transformation"
+          }
+        ],
+        "primary_blocker": "model_unsupported",
+        "evidence": "static_unconditional",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc15@bench/pprofparse/main.go:34:38",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:34:38",
+        "heap": true,
+        "ownership": "iteration_local",
+        "lifetime": "iteration",
+        "primary": "unique_owner_lifetime",
+        "opportunities": [
+          "unique_owner_lifetime"
+        ],
+        "outstanding_obligations": [
+          "transformation_backend_checks"
+        ],
+        "blockers": [
+          {
+            "code": "model_unsupported",
+            "group": "missing_compiler_implementation",
+            "source": "unsupported_transformation"
+          }
+        ],
+        "primary_blocker": "model_unsupported",
+        "evidence": "static_unconditional",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc16@bench/pprofparse/main.go:37:23",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:37:23",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "append_may_replace"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc17@bench/pprofparse/main.go:37:38",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:37:38",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": true,
+        "gc_class": "long_or_unknown_lived_pointer_free",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc18@bench/pprofparse/main.go:43:6",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:43:6",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "interface_box"
+          },
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unmodelled_callee"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "closure_capture_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          },
+          {
+            "code": "unjoined_goroutine",
+            "group": "missing_verification_capability",
+            "source": "concurrent_surviving_alias"
+          },
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unknown_call_effect"
+          }
+        ],
+        "primary_blocker": "unresolved_pointer_alias",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc19@bench/pprofparse/main.go:39:68",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:39:68",
+        "heap": true,
+        "ownership": "iteration_local",
+        "lifetime": "iteration",
+        "primary": "unique_owner_lifetime",
+        "opportunities": [
+          "unique_owner_lifetime"
+        ],
+        "outstanding_obligations": [
+          "transformation_backend_checks"
+        ],
+        "blockers": [
+          {
+            "code": "model_unsupported",
+            "group": "missing_compiler_implementation",
+            "source": "unsupported_transformation"
+          }
+        ],
+        "primary_blocker": "model_unsupported",
+        "evidence": "static_unconditional",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc1@bench/pprofparse/main.go:20:23",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:20:23",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unmodelled_callee"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "append_may_replace"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          },
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unknown_call_effect"
+          }
+        ],
+        "primary_blocker": "unknown_call_effect",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc20@bench/pprofparse/main.go:41:32",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:41:32",
+        "heap": true,
+        "ownership": "iteration_local",
+        "lifetime": "iteration",
+        "primary": "unique_owner_lifetime",
+        "opportunities": [
+          "unique_owner_lifetime"
+        ],
+        "outstanding_obligations": [
+          "transformation_backend_checks"
+        ],
+        "blockers": [
+          {
+            "code": "model_unsupported",
+            "group": "missing_compiler_implementation",
+            "source": "unsupported_transformation"
+          }
+        ],
+        "primary_blocker": "model_unsupported",
+        "evidence": "static_unconditional",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc2@bench/pprofparse/main.go:21:35",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:21:35",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc3@bench/pprofparse/main.go:21:36",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:21:36",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc4@bench/pprofparse/main.go:21:76",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:21:76",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc5@bench/pprofparse/main.go:22:33",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:22:33",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc6@bench/pprofparse/main.go:26:26",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:26:26",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "shared_mutable_state",
+            "group": "semantic_limitation_of_ownership_strategy",
+            "source": "store_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          }
+        ],
+        "primary_blocker": "shared_mutable_state",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc7@bench/pprofparse/main.go:26:99",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:26:99",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unmodelled_callee"
+          },
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unknown_call_effect"
+          }
+        ],
+        "primary_blocker": "unknown_call_effect",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc8@bench/pprofparse/main.go:26:141",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:26:141",
+        "heap": true,
+        "ownership": "escaping_or_shared",
+        "lifetime": "unbounded",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unmodelled_callee"
+          },
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unknown_call_effect"
+          }
+        ],
+        "primary_blocker": "unknown_call_effect",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc9@bench/pprofparse/main.go:27:23",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+        "position": "bench/pprofparse/main.go:27:23",
+        "heap": true,
+        "ownership": "iteration_local",
+        "lifetime": "iteration",
+        "primary": "unique_owner_lifetime",
+        "opportunities": [
+          "unique_owner_lifetime"
+        ],
+        "outstanding_obligations": [
+          "transformation_backend_checks"
+        ],
+        "blockers": [
+          {
+            "code": "model_unsupported",
+            "group": "missing_compiler_implementation",
+            "source": "unsupported_transformation"
+          }
+        ],
+        "primary_blocker": "model_unsupported",
+        "evidence": "static_unconditional",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "short_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      },
+      {
+        "allocation_id": "github.com/anicoll/alloy/bench/pprofparse.main#alloc1@bench/pprofparse/main.go:60:2",
+        "function": "github.com/anicoll/alloy/bench/pprofparse.main",
+        "position": "bench/pprofparse/main.go:60:2",
+        "heap": true,
+        "ownership": "unknown",
+        "lifetime": "unknown",
+        "primary": "unresolved_lifetime",
+        "blockers": [
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unmodelled_callee"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "closure_capture_escape"
+          },
+          {
+            "code": "unresolved_pointer_alias",
+            "group": "missing_analysis_precision",
+            "source": "unresolved_backing_storage"
+          },
+          {
+            "code": "unjoined_goroutine",
+            "group": "missing_verification_capability",
+            "source": "concurrent_surviving_alias"
+          },
+          {
+            "code": "unknown_call_effect",
+            "group": "missing_dependency_information",
+            "source": "unknown_call_effect"
+          }
+        ],
+        "primary_blocker": "unknown_call_effect",
+        "evidence": "none",
+        "candidate_releases": 0,
+        "authorises_reclamation": false,
+        "pointer_free": false,
+        "gc_class": "long_or_unknown_lived_pointer_containing",
+        "objects": 0,
+        "bytes": 0
+      }
+    ]
+  },
+  "unsupported_patterns": [
+    {
+      "reason": "store_escape",
+      "sites": 9,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    },
+    {
+      "reason": "unmodelled_callee",
+      "sites": 4,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    },
+    {
+      "reason": "interface_box",
+      "sites": 1,
+      "objects": 0,
+      "bytes": 0,
+      "byte_share": 0
+    }
+  ],
+  "site_attributions": [
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc10@bench/pprofparse/main.go:28:37",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:28:37",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc11@bench/pprofparse/main.go:32:27",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:32:27",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc12@bench/pprofparse/main.go:32:101",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:32:101",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]profile.Line{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc13@bench/pprofparse/main.go:32:102",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:32:102",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": false,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc14@bench/pprofparse/main.go:33:26",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:33:26",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc15@bench/pprofparse/main.go:34:38",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:34:38",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc16@bench/pprofparse/main.go:37:23",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:37:23",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc17@bench/pprofparse/main.go:37:38",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:37:38",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]int64{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc18@bench/pprofparse/main.go:43:6",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:43:6",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "moved to heap: buf"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc19@bench/pprofparse/main.go:39:68",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:39:68",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc1@bench/pprofparse/main.go:20:23",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:20:23",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc20@bench/pprofparse/main.go:41:32",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:41:32",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc2@bench/pprofparse/main.go:21:35",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:21:35",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "[]*profile.ValueType{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc3@bench/pprofparse/main.go:21:36",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:21:36",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "\u0026profile.ValueType{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc4@bench/pprofparse/main.go:21:76",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:21:76",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0,
+      "escape_diagnostics": [
+        "\u0026profile.ValueType{...} escapes to heap"
+      ]
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc5@bench/pprofparse/main.go:22:33",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:22:33",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc6@bench/pprofparse/main.go:26:26",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:26:26",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc7@bench/pprofparse/main.go:26:99",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:26:99",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc8@bench/pprofparse/main.go:26:141",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:26:141",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.buildProfile#alloc9@bench/pprofparse/main.go:27:23",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.buildProfile",
+      "position": "bench/pprofparse/main.go:27:23",
+      "decision": "iteration_candidate",
+      "category": "iteration_candidate",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    },
+    {
+      "id": "github.com/anicoll/alloy/bench/pprofparse.main#alloc1@bench/pprofparse/main.go:60:2",
+      "function": "github.com/anicoll/alloy/bench/pprofparse.main",
+      "position": "bench/pprofparse/main.go:60:2",
+      "decision": "unknown",
+      "category": "unknown",
+      "heap": true,
+      "objects": 0,
+      "bytes": 0
+    }
+  ]
+}
