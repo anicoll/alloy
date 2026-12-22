@@ -114,6 +114,20 @@ type Trace struct {
 	// synchronous call, as opposed to the allocating function or a function
 	// reached by a return or a spawn.
 	enteredByCall map[*ssa.Function]bool
+	// entered holds the functions in which the tracked value is made, or to
+	// which a call returns it.
+	entered map[*ssa.Function]bool
+	starts  map[ssa.Value]bool
+	// inside are the stores that the walk took for internal when it met them.
+	// finalizeStores asks again when the walk knows every value.
+	inside []walkedStore
+}
+
+type walkedStore struct {
+	ins  *ssa.Store
+	fn   *ssa.Function
+	v    ssa.Value
+	path []string
 }
 
 // ContractUse is one call whose effect on the tracked value was taken from
@@ -165,7 +179,7 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 // uses (issue #171: language-rule copies).
 func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mode, cut func(v ssa.Value, u Use) bool) *Trace {
 	const maxValues = 20000
-	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}}
+	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}, starts: map[ssa.Value]bool{}, entered: map[*ssa.Function]bool{}}
 	var queue []walkItem
 	enqueue := func(v ssa.Value, base []string, step string) {
 		if v == nil {
@@ -180,7 +194,10 @@ func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mo
 	}
 	// Start order decides the first path found, and so the witness reported.
 	for _, v := range SortedValues(starts) {
-		tr.Values[v] = starts[v]
+		tr.Values[v], tr.starts[v] = starts[v], true
+		if fn := v.Parent(); fn != nil {
+			tr.entered[fn] = true
+		}
 		queue = append(queue, walkItem{v: v, path: starts[v]})
 	}
 	for len(queue) > 0 {
@@ -198,9 +215,20 @@ func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mo
 			g.step(tr, v, path, u, enqueue)
 		}
 	}
+	g.finalizeStores(tr)
 	g.finalizeCaptures(tr)
 	g.finalizeSyncSpawns(tr)
 	return tr
+}
+
+// finalizeStores blocks a store of the tracked value whose address is among the
+// followed values but may denote other memory as well (inside.go).
+func (g *Graph) finalizeStores(tr *Trace) {
+	for _, st := range tr.inside {
+		if CarriesStorage(st.v.Type()) && !g.onlyFollowed(tr, st.ins.Addr) {
+			tr.addBlocker(Blocker{Code: "store_escape", Detail: "tracked value stored through an address that may also denote memory that is not followed", Func: st.fn, Instr: st.ins, Value: st.v, Path: st.path})
+		}
+	}
 }
 
 func (tr *Trace) addBlocker(b Blocker) {
@@ -466,6 +494,7 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 		}
 		found = true
 		if rv := g.ResultValue(cs.Instr, idx); rv != nil {
+			tr.entered[cs.Caller] = true
 			enqueue(rv, path, fmt.Sprintf("result%d -> %s", idx, cs.Caller.String()))
 		}
 	}
@@ -480,19 +509,28 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.Store, enqueue enqueuer) {
 	if ins.Addr == v {
 		tr.Accesses = append(tr.Accesses, Access{Kind: "write_through", Func: fn, Instr: ins, Value: v})
+		if ins.Val == v { // type T *T
+			tr.inside = append(tr.inside, walkedStore{ins, fn, v, path})
+		}
 		return
 	}
 	if ins.Val != v {
 		return
 	}
+	// The checks below ask whether the address may be a followed one. Whether it
+	// must be is decided when the walk is complete.
+	internal := func() {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		tr.inside = append(tr.inside, walkedStore{ins, fn, v, path})
+	}
 	addr := ins.Addr
 	base := RootOfAddr(addr)
 	if _, ok := tr.Values[addr]; ok {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		internal()
 		return
 	}
 	if _, ok := tr.Values[base]; ok {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		internal()
 		return
 	}
 	// A store through a loop phi is still internal to the tracked
@@ -501,7 +539,7 @@ func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Functio
 	// edge is stored through the head/tail phi after the build loop;
 	// a phi also merging an external pointer remains an escape.
 	if tr.isTrackedStoreBase(base) {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		internal()
 		enqueue(base, path, "store base "+DescribeValue(base))
 		return
 	}

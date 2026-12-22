@@ -30,6 +30,7 @@ type Graph struct {
 	funcOf     map[ssa.Instruction]*ssa.Function
 	Uses       map[ssa.Value][]Use
 	CallSites  map[*ssa.Function][]CallSiteRef
+	closures   map[*ssa.Function][]*ssa.MakeClosure
 	ModulePath string
 	// member holds Functions as a set. A function in scope is missing only
 	// when Scope.MaxFunctions cut the graph off.
@@ -90,6 +91,7 @@ func build(p *load.Program, extra []*ssa.Function) *Graph {
 		funcOf:     map[ssa.Instruction]*ssa.Function{},
 		Uses:       map[ssa.Value][]Use{},
 		CallSites:  map[*ssa.Function][]CallSiteRef{},
+		closures:   map[*ssa.Function][]*ssa.MakeClosure{},
 		ModulePath: p.ModulePath,
 	}
 	inScope := map[*ssa.Function]bool{}
@@ -186,6 +188,7 @@ func build(p *load.Program, extra []*ssa.Function) *Graph {
 					reach(v.Common().StaticCallee())
 				case *ssa.MakeClosure:
 					if cf, ok := v.Fn.(*ssa.Function); ok {
+						g.closures[cf] = append(g.closures[cf], v)
 						reach(cf)
 					}
 				}
