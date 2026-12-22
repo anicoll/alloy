@@ -151,7 +151,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		Diff:   diff,
 		OK:     ok,
 
-		Verdict: differentialVerdict(diff, nativeRep),
+		Verdict: differentialVerdict(diff, nativeRep, len(modelRep.Gaps)),
 	}
 
 	if *format == "json" {

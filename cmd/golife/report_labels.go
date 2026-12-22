@@ -89,13 +89,14 @@ const (
 )
 
 // differentialVerdict folds a differential run into one value. A violation or
-// discrepancy dominates; then an incomplete run or an unsupported construct,
-// either of which leaves the absence of violations unverified.
-func differentialVerdict(d *DifferentialResult, native *NativeReport) string {
+// discrepancy dominates; then an incomplete run, an unsupported construct or a
+// gap in the model's execution (modelShortfalls, which model_gaps does not
+// count), any of which leaves the absence of violations unverified.
+func differentialVerdict(d *DifferentialResult, native *NativeReport, modelShortfalls int) string {
 	switch {
 	case len(d.Discrepancies) > 0 || len(d.ModelViolations) > 0 || len(d.NativeViolations) > 0 || len(native.Violations) > 0:
 		return verdictViolations
-	case native.Incomplete || d.ModelGaps+d.NativeGaps > 0:
+	case native.Incomplete || d.ModelGaps+d.NativeGaps+modelShortfalls > 0:
 		return verdictIncompleteGaps
 	case len(d.MatchedPositions)+len(d.ModelOnlyEvents)+len(d.NativeOnlyEvents) == 0:
 		return verdictNothingCompared

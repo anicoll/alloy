@@ -50,12 +50,12 @@ func TestDifferentialVerdictValues(t *testing.T) {
 		if err := json.Unmarshal([]byte(tc.src), &d); err != nil {
 			t.Fatal(err)
 		}
-		if got := differentialVerdict(&d, &NativeReport{}); got != tc.want {
+		if got := differentialVerdict(&d, &NativeReport{}, 0); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.src, got, tc.want)
 		}
 	}
 	var d DifferentialResult
-	if got := differentialVerdict(&d, &NativeReport{Incomplete: true}); got != "incomplete_gaps" {
+	if got := differentialVerdict(&d, &NativeReport{Incomplete: true}, 0); got != "incomplete_gaps" {
 		t.Errorf("incomplete native run: %q", got)
 	}
 }
@@ -107,5 +107,14 @@ func TestReportingWording(t *testing.T) {
 	out = mustCLI(t, "provenance", "-dir", "testdata/provenance", "-profile", prof, ".")
 	if strings.Contains(out, "verified helper") || !strings.Contains(out, "version-allowlisted helper") {
 		t.Errorf("provenance wording:\n%s", out)
+	}
+}
+
+// A model run that skipped a branch or was cut short has not agreed with
+// anything, though model_gaps does not count it.
+func TestDifferentialVerdictCountsModelShortfalls(t *testing.T) {
+	d := &DifferentialResult{MatchedPositions: []string{"a.go:1"}}
+	if got := differentialVerdict(d, &NativeReport{}, 1); got != "incomplete_gaps" {
+		t.Errorf("verdict = %q, want incomplete_gaps", got)
 	}
 }
