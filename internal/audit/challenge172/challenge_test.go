@@ -1,6 +1,7 @@
 package challenge172
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -23,11 +24,14 @@ import (
 //	ALLOY_CHALLENGE_RUN   regexp on case IDs, chosen from all programs; "." is every program once
 //	ALLOY_CHALLENGE_DEADLINE when all work ends, for example 15m (default: 10m, in large mode only the -timeout of go test).
 //	                      What is not done by then is incomplete and fails
-//	ALLOY_CHALLENGE_OUT   write the records to this .jsonl file, and the diffs to .diffs.json beside it
+//	ALLOY_CHALLENGE_OUT   write the records of all directories to this .jsonl file, and beside it the diffs to
+//	                      .diffs.json and the table with one row for each strategy to .table.md
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
 //	ALLOY_CHALLENGE_PIN   1: write pins/<directory>.txt for a challenge directory that has none
 //	ALLOY_CHALLENGE_P     parallel jobs (default: at most 4)
+//	ALLOY_UNSAFE_SLOTS    1: passed on to golife and alloy, and all results are labelled unsafe. Without it no
+//	                      process gets the variable, and a tree that has the switch declines every slot
 //
 // TREE, ROOTS, OUT and BASE need an explicit -count=1.
 type corpus struct {
@@ -177,7 +181,7 @@ func start(testEnd time.Time) ([]*corpus, error) {
 	if err != nil {
 		return nil, err
 	}
-	tools.Deadline = end
+	tools.Deadline, tools.Unsafe = end, os.Getenv(unsafeSlots) == "1"
 	var out []*corpus
 	selected := 0
 	for i, dir := range dirs {
@@ -285,12 +289,18 @@ func TestMain(m *testing.M) {
 	workDir = dir
 	code := m.Run()
 	all := slices.Concat(rewrites, natives, plans, faultRecords)
-	if err := announce(openRecords(all)); err != nil {
+	open := openRecords(all)
+	if err := announce(open); err != nil {
 		println(err.Error())
 		code = 1
 	}
 	if out := os.Getenv("ALLOY_CHALLENGE_OUT"); out != "" {
-		if err := WriteJSONL(out, all); err != nil {
+		revision, programs := "", []string{}
+		for _, c := range corpora {
+			revision = c.Revision
+			programs = append(programs, fmt.Sprintf("%s %d of %d", c.Corpus, len(c.cases), len(c.Exp.Cases)))
+		}
+		if err := WriteEvidence(out, revision, programs, all, open); err != nil {
 			println(err.Error())
 			code = 1
 		}
@@ -303,12 +313,17 @@ func TestMain(m *testing.M) {
 // of time and sites a case accepts as not mentioned take one line together.
 func openRecords(recs []Record) []string {
 	var out []string
-	late, gaps := 0, map[string]bool{}
+	late, gaps, off := 0, map[string]bool{}, map[string]bool{}
+	if state, _ := SlotsState(recs); strings.Contains(state, "UNSAFE") {
+		out = append(out, state)
+	}
 	for _, r := range recs {
 		switch {
 		case r.Clean() || r.Kind == "fault" && !strings.HasPrefix(r.Detail, outOfTime):
 		case r.Accepted != "":
 			gaps[r.Corpus+"/"+r.Case] = true
+		case r.ExecutionStatus == Disabled:
+			off[r.Corpus+"/"+r.Case] = true
 		case strings.HasPrefix(r.Detail, outOfTime):
 			late++
 		default:
@@ -317,6 +332,9 @@ func openRecords(recs []Record) []string {
 	}
 	if late > 0 {
 		out = append(out, fmt.Sprintf("INCOMPLETE: %d checks were %s", late, outOfTime))
+	}
+	if len(off) > 0 {
+		out = append(out, slotsDisabled+", so no slot rewrite was checked. Positive controls without a rewrite: "+strings.Join(sortedKeys(off), ", "))
 	}
 	if len(gaps) > 0 {
 		out = append(out, "NO EVIDENCE, accepted: the tool does not mention the site of "+strings.Join(sortedKeys(gaps), ", "))
@@ -362,11 +380,17 @@ func TestRewrittenProgramsMatchStock(t *testing.T) {
 	for _, r := range recs {
 		if r.Accepted != "" {
 			t.Logf("no evidence: %s | %s | %s | %s: %s", r.Case, r.Tool, r.Mode, r.Detail, r.Accepted)
+		} else if r.ExecutionStatus == Disabled {
+			t.Logf("no evidence: %s | %s | %s | %s", r.Case, r.Tool, r.Mode, r.Detail)
 		} else if !r.Clean() {
 			problem(t, r)
 		}
 	}
-	t.Logf("revision %s\n%s\n%s", corpora[0].Revision,
+	state, bad := SlotsState(recs)
+	for _, b := range bad {
+		t.Error(b)
+	}
+	t.Logf("revision %s\n%s\n%s\n%s\n%s", corpora[0].Revision, state, StrategyTable(recs),
 		Table("tool / mode / strategy", Count(recs, func(r Record) string { return r.Tool + " / " + r.Mode + " / " + r.Strategy })),
 		Table("corpus / family", Count(recs, func(r Record) string { return r.Corpus + " / " + r.Family })))
 }
@@ -392,8 +416,13 @@ func TestRetainedStorageIsDeclined(t *testing.T) {
 func TestPositiveControlsAreTransformed(t *testing.T) {
 	done := map[string]int{}
 	want := map[string]bool{}
+	off := 0
 	for _, r := range rewriteRecords(t) {
 		if r.Mode == "all-flags" || !r.PositiveControl {
+			continue
+		}
+		if r.ExecutionStatus == Disabled {
+			off++
 			continue
 		}
 		key := r.Tool + "/" + r.Strategy
@@ -410,6 +439,9 @@ func TestPositiveControlsAreTransformed(t *testing.T) {
 		}
 	}
 	t.Logf("positive controls transformed: %v", done)
+	if off > 0 {
+		t.Logf("%s: %d controls were not transformed, which is neither a pass nor evidence", slotsDisabled, off)
+	}
 }
 
 // The native run reports seeded wrong plans, never calls a run clean when a
@@ -458,6 +490,9 @@ func TestOpenDiscrepancies(t *testing.T) {
 					t.Skip("not selected")
 				}
 				open, err := k.Check(all)
+				if errors.Is(err, errSwitchedOff) {
+					t.Skipf("OPEN, NOT A PASS (%s): %v", k.Report, err)
+				}
 				if err != nil {
 					t.Fatal(err)
 				}

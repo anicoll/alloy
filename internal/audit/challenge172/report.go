@@ -135,7 +135,7 @@ func (s reportedSite) strategy() string {
 		return "regions"
 	case s.Kind == "slot":
 		return "slots"
-	case strings.HasPrefix(s.Kind, "typed"):
+	case strings.HasPrefix(s.Kind, "typed"), strings.HasPrefix(s.Kind, "keep-field-array"):
 		return "typed"
 	case s.Kind != "":
 		return s.Kind

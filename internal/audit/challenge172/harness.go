@@ -40,6 +40,7 @@ const (
 	Incomplete  = "incomplete"  // no answer: a timeout, or a site the tool never mentions
 	Violation   = "violation"   // the rewritten program behaved differently from stock Go
 	InfraFail   = "infrastructure_failure"
+	Disabled    = "disabled" // a slots positive control on a tree that switches slots off
 )
 
 // Verdicts. Only Pass is clean.
@@ -208,6 +209,11 @@ type Record struct {
 	EmittedDiff string `json:"emitted_diff,omitempty"`
 	Replay      string `json:"replay"`
 
+	// Unsafe is true when the tools ran with ALLOY_UNSAFE_SLOTS=1.
+	Unsafe bool `json:"unsafe_slots,omitempty"`
+
+	slotsOff   bool // see strategyDisabled
+	slotsUsed  bool // some slot of the program was rewritten
 	toolFailed bool // the tool, or the build of its output, gave no result
 }
 
@@ -233,6 +239,8 @@ type Runner struct {
 	// Deadline, when set, ends all work: what is not done by then is
 	// incomplete.
 	Deadline time.Time
+	// Unsafe passes ALLOY_UNSAFE_SLOTS=1 on to golife and alloy.
+	Unsafe bool
 
 	golife, alloy string
 	stockDir      string
@@ -246,6 +254,7 @@ type Runner struct {
 type ToolSet struct {
 	Tree, Revision string
 	Deadline       time.Time // see Runner
+	Unsafe         bool      // see Runner
 	golife, alloy  string
 }
 
@@ -269,7 +278,7 @@ const toolTimeout = 4 * time.Minute
 
 // NewRunner builds the stock programs of one challenge directory under work.
 func NewRunner(module, work string, tools *ToolSet, cases []Case, exp *Expectations) (*Runner, error) {
-	r := &Runner{Corpus: filepath.Base(module), Tree: tools.Tree, Revision: tools.Revision, golife: tools.golife, alloy: tools.alloy, Deadline: tools.Deadline,
+	r := &Runner{Corpus: filepath.Base(module), Tree: tools.Tree, Revision: tools.Revision, golife: tools.golife, alloy: tools.alloy, Deadline: tools.Deadline, Unsafe: tools.Unsafe,
 		Work: work, Exp: exp, Repeats: 1, Workers: min(4, runtime.GOMAXPROCS(0)), ToolTimeout: toolTimeout, RunTimeout: 20 * time.Second,
 		stockDir: filepath.Join(work, "stock"), stockErr: map[string]string{}}
 	var err error
@@ -558,6 +567,9 @@ func (r *Runner) run(dir string, timeout time.Duration, env []string, name strin
 	if !r.Deadline.IsZero() {
 		timeout = min(timeout, time.Until(r.Deadline))
 	}
+	if r.Unsafe && (name == r.golife || name == r.alloy) {
+		env = append(env[:len(env):len(env)], unsafeSlots+"=1")
+	}
 	return run(dir, timeout, env, name, args...)
 }
 
@@ -621,7 +633,7 @@ func run(dir string, timeout time.Duration, env []string, name string, args ...s
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOFLAGS=-buildvcs=false", "GOWORK=off", "GOTRACEBACK=single")
+	cmd.Env = append(scrubbed(os.Environ()), "GOFLAGS=-buildvcs=false", "GOWORK=off", "GOTRACEBACK=single")
 	cmd.Env = append(cmd.Env, env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -847,9 +859,12 @@ func (r *Runner) invoke(b batch, key string) outcome {
 	test := b.cases[0].Test != nil
 	flags, buildFlags := splitFlags(b.flags)
 	args := append(flags, "-dir="+dir)
+	// The analysers are short and allocate much: a third of their time is
+	// garbage collection. The programs they build never run with this.
+	quick := []string{"GOGC=400"}
 	if b.tool == Tools[0] || b.tool == TestTools[0] {
 		ov := filepath.Join(r.Work, "out", key, "overlay")
-		res := r.run(dir, r.ToolTimeout, nil, r.golife, slices.Concat([]string{"reuse", "-format=json", "-out=" + ov}, args, pats)...)
+		res := r.run(dir, r.ToolTimeout, quick, r.golife, slices.Concat([]string{"reuse", "-format=json", "-out=" + ov}, args, pats)...)
 		if res.timedOut {
 			return fail(Incomplete, "golife reuse timed out after %v", r.ToolTimeout)
 		}
@@ -890,7 +905,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		}
 		return o
 	}
-	res := r.run(dir, r.ToolTimeout, nil, r.alloy, slices.Concat([]string{"analyse", "-format=json"}, args, pats)...)
+	res := r.run(dir, r.ToolTimeout, quick, r.alloy, slices.Concat([]string{"analyse", "-format=json"}, args, pats)...)
 	if res.timedOut {
 		return fail(Incomplete, "alloy analyse timed out after %v", r.ToolTimeout)
 	}
@@ -935,7 +950,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 			}
 		}
 	}
-	res = r.run(dir, r.ToolTimeout, nil, r.alloy, slices.Concat([]string{"build", "-optimise"}, args, withoutTags(buildFlags), []string{"-o", o.bins + "/"}, pats)...)
+	res = r.run(dir, r.ToolTimeout, quick, r.alloy, slices.Concat([]string{"build", "-optimise"}, args, withoutTags(buildFlags), []string{"-o", o.bins + "/"}, pats)...)
 	if res.timedOut {
 		return fail(Incomplete, "alloy build -optimise timed out after %v", r.ToolTimeout)
 	}
@@ -1277,7 +1292,7 @@ func (r *Runner) batch(b batch, mode, key string) []Record {
 			ids[i] = c.ID
 		}
 		out = append(out, Record{Schema: 1, Kind: "batch", Corpus: r.Corpus, Revision: r.Revision, Case: strings.Join(ids, " "), Family: "batch", Strategy: "batch",
-			Tool: b.tool, Mode: mode, Flags: append([]string{}, b.flags...), ExecutionStatus: InfraFail, Verdict: NoEvidence, toolFailed: true,
+			Tool: b.tool, Mode: mode, Flags: append([]string{}, b.flags...), ExecutionStatus: InfraFail, Verdict: NoEvidence, toolFailed: true, Unsafe: r.Unsafe,
 			Detail: "the programs fail together and not one by one: " + o.err,
 			Replay: "cd " + r.dir() + " && " + map[bool]string{true: "golife reuse ", false: "alloy build -optimise "}[b.tool == Tools[0]] + joined(b.flags) + strings.Join(patterns(b.cases), " ")})
 	}
@@ -1347,12 +1362,21 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		if !strings.HasPrefix(s.Position, c.ID+"/") {
 			continue
 		}
+		rec.slotsOff = rec.slotsOff || !s.Rewritten && strings.Contains(s.Reason, strategyDisabled)
+		rec.slotsUsed = rec.slotsUsed || s.Rewritten && s.Strategy == "slots"
 		if target.contains(s.Position) || slices.ContainsFunc(stores, func(st span) bool { return st.contains(s.Position) }) {
+			// One allocation may have several entries: the record and a field of
+			// it, or two strategies. Any rewrite counts, and the entry of the
+			// strategy of the case is the one that names it.
 			rec.Reported = true
-			rec.ToolPosition, rec.ToolSiteID = s.Position, s.ID
-			if s.Rewritten {
+			if s.Rewritten && (!rec.Eligible || rec.AppliedStrategy != c.Strategy) {
 				rec.Eligible, rec.AppliedStrategy = true, s.Strategy
-			} else if !slices.Contains(reasons, s.Reason) {
+				rec.ToolPosition, rec.ToolSiteID = s.Position, s.ID
+			}
+			if !rec.Eligible {
+				rec.ToolPosition, rec.ToolSiteID = s.Position, s.ID
+			}
+			if !s.Rewritten && !slices.Contains(reasons, s.Reason) {
 				reasons = append(reasons, s.Reason)
 			}
 			continue
@@ -1421,6 +1445,9 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	if len(forbidden) > 0 {
 		wrong = append(wrong, "storage that must be retained was rewritten at "+strings.Join(forbidden, ", "))
 	}
+	if rec.slotsOff && rec.slotsUsed && !r.Unsafe {
+		wrong = append(wrong, "slots are switched off ("+strategyDisabled+") and a slot was rewritten")
+	}
 	switch {
 	case rec.Eligible:
 		rec.ExecutionStatus = Transformed
@@ -1454,6 +1481,9 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			rec.Accepted = c.AcceptUnmentioned
 		}
 		return end(Incomplete, NoEvidence, notMentioned)
+	}
+	if c.PositiveControl && c.Strategy == "slots" && rec.slotsOff && !r.Unsafe && rec.ExecutionStatus == Declined {
+		return end(Disabled, NoEvidence, slotsDisabled)
 	}
 	if c.PositiveControl && mode != "all-flags" {
 		if rec.ExecutionStatus != Transformed {
@@ -1571,7 +1601,7 @@ func (r *Runner) sameBinary(x, y string) bool {
 
 func (r *Runner) record(kind string, c Case, tool, mode string, flags []string) Record {
 	file, line, col, _ := splitSite(c.Site)
-	return Record{Schema: 1, Kind: kind, Corpus: r.Corpus, Revision: r.Revision, Case: c.ID, Family: c.Family, Tool: tool, Mode: mode,
+	return Record{Schema: 1, Kind: kind, Corpus: r.Corpus, Revision: r.Revision, Case: c.ID, Family: c.Family, Tool: tool, Mode: mode, Unsafe: r.Unsafe,
 		Flags: append([]string{}, flags...), Strategy: c.Strategy, SourcePosition: c.Site,
 		Allocation: AllocationID{Package: r.ModPath + "/" + filepath.Dir(file), File: file, Line: line, Column: col}}
 }
@@ -1962,6 +1992,7 @@ type Tally struct {
 	Incomplete  int
 	Violation   int
 	Infra       int
+	Disabled    int
 	Discrepant  int // verdict discrepant: a violation or a forbidden rewrite
 	NotPositive int // positive controls that were not transformed
 }
@@ -1999,6 +2030,8 @@ func Count(recs []Record, key func(Record) string) map[string]*Tally {
 			t.Violation++
 		case InfraFail:
 			t.Infra++
+		case Disabled:
+			t.Disabled++
 		}
 		if r.Verdict == Discrepant {
 			t.Discrepant++
@@ -2013,11 +2046,11 @@ func Count(recs []Record, key func(Record) string) map[string]*Tally {
 // Table renders tallies as a Markdown table.
 func Table(name string, ts map[string]*Tally) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "| %s | generated | compiled | eligible | transformed | declined | not mentioned | incomplete | violation | infrastructure failure | discrepant | positive control missed |\n", name)
-	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
+	fmt.Fprintf(&b, "| %s | generated | compiled | eligible | transformed | declined | not mentioned | incomplete | violation | infrastructure failure | disabled | discrepant | positive control missed |\n", name)
+	b.WriteString("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n")
 	for _, k := range sortedKeys(ts) {
 		t := ts[k]
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", k, t.Generated, t.Compiled, t.Eligible, t.Transformed, t.Declined, t.Unmentioned, t.Incomplete, t.Violation, t.Infra, t.Discrepant, t.NotPositive)
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", k, t.Generated, t.Compiled, t.Eligible, t.Transformed, t.Declined, t.Unmentioned, t.Incomplete, t.Violation, t.Infra, t.Disabled, t.Discrepant, t.NotPositive)
 	}
 	return b.String()
 }
@@ -2106,18 +2139,31 @@ func (k Known) matches(r Record) bool {
 // Check holds one entry against the records of a run. An entry that no record
 // shows any more is an error: the fix that ended it has to take the entry out,
 // so that the list cannot hide a later regression.
+//
+// Where the tree switches slots off, an entry about slots stays open without
+// being shown: errSwitchedOff says so. That holds only if no record of the
+// entry got another answer.
 func (k Known) Check(recs []Record) (open int, err error) {
 	var bad []error
+	off := 0
 	for _, r := range recs {
 		switch {
 		case !k.about(r):
 		case k.matches(r):
 			open++
+		case r.slotsOff && !r.slotsUsed && !r.Unsafe && r.ExecutionStatus == Declined && r.Clean():
+			off++
 		case strings.HasPrefix(r.Detail, outOfTime):
 			bad = append(bad, fmt.Errorf("%s: %s", k.Case, r.Detail))
 		default:
 			bad = append(bad, fmt.Errorf("differs from the entry on record (%s); correct or remove it:\n%s", k.Report, r))
 		}
+	}
+	if off > 0 && open > 0 {
+		bad = append(bad, fmt.Errorf("slots are switched off in %d records and the entry (%s) shows in %d", off, k.Report, open))
+	}
+	if off > 0 && len(bad) == 0 {
+		return 0, errSwitchedOff
 	}
 	if open == 0 && len(bad) == 0 {
 		bad = append(bad, fmt.Errorf("no check of this run is about the entry (%s)", k.Report))
