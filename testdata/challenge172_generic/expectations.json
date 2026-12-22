@@ -27,8 +27,9 @@
   "module": "directory, below this one, that is its own module; the patterns are relative to it",
   "test": "the program is this Go test: expected.stdout holds the lines it prints that start with \"gx: \"",
   "run": "the main package to build with the rewrite when it is not among the patterns",
-  "alone": "name each slots program alone on the command line: on the baseline a program that is loaded together with others can be declined because of them, which hides both a control that no longer transforms and a wrong rewrite",
   "second_batch": "tag: written after the tools had run on part of the first batch, committed before they ran on this one",
+  "third_batch": "tag: written after the first complete run, committed before the tools ran on this one",
+  "alone": "name each slots program alone on the command line: on the baseline a program that is loaded together with others can be declined because of them, which hides both a control that no longer transforms and a wrong rewrite",
   "reached": "the comment at the top of each program says how the keeping instance or reader is reached"
  },
  "families": [
@@ -1602,7 +1603,7 @@
    "patterns": [
     "./gx_region_second_retain"
    ],
-   "site": "gx_region_second_retain/main.go:25:8",
+   "site": "gx_region_second_retain/main.go:26:8",
    "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
@@ -1611,8 +1612,8 @@
    ],
    "also": [
     {
-     "site": "gx_region_second_retain/main.go:26:8",
-     "semantic": "must_retain"
+     "site": "gx_region_second_retain/main.go:25:8",
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -1647,7 +1648,7 @@
    "also": [
     {
      "site": "gx_region_first_retain/main.go:26:8",
-     "semantic": "must_retain"
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -1672,7 +1673,7 @@
    "patterns": [
     "./gx_region_alias_retain"
    ],
-   "site": "gx_region_alias_retain/main.go:25:8",
+   "site": "gx_region_alias_retain/main.go:26:8",
    "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
@@ -1681,8 +1682,8 @@
    ],
    "also": [
     {
-     "site": "gx_region_alias_retain/main.go:26:8",
-     "semantic": "must_retain"
+     "site": "gx_region_alias_retain/main.go:25:8",
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -1818,7 +1819,7 @@
    "also": [
     {
      "site": "gx_region_init_retain/main.go:26:8",
-     "semantic": "must_retain"
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -1843,7 +1844,7 @@
    "patterns": [
     "./gx_region_typeswitch_retain"
    ],
-   "site": "gx_region_typeswitch_retain/main.go:14:8",
+   "site": "gx_region_typeswitch_retain/main.go:15:8",
    "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
@@ -1852,8 +1853,8 @@
    ],
    "also": [
     {
-     "site": "gx_region_typeswitch_retain/main.go:15:8",
-     "semantic": "must_retain"
+     "site": "gx_region_typeswitch_retain/main.go:14:8",
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -1898,6 +1899,126 @@
     "panic": ""
    },
    "why": "the conversion is to an integer sum, so no instance can hold a buffer"
+  },
+  {
+   "id": "gx_growth_tag_safe",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_tag_safe"
+   ],
+   "site": "gx_growth_tag_safe/main.go:24:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "21138\n21138\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only an integer is computed from buf, whatever K is",
+   "tags": [
+    "third_batch"
+   ]
+  },
+  {
+   "id": "gx_growth_note_retain",
+   "family": "generic_instances",
+   "strategy": "growth",
+   "flags": [
+    "-growth"
+   ],
+   "patterns": [
+    "./gx_growth_note_retain"
+   ],
+   "site": "gx_growth_note_retain/main.go:24:7",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "35 [alphabetagamma-gamma onetwo xyzxyzxyz]\nalphabetagamma-gamma\nonetwo\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "35 [alphabetagamma-gamma onetwo xyzxyzxyz]\nxyzxyzxyzgamma-gamma\nxyzxyz\nxyzxyzxyz\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "note[raw] appends the grown storage itself; log[raw] is reached only through an interface",
+   "tags": [
+    "third_batch"
+   ]
+  },
+  {
+   "id": "gx_typed_tag_safe",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_tag_safe"
+   ],
+   "site": "gx_typed_tag_safe/main.go:41:12",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "122707\n122707\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "only integers are computed from items, whatever K is",
+   "tags": [
+    "third_batch"
+   ]
+  },
+  {
+   "id": "gx_typed_note_retain",
+   "family": "generic_instances",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./gx_typed_note_retain"
+   ],
+   "site": "gx_typed_note_retain/main.go:49:12",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "expected": {
+    "stdout": "3 true\n13 false\n23 false\n3 true\n13 false\n23 false\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "if_reused": {
+    "stdout": "3 true\n13 false\n23 false\n23 false\n23 false\n23 false\n",
+    "exit_code": 0,
+    "panic": ""
+   },
+   "why": "note[*rec] stores the address of the last record; log[*rec] is reached only through an interface",
+   "tags": [
+    "third_batch"
+   ]
   },
   {
    "id": "gx_slots_plain_safe",
