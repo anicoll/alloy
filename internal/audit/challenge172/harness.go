@@ -197,7 +197,9 @@ type Record struct {
 	Expected        any      `json:"expected"`
 	Observed        any      `json:"observed"`
 	Verdict         string   `json:"verdict"`
-	Detail          string   `json:"detail,omitempty"`
+	// AsRecorded is true when a fault shows exactly the if_reused of its case.
+	AsRecorded bool   `json:"as_recorded,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 	// Accepted is why the case tolerates that its site is not mentioned. The
 	// record stays incomplete, without evidence.
 	Accepted string `json:"accepted_gap,omitempty"`
@@ -430,30 +432,50 @@ func (c Case) wrongOutput(key string, raw json.RawMessage, semantic string) erro
 	if c.Semantic != semantic {
 		return fmt.Errorf("%s belongs to a %s case", key, semantic)
 	}
-	got := c.Expected // a string gives stdout alone
-	if raw[0] == '"' {
-		if err := json.Unmarshal(raw, &got.Stdout); err != nil {
-			return fmt.Errorf("%s: %v", key, err)
-		}
-	} else {
-		var b struct {
-			Stdout, Panic *string
-			ExitCode      *int `json:"exit_code"`
-		}
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&b); err != nil {
-			return fmt.Errorf("%s: %v", key, err)
-		}
-		if b.Stdout == nil || b.Panic == nil || b.ExitCode == nil {
-			return fmt.Errorf("%s needs stdout, exit_code and panic", key)
-		}
-		got = Behaviour{Stdout: *b.Stdout, ExitCode: *b.ExitCode, Panic: *b.Panic}
+	got, err := c.recorded(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %v", key, err)
 	}
 	if got == c.Expected {
 		return fmt.Errorf("%s is the expected output", key)
 	}
 	return nil
+}
+
+// recorded reads the output of a wrong rewrite.
+func (c Case) recorded(raw json.RawMessage) (Behaviour, error) {
+	got := c.Expected // a string gives stdout alone
+	if raw[0] == '"' {
+		return got, json.Unmarshal(raw, &got.Stdout)
+	}
+	var b struct {
+		Stdout, Panic *string
+		ExitCode      *int `json:"exit_code"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil {
+		return got, err
+	}
+	if b.Stdout == nil || b.Panic == nil || b.ExitCode == nil {
+		return got, errors.New("needs stdout, exit_code and panic")
+	}
+	return Behaviour{Stdout: *b.Stdout, ExitCode: *b.ExitCode, Panic: *b.Panic}, nil
+}
+
+// showsReuse says whether an observed behaviour is the recorded one of a wrong
+// reuse. Another wrong output is a violation all the same.
+func (c Case) showsReuse(got Behaviour) bool {
+	switch {
+	case c.Test != nil && c.Test.IfReused != "":
+		return strings.Contains(got.Stdout, c.Test.IfReused)
+	case len(c.IfReused) == 0:
+		return false
+	case c.Test != nil:
+		got = Behaviour{Stdout: marked(got.Stdout), ExitCode: got.ExitCode}
+	}
+	want, err := c.recorded(c.IfReused)
+	return err == nil && want.Stdout == got.Stdout && want.ExitCode == got.ExitCode && want.Panic == got.Panic
 }
 
 func (c Case) testSpec() error {
@@ -1777,6 +1799,8 @@ type Edit struct{ Old, New string }
 type Fault struct {
 	Case, Kind, Strategy, File, Want, Why string
 	Edits                                 []Edit
+
+	source, helper string // of a mechanical fault, in place of Edits
 }
 
 type Faults struct {
@@ -1812,7 +1836,7 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		dir := filepath.Join(r.Work, "faults", strconv.Itoa(i))
 		jobs[i].dir = dir
 		jobs[i].replace, jobs[i].err = r.faultFiles(dir, f, fs.Helper)
-		if jobs[i].err != nil {
+		if jobs[i].err != nil || r.find(f.Case).Test != nil { // go test builds it
 			continue
 		}
 		n := seen[f.Case]
@@ -1823,6 +1847,13 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		rounds[n] = append(rounds[n], i)
 	}
 	defer func() { _ = os.RemoveAll(filepath.Join(r.Work, "faults")) }()
+	writeOverlay := func(path string, replace map[string]string) error {
+		ov, err := json.Marshal(map[string]any{"Replace": replace})
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, ov, 0o644)
+	}
 	build := func(name string, is []int) error {
 		all, pats := map[string]string{}, []string{}
 		for _, i := range is {
@@ -1831,12 +1862,8 @@ func (r *Runner) Inject(fs *Faults) []Record {
 			}
 			pats = append(pats, "./"+fs.Faults[i].Case)
 		}
-		ov, err := json.Marshal(map[string]any{"Replace": all})
-		if err != nil {
-			return err
-		}
 		overlay := filepath.Join(r.Work, "faults", name+".json")
-		if err := os.WriteFile(overlay, ov, 0o644); err != nil {
+		if err := writeOverlay(overlay, all); err != nil {
 			return err
 		}
 		out := filepath.Join(r.Work, "faults", name)
@@ -1863,12 +1890,22 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		rec := r.record("fault", c, "injected overlay", f.Kind, nil)
 		rec.Strategy, rec.Expected = f.Strategy, c.Expected
 		rec.Replay = "go test -count=1 ./internal/audit/challenge172 -run 'TestInjectedFaults/" + r.Corpus + "/" + f.Case + "/" + f.Kind + "'"
+		overlay := filepath.Join(jobs[i].dir, "overlay.json")
+		if jobs[i].err == nil && c.Test != nil {
+			jobs[i].err = writeOverlay(overlay, jobs[i].replace)
+		}
 		if jobs[i].err != nil {
 			rec.ExecutionStatus, rec.Verdict, rec.Detail = InfraFail, NoEvidence, r.scrub(jobs[i].err.Error())
 			return []Record{rec}
 		}
-		status, detail, got := r.compare(c, filepath.Join(jobs[i].dir, "prog"))
-		rec.Observed, rec.Detail = got, detail
+		var status, detail string
+		var got Behaviour
+		if c.Test != nil {
+			rec.Expected, status, detail, got = r.compareTest(c, batch{tool: TestTools[0], cases: []Case{c}}, outcome{overlay: overlay})
+		} else {
+			status, detail, got = r.compare(c, filepath.Join(jobs[i].dir, "prog"))
+		}
+		rec.Observed, rec.Detail, rec.AsRecorded = got, r.scrub(detail), c.showsReuse(got)
 		switch status {
 		case Violation:
 			rec.ExecutionStatus, rec.Verdict = Violation, Discrepant
@@ -1893,6 +1930,9 @@ func (r *Runner) faultFiles(dir string, f Fault, helper string) (map[string]stri
 		return nil, err
 	}
 	src := string(data)
+	if f.source != "" {
+		src, helper = f.source, f.helper
+	}
 	for _, e := range f.Edits {
 		if n := strings.Count(src, e.Old); n != 1 {
 			return nil, fmt.Errorf("fault %s/%s: %q occurs %d times in %s", f.Case, f.Kind, e.Old, n, f.File)

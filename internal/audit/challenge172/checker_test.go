@@ -39,30 +39,53 @@ func injectFaults(t *testing.T, c *corpus) {
 		}
 	}
 	for _, x := range c.cases {
-		if x.Semantic != "must_retain" || covered[x.ID] {
-			continue
-		}
-		if len(fs.Faults) == 0 {
-			t.Logf("no evidence that %s can show a missed retention: %s has no faults.json", x.ID, c.Corpus)
-		} else {
+		switch {
+		case covered[x.ID] || x.Semantic != "must_retain" && len(fs.Faults) > 0:
+		case len(fs.Faults) > 0:
 			t.Errorf("%s has no missed_retention fault", x.ID)
+		default: // no hand-written fault in this directory
+			f, err := c.Mechanical(x)
+			if err != nil {
+				t.Errorf("no evidence that %s can show a missed retention: %v", x.ID, err)
+				continue
+			}
+			sel.Faults = append(sel.Faults, f)
 		}
 	}
 	recs := c.Inject(&sel)
 	faultRecords = append(faultRecords, recs...)
-	caught := map[string]int{}
+	caught, recorded, controls := map[string]int{}, 0, 0
 	for i, rec := range recs {
 		f := sel.Faults[i]
 		t.Run(f.Case+"/"+f.Kind, func(t *testing.T) {
-			if rec.ExecutionStatus != Violation {
-				t.Errorf("%s fault not reported: %s", f.Kind, rec)
+			if p := faultProblem(rec); p != "" {
+				t.Error(p)
 			}
 		})
 		if rec.ExecutionStatus == Violation {
 			caught[f.Strategy+"/"+f.Kind]++
 		}
+		if rec.AsRecorded {
+			recorded++
+		}
+		if f.Kind == mechanicalControl {
+			controls++
+		}
 	}
-	t.Logf("faults caught by the output comparison: %v", caught)
+	t.Logf("faults caught by the output comparison: %v; %d show exactly the recorded if_reused; %d safe programs with the same edit", caught, recorded, controls)
+}
+
+// faultProblem says what is wrong with the result of an injected fault: the
+// comparison must notice it, and must not notice the same edit in a program
+// whose storage may be reused.
+func faultProblem(rec Record) string {
+	switch {
+	case rec.Mode != mechanicalControl && rec.ExecutionStatus != Violation:
+		return rec.Mode + " fault not reported: " + rec.String()
+	case rec.Mode == mechanicalControl && !(rec.ExecutionStatus == Transformed && rec.Clean()):
+		return "the mechanical reuse changes a safe program: " + rec.String()
+	}
+	return ""
 }
 
 // The tests below need no Alloy tool: shell scripts stand in for golife and
