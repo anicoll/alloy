@@ -398,6 +398,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			fnDeclined = "function contains goto"
 		}
 		declined := fnDeclined
+		if declined == "" && !a.boundFits(pkg, types.Typ[types.Int]) {
+			declined = boundReason
+		}
 		// reentry lazily proves, for the loop being handled, that its body
 		// cannot re-enter this function. It runs only for sites that passed
 		// every other check, so rejection reasons keep their specifics.
@@ -458,6 +461,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				}
 				if b, ok := basic(info.TypeOf(call.Args[1])); !ok || !retainableLengthKind(b.Kind()) {
 					site.Reason = "length expression is not of type int, int32, int64, uint, uint32 or uint64"
+					sites = append(sites, site)
+					continue
+				}
+				if !a.boundFits(pkg, info.TypeOf(call.Args[1])) {
+					site.Reason = boundReason
 					sites = append(sites, site)
 					continue
 				}
@@ -748,8 +756,32 @@ func sameObject(a, b, v types.Object) bool {
 	return false
 }
 
-// retainableLengthKind lists length types whose range always admits the
-// retention-bound constant, so the rewrite's comparisons compile.
+// boundReason declines a loop whose rewrite would compare a length with a
+// constant that its type cannot represent, which does not compile.
+const boundReason = "retention_bound_exceeds_length_type: the length's type cannot represent the value of -max-retain"
+
+// boundFits reports whether the integer type t, on the target the package is
+// built for, can represent the retention bound.
+func (a *analyzer) boundFits(pkg *packages.Package, t types.Type) bool {
+	b, ok := basic(t)
+	if !ok || b.Info()&types.IsInteger == 0 {
+		return false
+	}
+	size := int64(8)
+	if b.Kind() != types.UntypedInt && pkg.TypesSizes != nil {
+		size = pkg.TypesSizes.Sizeof(b)
+	} else if b.Kind() == types.UntypedInt {
+		return a.boundFits(pkg, types.Typ[types.Int])
+	}
+	bits := 8 * size
+	if b.Info()&types.IsUnsigned == 0 {
+		bits--
+	}
+	return bits >= 63 || int64(a.opts.MaxRetain) < 1<<bits
+}
+
+// retainableLengthKind lists the length types that the rewrite's comparisons
+// are written for.
 func retainableLengthKind(k types.BasicKind) bool {
 	switch k {
 	case types.Int, types.UntypedInt, types.Int32, types.Int64, types.Uint, types.Uint32, types.Uint64:
