@@ -328,3 +328,160 @@ before and 1.03 s now, `./cmd/golife` 2.5 s and 2.8 s. The difference includes n
 **Limits.** cgo exports are not seen as callers. A program that calls C converts
 through `unsafe.Pointer` and declines for that reason. `disagreements.txt` is the
 measurement of step A1 and was not taken again with the shared holder trace.
+
+## Steps 2a, 3 and 5: bytes, growth and regions
+
+A loop allocation is rewritten only if the strategy's own checks **and** `Decide`
+accept it. `internal/loopown` asks `Decide` for the loop strategies and adds one
+obligation of its own, described below. Each strategy has one place where the
+answer is applied:
+
+| Strategy | The decision is taken in | It becomes part of | The backend reads it in |
+|---|---|---|---|
+| bytes | `reclaim.Plan.authorise` | the plan: strategy, declines, assumptions | `reuse.planEligible` |
+| growth | `appendgen.decider.authorise` | the append site's eligible strategies | `reuse.growthPlanEligible` |
+| regions | `region.authorise` | the cohort's eligibility | `reuse.cohortOf` |
+
+Every command builds its plans through these packages, so `golife reuse` and `alloy
+analyse`, `diff`, `build`, `test` and `suggest` decline a site with the same named
+blocker. `TestLoopOwnershipReasonIsTheSameEverywhere` checks that.
+
+**Growth** passes the exact appends that grow one variable. The backend declines with
+`append_outside_rewrite` when one of them is not among the appends it replaces.
+
+**Regions** ask for every allocation of a cohort. One open member declines the cohort,
+and the other members keep a buffer each if their own plans allow it. A single region
+is reported as eligible without a decision: no backend acts on it.
+
+**Assumptions.** `Decide` is asked with both trusted assumptions available. The plan
+names the ones it needs and is conditional on them, so the default still declines.
+
+### An output change, found and closed
+
+At `8c13d337a`, and up to `84450b441`, `golife reuse` with its **default flags** changed
+the output of a program like this one:
+
+```go
+func (l *log[T]) run(n int) { // T is string or []byte
+	for i := range n {
+		b := make([]byte, n)
+		b[0] = byte('a' + i)
+		l.lines = append(l.lines, T(b)) // copies for string, keeps b for []byte
+	}
+}
+```
+
+There is one source text and one plan for each instantiation. The plan list held only
+the instantiations that static calls reach. If `log[[]byte]` runs only through an
+interface, it had no plan, and the plan of `log[string]` authorised the shared source.
+The same happened when the other instantiation was in a package that was not loaded, or
+in a test file.
+
+`every_instantiation_analysed` closes it:
+
+| Blocker | Meaning |
+|---|---|
+| `instantiation_not_analysed` | the loaded program can run another instantiation: through an interface, reflection, an embedded field or a method value |
+| `callers_not_analysed` | the function is in a library and no program that uses it is loaded, or a package in between is not |
+| `test_files_not_analysed` | a test file uses another instantiation, or the test files do not load |
+
+Functions without type parameters do not have this problem. A method that no static call
+reaches has no plan at all and was always declined.
+
+### Tests
+
+`testdata/ownership171` has a positive control per strategy (`*_control`, and
+`bytes_same_line` for two makes on one line), built, run and compared with stock, and the
+adversarial controls of the design (`TestLoopReuseOwnershipDeclines`). Each names the
+reason in the report and the shared fact in the decision record.
+
+### Differences against `8c13d337a`
+
+Source sites over the 361 development fixtures and bench workloads, stack filter off,
+each strategy run alone, `decoder_no_retain` accepted for typed:
+
+| Strategy | Newly accepted | Newly declined | Unchanged, rewritten | Unchanged, declined |
+|---|---|---|---|---|
+| bytes | 0 | 0 | 58 | 110 |
+| growth | 0 | 0 | 13 | 5 |
+| typed (not enforced, see step 4) | 0 | 0 | 27 | 206 |
+| regions (sites in a slab) | 0 | 0 | 21 | |
+
+The reasons of the declined sites did not change either. This compares what the backend
+reports, by position. `TestEnforcement` compares decision records, one for each
+instantiation and append, and leaves out some typed sites (step 4), so its numbers
+differ. It also finds 0 gained and 0 lost for these four strategies.
+
+**Challenge programs.** 152 small programs were written while trying to break these
+steps. At `8c13d337a` 8 of them change their output, all through the defect above. Now none
+does; 53 are rewritten and 99 are declined. They were written by the author of the change
+and are not independent evidence.
+
+**Cost.** `golife reuse -growth -typed -regions ./cmd/demo`, CPU time, three runs each on
+a machine shared with other work: 1.9 to 2.7 s at `8c13d337a`, 2.2 to 2.5 s here. No
+difference can be told from the noise.
+
+### Eligibility lost
+
+- a loop in a generic function when any instantiation is reached only through an
+  interface, reflection or a method value, also when every instantiation is right
+  (`growth_generic_iface`);
+- a loop in a generic function of a library that is analysed without a program that uses
+  it, also under `alloy test ./lib`;
+- a loop in a generic function whose test files instantiate it with other types.
+
+Looking at the test files costs one more load. It happens only when an otherwise eligible
+loop is in a generic function and a loaded package has test files.
+
+## Step 4: typed reuse, stopped
+
+**Typed reuse does not consult `Decide` yet.** Enforcing it loses correct rewrites that
+existing tests require:
+
+| Program | Open fact | Where the reference really is |
+|---|---|---|
+| `typed_reuse/main.go:81` (`ChildEscapes`) | `store_escape` | a child the record points to |
+| `DecodeMarshal` in `typed_test.go` | `interface_box` | a slice field's value |
+| any record with `r.xs = append(r.xs, x)` | `append_may_replace` | a slice field's value |
+
+The deep trace follows a value loaded from a field as if it were the record. That is right
+for a retention question about everything reachable, and wrong for the question here,
+which is only about the record's own storage.
+
+**The table for step 1 was wrong here.** It says that no typed site would be declined.
+`decisions.Joiner` gives no answer when a line holds two allocations, as
+`&Parent{Child: &Child{}}` does, so those rewrites were neither in
+`baseline-rewrites.txt` nor in the comparison.
+
+**What the migration needs**, in `internal/ownership`: a proof for typed,
+`loaded_value_is_not_the_storage`. A fact that is gone when loads from inside the storage
+are not followed is about the loaded value. The reference to the storage itself can only
+get into a field through a store, which is a fact of its own. Only addresses that lead to
+the storage qualify (the allocation, a field or element of it, a reslice, a parameter of
+the same type, a merge of those), not a local variable or a captured one: a load from
+those yields the reference itself. A prototype keeps the existing typed tests of `reuse`
+and `reclaim` green and loses none of the 27 typed sites above. It is not part of this
+branch.
+
+With that proof the shared decision no longer looks at the arrays of slice fields that
+typed reuse keeps between iterations. `retainableFields` must stay for them.
+
+## What step 7 can delete
+
+Not done here: it comes after integration. The names are of 8c13d337a's checks that repeat
+a question `Decide` now answers.
+
+| Code | Can go | Must stay |
+|---|---|---|
+| `iterlife.go` `userCall`, `violated`, `contract` | the retention verdicts `callee_retains`, `no_summary`, `interface_method`, `dynamic_call`, `contract_violated_in_program` | following an alias that a callee returns |
+| `iterlife.go` `use` | `alias_stored`, `returned`, `channel_send`, `panic_value`, `goroutine_argument`, `deferred_use`, `closure_capture`, for bytes only until typed is migrated | `back_edge_alias`, `latch_exit_alias`, `cycle_bypasses_header`, `alias_compared`, `alias_converted`, `recordCopy` |
+| `reuse.go` `nonRetaining`, `retainingImplementer`, `isByteSliceIOMethod`, the callee part of `callArgOK` | all of it; only growth calls it | in `checkUses`, `useOK` and `paramSafe`: capacity, nil-ness and reslicing, in the loop and in callees |
+| `appendgen/uses.go` `classify` | the reasons that make `result_escapes` | `previous_generation_*` with `before` and `after`, `capacity_observable`, `source_overlaps_destination`, `storage_not_exclusive` |
+| `region/derive.go` | the declines that come from `rootEsc` and `childEsc` for cohorts | closure over one root, loop-carried members, `pointer_members`, scope |
+| `ownership/decisions` `planned`, `growth`, `regions` | asking `Decide` again; read the decision the strategy obeyed, as slots do | the join with what the backend emits |
+| `typed.go` | nothing before step 4 | `retainableFields`, `fieldUses`, `followCall`, `postReadsNothing` |
+
+Two conditions for doing it. The remaining loop-order checks must follow every alias the
+shared trace follows: today `iterlife` stops at the uses it rejects, and it does not know
+the aliases behind them. And reports will show the shared names instead of the old ones,
+so the tests that match `callee_retains` or `alias_stored` change with them.

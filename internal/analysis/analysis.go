@@ -34,6 +34,22 @@ type Context struct {
 	Fingerprint string // prog.Fingerprint: the configuration this context belongs to
 
 	sites []*flow.AllocSite // cached allocation-site inventory; read-only
+	memo  map[any]any       // see Memo
+}
+
+// Memo returns the value kept under key, making it on first use, so analyses
+// over one context share an expensive index of it. The package that defines
+// the key's type owns the value. Not safe for concurrent use.
+func (c *Context) Memo(key any, make func() any) any {
+	v, ok := c.memo[key]
+	if !ok {
+		v = make()
+		if c.memo == nil {
+			c.memo = map[any]any{}
+		}
+		c.memo[key] = v
+	}
+	return v
 }
 
 // Build constructs the context for prog: one flow.Build and one

@@ -1,0 +1,182 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/anicoll/alloy/internal/ownership"
+	"github.com/anicoll/alloy/internal/testexec"
+)
+
+var (
+	growthFlag  = []string{"-growth"}
+	typedFlags  = []string{"-typed", "-trust-decoders"}
+	regionsFlag = []string{"-regions"}
+)
+
+// loopDeclines are programs that keep a loop's storage past the iteration.
+// reason is what the report must name at the allocation, fact a blocker that
+// the decision record must hold. Under regions the member of a cohort that ends
+// with its iteration may still get a buffer of its own.
+var loopDeclines = []struct {
+	strategy, fixture, pattern string
+	flags                      []string
+	reason, fact               string
+}{
+	{"bytes", "bytes_deep_chain", ".", nil, "callee_retains", "store_escape"},
+	{"bytes", "bytes_map_key", ".", nil, "callee_retains", "store_to_map"},
+	{"bytes", "bytes_dup_arg", ".", nil, "callee_retains", "store_escape"},
+	{"bytes", "bytes_returned_alias", ".", nil, "alias_stored", "store_escape"},
+	{"bytes", "bytes_method_receiver", ".", nil, "unmodelled_use", "store_escape"},
+	{"bytes", "bytes_generic_retains", ".", nil, "alias_stored", "store_escape"},
+	{"bytes", "bytes_generic_iface", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"bytes", "bytes_generic_lib", "./lib", nil, "callers_not_analysed", "callers_not_analysed"},
+	{"bytes", "bytes_generic_lib", "./...", nil, "alias_stored", "store_escape"},
+	{"growth", "growth_deep_chain", ".", growthFlag, "callee a may retain", "store_escape"},
+	{"growth", "growth_map_key", ".", growthFlag, "callee note may retain", "store_to_map"},
+	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
+	{"growth", "growth_old_subslice", ".", growthFlag, "reslice up to a bound", "previous_generation_retained"},
+	{"growth", "growth_generic_iface", ".", growthFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"typed", "typed_deep_chain", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_map_key", ".", typedFlags, "callee_retains", "store_to_map"},
+	{"typed", "typed_interior_pointer", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_kept_field", ".", typedFlags, "retained_across_unproven_call", "store_escape"},
+	{"typed", "typed_generic_retains", ".", typedFlags, "unmodelled_use", "store_escape"},
+	{"regions", "regions_deep_chain", ".", regionsFlag, "callee_retains", "store_escape"},
+	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
+	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
+	{"regions", "regions_generic_iface", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+}
+
+// loopControls are programs in which every use ends with the iteration. want is
+// the number of rewritten sites.
+var loopControls = []struct {
+	fixture string
+	flags   []string
+	want    int
+}{
+	{"bytes_control", nil, 3},
+	{"bytes_same_line", nil, 1},
+	{"growth_control", growthFlag, 1},
+	{"typed_control", typedFlags, 3},
+	{"regions_control", regionsFlag, 3},
+}
+
+// loopReuse runs golife reuse over a fixture and returns its report, the
+// decision records and the overlay ("" when nothing was rewritten).
+func loopReuse(t *testing.T, bin, dir, pattern string, flags []string) (string, []ownership.Record, string) {
+	t.Helper()
+	out := t.TempDir()
+	args := slices.Concat([]string{"reuse", "-stack-filter=false", "-dir", dir, "-out", out, "-decisions", filepath.Join(out, "decisions")}, flags, []string{pattern})
+	rep, err := testexec.Command(bin, args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("golife reuse: %v\n%s", err, rep)
+	}
+	f, err := os.Open(filepath.Join(out, "decisions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var recs []ownership.Record
+	for sc := bufio.NewScanner(f); sc.Scan(); {
+		var r ownership.Record
+		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, r)
+	}
+	overlay := filepath.Join(out, "overlay.json")
+	if _, err := os.Stat(overlay); err != nil {
+		overlay = ""
+	}
+	return string(rep), recs, overlay
+}
+
+// Issue #171: storage that a program can still reach after the iteration is not
+// reused, and the report and the decision record say why.
+func TestLoopReuseOwnershipDeclines(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range loopDeclines {
+		t.Run(tc.strategy+"/"+tc.fixture+strings.TrimPrefix(tc.pattern, "."), func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, recs, overlay := loopReuse(t, bin, dir, tc.pattern, tc.flags)
+			rewritten, strategies := "TRANSFORMED", []string{tc.strategy}
+			if tc.strategy == ownership.Regions {
+				rewritten = "per-iteration slab"
+				strategies = append(strategies, ownership.Bytes) // a member outside the cohort
+			}
+			if strings.Contains(rep, rewritten) || !strings.Contains(rep, tc.reason) {
+				t.Errorf("want a decline naming %s:\n%s", tc.reason, rep)
+			}
+			if !slices.ContainsFunc(recs, func(r ownership.Record) bool {
+				return slices.Contains(strategies, r.Strategy) && r.Decision == "decline" && r.EmittedDiff == "" &&
+					slices.ContainsFunc(r.Blockers, func(b ownership.Blocker) bool { return b.Name == tc.fact })
+			}) {
+				t.Errorf("no %s record declines with %s: %+v", tc.strategy, tc.fact, recs)
+			}
+			if overlay == "" {
+				return
+			}
+			stock, err := goCmd(t, dir, "run", ".")
+			if err != nil {
+				t.Fatalf("stock: %v\n%s", err, stock)
+			}
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
+	}
+}
+
+// The controls are rewritten and still print what stock prints.
+func TestLoopReuseOwnershipControls(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range loopControls {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, _, overlay := loopReuse(t, bin, dir, ".", tc.flags)
+			if n := strings.Count(rep, "TRANSFORMED"); n != tc.want || overlay == "" {
+				t.Fatalf("%d sites rewritten, want %d:\n%s", n, tc.want, rep)
+			}
+			stock, err := goCmd(t, dir, "run", ".")
+			if err != nil {
+				t.Fatalf("stock: %v\n%s", err, stock)
+			}
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
+	}
+}
+
+// The overlay may be used with go test. A test file that instantiates a loop
+// with other type arguments runs the rewritten source as well.
+func TestLoopReuseCountsTestInstantiations(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	dir := fixtureDir("ownership171", "bytes_generic_test")
+	rep, _, overlay := loopReuse(t, bin, dir, ".", nil)
+	if overlay != "" {
+		if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "."); err != nil {
+			t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+		}
+	}
+	if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, "test_files_not_analysed") {
+		t.Errorf("want a decline that names the test files:\n%s", rep)
+	}
+}
