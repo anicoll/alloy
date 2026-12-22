@@ -28,15 +28,15 @@ statements.
 | Family | Flags | Shape |
 |---|---|---|
 | `bytes` | (default) | loop-local `make([]byte, L)` |
-| `typed` | `-typed` | loop-local `&Node{}` with a slice and a string field |
+| `typed` | `-typed` | loop-local `&Node{}` with a slice and a string field, and a second record declared by value whose field array the rewrite may keep |
 | `typedslices` | `-typed` | loop-local `make([]Rec, n)` |
 | `growth` | `-growth` | loop-local `var g []byte` grown only by `append` |
 | `slots` | `-slots` | `d := make; copy(d, in); c.slots[i] = d` in a method |
-| `regions` | `-regions` | two sibling buffers per iteration (a cohort) |
+| `regions` | `-regions` | three sibling buffers per iteration (a cohort) |
 | `generics` | `-typed` | a generic function with two instantiations sharing one rewrite |
 | `methodvalues` | (default) | a buffer passed through a bound method or method expression |
 | `reflection` | (default) | a buffer read, kept or called through package `reflect` |
-| `combined` | all four | every shape above the generics row in one loop (interaction) |
+| `combined` | all four | every shape above the generics row (interaction). In 3 of 4 seeds the typed values sit in an outer loop, since one pointer-containing member stops a cohort |
 
 `-typed` runs with `-typed-escape=false`. With the stack filter on, the
 compiler keeps the generated `*Node` off the heap and nothing is rewritten.
@@ -61,25 +61,31 @@ A retained reference is read at the end of `main`. A variable that is
 overwritten is read just before each overwrite. `TestRetainingStatementsAreObservable`
 checks that this works. For each retaining statement it forces the declined
 rewrite with a seeded fault and requires the output to change, and it requires
-the same program without the seed to stay the same. The exceptions are listed
-in the test with a reason: 14 statements that the re-entry guard declines even
-when seeded, and 4 that keep storage a rewrite never reuses.
+the same program without the seed to stay the same. It covers every
+family and target, 349 programs, at 5 iterations, the fewest the generator
+picks. The exceptions are listed in the test, which checks the reason of each:
+43 that the re-entry guard declines even when seeded, 15 whose array is never
+reused, and 2 closures that read the live slot, as stock Go does.
 
 ### Running it
 
 `TestFlagProfiles` runs two seeds per family on every pull request, one benign
-and one mostly retaining, and fails if a family was never rewritten. With
-`ALLOY_DIFFTEST_FLAG_N` it runs more. A divergence is minimised by deleting
-body statements while the rewrite still differs.
+and one mostly retaining. It fails if a family has no program rewritten by its
+own strategy, so a `regions` program rewritten only as plain buffers does not
+count. With `ALLOY_DIFFTEST_FLAG_N` it runs more, and from 100 seeds up
+`combined` must show each of its strategies. A divergence is minimised by
+deleting body statements while the rewrite still differs.
 `ALLOY_DIFFTEST_FLAG_FIXTURES` writes the original, the minimised program, both
-outputs and the reproduction command.
+outputs, the revision and the reproduction command.
+
+Go's test cache does not see the golife binary, so use `-count=1` locally.
 
 ### Seed sets
 
 | Range | Use |
 |---|---|
 | 1 to 999,999 | development |
-| 1,000,000 + run * 1,000 | the scheduled job, at most 1,000 per run |
+| 1,001,000 to 1,999,999 and 3,000,000 to 9,999,999 | the scheduled job, 1,000 apart, at most 250 seeds per family (`.github/scripts/scheduled-seeds.sh`) |
 | 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below; not used for any fix |
 | 10,000,000 and up | reserved for the #129 independent validation; never used here |
 
@@ -90,8 +96,9 @@ the program can still reach it through the slot's address, a copied container, a
 converted container type or an accessor that takes the address. The output
 changes silently. It was reported by the ownership work (#171, #172). The first
 version of this generator missed it, because no statement reached the slot by
-another route. Six of the ten container statements now diverge without a seeded
-fault, and so do 5 of the 80 `slots` and `combined` programs of seeds 1 to 40.
+another route. Fifteen of the 19 container statements now diverge on that
+revision without a seeded fault, and so do 8 of the 120 `slots` and `combined`
+programs of seeds 1 to 60.
 The observability check and a campaign therefore fail until the fix lands. The
 two-seed pull-request corpus does not reach the defect.
 
@@ -99,6 +106,11 @@ two-seed pull-request corpus does not reach the defect.
 
 Not run yet. It runs once, with `scripts/campaign.sh DIR 2000000 1500`, on the
 integrated revision that contains the fix above.
+
+A pass means more than no divergence. Every chunk's exit status must be
+explained by its rows. Revision, toolchain, range and families are fixed when
+the run starts and checked on resume. Every seed of every family must be
+present, and every family must hold programs rewritten by its own strategy.
 
 ## 5. Seeded faults
 
@@ -112,6 +124,9 @@ output; the unseeded run must not.
 | `region_overlap` | `-regions -fault-seed` | each region member carved one byte short, so neighbours overlap (slab sizing) | same |
 | `growth_no_reset` | `-growth -fault-seed` | the growth buffer keeps the previous iteration's contents | same |
 | `force_slot` | `-slots -fault-seed` | a slot store reused although the slot analysis declined it | same |
+| `force_growth` | `-growth -fault-seed` | a growth buffer reused although the growth analysis declined it | same |
+| `force_region` | `-regions -fault-seed` | every byte buffer of a loop put in one cohort although the plan declined it | same |
+| `force_fields` | `-typed -fault-seed` | a record's field array kept although the field rule declined it, shown together with `force_lifetime` | same, and `TestSeededFieldFaultIsDetected` with a real decoder |
 | `force_lifetime` | `-typed -typed-seed` (existing) | a typed record reused although its lifetime verdict declined it | same; the other six typed seeds in `internal/reuse` |
 | `trust_io_implementers` | `reuse.Options.FaultSeed` | `-trust-io-contract` assumed although a `Write` in the program keeps the buffer | `TestSeededTrustFaultsAreDetected` |
 | `trust_custom_decoder` | `reuse.Options.FaultSeed` | `-trust-decoders` extended to a type whose `UnmarshalJSON` keeps the destination | same |
@@ -121,7 +136,7 @@ re-entry proof declines every interface `Write` and decoder call before the
 assumption is consulted (the D1 finding of the #131 report). The in-process
 run sets that proof aside the same way the existing io-contract tests do.
 
-All eight faults are detected by comparing outputs. None relies on the
+All of them are detected by comparing outputs. None relies on the
 analyser, the model checker or the native shadow.
 
 ## 6. Mutation testing of the areas the #92 study left out
@@ -137,7 +152,10 @@ throwaway worktree. It is killed at the first stage that fails, in this order:
 5. `cmd/golife`
 
 The driver first runs every stage on the unmutated tree and stops if one fails,
-because a kill in a stage that already fails means nothing.
+because a kill in a stage that already fails means nothing. It refuses a
+scratch tree that is not clean, restores it when interrupted, and ignores
+`GOLIFE_BIN` and `ALLOY_*` from the caller, so each mutant is tested with its
+own golife.
 
 A first pass ran on ebeb727, before that baseline existed. It is a development
 result, and the final table comes from the integrated revision. It found:
@@ -165,21 +183,32 @@ result, and the final table comes from the integrated revision. It found:
 
 - `difftest`: `TestFlagProfiles` (100 fresh seeds per family by default),
   `TestLoopReuseSmoke` (60) and `TestMetamorphic` (30), strict, with seeds from
-  the run number. Then the observability check of section 2.
+  `scheduled-seeds.sh`, all with `-count=1`. A manual run takes at most 250 seeds
+  per family, which is about an hour. Then the observability check of section 2.
 - `stress`: the native concurrency fixtures with `ALLOY_STRESS_REPS=20`, as
   the closeout `ci.md` recommended.
 - `report`: on a scheduled failure, opens an issue titled
   `Scheduled difftest: correctness failure` or `... infrastructure failure`,
   or comments on the open one with that title. A divergence, an unsafe decision
-  or a failing stress test is classed as correctness. Anything else, such as a
-  build failure or a timeout without a divergence, is infrastructure. Logs,
+  a failing metamorphic or stress test, or a rewrite that does not compile is
+  classed as correctness. Anything else, such as a timeout without a
+  divergence, is infrastructure. Logs,
   JSON rows and minimised fixtures are uploaded with the run.
 
 ## 8. Not covered
 
 - Cross-package ownership is not generated: every program is one package.
 - Reflection and method values are rewritten only beside the feature, not
-  through it, because the re-entry guard declines the loop.
+  through it, because the re-entry guard declines the loop. The summary shows
+  0 rewrites of the feature's own storage for both.
+- Only a decoder can fill a kept field array, and the re-entry guard declines
+  loops that call one. From the command line the kept array is therefore always
+  empty, and the filled case is tested only with seeded faults and in-process.
+  That test found a defect that the command line cannot reach today: the field
+  rule in `internal/reuse/typed.go` accepts `&(r.Tags[0])`, though it declines
+  the same address without the parentheses.
+- Observability is shown for the default lengths, not for every length and
+  offset the generator can pick.
 - The families vary the body, not the frame. A shape that no frame or statement
   expresses is never produced. Section 3 is an example of what that costs.
 - Differential execution observes one run of each program.
