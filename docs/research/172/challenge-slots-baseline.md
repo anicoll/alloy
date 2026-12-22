@@ -15,7 +15,7 @@ Positive controls transformed: 3 of 3 (`sx_basic_safe`, `sx_global_safe`, `sx_co
 
 ## Behaviour changes on main
 
-The grouping is by what the programs have in common, seen from outside. The analyser source was not read.
+The grouping is by what the programs have in common, seen from outside. The analyser source was not read. Smaller programs drew the lines a little differently later: the reports are [B172-2](discrepancies/B172-2/README.md) (`sx_embeddedrange`, `sx_chanstruct`), [B172-5](discrepancies/B172-5/README.md) (`sx_appendgrow`, `sx_copybuiltin`), [B172-6](discrepancies/B172-6/README.md) (dynamic targets) and [B172-7](discrepancies/B172-7/README.md) (test file).
 
 ### Containers copied by value through a route the analysis does not count as a copy
 

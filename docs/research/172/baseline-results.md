@@ -1,8 +1,20 @@
 # Issue #172: independent check of the baseline
 
-**Two P0 defects are open under `-slots` at `8c13d33`.** In both, `golife reuse -slots` and `alloy build -optimise -slots` silently change what a program prints. [B172-1](discrepancies/B172-1/README.md): a slot address that reaches a load through memory or a callee. [B172-2](discrepancies/B172-2/README.md): a copy of the struct that holds the slots. Seven of the 24 slot programs whose storage must be kept are affected. Both exist at `c401e17` too, so #170 neither caused nor fixed them.
+**Five P0 defects are open under `-slots` at `8c13d33`.** 14 programs show them. In 13, `golife reuse -slots` and `alloy build -optimise -slots` silently change what the program prints. In the last, a test that passes with stock Go fails under `alloy test -optimise -slots`.
 
-No output change was found for byte reuse, growth, typed reuse or regions in these programs. That is bounded evidence from 202 small programs, not a proof.
+| Report | What goes wrong | Programs |
+|---|---|---|
+| [B172-1](discrepancies/B172-1/README.md) | a slot address reaches a load through memory or a callee | `slots_address`, `slots_addrparam`, `slots_addrfield` |
+| [B172-2](discrepancies/B172-2/README.md) | an expression copies the struct that holds the slots | `slots_snapshot`, `slots_snapappend`, `slots_snapglobal`, `slots_snapouter`, `sx_chanstruct`, `sx_embeddedrange` |
+| [B172-5](discrepancies/B172-5/README.md) | the builtins `append` and `copy` move that struct | `sx_appendgrow`, `sx_copybuiltin` |
+| [B172-6](discrepancies/B172-6/README.md) | the put is behind a dynamic call while an old value is held | `sx_methodvalue`, `sx_ifacedispatch` |
+| [B172-7](discrepancies/B172-7/README.md) | the reader is in a test file | `sx_testfile` |
+
+The names lack their ending `_retain`. The groups are by what is seen from outside; the analyser was not read. An earlier version of this page counted two P0s, because it covered the first challenge directory only. B172-1 and B172-2 exist at `c401e17` too, so #170 neither caused nor fixed them. The others were not checked there.
+
+No output change was found for byte reuse, growth, typed reuse or regions in these programs. That is bounded evidence from 430 small programs, not a proof.
+
+[B172-3](discrepancies/B172-3/README.md) and [B172-4](discrepancies/B172-4/README.md) are false alarms of the native run, on the safe side. [B172-8](discrepancies/B172-8/README.md) is a kept buffer that the report leaves out.
 
 This version answers an independent review that accepted the harness with fixes. The author of the fixes does not approve them. What changed in the numbers is listed under [Corrections](#corrections-and-independence).
 
@@ -12,32 +24,69 @@ This version answers an independent review that accepted the harness with fixes.
 |---|---|
 | Revision checked | `8c13d337a9198ba1ea8a3828635b3e5f48f5c486`, clean checkout |
 | Toolchain | go1.27.5 linux/amd64, cgo enabled, no build tags, `GOFLAGS=-buildvcs=false` because programs are compared byte for byte |
-| Programs and expectations | `testdata/challenge172`, commits `742d33e`, `770fe7c`, `cc901e6`, `37d8591`; corrections `05d9f87`, `bb94a22`, `268f9e4` |
+| Programs and expectations | three directories, 430 programs: `testdata/challenge172` (202), `testdata/challenge172_slots` (73, [results](challenge-slots-baseline.md)), `testdata/challenge172_loops` (155, [results](challenge-loops-baseline.md)). Unless a section says otherwise, the numbers below are about the first, commits `742d33e`, `770fe7c`, `cc901e6`, `37d8591`; corrections `05d9f87`, `bb94a22`, `268f9e4` |
 | Harness | `internal/audit/challenge172` |
 | Records | [`baseline.jsonl`](baseline.jsonl), 1351 lines, and the diffs they name in [`baseline.diffs.json`](baseline.diffs.json) |
 
 ```sh
-# fast: every program, one invocation per flag set and tool (110 s on an idle 4-CPU host)
+# fast mode, what ordinary CI runs: the programs of fast.txt
 go test -count=1 -v ./internal/audit/challenge172
 
-# large: also every program alone, and with -growth -slots -typed -regions together, 3 runs each
-# (30 minutes on a 4-CPU host shared with three other jobs)
-ALLOY_CHALLENGE_FULL=1 go test -count=1 -timeout 100m -v ./internal/audit/challenge172
+# every program once, in batches
+ALLOY_CHALLENGE_RUN=. ALLOY_CHALLENGE_DEADLINE=40m go test -count=1 -timeout 45m -v ./internal/audit/challenge172
+
+# large mode: every program in batches, alone, and with -growth -slots -typed -regions together, 3 runs each
+ALLOY_CHALLENGE_FULL=1 go test -count=1 -timeout 180m -v ./internal/audit/challenge172
+
+# one directory; add ALLOY_CHALLENGE_RUN=. for all of its programs
+ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_slots go test -count=1 -v ./internal/audit/challenge172
 
 # another source tree, for example an exact candidate SHA
 git worktree add --detach /tmp/cand <sha>
 ALLOY_CHALLENGE_TREE=/tmp/cand ALLOY_CHALLENGE_FULL=1 \
   ALLOY_CHALLENGE_BASE=$PWD/docs/research/172/baseline.jsonl ALLOY_CHALLENGE_OUT=/tmp/cand.jsonl \
-  go test -count=1 -timeout 100m -v ./internal/audit/challenge172
+  go test -count=1 -timeout 180m -v ./internal/audit/challenge172
 ```
 
-The other variables are described at the top of `challenge_test.go`. `ALLOY_CHALLENGE_BASE` lists every site whose status changed or that is no longer checked, which is how a loss of eligibility shows.
+The other variables are described at the top of `challenge_test.go`. `ALLOY_CHALLENGE_BASE` lists every site whose status changed or that is no longer checked, which is how a loss of eligibility shows. `baseline.jsonl` holds the first directory only.
+
+**Fast mode.** 111 of the 430 programs, with the injected faults, native checks and plan checks that belong to them. `internal/audit/challenge172/fast.txt` lists them, each with its reason: every positive control, every program that has shown a defect at any revision, and at least three of each family and semantic. A defect line stays after the fix. One run costs about 275 CPU seconds, measured on a 4-CPU host with a load above 60, where it took 11 minutes. On an idle 4-CPU host that is at least 70 seconds; the time there was not measured. All 430 programs in batches cost about 575 CPU seconds. `TestCasesArePinned` checks these rules, and a program that leaves the list changes the pins. Use large mode for a verdict on a candidate.
+
+**Deadline.** All work ends after 10 minutes in fast mode, and at 90% of the `-timeout` of `go test` when that is earlier. `ALLOY_CHALLENGE_DEADLINE` sets another time. What is not done by then is recorded as incomplete, fails the run, and is counted in the summary, which is still printed.
+
+**Isolation.** When a batch gives no result, the programs that the message names are run apart from the others. If it names none, the batch is halved. One bad program among 73 costs 2 more runs when named and at most 13 otherwise.
+
+**Programs with a test.** A case with `module` and `test` is run with `go test` in its own module: stock first, which must pass, then `go test -overlay` with the output of `golife reuse`, and `alloy test -optimise`. Exit status and output are compared without the timings. Such a case is in no build batch, and `alloy build` is not judged by it.
 
 **A cached pass.** The tools are built in a child process, which `go test` does not see. The test therefore reads every source file of `cmd`, `internal` and `pkg` itself, so that the go command counts them as inputs. Shown in a scratch copy: a second plain `go test` answers `(cached)`; after the zeroing in `internal/reuse/reuse.go` was broken, the same command ran again and failed for both tools. The go command does not track files outside the module, so a run with `ALLOY_CHALLENGE_TREE`, `_ROOTS`, `_OUT` or `_BASE` fails unless `-count=1` is given.
 
 **Open findings.** `known_discrepancies.json` holds the results on record. An entry matches one case, tool, flag list, status, verdict, detail and observed output; anything else in the same case fails. The record itself stays `discrepant`. `TestOpenDiscrepancies` reports each entry as a skipped test, "OPEN, NOT A PASS". An entry that stops happening fails until it is removed. The list is not used for another tree or with `ALLOY_CHALLENGE_STRICT=1`, so the baseline fails there. **Limit:** without `-v`, `go test` with package arguments prints only `ok` for a passing package and drops its stderr as well; Go offers a test no way around that. The open findings are also written to stderr, which shows when `go test` runs inside the package directory, and to the step summary page under GitHub Actions.
 
-**More rounds.** Every `testdata/challenge172_*` with an `expectations.json` of schema 1 and its own `go.mod` is checked too. A new directory fails `TestCasesArePinned` until its list of cases is written once, with `ALLOY_CHALLENGE_PIN=1 go test -count=1 -run TestCasesArePinned ./internal/audit/challenge172`, and committed. The lists in `internal/audit/challenge172/pins` make a dropped program, a dropped check or a changed expectation fail. `ALLOY_CHALLENGE_ROOTS` names other directories.
+**After a fix.** To retire an entry:
+
+1. Run `go test -count=1 -run 'TestOpenDiscrepancies|TestRewritten' ./internal/audit/challenge172`. The entry fails with "correct or remove it" once it no longer happens, for either tool.
+2. Delete the entry from `known_discrepancies.json` of its challenge directory. Do not edit `expectations.json` or the program.
+3. Leave the `defect` line in `fast.txt`, so that the program stays in every ordinary run.
+4. Write the fixing SHA into the B172 report and set its state to closed when its last entry is gone. Update the table at the top of this page.
+5. Run the command again. It must pass without a "NOT A PASS" line for that program. No pin changes.
+
+**More rounds.** Every directory `testdata/challenge172_*` is checked. One without `expectations.json` fails. A new directory needs lines in `fast.txt`, and fails `TestCasesArePinned` until its pins are written, with `ALLOY_CHALLENGE_PIN=1 go test -count=1 -run TestCasesArePinned ./internal/audit/challenge172`, and committed.
+
+**Pins.** `internal/audit/challenge172/pins` holds, for each program, the strategy, semantic, site, flags, tags, acceptable outcomes, membership of the fast subset, a digest of its expected output and other fields, and a digest of its text. A change to any of them fails. To change one on purpose, delete the pin file, write it again with the command above, and review the diff.
+
+### Sites the tools do not mention
+
+A report that does not list the site is incomplete, never a decline. A case can accept this with `accept_unmentioned` and a reason. That holds only while the built program is byte for byte the stock program. The record stays incomplete, without evidence, and the summary names it. These cases accept it:
+
+| Case | Why the site is not listed |
+|---|---|
+| `cf_release_single`, `cf_release_branch` | the allocation is not in a loop; the programs serve the plan checks |
+| `sx_arrayrow_retain` | an array of arrays gets no slot decision |
+| `lx_b_samelinesecond_retain`, `lx_b_samelineboth_safe`, `lx_g_pairsecond_retain`, `lx_t_samelineright_retain`, `lx_r_sameline_retain` | two allocations in one statement |
+
+Five of the eight must be retained. Nothing here shows that the tools would keep their storage if they learned to list them.
+
+A ninth, `lx_r_conditional_retain`, cannot be accepted, because another buffer in it is rewritten. It is on record as [B172-8](discrepancies/B172-8/README.md).
 
 ## Rewrites, by strategy
 
@@ -135,7 +184,10 @@ Undoing each fix in a scratch copy made its test fail (19 of 19).
 - Four typed faults above go unnoticed here. `TestSeededTypedFaultsAreDetected` in `internal/reuse` covers them.
 - 15 retain programs have no partner with the same name: `calls_carried`, `calls_carried_masked`, `calls_mapkey_struct`, `refs_literal`, `refs_opaque`, `slots_history`, `cf_panicheld`, `slots_arrayptr`, `slots_arrayslice`, `slots_snapglobal`, `slots_snapiface`, `slots_snapouter`, `typed_snap`, `refs_unsafestring`, `growth_calleecap` (its pair is `growth_calleelen_safe`).
 - No program uses `-trust-io-contract`, `-trust-decoders`, cgo, reflection or build tags.
-- One program can change the answers for others analysed with it. `slots_snapiface_retain` switches off every slot rewrite in the loaded program, and in a shared run it hid both P0s; the positive control exposed that. It runs alone now, as does any case with the tag `run_alone`, and the large mode runs every program alone. Use the large mode for a verdict on a candidate.
+- For a case that needs `go test`, only the output is compared. The harness does not check that `alloy test` runs the source that `alloy analyse` shows.
+- `testdata/challenge172_slots` and `testdata/challenge172_loops` have no `faults.json`. Their `if_reused` outputs were measured by their author and are checked for form only, not run again.
+- Of two equal statements next to each other the harness cannot tell which one was rewritten. It reports that as incomplete.
+- One program can change the answers for others analysed with it. `slots_snapiface_retain` switches off every slot rewrite in the loaded program, and in a shared run it hid both P0s; the positive control exposed that. `sx_stringer_retain` and `sx_writer_retain` do the same to containers of a like shape, and hid four more. These three run alone now, as does any case with the tag `run_alone`. A decline for this reason in a shared run is asked again alone, and large mode runs every program alone.
 - The fresh-seed campaign (1500 seeds per profile, owned with #120) has not been run. This corpus does not replace it.
 
 ## Hooks wanted from #120

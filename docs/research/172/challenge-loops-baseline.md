@@ -57,4 +57,4 @@ mkdir -p /tmp/lxbin && go build -overlay /tmp/lx/overlay.json -o /tmp/lxbin/ ./.
 alloy build -optimise -typed -o /tmp/one ./lx_t_innerslice_safe && /tmp/one
 ```
 
-Compare with `expected` in `expectations.json`. The `site` there is the `make`, `new` or `&` token; the tools report the opening parenthesis or the start of the statement. The harness in `internal/audit/challenge172` does not read this directory yet.
+Compare with `expected` in `expectations.json`. The `site` there is the `make`, `new` or `&` token; the tools report the opening parenthesis or the start of the statement. The harness in `internal/audit/challenge172` checks this directory too, see [baseline-results.md](baseline-results.md).
