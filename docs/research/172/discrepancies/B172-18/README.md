@@ -10,8 +10,12 @@
 | Expected | the `make` in a statement like `buf, src := make([]byte, len(src)), src[:1]` is rewritten or declined with a reason |
 | Actual | the report does not mention it |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_names && /tmp/golife reuse -format=json -out /tmp/b172-18 ./nx_two_value_shadow
+sh docs/research/172/discrepancies/replay.sh B172-18
 ```
+
+No source is changed, so there is no diff.
 
 [B172-8](../B172-8/README.md) is another buffer that the report leaves out. These programs may reuse the storage, so nothing unsafe follows; they also show nothing about the names they were written for.

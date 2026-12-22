@@ -12,9 +12,13 @@
 | `gx_slots_tableiface_retain` | an interface method | `first value 636` | `secondvalue 636` |
 | `gx_slots_tablegeneric_retain` | a method called through a type parameter | `first value first value 636` | `first value secondvalue 636` |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_generic && /tmp/golife reuse -slots -out /tmp/b172-11 ./gx_slots_tableiface_retain && go run ./gx_slots_tableiface_retain && go run -overlay /tmp/b172-11/overlay.json ./gx_slots_tableiface_retain
+sh docs/research/172/discrepancies/replay.sh B172-11
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 **Why it is wrong in Go.** The reader returns the slot value, the caller holds it over the next put and prints it afterwards.
 

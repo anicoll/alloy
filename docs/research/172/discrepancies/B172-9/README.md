@@ -10,11 +10,13 @@
 | Expected (stock Go), `gx_bytes_iface_retain` | `aaaaaa bbbb ccccc aaaaaa bbbb ccccc`, one word a line |
 | Actual (rewritten) | `aaaaaa bbbb ccccc ccccca cccc ccccc` |
 
-Replay, from the repository root:
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
 
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_generic && /tmp/golife reuse -out /tmp/b172-9 ./gx_bytes_iface_retain && go run ./gx_bytes_iface_retain && go run -overlay /tmp/b172-9/overlay.json ./gx_bytes_iface_retain
+sh docs/research/172/discrepancies/replay.sh B172-9
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 **Why it is wrong in Go.** All instances share one source loop. The byte slice instance keeps every buffer and prints them after the loop, so the loop may not reuse one buffer, whatever the string instance does.
 

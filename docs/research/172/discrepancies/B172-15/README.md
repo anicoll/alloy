@@ -10,9 +10,13 @@
 | Expected (stock Go), `nx_copy_param_shadow` | `7` |
 | Actual (rewritten) | `40` |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_names && /tmp/golife reuse -out /tmp/b172-15 ./nx_copy_param_shadow && go run ./nx_copy_param_shadow && go run -overlay /tmp/b172-15/overlay.json ./nx_copy_param_shadow
+sh docs/research/172/discrepancies/replay.sh B172-15
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 **Why it is wrong in Go.** The scope of a variable declared by `:=` begins after the statement. The length is that of the outer slice; the copy reads and writes the new one, so it copies nothing from outside and the buffer must read as zero. The tool says "zeroing elided (fully overwritten by the next copy)".
 

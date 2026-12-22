@@ -13,9 +13,13 @@
 | `gx_slots_pkgvar_retain` | a call in the initialiser | `first value second` | `secondvalue second` |
 | `gx_slots_tableload_retain` | assignment from a field of a method result | `first value 636` | `secondvalue 636` |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_generic && /tmp/golife reuse -slots -out /tmp/b172-12 ./gx_slots_tableinit_retain && go run ./gx_slots_tableinit_retain && go run -overlay /tmp/b172-12/overlay.json ./gx_slots_tableinit_retain
+sh docs/research/172/discrepancies/replay.sh B172-12
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 **Why it is wrong in Go.** The first put replaces a slice that somebody else still holds. The rewritten put writes into that slice.
 

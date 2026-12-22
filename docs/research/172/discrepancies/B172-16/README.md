@@ -10,9 +10,13 @@
 | Expected (stock Go), `nx_t_owner_first` | `1 3` |
 | Actual (rewritten) | `0 0` |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_names && /tmp/golife reuse -typed -out /tmp/b172-16 ./nx_t_owner_first && go run ./nx_t_owner_first && go run -overlay /tmp/b172-16/overlay.json ./nx_t_owner_first
+sh docs/research/172/discrepancies/replay.sh B172-16
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 **Why it is wrong in Go.** An object that outlives the loop holds the record of an earlier round, so that record must stay as it was.
 

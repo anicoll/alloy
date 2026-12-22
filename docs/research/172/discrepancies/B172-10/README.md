@@ -12,9 +12,13 @@
 | `gx_bytes_libonly_retain` | the program that imports the library; only the library is named to the tool | `golife reuse ./gx_bytes_libonly_retain/lib`, then `go build -overlay` of the importer. For alloy, the source that `alloy analyse` shows is built the same way |
 | `gx_bytes_testonly_retain` | an external `_test.go` file, the only user of the `[]byte` instance | `alloy test -optimise`, and `go test -overlay` with the overlay of `golife reuse` |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_generic && /tmp/golife reuse -out /tmp/b172-10 ./gx_bytes_libonly_retain/lib && go run ./gx_bytes_libonly_retain && go run -overlay /tmp/b172-10/overlay.json ./gx_bytes_libonly_retain
+sh docs/research/172/discrepancies/replay.sh B172-10
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 Stock Go prints `aaaaaa bbbb ccccc` for the kept buffers, the rewritten program `ccccca cccc ccccc`.
 

@@ -10,9 +10,13 @@
 | Expected (stock Go) | `636 first value` |
 | Actual (rewritten) | `636 secondvalue` |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_generic && /tmp/golife reuse -slots -out /tmp/b172-13 ./gx_slots_broadcast_retain && go run ./gx_slots_broadcast_retain && go run -overlay /tmp/b172-13/overlay.json ./gx_slots_broadcast_retain
+sh docs/research/172/discrepancies/replay.sh B172-13
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 **Why it is wrong in Go.** `Fill` stores one buffer in every slot, in a loop. A later `Put` replaces slot 0 only, and slot 1 still holds the buffer that the rewritten `Put` writes into.
 

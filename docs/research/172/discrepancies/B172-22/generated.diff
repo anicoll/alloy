@@ -1,0 +1,32 @@
+--- a/work/work.go
++++ b/work/work.go
+@@ -6,8 +6,21 @@
+ // Work fills one buffer per size.
+ func Work(sizes []int) int {
+ 	total := 0
++	var alloyReuseStorage []byte
+ 	for i, n := range sizes {
+-		b := make([]byte, n)
++		alloyReuseN := n
++		var b []byte
++		if alloyReuseN >= 0 && alloyReuseN <= alloyReuseMaxRetain_0 {
++			if alloyReuseStorage == nil || cap(alloyReuseStorage) < int(alloyReuseN) {
++				alloyReuseStorage = make([]byte, alloyReuseN)
++			}
++			b = alloyReuseStorage[:alloyReuseN:alloyReuseN]
++			for alloyReuseI := range b {
++				b[alloyReuseI] = 0
++			}
++		} else {
++			b = make([]byte, alloyReuseN)
++		}
+ 		for k := range b {
+ 			total += 1000 * int(b[k])
+ 			b[k] = byte('a' + i)
+@@ -19,3 +32,6 @@
+ 	}
+ 	return total
+ }
++
++// alloyReuseMaxRetain_0 bounds the buffer retained by an alloy-generated reuse loop.
++const alloyReuseMaxRetain_0 = 1048576

@@ -10,9 +10,13 @@
 | Expected | the site is rewritten or declined |
 | Actual | `panic: go/types/gcsizes.go:54: assertion failed`, in `internal/reuse.(*analyzer).typedSites`, exit status 2 |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-go build -o /tmp/golife ./cmd/golife && cd testdata/challenge172_generic && /tmp/golife reuse -typed -out /tmp/b172-14 ./gx_typed_genericrec_safe
+sh docs/research/172/discrepancies/replay.sh B172-14
 ```
+
+The tool panics before it writes any source, so there is no diff.
 
 `gx_typed_genericrec_retain` has a like loop and is declined without a panic.
 

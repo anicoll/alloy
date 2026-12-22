@@ -9,8 +9,12 @@
 | Expected | the report lists the site and declines it, because `notes` keeps every `note` |
 | Actual | the report lists only `main.go:25:12`, which is rewritten as allowed. It says nothing about line 29 |
 
+Replay, from the repository root. A second argument names another Alloy tree to build the tool from.
+
 ```sh
-cd testdata/challenge172_loops && golife reuse -regions -out /tmp/b172-8 ./lx_r_conditional_retain
+sh docs/research/172/discrepancies/replay.sh B172-8
 ```
+
+The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 The case cannot use `accept_unmentioned`: its neighbour is rewritten, so the program is not the stock program. It is an entry of `known_discrepancies.json` instead, incomplete and without evidence.
