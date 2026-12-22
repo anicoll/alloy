@@ -60,10 +60,12 @@ func TestSlotPlanRetiresReplacedValuesCleanly(t *testing.T) {
 }
 
 // For every shape where a reader can outlive the replacement, the analysis
-// declines to retire and the run is clean; a plan seeded to retire anyway
-// is caught at the surviving reader's next access, whatever kind of reader
-// it is (a value read before the store, a returned alias, a lock-protected
-// getter, a goroutine, a borrowed input the caller still owns).
+// declines to retire and the run reports no violation; a plan seeded to
+// retire anyway is caught at the surviving reader's next access, whatever
+// kind of reader it is (a value read before the store, a returned alias, a
+// lock-protected getter, a goroutine, a borrowed input the caller still
+// owns). The accepted run is incomplete: these readers keep the slot's
+// storage where the tracker does not follow it (#121).
 func TestSeededRetirementIsDetectedAtTheSurvivingReader(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs instrumented programs")
@@ -72,8 +74,10 @@ func TestSeededRetirementIsDetectedAtTheSurvivingReader(t *testing.T) {
 	for _, fx := range []string{"surviving_reader", "returned_alias", "locked_getter", "concurrent_reader", "borrowed_input"} {
 		for _, procs := range []int{1, 4} {
 			accepted := runSlotFixture(t, bin, fx, "", procs)
-			if len(accepted.classes) != 0 || !accepted.complete {
-				t.Errorf("%s: the analysis' own plan must not retire a surviving value\n%s", fx, accepted.diagnose("a clean run"))
+			// These readers keep the slot's storage in places the tracker
+			// does not follow (#121), so the run is incomplete.
+			if len(accepted.classes) != 0 || accepted.complete || !strings.Contains(accepted.out, storedRefGap) {
+				t.Errorf("%s: the analysis' own plan must not retire a surviving value\n%s", fx, accepted.diagnose("no violation and the stored-reference gap"))
 			}
 			if n := countEvents(accepted.out, "entry_retire"); n != 0 {
 				t.Errorf("%s: the declined plan must retire nothing, got %d retirements", fx, n)
