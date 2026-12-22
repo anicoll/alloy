@@ -118,7 +118,9 @@ type Report struct {
 	SchemaVersion int    `json:"schema_version"`
 	Profile       string `json:"profile"`
 	Samples       int    `json:"samples"`
-	Total         Cost   `json:"total"`
+	// SamplingWarning is set unless the profile is exact (period 1).
+	SamplingWarning string `json:"sampling_warning,omitempty"`
+	Total           Cost   `json:"total"`
 	// ByClass always lists every class so a missing class is visible.
 	ByClass []Group `json:"by_class"`
 	// Groups holds the requested dimensions, each sorted by bytes.
@@ -188,7 +190,7 @@ func FromProfile(prof *profile.Profile, name string, opts Options) (*Report, err
 		}
 	}
 
-	rep := &Report{Tool: "golife attribute", SchemaVersion: 1, Profile: name, Samples: len(prof.Sample), Groups: map[string][]Group{}}
+	rep := &Report{Tool: "golife attribute", SchemaVersion: 1, Profile: name, Samples: len(prof.Sample), SamplingWarning: SamplingWarning(prof), Groups: map[string][]Group{}}
 	tables := map[string]map[string]*acc{}
 	for _, d := range dims {
 		tables[d] = map[string]*acc{}
@@ -487,6 +489,40 @@ func PackageOf(function string) string {
 	}
 	// The runtime escapes dots in the last path element as %2e.
 	return strings.ReplaceAll(function[:slash+1+dot], "%2e", ".")
+}
+
+// StripTypeArgs removes generic instantiation brackets, so that pprof's
+// "pkg.F[...]" and SSA's "pkg.F[int]" name the same source function. Several
+// instantiations of one function then share a name.
+func StripTypeArgs(function string) string {
+	if !strings.Contains(function, "[") {
+		return function
+	}
+	var sb strings.Builder
+	depth := 0
+	for _, r := range function {
+		switch {
+		case r == '[':
+			depth++
+		case r == ']' && depth > 0:
+			depth--
+		case depth == 0:
+			sb.WriteRune(r)
+		}
+	}
+	return sb.String()
+}
+
+// SamplingWarning says why the byte and object figures of prof are estimates,
+// or returns "" for an exact (MemProfileRate=1) profile.
+func SamplingWarning(prof *profile.Profile) string {
+	switch {
+	case prof.Period == 1:
+		return ""
+	case prof.Period <= 0:
+		return "the profile records no sampling period; shares and bounds may be estimates, with no interval"
+	}
+	return fmt.Sprintf("the profile samples one allocation per %d bytes (MemProfileRate != 1); counts, shares and bounds are estimates, with no interval. Profile with runtime.MemProfileRate = 1", prof.Period)
 }
 
 // ShortFunction trims the package path from a function name for display.

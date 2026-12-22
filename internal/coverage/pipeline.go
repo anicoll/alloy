@@ -174,7 +174,7 @@ func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, 
 		{"native_observed_conditional", "conditional and observed clean in a native run (does not discharge assumptions)", nativeCond},
 		{"transformation_eligible", "backend may transform without accepting assumptions", eligible},
 		{"transformation_eligible_with_assumptions", "backend may transform only if the user accepts the assumptions", eligibleCond},
-		{"automatically_optimised", "rewritten by the transformer with no trusted assumption", transformed},
+		{"automatically_optimised", "rewritten by the transformer with no trusted assumption; the weight is what those sites allocated in the profiled stock run, not bytes eliminated", transformed},
 		{"automatically_optimised_with_assumptions", "rewritten by the transformer only because the user accepted a trusted assumption (not proof)", transformedCond},
 	} {
 		pl.Stages = append(pl.Stages, Stage{Name: s.name, Detail: s.detail, Weight: s.w, Share: share(s.w)})

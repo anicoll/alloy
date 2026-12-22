@@ -53,6 +53,7 @@ const (
 	WarnAmbiguousSites         = "ambiguous_sites"
 	WarnInlinedFrames          = "inlined_frames"
 	WarnEmptyProfile           = "empty_profile"
+	WarnSampledProfile         = "sampled_profile"
 	WarnUnmatchedPresent       = "unmatched_present"
 	WarnResolverUnavailable    = "resolver_unavailable"
 	ConfidenceVerified         = "verified"
@@ -427,6 +428,9 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 		rep.Profile = meta
 		rep.ProfileConfidence = ConfidenceUnverifiable
 		rep.addProfileWarnings(in, prof, profMod)
+		if w := attribution.SamplingWarning(prof); w != "" {
+			rep.addWarning(WarnSampledProfile, w)
+		}
 
 		unmatchedGroups := map[string]*UnmatchedGroup{}
 		var groupOrder []string
@@ -1066,11 +1070,13 @@ func closureName(suffix string) string {
 // normalizeFunction mirrors coverage.normalizeFunction so suggest and
 // coverage join samples identically.
 func normalizeFunction(name string) string {
-	name = strings.TrimSpace(name)
+	name = attribution.StripTypeArgs(strings.TrimSpace(name))
 	name = closureSuffix.ReplaceAllStringFunc(name, closureName)
+	// The pointer marker goes first: SSA writes "(*pkg.T).M" and pprof
+	// "pkg.(*T).M".
+	name = strings.ReplaceAll(name, "(*", "(")
 	name = strings.ReplaceAll(name, ").", ".")
 	name = strings.TrimPrefix(name, "(")
-	name = strings.ReplaceAll(name, "(*", "(")
 	name = strings.ReplaceAll(name, "(", "")
 	name = strings.ReplaceAll(name, ")", "")
 	return name

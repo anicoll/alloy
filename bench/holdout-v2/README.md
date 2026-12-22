@@ -38,3 +38,46 @@ Latencies come from a log-linear histogram with buckets under 0.8% wide.
 
 `go run ./gen`, from a workload directory, regenerates its dataset (`markdown`
 has no generator; its corpus is copied from pinned upstream modules).
+
+## Sessions
+
+`runner/` implements [`PROTOCOL.md`](PROTOCOL.md). Run it from the repository
+root. Build it first: an evidence session refuses to start while a `go`
+process is running.
+
+```sh
+go build -o /tmp/runner ./bench/holdout-v2/runner
+/tmp/runner session -n 1 -alloy-dir ../alloy-pinned -alloy-revision <full sha> \
+    -work ~/holdout/s1 -out ~/holdout/session1.json
+# reboot
+/tmp/runner session -n 2 ... -work ~/holdout/s2 -out ~/holdout/session2.json
+/tmp/runner analyse ~/holdout/session1.json ~/holdout/session2.json
+```
+
+Build the runner from the clean corpus checkout: an evidence session refuses
+unless the commit stamped into the binary is that checkout's HEAD. Pass any
+void session to `analyse` too; its timings are ignored and its correctness
+failures count.
+
+`-alloy-dir` is a clean checkout of the pinned Phase B commit, which must be on
+`origin/main`. `-work` keeps the sources, binaries and golife reports; it must
+be empty, and should not be under `/tmp`, which a reboot clears. `raw.json` is
+rewritten after every block and never overwrites an earlier file.
+
+`-dry-run` works on a loaded machine. It is **not evidence**: it records unmet
+preconditions instead of refusing, does not wait for an idle machine, runs two
+blocks and never yields a verdict. On this corpus it also skips E and never
+runs golife. To exercise the whole pipeline use the synthetic workload:
+
+```sh
+/tmp/runner session -dry-run -out /tmp/smoke.json \
+    -manifest bench/holdout-v2/runner/testdata/synthetic/manifest.json \
+    -harness bench/holdout-v2/harness
+```
+
+Choices the runner makes where the protocol is silent: a workload stops being
+scheduled after its first correctness failure (it cannot pass); "lies outside
+0.95 to 1.05" flags an A'/A interval that extends beyond either end; a p99,
+CPU or RSS rule needs 20 valid blocks. Candidate and transformed bytes need
+allocation profiles and are not measured by the runner; it reports eliminated
+bytes (A minus E) only. Symbol and machine-code comparison is manual.

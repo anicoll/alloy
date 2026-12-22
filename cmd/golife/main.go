@@ -282,6 +282,9 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	if rep.Profile != nil {
 		fmt.Fprintf(stdout, "Profile                           %s (%d samples, %d alloc objects, %d alloc bytes)\n",
 			rep.Profile.Path, rep.Profile.Samples, rep.Profile.AllocObjects, rep.Profile.AllocBytes)
+		if rep.Profile.SamplingWarning != "" {
+			fmt.Fprintf(stdout, "WARNING                           %s\n", rep.Profile.SamplingWarning)
+		}
 	} else {
 		fmt.Fprintln(stdout, "Profile                           none (static site coverage only)")
 	}
@@ -331,7 +334,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stdout, "Checked-byte coverage           %.1f%% (bytes)\n", *rep.CheckedByteCoverage*100)
 	}
 	if rep.TransformedByteCoverage != nil {
-		fmt.Fprintf(stdout, "Transformed-byte coverage       %.1f%% (bytes)\n", *rep.TransformedByteCoverage*100)
+		fmt.Fprintf(stdout, "Transformed-byte coverage       %.1f%% (bytes at rewritten sites, not bytes eliminated)\n", *rep.TransformedByteCoverage*100)
 	}
 	if b := rep.AllocatedByteBounds; b != nil {
 		fmt.Fprintf(stdout, "Allocated-byte bounds           [%.1f%%, %.1f%%] (unattributed samples could move it)\n", b.Low*100, b.High*100)

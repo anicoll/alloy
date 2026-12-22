@@ -1,7 +1,9 @@
 package main
 
 import (
-	"math/rand"
+	"io"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -14,17 +16,31 @@ func TestMedian(t *testing.T) {
 	}
 }
 
-func TestBootstrapIntervalContainsMedianAndTightensWithAgreement(t *testing.T) {
-	rng := rand.New(rand.NewSource(1))
-	same := []float64{0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5}
-	lo, hi := bootstrapMedian(same, 2000, rng)
-	if lo != 0.5 || hi != 0.5 {
-		t.Fatalf("identical ratios must give a point interval, got [%v,%v]", lo, hi)
+// PERF-002: the reported interval is a t interval on log ratios.
+func TestReportUsesTInterval(t *testing.T) {
+	by := []run{
+		{Pair: 0, Config: "a", Metrics: map[string]float64{"cpu_ns_per_op": 1}},
+		{Pair: 0, Config: "b", Metrics: map[string]float64{"cpu_ns_per_op": 1}},
+		{Pair: 1, Config: "a", Metrics: map[string]float64{"cpu_ns_per_op": 2}},
+		{Pair: 1, Config: "b", Metrics: map[string]float64{"cpu_ns_per_op": 4}},
+		{Pair: 2, Config: "a", Metrics: map[string]float64{"cpu_ns_per_op": 3}},
+		{Pair: 2, Config: "b", Metrics: map[string]float64{"cpu_ns_per_op": 12}},
 	}
-	noisy := []float64{0.2, 0.9, 0.4, 1.3, 0.7, 0.5, 1.1, 0.3, 0.8, 0.6}
-	lo, hi = bootstrapMedian(noisy, 2000, rng)
-	if m := median(noisy); lo > m || hi < m || hi-lo <= 0 {
-		t.Fatalf("interval [%v,%v] should bracket the median %v", lo, hi, m)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	report(configs{{Name: "a"}, {Name: "b"}}, by, 3, environment{})
+	os.Stdout = old
+	w.Close()
+	out, _ := io.ReadAll(r)
+	// Ratios 1, 2, 4: 2*exp(∓4.302653*ln2/sqrt(3)).
+	for _, want := range []string{"| 2.000 | [0.357, 11.190] |", "below the 20"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
 	}
 }
 

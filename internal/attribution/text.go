@@ -8,6 +8,9 @@ import (
 // WriteText renders the report as aligned tables.
 func WriteText(w io.Writer, rep *Report) {
 	fmt.Fprintf(w, "Allocation attribution\nProfile  %s (%d samples)\nTotal    %d objects, %s\n", rep.Profile, rep.Samples, rep.Total.Objects, human(rep.Total.Bytes))
+	if rep.SamplingWarning != "" {
+		fmt.Fprintf(w, "WARNING  %s\n", rep.SamplingWarning)
+	}
 	fmt.Fprintln(w, "\nBy class")
 	for _, g := range rep.ByClass {
 		fmt.Fprintf(w, "  %-20s %12s %7.2f%%\n", g.Key, human(g.Bytes), g.Share*100)

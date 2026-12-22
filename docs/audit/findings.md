@@ -309,10 +309,10 @@ Key facts:
 | ARCH-002 | P2 | Fixed | #110 model tests | `MaxAlloc` and `MaxChannelDepth` were unenforced, `MaxSteps` was cumulative, and `MaxGoroutines` was compared with a shared id counter. All are now enforced. `Verdict.Truncated` names the bound and is surfaced in `ModelCheckReport` (#108). |
 | ARCH-005 | P2 | Documented | `LIMITATIONS.md` | The static checker re-derives from the proposer's trace. The package doc in `internal/check/check.go` still claims independence (a code comment, not changed by the audit). |
 | ARCH-006 | P2 | Open | none | No shared analysis context: 9 `flow.Build` and 6 `effects.ComputeAll` call sites. `lifetime.Analyse` (with the model checker) runs twice in `golife reuse`. Cost not measured. |
-| PERF-001 | P2 | Documented | [performance.md](performance.md); bench notes | "Transformed bytes" is an upper bound on removed bytes (compress 99.5% transformed, 44.4% eliminated). |
-| PERF-002 | P2 | Documented | performance.md; bench notes | The harness CI is a percentile bootstrap of the median of 10-12 pairs, 3.6x narrower than a t interval on the same data. Two sessions of the same code disagreed (0.888 against 0.929). |
+| PERF-001 | P2 | Partly fixed (#119) | coverage labels; `bench/holdout-v2/runner` | "Transformed bytes" is an upper bound on removed bytes (compress 99.5% transformed, 44.4% eliminated). The text report and pipeline now say so, and the holdout runner reports measured eliminated bytes separately. The pipeline does not report the hoisting scope of a rewrite. |
+| PERF-002 | P2 | Fixed (#119) | `bench/internal/stats` | `bench/pair` and the holdout runner report t intervals on log ratios. Older recorded results keep their bootstrap intervals. |
 | PERF-003 (BASE-001) | P2 | Documented | `bench/HOLDOUT.md` note | The `jsonparse` holdout transformed only after the "follow records into callees" change, made after its rejection was observed. `jsondecode` is labelled holdout but is not in `holdout-v1.json`. Neither is independent evidence. |
-| PERF-004 | P2 | Open | none | Coverage accepts default-rate pprof profiles and prints exact shares and bounds without sampling uncertainty (three profiles of one program gave 4,370, 41,432 and 70,482 objects). |
+| PERF-004 | P2 | Fixed (#119) | `attribution.SamplingWarning` | `coverage`, `attribute` and `suggest` warn when the profile period is not 1. No sampling interval is computed. |
 | PERF-006 | P2 | Documented | performance.md; bench notes | The `mutablecache` 2.9x bundles removal of a `map` with reuse. A map-preserving hand version gives 15%. |
 | PERF-008 | P2 | Documented | performance.md; bench notes | Stock and overlay-built binaries carry about 10% layout effect (untouched `mapcache` control 1.109 [1.097, 1.122]). Gains under 10% cannot be attributed to the transformation. |
 | R-1 (new) | P2 | Documented | `LIMITATIONS.md` | Native stamp window: two racing senders can be mispaired. Seen only with a scripted driver, never in 70 perturbed runs. A theoretical false clean. |
@@ -337,9 +337,9 @@ N-2 (new, P2): `TryLock` and `TryRLock` were not modelled and not flagged, so a 
 | ARCH-011 | Open | none | Duplicated helpers. `reuse.nonRetaining` lacks the six `binary` entries of `summary.packageSummaries`. |
 | CF-001 | Open | none | A `//go:noinline` directive is misplaced by the native instrumenter, giving a loud build failure. |
 | TR-007 | Documented | `LIMITATIONS.md` | `-trust-io-contract` ignores a violating implementer visible in the program. By design, opt-in. |
-| PERF-005 | Open | none | Allocations in generic functions never match a site (pprof `F[...]` against `F[int]`). Fails conservatively. |
-| PERF-007 | Open | none | `raw.json` omits CPU model, governor and load. `GOMAXPROCS` differs between evaluations. Fixed-order loops in append, slots and regions. |
-| PERF-009 | Documented | performance.md | The typed-reuse claim that it "lowers peak RSS" is an artefact of 8-9 MB processes. |
+| PERF-005 | Fixed (#119) | `internal/coverage/generic_test.go` | `F[...]` now joins `F[int]`; several instantiations of one function stay ambiguous. The same test covers pointer-receiver methods, whose SSA names did not normalise to the pprof form. |
+| PERF-007 | Partly fixed (#119) | `bench/internal/hostinfo` | `bench/pair` and the holdout runner record CPU, kernel, governor, turbo, load, `go env` and a dirty-tree flag. The holdout protocol pins `GOMAXPROCS`. The recorded append, slots and regions timings from fixed-order loops are unchanged. |
+| PERF-009 | Fixed (#119) | `bench/RESULTS-typed.md` | The typed-reuse claim that it "lowers peak RSS" is an artefact of 8-9 MB processes. |
 | tracker site id (new) | Open | none | Two allocations on one line share an event id (plan binding by column is correct). |
 | range stamping (new) | Open | none | A range over a released tracked slice repeats `access_after_release` lines (cosmetic). |
 | struct-field send (new) | Open | none | `w.done <- 1` can give a false violation (fails closed). |

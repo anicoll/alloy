@@ -21,6 +21,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/analysis"
+	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
@@ -57,6 +58,9 @@ type ProfileInfo struct {
 	Samples      int    `json:"samples"`
 	AllocObjects int64  `json:"alloc_objects"`
 	AllocBytes   int64  `json:"alloc_bytes"`
+	// Period is the profile's sampling period in bytes; only 1 is exact.
+	Period          int64  `json:"period"`
+	SamplingWarning string `json:"sampling_warning,omitempty"`
 }
 
 // PatternRank ranks one unsupported reason by attributed allocation
@@ -563,7 +567,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 	if err != nil {
 		return err
 	}
-	rep.Profile = &ProfileInfo{Path: profilePath, Samples: len(prof.Sample)}
+	rep.Profile = &ProfileInfo{Path: profilePath, Samples: len(prof.Sample), Period: prof.Period, SamplingWarning: attribution.SamplingWarning(prof)}
 
 	index := map[string][]int{}
 	for i := range siteFuncs {
@@ -713,11 +717,13 @@ func closureName(suffix string) string {
 // normalizeFunction reconciles SSA Function.String forms such as
 // "pkg.T.Method" with pprof names such as "pkg.(*T).Method".
 func normalizeFunction(name string) string {
-	name = strings.TrimSpace(name)
+	name = attribution.StripTypeArgs(strings.TrimSpace(name))
 	name = closureSuffix.ReplaceAllStringFunc(name, closureName)
+	// The pointer marker goes first: SSA writes "(*pkg.T).M" and pprof
+	// "pkg.(*T).M".
+	name = strings.ReplaceAll(name, "(*", "(")
 	name = strings.ReplaceAll(name, ").", ".")
 	name = strings.TrimPrefix(name, "(")
-	name = strings.ReplaceAll(name, "(*", "(")
 	name = strings.ReplaceAll(name, "(", "")
 	name = strings.ReplaceAll(name, ")", "")
 	return name
@@ -795,6 +801,15 @@ func profileFunctionName(function string, site *flow.AllocSite) string {
 }
 
 func mainProfileName(function string, fn *ssa.Function) string {
+	// A generic instantiation has no package of its own; its origin does,
+	// and so does the origin of a function literal's outermost parent.
+	for fn != nil && fn.Pkg == nil {
+		if o := fn.Origin(); o != nil && o != fn {
+			fn = o
+		} else {
+			fn = fn.Parent()
+		}
+	}
 	if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Name() != "main" {
 		return function
 	}

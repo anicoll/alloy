@@ -1020,11 +1020,13 @@ from `internal/typedreset`.
   `unverified` wherever the compiler says nothing
   (`docs/research/implicit-allocations-147/`).
 - **`golife attribute`** groups an allocation profile by class, module,
-  package, function and source location. It accepts any pprof profile and
-  prints byte shares as if exact; a default-rate sampled profile is not
-  exact (three profiles of one program gave 4,370, 41,432 and 70,482 objects,
-  audit PERF-004). Allocations in generic functions never match a site
-  (pprof `F[...]` against SSA `F[int]`) and fall in `unmatched/other`.
+  package, function and source location. It accepts any pprof profile; a
+  profile whose sampling period is not 1 is not exact (three default-rate
+  profiles of one program gave 4,370, 41,432 and 70,482 objects, audit
+  PERF-004) and is reported with a warning, but no interval. In site joins
+  (`coverage`, `suggest`) pprof's `F[...]` matches SSA's `F[int]`; a function
+  instantiated with several types has one profile name, so its samples are
+  ambiguous and counted for no site.
 - **`golife depreport`** reports where each allocation would be reclaimed
   (caller, dependency, cross-boundary, contract) and how far each gets. It is
   built on the same analysis as `analyse`, so it carries the same limits.
