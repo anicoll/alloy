@@ -337,21 +337,19 @@ func sliceElem(s *flow.AllocSite) types.Type {
 
 // Joiner maps the backend's sites back to allocations.
 type Joiner struct {
-	byPos  map[string][]allocid.ID
-	byLine map[string][]allocid.ID
-	declOf map[string][]string
+	byPos   map[string][]allocid.ID
+	declOf  map[string][]string
+	typedAt map[string]string
 }
 
 // NewJoiner indexes the allocations of one program.
 func NewJoiner(ctx *analysis.Context) *Joiner {
-	j := &Joiner{byPos: map[string][]allocid.ID{}, byLine: map[string][]allocid.ID{}, declOf: growthDecls(ctx)}
+	j := &Joiner{byPos: map[string][]allocid.ID{}, declOf: growthDecls(ctx), typedAt: typedStatements(ctx)}
 	for _, s := range ctx.AllocSites() {
 		if a, ok := s.Instr.(*ssa.Alloc); s.Kind != "make_slice" && !(ok && a.Heap) || s.Position == "" {
 			continue
 		}
 		j.byPos[s.Position] = append(j.byPos[s.Position], s.Key)
-		line := allocid.ID{File: s.Key.File, Line: s.Key.Line}.Position()
-		j.byLine[line] = append(j.byLine[line], s.Key)
 	}
 	implicit, _ := ctx.Graph.ImplicitSites()
 	for _, s := range implicit {
@@ -364,7 +362,7 @@ func NewJoiner(ctx *analysis.Context) *Joiner {
 
 // For finds the allocations a backend site is about. The backend reports the
 // allocation for bytes, but the declaration for growth and the statement for
-// typed and declined slot sites, so those are joined through the source.
+// typed sites, so those are joined through the source.
 func (j *Joiner) For(s reuse.Site) []allocid.ID {
 	if s.Kind == "growth" {
 		var out []allocid.ID
@@ -373,22 +371,47 @@ func (j *Joiner) For(s reuse.Site) []allocid.ID {
 		}
 		return out
 	}
-	if ids := j.byPos[s.Position]; len(ids) > 0 || s.Kind == "" || s.Kind == "slot" {
-		return ids
+	if p := j.typedAt[s.Position]; p != "" && Strategy(s) == ownership.Typed {
+		return j.byPos[p]
 	}
-	want, ok := allocid.ParsePositionString(s.Position)
-	if !ok {
-		return nil
-	}
-	// Typed: the allocations on the statement's first line. Two source
-	// allocations there are ambiguous and give no answer.
-	ids := j.byLine[allocid.ID{File: want.File, Line: want.Line}.Position()]
-	for _, id := range ids {
-		if id.Column != ids[0].Column {
-			return nil
+	return j.byPos[s.Position]
+}
+
+// typedStatements maps each statement that typed reuse rewrites, x := &T{...},
+// x := new(T), x := make([]T, n) and var x T, to the position of the allocation
+// it makes. Other allocations may be on the same line, or inside the literal.
+func typedStatements(ctx *analysis.Context) map[string]string {
+	out := map[string]string{}
+	for _, pkg := range ctx.Prog.Packages {
+		at := func(p token.Pos) string { return pkg.Fset.Position(p).String() }
+		for _, f := range pkg.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.AssignStmt:
+					if n.Tok != token.DEFINE || len(n.Rhs) != 1 {
+						break
+					}
+					switch r := n.Rhs[0].(type) {
+					case *ast.UnaryExpr:
+						if lit, ok := r.X.(*ast.CompositeLit); ok && r.Op == token.AND {
+							out[at(n.Pos())] = at(lit.Lbrace)
+						}
+					case *ast.CallExpr:
+						out[at(n.Pos())] = at(r.Lparen)
+					}
+				case *ast.GenDecl:
+					if len(n.Specs) != 1 {
+						break
+					}
+					if v, ok := n.Specs[0].(*ast.ValueSpec); ok && len(v.Names) == 1 {
+						out[at(n.Pos())] = at(v.Names[0].Pos())
+					}
+				}
+				return true
+			})
 		}
 	}
-	return ids
+	return out
 }
 
 // growthDecls maps a slice variable's declaration to its appends.

@@ -12,6 +12,7 @@ import (
 	"github.com/anicoll/alloy/internal/appendgen"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/ownership"
+	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 )
 
@@ -70,5 +71,69 @@ func main() { f() }
 	}
 	if !at(closed, "a = append(a, byte") || !at(closed, "a = append(a, 1)") || at(closed, "k = append") || !at(open, "k = append") {
 		t.Errorf("self_append discharges %q, open %q", closed, open)
+	}
+}
+
+// A typed site is joined to the allocation its statement makes, whatever else
+// is allocated on the same line.
+func TestJoinTypedStatement(t *testing.T) {
+	const src = `package main
+
+type child struct{ n int }
+type rec struct {
+	c  *child
+	cs []*child
+}
+
+var kept []*child
+
+func n() int { return 3 }
+func f() {
+	for range 3 {
+		a := &rec{c: &child{n: 1}, cs: []*child{{n: 2}}}
+		b := new(rec); c := make([]*child, n()); d := &rec{}
+		var e rec
+		p := &e
+		kept = append(kept, a.c, b.c, c[0], d.c, p.c)
+	}
+}
+func main() { f() }
+`
+	dir := t.TempDir()
+	for name, s := range map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n", "main.go": src} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, err := load.Load(load.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := analysis.Build(prog)
+	plans := reclaim.Build(prog, "test")
+	res, err := reuse.Transform(prog.Packages, reuse.Options{Typed: plans})
+	if err != nil {
+		t.Fatal(err)
+	}
+	join, lines := NewJoiner(ctx), strings.Split(src, "\n")
+	// The text that starts at the position the analyser gives the allocation.
+	want := map[string]string{"a": "{c: &child", "b": "(rec); c", "c": "([]*child", "d": "{}"}
+	for _, s := range res.Sites {
+		text, ok := want[s.Var]
+		if !ok {
+			continue
+		}
+		delete(want, s.Var)
+		ids := join.For(s)
+		if len(ids) != 1 {
+			t.Errorf("%s: joined to %v, want one allocation", s.Var, ids)
+			continue
+		}
+		if at := lines[ids[0].Line-1][ids[0].Column-1:]; !strings.HasPrefix(at, text) {
+			t.Errorf("%s: joined to the allocation at %q, want %q", s.Var, at, text)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("the backend reports no site for %v", want)
 	}
 }
