@@ -306,7 +306,7 @@ func TestPinsShowEveryWeakening(t *testing.T) {
 	write("go.mod", goMod)
 	write("a_retain/main.go", "package main\n")
 	pins := func(c Case, fast string) []string {
-		p, err := Pins(dir, &Expectations{Cases: []Case{c}}, nil, Fast{filepath.Base(dir): {"a_retain": fast}})
+		p, err := Pins(dir, &Expectations{Cases: []Case{c}}, nil, nil, Fast{filepath.Base(dir): {"a_retain": fast}})
 		if err != nil {
 			t.Fatal(err)
 		}

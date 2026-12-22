@@ -253,3 +253,112 @@ func TestAPlanWithoutAnAnswerIsNotClean(t *testing.T) {
 		}
 	}
 }
+
+// Every directory beside the programs is accounted for, whatever it holds.
+func TestEveryDirectoryIsAccountedFor(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"a_safe/main.go", "new_safe/prog.go", "deep_safe/cmd/main.go", "help/h.go", "empty_safe/x/y.txt", "mods/m/go.mod", "mods/loose.go", "mods/other/go.mod", "setup.sh"} {
+		if err := errors.Join(os.MkdirAll(filepath.Join(dir, filepath.Dir(f)), 0o755), os.WriteFile(filepath.Join(dir, f), nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := &Expectations{Cases: []Case{{ID: "a_safe"}, {ID: "m_safe", Module: "mods/m"}}, Helpers: map[string]string{"help": "why"}}
+	got, err := Strays(dir, e)
+	if want := []string{"deep_safe", "empty_safe", "mods/loose.go", "mods/other", "new_safe"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
+// A case may not keep accepting a gap that has closed.
+func TestAClosedGapIsReported(t *testing.T) {
+	r, cs := stubRunner(t, "calls_carried_retain")
+	marked := cs[0]
+	marked.AcceptUnmentioned = "why"
+	stubReuse(t, r, "", reuseJSON("", "not_run"))
+	silent := judged(r, Tools[0], marked)
+	stubReuse(t, r, "", reuseJSON("", "not_run", `{"position":"calls_carried_retain/main.go:25:12","transformed":false,"reason":"kept"}`))
+	listed := judged(r, Tools[0], marked)
+	if got := ClosedGaps([]Case{marked}, silent); len(got) != 0 {
+		t.Errorf("the gap is open: %q", got)
+	}
+	if got := ClosedGaps([]Case{marked}, slices.Concat(silent, listed)); len(got) != 1 || !strings.Contains(got[0], "take accept_unmentioned out") {
+		t.Errorf("the gap has closed: %q", got)
+	}
+	if got := ClosedGaps(cs, listed); len(got) != 0 {
+		t.Errorf("a case without the marker: %q", got)
+	}
+}
+
+// An entry that is added, dropped or changed shows in the pins, and retiring one
+// takes its line along.
+func TestKnownEntriesArePinned(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := Known{Case: "x", Kind: "rewrite", Tools: Tools, Flags: []string{"", "-typed"}, Status: Violation, Verdict: Discrepant, Detail: "d", Observed: json.RawMessage(`{"a": 1}`), Report: "B172-0"}
+	pins := func(known ...Known) []string {
+		p, err := Pins(dir, &Expectations{}, nil, known, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	was := pins(k)
+	for name, change := range map[string]func(*Known){
+		"case":     func(k *Known) { k.Case = "y" },
+		"kind":     func(k *Known) { k.Kind = "native" },
+		"tools":    func(k *Known) { k.Tools = Tools[:1] },
+		"flags":    func(k *Known) { k.Flags = []string{""} },
+		"status":   func(k *Known) { k.Status = InfraFail },
+		"verdict":  func(k *Known) { k.Verdict = NoEvidence },
+		"detail":   func(k *Known) { k.Detail = "e" },
+		"observed": func(k *Known) { k.Observed = json.RawMessage(`{"a": 2}`) },
+		"report":   func(k *Known) { k.Report = "B172-1" },
+	} {
+		x := k
+		change(&x)
+		if len(PinChanges(was, pins(x))) != 2 {
+			t.Errorf("a change of the %s does not show", name)
+		}
+	}
+	other := k
+	other.Case = "y"
+	if len(PinChanges(was, pins(k, other))) != 1 || len(PinChanges(was, pins())) != 1 {
+		t.Error("an entry more or less does not show")
+	}
+	same := k
+	same.Observed = json.RawMessage("{\n \"a\":1}")
+	if d := PinChanges(was, pins(same)); len(d) != 0 {
+		t.Errorf("the layout of the text is no change: %q", d)
+	}
+	path := filepath.Join(dir, "pins.txt")
+	if err := os.WriteFile(path, []byte(strings.Join(pins(k, other), "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Unpin(path, []Known{other}); err != nil || read(t, path) != strings.Join(was, "\n")+"\n" {
+		t.Errorf("%v, got\n%s", err, read(t, path))
+	}
+}
+
+// On another tree every result on record fails like a new one, so the text says
+// which it is.
+func TestAFailureSaysWhetherItIsOnRecord(t *testing.T) {
+	k := Known{corpus: "c", Case: "x", Kind: "rewrite", Tools: Tools[:1], Flags: []string{""}, Status: Violation, Verdict: Discrepant, Detail: "d", Observed: json.RawMessage(`null`), Report: "docs/B172-0"}
+	rec := Record{Corpus: "c", Case: "x", Kind: "rewrite", Tool: Tools[0], ExecutionStatus: Violation, Verdict: Discrepant, Detail: "d"}
+	differs, other := rec, rec
+	differs.Detail = "e"
+	other.Tool = Tools[1]
+	for want, r := range map[string]Record{"as on record, B172-0": rec, "NEW, not as on record in B172-0": differs, "NEW": other} {
+		if got := Standing([]Known{k}, r); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	was := mergeKnown
+	defer func() { mergeKnown = was }()
+	mergeKnown = append(slices.Clone(was), k)
+	open := strings.Join(openRecords([]Record{rec, differs, other}), "\n")
+	if strings.Count(open, "(as on record, B172-0): c/x") != 1 || strings.Count(open, "(NEW") != 2 {
+		t.Errorf("announced as\n%s", open)
+	}
+}

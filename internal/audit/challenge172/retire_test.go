@@ -2,6 +2,7 @@ package challenge172
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ func retiring() bool { return os.Getenv("ALLOY_CHALLENGE_RETIRE") != "" }
 
 // TestRetire lists the entries of known_discrepancies.json that the tree no
 // longer shows. With ALLOY_CHALLENGE_RETIRE=write it also removes them from the
-// challenge directories it reads. It does not fail because of what it finds.
+// challenge directories it reads, and their lines from the pins. It does not fail because of what it finds.
 func TestRetire(t *testing.T) {
 	mode := os.Getenv("ALLOY_CHALLENGE_RETIRE")
 	switch mode {
@@ -37,11 +38,12 @@ func TestRetire(t *testing.T) {
 	var out strings.Builder
 	for _, c := range corpora {
 		drop := map[int]bool{}
+		var gone []Known
 		for i, k := range c.known {
 			ends, why := k.Retired(all)
 			verb := "KEEP  "
 			if ends {
-				verb, drop[i] = "REMOVE", true
+				verb, drop[i], gone = "REMOVE", true, append(gone, k)
 				ended++
 			} else {
 				kept++
@@ -49,7 +51,11 @@ func TestRetire(t *testing.T) {
 			fmt.Fprintf(&out, "%s %s/%s, %s, %s, %s: %s\n", verb, c.Corpus, k.Case, k.Kind, filepath.Base(k.Report), strings.Join(k.Tools, " + "), why)
 		}
 		if mode == "write" && len(drop) > 0 {
-			if err := RemoveKnown(c.dir, drop); err != nil {
+			err := RemoveKnown(c.dir, drop)
+			if os.Getenv("ALLOY_CHALLENGE_ROOTS") == "" { // the pins are those of the directories beside the harness
+				err = errors.Join(err, Unpin(filepath.Join("pins", c.Corpus+".txt"), gone))
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 		}

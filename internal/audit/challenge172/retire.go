@@ -52,6 +52,20 @@ func (k Known) Retired(recs []Record) (ends bool, why string) {
 	return true, "every tool and flag list it names passes"
 }
 
+// Unpin takes the lines of retired entries out of a pin file, so that such an entry
+// cannot come back without a change of the pins.
+func Unpin(path string, gone []Known) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	text := string(data)
+	for _, k := range gone {
+		text = strings.Replace(text, k.pin()+"\n", "", 1)
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
+}
+
 // RemoveKnown takes the entries with these indexes out of
 // known_discrepancies.json of a challenge directory. The text of the others
 // stays as it is.

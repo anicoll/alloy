@@ -34,7 +34,7 @@ import (
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
 //	ALLOY_CHALLENGE_RETIRE with -run TestRetire. list: name the entries of known_discrepancies.json that the tree no
-//	                      longer shows. write: also remove them from the challenge directories
+//	                      longer shows. write: also remove them from the challenge directories and the pins
 //	ALLOY_CHALLENGE_PIN   1: write pins/<directory>.txt for a challenge directory that has none
 //	ALLOY_CHALLENGE_P     parallel jobs (default: at most 4)
 //	ALLOY_UNSAFE_SLOTS    1: passed on to golife and alloy, and all results are labelled unsafe. Without it no
@@ -53,6 +53,8 @@ var (
 	corpora []*corpus
 	setupE  error
 	workDir string
+
+	mergeKnown []Known // of every directory, for a merge, which reads no corpus
 
 	rewrites, natives, plans []Record
 	once                     [3]sync.Once
@@ -143,7 +145,7 @@ func onRecord(known []Known, r Record) *Known {
 }
 
 func allKnown() []Known {
-	var out []Known
+	out := slices.Clone(mergeKnown)
 	for _, c := range corpora {
 		out = append(out, c.known...)
 	}
@@ -158,7 +160,7 @@ func problem(t *testing.T, r Record) {
 		t.Logf("NOT A PASS, on record: %s | %s | %s", r.Case, r.Tool, r.Detail)
 		return
 	}
-	t.Errorf("%s", r)
+	t.Errorf("(%s) %s", Standing(allKnown(), r), r)
 }
 
 func countGiven() bool {
@@ -326,6 +328,11 @@ func merge(parts, out string) error {
 			return err
 		}
 		sizes[filepath.Base(dir)] = len(e.Cases)
+		k, err := LoadKnown(dir)
+		if err != nil {
+			return err
+		}
+		mergeKnown = append(mergeKnown, k...)
 	}
 	return MergeEvidence(out, filepath.SplitList(parts), sizes, openRecords)
 }
@@ -397,7 +404,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// openRecords lists what is not a pass, one line per finding. Work that ran out
+// openRecords lists what is not a pass, one line per finding, each as on record or
+// NEW. Work that ran out
 // of time and sites a case accepts as not mentioned take one line together.
 func openRecords(recs []Record) []string {
 	var out []string
@@ -415,7 +423,7 @@ func openRecords(recs []Record) []string {
 		case strings.HasPrefix(r.Detail, outOfTime):
 			late++
 		default:
-			out = appendNew(out, fmt.Sprintf("%s: %s/%s, %s %s: %s", strings.ToUpper(r.Verdict), r.Corpus, r.Case, r.Tool, strings.Join(r.Flags, " "), r.Detail))
+			out = appendNew(out, fmt.Sprintf("%s (%s): %s/%s, %s %s: %s", strings.ToUpper(r.Verdict), Standing(allKnown(), r), r.Corpus, r.Case, r.Tool, strings.Join(r.Flags, " "), r.Detail))
 		}
 	}
 	if late > 0 {
@@ -483,6 +491,23 @@ func TestRewrittenProgramsMatchStock(t *testing.T) {
 		Table("corpus / family", Count(recs, func(r Record) string { return r.Corpus + " / " + r.Family })))
 }
 
+// A gap that a case accepts is still there. Once a tool lists the site, the
+// marker would only hide its next silence.
+func TestAcceptedGapsAreStillThere(t *testing.T) {
+	recs := rewriteRecords(t)
+	for _, c := range corpora {
+		var own []Record
+		for _, r := range recs {
+			if r.Corpus == c.Corpus {
+				own = append(own, r)
+			}
+		}
+		for _, g := range ClosedGaps(c.cases, own) {
+			t.Error(g)
+		}
+	}
+}
+
 // Storage that Go semantics say is still in use is declined, even when this
 // run would not have shown the difference.
 func TestRetainedStorageIsDeclined(t *testing.T) {
@@ -518,7 +543,7 @@ func TestPositiveControlsAreTransformed(t *testing.T) {
 		if r.ExecutionStatus == Transformed && r.Clean() {
 			done[key]++
 		} else {
-			t.Errorf("%s", r)
+			t.Errorf("(%s) %s", Standing(allKnown(), r), r)
 		}
 	}
 	for key := range want {
@@ -636,16 +661,16 @@ func TestCasesArePinned(t *testing.T) {
 		for _, c := range Contradictions(e, fs) {
 			t.Error(c)
 		}
+		known, err := LoadKnown(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if os.Getenv("ALLOY_CHALLENGE_ROOTS") == "" {
-			known, err := LoadKnown(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
 			for _, p := range fast.Problems(name, e, known) {
 				t.Errorf("%s, %s: %s", fastFile, name, p)
 			}
 		}
-		now, err := Pins(dir, e, fs, fast)
+		now, err := Pins(dir, e, fs, known, fast)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -749,17 +774,12 @@ func wellFormed(t *testing.T, dir string) {
 		}
 		kinds[c.Family][c.Semantic]++
 	}
-	entries, err := os.ReadDir(mod)
+	strays, err := Strays(mod, e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range entries {
-		if _, err := os.Stat(filepath.Join(mod, d.Name(), "main.go")); err == nil && !seen[d.Name()] {
-			t.Errorf("program %s has no expectation", d.Name())
-		}
-	}
-	for _, m := range unusedModules(t, mod, e) {
-		t.Errorf("module %s belongs to no expectation", m)
+	for _, d := range strays {
+		t.Errorf("%s belongs to no expectation and is no declared helper", d)
 	}
 	if filepath.Base(dir) != mainCorpus {
 		return // a later round need not cover every family and strategy
@@ -774,26 +794,6 @@ func wellFormed(t *testing.T, dir string) {
 			t.Errorf("strategy %s has %d positive controls, want at least 2", s, pos[s])
 		}
 	}
-}
-
-// unusedModules lists the modules below mods that no case names or takes from
-// beside its own.
-func unusedModules(t *testing.T, module string, e *Expectations) []string {
-	used := map[string]bool{}
-	for _, c := range e.Cases {
-		dirs, err := caseDirs(module, c)
-		if err != nil {
-			t.Error(err)
-		}
-		for _, d := range dirs {
-			used[d] = true
-		}
-	}
-	found, err := filepath.Glob(filepath.Join(module, "mods", "*"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return slices.DeleteFunc(found, func(d string) bool { return used[d] })
 }
 
 const testTimeout = 3 * time.Second

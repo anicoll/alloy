@@ -72,3 +72,10 @@ case sx_twocontainers_retain slots must_retain site=sx_twocontainers_retain/main
 case sx_variadic_retain slots must_retain site=sx_variadic_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=1828b90d708e3604 program=cbb5c771034171b2
 case sx_writer_retain slots must_retain site=sx_writer_retain/main.go:15:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=c6c042caa3ac65a5 program=1b39697aac0f9c8d
 case sx_zeroview_retain slots must_retain site=sx_zeroview_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=06ef696a3e599720 program=a4e4b88203046b4d
+known sx_appendgrow_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-5 text=74874bf9c354a7a5
+known sx_chanstruct_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=c25fb3ed6c9573ec
+known sx_copybuiltin_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-5 text=3f23e53e46ef626b
+known sx_embeddedrange_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=550adf978adbab40
+known sx_ifacedispatch_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-6 text=622295ec9a5a527c
+known sx_methodvalue_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-6 text=7bdc3097a6f299c6
+known sx_testfile_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-7 text=243d4c3487848b31

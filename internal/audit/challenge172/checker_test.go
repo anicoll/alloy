@@ -610,7 +610,7 @@ func TestPinsShowEveryChange(t *testing.T) {
 	}
 	pins := func(e *Expectations, fs *Faults) []string {
 		t.Helper()
-		p, err := Pins(module(), e, fs, nil)
+		p, err := Pins(module(), e, fs, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

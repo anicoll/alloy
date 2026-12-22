@@ -161,7 +161,7 @@ func TestAProgramInAModuleIsBuiltByAlloy(t *testing.T) {
 func TestModulesElsewhereArePinned(t *testing.T) {
 	r, c := oddCorpus(t, `"patterns":["."],"run":"."`)
 	pins := func() []string {
-		p, err := Pins(r.Module, &Expectations{Cases: []Case{c}}, nil, nil)
+		p, err := Pins(r.Module, &Expectations{Cases: []Case{c}}, nil, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,8 +176,8 @@ func TestModulesElsewhereArePinned(t *testing.T) {
 			t.Errorf("a change of %s does not show", name)
 		}
 	}
-	if got := unusedModules(t, r.Module, r.Exp); len(got) != 1 || filepath.Base(got[0]) != "nobody" {
-		t.Errorf("modules of no case: %q", got)
+	if got, err := Strays(r.Module, r.Exp); err != nil || !slices.Equal(got, []string{"mods/nobody", "testdata"}) {
+		t.Errorf("directories of no case: %q, %v", got, err)
 	}
 }
 

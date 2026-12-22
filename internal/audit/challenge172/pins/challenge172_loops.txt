@@ -199,3 +199,4 @@ case lx_t_subslice_retain typed must_retain site=lx_t_subslice_retain/main.go:11
 case lx_t_tree_retain typed must_retain site=lx_t_tree_retain/main.go:16:8 flags=[-typed] tags=[linked] acceptable=[declined unchanged] expect=9dc777fdb59f36ba program=51d0f95f7e109def
 case lx_t_valuecopy_safe typed may_reuse site=lx_t_valuecopy_safe/main.go:18:12 flags=[-typed] tags=[stdlib] acceptable=[declined transformed unchanged] expect=11503dc0cbc07ef6 program=e495c29db0ea49af
 case lx_t_varaddress_retain typed must_retain site=lx_t_varaddress_retain/main.go:14:7 flags=[-typed] tags=[address] acceptable=[declined unchanged] expect=9b04ab431f6b5949 program=e94fca6f8bfe47b3
+known lx_r_conditional_retain rewrite incomplete tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-8 text=2783a8765c2f705a

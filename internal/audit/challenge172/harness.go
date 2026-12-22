@@ -173,11 +173,13 @@ type PlanCheck struct {
 }
 
 type Expectations struct {
-	Schema       int           `json:"schema"`
-	Families     []string      `json:"families"`
-	Cases        []Case        `json:"cases"`
-	NativeChecks []NativeCheck `json:"native_checks"`
-	PlanChecks   []PlanCheck   `json:"plan_checks"`
+	Schema int `json:"schema"`
+	// Helpers names the directories that belong to no case, with the reason.
+	Helpers      map[string]string `json:"helpers"`
+	Families     []string          `json:"families"`
+	Cases        []Case            `json:"cases"`
+	NativeChecks []NativeCheck     `json:"native_checks"`
+	PlanChecks   []PlanCheck       `json:"plan_checks"`
 
 	// For the reader only.
 	About       string          `json:"about"`
@@ -2567,6 +2569,19 @@ func Count(recs []Record, key func(Record) string) map[string]*Tally {
 	return out
 }
 
+// ClosedGaps gives the cases that accept a report without their site although a
+// tool now lists it. The marker has to go, or a later silence would be accepted
+// again.
+func ClosedGaps(cases []Case, recs []Record) []string {
+	var out []string
+	for _, r := range recs {
+		if r.Kind == "rewrite" && r.Reported && slices.ContainsFunc(cases, func(c Case) bool { return c.ID == r.Case && c.AcceptUnmentioned != "" }) {
+			out = appendNew(out, fmt.Sprintf("%s/%s: %s %s lists the site (%s); take accept_unmentioned out", r.Corpus, r.Case, r.Tool, strings.Join(r.Flags, " "), r.ExecutionStatus))
+		}
+	}
+	return out
+}
+
 // Table renders tallies as a Markdown table.
 func Table(name string, ts map[string]*Tally) string {
 	var b strings.Builder
@@ -2667,6 +2682,37 @@ func (k Known) matches(r Record) bool {
 	}
 	var a, b any
 	return json.Unmarshal(got, &a) == nil && json.Unmarshal(k.Observed, &b) == nil && reflect.DeepEqual(a, b)
+}
+
+// Standing says how a result that is not a pass stands to the list: exactly as
+// on record, or new.
+func Standing(known []Known, r Record) string {
+	for _, k := range known {
+		if k.matches(r) {
+			return "as on record, " + filepath.Base(k.Report)
+		}
+	}
+	for _, k := range known {
+		if k.about(r) {
+			return "NEW, not as on record in " + filepath.Base(k.Report)
+		}
+	}
+	return "NEW"
+}
+
+// pin is the line that pins an entry: a result cannot be put on record, or an
+// entry widened, without a change of the pins.
+func (k Known) pin() string {
+	return fmt.Sprintf("known %s %s %s tools=%s flags=%s report=%s text=%s", k.Case, k.Kind, k.Status, quoted(k.Tools), quoted(k.Flags), k.Report, digest(k.Verdict, k.Detail, compact(k.Observed)))
+}
+
+// compact is JSON text without its layout.
+func compact(raw json.RawMessage) string {
+	var b bytes.Buffer
+	if err := json.Compact(&b, raw); err != nil {
+		return string(raw)
+	}
+	return b.String()
 }
 
 // Check holds one entry against the records of a run. An entry that no record
@@ -3021,7 +3067,7 @@ func (f Fast) SlotsSample(exps map[string]*Expectations) []string {
 // check or a fault cannot be dropped, turned around or weakened with its
 // expectation. The digests cover what does not fit on a line, and the text of
 // each program.
-func Pins(module string, e *Expectations, fs *Faults, fast Fast) ([]string, error) {
+func Pins(module string, e *Expectations, fs *Faults, known []Known, fast Fast) ([]string, error) {
 	corpus := filepath.Base(module)
 	var out []string
 	list := func(s []string) string {
@@ -3081,6 +3127,12 @@ func Pins(module string, e *Expectations, fs *Faults, fast Fast) ([]string, erro
 			out = append(out, "fault "+f.Case+" "+f.Kind+" edits="+digest(f.File, f.Edits, fs.Helper))
 		}
 	}
+	for _, k := range known {
+		out = append(out, k.pin())
+	}
+	for _, h := range sortedKeys(e.Helpers) {
+		out = append(out, "helper "+h+" "+e.Helpers[h])
+	}
 	sort.Strings(out)
 	mod, err := os.ReadFile(filepath.Join(module, "go.mod"))
 	return append([]string{fmt.Sprintf("cases %d go.mod=%s", len(e.Cases), digest(string(mod)))}, out...), err
@@ -3110,6 +3162,52 @@ func caseDirs(module string, c Case) ([]string, error) {
 		}
 	}
 	return dirs, err
+}
+
+// Strays gives the subdirectories of a challenge directory that no expectation
+// accounts for: each must be a case, the module of one or beside it in its go.mod,
+// a declared helper, or hold nothing but such modules.
+func Strays(module string, e *Expectations) ([]string, error) {
+	known := map[string]bool{}
+	for _, c := range e.Cases {
+		known[filepath.Join(module, c.ID)] = true
+		dirs, err := caseDirs(module, c)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range dirs {
+			known[d] = true
+		}
+	}
+	for h := range e.Helpers {
+		known[filepath.Join(module, h)] = true
+	}
+	var out []string
+	var look func(dir string) error
+	look = func(dir string) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, d := range entries {
+			path := filepath.Join(dir, d.Name())
+			switch {
+			case known[path]:
+			case d.IsDir() && slices.ContainsFunc(sortedKeys(known), func(k string) bool { return strings.HasPrefix(k, path+"/") }):
+				if err := look(path); err != nil {
+					return err
+				}
+			case d.IsDir() || dir != module: // a file beside the modules of a container belongs to none
+				rel, err := filepath.Rel(module, path)
+				if err != nil {
+					return err
+				}
+				out = append(out, rel)
+			}
+		}
+		return nil
+	}
+	return out, look(module)
 }
 
 // treeDigest covers the names and the text of all files below the directories.
