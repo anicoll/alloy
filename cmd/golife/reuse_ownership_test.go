@@ -10,6 +10,7 @@ import (
 
 	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/ownership"
+	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/internal/testexec"
 )
 
@@ -72,6 +73,7 @@ func TestSlotReusePreservesReachableOldValues(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	for _, tc := range slotDefects {
 		t.Run(tc.fixture, func(t *testing.T) {
@@ -100,6 +102,7 @@ func TestSlotReuseNeedsAFreshAllocationPerStore(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	for _, fixture := range slotSharedDefects {
 		t.Run(fixture, func(t *testing.T) {
@@ -129,6 +132,7 @@ func TestSlotReuseCountsTestFiles(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	for _, fixture := range []string{"slot_test_accessor", "slot_test_generic"} {
 		dir := fixtureDir("ownership171", fixture)
@@ -158,6 +162,7 @@ func TestSlotReuseControl(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	dir := fixtureDir("ownership171", "slot_control")
 	rep, overlay := slotReuse(t, bin, dir, "./...")
@@ -208,6 +213,7 @@ func TestSlotReuseKeepsValuesReadLate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	for _, tc := range slotOrderDefects {
 		t.Run(tc.fixture, func(t *testing.T) {

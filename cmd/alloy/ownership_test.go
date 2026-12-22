@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 // Issue #171: alloy build and alloy test apply the same slot decisions as
@@ -12,6 +14,7 @@ func TestOptimisedSlotsKeepReachableValues(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	dir := func(name string) string {
 		d, err := filepath.Abs(filepath.Join("..", "..", "testdata", "ownership171", name))
 		if err != nil {

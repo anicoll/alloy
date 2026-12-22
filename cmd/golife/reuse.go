@@ -54,6 +54,9 @@ type reuseOutput struct {
 	// Transformed counts rewritten sites only; it promises no build.
 	Compiled     string `json:"compiled"`
 	CompileError string `json:"compile_error,omitempty"`
+	// Slots says that slot reuse is switched off or, for verification, on.
+	// Present with -slots only.
+	Slots *slotgen.Switch `json:"slots,omitempty"`
 }
 
 // runReuse implements `golife reuse`: the restricted automatic
@@ -68,7 +71,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	maxRetain := fs.Int("max-retain", reuse.DefaultMaxRetain, "largest buffer length served from reused storage")
 	regions := fs.Bool("regions", false, "let eligible pointer-free iteration cohorts share one per-iteration slab (golife regions)")
 	growth := fs.Bool("growth", false, "also reuse growth buffers: a `var buf []byte` in a loop body only grown by append becomes one buffer retained across iterations (golife appends decides lifetime in plan mode)")
-	slots := fs.Bool("slots", false, "also reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it (golife slots decides eligibility; plan engine only)")
+	slots := fs.Bool("slots", false, "SWITCHED OFF, declines every site as strategy_disabled (docs/research/171): reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
 	var stackFilter bool
@@ -168,7 +171,8 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}
 	if *slots {
-		planOpts.Slots = slotgen.AnalyseForRewrite(ctx, toolVersion)
+		planOpts.Slots = slotgen.ForCommand(ctx, toolVersion)
+		fmt.Fprintf(stderr, "golife reuse: %s\n", planOpts.Slots.Switch)
 	}
 	if *typed {
 		planOpts.Typed = planOpts.Plans
@@ -193,6 +197,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		verdict[s.Position] = s
 	}
 	rep := reuseOutput{Engine: "plan", Compiled: "not_run"}
+	if *slots {
+		rep.Slots = planOpts.Slots.Switch
+	}
 	for _, s := range res.Sites {
 		rs := reuseSite{Site: s}
 		if v, ok := verdict[s.Position]; ok {
@@ -320,6 +327,9 @@ func decisionFlags(fs *flag.FlagSet) []string {
 		if f := fs.Lookup(name); f.Value.String() != f.DefValue || name == "stack-filter" {
 			out = append(out, "-"+name+"="+f.Value.String())
 		}
+	}
+	if sw := slotgen.CurrentSwitch(); sw.State == slotgen.StateUnsafe && fs.Lookup("slots").Value.String() == "true" {
+		out = append(out, sw.Reason)
 	}
 	return out
 }

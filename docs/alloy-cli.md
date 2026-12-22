@@ -9,7 +9,9 @@ collector stays responsible for all memory.
 The supported subset is exactly the one in
 [`docs/audit/decision.md`](audit/decision.md) §4 and
 [`LIMITATIONS.md`](../LIMITATIONS.md) §9: plan-engine byte-buffer reuse,
-plus opt-in `-typed`, `-growth`, `-slots` (one shape) and `-regions`.
+plus opt-in `-typed`, `-growth` and `-regions`. `-slots` is accepted but
+**switched off**: it declines every site as `strategy_disabled`, because it kept
+changing what programs do ([`docs/research/171`](research/171/results.md)).
 Trusted assumptions (`-trust-io-contract`, `-trust-decoders`) are off by
 default, are never defaults, and every site relying on one is reported as
 **conditional** with the assumption named.
@@ -54,7 +56,8 @@ never through a shell.
 | `-optimise` | build/test only: explicitly opt in to applying eligible rewrites. Without it, `alloy build`/`test` are stock passthroughs and no analysis runs. |
 | `-tags=a,b` | build tags, used identically for analysis and the go tool. A different `-tags` later in the go arguments is a fingerprint mismatch (refused). |
 | `-dir=d` | module directory to analyse/build in (default: working directory). |
-| `-typed`, `-growth`, `-slots`, `-regions` | enable those plan-engine strategies (off by default; byte-buffer reuse is the base strategy when `-optimise` is given). |
+| `-slots` | switched off (#171). Accepted; every slot site is reported as declined with `strategy_disabled`, a line on stderr and the `slots` field of the JSON report say so, and nothing else in the run changes. `ALLOY_UNSAFE_SLOTS=1` turns the rewrite on for verification only; the report then says that it is unsafe. |
+| `-typed`, `-growth`, `-regions` | enable those plan-engine strategies (off by default; byte-buffer reuse is the base strategy when `-optimise` is given). |
 | `-trust-io-contract` | accept `io_no_retain` conditional plans at the eligibility stage (assumption, off by default). The whole-loop re-entry proof still runs afterwards, so a loop whose io call is an interface method (dynamic call) or a non-leaf stdlib function (e.g. `io.ReadFull`) can still decline as `retained_across_unproven_call`; conditional transforms occur where both proofs pass (e.g. a concrete `*bytes.Buffer` writer). This matches `golife reuse` and is fail-closed (independent-test defect D1, #120). |
 | `-trust-decoders` | accept `decoder_no_retain` conditional plans (assumption, off by default). |
 | `-max-retain=N` | largest retained buffer length served from reused storage (default 1 MiB). |

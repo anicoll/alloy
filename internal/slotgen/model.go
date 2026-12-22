@@ -158,4 +158,7 @@ type Report struct {
 	Roots         []Root  `json:"roots"`
 	Sites         []Site  `json:"sites"`
 	Summary       Summary `json:"summary"`
+	// Switch says whether the commands may rewrite the stores. Only a command
+	// sets it: the analysis does not depend on it.
+	Switch *Switch `json:"rewrite,omitempty"`
 }

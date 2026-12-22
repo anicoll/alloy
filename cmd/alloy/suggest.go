@@ -11,6 +11,7 @@ import (
 	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
+	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/internal/suggest"
 )
 
@@ -74,11 +75,16 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 		return 1
 	}
 
+	prev.warn(cmd, stderr)
+
 	in := suggestInput(f, prev, patterns)
 	rep, err := suggest.Build(in)
 	if err != nil {
 		fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
 		return 1
+	}
+	if sw := prev.slotSwitch(); sw != nil {
+		rep.Notes = append(rep.Notes, sw.String())
 	}
 
 	rep.ModuleRoot = prev.Prog.ModuleRoot()
@@ -110,6 +116,34 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 	return 0
 }
 
+// disabledSlots names strategy_disabled at the allocation of every value that a
+// slot store would have reused. The backend reports a declined store at the
+// store, where no suggestion is.
+func disabledSlots(prev *preview, reuseByPos map[string]*reuse.Site) {
+	if sw := prev.slotSwitch(); sw == nil || sw.State != slotgen.StateDisabled || prev.Result == nil {
+		return
+	}
+	at := map[string]string{}
+	for _, s := range prev.Slots.Sites {
+		if s.Decision != nil {
+			at[s.ID] = s.Decision.Allocation().Position()
+		}
+	}
+	for _, s := range prev.Result.Sites {
+		pos := at[s.PlanID]
+		if s.Kind != "slot" || pos == "" {
+			continue
+		}
+		if x := reuseByPos[pos]; x != nil {
+			if x.Transformed {
+				continue // another strategy rewrites the allocation
+			}
+			s.Reason = x.Reason + "; " + s.Reason
+		}
+		reuseByPos[pos] = &s
+	}
+}
+
 // suggestInput joins the preview's shared static views into the
 // suggest engine's input. Eligibility evidence comes only from the
 // lifetime report, the reclamation plans and the reuse transform that
@@ -131,6 +165,7 @@ func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
 			reuseByPos[s.Position] = s
 		}
 	}
+	disabledSlots(prev, reuseByPos)
 	diffByFile := map[string]string{}
 	for _, fl := range prev.Files {
 		diffByFile[fl.Path] = fl.Diff

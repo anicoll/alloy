@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/anicoll/alloy/internal/ownership"
+	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/internal/testexec"
 )
 
@@ -18,6 +19,7 @@ func TestReuseDecisions(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	dir, err := filepath.Abs(filepath.Join("..", "..", "testdata", "slot_reuse"))
 	if err != nil {
