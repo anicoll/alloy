@@ -203,3 +203,32 @@ func TestSeededFieldFaultIsDetected(t *testing.T) {
 		}
 	}
 }
+
+// TestParenthesisedElementAddressIsNotKept: &(r.Tags[0]) keeps the field's
+// array as &r.Tags[0] does. The field rule of this package takes the first for
+// an element read (fieldUseOK), so only the shared ownership decision stops the
+// rewrite from keeping the array.
+func TestParenthesisedElementAddressIsNotKept(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	for _, c := range []struct {
+		use  string
+		kept int
+	}{
+		{"held = append(held, (&r.Tags[0]))", 0},
+		{"held = append(held, &(r.Tags[0]))", 0},
+		{"s := r.Tags[0]\n\t\theld = append(held, &s)", 1}, // the positive control: a copy
+	} {
+		src := strings.NewReplacer("held [][]string", "held []*string", "held = append(held, r.Tags)", c.use, "Println(h)", "Println(*h)").Replace(fieldFaultProgram)
+		dir := writeModule(t, src)
+		res := trustDecoderFault(t, dir, "")
+		if s := typedSite(res, "Decode", "record"); s == nil || !s.Transformed || len(s.RetainedFields) != c.kept {
+			t.Errorf("%s: %+v, want the record rewritten and %d fields kept", c.use, s, c.kept)
+		}
+		if want, got := runProgram(t, dir, ""), runProgram(t, dir, overlayFor(t, res)); got != want {
+			t.Errorf("%s: original output %q, rewritten %q", c.use, want, got)
+		}
+	}
+}
