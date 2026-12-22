@@ -2047,6 +2047,10 @@ type NativeResult struct {
 	complete bool
 }
 
+const sawNothing = "observed no allocation and no release"
+
+func (n NativeResult) events() int { return n.Allocated + n.Released }
+
 var (
 	allocatedAt = regexp.MustCompile(`allocated at ([^;) ]+)`)
 	releasedAt  = regexp.MustCompile(`[;(] ?released at ([^;) ]+)`)
@@ -2099,6 +2103,19 @@ type plannedSite struct {
 	Mutation string `json:"seeded_mutation"`
 }
 
+// finished says why a command gave no answer: only the exit statuses that golife
+// has for a finished analysis make its report one. 2 is both a wrong command line
+// and the status of a Go program that panics.
+func finished(what string, res result, answers ...int) error {
+	if res.timedOut {
+		return errors.New(what + " timed out")
+	}
+	if !slices.Contains(answers, res.code) {
+		return fmt.Errorf("%s ended with status %d, which is no answer: %s", what, res.code, res.explain())
+	}
+	return nil
+}
+
 // native makes one instrumented run, or gives the result of the one it made.
 func (r *Runner) native(c Case, plan, mutate string) (NativeResult, []string, error) {
 	type answer struct {
@@ -2131,7 +2148,10 @@ func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args 
 		Gaps        []string
 		Complete    *bool
 	}
-	if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil || res.timedOut {
+	if err := finished("golife run", res, 0, 1); err != nil {
+		return obs, args, err
+	}
+	if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil {
 		return obs, args, errors.New("no native report: " + res.explain())
 	}
 	if rep.Allocations == nil || rep.Releases == nil || rep.Violations == nil || rep.Complete == nil {
@@ -2139,6 +2159,11 @@ func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args 
 	}
 	if *rep.Violations > 0 && len(rep.Details) == 0 {
 		return obs, args, errors.New("the native report counts violations and describes none")
+	}
+	// golife ends with 1 for a violation, for a program that failed and for one
+	// that never reported, and with 0 otherwise.
+	if bad := *rep.Violations > 0; res.code == 0 && (bad || !*rep.Complete && len(rep.Gaps) == 0) || res.code == 1 && !bad && *rep.Complete {
+		return obs, args, fmt.Errorf("golife run ended with status %d, and its report says %d violations, complete %v, %d gaps", res.code, *rep.Violations, *rep.Complete, len(rep.Gaps))
 	}
 	obs = NativeResult{Allocated: *rep.Allocations, Released: *rep.Releases, complete: *rep.Complete && res.code == 0}
 	for _, d := range rep.Details {
@@ -2157,7 +2182,7 @@ func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args 
 	switch {
 	case *rep.Violations > 0:
 		obs.Result = "violation"
-	case !obs.complete || obs.Allocated+obs.Released == 0:
+	case !obs.complete || obs.events() == 0:
 		obs.Result = "incomplete"
 	default:
 		obs.Result = "clean"
@@ -2166,7 +2191,8 @@ func (r *Runner) runNative(c Case, plan, mutate string) (obs NativeResult, args 
 }
 
 // Native runs the instrumented programs. A run with no violation is clean
-// only when the tool also says that it saw everything.
+// only when the tool also says that it saw everything. A run that saw nothing is
+// no evidence, whatever was asked.
 func (r *Runner) Native(checks []NativeCheck) []Record {
 	return parallelSettled(r, checks, func(_ int, n NativeCheck) []Record {
 		c := r.find(n.Case)
@@ -2176,7 +2202,10 @@ func (r *Runner) Native(checks []NativeCheck) []Record {
 		rec.Replay = fmt.Sprintf("cd %s && golife %s ./%s", r.dir(), strings.Join(args, " "), c.ID)
 		if err == nil && n.Mutate != "" {
 			var control NativeResult
-			if control, _, err = r.native(c, n.Plan, ""); err == nil {
+			if control, _, err = r.native(c, n.Plan, ""); err == nil && control.events() == 0 {
+				err = errors.New("the run without the seeded fault " + sawNothing)
+			}
+			if err == nil {
 				obs.Unseeded = control.Result
 				for _, u := range obs.uses {
 					if !slices.Contains(control.uses, u) {
@@ -2194,6 +2223,10 @@ func (r *Runner) Native(checks []NativeCheck) []Record {
 		}
 		rec.ExecutionStatus = map[string]string{"violation": Violation, "incomplete": Incomplete, "clean": Unchanged}[obs.Result]
 		rec.Observed, rec.Reported = obs, true
+		if obs.events() == 0 {
+			rec.ExecutionStatus, rec.Verdict, rec.Detail = Incomplete, NoEvidence, "the run "+sawNothing
+			return []Record{rec}
+		}
 		rec.Verdict = Pass
 		ok := false
 		switch n.Want {
@@ -2203,7 +2236,10 @@ func (r *Runner) Native(checks []NativeCheck) []Record {
 				rec.Verdict, rec.Detail = NoEvidence, "the run without the seeded fault reports the same uses, so the report does not show that the fault was caught"
 			}
 		case "no_violation":
-			ok = obs.Result != "violation" && obs.Allocated+obs.Released > 0
+			ok = obs.Result != "violation"
+			if obs.Result == "incomplete" {
+				rec.Verdict, rec.Detail = NoEvidence, "no violation is named, but the run did not see everything"
+			}
 		case "not_clean":
 			ok = obs.Result != "clean"
 		}
@@ -2214,7 +2250,8 @@ func (r *Runner) Native(checks []NativeCheck) []Record {
 	})
 }
 
-// Plans counts the release points of a plan on each hand-written path.
+// Plans counts the release points of a plan on each hand-written path. A plan
+// without a release on any of them was not checked.
 func (r *Runner) Plans(checks []PlanCheck) []Record {
 	return parallelSettled(r, checks, func(_ int, p PlanCheck) []Record {
 		c := r.find(p.Case)
@@ -2227,8 +2264,11 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 			return []Record{rec}
 		}
 		res := r.run(r.Module, r.ToolTimeout, nil, r.golife, "analyse", "-format=json", "-dir="+r.Module, "./"+c.ID)
+		if err := finished("golife analyse", res, 0); err != nil {
+			return none(err.Error())
+		}
 		var rep struct {
-			Sites []struct {
+			Sites *[]struct {
 				Position, Decision string
 				Releases           []struct{ Function, Kind, Position string }
 			}
@@ -2236,19 +2276,28 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 		if err := json.Unmarshal([]byte(res.stdout), &rep); err != nil {
 			return none("no plan report: " + res.explain())
 		}
+		if rep.Sites == nil {
+			return none(`the plan report has no "sites"`)
+		}
 		target, err := r.statement(p.Site)
 		if err != nil {
 			return none(err.Error())
 		}
-		for _, s := range rep.Sites {
+		for _, s := range *rep.Sites {
 			if !target.contains(r.position(s.Position)) {
 				continue
 			}
 			rec.Reported, rec.ToolReason = true, s.Decision
 			rec.ExecutionStatus, rec.Verdict = Unchanged, Pass
-			if len(s.Releases) == 0 {
-				rec.ExecutionStatus = Declined
+			if s.Decision == "" {
+				return none("the report gives no decision for the site")
 			}
+			for _, rel := range s.Releases {
+				if rel.Function == "" || rel.Kind == "" || rel.Kind != "exit" && rel.Position == "" {
+					return none("the report gives a release without its function, kind or position")
+				}
+			}
+			counted := 0
 			var counts []int
 			for _, path := range p.Paths {
 				n := 0
@@ -2265,11 +2314,18 @@ func (r *Runner) Plans(checks []PlanCheck) []Record {
 					}
 				}
 				counts = append(counts, n)
+				counted += n
 				if n > p.MaxReleasesPerPath {
 					rec.Verdict, rec.Detail = Discrepant, p.Why
 				}
 			}
 			rec.Observed = map[string]any{"releases_per_path": counts, "releases": s.Releases}
+			if counted == 0 { // also a plan that a tool gives under another name
+				rec.Verdict, rec.Detail = NoEvidence, fmt.Sprintf("the report (decision %s) gives no release on a path of this check, so nothing was counted", s.Decision)
+				if len(s.Releases) == 0 {
+					rec.ExecutionStatus = Declined
+				}
+			}
 			return []Record{rec}
 		}
 		return none("golife analyse did not report the site")

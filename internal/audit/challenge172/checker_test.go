@@ -530,7 +530,7 @@ func TestSeededNativeFaultsNeedAnUnseededControl(t *testing.T) {
 		{"renamed fields", `{"violation_count":0}`, clean, "not_clean", NoEvidence, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r.golife = script(t, "case \"$*\" in\n*-plan-mutate=force*) echo '"+tc.with+"';;\n*) echo '"+tc.without+"';;\nesac\n")
+			r.golife = script(t, "case \"$*\" in\n*-plan-mutate=force*) out='"+tc.with+"';;\n*) out='"+tc.without+"';;\nesac\necho \"$out\"\ncase $out in *'\"violations\":1'*) exit 1;; esac\n")
 			seeded[0].Want = tc.want
 			rec := r.Native(seeded)[0]
 			obs, _ := rec.Observed.(NativeResult)

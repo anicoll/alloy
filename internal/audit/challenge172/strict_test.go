@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -176,5 +177,79 @@ func TestAChangeOutsideTheProgramsIsNotClean(t *testing.T) {
 	}
 	if rec := judged(r, Tools[0], c)[0]; rec.ExecutionStatus != InfraFail || rec.Clean() || !strings.Contains(rec.Detail, "beside/lib.go, which is no part of the program") {
 		t.Errorf("got %s", rec)
+	}
+}
+
+// A native run is an answer only with an exit status that golife has for one,
+// a report that agrees with it, and something that the run saw.
+func TestANativeRunWithoutAnAnswerIsNotClean(t *testing.T) {
+	r, _ := stubRunner(t, "calls_carried_retain")
+	const clean = `{"allocations_observed":4,"logical_releases":4,"violations":0,"complete":true}`
+	const gap = `{"allocations_observed":4,"logical_releases":4,"violations":0,"complete":false,"gaps":["g"]}`
+	const bad = `{"allocations_observed":4,"logical_releases":4,"violations":1,"complete":true,"violation_details":[{"code":"use_after_free","message":"m"}]}`
+	const nothing = `{"allocations_observed":0,"logical_releases":0,"violations":0,"complete":false,"gaps":["g"]}`
+	for _, tc := range []struct {
+		name, report string
+		exit         int
+		want         string
+		status       string
+		verdict      string
+	}{
+		{"clean", clean, 0, "no_violation", Unchanged, Pass},
+		{"violation", bad, 1, "violation", Violation, Pass},
+		{"gap", gap, 0, "not_clean", Incomplete, Pass},
+		{"a gap is not a clean run", gap, 0, "no_violation", Incomplete, NoEvidence},
+		{"crash, no violation wanted", clean, 2, "no_violation", InfraFail, NoEvidence},
+		{"crash, not clean wanted", gap, 2, "not_clean", InfraFail, NoEvidence},
+		{"crash, violation wanted", bad, 2, "violation", InfraFail, NoEvidence},
+		{"killed", clean, 137, "no_violation", InfraFail, NoEvidence},
+		{"fails with a clean report", clean, 1, "no_violation", InfraFail, NoEvidence},
+		{"succeeds with a violation", bad, 0, "violation", InfraFail, NoEvidence},
+		{"incomplete without a gap", strings.Replace(gap, "gaps", "missing", 1), 0, "not_clean", InfraFail, NoEvidence},
+		{"nothing seen, not clean wanted", nothing, 1, "not_clean", Incomplete, NoEvidence},
+		{"nothing seen, no violation wanted", nothing, 0, "no_violation", Incomplete, NoEvidence},
+		{"renamed counts", strings.Replace(clean, "logical_releases", "releases", 1), 0, "no_violation", InfraFail, NoEvidence},
+	} {
+		r.golife = script(t, fmt.Sprintf("echo '%s'\nexit %d\n", tc.report, tc.exit))
+		if rec := r.Native([]NativeCheck{{Case: "calls_carried_retain", Plan: "reclaim", Want: tc.want}})[0]; rec.ExecutionStatus != tc.status || rec.Verdict != tc.verdict {
+			t.Errorf("%s: want %s, %s, got %s", tc.name, tc.status, tc.verdict, rec)
+		}
+	}
+	// The control of a seeded fault has to see something too.
+	r.golife = script(t, "case \"$*\" in\n*-plan-mutate=*) echo '"+bad+"'; exit 1;;\nesac\necho '"+nothing+"'\nexit 1\n")
+	if rec := r.Native([]NativeCheck{{Case: "calls_carried_retain", Plan: "reclaim", Mutate: "force", Want: "violation"}})[0]; rec.Clean() || rec.ExecutionStatus != InfraFail {
+		t.Errorf("a control that saw nothing: %s", rec)
+	}
+}
+
+func TestAPlanWithoutAnAnswerIsNotClean(t *testing.T) {
+	r, _ := stubRunner(t, "cf_release_single")
+	check := r.Exp.PlanChecks[slices.IndexFunc(r.Exp.PlanChecks, func(p PlanCheck) bool { return p.Case == "cf_release_single" })]
+	const site = `{"position":"cf_release_single/main.go:13:11","decision":"candidate","releases":[{"function":"x.finish","kind":"load_scalar","position":"cf_release_single/main.go:7:12"}]}`
+	report := func(s string) string { return `{"sites":[` + s + `]}` }
+	for _, tc := range []struct {
+		name, report string
+		exit         int
+		status       string
+	}{
+		{"control", report(site), 0, ""},
+		{"crash", report(site), 2, InfraFail},
+		{"failure", report(site), 1, InfraFail},
+		{"renamed sites", `{"allocations":[` + site + `]}`, 0, InfraFail},
+		{"renamed releases", report(strings.Replace(site, `"releases"`, `"deaths"`, 1)), 0, Declined},
+		{"renamed decision", report(strings.Replace(site, `"decision"`, `"verdict"`, 1)), 0, InfraFail},
+		{"renamed function", report(strings.Replace(site, `"function"`, `"in"`, 1)), 0, InfraFail},
+		{"renamed position of a release", report(strings.Replace(site, `"position":"cf_release_single/main.go:7:12"`, `"at":"x"`, 1)), 0, InfraFail},
+		{"no release on a path", report(strings.Replace(site, "x.finish", "x.other", 1)), 0, Unchanged},
+	} {
+		r.golife = script(t, fmt.Sprintf("echo '%s'\nexit %d\n", tc.report, tc.exit))
+		rec := r.Plans([]PlanCheck{check})[0]
+		if tc.status == "" {
+			if !rec.Clean() {
+				t.Errorf("%s: %s", tc.name, rec)
+			}
+		} else if rec.ExecutionStatus != tc.status || rec.Verdict != NoEvidence {
+			t.Errorf("%s: want %s without evidence, got %s", tc.name, tc.status, rec)
+		}
 	}
 }
