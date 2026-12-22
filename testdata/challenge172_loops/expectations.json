@@ -23,7 +23,8 @@
   "also": "other allocations in the same program with their own semantics; an append is named by its append token",
   "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix",
   "if_reused": "measured output of a scripted rewrite that hoists the storage of the site (for regions, of every member) out of the loop and resets it to zero in each round. On a may_reuse case the same rewrite was run and gave the expected output, so the field is absent.",
-  "if_not_zeroed": "may_reuse cases only, measured: output of the same rewrite without the reset to zero. Absent when it makes no difference."
+  "if_not_zeroed": "may_reuse cases only, measured: output of the same rewrite without the reset to zero. Absent when it makes no difference.",
+  "accept_unmentioned": "why the case tolerates a tool that never lists its site, observed at the baseline. Holds only while the built program is byte for byte the stock program. The result stays incomplete and is no evidence of a decline"
  },
  "families": [
   "loops_bytes",
@@ -802,6 +803,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "two allocations in one statement; the baseline tools list neither or only the first",
    "also": [
     {
      "site": "lx_b_samelinesecond_retain/main.go:26:11",
@@ -1599,6 +1601,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "two allocations in one statement; the baseline tools list neither or only the first",
    "also": [
     {
      "site": "lx_b_samelineboth_safe/main.go:16:28",
@@ -2213,6 +2216,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "two allocations in one statement; the baseline tools list neither or only the first",
    "also": [
     {
      "site": "lx_g_pairsecond_retain/main.go:11:7",
@@ -2612,6 +2616,12 @@
     "transformed",
     "declined",
     "unchanged"
+   ],
+   "also": [
+    {
+     "site": "lx_g_nestedloop_safe/main.go:12:8",
+     "semantic": "may_reuse"
+    }
    ],
    "expected": {
     "stdout": "ba|c|\nfed|\ng|ih|j|\n",
@@ -3251,6 +3261,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "two allocations in one statement; the baseline tools list neither or only the first",
    "also": [
     {
      "site": "lx_t_samelineright_retain/main.go:16:11",
@@ -4047,6 +4058,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "the baseline tools do not list a make in a nested block of the loop body",
    "also": [
     {
      "site": "lx_r_conditional_retain/main.go:25:8",
@@ -4432,6 +4444,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "two allocations in one statement; the baseline tools list neither or only the first",
    "also": [
     {
      "site": "lx_r_sameline_retain/main.go:17:11",
@@ -4827,6 +4840,14 @@
     {
      "site": "lx_r_outerlive_safe/main.go:24:8",
      "semantic": "may_reuse"
+    },
+    {
+     "site": "lx_r_outerlive_safe/main.go:29:9",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "lx_r_outerlive_safe/main.go:30:9",
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -4953,6 +4974,7 @@
   }
  ],
  "corrections": [
-  "After the first run: lx_t_names_safe and lx_t_strings_safe are no longer positive controls, because -typed at the baseline declines an element type whose only pointers are strings. lx_t_embeddedpointer_safe, written before the run as an ordinary safe case, replaces them. No program, site, semantic or expected output changed."
+  "After the first run: lx_t_names_safe and lx_t_strings_safe are no longer positive controls, because -typed at the baseline declines an element type whose only pointers are strings. lx_t_embeddedpointer_safe, written before the run as an ordinary safe case, replaces them. No program, site, semantic or expected output changed.",
+  "When the harness first read this directory: lx_g_nestedloop_safe and lx_r_outerlive_safe lacked an expectation for their inner buffers, which the tools rewrite. The entries were added from the program text: append(outer, inner...) copies the bytes and the nil-ness of inner is not observed; x and y are filled completely and only summed. No existing entry changed."
  ]
 }

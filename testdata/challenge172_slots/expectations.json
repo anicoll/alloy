@@ -24,7 +24,8 @@
   "expected": "what stock Go prints and its exit status",
   "if_reused": "what the program printed when its put was edited by hand to take the old backing array whenever cap(old) >= len(v), with cap(new) == len(new). This differs from expected for every must_retain case; the same edit left the output of every may_reuse case unchanged",
   "test": "the case is run with go test as well; module is the directory that holds its go.mod",
-  "module": "directory, relative to this file, of a case with its own go.mod; its patterns are relative to this file"
+  "module": "directory, relative to this file, of a case with its own go.mod; its patterns are relative to this file",
+  "accept_unmentioned": "why the case tolerates a tool that never lists its site, observed at the baseline. Holds only while the built program is byte for byte the stock program. The result stays incomplete and is no evidence of a decline"
  },
  "families": [
   "slots"
@@ -747,6 +748,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "the baseline tools report no slot decision for an array of arrays",
    "expected": {
     "stdout": "ul ur ##\n",
     "exit_code": 0,

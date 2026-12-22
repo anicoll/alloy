@@ -21,7 +21,8 @@
   "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity and panics; declining is always acceptable unless positive_control is set",
   "positive_control": "the simplest documented shape of the strategy (LIMITATIONS.md sections 9 to 15); it must really be transformed, otherwise the run is no evidence about rewrites",
   "also": "other allocations in the same program with their own semantics; an append is named by its append token",
-  "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix"
+  "expected": "what stock Go prints, its exit status, and the first panic line without the \"panic: \" prefix",
+  "accept_unmentioned": "why the case tolerates a tool that never lists its site, observed at the baseline. Holds only while the built program is byte for byte the stock program. The result stays incomplete and is no evidence of a decline"
  },
  "families": [
   "calls_aliases",
@@ -2175,6 +2176,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "the allocation is not in a loop, so the reuse tools have nothing to say; the program serves the plan checks",
    "expected": {
     "stdout": "3\n3\n",
     "exit_code": 0,
@@ -2202,6 +2204,7 @@
     "declined",
     "unchanged"
    ],
+   "accept_unmentioned": "the allocation is not in a loop, so the reuse tools have nothing to say; the program serves the plan checks",
    "expected": {
     "stdout": "5\n0\n",
     "exit_code": 0,
