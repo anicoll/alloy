@@ -187,6 +187,19 @@ func (tr *Tracker) SubSlice(value any, lo, hi int, pos string) any {
 	return value
 }
 
+// Unplaced gives up the release obligation of a value whose planned release
+// the instrumentation could not place: the allocation stays observed for
+// accesses and Finish does not report it. The caller reports the gap.
+func (tr *Tracker) Unplaced(value any) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if id := tr.registry.Lookup(value); id != nil {
+		if a := tr.objs[id.ID]; a != nil {
+			a.unplaced = true
+		}
+	}
+}
+
 // Finish records outstanding release obligations: allocations still live
 // when the program terminates normally were never logically released.
 // It is idempotent and safe to call once at the end of main.
@@ -201,7 +214,7 @@ func (tr *Tracker) Finish() {
 	sort.Ints(ids)
 	for _, id := range ids {
 		a := tr.objs[id]
-		if a != nil && a.State == StateLive {
+		if a != nil && a.State == StateLive && !a.unplaced {
 			tr.recordViolation("outstanding_release",
 				fmt.Sprintf("allocation %s from %s was never released", a.NameRef(), a.AllocPos),
 				a.NameRef(), a.AllocPos, "no release point was reached before normal termination")

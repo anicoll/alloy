@@ -292,7 +292,10 @@ every statement list, including switch, type-switch and select clauses, labeled
 statements and function literals (#121). `if`/`for`/`switch` headers have no
 statement position: synchronization, allocations or tracked accesses in init and
 post statements, tracked accesses in conditions, tags and case expressions, and
-deferred `Wait`/`Lock`/`RLock` are reported as gaps. `-format=json` exposes
+deferred `Wait`/`Lock`/`RLock` are reported as gaps. Name state is per lexical
+scope. A planned release that lies beyond its variable's scope is a gap and the
+allocation carries no release obligation; a `range` over a computed operand
+under a `goto` label is not stamped and is a gap. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
 **Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92

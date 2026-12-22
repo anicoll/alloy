@@ -239,10 +239,14 @@ type transformer struct {
 	// declared or passed with a channel type).
 	chanVars map[string]bool
 	// funcBody is the function body block (released by emitScopeRelease);
-	// declStack tracks, per nested block, the tracked variables it declares
-	// so each is released where it goes out of scope.
-	funcBody  *ast.BlockStmt
-	declStack [][]string
+	// scopes holds, per lexical scope, the names it declares and the outer
+	// state they shadow (see scope.go).
+	funcBody    *ast.BlockStmt
+	scopes      []*scope
+	carried     map[string]bool
+	returnedObj map[*ast.Object]bool
+	gotos       map[*ast.Object]bool
+	noWrap      *ast.RangeStmt // a goto target, which a block cannot wrap
 	// planByAlloc maps allocation line -> planned releases for this file.
 	planByAlloc map[int][]PlannedRelease
 	// planVars maps a variable to its pending planned releases in the
@@ -276,6 +280,8 @@ func (t *transformer) transform() {
 	t.collectAppends()
 	t.indexPlan()
 	t.collectAllocFuncs()
+	t.gotos = gotoTargets(t.file)
+	t.carried = map[string]bool{}
 	t.collectChanVars()
 	t.noteUnmodelledSync()
 	t.rewriteReceives()
@@ -467,7 +473,9 @@ func (t *transformer) transformVarDecl(d *ast.GenDecl) {
 	t.planOwned = map[string]bool{}
 	t.planFunc = ""
 	t.funcBody = nil
-	t.declStack = nil
+	t.scopes = nil
+	t.carried = map[string]bool{}
+	t.returnedObj = nil
 	t.instrumentFuncLits(d, nil)
 }
 
@@ -483,7 +491,9 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.planOwned = map[string]bool{}
 	t.planFunc = fn.Name.Name
 	t.funcBody = fn.Body
-	t.declStack = nil
+	t.scopes = nil
+	t.carried = map[string]bool{}
+	t.returnedObj = returnedObjects(fn.Body)
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -589,13 +599,15 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		return nil
 	}
 
-	t.declStack = append(t.declStack, nil)
+	t.openScope()
+	last := t.lastLine(block.List)
 	newStmts := t.instrumentStmts(block.List)
 	newStmts = t.planBlockEndReleases(newStmts, block)
-	decls := t.declStack[len(t.declStack)-1]
-	t.declStack = t.declStack[:len(t.declStack)-1]
-	if block != t.funcBody {
-		newStmts = t.releaseBlockLocals(newStmts, decls, block.Rbrace)
+	if block == t.funcBody {
+		// finishPlan and emitScopeRelease close the function scope.
+		t.scopes = t.scopes[:len(t.scopes)-1]
+	} else if rel := t.closeScope(block.Rbrace, last); len(rel) > 0 {
+		newStmts = placeReleases(newStmts, rel)
 	}
 	block.List = newStmts
 	return block
@@ -605,8 +617,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 // select. Each clause body is its own scope. Case expressions and
 // communication statements are not statement lists: their function literals
 // are instrumented here, receives are handled by rewriteReceives and select
-// sends are reported as gaps there.
-func (t *transformer) transformClauses(body *ast.BlockStmt) {
+// sends are reported as gaps there. guard is the variable a type switch
+// declares in each clause.
+func (t *transformer) transformClauses(body *ast.BlockStmt, guard *ast.Ident) {
 	if body == nil {
 		return
 	}
@@ -632,11 +645,17 @@ func (t *transformer) transformClauses(body *ast.BlockStmt) {
 			t.noteUnsupported(clause, "unrecognised clause: not instrumented")
 			continue
 		}
-		t.declStack = append(t.declStack, nil)
+		t.openScope()
+		t.declare(guard)
+		if c, ok := clause.(*ast.CommClause); ok {
+			t.declareStmt(c.Comm)
+		}
+		last := t.lastLine(*list)
 		stmts := t.instrumentStmts(*list)
-		decls := t.declStack[len(t.declStack)-1]
-		t.declStack = t.declStack[:len(t.declStack)-1]
-		*list = t.releaseBlockLocals(stmts, decls, end)
+		if rel := t.closeScope(end, last); len(rel) > 0 {
+			stmts = placeReleases(stmts, rel)
+		}
+		*list = stmts
 	}
 }
 
@@ -646,6 +665,13 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 	for _, stmt := range list {
 		planBefore, planAfter := t.planReleases(stmt)
 		newStmts = append(newStmts, planBefore...)
+		// A release after a terminating statement never runs and would
+		// stop the list from being terminating: it goes just before.
+		var lastReleases []ast.Stmt
+		if len(planAfter) > 0 && isTerminating(stmt, "") {
+			lastReleases, planAfter = planAfter, nil
+		}
+		start := len(newStmts)
 		pre, post := t.syncAround(stmt)
 		newStmts = append(newStmts, pre...)
 		switch s := stmt.(type) {
@@ -671,6 +697,8 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 				slotPre, slotPost = t.slotStore(s, ps)
 				newStmts = append(newStmts, slotPre...)
 			}
+			declPre, _ := t.declareAssign(s)
+			newStmts = append(newStmts, declPre...)
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, appendPost...)
 			newStmts = append(newStmts, slotPost...)
@@ -707,9 +735,6 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 					if ident, ok := lhs.(*ast.Ident); ok {
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
-						if s.Tok == token.DEFINE {
-							t.noteDecl(ident.Name)
-						}
 						t.bindPlan(s, ident.Name, t.rhsFor(s, ident))
 
 						pos := t.positionString(s.Pos())
@@ -743,6 +768,7 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 			}
 		case *ast.DeclStmt:
 			// var x = make(...) / var x = f() binds an allocation like :=.
+			t.declareStmt(s)
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
 		case *ast.LabeledStmt:
@@ -773,7 +799,11 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 					})})
 				}
 			}
+			// Names declared by the header live as long as the statement.
+			t.openScope()
+			t.declareStmt(s)
 			newStmts = append(newStmts, t.transformStmt(s))
+			t.closeScope(s.End(), t.fset.Position(s.End()).Line)
 		default:
 			// For simple statements (ExprStmt, etc.), emit tracking before the
 			// statement, then transform the statement.
@@ -799,9 +829,17 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 			}
 
 			// Transform the statement.
+			newStmts = append(newStmts, lastReleases...)
+			lastReleases = nil
 			newStmts = append(newStmts, t.transformStmt(s))
 		}
+		newStmts = append(newStmts, lastReleases...)
 		newStmts = append(newStmts, post...)
+		// Keep the instrumentation's own variables in a block, so that a
+		// goto over the statement does not jump over a declaration.
+		if chunk := newStmts[start:]; declaresTemp(chunk) {
+			newStmts = append(newStmts[:start:start], &ast.BlockStmt{List: append([]ast.Stmt{}, chunk...)})
+		}
 		newStmts = append(newStmts, planAfter...)
 	}
 	return newStmts
@@ -813,11 +851,18 @@ func (t *transformer) instrumentStmts(list []ast.Stmt) []ast.Stmt {
 // `goto L` runs it too.
 func (t *transformer) labeledStmts(s *ast.LabeledStmt) []ast.Stmt {
 	inner := s.Stmt
+	isTarget := s.Label.Obj != nil && t.gotos[s.Label.Obj]
+	if rs, ok := inner.(*ast.RangeStmt); ok && isTarget {
+		t.noWrap = rs
+	}
 	out := t.instrumentStmts([]ast.Stmt{inner})
 	switch inner.(type) {
 	case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 		for i, st := range out {
 			if st == inner {
+				if isTarget && i > 0 {
+					t.noteUnsupported(s, "labeled statement: goto to this label skips the observation before it")
+				}
 				out[i] = s
 				return out
 			}
@@ -864,43 +909,15 @@ func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStm
 	if len(rel) == 0 {
 		return stmts
 	}
-	if n := len(stmts); n > 0 {
-		switch stmts[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
-		}
-	}
-	return append(stmts, rel...)
-}
-
-// noteDecl records a tracked variable declared in the innermost block.
-func (t *transformer) noteDecl(name string) {
-	if len(t.declStack) > 0 {
-		t.declStack[len(t.declStack)-1] = append(t.declStack[len(t.declStack)-1], name)
-	}
-}
-
-// releaseBlockLocals releases, at the end of a nested block, the owned
-// allocations it declared (each loop iteration's instance is distinct), and
-// removes them from function scope so the function-level release does not
-// refer to a variable that is out of scope.
-func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, decls []string, end token.Pos) []ast.Stmt {
-	if len(decls) == 0 {
-		return stmts
-	}
-	var rel []ast.Stmt
-	for _, v := range decls {
-		if !t.alias[v] && !t.returned[v] && !t.planOwned[v] {
-			rel = append(rel, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
-				t.ident(v), t.stringLiteral(t.positionString(end)),
-			})})
-		}
-		delete(t.tracked, v)
-	}
-	if len(rel) == 0 {
-		return stmts
-	}
 	return placeReleases(stmts, rel)
+}
+
+// lastLine is the last source line of a statement list.
+func (t *transformer) lastLine(list []ast.Stmt) int {
+	if len(list) == 0 {
+		return 0
+	}
+	return t.fset.Position(list[len(list)-1].End()).Line
 }
 
 // placeReleases puts releases at the end of a scope: before a trailing return
@@ -1126,7 +1143,11 @@ func (t *transformer) transformRangeStmt(stmt *ast.RangeStmt) ast.Stmt {
 	// stamped; a call result is evaluated once into a temporary first.
 	var wrap []ast.Stmt
 	x := stmt.X
-	if _, lit := x.(*ast.BasicLit); !lit && !isPlainOperand(x) {
+	_, basic := x.(*ast.BasicLit)
+	computed := !basic && !isPlainOperand(x)
+	if computed && stmt == t.noWrap {
+		t.noteUnsupported(stmt, "range over a computed operand under a goto label: channel receives are not stamped")
+	} else if computed {
 		t.chanTempN++
 		tmp := fmt.Sprintf("__alloy_ch%d", t.chanTempN)
 		wrap = append(wrap, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{x}})
@@ -1187,7 +1208,7 @@ func (t *transformer) transformDeclStmt(stmt *ast.DeclStmt) ast.Stmt {
 func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
 	t.noteHeaderStmt(stmt.Init)
 	t.noteHeaderAccess(stmt.Tag)
-	t.transformClauses(stmt.Body)
+	t.transformClauses(stmt.Body, nil)
 	return stmt
 }
 
@@ -1195,13 +1216,17 @@ func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
 // holds types, and the guard only reads an interface value.
 func (t *transformer) transformTypeSwitchStmt(stmt *ast.TypeSwitchStmt) ast.Stmt {
 	t.noteHeaderStmt(stmt.Init)
-	t.transformClauses(stmt.Body)
+	var guard *ast.Ident
+	if as, ok := stmt.Assign.(*ast.AssignStmt); ok && len(as.Lhs) == 1 {
+		guard, _ = as.Lhs[0].(*ast.Ident)
+	}
+	t.transformClauses(stmt.Body, guard)
 	return stmt
 }
 
 // transformSelectStmt transforms a select statement.
 func (t *transformer) transformSelectStmt(stmt *ast.SelectStmt) ast.Stmt {
-	t.transformClauses(stmt.Body)
+	t.transformClauses(stmt.Body, nil)
 	return stmt
 }
 
@@ -1669,6 +1694,7 @@ func (t *transformer) prescanCarriedAliases(body *ast.BlockStmt) {
 		})
 	}
 	for name := range carried {
+		t.carried[name] = true
 		t.tracked[name] = true
 		t.alias[name] = true
 	}
@@ -1725,18 +1751,24 @@ func (t *transformer) instrumentFuncLits(n ast.Node, done func(*ast.FuncLit)) {
 		case *ast.BlockStmt, *ast.LabeledStmt:
 			return false
 		case *ast.FuncLit:
-			if n.Type.Params != nil {
-				for _, f := range n.Type.Params.List {
-					isChan := noStorageType(f.Type)
+			t.openScope()
+			for _, fields := range []*ast.FieldList{n.Type.Params, n.Type.Results} {
+				if fields == nil {
+					continue
+				}
+				for _, f := range fields.List {
 					for _, nm := range f.Names {
-						if nm.Name != "_" && !isChan && !t.tracked[nm.Name] {
-							t.tracked[nm.Name] = true
-							t.alias[nm.Name] = true
+						t.declare(nm)
+						// Parameters borrow the caller's storage.
+						if fields == n.Type.Params && nm.Name != "_" && !noStorageType(f.Type) {
+							t.tracked[nm.Name], t.alias[nm.Name] = true, true
 						}
 					}
 				}
 			}
 			t.transformBlockStmt(n.Body)
+			// Parameters are aliases: nothing to release, only restore.
+			t.closeScope(n.End(), t.fset.Position(n.End()).Line)
 			if done != nil {
 				done(n)
 			}
@@ -2177,7 +2209,6 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 				for _, name := range vs.Names {
 					if name.Name != "_" {
 						t.tracked[name.Name] = true
-						t.noteDecl(name.Name)
 					}
 				}
 			}
@@ -2191,7 +2222,6 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 				continue
 			}
 			t.tracked[name.Name] = true
-			t.noteDecl(name.Name)
 			t.bindPlan(vs, name.Name, vs.Values[i])
 			pos := t.stringLiteral(t.positionString(vs.Pos()))
 			site := t.stringLiteral(t.sitePositionString(vs.Values[i].Pos()))

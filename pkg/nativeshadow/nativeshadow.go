@@ -39,6 +39,7 @@ func (s State) String() string {
 // runtime: an identity (ID), the generation of the site that created it,
 // its lifecycle state, and the positions that explain it.
 type Allocation struct {
+	unplaced   bool   // see Tracker.Unplaced
 	ID         int    // allocation identity, unique per dynamic instance
 	Generation int    // creating site generation; reused addresses must not validate stale IDs
 	SiteID     string // static allocation site identity
