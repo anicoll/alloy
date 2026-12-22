@@ -311,10 +311,22 @@ method-value callee, a conversion to an interface (including `...any` and
 and a channel obtained from opaque code. A package that imports `unsafe` or has
 a `//go:linkname` directive, or that has no type information, is a run-level
 gap. As a result, any program that hands a channel to a library is never
-reported complete. A precise answer needs a runtime channel wrapper, which is
-follow-up #117. Other packages' struct types (such as `*time.Timer`) are not
+reported complete. Other packages' struct types (such as `*time.Timer`) are not
 treated as channel-containing. A tracked channel can reach them only through a
 use the rule already reports as a gap.
+
+**B1 decision (#117, 2026-12-22): no runtime channel wrapper; conservative
+rejection retained.** A wrapper would require runtime interposition on
+channel operations (a runtime channel type or `//go:linkname`), which risks
+changing synchronization semantics (buffering, `select`, `close` races) and
+introducing new observer effects into the independent verifier. Measured
+frequency does not justify that risk: on `cmd/demo` the native run reports
+exactly one distinct opaque-boundary site (two gap lines for one call),
+already contained by declining; the bench corpus shows the same pattern
+(declines, never false cleans). The containment in #125 stays: a channel
+crossing an uninstrumented boundary is an explicit gap, not a clean result.
+Revisiting requires a wrapper design that preserves `select`/`close`
+semantics and is shown not to perturb the observed schedule space.
 
 **Subprocesses and timeouts (#123).** `go mod tidy` and the build of the
 instrumented program are each limited to 5 minutes. The instrumented run,
