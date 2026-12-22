@@ -6,9 +6,16 @@ usage: summarise.py RESULTS_DIR > summary.md
 Pooled columns weight each workload by its (arbitrary) operation count, so
 they rank causes within this corpus only. The mean column gives every
 workload equal weight.
+
+The first tables cover the nine development workloads only. The retrospective
+holdouts and golife itself follow in sections of their own: they are profiled
+through a test binary, so their figures never enter a mean or a pooled column.
 """
 import glob, json, os, sys
 from collections import defaultdict
+
+RETROSPECTIVE = ["jsonparse", "mutablecache"]
+REAL = ["golife"]
 
 d = sys.argv[1]
 rows = []
@@ -20,6 +27,8 @@ for path in sorted(glob.glob(os.path.join(d, "*.json"))):
     if not rc:
         continue
     rows.append((os.path.basename(path)[:-5], rep, rc))
+everything = rows
+rows = [r for r in everything if r[0] not in RETROSPECTIVE + REAL]
 
 
 def pct(n, total):
@@ -63,41 +72,100 @@ BUILT_FOR_REUSE = {"reusebuf", "typedreuse"}
 SPLIT = [("ordinary", [r for r in rows if r[0] not in BUILT_FOR_REUSE]),
          ("built for reuse", [r for r in rows if r[0] in BUILT_FOR_REUSE])]
 
+metrics = ["Baseline allocated bytes", "Known allocation identity", "Class known, identity ambiguous", "Ownership understood", "Lifetime inferred",
+           "Candidate retirement (unconditional)", "Candidate retirement (contract-dependent)", "Independently evaluated", "Contract-dependent", "Runtime-assisted opportunity",
+           "Region shape, bound not shown", "Unresolved", "Implicit operations", "Unmatched"]
+
+
+def matrix(rows):
+    print("| Metric | " + " | ".join(w for w, _, _ in rows) + " |")
+    print("|---|" + "---|" * len(rows))
+    table = defaultdict(list)
+    for w, rep, rc in rows:
+        b = rc["baseline"]["bytes"]
+        understood = cls_sum(rc["evidence"], UNDERSTOOD)
+        shared = weight(rc, "ambiguous_class_known")
+        vals = {
+            "Baseline allocated bytes": "%d" % b,
+            "Known allocation identity": pct(b - prim(rc, "unmatched_allocation") - shared, b),
+            "Class known, identity ambiguous": pct(shared, b),
+            "Region shape, bound not shown": pct(prim(rc, "region_lifetime"), b),
+            "Ownership understood": pct(understood, b),
+            "Lifetime inferred": pct(sum(prim(rc, c) for c in LIFETIME), b),
+            "Candidate retirement (unconditional)": pct(rc["candidate_retirement_unconditional"]["bytes"], b),
+            "Candidate retirement (contract-dependent)": pct(rc["candidate_retirement_conditional"]["bytes"], b),
+            "Independently evaluated": pct(rc["independently_evaluated"]["bytes"], b),
+            "Contract-dependent": pct(prim(rc, "conditional_lifetime"), b),
+            "Runtime-assisted opportunity": pct(prim(rc, "runtime_bookkeeping_required"), b),
+            "Unresolved": pct(prim(rc, "unresolved_lifetime"), b),
+            "Implicit operations": pct(prim(rc, "implicit_allocation"), b),
+            "Unmatched": pct(prim(rc, "unmatched_allocation"), b),
+        }
+        for m in metrics:
+            table[m].append(vals[m])
+    for m in metrics:
+        print("| %s | %s |" % (m, " | ".join(table[m])))
+
+
+def share_table(title, group, parts):
+    """One row per name, one column per workload, rows without bytes left out."""
+    names = sorted({n for w, _, _ in group for n in parts[w]}, key=lambda n: -sum(parts[w].get(n, 0) / rc["baseline"]["bytes"] for w, _, rc in group))
+    print("\n| %s | %s |" % (title, " | ".join(w for w, _, _ in group)))
+    print("|---|" + "---|" * len(group))
+    for n in names:
+        if any(parts[w].get(n) for w, _, _ in group):
+            print("| %s | %s |" % (n, " | ".join(pct(parts[w].get(n, 0), rc["baseline"]["bytes"]) for w, _, rc in group)))
+
+
+def separate(title, note, names):
+    group = [r for r in everything if r[0] in names]
+    if not group:
+        return
+    print("\n## %s\n" % title)
+    print(note + "\n")
+    matrix(group)
+    share_table("Primary class", group, {w: {c["class"]: c["weight"]["bytes"] for c in rc["primary"]} for w, _, rc in group})
+    share_table("Primary blocker", group, {w: {c["class"]: c["weight"]["bytes"] for c in rc["primary_blockers"]} for w, _, rc in group})
+    print("\n| Workload | Heap sites | With an inferred lifetime | Guessed on the stack | Strategy A | Strategy B | Strategy C | Strategy C+ | Strategy E |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for w, _, rc in group:
+        guess, s = prim_sites(rc, "stack_eligible"), {x["id"]: x for x in rc["strategies"]}
+        print("| %s | %d | %d | %d | %s | %s |" % (w, rc["baseline"]["sites"] - guess, sum(prim_sites(rc, c) for c in LIFETIME), guess,
+              " | ".join(pct(s[i]["weight"]["bytes"], rc["baseline"]["bytes"]) for i in ("A", "B", "C", "C+")),
+              "qualifies" if s["E"]["applicable"] else "does not qualify"))
+    origins = [(w, os.path.join(d, "..", w + ".origin.json")) for w, _, _ in group]
+    origins = [(w, json.load(open(p))) for w, p in origins if os.path.exists(p)]
+    if origins:
+        print("\nWhere the bytes were allocated, by entry point of the program. The rest is the testing package, the test itself and the start of the process.\n")
+        print("| Workload | Under | Share of the profile |")
+        print("|---|---|---|")
+        for w, o in origins:
+            for k, v in o.items():
+                if k != "total":
+                    print("| %s | %s | %s |" % (w, k, pct(v, o["total"])))
+            print("| %s | the rest | %s |" % (w, pct(o["total"] - sum(v for k, v in o.items() if k != "total"), o["total"])))
+
+
+def others():
+    separate("Retrospective holdouts: not independent evidence",
+             "Holdout v1, unmodified. An analysis rule was once changed until jsonparse passed (bench/HOLDOUT.md), so this says nothing about programs Alloy has not seen. "
+             "The profile is the test binary's: the stock mode, the hand-reuse mode twice, the fixture and the testing package together. It is not comparable with a stock run above, and there are no runtime totals or collector figures.",
+             RETROSPECTIVE)
+    separate("A program of useful size: golife",
+             "golife analysing one small package of this repository, profiled through a benchmark in its test binary. The scope is the program's own code, cmd/golife and internal/, and under top5 also the five packages that allocate most. There are no runtime totals or collector figures.",
+             REAL)
+
+
+if not rows:
+    print("# Deterministic reclamation feasibility: programs outside the development set")
+    others()
+    sys.exit()
+
 print("# Deterministic reclamation feasibility: development workloads\n")
 print("Analysis only. Bytes are from an exact (rate 1) allocation profile of one stock run (seed 1).")
 print("Shares are of the baseline: every profiled heap byte, including implicit operations and unmatched samples.\n")
 
-metrics = ["Baseline allocated bytes", "Known allocation identity", "Class known, identity ambiguous", "Ownership understood", "Lifetime inferred",
-           "Candidate retirement (unconditional)", "Candidate retirement (contract-dependent)", "Independently evaluated", "Contract-dependent", "Runtime-assisted opportunity",
-           "Region shape, bound not shown", "Unresolved", "Implicit operations", "Unmatched"]
-print("| Metric | " + " | ".join(w for w, _, _ in rows) + " |")
-print("|---|" + "---|" * len(rows))
-table = defaultdict(list)
-for w, rep, rc in rows:
-    b = rc["baseline"]["bytes"]
-    understood = cls_sum(rc["evidence"], UNDERSTOOD)
-    shared = weight(rc, "ambiguous_class_known")
-    vals = {
-        "Baseline allocated bytes": "%d" % b,
-        "Known allocation identity": pct(b - prim(rc, "unmatched_allocation") - shared, b),
-        "Class known, identity ambiguous": pct(shared, b),
-        "Region shape, bound not shown": pct(prim(rc, "region_lifetime"), b),
-        "Ownership understood": pct(understood, b),
-        "Lifetime inferred": pct(sum(prim(rc, c) for c in LIFETIME), b),
-        "Candidate retirement (unconditional)": pct(rc["candidate_retirement_unconditional"]["bytes"], b),
-        "Candidate retirement (contract-dependent)": pct(rc["candidate_retirement_conditional"]["bytes"], b),
-        "Independently evaluated": pct(rc["independently_evaluated"]["bytes"], b),
-        "Contract-dependent": pct(prim(rc, "conditional_lifetime"), b),
-        "Runtime-assisted opportunity": pct(prim(rc, "runtime_bookkeeping_required"), b),
-        "Unresolved": pct(prim(rc, "unresolved_lifetime"), b),
-        "Implicit operations": pct(prim(rc, "implicit_allocation"), b),
-        "Unmatched": pct(prim(rc, "unmatched_allocation"), b),
-    }
-    for m in metrics:
-        table[m].append(vals[m])
-for m in metrics:
-    print("| %s | %s |" % (m, " | ".join(table[m])))
-
+matrix(rows)
 print("\n## Ordinary workloads and those built for reuse\n")
 print("Mean of the workloads' shares, with the lowest and highest. Built for reuse: %s.\n" % ", ".join(sorted(BUILT_FOR_REUSE)))
 print("| Share of baseline bytes | " + " | ".join("%s (%d)" % (n, len(g)) for n, g in SPLIT) + " |")
@@ -237,6 +305,8 @@ for w, _, rc in rows:
     free = cls_sum(rc["gc_classes"], ["short_lived_pointer_free", "long_or_unknown_lived_pointer_free"])
     ptr = cls_sum(rc["gc_classes"], ["short_lived_pointer_containing", "long_or_unknown_lived_pointer_containing"])
     print("| %s | %s | %s | %s |" % (w, pct(free, b), pct(ptr, b), pct(b - free - ptr, b)))
+
+others()
 
 runs = [(w, os.path.join(d, "..", w + ".run.json")) for w, _, _ in rows]
 runs = [(w, json.load(open(p))) for w, p in runs if os.path.exists(p)]
