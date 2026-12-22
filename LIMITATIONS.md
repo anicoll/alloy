@@ -290,6 +290,18 @@ through a call result, an ambiguous release plan); other constructs are simply u
 event is not evidence that an access did not happen. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
+**Statements not observed (#121, conservatively contained).** The statement
+walker does not instrument switch, type-switch or select clause bodies,
+labeled statements, `if`/`for`/`switch` headers, or function literals in
+package-level initializers. Where such code could touch memory (a clause body
+or labeled statement that names a variable or calls anything; a header,
+case expression, range operand or `var` value that indexes, dereferences,
+selects, calls, sends or builds a literal) the run reports a `not observed`
+gap, so it is incomplete and never clean, and a `-plan=reclaim` or `regions`
+site that would read `observed_clean` reads `unvalidated`. The instrumented
+program itself is unchanged: clause bodies are still not observed, and a
+violation or its absence in them means nothing.
+
 **Uninstrumented boundaries (NATIVE-OPAQUE-001, contained in the #92
 closeout, #125).** Only the analysed package is instrumented. A channel that
 reaches code outside it can carry sends and receives the tracker never sees,
