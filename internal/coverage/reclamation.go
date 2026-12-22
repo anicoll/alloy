@@ -266,7 +266,11 @@ type AmbiguousLine struct {
 	Candidates []string `json:"candidates"`
 	// KeptOffHeap are candidates dropped because the compiler, in a message
 	// about that very operation, keeps them off the heap.
-	KeptOffHeap    []string  `json:"kept_off_heap,omitempty"`
+	KeptOffHeap []string `json:"kept_off_heap,omitempty"`
+	// Unseen: the line also has a heap variable that is no site, such as a
+	// parameter of an inlined call. The bytes may be its own, so they go to
+	// no candidate, even a single one.
+	Unseen         bool      `json:"unseen_variable,omitempty"`
 	Class          string    `json:"class,omitempty"`
 	Evidence       string    `json:"evidence,omitempty"`
 	PrimaryBlocker string    `json:"primary_blocker,omitempty"`
@@ -727,8 +731,25 @@ type reclamationInput struct {
 	allocs   map[string]*flow.AllocSite
 	graph    *flow.Graph
 	compiler *compilerView
+	unseen   *unseen
 	// wholeProgram: every dependency was analysed.
 	wholeProgram bool
+}
+
+// disprovedGuess is a site guessed to be on the stack that has profiled heap
+// bytes. The guess was wrong or the bytes are another allocation's, so
+// nothing is known about their lifetime.
+func disprovedGuess(r ReclamationSite) ReclamationSite {
+	if r.Primary != ReclaimStackEligible || r.Bytes == 0 && r.Objects == 0 {
+		return r
+	}
+	r.Primary, r.Evidence, r.Placement, r.Opportunities, r.Obligations = ReclaimUnresolved, EvidenceNone, PlacementUnknown, nil, nil
+	r.GCClass = strings.Replace(r.GCClass, "short_lived", "long_or_unknown_lived", 1)
+	if len(r.Blockers) == 0 {
+		r.Blockers = []Blocker{{Code: "stack_guess_disproved", Group: GroupDependency}}
+	}
+	r.PrimaryBlocker = r.Blockers[0].Code
+	return r
 }
 
 // implicitClass is how an implicit operation counts: it has no analysed
@@ -868,11 +889,30 @@ func buildReclamation(in reclamationInput) *Reclamation {
 	}
 	ambiguous := Cost{}
 	var shared []func()
-	for _, g := range rep.ambiguousGroups {
+	groupsByLine := slices.Clone(rep.ambiguousGroups)
+	// A lone site on a line with an unseen heap variable is not alone.
+	take := func(n int, position string, lifetime bool, objects, bytes *int64) {
+		if (*objects != 0 || *bytes != 0) && in.unseen.on(position, lifetime) {
+			groupsByLine = append(groupsByLine, &ambiguousGroup{candidates: []int{n}, cost: Cost{Objects: *objects, Bytes: *bytes}})
+			*objects, *bytes = 0, 0
+		}
+	}
+	for i := range sites {
+		take(i, sites[i].Position, sites[i].RetirementBoundary != "", &sites[i].Objects, &sites[i].Bytes)
+	}
+	for i := range implicit {
+		take(len(sites)+i, implicit[i].Position, false, &implicit[i].Objects, &implicit[i].Bytes)
+	}
+	for _, g := range groupsByLine {
 		var left []int
 		var cands []ReclamationSite
 		line := AmbiguousLine{Objects: g.cost.Objects, Bytes: g.cost.Bytes}
 		for _, n := range g.candidates {
+			if n < len(sites) {
+				line.Unseen = line.Unseen || in.unseen.on(sites[n].Position, sites[n].RetirementBoundary != "")
+			} else {
+				line.Unseen = line.Unseen || in.unseen.on(implicit[n-len(sites)].Position, false)
+			}
 			if n < len(sites) && offHeap(n) {
 				line.KeptOffHeap = append(line.KeptOffHeap, sites[n].AllocationID)
 				continue
@@ -885,7 +925,7 @@ func buildReclamation(in reclamationInput) *Reclamation {
 			}
 			line.Candidates = append(line.Candidates, cands[len(cands)-1].AllocationID)
 		}
-		if len(left) == 1 {
+		if len(left) == 1 && !line.Unseen {
 			rc.AmbiguousResolved.addCost(0, g.cost.Objects, g.cost.Bytes)
 			n := left[0]
 			shared = append(shared, func() {
@@ -897,7 +937,10 @@ func buildReclamation(in reclamationInput) *Reclamation {
 					implicit[n-len(sites)].Bytes += g.cost.Bytes
 				}
 			})
-			line.Class, line.Evidence, line.PrimaryBlocker, line.Blockers = cands[0].Primary, cands[0].Evidence, cands[0].PrimaryBlocker, cands[0].Blockers
+			c := cands[0]
+			c.Objects, c.Bytes = g.cost.Objects, g.cost.Bytes
+			c = disprovedGuess(c)
+			line.Class, line.Evidence, line.PrimaryBlocker, line.Blockers = c.Primary, c.Evidence, c.PrimaryBlocker, c.Blockers
 			rc.AmbiguousLines = append(rc.AmbiguousLines, line)
 			continue
 		}
@@ -907,8 +950,9 @@ func buildReclamation(in reclamationInput) *Reclamation {
 			}
 		}
 		// No candidate left means the profile contradicts the diagnostics.
-		if len(left) > 0 {
-			if m, ok := sharedClass(cands); ok {
+		if len(left) > 0 && !line.Unseen {
+			// Bytes disprove at least one of several stack guesses.
+			if m, ok := sharedClass(cands); ok && m.Primary != ReclaimStackEligible {
 				line.Class, line.Evidence, line.PrimaryBlocker, line.Blockers = m.Primary, m.Evidence, m.PrimaryBlocker, m.Blockers
 				rc.AmbiguousClassKnown.addCost(0, g.cost.Objects, g.cost.Bytes)
 				count(m, 0, g.cost.Objects, g.cost.Bytes)
@@ -924,7 +968,8 @@ func buildReclamation(in reclamationInput) *Reclamation {
 	for _, apply := range shared {
 		apply()
 	}
-	for i, r := range sites {
+	for i := range sites {
+		r := disprovedGuess(sites[i])
 		// Outside the baseline only on the compiler's word. "Does not
 		// escape" on a make of variable size is not that: it is heap
 		// allocated above a small size.

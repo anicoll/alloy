@@ -1,6 +1,7 @@
 package coverage
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/anicoll/alloy/internal/load"
@@ -32,5 +33,19 @@ func TestCompilerViewSilenceNeedsACompiledFile(t *testing.T) {
 	diags := []EscapeDiagnostic{{Path: "/m/main.go", File: "main.go", Line: 3, Col: 1, Message: "can inline f", Kind: EscapeInline}}
 	if v := newCompilerView(prog, diags, true); len(v.complete) != 0 {
 		t.Errorf("a file outside the loaded packages counts as compiled: %v", v.complete)
+	}
+}
+
+// A moved variable reported at another position, by line alone, or qualified
+// by the package it was inlined from, still counts against every variable of
+// its name.
+func TestCompilerViewCollectsMovedNames(t *testing.T) {
+	diags, err := ParseEscapeDiagnostics(strings.NewReader("./main.go:9:3: moved to heap: x\n./main.go:12: moved to heap: y\n./main.go:14:7: moved to heap: dep.z\n./main.go:15: other text\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := newCompilerView(&load.Program{Options: load.Options{Dir: "/m"}}, diags, true)
+	if len(diags) != 3 || len(v.moved) != 3 || !v.moved["x"] || !v.moved["y"] || !v.moved["z"] {
+		t.Errorf("moved %v from %+v", v.moved, diags)
 	}
 }

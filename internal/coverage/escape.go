@@ -60,6 +60,10 @@ type EscapeInfo struct {
 
 var escapeLineRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+): (.*)$`)
 
+// movedLineRe matches a moved variable the compiler reports by line alone,
+// as it does past column 255. Its column is recorded as 0.
+var movedLineRe = regexp.MustCompile(`^(.*):([0-9]+)(): (moved to heap: .*)$`)
+
 // ParseEscapeDiagnostics parses `go build -gcflags=-m` output,
 // keeping escape-relevant and inlining lines. Package headers (# ...)
 // and other compiler notes are ignored.
@@ -74,7 +78,10 @@ func ParseEscapeDiagnostics(r io.Reader) ([]EscapeDiagnostic, error) {
 		}
 		m := escapeLineRe.FindStringSubmatch(line)
 		if m == nil {
-			continue
+			if m = movedLineRe.FindStringSubmatch(line); m == nil {
+				continue
+			}
+			m[3] = "0"
 		}
 		msg := strings.TrimSpace(m[4])
 		kind := classifyEscape(msg)
