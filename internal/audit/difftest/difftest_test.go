@@ -169,10 +169,12 @@ type reuseRow struct {
 }
 
 // TestLoopReuseSmoke differentially executes `golife reuse` output against
-// stock Go on generated loop programs.
+// stock Go on generated loop programs. It fails on a divergence, on a program
+// it could not compare, and when golife rewrote no program at all, since then
+// nothing was compared. The default seeds, 3 and 4, have rewrites of both kinds.
 func TestLoopReuseSmoke(t *testing.T) {
 	n := envInt("ALLOY_DIFFTEST_LOOP_N", 2)
-	seed0 := int64(envInt("ALLOY_DIFFTEST_SEED", 1))
+	seed0 := int64(envInt("ALLOY_DIFFTEST_SEED", 3))
 	out := os.Getenv("ALLOY_DIFFTEST_LOOP_OUT")
 	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 2}
 	par := envInt("ALLOY_DIFFTEST_PAR", 3)
@@ -222,6 +224,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 		}
 		if r.Err != "" {
 			errs++
+			t.Logf("ERROR kind=%s seed=%d flags=%v: %s", r.Kind, r.Seed, r.Flags, r.Err)
 		}
 	}
 	t.Logf("runs=%d sites-transformed=%d runs-with-transform=%d diverged=%d errors=%d", len(rows), tr, withT, div, errs)
@@ -234,8 +237,14 @@ func TestLoopReuseSmoke(t *testing.T) {
 			f.Close()
 		}
 	}
-	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && div > 0 {
-		t.Fatalf("%d divergences", div)
+	if div > 0 {
+		t.Errorf("%d divergences: a rewrite changed program output", div)
+	}
+	if errs > 0 {
+		t.Errorf("%d harness errors: those programs were not compared", errs)
+	}
+	if withT == 0 {
+		t.Error("no generated program was rewritten, so nothing was compared")
 	}
 }
 
