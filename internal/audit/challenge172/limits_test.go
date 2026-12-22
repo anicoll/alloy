@@ -110,14 +110,18 @@ func TestModuleCasesRunGoTest(t *testing.T) {
 func TestABadCaseIsIsolatedCheaply(t *testing.T) {
 	var cases []Case
 	for i := range 73 {
-		cases = append(cases, Case{ID: fmt.Sprintf("p%02d_safe", i)})
+		id := fmt.Sprintf("p%02d_safe", i)
+		cases = append(cases, Case{ID: id, Patterns: []string{"./" + id}})
 	}
+	// What golife prints for a program that does not load.
+	echo := result{err: errors.New("exit status 1"), stderr: "golife reuse: load [" + strings.Join(patterns(cases), " ") + "]:\nexample.com/temp/p41_safe: /src/p41_safe/main.go:1:28: undefined: f\n"}.explain()
 	for name, tc := range map[string]struct {
 		msg  string
 		most int
 	}{
-		"named":     {"no required module provides package temp/p41_safe; to add it", 3},
-		"not named": {"boom", 1 + 2*bits.Len(73)},
+		"named after all patterns": {echo, 3},
+		"named":                    {"no required module provides package temp/p41_safe; to add it", 3},
+		"not named":                {"boom", 1 + 2*bits.Len(73)},
 	} {
 		runs, bad := 0, []string{}
 		isolate(cases, func(cs []Case) string {

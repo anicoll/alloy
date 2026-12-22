@@ -333,8 +333,13 @@ func isolate(cases []Case, try func([]Case) string) {
 // names from the others, or else in halves.
 func parts(cases []Case, msg string) [][]Case {
 	words := map[string]bool{}
-	for _, w := range strings.FieldsFunc(msg, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		words[w] = true
+	for _, f := range strings.Fields(msg) {
+		if pat, ok := strings.CutPrefix(strings.TrimLeft(f, "["), "./"); ok && !strings.Contains(pat, "/") {
+			continue // a tool repeats the patterns it was given
+		}
+		for _, w := range strings.FieldsFunc(f, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			words[w] = true
+		}
 	}
 	var named, others []Case
 	for _, c := range cases {
@@ -506,7 +511,12 @@ func (r result) explain() string {
 	if r.timedOut {
 		return "timed out"
 	}
-	return fmt.Sprintf("%v: %s", r.err, clip(r.stderr+r.stdout, 600))
+	// golife repeats all its patterns before the cause, so the end counts too.
+	text := strings.TrimSpace(r.stderr + r.stdout)
+	if len(text) > 1200 {
+		text = text[:300] + " ... " + text[len(text)-900:]
+	}
+	return fmt.Sprintf("%v: %s", r.err, text)
 }
 
 // run executes a command, without version control stamps because programs are
