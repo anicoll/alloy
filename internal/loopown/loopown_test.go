@@ -68,6 +68,83 @@ func main() { a(); b().run(2) }
 			"main.go":      "package main\n" + generic + "func main() { new(log[string]).run(2) }\n",
 			"main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestLog(t *testing.T) { new(log[string]).run(2) }\n",
 		}},
+		{"an instance named only for reflection", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"main.go": "package main\n\nimport \"reflect\"\n" + generic + "func main() { new(log[string]).run(2); println(reflect.TypeFor[log[[]byte]]().NumField()) }\n",
+		}},
+		{"an instance named only in a field that reflection reaches", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"main.go": "package main\n\nimport \"reflect\"\n" + generic + "type box struct{ m map[int]func() []*log[[]byte] }\n\nfunc main() { new(log[string]).run(2); println(reflect.TypeOf(box{}).NumField()) }\n",
+		}},
+		{"an instance that a dependency calls", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"dep/dep.go": "package dep\n\nfunc All[T interface{ Run(int) }](t T) { t.Run(2) }\n",
+			"main.go": "package main\n\nimport \"example.com/p/dep\"\n" + generic +
+				"func (l *log[T]) Run(n int) { l.run(n) }\n\nfunc main() { new(log[string]).run(2); dep.All(new(log[[]byte])) }\n",
+		}},
+		{"an instance held by a type of a dependency", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"dep/dep.go": "package dep\n\ntype Box[T interface{ Run(int) }] struct{ v T }\n\nfunc (b *Box[T]) Do() { b.v.Run(2) }\n",
+			"main.go": "package main\n\nimport \"example.com/p/dep\"\n" + generic +
+				"func (l *log[T]) Run(n int) { l.run(n) }\n\nfunc main() { new(log[string]).run(2); new(dep.Box[*log[[]byte]]).Do() }\n",
+		}},
+		{"an instance as a function value", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"dep/dep.go": "package dep\n\nfunc Call(f func(int)) { f(2) }\n",
+			"main.go":    "package main\n\nimport \"example.com/p/dep\"\n" + generic + "func main() { new(log[string]).run(2); dep.Call(new(log[[]byte]).run) }\n",
+		}},
+		{"instances that differ in a tag", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"main.go": "package main\n\nimport \"reflect\"\n" + `
+type list[T any] struct{ n int }
+
+func (l *list[T]) Run(n int) (s string) {
+	for range n {
+		b := make([]byte, n)
+		s += string(b)
+	}
+	return s
+}
+
+func main() {
+	new(list[struct{ A int }]).Run(2)
+	reflect.ValueOf(new(list[struct{ A int ` + "`x`" + ` }])).Method(0)
+}
+`,
+		}},
+		{"local types that a line directive puts in one place", ".", loopown.InstantiationNotAnalysed, map[string]string{
+			"main.go": "package main\n" + generic + `
+func a() {
+//line x.go:1:1
+	type t string
+	new(log[t]).run(2)
+}
+
+func b() runner {
+//line x.go:1:1
+	type t []byte
+	return new(log[t])
+}
+
+func main() { a(); b().run(2) }
+`,
+		}},
+		{"a second program that is not loaded", "./a ./lib", ownership.CallersNotAnalysed, map[string]string{
+			"lib/lib.go": "package lib\n" + generic + "func F() { new(log[string]).run(2) }\n",
+			"a/main.go":  "package main\n\nimport \"example.com/p/lib\"\n\nfunc main() { lib.F() }\n",
+			"b/main.go":  "package main\n\nimport \"example.com/p/lib\"\n\nfunc main() { lib.F() }\n",
+		}},
+		{"another package that only imports it indirectly", "./a ./lib ./mid", ownership.CallersNotAnalysed, map[string]string{
+			"lib/lib.go": "package lib\n" + generic + "func F() { new(log[string]).run(2) }\n",
+			"mid/mid.go": "package mid\n\nimport \"example.com/p/lib\"\n\nfunc F() { lib.F() }\n",
+			"a/main.go":  "package main\n\nimport \"example.com/p/mid\"\n\nfunc main() { mid.F() }\n",
+			"b/main.go":  "package main\n\nimport \"example.com/p/mid\"\n\nfunc main() { mid.F() }\n",
+		}},
+		{"a test of another package", "./a ./lib", ownership.CallersNotAnalysed, map[string]string{
+			"lib/lib.go":      "package lib\n" + generic + "func F() { new(log[string]).run(2) }\n",
+			"a/main.go":       "package main\n\nimport \"example.com/p/lib\"\n\nfunc main() { lib.F() }\n",
+			"other/o.go":      "package other\n",
+			"other/o_test.go": "package other_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/p/lib\"\n)\n\nfunc TestF(t *testing.T) { lib.F() }\n",
+		}},
+		{"another program that does not use it", "./a ./lib", "", map[string]string{
+			"lib/lib.go": "package lib\n" + generic + "func F() { new(log[string]).run(2) }\n",
+			"a/main.go":  "package main\n\nimport \"example.com/p/lib\"\n\nfunc main() { lib.F() }\n",
+			"b/main.go":  "package main\n\nfunc main() {}\n",
+		}},
 		{"no type parameters", ".", "", map[string]string{
 			"lib.go": "package lib\n\nfunc F(n int) (s string) { for range n { b := make([]byte, n); s += string(b) }; return }\n",
 		}},
@@ -85,7 +162,7 @@ func main() { a(); b().run(2) }
 					t.Fatal(err)
 				}
 			}
-			prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{tc.pattern}})
+			prog, err := load.Load(load.Options{Dir: dir, Patterns: strings.Fields(tc.pattern)})
 			if err != nil {
 				t.Fatal(err)
 			}
