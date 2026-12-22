@@ -253,3 +253,78 @@ evidence. Whether `-slots` stays frozen is for the independent review to say.
 **Limits.** The rule relies on the loaded program being all of the program:
 functions entered through `//go:linkname` or cgo exports from other packages are not
 seen as callers. Cost was not measured again.
+
+## Step 2d: findings of the independent review
+
+An independent review of step 2b (`f3ecd338c`) rejected it. Step 2c had closed some
+of the findings. The rest were reproduced at `84450b441` and are closed here.
+
+**What was wrong and what holds now**
+
+| Finding | Rule now | Test |
+|---|---|---|
+| Methods of generic types that are only called through an interface were never scanned (6 programs) | `flow.Runnable` lists every function that can run without looking for calls: declarations, what a listed body refers to, and the methods of every type that a listed body, signature or declaration mentions. Generic bodies without an instance are scanned too. If a type has no listable methods, or there are more than 100000 types, the store declines with `methods_not_enumerated` | `TestRunnable`, `slot_generic_*`, `slot_test_generic` |
+| `g = mk(b).a` counted as an empty container, because a field of another struct type was skipped | A container is empty only if every array of slices in the value is proved to be. A use that is not understood is not empty | `TestHolder`, `slot_result_field` |
+| One allocation in several slots declined as `surviving_reader`, because the store counts as a use of the value. No rule said that each run of a store needs its own allocation | `stored_value_not_fresh`: the store can run again before the allocation does. It counts as foreign storage for the whole container | `slot_shared_*` |
+| A trace that hit its limit could authorise: the limit counted as a fact about a copy | No proof discharges `analysis_limit_exceeded`, `summary_not_converged` or `methods_not_enumerated`. A trace that stopped early proves nothing by what it lacks | `TestLimitIsNotAboutACopy`, `TestHolderLimit`, `TestFunctionLimitIsAFact` |
+| `Decide` did not check the operation | `operation_valid` (design, section 3) | `TestDecideChecksTheOperation` |
+| `TestEnforcement` passed with enforcement removed | See below | mutations below |
+| `golife slots` said ELIGIBLE where `golife reuse -slots` declines | Both use `AnalyseForRewrite` | `TestSlotReuseCountsTestFiles` |
+| Blockers without a position, a blocker without a proof, details never shown | Every blocker has a position: its own, or that of an operand, the operation or the allocation. Details appear in the reports, not in the JSON record | `TestRecordTiesBlockersToProofs`, `TestEnforcement` |
+| The growth group held every append of the function | It holds the `x = append(x, ...)` of one variable | `TestGrowthGroupIsOneVariable` |
+
+One more output change was found here: a variable with a second name through
+`go:linkname` (`slot_linkname`). Any such directive about a variable or a function
+body now blocks slot reuse in the program.
+
+**`TestEnforcement`** fails when a declined allocation is rewritten, when a store of
+a program in `testdata/ownership171` other than the control is, when a strategy
+rewrites nothing in its control, and when a record has a blocker without a position
+or, if authorised, without a proof. The default run has 17 programs and needs about
+30 seconds of CPU time. Mutations in a scratch copy:
+
+| Mutation | Result |
+|---|---|
+| the slot analysis ignores the decision | fails |
+| `Decide` authorises everything | fails |
+| the backend ignores eligibility | fails |
+| every slot store declines | fails |
+| `Runnable` leaves out the methods of generic instances | passes: the scan of generic bodies declines these programs as well. `TestRunnable` covers it |
+
+**Differences against `8c13d337a`** (`TestEnforcement`, all programs)
+
+| Strategy | Records | Rewritten | Newly accepted | Newly declined | Authorised, not emitted |
+|---|---|---|---|---|---|
+| bytes | 686 | 59 | 0 | 0 | 95 |
+| growth | 119 | 28 | 0 | 0 | 12 |
+| slots | 125 | 19 | 0 | 5 | 9 |
+| typed | 384 | 25 | 0 | 0 | 9 |
+| regions | 32 | 21 | 0 | 0 | 2 |
+
+The five are the defects of step 2b. The 19 slot rewrites are the 18 that step 2b
+kept and `slot_control`, which the baseline does not have. No strategy rewrites an
+allocation that its decision declines.
+
+**Eligibility lost, although stock and rewritten output agree**
+
+- an uncalled method of an instantiated generic type returns or keeps a slot, as
+  with plain types before;
+- a generic function that touches the container is never instantiated;
+- a loaded package has a `go:linkname` directive about a variable or about a
+  function with a body;
+- the container is assigned or copied from a value with another array of slices in
+  it that is not provably empty.
+
+None of these occurs in the fixtures or the bench workloads.
+
+**Challenge programs.** 74 new small programs (function reachability 29, emptiness 22,
+freshness 10, several packages 12, cgo 1) were built and run with and without the
+overlay. One changed its output, the `go:linkname` one, and declines now. They were
+written by the author of the change and are not independent evidence.
+
+**Cost.** `golife slots`, CPU time, two runs each on a busy machine: `./cmd/demo` 0.96 s
+before and 1.03 s now, `./cmd/golife` 2.5 s and 2.8 s. The difference includes noise.
+
+**Limits.** cgo exports are not seen as callers. A program that calls C converts
+through `unsafe.Pointer` and declines for that reason. `disagreements.txt` is the
+measurement of step A1 and was not taken again with the shared holder trace.

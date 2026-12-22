@@ -83,6 +83,16 @@ func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) Decision
 and every strategy obligation passed in `own` is discharged. A code that is not
 in the table blocks. There is no way to remove a fact.
 
+`Decide` also checks that the operation is one the facts can answer for. If not,
+the obligation `operation_valid` is open:
+
+| Blocker | Rule |
+|---|---|
+| `unknown_strategy` | the strategy is one of the five |
+| `operation_not_identified` | `At` is set |
+| `operation_not_about_allocation` | bytes, growth, typed, regions: `At` is the instruction that allocates. slots: `At` stores that allocation, and the container facts are about the container it writes to. growth: every append in `Group` is in the same function. The facts come from the same `Set` |
+| `holder_not_traced` | slots: the facts include those about the container |
+
 `Facts` for an allocation is the union of the deep trace and the local trace
 plus callee summaries. Both exist already. Either one holding a fact is enough,
 so a gap in one is covered by the other. The trace is computed once per site
@@ -124,7 +134,9 @@ built only from known ones, so stopping early leaves unknown.
 **Limits.** 20000 values per trace gives `analysis_limit_exceeded`; 12 summary
 rounds gives `summary_not_converged` (today it reads as `callee_unknown`); an
 unstable region summary is discarded. All three are facts without a proof, so
-they can never authorise.
+they can never authorise. That holds for the copy proofs as well: a trace that
+stopped early does not show that a fact is only about a copy. A callee, closure
+or caller cut off by `MaxFunctions` is a fact too.
 
 ## 5. Which proof may discharge what
 
