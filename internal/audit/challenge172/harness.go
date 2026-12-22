@@ -762,7 +762,7 @@ func (r *Runner) Rewrites(cases []Case, mode string, isolate bool, flagsOf func(
 }
 
 func (r *Runner) batch(b batch, mode, key string) []Record {
-	defer os.RemoveAll(filepath.Join(r.Work, "out", key))
+	defer func() { _ = os.RemoveAll(filepath.Join(r.Work, "out", key)) }()
 	o := r.invoke(b.tool, key, b.flags, patterns(b.cases))
 	if o.err != "" && len(b.cases) > 1 {
 		var out []Record
@@ -1262,7 +1262,7 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		}
 		rounds[n] = append(rounds[n], i)
 	}
-	defer os.RemoveAll(filepath.Join(r.Work, "faults"))
+	defer func() { _ = os.RemoveAll(filepath.Join(r.Work, "faults")) }()
 	build := func(name string, is []int) error {
 		all, pats := map[string]string{}, []string{}
 		for _, i := range is {
