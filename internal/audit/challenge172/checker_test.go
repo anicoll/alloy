@@ -43,10 +43,19 @@ func injectFaults(t *testing.T, c *corpus) {
 		case covered[x.ID] || x.Semantic != "must_retain" && len(fs.Faults) > 0:
 		case len(fs.Faults) > 0:
 			t.Errorf("%s has no missed_retention fault", x.ID)
+		case x.showsCapacity():
 		default: // no hand-written fault in this directory
 			f, err := c.Mechanical(x)
 			if err != nil {
 				t.Errorf("no evidence that %s can show a missed retention: %v", x.ID, err)
+				continue
+			}
+			sel.Faults = append(sel.Faults, f)
+		}
+		if len(x.notCleared()) > 0 {
+			f, err := c.Stale(x)
+			if err != nil {
+				t.Errorf("no evidence that %s can show old contents: %v", x.ID, err)
 				continue
 			}
 			sel.Faults = append(sel.Faults, f)
@@ -58,8 +67,14 @@ func injectFaults(t *testing.T, c *corpus) {
 	for i, rec := range recs {
 		f := sel.Faults[i]
 		t.Run(f.Case+"/"+f.Kind, func(t *testing.T) {
-			if p := faultProblem(rec); p != "" {
+			why := handOnly[f.Case]
+			switch p := faultProblem(rec); {
+			case f.Kind == mechanicalStale && why != "" && rec.ExecutionStatus == Transformed && rec.Clean():
+				t.Logf("NO EVIDENCE from this edit: %s", why)
+			case p != "":
 				t.Error(p)
+			case f.Kind == mechanicalStale && why != "":
+				t.Errorf("%s shows old contents after all: take it out of handOnly", f.Case)
 			}
 		})
 		if rec.ExecutionStatus == Violation {
@@ -72,7 +87,7 @@ func injectFaults(t *testing.T, c *corpus) {
 			controls++
 		}
 	}
-	t.Logf("faults caught by the output comparison: %v; %d show exactly the recorded if_reused; %d safe programs with the same edit", caught, recorded, controls)
+	t.Logf("faults caught by the output comparison: %v; %d show exactly the recorded wrong output; %d safe programs with the same edit", caught, recorded, controls)
 }
 
 // faultProblem says what is wrong with the result of an injected fault: the

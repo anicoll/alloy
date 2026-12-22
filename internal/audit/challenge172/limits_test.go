@@ -305,6 +305,11 @@ func TestPinsShowEveryWeakening(t *testing.T) {
 		"expected":           func(c *Case) { c.Expected.ExitCode = 2 },
 		"if_reused":          func(c *Case) { c.IfReused = nil },
 		"accept_unmentioned": func(c *Case) { c.AcceptUnmentioned = "why not" },
+		"if_not_cleared":     func(c *Case) { c.IfNotCleared = json.RawMessage(`"3\n"`) },
+		"bad_rewrite":        func(c *Case) { c.BadRewrite = "not reset" },
+		"reported_site":      func(c *Case) { c.ReportedSite = "x.y:1:1" },
+		"run":                func(c *Case) { c.Run = "./a_retain/app" },
+		"run_module":         func(c *Case) { c.RunModule = "a_retain/app" },
 		"module":             func(c *Case) { c.Module = "" },
 		"test":               func(c *Case) { c.Test = &TestSpec{Command: []string{"go", "test", "-run=None", "."}} },
 		"also":               func(c *Case) { c.Also = []SiteExpectation{{"a_retain/main.go:5:7", "may_reuse"}} },
@@ -368,6 +373,13 @@ func TestCaseFieldsAreChecked(t *testing.T) {
 		"module without a test": {`"semantic":"must_retain","module":"a"`, "need each other"},
 		"not go test":           {`"semantic":"must_retain","module":"a","test":{"command":["true"]}`, "not go test"},
 		"run":                   {`"semantic":"must_retain","run":"./a"`, "among the patterns"},
+		"run below the case":    {`"semantic":"must_retain","run":"./a/cmd/x"`, ""},
+		"not cleared, same":     {`"semantic":"may_reuse","if_not_cleared":"1\n"`, "is the expected output"},
+		"another wrong rewrite": {`"semantic":"may_reuse","bad_rewrite":"capacity","if_reused":"2\n"`, ""},
+		"tested package":        {`"semantic":"must_retain","test":"./a"`, ""},
+		"another package":       {`"semantic":"must_retain","test":"./b"`, "not the package that is rewritten"},
+		"run_module alone":      {`"semantic":"must_retain","run":"./a/x","run_module":"a/app"`, "needs run and module"},
+		"run_module elsewhere":  {`"semantic":"must_retain","module":"a","run":".","run_module":"b"`, "not part of the case"},
 		"run elsewhere":         {`"semantic":"must_retain","run":"./b"`, "the program of the case is ./a"},
 		"named test":            {`"semantic":"must_retain","module":"a","test":"TestKeep"`, ""},
 		"named test, no module": {`"semantic":"must_retain","test":"TestKeep"`, "need each other"},
@@ -542,5 +554,26 @@ func TestTheFastSubsetHasItsParts(t *testing.T) {
 		if p := f.Problems("c", e, known); !strings.Contains(strings.Join(p, "\n"), want) {
 			t.Errorf("%s as %q: want %q, got %q", id, reason, want, p)
 		}
+	}
+}
+
+// Of the slots strategy, which is switched off, a control and a defect do.
+func TestTheFastSubsetSamplesSlots(t *testing.T) {
+	e := &Expectations{Cases: []Case{{ID: "c1", Strategy: "slots", Family: "f", Semantic: "may_reuse", PositiveControl: true}, {ID: "c2", Strategy: "slots", Family: "f", Semantic: "may_reuse", PositiveControl: true},
+		{ID: "d1", Strategy: "slots", Family: "f", Semantic: "must_retain"}, {ID: "d2", Strategy: "slots", Family: "f", Semantic: "must_retain"}}}
+	known := []Known{{Case: "d1"}, {Case: "d2"}}
+	if p := (Fast{"c": {"c2": "control", "d1": "defect B172-0"}}).Problems("c", e, known); len(p) != 0 {
+		t.Errorf("a sample: %q", p)
+	}
+	p := strings.Join((Fast{"c": {"d1": "family", "c1": "family"}}).Problems("c", e, known), "\n")
+	if !strings.Contains(p, "no slots control") || !strings.Contains(p, "no slots defect") {
+		t.Errorf("no sample: %q", p)
+	}
+	for i := range e.Cases {
+		e.Cases[i].Strategy = "bytes"
+	}
+	p = strings.Join((Fast{"c": {"c2": "control", "d1": "defect B172-0"}}).Problems("c", e, known), "\n")
+	if !strings.Contains(p, "c1 is a positive control") || !strings.Contains(p, "d2 is in known") {
+		t.Errorf("an enabled strategy is never sampled: %q", p)
 	}
 }

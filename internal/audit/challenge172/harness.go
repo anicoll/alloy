@@ -85,12 +85,24 @@ type Case struct {
 	Module string    `json:"module"`
 	Test   *TestSpec `json:"test"`
 	// Run is the main package that shows the rewrite, where the patterns, the
-	// packages the tool is asked about, do not name it.
-	Run string `json:"run"`
+	// packages the tool is asked about, do not name it. It is resolved in
+	// RunModule, or else in Module.
+	Run       string `json:"run"`
+	RunModule string `json:"run_module"`
+	// BuildTags is added to Flags as -tags when the expectations are read.
+	BuildTags string `json:"build_tags"`
+	// ReportedSite is where line directives move Site, relative to its file.
+	ReportedSite string `json:"reported_site"`
 	// IfReused and IfNotZeroed are the output of a hand-made wrong rewrite, as
 	// a string (stdout) or as a Behaviour.
 	IfReused    json.RawMessage `json:"if_reused"`
 	IfNotZeroed json.RawMessage `json:"if_not_zeroed"`
+	// IfNotCleared is another name of IfNotZeroed. BadRewrite says what the
+	// wrong rewrite did: with it, IfReused can also be about reuse that is
+	// allowed and changes something else than the contents.
+	IfNotCleared json.RawMessage `json:"if_not_cleared"`
+	BadRewrite   string          `json:"bad_rewrite"`
+	Added        string          `json:"added"` // for the reader only
 	// AcceptUnmentioned says why a report without this site is tolerated, as
 	// long as the program is the stock program. It is no evidence.
 	AcceptUnmentioned string `json:"accept_unmentioned"`
@@ -104,15 +116,24 @@ type TestSpec struct {
 	// Name is set when expectations.json gives the name of the test alone. Then
 	// the lines the test prints with testMark are the output of the case.
 	Name string `json:"name,omitempty"`
+	// Package is set when expectations.json gives the package alone. Then the
+	// results and the errors of its tests are the output of the case.
+	Package string `json:"package,omitempty"`
 }
 
 const testMark = "gx: "
 
-// UnmarshalJSON reads the command as an object, or the name of one test.
+// UnmarshalJSON reads the command as an object, the name of one test, or a
+// package.
 func (t *TestSpec) UnmarshalJSON(data []byte) error {
 	if len(data) > 0 && data[0] == '"' {
 		if err := json.Unmarshal(data, &t.Name); err != nil {
 			return err
+		}
+		if strings.HasPrefix(t.Name, "./") {
+			t.Name, t.Package = "", t.Name
+			t.Command = []string{"go", "test", "-count=1", "-v", t.Package}
+			return nil
 		}
 		if !token.IsIdentifier(t.Name) || !strings.HasPrefix(t.Name, "Test") {
 			return fmt.Errorf("%q is not the name of a test", t.Name)
@@ -155,6 +176,7 @@ type Expectations struct {
 	Environment json.RawMessage `json:"environment"`
 	Commands    []string        `json:"commands"`
 	Meaning     json.RawMessage `json:"meaning"`
+	Counts      json.RawMessage `json:"counts"`
 	Corrections []string        `json:"corrections"`
 }
 
@@ -311,27 +333,23 @@ func resolve(dir string) (string, error) {
 
 // buildStock builds the stock programs, with the build flags of their cases.
 func (r *Runner) buildStock(cases []Case) {
-	groups := map[string][]Case{}
+	var programs []Case
 	for _, c := range cases {
 		if c.Test == nil {
-			_, build := splitFlags(c.Flags)
-			key := strings.Join(build, " ")
-			groups[key] = append(groups[key], c)
-			r.stockCases = append(r.stockCases, c)
+			programs = append(programs, c)
 		}
 	}
-	for _, key := range sortedKeys(groups) {
-		isolate(groups[key], func(cs []Case) string {
-			res := r.run(r.Module, r.ToolTimeout, nil, "go", slices.Concat([]string{"build", "-o", r.stockDir + "/"}, strings.Fields(key), programs(cs))...)
-			if res.err == nil {
-				return ""
-			}
-			if len(cs) == 1 {
-				r.stockErr[cs[0].ID] = res.explain()
-			}
-			return res.stderr + res.stdout
-		})
-	}
+	r.stockCases = append(r.stockCases, programs...)
+	isolate(programs, func(cs []Case) string {
+		res := r.build(cs, r.stockDir)
+		if res.err == nil {
+			return ""
+		}
+		if len(cs) == 1 {
+			r.stockErr[cs[0].ID] = res.explain()
+		}
+		return res.stderr + res.stdout
+	})
 }
 
 // splitFlags separates what golife and alloy analyse take from what only go
@@ -405,7 +423,50 @@ func LoadExpectations(module string) (*Expectations, error) {
 	if err := dec.Decode(&e); err != nil {
 		return nil, fmt.Errorf("%s: %v", module, err)
 	}
-	return &e, e.validate(module)
+	if err := e.validate(module); err != nil {
+		return &e, err
+	}
+	for i := range e.Cases {
+		c := &e.Cases[i]
+		if c.BuildTags != "" {
+			c.Flags = append(slices.Clone(c.Flags), "-tags="+c.BuildTags)
+		}
+		if c.Run == "" && c.Test == nil {
+			if c.Run, err = onlyMain(module, c.ID); err != nil {
+				return &e, err
+			}
+		}
+	}
+	return &e, nil
+}
+
+// onlyMain gives the one main package below the directory of a case, unless it
+// is that directory itself, where every program is without more words.
+func onlyMain(module, id string) (string, error) {
+	var mains []string
+	err := filepath.WalkDir(filepath.Join(module, id), func(path string, d os.DirEntry, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		// One that does not parse is reported by its build.
+		f, _ := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+		if f != nil && f.Name.Name == "main" {
+			rel, err := filepath.Rel(module, filepath.Dir(path))
+			mains = appendNew(mains, "./"+filepath.ToSlash(rel))
+			return err
+		}
+		return nil
+	})
+	switch {
+	case err != nil || len(mains) == 0 || slices.Contains(mains, "./"+id):
+		return "", err
+	case len(mains) > 1:
+		return "", fmt.Errorf("%s: case %q has the main packages %v and no run", module, id, mains)
+	}
+	return mains[0], nil
 }
 
 func (e *Expectations) validate(module string) error {
@@ -423,7 +484,7 @@ func (e *Expectations) validate(module string) error {
 		if c.Semantic == "must_retain" && (c.PositiveControl || slices.Contains(c.Acceptable, Transformed)) {
 			bad = append(bad, fmt.Errorf("%s: case %q must be retained and may be transformed", module, c.ID))
 		}
-		for _, err := range []error{c.wrongOutput("if_reused", c.IfReused, "must_retain"), c.wrongOutput("if_not_zeroed", c.IfNotZeroed, "may_reuse"), c.testSpec()} {
+		for _, err := range []error{c.wrongOutput("if_reused", c.IfReused, "must_retain"), c.wrongOutput("if_not_zeroed", c.IfNotZeroed, "may_reuse"), c.wrongOutput("if_not_cleared", c.IfNotCleared, "may_reuse"), c.testSpec()} {
 			if err != nil {
 				bad = append(bad, fmt.Errorf("%s: case %q: %v", module, c.ID, err))
 			}
@@ -438,7 +499,7 @@ func (c Case) wrongOutput(key string, raw json.RawMessage, semantic string) erro
 	if len(raw) == 0 {
 		return nil
 	}
-	if c.Semantic != semantic {
+	if c.Semantic != semantic && !(key == "if_reused" && c.BadRewrite != "") {
 		return fmt.Errorf("%s belongs to a %s case", key, semantic)
 	}
 	got, err := c.recorded(raw)
@@ -472,41 +533,62 @@ func (c Case) recorded(raw json.RawMessage) (Behaviour, error) {
 	return Behaviour{Stdout: *b.Stdout, ExitCode: *b.ExitCode, Panic: *b.Panic}, nil
 }
 
-// showsReuse says whether an observed behaviour is the recorded one of a wrong
+// notCleared is the recorded output of reuse that leaves the old contents.
+func (c Case) notCleared() json.RawMessage {
+	if len(c.IfNotCleared) > 0 {
+		return c.IfNotCleared
+	}
+	return c.IfNotZeroed
+}
+
+// asRecorded says whether an observed behaviour is the recorded one of a wrong
 // reuse. Another wrong output is a violation all the same.
-func (c Case) showsReuse(got Behaviour) bool {
+func (c Case) asRecorded(kind string, got Behaviour) bool {
+	raw := c.IfReused
+	if kind == mechanicalStale {
+		raw = c.notCleared()
+	}
 	switch {
 	case c.Test != nil && c.Test.IfReused != "":
 		return strings.Contains(got.Stdout, c.Test.IfReused)
-	case len(c.IfReused) == 0:
+	case len(raw) == 0:
 		return false
 	case c.Test != nil:
-		got = Behaviour{Stdout: marked(got.Stdout), ExitCode: got.ExitCode}
+		got = Behaviour{Stdout: c.Test.output(got.Stdout), ExitCode: got.ExitCode}
 	}
-	want, err := c.recorded(c.IfReused)
+	want, err := c.recorded(raw)
 	return err == nil && want.Stdout == got.Stdout && want.ExitCode == got.ExitCode && want.Panic == got.Panic
 }
 
 func (c Case) testSpec() error {
+	below := func(dir string) bool { return dir == c.ID || strings.HasPrefix(dir, c.ID+"/") }
 	switch {
-	case c.Run != "" && (c.Test != nil || c.Module != ""):
+	case c.Run != "" && c.Test != nil:
 		return errors.New("run and test exclude each other")
-	case c.Run != "" && c.Run != "./"+c.ID:
-		return fmt.Errorf("run is %q, the program of the case is ./%s", c.Run, c.ID)
-	case c.Run != "" && slices.Contains(c.Patterns, c.Run):
+	case c.Run != "" && slices.Contains(c.Patterns, c.Run) && c.RunModule == "":
 		return errors.New("run is among the patterns")
-	case c.Test == nil && c.Module == "":
+	case c.RunModule != "" && (c.Run == "" || c.Module == ""):
+		return errors.New("run_module needs run and module")
+	case c.RunModule != "" && !below(c.RunModule):
+		return fmt.Errorf("run_module %s is not part of the case", c.RunModule)
+	case c.Run != "" && c.Module == "" && !below(strings.TrimPrefix(c.Run, "./")):
+		return fmt.Errorf("run is %q, the program of the case is ./%s or below it", c.Run, c.ID)
+	case c.Test != nil && c.Test.Package != "" && (c.Module != "" || c.Test.Package != "./"+c.ID || !slices.Equal(c.Patterns, []string{c.Test.Package})):
+		return fmt.Errorf("the test package %q is not the package that is rewritten", c.Test.Package)
+	case c.Test != nil && c.Test.Package != "", c.Module == "" && c.Test == nil:
 		return nil
-	case c.Test == nil || c.Module == "":
-		return errors.New("module and test need each other")
-	case len(c.Test.Command) < 3 || c.Test.Command[0] != "go" || c.Test.Command[1] != "test":
-		return fmt.Errorf("the test command %q is not go test with a package", c.Test.Command)
-	case c.Test.ExitCode != 0:
-		return errors.New("the test must pass with stock Go")
+	case c.Module == "" || c.Test == nil && c.Run == "":
+		return errors.New("module and a test or run need each other")
 	case !strings.HasPrefix(c.Site, c.Module+"/"):
 		return fmt.Errorf("site %s is not in module %s", c.Site, c.Module)
 	case len(c.Patterns) != 1 || c.Patterns[0] != "." && c.Patterns[0] != "./"+c.Module:
 		return fmt.Errorf("the patterns %q are not module %s", c.Patterns, c.Module)
+	case c.Test == nil:
+		return nil
+	case len(c.Test.Command) < 3 || c.Test.Command[0] != "go" || c.Test.Command[1] != "test":
+		return fmt.Errorf("the test command %q is not go test with a package", c.Test.Command)
+	case c.Test.ExitCode != 0:
+		return errors.New("the test must pass with stock Go")
 	}
 	return nil
 }
@@ -524,17 +606,52 @@ func revision(tree string) string {
 	return rev
 }
 
-// programs gives the packages whose build shows what the cases do.
-func programs(cases []Case) []string {
-	var out []string
+// program gives the main package that shows what a case does, and the module
+// it is built in.
+func (r *Runner) program(c Case) (dir, pkg string) {
+	pkg = "./" + c.ID
+	if c.Run != "" {
+		pkg = c.Run
+	}
+	dir = c.RunModule
+	if dir == "" {
+		dir = c.Module
+	}
+	return filepath.Join(r.Module, dir), pkg
+}
+
+// build makes the program of each case as out/<id>, with the build flags of the
+// case. Programs whose package has the name of the case share one command.
+func (r *Runner) build(cases []Case, out string, extra ...string) result {
+	var cmds [][]string // directory, then the go command
+	shared := map[string]int{}
 	for _, c := range cases {
-		if c.Run != "" {
-			out = append(out, c.Run)
-		} else {
-			out = append(out, c.Patterns...)
+		_, flags := splitFlags(c.Flags)
+		dir, pkg := r.program(c)
+		if pkg != "./"+c.ID {
+			cmds = append(cmds, slices.Concat([]string{dir, "build", "-o", filepath.Join(out, c.ID)}, flags, extra, []string{pkg}))
+			continue
+		}
+		key := dir + " " + strings.Join(flags, " ")
+		i, ok := shared[key]
+		if !ok {
+			i = len(cmds)
+			shared[key] = i
+			cmds = append(cmds, slices.Concat([]string{dir, "build", "-o", out + "/"}, flags, extra))
+		}
+		cmds[i] = append(cmds[i], pkg)
+	}
+	var all result
+	for _, cmd := range cmds {
+		if res := r.run(cmd[0], r.ToolTimeout, nil, "go", cmd[1:]...); res.err != nil {
+			if all.err == nil {
+				all = res
+			} else { // every message may name a case
+				all.stderr += res.stderr
+			}
 		}
 	}
-	return out
+	return all
 }
 
 func patterns(cases []Case) []string {
@@ -743,6 +860,25 @@ func marked(out string) string {
 	return b.String()
 }
 
+// testLines gives the results and the errors of a verbose test.
+func testLines(out string) string {
+	var b strings.Builder
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "--- ") || strings.HasPrefix(l, "    ") {
+			b.WriteString(strings.TrimSuffix(l, " (time)") + "\n")
+		}
+	}
+	return b.String()
+}
+
+// output is the part of what go test prints that expectations.json records.
+func (t *TestSpec) output(out string) string {
+	if t.Package != "" {
+		return testLines(out)
+	}
+	return marked(out)
+}
+
 // compareTest is compare for a case that needs go test. The stock test runs
 // first and must pass.
 func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status, detail string, got Behaviour) {
@@ -762,14 +898,17 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 		if res.code != c.Test.ExitCode || !testPassed.MatchString(want.Stdout) {
 			return want, InfraFail, "stock go test does not pass: " + r.scrub(res.explain()), got
 		}
-		if c.Test.Name != "" && marked(want.Stdout) != c.Expected.Stdout {
-			return want, InfraFail, fmt.Sprintf("stock Go no longer behaves as recorded: the test prints %q", marked(want.Stdout)), got
+		if shown := c.Test.output(want.Stdout); (c.Test.Name != "" || c.Test.Package != "") && shown != c.Expected.Stdout {
+			return want, InfraFail, fmt.Sprintf("stock Go no longer behaves as recorded: the test prints %q", shown), got
 		}
 		if b.tool == TestTools[1] {
 			res = r.run(dir, r.ToolTimeout, env, r.alloy, slices.Concat([]string{"test", "-optimise"}, tool, []string{"-dir=" + dir}, withoutTags(build), []string{"--"}, args)...)
 		} else {
 			if o.overlay != "" {
 				build = append(build[:len(build):len(build)], "-overlay="+o.overlay)
+			}
+			if o.noVet { // the overlay adds a package whose directory does not exist, which only vet minds
+				build = append(build[:len(build):len(build)], "-vet=off")
 			}
 			res = r.run(dir, r.ToolTimeout, env, "go", slices.Concat([]string{"test"}, build, args)...)
 		}
@@ -826,6 +965,7 @@ type outcome struct {
 	shown  string            // alloy: programs built here from the source analyse showed
 
 	overlay string // go build -overlay file with after, if there is one
+	noVet   bool   // see compareTest
 }
 
 // Tools are the two front ends every case goes through, and TestTools those of
@@ -840,7 +980,7 @@ var (
 
 // where gives the module a batch belongs to and its package patterns there.
 func (r *Runner) where(b batch) (dir string, pats []string) {
-	if c := b.cases[0]; c.Test != nil {
+	if c := b.cases[0]; c.Module != "" {
 		return filepath.Join(r.Module, c.Module), []string{"."}
 	}
 	return r.Module, patterns(b.cases)
@@ -878,19 +1018,17 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		switch *rep.Compiled {
 		case "ok", "not_run":
 		case "incomplete":
-			return fail(Incomplete, "golife reuse: %s", clip(rep.CompileError, 600))
+			return fail(Incomplete, "golife reuse: %s", clip(r.scrub(rep.CompileError), 600))
 		default:
-			return fail(InfraFail, "the rewrite does not build (compiled=%s): %s", *rep.Compiled, clip(rep.CompileError, 600))
+			return fail(InfraFail, "the rewrite does not build (compiled=%s): %s", *rep.Compiled, clip(r.scrub(rep.CompileError), 600))
 		}
 		if res.err != nil {
 			return fail(InfraFail, "golife reuse: %s", res.explain())
 		}
-		build := []string{"build", "-o", o.bins + "/"}
 		if o.overlay = rep.Overlay; o.overlay != "" {
 			if err := r.readOverlay(rep.Overlay, &o); err != nil {
 				return fail(InfraFail, "%v", err)
 			}
-			build = append(build, "-overlay="+rep.Overlay)
 		}
 		if test {
 			return o // compareTest runs it
@@ -898,7 +1036,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		if err := r.seed(o.bins, b.cases); err != nil {
 			return fail(InfraFail, "%v", err)
 		}
-		if res := r.run(dir, r.ToolTimeout, nil, "go", slices.Concat(build, buildFlags, programs(b.cases))...); res.timedOut {
+		if res := r.build(b.cases, o.bins, overlayFlag(o.overlay)...); res.timedOut {
 			return fail(Incomplete, "building the rewrite timed out")
 		} else if res.err != nil {
 			return fail(InfraFail, "the rewrite does not build: %s", res.explain())
@@ -926,11 +1064,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		if err := r.seed(o.bins, b.cases); err != nil {
 			return fail(InfraFail, "%v", err)
 		}
-		build := []string{"build", "-o", o.bins + "/"}
-		if o.overlay != "" {
-			build = append(build, "-overlay="+o.overlay)
-		}
-		if res := r.run(dir, r.ToolTimeout, nil, "go", slices.Concat(build, buildFlags, programs(b.cases))...); res.timedOut {
+		if res := r.build(b.cases, o.bins, overlayFlag(o.overlay)...); res.timedOut {
 			return fail(Incomplete, "building the source alloy analyse shows timed out")
 		} else if res.err != nil {
 			return fail(InfraFail, "the source alloy analyse shows does not build: %s", res.explain())
@@ -943,7 +1077,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 			return !slices.ContainsFunc(sortedKeys(o.diffs), func(f string) bool { return strings.HasPrefix(f, c.ID+"/") })
 		})
 		if len(changed) > 0 {
-			if res := r.run(dir, r.ToolTimeout, nil, "go", slices.Concat([]string{"build", "-overlay=" + o.overlay, "-o", o.shown + "/"}, buildFlags, patterns(changed))...); res.timedOut {
+			if res := r.build(changed, o.shown, overlayFlag(o.overlay)...); res.timedOut {
 				return fail(Incomplete, "building the source alloy analyse shows timed out")
 			} else if res.err != nil {
 				return fail(InfraFail, "the source alloy analyse shows does not build: %s", res.explain())
@@ -958,6 +1092,13 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		return fail(InfraFail, "alloy build -optimise: %s", res.explain())
 	}
 	return o
+}
+
+func overlayFlag(path string) []string {
+	if path == "" {
+		return nil
+	}
+	return []string{"-overlay=" + path}
 }
 
 // withoutTags drops the build tags, which alloy itself passes on to go build.
@@ -1094,9 +1235,14 @@ func (r *Runner) rel(path string) string {
 // print absolute ones.
 func (r *Runner) position(p string) string { return strings.TrimPrefix(p, r.Module+"/") }
 
+// batchDir is the scratch directory of one batch, whose number depends on what
+// else is selected.
+var batchDir = regexp.MustCompile(`(\$WORK/out/)[^/\s]+`)
+
 // scrub removes the directories that differ between two machines or runs.
 func (r *Runner) scrub(s string) string {
-	return strings.NewReplacer(r.Work, "$WORK", r.Module, "$MODULE", r.Tree, "$TREE").Replace(s)
+	s = strings.NewReplacer(r.Work, "$WORK", r.Module, "$MODULE", r.Tree, "$TREE").Replace(s)
+	return batchDir.ReplaceAllString(s, "${1}*")
 }
 
 // --- sites -------------------------------------------------------------------
@@ -1110,6 +1256,9 @@ type span struct {
 
 func splitSite(site string) (file string, line, col int, err error) {
 	p := strings.Split(site, ":")
+	if len(p) == 2 { // a line directive may give no column
+		p = append(p, "0")
+	}
 	if len(p) != 3 {
 		return "", 0, 0, fmt.Errorf("site %q is not file:line:col", site)
 	}
@@ -1118,11 +1267,23 @@ func splitSite(site string) (file string, line, col int, err error) {
 	return p[0], line, col, errors.Join(e1, e2)
 }
 
+// place is a statement with an allocation. A tool that heeds line directives
+// reports it at the position they claim, which other statements may claim too.
+type place struct {
+	span           // as written
+	claimed []span // where directives put it: its start, and the site if a directive stands between them
+	moved   string // the site itself, if a directive moves it, with the file name relative to the directory
+}
+
+func (p place) contains(pos string) bool {
+	return slices.ContainsFunc(p.claimed, func(s span) bool { return s.contains(pos) })
+}
+
 // statement finds the source range of the innermost statement around a site.
 // Tools name an allocation by different tokens of its statement (the call
 // parenthesis, the variable), so a report belongs to the site when it lies in
 // that range. Two sites on one line are two statements and stay distinct.
-func (r *Runner) statement(site string) (span, error) {
+func (r *Runner) statement(site string) (place, error) {
 	s, _, err := r.statements(site)
 	return s, err
 }
@@ -1130,26 +1291,26 @@ func (r *Runner) statement(site string) (span, error) {
 // statements also gives the statements that store the allocated variable in an
 // element (`c.slots[i] = d`): a declined slot rewrite is reported there, while
 // an applied one is reported at the allocation.
-func (r *Runner) statements(site string) (span, []span, error) {
+func (r *Runner) statements(site string) (place, []place, error) {
 	if s, ok := r.spans.Load(site); ok {
-		all := s.([]span)
+		all := s.([]place)
 		return all[0], all[1:], nil
 	}
 	file, line, col, err := splitSite(site)
 	if err != nil {
-		return span{}, nil, err
+		return place{}, nil, err
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, filepath.Join(r.Module, file), nil, 0)
 	if err != nil {
-		return span{}, nil, err
+		return place{}, nil, err
 	}
 	var best, body ast.Node // body is the innermost enclosing function
 	ast.Inspect(f, func(n ast.Node) bool {
 		if n == nil {
 			return false
 		}
-		from, to := fset.Position(n.Pos()), fset.Position(n.End())
+		from, to := written(fset, n.Pos()), written(fset, n.End())
 		in := (from.Line < line || from.Line == line && from.Column <= col) && (to.Line > line || to.Line == line && to.Column > col)
 		switch n.(type) {
 		case *ast.AssignStmt, *ast.DeclStmt:
@@ -1163,14 +1324,36 @@ func (r *Runner) statements(site string) (span, []span, error) {
 		}
 		return in
 	})
-	if best == nil {
-		return span{}, nil, fmt.Errorf("%s is not inside an assignment or declaration", site)
+	if best == nil || col == 0 {
+		return place{}, nil, fmt.Errorf("%s is not inside an assignment or declaration", site)
 	}
-	at := func(n ast.Node) span {
-		from, to := fset.Position(n.Pos()), fset.Position(n.End())
-		return span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line}
+	sitePos := fset.File(f.Pos()).LineStart(line) + token.Pos(col-1)
+	at := func(n ast.Node) place {
+		from, to := written(fset, n.Pos()), written(fset, n.End())
+		p := place{span: span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line}}
+		claim := func(at token.Pos) {
+			from, to := fset.Position(at), fset.Position(n.End())
+			s := span{file: r.rel(from.Filename), line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line}
+			if from.Filename != to.Filename {
+				s.to, s.statementEnd = from.Column+int(sitePos-at), from.Line
+			}
+			if !slices.Contains(p.claimed, s) {
+				p.claimed = append(p.claimed, s)
+			}
+		}
+		claim(n.Pos())
+		if n == best {
+			if q := fset.Position(sitePos); q != written(fset, sitePos) {
+				claim(sitePos)
+				p.moved = fmt.Sprintf("%s:%d", filepath.Base(q.Filename), q.Line)
+				if q.Column > 0 {
+					p.moved += fmt.Sprintf(":%d", q.Column)
+				}
+			}
+		}
+		return p
 	}
-	all := []span{at(best)}
+	all := []place{at(best)}
 	if def, ok := best.(*ast.AssignStmt); ok && len(def.Lhs) == 1 && body != nil {
 		if v, ok := def.Lhs[0].(*ast.Ident); ok {
 			ast.Inspect(body, func(n ast.Node) bool {
@@ -1190,9 +1373,52 @@ func (r *Runner) statements(site string) (span, []span, error) {
 	return all[0], all[1:], nil
 }
 
+// written is a position in the file as it is, whatever its line directives say.
+func written(fset *token.FileSet, p token.Pos) token.Position { return fset.PositionFor(p, false) }
+
 func (s span) contains(pos string) bool {
 	file, line, col, err := splitSite(pos)
 	return err == nil && file == s.file && line == s.line && s.line == s.statementEnd && col >= s.from && col <= s.to
+}
+
+// about says which of the known statements each reported site is about. Where
+// several claim one position, a decline is about all of them, and a rewrite
+// about those that the emitted source changes. The lines say where report and
+// source then disagree.
+func about(sites []toolSite, places []place, changed func(span) bool) (of [][]span, disagree []string) {
+	of = make([][]span, len(sites))
+	entries := map[string]map[string]int{} // of rewrites, by position and strategy
+	changes := map[string]int{}
+	for i, s := range sites {
+		var all, some []span
+		for _, p := range places {
+			if p.contains(s.Position) && !slices.Contains(all, p.span) {
+				all = append(all, p.span)
+				if changed(p.span) {
+					some = append(some, p.span)
+				}
+			}
+		}
+		if of[i] = all; !s.Rewritten || len(all) < 2 {
+			continue
+		}
+		of[i] = some
+		if entries[s.Position] == nil {
+			entries[s.Position] = map[string]int{}
+		}
+		entries[s.Position][s.Strategy]++
+		changes[s.Position] = len(some)
+	}
+	for _, pos := range sortedKeys(entries) {
+		n := 0
+		for _, k := range entries[pos] {
+			n = max(n, k)
+		}
+		if n != changes[pos] {
+			disagree = append(disagree, fmt.Sprintf("several statements claim %s; the report rewrites %d, the emitted source %d", pos, n, changes[pos]))
+		}
+	}
+	return of, disagree
 }
 
 // --- rewrites ----------------------------------------------------------------
@@ -1207,6 +1433,10 @@ var runAlone = map[string]string{
 	"sx_writer_retain":       "the same, for every slot site with containers of a like shape",
 
 	"gx_typed_genericrec_safe": "golife and alloy panic on it with -typed (B172-14), which ends the whole batch",
+
+	"nx_t_new_value":         "its rewrite does not build (B172-17)",
+	"nx_t_new_proto_value":   "the same",
+	"nx_t_new_literal_value": "its rewrite does not parse (B172-17), which ends the whole batch",
 }
 
 // slotsAlone names the challenge directories whose slot programs all run alone:
@@ -1302,21 +1532,28 @@ func (r *Runner) batch(b batch, mode, key string) []Record {
 func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	rec := r.record("rewrite", c, b.tool, mode, b.flags)
 	rec.Semantic, rec.PositiveControl, rec.Expected = c.Semantic, c.PositiveControl, c.Expected
-	if c.Test != nil {
-		args := strings.Join(c.Test.Command[2:], " ")
-		rec.Replay = fmt.Sprintf("cd %s/%s && golife reuse %s-out /tmp/r . && go test -overlay /tmp/r/overlay.json %s", r.dir(), c.Module, joined(b.flags), args)
-		if b.tool == TestTools[1] {
-			rec.Replay = fmt.Sprintf("cd %s/%s && alloy test -optimise %s-- %s", r.dir(), c.Module, joined(b.flags), args)
-		}
-	} else if b.tool == RunTools[1] {
-		rec.Replay = fmt.Sprintf("cd %s && alloy analyse -format=json %s%s # then go build -overlay with the source of its diffs, and run ./%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
-	} else if b.tool == Tools[0] {
-		rec.Replay = fmt.Sprintf("cd %s && golife reuse %s-out /tmp/r %s && go run -overlay /tmp/r/overlay.json ./%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
-	} else {
-		rec.Replay = fmt.Sprintf("cd %s && alloy build -optimise %s-o /tmp/r %s && /tmp/r", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "))
-		if len(c.Patterns) != 1 || strings.HasSuffix(c.Patterns[0], "...") {
-			rec.Replay = fmt.Sprintf("cd %s && mkdir -p /tmp/r && alloy build -optimise %s-o /tmp/r/ %s && /tmp/r/%s", r.dir(), joined(b.flags), strings.Join(c.Patterns, " "), c.ID)
-		}
+	tool, build := splitFlags(b.flags)
+	in, pats := r.where(b)
+	cd := "cd " + strings.TrimSuffix(r.dir()+"/"+r.rel(in), "/.")
+	_, pkg := r.program(c)
+	then := "&&"
+	if c.RunModule != "" { // the program is in another module than what the tool is asked about
+		cd, then = "("+cd, ") && cd "+r.dir()+"/"+c.RunModule+" &&"
+	}
+	names := strings.Join(pats, " ")
+	switch {
+	case c.Test != nil && b.tool == TestTools[1]:
+		rec.Replay = fmt.Sprintf("%s && alloy test -optimise %s-- %s", cd, joined(b.flags), strings.Join(c.Test.Command[2:], " "))
+	case c.Test != nil:
+		rec.Replay = fmt.Sprintf("%s && golife reuse %s-out /tmp/r %s && go test %s-overlay /tmp/r/overlay.json %s", cd, joined(tool), names, joined(build), strings.Join(c.Test.Command[2:], " "))
+	case b.tool == RunTools[1]:
+		rec.Replay = fmt.Sprintf("%s && alloy analyse -format=json %s%s %s : # then go build %s-overlay with the source of its diffs, and run %s", cd, joined(tool), names, then, joined(build), pkg)
+	case b.tool == Tools[0]:
+		rec.Replay = fmt.Sprintf("%s && golife reuse %s-out /tmp/r %s %s go run %s-overlay /tmp/r/overlay.json %s", cd, joined(tool), names, then, joined(build), pkg)
+	case len(c.Patterns) != 1 || strings.HasSuffix(c.Patterns[0], "..."):
+		rec.Replay = fmt.Sprintf("%s && mkdir -p /tmp/r && alloy build -optimise %s-o /tmp/r/ %s && /tmp/r/%s", cd, joined(b.flags), names, c.ID)
+	default:
+		rec.Replay = fmt.Sprintf("%s && alloy build -optimise %s-o /tmp/r %s && /tmp/r", cd, joined(b.flags), names)
 	}
 	end := func(status, verdict, detail string) Record {
 		rec.ExecutionStatus, rec.Verdict, rec.Detail = status, verdict, detail
@@ -1330,11 +1567,15 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		}
 		return end(InfraFail, NoEvidence, err.Error())
 	}
+	places := append([]place{target}, stores...)
 	also := map[string]span{}
 	for _, a := range c.Also {
-		if also[a.Site], err = r.statement(a.Site); err != nil {
+		p, err := r.statement(a.Site)
+		if err != nil {
 			return end(InfraFail, NoEvidence, err.Error())
 		}
+		also[a.Site] = p.span
+		places = append(places, p)
 	}
 	diff, changed, err := r.changes(c, o)
 	if err != nil {
@@ -1347,10 +1588,17 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 
 	// What the report and the emitted source say about each site.
 	var reasons, forbidden, unexplained, unclear []string
+	of, disagree := about(o.sites, places, isChanged)
+	unexplained = append(unexplained, disagree...)
 	rewritten := func(s span) bool {
-		return slices.ContainsFunc(o.sites, func(t toolSite) bool { return t.Rewritten && s.contains(t.Position) })
+		for i, t := range o.sites {
+			if t.Rewritten && (slices.Contains(of[i], s) || len(of[i]) == 0 && s.contains(t.Position)) {
+				return true
+			}
+		}
+		return false
 	}
-	if c.Semantic == "must_retain" && (rewritten(target) || isChanged(target)) {
+	if c.Semantic == "must_retain" && (rewritten(target.span) || isChanged(target.span)) {
 		forbidden = append(forbidden, c.Site)
 	}
 	for _, a := range c.Also {
@@ -1358,13 +1606,13 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			forbidden = append(forbidden, a.Site)
 		}
 	}
-	for _, s := range o.sites {
+	for i, s := range o.sites {
 		if !strings.HasPrefix(s.Position, c.ID+"/") {
 			continue
 		}
 		rec.slotsOff = rec.slotsOff || !s.Rewritten && strings.Contains(s.Reason, strategyDisabled)
 		rec.slotsUsed = rec.slotsUsed || s.Rewritten && s.Strategy == "slots"
-		if target.contains(s.Position) || slices.ContainsFunc(stores, func(st span) bool { return st.contains(s.Position) }) {
+		if slices.Contains(of[i], target.span) || slices.ContainsFunc(stores, func(st place) bool { return slices.Contains(of[i], st.span) }) {
 			// One allocation may have several entries: the record and a field of
 			// it, or two strategies. Any rewrite counts, and the entry of the
 			// strategy of the case is the one that names it.
@@ -1385,9 +1633,10 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			rec.OtherRewritten = append(rec.OtherRewritten, s.Position)
 			listed := false
 			for _, sp := range also {
-				listed = listed || sp.contains(s.Position)
+				listed = listed || slices.Contains(of[i], sp)
 			}
-			if !listed {
+			shared := slices.ContainsFunc(places, func(p place) bool { return p.contains(s.Position) }) // see disagree
+			if !listed && !shared {
 				unexplained = append(unexplained, "the rewrite at "+s.Position+" has no expectation, so nothing says that it is allowed")
 			}
 		}
@@ -1403,7 +1652,7 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			unexplained = append(unexplained, fmt.Sprintf("the emitted source changes the allocation at %s:%d:%d, the report does not say so", x.file, x.line, x.from))
 		}
 	}
-	if rec.Eligible && !isChanged(target) && !slices.ContainsFunc(changed, func(x statementText) bool { return x.span == target }) {
+	if rec.Eligible && !slices.ContainsFunc(changed, func(x statementText) bool { return x.span == target.span }) {
 		unexplained = append(unexplained, "the report says that the site was rewritten, its statement is unchanged")
 	}
 	sort.Strings(reasons)
@@ -1549,24 +1798,20 @@ func (r *Runner) sameProgram(c Case, bin, ref, overlay string) bool {
 	if len(extra) == 0 || slices.Equal(extra, buildWay(ref)) {
 		return false
 	}
-	_, own := splitFlags(c.Flags)
-	flags := slices.Concat(own, extra)
+	flags := slices.Concat(c.Flags, extra)
 	r.refMu.Lock()
 	defer r.refMu.Unlock()
 	dir := filepath.Join(r.Work, "ref", fmt.Sprintf("%x", sha256.Sum256([]byte(overlay+" "+strings.Join(flags, " "))))[:16])
 	if _, err := os.Stat(filepath.Join(dir, c.ID)); err != nil {
-		args := slices.Concat([]string{"build", "-o", dir + "/"}, flags)
-		pats := programs([]Case{c})
-		if overlay != "" {
-			args = append(args, "-overlay="+overlay)
-		} else if len(r.stockErr) == 0 { // the next case will ask for the same
+		same := []Case{c}
+		if overlay == "" && len(r.stockErr) == 0 { // the next case will ask for the same
 			for _, x := range r.stockCases {
 				if x.ID != c.ID && slices.Equal(x.Flags, c.Flags) {
-					pats = append(pats[:len(pats):len(pats)], programs([]Case{x})...)
+					same = append(same, x)
 				}
 			}
 		}
-		if res := r.run(r.Module, r.ToolTimeout, nil, "go", append(args, pats...)...); res.err != nil {
+		if res := r.build(same, dir, append(extra, overlayFlag(overlay)...)...); res.err != nil {
 			return false
 		}
 	}
@@ -1885,19 +2130,19 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		return os.WriteFile(path, ov, 0o644)
 	}
 	build := func(name string, is []int) error {
-		all, pats := map[string]string{}, []string{}
+		all, cases := map[string]string{}, []Case{}
 		for _, i := range is {
 			for k, v := range jobs[i].replace {
 				all[k] = v
 			}
-			pats = append(pats, "./"+fs.Faults[i].Case)
+			cases = append(cases, r.find(fs.Faults[i].Case))
 		}
 		overlay := filepath.Join(r.Work, "faults", name+".json")
 		if err := writeOverlay(overlay, all); err != nil {
 			return err
 		}
 		out := filepath.Join(r.Work, "faults", name)
-		if res := r.run(r.Module, r.ToolTimeout, nil, "go", append([]string{"build", "-overlay=" + overlay, "-o", out + "/"}, pats...)...); res.err != nil {
+		if res := r.build(cases, out, overlayFlag(overlay)...); res.err != nil {
 			return errors.New("the rewrite does not build: " + res.explain())
 		}
 		for _, i := range is {
@@ -1931,11 +2176,11 @@ func (r *Runner) Inject(fs *Faults) []Record {
 		var status, detail string
 		var got Behaviour
 		if c.Test != nil {
-			rec.Expected, status, detail, got = r.compareTest(c, batch{tool: TestTools[0], cases: []Case{c}}, outcome{overlay: overlay})
+			rec.Expected, status, detail, got = r.compareTest(c, batch{tool: TestTools[0], cases: []Case{c}}, outcome{overlay: overlay, noVet: true})
 		} else {
 			status, detail, got = r.compare(c, filepath.Join(jobs[i].dir, "prog"))
 		}
-		rec.Observed, rec.Detail, rec.AsRecorded = got, r.scrub(detail), c.showsReuse(got)
+		rec.Observed, rec.Detail, rec.AsRecorded = got, r.scrub(detail), c.asRecorded(f.Kind, got)
 		switch status {
 		case Violation:
 			rec.ExecutionStatus, rec.Verdict = Violation, Discrepant
@@ -1969,14 +2214,16 @@ func (r *Runner) faultFiles(dir string, f Fault, helper string) (map[string]stri
 		}
 		src = strings.Replace(src, e.Old, e.New, 1)
 	}
-	pf, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
-	if err != nil {
-		return nil, err
-	}
 	main, help := filepath.Join(dir, "main.go"), filepath.Join(dir, "helper.go")
-	return map[string]string{path: main, filepath.Join(filepath.Dir(path), "bad_helper.go"): help}, errors.Join(
-		os.WriteFile(main, []byte(src), 0o644),
-		os.WriteFile(help, []byte(fmt.Sprintf(helper, pf.Name.Name)), 0o644))
+	beside := filepath.Join(filepath.Dir(path), "bad172", "bad172.go")
+	if f.source == "" { // a helper in the package itself
+		pf, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+		if err != nil {
+			return nil, err
+		}
+		beside, helper = filepath.Join(filepath.Dir(path), "bad_helper.go"), fmt.Sprintf(helper, pf.Name.Name)
+	}
+	return map[string]string{path: main, beside: help}, errors.Join(os.WriteFile(main, []byte(src), 0o644), os.WriteFile(help, []byte(helper), 0o644))
 }
 
 // --- summary -----------------------------------------------------------------
@@ -2071,11 +2318,15 @@ func WriteJSONL(path string, recs []Record) error {
 			return err
 		}
 	}
-	var d bytes.Buffer
-	enc = json.NewEncoder(&d)
+	return errors.Join(os.WriteFile(path, b.Bytes(), 0o644), writeDiffs(DiffsFile(path), diffs))
+}
+
+func writeDiffs(path string, diffs map[string]string) error {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", " ")
-	return errors.Join(enc.Encode(diffs), os.WriteFile(path, b.Bytes(), 0o644), os.WriteFile(DiffsFile(path), d.Bytes(), 0o644))
+	return errors.Join(enc.Encode(diffs), os.WriteFile(path, b.Bytes(), 0o644))
 }
 
 // DiffsFile is the file with the diffs of a record file.
@@ -2358,11 +2609,12 @@ func LoadFast(path string) (Fast, error) {
 
 // spread is the least number of programs of each family and semantic in the
 // fast subset, where the family has that many.
-const spread = 3
+const spread = 1
 
 // Problems says what the fast subset of one directory lacks: it holds every
 // positive control, every program that ever showed a defect, and some of each
-// family.
+// family. The slots strategy is switched off and only sampled: one control and
+// one defect, where the directory has them.
 func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	var out []string
 	in, all, kinds := map[string]int{}, map[string]int{}, map[string]bool{}
@@ -2370,20 +2622,37 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	for id := range f[corpus] {
 		left[id] = true
 	}
+	slot, sample := map[string]bool{}, map[string]int{} // by what the sample must hold: 1 is missing, 2 is there
+	sampled := func(what, id string) {
+		if sample[what] = max(sample[what], 1); strings.Contains(f[corpus][id], what) {
+			sample[what] = 2
+		}
+	}
 	for _, c := range e.Cases {
+		slot[c.ID] = c.Strategy == "slots"
 		kind := c.Family + " " + c.Semantic
 		kinds[kind] = true
 		all[kind]++
 		if f[corpus][c.ID] != "" {
 			in[kind]++
 			delete(left, c.ID)
-		} else if c.PositiveControl {
+		} else if c.PositiveControl && !slot[c.ID] {
 			out = append(out, c.ID+" is a positive control")
+		}
+		if c.PositiveControl && slot[c.ID] {
+			sampled("control", c.ID)
 		}
 	}
 	for _, k := range known {
-		if !strings.HasPrefix(f[corpus][k.Case], "defect ") {
+		if slot[k.Case] {
+			sampled("defect ", k.Case)
+		} else if !strings.HasPrefix(f[corpus][k.Case], "defect ") {
 			out = appendNew(out, k.Case+" is in known_discrepancies.json and not listed as a defect")
+		}
+	}
+	for _, what := range sortedKeys(sample) {
+		if sample[what] < 2 {
+			out = append(out, "no slots "+strings.TrimSpace(what)+" is listed")
 		}
 	}
 	for _, id := range sortedKeys(left) {
@@ -2426,6 +2695,15 @@ func Pins(module string, e *Expectations, fs *Faults, fast map[string]string) ([
 		}
 		if c.Run != "" {
 			l += " run=" + c.Run
+		}
+		if c.RunModule != "" {
+			l += " run_module=" + c.RunModule
+		}
+		if c.ReportedSite != "" {
+			l += " reported_site=" + c.ReportedSite
+		}
+		if len(c.IfNotCleared) > 0 || c.BadRewrite != "" {
+			l += " wrong=" + digest(c.IfNotCleared, c.BadRewrite)
 		}
 		l += fmt.Sprintf(" site=%s flags=[%s] tags=%s acceptable=%s", c.Site, strings.Join(c.Flags, " "), list(c.Tags), list(c.Acceptable))
 		l += " expect=" + digest(c.Family, c.Patterns, c.Expected, c.Module, c.Test, c.IfReused, c.IfNotZeroed, c.AcceptUnmentioned) + " program=" + program

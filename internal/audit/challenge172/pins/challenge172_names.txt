@@ -1,0 +1,157 @@
+cases 121 go.mod=1eedc73913b34edb
+also nx_basename_no_line/x/work/work.go:7:10 may_reuse
+also nx_g_line_safe/main.go:19:7 may_reuse
+also nx_g_line_two_files/a.go:9:7 may_reuse
+also nx_g_line_two_funcs/main.go:9:7 may_reuse
+also nx_g_nested_names_safe/main.go:10:8 may_reuse
+also nx_g_siblings_safe/main.go:13:7 may_reuse
+also nx_line_block_funcs/main.go:8:29 may_reuse
+also nx_line_both_safe/main.go:15:10 may_reuse
+also nx_line_copy_differs/main.go:9:10 may_reuse
+also nx_line_generated/main.go:12:10 may_reuse
+also nx_line_two_files/a.go:9:10 may_reuse
+also nx_line_two_loops/main.go:9:10 may_reuse
+also nx_line_two_packages/x/work/work.go:8:10 may_reuse
+also nx_r_cap_neighbour/main.go:9:8 may_reuse
+also nx_r_conditional_second/main.go:10:9 may_reuse
+also nx_r_conditional_second/main.go:14:8 may_reuse
+also nx_r_copy_self_shadow/main.go:9:8 may_reuse
+also nx_r_copy_shadow_pkg/main.go:10:8 may_reuse
+also nx_r_external_test/lib.go:19:8 may_reuse
+also nx_r_holder_child/main.go:21:8 may_reuse
+also nx_r_len_shadow/main.go:11:8 may_reuse
+also nx_r_len_side_effect_safe/main.go:16:8 may_reuse
+also nx_r_lib_plain_safe/lib/lib.go:10:8 may_reuse
+also nx_r_lib_unseen_sink/lib/lib.go:18:8 may_reuse
+also nx_r_line_safe/main.go:9:25 may_reuse
+also nx_r_line_same_statement/main.go:9:25 may_reuse
+also nx_r_line_two_loops/main.go:10:8 may_reuse
+also nx_r_line_two_loops/main.go:18:8 may_reuse
+also nx_r_line_two_loops/main.go:9:8 may_reuse
+also nx_r_names_safe/main.go:9:8 may_reuse
+also nx_r_range_stops/main.go:18:8 may_reuse
+also nx_r_src_becomes_new/main.go:10:11 may_reuse
+also nx_r_src_call_twice/main.go:20:8 may_reuse
+also nx_r_two_mains/lib/lib.go:19:8 must_retain
+also nx_t_line_two_funcs/main.go:16:8 may_reuse
+case nx_append_into_spare bytes may_reuse wrong=e1a7fe12d70c03ba site=nx_append_into_spare/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=ebc1c4a637e5ca60 program=cd853e892fca0572
+case nx_basename_no_line bytes must_retain wrong=d952c7bf936b0c01 site=nx_basename_no_line/y/work/work.go:7:10 flags=[] tags=[] acceptable=[declined unchanged] expect=f4a703eaa64e1833 program=d4fef07d8afb0423
+case nx_build_tag_drop_safe bytes may_reuse wrong=abdf15e715efa663 site=nx_build_tag_drop_safe/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=d543a22b965652c5 program=01a93114d68f2bf1
+case nx_build_tag_keep bytes must_retain wrong=d952c7bf936b0c01 site=nx_build_tag_keep/main.go:9:10 flags=[-tags=nxkeep] tags=[] acceptable=[declined unchanged] expect=008a87fb30265a5c program=fbe2f5d36d4b5cd1
+case nx_cap_int_shadow bytes may_reuse wrong=4a280383e1949e19 site=nx_cap_int_shadow/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=f2e7e040333eff0a program=11eec79a2339d845
+case nx_cap_view bytes may_reuse wrong=0179717b765c2c77 site=nx_cap_view/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=764f5668dfc1e2f9 program=434b2b3c48c22e93
+case nx_carried_copy_retain bytes must_retain wrong=d952c7bf936b0c01 site=nx_carried_copy_retain/main.go:9:10 flags=[] tags=[] acceptable=[declined unchanged] expect=e329b5b108adc399 program=131dd130c0f1fa07
+case nx_clear_shadow bytes may_reuse wrong=c1496dad16795999 site=nx_clear_shadow/main.go:10:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=716c770f50d2ddaf program=914bb55f51f7907b
+case nx_const_shadowed_by_var bytes may_reuse wrong=e716a3b6f4770b86 site=nx_const_shadowed_by_var/main.go:10:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=0fd03a2c30741ff3 program=78d8ed6f0c431522
+case nx_copy_conditional bytes may_reuse wrong=1f298ea5be9d5181 site=nx_copy_conditional/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=83fb80ee6a588fd7 program=130f0b69ccca4161
+case nx_copy_exact_safe bytes may_reuse wrong=692d66108ce4c2bb site=nx_copy_exact_safe/main.go:10:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=28d52319d38fa21e program=69c50fe8a7ea8658
+case nx_copy_looped bytes may_reuse wrong=1fc3b820ccf3e979 site=nx_copy_looped/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=b093b6e099edf92b program=c169e15f73f19c63
+case nx_copy_offsets bytes may_reuse wrong=c2ae1bd0f64a672a site=nx_copy_offsets/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=5c470020a0b7e968 program=abc44172d75da6ca
+case nx_copy_overlap_shift bytes may_reuse wrong=658ab2e212ee4601 site=nx_copy_overlap_shift/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=08420ee99cf5a2e1 program=203052dbf7c551b3
+case nx_copy_param_shadow bytes may_reuse fast wrong=a394bc211b7842cf site=nx_copy_param_shadow/main.go:9:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=54a69fb874ec6777 program=6d693869e0c21051
+case nx_copy_self_shadow bytes may_reuse fast wrong=64b3f22980c1d225 site=nx_copy_self_shadow/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=0050515787dd95e1 program=493967ded37708c2
+case nx_copy_shadow_local bytes may_reuse wrong=915797d852ed3525 site=nx_copy_shadow_local/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=72d40dfd8190db83 program=ea95c08ab42154a8
+case nx_copy_shadow_pkg bytes may_reuse wrong=172266342bcb08b0 site=nx_copy_shadow_pkg/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=b7fbb0df6ce8598e program=3739448227b1bfda
+case nx_copy_src_tail bytes may_reuse wrong=c1400458840f300c site=nx_copy_src_tail/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=33de6446093d36f8 program=1ac034d55db6bcf6
+case nx_dot_import_shadow bytes may_reuse fast wrong=d7eb10ef989ea5fb site=nx_dot_import_shadow/main.go:12:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=e1d5a60bfd0ad8fc program=ac51077fd03dd1ac
+case nx_external_test_caller bytes must_retain wrong=d952c7bf936b0c01 site=nx_external_test_caller/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=54b39cd0c19ba1a0 program=d781c38f11349570
+case nx_g_append_shadow_keeps growth must_retain wrong=12ebd7e68ca54fba site=nx_g_append_shadow_keeps/main.go:18:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=d4cdad3bff0b34b0 program=d0319606b45a35e2
+case nx_g_append_shadow_local growth may_reuse wrong=d05abcb8a3ea7f9c site=nx_g_append_shadow_local/main.go:14:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=eab6a795993d4f47 program=f14bcfff05cd720a
+case nx_g_append_shadow_pkg growth may_reuse wrong=b92f6e4e2f3e0fdd site=nx_g_append_shadow_pkg/main.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=381a9b2bd4e11721 program=e3059b4d4c539a32
+case nx_g_cap_view growth may_reuse wrong=825a2b41ec42bf6b site=nx_g_cap_view/main.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=6364883798209842 program=7dae1b3820f08bfe
+case nx_g_cap_view_helper growth may_reuse wrong=825a2b41ec42bf6b site=nx_g_cap_view_helper/main.go:10:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=7ef08bc6b530891a program=3118406d3b1cd858
+case nx_g_external_test growth must_retain wrong=12ebd7e68ca54fba site=nx_g_external_test/lib.go:18:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=97b13dc410f3fd6f program=1e6a0dfc345cafd3
+case nx_g_holder_self growth must_retain wrong=12ebd7e68ca54fba site=nx_g_holder_self/main.go:17:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=cbe8ed7306e3996e program=2f069e97e2e55ff5
+case nx_g_hook_variable growth must_retain run=./nx_g_hook_variable/app wrong=12ebd7e68ca54fba site=nx_g_hook_variable/lib/lib.go:12:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=c3f96baf06bf72c3 program=224aab8a4a09134d
+case nx_g_len_shadow growth may_reuse wrong=75f7185d3d358f2c site=nx_g_len_shadow/main.go:9:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=65a1454a544c6e0b program=61d78a736a65c677
+case nx_g_len_shadow_open growth may_reuse wrong=d3621401bfff5a1a site=nx_g_len_shadow_open/main.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=01d3cd0d534c723e program=28a56cab4aa0e893
+case nx_g_lib_plain_safe growth may_reuse run=./nx_g_lib_plain_safe/app wrong=9ca62674463bf4e9 site=nx_g_lib_plain_safe/lib/lib.go:10:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=6ebb7177f86d14d9 program=48dd8d5476f60a7c
+case nx_g_lib_unseen_capacity growth may_reuse run=./nx_g_lib_unseen_capacity/app wrong=2223a1a93b1e3f1e site=nx_g_lib_unseen_capacity/lib/lib.go:18:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=dff5574e4e5e763a program=8622e3d962af3a69
+case nx_g_lib_unseen_sink growth must_retain run=./nx_g_lib_unseen_sink/app wrong=12ebd7e68ca54fba site=nx_g_lib_unseen_sink/lib/lib.go:18:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=febd1254486250ce program=b4c03e786cc38c34
+case nx_g_line_safe growth may_reuse reported_site=grow.y:8:7 wrong=fad24bcd9737718a site=nx_g_line_safe/main.go:9:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=6a0d35ceb8f46ae6 program=dd17067bf00c892b
+case nx_g_line_two_files growth may_reuse reported_site=grow.y:9:7 wrong=4ba916e49c0ef173 site=nx_g_line_two_files/b.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=c7f93ba54182e2d4 program=e16ce3e346e27f32
+case nx_g_line_two_funcs growth must_retain reported_site=grow.y:8:7 wrong=12ebd7e68ca54fba site=nx_g_line_two_funcs/main.go:19:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=745177ffc445ac7b program=b2ec9a49969abf14
+case nx_g_nested_names_safe growth may_reuse wrong=a734f071f2d63a84 site=nx_g_nested_names_safe/main.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=11bf2e617cd8d648 program=648ae7b1d25fef72
+case nx_g_nil_first growth may_reuse wrong=3f5bed6cf90c4769 site=nx_g_nil_first/main.go:10:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=0d11b3d5ff40e47e program=424358bbc42ef00f
+case nx_g_outer_name growth may_reuse wrong=d58ae77c1fdd6618 site=nx_g_outer_name/main.go:9:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=85ea230a652437e5 program=68e8f75ccdfcbc2e
+case nx_g_second_append growth may_reuse wrong=85a14c999eb338c7 site=nx_g_second_append/main.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=cc9180a80f246e6d program=df69fead8c947315
+case nx_g_siblings_safe growth may_reuse wrong=0ccdf0dc14571ded site=nx_g_siblings_safe/main.go:8:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=f561802c50d08800 program=7db8af926b3d6f68
+case nx_generic_instance bytes must_retain run=./nx_generic_instance/app wrong=d952c7bf936b0c01 site=nx_generic_instance/lib/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=77076e15436dc665 program=e3d6b18e93099fd1
+case nx_hook_variable bytes must_retain run=./nx_hook_variable/app wrong=d952c7bf936b0c01 site=nx_hook_variable/lib/lib.go:14:10 flags=[] tags=[] acceptable=[declined unchanged] expect=6f3ac0e950b71a30 program=7f960da19860f1fd
+case nx_identity_callback bytes must_retain run=./nx_identity_callback/app wrong=d952c7bf936b0c01 site=nx_identity_callback/lib/lib.go:10:10 flags=[] tags=[] acceptable=[declined unchanged] expect=74ab6e1f54f9fa81 program=551ee42ba257c1b6
+case nx_internal_package bytes must_retain run=./nx_internal_package/cmd/tool wrong=d952c7bf936b0c01 site=nx_internal_package/internal/lib/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=cb78e7194b558083 program=631ef59b74153e1f
+case nx_len_negative bytes may_reuse wrong=69d6d7c50134fc71 site=nx_len_negative/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=e406672b549dafde program=866169e672fa53c9
+case nx_len_shadow_local bytes may_reuse wrong=e86a3147d66ce015 site=nx_len_shadow_local/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=003412997a085e61 program=e4ca1f56efb9a38a
+case nx_len_shadow_pkg bytes may_reuse wrong=e86a3147d66ce015 site=nx_len_shadow_pkg/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=e5ba4a52de38c5be program=986773041a3fcb15
+case nx_len_side_effect bytes may_reuse wrong=37355a35e42a8e32 site=nx_len_side_effect/main.go:15:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=ede330afeebfa942 program=13b66a0585b84a24
+case nx_lib_plain_safe bytes may_reuse fast run=./nx_lib_plain_safe/app wrong=59e0f65a5047c8f6 site=nx_lib_plain_safe/lib/lib.go:10:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=6f6d41218a2a99d0 program=02d91001086c53fe
+case nx_lib_reentered bytes may_reuse run=./nx_lib_reentered/app wrong=d4eff35b20b73e45 site=nx_lib_reentered/lib/lib.go:10:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=fbbc56dce7b630a6 program=aac43803dd6392cf
+case nx_lib_unseen_sink bytes must_retain run=./nx_lib_unseen_sink/app wrong=d952c7bf936b0c01 site=nx_lib_unseen_sink/lib/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=aad346e76f70b58c program=1b82537c411d564d
+case nx_line_block_funcs bytes must_retain reported_site=gen.x:7:4 wrong=d952c7bf936b0c01 site=nx_line_block_funcs/main.go:17:29 flags=[] tags=[] acceptable=[declined unchanged] expect=2ba47345654d5c0c program=f56a7832a7a475c9
+case nx_line_both_safe bytes may_reuse fast reported_site=same.go:30:10 wrong=dfebfbb971075378 site=nx_line_both_safe/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=dd084ac76e55f7b2 program=4419b9b3c1c88e6e
+case nx_line_copy_differs bytes may_reuse reported_site=t.go:20:10 wrong=b2bc34d6e6f1e509 site=nx_line_copy_differs/main.go:15:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=1e4edd641dcf3998 program=ef2e8a77136b185a
+case nx_line_generated bytes must_retain reported_site=page.tmpl:5 wrong=d952c7bf936b0c01 site=nx_line_generated/main.go:22:10 flags=[] tags=[] acceptable=[declined unchanged] expect=41beec3765f0b4bb program=3047bfe385dd03ad
+case nx_line_two_files bytes must_retain reported_site=shared.y:12:10 wrong=d952c7bf936b0c01 site=nx_line_two_files/b.go:6:10 flags=[] tags=[] acceptable=[declined unchanged] expect=1c5da841e5df5d4b program=6dbb9c1e0c066298
+case nx_line_two_loops bytes must_retain fast reported_site=same.tmpl:40:10 wrong=d952c7bf936b0c01 site=nx_line_two_loops/main.go:15:10 flags=[] tags=[] acceptable=[declined unchanged] expect=ad6bdad747d8e922 program=53f6ed06c833f6e8
+case nx_line_two_packages bytes must_retain reported_site=work.go:9:10 wrong=d952c7bf936b0c01 site=nx_line_two_packages/y/work/work.go:8:10 flags=[] tags=[] acceptable=[declined unchanged] expect=c189bd989ae218af program=f3ca05eed82c4a12
+case nx_min_shadow bytes may_reuse wrong=4347b3a89881d78a site=nx_min_shadow/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=774641e908901380 program=0d694be3f34df4ca
+case nx_other_module bytes must_retain run=. run_module=nx_other_module/app wrong=d952c7bf936b0c01 site=nx_other_module/lib/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=9ad6bc748c25ed47 program=be4c5b94f651ff7c
+case nx_part_helper_generic bytes may_reuse wrong=2f2fe74692ba9a09 site=nx_part_helper_generic/main.go:14:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=9f87c383992c98b8 program=69d1896906db6b69
+case nx_pkg_name_shadow bytes may_reuse fast wrong=0a543484e2fb0834 site=nx_pkg_name_shadow/main.go:14:15 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=f0af6513876e07f9 program=d04fc75371497c2f
+case nx_r_cap_neighbour regions may_reuse wrong=ff6d368c12e0bc23 site=nx_r_cap_neighbour/main.go:8:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=097cdda532b0777d program=3cf0612759ca5753
+case nx_r_conditional_second regions may_reuse wrong=3f9c6989874b88cc site=nx_r_conditional_second/main.go:8:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=aa230b6c6df5f841 program=6e2a6b3aa0b07a23
+case nx_r_copy_self_shadow regions may_reuse fast wrong=891cb678678077e1 site=nx_r_copy_self_shadow/main.go:10:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=d66e0a522b0c7311 program=420aca4f6e330172
+case nx_r_copy_shadow_pkg regions may_reuse wrong=25989bee63612c7e site=nx_r_copy_shadow_pkg/main.go:8:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=d0ff0958e82a9683 program=1796c4eeccb3b914
+case nx_r_external_test regions must_retain wrong=d952c7bf936b0c01 site=nx_r_external_test/lib.go:18:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=93914b6ab533c2c3 program=736fbd83d0dd50b5
+case nx_r_holder_child regions must_retain wrong=d952c7bf936b0c01 site=nx_r_holder_child/main.go:22:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=88c4d62fb32dc71f program=b6b38572d7854c2c
+case nx_r_len_shadow regions may_reuse wrong=f978253be73231b6 site=nx_r_len_shadow/main.go:9:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=ded2d8a2314604b0 program=ef5cec855de21a68
+case nx_r_len_side_effect_safe regions may_reuse wrong=f7ea8faa001b6778 site=nx_r_len_side_effect_safe/main.go:15:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=b832492368fd625d program=db8f7589c2f7b901
+case nx_r_lib_plain_safe regions may_reuse run=./nx_r_lib_plain_safe/app wrong=0bbaa66da703439c site=nx_r_lib_plain_safe/lib/lib.go:9:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=5b368625083348c0 program=0bec7fea94e53bfd
+case nx_r_lib_unseen_sink regions must_retain run=./nx_r_lib_unseen_sink/app wrong=d952c7bf936b0c01 site=nx_r_lib_unseen_sink/lib/lib.go:19:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=3793dd747e372995 program=daf03705f14abd0d
+case nx_r_line_safe regions may_reuse reported_site=r.y:3:4 wrong=278e0695354cd972 site=nx_r_line_safe/main.go:8:25 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=83b2ca221edf1486 program=4cb3170415264adf
+case nx_r_line_same_statement regions must_retain reported_site=r.y:3:4 wrong=d952c7bf936b0c01 site=nx_r_line_same_statement/main.go:10:25 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=cab9f4cc53bf4450 program=4c923c90f9d2fc6f
+case nx_r_line_two_loops regions must_retain reported_site=r.y:20:8 wrong=d952c7bf936b0c01 site=nx_r_line_two_loops/main.go:17:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=8eb740a0279232b1 program=1b4177a02cea2e22
+case nx_r_names_safe regions may_reuse wrong=a5f04788e6780565 site=nx_r_names_safe/main.go:8:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=be2d9a1d846c4158 program=73012016c2def3f2
+case nx_r_range_stops regions may_reuse wrong=9a9839d3e5e08b86 site=nx_r_range_stops/main.go:17:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=71e2f06ab772e33b program=ab5f715bf3dafd7e
+case nx_r_src_becomes_new regions may_reuse wrong=4ec23331f1480411 site=nx_r_src_becomes_new/main.go:8:10 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=2f7eea8c6ba5c607 program=7db2d35b638a758f
+case nx_r_src_call_twice regions may_reuse wrong=8f3675aa6e45198f site=nx_r_src_call_twice/main.go:18:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=599e5471ef54c17b program=13b528cc8e6ceaf9
+case nx_r_two_mains regions must_retain run=./nx_r_two_mains/cmd/b wrong=d952c7bf936b0c01 site=nx_r_two_mains/lib/lib.go:18:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=4b2d8a8a09050df2 program=4ffd846ea73a7b54
+case nx_range_stops bytes may_reuse wrong=d2f84fa0852cfb42 site=nx_range_stops/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=156370f228bd2f3f program=ab176fb933b9873a
+case nx_recv_field_shadow bytes may_reuse fast wrong=559b20dce3e703b9 site=nx_recv_field_shadow/main.go:13:13 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=5cbc661b2324abc7 program=7a24f26f60e8072e
+case nx_shadowed_keep_retain bytes must_retain fast wrong=d952c7bf936b0c01 site=nx_shadowed_keep_retain/main.go:9:10 flags=[] tags=[] acceptable=[declined unchanged] expect=a80a6e5762a7ba78 program=936c618104134d68
+case nx_shadowed_keep_safe bytes may_reuse wrong=fb1f0ca8ce0307c6 site=nx_shadowed_keep_safe/main.go:9:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=bf116d38540cd5a4 program=29eed965a3ae9034
+case nx_short_read bytes may_reuse wrong=fa4f50ebcb1d8530 site=nx_short_read/main.go:31:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=3ee5e108d83da3a9 program=3f424ce2ec55215f
+case nx_src_call_twice bytes may_reuse wrong=092fb4de52c54e83 site=nx_src_call_twice/main.go:18:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=c9ff658aa7d0a486 program=c480211a7db20335
+case nx_src_resliced bytes may_reuse wrong=af227aff20faa21a site=nx_src_resliced/main.go:8:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=ba98fc316ce06622 program=99a13a5182bf096b
+case nx_t_child_parent_safe typed may_reuse fast wrong=a99a3f189720e618 site=nx_t_child_parent_safe/main.go:29:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=b4bfbe7a3b708fe7 program=af123a27bc6571e9
+case nx_t_closure_registry typed must_retain wrong=d952c7bf936b0c01 site=nx_t_closure_registry/main.go:22:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=7153041370d4ad38 program=c376eb8182794bca
+case nx_t_closure_safe typed may_reuse wrong=b89257ce5b685879 site=nx_t_closure_safe/main.go:18:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=4fc675037c7f206d program=9ec2c4b205f822f1
+case nx_t_elements_head typed must_retain fast wrong=d952c7bf936b0c01 site=nx_t_elements_head/main.go:26:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=f976a404b59e4d46 program=647debbdf7d62c32
+case nx_t_elements_linked_safe typed may_reuse wrong=f18f7f8119cb1bce site=nx_t_elements_linked_safe/main.go:22:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=4f13e0346647b047 program=abc2247f799ebd78
+case nx_t_iface_box typed must_retain wrong=d952c7bf936b0c01 site=nx_t_iface_box/main.go:23:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=f322c1f3dca55e9a program=239486ab85e0881c
+case nx_t_iface_field_safe typed may_reuse wrong=b89257ce5b685879 site=nx_t_iface_field_safe/main.go:18:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=c3c147ff2d2c9115 program=6811137f0bbc0504
+case nx_t_lib_owner_param typed must_retain fast run=./nx_t_lib_owner_param/app wrong=d952c7bf936b0c01 site=nx_t_lib_owner_param/lib/lib.go:24:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=4b73e07da8878421 program=2706612d1377cfa9
+case nx_t_lib_unseen_visitor typed must_retain run=./nx_t_lib_unseen_visitor/app wrong=d952c7bf936b0c01 site=nx_t_lib_unseen_visitor/lib/lib.go:26:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=94604916cb38c590 program=57def92e165a8a69
+case nx_t_line_two_funcs typed must_retain fast reported_site=rec.y:4:8 wrong=d952c7bf936b0c01 site=nx_t_line_two_funcs/main.go:27:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=779bca46211034af program=c7788f5f85f93a89
+case nx_t_map_owned typed must_retain wrong=d952c7bf936b0c01 site=nx_t_map_owned/main.go:16:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=a14fd262ad26211e program=7345e467e99e1565
+case nx_t_new_literal_value typed may_reuse fast wrong=191f9be9c01b79a2 site=nx_t_new_literal_value/main.go:16:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=907fdb4e569c3cf6 program=23468fc5a30c798c
+case nx_t_new_proto_value typed may_reuse fast wrong=2f9c8779d6fb0f29 site=nx_t_new_proto_value/main.go:16:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=88309391a53ef3fe program=43bf8f1fa96ee801
+case nx_t_new_value typed may_reuse fast wrong=b8e815f9236046a1 site=nx_t_new_value/main.go:16:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=3d102facb4564b8d program=13b754c43b33d11b
+case nx_t_own_slice_safe typed may_reuse wrong=e60102fd0b5719c2 site=nx_t_own_slice_safe/main.go:15:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=a2d1b0cc72a6fe9c program=9e8d0880e8a1f1d9
+case nx_t_owner_deep typed must_retain fast wrong=d952c7bf936b0c01 site=nx_t_owner_deep/main.go:29:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=0f51c0419364af2b program=2e29f2b8453e7e2c
+case nx_t_owner_first typed must_retain fast wrong=d952c7bf936b0c01 site=nx_t_owner_first/main.go:30:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=c2b27ff0f475a17c program=8e4fdb79f2480327
+case nx_t_owner_fresh_safe typed may_reuse wrong=427c7369619a37f3 site=nx_t_owner_fresh_safe/main.go:30:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=e672d1830e3ace97 program=b7c55e2bf201a398
+case nx_t_owner_through_self typed must_retain fast wrong=d952c7bf936b0c01 site=nx_t_owner_through_self/main.go:30:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=93adb352f925e6a9 program=458d068bdcb85b70
+case nx_t_partial_load typed may_reuse wrong=356dd026b87958af site=nx_t_partial_load/main.go:14:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=c2346823eb5f2ceb program=db6e3b281090e9fc
+case nx_t_pointer_to_slot typed must_retain fast wrong=d952c7bf936b0c01 site=nx_t_pointer_to_slot/main.go:20:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=43671201125e09a2 program=75cd9041d859edf9
+case nx_t_ring_alone_safe typed may_reuse wrong=b89257ce5b685879 site=nx_t_ring_alone_safe/main.go:15:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=add1f01aea66e0f7 program=01931176be1c567f
+case nx_t_ring_insert typed must_retain fast wrong=0425e264f80eafd8 site=nx_t_ring_insert/main.go:22:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=5b7cc8b98ad603d6 program=b1548171552df2d0
+case nx_t_self_field_safe typed may_reuse wrong=d5bd6020b171535f site=nx_t_self_field_safe/main.go:26:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=3bb48cf3ae41c7d0 program=4637c8b9c925b3c6
+case nx_t_shared_slice typed must_retain fast wrong=d952c7bf936b0c01 site=nx_t_shared_slice/main.go:16:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=71f1dd5d1218316f program=84235e3fe6c31598
+case nx_t_test_caller typed must_retain wrong=d952c7bf936b0c01 site=nx_t_test_caller/lib.go:26:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=ee8851a6f2e29b9c program=b7d946a3acb7b8e3
+case nx_t_type_name_shadow typed may_reuse wrong=0d079ad7f3924d88 site=nx_t_type_name_shadow/main.go:25:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=c68a4a1a2bd7c14e program=f076aa9ea5b8ec82
+case nx_test_caller bytes must_retain wrong=d952c7bf936b0c01 site=nx_test_caller/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=7f1a6592fa3da9b5 program=3343fc81b9b537e4
+case nx_test_caller_safe bytes may_reuse wrong=39c52b54b7597f76 site=nx_test_caller_safe/lib.go:18:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=2a1290c3d2960927 program=94bb7487704b9180
+case nx_two_mains bytes must_retain run=./nx_two_mains/cmd/b wrong=d952c7bf936b0c01 site=nx_two_mains/lib/lib.go:18:10 flags=[] tags=[] acceptable=[declined unchanged] expect=3bed6b12bdec7d4a program=ad261620e697d472
+case nx_two_mains_first bytes may_reuse run=./nx_two_mains_first/cmd/a wrong=edef9457147f3962 site=nx_two_mains_first/lib/lib.go:18:10 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=bdd6a54806592fbb program=3b88cdf06a1f9da7
+case nx_two_value_shadow bytes may_reuse fast wrong=915797d852ed3525 site=nx_two_value_shadow/main.go:8:15 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=585a5073f49bad06 program=e0a45d5f32f13b9b

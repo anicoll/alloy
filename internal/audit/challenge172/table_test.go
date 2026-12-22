@@ -82,10 +82,55 @@ func TestTheEvidenceFilesHoldAllDirectories(t *testing.T) {
 		"challenge172 1 of 202, challenge172_generic 1 of 118", "slots: not checked", "own flag\n\n| Strategy | generated |", "All strategies at once",
 		"| bytes | 2 | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 0 | 0 of 0 |", // own flags
 		"| bytes | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 0 of 0 |", // all flags
-		"| challenge172 | 1 | 0 | 0 | 0 | 0 |", "| challenge172_generic | 1 | 1 | 0 | 1 | 0 |", "- DISCREPANT: x\n",
+		"| challenge172 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |", "| challenge172_generic | 1 | 1 | 0 | 1 | 0 | 0 | 0 |", "- DISCREPANT: x\n",
 	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("no %q in\n%s", want, data)
 		}
+	}
+}
+
+// Evidence made one directory at a time joins to what one run writes.
+func TestMergedEvidence(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	rec := func(kind, corpus, id, status, verdict string) Record {
+		r := Record{Schema: 1, Kind: kind, Corpus: corpus, Revision: "sha", Case: id, Strategy: "bytes", Semantic: "must_retain", Mode: "batch", Tool: Tools[0], ExecutionStatus: status, Verdict: verdict, Observed: Behaviour{Stdout: "<" + id + ">"}}
+		if kind == "rewrite" {
+			r.EmittedDiff = "diff of " + corpus
+		}
+		return r
+	}
+	a := []Record{rec("rewrite", "challenge172", "x", Declined, Pass), rec("rewrite", "challenge172", "y", Violation, Discrepant), rec("native", "challenge172", "x", Unchanged, Pass), rec("fault", "challenge172", "x", Violation, Discrepant)}
+	b := []Record{rec("rewrite", "challenge172_loops", "x", Transformed, Pass), rec("fault", "challenge172_loops", "x", Violation, Discrepant)}
+	write := func(name string, programs []string, recs ...Record) {
+		if err := WriteEvidence(at(name), recs[0].Revision, programs, recs, openRecords(recs)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.jsonl", nil, a...)
+	write("b.jsonl", nil, b...)
+	write("one.jsonl", []string{"challenge172 2 of 202", "challenge172_loops 1 of 155"}, a[0], a[1], b[0], a[2], a[3], b[1])
+	sizes := map[string]int{"challenge172": 202, "challenge172_loops": 155}
+	if err := MergeEvidence(at("both.jsonl"), []string{at("a.jsonl"), at("b.jsonl")}, sizes, openRecords); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []func(string) string{func(s string) string { return s }, DiffsFile, TableFile} {
+		if one, both := read(t, name(at("one.jsonl"))), read(t, name(at("both.jsonl"))); one != both {
+			t.Errorf("%s: want\n%s\ngot\n%s", name("both.jsonl"), one, both)
+		}
+	}
+	b[0].Revision, b[1].Revision = "other", "other"
+	write("other.jsonl", nil, b...)
+	if err := os.Remove(DiffsFile(at("b.jsonl"))); err != nil {
+		t.Fatal(err)
+	}
+	for want, parts := range map[string][]string{"both hold": {"a.jsonl", "both.jsonl"}, "is about other": {"a.jsonl", "other.jsonl"}, "b.diffs.json": {"a.jsonl", "b.jsonl"}} {
+		if err := MergeEvidence(at("bad.jsonl"), []string{at(parts[0]), at(parts[1])}, sizes, openRecords); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: want %q, got %v", parts, want, err)
+		}
+	}
+	if _, err := os.Stat(at("bad.jsonl")); err == nil {
+		t.Error("a refused merge wrote a file")
 	}
 }

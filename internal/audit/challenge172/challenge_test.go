@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -26,6 +27,8 @@ import (
 //	                      What is not done by then is incomplete and fails
 //	ALLOY_CHALLENGE_OUT   write the records of all directories to this .jsonl file, and beside it the diffs to
 //	                      .diffs.json and the table with one row for each strategy to .table.md
+//	ALLOY_CHALLENGE_MERGE evidence files of runs over different directories, separated as in PATH: run no test and
+//	                      join them in ALLOY_CHALLENGE_OUT
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
 //	ALLOY_CHALLENGE_PIN   1: write pins/<directory>.txt for a challenge directory that has none
@@ -52,6 +55,12 @@ var (
 )
 
 var allFlags = []string{"-growth", "-slots", "-typed", "-regions"}
+
+// everyFlag switches all strategies on and keeps what selects the source.
+func everyFlag(c Case) []string {
+	_, build := splitFlags(c.Flags)
+	return slices.Concat(allFlags, build)
+}
 
 const mainCorpus = "challenge172"
 
@@ -239,7 +248,7 @@ func rewriteRecords(t *testing.T) []Record {
 			rewrites = append(rewrites, c.Rewrites(c.cases, "batch", false, own)...)
 			if full() {
 				rewrites = append(rewrites, c.Rewrites(c.cases, "isolated", true, own)...)
-				rewrites = append(rewrites, c.Rewrites(c.cases, "all-flags", true, func(Case) []string { return allFlags })...)
+				rewrites = append(rewrites, c.Rewrites(c.cases, "all-flags", true, everyFlag)...)
 			}
 		}
 	})
@@ -278,7 +287,47 @@ func planRecords(t *testing.T) []Record {
 	return plans
 }
 
+// merge joins evidence files that were made one directory at a time.
+func merge(parts, out string) error {
+	if out == "" {
+		return errors.New("ALLOY_CHALLENGE_MERGE needs ALLOY_CHALLENGE_OUT")
+	}
+	dirs, err := roots()
+	if err != nil {
+		return err
+	}
+	sizes := map[string]int{}
+	for _, dir := range dirs {
+		e, err := LoadExpectations(dir)
+		if err != nil {
+			return err
+		}
+		sizes[filepath.Base(dir)] = len(e.Cases)
+	}
+	return MergeEvidence(out, filepath.SplitList(parts), sizes, openRecords)
+}
+
+// cost is the processor time of this process and of all it waited for.
+func cost() time.Duration {
+	var d time.Duration
+	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {
+		var u syscall.Rusage
+		if syscall.Getrusage(who, &u) == nil {
+			d += time.Duration(u.Utime.Nano() + u.Stime.Nano())
+		}
+	}
+	return d.Round(time.Second)
+}
+
 func TestMain(m *testing.M) {
+	if parts := os.Getenv("ALLOY_CHALLENGE_MERGE"); parts != "" {
+		if err := merge(parts, os.Getenv("ALLOY_CHALLENGE_OUT")); err != nil {
+			println(err.Error())
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	started := time.Now()
 	dir, err := os.MkdirTemp("", "challenge172-")
 	if err != nil {
 		panic(err)
@@ -306,6 +355,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	_ = os.RemoveAll(dir)
+	fmt.Printf("challenge172: %v of processor time in %v\n", cost(), time.Since(started).Round(time.Second))
 	os.Exit(code)
 }
 
@@ -615,6 +665,16 @@ func wellFormed(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	r := &Runner{Module: mod}
+	claims := func(id, site, want string) {
+		p, err := r.statement(site)
+		if err != nil {
+			t.Errorf("%s: %v", id, err)
+			return
+		}
+		if p.moved != want {
+			t.Errorf("%s: line directives move %s to %q, reported_site is %q", id, site, p.moved, want)
+		}
+	}
 	seen := map[string]bool{}
 	pos := map[string]int{}
 	kinds := map[string]map[string]int{}
@@ -623,9 +683,7 @@ func wellFormed(t *testing.T, dir string) {
 			t.Errorf("duplicate case %s", c.ID)
 		}
 		seen[c.ID] = true
-		if _, err := r.statement(c.Site); err != nil {
-			t.Errorf("%s: %v", c.ID, err)
-		}
+		claims(c.ID, c.Site, c.ReportedSite)
 		for _, a := range c.Also {
 			if _, err := r.statement(a.Site); err != nil {
 				t.Errorf("%s: %v", c.ID, err)

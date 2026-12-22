@@ -59,7 +59,7 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 				case *ast.ExprStmt, *ast.IncDecStmt, *ast.ReturnStmt, *ast.SendStmt, *ast.BranchStmt, *ast.DeferStmt, *ast.GoStmt:
 					anchor(m)
 				case *ast.AssignStmt, *ast.DeclStmt:
-					from, to := fset.Position(m.Pos()), fset.Position(m.End())
+					from, to := written(fset, m.Pos()), written(fset, m.End())
 					out = append(out, statementText{
 						span:       span{file: file, line: from.Line, from: from.Column, to: to.Column, statementEnd: to.Line},
 						text:       fmt.Sprintf("%d loops: %s", loops, printed(m)),

@@ -1,6 +1,9 @@
 package challenge172
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -130,12 +133,12 @@ func StrategyTable(recs []Record) string {
 // FaultTable says, for each challenge directory, for how many of the programs
 // that must keep their storage a wrong reuse was made and noticed.
 func FaultTable(recs []Record) string {
-	type count struct{ retain, noticed, missed, control, controlFails map[string]bool }
+	type count struct{ retain, noticed, missed, control, controlFails, stale, staleNoticed map[string]bool }
 	by := map[string]*count{}
 	for _, r := range recs {
 		c := by[r.Corpus]
 		if c == nil {
-			c = &count{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
+			c = &count{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
 			by[r.Corpus] = c
 		}
 		switch {
@@ -147,6 +150,11 @@ func FaultTable(recs []Record) string {
 			if r.ExecutionStatus != Transformed || !r.Clean() {
 				c.controlFails[r.Case] = true
 			}
+		case r.Mode == mechanicalStale:
+			c.stale[r.Case] = true
+			if r.ExecutionStatus == Violation {
+				c.staleNoticed[r.Case] = true
+			}
 		case r.ExecutionStatus == Violation:
 			c.noticed[r.Case] = true
 		default:
@@ -154,7 +162,7 @@ func FaultTable(recs []Record) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("| Directory | programs that must retain | with a wrong reuse that was noticed | with a fault that was not noticed | safe programs with the same edit | of these, changed |\n|---|--:|--:|--:|--:|--:|\n")
+	b.WriteString("| Directory | programs that must retain | with a wrong reuse that was noticed | with a fault that was not noticed | safe programs with the same edit | of these, changed | safe programs given old contents | of these, noticed |\n|---|--:|--:|--:|--:|--:|--:|--:|\n")
 	for _, k := range sortedKeys(by) {
 		c := by[k]
 		n := 0
@@ -163,7 +171,7 @@ func FaultTable(recs []Record) string {
 				n++
 			}
 		}
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d |\n", k, len(c.retain), n, len(c.missed), len(c.control), len(c.controlFails))
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", k, len(c.retain), n, len(c.missed), len(c.control), len(c.controlFails), len(c.stale), len(c.staleNoticed))
 	}
 	return b.String()
 }
@@ -213,4 +221,77 @@ func WriteEvidence(path, revision string, programs []string, recs []Record, open
 		return err
 	}
 	return os.WriteFile(TableFile(path), []byte(Evidence(revision, programs, recs, open)), 0o644)
+}
+
+// MergeEvidence joins the evidence files of runs over different directories
+// into the ones that a single run would have written. The records stay as they
+// are, byte for byte; only the table is made anew. sizes gives the number of
+// programs in each directory.
+func MergeEvidence(out string, parts []string, sizes map[string]int, open func([]Record) []string) error {
+	order := map[string]int{"rewrite": 1, "batch": 1, "native": 2, "plan": 3, "fault": 4} // as TestMain writes them
+	type entry struct {
+		line []byte
+		rec  Record
+	}
+	var all []entry
+	diffs := map[string]string{}
+	seen, checked := map[string]string{}, map[string]map[string]bool{}
+	for _, part := range parts {
+		data, err := os.ReadFile(part)
+		if err != nil {
+			return err
+		}
+		more := map[string]string{}
+		text, err := os.ReadFile(DiffsFile(part))
+		if err := errors.Join(err, json.Unmarshal(text, &more)); err != nil {
+			return fmt.Errorf("%s: %v", DiffsFile(part), err)
+		}
+		for k, v := range more {
+			diffs[k] = v
+		}
+		for _, line := range bytes.SplitAfter(data, []byte("\n")) {
+			if len(line) == 0 {
+				continue
+			}
+			e := entry{line: line}
+			if err := json.Unmarshal(line, &e.rec); err != nil {
+				return fmt.Errorf("%s: %v", part, err)
+			}
+			r := e.rec
+			key := strings.Join([]string{r.Kind, r.Corpus, r.Case, r.Tool, r.Mode, strings.Join(r.Flags, " "), r.SourcePosition}, "|")
+			switch {
+			case order[r.Kind] == 0:
+				return fmt.Errorf("%s: a record of kind %q", part, r.Kind)
+			case seen[key] != "" && seen[key] != part:
+				return fmt.Errorf("%s and %s both hold %s", seen[key], part, key)
+			case len(all) > 0 && (r.Revision != all[0].rec.Revision || r.Unsafe != all[0].rec.Unsafe):
+				return fmt.Errorf("%s is about %s, unsafe slots %v; %s is about %s, %v", parts[0], all[0].rec.Revision, all[0].rec.Unsafe, part, r.Revision, r.Unsafe)
+			case r.EmittedDiff != "" && diffs[r.EmittedDiff] == "":
+				return fmt.Errorf("%s: %s names a diff that is not in %s", part, r.Case, DiffsFile(part))
+			}
+			seen[key] = part
+			if r.Kind == "rewrite" {
+				if checked[r.Corpus] == nil {
+					checked[r.Corpus] = map[string]bool{}
+				}
+				checked[r.Corpus][r.Case] = true
+			}
+			all = append(all, e)
+		}
+	}
+	slices.SortStableFunc(all, func(a, b entry) int { return order[a.rec.Kind] - order[b.rec.Kind] })
+	var lines []byte
+	var recs []Record
+	for _, e := range all {
+		lines, recs = append(lines, e.line...), append(recs, e.rec)
+	}
+	if len(checked) == 0 {
+		return errors.New("no part holds a rewrite")
+	}
+	var programs []string
+	for _, k := range sortedKeys(checked) {
+		programs = append(programs, fmt.Sprintf("%s %d of %d", k, len(checked[k]), sizes[k]))
+	}
+	return errors.Join(os.WriteFile(out, lines, 0o644), writeDiffs(DiffsFile(out), diffs),
+		os.WriteFile(TableFile(out), []byte(Evidence(recs[0].Revision, programs, recs, open(recs))), 0o644))
 }

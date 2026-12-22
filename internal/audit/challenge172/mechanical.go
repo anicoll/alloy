@@ -7,30 +7,37 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
-// The fault that Mechanical makes: the storage of one site is kept and handed
-// out again. It is wrong exactly where the storage must be kept. In a program
-// whose storage may be reused, the same edit is the control: a difference there
-// would come from the edit and not from the sharing.
+// The faults that Mechanical and Stale make: the storage of one site is kept and
+// handed out again. Cleared storage is wrong exactly where the storage must be
+// kept. In a program whose storage may be reused, the same edit is the control:
+// a difference there would come from the edit and not from the sharing. Storage
+// with its old contents is the wrong reuse of such a program.
 const (
 	mechanicalReuse   = "mechanical_reuse"
 	mechanicalControl = "mechanical_control"
+	mechanicalStale   = "mechanical_stale"
 )
 
-// mechanicalHelper goes beside the changed file. Everything it hands out is
-// zeroed, and its length and capacity are those of fresh storage, so that only
-// the sharing itself can show.
-const mechanicalHelper = `package %s
+// mechanicalHelper is a package of its own below the one with the changed file,
+// because a program may give len, clear or int another meaning. Everything it
+// hands out is zeroed, and its length and capacity are those of fresh storage,
+// so that only the sharing itself can show.
+const mechanicalHelper = `package bad172
 
-func bad172Make[S ~[]E, E any](keep *S, n int, capacity ...int) S {
-	c := n
-	if len(capacity) > 0 {
-		c = capacity[0]
-	}
+type integer interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
+}
+
+func Make[S ~[]E, E any, N integer](keep *S, n N) S { return MakeCap(keep, n, n) }
+
+func MakeCap[S ~[]E, E any, N, C integer](keep *S, length N, capacity C) S {
+	n, c := int(length), int(capacity)
 	if n < 0 || c < n || cap(*keep) < c || *keep == nil {
 		*keep = make(S, n, c)
 	}
@@ -39,18 +46,53 @@ func bad172Make[S ~[]E, E any](keep *S, n int, capacity ...int) S {
 	return b[:n]
 }
 
-func bad172New[E any](keep *E, v E) *E {
+func New[E any](keep *E, v E) *E {
 	*keep = v
 	return keep
 }
 
-func bad172Slot[S ~[]E, E any](old S, n int) []E {
+func Slot[S ~[]E, E any, N integer](old S, length N) []E {
+	n := int(length)
 	if n < 0 || cap(old) < n || cap(old) == 0 {
 		return make([]E, n)
 	}
 	return old[:n:n]
 }
 `
+
+// staleHelper hands the same storage out as it was left.
+var staleHelper = strings.NewReplacer("\tclear(b)\n", "", "\t*keep = v\n", "").Replace(mechanicalHelper)
+
+// importPath gives the import path of the package in a directory of a module.
+func importPath(dir string) (string, error) {
+	for root := dir; ; root = filepath.Dir(root) {
+		data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+		if errors.Is(err, os.ErrNotExist) && root != filepath.Dir(root) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		rel, err := filepath.Rel(root, dir)
+		return path.Join(modfile(data), filepath.ToSlash(rel)), err
+	}
+}
+
+// modfile gives the module path of a go.mod file.
+func modfile(data []byte) string {
+	for _, l := range strings.Split(string(data), "\n") {
+		if f := strings.Fields(l); len(f) > 1 && f[0] == "module" {
+			return strings.Trim(f[1], `"`)
+		}
+	}
+	return ""
+}
+
+// handOnly names the cases whose recorded wrong output comes from more than old
+// contents, so that Stale cannot show it.
+var handOnly = map[string]string{
+	"nx_copy_exact_safe": "the copy covers the whole buffer; the recorded rewrite also took the length from another name",
+}
 
 type textEdit struct {
 	from, to int // byte offsets
@@ -69,9 +111,29 @@ type textEdit struct {
 // The members of a region share one lifetime, so all sites of such a case are
 // rewritten, each with storage of its own.
 func (r *Runner) Mechanical(c Case) (Fault, error) {
-	f := Fault{Case: c.ID, Kind: mechanicalReuse, Strategy: c.Strategy, helper: mechanicalHelper}
 	if c.Semantic != "must_retain" {
-		f.Kind = mechanicalControl
+		return r.mechanical(c, mechanicalControl)
+	}
+	return r.mechanical(c, mechanicalReuse)
+}
+
+// Stale is Mechanical without the clearing. A case that records the output of
+// such a rewrite must show it. A growing slice has two kinds of old contents:
+// the rows before its end, and the bytes between length and capacity.
+func (r *Runner) Stale(c Case) (Fault, error) { return r.mechanical(c, mechanicalStale) }
+
+func (c Case) notReset() bool { return strings.HasPrefix(c.BadRewrite, "not reset") }
+
+// showsCapacity is a case whose growing slice shows what lies past its length.
+// Mechanical leaves that as it was, so its edit is no control there.
+func (c Case) showsCapacity() bool {
+	return c.Strategy == "growth" && len(c.notCleared()) > 0 && !c.notReset()
+}
+
+func (r *Runner) mechanical(c Case, kind string) (Fault, error) {
+	f := Fault{Case: c.ID, Kind: kind, Strategy: c.Strategy, helper: mechanicalHelper}
+	if kind == mechanicalStale {
+		f.helper = staleHelper
 	}
 	sites := []string{c.Site}
 	if c.Strategy == "regions" {
@@ -95,11 +157,21 @@ func (r *Runner) Mechanical(c Case) (Fault, error) {
 		} else if file != f.File {
 			return f, fmt.Errorf("%s is in another file than %s", site, c.Site)
 		}
-		more, err := reuseEdits(f.source, site, fmt.Sprintf("bad172%d", i), c.Strategy)
+		more, err := reuseEdits(f.source, site, fmt.Sprintf("bad172%d", i), c.Strategy, kind, c.notReset())
 		if err != nil {
 			return f, fmt.Errorf("%s: %v", site, err)
 		}
 		edits = append(edits, more...)
+	}
+	dir, err := importPath(filepath.Dir(filepath.Join(r.Module, f.File)))
+	if err != nil {
+		return f, err
+	}
+	if tree, err := parser.ParseFile(token.NewFileSet(), "", f.source, parser.PackageClauseOnly); err != nil {
+		return f, err
+	} else if at := int(tree.Name.End()) - 1; slices.ContainsFunc(edits, func(e textEdit) bool { return strings.Contains(e.text, "bad172.") }) {
+		// On the line of the package clause, so that no other line moves.
+		edits = append(edits, textEdit{at, at, "; import bad172 \"" + dir + "/bad172\""})
 	}
 	slices.SortStableFunc(edits, func(a, b textEdit) int { return b.from - a.from })
 	for _, e := range edits {
@@ -110,7 +182,7 @@ func (r *Runner) Mechanical(c Case) (Fault, error) {
 
 // reuseEdits gives the changes that make one site reuse the storage in the
 // variable kept.
-func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
+func reuseEdits(src, site, kept, strategy, kind string, notReset bool) ([]textEdit, error) {
 	file, line, col, err := splitSite(site)
 	if err != nil {
 		return nil, err
@@ -121,7 +193,7 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 		return nil, err
 	}
 	path := pathTo(tree, func(n ast.Node) bool {
-		p := fset.Position(n.Pos())
+		p := written(fset, n.Pos())
 		if p.Line != line || p.Column != col {
 			return false
 		}
@@ -141,7 +213,7 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 		path = pathTo(tree, func(n ast.Node) bool {
 			spec, ok := n.(*ast.ValueSpec)
 			return ok && slices.ContainsFunc(spec.Names, func(id *ast.Ident) bool {
-				p := fset.Position(id.Pos())
+				p := written(fset, id.Pos())
 				return p.Line == line && p.Column == col
 			})
 		})
@@ -149,7 +221,7 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 	if path == nil {
 		return nil, errors.New("no make, new, &T{} or declaration there")
 	}
-	at := func(p token.Pos) int { return fset.Position(p).Offset }
+	at := func(p token.Pos) int { return written(fset, p).Offset }
 	text := func(n ast.Node) string { return src[at(n.Pos()):at(n.End())] }
 	replace := func(n ast.Node, s string) textEdit { return textEdit{at(n.Pos()), at(n.End()), s} }
 	after := func(n ast.Node, s string) textEdit { return textEdit{at(n.End()), at(n.End()), s} }
@@ -170,8 +242,8 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 	switch n := path[len(path)-1].(type) {
 	case *ast.CallExpr:
 		if n.Fun.(*ast.Ident).Name == "new" {
-			edits = append(edits, replace(n, "bad172New(&"+kept+", *"+text(n)+")"))
-			err = keep("var " + kept + " " + text(n.Args[0]))
+			edits = append(edits, replace(n, "bad172.New(&"+kept+", *"+text(n)+")"))
+			err = keep("var " + kept + " = *" + text(n)) // the argument may be a value
 			break
 		}
 		if len(n.Args) < 2 {
@@ -180,13 +252,13 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 		if strategy == "slots" {
 			var slot ast.Expr
 			if slot, err = slotOf(path); err == nil {
-				edits = append(edits, replace(n, fmt.Sprintf("bad172Slot(%s, int(%s))", text(slot), text(n.Args[1]))))
+				edits = append(edits, replace(n, fmt.Sprintf("bad172.Slot(%s, %s)", text(slot), text(n.Args[1]))))
 			}
 			break
 		}
-		call := fmt.Sprintf("bad172Make(&%s, int(%s)", kept, text(n.Args[1]))
+		call := fmt.Sprintf("bad172.Make(&%s, %s", kept, text(n.Args[1]))
 		if len(n.Args) > 2 {
-			call += ", int(" + text(n.Args[2]) + ")"
+			call = fmt.Sprintf("bad172.MakeCap(&%s, %s, %s", kept, text(n.Args[1]), text(n.Args[2]))
 		}
 		edits = append(edits, replace(n, call+")"))
 		if strategy == "regions" { // a slab with room for every round
@@ -196,7 +268,7 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 		err = keep("var " + kept + " " + text(n.Args[0]))
 	case *ast.UnaryExpr:
 		lit := n.X.(*ast.CompositeLit)
-		edits = append(edits, replace(n, "bad172New(&"+kept+", "+text(lit)+")"))
+		edits = append(edits, replace(n, "bad172.New(&"+kept+", "+text(lit)+")"))
 		err = keep("var " + kept + " " + text(lit.Type))
 	case *ast.ValueSpec:
 		decl, ok := path[len(path)-3].(*ast.DeclStmt)
@@ -205,7 +277,7 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 		}
 		name := ""
 		for _, id := range n.Names {
-			if p := fset.Position(id.Pos()); p.Line == line && p.Column == col {
+			if p := written(fset, id.Pos()); p.Line == line && p.Column == col {
 				name = id.Name
 			}
 		}
@@ -213,11 +285,19 @@ func reuseEdits(src, site, kept, strategy string) ([]textEdit, error) {
 			if len(n.Names) > 1 {
 				return nil, errors.New("several records in one declaration")
 			}
-			edits = append(edits, replace(decl, name+" = *new("+text(n.Type)+")"))
+			fresh := name + " = *new(" + text(n.Type) + ")"
+			if kind == mechanicalStale {
+				fresh = name + " = " + name
+			}
+			edits = append(edits, replace(decl, fresh))
 			err = keep("var " + name + " " + text(n.Type))
 			break
 		}
-		edits = append(edits, after(decl, "; "+name+" = "+kept+"[:0]"))
+		start := kept + "[:0]"
+		if kind == mechanicalStale && notReset {
+			start = kept
+		}
+		edits = append(edits, after(decl, "; "+name+" = "+start))
 		for _, st := range assignmentsTo(enclosingBody(path), name) {
 			edits = append(edits, after(st, "; "+kept+" = "+name))
 		}
