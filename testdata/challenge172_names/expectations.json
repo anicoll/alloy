@@ -33,6 +33,7 @@
   "added": "present on the programs that were written after the first tool run; the others were all committed before it",
   "reported_site": "what the go tools report for site because of a line directive; several sites of the program share it on purpose"
  },
+ "test_is": "package",
  "families": [
   "names",
   "positions",

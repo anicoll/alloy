@@ -79,3 +79,4 @@ known sx_embeddedrange_retain rewrite violation tools='golife reuse' 'alloy buil
 known sx_ifacedispatch_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-6 text=622295ec9a5a527c
 known sx_methodvalue_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-6 text=7bdc3097a6f299c6
 known sx_testfile_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-7 text=243d4c3487848b31
+test_is command

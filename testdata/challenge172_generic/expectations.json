@@ -32,6 +32,7 @@
   "alone": "name each slots program alone on the command line: on the baseline a program that is loaded together with others can be declined because of them, which hides both a control that no longer transforms and a wrong rewrite",
   "reached": "the comment at the top of each program says how the keeping instance or reader is reached"
  },
+ "test_is": "name",
  "families": [
   "generic_instances",
   "slot_reachability"

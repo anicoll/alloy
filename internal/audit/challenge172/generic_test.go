@@ -31,8 +31,8 @@ func TestANamedTestIsJudgedByWhatItPrints(t *testing.T) {
 	lib := fmt.Sprintf(keepLoop, "lib")
 	const test = "package lib\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestKeep(t *testing.T) {\n\tfor _, b := range Keep([]int{2, 1}) {\n\t\tfmt.Println(\"gx:\", string(b[:1]))\n\t}\n}\n\nfunc TestOther(t *testing.T) { t.Fatal(\"not asked for\") }\n"
 	c := Case{ID: "k_retain", Family: "f", Strategy: "bytes", Patterns: []string{"."}, Site: "k_retain/lib.go:5:8", Semantic: "must_retain", Acceptable: []string{Declined},
-		Module: "k_retain", Test: &TestSpec{}, Expected: Behaviour{Stdout: "gx: a\ngx: b\n"}}
-	if err := c.Test.UnmarshalJSON([]byte(`"TestKeep"`)); err != nil {
+		Module: "k_retain", Test: &TestSpec{text: "TestKeep"}, Expected: Behaviour{Stdout: "gx: a\ngx: b\n"}}
+	if err := c.Test.means(testIsName, "", c); err != nil {
 		t.Fatal(err)
 	}
 	r := tempCorpus(t, map[string]string{"go.mod": goMod, "k_retain/go.mod": "module example.com/temp/k\n\ngo 1.27\n", "k_retain/lib.go": lib, "k_retain/lib_test.go": test}, c)

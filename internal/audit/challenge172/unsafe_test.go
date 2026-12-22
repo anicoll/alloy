@@ -26,13 +26,17 @@ const (
 // thing after a wrong reuse; its test does not. fields are those of the case.
 func oddCorpus(t *testing.T, fields string) (*Runner, Case) {
 	t.Helper()
+	testIs := ""
+	if strings.Contains(fields, `"test"`) {
+		testIs = `"test_is":"run_pattern",`
+	}
 	files := map[string]string{"go.mod": goMod, oddFile: fmt.Sprintf(keepLoop, "main"), oddModule + "/main.go": oddMain, oddModule + "/keep [1]_test.go": oddTest,
 		oddModule + "/go.mod":          "module example.com/odd\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => \"../dep b\"\n",
 		oddModule + "/sub/sub.go":      "package sub\n\nimport _ \"example.com/dep\"\n",
 		"mods/dep b/go.mod":            "module example.com/dep\n\ngo 1.27\n",
 		"mods/dep b/dep.go":            "package dep\n",
 		"mods/nobody/go.mod":           "module example.com/nobody\n\ngo 1.27\n",
-		"expectations.json":            `{"schema":1,"cases":[{"id":"u_retain","family":"f","strategy":"bytes","module":"` + oddModule + `","site":"` + oddFile + `:5:8","semantic":"must_retain","acceptable":["declined"],"expected":{"stdout":"b\n","exit_code":0,"panic":""},` + fields + `}]}`,
+		"expectations.json":            `{"schema":1,` + testIs + `"cases":[{"id":"u_retain","family":"f","strategy":"bytes","module":"` + oddModule + `","site":"` + oddFile + `:5:8","semantic":"must_retain","acceptable":["declined"],"expected":{"stdout":"b\n","exit_code":0,"panic":""},` + fields + `}]}`,
 		"testdata/of/the/tool/ignored": "",
 	}
 	r := tempCorpus(t, files)
@@ -187,8 +191,8 @@ func TestALaterStockTestIsStillStock(t *testing.T) {
 	const lib = "package lib\n\nimport \"runtime\"\n\nfunc Keep() string {\n\tb := make([]byte, 1)\n\tb[0] = 'a'\n\t_ = runtime.GOMAXPROCS(0)\n\treturn string(b)\n}\n"
 	const test = "package lib\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestKeep(t *testing.T) { fmt.Println(\"gx:\", Keep()) }\n"
 	c := Case{ID: "k_retain", Family: "f", Strategy: "bytes", Patterns: []string{"."}, Site: "k_retain/lib.go:6:7", Semantic: "may_reuse", Acceptable: []string{Transformed},
-		Module: "k_retain", Test: &TestSpec{}, Expected: Behaviour{Stdout: "gx: a\n"}}
-	if err := c.Test.UnmarshalJSON([]byte(`"TestKeep"`)); err != nil {
+		Module: "k_retain", Test: &TestSpec{text: "TestKeep"}, Expected: Behaviour{Stdout: "gx: a\n"}}
+	if err := c.Test.means(testIsName, "", c); err != nil {
 		t.Fatal(err)
 	}
 	r := tempCorpus(t, map[string]string{"go.mod": goMod, "k_retain/go.mod": "module example.com/temp/k\n\ngo 1.27\n", "k_retain/lib.go": lib, "k_retain/lib_test.go": test}, c)

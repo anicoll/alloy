@@ -29,6 +29,7 @@
   "if_not_cleared": "standard output when the storage at site is reused by hand without clearing it; for a case with test, the failure message of the test",
   "reported_site": "the position the go tool gives for the site after a //line directive"
  },
+ "test_is": "run_pattern",
  "families": [
   "unsafe",
   "length",

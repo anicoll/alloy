@@ -178,9 +178,9 @@ func TestProgramsOfOtherPackagesAndModules(t *testing.T) {
 // output of the case, without the times.
 func TestAPackageIsJudgedByItsTestResults(t *testing.T) {
 	const test = "package lib\n\nimport \"testing\"\n\nfunc TestKeep(t *testing.T) {\n\tif got := string(Keep([]int{2, 1})[0][:1]); got != \"a\" {\n\t\tt.Errorf(\"got %q\", got)\n\t}\n}\n"
-	c := Case{ID: "k_retain", Family: "f", Strategy: "bytes", Patterns: []string{"./k_retain"}, Site: "k_retain/lib.go:6:8", Semantic: "must_retain", Acceptable: []string{Declined}, Test: &TestSpec{},
+	c := Case{ID: "k_retain", Family: "f", Strategy: "bytes", Patterns: []string{"./k_retain"}, Site: "k_retain/lib.go:6:8", Semantic: "must_retain", Acceptable: []string{Declined}, Test: &TestSpec{text: "./k_retain"},
 		Expected: Behaviour{Stdout: "--- PASS: TestKeep\n"}, IfReused: []byte(`{"stdout":"    lib_test.go:7: got \"b\"\n--- FAIL: TestKeep\n","exit_code":1,"panic":""}`)}
-	if err := c.Test.UnmarshalJSON([]byte(`"./k_retain"`)); err != nil {
+	if err := c.Test.means(testIsPackage, "", c); err != nil {
 		t.Fatal(err)
 	}
 	r := tempCorpus(t, map[string]string{"go.mod": goMod, "k_retain/lib.go": keepLib, "k_retain/lib_test.go": test}, c)

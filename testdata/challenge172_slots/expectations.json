@@ -27,6 +27,7 @@
   "module": "directory, relative to this file, of a case with its own go.mod; its patterns are relative to this file",
   "accept_unmentioned": "why the case tolerates a tool that never lists its site, observed at the baseline. Holds only while the built program is byte for byte the stock program. The result stays incomplete and is no evidence of a decline"
  },
+ "test_is": "command",
  "families": [
   "slots"
  ],

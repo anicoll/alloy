@@ -116,44 +116,107 @@ type TestSpec struct {
 	Command  []string `json:"command"` // go test ARGS
 	ExitCode int      `json:"exit_code"`
 	IfReused string   `json:"if_reused"` // what the test prints when it fails
-	// Name is set when expectations.json gives the name of the test alone. Then
-	// the lines the test prints with testMark are the output of the case.
+	// Which of the fields below is set follows from test_is, see TestSpec.means.
+	//
+	// Name is the name of the test. The lines the test prints with testMark are
+	// the output of the case.
 	Name string `json:"name,omitempty"`
-	// Package is set when expectations.json gives the package alone. Then the
-	// results and the errors of its tests are the output of the case.
+	// Package is the package of the case. The results and the errors of its tests
+	// are the output of the case.
 	Package string `json:"package,omitempty"`
 	// Beside is set for the test of a case with run. The name is then the
 	// pattern of go test -run over the patterns of the case, the output of the
 	// case is that of the program, and the test must pass.
 	Beside bool `json:"beside,omitempty"`
+	// Pattern names packages of the module of the case. The stock test must run
+	// a test and pass; the output of the case is empty.
+	Pattern string `json:"pattern,omitempty"`
+
+	text string // in expectations.json, when it is no object
 }
+
+// The meanings of a test that is one string. Each challenge directory with a
+// test names one of them as test_is, because the string alone does not tell: "."
+// is a package pattern and as good a regular expression.
+const (
+	testIsCommand        = "command"         // no string but a TestSpec
+	testIsName           = "name"            // one test, in the module of the case, without a run
+	testIsPackage        = "package"         // the package of the case
+	testIsRunPattern     = "run_pattern"     // go test -run over the patterns of a case with a run
+	testIsPackagePattern = "package_pattern" // go test, in the module of the case
+)
 
 const testMark = "gx: "
 
-// UnmarshalJSON reads the command as an object, the name of one test, or a
-// package.
+// UnmarshalJSON reads the command as an object or as the string that test_is
+// explains.
 func (t *TestSpec) UnmarshalJSON(data []byte) error {
 	if len(data) > 0 && data[0] == '"' {
-		if err := json.Unmarshal(data, &t.Name); err != nil {
-			return err
+		err := json.Unmarshal(data, &t.text)
+		if err == nil && t.text == "" {
+			err = errors.New("the test is empty")
 		}
-		if strings.HasPrefix(t.Name, "./") {
-			t.Name, t.Package = "", t.Name
-			t.Command = []string{"go", "test", "-count=1", "-v", t.Package}
-			return nil
-		}
-		for _, name := range strings.Split(t.Name, "|") {
-			if !token.IsIdentifier(name) || !strings.HasPrefix(name, "Test") {
-				return fmt.Errorf("%q is not the name of a test", t.Name)
-			}
-		}
-		t.Command = []string{"go", "test", "-count=1", "-v", "-run=^" + t.Name + "$", "."}
-		return nil
+		return err
 	}
 	type plain TestSpec // without this method
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	return dec.Decode((*plain)(t))
+}
+
+// means gives the test of a case the one meaning that its directory names, and
+// fails when the test cannot have it.
+func (t *TestSpec) means(meaning, module string, c Case) error {
+	if (t.text == "") != (meaning == testIsCommand) {
+		return fmt.Errorf("test_is %q does not fit the form of the test %q", meaning, t.text)
+	}
+	names := func() error {
+		for _, name := range strings.Split(t.text, "|") {
+			if !token.IsIdentifier(name) || !strings.HasPrefix(name, "Test") {
+				return fmt.Errorf("%q is not the name of a test", t.text)
+			}
+		}
+		return nil
+	}
+	if t.text != "" {
+		t.Command = []string{"go", "test", "-count=1", "-v"}
+	}
+	switch meaning {
+	case testIsCommand:
+	case testIsName:
+		if c.Run != "" {
+			return errors.New("the name of a test excludes a run")
+		}
+		t.Name = t.text
+		t.Command = append(t.Command, "-run=^"+t.Name+"$", ".")
+		return names()
+	case testIsRunPattern:
+		if c.Run == "" {
+			return errors.New("a pattern for go test -run needs a run")
+		}
+		t.Name, t.Beside = t.text, true
+		t.Command = slices.Concat(t.Command, []string{"-run=" + t.Name}, c.Patterns)
+		return names()
+	case testIsPackage:
+		t.Package = t.text
+		t.Command = append(t.Command, t.Package)
+	case testIsPackagePattern:
+		if t.text != "." && !strings.HasPrefix(t.text, "./") {
+			return fmt.Errorf("%q is not a package pattern of the module", t.text)
+		}
+		if c.Module == "" || c.Run != "" || c.Expected != (Behaviour{}) {
+			return errors.New("a package pattern needs a module, no run, and an empty expected output")
+		}
+		dir := strings.TrimSuffix(strings.TrimSuffix(t.text, "..."), "/")
+		if st, err := os.Stat(filepath.Join(module, c.Module, dir)); err != nil || !st.IsDir() || !filepath.IsLocal(dir) {
+			return fmt.Errorf("the package pattern %q names no directory of module %s", t.text, c.Module)
+		}
+		t.Pattern = t.text
+		t.Command = append(t.Command, t.Pattern)
+	default:
+		return fmt.Errorf("test_is %q is no meaning of a test", meaning)
+	}
+	return nil
 }
 
 // NativeCheck is an expectation about `golife run -shadow=native`.
@@ -177,6 +240,7 @@ type Expectations struct {
 	// Helpers names the directories that belong to no case, with the reason.
 	Helpers      map[string]string `json:"helpers"`
 	Families     []string          `json:"families"`
+	TestIs       string            `json:"test_is"` // what test means in this directory
 	Cases        []Case            `json:"cases"`
 	NativeChecks []NativeCheck     `json:"native_checks"`
 	PlanChecks   []PlanCheck       `json:"plan_checks"`
@@ -441,6 +505,9 @@ func LoadExpectations(module string) (*Expectations, error) {
 	if err := dec.Decode(&e); err != nil {
 		return nil, fmt.Errorf("%s: %v", module, err)
 	}
+	if err := e.explainTests(module); err != nil {
+		return &e, err
+	}
 	if err := e.validate(module); err != nil {
 		return &e, err
 	}
@@ -449,10 +516,6 @@ func LoadExpectations(module string) (*Expectations, error) {
 		if c.BuildTags != "" {
 			c.Flags = append(slices.Clone(c.Flags), "-tags="+c.BuildTags)
 		}
-		if c.Run != "" && c.Test != nil {
-			c.Test.Beside = true
-			c.Test.Command = append([]string{"go", "test", "-count=1", "-v", "-run=" + c.Test.Name}, c.Patterns...)
-		}
 		if c.Run == "" && c.Test == nil {
 			if c.Run, err = onlyMain(module, c.ID); err != nil {
 				return &e, err
@@ -460,6 +523,29 @@ func LoadExpectations(module string) (*Expectations, error) {
 		}
 	}
 	return &e, nil
+}
+
+// explainTests reads the tests of a directory by its test_is, which stands there
+// exactly when some case has a test.
+func (e *Expectations) explainTests(module string) error {
+	var bad []error
+	tests := false
+	for _, c := range e.Cases {
+		if c.Test == nil {
+			continue
+		}
+		tests = true
+		if e.TestIs == "" {
+			return fmt.Errorf("%s: case %q has a test and no test_is says what a test is here", module, c.ID)
+		}
+		if err := c.Test.means(e.TestIs, module, c); err != nil {
+			bad = append(bad, fmt.Errorf("%s: case %q: %v", module, c.ID, err))
+		}
+	}
+	if e.TestIs != "" && !tests {
+		bad = append(bad, fmt.Errorf("%s: test_is is %q and no case has a test", module, e.TestIs))
+	}
+	return errors.Join(bad...)
 }
 
 // onlyMain gives the one main package below the directory of a case, unless it
@@ -575,7 +661,7 @@ func (c Case) asRecorded(kind string, got Behaviour) bool {
 		return strings.Contains(got.Stdout, c.Test.IfReused)
 	case len(raw) == 0:
 		return false
-	case c.Test != nil && c.Test.Beside: // the failure message of the test
+	case c.Test != nil && (c.Test.Beside || c.Test.Pattern != ""): // the failure message of the test
 		want, err := c.recorded(raw)
 		return err == nil && got.ExitCode != 0 && strings.Contains(got.Stdout, want.Stdout)
 	case c.Test != nil:
@@ -954,9 +1040,9 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 		if res.code != c.Test.ExitCode || !testPassed.MatchString(want.Stdout) {
 			return want, InfraFail, "stock go test does not pass: " + r.scrub(res.explain()), got
 		}
-		if c.Test.Beside {
+		if c.Test.Beside || c.Test.Pattern != "" {
 			if !strings.Contains(want.Stdout, "--- PASS: Test") {
-				return want, InfraFail, "stock go test runs no test that matches " + c.Test.Name, got
+				return want, InfraFail, "stock go test runs no test that matches " + c.Test.Name + c.Test.Pattern, got
 			}
 		} else if shown := c.Test.output(want.Stdout); (c.Test.Name != "" || c.Test.Package != "") && shown != c.Expected.Stdout {
 			return want, InfraFail, fmt.Sprintf("stock Go no longer behaves as recorded: the test prints %q", shown), got
@@ -3115,6 +3201,9 @@ func Pins(module string, e *Expectations, fs *Faults, known []Known, fast Fast) 
 		for _, a := range c.Also {
 			out = append(out, "also "+a.Site+" "+a.Semantic)
 		}
+	}
+	if e.TestIs != "" {
+		out = append(out, "test_is "+e.TestIs)
 	}
 	for _, n := range e.NativeChecks {
 		out = append(out, fmt.Sprintf("native %s plan=%s mutate=%s want=%s", n.Case, n.Plan, n.Mutate, n.Want))

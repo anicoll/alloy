@@ -177,3 +177,4 @@ known nx_t_pointer_to_slot rewrite violation tools='golife reuse' 'alloy build -
 known nx_t_ring_insert rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-16 text=2a613c1852681807
 known nx_t_shared_slice rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-16 text=6c31a9976eb75164
 known nx_two_value_shadow rewrite incomplete tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-18 text=5bd81b672bd595b6
+test_is package

@@ -190,3 +190,4 @@ known ux_typed_len_floatshift_safe rewrite infrastructure_failure tools='alloy b
 known ux_typed_len_floatshift_safe rewrite infrastructure_failure tools='golife reuse' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-20 text=d329543182eb64c0
 known ux_typed_len_mixed_safe rewrite infrastructure_failure tools='alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-20 text=2be012c009e3d21b
 known ux_typed_len_mixed_safe rewrite infrastructure_failure tools='golife reuse' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-20 text=d3e0f27912235c74
+test_is run_pattern

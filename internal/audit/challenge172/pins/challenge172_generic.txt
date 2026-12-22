@@ -156,3 +156,4 @@ known gx_slots_tableload_retain rewrite violation tools='golife reuse' 'alloy bu
 known gx_slots_testonly_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-7 text=0efe2f25640462b6
 known gx_typed_genericrec_safe rewrite infrastructure_failure tools='alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-14 text=e9471f4ff3bf5f8a
 known gx_typed_genericrec_safe rewrite infrastructure_failure tools='golife reuse' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-14 text=bb257fcaee22f03f
+test_is name

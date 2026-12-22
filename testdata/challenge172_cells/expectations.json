@@ -26,6 +26,7 @@
   "if_not_cleared": "the same for a safe program when the clearing is left out, or the old kid pointer stays in the record; absent when the program does not show that",
   "expected": "what stock Go prints, its exit status, and the first panic line"
  },
+ "test_is": "package_pattern",
  "families": [
   "cells",
   "testfile"
