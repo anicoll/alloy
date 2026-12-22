@@ -918,13 +918,15 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 		// concrete body in scope is checked like any other callee.
 		switch fn := calleeFunc(info, call.Fun); {
 		case fn == nil:
-			name := call.Fun.(*ast.SelectorExpr).Sel.Name
-			if impl := a.retainingImplementer(name, depth); impl != "" {
+			if impl := a.retainingImplementer(depth); impl != "" {
 				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
 			}
 			a.trusted++
 			return ""
-		case a.decls[fn] == nil:
+		case a.decls[fn.Origin()] == nil: // bodies are indexed by the generic method
+			if impl := a.retainingImplementer(depth); impl != "" {
+				return "io no-retain contract is not assumed: " + impl + " may retain the buffer"
+			}
 			a.trusted++
 			return ""
 		}
@@ -955,13 +957,13 @@ func (a *analyzer) callArgOK(pkg *packages.Package, call *ast.CallExpr, arg ast.
 
 // retainingImplementer names a Read or Write method of the root packages that
 // may keep its slice, which falsifies the io contract; "" when there is none.
-func (a *analyzer) retainingImplementer(method string, depth int) string {
+func (a *analyzer) retainingImplementer(depth int) string {
 	found := ""
 	for fn, d := range a.decls {
-		if fn.Name() != method || d.decl.Recv == nil || !slices.Contains(a.pkgs, d.pkg) {
+		if (fn.Name() != "Read" && fn.Name() != "Write") || d.decl.Recv == nil || !slices.Contains(a.pkgs, d.pkg) {
 			continue
 		}
-		if _, ok := summary.IOContract(method, fn.Type().(*types.Signature)); !ok {
+		if _, ok := summary.IOContract(fn.Name(), fn.Type().(*types.Signature)); !ok {
 			continue
 		}
 		if !a.paramSafe(fn, 0, depth+1) && (found == "" || fn.FullName() < found) {

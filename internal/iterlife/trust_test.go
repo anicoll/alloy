@@ -203,3 +203,60 @@ func main() {
 		}
 	}
 }
+
+// A Read can hand its slice to a Write, so a retaining method of either name
+// breaks the assumption for calls to both.
+func TestRetainingWriteReachedThroughReadDeclines(t *testing.T) {
+	const keeper = `type keeper struct{ last []byte }
+
+func (k *keeper) Write(p []byte) (int, error) { k.last = p; return len(p), nil }
+
+func read(r io.Reader) {
+	for i := 0; i < 2; i++ {
+		buf := make([]byte, 8)
+		r.Read(buf)
+	}
+}
+`
+	for name, src := range map[string]string{
+		"TeeReader": "package main\n\nimport (\n\t\"io\"\n\t\"strings\"\n)\n\n" + keeper +
+			"\nfunc main() { read(io.TeeReader(strings.NewReader(\"x\"), &keeper{})) }\n",
+		"hand-written": "package main\n\nimport \"io\"\n\n" + keeper + `
+type tee struct{ w io.Writer }
+
+func (t tee) Read(p []byte) (int, error) { return t.w.Write(p[:1]) }
+
+func main() { read(tee{&keeper{}}) }
+`,
+		"generic implementer": "package main\n\nimport \"io\"\n\n" + keeper + `
+type sink[T any] struct{ last []byte }
+
+func (s *sink[T]) Read(p []byte) (int, error) { s.last = p; return 0, nil }
+
+func main() { read(&sink[int]{}) }
+`,
+		// A bodiless concrete method is under the same assumption.
+		"bufio.Writer": "package main\n\nimport (\n\t\"bufio\"\n\t\"io\"\n)\n\n" + keeper + `
+func write(w *bufio.Writer) {
+	for i := 0; i < 2; i++ {
+		buf := make([]byte, 8)
+		w.Write(buf)
+	}
+}
+
+func main() {
+	var _ io.Reader
+	write(bufio.NewWriter(&keeper{}))
+}
+`,
+	} {
+		fn := "read"
+		if name == "bufio.Writer" {
+			fn = "write"
+		}
+		v := trustVerdicts(t, "", map[string]string{"main.go": src})[fn]
+		if v == nil || v.Eligibility != iterlife.Ineligible || !strings.Contains(reasonCodes(v), "contract_violated_in_program") {
+			t.Errorf("%s: %+v", name, v)
+		}
+	}
+}

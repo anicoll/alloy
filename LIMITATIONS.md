@@ -1019,10 +1019,17 @@ from `internal/typedreset`.
   table), including a contract reached through a callee. No transforming
   command accepts `external_contract`.
   - The io contract is declined when a `Read` or `Write` method outside the
-    standard library may keep its slice. Methods are matched by name and
-    signature, so an unrelated retaining `Write` also declines. Methods with
-    no built body (dependencies not loaded), standard-library
-    implementations and ones loaded at run time are not seen.
+    standard library may keep its slice. Either name declines calls to both,
+    because one can hand its slice to the other (`io.TeeReader`). Methods are
+    matched by name and signature, so an unrelated retaining method also
+    declines. Methods with no built body are not seen: dependencies that were
+    not loaded, and **packages of your own module that the pattern does not
+    match**, even when an analysed package imports them (use `./...`).
+    Standard-library implementations and code loaded at run time are not seen
+    either.
+  - The growth transform's check is stricter than the analyser's: it also
+    counts a method that only forwards through an interface as retaining, so
+    such a program loses the assumption there (precision only).
   - `bufio.ScanBytes` has no contract: its token aliases the argument.
   - Decoder sites are declined for types with `UnmarshalJSONFrom` or
     `UnmarshalXMLAttr` methods as well, and for `json/v2` calls with options.

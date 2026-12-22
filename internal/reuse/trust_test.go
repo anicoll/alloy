@@ -71,3 +71,46 @@ func (s *sink) Write(p []byte) (int, error) { s.last = p; return len(p), nil }
 		t.Errorf("concrete retaining Write: %+v", s)
 	}
 }
+
+// A generic receiver's body is as readable as any other (#158 review).
+func TestGrowthDeclinesGenericRetainingWrite(t *testing.T) {
+	res := trustedGrowth(t, `package main
+
+type sink[T any] struct{ last []byte }
+
+func (s *sink[T]) Write(p []byte) (int, error) { s.last = p; return len(p), nil }
+
+func emit(w *sink[int], msgs []string) {
+	for _, m := range msgs {
+		var buf []byte
+		buf = append(buf, m...)
+		w.Write(buf)
+	}
+}
+
+func main() { emit(&sink[int]{}, []string{"aa", "bb"}) }
+`, false)
+	if s := growthSite(res, "emit"); s == nil || s.Transformed {
+		t.Errorf("concrete generic retaining Write: %+v", s)
+	}
+}
+
+func TestGrowthDeclinesRetainingWriteBehindRead(t *testing.T) {
+	res := trustedGrowth(t, trustHead+`type keeper struct{ last []byte }
+
+func (k *keeper) Write(p []byte) (int, error) { k.last = p; return len(p), nil }
+
+func emit(r io.Reader, msgs []string) {
+	for _, m := range msgs {
+		var buf []byte
+		buf = append(buf, m...)
+		r.Read(buf)
+	}
+}
+
+func main() { emit(nil, nil); var _ io.Writer = &keeper{} }
+`, true)
+	if s := growthSite(res, "emit"); s == nil || s.Transformed {
+		t.Errorf("a retaining Write must decline a Read: %+v", s)
+	}
+}

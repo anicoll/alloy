@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -15,17 +14,17 @@ import (
 )
 
 // RetainingImplementer returns a method in the program with the shape of
-// io.Reader.Read or io.Writer.Write, named by one of methods, that may keep
-// the slice it is given; nil when there is none. Such a method falsifies the
-// io no-retain contract for calls that could dispatch to it, so callers must
-// not assume the contract. It matches by name and signature, not by
-// interface, which only declines more.
+// io.Reader.Read or io.Writer.Write that may keep the slice it is given; nil
+// when there is none. Such a method falsifies the io no-retain contract, so
+// callers must not assume it. Both names count whichever one is being called:
+// a Read may hand its slice to a Write (io.TeeReader) and the reverse. It
+// matches by name and signature, not by interface, which only declines more.
 //
 // It reads every method declared outside the standard library whose body was
 // built, including those no static call reaches (the flow graph does not hold
 // them). Methods without a built body are not seen: the contract is all there
 // is for them.
-func RetainingImplementer(g *flow.Graph, methods ...string) *ssa.Function {
+func RetainingImplementer(g *flow.Graph) *ssa.Function {
 	var found *ssa.Function
 	packages.Visit(g.Prog.Packages, nil, func(p *packages.Package) {
 		if g.Prog.OriginOf(p.PkgPath).Class == load.OriginStdlib {
@@ -34,7 +33,7 @@ func RetainingImplementer(g *flow.Graph, methods ...string) *ssa.Function {
 		for _, f := range p.Syntax {
 			for _, d := range f.Decls {
 				fd, ok := d.(*ast.FuncDecl)
-				if !ok || fd.Recv == nil || !slices.Contains(methods, fd.Name.Name) {
+				if !ok || fd.Recv == nil || (fd.Name.Name != "Read" && fd.Name.Name != "Write") {
 					continue
 				}
 				obj, ok := p.TypesInfo.Defs[fd.Name].(*types.Func)

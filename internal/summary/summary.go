@@ -141,15 +141,6 @@ func Contract(fullName string, argIdx int) (ParamEffect, bool) {
 	}, true
 }
 
-// ContractMethods names the io methods a Contract function hands its slice
-// to: an implementation of one that keeps the slice breaks the contract.
-func ContractMethods(fullName string) []string {
-	if fullName == "io.CopyBuffer" {
-		return []string{"Read", "Write"}
-	}
-	return []string{"Read"}
-}
-
 // decoderTargets are standard-library decoders that write through a pointer
 // argument during the call and keep no reference to it afterwards: the
 // destination index per function.

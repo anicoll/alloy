@@ -444,7 +444,7 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		// For an invoke call the receiver is not in Args, so the argument
 		// index is the method parameter index.
 		if eff, ok := summary.IOContract(c.Method.Name(), sig); ok && i == 0 {
-			if a.violated(call, c.Method.Name()) {
+			if a.violated(call) {
 				return
 			}
 			a.contract(call, c.Method.FullName(), eff, i, pos)
@@ -501,7 +501,7 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 		return
 	}
 	if eff, ok := summary.Contract(name, i); ok {
-		if a.violated(call, summary.ContractMethods(name)...) {
+		if a.violated(call) {
 			return
 		}
 		a.contract(call, name, eff, i, pos)
@@ -510,6 +510,9 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 	// A concrete method with the Read/Write shape of an io contract.
 	if callee.Signature.Recv() != nil && i >= 1 {
 		if eff, ok := summary.IOContract(callee.Name(), callee.Signature); ok && i == 1 {
+			if a.violated(call) {
+				return
+			}
 			a.contract(call, name, eff, i, pos)
 			return
 		}
@@ -519,8 +522,8 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 
 // violated rejects the site when a method in the program breaks the io
 // contract the caller is about to assume.
-func (a *analysis) violated(call *ssa.Call, methods ...string) bool {
-	fn := effects.RetainingImplementer(a.g, methods...)
+func (a *analysis) violated(call *ssa.Call) bool {
+	fn := effects.RetainingImplementer(a.g)
 	if fn == nil {
 		return false
 	}
