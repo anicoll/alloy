@@ -181,6 +181,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
+		if shape == "record" && declaresAny(info, body, typeExpr) && types.SizesFor("gc", "amd64").Sizeof(recordOf(info.TypeOf(id))) > maxZeroVar {
+			site.Reason = shadowedRecordReason
+			out = append(out, site)
+			continue
+		}
 		if why := typeTextHazard(info, loop, typeExpr, id.Name, shape); why != "" {
 			site.Reason = why
 			out = append(out, site)
@@ -280,10 +285,14 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		}
 		if a.opts.TypedSeed != SeedNoReset {
 			fmt.Fprintf(&b, "%s = %s\n", name, lit)
-			// A hoisted zero value: the type name may be shadowed where
-			// the iteration ends.
-			zero := fresh("alloyZero")
-			fmt.Fprintf(&hoist, "var %s %s\n", zero, typeText)
+			// Where a name in the type is declared again in the body, the
+			// type cannot be spelled at the end of the iteration: assign a
+			// hoisted zero value instead.
+			zero := typeText + "{}"
+			if declaresAny(info, body, typeExpr) {
+				zero = fresh("alloyZero")
+				fmt.Fprintf(&hoist, "var %s %s\n", zero, typeText)
+			}
 			fmt.Fprintf(&drop, "%s = %s\n", name, zero)
 		}
 		for j, f := range retained {
@@ -377,6 +386,40 @@ func typeTextHazard(info *types.Info, loop ast.Node, typeExpr ast.Expr, name, sh
 	}
 	ast.Inspect(typeExpr, visit)
 	return why
+}
+
+// maxZeroVar is the largest record given a hoisted zero variable. A much
+// larger one would be allocated on the heap, doubling what the site costs.
+const maxZeroVar = 64 << 10
+
+const shadowedRecordReason = "shadowed_record_type: the loop body declares a name the record type mentions, and the record is too large to reset from a zero variable"
+
+// declaresAny reports whether body declares a name that typeExpr mentions.
+func declaresAny(info *types.Info, body *ast.BlockStmt, typeExpr ast.Expr) bool {
+	names := map[string]bool{}
+	ast.Inspect(typeExpr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			names[id.Name] = true
+		}
+		return true
+	})
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && info.Defs[id] != nil && names[id.Name] {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// recordOf is the record type behind a variable's type: itself, or what the
+// pointer points to.
+func recordOf(t types.Type) types.Type {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		return p.Elem()
+	}
+	return t
 }
 
 const postStatementReason = "post_statement_after_release: the loop's post statement runs after the iteration's storage is cleared and may read it; only i++ or i-- is accepted"

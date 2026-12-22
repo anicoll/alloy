@@ -524,7 +524,9 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   Nothing writes to the storage after the loop, so a reference taken on a
   `break` path stays valid. The post statement runs after the clear, so typed
   reuse declines any but none, `ident++` and `ident--`
-  (`post_statement_after_release`).
+  (`post_statement_after_release`). A record larger than 64 KiB is declined
+  when the loop body declares a name its type mentions
+  (`shadowed_record_type`).
   Within an iteration the referents may be kept after their last use until it
   ends (stock Go could collect them earlier), which matters only if that
   iteration stalls, for example printing to a blocked pipe; loop bodies with
@@ -583,7 +585,10 @@ whose parameter is inferred non-retaining, audited library summaries, and
 (`loop_carried_alias`, `unknown_call_effect`, `unresolved_backing_storage`,
 `concurrent_surviving_alias`, `unsupported_control_flow`,
 `unresolved_panic_path`, `observable_identity`): a reference reaching the loop
-header through a merge, storing, boxing, returning, sending, closure or
+header through a merge, a use after the loop is left from a back-edge block
+(`latch_exit_alias`: `for range n` exits there once an iteration has ended;
+some loops with a conditional back edge are declined the same way), storing,
+boxing, returning, sending, closure or
 goroutine capture, `defer`, `append(b, ...)` of the buffer itself, taking its
 address into other memory, conversions that may share storage, printing, and
 callees with no summary. Control flow handled: `continue`, `break`, labelled

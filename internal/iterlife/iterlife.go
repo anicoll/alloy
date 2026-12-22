@@ -144,12 +144,15 @@ type Verdict struct {
 }
 
 type analysis struct {
-	g     *flow.Graph
-	site  *flow.AllocSite
-	sums  effects.Summaries
-	loop  map[*ssa.BasicBlock]bool
-	hdr   *ssa.BasicBlock
-	set   map[ssa.Value]bool
+	g    *flow.Graph
+	site *flow.AllocSite
+	sums effects.Summaries
+	loop map[*ssa.BasicBlock]bool
+	hdr  *ssa.BasicBlock
+	set  map[ssa.Value]bool
+	// late holds the blocks outside the loop that run after it was left from
+	// a back-edge block, that is after an iteration ran to its end.
+	late  map[*ssa.BasicBlock]bool
 	queue []ssa.Value
 	v     *Verdict
 	seenR map[string]bool
@@ -171,6 +174,7 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 		return v
 	}
 	a.loop, a.hdr = blocks, hdr
+	a.late = lateBlocks(hdr, blocks, latches)
 	v.Loop = &Loop{Header: blockPos(g, hdr), Blocks: len(blocks)}
 	for _, l := range latches {
 		v.Loop.Latches = append(v.Loop.Latches, blockPos(g, l))
@@ -189,9 +193,13 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 			continue
 		}
 		for _, ins := range *refs {
-			// A use outside the natural loop is on an exit path taken in the
-			// same iteration; values only reach a later iteration through a
-			// merge at the loop header, which use() rejects.
+			// A value reaches a later iteration only through a merge at the
+			// loop header, which use() rejects. It can also outlive its
+			// iteration by leaving the loop from a back-edge block.
+			if a.outlives(x, ins) {
+				a.reject(CatLoopCarriedAlias, "latch_exit_alias", "a reference derived from an iteration's allocation is used after the loop is left from its back edge, when that iteration has ended", ins)
+				continue
+			}
 			a.use(x, ins)
 		}
 	}
@@ -233,6 +241,54 @@ func (a *analysis) assume(as Assumption) {
 	}
 	a.seenA[key] = true
 	a.v.Assumptions = append(a.v.Assumptions, as)
+}
+
+// lateBlocks returns the blocks outside the loop reachable from an exit of a
+// latch. A loop that tests for its exit after the body (go/ssa lowers
+// "for range n" so) is left there once the iteration has completed, so what
+// runs next is not part of that iteration; an exit from anywhere else is a
+// break or return inside it, or the header, which a surviving value reaches
+// only through a header merge.
+func lateBlocks(hdr *ssa.BasicBlock, loop map[*ssa.BasicBlock]bool, latches []*ssa.BasicBlock) map[*ssa.BasicBlock]bool {
+	late := map[*ssa.BasicBlock]bool{}
+	var stack []*ssa.BasicBlock
+	for _, l := range latches {
+		// A header that is its own latch exits after its body as well.
+		stack = append(stack, l.Succs...)
+	}
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if loop[x] || late[x] {
+			continue
+		}
+		late[x] = true
+		stack = append(stack, x.Succs...)
+	}
+	return late
+}
+
+// outlives reports whether ins uses x, a value made inside the loop, after a
+// latch exit: directly in a late block, or as the incoming value of a merge
+// along an edge from a latch or a late block.
+func (a *analysis) outlives(x ssa.Value, ins ssa.Instruction) bool {
+	def, ok := x.(ssa.Instruction)
+	if !ok || !a.loop[def.Block()] || a.loop[ins.Block()] {
+		return false
+	}
+	switch ins := ins.(type) {
+	case *ssa.DebugRef:
+		return false
+	case *ssa.Phi:
+		for i, e := range ins.Edges {
+			pred := ins.Block().Preds[i]
+			if e == x && (a.late[pred] || a.loop[pred] && slices.Contains(pred.Succs, a.hdr)) {
+				return true
+			}
+		}
+		return false
+	}
+	return a.late[ins.Block()]
 }
 
 // use classifies one instruction that refers to the tracked value x.
