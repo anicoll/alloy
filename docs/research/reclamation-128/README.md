@@ -83,9 +83,10 @@ workload's own package only). Shares of allocated bytes, `all` scope:
 | reusebuf (built for reuse) | 100.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
 | typedreuse (built for reuse) | 0.0% | 99.7% | 0.0% | 0.1% | 0.0% | 0.2% |
 
-- **No ordinary workload has a byte-significant unconditional lifetime.** The
-  two that do were written to exercise the transformations. A pooled or mean
-  figure hides this, so neither should be quoted alone.
+- **No ordinary workload has a byte-significant unconditional lifetime.** Only
+  reusebuf does. typedreuse has lifetimes that depend on a named contract.
+  Both were written to exercise the transformations, so a pooled or mean
+  figure would mislead.
 - **Lifetimes exist, but on sites that allocate little.** In jsondecode 194 of
   2,367 heap sites have an inferred lifetime. They carry none of the bytes.
 - **Two workloads look good only with less analysis.** With application scope,

@@ -15,57 +15,92 @@ transformed sites from `golife reuse`'s summary line with the pattern
 pattern never matched, every run counted zero transformed sites, and the
 function returned before building or running the rewritten program. From
 #124 until this change, `TestLoopReuseSmoke` therefore compared nothing.
-The pattern now accepts the clause, and a run whose output has no summary
-line is a harness error instead of a silent zero.
+`CheckReuse` now reads `golife reuse -format json`. An unreadable report is a
+harness error, and harness errors fail the test. The loop smoke also has a
+positive control: it fails if no program was rewritten.
 
 ## 2. One generated family per enabled transformation
 
-`internal/audit/difftest/genflags.go`. Each family is a fixed shape that its
+`internal/audit/difftest/genflags.go`. Each family is a frame that its
 transformation accepts when the body is benign, plus one to four body
-statements drawn from a benign pool and a retaining pool. The share drawn
-from the retaining pool cycles with the seed: 0, 0.3, 0.7.
+statements.
 
 | Family | Flags | Shape |
 |---|---|---|
 | `bytes` | (default) | loop-local `make([]byte, L)` |
-| `typed` | `-typed -typed-escape=false` | loop-local `&Node{}` with a slice and a string field |
+| `typed` | `-typed` | loop-local `&Node{}` with a slice and a string field |
+| `typedslices` | `-typed` | loop-local `make([]Rec, n)` |
 | `growth` | `-growth` | loop-local `var g []byte` grown only by `append` |
 | `slots` | `-slots` | `d := make; copy(d, in); c.slots[i] = d` in a method |
 | `regions` | `-regions` | two sibling buffers per iteration (a cohort) |
-| `combined` | all four | every shape above in one loop (interaction) |
+| `generics` | `-typed` | a generic function with two instantiations sharing one rewrite |
+| `methodvalues` | (default) | a buffer passed through a bound method or method expression |
+| `reflection` | (default) | a buffer read, kept or called through package `reflect` |
+| `combined` | all four | every shape above the generics row in one loop (interaction) |
 
-`-typed-escape=false` is the verification setting: with the stack filter on,
-the compiler keeps the generated `*Node` off the heap and nothing is
-rewritten.
+`-typed` runs with `-typed-escape=false`. With the stack filter on, the
+compiler keeps the generated `*Node` off the heap and nothing is rewritten.
 
-The retaining pool holds the shapes behind the #120 P0s as well as the older
-ones: a nine-deep call-result alias chain (`keep9`, past the old eight-round
-cap), a pointer map key stored by a callee (`remember`) or inline, a value
-passed twice to one helper (`twice`), plus global, slice, map, channel,
-closure, struct-field, interface, goroutine, deferred and loop-carried
-retention. Every retained reference is read at the end of `main`, so a wrong
-reuse changes the output.
+A loop that calls through a method value or package `reflect` is declined by
+the re-entry guard. Those two families therefore also place the feature after
+the loop, on a buffer of its own, so that the loop beside it is rewritten.
 
-`TestFlagProfiles` runs one seed per family on every pull request (the
-bounded PR corpus). With `ALLOY_DIFFTEST_FLAG_N` it runs more. A divergence
-is minimised by deleting body statements while the rewrite still differs,
-and `ALLOY_DIFFTEST_FLAG_FIXTURES` writes the original, the minimised program,
-stock and rewritten output and the reproduction command.
+Statements come from three pools: benign, near-miss (harmless, but close to a
+retaining shape) and retaining. The shares of the last two rotate with the
+seed: none, 70% retaining, 40% near-miss, then 20% and 30%. Length, offset,
+growth count and iteration count vary too. The retaining pool holds the shapes
+behind the #120 P0s (a nine-deep result alias chain, a pointer map key, a value
+passed twice), global, slice, map, channel, closure, interface, goroutine,
+deferred and loop-carried retention, and for slots every way found to read an
+old slot value without naming the slot: the slot's address, a copy of the
+array, a copy of the container, a converted container type and an accessor.
+
+### Would a wrong reuse show?
+
+A retained reference is read at the end of `main`. A variable that is
+overwritten is read just before each overwrite. `TestRetainingStatementsAreObservable`
+checks that this works. For each retaining statement it forces the declined
+rewrite with a seeded fault and requires the output to change, and it requires
+the same program without the seed to stay the same. The exceptions are listed
+in the test with a reason: 14 statements that the re-entry guard declines even
+when seeded, and 4 that keep storage a rewrite never reuses.
+
+### Running it
+
+`TestFlagProfiles` runs two seeds per family on every pull request, one benign
+and one mostly retaining, and fails if a family was never rewritten. With
+`ALLOY_DIFFTEST_FLAG_N` it runs more. A divergence is minimised by deleting
+body statements while the rewrite still differs.
+`ALLOY_DIFFTEST_FLAG_FIXTURES` writes the original, the minimised program, both
+outputs and the reproduction command.
 
 ### Seed sets
 
 | Range | Use |
 |---|---|
-| 1 to 999 | development (the generator was tuned on seeds 1 to 30) |
-| 1,000,000 + run * 1,000 | the scheduled job, a fresh block per run |
+| 1 to 999,999 | development |
+| 1,000,000 + run * 1,000 | the scheduled job, at most 1,000 per run |
 | 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below; not used for any fix |
 | 10,000,000 and up | reserved for the #129 independent validation; never used here |
 
-## 3. Fresh-seed evaluation
+## 3. Defect found: slot reuse ignored other routes to the slot
 
-Not run yet. The campaign is to be coordinated once with the ownership-unification orchestrator, on its integrated revision.
+On `main` at 8c13d33, `golife reuse -slots` overwrites a slot's old value while
+the program can still reach it through the slot's address, a copied container, a
+converted container type or an accessor that takes the address. The output
+changes silently. It was reported by the ownership work (#171, #172). The first
+version of this generator missed it, because no statement reached the slot by
+another route. Six of the ten container statements now diverge without a seeded
+fault, and so do 5 of the 80 `slots` and `combined` programs of seeds 1 to 40.
+The observability check and a campaign therefore fail until the fix lands. The
+two-seed pull-request corpus does not reach the defect.
 
-## 4. Seeded faults
+## 4. Fresh-seed evaluation
+
+Not run yet. It runs once, with `scripts/campaign.sh DIR 2000000 1500`, on the
+integrated revision that contains the fix above.
+
+## 5. Seeded faults
 
 Each seed is a wrong decision or a wrong rewrite, reachable only through a
 verification flag. A seeded run must rewrite the site and change the
@@ -89,40 +124,56 @@ run sets that proof aside the same way the existing io-contract tests do.
 All eight faults are detected by comparing outputs. None relies on the
 analyser, the model checker or the native shadow.
 
-## 5. Mutation testing of the areas the #92 study left out
+## 6. Mutation testing of the areas the #92 study left out
 
 Catalogue `scripts/mutants120.py` (M35 to M49), driver
 `scripts/run_mutants120.py`. Each mutant is one textual replacement in a
-throwaway worktree. A mutant is killed at the first of: the packages named
-in the catalogue; every other package except `cmd/golife` (which builds a
-`golife` from the mutant and runs the flag profiles and seeded faults); the
-flag profiles at 10 seeds per family, strict; `cmd/golife`.
+throwaway worktree. It is killed at the first stage that fails, in this order:
 
-Partial (handover): M35 killed at stage 1 by TestWaitGroupParentDoneIsNotAJoin. M36 survived stages 1, 2 and the flag-profile difftest; stage 3 (cmd/golife) was interrupted. M37 to M49 not run. Raw results in results/mutation/.
+1. the packages named in the catalogue
+2. `internal/audit/research120`, the guards for earlier survivors
+3. the flag profiles at 8 seeds per family, strict, and the seeded faults
+4. every other package except `cmd/golife`
+5. `cmd/golife`
 
-## 6. Scheduled CI
+The driver first runs every stage on the unmutated tree and stops if one fails,
+because a kill in a stage that already fails means nothing.
+
+A first pass ran on ebeb727, before that baseline existed. It is a development
+result, and the final table comes from the integrated revision. It found:
+
+- **M36** (a `Wait` on a different group accepted as a join) and three #92
+  survivors (M07, M12, M21) had no test. `internal/audit/research120/mutants_test.go`
+  now catches all four.
+- **M43** (an SSA instruction the model frontend cannot translate is skipped
+  silently) survived every stage. `TestTranslateUnknownInstructionIsRecorded`
+  now catches it.
+- **M44** is equivalent for the verdict. When any unsupported construct is
+  recorded, `model.Verify` never reports the program sound, so the site reaches
+  the default case and gets the same `model_unsupported` status. Only the
+  explanatory text differs.
+
+## 7. Scheduled CI
 
 `.github/workflows/difftest-scheduled.yml`, daily and on demand:
 
 - `difftest`: `TestFlagProfiles` (100 fresh seeds per family by default),
-  `TestLoopReuseSmoke` (60) and `TestMetamorphic` (30), strict, seeds from
-  the run number.
+  `TestLoopReuseSmoke` (60) and `TestMetamorphic` (30), strict, with seeds from
+  the run number. Then the observability check of section 2.
 - `stress`: the native concurrency fixtures with `ALLOY_STRESS_REPS=20`, as
   the closeout `ci.md` recommended.
 - `report`: on a scheduled failure, opens an issue titled
   `Scheduled difftest: correctness failure` or `... infrastructure failure`,
-  or comments on the open one with that title, so repeated failures do not
-  pile up. A divergence, an unsafe decision or a failing stress test is
-  classed as correctness; anything else (a build or setup failure, a
-  timeout without a divergence) as infrastructure. Logs, JSON rows and the
-  minimised fixtures are uploaded with the run.
+  or comments on the open one with that title. A divergence, an unsafe decision
+  or a failing stress test is classed as correctness. Anything else, such as a
+  build failure or a timeout without a divergence, is infrastructure. Logs,
+  JSON rows and minimised fixtures are uploaded with the run.
 
-## 7. Not covered
+## 8. Not covered
 
-- Generics, method values and reflection are not separate families: the
-  transformations do not rewrite them, and the generator would only add
-  declined programs. Cross-package ownership is not generated either.
-- The families vary the body, not the frame. A shape no frame expresses is
-  never produced.
-- Differential execution observes one run. A wrong rewrite whose effect is
-  never printed is not seen.
+- Cross-package ownership is not generated: every program is one package.
+- Reflection and method values are rewritten only beside the feature, not
+  through it, because the re-entry guard declines the loop.
+- The families vary the body, not the frame. A shape that no frame or statement
+  expresses is never produced. Section 3 is an example of what that costs.
+- Differential execution observes one run of each program.

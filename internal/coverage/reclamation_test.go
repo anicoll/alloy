@@ -1,11 +1,29 @@
 package coverage_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/anicoll/alloy/internal/coverage"
+	"github.com/anicoll/alloy/internal/load"
 )
+
+func loadSource(t *testing.T, src string) *load.Program {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module probe\n\ngo 1.27\n", "main.go": src} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, err := load.Load(load.Options{Dir: dir, Patterns: []string{"."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prog
+}
 
 func reclamationSite(t *testing.T, rc *coverage.Reclamation, fn string) []coverage.ReclamationSite {
 	t.Helper()
@@ -100,6 +118,77 @@ func TestReclamationClassifiesEachHeapSiteOnce(t *testing.T) {
 	}
 	if e := byID["E"]; e.Applicable == nil || *e.Applicable {
 		t.Errorf("a program with unresolved lifetimes cannot be strictly GC-free: %+v", e)
+	}
+}
+
+// A program is only called GC-free on a complete account of it: this one has
+// a single confined buffer and an implicit allocation the default report
+// cannot settle.
+func TestReclamationStrictVerdictNeedsACompleteAccount(t *testing.T) {
+	prog := loadSource(t, `package main
+
+var total int
+
+func use(b []byte) { total += int(b[0]) }
+
+func main() {
+	b := make([]byte, 8)
+	b[0] = 1
+	use(b)
+	s := ""
+	for i := 0; i < 3; i++ {
+		s += "x"
+	}
+	println(total, len(s))
+}
+`)
+	rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := rep.Reclamation
+	if rc.UnverifiedImplicitSites == 0 {
+		t.Fatal("the string concatenation has no compiler verdict and must be reported as unaccounted for")
+	}
+	for _, s := range rc.Strategies {
+		if s.ID == "E" && (s.Applicable == nil || *s.Applicable || len(s.Unestablished) == 0) {
+			t.Errorf("strategy E claims a verdict without a complete account: %+v", s)
+		}
+	}
+}
+
+// A site rewritten only under a trusted contract stays conditional.
+func TestReclamationTransformedConditionalStaysConditional(t *testing.T) {
+	prog := loadSource(t, `package main
+
+import "bytes"
+
+func main() {
+	var out bytes.Buffer
+	for i := 0; i < 4; i++ {
+		b := make([]byte, 8+i)
+		b[0] = byte(i)
+		out.Write(b)
+	}
+	println(out.Len())
+}
+`)
+	rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true, Transform: true, TrustIOContract: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.SitesByCategory[coverage.CategoryTransformed] == 0 {
+		t.Fatal("the buffer is not rewritten, so this tests nothing")
+	}
+	for _, s := range rep.Reclamation.Sites {
+		if strings.HasSuffix(s.Function, ".main") && s.Primary == coverage.ReclaimReusableStorage {
+			t.Errorf("contract-dependent reuse counted as unconditional: %+v", s)
+		}
+	}
+	for _, s := range rep.Reclamation.Strategies {
+		if s.ID == "A" && s.Weight.Sites != 0 {
+			t.Errorf("strategy A counts unconditional conclusions only: %+v", s)
+		}
 	}
 }
 

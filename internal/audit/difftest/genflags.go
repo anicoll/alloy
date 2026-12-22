@@ -30,7 +30,11 @@ type target struct {
 // stmtPools hold the statements for one kind of target. A benign statement
 // leaves the rewrite applicable; a near one keeps nothing either but uses a
 // form the transformer declines (a closure, a joined goroutine, boxing);
-// a retaining one keeps a reference past the iteration.
+// a retaining one keeps a reference past the iteration and reads it after a
+// wrong reuse would have changed it. A variable that holds only the latest
+// reference is therefore read before it is overwritten: read once at the end
+// it would show the last iteration's storage, which nothing overwrites.
+// TestRetainingStatementsAreObservable checks this statement by statement.
 type stmtPools struct{ benign, near, retain []string }
 
 // Mix is the share of body statements drawn from each non-benign pool.
@@ -80,7 +84,7 @@ var FlagProfiles = []*FlagProfile{
 	{Name: "methodvalues", Must: &methodPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"method"}, frame: frameAux},
 	{Name: "reflection", Must: &reflectPools, mustAfter: true, Targets: []target{{"buf", &bytePools}}, parts: []string{"reflect"}, frame: frameAux},
 	{Name: "combined", Flags: combinedFlags, Targets: []target{
-		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"recs", &recPools}, {"c.slots[i%4]", &bytePools},
+		{"buf", &bytePools}, {"g", &bytePools}, {"a", &bytePools}, {"b", &bytePools}, {"node", &nodePools}, {"recs", &recPools}, {"c.slots[i%4]", &bytePools}, {"c", &slotPools},
 	}, parts: []string{"node", "rec", "slot"}, frame: frameCombined},
 }
 
@@ -103,8 +107,10 @@ type FlagProgram struct {
 	// After statements run once after the loop, on a buffer of their own
 	// (frameAux only).
 	After []string
-	// Retaining counts the body statements drawn from a retaining pool.
-	Retaining int
+	// Retained lists the target of each statement from a retaining pool;
+	// Feature is the target of the Must statement when it is in the loop.
+	Retained []string
+	Feature  string
 }
 
 var (
@@ -144,10 +150,11 @@ func generateFlag(prof *FlagProfile, seed int64, mix Mix) *FlagProgram {
 			pools = prof.Must
 		}
 		pool := pools.benign
+		retained := false
 		switch x := r.Float64(); {
 		case x < mix.Retain:
 			pool = pools.retain
-			p.Retaining++
+			retained = true
 		case x < mix.Retain+mix.Near && len(pools.near) > 0:
 			pool = pools.near
 		}
@@ -155,6 +162,12 @@ func generateFlag(prof *FlagProfile, seed int64, mix Mix) *FlagProgram {
 		if k == must && after {
 			p.After = append(p.After, strings.ReplaceAll(text, "$X", "last"))
 			continue
+		}
+		if retained {
+			p.Retained = append(p.Retained, t.Expr)
+		}
+		if k == must {
+			p.Feature = t.Expr
 		}
 		p.Body = append(p.Body, strings.ReplaceAll(text, "$X", t.Expr))
 	}
@@ -237,7 +250,7 @@ var bytePools = stmtPools{
 		"func() { use($X[1]) }()",
 	},
 	retain: []string{
-		"sink = $X",
+		"read(sink)\n\t\tsink = $X",
 		"kept = append(kept, $X)",
 		"gm[i] = $X",
 		"keep($X)",
@@ -247,12 +260,12 @@ var bytePools = stmtPools{
 		"twice($X, $X)",
 		"ch <- $X",
 		"fns = append(fns, func() byte { return $X[0] })",
-		"{\n\t\t\tx := $X\n\t\t\tfns = append(fns, func() byte { return x[len(x)-1] })\n\t\t}",
+		"{\n\t\t\tx := $X\n\t\t\tfns = append(fns, func() byte { return x[0] ^ x[len(x)-1]*3 })\n\t\t}",
 		"ss = append(ss, S{p: $X})",
-		"res = $X[:2]",
+		"read(res)\n\t\tres = $X[:2]",
 		"read(prev)\n\t\tprev = $X",
 		"if i%2 == 0 {\n\t\t\tkept = append(kept, $X[1:])\n\t\t}",
-		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\tsinkI = ifc\n\t\t}",
+		"{\n\t\t\tvar ifc interface{} = $X\n\t\t\tif s, ok := sinkI.([]byte); ok {\n\t\t\t\tread(s)\n\t\t\t}\n\t\t\tsinkI = ifc\n\t\t}",
 		gatedGo,
 		"defer read($X)",
 		"func() {\n\t\t\tdefer func() {\n\t\t\t\tif r := recover(); r != nil {\n\t\t\t\t\tkept = append(kept, r.([]byte))\n\t\t\t\t}\n\t\t\t}()\n\t\t\tpanic($X)\n\t\t}()",
@@ -271,7 +284,7 @@ var emptyPools = stmtPools{
 	},
 	retain: []string{
 		"kept = append(kept, $X)",
-		"sink = $X",
+		"read(sink)\n\t\tsink = $X",
 		"if $X == nil {\n\t\t\tuse(9)\n\t\t} else {\n\t\t\tgm[i] = $X\n\t\t}",
 	},
 }
@@ -307,9 +320,9 @@ var genericPools = stmtPools{
 		"show(v)",
 	},
 	retain: []string{
-		"storeG(&sink, $X)",
+		"read(sink)\n\t\tstoreG(&sink, $X)",
 		"kept = pushG(kept, $X)",
-		"held.set($X)",
+		"read(held.get())\n\t\theld.set($X)",
 		"putG(gm, i, idG($X))",
 		"pairs = append(pairs, pairG[T, []byte]{v, $X}.second())",
 	},
@@ -326,10 +339,10 @@ var reflectPools = stmtPools{
 		"if reflect.DeepEqual($X, src[:len($X)]) {\n\t\t\tuse(1)\n\t\t}",
 	},
 	retain: []string{
-		"sink = reflect.ValueOf($X).Bytes()",
+		"read(sink)\n\t\tsink = reflect.ValueOf($X).Bytes()",
 		"rvs = append(rvs, reflect.ValueOf($X))",
 		"kept = append(kept, reflect.ValueOf($X).Slice(0, 2).Interface().([]byte))",
-		"reflect.ValueOf(&sink).Elem().Set(reflect.ValueOf($X))",
+		"read(sink)\n\t\treflect.ValueOf(&sink).Elem().Set(reflect.ValueOf($X))",
 		"reflect.ValueOf(keep).Call([]reflect.Value{reflect.ValueOf($X)})",
 	},
 }
@@ -343,6 +356,12 @@ var slotPools = stmtPools{
 	},
 	retain: []string{
 		"kept = append(kept, $X.Get(i%4))",
+		"{\n\t\t\told := *$X\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old.slots[i%4])\n\t\t}",
+		"{\n\t\t\told := $X.slots\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old[i%4])\n\t\t}",
+		"{\n\t\t\tp := &$X.slots[i%4]\n\t\t\told := *p\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old)\n\t\t}",
+		"{\n\t\t\told := loadSlot(&$X.slots[i%4])\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old)\n\t\t}",
+		"{\n\t\t\told := (*cacheView)($X).slots[i%4]\n\t\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\t\tread(old)\n\t\t}",
+		"shelf.c = *$X\n\t\t$X.Put(i%4, src[i%7:i%7+3])\n\t\tread(shelf.c.slots[i%4])",
 		"slotPtrs = append(slotPtrs, &$X.slots[i%4])\n\t\tkept = append(kept, *slotPtrs[0])",
 		"snaps = append(snaps, *$X)",
 		"$X.slots[(i+1)%4] = $X.slots[i%4]",
@@ -365,7 +384,7 @@ var nodePools = stmtPools{
 		"{\n\t\t\tdone := make(chan int)\n\t\t\tgo func(n *Node) { done <- n.id }($X)\n\t\t\tuseN(<-done)\n\t\t}",
 	},
 	retain: []string{
-		"sinkN = $X",
+		"readN(sinkN)\n\t\tsinkN = $X",
 		"keptN = append(keptN, $X)",
 		"gmN[i] = $X",
 		"keepN($X)",
@@ -378,7 +397,7 @@ var nodePools = stmtPools{
 		"chN <- $X",
 		"fnsN = append(fnsN, func() int { return $X.id })",
 		"idPtrs = append(idPtrs, &$X.id)",
-		"keptV = append(keptV, *$X)",
+		"$X.data = append($X.data, byte(i+9))\n\t\tkeptV = append(keptV, *$X)",
 		"$X.next = prevN\n\t\tprevN = $X",
 		"if i%2 == 0 {\n\t\t\tkeptN = append(keptN, $X)\n\t\t}",
 	},
@@ -452,7 +471,10 @@ func fill(p []byte, n int) {
 	}
 }
 func id(p []byte) []byte { return p }
-func keep(p []byte)      { sink = p }
+func keep(p []byte) {
+	read(sink)
+	sink = p
+}
 func keep9(p []byte) {
 	r1 := id(p)
 	r2 := id(r1)
@@ -463,6 +485,7 @@ func keep9(p []byte) {
 	r7 := id(r6)
 	r8 := id(r7)
 	r9 := id(r8)
+	read(sink)
 	sink = r9
 }
 func remember(p []byte) {
@@ -555,7 +578,10 @@ func readN(n *Node) {
 	}
 }
 func idN(n *Node) *Node { return n }
-func keepN(n *Node)     { sinkN = n }
+func keepN(n *Node) {
+	readN(sinkN)
+	sinkN = n
+}
 func keepN9(n *Node) {
 	r1 := idN(n)
 	r2 := idN(r1)
@@ -566,6 +592,7 @@ func keepN9(n *Node) {
 	r7 := idN(r6)
 	r8 := idN(r7)
 	r9 := idN(r8)
+	readN(sinkN)
 	sinkN = r9
 }
 func rememberN(n *Node) { seenN[n] = true }
@@ -661,9 +688,14 @@ func (c *Cache) Put(i int, in []byte) {
 		finish: "\tfor _, p := range slotPtrs {\n\t\tread(*p)\n\t}\n",
 	},
 	"snaps": {
-		decls:  "\nvar snaps []Cache\n",
-		finish: "\tfor _, s := range snaps {\n\t\tfor _, p := range s.slots {\n\t\t\tread(p)\n\t\t}\n\t}\n",
+		decls: "\nvar snaps []Cache\n",
+		// Indexed, not ranged by value: copying the array here would itself
+		// block the site and hide what the body statement does.
+		finish: "\tfor k := range snaps {\n\t\tfor j := range snaps[k].slots {\n\t\t\tread(snaps[k].slots[j])\n\t\t}\n\t}\n",
 	},
+	"loadslot":  {decls: "\nfunc loadSlot(p *[]byte) []byte { return *p }\n"},
+	"cacheview": {decls: "\ntype cacheView Cache\n"},
+	"shelf":     {decls: "\nvar shelf struct{ c Cache }\n"},
 	"method": {
 		decls: `
 type account struct{ held [][]byte }
@@ -751,6 +783,7 @@ var (
 // onDemand maps a token of a body statement to the part that declares it.
 var onDemand = []struct{ token, part string }{
 	{".Get(", "slotget"}, {"slotPtrs", "slotptrs"}, {"snaps", "snaps"},
+	{"loadSlot(", "loadslot"}, {"cacheView", "cacheview"}, {"shelf.", "shelf"},
 }
 
 // prelude returns the file header, declarations and finish for the parts.
@@ -814,7 +847,7 @@ func frameTyped(v frameVars, body, after string) string {
 }
 
 func frameTypedSlices(v frameVars, body, after string) string {
-	return v.work("work(n int)", v.call("work"), "", "\t\trecs := make([]Rec, 2+(i*5)%4)\n\t\treadR(recs)\n\t\trecs[0].id = i\n", body, "")
+	return v.work("work(n int)", v.call("work"), "", "\t\trecs := make([]Rec, 2+(i*5)%4)\n\t\treadR(recs)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n", body, "")
 }
 
 func frameGrowth(v frameVars, body, after string) string {
@@ -822,8 +855,12 @@ func frameGrowth(v frameVars, body, after string) string {
 }
 
 func frameSlots(v frameVars, body, after string) string {
-	return v.work("work(n int)", v.call("work"), "\tc := &Cache{}\n", "\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n", body, "\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n")
+	return v.work("work(n int)", v.call("work"), "\tc := &Cache{}\n", "\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n", body, slotTail)
 }
+
+// slotTail replaces every slot once more, so that a reference to a slot's last
+// value is stale too, and then reads the container.
+const slotTail = "\tfor k := range c.slots {\n\t\tc.Put(k, src[20-k:22])\n\t}\n\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n"
 
 func frameRegions(v frameVars, body, after string) string {
 	return v.work("work(n int)", v.call("work"), "", regionDecl, body, "")
@@ -851,6 +888,6 @@ func frameGenerics(v frameVars, body, after string) string {
 
 func frameCombined(v frameVars, body, after string) string {
 	return v.work("work(n int)", v.call("work"), "\tc := &Cache{}\n",
-		v.bufDecl("buf")+v.growDecl("g", v.Grow)+regionDecl+"\t\tnode := &Node{id: i}\n\t\trecs := make([]Rec, 2+i%3)\n\t\trecs[0].id = i\n\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n",
-		body+"\t\treadN(node)\n\t\treadR(recs)\n", "\tfor k := range c.slots {\n\t\tread(c.slots[k])\n\t}\n")
+		v.bufDecl("buf")+v.growDecl("g", v.Grow)+regionDecl+"\t\tnode := &Node{id: i}\n\t\trecs := make([]Rec, 2+i%3)\n\t\tfor j := range recs {\n\t\t\trecs[j].id = i*7 + j + 1\n\t\t}\n\t\tc.Put(i%4, src[i%5:i%5+3+(i*3)%7])\n",
+		body+"\t\treadN(node)\n\t\treadR(recs)\n", slotTail)
 }

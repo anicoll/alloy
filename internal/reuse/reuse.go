@@ -251,6 +251,9 @@ func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
 			for i := range sites {
 				if !sites[i].Transformed {
 					sites[i].Assumption = ""
+				} else if opts.FaultSeed != "" && !strings.Contains(sites[i].Assumption, "SEEDED") {
+					// No report of a seeded run may pass for a real one.
+					sites[i].Assumption = strings.TrimSuffix("SEEDED: run with fault "+opts.FaultSeed+"; "+sites[i].Assumption, "; ")
 				}
 			}
 			res.Sites = append(res.Sites, sites...)

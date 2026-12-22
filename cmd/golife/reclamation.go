@@ -13,6 +13,9 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 	fmt.Fprintf(w, "\nDeterministic reclamation feasibility (weighted by %s)\n", rc.WeightedBy)
 	fmt.Fprintf(w, "%s\n", rc.Note)
 	fmt.Fprintf(w, "Baseline heap allocation                 sites=%d objects=%d bytes=%d\n", rc.Baseline.Sites, rc.Baseline.Objects, rc.Baseline.Bytes)
+	if rc.UnverifiedImplicitSites > 0 {
+		fmt.Fprintf(w, "Not accounted for                        %d implicit operations may allocate: no compiler verdict and no profiled bytes\n", rc.UnverifiedImplicitSites)
+	}
 	fmt.Fprintf(w, "Outside the heap baseline (compiler)     sites=%d\n", rc.OutsideHeap.Sites)
 	row := func(c coverage.ClassWeight) {
 		g := ""
@@ -57,6 +60,9 @@ func printReclamation(w io.Writer, rc *coverage.Reclamation) {
 		extra := ""
 		if s.Applicable != nil {
 			extra = fmt.Sprintf(" program qualifies: %v", *s.Applicable)
+			for _, g := range s.Unestablished {
+				extra += "; not established: " + g
+			}
 		}
 		fmt.Fprintf(w, "  %-3s %-52s %5.1f%%%s\n", s.ID, s.Name, s.Share*100, extra)
 	}

@@ -26,7 +26,13 @@ type flagRow struct {
 	Rejected    int      `json:"rejected"`
 	// Strategies counts transformed sites by the rewrite that decided them.
 	Strategies map[string]int `json:"strategies,omitempty"`
-	Retaining  int            `json:"retaining_statements"`
+	// Retaining counts statements that keep a reference. RetainedRewritten
+	// says the storage behind one of them was rewritten all the same, and
+	// FeatureRewritten that the storage a family's named feature acts on in
+	// the loop was.
+	Retaining         int  `json:"retaining_statements"`
+	RetainedRewritten bool `json:"retained_rewritten,omitempty"`
+	FeatureRewritten  bool `json:"feature_rewritten,omitempty"`
 	// Outcome is the program's class: transformed, declined (sites seen,
 	// none rewritten), no_site, discrepancy or error. Only transformed
 	// programs are evidence about a rewrite.
@@ -75,7 +81,6 @@ func TestFlagProfileGenerationIsDeterministic(t *testing.T) {
 //	ALLOY_DIFFTEST_FLAG_PROFILES  comma-separated subset of profiles
 //	ALLOY_DIFFTEST_FLAG_OUT       write one JSON row per run
 //	ALLOY_DIFFTEST_FLAG_FIXTURES  write each minimised divergence here
-//	ALLOY_DIFFTEST_STRICT         fail on any divergence or harness error
 //
 // A divergence is minimised by deleting body statements while the rewrite
 // still differs from stock.
@@ -127,13 +132,17 @@ func TestFlagProfiles(t *testing.T) {
 				os.RemoveAll(work)
 				row := flagRow{Profile: j.prof.Name, Seed: j.seed, Mix: FlagMix(j.seed), Flags: j.prof.Flags,
 					Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Err: r.Err,
-					Retaining: prog.Retaining, Compiled: r.Compiled, Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(prog.Render())))}
+					Retaining: len(prog.Retained), Compiled: r.Compiled, Hash: fmt.Sprintf("%x", sha256.Sum256([]byte(prog.Render())))}
 				for _, s := range r.Sites {
 					if s.Transformed {
 						if row.Strategies == nil {
 							row.Strategies = map[string]int{}
 						}
 						row.Strategies[s.Strategy()]++
+						for _, x := range prog.Retained {
+							row.RetainedRewritten = row.RetainedRewritten || s.Holds(x)
+						}
+						row.FeatureRewritten = row.FeatureRewritten || prog.Feature != "" && s.Holds(prog.Feature)
 					}
 				}
 				switch {
@@ -150,6 +159,9 @@ func TestFlagProfiles(t *testing.T) {
 				}
 				if r.Diverged {
 					row.Stock, row.Rewritten = r.Stock, r.Rewritten
+					// Logged at once: a run that later times out still says
+					// what it found.
+					t.Logf("DIVERGENCE %s seed=%d flags=%v stock=%q rewritten=%q", j.prof.Name, j.seed, j.prof.Flags, r.Stock, r.Rewritten)
 					m := 0
 					min := MinimiseFlag(prog, func(src string) bool {
 						m++
@@ -194,9 +206,9 @@ func TestFlagProfiles(t *testing.T) {
 		return rows[i].Seed < rows[j].Seed
 	})
 	type tally struct {
-		runs, compiled, withT, retT, declined, noSite, div, errs int
-		distinct                                                 map[string]bool
-		strategies                                               map[string]int
+		runs, compiled, withT, retT, featT, declined, noSite, div, errs int
+		distinct                                                        map[string]bool
+		strategies                                                      map[string]int
 	}
 	tallies := map[string]*tally{}
 	var div, errs int
@@ -216,8 +228,11 @@ func TestFlagProfiles(t *testing.T) {
 		}
 		if r.Transformed > 0 && r.Err == "" {
 			tl.withT++
-			if r.Retaining > 0 {
+			if r.RetainedRewritten {
 				tl.retT++
+			}
+			if r.FeatureRewritten {
+				tl.featT++
 			}
 		}
 		switch r.Outcome {
@@ -229,7 +244,7 @@ func TestFlagProfiles(t *testing.T) {
 		if r.Diverged {
 			tl.div++
 			div++
-			t.Logf("DIVERGENCE %s seed=%d flags=%v stock=%q rewritten=%q\nminimised:\n%s", r.Profile, r.Seed, r.Flags, r.Stock, r.Rewritten, r.Minimised)
+			t.Logf("minimised %s seed=%d:\n%s", r.Profile, r.Seed, r.Minimised)
 		}
 		if r.Err != "" {
 			tl.errs++
@@ -239,17 +254,17 @@ func TestFlagProfiles(t *testing.T) {
 	}
 	for _, prof := range profiles {
 		if tl := tallies[prof.Name]; tl != nil {
-			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (with a retaining statement %d) declined=%d no-site=%d diverged=%d errors=%d sites=%v",
-				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.declined, tl.noSite, tl.div, tl.errs, tl.strategies)
+			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (retained storage %d, feature storage %d) declined=%d no-site=%d diverged=%d errors=%d sites=%v",
+				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.featT, tl.declined, tl.noSite, tl.div, tl.errs, tl.strategies)
 		}
 	}
-	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && (div > 0 || errs > 0) {
-		t.Fatalf("%d divergences, %d harness errors", div, errs)
+	if errs > 0 {
+		t.Errorf("%d harness errors: those programs were not compared", errs)
 	}
 	// Positive control: a run in which a family rewrote nothing compared
 	// nothing. Every fourth seed is all benign.
 	for _, prof := range profiles {
-		if tl := tallies[prof.Name]; tl.withT == 0 && tl.errs == 0 && (n >= 4 || seed0%4 == 0) {
+		if tl := tallies[prof.Name]; tl.withT == 0 && (n >= 4 || seed0%4 == 0) {
 			t.Errorf("%s: no generated program was rewritten, so nothing was compared", prof.Name)
 		}
 	}

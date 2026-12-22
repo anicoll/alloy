@@ -63,7 +63,7 @@ add("M43", "frontend Unsupported", "internal/model/frontend/frontend.go",
     MODEL, "an SSA instruction the frontend cannot translate is skipped without a record")
 add("M44", "frontend Unsupported", "internal/lifetime/modelcheck.go",
     "\t\tcase relevantUnsupported(site):",
-    "\t\tcase false:",
+    "\t\tcase relevantUnsupported(site) && false:",
     MODEL, "a site whose allocating or release function has an unsupported construct can still be reported as model-checked")
 add("M45", "frontend Unsupported (native)", "internal/nativetransform/transform.go",
     "\tunobserved := unobservedGaps(src, opts.Filename)",

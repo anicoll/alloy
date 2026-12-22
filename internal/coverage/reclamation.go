@@ -92,18 +92,18 @@ var blockerMap = map[string][2]string{
 	"select_participation":       {"channel_ownership_unknown", GroupPrecision},
 	"deferred_use":               {"unresolved_panic_cleanup", GroupImplementation},
 	"panic_escape":               {"unresolved_panic_cleanup", GroupImplementation},
-	"spawn_in_sync_callee":       {"unjoined_goroutine", GroupVerification},
+	"spawn_in_sync_callee":       {"unjoined_goroutine", GroupPrecision},
 	"analysis_limit_exceeded":    {"analysis_limit", GroupPrecision},
-	"model_checker_violation":    {"model_unsupported", GroupVerification},
+	"model_checker_violation":    {"model_checker_violation", GroupVerification},
 	// failed check conditions, used only when no root cause is reported
 	"terminal_release_point":      {"no_release_point_found", GroupPrecision},
 	"waitgroup_join_proof_failed": {"unjoined_goroutine", GroupPrecision},
 	"not_in_loop":                 {"model_unsupported", GroupImplementation},
 	"supported_site_kind":         {"incomplete_frontend", GroupImplementation},
 	"no_deferred_or_panic_use":    {"unresolved_panic_cleanup", GroupImplementation},
-	"spawn_not_in_loop":           {"unjoined_goroutine", GroupVerification},
-	"unique_spawn_transfer":       {"unjoined_goroutine", GroupVerification},
-	"no_parent_alias_after_spawn": {"unjoined_goroutine", GroupVerification},
+	"spawn_not_in_loop":           {"unjoined_goroutine", GroupPrecision},
+	"unique_spawn_transfer":       {"unjoined_goroutine", GroupPrecision},
+	"no_parent_alias_after_spawn": {"unjoined_goroutine", GroupPrecision},
 	"channel_transfer_proof":      {"channel_ownership_unknown", GroupPrecision},
 	"single_result_transfer":      {"cross_package_retention", GroupDependency},
 	// iterlife decline categories
@@ -112,9 +112,9 @@ var blockerMap = map[string][2]string{
 	"unresolved_backing_storage": {"unresolved_pointer_alias", GroupPrecision},
 	"unsupported_control_flow":   {"incomplete_frontend", GroupImplementation},
 	"unresolved_panic_path":      {"unresolved_panic_cleanup", GroupImplementation},
-	"unverified_contract":        {"unknown_call_effect", GroupAssumption},
+	"unverified_contract":        {"unverified_contract", GroupAssumption},
 	"observable_identity":        {"shared_mutable_state", GroupSemantic},
-	"concurrent_surviving_alias": {"unjoined_goroutine", GroupVerification},
+	"concurrent_surviving_alias": {"unjoined_goroutine", GroupPrecision},
 	"unsupported_transformation": {"model_unsupported", GroupImplementation},
 }
 
@@ -241,8 +241,9 @@ type Strategy struct {
 	Weight      Weight   `json:"weight"`
 	Share       float64  `json:"share"`
 	// Applicable is only set for strategy E (strict GC-free): whether the
-	// whole program qualifies.
-	Applicable *bool `json:"applicable,omitempty"`
+	// whole program qualifies. Unestablished says what a verdict lacked.
+	Applicable    *bool    `json:"applicable,omitempty"`
+	Unestablished []string `json:"unestablished,omitempty"`
 }
 
 // Reclamation is the feasibility report.
@@ -251,17 +252,21 @@ type Reclamation struct {
 	WeightedBy string `json:"weighted_by"` // bytes or sites
 	// Baseline is every heap allocation: analysed heap sites, implicit heap
 	// operations and unmatched or ambiguous profile cost.
-	Baseline          Weight        `json:"baseline"`
-	OutsideHeap       Weight        `json:"outside_heap_baseline"`
-	Primary           []ClassWeight `json:"primary"`
-	Opportunities     []ClassWeight `json:"opportunities"`
-	Evidence          []ClassWeight `json:"evidence"`
-	Blockers          []ClassWeight `json:"primary_blockers"`
-	BlockerGroups     []ClassWeight `json:"blocker_groups"`
-	ContributingCodes []ClassWeight `json:"contributing_blockers"`
-	Obligations       []ClassWeight `json:"outstanding_obligations"`
-	GCClasses         []ClassWeight `json:"gc_classes"`
-	Strategies        []Strategy    `json:"strategies"`
+	Baseline Weight `json:"baseline"`
+	// UnverifiedImplicitSites counts implicit operations that may allocate:
+	// no compiler verdict and no profiled bytes. They are in no row, so a
+	// report with any of them is not a complete account of the program.
+	UnverifiedImplicitSites int           `json:"unverified_implicit_sites"`
+	OutsideHeap             Weight        `json:"outside_heap_baseline"`
+	Primary                 []ClassWeight `json:"primary"`
+	Opportunities           []ClassWeight `json:"opportunities"`
+	Evidence                []ClassWeight `json:"evidence"`
+	Blockers                []ClassWeight `json:"primary_blockers"`
+	BlockerGroups           []ClassWeight `json:"blocker_groups"`
+	ContributingCodes       []ClassWeight `json:"contributing_blockers"`
+	Obligations             []ClassWeight `json:"outstanding_obligations"`
+	GCClasses               []ClassWeight `json:"gc_classes"`
+	Strategies              []Strategy    `json:"strategies"`
 	// IndependentlyEvaluated is the share of baseline whose lifetime was
 	// checked by the independent model checker; it is reported apart from
 	// the analyser's own conclusions.
@@ -339,7 +344,7 @@ func blockersOf(s lifetime.SiteReport) []Blocker {
 			m = [2]string{"model_unsupported", GroupImplementation}
 			switch {
 			case strings.Contains(src, "spawn") || strings.Contains(src, "join") || strings.Contains(src, "wait"):
-				m = [2]string{"unjoined_goroutine", GroupVerification}
+				m = [2]string{"unjoined_goroutine", GroupPrecision}
 			case strings.Contains(src, "alias"):
 				m = [2]string{"unresolved_pointer_alias", GroupPrecision}
 			case strings.Contains(src, "reflect"):
@@ -427,9 +432,9 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	if len(r.Blockers) > 0 {
 		r.PrimaryBlocker = r.Blockers[0].Code
 	}
-	conditional := s.Assurance.Basis == lifetime.BasisConditional || (p != nil && p.Verification.Static == reclaim.StaticConditional)
+	conditional := a.TransformedConditional || s.Assurance.Basis == lifetime.BasisConditional || (p != nil && p.Verification.Static == reclaim.StaticConditional)
 	switch {
-	case s.Decision == lifetime.DecisionUnknown:
+	case s.Decision == lifetime.DecisionUnknown && a.Category != CategoryTransformed:
 		r.Evidence = EvidenceNone
 	case conditional:
 		r.Evidence = EvidenceConditional
@@ -499,11 +504,11 @@ func classifyReclamation(s lifetime.SiteReport, p *reclaim.Plan, a SiteAttributi
 	}
 
 	switch {
-	case a.Category == CategoryTransformed || (reuseUnconditional && !conditional):
+	case !conditional && (a.Category == CategoryTransformed || reuseUnconditional):
 		r.Primary = ReclaimReusableStorage
 	case stack && !conditional:
 		r.Primary = ReclaimStackEligible
-	case conditional && (candidate || region || reuse):
+	case conditional && (candidate || region || reuse || a.Category == CategoryTransformed):
 		r.Primary = ReclaimConditional
 	case region:
 		r.Primary = ReclaimRegion
@@ -549,7 +554,7 @@ func derefRelease(r *lifetime.ReleaseReport) []lifetime.ReleaseReport {
 
 // buildReclamation classifies every analysed site and completes the
 // denominator with implicit and unmatched profile cost.
-func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*reclaim.Plan, attrs []SiteAttribution, allocByID map[string]*flow.AllocSite) *Reclamation {
+func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*reclaim.Plan, attrs []SiteAttribution, allocByID map[string]*flow.AllocSite, wholeProgram bool) *Reclamation {
 	rc := &Reclamation{
 		Note: "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
 	}
@@ -633,6 +638,9 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 	if rep.Implicit != nil {
 		for _, s := range rep.Implicit.Sites {
 			if s.Escape != ImplicitHeap && s.Bytes == 0 {
+				if s.Escape == ImplicitUnverified {
+					rc.UnverifiedImplicitSites++
+				}
 				continue
 			}
 			rc.Baseline.addCost(1, s.Objects, s.Bytes)
@@ -758,10 +766,23 @@ func buildReclamation(rep *Report, analysis *lifetime.Report, plans map[string]*
 	d.Name = "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)"
 	rc.Strategies = append(rc.Strategies, d)
 	rest := sum(ReclaimUnresolved, ReclaimImplicit, ReclaimUnmatched, ReclaimConditional)
-	ok := rest.Sites == 0 && rest.Bytes == 0
+	// "Qualifies" is a claim about the whole program, so it needs a complete
+	// account of it: every dependency analysed, a profile, and a compiler
+	// verdict for every implicit operation.
+	var gaps []string
+	if !wholeProgram {
+		gaps = append(gaps, "dependencies are outside the analysis scope (use -scope=all)")
+	}
+	if !byBytes {
+		gaps = append(gaps, "no allocation profile")
+	}
+	if rc.UnverifiedImplicitSites > 0 {
+		gaps = append(gaps, "implicit operations without a compiler verdict (use -escape=auto)")
+	}
+	ok := len(gaps) == 0 && rest.Sites == 0 && rest.Bytes == 0
 	e := strat("E", "strict GC-free compilation", withRuntime, []string{
 		"the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"})
-	e.Applicable = &ok
+	e.Applicable, e.Unestablished = &ok, gaps
 	rc.Strategies = append(rc.Strategies, e)
 	return rc
 }

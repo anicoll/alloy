@@ -126,6 +126,21 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "golife reuse: -fault-seed must be one of %s, got %q\n", strings.Join(reuse.FaultSeeds, ", "), *faultSeed)
 			return 2
 		}
+		need := map[string]struct {
+			on   bool
+			flag string
+		}{
+			reuse.FaultRegionOverlap:       {*regions, "-regions"},
+			reuse.FaultGrowthNoReset:       {*growth, "-growth"},
+			reuse.FaultForceSlot:           {*slots, "-slots"},
+			reuse.FaultTrustIOImplementers: {*trustIO, "-trust-io-contract"},
+			reuse.FaultTrustCustomDecoder:  {*typed && *trustDecoders, "-typed -trust-decoders"},
+		}
+		if n, ok := need[*faultSeed]; ok && !n.on {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed=%s has no effect without %s\n", *faultSeed, n.flag)
+			return 2
+		}
+		fmt.Fprintf(stderr, "golife reuse: VERIFICATION ONLY: fault %s is seeded; the rewritten program is wrong on purpose\n", *faultSeed)
 	}
 	var accept []string
 	if *trustIO {

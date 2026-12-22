@@ -385,7 +385,7 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			p := p
 			plans[p.AllocationID] = &p
 		}
-		rep.Reclamation = buildReclamation(rep, analysis, plans, attributions, allocByID)
+		rep.Reclamation = buildReclamation(rep, analysis, plans, attributions, allocByID, prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit)
 	}
 
 	if relevant > 0 {
@@ -790,7 +790,7 @@ func mergeSorted(a, b []string) []string {
 const (
 	UnmatchedCompilerGenerated = "compiler_generated"
 	UnmatchedRuntime           = "runtime"
-	UnmatchedOther      = "other"
+	UnmatchedOther             = "other"
 )
 
 func unmatchedKind(sample *profile.Sample) string {

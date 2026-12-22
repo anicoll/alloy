@@ -235,14 +235,14 @@ func TestLoopReuseSmoke(t *testing.T) {
 			f.Close()
 		}
 	}
-	if withT == 0 && errs == 0 && (n >= 3 || seed0%3 == 0) {
+	if withT == 0 && (n >= 3 || seed0%3 == 0) {
 		t.Error("no generated program was rewritten, so nothing was compared")
 	}
 	if div > 0 {
 		t.Errorf("%d divergences: a transformation changed program output", div)
 	}
-	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && errs > 0 {
-		t.Errorf("%d harness errors", errs)
+	if errs > 0 {
+		t.Errorf("%d harness errors: those programs were not compared", errs)
 	}
 }
 
@@ -423,6 +423,12 @@ func TestMetamorphic(t *testing.T) {
 	for _, v := range variants {
 		st := stat[v]
 		t.Logf("variant=%s runs=%d unsafe-only-in-variant=%d candidate-count-changed=%d errors=%d", v, st[0], st[1], st[2], st[3])
+		if st[1] > 0 {
+			t.Errorf("variant %s: %d programs became unsafe under an ownership-preserving rewrite", v, st[1])
+		}
+		if st[3] > 0 {
+			t.Errorf("variant %s: %d harness errors: those programs were not compared", v, st[3])
+		}
 	}
 }
 

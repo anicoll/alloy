@@ -14,6 +14,7 @@ type ReuseSite struct {
 	Position    string `json:"position"`
 	Function    string `json:"function"`
 	Kind        string `json:"kind"`
+	Var         string `json:"var"`
 	Region      string `json:"region"`
 	Transformed bool   `json:"transformed"`
 	Reason      string `json:"reason"`
@@ -28,6 +29,16 @@ func (s ReuseSite) Strategy() string {
 		return s.Kind
 	}
 	return "buffer"
+}
+
+// Holds reports whether the site is the storage behind expr, a target of a
+// flag profile. The slot rewrite names the local of the storing method, so
+// any slot site stands for the container.
+func (s ReuseSite) Holds(expr string) bool {
+	if expr == "c" || strings.HasPrefix(expr, "c.slots") {
+		return s.Strategy() == "slot"
+	}
+	return s.Var == expr
 }
 
 // ReuseResult is the outcome of differential execution of one program

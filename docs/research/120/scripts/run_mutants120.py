@@ -3,6 +3,9 @@
 
 usage: run_mutants120.py --scratch DIR --out DIR [--only M35,M36] [--audit]
 
+The first run is BASE, the unmutated tree through every stage. If a stage
+fails there, no kill in it means anything, so the driver stops.
+
 --scratch is a detached `git worktree add --detach DIR <rev>` of the revision
 under test; it is reset with `git checkout -- .` after every mutant and never
 committed. --audit takes the mutants from docs/audit/scripts/mutants.py (the
@@ -96,9 +99,24 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     only = set(x for x in a.only.split(",") if x)
     path = os.path.join(HERE, "..", "..", "..", "audit", "scripts", "mutants.py") if a.audit else os.path.join(HERE, "mutants120.py")
-    for m in load(path):
-        if only and m["id"] not in only:
-            continue
+    mutants = [m for m in load(path) if not only or m["id"] in only]
+    base = os.path.join(a.out, "BASE.json")
+    _, rev, _ = sh("git rev-parse HEAD", a.scratch)
+    if not (os.path.exists(base) and json.load(open(base)).get("revision") == rev.strip() and json.load(open(base))["verdict"] == "clean"):
+        r = {"id": "BASE", "revision": rev.strip(), "verdict": "clean"}
+        # stage1 is the union of the catalogue's packages.
+        union = " ".join(sorted({p for m in mutants for p in (m.get("stage1") or m["tests"]).split()}))
+        for name, cmd, env in stages({"stage1": union}, a.scratch):
+            rc, out, dt = sh(cmd, a.scratch, env)
+            r[name] = dict(rc=rc, seconds=round(dt), first_failure=failing(out) if rc else "")
+            if rc:
+                r["verdict"] = "fails unmutated in " + name
+                break
+        json.dump(r, open(base, "w"), indent=1)
+        print("BASE", r["verdict"], flush=True)
+        if r["verdict"] != "clean":
+            sys.exit(1)
+    for m in mutants:
         r = {k: m[k] for k in ("id", "area", "class", "cls", "file", "desc") if k in m}
         target = os.path.join(a.scratch, m["file"])
         src = open(target).read()
