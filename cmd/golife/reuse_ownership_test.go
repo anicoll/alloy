@@ -126,6 +126,51 @@ func TestSlotReuseNeedsAFreshAllocationPerStore(t *testing.T) {
 	}
 }
 
+// slotMoveDefects are programs in which the statement that is rewritten is not
+// the store that the analysis accepted, or not a store into the slot that the
+// rewrite looked up. Reported against 23417c5, except the last one.
+var slotMoveDefects = []struct{ fixture, blocker string }{
+	{"slot_copy_moves_container", "slot_may_move"},
+	{"slot_copy_moves_container_star", "slot_may_move"},
+	{"slot_copy_multi_dst", "slot_may_move"},
+	{"slot_copy_nil_out", "slot_may_move"},
+	{"slot_copy_pkg_level_chain", "slot_may_move"},
+	{"slot_line_dup", "line_directive"},
+	{"slot_line_dup", "store_not_analysed"},
+	{"slot_unsafe_slice_neighbour", "holder_reaches_reflect_or_unsafe"},
+	{"slot_line_other_file", "store_not_analysed"},
+}
+
+// Issue #171: the slot that the rewrite takes storage from is the slot that the
+// analysed store writes to.
+func TestSlotReuseRewritesTheAnalysedStore(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
+	bin := buildGolife(t)
+	for _, tc := range slotMoveDefects {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, overlay := slotReuse(t, bin, dir, ".")
+			if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, tc.blocker) {
+				t.Errorf("want a decline naming %s:\n%s", tc.blocker, rep)
+			}
+			if overlay == "" {
+				return
+			}
+			stock, err := goCmd(t, dir, "run", ".")
+			if err != nil {
+				t.Fatalf("stock: %v %q", err, stock)
+			}
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
+	}
+}
+
 // A test file can read a slot in a way the package does not. The overlay may
 // be used with go test, so the test files count, for golife slots as well.
 func TestSlotReuseCountsTestFiles(t *testing.T) {

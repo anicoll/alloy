@@ -71,6 +71,7 @@ const (
 	EvictionOnly       = "eviction"                            // a store of nil: the slot is cleared, no value replaces it
 	ReplacementUnknown = "replacement_order_unknown"           // a call that may run this store, through a function value, an interface or code that is not loaded, happens while an old value is still used
 	TestsNotAnalysed   = "test_files_not_analysed"             // the package has test files that could not be loaded
+	LineDirective      = "line_directive"                      // a //line directive in the store's file: positions do not identify code there
 )
 
 // Strategy names a transformation the facts would permit.

@@ -497,6 +497,8 @@ func TestHolder(t *testing.T) {
 			func rd(o *other) []byte { return o.slots[0] }
 			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); rd(c) }`, "returned"},
 		{"unsafe", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p := unsafe.Pointer(&c.n); _ = p }`, "holder_reaches_reflect_or_unsafe"},
+		{"unsafe.Slice from a neighbour", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); s := unsafe.Slice(&c.n, 9); _ = s[1] }`, "holder_reaches_reflect_or_unsafe"},
+		{"unsafe.String", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); b := []byte("b"); _ = unsafe.String(unsafe.SliceData(b), 1) }`, "holder_reaches_reflect_or_unsafe"},
 
 		{"interface method", `type t struct{}
 			var c cache

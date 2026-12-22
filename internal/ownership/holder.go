@@ -314,11 +314,16 @@ func (h *holderTrace) scan(fn *ssa.Function, analysed bool) bool {
 					report(HolderConverted, ins, x.X)
 				}
 			case *ssa.Call:
-				// These two copy elements without a value of their type.
-				if n := builtin(&x.Call); n == "append" || n == "copy" {
+				switch builtin(&x.Call) {
+				case "append", "copy":
+					// These two copy elements without a value of their type.
 					if sl, ok := x.Call.Args[0].Type().Underlying().(*types.Slice); ok && h.holds(sl.Elem()) {
 						report(HolderCopied, ins, x)
 					}
+				case "Add", "Slice", "SliceData", "String", "StringData":
+					// The functions of package unsafe. Like a conversion, they
+					// can lead from any address to the container next to it.
+					h.add(HolderReflect, ins, x)
 				}
 			}
 			if v, ok := ins.(ssa.Value); ok && h.holds(v.Type()) && !unread(v) && !h.empty(v, map[ssa.Value]bool{}) {
