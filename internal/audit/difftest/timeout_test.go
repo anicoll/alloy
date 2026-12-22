@@ -2,6 +2,9 @@ package difftest
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,5 +37,58 @@ func main() {
 		if !strings.Contains(r.Err, "timed out") {
 			t.Errorf("AllowExit=%v: Err = %q, want it to name the timeout", allow, r.Err)
 		}
+	}
+}
+
+// A rewritten program that hits the time limit fails like any divergence, but
+// the result must tell it from a change of output. A stub golife replaces the
+// program with a fixed one.
+func TestRewrittenTimeoutIsToldFromOtherOutput(t *testing.T) {
+	const stub = `#!/bin/sh
+while [ $# -gt 0 ]; do
+	case $1 in -dir) dir=$2 ;; -out) out=$2 ;; esac
+	shift
+done
+mkdir -p "$out"
+cat > "$out/main.go" <<'EOF'
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Println(7)
+	%s
+	os.Exit(0)
+}
+EOF
+printf '{"Replace":{"%%s/main.go":"%%s/main.go"}}' "$dir" "$out" > "$out/overlay.json"
+echo '{"transformed":1,"rejected":0,"sites":[]}'
+`
+	const src = "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(7) }\n"
+	for _, c := range []struct {
+		name, body         string
+		diverged, timedOut bool
+	}{
+		{"same", "", false, false},
+		{"other output", "fmt.Println(8)", true, false},
+		{"own exit", "os.Exit(3)", true, false},
+		{"hang", "for i := 0; i >= 0; i++ {\n\t}", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			golife := filepath.Join(dir, "golife")
+			if err := os.WriteFile(golife, []byte(fmt.Sprintf(stub, c.body)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			h := &Harness{Golife: golife, Timeout: 5 * time.Second, Reps: 2}
+			r := h.CheckReuse(context.Background(), filepath.Join(dir, "w"), src, nil)
+			if r.Err != "" || r.Diverged != c.diverged || r.TimedOut != c.timedOut {
+				t.Errorf("err=%q diverged=%v timedOut=%v, want %v and %v (rewritten %q)", r.Err, r.Diverged, r.TimedOut, c.diverged, c.timedOut, r.Rewritten)
+			}
+		})
 	}
 }

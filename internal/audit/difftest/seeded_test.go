@@ -66,8 +66,8 @@ func TestSeededFaultsAreDetected(t *testing.T) {
 			if seeded.Transformed == 0 {
 				t.Fatalf("seed %s rewrote nothing, so it tests nothing:\n%s", c.seed, seeded.ToolOut)
 			}
-			if !seeded.Diverged {
-				t.Errorf("seed %s went undetected: output %q is unchanged", c.seed, seeded.Stock)
+			if !seeded.Diverged || seeded.TimedOut {
+				t.Errorf("seed %s went undetected: stock %q, rewritten %q", c.seed, seeded.Stock, seeded.Rewritten)
 			}
 		})
 	}
@@ -91,7 +91,7 @@ func TestMinimiseKeepsOnlyTheFaultyStatement(t *testing.T) {
 		if r.Err != "" {
 			t.Fatal(r.Err)
 		}
-		return r.Diverged
+		return r.Diverged && !r.TimedOut
 	}
 	if !diverges(prog.Render()) {
 		t.Fatal("the seeded program does not diverge")
@@ -103,6 +103,7 @@ func TestMinimiseKeepsOnlyTheFaultyStatement(t *testing.T) {
 
 // observeCase is a pool whose retaining statements are forced past the
 // analyser by seeded faults, with the family that holds their target.
+// TestObserveCasesCoverEveryStatement keeps the list complete.
 type observeCase struct {
 	profile, target string
 	seeds           []string
@@ -113,6 +114,9 @@ func (c observeCase) name() string {
 	n := c.profile + "/" + strings.TrimSuffix(c.target, "[i%4]")
 	for _, s := range c.seeds {
 		n += "/" + s[strings.Index(s, "=")+1:]
+	}
+	if c.pool == FlagProfileByName(c.profile).Must {
+		n += "/feature"
 	}
 	return n
 }
@@ -131,8 +135,11 @@ var (
 var observeCases = []observeCase{
 	{"bytes", "buf", forceBuffer, &bytePools},
 	{"methodvalues", "buf", forceBuffer, &methodPools},
+	{"methodvalues", "buf", forceBuffer, &bytePools},
 	{"reflection", "buf", forceBuffer, &reflectPools},
+	{"reflection", "buf", forceBuffer, &bytePools},
 	{"generics", "buf", forceBuffer, &genericPools},
+	{"generics", "buf", forceBuffer, &bytePools},
 	{"growth", "g", forceGrowth, &bytePools},
 	{"growth", "z", forceGrowth, &emptyPools},
 	{"regions", "a", forceRegion, &bytePools},
@@ -198,6 +205,46 @@ func notObservable(c observeCase, st string) string {
 	return ""
 }
 
+// observeCount describes the observability corpus: its programs, and those
+// whose reuse cannot be shown, by reason.
+func observeCount() string {
+	n, why := 0, map[string]int{}
+	for _, c := range observeCases {
+		for _, st := range c.pool.retain {
+			n++
+			if r := notObservable(c, st); r != "" {
+				why[r]++
+			}
+		}
+	}
+	return fmt.Sprintf("%d programs, of which %d re-entry guard, %d fresh field, %d live slot", n, why[reentryGuard], why[freshField], why[liveSlotRead])
+}
+
+// TestObserveCasesCoverEveryStatement requires an observeCase for every pool
+// a family draws from.
+func TestObserveCasesCoverEveryStatement(t *testing.T) {
+	type key struct {
+		profile, target string
+		pool            *stmtPools
+	}
+	have := map[key]bool{}
+	for _, c := range observeCases {
+		have[key{c.profile, c.target, c.pool}] = true
+	}
+	for _, p := range FlagProfiles {
+		targets := p.Targets
+		if p.Must != nil {
+			targets = append([]target{{p.Targets[0].Expr, p.Must}}, targets...)
+		}
+		for _, tg := range targets {
+			if !have[key{p.Name, tg.Expr, tg.pools}] {
+				t.Errorf("%s: a pool of retaining statements on %s is not in observeCases", p.Name, tg.Expr)
+			}
+		}
+	}
+	t.Log(observeCount())
+}
+
 // keptFields returns the retained fields of the variable's typed site.
 func keptFields(t *testing.T, report, name string) []string {
 	t.Helper()
@@ -234,7 +281,7 @@ var observeVars = func() frameVars {
 // names a comma-separated subset of the families.
 func TestRetainingStatementsAreObservable(t *testing.T) {
 	if os.Getenv("ALLOY_DIFFTEST_OBSERVE") == "" {
-		t.Skip("set ALLOY_DIFFTEST_OBSERVE (349 programs, each with and without the seed)")
+		t.Skipf("set ALLOY_DIFFTEST_OBSERVE (%s; each runs with and without the seed)", observeCount())
 	}
 	only := map[string]bool{}
 	for _, p := range strings.Split(os.Getenv("ALLOY_DIFFTEST_OBSERVE_PROFILES"), ",") {
@@ -264,6 +311,9 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 				r := h.CheckReuse(context.Background(), filepath.Join(t.TempDir(), "p"), src, append(append([]string{}, prof.Flags...), c.seeds...))
 				if r.Err != "" {
 					t.Fatal(r.Err)
+				}
+				if r.TimedOut {
+					t.Fatalf("the forced rewrite timed out, which shows no change of output: %q", st)
 				}
 				forced, declined := false, ""
 				for _, s := range r.Sites {

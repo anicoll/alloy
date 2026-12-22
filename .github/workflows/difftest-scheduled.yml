@@ -64,7 +64,9 @@ jobs:
           go test -count=1 -timeout 110m -v -run '^(TestFlagProfiles|TestLoopReuseSmoke|TestMetamorphic)$' \
             ./internal/audit/difftest 2>&1 | tee "$RUNNER_TEMP/out/difftest.log"
       # The corpora prove nothing if a wrong reuse would not show in their
-      # output, so force one behind every retaining statement.
+      # output, so force one behind every retaining statement, and behind every
+      # harmless slot statement, whose output must not change. The time limits
+      # are worked out in scheduled-seeds.sh.
       - name: Retaining statements are observable
         env:
           GOLIFE_BIN: ${{ runner.temp }}/golife
@@ -72,7 +74,7 @@ jobs:
           ALLOY_DIFFTEST_PAR: "4"
         run: |
           set -euo pipefail
-          go test -count=1 -timeout 30m -v -run '^TestRetainingStatementsAreObservable$' \
+          go test -count=1 -timeout 30m -v -run '^(TestRetainingStatementsAreObservable|TestHarmlessSlotStatementsKeepOutput)$' \
             ./internal/audit/difftest 2>&1 | tee "$RUNNER_TEMP/out/observe.log"
       - name: Classify failure
         id: classify

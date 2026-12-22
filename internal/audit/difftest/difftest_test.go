@@ -168,6 +168,7 @@ type reuseRow struct {
 	Transformed int      `json:"transformed"`
 	Rejected    int      `json:"rejected"`
 	Diverged    bool     `json:"diverged"`
+	Timeout     bool     `json:"timeout,omitempty"` // see flagRow
 	Err         string   `json:"err,omitempty"`
 	Stock       string   `json:"stock,omitempty"`
 	Rewritten   string   `json:"rewritten,omitempty"`
@@ -203,7 +204,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 						work := filepath.Join(root, fmt.Sprintf("w%d-%d-%d-%s", w, s, fi, kind))
 						r := h.CheckReuse(context.Background(), work, src, fl)
 						os.RemoveAll(work)
-						rw := reuseRow{Kind: kind, Seed: s, Bias: bias, Flags: fl, Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Err: r.Err}
+						rw := reuseRow{Kind: kind, Seed: s, Bias: bias, Flags: fl, Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Timeout: r.TimedOut, Err: r.Err}
 						if r.Diverged {
 							rw.Stock, rw.Rewritten = r.Stock, r.Rewritten
 						}
@@ -220,7 +221,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 	}
 	close(jobs)
 	wg.Wait()
-	var tr, div, errs, withT int
+	var tr, div, timeouts, errs, withT int
 	for _, r := range rows {
 		tr += r.Transformed
 		if r.Transformed > 0 {
@@ -228,7 +229,10 @@ func TestLoopReuseSmoke(t *testing.T) {
 		}
 		if r.Diverged {
 			div++
-			t.Logf("DIVERGENCE seed=%d flags=%v stock=%q rewritten=%q", r.Seed, r.Flags, r.Stock, r.Rewritten)
+			if r.Timeout {
+				timeouts++
+			}
+			t.Logf("DIVERGENCE seed=%d timeout=%v flags=%v stock=%q rewritten=%q", r.Seed, r.Timeout, r.Flags, r.Stock, r.Rewritten)
 		}
 		if r.Err != "" {
 			errs++
@@ -246,7 +250,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 		}
 	}
 	if div > 0 {
-		t.Errorf("%d divergences: a rewrite changed program output", div)
+		t.Errorf("%d divergences: in %d a rewrite changed program output, in %d the rewritten program hit the time limit", div, div-timeouts, timeouts)
 	}
 	if errs > 0 {
 		t.Errorf("%d harness errors: those programs were not compared", errs)

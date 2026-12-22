@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the issue #120 mutants (mutants120.py) in a throwaway worktree.
 
-usage: run_mutants120.py --scratch DIR --out DIR [--only M35,M36] [--audit]
+usage: run_mutants120.py --scratch DIR --out DIR [--only M35,M36] [--audit] [--rerun]
 
 The first run is BASE, the unmutated tree through every stage. If a stage
 fails there, no kill in it means anything, so the driver stops.
@@ -14,7 +14,18 @@ commits it. After a SIGKILL the next run refuses the tree until it is restored
 by hand. GOLIFE_BIN and every ALLOY_* variable are dropped from the inherited
 environment: a set GOLIFE_BIN would have difftest judge that binary instead of
 the mutant. --audit takes the mutants from docs/audit/scripts/mutants.py (the
-#92 catalogue) instead. Per mutant the driver records, in --out/<ID>.json, the
+#92 catalogue) instead.
+
+A rerun of the same command goes on where the last one stopped: a mutant is
+skipped if --out holds its finished result (killed, survived or invalid) for
+the same revision, toolchain, driver and mutant definition. A timeout is not
+finished. --rerun runs the selected mutants regardless. A clean BASE is reused
+on the same terms, also with --rerun; delete BASE.json to repeat it.
+
+A signal that is ignored when the driver starts stays ignored, so a run under
+nohup outlives its terminal.
+
+Per mutant the driver records, in --out/<ID>.json, the
 stages in the order they ran. It stops at the first that fails:
 
   applied    the replacement matched exactly once
@@ -82,6 +93,24 @@ def sh(cmd, cwd, env=None, timeout=5400):
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
+def save(path, r):
+    """Write a result whole or not at all: a rerun trusts what it finds."""
+    with open(path + ".tmp", "w") as f:
+        json.dump(r, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def finished(path, key):
+    """Return the verdict of an earlier finished result with this key, or ""."""
+    try:
+        r = json.load(open(path))
+    except (OSError, ValueError):
+        return ""
+    verdict = str(r.get("verdict", ""))
+    done = verdict in ("clean", "SURVIVED") or verdict.startswith(("killed", "invalid"))
+    return verdict if done and all(r.get(k) == v for k, v in key.items()) else ""
+
+
 def interrupted(num, frame):
     raise SystemExit("interrupted by " + signal.Signals(num).name)
 
@@ -146,9 +175,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="")
     ap.add_argument("--audit", action="store_true")
+    ap.add_argument("--rerun", action="store_true")
     a = ap.parse_args()
     for s in SIGNALS:
-        signal.signal(s, interrupted)
+        if signal.getsignal(s) != signal.SIG_IGN:
+            signal.signal(s, interrupted)
     left = changes(a.scratch)
     if left:
         sys.exit("%s is not clean, so it is not the revision under test:\n%s" % (a.scratch, left))
@@ -162,8 +193,7 @@ def main():
     # A clean BASE holds for this revision, toolchain and driver only.
     key = {"revision": sh("git rev-parse HEAD", a.scratch)[1].strip(), "toolchain": sh("go version", a.scratch)[1].strip(),
            "driver": hashlib.sha256(open(os.path.abspath(__file__), "rb").read()).hexdigest()}
-    known = json.load(open(base)) if os.path.exists(base) else {}
-    if known.get("verdict") != "clean" or any(known.get(k) != v for k, v in key.items()):
+    if finished(base, key) != "clean":
         r = dict(key, id="BASE", verdict="clean")
         # stage1 is the union of the catalogue's packages.
         union = " ".join(sorted({p for m in mutants for p in (m.get("stage1") or m["tests"]).split()}))
@@ -176,12 +206,18 @@ def main():
                     break
         finally:
             restore(a.scratch)
-        json.dump(r, open(base, "w"), indent=1)
+        save(base, r)
         print("BASE", r["verdict"], flush=True)
         if r["verdict"] != "clean":
             sys.exit(1)
     for m in mutants:
-        r = {k: m[k] for k in ("id", "area", "class", "cls", "file", "desc") if k in m}
+        result = os.path.join(a.out, m["id"] + ".json")
+        mkey = dict(key, mutant=hashlib.sha256(json.dumps(m, sort_keys=True).encode()).hexdigest())
+        verdict = "" if a.rerun else finished(result, mkey)
+        if verdict:
+            print(m["id"], verdict, "(earlier result)", flush=True)
+            continue
+        r = dict({k: m[k] for k in ("id", "area", "class", "cls", "file", "desc") if k in m}, **mkey)
         target = os.path.join(a.scratch, m["file"])
         src = open(target).read()
         n = src.count(m["old"])
@@ -210,7 +246,7 @@ def main():
                             break
             finally:
                 restore(a.scratch)
-        json.dump(r, open(os.path.join(a.out, m["id"] + ".json"), "w"), indent=1)
+        save(result, r)
         print(m["id"], r.get("verdict"), flush=True)
 
 

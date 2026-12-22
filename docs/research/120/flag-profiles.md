@@ -62,10 +62,14 @@ overwritten is read just before each overwrite. `TestRetainingStatementsAreObser
 checks that this works. For each retaining statement it forces the declined
 rewrite with a seeded fault and requires the output to change, and it requires
 the same program without the seed to stay the same. It covers every
-family and target, 349 programs, at 5 iterations, the fewest the generator
+family and target, 412 programs, at 5 iterations, the fewest the generator
 picks. The exceptions are listed in the test, which checks the reason of each:
-43 that the re-entry guard declines even when seeded, 15 whose array is never
+55 that the re-entry guard declines even when seeded, 15 whose array is never
 reused, and 2 closures that read the live slot, as stock Go does.
+`TestObserveCasesCoverEveryStatement` prints these counts and fails if a family
+draws from a pool that is not covered.
+`TestHarmlessSlotStatementsKeepOutput` is the other direction: 13 harmless slot
+statements must keep the output even when the rewrite is forced.
 
 ### Running it
 
@@ -77,6 +81,12 @@ count. With `ALLOY_DIFFTEST_FLAG_N` it runs more, and from 100 seeds up
 deleting body statements while the rewrite still differs.
 `ALLOY_DIFFTEST_FLAG_FIXTURES` writes the original, the minimised program, both
 outputs, the revision and the reproduction command.
+
+A rewritten program that is still running at the time limit (10 s) is a
+divergence too, because the stock program finished. It may be a hang, or a
+machine too loaded to judge, so its row says `"timeout": true`, and the log and
+the campaign summary count timeouts apart from differences in output. Both fail.
+To tell them apart, run the reproduction command on an idle machine.
 
 Go's test cache does not see the golife binary, so use `-count=1` locally.
 
@@ -109,7 +119,10 @@ integrated revision that contains the fix above.
 
 A pass means more than no divergence. Every chunk's exit status must be
 explained by its rows. Revision, toolchain, range and families are fixed when
-the run starts and checked on resume. Every seed of every family must be
+the run starts and checked on resume. A chunk with harness errors and no
+divergence is retried by the next run of the same command. The summary lists
+each attempt that was set aside and its errors. A chunk with a divergence is
+never repeated. Every seed of every family must be
 present, and every family must hold programs rewritten by its own strategy.
 
 ## 5. Seeded faults
@@ -155,7 +168,9 @@ The driver first runs every stage on the unmutated tree and stops if one fails,
 because a kill in a stage that already fails means nothing. It refuses a
 scratch tree that is not clean, restores it when interrupted, and ignores
 `GOLIFE_BIN` and `ALLOY_*` from the caller, so each mutant is tested with its
-own golife.
+own golife. A rerun skips the mutants that already have a finished result for
+the same revision, toolchain, driver and mutant definition, unless `--rerun` is
+given.
 
 A first pass ran on ebeb727, before that baseline existed. It is a development
 result, and the final table comes from the integrated revision. It found:
@@ -184,16 +199,21 @@ result, and the final table comes from the integrated revision. It found:
 - `difftest`: `TestFlagProfiles` (100 fresh seeds per family by default),
   `TestLoopReuseSmoke` (60) and `TestMetamorphic` (30), strict, with seeds from
   `scheduled-seeds.sh`, all with `-count=1`. A manual run takes at most 250 seeds
-  per family, which is about an hour. Then the observability check of section 2.
+  per family, which is about an hour. Then both observability checks of
+  section 2, about 17 minutes.
 - `stress`: the native concurrency fixtures with `ALLOY_STRESS_REPS=20`, as
   the closeout `ci.md` recommended.
 - `report`: on a scheduled failure, opens an issue titled
   `Scheduled difftest: correctness failure` or `... infrastructure failure`,
-  or comments on the open one with that title. A divergence, an unsafe decision
-  a failing metamorphic or stress test, or a rewrite that does not compile is
-  classed as correctness. Anything else, such as a timeout without a
-  divergence, is infrastructure. Logs,
-  JSON rows and minimised fixtures are uploaded with the run.
+  or comments on the open one with that title. A divergence (a rewritten
+  program that timed out included), an unsafe decision, a failing stress test,
+  or a rewrite that does not compile is classed as correctness. Anything else is
+  infrastructure, because the run showed nothing either way: a test that timed
+  out without a divergence, harness errors, or no program rewritten.
+  `TestMetamorphic` follows the same rule. It is correctness only when a program
+  or a variant of it is unsafe. When it fails because of harness errors, or
+  because no release point was poisoned, it is infrastructure. Logs, JSON rows
+  and minimised fixtures are uploaded with the run.
 
 ## 8. Not covered
 

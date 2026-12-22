@@ -50,6 +50,12 @@ jobs:
       fail-fast: false
       matrix:
         part: [packages, golife-0, golife-1, golife-2]
+    env:
+      # Tests that run golife or alloy as a program and do not import it, so Go
+      # would serve a cached pass for a changed transformer. The packages job
+      # runs these with -count=1 and every other package but cmd/golife with
+      # the cache: both steps read this list, so no package can be in neither.
+      UNCACHED: ./internal/audit/difftest ./internal/audit/research120 ./bench/holdout-v2/runner
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -62,13 +68,12 @@ jobs:
         if: matrix.part == 'packages'
         run: |
           set -euo pipefail
-          pkgs=$(go list ./... | grep -v -e '/cmd/golife$' -e '/internal/audit/difftest$')
+          uncached=$(go list $UNCACHED)
+          pkgs=$(go list ./... | grep -vxF -e "$(go list ./cmd/golife)" -e "$uncached")
           go test -timeout 20m $pkgs
-      # On its own for -count=1: difftest runs golife as a program and does not
-      # import it, so Go would serve a cached pass for a changed transformer.
-      - name: Test (internal/audit/difftest)
+      - name: Test (packages that run golife as a program)
         if: ${{ !cancelled() && matrix.part == 'packages' }}
-        run: go test -count=1 -timeout 20m ./internal/audit/difftest
+        run: go test -count=1 -timeout 20m $UNCACHED
       # Every third test by position, so new tests are picked up automatically.
       # The shard count here must match the golife entries in the matrix.
       - name: Test (cmd/golife shard)
