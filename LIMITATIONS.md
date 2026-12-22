@@ -310,6 +310,9 @@ a gap.
 
 Remaining, without a gap or a fix:
 
+- A `switch` on a tracked value (`e := b; switch len(e) {…}`) can fail to
+  build instrumented, and `x := b; x = nil` reports a release of `b`.
+- A `//go:embed` program does not build instrumented.
 - A package with more than one file does not build instrumented
   (`__alloy_shadow redeclared`). Native verification of multi-file packages is
   unsupported.
@@ -324,7 +327,9 @@ Remaining, without a gap or a fix:
 
 **References that leave tracked variables (#121, conservatively contained).**
 The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,
-`&y[i]`, parameters, closure captures). A type-aware pass reports the gap
+`&y[i]`, parameters, closure captures), and only in an assignment statement:
+`var x = y` and aliases made in an `if`, `for` or `switch` header are not
+followed. A type-aware pass reports the gap
 `reference leaves tracked variables at file:line (<context>)` where a
 reference (pointer, slice, map, `unsafe.Pointer`, or a struct or array holding
 one) goes anywhere else: into a field, element, map key or value, composite

@@ -220,10 +220,12 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 // render prints the instrumented file without its free comments: inserted
 // statements have no positions, so free comments drift into them and can
 // misplace a compiler directive (CF-001). With no comment list the printer
-// still prints each declaration's doc comment, which is where //go: pragmas
-// belong. The two directives that may stand alone are carried over by hand.
+// still prints each declaration's doc comment, so directives are kept there.
+// A //go: directive standing alone is moved to the next declaration, and the
+// file-level ones are written by hand. An embed that cannot be carried over
+// is an error: dropping it would silently leave the variable empty.
 func (t *transformer) render() ([]byte, error) {
-	docs := map[*ast.CommentGroup]bool{}
+	docs := map[*ast.CommentGroup]bool{t.file.Doc: true}
 	ast.Inspect(t.file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
@@ -240,12 +242,44 @@ func (t *transformer) render() ([]byte, error) {
 		return true
 	})
 	var head, tail bytes.Buffer
-	for _, g := range t.file.Comments {
+	// Last first: each group is put in front of what the declaration has.
+	for _, g := range slices.Backward(t.file.Comments) {
+		if docs[g] {
+			continue
+		}
+		var moved []*ast.Comment
+		embed := false
 		for _, c := range g.List {
 			switch {
-			case strings.HasPrefix(c.Text, "//go:debug ") && c.Pos() < t.file.Package:
-				fmt.Fprintf(&head, "%s\n\n", c.Text)
-			case strings.HasPrefix(c.Text, "//go:linkname ") && !docs[g]:
+			case !strings.HasPrefix(c.Text, "//go:"), strings.HasPrefix(c.Text, "//go:linkname "):
+			case strings.HasPrefix(c.Text, "//go:build "), strings.HasPrefix(c.Text, "//go:debug "):
+				// Only meaningful above the package clause.
+				if c.Pos() < t.file.Package {
+					fmt.Fprintf(&head, "%s\n\n", c.Text)
+				}
+			default:
+				moved = append(moved, c)
+				embed = embed || strings.HasPrefix(c.Text, "//go:embed ")
+			}
+		}
+		if len(moved) == 0 {
+			continue
+		}
+		doc := t.declAfter(g)
+		if doc == nil {
+			if embed {
+				return nil, fmt.Errorf("%s: cannot keep a //go:embed directive in instrumented output", t.fset.Position(g.Pos()))
+			}
+			continue
+		}
+		if *doc != nil {
+			moved = append(moved, (*doc).List...)
+		}
+		*doc = &ast.CommentGroup{List: moved}
+	}
+	for _, g := range t.file.Comments {
+		for _, c := range g.List {
+			if strings.HasPrefix(c.Text, "//go:linkname ") && !docs[g] {
 				fmt.Fprintf(&tail, "\n%s\n", c.Text)
 			}
 		}
@@ -257,6 +291,37 @@ func (t *transformer) render() ([]byte, error) {
 	}
 	buf.Write(tail.Bytes())
 	return buf.Bytes(), nil
+}
+
+// declAfter returns the doc comment slot of the package-level declaration, or
+// grouped var spec, that follows g; nil when g is inside a function or ends
+// the file.
+func (t *transformer) declAfter(g *ast.CommentGroup) **ast.CommentGroup {
+	source := t.fset.File(t.file.Package)
+	for _, d := range t.file.Decls {
+		// Declarations the instrumentation added are not in the source.
+		if !d.Pos().IsValid() || t.fset.File(d.Pos()) != source || d.End() <= g.Pos() {
+			continue
+		}
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Pos() >= g.End() {
+				return &d.Doc
+			}
+			return nil
+		case *ast.GenDecl:
+			if d.Pos() >= g.End() {
+				return &d.Doc
+			}
+			for _, spec := range d.Specs {
+				if vs, ok := spec.(*ast.ValueSpec); ok && vs.Pos() >= g.End() {
+					return &vs.Doc
+				}
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 // transformer holds the state for a single file transformation.
@@ -760,7 +825,6 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// var x = make(...) / var x = f() binds an allocation like :=.
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
-			t.noteDeclAliases(s)
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
 			// For compound statements, do not emit tracking for the compound
 			// statement itself. Instead, recurse into the body and instrument
@@ -984,7 +1048,6 @@ func (t *transformer) transformReturnStmt(stmt *ast.ReturnStmt) ast.Stmt {
 
 // transformIfStmt transforms an if statement.
 func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
-	t.noteHeaderAliases(stmt.Init)
 	if stmt.Init != nil {
 		t.transformStmt(stmt.Init)
 	}
@@ -1006,7 +1069,6 @@ func (t *transformer) transformIfStmt(stmt *ast.IfStmt) ast.Stmt {
 
 // transformForStmt transforms a for statement.
 func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
-	t.noteHeaderAliases(stmt.Init)
 	if stmt.Init != nil {
 		t.transformStmt(stmt.Init)
 	}
@@ -1093,7 +1155,6 @@ func (t *transformer) transformDeclStmt(stmt *ast.DeclStmt) ast.Stmt {
 
 // transformSwitchStmt transforms a switch statement.
 func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
-	t.noteHeaderAliases(stmt.Init)
 	if stmt.Init != nil {
 		t.transformStmt(stmt.Init)
 	}
@@ -1576,30 +1637,6 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 			t.tracked[id.Name] = true
 			t.alias[id.Name] = true
 		}
-	}
-}
-
-// noteDeclAliases is noteAliases for `var x = y`.
-func (t *transformer) noteDeclAliases(d *ast.DeclStmt) {
-	gd, ok := d.Decl.(*ast.GenDecl)
-	if !ok || gd.Tok != token.VAR {
-		return
-	}
-	for _, spec := range gd.Specs {
-		if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Values) == len(vs.Names) {
-			lhs := make([]ast.Expr, len(vs.Names))
-			for i, name := range vs.Names {
-				lhs[i] = name
-			}
-			t.noteAliases(&ast.AssignStmt{Lhs: lhs, TokPos: vs.Pos(), Tok: token.DEFINE, Rhs: vs.Values})
-		}
-	}
-}
-
-// noteHeaderAliases is noteAliases for an if, for or switch init statement.
-func (t *transformer) noteHeaderAliases(init ast.Stmt) {
-	if a, ok := init.(*ast.AssignStmt); ok {
-		t.noteAliases(a)
 	}
 }
 

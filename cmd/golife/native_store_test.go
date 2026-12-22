@@ -42,7 +42,7 @@ var plainStorePrograms = map[string]string{
 	"lit":        "s := T{n: len(b)}\n\tv := []byte{b[0], 1}\n\tsink = v[0] + byte(s.n)",
 	"own_call":   "use(b)\n\tsink = b[0]",
 	"print":      "fmt.Println(b, len(b))\n\tsink = byte(bytes.Count(b, nil))",
-	"alias":      "x := b\n\ty := x[1:]\n\tvar z = &y[0]\n\tsink = *z",
+	"alias":      "x := b\n\ty := x[1:]\n\tz := &y[0]\n\tsink = *z",
 	"fresh_ret":  "x := fresh()\n\tsink = x[0]",
 	"self_grow":  "var s T\n\ts.p = append(s.p, b[0])\n\ts.p = s.p[1:]\n\tsink = byte(len(s.p))",
 }

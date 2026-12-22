@@ -194,7 +194,7 @@ func (c *storeChecker) loaded(e ast.Expr) bool {
 }
 
 // bind checks `lhs = rhs`. aliases is false where the transformer does not
-// look for one (a for post statement).
+// look for one: a var declaration or an if, switch or for header.
 func (c *storeChecker) bind(lhs, rhs ast.Expr, aliases bool) {
 	id, local := lhs.(*ast.Ident)
 	if local && id.Name == "_" {
@@ -223,7 +223,7 @@ func (c *storeChecker) bind(lhs, rhs ast.Expr, aliases bool) {
 }
 
 func (c *storeChecker) file(f *ast.File) {
-	post := map[ast.Stmt]bool{}
+	unfollowed := map[ast.Stmt]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if n == nil {
 			c.stack = c.stack[:len(c.stack)-1]
@@ -232,17 +232,23 @@ func (c *storeChecker) file(f *ast.File) {
 		c.stack = append(c.stack, n)
 		switch n := n.(type) {
 		case *ast.ForStmt:
-			post[n.Post] = true
+			unfollowed[n.Init], unfollowed[n.Post] = true, true
+		case *ast.IfStmt:
+			unfollowed[n.Init] = true
+		case *ast.SwitchStmt:
+			unfollowed[n.Init] = true
+		case *ast.TypeSwitchStmt:
+			unfollowed[n.Init] = true
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {
 				for i := range n.Lhs {
-					c.bind(n.Lhs[i], n.Rhs[i], !post[n])
+					c.bind(n.Lhs[i], n.Rhs[i], !unfollowed[n])
 				}
 			}
 		case *ast.ValueSpec:
 			if len(n.Names) == len(n.Values) {
 				for i := range n.Names {
-					c.bind(n.Names[i], n.Values[i], true)
+					c.bind(n.Names[i], n.Values[i], false)
 				}
 			}
 		case *ast.CompositeLit:

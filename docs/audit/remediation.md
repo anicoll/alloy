@@ -289,7 +289,7 @@ Checked against the code and tests on `main` after #161, plus the closing #121 c
 | Stable source identifiers | Deferred (edit-stable ids) | paths are stable across checkouts (#161) | IDs carry line and column, so an edit above a site changes them. A plan does not record the source version it was made from, so a stale one can bind a moved allocation. |
 | Absolute paths (B20, BASE-006) | Fixed (#161) | `cmd/golife/relative_paths_test.go` | Text output, overlay paths and files outside the module stay absolute on purpose. |
 | Stale comments and docs (B21, BASE-007, ARCH-005) | Fixed (#121) | comments in `reclaim.go`, `check.go`; LIMITATIONS §8 and §8.1; the `trace.go` determinism comment was already removed by #154 | None known. |
-| Compiler directives (B23, CF-001) | Fixed (#121) | `TestCompilerDirectivesStayAttached` | Instrumented output drops all non-directive free comments. |
+| Compiler directives (B23, CF-001) | Fixed (#121) | `TestCompilerDirectivesStayAttached`, `TestFreeDirectivesAreReattached`, `TestInstrumentedDirectivesKeepBehaviour` | Instrumented output drops non-directive free comments. A `//go:embed` program still does not build instrumented (data files are not copied), and fails loudly. |
 | Duplicated tables (B22, ARCH-011) | Deferred | legacy engine removed (#118 B22) | `reuse.nonRetaining` and `summary.packageSummaries` can disagree; the gap only declines. |
 | `proven_safe` field name | Fixed (#156) | `TestProvenSafeIsQualified` | The deprecated key is removed in the first tagged release. |
 | R5 `unsupported` basis never assigned | Explicitly unsupported (#156) | LIMITATIONS §17 | Read `verification` and `model_unsupported`. |
@@ -305,9 +305,10 @@ Checked against the code and tests on `main` after #161, plus the closing #121 c
 |---|---|---|
 | Clause bodies, labeled statements and headers are not instrumented | Contained (#166); full instrumentation deferred, with the #155 branch (`issue-121-1-native-clauses`) as prior work | Run is incomplete. A clause body using tracked storage can also fail to build. |
 | Function literals in nested blocks are instrumented twice | Contained (#166) | A gap when they synchronise. |
-| Alias by `var x = b` or in a statement header | Fixed (#121), `TestDeclAndHeaderAliasesAreObserved` | Was a clean run over a use after release. |
+| Alias by `var x = b` or in a statement header | Contained (#121), `TestDeclAndHeaderAliasesAreGapsOnly` | Was a clean run over a use after release. Now a gap; not instrumented, because following these by name alone broke builds and reported false violations. |
 | Reference stored where the tracker does not follow it (`s.p = b`, elements, maps, literals, sends, interfaces, receivers, opaque callees) | Contained (#121), `TestStoredReferencesAreNotClean` | Was a clean run over a use after release. Now a `reference leaves tracked variables` gap; instrumentation unchanged, so the access is still not observed. Trusted to keep nothing: audited read-only functions, `fmt` printing (their `String` methods are not examined), decoder destinations, `sync`. Full field and element identity is deferred. |
 | `p := new([]byte)` with `*p = b` fails to build instrumented; field writes on a `var s T` can report `unknown_access` | Deferred | Both predate #121. Non-zero exit or a false violation, never a false clean. |
+| `switch` on a tracked value can fail to build instrumented; `x := b; x = nil` reports a false release | Deferred | Both predate #121. Non-zero exit or a false violation, never a false clean. |
 | Multi-file packages: `__alloy_shadow redeclared` | Explicitly unsupported | Native build fails; non-zero exit. |
 | Early `return` or `break` under scope release | Deferred | False `outstanding_release` on correct programs. Fails loud. |
 | `verify -differential`: model positions have columns, native event positions do not | Deferred | Cosmetic in reports; two events on one line cannot be told apart. |
