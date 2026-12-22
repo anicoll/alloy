@@ -7,8 +7,8 @@ name: Scheduled difftest
 # - The native concurrency fixtures under ALLOY_STRESS_REPS.
 # A failure opens an issue, or comments on the open one with the same title,
 # and says whether it looks like a correctness failure (a divergence, a
-# rewrite that does not compile or an unsafe decision) or an infrastructure
-# failure (anything else).
+# rewrite that does not compile or an unsafe decision), one in slot reuse alone,
+# or an infrastructure failure (anything else).
 #
 # Slot reuse (-slots) is off by default. The families slots and combinedslots
 # still test it, for verification only: the harness sets ALLOY_UNSAFE_SLOTS=1
@@ -48,6 +48,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build golife
+        id: build
         run: go build -o "$RUNNER_TEMP/golife" ./cmd/golife
       - name: Differential corpora
         id: run
@@ -80,14 +81,17 @@ jobs:
       # The corpora prove nothing if a wrong reuse would not show in their
       # output, so force one behind every retaining statement, and behind every
       # harmless slot statement, whose output must not change. The time limits
-      # are worked out in scheduled-seeds.sh.
+      # are worked out in scheduled-seeds.sh. It says something of its own, so it
+      # runs after a failure above too.
       - name: Retaining statements are observable
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           GOLIFE_BIN: ${{ runner.temp }}/golife
           ALLOY_DIFFTEST_OBSERVE: "1"
           ALLOY_DIFFTEST_PAR: "4"
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
           go test -count=1 -timeout 37m -v -run '^(TestRetainingStatementsAreObservable|TestHarmlessSlotStatementsKeepOutput)$' \
             ./internal/audit/difftest 2>&1 | tee "$RUNNER_TEMP/out/observe.log"
       - name: Classify failure

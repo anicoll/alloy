@@ -3,12 +3,15 @@
 # the same title, so repeated failures stay in one place.
 #
 # env: REPO RUN_URL DIFF DIFF_KIND DIFF_FAMILIES STRESS STRESS_KIND, and GH_TOKEN
-# for gh. DIFF_FAMILIES names the flag-profile families that diverged: slots and
-# combinedslots test a strategy that is off by default.
+# for gh. The kinds are those of classify-failure.sh. A run that is wrong only in
+# slot reuse, which is off by default, has a title of its own. DIFF_FAMILIES
+# names the flag-profile families that diverged.
 set -euo pipefail
 kind=infrastructure
 if [ "${DIFF_KIND:-}" = correctness ] || [ "${STRESS_KIND:-}" = correctness ]; then
   kind=correctness
+elif [ "${DIFF_KIND:-}" = slots ]; then
+  kind='slot reuse (switched off by default)'
 fi
 title="Scheduled difftest: $kind failure"
 families=
