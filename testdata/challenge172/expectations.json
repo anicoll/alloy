@@ -1571,10 +1571,9 @@
     "./typed_child_safe"
    ],
    "site": "typed_child_safe/main.go:42:9",
-   "semantic": "may_reuse",
+   "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
-    "transformed",
     "declined",
     "unchanged"
    ],
@@ -1589,7 +1588,7 @@
     "exit_code": 0,
     "panic": ""
    },
-   "why": "every child dies with its iteration, but several are live at once, so one retained record cannot stand for all of them"
+   "why": "the site is in the inner loop: k of one inner iteration is read through items after the later ones, so one record cannot stand for all; the outer slice dies with its round and may be reused"
   },
   {
    "id": "typed_child_retain",
@@ -1861,7 +1860,7 @@
   {
    "id": "region_append_safe",
    "family": "typed_regions",
-   "strategy": "regions",
+   "strategy": "bytes",
    "flags": [
     "-regions"
    ],
@@ -1887,7 +1886,7 @@
     "exit_code": 0,
     "panic": ""
    },
-   "why": "cap(a) is n, so appending to a moves it and never writes into b",
+   "why": "cap(a) is n, so appending to a moves it and never writes into b; appending to a member rules out a shared slab, so with -regions this is plain byte reuse of b",
    "tags": [
     "capacity_overflow"
    ]
