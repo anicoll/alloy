@@ -49,8 +49,10 @@ func TestNativeVerifiesReclamationPlans(t *testing.T) {
 		t.Fatalf("valid plan must be observed clean: %+v", r)
 	}
 
+	// Its `if err := write(buffer)` header is not observed (#121), so the
+	// run cannot vouch for the plan.
 	r = runReclaimPlan(t, bin, "native_reclaim_ifend", "")
-	if r.Violations != 0 || len(r.PlanSites) != 1 || r.PlanSites[0].Native != "observed_clean" {
+	if r.Violations != 0 || len(r.PlanSites) != 1 || r.PlanSites[0].Native != "unvalidated" {
 		t.Fatalf("a loop body ending in an if statement must still get a verdict: %+v", r)
 	}
 
@@ -166,9 +168,11 @@ func TestNativeVerifiesTypedPlans(t *testing.T) {
 	}
 	bin := buildGolife(t)
 
+	// The fixture reads r.Items and r.Next in headers, which are not
+	// observed (#121): no violation, but no native verdict either.
 	r := runReclaimPlan(t, bin, "native_typed_ok", "")
-	if r.Violations != 0 || len(r.PlanSites) != 1 || r.PlanSites[0].Native != "observed_clean" || r.PlanSites[0].Static != "satisfied" {
-		t.Fatalf("valid typed plan must be observed clean: %+v", r)
+	if r.Violations != 0 || len(r.PlanSites) != 1 || r.PlanSites[0].Native != "unvalidated" || r.PlanSites[0].Static != "satisfied" {
+		t.Fatalf("valid typed plan must have no violation: %+v", r)
 	}
 
 	r = runReclaimPlan(t, bin, "native_typed_carried", "")

@@ -205,7 +205,7 @@ type planSiteStatus struct {
 	Allocations  int      `json:"allocations_observed"`
 	Generations  int      `json:"generations_observed"`
 	Violations   int      `json:"violations"`
-	Native       string   `json:"native"` // not_executed, observed_clean, violated, not_instrumented
+	Native       string   `json:"native"` // not_executed, observed_clean, violated, unvalidated, not_instrumented
 	Reason       string   `json:"reason,omitempty"`
 
 	file string

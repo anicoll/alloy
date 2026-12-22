@@ -150,6 +150,9 @@ type TransformResult struct {
 	// Unsupported lists constructs the instrumentation does not observe,
 	// so reports can name verification gaps instead of implying coverage.
 	Unsupported []string
+	// Unobserved counts the entries of Unsupported for code the walker
+	// skips altogether (see unobserved.go).
+	Unobserved int
 	// Stats is the approximate, syntactic instrumentation coverage.
 	Stats Stats
 	// Plan reports how the analyser's release plan mapped onto statements.
@@ -198,10 +201,12 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 		}
 	}
 
+	unobserved := unobservedGaps(src, opts.Filename)
 	return &TransformResult{
 		Code:        buf.Bytes(),
 		Imports:     t.importList(),
-		Unsupported: t.unsupported,
+		Unsupported: append(t.unsupported, unobserved...),
+		Unobserved:  len(unobserved),
 		Stats:       t.stats,
 		Plan:        t.planReport,
 	}

@@ -92,6 +92,9 @@ const (
 	NotRun        = "not_run"
 	ObservedClean = "observed_clean" // executed paths showed no violation; not a proof
 	Violated      = "violated"
+	// Unvalidated: the run left statements unobserved, so it cannot vouch
+	// for the plan.
+	Unvalidated = "unvalidated"
 )
 
 // Position locates an allocation.

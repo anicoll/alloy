@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/anicoll/alloy/internal/reclaim"
 )
 
 // nativeJSON is the machine-readable result of `run -shadow=native`.
@@ -185,7 +187,7 @@ func measureOverhead(tmpDir string, files map[string]string, instrumentedBin str
 // resolvePlanSites fills each reclamation plan's observed status from the
 // run: allocations and generations seen at its allocation line, and the
 // violations whose message names that allocation.
-func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations []NativeViolation) []planSiteStatus {
+func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations []NativeViolation, unobserved bool) []planSiteStatus {
 	for i := range sites {
 		st := &sites[i]
 		if st.Native == "not_instrumented" {
@@ -208,8 +210,11 @@ func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations [
 			st.Native = "not_executed"
 		case st.Violations > 0:
 			st.Native = "violated"
+		case unobserved:
+			st.Native = reclaim.Unvalidated
+			st.Reason = "the run left statements unobserved (see coverage gaps)"
 		default:
-			st.Native = "observed_clean"
+			st.Native = reclaim.ObservedClean
 		}
 	}
 	return sites
