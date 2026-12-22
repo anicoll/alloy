@@ -68,6 +68,7 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 		consumers = append(consumers, cons...)
 	}
 	linkProducers(rep, consumers)
+	authorise(ctx, rep)
 	sort.SliceStable(rep.Regions, func(i, j int) bool { return rep.Regions[i].ID < rep.Regions[j].ID })
 	for _, p := range rep.Regions {
 		rep.Summary.Regions++

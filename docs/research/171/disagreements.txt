@@ -1,0 +1,559 @@
+github.com/anicoll/alloy/internal/reuse/testdata/audit/fm001_go.main#alloc3@internal/reuse/testdata/audit/fm001_go/main.go:14:14 | flow: ok | effects: passed_to_go | iterlife: goroutine_argument | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/fm002_amp_paren.main#alloc1@internal/reuse/testdata/audit/fm002_amp_paren/main.go:8:14 | flow: store_escape | effects: store_escape | iterlife: alias_stored | reuse-ast: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/fm002_amp_paren.main#alloc2@internal/reuse/testdata/audit/fm002_amp_paren/main.go:11:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/fm002_paren.main#alloc1@internal/reuse/testdata/audit/fm002_paren/main.go:8:14 | flow: store_escape | effects: store_escape | iterlife: alias_stored | reuse-ast: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/fm002_paren.main#alloc2@internal/reuse/testdata/audit/fm002_paren/main.go:10:32 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_benign.Run[int]#alloc1@internal/reuse/testdata/audit/own002_generic_benign/main.go:17:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_benign.Run[string]#alloc1@internal/reuse/testdata/audit/own002_generic_benign/main.go:17:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_bytes.Run[github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_bytes.Benign]#alloc1@internal/reuse/testdata/audit/own002_generic_bytes/main.go:19:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_order.Feed[*github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_order.Count]#alloc1@internal/reuse/testdata/audit/own002_generic_order/main.go:17:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_generic_order.main#alloc1@internal/reuse/testdata/audit/own002_generic_order/main.go:24:14 | flow: append_may_replace,interface_box,store_escape | effects: callee_unknown,interface_box,store_escape | region: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_nested_make.main#alloc2@internal/reuse/testdata/audit/own002_nested_make/main.go:9:14 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: global | reuse-ast: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/own002_nested_make.main#alloc3@internal/reuse/testdata/audit/own002_nested_make/main.go:11:26 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_callback.walk#alloc1@internal/reuse/testdata/audit/rt002_callback/main.go:22:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_closure.main$1#alloc1@internal/reuse/testdata/audit/rt002_closure/main.go:22:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_ctl_generic_implicit.walk[int]#alloc1@internal/reuse/testdata/audit/rt002_ctl_generic_implicit/main.go:20:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_ctl_iife.walk#alloc2@internal/reuse/testdata/audit/rt002_ctl_iife/main.go:20:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_ctl_method.T).walk#alloc1@internal/reuse/testdata/audit/rt002_ctl_method/main.go:22:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_ctl_mutual.a#alloc1@internal/reuse/testdata/audit/rt002_ctl_mutual/main.go:20:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_funcvalue.walk#alloc1@internal/reuse/testdata/audit/rt002_funcvalue/main.go:22:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_generic.walk[int]#alloc1@internal/reuse/testdata/audit/rt002_generic/main.go:20:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_iface.impl).Walk#alloc1@internal/reuse/testdata/audit/rt002_iface/main.go:23:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_methodvalue.T).walk#alloc1@internal/reuse/testdata/audit/rt002_methodvalue/main.go:22:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_recursion.walk#alloc1@internal/reuse/testdata/audit/rt002_recursion/main.go:21:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002_recursion_mine.visit#alloc1@internal/reuse/testdata/audit/rt002_recursion_mine/main.go:20:18 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_after_loop.walk#alloc1@internal/reuse/testdata/audit/rt002v_after_loop/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_callback_map.walk#alloc1@internal/reuse/testdata/audit/rt002v_callback_map/main.go:36:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_chan_driven.walk#alloc1@internal/reuse/testdata/audit/rt002v_chan_driven/main.go:42:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_closure_method.T).Walk#alloc1@internal/reuse/testdata/audit/rt002v_closure_method/main.go:33:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_closure_wrapper.walk#alloc1@internal/reuse/testdata/audit/rt002v_closure_wrapper/main.go:33:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_defer_after.walk#alloc1@internal/reuse/testdata/audit/rt002v_defer_after/main.go:38:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_embed_iface.Impl).Walk#alloc1@internal/reuse/testdata/audit/rt002v_embed_iface/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_embed_iface2.Impl).Step#alloc1@internal/reuse/testdata/audit/rt002v_embed_iface2/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_embed_iface_promoted.Impl).Walk#alloc1@internal/reuse/testdata/audit/rt002v_embed_iface_promoted/main.go:36:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_fmt_stringer.walk#alloc1@internal/reuse/testdata/audit/rt002v_fmt_stringer/main.go:36:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_fmt_stringer_any.walk#alloc1@internal/reuse/testdata/audit/rt002v_fmt_stringer_any/main.go:36:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_generic_type_method.G[int]).Walk#alloc1@internal/reuse/testdata/audit/rt002v_generic_type_method/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_goroutine_lit.walk#alloc1@internal/reuse/testdata/audit/rt002v_goroutine_lit/main.go:30:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_goroutine_lit.walk#alloc2@internal/reuse/testdata/audit/rt002v_goroutine_lit/main.go:32:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_goroutine_lit.walk#alloc3@internal/reuse/testdata/audit/rt002v_goroutine_lit/main.go:35:4 | flow: ok | effects: captured
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_helper_dyn.a#alloc1@internal/reuse/testdata/audit/rt002v_helper_dyn/main.go:36:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_http_handler.walk#alloc1@internal/reuse/testdata/audit/rt002v_http_handler/main.go:48:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_log_setoutput.walk#alloc1@internal/reuse/testdata/audit/rt002v_log_setoutput/main.go:39:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_method_expr.T).Walk#alloc1@internal/reuse/testdata/audit/rt002v_method_expr/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_method_expr_ptr.T).Walk#alloc1@internal/reuse/testdata/audit/rt002v_method_expr_ptr/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_method_expr_var.T).Walk#alloc1@internal/reuse/testdata/audit/rt002v_method_expr_var/main.go:38:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_mutual_fv.a#alloc1@internal/reuse/testdata/audit/rt002v_mutual_fv/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_mutual_one.a#alloc1@internal/reuse/testdata/audit/rt002v_mutual_one/main.go:32:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_promoted_outer.Inner).Walk#alloc1@internal/reuse/testdata/audit/rt002v_promoted_outer/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_reflect_call.walk#alloc1@internal/reuse/testdata/audit/rt002v_reflect_call/main.go:33:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+(github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_reflect_method.T).Walk#alloc1@internal/reuse/testdata/audit/rt002v_reflect_method/main.go:36:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_slices_sortfunc.walk#alloc1@internal/reuse/testdata/audit/rt002v_slices_sortfunc/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_sort_slice.walk#alloc2@internal/reuse/testdata/audit/rt002v_sort_slice/main.go:33:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_sync_once.walk#alloc2@internal/reuse/testdata/audit/rt002v_sync_once/main.go:33:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002v_via_static_from_value.a#alloc1@internal/reuse/testdata/audit/rt002v_via_static_from_value/main.go:35:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002w_live_call.walk#alloc1@internal/reuse/testdata/audit/rt002w_live_call/main.go:24:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002w_passdown.walk#alloc1@internal/reuse/testdata/audit/rt002w_passdown/main.go:32:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_alias_before_call.walk#alloc1@internal/reuse/testdata/audit/rt002x_alias_before_call/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_alias_reassign.walk#alloc1@internal/reuse/testdata/audit/rt002x_alias_reassign/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_atomic_value.walk#alloc1@internal/reuse/testdata/audit/rt002x_atomic_value/main.go:39:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_big_int.walk#alloc1@internal/reuse/testdata/audit/rt002x_big_int/main.go:38:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_bytes_buffer_reader.walk#alloc1@internal/reuse/testdata/audit/rt002x_bytes_buffer_reader/main.go:39:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_container_store.walk#alloc2@internal/reuse/testdata/audit/rt002x_container_store/main.go:38:14 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_crc_table.walk#alloc1@internal/reuse/testdata/audit/rt002x_crc_table/main.go:39:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_derived_byte.walk#alloc1@internal/reuse/testdata/audit/rt002x_derived_byte/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_derived_len.walk#alloc1@internal/reuse/testdata/audit/rt002x_derived_len/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_goto_label.walk#alloc1@internal/reuse/testdata/audit/rt002x_goto_label/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:function_contains_goto
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_ifelse_lastuse.walk#alloc1@internal/reuse/testdata/audit/rt002x_ifelse_lastuse/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_labelled_continue.walk#alloc1@internal/reuse/testdata/audit/rt002x_labelled_continue/main.go:38:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_nested_loop_lastuse.walk#alloc1@internal/reuse/testdata/audit/rt002x_nested_loop_lastuse/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_panic_recover.walk#alloc3@internal/reuse/testdata/audit/rt002x_panic_recover/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_rangefunc.walk$2#alloc1@internal/reuse/testdata/audit/rt002x_rangefunc/main.go:38:14 | flow: ok | effects: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_reenter_before_lastuse.walk#alloc1@internal/reuse/testdata/audit/rt002x_reenter_before_lastuse/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/rt002x_strings_map.walk#alloc3@internal/reuse/testdata/audit/rt002x_strings_map/main.go:37:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil.cohort#alloc1@internal/reuse/testdata/audit/st005_regions_nil/main.go:25:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil.cohort#alloc2@internal/reuse/testdata/audit/st005_regions_nil/main.go:26:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil_mine.classify#alloc1@internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:7:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/audit/st005_regions_nil_mine.classify#alloc2@internal/reuse/testdata/audit/st005_regions_nil_mine/main.go:8:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_byte_plan_first.main#alloc2@internal/reuse/testdata/audit/tr001_byte_plan_first/main.go:24:12 | flow: append_may_replace,interface_box,store_escape | effects: callee_unknown,interface_box,store_escape | region: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_byte_plan_first.run[*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_byte_plan_first.Drop]#alloc1@internal/reuse/testdata/audit/tr001_byte_plan_first/main.go:16:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_regions.main#alloc2@internal/reuse/testdata/audit/tr001_regions/main.go:26:12 | flow: append_may_replace,interface_box,store_escape | effects: callee_unknown,interface_box,store_escape | region: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_regions.run[*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_regions.Drop]#alloc1@internal/reuse/testdata/audit/tr001_regions/main.go:16:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_regions.run[*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_regions.Drop]#alloc2@internal/reuse/testdata/audit/tr001_regions/main.go:17:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_typed.main#alloc2@internal/reuse/testdata/audit/tr001_typed/main.go:28:12 | flow: append_may_replace | effects: callee_unknown | region: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_typed.run[*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr001_typed.Drop]#alloc1@internal/reuse/testdata/audit/tr001_typed/main.go:21:12 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fa#alloc1@internal/reuse/testdata/audit/tr002_names/a-b.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fb#alloc1@internal/reuse/testdata/audit/tr002_names/a_b.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fc#alloc1@internal/reuse/testdata/audit/tr002_names/a.b.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fd#alloc1@internal/reuse/testdata/audit/tr002_names/é.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_names.fe#alloc1@internal/reuse/testdata/audit/tr002_names/è.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_two_files.a#alloc1@internal/reuse/testdata/audit/tr002_two_files/a.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr002_two_files.b#alloc1@internal/reuse/testdata/audit/tr002_two_files/b.go:6:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr003_local_cap.f#alloc1@internal/reuse/testdata/audit/tr003_local_cap/main.go:9:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source,ast:the_rewrite_uses_the_predeclared_identifier_cap,_which_this_package_redeclares
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr003_pkg_cap.f#alloc1@internal/reuse/testdata/audit/tr003_pkg_cap/main.go:11:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source,ast:the_rewrite_uses_the_predeclared_identifier_cap,_which_this_package_redeclares
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr003_pkg_cap_varying.f#alloc1@internal/reuse/testdata/audit/tr003_pkg_cap_varying/main.go:11:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source,ast:the_rewrite_uses_the_predeclared_identifier_cap,_which_this_package_redeclares
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#alloc1@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:18:26 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#alloc2@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:19:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#append_growth1@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:17:16 | flow: ok | effects: ok | appendgen: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source
+github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_make.f#append_growth2@internal/reuse/testdata/audit/tr005_growth_with_make/main.go:18:16 | flow: ok | effects: ok | appendgen: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_slot.Cache).Fill#alloc1@internal/reuse/testdata/audit/tr005_growth_with_slot/main.go:12:12 | flow: own_slot_store | effects: own_slot_store | iterlife: alias_stored | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*github.com/anicoll/alloy/internal/reuse/testdata/audit/tr005_growth_with_slot_global.Cache).Fill#alloc1@internal/reuse/testdata/audit/tr005_growth_with_slot_global/main.go:14:12 | flow: own_slot_store | effects: own_slot_store | iterlife: alias_stored | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Cache).Put#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:15:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:51:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen/main.go:53:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Bytes#alloc3@internal/reuse/testdata/closeout/kitchen/main.go:59:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Typed#alloc1@internal/reuse/testdata/closeout/kitchen/main.go:69:15 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by typed
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen.Typed#alloc2@internal/reuse/testdata/closeout/kitchen/main.go:72:16 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by typed
+(*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Cache[int]).Put#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:18:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:54:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc2@internal/reuse/testdata/closeout/kitchen_generic/main.go:56:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Bytes[string]#alloc3@internal/reuse/testdata/closeout/kitchen_generic/main.go:62:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Typed[string]#alloc1@internal/reuse/testdata/closeout/kitchen_generic/main.go:72:15 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by typed
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_generic.Typed[string]#alloc2@internal/reuse/testdata/closeout/kitchen_generic/main.go:75:16 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by typed
+(*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Cache).Put#alloc1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:15:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:51:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen_localtype/main.go:53:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Bytes#alloc3@internal/reuse/testdata/closeout/kitchen_localtype/main.go:59:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Typed#alloc1@internal/reuse/testdata/closeout/kitchen_localtype/main.go:74:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:local_type_declared_in_loop
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Typed#alloc2@internal/reuse/testdata/closeout/kitchen_localtype/main.go:77:16 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:local_type_declared_in_loop
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_localtype.Typed#alloc3@internal/reuse/testdata/closeout/kitchen_localtype/main.go:84:11 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:local_type_declared_in_loop
+(*github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Cache).Put#alloc1@internal/reuse/testdata/closeout/kitchen_multifile/cache.go:5:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc1@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:7:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc2@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:9:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/internal/reuse/testdata/closeout/kitchen_multifile.Bytes#alloc3@internal/reuse/testdata/closeout/kitchen_multifile/bytes.go:15:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/testdata/adversarial/release_before_goroutine_observed.main#alloc1@testdata/adversarial/release_before_goroutine_observed/release_before_goroutine_observed.go:10:13 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/adversarial/release_before_goroutine_observed.main#alloc2@testdata/adversarial/release_before_goroutine_observed/release_before_goroutine_observed.go:11:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/adversarial_gaps/append_shape.main#alloc1@testdata/adversarial_gaps/append_shape/main.go:9:11 | flow: append_may_replace | effects: append_may_replace | appendgen: ok
+example.com/golife/append.launch#append_growth1@testdata/append_escape/main.go:14:13 | flow: ok | effects: passed_to_go | appendgen: storage_not_exclusive
+appendgen.argEvaluatedFirst#alloc1@testdata/appendgen/main.go:116:14 | flow: append_may_replace | effects: append_may_replace | appendgen: ok
+appendgen.borrowed#append_growth1@testdata/appendgen/main.go:123:12 | flow: ok | effects: ok | appendgen: storage_not_exclusive
+appendgen.capObserved#append_growth1@testdata/appendgen/main.go:87:12 | flow: ok | effects: ok | appendgen: capacity_observable
+appendgen.clipped#append_growth1@testdata/appendgen/main.go:110:18 | flow: ok | effects: ok | appendgen: previous_generation_retained
+appendgen.escapedPrevious#append_growth1@testdata/appendgen/main.go:80:12 | flow: ok | effects: ok | appendgen: previous_generation_escaped
+appendgen.growBeyondCap#alloc1@testdata/appendgen/main.go:37:11 | flow: append_may_replace | effects: append_may_replace | appendgen: ok
+appendgen.inPlaceKnown#append_growth1@testdata/appendgen/main.go:24:12 | flow: ok | effects: ok | appendgen: append_in_place
+appendgen.loopRetained#alloc2@testdata/appendgen/main.go:142:28 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+appendgen.loopRetained#append_growth1@testdata/appendgen/main.go:142:15 | flow: ok | effects: ok | appendgen: previous_generation_retained
+appendgen.main#alloc1@testdata/appendgen/main.go:159:26 | flow: append_may_replace | effects: callee_unknown | region: ok
+appendgen.main#alloc2@testdata/appendgen/main.go:159:27 | flow: store_escape | effects: store_escape | region: ok
+appendgen.main#alloc3@testdata/appendgen/main.go:159:32 | flow: store_escape | effects: store_escape | region: ok
+appendgen.resultReturned#append_growth1@testdata/appendgen/main.go:63:18 | flow: ok | effects: returned | appendgen: result_escapes
+appendgen.retainedAlias#append_growth1@testdata/appendgen/main.go:72:15 | flow: ok | effects: ok | appendgen: storage_not_exclusive
+appendgen.selfAppend#append_growth1@testdata/appendgen/main.go:94:15 | flow: ok | effects: ok | appendgen: source_overlaps_destination
+appendgen.shiftAppend#append_growth1@testdata/appendgen/main.go:101:15 | flow: ok | effects: ok | appendgen: source_overlaps_destination
+appendgen.unknownLen#alloc1@testdata/appendgen/main.go:44:11 | flow: append_may_replace | effects: append_may_replace | appendgen: ok
+example.com/golife/branch.build#alloc1@testdata/branch_two_exits/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/channelunbufferedhandshake.main#alloc3@testdata/channel_unbuffered_handshake/main.go:21:11 | flow: ok | effects: passed_to_go
+b10case.serve#alloc1@testdata/closeout/b10_testpkg/main.go:7:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+libsingle.Work#alloc1@testdata/closeout/lib_single/lib.go:9:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+libsnested.Work#alloc1@testdata/closeout/libs_nested/root.go:9:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+libsnested/a.Work#alloc1@testdata/closeout/libs_nested/a/a.go:9:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+libsnested/a/b.Work#alloc1@testdata/closeout/libs_nested/a/b/b.go:9:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+multipkg.work#alloc1@testdata/closeout/multipkg/main.go:15:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+multipkg/sub.Work#alloc1@testdata/closeout/multipkg/sub/sub.go:9:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+retentioncase.blocked#alloc1@testdata/closeout/rt001_retention/main.go:177:16 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:retained_across_unproven_call
+retentioncase.main#alloc17@testdata/closeout/rt001_retention/main.go:290:9 | flow: ok | effects: captured | iterlife: closure_capture
+retentioncase.main#alloc1@testdata/closeout/rt001_retention/main.go:293:3 | flow: ok | effects: captured
+retentioncase.main#alloc22@testdata/closeout/rt001_retention/main.go:311:3 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/closeout/rt003_growth.work#alloc1@testdata/closeout/rt003_growth/main.go:14:24 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/testdata/closeout/rt003_growth.work#alloc2@testdata/closeout/rt003_growth/main.go:15:24 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/testdata/closeout/rt003_growth.work#alloc3@testdata/closeout/rt003_growth/main.go:16:33 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+(*shadowcase.cache).put#alloc1@testdata/closeout/shadow_elem/main.go:55:12 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+shadowcase.constLength#alloc1@testdata/closeout/shadow_elem/main.go:27:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:local_type_declared_in_loop
+shadowcase.shadowed#alloc1@testdata/closeout/shadow_elem/main.go:16:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:shadowed_element_type
+example.com/golife/closure.build#alloc1@testdata/closure_spawn/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/closure.launch#alloc1@testdata/closure_spawn/main.go:14:20 | flow: ok | effects: captured
+example.com/golife/closure.launch#alloc2@testdata/closure_spawn/main.go:15:2 | flow: ok | effects: captured
+example.com/compiler133/append.appendReturned#append_growth1@testdata/compiler_native133/append/main.go:44:15 | flow: ok | effects: returned | appendgen: result_escapes
+example.com/compiler133/closures.joinedSpawn#alloc1@testdata/compiler_native133/closures/main.go:23:2 | flow: ok | effects: captured
+example.com/compiler133/closures.joinedSpawn#alloc2@testdata/compiler_native133/closures/main.go:25:3 | flow: ok | effects: captured | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/closures.joinedSpawn#alloc3@testdata/compiler_native133/closures/main.go:25:14 | flow: ok | effects: captured | iterlife: closure_capture | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/closures.storedClosure#alloc1@testdata/compiler_native133/closures/main.go:43:3 | flow: closure_capture_escape | effects: captured,closure_capture_escape | reuse-ast: ok
+example.com/compiler133/closures.storedClosure#alloc2@testdata/compiler_native133/closures/main.go:43:14 | flow: closure_capture_escape | effects: captured,closure_capture_escape | iterlife: closure_capture | reuse-ast: ok
+example.com/compiler133/closures.storedClosure#alloc3@testdata/compiler_native133/closures/main.go:45:57 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+example.com/compiler133/generics.genericSlice[byte]#alloc1@testdata/compiler_native133/generics/main.go:27:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/generics.genericStore[byte]#alloc4@testdata/compiler_native133/generics/main.go:41:109 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+example.com/compiler133/generics.genericUnknown[rune]#alloc1@testdata/compiler_native133/generics/main.go:48:13 | flow: ok | effects: returned
+example.com/compiler133/generics.main#alloc2@testdata/compiler_native133/generics/main.go:55:30 | flow: unmodelled_builtin | effects: callee_unknown | region: ok
+example.com/compiler133/generics.main#alloc3@testdata/compiler_native133/generics/main.go:55:31 | flow: store_escape | effects: store_escape | region: ok
+example.com/compiler133/goroutines.joined#alloc1@testdata/compiler_native133/goroutines/main.go:20:2 | flow: ok | effects: captured
+example.com/compiler133/goroutines.joined#alloc2@testdata/compiler_native133/goroutines/main.go:22:3 | flow: ok | effects: captured | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/goroutines.joined#alloc3@testdata/compiler_native133/goroutines/main.go:22:14 | flow: ok | effects: captured | iterlife: closure_capture | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/goroutines.signalledOnly#alloc1@testdata/compiler_native133/goroutines/main.go:39:2 | flow: ok | effects: captured
+example.com/compiler133/goroutines.signalledOnly#alloc3@testdata/compiler_native133/goroutines/main.go:41:3 | flow: ok | effects: captured | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/goroutines.signalledOnly#alloc4@testdata/compiler_native133/goroutines/main.go:41:14 | flow: ok | effects: captured | iterlife: closure_capture | reuse-ast: ast:retained_across_unproven_call
+example.com/compiler133/interfaces.boxGlobal#alloc1@testdata/compiler_native133/interfaces/main.go:26:14 | flow: interface_box,store_escape | effects: interface_box,store_escape | iterlife: interface_box | reuse-ast: ok
+example.com/compiler133/interfaces.concreteWrite#alloc2@testdata/compiler_native133/interfaces/main.go:39:14 | flow: unmodelled_callee | effects: callee_no_summary | iterlife: ok | reuse-ast: ok
+example.com/compiler133/interfaces.ifaceWrite#alloc1@testdata/compiler_native133/interfaces/main.go:51:14 | flow: dynamic_call | effects: callee_dynamic | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+example.com/golife/cyclicgraphglobal.buildCycle#alloc1@testdata/cyclic_graph_global/main.go:19:19 | flow: store_escape | effects: returned,store_escape | iterlife: alias_stored,back_edge_alias | region: global,returned | reuse-ast: ok
+example.com/golife/cyclicgraphlocal.buildCycle#alloc1@testdata/cyclic_graph_local/main.go:18:19 | flow: ok | effects: returned | iterlife: alias_stored,back_edge_alias | region: goroutine,returned | reuse-ast: ok
+example.com/golife/grandchain.build#alloc1@testdata/grandchild_chain/main.go:6:11 | flow: ok | effects: returned
+github.com/anicoll/alloy/testdata/growth_loop.keep#alloc1@testdata/growth_loop/main.go:37:27 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+github.com/anicoll/alloy/testdata/growth_loop.main#alloc2@testdata/growth_loop/main.go:43:22 | flow: store_escape | effects: store_escape | region: ok
+github.com/anicoll/alloy/testdata/growth_loop.main#alloc3@testdata/growth_loop/main.go:43:35 | flow: store_escape | effects: store_escape | region: ok
+github.com/anicoll/alloy/testdata/growth_loop.main#alloc4@testdata/growth_loop/main.go:43:39 | flow: store_escape | effects: store_escape | region: ok
+github.com/anicoll/alloy/testdata/growth_loop.main#alloc5@testdata/growth_loop/main.go:43:59 | flow: store_escape | effects: store_escape | region: ok
+github.com/anicoll/alloy/testdata/growth_loop.record#alloc1@testdata/growth_loop/main.go:21:27 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/testdata/growth_loop.record#alloc2@testdata/growth_loop/main.go:23:35 | flow: append_may_replace,interface_box,store_escape | effects: append_may_replace,returned | iterlife: ok
+iterlife.n_append#alloc2@testdata/iterlife/main.go:168:24 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+iterlife.n_append_spread#alloc1@testdata/iterlife/main.go:175:14 | flow: append_may_replace | effects: append_may_replace | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.n_go_arg#alloc1@testdata/iterlife/main.go:200:14 | flow: ok | effects: passed_to_go | iterlife: goroutine_argument | reuse-ast: ast:retained_across_unproven_call
+iterlife.n_goroutine#alloc1@testdata/iterlife/main.go:190:2 | flow: ok | effects: captured
+iterlife.n_goroutine#alloc3@testdata/iterlife/main.go:192:3 | flow: ok | effects: captured | reuse-ast: ast:retained_across_unproven_call
+iterlife.n_goroutine#alloc4@testdata/iterlife/main.go:192:14 | flow: ok | effects: captured | iterlife: closure_capture | reuse-ast: ast:retained_across_unproven_call
+iterlife.n_loop_carried#alloc1@testdata/iterlife/main.go:140:17 | flow: ok | effects: ok | iterlife: back_edge_alias | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source
+iterlife.p_alias#alloc1@testdata/iterlife/main.go:50:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_conforming_concrete#alloc1@testdata/iterlife/main.go:279:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_control#alloc1@testdata/iterlife/main.go:72:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_copy#alloc1@testdata/iterlife/main.go:39:17 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_defer_elsewhere#alloc2@testdata/iterlife/main.go:120:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_element#alloc1@testdata/iterlife/main.go:102:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_fullslice#alloc1@testdata/iterlife/main.go:61:15 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_merge#alloc1@testdata/iterlife/main.go:91:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+iterlife.p_string#alloc1@testdata/iterlife/main.go:111:14 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+example.com/golife/listglobal.buildList#alloc1@testdata/linked_list_global/main.go:15:14 | flow: store_escape | effects: returned,store_escape | iterlife: back_edge_alias | region: global,returned | reuse-ast: ok
+example.com/golife/listregion.buildList#alloc1@testdata/linked_list_region/main.go:13:14 | flow: ok | effects: returned | iterlife: back_edge_alias | region: goroutine,returned | reuse-ast: ok
+example.com/golife/longlivedcollection.retain#alloc1@testdata/long_lived_collection/main.go:11:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:the_slot_index_is_not_a_local_variable
+example.com/golife/loopalloc.launch#alloc1@testdata/loop_alloc/main.go:10:12 | flow: ok | effects: passed_to_go | iterlife: goroutine_argument | reuse-ast: ast:retained_across_unproven_call
+example.com/golife/modelcheckedjoin.build#alloc1@testdata/model_checked_join/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/modelviolationlocalspawn.launch#alloc1@testdata/model_violation_local_spawn/main.go:12:11 | flow: ok | effects: passed_to_go
+github.com/anicoll/alloy/testdata/model_violation_unrelated_unsupported.launch#alloc1@testdata/model_violation_unrelated_unsupported/main.go:16:11 | flow: ok | effects: passed_to_go
+github.com/anicoll/alloy/testdata/native_append/escaped_previous.main#append_growth1@testdata/native_append/escaped_previous/main.go:19:12 | flow: ok | effects: ok | appendgen: previous_generation_escaped
+github.com/anicoll/alloy/testdata/native_append/in_place.main#append_growth1@testdata/native_append/in_place/main.go:17:12 | flow: ok | effects: ok | appendgen: append_in_place
+github.com/anicoll/alloy/testdata/native_append/loop_dead.main#alloc1@testdata/native_append/loop_dead/main.go:18:28 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+github.com/anicoll/alloy/testdata/native_append/retained_alias.main#append_growth1@testdata/native_append/retained_alias/main.go:19:15 | flow: ok | effects: ok | appendgen: previous_generation_retained
+x.main#alloc1@testdata/native_clause_gap/header/main.go:6:2 | flow: ok | effects: captured
+x.main#alloc2@testdata/native_clause_gap/header/main.go:6:11 | flow: ok | effects: captured
+x.main#alloc3@testdata/native_clause_gap/header/main.go:7:2 | flow: ok | effects: captured
+x.main#alloc1@testdata/native_clause_gap/labeled/main.go:6:2 | flow: ok | effects: captured
+x.main#alloc2@testdata/native_clause_gap/labeled/main.go:6:11 | flow: ok | effects: captured
+x.main#alloc3@testdata/native_clause_gap/labeled/main.go:7:2 | flow: ok | effects: captured
+example.com/native_reclaim_ok.process#alloc1@testdata/native_clause_gap/reclaim/main.go:16:17 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+x.main#alloc1@testdata/native_clause_gap/s_double/main.go:6:2 | flow: ok | effects: captured
+x.main#alloc2@testdata/native_clause_gap/s_double/main.go:6:11 | flow: ok | effects: captured
+x.main#alloc3@testdata/native_clause_gap/s_double/main.go:7:2 | flow: ok | effects: captured
+x.main#alloc1@testdata/native_clause_gap/switch/main.go:6:2 | flow: ok | effects: captured
+x.main#alloc2@testdata/native_clause_gap/switch/main.go:6:11 | flow: ok | effects: captured
+x.main#alloc3@testdata/native_clause_gap/switch/main.go:7:2 | flow: ok | effects: captured
+x.main#alloc1@testdata/native_clause_gap/typeswitch/main.go:6:2 | flow: ok | effects: captured
+x.main#alloc2@testdata/native_clause_gap/typeswitch/main.go:6:11 | flow: ok | effects: captured
+x.main#alloc3@testdata/native_clause_gap/typeswitch/main.go:7:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_identity_coverage.build#alloc1@testdata/native_identity_coverage/main.go:7:11 | flow: ok | effects: returned
+github.com/anicoll/alloy/testdata/native_loop/loop_instances.main#alloc1@testdata/native_loop/loop_instances/main.go:9:12 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+github.com/anicoll/alloy/testdata/native_loop/range_chan.main#alloc1@testdata/native_loop/range_chan/main.go:7:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_loop/range_chan.main#alloc2@testdata/native_loop/range_chan/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_loop/range_chan_late_read.main#alloc1@testdata/native_loop/range_chan_late_read/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_loop/range_chan_late_read.main#alloc2@testdata/native_loop/range_chan_late_read/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/a1_std_signal.main#alloc1@testdata/native_opaque/a1_std_signal/main.go:14:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/a1_std_signal.main#alloc2@testdata/native_opaque/a1_std_signal/main.go:15:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/a2_std_template_recv.main#alloc1@testdata/native_opaque/a2_std_template_recv/main.go:14:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/a2_std_template_recv.main#alloc2@testdata/native_opaque/a2_std_template_recv/main.go:15:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_opaque/b0_other_module/main.go:12:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_opaque/b0_other_module/main.go:13:2 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_opaque/b0_other_module/main.go:14:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/b1_pkg_send.main#alloc1@testdata/native_opaque/b1_pkg_send/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/b1_pkg_send.main#alloc2@testdata/native_opaque/b1_pkg_send/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/b1_pkg_send_control_fin.main#alloc1@testdata/native_opaque/b1_pkg_send_control_fin/main.go:14:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/b1_pkg_send_control_fin.main#alloc2@testdata/native_opaque/b1_pkg_send_control_fin/main.go:15:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/b1_pkg_send_control_fin.main#alloc5@testdata/native_opaque/b1_pkg_send_control_fin/main.go:17:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/c1_iface.main#alloc1@testdata/native_opaque/c1_iface/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/c1_iface.main#alloc2@testdata/native_opaque/c1_iface/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/c1_iface.main#alloc5@testdata/native_opaque/c1_iface/main.go:15:6 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/clean_intrapackage.main#alloc1@testdata/native_opaque/clean_intrapackage/main.go:19:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/clean_intrapackage.main#alloc2@testdata/native_opaque/clean_intrapackage/main.go:19:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/clean_intrapackage.main#alloc3@testdata/native_opaque/clean_intrapackage/main.go:20:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/clean_intrapackage.main#alloc4@testdata/native_opaque/clean_intrapackage/main.go:21:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/clean_intrapackage.main#alloc6@testdata/native_opaque/clean_intrapackage/main.go:22:6 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/d1_funcvalue.main#alloc1@testdata/native_opaque/d1_funcvalue/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/d1_funcvalue.main#alloc2@testdata/native_opaque/d1_funcvalue/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/d1_funcvalue.main#alloc5@testdata/native_opaque/d1_funcvalue/main.go:15:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e1_struct.main#alloc1@testdata/native_opaque/e1_struct/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e1_struct.main#alloc2@testdata/native_opaque/e1_struct/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e2_chan_of_chan.main#alloc1@testdata/native_opaque/e2_chan_of_chan/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e2_chan_of_chan.main#alloc2@testdata/native_opaque/e2_chan_of_chan/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e3_method_value.main#alloc1@testdata/native_opaque/e3_method_value/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e3_method_value.main#alloc2@testdata/native_opaque/e3_method_value/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e3_method_value.main#alloc5@testdata/native_opaque/e3_method_value/main.go:15:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e4_generic.main#alloc1@testdata/native_opaque/e4_generic/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e4_generic.main#alloc2@testdata/native_opaque/e4_generic/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e5_global_registry.main#alloc1@testdata/native_opaque/e5_global_registry/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/e5_global_registry.main#alloc2@testdata/native_opaque/e5_global_registry/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n13_range_local_ok.main#alloc1@testdata/native_opaque/n13_range_local_ok/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n13_range_local_ok.main#alloc2@testdata/native_opaque/n13_range_local_ok/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n1b_append_in_fn.main#alloc1@testdata/native_opaque/n1b_append_in_fn/main.go:14:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n1b_append_in_fn.main#alloc2@testdata/native_opaque/n1b_append_in_fn/main.go:15:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n2_range_into_any.main#alloc1@testdata/native_opaque/n2_range_into_any/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n2_range_into_any.main#alloc2@testdata/native_opaque/n2_range_into_any/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n3b_tuple_call_any.main#alloc1@testdata/native_opaque/n3b_tuple_call_any/main.go:15:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n3b_tuple_call_any.main#alloc2@testdata/native_opaque/n3b_tuple_call_any/main.go:16:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n4_tuple_return_any.main#alloc1@testdata/native_opaque/n4_tuple_return_any/main.go:15:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n4_tuple_return_any.main#alloc2@testdata/native_opaque/n4_tuple_return_any/main.go:16:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n9b_linkname_reflect.main#alloc1@testdata/native_opaque/n9b_linkname_reflect/main.go:15:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/n9b_linkname_reflect.main#alloc2@testdata/native_opaque/n9b_linkname_reflect/main.go:16:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/p1_own_sends_violating.main#alloc1@testdata/native_opaque/p1_own_sends_violating/main.go:8:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/p1_own_sends_violating.main#alloc2@testdata/native_opaque/p1_own_sends_violating/main.go:9:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/p1_own_sends_violating.main#alloc3@testdata/native_opaque/p1_own_sends_violating/main.go:10:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/r1_pkg_recv.main#alloc1@testdata/native_opaque/r1_pkg_recv/main.go:12:11 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_opaque/r1_pkg_recv.main#alloc2@testdata/native_opaque/r1_pkg_recv/main.go:13:2 | flow: ok | effects: captured
+example.com/native_reclaim_carried.process#alloc1@testdata/native_reclaim_carried/main.go:19:17 | flow: ok | effects: ok | iterlife: back_edge_alias | reuse-ast: ok
+example.com/native_reclaim_goroutine.process#alloc2@testdata/native_reclaim_goroutine/main.go:16:3 | flow: ok | effects: captured | reuse-ast: ast:retained_across_unproven_call
+example.com/native_reclaim_goroutine.process#alloc3@testdata/native_reclaim_goroutine/main.go:16:17 | flow: ok | effects: captured | iterlife: closure_capture | reuse-ast: ast:retained_across_unproven_call
+example.com/native_reclaim_ifend.process#alloc1@testdata/native_reclaim_ifend/main.go:18:17 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+example.com/native_reclaim_ok.process#alloc1@testdata/native_reclaim_ok/main.go:16:17 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+example.com/golife/nativeregionok.process#alloc1@testdata/native_region_ok/main.go:16:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+example.com/golife/nativeregionok.process#alloc2@testdata/native_region_ok/main.go:17:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+example.com/golife/nativeregionok.process#alloc3@testdata/native_region_ok/main.go:18:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+github.com/anicoll/alloy/testdata/native_shadow_violation.main#alloc2@testdata/native_shadow_violation/main.go:13:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_shadow_violation.main#alloc3@testdata/native_shadow_violation/main.go:13:13 | flow: ok | effects: captured
+borrowed_input.main#alloc2@testdata/native_slots/borrowed_input/main.go:14:14 | flow: own_slot_store | effects: callee_retains | region: ok
+borrowed_input.main#alloc3@testdata/native_slots/borrowed_input/main.go:16:15 | flow: own_slot_store | effects: callee_retains | region: ok
+(*clean_replace.Cache).Put#alloc1@testdata/native_slots/clean_replace/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*concurrent_reader.Cache).Put#alloc1@testdata/native_slots/concurrent_reader/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: ok | reuse-ast: ok
+concurrent_reader.main#alloc3@testdata/native_slots/concurrent_reader/main.go:20:6 | flow: ok | effects: captured | region: closure_capture
+concurrent_reader.main#alloc4@testdata/native_slots/concurrent_reader/main.go:22:2 | flow: ok | effects: captured
+concurrent_reader.main#alloc6@testdata/native_slots/concurrent_reader/main.go:23:2 | flow: ok | effects: captured
+(*evict.Cache).Put#alloc1@testdata/native_slots/evict/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*locked_getter.Cache).Put#alloc1@testdata/native_slots/locked_getter/main.go:16:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_retains | holder-trace: returned | reuse-ast: ok
+(*returned_alias.Cache).Put#alloc1@testdata/native_slots/returned_alias/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_returns_alias | holder-trace: returned | reuse-ast: ok
+(*surviving_reader.Cache).Put#alloc1@testdata/native_slots/surviving_reader/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: surviving_reader | holder-trace: ok | reuse-ast: ok
+surviving_reader.main#alloc2@testdata/native_slots/surviving_reader/main.go:28:13 | flow: ok | effects: callee_unknown
+surviving_reader.main#alloc3@testdata/native_slots/surviving_reader/main.go:30:6 | flow: ok | effects: callee_unknown | region: ok
+github.com/anicoll/alloy/testdata/native_sync/clean/buffered_done.main#alloc1@testdata/native_sync/clean/buffered_done/main.go:6:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/buffered_done.main#alloc2@testdata/native_sync/clean/buffered_done/main.go:6:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/buffered_done.main#alloc3@testdata/native_sync/clean/buffered_done/main.go:7:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/close_done.main#alloc1@testdata/native_sync/clean/close_done/main.go:6:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/close_done.main#alloc2@testdata/native_sync/clean/close_done/main.go:6:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/conditional_chan.main#alloc1@testdata/native_sync/clean/conditional_chan/main.go:6:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/conditional_chan.main#alloc2@testdata/native_sync/clean/conditional_chan/main.go:6:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/conditional_chan.main#alloc3@testdata/native_sync/clean/conditional_chan/main.go:7:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/joined_descendant.main#alloc1@testdata/native_sync/clean/joined_descendant/main.go:9:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/joined_descendant.main#alloc2@testdata/native_sync/clean/joined_descendant/main.go:10:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/mutex_protected.main#alloc1@testdata/native_sync/clean/mutex_protected/main.go:9:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/mutex_protected.main#alloc2@testdata/native_sync/clean/mutex_protected/main.go:9:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/named_goroutine_arg_snapshot.main#alloc1@testdata/native_sync/clean/named_goroutine_arg_snapshot/main.go:16:11 | flow: ok | effects: passed_to_go
+github.com/anicoll/alloy/testdata/native_sync/clean/named_goroutine_joined.main#alloc1@testdata/native_sync/clean/named_goroutine_joined/main.go:12:14 | flow: ok | effects: passed_to_go
+github.com/anicoll/alloy/testdata/native_sync/clean/scalar_done.main#alloc1@testdata/native_sync/clean/scalar_done/main.go:7:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/scalar_done.main#alloc2@testdata/native_sync/clean/scalar_done/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/scalar_done.main#alloc3@testdata/native_sync/clean/scalar_done/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/waitgroup_joined.main#alloc1@testdata/native_sync/clean/waitgroup_joined/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/clean/waitgroup_joined.main#alloc2@testdata/native_sync/clean/waitgroup_joined/main.go:8:14 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1_desync_ifrecv/main.go:12:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1_desync_ifrecv/main.go:13:2 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_sync/n1_desync_ifrecv/main.go:14:9 | flow: ok | effects: captured
+fx.main#alloc5@testdata/native_sync/n1_desync_ifrecv/main.go:15:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1_desync_rangeparam/main.go:12:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1_desync_rangeparam/main.go:13:2 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_sync/n1_desync_rangeparam/main.go:14:9 | flow: ok | effects: captured
+fx.main#alloc5@testdata/native_sync/n1_desync_rangeparam/main.go:15:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1_desync_return/main.go:12:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1_desync_return/main.go:13:2 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_sync/n1_desync_return/main.go:14:9 | flow: ok | effects: captured
+fx.main#alloc5@testdata/native_sync/n1_desync_return/main.go:15:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1_desync_selrecv/main.go:12:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1_desync_selrecv/main.go:13:2 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_sync/n1_desync_selrecv/main.go:14:9 | flow: ok | effects: captured
+fx.main#alloc5@testdata/native_sync/n1_desync_selrecv/main.go:15:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1_recv_expr3/main.go:8:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1_recv_expr3/main.go:9:2 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_sync/n1_recv_expr3/main.go:10:2 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1_try_lock/main.go:10:14 | flow: ok | effects: captured
+fx.main#alloc3@testdata/native_sync/n1_try_lock/main.go:11:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1r2_t1_R_reflrecv/main.go:21:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1r2_t1_R_reflrecv/main.go:22:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1r2_t1_R_reflsel/main.go:21:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1r2_t1_R_reflsel/main.go:22:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1r2_t2_S_refl/main.go:21:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1r2_t2_S_refl/main.go:22:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1r2_t2_S_reflsel/main.go:21:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1r2_t2_S_reflsel/main.go:22:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1r3_v3b_dotselect/main.go:8:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1r3_v3b_dotselect/main.go:9:2 | flow: ok | effects: captured
+fx.main#alloc1@testdata/native_sync/n1r3_v5_methodbyname/main.go:8:11 | flow: ok | effects: captured
+fx.main#alloc2@testdata/native_sync/n1r3_v5_methodbyname/main.go:9:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/abandoned_work.main#alloc1@testdata/native_sync/seeded/abandoned_work/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/abandoned_work.main#alloc2@testdata/native_sync/seeded/abandoned_work/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/buffered_premature_release.main#alloc1@testdata/native_sync/seeded/buffered_premature_release/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/buffered_premature_release.main#alloc2@testdata/native_sync/seeded/buffered_premature_release/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/buffered_premature_release.main#alloc3@testdata/native_sync/seeded/buffered_premature_release/main.go:9:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/close_before_access.main#alloc1@testdata/native_sync/seeded/close_before_access/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/close_before_access.main#alloc2@testdata/native_sync/seeded/close_before_access/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/conditional_skipped.main#alloc1@testdata/native_sync/seeded/conditional_skipped/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/conditional_skipped.main#alloc2@testdata/native_sync/seeded/conditional_skipped/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/conditional_skipped.main#alloc3@testdata/native_sync/seeded/conditional_skipped/main.go:9:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/incorrect_goroutine_transfer.main#alloc1@testdata/native_sync/seeded/incorrect_goroutine_transfer/main.go:6:14 | flow: ok | effects: passed_to_go
+github.com/anicoll/alloy/testdata/native_sync/seeded/missing_channel_sync.main#alloc1@testdata/native_sync/seeded/missing_channel_sync/main.go:12:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/missing_channel_sync.main#alloc2@testdata/native_sync/seeded/missing_channel_sync/main.go:12:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/mutex_retained_after_unlock.main#alloc1@testdata/native_sync/seeded/mutex_retained_after_unlock/main.go:10:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/mutex_retained_after_unlock.main#alloc2@testdata/native_sync/seeded/mutex_retained_after_unlock/main.go:11:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/named_goroutine_early_release.main#alloc1@testdata/native_sync/seeded/named_goroutine_early_release/main.go:14:14 | flow: ok | effects: passed_to_go
+github.com/anicoll/alloy/testdata/native_sync/seeded/signal_before_access.main#alloc1@testdata/native_sync/seeded/signal_before_access/main.go:7:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/signal_before_access.main#alloc2@testdata/native_sync/seeded/signal_before_access/main.go:8:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/signal_before_access.main#alloc3@testdata/native_sync/seeded/signal_before_access/main.go:9:2 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/unjoined_descendant.main#alloc1@testdata/native_sync/seeded/unjoined_descendant/main.go:9:14 | flow: ok | effects: captured
+github.com/anicoll/alloy/testdata/native_sync/seeded/unjoined_descendant.main#alloc2@testdata/native_sync/seeded/unjoined_descendant/main.go:10:2 | flow: ok | effects: captured
+example.com/native_typed_carried.process#alloc1@testdata/native_typed_carried/main.go:21:12 | flow: ok | effects: ok | iterlife: back_edge_alias | region: loop_carried
+example.com/native_typed_ok.process#alloc2@testdata/native_typed_ok/main.go:31:46 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: ok
+example.com/native_typed_ok.process#alloc3@testdata/native_typed_ok/main.go:31:71 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: ok
+example.com/golife/own001_goroutine_chain.launch#alloc1@testdata/own001_goroutine_chain/main.go:13:11 | flow: ok | effects: passed_to_go
+example.com/golife/own001_slice_literal.main#alloc2@testdata/own001_slice_literal/main.go:12:16 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/own001_slice_literal.main#alloc3@testdata/own001_slice_literal/main.go:12:21 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/own001_slice_literal.main#alloc4@testdata/own001_slice_literal/main.go:12:26 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/own001_sync_callee_spawn.spawnClosure#alloc1@testdata/own001_sync_callee_spawn/main.go:8:19 | flow: ok | effects: captured
+example.com/golife/own001_sync_callee_spawn.spawnClosure#alloc2@testdata/own001_sync_callee_spawn/main.go:8:29 | flow: ok | effects: captured
+(*example.com/slot_convert.cache).put#alloc1@testdata/ownership171/slot_convert/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: holder_type_converted | reuse-ast: ok | REWRITTEN by slots
+example.com/slot_convert.main#alloc1@testdata/ownership171/slot_convert/main.go:16:13 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+(*example.com/slot_elemaddr_arg.cache).put#alloc1@testdata/ownership171/slot_elemaddr_arg/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: returned | reuse-ast: ok | REWRITTEN by slots
+example.com/slot_elemaddr_arg.main#alloc1@testdata/ownership171/slot_elemaddr_arg/main.go:16:13 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+(*example.com/slot_elemaddr_store.cache).put#alloc1@testdata/ownership171/slot_elemaddr_store/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: store_escape | reuse-ast: ok | REWRITTEN by slots
+example.com/slot_global_addr.put#alloc1@testdata/ownership171/slot_global_addr/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: returned | reuse-ast: ok | REWRITTEN by slots
+example.com/slot_global_copy.put#alloc1@testdata/ownership171/slot_global_copy/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: holder_copied | reuse-ast: ok | REWRITTEN by slots
+(*example.com/slotlib/lib.Cache).Put#alloc1@testdata/ownership171/slot_open_world/lib/lib.go:6:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_returns_alias | holder-trace: returned | reuse-ast: ok
+example.com/slotlib.main#alloc1@testdata/ownership171/slot_open_world/main.go:10:17 | flow: interface_box,store_escape | effects: callee_unknown,interface_box,store_escape | region: ok
+example.com/golife/parentread.build#alloc1@testdata/parent_read/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/recpass.build#alloc1@testdata/recursive_passthrough/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/regionagg.build#alloc1@testdata/region_agg/main.go:53:15 | flow: ok | effects: returned | region: returned
+example.com/golife/regionagg.local#alloc1@testdata/region_agg/main.go:68:12 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regionagg.local#alloc3@testdata/region_agg/main.go:70:17 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regionagg.parse#alloc3@testdata/region_agg/main.go:21:71 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+example.com/golife/regioncache.accumulate#alloc1@testdata/region_cache/main.go:28:12 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: loop_carried | reuse-ast: ok
+example.com/golife/regioncache.accumulate#alloc2@testdata/region_cache/main.go:30:22 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+example.com/golife/regioncache.overwrite#alloc2@testdata/region_cache/main.go:16:12 | flow: store_to_map | effects: store_to_map | iterlife: unmodelled_use | region: ok | reuse-ast: ok
+example.com/golife/regioncohort.cohort#alloc1@testdata/region_cohort/main.go:23:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+example.com/golife/regioncohort.cohort#alloc2@testdata/region_cohort/main.go:24:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+example.com/golife/regioncohort.cohort#alloc3@testdata/region_cohort/main.go:25:12 | flow: ok | effects: ok | iterlife: ok | region: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes,regions
+example.com/golife/regioncohort.leaky#alloc1@testdata/region_cohort/main.go:40:12 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+example.com/golife/regioncycles.doublyLinked#alloc1@testdata/region_cycles/main.go:23:15 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.doublyLinked#alloc2@testdata/region_cycles/main.go:26:14 | flow: ok | effects: ok | iterlife: alias_stored,back_edge_alias | region: ok | reuse-ast: ok
+example.com/golife/regioncycles.runtimeTopology#alloc2@testdata/region_cycles/main.go:92:19 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: ok
+example.com/golife/regioncycles.spanning#alloc1@testdata/region_cycles/main.go:68:17 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.spanningCycles#alloc1@testdata/region_cycles/main.go:76:12 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.spanningCycles#alloc2@testdata/region_cycles/main.go:77:13 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.spanningCycles#alloc3@testdata/region_cycles/main.go:78:13 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.spanningCycles#alloc4@testdata/region_cycles/main.go:79:13 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.spanningCycles#alloc5@testdata/region_cycles/main.go:80:13 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.twoCycle#alloc1@testdata/region_cycles/main.go:14:12 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regioncycles.twoCycle#alloc2@testdata/region_cycles/main.go:15:12 | flow: store_escape | effects: store_escape | region: ok
+example.com/golife/regionescape.childToLocalMap#alloc1@testdata/region_escape/main.go:47:11 | flow: append_may_replace,store_to_map | effects: append_may_replace,store_to_map | region: ok
+example.com/golife/regionescape.joined#alloc6@testdata/region_escape/main.go:105:2 | flow: ok | effects: captured
+example.com/golife/regionescape.safe#alloc1@testdata/region_escape/main.go:114:11 | flow: append_may_replace | effects: append_may_replace | region: ok
+example.com/golife/regionescape.safe#alloc2@testdata/region_escape/main.go:115:42 | flow: store_escape | effects: store_escape | region: ok
+github.com/anicoll/alloy/testdata/reporting/trusted.emit#alloc1@testdata/reporting/trusted/main.go:11:14 | flow: unmodelled_callee | effects: callee_no_summary | iterlife: ok | reuse-ast: ok
+arch008_appendgen.long#alloc70@testdata/research120/arch008_appendgen/main.go:94:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+arch008_appendgen.long#append_growth1@testdata/research120/arch008_appendgen/main.go:94:14 | flow: ok | effects: ok | appendgen: storage_not_exclusive
+arch008_appendgen.short#alloc3@testdata/research120/arch008_appendgen/main.go:13:20 | flow: append_may_replace | effects: append_may_replace | iterlife: ok
+arch008_appendgen.short#append_growth1@testdata/research120/arch008_appendgen/main.go:13:14 | flow: ok | effects: ok | appendgen: storage_not_exclusive
+(*arch008_effects.Cache).Put#alloc1@testdata/research120/arch008_effects/main.go:27:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_retains | holder-trace: returned,store_escape | reuse-ast: ok
+cohort_chain.cohort#alloc2@testdata/research120/cohort_chain/main.go:25:12 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+cohort_key.cohort#alloc2@testdata/research120/cohort_key/main.go:15:12 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+default_chain.main#alloc1@testdata/research120/default_chain/main.go:24:12 | flow: store_escape | effects: callee_retains | iterlife: callee_retains | reuse-ast: ok
+default_key.main#alloc1@testdata/research120/default_key/main.go:13:12 | flow: store_to_map | effects: callee_retains | iterlife: callee_retains | reuse-ast: ok
+dup_arg.main#alloc1@testdata/research120/dup_arg/main.go:16:12 | flow: store_escape | effects: callee_retains | iterlife: callee_retains | reuse-ast: ok
+growth_chain.main#alloc1@testdata/research120/growth_chain/main.go:23:32 | flow: append_may_replace,store_escape | effects: append_may_replace,callee_retains | iterlife: ok
+growth_key.main#alloc1@testdata/research120/growth_key/main.go:12:140 | flow: append_may_replace,store_to_map | effects: append_may_replace,callee_retains | iterlife: ok
+own003.main#alloc2@testdata/research120/own003/main.go:17:11 | flow: ok | effects: passed_to_go
+(*own004_slot.Cache).Put#alloc1@testdata/research120/own004_slot/main.go:18:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_retains | holder-trace: store_to_map | reuse-ast: ok
+own004_typed.run#alloc1@testdata/research120/own004_typed/main.go:16:12 | flow: store_to_map | effects: store_to_map | iterlife: unmodelled_use | reuse-ast: ok
+(*slot_fieldaddr.cache).put#alloc1@testdata/research120/slot_fieldaddr/main.go:12:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_escapes | holder-trace: store_escape | reuse-ast: ok
+typed_chain.main#alloc1@testdata/research120/typed_chain/main.go:28:12 | flow: store_escape | effects: callee_retains | iterlife: callee_retains | reuse-ast: ok
+typed_key_callee.main#alloc1@testdata/research120/typed_key_callee/main.go:17:12 | flow: store_to_map | effects: callee_retains | iterlife: callee_retains | reuse-ast: ok
+typed_key_field.main#alloc1@testdata/research120/typed_key_field/main.go:17:12 | flow: store_to_map | effects: callee_retains | iterlife: callee_retains | reuse-ast: ok
+github.com/anicoll/alloy/testdata/reuse_loop_buffer.process#alloc1@testdata/reuse_loop_buffer/main.go:15:17 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+(*slotreuse.Cache).Put#alloc1@testdata/slot_reuse/main.go:10:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotreuse.Shared).PutShared#alloc1@testdata/slot_reuse/main.go:27:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_returns_alias | holder-trace: returned | reuse-ast: ok
+slotreuse.main#alloc3@testdata/slot_reuse/main.go:39:13 | flow: ok | effects: ok | iterlife: ok | reuse-ast: ast:rewrites_of_different_passes_overlap_in_the_source | REWRITTEN by bytes
+(*slotgen.Aliased).PutAliased#alloc1@testdata/slotgen/main.go:303:11 | flow: own_slot_store,store_escape | effects: own_slot_store,store_escape | region: global,parameter_memory | slotgen: container_holds_foreign_storage,stored_value_aliased | holder-trace: ok | reuse-ast: ok
+(*slotgen.Appended).PutAppended#append_growth1@testdata/slotgen/main.go:52:21 | flow: own_slot_store | effects: own_slot_store | appendgen: result_escapes | slotgen: ok | holder-trace: ok
+(*slotgen.Before).PutAfterRead#alloc1@testdata/slotgen/main.go:73:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotgen.Capped).PutCapped#alloc1@testdata/slotgen/main.go:235:11 | flow: own_slot_store | effects: own_slot_store | slotgen: capacity_observable | holder-trace: ok | reuse-ast: ok
+(*slotgen.Copied).PutCopied#alloc1@testdata/slotgen/main.go:291:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_copied | holder-trace: ok | reuse-ast: ok
+(*slotgen.Escaping).PutEscaping#alloc1@testdata/slotgen/main.go:281:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_escapes | holder-trace: returned | reuse-ast: ok
+(*slotgen.Evicting).PutEvicting#alloc1@testdata/slotgen/main.go:271:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotgen.Fresh).PutFilled#alloc1@testdata/slotgen/main.go:43:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+(*slotgen.Fresh).PutFresh#alloc1@testdata/slotgen/main.go:28:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotgen.Indirect).PutIndirect#alloc1@testdata/slotgen/main.go:163:11 | flow: own_slot_store | effects: own_slot_store | slotgen: surviving_reader | holder-trace: ok | reuse-ast: ok
+(*slotgen.Interior).PutInterior#alloc1@testdata/slotgen/main.go:180:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_retains | holder-trace: store_escape | reuse-ast: ok
+(*slotgen.Locked).PutLocked#alloc1@testdata/slotgen/main.go:196:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_retains | holder-trace: returned | reuse-ast: ok
+(*slotgen.LockedCopy).CopyOut#alloc2@testdata/slotgen/main.go:225:13 | flow: ok | effects: returned
+(*slotgen.LockedCopy).PutLockedCopy#alloc1@testdata/slotgen/main.go:217:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotgen.Mapped).PutMapped#alloc1@testdata/slotgen/main.go:255:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_holds_foreign_storage,unbounded_slot_identity | holder-trace: not_an_array_slot | reuse-ast: ok
+(*slotgen.NilChecked).PutNilChecked#alloc1@testdata/slotgen/main.go:151:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotgen.Pointers).PutPointers#alloc1@testdata/slotgen/main.go:336:11 | flow: own_slot_store | effects: own_slot_store | slotgen: pointer_containing_elements | holder-trace: ok
+(*slotgen.Ranged).PutRanged#alloc1@testdata/slotgen/main.go:117:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+(*slotgen.Returned).PutReturned#alloc1@testdata/slotgen/main.go:92:11 | flow: own_slot_store | effects: own_slot_store | slotgen: reader_returns_alias | holder-trace: returned | reuse-ast: ok
+(*slotgen.Shared).PutShared#alloc1@testdata/slotgen/main.go:314:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: ok | reuse-ast: ok
+(*slotgen.Sliced).PutSliced#alloc1@testdata/slotgen/main.go:247:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_holds_foreign_storage,unbounded_slot_identity | holder-trace: holder_not_identified | reuse-ast: ok
+(*slotgen.Survivor).PutSurvivor#alloc1@testdata/slotgen/main.go:105:11 | flow: own_slot_store | effects: own_slot_store | slotgen: surviving_reader | holder-trace: ok | reuse-ast: ok
+(*slotgen.ValueRanged).PutValueRanged#alloc1@testdata/slotgen/main.go:133:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_copied | holder-trace: holder_copied | reuse-ast: ok
+slotgen.PutTable#alloc1@testdata/slotgen/main.go:61:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+slotgen.main#alloc10@testdata/slotgen/main.go:360:6 | flow: ok | effects: callee_unknown | region: ok
+slotgen.main#alloc17@testdata/slotgen/main.go:371:26 | flow: store_escape | effects: store_escape | region: ok
+slotgen.main#alloc18@testdata/slotgen/main.go:373:2 | flow: unmodelled_builtin | effects: callee_unknown | region: ok
+slotgen.runShared#alloc1@testdata/slotgen/main.go:321:16 | flow: ok | effects: captured
+slotgen.runShared#alloc2@testdata/slotgen/main.go:322:2 | flow: ok | effects: captured
+(*slotfix.Cell).Put#alloc1@testdata/slots_audit/cc004_afterfunc/main.go:11:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: ok | reuse-ast: ok
+(*slotfix.Cell).Put#alloc1@testdata/slots_audit/cc004_wg_go/main.go:11:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: ok | reuse-ast: ok
+(*slotfix.A).Put#alloc1@testdata/slots_audit/st001_reslice_cap/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ok | REWRITTEN by slots
+slotfix.main#alloc1@testdata/slots_audit/st001_reslice_cap/main.go:30:6 | flow: closure_capture_escape,spawn_in_sync_callee | effects: callee_unknown | region: ok
+(*slotfix.Cache).Put#alloc1@testdata/slots_audit/st002_panic_between/main.go:14:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+slotfix.main#alloc1@testdata/slots_audit/st002_panic_between/main.go:39:6 | flow: interface_box,store_escape | effects: callee_unknown,interface_box,store_escape | region: ok
+(*slotfix.C2).Put#alloc1@testdata/slots_audit/st003_nil_container/main.go:11:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+(*slotfix.A).Put#alloc1@testdata/slots_audit/st004_reflect_unsafe/main.go:12:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_reaches_reflect_or_unsafe | holder-trace: ok | reuse-ast: ok
+(*slotfix.B).Put#alloc1@testdata/slots_audit/st004_reflect_unsafe/main.go:21:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_reaches_reflect_or_unsafe | holder-trace: ok | reuse-ast: ok
+(*slotfix.M).Put#alloc1@testdata/slots_audit/st004_reflect_unsafe/main.go:30:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_holds_foreign_storage,surviving_reader,unbounded_slot_identity | holder-trace: not_an_array_slot | reuse-ast: ok
+(*slotfix.S).Put#alloc1@testdata/slots_audit/st004_reflect_unsafe/main.go:39:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_holds_foreign_storage,surviving_reader,unbounded_slot_identity | holder-trace: holder_not_identified | reuse-ast: ok
+slotfix.main#alloc3@testdata/slots_audit/st004_reflect_unsafe/main.go:53:6 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+slotfix.main#alloc5@testdata/slots_audit/st004_reflect_unsafe/main.go:60:9 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+slotfix.main#alloc8@testdata/slots_audit/st004_reflect_unsafe/main.go:66:9 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+slotfix.main#alloc9@testdata/slots_audit/st004_reflect_unsafe/main.go:66:17 | flow: store_escape | effects: store_escape | region: ok
+(*slotfix.Fresh).Put#alloc1@testdata/slots_audit/verify_A2/main.go:19:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: accessor_not_analysed | reuse-ast: ok
+(*slotfix.Fresh).Put#alloc1@testdata/slots_audit/verify_A3/main.go:19:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: ok | reuse-ast: ok
+(*slotfix.Fresh).Put#alloc1@testdata/slots_audit/verify_C/main.go:19:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: accessor_not_analysed | reuse-ast: ok
+(*slotfix.Fresh).Put#alloc1@testdata/slots_audit/verify_I3/main.go:19:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: accessor_not_analysed | reuse-ast: ok
+(*slotfix.Fresh).Put#alloc1@testdata/slots_audit/verify_I4/main.go:19:11 | flow: own_slot_store | effects: own_slot_store | slotgen: concurrent_access_possible | holder-trace: accessor_not_analysed | reuse-ast: ok
+(*slotfix.Outer).Put#alloc1@testdata/slots_audit/verify_N1/main.go:13:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+slotfix.main#alloc3@testdata/slots_audit/verify_N1/main.go:26:14 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+slotfix.main#alloc4@testdata/slots_audit/verify_N1/main.go:26:21 | flow: store_escape | effects: store_escape | region: ok
+(*slotfix.A).Put#alloc1@testdata/slots_audit/verify_O8/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_holds_foreign_storage | holder-trace: ok | reuse-ast: ok
+slotfix.main#alloc2@testdata/slots_audit/verify_O8/main.go:18:11 | flow: interface_box,own_slot_store,store_escape | effects: interface_box,own_slot_store,store_escape | region: unknown_call | slotgen: container_holds_foreign_storage,stored_value_unknown | holder-trace: ok
+(*slotfix.A).Put#alloc1@testdata/slots_audit/verify_O9/main.go:8:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_holds_foreign_storage | holder-trace: ok | reuse-ast: ok
+slotfix.main#alloc2@testdata/slots_audit/verify_O9/main.go:16:11 | flow: interface_box,own_slot_store,store_escape | effects: interface_box,own_slot_store,store_escape | region: unknown_call | slotgen: container_holds_foreign_storage,stored_value_unknown | holder-trace: ok
+(*slotfix.Cache).Put#alloc2@testdata/slots_audit/verify_P1/main.go:23:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+slotfix.main#alloc1@testdata/slots_audit/verify_P1/main.go:31:6 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+(*slotfix.Cache).Put#alloc2@testdata/slots_audit/verify_P2/main.go:24:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+slotfix.main#alloc1@testdata/slots_audit/verify_P2/main.go:32:6 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+(*slotfix.Cache).Put#alloc2@testdata/slots_audit/verify_P3/main.go:22:11 | flow: own_slot_store | effects: own_slot_store | slotgen: ok | holder-trace: ok | reuse-ast: ast:a_statement_between_the_allocation_and_the_store_may_panic_(only_copy_between_variables_is_accepted),_and_the_previous_value_would_already_be_overwritten
+slotfix.main#alloc1@testdata/slots_audit/verify_P3/main.go:30:6 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+(*slotfix.Cache).Put#alloc1@testdata/slots_audit/verify_U1/main.go:6:11 | flow: own_slot_store | effects: own_slot_store | slotgen: container_reaches_reflect_or_unsafe | holder-trace: ok | reuse-ast: ok
+slotfix.main#alloc1@testdata/slots_audit/verify_U1/main.go:12:13 | flow: interface_box,store_escape | effects: interface_box,store_escape | region: ok
+example.com/golife/fork.build#alloc1@testdata/spawn_return_fork/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/subclosure.build#alloc1@testdata/subslice_closure/main.go:6:11 | flow: ok | effects: returned
+example.com/golife/subclosure.launch#alloc1@testdata/subslice_closure/main.go:14:13 | flow: ok | effects: captured
+example.com/golife/subclosure.launch#alloc2@testdata/subslice_closure/main.go:16:2 | flow: ok | effects: captured
+example.com/golife/target.build#alloc1@testdata/target_transfer/main.go:6:11 | flow: ok | effects: returned
+typedfixture.ChildEscapes#alloc1@testdata/typed_reuse/main.go:81:15 | flow: store_escape | effects: store_escape | iterlife: ok | region: global
+typedfixture.ChildEscapes#alloc3@testdata/typed_reuse/main.go:82:46 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+typedfixture.DecodeLit#alloc1@testdata/typed_reuse/main.go:171:12 | flow: interface_box,unmodelled_callee | effects: callee_no_summary,interface_box | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+typedfixture.DecodeThenRange#alloc1@testdata/typed_reuse/main.go:215:7 | flow: interface_box,unmodelled_callee | effects: callee_no_summary,interface_box | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+typedfixture.DecodeVar#alloc1@testdata/typed_reuse/main.go:160:7 | flow: interface_box,unmodelled_callee | effects: callee_no_summary,interface_box | iterlife: ok | reuse-ast: ast:retained_across_unproven_call
+typedfixture.InteriorEscapes#alloc1@testdata/typed_reuse/main.go:90:15 | flow: store_escape | effects: store_escape | iterlife: alias_stored | reuse-ast: ok
+typedfixture.InteriorEscapes#alloc2@testdata/typed_reuse/main.go:91:36 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+typedfixture.Retained#alloc1@testdata/typed_reuse/main.go:46:15 | flow: store_escape | effects: store_escape | iterlife: alias_stored | region: global | reuse-ast: ok
+typedfixture.Retained#alloc2@testdata/typed_reuse/main.go:48:24 | flow: append_may_replace,store_escape | effects: append_may_replace,store_escape | iterlife: ok
+typedfixture.Returned#alloc1@testdata/typed_reuse/main.go:99:17 | flow: ok | effects: returned | iterlife: back_edge_alias
+example.com/golife/wgalias.launch#alloc1@testdata/waitgroup_alias/main.go:24:14 | flow: ok | effects: passed_to_go
+example.com/golife/wgcondwait.launch#alloc1@testdata/waitgroup_conditional_wait/main.go:25:14 | flow: ok | effects: passed_to_go
+example.com/golife/wgcounter.launch#alloc1@testdata/waitgroup_counter/main.go:32:14 | flow: ok | effects: passed_to_go
+example.com/golife/wgdefer.build#alloc1@testdata/waitgroup_deferred_done/main.go:9:11 | flow: ok | effects: returned
+example.com/golife/wgearly.build#alloc1@testdata/waitgroup_early_done/main.go:9:11 | flow: ok | effects: returned
+example.com/golife/wggrand.build#alloc1@testdata/waitgroup_grandchild/main.go:9:11 | flow: ok | effects: returned
+example.com/golife/wgjoined.build#alloc1@testdata/waitgroup_joined/main.go:9:11 | flow: ok | effects: returned
+example.com/golife/wgmuted.launch#alloc1@testdata/waitgroup_mutex_dones/main.go:30:14 | flow: ok | effects: passed_to_go
+example.com/golife/wgnoadd.build#alloc1@testdata/waitgroup_no_add/main.go:9:11 | flow: ok | effects: returned
+example.com/golife/waitgroupparentdone.main#alloc1@testdata/waitgroup_parent_done/main.go:12:11 | flow: ok | effects: passed_to_go
+example.com/golife/waitgrouppartialdone.main#alloc1@testdata/waitgroup_partial_done/main.go:16:11 | flow: ok | effects: passed_to_go
+example.com/golife/wgpartialsingle.main#alloc1@testdata/waitgroup_partial_done_single/main.go:18:11 | flow: ok | effects: passed_to_go
+example.com/golife/wgreuse.launch#alloc1@testdata/waitgroup_reuse/main.go:21:14 | flow: ok | effects: passed_to_go
+example.com/golife/wgreuse.launch#alloc3@testdata/waitgroup_reuse/main.go:28:15 | flow: ok | effects: passed_to_go
+example.com/golife/wgunrelated.launch#alloc1@testdata/waitgroup_unrelated_done/main.go:26:14 | flow: ok | effects: passed_to_go
+example.com/golife/wgvdelta.launch#alloc1@testdata/waitgroup_variable_delta/main.go:20:14 | flow: ok | effects: passed_to_go
+example.com/kinds.Grow#alloc1@testdata/xpkg/kinds/kinds.go:30:18 | flow: append_may_replace,returned_to_unknown_caller | effects: append_may_replace,returned | iterlife: ok

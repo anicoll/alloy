@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -273,6 +274,12 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		var retained []keptField
 		if !positional {
 			retained = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets)
+			// The shared decision must allow it as well, in every instantiation.
+			for _, plan := range a.plansAt(a.opts.Typed, fset, anchor) {
+				retained = slices.DeleteFunc(retained, func(f keptField) bool {
+					return plan.Typed == nil || !slices.Contains(plan.Typed.Keepable, f.name)
+				})
+			}
 		}
 		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
 		// b starts the iteration, drop ends it.

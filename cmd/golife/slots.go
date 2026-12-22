@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/slotgen"
@@ -45,7 +46,9 @@ func runSlots(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife slots: %v\n", err)
 		return 2
 	}
-	rep := slotgen.Analyse(prog, toolVersion)
+	// The answer must be the one that golife reuse -slots acts on, which also
+	// looks at the test files.
+	rep := slotgen.AnalyseForRewrite(analysis.Build(prog), toolVersion)
 	if *format == "json" {
 		if err := publish.JSON(stdout, rep, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife slots: %v\n", err)

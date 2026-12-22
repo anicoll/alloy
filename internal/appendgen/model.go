@@ -131,6 +131,9 @@ type Site struct {
 	ResultOwner string     `json:"result_owner"`
 	Eligible    []Strategy `json:"eligible_strategies"`
 	Blockers    []Blocker  `json:"blockers,omitempty"`
+	// Chain is the position of every append that grows the same variable. The
+	// growth-reuse decision holds for a rewrite that replaces all of them.
+	Chain []string `json:"-"`
 }
 
 // Summary counts the report.

@@ -161,6 +161,17 @@ func Check(g *flow.Graph, site *flow.AllocSite, tr *flow.Trace, sums effects.Sum
 			v.Candidate = false
 		}
 	}
+
+	// 7. One release per path. It is asked only of a plan that is otherwise a
+	//    candidate and recorded only when it fails, so no other site changes.
+	//    The declined plan stays in Releases; the reports read releases of
+	//    candidates only.
+	if v.Candidate {
+		if detail, ok := releaseUnique(g, tr, terminals, releases); !ok {
+			add(cond("release_not_unique_on_path", false, detail))
+			v.Candidate = false
+		}
+	}
 	return v
 }
 

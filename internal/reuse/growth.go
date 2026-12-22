@@ -195,7 +195,17 @@ func (a *analyzer) growthUses(pkg *packages.Package, stmts []ast.Stmt, obj types
 // anchor is the append call's opening parenthesis, not the assignment:
 // appendgen reports f.g.Position(*ssa.Call), and the SSA builder sets a
 // Call's pos to ast.CallExpr.Lparen.
+//
+// A site is eligible only with the shared ownership decision (issue #171),
+// which is about replacing every append of the chain, so each append of the
+// chain must be one this rewrite replaces.
 func (a *analyzer) growthPlanEligible(fset *token.FileSet, appends []*ast.AssignStmt) string {
+	replaced := map[allocid.PositionKey]bool{}
+	for _, as := range appends {
+		if call, ok := as.Rhs[0].(*ast.CallExpr); ok {
+			replaced[allocid.FromTokenPosition(fset.Position(call.Lparen), "", "", "", 0).PositionKey()] = true
+		}
+	}
 	for _, as := range appends {
 		call, ok := as.Rhs[0].(*ast.CallExpr)
 		if !ok {
@@ -233,6 +243,11 @@ func (a *analyzer) growthPlanEligible(fset *token.FileSet, appends []*ast.Assign
 				}
 			}
 			return fmt.Sprintf("append analysis declines growth reuse at %s: %s", want.Position(), code)
+		}
+		for _, p := range s.Chain {
+			if id, ok := allocid.ParsePositionString(p); !ok || !replaced[id.PositionKey()] {
+				return fmt.Sprintf("append_outside_rewrite: the append at %s grows the same buffer and is not rewritten with it", p)
+			}
 		}
 	}
 	return ""
