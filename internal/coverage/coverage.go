@@ -25,6 +25,7 @@ import (
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/loopown"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 )
@@ -391,8 +392,8 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 
 	if opts.Reclamation {
 		plans := map[string]*reclaim.Plan{}
-		for _, p := range reclaim.BuildFrom(analysis, ctx, version).Plans {
-			p := p
+		for i, p := range reclaim.BuildFrom(analysis, ctx, version).Plans {
+			askShared(loopown.For(ctx), analysis.Sites[i], &p, allocByID[p.AllocationID])
 			plans[p.AllocationID] = &p
 		}
 		view := newCompilerView(prog, diags, opts.EscapePath == "auto")

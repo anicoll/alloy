@@ -111,6 +111,14 @@ They have no bytes. The site tables count them separately.
   function such as `bytes.Equal`. `assumptions` names the function. Effects that
   the analysis inferred from source, or that the language fixes (`len`, `copy`),
   need no assumption.
+- **Shared ownership decision** (#171). It is asked about every loop allocation
+  that the iteration analysis accepts, also when no rewrite supports its type.
+  If it declines, the site has no lifetime. It is `unresolved_lifetime`, it owes
+  `shared_ownership_decision`, and what the decision left open is its blocker.
+  It is never offered to runtime bookkeeping. There is one exception: if only
+  external contracts are open, and the report can name them, the lifetime is
+  conditional on them. Slot reuse is not part of this report, so switching it on
+  or off changes no class.
 - **Regions.** A region is a group of allocations in a loop that would die
   together. The analysis recognises the shape but does not show that the loop
   ends or that the group stays bounded, so its evidence is `static_incomplete`.
