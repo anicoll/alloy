@@ -115,7 +115,7 @@ Stock binary 4697258 bytes, generated 4701882 bytes; build time 0.25 s against 0
 
 1. The generated code matches manual reuse on every workload within the intervals, so the transformation recovers what a careful engineer would write.
 2. Benefit tracks what is retained and rescanned. Slice-bearing records (28% less wall time, p99 batch 35% lower) and typed slices (46% less wall time, p99 batch 81% lower, GC cycles down 94%) gain materially; scalar and string records gain 3–8% and pointer records are indistinguishable from stock on wall time even though allocations fall by a third.
-3. The tuned collector (GOGC=400) is a different trade: on the workloads that collect at all it cuts GC cycles by 75–80% but raises peak RSS 1.6–2.3x and leaves allocations unchanged. Reuse cuts allocations and GC cycles and lowers peak RSS.
+3. The tuned collector (GOGC=400) is a different trade: on the workloads that collect at all it cuts GC cycles by 75–80% but raises peak RSS 1.6–2.3x and leaves allocations unchanged. Reuse cuts allocations and GC cycles. (An earlier claim that it lowers peak RSS is withdrawn: at an 8-9 MB process size the difference is the GC minimum heap, not a footprint effect; audit PERF-009.)
 4. Stock Go already stack-allocates confined records, so the opportunity lies in escaping cases: decoder destinations and heap makes. The escape filter stops the tool claiming credit it has not earned.
 
 ## Limits
