@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -147,6 +149,14 @@ func shadowTranslate(prog *load.Program) (*model.ShadowReport, []string) {
 // raceGap qualifies every -race run: a silent race detector would otherwise
 // read as a second clean result (issue #121).
 const raceGap = "-race cannot find races in the original program on an instrumented build: the tracker's mutex orders goroutines that the program does not; run `go run -race` on the uninstrumented program"
+
+func builtWithRace(binary string) bool {
+	info, err := buildinfo.ReadFile(binary)
+	if err != nil {
+		return false
+	}
+	return slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
+}
 
 func runShadowNative(progArgs []string, dir string, patterns []string, timeout time.Duration, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
@@ -296,6 +306,9 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		fmt.Fprintf(stderr, "golife run -shadow=native: build failed%s: %v\n%s\n", timedOutNote(build, buildStepTimeout), build.Err, build.Output)
 		return 1
 	}
+
+	// GOFLAGS can turn the detector on without the flag, so ask the binary.
+	race = race || builtWithRace(filepath.Join(tmpDir, "instrumented"))
 
 	// Run the instrumented code.
 	run := runBounded(tmpDir, timeout, filepath.Join(tmpDir, "instrumented"), progArgs...)
