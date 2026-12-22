@@ -68,6 +68,11 @@ func (a *analyzer) growthSites(pkg *packages.Package, fd *ast.FuncDecl, body *as
 		if obj == nil {
 			continue
 		}
+		if !isPlainByteSlice(info.TypeOf(vs.Type)) {
+			site.Reason = namedByteReason
+			out = append(out, site)
+			continue
+		}
 		if declined != "" {
 			site.Reason = declined
 			out = append(out, site)

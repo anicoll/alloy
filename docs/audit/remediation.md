@@ -199,7 +199,7 @@ After all fixes, no public workload meets the 10% CPU criterion ([performance.md
 | #120 | D. Adversarial differential verification | the generator for every flag, mutation gaps, seeded faults per transformation, hypotheses, scheduled stress runs |
 | #121 | E. Remaining correctness and reporting remediation | B8 (RT-001 known defect), the B10 residuals, B14 to B18, B20, B21, B23, the `proven_safe` field name and the RT-003 build-cache residual |
 
-Closed in the closeout: B1 (contained, #125), B9 (RT-003 contained, #122), the TR-004 and TR-006 parts of B10 (contained, #122), the `verify` build-failure exit status in B10 (#123), and B19 (#123). The B2 slot was removed during consolidation.
+Closed in the closeout: B1 (contained, #125), B9 (RT-003 contained, #122), the TR-004 and TR-006 parts of B10 (contained, #122), the `verify` build-failure exit status in B10 (#123), and B19 (#123). The `reuse` build-failure exit status in B10 is fixed in #121 (`TestReuseReportsBuildFailureB10`), as are two shadowing rewrite defects (`TestReuseShadowedNames`). The B2 slot was removed during consolidation.
 
 Ordering is by risk to the guiding question (can Alloy wrongly conclude an allocation is safe to reclaim, replace, reset, transfer or reuse?), then by the cost of the fix. The "§15 response" column is the response the issue requires for that severity.
 

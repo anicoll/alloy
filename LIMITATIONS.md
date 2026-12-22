@@ -463,10 +463,15 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   engine. The plan engine dominated the legacy one on the corpus:
   99 fixtures, 135 agreeing sites, 3 gained (reslices/aliases the plan
   tracks and legacy declined), 0 lost.
-- `golife reuse` does not exit non-zero when the rewritten output fails to
-  build (B10, #121). The `cmd/alloy` wrapper (#131, `docs/alloy-cli.md`)
-  does not inherit this: its optimised build/test propagate the go tool's
-  failure status and never retry a failed rewrite as a stock success.
+- `golife reuse` compiles the rewritten packages and their tests (with or
+  without `-out`, running nothing) and exits 1 when that fails (B10, #121).
+  `transformed` counts rewritten sites; `compiled` reports the check:
+  `failed`, or `incomplete` (also exit 1) when the same step fails without the
+  rewrite. Compiling shows nothing about behaviour. The overlay lists files
+  by resolved path and by the `-dir` (or working-directory) spelling; Go
+  silently ignores it when built through some other symlink. The `cmd/alloy` wrapper (#131,
+  `docs/alloy-cli.md`) propagates the go tool's failure status from its
+  optimised build/test and never retries a failed rewrite as a stock success.
   Alloy exposes no legacy engine and no new defaults; its `-typed`,
   `-growth`, `-slots` and `-regions` flags enable only the supported
   shapes above, and `-trust-*` assumptions stay off unless named.
@@ -481,8 +486,12 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.
 - Typed reuse declines a type declared inside the loop body
-  (`local_type_declared_in_loop`, TR-004, #122). Types at package level or in
-  an enclosing scope are still allowed.
+  (`local_type_declared_in_loop`, TR-004, #122), including an array length
+  that is a constant declared there. Types at package level or in an enclosing
+  scope are still allowed. A slice variable named like something its element
+  type mentions is declined (`shadowed_element_type`, #121). Byte-buffer,
+  growth and slot reuse decline a slice of a named byte type
+  (`named_byte_element`).
 - Every pass runs the compiler's escape analysis (`go build -gcflags=-m`) and
   declines a constant-size allocation the stock compiler already keeps off the
   heap (RT-003, #122). It covers any package pattern, including library-only
