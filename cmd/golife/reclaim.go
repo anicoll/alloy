@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 )
 
@@ -43,9 +43,7 @@ func runReclaim(args []string, stdout, stderr *os.File) int {
 	}
 	set := reclaim.Build(prog, toolVersion)
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(set); err != nil {
+		if err := publish.JSON(stdout, set, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife reclaim: %v\n", err)
 			return 1
 		}

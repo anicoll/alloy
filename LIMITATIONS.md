@@ -1036,9 +1036,21 @@ from `internal/typedreset`.
   configuration and package inputs. A change to `internal/effects` that can
   alter any summary must bump `RuleVersion`. Cache invalidation correctness
   was not exercised by the audit.
-- **Absolute paths.** Site ids and positions embed absolute checkout paths.
-  Repeated runs over one tree give identical output (ARCH-003), but two
-  checkouts do not.
+- **Paths in reports.** JSON ids, positions and messages name files relative
+  to the module of the first analysed package (BASE-006). Files outside it
+  (dependencies, the standard library, other workspace modules) stay
+  absolute, as do text output, `golife reuse`'s `overlay` and the
+  `files[].path` of `alloy analyse` and `alloy diff`, which are meant to be
+  opened. Source text is never rewritten: diffs, and the output of programs
+  `golife` runs, can still contain absolute paths, so `alloy diff` output
+  differs between checkouts when run from outside them. A path is recognised
+  as the module root at the start of a token followed by a `.go` file name
+  without spaces. `alloy explain -site` accepts either form. `coverage
+  -native-plans` credits an absolute allocation ID as before, and a relative
+  one only when the report's `source_sha256` matches the source of that
+  package and its imports. The hash covers compiled Go files and each `go`
+  directive; assembly, C sources and headers are not hashed, so a change to
+  only those still matches.
 
 ## 17. What the verification labels mean
 

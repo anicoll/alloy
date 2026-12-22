@@ -1,9 +1,6 @@
 package coverage
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
 	"sort"
 
 	"github.com/anicoll/alloy/internal/analysis"
@@ -50,39 +47,17 @@ type Pipeline struct {
 	NativeSource string `json:"native_source,omitempty"`
 }
 
-// nativePlanStatus reads the plan_sites of a `golife run -shadow=native
-// -plan=reclaim -format=json` report into allocation ID → native status.
-func nativePlanStatus(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var doc struct {
-		PlanSites []struct {
-			AllocationID string `json:"allocation_id"`
-			Native       string `json:"native"`
-		} `json:"plan_sites"`
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("native plan report %s: %w", path, err)
-	}
-	out := map[string]string{}
-	for _, s := range doc.PlanSites {
-		out[s.AllocationID] = s.Native
-	}
-	return out, nil
-}
-
 // buildPipeline classifies each heap site by how far its reclamation plan got.
 // Plans derive from the caller's lifetime report over the shared
 // context, so no second model check runs.
 func buildPipeline(ctx *analysis.Context, rep *lifetime.Report, version string, attrs []SiteAttribution, profile *ProfileInfo, nativePath string) (*Pipeline, error) {
 	var native map[string]string
 	if nativePath != "" {
-		var err error
-		if native, err = nativePlanStatus(nativePath); err != nil {
+		report, err := nativePlanStatus(nativePath)
+		if err != nil {
 			return nil, err
 		}
+		native = joinNativePlans(ctx, report)
 	}
 	plans := map[string]*reclaim.Plan{}
 	for _, p := range reclaim.BuildFrom(rep, ctx, version).Plans {

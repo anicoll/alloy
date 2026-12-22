@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/depclass"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 // runDepReport implements `golife depreport`: practical analysis coverage
@@ -68,12 +68,10 @@ func runDepReport(args []string, stdout, stderr *os.File) int {
 	}
 	rep := depclass.BuildReport(attr, cov, depclass.Classify(ctx.Graph, ctx.Summaries), *top)
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(struct {
+		if err := publish.JSON(stdout, struct {
 			*depclass.Report
 			Scope *load.ScopeResult `json:"scope"`
-		}{rep, prog.ScopeResult}); err != nil {
+		}{rep, prog.ScopeResult}, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife depreport: %v\n", err)
 			return 1
 		}

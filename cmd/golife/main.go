@@ -15,7 +15,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -24,6 +23,7 @@ import (
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 const toolVersion = "0.1.0-dev"
@@ -110,8 +110,6 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 	}
 	rep := lifetime.Analyse(prog, toolVersion)
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
 		var out any = rep
 		if sf.active() {
 			out = struct {
@@ -119,7 +117,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 				Scope *load.ScopeResult `json:"scope"`
 			}{rep, prog.ScopeResult}
 		}
-		if err := enc.Encode(out); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife analyse: %v\n", err)
 			return 1
 		}
@@ -258,8 +256,6 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
 		var out any = rep
 		if scopeOut != nil {
 			out = struct {
@@ -267,7 +263,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 				Scope *scopeReport `json:"scope"`
 			}{rep, scopeOut}
 		}
-		if err := enc.Encode(out); err != nil {
+		if err := publish.JSON(stdout, out, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 			return 1
 		}

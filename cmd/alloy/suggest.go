@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 
 	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 	"github.com/anicoll/alloy/internal/suggest"
@@ -81,6 +81,8 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 		return 1
 	}
 
+	rep.ModuleRoot = prev.Prog.ModuleRoot()
+
 	if cmd == "explain" {
 		out, err := suggest.Explain(rep, selector)
 		if err != nil {
@@ -88,9 +90,7 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 			return 2
 		}
 		if f.Format == "json" {
-			enc := json.NewEncoder(stdout)
-			enc.SetIndent("", "  ")
-			if err := enc.Encode(out); err != nil {
+			if err := publish.JSON(stdout, out, rep.ModuleRoot); err != nil {
 				fmt.Fprintf(stderr, "alloy explain: %v\n", err)
 				return 1
 			}
@@ -100,9 +100,7 @@ func runSuggestExplain(ctx context.Context, cmd string, args []string, stdout, s
 		return 0
 	}
 	if f.Format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		if err := publish.JSON(stdout, rep, rep.ModuleRoot); err != nil {
 			fmt.Fprintf(stderr, "alloy suggest: %v\n", err)
 			return 1
 		}

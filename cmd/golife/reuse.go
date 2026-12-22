@@ -16,6 +16,7 @@ import (
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
@@ -234,9 +235,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	}
 
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		if err := publish.JSON(stdout, rep, prog.ModuleRoot()); err != nil {
 			fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 			return 1
 		}

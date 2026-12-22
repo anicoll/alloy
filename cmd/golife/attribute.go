@@ -1,13 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/anicoll/alloy/internal/load"
 	"os"
 	"strings"
 
 	"github.com/anicoll/alloy/internal/attribution"
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 // runAttribute implements `golife attribute`: group an allocation profile
@@ -51,9 +52,7 @@ func runAttribute(args []string, stdout, stderr *os.File) int {
 		return 1
 	}
 	if *format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
+		if err := publish.JSON(stdout, rep, load.ModuleRoot(*dir)); err != nil {
 			fmt.Fprintf(stderr, "golife attribute: %v\n", err)
 			return 1
 		}

@@ -25,7 +25,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/signal"
@@ -33,6 +32,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/anicoll/alloy/internal/publish"
 )
 
 const toolVersion = "0.1.0-dev"
@@ -394,19 +395,23 @@ func runPreview(ctx context.Context, cmd string, args []string, stdout, stderr *
 		return 1
 	}
 	if f.Format == "json" {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
+		root := prev.Prog.ModuleRoot()
+		// Files are to be opened, from any directory.
+		var paths []string
+		for _, f := range prev.Files {
+			paths = append(paths, f.Path)
+		}
 		if diffOnly {
-			err = enc.Encode(diffReport{
+			err = publish.JSON(stdout, diffReport{
 				Tool: "alloy", Version: toolVersion, Fingerprint: prev.Fingerprint,
 				Patterns: patterns, Summary: prev.summary(), Files: prev.Files,
-			})
+			}, root, paths...)
 		} else {
-			err = enc.Encode(analyseReport{
+			err = publish.JSON(stdout, analyseReport{
 				Tool: "alloy", Version: toolVersion, Fingerprint: prev.Fingerprint,
 				Patterns: patterns, Strategies: f.strategies(), Engine: "plan",
 				Summary: prev.summary(), Sites: prev.Sites, Files: prev.Files,
-			})
+			}, root, paths...)
 		}
 		if err != nil {
 			fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
