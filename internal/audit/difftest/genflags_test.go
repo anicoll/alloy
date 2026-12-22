@@ -66,6 +66,49 @@ func TestFlagProfilesParse(t *testing.T) {
 	}
 }
 
+// drawnTargets returns every pool a seed of the family draws from.
+func drawnTargets(prof *FlagProfile) []target {
+	if prof.Must == nil {
+		return prof.Targets
+	}
+	return append([]target{{prof.Targets[0].Expr, prof.Must}}, prof.Targets...)
+}
+
+// fixedTargets returns the family's pools that no seed draws from.
+func fixedTargets(prof *FlagProfile) []target {
+	var out []target
+	for _, f := range fixedShapes {
+		if f.profile == prof.Name {
+			out = append(out, f.target)
+		}
+	}
+	return out
+}
+
+// TestNoSeedDrawsAFixedShape: one such statement would keep golife from
+// rewriting anything in the program.
+func TestNoSeedDrawsAFixedShape(t *testing.T) {
+	fixed := map[string]bool{}
+	for _, f := range fixedShapes {
+		for _, st := range append(append([]string{}, f.pools.near...), f.pools.retain...) {
+			fixed[st] = true
+		}
+	}
+	for _, prof := range FlagProfiles {
+		for _, tg := range drawnTargets(prof) {
+			for _, st := range tg.pools.with(stmtPools{benign: append(append([]string{}, tg.pools.near...), tg.pools.retain...)}).benign {
+				text := st
+				for _, part := range partsOf(st) {
+					text += preludeParts[part].decls
+				}
+				if fixed[st] || strings.Contains(text, "//line ") {
+					t.Errorf("%s draws a statement that belongs in fixedShapes: %s", prof.Name, st)
+				}
+			}
+		}
+	}
+}
+
 // TestFlagStatementsCompile type-checks each statement on its own, twice in
 // one body, which finds a missing on-demand part or a redeclaration, and then
 // every statement of the family together.
@@ -84,12 +127,8 @@ func TestFlagStatementsCompile(t *testing.T) {
 		}
 	}
 	for _, prof := range FlagProfiles {
-		targets := prof.Targets
-		if prof.Must != nil {
-			targets = append([]target{{targets[0].Expr, prof.Must}}, targets...)
-		}
 		var all []string
-		for _, tg := range targets {
+		for _, tg := range append(drawnTargets(prof), fixedTargets(prof)...) {
 			for _, pool := range [][]string{tg.pools.benign, tg.pools.near, tg.pools.retain} {
 				for _, st := range pool {
 					st = strings.ReplaceAll(st, "$X", tg.Expr)

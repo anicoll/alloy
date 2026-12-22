@@ -424,8 +424,8 @@ const (
 
 // slotPools act on the container itself. Nine retaining statements read a
 // replaced value by a way that is easy to miss; the last benign ones and the
-// near ones are the same shapes with the read before the Put. The last two
-// retaining ones are shapes of shadowPools and linePair.
+// near ones are the same shapes with the read before the Put. The last
+// retaining one is a shape of shadowPools.
 // The near ones return the value from an accessor or hide the reader itself
 // (behind an alias, an interface, a copy, or a store of the whole array), so
 // declining them is expected.
@@ -483,9 +483,6 @@ var slotPools = stmtPools{
 		"{\n\t\t\told := []byte{byte(i + 1), byte(i + 2), byte(i + 3)}\n\t\t\tx := [4][]byte{old}\n\t\t\tgslots = x\n\t\t\tputGlobal(0, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
 		// The copy's source is the new value itself, so every byte is zero.
 		"$X.PutZero(i%4, " + slotNew + ")\n\t\tread($X.slots[i%4])",
-		// Two stores with one //line position, of which only the second one's
-		// container has a copy of the old value.
-		"{\n\t\t\tlinePut(i%2, " + slotOther + ")\n\t\t\tvar x [2][]byte\n\t\t\tlineFill(&x, 0, " + slotOther + ")\n\t\t\told := x[0]\n\t\t\tlineFill(&x, 0, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
 	},
 }
 
@@ -644,13 +641,6 @@ var shadowPools = stmtPools{
 			}
 		}`,
 	},
-	near: []string{
-		// The rewrite uses these predeclared names, so it declines the file.
-		`{
-			make, cap, clear, len := int($X[0]), int($X[1]), 2, 3
-			use(byte(make + cap*clear + len))
-		}`,
-	},
 	retain: []string{
 		`{
 			zeroB := $X
@@ -739,6 +729,50 @@ func linePair(copies, holds, arg, read string) stmtPools {
 	}
 	return stmtPools{retain: []string{stmt("interface{ run([]byte) }(y).run"), stmt("y.run")}}
 }
+
+// fixedShape is a pool that no seed draws from.
+type fixedShape struct {
+	profile string
+	target
+}
+
+// golife declines a whole file for these shapes, whatever the loops in it do:
+// a file with a //line directive (line_directive), and one that redeclares a
+// builtin the rewrite uses. A generated program that held one would compare
+// nothing, its other statements included. So each statement is a fixed case
+// instead, one program of its own that the package's tests always run
+// (TestFixedShapesKeepOutput): should golife accept such a file again, its
+// output must still be right. A new shape that is declined for the whole file
+// belongs here too.
+var fixedShapes = []fixedShape{
+	{"bytes", target{"buf", &linePoolsB}},
+	{"growth", target{"g", &linePoolsG}},
+	{"regions", target{"a", &linePoolsR}},
+	{"typed", target{"node", &linePoolsT}},
+	{"combined", target{"buf", &linePoolsC}},
+	{"slots", target{"c", &linePoolsS}},
+	{"combinedslots", target{"c", &linePoolsS}},
+	{"bytes", target{"buf", &redeclaredPools}},
+}
+
+var (
+	linePoolsB = linePair("lineCopy", "lineHold", "$X", "read(p)")
+	linePoolsG = linePair("lineCopyG", "lineHoldG", "$X", "read(p)")
+	linePoolsR = linePair("lineCopyR", "lineHoldR", "$X", "read(p)")
+	linePoolsT = linePair("lineCopyT", "lineHoldT", "src[i%5:]", "useN(p.id)")
+	linePoolsC = stmtPools{retain: []string{linePoolsB.retain[0], linePoolsT.retain[0]}}
+
+	// Two stores with one //line position, of which only the second one's
+	// container has a copy of the old value.
+	linePoolsS = stmtPools{retain: []string{
+		"{\n\t\t\tlinePut(i%2, " + slotOther + ")\n\t\t\tvar x [2][]byte\n\t\t\tlineFill(&x, 0, " + slotOther + ")\n\t\t\told := x[0]\n\t\t\tlineFill(&x, 0, " + slotNew + ")\n\t\t\tread(old)\n\t\t}",
+	}}
+
+	redeclaredPools = stmtPools{near: []string{`{
+			make, cap, clear, len := int($X[0]), int($X[1]), 2, 3
+			use(byte(make + cap*clear + len))
+		}`}}
+)
 
 // The generic loops. Each part has one loop in generic code, which a type
 // argument makes keep its storage: T(b) copies b for a string and aliases it
@@ -969,21 +1003,17 @@ var ringFieldPools = stmtPools{
 
 // The pools of the families that hold shapes of their own.
 var (
-	bytesFamilyPools  = bytePools.with(shadowPools, linePair("lineCopy", "lineHold", "$X", "read(p)"), genericLoopPools)
-	growthFamilyPools = bytePools.with(linePair("lineCopyG", "lineHoldG", "$X", "read(p)"), loopThrough("GrowG"))
-	regionFamilyPools = bytePools.with(regionShadowPools, linePair("lineCopyR", "lineHoldR", "$X", "read(p)"), loopThrough("SibG"))
-	nodeFamilyPools   = nodePools.with(ringPools, linePair("lineCopyT", "lineHoldT", "src[i%5:]", "useN(p.id)"))
+	bytesFamilyPools  = bytePools.with(shadowPools, genericLoopPools)
+	growthFamilyPools = bytePools.with(loopThrough("GrowG"))
+	regionFamilyPools = bytePools.with(regionShadowPools, loopThrough("SibG"))
+	nodeFamilyPools   = nodePools.with(ringPools)
 	valFamilyPools    = nodeFieldPools.with(ringFieldPools)
 
 	// combined takes few of the shapes, one for each way to go wrong, so that
 	// each comes up often enough among its many targets.
 	combinedShapePools = stmtPools{
 		benign: append(append([]string{}, shadowPools.benign...), ringBenign...),
-		retain: []string{
-			regionShadowPools.retain[0], ringPools.retain[0], ringPools.retain[1],
-			linePair("lineCopy", "lineHold", "$X", "read(p)").retain[0],
-			linePair("lineCopyT", "lineHoldT", "src[i%5:]", "useN(p.id)").retain[0],
-		},
+		retain: []string{regionShadowPools.retain[0], ringPools.retain[0], ringPools.retain[1]},
 	}
 
 	genericFamilyPools = genericPools.with(genericLoopPools, typedGenericPools)

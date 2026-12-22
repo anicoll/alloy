@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,7 +124,15 @@ func (c observeCase) name() string {
 	if c.pool == &combinedShapePools {
 		n += "/shapes"
 	}
+	if c.fixed() {
+		n += "/fixed"
+	}
 	return n
+}
+
+// fixed reports whether the pool is one no seed draws from.
+func (c observeCase) fixed() bool {
+	return slices.ContainsFunc(fixedShapes, func(f fixedShape) bool { return f.pools == c.pool })
 }
 
 var (
@@ -167,6 +176,15 @@ var observeCases = []observeCase{
 	{"combinedslots", "buf", forceRegion, &bytePools},
 	{"combinedslots", "c.slots[i%4]", forceSlot, &bytePools},
 	{"combinedslots", "c", forceSlot, &slotPools},
+	// The fixed shapes. Those that golife declines for another reason than a
+	// //line directive keep nothing and are not here.
+	{"bytes", "buf", forceBuffer, &linePoolsB},
+	{"growth", "g", forceGrowth, &linePoolsG},
+	{"regions", "a", forceRegion, &linePoolsR},
+	{"typed", "node", forceLifetime, &linePoolsT},
+	{"combined", "buf", forceRegion, &linePoolsC},
+	{"slots", "c", forceSlot, &linePoolsS},
+	{"combinedslots", "c", forceSlot, &linePoolsS},
 }
 
 // seedsFor returns the faults that show the statement: the case's, or, for a
@@ -192,6 +210,7 @@ const (
 	reentryGuard = "the loop is declined by the re-entry guard even when seeded"
 	liveSlotRead = "the closure reads whatever the slot holds when it runs, in stock Go too"
 	freshField   = "the rewrite resets the data field without keeping its array, so the kept array is never the reused one"
+	lineFile     = "golife declines every file with a //line directive, a check no seed bypasses"
 )
 
 // reentryStatements make the re-entry guard decline the loop, a second check
@@ -220,6 +239,8 @@ var reentryStatements = map[string]bool{
 func notObservable(c observeCase, st string) string {
 	slot := strings.HasPrefix(c.target, "c")
 	switch {
+	case c.fixed():
+		return lineFile
 	case slot && st == "fns = append(fns, func() byte { return $X[0] })":
 		return liveSlotRead
 	case !slot && (reentryStatements[st] || storageOf(st, "") == "ownK"):
@@ -242,11 +263,11 @@ func observeCount() string {
 			}
 		}
 	}
-	return fmt.Sprintf("%d programs, of which %d re-entry guard, %d fresh field, %d live slot", n, why[reentryGuard], why[freshField], why[liveSlotRead])
+	return fmt.Sprintf("%d programs, of which %d re-entry guard, %d fresh field, %d live slot, %d line directive", n, why[reentryGuard], why[freshField], why[liveSlotRead], why[lineFile])
 }
 
 // TestObserveCasesCoverEveryStatement requires an observeCase for every pool
-// a family draws from.
+// of retaining statements, drawn from or fixed.
 func TestObserveCasesCoverEveryStatement(t *testing.T) {
 	type key struct {
 		profile, target string
@@ -257,12 +278,8 @@ func TestObserveCasesCoverEveryStatement(t *testing.T) {
 		have[key{c.profile, c.target, c.pool}] = true
 	}
 	for _, p := range FlagProfiles {
-		targets := p.Targets
-		if p.Must != nil {
-			targets = append([]target{{p.Targets[0].Expr, p.Must}}, targets...)
-		}
-		for _, tg := range targets {
-			if !have[key{p.Name, tg.Expr, tg.pools}] {
+		for _, tg := range append(drawnTargets(p), fixedTargets(p)...) {
+			if len(tg.pools.retain) > 0 && !have[key{p.Name, tg.Expr, tg.pools}] {
 				t.Errorf("%s: a pool of retaining statements on %s is not in observeCases", p.Name, tg.Expr)
 			}
 		}
@@ -358,6 +375,8 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 					t.Errorf("listed as not observable (%s) but it diverges: %q", why, st)
 				case why == reentryGuard && (forced || !strings.Contains(declined, "retained_across_unproven_call: ")):
 					t.Errorf("listed as declined by the re-entry guard, but forced=%v, declined for %q: %q", forced, declined, st)
+				case why == lineFile && (forced || !strings.Contains(declined, "line_directive")):
+					t.Errorf("listed as declined for its //line directive, but forced=%v, declined for %q: %q", forced, declined, st)
 				case why == liveSlotRead && !forced:
 					t.Errorf("listed as not observable (%s), but it was not rewritten (%s): %q", why, declined, st)
 				case why == freshField && (!forced || len(keptFields(t, r.ToolOut, storage)) > 0):
@@ -365,6 +384,30 @@ func TestRetainingStatementsAreObservable(t *testing.T) {
 				case why == "" && !(r.Diverged && forced):
 					t.Errorf("forced=%v diverged=%v, want both: %q (%s)", forced, r.Diverged, c.profile+": "+st, declined)
 				}
+			})
+		}
+	}
+}
+
+// TestFixedShapesKeepOutput runs every statement of fixedShapes without a seed.
+// It does not ask what golife decided. Today it declines each of these files,
+// and the output must stay the same if it ever does not.
+func TestFixedShapesKeepOutput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	h := &Harness{Golife: golifeBin, Timeout: 10 * time.Second, Reps: 1}
+	for _, f := range fixedShapes {
+		for i, st := range append(append([]string{}, f.pools.near...), f.pools.retain...) {
+			t.Run(fmt.Sprintf("%s-%s-%d", f.profile, storageOf(st, "none"), i), func(t *testing.T) {
+				t.Parallel()
+				prof := FlagProfileByName(f.profile)
+				src := (&FlagProgram{Profile: prof, Body: []string{strings.ReplaceAll(st, "$X", f.Expr)}}).Render()
+				r := h.CheckReuse(context.Background(), t.TempDir(), src, prof.Flags)
+				if r.Err != "" || r.Diverged {
+					t.Errorf("err=%q diverged=%v timeout=%v stock=%q rewritten=%q\n%s", r.Err, r.Diverged, r.TimedOut, r.Stock, r.Rewritten, src)
+				}
+				t.Logf("transformed=%d rejected=%d", r.Transformed, r.Rejected)
 			})
 		}
 	}
