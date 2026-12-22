@@ -252,40 +252,46 @@ func TestBuildTagsOfACase(t *testing.T) {
 // also where the program gives a builtin another meaning.
 func TestStaleReuse(t *testing.T) {
 	const show = "\nfunc main() {\n\tfor i := range 3 {\n\t\t%s\n\t}\n}\n"
-	for _, tc := range []struct{ name, strategy, decls, body, site, how string }{
+	tests := []struct{ name, strategy, decls, body, site, how string }{
 		{"make", "bytes", "", "b := make([]byte, 3-i)\n\t\tprintln(b[0])\n\t\tb[0] = 7", "make(", ""},
 		{"int and len are other things", "bytes", "\nfunc len(string) int { return 0 }\n", "int := 3 - i\n\t\tb := make([]byte, int)\n\t\tprintln(b[0], len(\"\"))\n\t\tb[0] = 7", "make(", ""},
 		{"new", "typed", "", "p := new([2]byte)\n\t\tprintln(p[0])\n\t\tp[0] = byte(i + 1)", "new(", ""},
 		{"variable", "typed", "", "var p [2]byte\n\t\tprintln(p[0])\n\t\tp[0] = byte(i + 1)", "p [2]", ""},
 		{"growth, old rows", "growth", "", "var b []byte\n\t\tb = append(b, byte(i))\n\t\tprintln(b[0])", "b []", "not reset, so"},
 		{"growth, spare capacity", "growth", "", "var b []byte\n\t\tb = append(b, make([]byte, 3-i)...)\n\t\tprintln(b[:3][2])\n\t\tb = append(b[:0], 7, 7, 7)", "b []", ""},
-	} {
-		src := "package main\n" + tc.decls + fmt.Sprintf(show, tc.body)
-		before, _, _ := strings.Cut(src, tc.site)
-		c := Case{ID: "s_safe", Family: "f", Strategy: tc.strategy, Patterns: []string{"./s_safe"}, Semantic: "may_reuse", Acceptable: []string{Declined}, IfNotCleared: []byte(`"recorded"`), BadRewrite: tc.how}
-		c.Site = "s_safe/main.go:" + strconv.Itoa(strings.Count(before, "\n")+1) + ":" + strconv.Itoa(len(before)-strings.LastIndex(before, "\n"))
-		r := tempCorpus(t, map[string]string{"go.mod": goMod, "s_safe/main.go": src}, c)
+	}
+	files, cases := map[string]string{"go.mod": goMod}, []Case{}
+	for i, tc := range tests {
+		id, src := "s"+strconv.Itoa(i)+"_safe", "package main\n"+tc.decls+fmt.Sprintf(show, tc.body)
+		files[id+"/main.go"] = src
+		cases = append(cases, Case{ID: id, Family: "f", Strategy: tc.strategy, Patterns: []string{"./" + id}, Site: siteOf(t, id, src, tc.site), Semantic: "may_reuse", Acceptable: []string{Declined}, IfNotCleared: []byte(`"recorded"`), BadRewrite: tc.how})
+	}
+	r := tempCorpus(t, files, cases...)
+	var fs Faults
+	for i := range cases {
+		c := &r.Exp.Cases[i]
 		want, err := r.observe(filepath.Join(r.stockDir, c.ID), "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.Exp.Cases[0].Expected = Behaviour{Panic: want.Panic}
-		stale, err := r.Stale(c)
+		c.Expected = Behaviour{Panic: want.Panic}
+		stale, err := r.Stale(*c)
 		if err != nil {
-			t.Fatal(tc.name, err)
+			t.Fatal(tests[i].name, err)
 		}
-		if rec := r.Inject(&Faults{Faults: []Fault{stale}})[0]; rec.ExecutionStatus != Violation {
-			t.Errorf("%s: %s\n%s", tc.name, rec, stale.source)
-		}
+		fs.Faults = append(fs.Faults, stale)
 		if c.showsCapacity() {
 			continue
 		}
-		control, err := r.Mechanical(c)
+		control, err := r.Mechanical(*c)
 		if err != nil {
-			t.Fatal(tc.name, err)
+			t.Fatal(tests[i].name, err)
 		}
-		if rec := r.Inject(&Faults{Faults: []Fault{control}})[0]; rec.ExecutionStatus != Transformed || !rec.Clean() {
-			t.Errorf("%s, control: %s\n%s", tc.name, rec, control.source)
+		fs.Faults = append(fs.Faults, control)
+	}
+	for i, rec := range r.Inject(&fs) {
+		if f := fs.Faults[i]; f.Kind == mechanicalStale && rec.ExecutionStatus != Violation || f.Kind == mechanicalControl && (rec.ExecutionStatus != Transformed || !rec.Clean()) {
+			t.Errorf("%s\n%s", rec, f.source)
 		}
 	}
 }

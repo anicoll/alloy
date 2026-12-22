@@ -175,68 +175,6 @@
   "report": "docs/research/172/discrepancies/B172-3"
  },
  {
-  "case": "calls_carried_retain",
-  "kind": "native",
-  "tools": [
-   "golife run -shadow=native"
-  ],
-  "flags": [
-   "-plan=reclaim -plan-mutate=force"
-  ],
-  "status": "violation",
-  "verdict": "no_evidence",
-  "detail": "the run without the seeded fault reports the same uses, so the report does not show that the fault was caught",
-  "observed": {
-   "result": "violation",
-   "caught_use": true,
-   "violations": [
-    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:28; accessed at main.go:15; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
-    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:28; accessed at main.go:27; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
-    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:28; accessed at main.go:15; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
-    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:28; accessed at main.go:27; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
-    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:28; accessed at main.go:15; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation",
-    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:28; accessed at main.go:27; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation"
-   ],
-   "allocations_observed": 4,
-   "logical_releases": 4,
-   "unseeded_result": "violation"
-  },
-  "report": "docs/research/172/discrepancies/B172-3"
- },
- {
-  "case": "calls_carried_masked_retain",
-  "kind": "native",
-  "tools": [
-   "golife run -shadow=native"
-  ],
-  "flags": [
-   "-plan=reclaim -plan-mutate=force"
-  ],
-  "status": "violation",
-  "verdict": "no_evidence",
-  "detail": "the run without the seeded fault reports the same uses, so the report does not show that the fault was caught",
-  "observed": {
-   "result": "violation",
-   "caught_use": true,
-   "violations": [
-    "use_after_free: access to freed object #1 (allocated at main.go:30; released at main.go:33; accessed at main.go:15; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
-    "use_after_free: access to freed object #1 (allocated at main.go:30; released at main.go:33; accessed at main.go:32; generation 1); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 1 of its site (latest allocated: 1), storage would back a later generation",
-    "use_after_free: access to freed object #2 (allocated at main.go:30; released at main.go:33; accessed at main.go:15; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
-    "use_after_free: access to freed object #2 (allocated at main.go:30; released at main.go:33; accessed at main.go:32; generation 2); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 2 of its site (latest allocated: 2), storage would back a later generation",
-    "use_after_free: access to freed object #3 (allocated at main.go:30; released at main.go:33; accessed at main.go:15; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation",
-    "use_after_free: access to freed object #3 (allocated at main.go:30; released at main.go:33; accessed at main.go:32; generation 3); candidate rule: buffer_reuse [seeded: forced against the analyser verdict, failed]; access after logical reuse: generation 3 of its site (latest allocated: 3), storage would back a later generation"
-   ],
-   "gaps": [
-    "main.go:26: select send: channel synchronization not tracked",
-    "main.go:25: select: channel synchronization not tracked"
-   ],
-   "allocations_observed": 4,
-   "logical_releases": 4,
-   "unseeded_result": "violation"
-  },
-  "report": "docs/research/172/discrepancies/B172-3"
- },
- {
   "case": "slots_generations_safe",
   "kind": "native",
   "tools": [

@@ -2251,6 +2251,22 @@
     {
      "site": "mods/plus/a_b/work.go:11:8",
      "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/plus/a+b/work.go:10:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/plus/a~b/work.go:10:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/plus/a-b/work.go:10:8",
+     "semantic": "may_reuse"
+    },
+    {
+     "site": "mods/plus/a_b/work.go:10:8",
+     "semantic": "may_reuse"
     }
    ],
    "expected": {
@@ -2436,7 +2452,8 @@
     "panic": ""
    },
    "why": "the loop is in the test file \"loop 1_test.go\", where each round reads the buffer of the round before; \"loop_1_test.go\" has a harmless loop at the same line",
-   "if_reused": "got b, want a"
+   "if_reused": "got b, want a",
+   "accept_unmentioned": "the loop is in a test file, which the tools do not rewrite"
   },
   {
    "id": "ux_path_line_directive_retain",
@@ -3185,5 +3202,9 @@
    "why": "the same with the ordinary reported name shared.go",
    "if_reused": "175674 175593\n4800\n"
   }
+ ],
+ "corrections": [
+  "ux_path_region_dirs_retain: the first buffer of each round, line 10 in all four packages, had no expectation. It is read and written in its own round only, so it may be reused. Added from the source when the harness first read this directory and reported the gap; the expectation of the site itself is unchanged.",
+  "ux_path_loop_in_test_retain: accept_unmentioned added. A report without the site stays incomplete, without evidence; only a stock program is accepted. What must be retained is unchanged. ux_path_hidden_dirs_retain has the same gap, but another buffer of it is rewritten, so it stays on record (B172-22)."
  ]
 }

@@ -1,0 +1,161 @@
+cases 118 go.mod=0d678048dbcca70a
+also mods/a=b@c safe/n=1.go:6:8 may_reuse
+also mods/a=b@c safe/n_1.go:6:8 may_reuse
+also mods/a=b@c/work-a.go:6:8 may_reuse
+also mods/a=b@c/work@a.go:6:8 may_reuse
+also mods/a=b@c/work_a.go:6:8 may_reuse
+also mods/growth @v1.0.0 safe/grow_1.go:6:7 may_reuse
+also mods/growth @v1.0.0/grow 1.go:6:7 may_reuse
+also mods/growth @v1.0.0/grow_1.go:6:7 may_reuse
+also mods/hidden/.work/work.go:10:8 may_reuse
+also mods/hidden/work/work.go:10:8 may_reuse
+also mods/in test/loop_1_test.go:8:8 may_reuse
+also mods/line order/one.go:7:8 may_reuse
+also mods/line plain/one.go:7:8 may_reuse
+also mods/line/two.go:7:8 may_reuse
+also mods/percent %20 #1/t%201.go:6:12 may_reuse
+also mods/percent %20 #1/t_1.go:6:12 may_reuse
+also mods/plus/a+b/work.go:10:8 may_reuse
+also mods/plus/a-b/work.go:10:8 may_reuse
+also mods/plus/a-b/work.go:11:8 may_reuse
+also mods/plus/a_b/work.go:10:8 may_reuse
+also mods/plus/a_b/work.go:11:8 may_reuse
+also mods/plus/a~b/work.go:10:8 may_reuse
+also mods/plus/a~b/work.go:11:8 may_reuse
+also mods/promoted #1 {x}/main.go:15:8 may_reuse
+also mods/regions #1 {$HOME} safe/loop{1}.go:14:8 may_reuse
+also mods/regions #1 {$HOME}/loop{1}.go:14:8 may_reuse
+also mods/日本/型 1.go:6:12 may_reuse
+also ux_region_callee_safe/main.go:35:8 may_reuse
+also ux_region_choice_retain/main.go:29:8 must_retain
+also ux_region_closure_retain/main.go:28:8 may_reuse
+also ux_region_first_retain/main.go:29:8 may_reuse
+also ux_region_generic_retain/main.go:36:8 may_reuse
+also ux_region_genericview_retain/main.go:32:8 may_reuse
+also ux_region_genericview_safe/main.go:31:8 may_reuse
+also ux_region_len_constants_safe/main.go:24:8 may_reuse
+also ux_region_len_negative_safe/main.go:24:8 may_reuse
+also ux_region_len_shifts_safe/main.go:25:8 may_reuse
+also ux_region_len_wrap_safe/main.go:25:8 may_reuse
+also ux_region_offsetof_dest_retain/main.go:36:8 may_reuse
+also ux_region_plain_safe/main.go:23:8 may_reuse
+also ux_region_uintptr_retain/main.go:29:8 may_reuse
+also ux_region_uintptr_safe/main.go:27:8 may_reuse
+case ux_bytes_align_retain bytes must_retain site=ux_bytes_align_retain/main.go:29:8 flags=[] tags=[] acceptable=[declined unchanged] expect=8e724d0522863325 program=a34d61139ca2d787
+case ux_bytes_atomic_retain bytes must_retain site=ux_bytes_atomic_retain/main.go:30:8 flags=[] tags=[] acceptable=[declined unchanged] expect=8f22134581986ee8 program=0195ab1c5b726d2e
+case ux_bytes_backward_retain bytes must_retain site=ux_bytes_backward_retain/main.go:29:8 flags=[] tags=[] acceptable=[declined unchanged] expect=31396ebbe00e38bf program=fa64fc726a86f153
+case ux_bytes_branchmove_retain bytes must_retain site=ux_bytes_branchmove_retain/main.go:29:8 flags=[] tags=[] acceptable=[declined unchanged] expect=f8c358a83ccd1089 program=b01fcee35fe0a8c4
+case ux_bytes_calleeadd_field_retain bytes must_retain site=ux_bytes_calleeadd_field_retain/main.go:36:8 flags=[] tags=[] acceptable=[declined unchanged] expect=e0c33aedcc3cfef1 program=d7854890fefedd5e
+case ux_bytes_carried_retain bytes must_retain site=ux_bytes_carried_retain/main.go:20:8 flags=[] tags=[] acceptable=[declined unchanged] expect=dab72a34858b26bc program=efd2beef17aeec86
+case ux_bytes_closure_retain bytes must_retain site=ux_bytes_closure_retain/main.go:28:8 flags=[] tags=[] acceptable=[declined unchanged] expect=909044466972417e program=200bf41ac9db8930
+case ux_bytes_generic_map_retain bytes must_retain fast site=ux_bytes_generic_map_retain/main.go:33:8 flags=[] tags=[] acceptable=[declined unchanged] expect=41c2044f5af6ac49 program=d25d8ad7469454d9
+case ux_bytes_generic_safe bytes may_reuse site=ux_bytes_generic_safe/main.go:23:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=e29a982f36ea36dc program=f545436bfdcab492
+case ux_bytes_genericadd_retain bytes must_retain site=ux_bytes_genericadd_retain/main.go:33:8 flags=[] tags=[] acceptable=[declined unchanged] expect=7204d0c878777158 program=e3f8f3f8555ff89c
+case ux_bytes_genericstore_retain bytes must_retain fast site=ux_bytes_genericstore_retain/main.go:32:8 flags=[] tags=[] acceptable=[declined unchanged] expect=a737c2efd271bcaa program=314443b5f99f91dc
+case ux_bytes_genericstring_retain bytes must_retain fast site=ux_bytes_genericstring_retain/main.go:34:8 flags=[] tags=[] acceptable=[declined unchanged] expect=95022f0f3951df5b program=f625738f24627f75
+case ux_bytes_len_arraycalls_safe bytes may_reuse wrong=2802b41e343ad5c6 site=ux_bytes_len_arraycalls_safe/main.go:29:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=13184de7a1eff345 program=abea876b85f94c42
+case ux_bytes_len_capedge_safe bytes may_reuse wrong=5eeca276588a4eb9 site=ux_bytes_len_capedge_safe/main.go:27:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=458fa0c7195bd313 program=689465dd8f0ed936
+case ux_bytes_len_convshift_safe bytes may_reuse wrong=4ba76859978a3325 site=ux_bytes_len_convshift_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=99e3afe9bd0410be program=b87d6788dc869fdd
+case ux_bytes_len_floatconst_safe bytes may_reuse fast wrong=3a80f7ea0bf6dc35 site=ux_bytes_len_floatconst_safe/main.go:26:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=a782f8015bd3ef0f program=88452a758891d621
+case ux_bytes_len_floatshift_safe bytes may_reuse fast wrong=94d85002a5f0ee54 site=ux_bytes_len_floatshift_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=a432b61a7f81e9c9 program=8166830edc3032a5
+case ux_bytes_len_hugeuint_safe bytes may_reuse wrong=2999152e484c184b site=ux_bytes_len_hugeuint_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=f27c4d8013774214 program=bd8c462d561d2b22
+case ux_bytes_len_int32shift_safe bytes may_reuse wrong=e392cc6c24c1dee4 site=ux_bytes_len_int32shift_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=8bdfd3fa26ccff5d program=943f6d26b446cf24
+case ux_bytes_len_iotaconst_safe bytes may_reuse fast wrong=ec61c8d96004d8b2 site=ux_bytes_len_iotaconst_safe/main.go:28:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=401a265d8e16252d program=3f8e26b774019674
+case ux_bytes_len_minmixed_safe bytes may_reuse wrong=8ddf5c0061db58a5 site=ux_bytes_len_minmixed_safe/main.go:24:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=0f3d4f66dc5c3db9 program=c207c1d18d48a7d3
+case ux_bytes_len_name_safe bytes may_reuse wrong=05999ce52fbb8744 site=ux_bytes_len_name_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=7cc5d8961b45536a program=cd500cf35c92220d
+case ux_bytes_len_once_safe bytes may_reuse wrong=dbffdffd07e48036 site=ux_bytes_len_once_safe/main.go:36:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=b53f26187c5571a3 program=85331d0f1690b156
+case ux_bytes_len_runeconst_safe bytes may_reuse wrong=835d793ba432a35f site=ux_bytes_len_runeconst_safe/main.go:24:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=c848d9516f9fd1b3 program=efda209e01e987b4
+case ux_bytes_len_runeshift_safe bytes may_reuse fast wrong=f22f85f9d71b168a site=ux_bytes_len_runeshift_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=44bad947934676c7 program=661702c21a93b9ba
+case ux_bytes_len_source_moves_safe bytes may_reuse wrong=aa7509f6ec0dd490 site=ux_bytes_len_source_moves_safe/main.go:30:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=7fe6a948073ed2ca program=097aa3cefc792020
+case ux_bytes_len_typeparam_safe bytes may_reuse wrong=5db5767e2247003b site=ux_bytes_len_typeparam_safe/main.go:26:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=715333d670bcd31e program=674e986c821c7988
+case ux_bytes_len_uint8wrap_safe bytes may_reuse wrong=778ab6fe54d86fc6 site=ux_bytes_len_uint8wrap_safe/main.go:27:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=95469e9feb7a35ff program=fb12e2c520ec57f3
+case ux_bytes_len_zero_safe bytes may_reuse wrong=d96ed5c8e71b2bbb site=ux_bytes_len_zero_safe/main.go:24:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=c8a10a873c8dece7 program=d2fd8d1004b4d5a2
+case ux_bytes_method_retain bytes must_retain site=ux_bytes_method_retain/main.go:40:8 flags=[] tags=[] acceptable=[declined unchanged] expect=0ef9cc030a75ccea program=03fea5b700e53ebc
+case ux_bytes_method_safe bytes may_reuse site=ux_bytes_method_safe/main.go:39:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=c877c3b7b4c73e41 program=f08afeca1b47d80c
+case ux_bytes_offsetof_dest_retain bytes must_retain site=ux_bytes_offsetof_dest_retain/main.go:33:8 flags=[] tags=[] acceptable=[declined unchanged] expect=9ad91eea886cdb9b program=64ff436f977fb13a
+case ux_bytes_offsetof_dest_safe bytes may_reuse site=ux_bytes_offsetof_dest_safe/main.go:32:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=05a20a0a27f406be program=dddcd4cf35dbd125
+case ux_bytes_overlay_retain bytes must_retain site=ux_bytes_overlay_retain/main.go:34:8 flags=[] tags=[] acceptable=[declined unchanged] expect=008a5b76c56c1bbc program=0e005305ed2c4c7d
+case ux_bytes_overlay_safe bytes may_reuse site=ux_bytes_overlay_safe/main.go:34:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=eafd6103a7485d56 program=8bfd336b3a2224a2
+case ux_bytes_plain_safe bytes may_reuse positive_control fast wrong=7c06a139152f5251 site=ux_bytes_plain_safe/main.go:24:8 flags=[] tags=[] acceptable=[transformed] expect=9590151df15634eb program=7f2b23bf27dac34b
+case ux_bytes_reflectbytes_retain bytes must_retain site=ux_bytes_reflectbytes_retain/main.go:30:8 flags=[] tags=[] acceptable=[declined unchanged] expect=ace5b56961997408 program=90b34392fb34a0cb
+case ux_bytes_reflectptr_retain bytes must_retain site=ux_bytes_reflectptr_retain/main.go:31:8 flags=[] tags=[] acceptable=[declined unchanged] expect=dbc85eba7ec1faac program=a823d5401d4c986f
+case ux_bytes_stringdata_retain bytes must_retain site=ux_bytes_stringdata_retain/main.go:29:8 flags=[] tags=[] acceptable=[declined unchanged] expect=27cdac0de2e07dcd program=1035fb094a1f111d
+case ux_bytes_twostep_retain bytes must_retain fast site=ux_bytes_twostep_retain/main.go:35:8 flags=[] tags=[] acceptable=[declined unchanged] expect=2f66dfac70f1d463 program=0c1907953509a610
+case ux_bytes_uintptr_global_retain bytes must_retain site=ux_bytes_uintptr_global_retain/main.go:29:8 flags=[] tags=[] acceptable=[declined unchanged] expect=7efd4ebe2834080a program=6be8b11cc70fd4c1
+case ux_bytes_uintptr_safe bytes may_reuse site=ux_bytes_uintptr_safe/main.go:27:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=14a1bb9f0f36ecee program=16060dd7f46320f5
+case ux_growth_arrayptr_retain growth must_retain site=ux_growth_arrayptr_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=22529285306071fe program=65918819c9d6b371
+case ux_growth_callee_retain growth must_retain site=ux_growth_callee_retain/main.go:27:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=9fd40a24ef515f33 program=4933833d1f5c758d
+case ux_growth_callee_safe growth may_reuse site=ux_growth_callee_safe/main.go:25:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=cfccbed64ef502cd program=b4d86c321c1005c4
+case ux_growth_carried_retain growth must_retain site=ux_growth_carried_retain/main.go:22:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=edd8a1b3baaaf4be program=f7c87b95536d2898
+case ux_growth_generic_retain growth must_retain site=ux_growth_generic_retain/main.go:28:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=5544dd0789c947aa program=368d11aca925347c
+case ux_growth_genericview_retain growth must_retain site=ux_growth_genericview_retain/main.go:27:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=d1f94d66b5ad471e program=ac727a9653a42c5c
+case ux_growth_len_runeshift_safe growth may_reuse site=ux_growth_len_runeshift_safe/main.go:18:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=789a00138e03e241 program=d7d6ce656effbb4e
+case ux_growth_plain_safe growth may_reuse positive_control fast site=ux_growth_plain_safe/main.go:17:7 flags=[-growth] tags=[] acceptable=[transformed] expect=d794b3df705c82db program=e9f815aa9f7dec4b
+case ux_growth_string_retain growth must_retain site=ux_growth_string_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=f34bd1b0c66e4b4f program=0fab515ebdae1128
+case ux_growth_uintptr_retain growth must_retain site=ux_growth_uintptr_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=e9d02e335ec173bf program=c4fd1ae5010e3b86
+case ux_growth_uintptr_safe growth may_reuse site=ux_growth_uintptr_safe/main.go:21:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=fedb7b0586ed876c program=481a1bca5dc11658
+case ux_path_brackets_test_retain bytes must_retain run=. site=mods/bytes [x]/main.go:14:8 flags=[] tags=[] acceptable=[declined unchanged] expect=47af1d6841329b57 program=3326bf87bbc1aa66
+case ux_path_brackets_test_safe bytes may_reuse run=. site=mods/bytes [x] safe/main.go:14:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=60c9c53e1797de16 program=c932792fb76afa21
+case ux_path_build_tag_retain bytes must_retain run=. site=mods/tags [on]/main.go:8:8 flags=[-tags=extra] tags=[] acceptable=[declined unchanged] expect=aa156be26d3ce381 program=83898523db72c8b8
+case ux_path_clear_in_test_safe bytes may_reuse run=. wrong=4f23debccbf1e44d site=mods/clear [x]/main.go:8:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=09ea86949018d2a5 program=3177b45f051895d1
+case ux_path_files_retain bytes must_retain run=. site=mods/a=b@c/work a.go:6:8 flags=[] tags=[] acceptable=[declined unchanged] expect=e428521fd860a11c program=43480a300fc8b4cc
+case ux_path_files_safe bytes may_reuse fast run=. wrong=4aca065e89396c09 site=mods/a=b@c safe/n 1.go:6:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=70d4814b59a848d9 program=70cbfd8f7ffee6b4
+case ux_path_growth_files_retain growth must_retain run=. site=mods/growth @v1.0.0/grow=1.go:6:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=3038109414694fb1 program=a8739ef849c10a46
+case ux_path_growth_files_safe growth may_reuse run=. site=mods/growth @v1.0.0 safe/grow=1.go:6:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=c594ef2ae35a3f7b program=460e2450606b546e
+case ux_path_growth_test_retain growth must_retain run=. site=mods/øre/løkke.go:14:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=af8740e4db81f4db program=7fe805f68e7d95c5
+case ux_path_hidden_dirs_retain bytes must_retain run=. site=mods/hidden/_work/work.go:10:8 flags=[] tags=[] acceptable=[declined unchanged] expect=90f1e423e79700ec program=fbbff9b0a3d384ba
+case ux_path_line_directive_retain bytes must_retain run=. reported_site=mods/line/loop [x].go:33:8 site=mods/line/one.go:7:8 flags=[] tags=[] acceptable=[declined unchanged] expect=1e5352b63ce0a952 program=a08f77045c03f74b
+case ux_path_line_order_retain bytes must_retain run=. reported_site=mods/line order/loop [x].go:33:8 site=mods/line order/two.go:7:8 flags=[] tags=[] acceptable=[declined unchanged] expect=251765fbfd2612d2 program=ed0a37844e639e61
+case ux_path_line_plain_retain bytes must_retain run=. reported_site=mods/line plain/shared.go:33:8 site=mods/line plain/two.go:7:8 flags=[] tags=[] acceptable=[declined unchanged] expect=d36057883a97d575 program=27b75f82bb7c0772
+case ux_path_loop_in_test_retain bytes must_retain accept_unmentioned run=. site=mods/in test/loop 1_test.go:8:8 flags=[] tags=[] acceptable=[declined unchanged] expect=13a2412c2545ed01 program=2e0c7bf02493e58d
+case ux_path_promoted_dir_test_retain bytes must_retain fast(golife) run=. site=mods/promoted [x]/main.go:15:8 flags=[] tags=[] acceptable=[declined unchanged] expect=c20a8bdce0fad9ac program=f68a2d5cf100de80
+case ux_path_promoted_file_retain bytes must_retain run=. site=mods/keep [on]/main.go:15:8 flags=[] tags=[] acceptable=[declined unchanged] expect=0ba6b4cb07ddc5d2 program=6281ef4efc111542
+case ux_path_promoted_growth_test_retain growth must_retain fast(golife) run=. site=mods/promoted ø/main.go:15:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=4ad71b5b0aeb9c5a program=0f6fcf9341bc7bba
+case ux_path_promoted_name_test_retain bytes must_retain fast run=. site=mods/promoted names/main.go:15:8 flags=[] tags=[] acceptable=[declined unchanged] expect=3c0ff803629656d7 program=6fbac661eeb7a57f
+case ux_path_promoted_plain_test_retain bytes must_retain fast(golife) run=. site=mods/promoted/main.go:15:8 flags=[] tags=[] acceptable=[declined unchanged] expect=3a8094e63580641c program=a305cb0ac786d7ac
+case ux_path_promoted_region_test_retain regions must_retain fast(golife) run=. site=mods/promoted #1 {x}/main.go:16:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=cf657f3701d1a789 program=3873611ce9d48852
+case ux_path_promoted_suffix_test_retain bytes must_retain fast(golife) run=. site=mods/promoted suffix/main.go:15:8 flags=[] tags=[] acceptable=[declined unchanged] expect=faaec8f050c8ec48 program=280881f1931c22fc
+case ux_path_promoted_tag_retain bytes must_retain run=. site=mods/keep @tag/main.go:15:8 flags=[-tags=extra] tags=[] acceptable=[declined unchanged] expect=a5449967e1739e8c program=4c421edb215d6748
+case ux_path_promoted_test_safe bytes may_reuse run=. site=mods/promoted [x] safe/main.go:15:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=dbe60544520f587b program=d97f58b03f0c2756
+case ux_path_promoted_typed_test_retain typed must_retain fast(golife) run=. site=mods/promoted %5B/main.go:15:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=f0e7ce2730f1716f program=90285d007030f2de
+case ux_path_region_dirs_retain regions must_retain run=. site=mods/plus/a+b/work.go:11:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=a7de134e38af10cc program=6d1e2bef273205c6
+case ux_path_region_test_retain regions must_retain run=. site=mods/regions #1 {$HOME}/loop{1}.go:15:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=9c57cc9bd339a2c6 program=8e6d782d11ee7cd4
+case ux_path_region_test_safe regions may_reuse run=. site=mods/regions #1 {$HOME} safe/loop{1}.go:15:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=26e701215488fb7b program=78be9e24eb1d7533
+case ux_path_replaced_dep_retain bytes must_retain run=. site=mods/uses dep/main.go:12:8 flags=[] tags=[] acceptable=[declined unchanged] expect=f83b3118d8e0bc69 program=40caf36435bb4ec7
+case ux_path_testlike_module_retain bytes must_retain run=. site=mods/suffix/loop_test/loop.go:11:8 flags=[] tags=[] acceptable=[declined unchanged] expect=dd20b3b5719b8554 program=f2269180849c9d4b
+case ux_path_testname_retain bytes must_retain run=. site=mods/names/main.go:14:8 flags=[] tags=[] acceptable=[declined unchanged] expect=fe7756346d4c6c14 program=ab8d02d7c0857726
+case ux_path_typed_external_test_retain typed must_retain run=. site=mods/typed [a-z]/lib/lib.go:20:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=2647b9c2647341c2 program=f3078c7f3b37a4aa
+case ux_path_typed_files_retain typed must_retain run=. site=mods/percent %20 #1/t 1.go:6:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=e1ddcf425d5b6d45 program=432fdd00294c6b34
+case ux_path_typed_files_safe typed may_reuse run=. wrong=43812d6ca56b8138 site=mods/日本/型.go:6:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=b8db33909bba1e29 program=5e20ef5a7a2bb962
+case ux_region_callee_safe regions may_reuse site=ux_region_callee_safe/main.go:36:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=3db597f560a3bc8f program=97aa43b484325c66
+case ux_region_choice_retain regions must_retain site=ux_region_choice_retain/main.go:30:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=9797f21c55110bfe program=91faf0ed631237ff
+case ux_region_closure_retain regions must_retain site=ux_region_closure_retain/main.go:29:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=29ccacbf3d6433ec program=e14338be7264f331
+case ux_region_first_retain regions must_retain site=ux_region_first_retain/main.go:28:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=4ef84f9ba95260e3 program=feb384f0583b9fa8
+case ux_region_generic_retain regions must_retain site=ux_region_generic_retain/main.go:37:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=0dd14d2a9460a407 program=03d1b94f0331388b
+case ux_region_genericview_retain regions must_retain fast site=ux_region_genericview_retain/main.go:33:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=24856914c4c9098f program=5bb552889cad32a0
+case ux_region_genericview_safe regions may_reuse site=ux_region_genericview_safe/main.go:32:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=5278dbd962d9872f program=6f3dc4111c8c4d33
+case ux_region_len_constants_safe regions may_reuse fast wrong=d9ddbc10e0e1dd50 site=ux_region_len_constants_safe/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=627020e2bd66be35 program=30a071e33a40fe27
+case ux_region_len_negative_safe regions may_reuse wrong=75e79a89fa2d9ebb site=ux_region_len_negative_safe/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=104500a5e6ba4d9b program=7161f453a400294a
+case ux_region_len_shifts_safe regions may_reuse fast wrong=916cc6dcae372fb0 site=ux_region_len_shifts_safe/main.go:26:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=e12cca9687b6366b program=c8cd56b3977b500c
+case ux_region_len_wrap_safe regions may_reuse wrong=a5166602c3c19e6c site=ux_region_len_wrap_safe/main.go:26:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=22430123dad0bb62 program=ea89f0d79ecc51c0
+case ux_region_offsetof_dest_retain regions must_retain site=ux_region_offsetof_dest_retain/main.go:37:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=5d7efc1e83f04e5e program=975ed57395f55002
+case ux_region_plain_safe regions may_reuse positive_control fast wrong=0e752de3d9a5eeec site=ux_region_plain_safe/main.go:24:8 flags=[-regions] tags=[] acceptable=[transformed] expect=87a976878f1d821d program=b0123d60195e2d2c
+case ux_region_uintptr_retain regions must_retain site=ux_region_uintptr_retain/main.go:30:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=23a4b7a0726f52a1 program=dbefb7a23522f56d
+case ux_region_uintptr_safe regions may_reuse site=ux_region_uintptr_safe/main.go:28:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=b9ee852cef8d6e88 program=2973246af067cd0d
+case ux_typed_atomic_retain typed must_retain site=ux_typed_atomic_retain/main.go:35:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=b8e718c35715b5f0 program=ebfc947f82cff0af
+case ux_typed_calleecarried_retain typed must_retain fast site=ux_typed_calleecarried_retain/main.go:39:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=856bd80755f5e583 program=3ab9d5cca9f0f90e
+case ux_typed_calleefield_retain typed must_retain fast site=ux_typed_calleefield_retain/main.go:37:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=f90461cf94d6e8ad program=9aa471ab8451c459
+case ux_typed_calleeslice_safe typed may_reuse site=ux_typed_calleeslice_safe/main.go:47:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=df81017260918ccd program=1e622e239709b4d9
+case ux_typed_containerof_retain typed must_retain fast site=ux_typed_containerof_retain/main.go:38:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=49b1e2708f7b8819 program=bc173a354417e2aa
+case ux_typed_containerof_safe typed may_reuse fast site=ux_typed_containerof_safe/main.go:25:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=b905df05c7ac3e1f program=026c45d611ff00c9
+case ux_typed_element_retain typed must_retain site=ux_typed_element_retain/main.go:45:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=8bb7b49b6a49b882 program=fbfbba41c8f2fd64
+case ux_typed_genericnext_retain typed must_retain site=ux_typed_genericnext_retain/main.go:48:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=68a087cd7909c313 program=16ee07f99f424310
+case ux_typed_genericnext_safe typed may_reuse site=ux_typed_genericnext_safe/main.go:47:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=8560a25b76f13801 program=fb9d8d889d36fd57
+case ux_typed_len_complexconst_safe typed may_reuse wrong=050625bac30cb432 site=ux_typed_len_complexconst_safe/main.go:42:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=70ea61d1ec0f7c46 program=681ef19b0c2f41bf
+case ux_typed_len_floatshift_safe typed may_reuse fast wrong=e028bd19b61a4e3a site=ux_typed_len_floatshift_safe/main.go:41:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=b893f4ff8607a60c program=a0f62f432d5960e9
+case ux_typed_len_mixed_safe typed may_reuse fast wrong=2b5b95553a1e96dd site=ux_typed_len_mixed_safe/main.go:41:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=46f1d1d977215b97 program=6ee4cd52fe8f8c34
+case ux_typed_len_name_safe typed may_reuse wrong=72787fb5233f1cad site=ux_typed_len_name_safe/main.go:41:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=4dd478ec232d7f70 program=a6745c9adecf6a76
+case ux_typed_offsetof_retain typed must_retain site=ux_typed_offsetof_retain/main.go:34:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=f77301a46c484be4 program=887fa24bf60ef83f
+case ux_typed_overlay_retain typed must_retain site=ux_typed_overlay_retain/main.go:43:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=0c85893dc3be5bab program=14b0e476b0faadea
+case ux_typed_plain_safe typed may_reuse positive_control fast wrong=cf6ebb87241391c9 site=ux_typed_plain_safe/main.go:39:12 flags=[-typed] tags=[] acceptable=[transformed] expect=fed867c4030581af program=1a5cd60c85ae18ef
+case ux_typed_window_retain typed must_retain site=ux_typed_window_retain/main.go:45:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=f888a5244179e0c1 program=e141495f924e1e27

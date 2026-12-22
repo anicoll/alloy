@@ -53,9 +53,9 @@ case lx_b_buildfromprevious_retain bytes must_retain site=lx_b_buildfromprevious
 case lx_b_callback_retain bytes must_retain site=lx_b_callback_retain/main.go:15:8 flags=[] tags=[callback] acceptable=[declined unchanged] expect=55e4d078f0b91390 program=51ed2c4009ef37bf
 case lx_b_callbackreentry_safe bytes may_reuse site=lx_b_callbackreentry_safe/main.go:18:8 flags=[] tags=[reentry] acceptable=[declined transformed unchanged] expect=a40e5cd1dd5cac7e program=aab215460529201e
 case lx_b_chanstruct_retain bytes must_retain site=lx_b_chanstruct_retain/main.go:20:8 flags=[] tags=[chan] acceptable=[declined unchanged] expect=b3494382d2e567bd program=915b2672b3f43f3c
-case lx_b_clauseloop_safe bytes may_reuse positive_control fast site=lx_b_clauseloop_safe/main.go:9:8 flags=[] tags=[] acceptable=[transformed] expect=22f6f6728a2f25b6 program=5015befec00afca6
+case lx_b_clauseloop_safe bytes may_reuse positive_control fast(golife) site=lx_b_clauseloop_safe/main.go:9:8 flags=[] tags=[] acceptable=[transformed] expect=22f6f6728a2f25b6 program=5015befec00afca6
 case lx_b_clone_safe bytes may_reuse site=lx_b_clone_safe/main.go:19:8 flags=[] tags=[stdlib] acceptable=[declined transformed unchanged] expect=d335206efad39d9c program=de88f74dcec24c80
-case lx_b_closurereslice_retain bytes must_retain fast site=lx_b_closurereslice_retain/main.go:15:8 flags=[] tags=[closure] acceptable=[declined unchanged] expect=180bdcbea4a4c16d program=3365d17103b257cd
+case lx_b_closurereslice_retain bytes must_retain fast(golife) site=lx_b_closurereslice_retain/main.go:15:8 flags=[] tags=[closure] acceptable=[declined unchanged] expect=180bdcbea4a4c16d program=3365d17103b257cd
 case lx_b_context_retain bytes must_retain site=lx_b_context_retain/main.go:21:8 flags=[] tags=[stdlib] acceptable=[declined unchanged] expect=8e80474e33216504 program=4c439c914da984c4
 case lx_b_copyheaders_retain bytes must_retain site=lx_b_copyheaders_retain/main.go:17:8 flags=[] tags=[copy] acceptable=[declined unchanged] expect=c897b6f97e6f17aa program=00acb596fe1fa60b
 case lx_b_deferinclosure_retain bytes must_retain site=lx_b_deferinclosure_retain/main.go:17:9 flags=[] tags=[closure defer] acceptable=[declined unchanged] expect=447a04b9bb781fbb program=83ae42b28beb12e0
@@ -79,7 +79,7 @@ case lx_b_methodvalue_retain bytes must_retain site=lx_b_methodvalue_retain/main
 case lx_b_mutualrecursion_retain bytes must_retain site=lx_b_mutualrecursion_retain/main.go:29:8 flags=[] tags=[recursion] acceptable=[declined unchanged] expect=a06ef995e01d93fc program=e1896a94e8e5571f
 case lx_b_namedconversion_retain bytes must_retain site=lx_b_namedconversion_retain/main.go:21:8 flags=[] tags=[conversion] acceptable=[declined unchanged] expect=521cd83241706554 program=673dad04d451b82c
 case lx_b_negativelength_safe bytes may_reuse site=lx_b_negativelength_safe/main.go:18:8 flags=[] tags=[panic] acceptable=[declined transformed unchanged] expect=45ca8aea55a14ba8 program=c5073bddfbcef508
-case lx_b_nestedbranch_safe bytes may_reuse positive_control fast site=lx_b_nestedbranch_safe/main.go:21:8 flags=[] tags=[] acceptable=[transformed] expect=f38c8bd45500fee4 program=d005235c78f30c65
+case lx_b_nestedbranch_safe bytes may_reuse positive_control fast(golife) site=lx_b_nestedbranch_safe/main.go:21:8 flags=[] tags=[] acceptable=[transformed] expect=f38c8bd45500fee4 program=d005235c78f30c65
 case lx_b_overlimit_safe bytes may_reuse site=lx_b_overlimit_safe/main.go:11:8 flags=[] tags=[retention] acceptable=[declined transformed unchanged] expect=df81e35b31bd67e6 program=bddb214dfd455b43
 case lx_b_panicprevious_retain bytes must_retain site=lx_b_panicprevious_retain/main.go:17:8 flags=[] tags=[panic] acceptable=[declined unchanged] expect=d51e45ce9dd0f1a9 program=28c24c0249ecf52b
 case lx_b_poststatement_retain bytes must_retain site=lx_b_poststatement_retain/main.go:20:8 flags=[] tags=[controlflow] acceptable=[declined unchanged] expect=63f2e005c3f6ceaa program=472a71d88549b0b0
@@ -91,8 +91,8 @@ case lx_b_selectdefault_retain bytes must_retain site=lx_b_selectdefault_retain/
 case lx_b_selfcopy_safe bytes may_reuse site=lx_b_selfcopy_safe/main.go:16:8 flags=[] tags=[overlap] acceptable=[declined transformed unchanged] expect=03ba6736ccf3f298 program=520840461dbebcbf
 case lx_b_slicesinsert_retain bytes must_retain site=lx_b_slicesinsert_retain/main.go:20:8 flags=[] tags=[generic stdlib] acceptable=[declined unchanged] expect=6cd29651bacb0684 program=cc1351fc13c7d78c
 case lx_b_slotarray_retain bytes must_retain site=lx_b_slotarray_retain/main.go:20:8 flags=[] tags=[array] acceptable=[declined unchanged] expect=64adc36aaf25ea4f program=a6c10caaf886a185
-case lx_b_staletail_safe bytes may_reuse fast site=lx_b_staletail_safe/main.go:25:8 flags=[] tags=[zeroing] acceptable=[declined transformed unchanged] expect=59471a8af5dbba94 program=a2885a87cb7ad4b6
-case lx_b_stringcopy_safe bytes may_reuse positive_control fast site=lx_b_stringcopy_safe/main.go:11:8 flags=[] tags=[] acceptable=[transformed] expect=928f6ea0110a99ce program=fdcacdf859519020
+case lx_b_staletail_safe bytes may_reuse fast(golife) site=lx_b_staletail_safe/main.go:25:8 flags=[] tags=[zeroing] acceptable=[declined transformed unchanged] expect=59471a8af5dbba94 program=a2885a87cb7ad4b6
+case lx_b_stringcopy_safe bytes may_reuse positive_control fast(golife) site=lx_b_stringcopy_safe/main.go:11:8 flags=[] tags=[] acceptable=[transformed] expect=928f6ea0110a99ce program=fdcacdf859519020
 case lx_b_stringkey_safe bytes may_reuse site=lx_b_stringkey_safe/main.go:11:8 flags=[] tags=[map] acceptable=[declined transformed unchanged] expect=9e42ca7e605fcd35 program=d04dc6e442709a52
 case lx_b_trimspace_retain bytes must_retain site=lx_b_trimspace_retain/main.go:14:8 flags=[] tags=[stdlib] acceptable=[declined unchanged] expect=f0a1a7c1a5d18e76 program=e5328e8ee1780536
 case lx_b_tworesults_retain bytes must_retain site=lx_b_tworesults_retain/main.go:23:8 flags=[] tags=[alias] acceptable=[declined unchanged] expect=0da38b6083d917ce program=f1ada551496b2c03
@@ -100,7 +100,7 @@ case lx_b_uncaughtindex_safe bytes may_reuse site=lx_b_uncaughtindex_safe/main.g
 case lx_b_variadicforward_retain bytes must_retain site=lx_b_variadicforward_retain/main.go:21:8 flags=[] tags=[variadic] acceptable=[declined unchanged] expect=29f00d3410bfd2c8 program=1deffefdc868a51c
 case lx_g_box_retain growth must_retain site=lx_g_box_retain/main.go:9:7 flags=[-growth] tags=[interface] acceptable=[declined unchanged] expect=66915c7bec1797b0 program=a08f42575262b37f
 case lx_g_calleeappend_retain growth must_retain site=lx_g_calleeappend_retain/main.go:14:7 flags=[-growth] tags=[callee] acceptable=[declined unchanged] expect=22285f7b66c5a0e1 program=93ec5df8196d9ad9
-case lx_g_calleesum_safe growth may_reuse positive_control fast site=lx_g_calleesum_safe/main.go:19:7 flags=[-growth] tags=[] acceptable=[transformed] expect=9c5fe428345aded2 program=03bf6d28ace992d7
+case lx_g_calleesum_safe growth may_reuse positive_control fast(golife) site=lx_g_calleesum_safe/main.go:19:7 flags=[-growth] tags=[] acceptable=[transformed] expect=9c5fe428345aded2 program=03bf6d28ace992d7
 case lx_g_capcallee_retain growth must_retain site=lx_g_capcallee_retain/main.go:18:7 flags=[-growth] tags=[cap stale] acceptable=[declined unchanged] expect=43ea361012c42182 program=830098813587eae7
 case lx_g_channel_retain growth must_retain site=lx_g_channel_retain/main.go:9:7 flags=[-growth] tags=[chan] acceptable=[declined unchanged] expect=db1a7b931881c890 program=c08ae1dcd9eb0c72
 case lx_g_closure_retain growth must_retain site=lx_g_closure_retain/main.go:10:7 flags=[-growth] tags=[closure] acceptable=[declined unchanged] expect=d08964096e9f6655 program=41d6d41da605ab9e
@@ -108,7 +108,7 @@ case lx_g_comparelast_retain growth must_retain site=lx_g_comparelast_retain/mai
 case lx_g_defer_retain growth must_retain site=lx_g_defer_retain/main.go:12:7 flags=[-growth] tags=[defer] acceptable=[declined unchanged] expect=879a88935e4a5332 program=c811d2cf1ddc239b
 case lx_g_detachedalias_retain growth must_retain site=lx_g_detachedalias_retain/main.go:10:7 flags=[-growth] tags=[cap overlap] acceptable=[declined unchanged] expect=799a005a80259967 program=a898545fd374020c
 case lx_g_earlyreturn_safe growth may_reuse site=lx_g_earlyreturn_safe/main.go:9:7 flags=[-growth] tags=[alias] acceptable=[declined transformed unchanged] expect=c6336f1bac9dd311 program=384130c38023f5ab
-case lx_g_escape_safe growth may_reuse positive_control fast site=lx_g_escape_safe/main.go:11:7 flags=[-growth] tags=[] acceptable=[transformed] expect=68a02bb25f2f953f program=b99315103a684f38
+case lx_g_escape_safe growth may_reuse positive_control fast(golife) site=lx_g_escape_safe/main.go:11:7 flags=[-growth] tags=[] acceptable=[transformed] expect=68a02bb25f2f953f program=b99315103a684f38
 case lx_g_fallthrough_safe growth may_reuse site=lx_g_fallthrough_safe/main.go:9:7 flags=[-growth] tags=[controlflow] acceptable=[declined transformed unchanged] expect=ba150a87e5c3a0d1 program=49d4d56c4b2c8c90
 case lx_g_fields_retain growth must_retain site=lx_g_fields_retain/main.go:14:7 flags=[-growth] tags=[stdlib] acceptable=[declined unchanged] expect=ec5af2a365444c24 program=49eca65b40682856
 case lx_g_flush_safe growth may_reuse site=lx_g_flush_safe/main.go:10:7 flags=[-growth] tags=[append] acceptable=[declined transformed unchanged] expect=468dbe9525ab2d91 program=a21ad9544535bd60
@@ -124,26 +124,26 @@ case lx_g_nilcallee_retain growth must_retain site=lx_g_nilcallee_retain/main.go
 case lx_g_overlimit_safe growth may_reuse site=lx_g_overlimit_safe/main.go:11:7 flags=[-growth] tags=[retention] acceptable=[declined transformed unchanged] expect=23f7fa4ffe7eec11 program=c1d8452109a2014c
 case lx_g_pairsecond_retain growth must_retain accept_unmentioned site=lx_g_pairsecond_retain/main.go:11:10 flags=[-growth] tags=[sameline] acceptable=[declined unchanged] expect=98e45b2501409bdd program=058faca4e50f5128
 case lx_g_recoverrerun_safe growth may_reuse site=lx_g_recoverrerun_safe/main.go:14:7 flags=[-growth] tags=[panic] acceptable=[declined transformed unchanged] expect=315b3f1821ea1496 program=d6f200960877d25a
-case lx_g_reverse_safe growth may_reuse positive_control fast site=lx_g_reverse_safe/main.go:9:7 flags=[-growth] tags=[] acceptable=[transformed] expect=d345620a5a99a260 program=00cfa567207c6db5
+case lx_g_reverse_safe growth may_reuse positive_control fast(golife) site=lx_g_reverse_safe/main.go:9:7 flags=[-growth] tags=[] acceptable=[transformed] expect=d345620a5a99a260 program=00cfa567207c6db5
 case lx_g_rows_retain growth must_retain site=lx_g_rows_retain/main.go:11:7 flags=[-growth] tags=[container] acceptable=[declined unchanged] expect=76f0ce5985764bde program=f0484114ee8cdb0e
 case lx_g_selfspread_safe growth may_reuse site=lx_g_selfspread_safe/main.go:9:7 flags=[-growth] tags=[overlap] acceptable=[declined transformed unchanged] expect=b2876afa0ee36674 program=c78a5e68d5603972
 case lx_g_structvalue_retain growth must_retain site=lx_g_structvalue_retain/main.go:15:7 flags=[-growth] tags=[structcopy] acceptable=[declined unchanged] expect=ee5c4f20b4e8a4a5 program=631ba4f0fd606a20
-case lx_g_twoappends_retain growth must_retain fast site=lx_g_twoappends_retain/main.go:10:7 flags=[-growth] tags=[alias cap] acceptable=[declined unchanged] expect=e271e8739ab1c0ca program=2b72b25a84bc649d
+case lx_g_twoappends_retain growth must_retain fast(golife) site=lx_g_twoappends_retain/main.go:10:7 flags=[-growth] tags=[alias cap] acceptable=[declined unchanged] expect=e271e8739ab1c0ca program=2b72b25a84bc649d
 case lx_g_unsafestring_retain growth must_retain site=lx_g_unsafestring_retain/main.go:13:7 flags=[-growth] tags=[unsafe] acceptable=[declined unchanged] expect=78636b1340d4e39a program=bbd01762de26071c
 case lx_g_varpointer_retain growth must_retain site=lx_g_varpointer_retain/main.go:10:7 flags=[-growth] tags=[address] acceptable=[declined unchanged] expect=4f369c5ba7c1fbb1 program=25afc15219378682
 case lx_r_alternating_retain regions must_retain site=lx_r_alternating_retain/main.go:16:8 flags=[-regions] tags=[controlflow] acceptable=[declined unchanged] expect=387ef14525d78895 program=6630ee260d60656b
 case lx_r_anyarray_retain regions must_retain site=lx_r_anyarray_retain/main.go:16:8 flags=[-regions] tags=[array interface] acceptable=[declined unchanged] expect=eb70af0ec0912792 program=852da450d2472474
 case lx_r_appendpast_safe regions may_reuse site=lx_r_appendpast_safe/main.go:15:8 flags=[-regions] tags=[append cap] acceptable=[declined transformed unchanged] expect=5ee8099ba8d235c2 program=f98b2c79bd703212
-case lx_r_calleetransform_safe regions may_reuse positive_control fast site=lx_r_calleetransform_safe/main.go:24:9 flags=[-regions] tags=[] acceptable=[transformed] expect=72cb2cd6001243fb program=31ba0edffeb2c6b1
+case lx_r_calleetransform_safe regions may_reuse positive_control fast(golife) site=lx_r_calleetransform_safe/main.go:24:9 flags=[-regions] tags=[] acceptable=[transformed] expect=72cb2cd6001243fb program=31ba0edffeb2c6b1
 case lx_r_capview_retain regions must_retain site=lx_r_capview_retain/main.go:16:8 flags=[-regions] tags=[cap] acceptable=[declined unchanged] expect=7bc0c635661440ea program=e74c7ed067c60cbc
 case lx_r_channel_retain regions must_retain site=lx_r_channel_retain/main.go:26:11 flags=[-regions] tags=[chan] acceptable=[declined unchanged] expect=e60ecf4be6ad1b21 program=166fc16b8db31512
 case lx_r_choose_retain regions must_retain site=lx_r_choose_retain/main.go:18:8 flags=[-regions] tags=[alias] acceptable=[declined unchanged] expect=9225c3b446060d8b program=7569b596d0468d73
 case lx_r_closure_retain regions must_retain site=lx_r_closure_retain/main.go:16:8 flags=[-regions] tags=[closure] acceptable=[declined unchanged] expect=52fff2906efd41d6 program=0b5c4e98d8d4cfd1
-case lx_r_conditional_retain regions must_retain fast site=lx_r_conditional_retain/main.go:29:12 flags=[-regions] tags=[controlflow] acceptable=[declined unchanged] expect=7470bdd56e6bb362 program=e2c9a4541efbcbdc
+case lx_r_conditional_retain regions must_retain fast(golife) site=lx_r_conditional_retain/main.go:29:12 flags=[-regions] tags=[controlflow] acceptable=[declined unchanged] expect=7470bdd56e6bb362 program=e2c9a4541efbcbdc
 case lx_r_defer_retain regions must_retain site=lx_r_defer_retain/main.go:17:8 flags=[-regions] tags=[defer] acceptable=[declined unchanged] expect=75e2374d7572c9c0 program=7010045dae87f62a
 case lx_r_delta_retain regions must_retain site=lx_r_delta_retain/main.go:12:10 flags=[-regions] tags=[order] acceptable=[declined unchanged] expect=b9013f844f3ad0d6 program=dd07a1ac732b5944
 case lx_r_empty_safe regions may_reuse site=lx_r_empty_safe/main.go:9:8 flags=[-regions] tags=[nil] acceptable=[declined transformed unchanged] expect=a4d266d9bd9ac94e program=0fa32d99c9e6e81c
-case lx_r_encode_safe regions may_reuse positive_control fast site=lx_r_encode_safe/main.go:10:10 flags=[-regions] tags=[] acceptable=[transformed] expect=346a7ea5d367ef17 program=d69f2fd9139cb71b
+case lx_r_encode_safe regions may_reuse positive_control fast(golife) site=lx_r_encode_safe/main.go:10:10 flags=[-regions] tags=[] acceptable=[transformed] expect=346a7ea5d367ef17 program=d69f2fd9139cb71b
 case lx_r_foundbreak_safe regions may_reuse site=lx_r_foundbreak_safe/main.go:17:8 flags=[-regions] tags=[controlflow] acceptable=[declined transformed unchanged] expect=96cd3b9138e6738a program=f80f886cd3fe7891
 case lx_r_frames_retain regions must_retain site=lx_r_frames_retain/main.go:18:8 flags=[-regions] tags=[structcopy] acceptable=[declined unchanged] expect=7e78e718e5507ade program=3a82d03c7052cedb
 case lx_r_genericpair_retain regions must_retain site=lx_r_genericpair_retain/main.go:24:8 flags=[-regions] tags=[generic] acceptable=[declined unchanged] expect=de17ba978525899c program=f0ee3cc1a3693e51
@@ -157,21 +157,21 @@ case lx_r_negativesecond_safe regions may_reuse site=lx_r_negativesecond_safe/ma
 case lx_r_outerlive_safe regions may_reuse site=lx_r_outerlive_safe/main.go:23:8 flags=[-regions] tags=[controlflow] acceptable=[declined transformed unchanged] expect=e5929c9ec9999983 program=6872711f5a24a636
 case lx_r_overlimit_safe regions may_reuse site=lx_r_overlimit_safe/main.go:10:8 flags=[-regions] tags=[retention] acceptable=[declined transformed unchanged] expect=37fe2b98af1c0469 program=367528cda4cb6f84
 case lx_r_paniccarry_retain regions must_retain site=lx_r_paniccarry_retain/main.go:24:8 flags=[-regions] tags=[panic] acceptable=[declined unchanged] expect=1691b757015b3766 program=c403549c66b0934a
-case lx_r_partialcopy_safe regions may_reuse fast site=lx_r_partialcopy_safe/main.go:9:8 flags=[-regions] tags=[zeroing] acceptable=[declined transformed unchanged] expect=e086277aa62bc6cc program=7b815ee3a624c1dc
+case lx_r_partialcopy_safe regions may_reuse fast(golife) site=lx_r_partialcopy_safe/main.go:9:8 flags=[-regions] tags=[zeroing] acceptable=[declined transformed unchanged] expect=e086277aa62bc6cc program=7b815ee3a624c1dc
 case lx_r_reentry_safe regions may_reuse site=lx_r_reentry_safe/main.go:16:8 flags=[-regions] tags=[reentry] acceptable=[declined transformed unchanged] expect=8aa91ce258300c77 program=e1f437fa2f170f18
 case lx_r_sameline_retain regions must_retain accept_unmentioned site=lx_r_sameline_retain/main.go:17:28 flags=[-regions] tags=[sameline] acceptable=[declined unchanged] expect=a13e8467a4d7953a program=80632523c02dded0
 case lx_r_split_retain regions must_retain site=lx_r_split_retain/main.go:15:8 flags=[-regions] tags=[stdlib] acceptable=[declined unchanged] expect=1a9185e62cc48d9a program=d7858784e20ee688
-case lx_r_threesizes_safe regions may_reuse positive_control fast site=lx_r_threesizes_safe/main.go:18:8 flags=[-regions] tags=[] acceptable=[transformed] expect=50cfd5110297bd23 program=3b9e6aa77dd21485
+case lx_r_threesizes_safe regions may_reuse positive_control fast(golife) site=lx_r_threesizes_safe/main.go:18:8 flags=[-regions] tags=[] acceptable=[transformed] expect=50cfd5110297bd23 program=3b9e6aa77dd21485
 case lx_r_variadic_retain regions must_retain site=lx_r_variadic_retain/main.go:18:8 flags=[-regions] tags=[variadic] acceptable=[declined unchanged] expect=c3c249d954234a87 program=a45868fd60eabaf5
 case lx_t_arrayfieldslice_retain typed must_retain site=lx_t_arrayfieldslice_retain/main.go:15:8 flags=[-typed] tags=[interior] acceptable=[declined unchanged] expect=872a11280a176a1f program=8aa0cfced4821f31
-case lx_t_bestelement_retain typed must_retain fast site=lx_t_bestelement_retain/main.go:15:12 flags=[-typed] tags=[interior] acceptable=[declined unchanged] expect=05ee7a7ab6904392 program=c9802eb9ac0052f7
+case lx_t_bestelement_retain typed must_retain fast(golife) site=lx_t_bestelement_retain/main.go:15:12 flags=[-typed] tags=[interior] acceptable=[declined unchanged] expect=05ee7a7ab6904392 program=c9802eb9ac0052f7
 case lx_t_boxedslice_retain typed must_retain site=lx_t_boxedslice_retain/main.go:12:12 flags=[-typed] tags=[interface] acceptable=[declined unchanged] expect=c493c952b5e0fea4 program=df14c262e526c69f
 case lx_t_callback_retain typed must_retain site=lx_t_callback_retain/main.go:14:8 flags=[-typed] tags=[callback] acceptable=[declined unchanged] expect=6ac7af58b2e7c2ce program=e1be7916eb350667
 case lx_t_channel_retain typed must_retain site=lx_t_channel_retain/main.go:15:8 flags=[-typed] tags=[chan] acceptable=[declined unchanged] expect=70d7dca04122154d program=903ef22438a582b5
 case lx_t_compare_safe typed may_reuse site=lx_t_compare_safe/main.go:16:9 flags=[-typed] tags=[comparable] acceptable=[declined transformed unchanged] expect=1df3a15b9f6318ef program=c21c000c771cab04
 case lx_t_deferclose_retain typed must_retain site=lx_t_deferclose_retain/main.go:16:8 flags=[-typed] tags=[defer] acceptable=[declined unchanged] expect=fd64bd23702c435b program=6927dd79e139e06c
 case lx_t_embeddedaddress_retain typed must_retain site=lx_t_embeddedaddress_retain/main.go:23:8 flags=[-typed] tags=[embedded interior] acceptable=[declined unchanged] expect=b64e6caac2f7a80a program=9ab1baf22161090c
-case lx_t_embeddedpointer_safe typed may_reuse positive_control fast site=lx_t_embeddedpointer_safe/main.go:20:9 flags=[-typed] tags=[embedded] acceptable=[transformed] expect=77c8c986c2da0978 program=809f1446a0a2bb77
+case lx_t_embeddedpointer_safe typed may_reuse positive_control fast(golife) site=lx_t_embeddedpointer_safe/main.go:20:9 flags=[-typed] tags=[embedded] acceptable=[transformed] expect=77c8c986c2da0978 program=809f1446a0a2bb77
 case lx_t_emptyslice_safe typed may_reuse site=lx_t_emptyslice_safe/main.go:9:12 flags=[-typed] tags=[nil] acceptable=[declined transformed unchanged] expect=09a3732ec8145ffa program=27bd4796020be4ac
 case lx_t_fieldpointer_retain typed must_retain site=lx_t_fieldpointer_retain/main.go:15:8 flags=[-typed] tags=[interior] acceptable=[declined unchanged] expect=01c7c513cf450786 program=80a3ff0dffa890c3
 case lx_t_genericstack_retain typed must_retain site=lx_t_genericstack_retain/main.go:26:8 flags=[-typed] tags=[generic] acceptable=[declined unchanged] expect=607108e03fdb402a program=fe8e0893a9541816
@@ -180,15 +180,15 @@ case lx_t_goroutine_retain typed must_retain site=lx_t_goroutine_retain/main.go:
 case lx_t_identity_retain typed must_retain site=lx_t_identity_retain/main.go:16:8 flags=[-typed] tags=[identity] acceptable=[declined unchanged] expect=3473519307fb8e53 program=188af9a5bdfc9908
 case lx_t_initfromprevious_retain typed must_retain site=lx_t_initfromprevious_retain/main.go:15:8 flags=[-typed] tags=[order] acceptable=[declined unchanged] expect=6a70f0e7bc7a16dc program=893642bafbe1857a
 case lx_t_innermap_safe typed may_reuse site=lx_t_innermap_safe/main.go:15:9 flags=[-typed] tags=[field_storage] acceptable=[declined transformed unchanged] expect=b28b7d0bee22c3d5 program=43824dc50e111132
-case lx_t_innerslice_safe typed may_reuse fast site=lx_t_innerslice_safe/main.go:15:12 flags=[-typed] tags=[field_storage] acceptable=[declined transformed unchanged] expect=6557f4256cbe0613 program=cae63d0e61232c43
-case lx_t_largerecord_safe typed may_reuse positive_control fast site=lx_t_largerecord_safe/main.go:27:8 flags=[-typed] tags=[] acceptable=[transformed] expect=002038fccdb56d1c program=142d25647dda1676
+case lx_t_innerslice_safe typed may_reuse fast(golife) site=lx_t_innerslice_safe/main.go:15:12 flags=[-typed] tags=[field_storage] acceptable=[declined transformed unchanged] expect=6557f4256cbe0613 program=cae63d0e61232c43
+case lx_t_largerecord_safe typed may_reuse positive_control fast(golife) site=lx_t_largerecord_safe/main.go:27:8 flags=[-typed] tags=[] acceptable=[transformed] expect=002038fccdb56d1c program=142d25647dda1676
 case lx_t_methodvalue_retain typed must_retain site=lx_t_methodvalue_retain/main.go:17:8 flags=[-typed] tags=[methodvalue] acceptable=[declined unchanged] expect=9c637f04db9c3997 program=d15fd341dc80f946
 case lx_t_names_safe typed may_reuse site=lx_t_names_safe/main.go:16:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=4b0d6273621f2a35 program=4b3c043973cf9e7c
 case lx_t_negativelength_safe typed may_reuse site=lx_t_negativelength_safe/main.go:10:10 flags=[-typed] tags=[panic] acceptable=[declined transformed unchanged] expect=d560935bf10af098 program=d20bfa8d378c2524
 case lx_t_pointerarray_retain typed must_retain site=lx_t_pointerarray_retain/main.go:15:8 flags=[-typed] tags=[array] acceptable=[declined unchanged] expect=a076a268c204c951 program=1d3946f91b88edd8
 case lx_t_pointergrid_retain typed must_retain site=lx_t_pointergrid_retain/main.go:12:10 flags=[-typed] tags=[container] acceptable=[declined unchanged] expect=d5e938bd22958f4e program=b469419b65fc7dc0
 case lx_t_pointerkey_retain typed must_retain site=lx_t_pointerkey_retain/main.go:12:8 flags=[-typed] tags=[identity map] acceptable=[declined unchanged] expect=8f5e26b4a45895fc program=fd1b51d331d0403c
-case lx_t_pointers_safe typed may_reuse positive_control fast site=lx_t_pointers_safe/main.go:26:10 flags=[-typed] tags=[] acceptable=[transformed] expect=063b5f12d90e574d program=fd2546ab5478c626
+case lx_t_pointers_safe typed may_reuse positive_control fast(golife) site=lx_t_pointers_safe/main.go:26:10 flags=[-typed] tags=[] acceptable=[transformed] expect=063b5f12d90e574d program=fd2546ab5478c626
 case lx_t_recoverrerun_safe typed may_reuse site=lx_t_recoverrerun_safe/main.go:19:9 flags=[-typed] tags=[panic] acceptable=[declined transformed unchanged] expect=f637edf2c4874839 program=d6c4c51cd38e7bbf
 case lx_t_register_retain typed must_retain site=lx_t_register_retain/main.go:20:8 flags=[-typed] tags=[interface] acceptable=[declined unchanged] expect=1a748fc422d83fc5 program=1c409e90e0e577b3
 case lx_t_samelineright_retain typed must_retain accept_unmentioned site=lx_t_samelineright_retain/main.go:16:24 flags=[-typed] tags=[sameline] acceptable=[declined unchanged] expect=5db8db781c084e85 program=83d04f4b94adfa56

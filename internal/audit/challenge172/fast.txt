@@ -7,12 +7,13 @@
 # sample, from one directory, because each further one costs three tool runs.
 # family: one program that may reuse and one that must retain in each family.
 # seed: shows a fault that golife can seed. The choice is pinned: see
-# TestCasesArePinned.
+# TestCasesArePinned. "golife only": alloy, which uses the same analysis, is asked
+# about this program, or this directory, in the wide mode. Programs of challenge172
+# and programs with a run or a test show that both front ends agree.
 
 challenge172/calls_alias66_retain defect before #170
 challenge172/calls_alias9_retain defect before #170
 challenge172/calls_cap1m_safe control
-challenge172/calls_carried_masked_retain defect B172-3
 challenge172/calls_carried_retain defect B172-3
 challenge172/calls_direct_safe control
 challenge172/calls_dupnested_retain defect before #170
@@ -47,6 +48,7 @@ challenge172_slots/sx_copybuiltin_retain defect B172-5
 challenge172_slots/sx_embeddedrange_retain defect B172-2
 challenge172_slots/sx_ifacedispatch_retain defect B172-6
 
+challenge172_loops/* golife only
 challenge172_loops/lx_b_clauseloop_safe control
 challenge172_loops/lx_b_closurereslice_retain family
 challenge172_loops/lx_b_nestedbranch_safe control
@@ -67,6 +69,7 @@ challenge172_loops/lx_t_innerslice_safe family, shows old contents
 challenge172_loops/lx_t_largerecord_safe control
 challenge172_loops/lx_t_pointers_safe control
 
+challenge172_generic/* golife only
 challenge172_generic/gx_bytes_alias_retain defect B172-9
 challenge172_generic/gx_bytes_appendany_retain defect B172-9
 challenge172_generic/gx_bytes_embedded_retain defect B172-9
@@ -90,6 +93,7 @@ challenge172_generic/gx_region_second_retain defect B172-9
 challenge172_generic/gx_typed_genericrec_safe defect B172-14
 challenge172_generic/gx_typed_plain_safe control
 
+challenge172_names/* golife only
 challenge172_names/nx_copy_param_shadow defect B172-15
 challenge172_names/nx_copy_self_shadow defect B172-15
 challenge172_names/nx_dot_import_shadow defect B172-15
@@ -114,3 +118,33 @@ challenge172_names/nx_t_pointer_to_slot defect B172-16
 challenge172_names/nx_t_ring_insert defect B172-16
 challenge172_names/nx_t_shared_slice defect B172-16
 challenge172_names/nx_two_value_shadow defect B172-18
+
+challenge172_unsafe/ux_bytes_generic_map_retain defect B172-19
+challenge172_unsafe/ux_bytes_genericstore_retain defect B172-19
+challenge172_unsafe/ux_bytes_genericstring_retain defect B172-19
+challenge172_unsafe/ux_bytes_len_floatconst_safe defect B172-20
+challenge172_unsafe/ux_bytes_len_floatshift_safe defect B172-20
+challenge172_unsafe/ux_bytes_len_iotaconst_safe defect B172-20
+challenge172_unsafe/ux_bytes_len_runeshift_safe defect B172-20
+challenge172_unsafe/ux_bytes_plain_safe control
+challenge172_unsafe/ux_bytes_twostep_retain defect B172-19
+challenge172_unsafe/ux_growth_plain_safe control
+challenge172_unsafe/ux_path_files_safe family, names that need quoting
+challenge172_unsafe/ux_path_promoted_dir_test_retain defect B172-21, golife only
+challenge172_unsafe/ux_path_promoted_growth_test_retain defect B172-21, golife only
+challenge172_unsafe/ux_path_promoted_name_test_retain defect B172-21
+challenge172_unsafe/ux_path_promoted_plain_test_retain defect B172-21, golife only
+challenge172_unsafe/ux_path_promoted_region_test_retain defect B172-21, golife only
+challenge172_unsafe/ux_path_promoted_suffix_test_retain defect B172-21, golife only
+challenge172_unsafe/ux_path_promoted_typed_test_retain defect B172-21, golife only
+challenge172_unsafe/ux_region_genericview_retain defect B172-19
+challenge172_unsafe/ux_region_len_constants_safe defect B172-20
+challenge172_unsafe/ux_region_len_shifts_safe defect B172-20
+challenge172_unsafe/ux_region_plain_safe control
+challenge172_unsafe/ux_typed_calleecarried_retain defect B172-19
+challenge172_unsafe/ux_typed_calleefield_retain defect B172-19
+challenge172_unsafe/ux_typed_containerof_retain defect B172-19
+challenge172_unsafe/ux_typed_containerof_safe family, partner of a defect
+challenge172_unsafe/ux_typed_len_floatshift_safe defect B172-20
+challenge172_unsafe/ux_typed_len_mixed_safe defect B172-20
+challenge172_unsafe/ux_typed_plain_safe control

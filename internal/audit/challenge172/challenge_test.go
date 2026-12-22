@@ -214,6 +214,17 @@ func start() ([]*corpus, error) {
 		if full() {
 			c.Repeats = 3
 		}
+		c.loud, c.oneTool = map[string]bool{}, map[string]bool{}
+		for _, k := range c.known {
+			if k.Status == InfraFail {
+				c.loud[k.Case] = true
+			}
+		}
+		if os.Getenv("ALLOY_CHALLENGE_RUN") == "" && !full() {
+			for _, x := range c.cases {
+				c.oneTool[x.ID] = fast.OneTool(filepath.Base(dir), x)
+			}
+		}
 		if n, err := strconv.Atoi(os.Getenv("ALLOY_CHALLENGE_P")); err == nil && n > 0 {
 			c.Workers = n
 		}
@@ -557,6 +568,9 @@ func TestOpenDiscrepancies(t *testing.T) {
 				if !c.selected(k.Case) {
 					t.Skip("not selected")
 				}
+				if c.oneTool[k.Case] && k.alloyOnly() {
+					t.Skipf("OPEN, NOT A PASS (%s): the fast mode asks only golife about this program", k.Report)
+				}
 				open, err := k.Check(all)
 				if errors.Is(err, errSwitchedOff) {
 					t.Skipf("OPEN, NOT A PASS (%s): %v", k.Report, err)
@@ -622,7 +636,7 @@ func TestCasesArePinned(t *testing.T) {
 				t.Errorf("%s, %s: %s", fastFile, name, p)
 			}
 		}
-		now, err := Pins(dir, e, fs, fast[name])
+		now, err := Pins(dir, e, fs, fast)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -650,6 +664,9 @@ func TestCasesArePinned(t *testing.T) {
 	}
 	for _, p := range fast.SlotsSample(exps) {
 		t.Errorf("%s: %s", fastFile, p)
+	}
+	for _, p := range fast.BothTools(exps) {
+		t.Errorf("%s: %s does not go through both tools", fastFile, p)
 	}
 	for name := range fast {
 		if !found[name+".txt"] {

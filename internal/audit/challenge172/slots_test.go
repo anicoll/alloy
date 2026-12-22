@@ -164,7 +164,7 @@ func TestTheSlotsSwitchIsScrubbed(t *testing.T) {
 // nor ended. Any other answer still ends the run.
 func TestAnEntryBehindTheSwitchStaysOpen(t *testing.T) {
 	k := Known{corpus: "c", Case: "x", Kind: "rewrite", Tools: Tools, Flags: []string{"-slots"}, Status: Violation, Verdict: Discrepant, Detail: "d", Observed: json.RawMessage(`null`), Report: "B172-0"}
-	shown := Record{Corpus: "c", Case: "x", Kind: "rewrite", Tool: Tools[0], Flags: []string{"-slots"}, ExecutionStatus: Violation, Verdict: Discrepant, Detail: "d"}
+	shown := Record{Corpus: "c", Case: "x", Kind: "rewrite", Strategy: "slots", Tool: Tools[0], Flags: []string{"-slots"}, ExecutionStatus: Violation, Verdict: Discrepant, Detail: "d"}
 	off := shown
 	off.ExecutionStatus, off.Verdict, off.Detail, off.slotsOff = Declined, Pass, "", true
 	fixed := off

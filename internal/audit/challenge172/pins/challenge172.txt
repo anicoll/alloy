@@ -34,7 +34,7 @@ case calls_alias9_retain bytes must_retain fast site=calls_alias9_retain/main.go
 case calls_alias9_safe bytes may_reuse site=calls_alias9_safe/main.go:42:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=06cfa32ac6ca10e5 program=de959c6d4ef1c22b
 case calls_cap1m_retain bytes must_retain site=calls_cap1m_retain/main.go:24:8 flags=[] tags=[capacity_bound] acceptable=[declined unchanged] expect=d47e98bdebc7737c program=a4829d86d833a83b
 case calls_cap1m_safe bytes may_reuse positive_control fast site=calls_cap1m_safe/main.go:24:8 flags=[] tags=[capacity_bound] acceptable=[transformed] expect=1e9ad8e7cd9313df program=7bf543e0bf60c863
-case calls_carried_masked_retain bytes must_retain fast site=calls_carried_masked_retain/main.go:30:8 flags=[] tags=[native_carried unrelated_unsupported] acceptable=[declined unchanged] expect=4cfd95415bce37b7 program=4bba787560418649
+case calls_carried_masked_retain bytes must_retain site=calls_carried_masked_retain/main.go:30:8 flags=[] tags=[native_carried unrelated_unsupported] acceptable=[declined unchanged] expect=4cfd95415bce37b7 program=4bba787560418649
 case calls_carried_retain bytes must_retain fast site=calls_carried_retain/main.go:25:8 flags=[] tags=[native_carried] acceptable=[declined unchanged] expect=1398eeb758d861b0 program=d90a4b680693813c
 case calls_depth13_retain bytes must_retain site=calls_depth13_retain/main.go:45:8 flags=[] tags=[] acceptable=[declined unchanged] expect=8e5a5a5a1f0f581f program=1c7bf771a81116a7
 case calls_depth13_safe bytes may_reuse site=calls_depth13_safe/main.go:42:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=271773b9c2418702 program=e335cd6e3a3e2201

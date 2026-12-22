@@ -306,7 +306,7 @@ func TestPinsShowEveryWeakening(t *testing.T) {
 	write("go.mod", goMod)
 	write("a_retain/main.go", "package main\n")
 	pins := func(c Case, fast string) []string {
-		p, err := Pins(dir, &Expectations{Cases: []Case{c}}, nil, map[string]string{"a_retain": fast})
+		p, err := Pins(dir, &Expectations{Cases: []Case{c}}, nil, Fast{filepath.Base(dir): {"a_retain": fast}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -345,6 +345,9 @@ func TestPinsShowEveryWeakening(t *testing.T) {
 	}
 	if len(PinChanges(was, pins(c, ""))) == 0 {
 		t.Error("leaving the fast subset does not show")
+	}
+	if len(PinChanges(was, pins(c, "control"+golifeOnly))) == 0 {
+		t.Error("one tool less in the fast subset does not show")
 	}
 	for _, f := range [][2]string{{"a_retain/main.go", "package main // changed\n"}, {"a_retain/lib/lib.go", "package lib\n"}, {"go.mod", goMod + "// changed\n"}} {
 		before := pins(c, "control")

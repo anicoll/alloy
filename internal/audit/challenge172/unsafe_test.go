@@ -260,18 +260,60 @@ func TestARenamedGrownSlice(t *testing.T) {
 
 // The mechanical fault takes any length that make takes.
 func TestMechanicalReuseTakesAnyLength(t *testing.T) {
+	files, cases := map[string]string{"go.mod": goMod}, []Case{}
 	for i, length := range []string{"'\\x03'", "3.0", "3+0i", "3.0<<(s&0)", "'\\x03'<<s>>s", "uint8(3)"} {
+		id := fmt.Sprintf("m%d_retain", i)
 		src := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tvar kept [][]byte\n\tfor i, s := range []uint{0, 1, 40} {\n\t\tb := make([]byte, " + length + ")\n\t\tb[0] = byte('a' + i)\n\t\tkept = append(kept, b)\n\t\t_ = s\n\t}\n\tfmt.Println(string(kept[0][0]), len(kept[0]), cap(kept[2]))\n}\n"
-		c := Case{ID: "m_retain", Family: "f", Strategy: "bytes", Patterns: []string{"./m_retain"}, Semantic: "must_retain", Acceptable: []string{Declined}, Site: "m_retain/main.go:8:8",
-			Expected: Behaviour{Stdout: "a 3 3\n"}, IfReused: json.RawMessage(`"c 3 3\n"`)}
-		r := tempCorpus(t, map[string]string{"go.mod": goMod, "m_retain/main.go": src}, c)
+		files[id+"/main.go"] = src
+		cases = append(cases, Case{ID: id, Family: "f", Strategy: "bytes", Patterns: []string{"./" + id}, Semantic: "must_retain", Acceptable: []string{Declined}, Site: siteOf(t, id, src, "make("),
+			Expected: Behaviour{Stdout: "a 3 3\n"}, IfReused: json.RawMessage(`"c 3 3\n"`)})
+	}
+	r := tempCorpus(t, files, cases...)
+	var fs Faults
+	for _, c := range cases {
 		f, err := r.Mechanical(c)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rec := r.Inject(&Faults{Faults: []Fault{f}})[0]; rec.ExecutionStatus != Violation || !rec.AsRecorded {
-			t.Errorf("%d, %s: %s", i, length, rec)
+		fs.Faults = append(fs.Faults, f)
+	}
+	for i, rec := range r.Inject(&fs) {
+		if rec.ExecutionStatus != Violation || !rec.AsRecorded {
+			t.Errorf("%s\n%s", rec, fs.Faults[i].source)
 		}
+	}
+}
+
+// Some programs of the fast mode go through golife alone. What must go through
+// both tools is checked.
+func TestProgramsForGolifeOnly(t *testing.T) {
+	own := func(id string) Case {
+		return Case{ID: id, Family: "f", Strategy: "bytes", Semantic: "must_retain", Module: "mods/" + id, Test: &TestSpec{Command: []string{"go", "test", "."}}}
+	}
+	shared := Case{ID: "c", Strategy: "bytes", PositiveControl: true}
+	f := Fast{"x": {"*": "golife only", "a": "defect B172-0" + golifeOnly, "b": "defect B172-0", "c": "control"}}
+	exps := map[string]*Expectations{"x": {Cases: []Case{own("a"), own("b"), shared}}}
+	if !f.OneTool("x", own("a")) || f.OneTool("x", own("b")) || !f.OneTool("x", shared) || f.OneTool("y", shared) {
+		t.Error("the wrong programs go through one tool")
+	}
+	if got := f.BothTools(exps); len(got) != 5 || !slices.Contains(got, "a positive control of bytes") || slices.Contains(got, "a defect shown by a test") {
+		t.Errorf("got %q", got)
+	}
+	delete(f["x"], "*")
+	f["x"]["b"] += golifeOnly
+	if got := f.BothTools(exps); len(got) != 5 || slices.Contains(got, "a positive control of bytes") || !slices.Contains(got, "a defect shown by a test") {
+		t.Errorf("got %q", got)
+	}
+	if (Known{Tools: Tools}).alloyOnly() || !(Known{Tools: Tools[1:]}).alloyOnly() || (Known{Tools: TestTools[:1]}).alloyOnly() {
+		t.Error("the wrong entries need alloy")
+	}
+	r := &Runner{Workers: 1, oneTool: map[string]bool{"a": true}, golife: "none", alloy: "none", Work: t.TempDir(), Module: t.TempDir()}
+	count := map[string]int{}
+	for _, rec := range r.Rewrites([]Case{own("a"), own("b")}, "stub", false, eachOwn) {
+		count[rec.Case+" "+rec.Tool]++
+	}
+	if len(count) != 3 || count["a "+TestTools[1]] != 0 {
+		t.Errorf("got %v", count)
 	}
 }
 
@@ -307,4 +349,33 @@ func TestAReportedSiteFromTheChallengeDirectory(t *testing.T) {
 	if !slices.Equal([]string{quote("a=b@c/x.go"), quote("it's [x]")}, []string{"a=b@c/x.go", `'it'\''s [x]'`}) {
 		t.Error("quote")
 	}
+}
+
+// The stock test of a case is run once for all tools, and again when a file of
+// the case or the number of processors is another.
+func TestTheStockTestIsShared(t *testing.T) {
+	r, c := oddCorpus(t, `"patterns":["./..."],"run":".","test":"TestKeep"`)
+	log := filepath.Join(t.TempDir(), "log")
+	path := filepath.Join(r.Module, oddModule, "keep [1]_test.go")
+	counted := strings.Replace(strings.Replace(oddTest, "import \"testing\"", "import (\n\t\"os\"\n\t\"testing\"\n)", 1), "\tif got", "\tf, _ := os.OpenFile(\""+log+"\", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)\n\t_, _ = f.WriteString(\"x\")\n\tif got", 1)
+	runs := func(text string, want int) {
+		t.Helper()
+		if err := errors.Join(os.WriteFile(path, []byte(text), 0o600), os.WriteFile(log, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		oddTools(t, r, "./...", false)
+		for _, rec := range r.Rewrites([]Case{c}, "stub", false, eachOwn) {
+			if !rec.Clean() {
+				t.Errorf("%s", rec)
+			}
+		}
+		if n := len(read(t, log)); n != want {
+			t.Errorf("the test ran %d times, want %d", n, want)
+		}
+	}
+	runs(counted, 3) // stock, and the output of each tool
+	runs(counted, 2)
+	runs(counted+"\n// changed\n", 3)
+	r.Repeats = 2
+	runs(counted+"\n// changed\n", 5) // GOMAXPROCS=1 is new
 }

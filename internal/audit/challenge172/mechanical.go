@@ -133,8 +133,10 @@ func (r *Runner) mechanical(c Case, kind string) (Fault, error) {
 	}
 	sites := []string{c.Site}
 	if c.Strategy == "regions" {
-		for _, a := range c.Also {
-			sites = append(sites, a.Site)
+		for _, a := range c.Also { // a region is in one function, so in one file
+			if file, _, _ := strings.Cut(a.Site, ":"); strings.HasPrefix(c.Site, file+":") {
+				sites = append(sites, a.Site)
+			}
 		}
 	}
 	var edits []textEdit
@@ -150,8 +152,6 @@ func (r *Runner) mechanical(c Case, kind string) (Fault, error) {
 				return f, err
 			}
 			f.source = string(src)
-		} else if file != f.File {
-			return f, fmt.Errorf("%s is in another file than %s", site, c.Site)
 		}
 		more, err := reuseEdits(f.source, site, fmt.Sprintf("bad172%d", i), c.Strategy, kind, c.notReset())
 		if err != nil {

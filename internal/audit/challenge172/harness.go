@@ -269,6 +269,11 @@ type Runner struct {
 	// Deadline, when set, ends all work: what is not done by then is
 	// incomplete.
 	Deadline time.Time
+	// loud holds the cases that are on record as ending their batch. They run
+	// alone, which saves the search for them and changes no answer.
+	loud map[string]bool
+	// oneTool holds the cases that only the first tool is asked about, see Fast.
+	oneTool map[string]bool
 	// Unsafe passes ALLOY_UNSAFE_SLOTS=1 on to golife and alloy.
 	Unsafe bool
 
@@ -278,6 +283,7 @@ type Runner struct {
 	spans         sync.Map
 	stockCases    []Case
 	refMu         sync.Mutex // guards the programs sameProgram builds
+	stockTests    sync.Map   // by case, flags, GOMAXPROCS and the text of the case: both tools and the faults share one run
 	nativeRuns    sync.Map   // by tool, case, plan and seed: a check and the controls of others share one run
 }
 
@@ -673,7 +679,7 @@ func (r *Runner) build(cases []Case, out string, extra ...string) result {
 	}
 	var all result
 	for _, cmd := range cmds {
-		if res := r.run(cmd[0], r.ToolTimeout, nil, "go", cmd[1:]...); res.err != nil {
+		if res := r.run(cmd[0], r.ToolTimeout, quick, "go", cmd[1:]...); res.err != nil {
 			if all.err == nil {
 				all = res
 			} else { // every message may name a case
@@ -937,7 +943,7 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 		if procs := []string{"", "1", "4"}[i%3]; procs != "" {
 			env = []string{"GOMAXPROCS=" + procs}
 		}
-		res := r.run(dir, r.ToolTimeout, env, "go", slices.Concat([]string{"test"}, build, args)...)
+		res := r.stockTest(c, dir, env, slices.Concat([]string{"test"}, build, args))
 		want = testBehaviour(res)
 		if res.timedOut {
 			return want, Incomplete, "stock go test timed out", got
@@ -979,6 +985,23 @@ func (r *Runner) compareTest(c Case, b batch, o outcome) (want Behaviour, status
 		return want, Violation, difference(want, got), got
 	}
 	return want, "ok", "", got
+}
+
+// stockTest makes one run of a stock test, or gives the result of the one it
+// made while the files of the case were the same.
+func (r *Runner) stockTest(c Case, dir string, env, args []string) result {
+	dirs, err := caseDirs(r.Module, c)
+	text, e := treeDigest(dirs...)
+	if err != nil || e != nil {
+		return r.run(dir, r.ToolTimeout, env, "go", args...)
+	}
+	key := digest(c.ID, dir, env, args, text)
+	once, _ := r.stockTests.LoadOrStore(key, sync.OnceValue(func() result { return r.run(dir, r.ToolTimeout, env, "go", args...) }))
+	res := once.(func() result)()
+	if res.timedOut { // the next one may have more time
+		r.stockTests.Delete(key)
+	}
+	return res
 }
 
 func difference(want, got Behaviour) string {
@@ -1059,10 +1082,6 @@ func (r *Runner) invoke(b batch, key string) outcome {
 	test := b.cases[0].Test != nil && b.cases[0].Run == "" // no program to build
 	flags, buildFlags := splitFlags(b.flags)
 	args := append(flags, "-dir="+dir)
-	// The analysers are short and allocate much: a third of their time is
-	// garbage collection, and none needs a gigabyte. The programs they build
-	// never run with this.
-	quick := []string{"GOGC=1000"}
 	if b.tool == Tools[0] || b.tool == TestTools[0] {
 		ov := filepath.Join(r.Work, "out", key, "overlay")
 		res := r.run(dir, r.ToolTimeout, quick, r.golife, slices.Concat([]string{"reuse", "-format=json", "-out=" + ov}, args, pats)...)
@@ -1158,6 +1177,11 @@ func (r *Runner) invoke(b batch, key string) outcome {
 	}
 	return o
 }
+
+// quick is the environment of the analysers and of go build. They are short and
+// allocate much: a third of their time is garbage collection, which now waits
+// for a gigabyte. The programs they make never run with this.
+var quick = []string{"GOGC=off", "GOMEMLIMIT=1GiB"}
 
 func overlayFlag(path string) []string {
 	if path == "" {
@@ -1500,12 +1524,6 @@ var runAlone = map[string]string{
 	"slots_snapiface_retain": "boxing one container blocks every slot site of the loaded program (container_reaches_reflect_or_unsafe)",
 	"sx_stringer_retain":     "the same, for every slot site with containers of a like shape",
 	"sx_writer_retain":       "the same, for every slot site with containers of a like shape",
-
-	"gx_typed_genericrec_safe": "golife and alloy panic on it with -typed (B172-14), which ends the whole batch",
-
-	"nx_t_new_value":         "its rewrite does not build (B172-17)",
-	"nx_t_new_proto_value":   "the same",
-	"nx_t_new_literal_value": "its rewrite does not parse (B172-17), which ends the whole batch",
 }
 
 // slotsAlone names the challenge directories whose slot programs all run alone:
@@ -1513,7 +1531,7 @@ var runAlone = map[string]string{
 var slotsAlone = map[string]bool{"challenge172_generic": true}
 
 func (r *Runner) alone(c Case) bool {
-	return runAlone[c.ID] != "" || slices.Contains(c.Tags, "run_alone") || c.Run != "" || slotsAlone[r.Corpus] && c.Strategy == "slots"
+	return r.loud[c.ID] || runAlone[c.ID] != "" || slices.Contains(c.Tags, "run_alone") || c.Run != "" || slotsAlone[r.Corpus] && c.Strategy == "slots"
 }
 
 // direct is a case whose tools are asked about the program itself, in a module
@@ -1539,9 +1557,12 @@ type batch struct {
 // the others.
 func (r *Runner) Rewrites(cases []Case, mode string, isolate bool, flagsOf func(Case) []string) []Record {
 	var batches []batch
-	for _, tool := range Tools {
+	for i, tool := range Tools {
 		index := map[string]int{}
 		for _, c := range cases {
+			if i > 0 && r.oneTool[c.ID] {
+				continue
+			}
 			if c.Test != nil || c.Run != "" && !c.direct() {
 				continue
 			}
@@ -1560,6 +1581,9 @@ func (r *Runner) Rewrites(cases []Case, mode string, isolate bool, flagsOf func(
 	}
 	for i := range TestTools {
 		for _, c := range cases {
+			if i > 0 && r.oneTool[c.ID] {
+				continue
+			}
 			if c.Test != nil {
 				batches = append(batches, batch{TestTools[i], flagsOf(c), []Case{c}})
 			} else if c.Run != "" && !c.direct() {
@@ -2294,7 +2318,9 @@ func (r *Runner) Inject(fs *Faults) []Record {
 			return err
 		}
 		out := filepath.Join(r.Work, "faults", name)
-		if res := r.build(cases, out, overlayFlag(overlay)...); res.err != nil {
+		// These programs are run and compared with no other binary, so the
+		// linker need not write debugging information.
+		if res := r.build(cases, out, "-overlay="+overlay, "-ldflags=-w"); res.err != nil {
 			return errors.New("the rewrite does not build: " + res.explain())
 		}
 		for _, i := range is {
@@ -2524,6 +2550,11 @@ func LoadKnown(module string) ([]Known, error) {
 	return k, nil
 }
 
+// alloyOnly says that no golife tool is among those the entry is about.
+func (k Known) alloyOnly() bool {
+	return !slices.ContainsFunc(k.Tools, func(t string) bool { return strings.HasPrefix(t, "golife") })
+}
+
 // about says whether the entry is about this check; matches also compares
 // everything that was seen.
 func (k Known) about(r Record) bool {
@@ -2749,6 +2780,40 @@ func Roots(testdata string) ([]string, error) {
 	return out, errors.Join(bad...)
 }
 
+// golifeOnly ends the reason of a program that the fast mode puts through golife
+// reuse alone. alloy uses the same analysis, and each of its invocations costs
+// several seconds. The other modes ask both. A line "directory/* golife only"
+// says it for a whole directory, except for programs with a run or a test, for
+// which alloy takes another way; see BothTools for what must remain.
+const golifeOnly = ", golife only"
+
+// OneTool says whether the fast mode asks only golife about a listed program.
+func (f Fast) OneTool(corpus string, c Case) bool {
+	return strings.HasSuffix(f[corpus][c.ID], golifeOnly) || f[corpus]["*"] != "" && c.Test == nil && c.Run == ""
+}
+
+// BothTools says what is missing among the programs that the fast mode puts
+// through both tools: a positive control of each strategy, and a program that
+// has a defect on record and a test.
+func (f Fast) BothTools(exps map[string]*Expectations) []string {
+	missing := map[string]bool{"a positive control of bytes": true, "a positive control of growth": true, "a positive control of slots": true, "a positive control of typed": true, "a positive control of regions": true, "a defect shown by a test": true}
+	for corpus, e := range exps {
+		for _, c := range e.Cases {
+			reason := f[corpus][c.ID]
+			if reason == "" || f.OneTool(corpus, c) {
+				continue
+			}
+			if c.PositiveControl {
+				delete(missing, "a positive control of "+c.Strategy)
+			}
+			if c.Test != nil && strings.HasPrefix(reason, "defect ") {
+				delete(missing, "a defect shown by a test")
+			}
+		}
+	}
+	return sortedKeys(missing)
+}
+
 // Fast is the subset of programs an ordinary test run checks, by challenge
 // directory and case, with the reason each one is in it.
 type Fast map[string]map[string]string
@@ -2791,6 +2856,7 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	for id := range f[corpus] {
 		left[id] = true
 	}
+	delete(left, "*")
 	slot := map[string]bool{}
 	for _, c := range e.Cases {
 		if slot[c.ID] = c.Strategy == "slots"; slot[c.ID] {
@@ -2808,6 +2874,9 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 		}
 	}
 	for _, k := range known {
+		if k.Status == Incomplete {
+			continue // a gap in the evidence, not a wrong answer
+		}
 		if !slot[k.Case] && !strings.HasPrefix(f[corpus][k.Case], "defect ") {
 			out = appendNew(out, k.Case+" is in known_discrepancies.json and not listed as a defect")
 		}
@@ -2853,7 +2922,8 @@ func (f Fast) SlotsSample(exps map[string]*Expectations) []string {
 // check or a fault cannot be dropped, turned around or weakened with its
 // expectation. The digests cover what does not fit on a line, and the text of
 // each program.
-func Pins(module string, e *Expectations, fs *Faults, fast map[string]string) ([]string, error) {
+func Pins(module string, e *Expectations, fs *Faults, fast Fast) ([]string, error) {
+	corpus := filepath.Base(module)
 	var out []string
 	list := func(s []string) string {
 		s = slices.Clone(s)
@@ -2873,8 +2943,11 @@ func Pins(module string, e *Expectations, fs *Faults, fast map[string]string) ([
 		if c.PositiveControl {
 			l += " positive_control"
 		}
-		if fast[c.ID] != "" {
+		if fast[corpus][c.ID] != "" {
 			l += " fast"
+			if fast.OneTool(corpus, c) {
+				l += "(golife)"
+			}
 		}
 		if c.AcceptUnmentioned != "" {
 			l += " accept_unmentioned"
