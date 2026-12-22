@@ -8,7 +8,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/effects"
-	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/summary"
 	"github.com/anicoll/alloy/internal/typedreset"
 )
@@ -51,6 +50,9 @@ var copyProofs = []Proof{
 }
 
 func (s *Set) proofFor(f *Facts, fact Fact, op Operation) *Proof {
+	if limit(fact.Code) {
+		return nil
+	}
 	for i := range copyProofs {
 		if p := &copyProofs[i]; p.Name == fact.copyRule && slices.Contains(p.Strategies, op.Strategy) {
 			return p
@@ -207,5 +209,24 @@ func isString(t types.Type) bool {
 
 func pointerFreeElems(t types.Type) bool {
 	s, ok := t.Underlying().(*types.Slice)
-	return ok && !flow.TypeHasPointer(s.Elem()) && !isString(s.Elem())
+	return ok && PointerFree(s.Elem())
+}
+
+// PointerFree reports whether a value of type t has no reference in it. A
+// string is one.
+func PointerFree(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() != types.String && u.Kind() != types.UnsafePointer && u.Kind() != types.UntypedNil
+	case *types.Array:
+		return PointerFree(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !PointerFree(f.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }

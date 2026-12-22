@@ -9,14 +9,11 @@ package compare
 
 import (
 	"fmt"
-	"go/token"
-	"go/types"
 	"slices"
 	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
-	"golang.org/x/tools/go/ssa/ssautil"
 
 	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/analysis"
@@ -27,6 +24,7 @@ import (
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/ownership"
 	"github.com/anicoll/alloy/internal/ownership/decisions"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/region"
@@ -42,9 +40,8 @@ const (
 	EngineRegion   = "region"   // points-to escapes of the site's region
 	EngineAppend   = "appendgen"
 	EngineSlot     = "slotgen"
-	// EngineHolder is not a current engine: it is the existing deep trace
-	// started at every address of a slot container instead of at an
-	// allocation, to see what flow already knows about the slots.
+	// EngineHolder is the deep trace started at every address of a slot
+	// container instead of at an allocation (ownership.Set.Holder).
 	EngineHolder = "holder-trace"
 	// EngineAST is the reuse backend's own opinion when it is told that every
 	// analysis authorised the site: what it alone would still stop.
@@ -123,6 +120,7 @@ type comparer struct {
 	byID  map[string]*Row
 	// slotStore holds the instructions slotgen reports as slot stores.
 	slotStore map[ssa.Instruction]slotgen.Site
+	set       *ownership.Set
 }
 
 // ownSlotStore replaces a trace's store_escape when the store is the slot
@@ -134,6 +132,7 @@ const ownSlotStore = "own_slot_store"
 // or array allocation and per growing append.
 func Compare(prog *load.Program) ([]*Row, error) {
 	c := &comparer{ctx: analysis.Build(prog), byPos: map[string][]*Row{}, byIns: map[ssa.Instruction]*Row{}, byID: map[string]*Row{}}
+	c.set = ownership.New(c.ctx)
 	slots := slotgen.AnalyseWith(c.ctx, "compare")
 	c.findSlotStores(slots)
 	for _, s := range c.ctx.AllocSites() {
@@ -376,22 +375,8 @@ func (c *comparer) findSlotStores(rep *slotgen.Report) {
 // slots attributes each slot store to the allocation it stores.
 func (c *comparer) slots() {
 	for ins, s := range c.slotStore {
-		var val ssa.Value
-		switch x := ins.(type) {
-		case *ssa.Store:
-			val = x.Val
-		case *ssa.MapUpdate:
-			val = x.Value
-		}
-		for {
-			sl, ok := val.(*ssa.Slice)
-			if !ok {
-				break
-			}
-			val = sl.X
-		}
-		def, ok := val.(ssa.Instruction)
-		if !ok || c.byIns[def] == nil {
+		def := ownership.Stored(ins)
+		if def == nil || c.byIns[def] == nil {
 			continue
 		}
 		var codes []string
@@ -403,111 +388,14 @@ func (c *comparer) slots() {
 	}
 }
 
-// holderCodes traces the container a slot store writes to.
+// holderCodes is what the shared trace says about the container a slot store
+// writes to.
 func (c *comparer) holderCodes(store ssa.Instruction) []string {
-	st, ok := store.(*ssa.Store)
-	if !ok {
-		return []string{"not_an_array_slot"}
-	}
-	ia, ok := st.Addr.(*ssa.IndexAddr)
-	if !ok {
-		return []string{"not_an_array_slot"}
-	}
-	same, converts := sameHolder(ia.X)
-	if same == nil {
-		return []string{"holder_not_identified"}
-	}
-	g := c.ctx.Graph
-	known := map[*ssa.Function]bool{}
-	for _, fn := range g.Functions {
-		known[fn] = true
-	}
-	pkgs := map[*ssa.Package]bool{}
-	for _, p := range c.ctx.Prog.Roots {
-		pkgs[p] = true
-	}
-	starts := map[ssa.Value][]string{}
 	var codes []string
-	for fn := range ssautil.AllFunctions(c.ctx.Prog.SSA) {
-		if fn.Pkg == nil || !known[fn] && !pkgs[fn.Pkg] {
-			continue
-		}
-		for _, b := range fn.Blocks {
-			for _, ins := range b.Instrs {
-				if converts(ins) {
-					codes = append(codes, "holder_type_converted")
-				}
-				for _, op := range append(ins.Operands(nil), valueOf(ins)) {
-					if op == nil || *op == nil || !same(*op) {
-						continue
-					}
-					if !known[fn] {
-						codes = append(codes, "accessor_not_analysed")
-					}
-					starts[*op] = []string{"holder"}
-					if ld, ok := ins.(*ssa.UnOp); ok && ld.Op == token.MUL && len(*ld.Referrers()) > 0 {
-						codes = append(codes, "holder_copied")
-					}
-				}
-			}
-		}
-	}
-	tr := g.TraceFrom(nil, starts, flow.DeepMode)
-	for _, b := range tr.Blockers {
-		if b.Instr != store && !viaStringCopy(b.Path) {
-			codes = append(codes, b.Code)
-		}
-	}
-	for _, r := range tr.Returns {
-		if !viaStringCopy(r.Path) {
-			codes = append(codes, "returned")
-		}
+	for _, f := range c.set.Holder(store).Facts {
+		codes = append(codes, f.Code)
 	}
 	return codes
-}
-
-// viaStringCopy reports whether a witness path crosses string([]byte), which
-// copies. The trace follows it as an alias; the four local classifiers do not.
-func viaStringCopy(path []string) bool {
-	return slices.ContainsFunc(path, func(s string) bool {
-		return strings.HasPrefix(s, "convert convert string <- []byte")
-	})
-}
-
-func valueOf(ins ssa.Instruction) *ssa.Value {
-	if v, ok := ins.(ssa.Value); ok {
-		return &v
-	}
-	return nil
-}
-
-// sameHolder matches every address of the container x addresses (the same
-// variable, or the same field of the same type), and the conversions that
-// reach the same memory under another type name.
-func sameHolder(x ssa.Value) (same func(ssa.Value) bool, converts func(ssa.Instruction) bool) {
-	switch x := x.(type) {
-	case *ssa.Global:
-		return func(v ssa.Value) bool { return v == ssa.Value(x) }, func(ssa.Instruction) bool { return false }
-	case *ssa.FieldAddr:
-		owner := deref(x.X.Type())
-		same = func(v ssa.Value) bool {
-			fa, ok := v.(*ssa.FieldAddr)
-			return ok && fa.Field == x.Field && types.Identical(deref(fa.X.Type()), owner)
-		}
-		converts = func(ins ssa.Instruction) bool {
-			ct, ok := ins.(*ssa.ChangeType)
-			return ok && types.Identical(deref(ct.X.Type()), owner) != types.Identical(deref(ct.Type()), owner)
-		}
-		return same, converts
-	}
-	return nil, nil
-}
-
-func deref(t types.Type) types.Type {
-	if p, ok := t.Underlying().(*types.Pointer); ok {
-		return p.Elem()
-	}
-	return t
 }
 
 // backend runs the source rewriter once per strategy with the real analyses,

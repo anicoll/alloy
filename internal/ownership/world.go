@@ -1,14 +1,16 @@
 package ownership
 
 import (
+	"go/ast"
 	"go/types"
-	"maps"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/load"
 )
 
 // world is the code that can touch a container: what the analyses follow, and
@@ -18,6 +20,14 @@ type world struct {
 	// fns is every function with a body: the analysed ones first, then those
 	// declared in a loaded package that nothing analysed reaches.
 	fns []*ssa.Function
+	// generic is the bodies of generic functions that the program has no
+	// instance of. They do not run in it.
+	generic []*ssa.Function
+	// open says why fns may lack a function, or is "".
+	open string
+	// linked is a go:linkname directive that gives a variable or a function
+	// body of a loaded package a second name, and where it is.
+	linked, linkedAt string
 	// opaque names, by package path, a declared function without a body
 	// (assembly, linkname), which may read any package variable.
 	opaque map[string]string
@@ -39,18 +49,14 @@ func (s *Set) theWorld() *world {
 		w.analysed[fn] = true
 		add(fn)
 	}
-	for _, fn := range flow.Runnable(s.g.Prog).Functions {
+	r := flow.Runnable(s.g.Prog)
+	w.generic, w.open = r.Generic, r.Open
+	w.linked, w.linkedAt = linkname(s.g.Prog)
+	for _, fn := range r.Functions {
 		add(fn)
 	}
-	for _, rp := range s.g.Prog.Roots {
-		if rp == nil {
-			continue
-		}
-		for _, name := range slices.Sorted(maps.Keys(rp.Members)) {
-			if fn, ok := rp.Members[name].(*ssa.Function); ok && fn.Blocks == nil && fn.TypeParams() == nil {
-				w.opaque[rp.Pkg.Path()] = fn.String()
-			}
-		}
+	for _, fn := range r.Bodyless {
+		w.opaque[pkgOf(fn).Path()] = fn.String()
 	}
 	for i := 0; i < len(w.fns); i++ {
 		for _, fn := range referenced(w.fns[i]) {
@@ -59,6 +65,34 @@ func (s *Set) theWorld() *world {
 	}
 	s.world = w
 	return w
+}
+
+// linkname finds a go:linkname directive about something that has memory or a
+// body here. Other code reaches it by a name that nothing in the program ties
+// to this one. A function without a body is not one of them: calling it is a
+// call into code that is not loaded.
+func linkname(prog *load.Program) (directive, at string) {
+	for _, p := range prog.Packages {
+		bodyless := map[string]bool{}
+		for _, f := range p.Syntax {
+			for _, d := range f.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok && fd.Body == nil {
+					bodyless[fd.Name.Name] = true
+				}
+			}
+		}
+		for _, f := range p.Syntax {
+			for _, g := range f.Comments {
+				for _, c := range g.List {
+					words := strings.Fields(c.Text)
+					if len(words) > 1 && words[0] == "//go:linkname" && !bodyless[words[1]] {
+						return c.Text, p.Fset.Position(c.Pos()).String()
+					}
+				}
+			}
+		}
+	}
+	return "", ""
 }
 
 // referenced lists the functions fn calls, takes the value of, or encloses.

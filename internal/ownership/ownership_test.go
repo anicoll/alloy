@@ -62,6 +62,23 @@ func site(t *testing.T, s *Set, fn string) *flow.AllocSite {
 	return found
 }
 
+// storeOf returns the only store of the allocation x.
+func storeOf(t *testing.T, x *flow.AllocSite) ssa.Instruction {
+	t.Helper()
+	var found ssa.Instruction
+	for _, u := range *x.Value.Referrers() {
+		if st, ok := u.(*ssa.Store); ok && found == nil {
+			found = st
+		} else if ok {
+			t.Fatal("two stores")
+		}
+	}
+	if found == nil {
+		t.Fatal("no store")
+	}
+	return found
+}
+
 func names(bs []Blocker) string {
 	var out []string
 	for _, b := range bs {
@@ -115,7 +132,7 @@ func TestDecide(t *testing.T) {
 		{name: "returned", body: `b := make([]byte, n()); return b`, strategy: Bytes, open: "returned returned_to_unknown_caller"},
 		{name: "captured", body: `b := make([]byte, n()); f := func() int { return use(b) }; f()`, strategy: Bytes, open: "captured closure_capture_escape"},
 		{name: "spawned", body: `b := make([]byte, n()); go use(b)`, strategy: Bytes, open: "spawned"},
-		{name: "a store is only the slots' operation", body: `b := make([]byte, n()); sink = b`, strategy: Slots, open: "store_escape"},
+		{name: "a store is only the slots' operation", body: `b := make([]byte, n()); sink = b`, strategy: Slots, open: "holder_not_traced store_escape"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ret := "\treturn nil\n"
@@ -163,12 +180,20 @@ func main() {}
 }
 
 func TestUnknownFactBlocksEveryStrategy(t *testing.T) {
-	s := loadSrc(t, helpers+"func f() { b := make([]byte, n()); use(b) }\nfunc main() {}\n")
-	x := site(t, s, "f")
+	s := loadSrc(t, helpers+"var slots [4][]byte\nfunc f() { b := make([]byte, n()); use(b) }\nfunc g() { b := make([]byte, n()); slots[0] = b }\nfunc main() {}\n")
 	for _, strategy := range []string{Bytes, Growth, Slots, Typed, Regions} {
-		f := *s.Allocation(x)
+		x := site(t, s, "f")
+		f, at := *s.Allocation(x), x.Instr
+		if strategy == Slots {
+			x = site(t, s, "g")
+			at = storeOf(t, x)
+			f = *s.Allocation(x).With(s.Holder(at))
+		}
+		if d := s.Decide(&f, Operation{Strategy: strategy, At: at}); !d.Authorised() {
+			t.Errorf("%s: %v", strategy, d.Open())
+		}
 		f.Facts = append(slices.Clone(f.Facts), Fact{Code: "code_of_next_year", Source: SourceTrace, Instr: x.Instr})
-		d := s.Decide(&f, Operation{Strategy: strategy, At: x.Instr})
+		d := s.Decide(&f, Operation{Strategy: strategy, At: at})
 		if d.Authorised() || names(d.Open()) != "code_of_next_year" {
 			t.Errorf("%s: a code without a proof must block: %v", strategy, d.Open())
 		}
@@ -419,6 +444,21 @@ func TestHolder(t *testing.T) {
 			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); c.all() }`, "holder_copied returned"},
 		{"filled, then returned", `func mk() cache { var c cache; c.put(0, []byte("a")); return c }
 			func main() { a := mk(); a.put(0, nil); a.sum(0) }`, "holder_copied"},
+		{"copied from a field of another type", `type T struct { a [4][]byte }
+			func mk(b []byte) T { var t T; t.a[0] = b; return t }
+			func main() { c := &cache{}; c.slots = mk([]byte("a")).a; c.put(0, nil); c.sum(0) }`, "holder_copied"},
+		{"copied from a nested field", `type T struct { u struct { n int; a [4][]byte } }
+			func mk(b []byte) (t T, err error) { p := &t.u; p.a[0] = b; return t, nil }
+			func main() { t, _ := mk([]byte("a")); c := &cache{slots: t.u.a}; c.put(0, nil); c.sum(0) }`, "holder_copied"},
+		{"copied from an array of arrays", `func mk(b []byte) (a [2][4][]byte) { a[1][0] = b; return a }
+			func main() { x := mk([]byte("a")); c := &cache{slots: x[1]}; c.put(0, nil); c.sum(0) }`, "holder_copied"},
+		{"an empty field of another type", `type T struct { a [4][]byte; name []byte; n [3]int }
+			func mk(b []byte) T { t := T{name: b}; t.n[1] = 2; return t }
+			func main() { c := &cache{}; c.slots = mk([]byte("a")).a; c.put(0, nil); c.sum(0) }`, ""},
+		{"generic method through an interface", `var c cache
+			type t[T any] struct{}
+			func (t[T]) get() []byte { return c.slots[0] }
+			func main() { c.put(0, []byte("a")); c.sum(0); var g interface{ get() []byte } = t[int]{}; g.get() }`, "accessor_not_analysed"},
 		{"appended", `func main() { xs := make([]cache, 1); xs[0].put(0, []byte("a")); xs[0].sum(0); ys := append([]cache(nil), xs...); ys[0].sum(0) }`, "holder_copied"},
 		{"copy builtin", `func main() { xs := make([]cache, 1); xs[0].put(0, []byte("a")); xs[0].sum(0); ys := make([]cache, 1); copy(ys, xs) }`, "holder_copied"},
 		{"composite literal", `func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); d := cache{slots: c.slots}; d.sum(0) }`, "holder_copied"},
@@ -461,6 +501,10 @@ func TestHolder(t *testing.T) {
 			var p atomic.Pointer[cache]
 			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0); p.Store(c) }`, "accessor_not_analysed"},
 		{"never instantiated", `func peek[T any](c *cache, _ T) []byte { return c.slots[0] }
+			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0) }`, "accessor_not_analysed"},
+		{"never instantiated, does not touch it", `func other[T any](v T) []T { return []T{v} }
+			type box[T any] struct{ slots [4][]T }
+			func (b *box[T]) get() []T { return b.slots[0] }
 			func main() { c := &cache{}; c.put(0, []byte("a")); c.sum(0) }`, ""},
 		{"instantiated by an uncalled method", `func peek[T any](c *cache, _ T) []byte { return c.slots[0] }
 			type t struct{ c *cache }
@@ -482,26 +526,38 @@ func TestHolder(t *testing.T) {
 	}
 }
 
-// A generic container is judged by its instantiations: in a closed program
-// nothing else can run.
+// A generic container is judged by its instantiations. Every method of one can
+// run, as with any other type; an accessor for another instantiation reaches
+// other memory.
 func TestHolderGeneric(t *testing.T) {
 	const src = `
 type cache[T any] struct { slots [4][]T }
 func (c *cache[T]) put(i int, v []T) { d := make([]T, len(v)); copy(d, v); c.slots[i] = d }
 func (c *cache[T]) size(i int) int { return len(c.slots[i]) }
-func (c *cache[T]) get(i int) []T { return c.slots[i] }
+GET { return c.slots[i] }
 type t struct{}
 var g cache[byte]
 func (t) leak() []byte { return LEAK }
 func main() { var c cache[byte]; c.put(0, []byte("a")); c.size(0); USE }
 `
-	for _, tc := range []struct{ leak, use, want string }{
-		{"nil", "", ""},
-		{"nil", "c.get(0)", "returned"},
-		{"nil", "var o cache[int]; o.get(0)", ""}, // another instantiation is another type
-		{"g.get(0)", "", "accessor_not_analysed"},
+	const (
+		method   = "func (c *cache[T]) get(i int) []T"
+		function = "func get[T any](c *cache[T], i int) []T"
+		none     = "func (c *cache[T]) nothing(i int) []T { return nil }\nfunc read(c *[4][]string, i int) []string { return c[i] }\nfunc none(c struct{ slots [4][]string }, i int) []string"
+	)
+	for _, tc := range []struct{ get, leak, use, want string }{
+		{method, "nil", "", "accessor_not_analysed"},
+		{method, "nil", "c.get(0)", "returned"},
+		{method, "nil", "var o cache[int]; o.get(0)", "accessor_not_analysed"},
+		{method, "g.get(0)", "", "accessor_not_analysed"},
+		{none, "nil", "", ""},
+		{none, "nil", "var o cache[int]; o.size(0)", ""},
+		{function, "nil", "", "accessor_not_analysed"},
+		{function, "nil", "get(&c, 0)", "returned"},
+		{function, "nil", "var o cache[int]; get(&o, 0)", ""}, // another instantiation is another type
+		{function, "get(&g, 0)", "", "accessor_not_analysed"},
 	} {
-		if got := holderFacts(t, loadSrc(t, strings.NewReplacer("LEAK", tc.leak, "USE", tc.use).Replace(src)), "put"); got != tc.want {
+		if got := holderFacts(t, loadSrc(t, strings.NewReplacer("GET", tc.get, "LEAK", tc.leak, "USE", tc.use).Replace(src)), "put"); got != tc.want {
 			t.Errorf("%+v: facts %q, want %q", tc, got, tc.want)
 		}
 	}
@@ -551,4 +607,132 @@ func init() { run() }
 			}
 		}
 	})
+}
+
+// No proof discharges a limit, and a trace that stopped early proves nothing by
+// what it lacks: here it ends before it comes to the store.
+func TestLimitIsNotAboutACopy(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(helpers + "func f() {\n\tb := make([]byte, n())\n\ts := string(b)\n")
+	b.WriteString("\tc1 := b[1:]\n\tc2 := c1[1:]\n\tc3 := c2[1:]\n\tc4 := c3[1:]\n\tsink = c4\n")
+	for range 20100 {
+		b.WriteString("\tstr = s[1:]\n")
+	}
+	b.WriteString("}\nfunc main() { f() }\n")
+	s := loadSrc(t, b.String())
+	x := site(t, s, "f")
+	for _, strategy := range []string{Bytes, Growth, Typed, Regions} {
+		d := s.Decide(s.Allocation(x), Operation{Strategy: strategy, At: x.Instr})
+		if d.Authorised() || !strings.Contains(names(d.Open()), analysisLimitReached) {
+			t.Errorf("%s: authorised %v, open %v", strategy, d.Authorised(), names(d.Open()))
+		}
+	}
+	// Whatever rule a fact claims, and whatever strategy asks.
+	for _, code := range []string{analysisLimitReached, SummaryNotConverged, MethodsNotEnumerated} {
+		for _, rule := range []string{stringCopies, appendSourceCopied} {
+			if p := s.proofFor(&Facts{}, Fact{Code: code, Instr: x.Instr, copyRule: rule}, Operation{Strategy: Bytes, At: x.Instr}); p != nil {
+				t.Errorf("%s discharges %s", p.Name, code)
+			}
+		}
+	}
+}
+
+// Decide answers only for the operation that the facts are about.
+func TestDecideChecksTheOperation(t *testing.T) {
+	s := loadSrc(t, helpers+`
+type cache struct{ slots [4][]byte }
+type other struct{ slots [4][]byte }
+func put(c *cache) { b := make([]byte, n()); c.slots[0] = b }
+func putOther(o *other) { b := make([]byte, n()); o.slots[0] = b }
+func foreign(c *cache, b []byte) { c.slots[0] = b }
+func free() { b := make([]byte, n()); use(b) }
+func grow() { for range 3 { var a []byte; for i := range n() { a = append(a, byte(i)) }; use(a) } }
+func grow2() { for range 3 { var a []byte; for i := range n() { a = append(a, byte(i)) }; use(a) } }
+func main() { var c cache; put(&c); foreign(&c, nil); var o other; putOther(&o); free(); grow(); grow2() }
+`)
+	var foreign ssa.Instruction
+	for f := range s.theWorld().analysed {
+		if f.Name() == "foreign" {
+			foreign = f.Blocks[0].Instrs[len(f.Blocks[0].Instrs)-2]
+		}
+	}
+	put, putOther, free := site(t, s, "put"), site(t, s, "putOther"), site(t, s, "free")
+	at, atOther := storeOf(t, put), storeOf(t, putOther)
+	implicit, _ := s.g.ImplicitSites()
+	appends := map[string]*flow.ImplicitSite{}
+	for _, x := range implicit {
+		if x.Class == flow.ImplicitAppendGrowth {
+			appends[x.Function.Name()] = x
+		}
+	}
+	grow, grow2 := appends["grow"], appends["grow2"]
+	elsewhere := loadSrc(t, helpers+"func free() { b := make([]byte, n()); use(b) }\nfunc main() { free() }\n")
+	for _, tc := range []struct {
+		name string
+		f    *Facts
+		op   Operation
+		want string
+	}{
+		{"slots", s.Allocation(put).With(s.Holder(at)), Operation{Strategy: Slots, At: at}, ""},
+		{"bytes", s.Allocation(free), Operation{Strategy: Bytes, At: free.Instr}, ""},
+		{"growth", s.Growth(grow), Operation{Strategy: Growth, At: grow.Instr, Group: []ssa.Instruction{grow.Instr}}, ""},
+
+		{"unknown strategy", s.Allocation(free), Operation{Strategy: "nonsense", At: free.Instr}, UnknownStrategy},
+		{"no strategy", s.Allocation(free), Operation{At: free.Instr}, UnknownStrategy},
+		{"no program point", s.Allocation(free), Operation{Strategy: Bytes}, OperationUnknown},
+		{"another program point", s.Allocation(free), Operation{Strategy: Bytes, At: free.Instr.Block().Instrs[0]}, OperationMismatch},
+		{"another function", s.Allocation(free), Operation{Strategy: Bytes, At: foreign}, OperationMismatch},
+		{"another allocation", s.Allocation(free), Operation{Strategy: Typed, At: put.Instr}, OperationMismatch},
+		{"slots without a container", s.Allocation(free), Operation{Strategy: Slots, At: at}, HolderNotTraced},
+		{"a store of something else", s.Allocation(free).With(s.Holder(foreign)), Operation{Strategy: Slots, At: foreign}, OperationMismatch},
+		{"another container", s.Allocation(putOther).With(s.Holder(at)), Operation{Strategy: Slots, At: atOther}, OperationMismatch},
+		{"not a store", s.Allocation(put).With(s.Holder(at)), Operation{Strategy: Slots, At: put.Instr}, OperationMismatch},
+		{"an append elsewhere", s.Growth(grow), Operation{Strategy: Growth, At: grow.Instr, Group: []ssa.Instruction{grow2.Instr}}, OperationMismatch},
+		{"facts about nothing", &Facts{ID: free.Key}, Operation{Strategy: Bytes, At: free.Instr}, OperationMismatch},
+		{"another program's facts", elsewhere.Allocation(site(t, elsewhere, "free")), Operation{Strategy: Bytes, At: site(t, elsewhere, "free").Instr}, NoDecision + " " + OperationMismatch},
+	} {
+		d := s.Decide(tc.f, tc.op)
+		if d.Authorised() != (tc.want == "") || !strings.Contains(names(d.Open()), tc.want) {
+			t.Errorf("%s: authorised %v, open %q, want %q", tc.name, d.Authorised(), names(d.Open()), tc.want)
+		}
+	}
+}
+
+// Every blocker of a record says where, and in an authorised one belongs to an
+// obligation that names the proof which discharged it.
+func TestRecordTiesBlockersToProofs(t *testing.T) {
+	s := loadSrc(t, helpers+`
+func f() { for range 3 { b := make([]byte, n()); str = string(b); json.Marshal(string(b)) } }
+func main() { f() }
+`)
+	x := site(t, s, "f")
+	d := s.Decide(s.Allocation(x), Operation{Strategy: Bytes, At: x.Instr}, Obligation{Name: "own"})
+	if !d.Authorised() {
+		t.Fatalf("open %v", d.Open())
+	}
+	checkRecord(t, d.Record(""))
+	if d.Decline(Obligation{Name: "late", Blockers: []Blocker{{Name: "no_position"}}}); d.Authorised() {
+		t.Error("declined afterwards, still authorised")
+	}
+	checkRecord(t, d.Record(""))
+	if fact := s.Allocation(x).Facts[0]; fact.Detail == "" || d.blockers[0].Detail != fact.Detail {
+		t.Errorf("the detail of %+v is lost: %+v", fact, d.blockers[0])
+	}
+}
+
+func checkRecord(t *testing.T, r Record) {
+	t.Helper()
+	if len(r.Blockers) == 0 {
+		t.Error("no blocker to check")
+	}
+	for _, b := range r.Blockers {
+		if b.Position == "" || b.Position == "-" {
+			t.Errorf("%s has no position", b.Name)
+		}
+		if r.Decision == "authorise" && !slices.ContainsFunc(r.Obligations, func(o Obligation) bool {
+			return o.Status != Open && o.Proof != "" && slices.Contains(o.Evidence, b.Position)
+		}) {
+			t.Errorf("%s at %s is tied to no proof: %+v", b.Name, b.Position, r.Obligations)
+		}
+	}
 }

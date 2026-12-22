@@ -52,6 +52,11 @@ const (
 	HolderNotIdentified  = "holder_not_identified"
 	AccessorNotAnalysed  = "accessor_not_analysed"
 	CallersNotAnalysed   = "callers_not_analysed"
+	MethodsNotEnumerated = "methods_not_enumerated"
+	UnknownStrategy      = "unknown_strategy"
+	OperationUnknown     = "operation_not_identified"
+	OperationMismatch    = "operation_not_about_allocation"
+	HolderNotTraced      = "holder_not_traced"
 	stringCopies         = "string_conversion_copies"
 	appendSourceCopied   = "append_source_copied"
 	unmodelledCallee     = "unmodelled_callee"
@@ -85,9 +90,13 @@ type Facts struct {
 	Facts []Fact
 
 	value  ssa.Value
+	instr  ssa.Instruction // allocates the storage
 	fn     *ssa.Function
 	values map[ssa.Value]bool // every reference the traces reached
 	holder bool               // the slot container was traced as well
+	// container names the slot container that was traced, "" if the store
+	// does not name one.
+	container string
 	// starts are the addresses of the slot container, when f is about one.
 	starts map[ssa.Value][]string
 }
@@ -96,7 +105,7 @@ type Facts struct {
 func (f *Facts) With(holder *Facts) *Facts {
 	u := *f
 	u.Facts = append(slices.Clone(f.Facts), holder.Facts...)
-	u.holder = true
+	u.holder, u.container = true, holder.container
 	return &u
 }
 
@@ -147,21 +156,29 @@ func (s *Set) about(id allocid.ID, site *flow.AllocSite, ins ssa.Instruction, v 
 	if f := s.sites[fn][ins]; f != nil {
 		return f
 	}
-	f := &Facts{ID: id, value: v, fn: fn, values: map[ssa.Value]bool{}}
-	full := s.collect(site, v, fn, nil, f.values)
+	f := &Facts{ID: id, value: v, instr: ins, fn: fn, values: map[ssa.Value]bool{}}
+	full := s.collect(site, v, ins, nil, f.values)
 	var str, app bool
 	for v := range f.values {
 		for _, u := range s.g.Uses[v] {
 			str, app = str || copiesToString(v, u), app || copiedByAppend(v, u)
 		}
 	}
-	// A fact that disappears when a copy is not followed is about the copy.
+	// A fact that disappears when a copy is not followed is about the copy. A
+	// trace that stopped early says nothing by what it lacks.
+	stopped := func(facts []Fact) bool {
+		return slices.ContainsFunc(facts, func(x Fact) bool { return limit(x.Code) })
+	}
 	missing := func(rule string, on bool, cut func(ssa.Value, flow.Use) bool) {
-		if !on {
+		if !on || stopped(full) {
+			return
+		}
+		rest := s.collect(site, v, ins, cut, map[ssa.Value]bool{})
+		if stopped(rest) {
 			return
 		}
 		left := map[Fact]bool{}
-		for _, x := range s.collect(site, v, fn, cut, map[ssa.Value]bool{}) {
+		for _, x := range rest {
 			left[x.key()] = true
 		}
 		for i := range full {
@@ -199,10 +216,11 @@ func copied(v ssa.Value, u flow.Use) bool { return copiesToString(v, u) || copie
 
 // collect unites what the deep trace and the callee summaries say. Either one
 // holding a fact is enough, so a gap in one is covered by the other.
-func (s *Set) collect(site *flow.AllocSite, v ssa.Value, fn *ssa.Function, cut func(ssa.Value, flow.Use) bool, values map[ssa.Value]bool) []Fact {
+func (s *Set) collect(site *flow.AllocSite, v ssa.Value, alloc ssa.Instruction, cut func(ssa.Value, flow.Use) bool, values map[ssa.Value]bool) []Fact {
 	var out []Fact
-	add := func(code, source string, ins ssa.Instruction, val ssa.Value) {
-		f := Fact{Code: code, Source: source, Instr: ins, Value: val, Position: s.g.Position(ins)}
+	fn := alloc.Parent()
+	add := func(code, source, detail string, ins ssa.Instruction, val ssa.Value) {
+		f := Fact{Code: code, Source: source, Instr: ins, Value: val, Position: s.Near(cmp.Or(ins, alloc)), Detail: detail}
 		if !slices.ContainsFunc(out, func(x Fact) bool { return x.key() == f.key() }) {
 			out = append(out, f)
 		}
@@ -212,21 +230,21 @@ func (s *Set) collect(site *flow.AllocSite, v ssa.Value, fn *ssa.Function, cut f
 		values[v] = true
 	}
 	for _, b := range deep.Blockers {
-		add(b.Code, SourceTrace, b.Instr, b.Value)
+		add(b.Code, SourceTrace, b.Detail, b.Instr, b.Value)
 	}
 	for _, r := range deep.Returns {
 		if r.Func == fn {
-			add(Returned, SourceTrace, r.Instr, r.Value)
+			add(Returned, SourceTrace, "", r.Instr, r.Value)
 		}
 	}
 	for _, c := range deep.Captures {
-		add(Captured, SourceTrace, c.Instr, c.Binding)
+		add(Captured, SourceTrace, "", c.Instr, c.Binding)
 	}
 	for _, sp := range deep.Spawns {
-		add(Spawned, SourceTrace, sp.Instr, sp.Value)
+		add(Spawned, SourceTrace, "", sp.Instr, sp.Value)
 	}
 	for _, c := range deep.Contracts {
-		add(ExternalContract, SourceTrace, c.Instr, nil)
+		add(ExternalContract, SourceTrace, "", c.Instr, nil)
 	}
 
 	starts := map[ssa.Value][]string{v: {"alloc"}}
@@ -253,20 +271,20 @@ func (s *Set) collect(site *flow.AllocSite, v ssa.Value, fn *ssa.Function, cut f
 		values[v] = true
 	}
 	for _, b := range local.Blockers {
-		add(b.Code, SourceEffects, b.Instr, b.Value)
+		add(b.Code, SourceEffects, b.Detail, b.Instr, b.Value)
 	}
 	for _, r := range local.Returns {
-		add(Returned, SourceEffects, r.Instr, r.Value)
+		add(Returned, SourceEffects, "", r.Instr, r.Value)
 	}
 	for _, c := range local.Captures {
-		add(Captured, SourceEffects, c.Instr, c.Binding)
+		add(Captured, SourceEffects, "", c.Instr, c.Binding)
 	}
 	for _, e := range local.Edges {
 		if e.ArgIndex < 0 {
 			continue
 		}
 		if code := s.calleeFact(e); code != "" {
-			add(code, SourceEffects, e.Instr, e.Value)
+			add(code, SourceEffects, describeCallee(e), e.Instr, e.Value)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Fact) int {
@@ -274,6 +292,17 @@ func (s *Set) collect(site *flow.AllocSite, v ssa.Value, fn *ssa.Function, cut f
 	})
 	return out
 }
+
+func describeCallee(e flow.CallEdge) string {
+	if e.Callee == nil {
+		return ""
+	}
+	return "passed to " + e.Callee.String()
+}
+
+// limit reports a fact that the analysis stopped before it had looked at
+// everything. What it did not see is unknown, so no proof discharges it.
+func limit(code string) bool { return obligationOf(code) == AnalysisComplete }
 
 // calleeFact is what the callee's summary says about the argument at e.
 func (s *Set) calleeFact(e flow.CallEdge) string {

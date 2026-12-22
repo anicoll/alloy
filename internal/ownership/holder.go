@@ -34,6 +34,7 @@ type holderTrace struct {
 	pkg    *types.Package
 	global *ssa.Global // a package-level array, or
 	owner  string      // the key of the struct type that has the field
+	ownerT types.Type
 	field  int
 	holdsT map[types.Type]bool
 	facts  *Facts
@@ -48,10 +49,8 @@ func (s *Set) Holder(store ssa.Instruction) *Facts {
 		h.add(HolderNotIdentified, store, nil)
 		return h.facts
 	}
-	key := h.owner + "." + fmt.Sprint(h.field)
-	if h.global != nil {
-		key = "var " + h.global.RelString(nil)
-	}
+	key := h.key()
+	h.facts.container = key
 	if f := s.holders[key]; f != nil {
 		return f
 	}
@@ -78,7 +77,8 @@ func (s *Set) OldValues(store ssa.Instruction, allocs []ssa.Value) (values []ssa
 		}
 	}
 	fromSlot = map[ssa.Value]bool{}
-	for v := range s.g.TraceCut(nil, starts, flow.DeepMode, copied).Values {
+	slots := s.g.TraceCut(nil, starts, flow.DeepMode, copied)
+	for v := range slots.Values {
 		fromSlot[v] = true
 	}
 	for _, v := range allocs {
@@ -86,6 +86,7 @@ func (s *Set) OldValues(store ssa.Instruction, allocs []ssa.Value) (values []ssa
 	}
 	tr := s.g.TraceCut(nil, starts, flow.DeepMode, copied)
 	h := &holderTrace{s: s, facts: &Facts{Facts: slices.Clip(holder.Facts)}}
+	h.escapes(slots)
 	h.escapes(tr)
 	for _, v := range flow.SortedValues(tr.Values) {
 		if addresses[v] {
@@ -94,6 +95,14 @@ func (s *Set) OldValues(store ssa.Instruction, allocs []ssa.Value) (values []ssa
 		values = append(values, v)
 	}
 	return values, fromSlot, h.facts.Facts
+}
+
+// key names the container h identified.
+func (h *holderTrace) key() string {
+	if h.global != nil {
+		return "var " + h.global.RelString(nil)
+	}
+	return h.owner + "." + fmt.Sprint(h.field)
 }
 
 func (h *holderTrace) identify(st *ssa.Store) bool {
@@ -107,13 +116,24 @@ func (h *holderTrace) identify(st *ssa.Store) bool {
 		return true
 	case *ssa.FieldAddr:
 		t := types.Unalias(pointee(x.X.Type()))
-		h.owner, h.field, h.pkg = TypeKey(t), x.Field, pkgOf(st.Parent())
+		h.owner, h.ownerT, h.field, h.pkg = TypeKey(t), t, x.Field, pkgOf(st.Parent())
 		if n, ok := t.(*types.Named); ok && n.Obj().Pkg() != nil {
 			h.pkg = n.Obj().Pkg()
 		}
 		return h.pkg != nil
 	}
 	return false
+}
+
+// declared is where the container is declared.
+func (h *holderTrace) declared() string {
+	pos := token.NoPos
+	if h.global != nil {
+		pos = h.global.Pos()
+	} else if st, ok := h.ownerT.Underlying().(*types.Struct); ok {
+		pos = st.Field(h.field).Pos()
+	}
+	return h.s.g.Prog.SSA.Fset.Position(pos).String()
 }
 
 func pkgOf(fn *ssa.Function) *types.Package {
@@ -130,20 +150,26 @@ func pkgOf(fn *ssa.Function) *types.Package {
 }
 
 func (h *holderTrace) add(code string, ins ssa.Instruction, v ssa.Value) {
-	f := Fact{Code: code, Source: SourceHolder, Instr: ins, Value: v, Position: h.s.g.Position(ins)}
-	if f.Position == "" && ins != nil && ins.Parent() != nil {
-		f.Position = h.s.Near(ins)
-	}
-	h.put(f)
+	h.fact(code, "", ins, v)
+}
+
+func (h *holderTrace) fact(code, detail string, ins ssa.Instruction, v ssa.Value) {
+	h.put(Fact{Code: code, Source: SourceHolder, Instr: ins, Value: v, Position: h.s.Near(ins), Detail: detail})
 }
 
 // Near is the position of ins, or of an operand or its function when it has
-// none: loads and wrappers often do not.
+// none: loads and wrappers often do not. It is "" when nothing has one.
 func (s *Set) Near(ins ssa.Instruction) string {
+	if ins == nil {
+		return ""
+	}
 	if p := s.g.Position(ins); p != "" {
 		return p
 	}
-	return s.g.Prog.SSA.Fset.Position(near(ins)).String()
+	if p := s.g.Prog.SSA.Fset.Position(near(ins)); p.IsValid() {
+		return p.String()
+	}
+	return ""
 }
 
 func (h *holderTrace) put(f Fact) {
@@ -172,6 +198,9 @@ func (h *holderTrace) trace() {
 			touches[fn] = true
 		}
 	}
+	for _, fn := range w.generic {
+		h.scan(fn, false)
+	}
 	// The order and concurrency questions are answered over the analysed
 	// functions, so one outside them must not lead to the container either.
 	for _, fn := range w.fns {
@@ -180,7 +209,13 @@ func (h *holderTrace) trace() {
 		}
 	}
 	if why := h.openTo(); why != "" {
-		h.put(Fact{Code: AccessorNotAnalysed, Source: SourceHolder, Detail: why})
+		h.put(Fact{Code: AccessorNotAnalysed, Source: SourceHolder, Position: h.declared(), Detail: why})
+	}
+	if w.linked != "" {
+		h.put(Fact{Code: HolderReflect, Source: SourceHolder, Position: w.linkedAt, Detail: "a second name for memory or code: " + w.linked})
+	}
+	if w.open != "" {
+		h.put(Fact{Code: MethodsNotEnumerated, Source: SourceHolder, Position: h.declared(), Detail: w.open})
 	}
 	h.facts.starts = h.starts
 	tr := h.s.g.TraceCut(nil, h.starts, flow.DeepMode, copied)
@@ -190,7 +225,7 @@ func (h *holderTrace) trace() {
 // escapes reports whatever keeps a value the trace could not follow.
 func (h *holderTrace) escapes(tr *flow.Trace) {
 	for _, b := range tr.Blockers {
-		h.add(b.Code, b.Instr, b.Value)
+		h.fact(b.Code, b.Detail, b.Instr, b.Value)
 	}
 	for _, r := range tr.Returns {
 		h.add(Returned, r.Instr, r.Value)
@@ -259,7 +294,7 @@ func (h *holderTrace) scan(fn *ssa.Function, analysed bool) bool {
 					}
 				}
 			case *ssa.MakeInterface:
-				if h.leadsTo(x.X.Type(), map[types.Type]bool{}) && !onlyKeptAlive(x) {
+				if h.leadsTo(x.X.Type(), map[types.Type]bool{}) && !OnlyKeptAlive(x) {
 					report(HolderReflect, ins, x.X)
 				}
 			case *ssa.ChangeType:
@@ -349,7 +384,18 @@ func (h *holderTrace) isGlobal(g *ssa.Global) bool {
 }
 
 func (h *holderTrace) isContainer(fa *ssa.FieldAddr) bool {
-	return h.global == nil && fa.Field == h.field && TypeKey(pointee(fa.X.Type())) == h.owner
+	return h.global == nil && fa.Field == h.field && h.owns(pointee(fa.X.Type()))
+}
+
+// owns reports the struct type that has the container. In a generic body the
+// type arguments are open, so every instance of its type may be meant.
+func (h *holderTrace) owns(t types.Type) bool {
+	if TypeKey(t) == h.owner {
+		return true
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	o, owner := h.ownerT.(*types.Named)
+	return ok && owner && o.TypeArgs().Len() > 0 && flow.Parameterised(n) && TypeKey(n.Origin()) == TypeKey(o.Origin())
 }
 
 // holds reports whether a value of type t has the container inside it, so
@@ -365,7 +411,7 @@ func (h *holderTrace) holds(t types.Type) bool {
 	r := false
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		r = TypeKey(t) == h.owner
+		r = h.owns(t)
 		for f := range u.Fields() {
 			r = r || h.holds(f.Type())
 		}
@@ -443,9 +489,9 @@ func (h *holderTrace) leadsTo(t types.Type, seen map[types.Type]bool) bool {
 	return false
 }
 
-// empty reports whether every slot in v is provably nil, so that a copy of v
-// shares nothing: zero values, literals that set no slot, and functions that
-// return them.
+// empty reports whether v is proved to hold no slot value, so that a copy of
+// v shares nothing: zero values, literals that set no slot, and functions that
+// return them. Whatever it does not know is not empty.
 func (h *holderTrace) empty(v ssa.Value, seen map[ssa.Value]bool) bool {
 	if seen[v] {
 		return true
@@ -490,10 +536,17 @@ func (h *holderTrace) emptyResult(c *ssa.Call, index int, seen map[ssa.Value]boo
 	return true
 }
 
-// emptyCell reports whether nothing can have put a slot value into the memory
-// at addr: it is only read, or filled with empty values.
+// emptyCell reports whether it is proved that nothing puts a slot value into
+// the memory at addr: it is only read, or filled with empty values. Memory
+// that has no array of slices in it cannot hold one, so a field of such a type
+// may be used in any way; the container may have been built in a field of any
+// other struct, so every other field counts, whatever type it belongs to.
 func (h *holderTrace) emptyCell(addr ssa.Value, seen map[ssa.Value]bool) bool {
-	for _, r := range *addr.Referrers() {
+	refs := addr.Referrers()
+	if refs == nil {
+		return false
+	}
+	for _, r := range *refs {
 		switch x := r.(type) {
 		case *ssa.DebugRef:
 		case *ssa.UnOp:
@@ -505,7 +558,8 @@ func (h *holderTrace) emptyCell(addr ssa.Value, seen map[ssa.Value]bool) bool {
 				return false
 			}
 		case *ssa.FieldAddr:
-			if h.isContainer(x) {
+			switch {
+			case h.isContainer(x):
 				for _, y := range *x.Referrers() {
 					st, ok := y.(*ssa.Store)
 					if _, dbg := y.(*ssa.DebugRef); dbg {
@@ -515,13 +569,14 @@ func (h *holderTrace) emptyCell(addr ssa.Value, seen map[ssa.Value]bool) bool {
 						return false
 					}
 				}
-			} else if h.holds(pointee(x.Type())) && !h.emptyCell(x, seen) {
+			case !hasSlots(pointee(x.Type()), map[types.Type]bool{}):
+			case !h.emptyCell(x, seen):
 				return false
 			}
 		case *ssa.IndexAddr:
-			// An element either holds the container itself, or is a slot of
-			// an array on its way into it.
-			if h.holds(pointee(x.Type())) {
+			// An element either holds arrays of slices itself, or is a slot of
+			// an array on its way into the container.
+			if hasSlots(pointee(x.Type()), map[types.Type]bool{}) {
 				if !h.emptyCell(x, seen) {
 					return false
 				}
@@ -533,6 +588,50 @@ func (h *holderTrace) emptyCell(addr ssa.Value, seen map[ssa.Value]bool) bool {
 		}
 	}
 	return true
+}
+
+// hasSlots reports whether a value of type t has, inside it, an array with
+// slices in its elements. A type parameter may stand for one.
+func hasSlots(t types.Type, seen map[types.Type]bool) bool {
+	t = types.Unalias(t)
+	if _, ok := t.(*types.TypeParam); ok {
+		return true
+	}
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return hasSlice(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if hasSlots(f.Type(), seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasSlice(t types.Type) bool {
+	t = types.Unalias(t)
+	if _, ok := t.(*types.TypeParam); ok {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return true
+	case *types.Array:
+		return hasSlice(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if hasSlice(f.Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // nilSlot reports whether a slot is only read, or set to nil.
@@ -573,9 +672,9 @@ func unread(v ssa.Value) bool {
 	return true
 }
 
-// onlyKeptAlive reports an interface value that only runtime.KeepAlive gets;
+// OnlyKeptAlive reports an interface value that only runtime.KeepAlive gets;
 // it does not read its argument.
-func onlyKeptAlive(mi *ssa.MakeInterface) bool {
+func OnlyKeptAlive(mi *ssa.MakeInterface) bool {
 	kept := false
 	for _, r := range *mi.Referrers() {
 		if _, ok := r.(*ssa.DebugRef); ok {

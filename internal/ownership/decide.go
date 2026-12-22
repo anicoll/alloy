@@ -1,6 +1,8 @@
 package ownership
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -27,6 +29,9 @@ const (
 	OldValueDead     = "old_value_dead"
 	OwnedStorage     = "owned_storage"
 	AnalysisComplete = "analysis_complete"
+	// OperationValid is listed only when it is open: the operation is not one
+	// that the facts can answer for.
+	OperationValid = "operation_valid"
 )
 
 // Obligation statuses.
@@ -101,6 +106,7 @@ func (d *Decision) Open() []Blocker {
 // open. It can only take an authorisation away.
 func (d *Decision) Decline(o Obligation) {
 	o.Status, o.Proof = Open, ""
+	o.Blockers = d.located(o.Blockers)
 	d.blockers = append(d.blockers, o.Blockers...)
 	for _, b := range o.Blockers {
 		o.Evidence = append(append(o.Evidence, evidence(b.Position)...), b.Evidence...)
@@ -108,17 +114,97 @@ func (d *Decision) Decline(o Obligation) {
 	d.settle(o)
 }
 
+// located gives every blocker a position: where it has none of its own, that of
+// the operation, or of the allocation.
+func (d *Decision) located(bs []Blocker) []Blocker {
+	bs = slices.Clone(bs)
+	for i := range bs {
+		bs[i].Position = cmp.Or(bs[i].Position, d.position, d.id.Position())
+	}
+	return bs
+}
+
+// misplaced says why op is not something that f can answer for, or returns
+// nothing. The loop strategies replace the allocation itself; a slot store
+// replaces what is in the slot with the allocation it stores.
+func (s *Set) misplaced(f *Facts, op Operation) []Blocker {
+	bad := func(code, detail string) []Blocker {
+		return []Blocker{{Name: code, Source: SourceID, Detail: detail}}
+	}
+	if !slices.Contains([]string{Bytes, Growth, Slots, Typed, Regions}, op.Strategy) {
+		return bad(UnknownStrategy, fmt.Sprintf("no rules for strategy %q", op.Strategy))
+	}
+	if op.At == nil || op.At.Parent() == nil {
+		return bad(OperationUnknown, "the operation has no program point")
+	}
+	if op.Strategy == Slots {
+		if !f.holder {
+			return bad(HolderNotTraced, "nothing is known about the slot container")
+		}
+		h := &holderTrace{s: s}
+		if st, ok := op.At.(*ssa.Store); ok && h.identify(st) && f.container != h.key() {
+			return bad(OperationMismatch, "the facts are about container "+f.container+", the store writes to "+h.key())
+		}
+	}
+	switch {
+	case f.instr == nil && s.identity(f.ID) != "":
+		// Not an allocation of the program: its identity is open.
+	case f.instr == nil || s.sites[f.fn][f.instr] == nil:
+		return bad(OperationMismatch, "the facts are not about an allocation that this analysis traced")
+	case op.Strategy == Slots && Stored(op.At) != f.instr:
+		return bad(OperationMismatch, "the operation does not store the allocation")
+	case op.Strategy != Slots && op.At != f.instr:
+		return bad(OperationMismatch, "the operation is not the allocation")
+	case slices.ContainsFunc(op.Group, func(x ssa.Instruction) bool { return x == nil || x.Parent() != f.fn }):
+		return bad(OperationMismatch, "an append of the group is in another function")
+	}
+	return nil
+}
+
+// Stored returns the instruction that allocates the value a slot store puts
+// in, or nil when the value does not come from one in this function.
+func Stored(store ssa.Instruction) ssa.Instruction {
+	var v ssa.Value
+	switch x := store.(type) {
+	case *ssa.Store:
+		v = x.Val
+	case *ssa.MapUpdate:
+		v = x.Value
+	}
+	for {
+		sl, ok := v.(*ssa.Slice)
+		if !ok {
+			break
+		}
+		v = sl.X
+	}
+	switch x := v.(type) {
+	case *ssa.MakeSlice:
+		return x
+	case *ssa.Alloc:
+		return x
+	case *ssa.Call:
+		if builtin(&x.Call) == "append" {
+			return x
+		}
+	}
+	return nil
+}
+
 // Decide settles op for the allocation f is about. own are the strategy's
 // obligations. Every fact needs a proof of its own; an unlisted code blocks.
 func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
-	d := &Decision{id: f.ID, op: op, position: s.g.Position(op.At)}
+	d := &Decision{id: f.ID, op: op, position: s.Near(op.At)}
 	if code := s.identity(f.ID); code != "" {
 		own = append(own, Obligation{Name: IdentityUnique, Blockers: []Blocker{{Name: code, Source: SourceID, Position: f.ID.Position()}}})
 	}
+	if bs := s.misplaced(f, op); len(bs) > 0 {
+		own = append(own, Obligation{Name: OperationValid, Blockers: bs})
+	}
 	for _, fact := range f.Facts {
-		b := Blocker{Name: fact.Code, Source: fact.Source, Position: fact.Position}
+		b := d.located([]Blocker{{Name: fact.Code, Source: fact.Source, Position: fact.Position, Detail: fact.Detail}})[0]
 		d.blockers = append(d.blockers, b)
-		o := Obligation{Name: obligationOf(fact.Code), Status: Open, Evidence: evidence(fact.Position), Blockers: []Blocker{b}}
+		o := Obligation{Name: obligationOf(fact.Code), Status: Open, Evidence: evidence(b.Position), Blockers: []Blocker{b}}
 		if p := s.proofFor(f, fact, op); p != nil {
 			o.Status, o.Proof = Discharged, p.Name
 			if p.Assumes != "" {
@@ -128,6 +214,7 @@ func (s *Set) Decide(f *Facts, op Operation, own ...Obligation) *Decision {
 		d.settle(o)
 	}
 	for _, o := range own {
+		o.Blockers = d.located(o.Blockers)
 		switch {
 		case len(o.Blockers) > 0:
 			o.Status = Open
@@ -214,7 +301,7 @@ func obligationOf(code string) string {
 	case Returned, "returned_to_unknown_caller", Captured, Spawned, CalleeSpawns, "spawn_in_sync_callee",
 		"channel_reference_transfer", "select_participation", HolderPublished, HolderConverted:
 		return NoPublication
-	case analysisLimitReached, SummaryNotConverged:
+	case analysisLimitReached, SummaryNotConverged, MethodsNotEnumerated:
 		return AnalysisComplete
 	case AmbiguousIdentity, NoDecision:
 		return IdentityUnique
