@@ -61,12 +61,7 @@ jobs:
       - name: Classify failure
         id: classify
         if: failure()
-        run: |
-          if grep -qE 'DIVERGENCE|divergences|unsafe analyser decisions|UNSAFE' "$RUNNER_TEMP/out/difftest.log" 2>/dev/null; then
-            echo "kind=correctness" >> "$GITHUB_OUTPUT"
-          else
-            echo "kind=infrastructure" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "kind=$(.github/scripts/classify-failure.sh difftest "$RUNNER_TEMP/out/difftest.log")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -95,12 +90,7 @@ jobs:
       - name: Classify failure
         id: classify
         if: failure()
-        run: |
-          if grep -qE '^\s+--- FAIL|^--- FAIL' "$RUNNER_TEMP/out/stress.log" 2>/dev/null; then
-            echo "kind=correctness" >> "$GITHUB_OUTPUT"
-          else
-            echo "kind=infrastructure" >> "$GITHUB_OUTPUT"
-          fi
+        run: echo "kind=$(.github/scripts/classify-failure.sh stress "$RUNNER_TEMP/out/stress.log")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -110,12 +100,15 @@ jobs:
 
   report:
     needs: [difftest, stress]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    # A job that hits its time limit counts as cancelled, not failed.
+    if: ${{ always() && github.event_name == 'schedule' && (needs.difftest.result != 'success' || needs.stress.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@v7
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -124,20 +117,4 @@ jobs:
           DIFF_KIND: ${{ needs.difftest.outputs.kind }}
           STRESS: ${{ needs.stress.result }}
           STRESS_KIND: ${{ needs.stress.outputs.kind }}
-        run: |
-          set -euo pipefail
-          kind=infrastructure
-          if [ "$DIFF_KIND" = correctness ] || [ "$STRESS_KIND" = correctness ]; then
-            kind=correctness
-          fi
-          title="Scheduled difftest: $kind failure"
-          body=$(printf 'Run: %s\n\n- difftest: %s (%s)\n- stress: %s (%s)\n\nArtefacts (logs, JSON rows, minimised fixtures with seed and reproduction command) are attached to the run.\n' \
-            "$RUN_URL" "$DIFF" "${DIFF_KIND:-n/a}" "$STRESS" "${STRESS_KIND:-n/a}")
-          existing=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
-          if [ -n "$existing" ]; then
-            gh api "repos/$REPO/issues/$existing/comments" -f body="$body" > /dev/null
-            echo "commented on #$existing"
-          else
-            gh api "repos/$REPO/issues" -f title="$title" -f body="$body" > /dev/null
-            echo "opened an issue"
-          fi
+        run: .github/scripts/report-scheduled-failure.sh

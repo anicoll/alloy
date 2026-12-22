@@ -102,6 +102,16 @@ func TestFlagProfiles(t *testing.T) {
 	}
 	jobs := make(chan job)
 	var mu sync.Mutex
+	// Rows are written as they finish, so an interrupted run keeps them.
+	var enc *json.Encoder
+	if out := os.Getenv("ALLOY_DIFFTEST_FLAG_OUT"); out != "" {
+		f, err := os.Create(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		enc = json.NewEncoder(f)
+	}
 	var rows []flagRow
 	var wg sync.WaitGroup
 	for w := 0; w < par; w++ {
@@ -161,6 +171,11 @@ func TestFlagProfiles(t *testing.T) {
 				}
 				mu.Lock()
 				rows = append(rows, row)
+				if enc != nil {
+					if err := enc.Encode(row); err != nil {
+						t.Error(err)
+					}
+				}
 				mu.Unlock()
 			}
 		}(w)
@@ -227,17 +242,6 @@ func TestFlagProfiles(t *testing.T) {
 			t.Logf("%-12s programs=%d distinct=%d compiled=%d transformed=%d (with a retaining statement %d) declined=%d no-site=%d diverged=%d errors=%d sites=%v",
 				prof.Name, tl.runs, len(tl.distinct), tl.compiled, tl.withT, tl.retT, tl.declined, tl.noSite, tl.div, tl.errs, tl.strategies)
 		}
-	}
-	if out := os.Getenv("ALLOY_DIFFTEST_FLAG_OUT"); out != "" {
-		f, err := os.Create(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		enc := json.NewEncoder(f)
-		for _, r := range rows {
-			enc.Encode(r)
-		}
-		f.Close()
 	}
 	if os.Getenv("ALLOY_DIFFTEST_STRICT") != "" && (div > 0 || errs > 0) {
 		t.Fatalf("%d divergences, %d harness errors", div, errs)
