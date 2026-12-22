@@ -37,6 +37,8 @@ var loopDeclines = []struct {
 	{"bytes", "bytes_generic_iface", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"bytes", "bytes_generic_lib", "./lib", nil, "callers_not_analysed", "callers_not_analysed"},
 	{"bytes", "bytes_generic_lib", "./...", nil, "alias_stored", "store_escape"},
+	{"bytes", "bytes_generic_typefor", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"bytes", "bytes_generic_dependency", ".", nil, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"growth", "growth_deep_chain", ".", growthFlag, "callee a may retain", "store_escape"},
 	{"growth", "growth_map_key", ".", growthFlag, "callee note may retain", "store_to_map"},
 	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
@@ -58,6 +60,7 @@ var loopDeclines = []struct {
 	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
 	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
 	{"regions", "regions_generic_iface", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
+	{"regions", "regions_generic_typefor", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
 }
 
 // loopControls are programs in which every use ends with the iteration. want is
@@ -69,6 +72,7 @@ var loopControls = []struct {
 }{
 	{"bytes_control", nil, 3},
 	{"bytes_same_line", nil, 1},
+	{"bytes_shadowed_length", nil, 1},
 	{"growth_control", growthFlag, 1},
 	{"typed_control", typedFlags, 3},
 	{"typed_loaded", typedFlags, 4},
@@ -186,5 +190,66 @@ func TestLoopReuseCountsTestInstantiations(t *testing.T) {
 	}
 	if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, "test_files_not_analysed") {
 		t.Errorf("want a decline that names the test files:\n%s", rep)
+	}
+}
+
+// The overlay may be used with any program of the module. One that was not loaded
+// can run a generic loop of a library with other type arguments.
+func TestLoopReuseCountsOtherPrograms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	dir := fixtureDir("ownership171", "bytes_second_main")
+	out := t.TempDir()
+	rep, err := testexec.Command(bin, "reuse", "-stack-filter=false", "-dir", dir, "-out", out, "./cmd/a", "./lib").CombinedOutput()
+	if err != nil {
+		t.Fatalf("golife reuse: %v\n%s", err, rep)
+	}
+	overlay := filepath.Join(out, "overlay.json")
+	if _, err := os.Stat(overlay); err == nil {
+		stock, _ := goCmd(t, dir, "run", "./cmd/b")
+		if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "./cmd/b"); err != nil || got != stock {
+			t.Errorf("command b prints %q (%v), stock %q", got, err, stock)
+		}
+	}
+	if s := string(rep); strings.Contains(s, "TRANSFORMED") || !strings.Contains(s, "callers_not_analysed") || !strings.Contains(s, "cmd/b") {
+		t.Errorf("want a decline that names the other program:\n%s", s)
+	}
+}
+
+// Reports of programs that must not be rewritten for a reason of the backend,
+// not of the shared decision, and must still print what stock prints.
+func TestLoopReuseBackendDeclines(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range []struct {
+		fixture string
+		flags   []string
+		reason  string
+		times   int
+	}{
+		{"bytes_line_directive", nil, "line_directive", 2},
+		{"bytes_line_other_file", nil, "line_directive", 2},
+		{"typed_line_directive", typedFlags, "line_directive", 2},
+		{"typed_generic_element", typedFlags, "generic_element_size", 2},
+	} {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, _, overlay := loopReuse(t, bin, dir, ".", tc.flags)
+			if strings.Contains(rep, "TRANSFORMED") || strings.Count(rep, tc.reason+":") != tc.times {
+				t.Errorf("want %d declines naming %s:\n%s", tc.times, tc.reason, rep)
+			}
+			if overlay == "" {
+				return
+			}
+			stock, _ := goCmd(t, dir, "run", ".")
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+		})
 	}
 }
