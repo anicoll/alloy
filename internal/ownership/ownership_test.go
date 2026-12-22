@@ -637,6 +637,20 @@ func TestLimitIsNotAboutACopy(t *testing.T) {
 	}
 }
 
+// The same for a container: a value that has too many uses to follow.
+func TestHolderLimit(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("func main() { c := &cache{}; c.put(0, []byte(\"a\")); c.sum(0); read(c.slots[1]) }\nfunc read(o []byte) {\n")
+	for range 10001 {
+		b.WriteString("\to[1:][0] = 1\n")
+	}
+	b.WriteString("}\n")
+	s := loadSrc(t, container+b.String())
+	if got := holderFacts(t, s, "put"); got != analysisLimitReached {
+		t.Errorf("facts %q, want %q", got, analysisLimitReached)
+	}
+}
+
 // Decide answers only for the operation that the facts are about.
 func TestDecideChecksTheOperation(t *testing.T) {
 	s := loadSrc(t, helpers+`

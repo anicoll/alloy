@@ -52,28 +52,78 @@ func records(dir string) ([]ownership.Record, error) {
 	}})
 }
 
+// positives are programs in which each strategy must still rewrite something:
+// a test that compares rewrites says nothing about a backend that makes none.
+var positives = map[string]string{
+	"testdata/iterlife":                  ownership.Bytes,
+	"testdata/growth_loop":               ownership.Growth,
+	"testdata/ownership171/slot_control": ownership.Slots,
+	"testdata/slot_reuse":                ownership.Slots,
+	"testdata/typed_reuse":               ownership.Typed,
+	"testdata/region_cohort":             ownership.Regions,
+}
+
+// defects are programs whose output changes when a store in them is rewritten,
+// one for each way that was found. The default run has these.
+var defects = []string{
+	"slot_elemaddr_store", "slot_elemaddr_arg", "slot_global_addr", "slot_global_copy", "slot_convert",
+	"slot_iface_method", "slot_generic_iface", "slot_result_field", "slot_shared_alloc",
+	"order_stored_value", "order_callback",
+}
+
 // TestEnforcement compares what the backend rewrites with what the shared
-// decision says, and both with the baseline commit:
+// decision says, and both with the baseline commit. It fails when
+//
+//   - an allocation is rewritten that its decision declines;
+//   - a slot store is rewritten in a program of testdata/ownership171 other than
+//     the control. Each of those changes its output when it is, whatever the
+//     decision says;
+//   - an allocation is rewritten that the baseline did not rewrite;
+//   - a strategy rewrites nothing in its control (positives);
+//   - a record has a blocker without a position, or authorises over one that no
+//     obligation discharges by a named proof.
+//
+// Losing another rewrite is reported, not failed: every loss is explained in
+// docs/research/171. The default run has positives and defects and takes about
+// 10 seconds on 4 idle CPUs; this one has every fixture, in some minutes:
 //
 //	ALLOY_OWNERSHIP_ALL=1 go test ./internal/ownership/compare -run TestEnforcement -v
 //
-// It fails when an allocation is rewritten that the baseline did not rewrite.
-// Losing one is reported, not failed: every loss is explained in
-// docs/research/171. ALLOY_OWNERSHIP_BASELINE names a file to write what is
-// rewritten now, in the baseline's form.
+// ALLOY_OWNERSHIP_BASELINE names a file to write what is rewritten now, in the
+// baseline's form.
 func TestEnforcement(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := fixtures(t)
-	for _, b := range benches {
-		dirs = append(dirs, filepath.Join(root, b))
+	var dirs []string
+	add := func(name string) {
+		if dir := filepath.Join(root, name); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for name := range positives {
+		add(name)
+	}
+	for _, name := range defects {
+		add("testdata/ownership171/" + name)
+	}
+	if os.Getenv("ALLOY_OWNERSHIP_ALL") == "1" {
+		for _, b := range benches {
+			add(b)
+		}
+		for _, dir := range fixtures(t) {
+			name, err := filepath.Rel(root, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			add(name)
+		}
 	}
 	var (
 		mu   sync.Mutex
 		wg   sync.WaitGroup
-		sem  = make(chan struct{}, 2)
+		sem  = make(chan struct{}, 4)
 		recs = map[string][]ownership.Record{}
 	)
 	for _, dir := range dirs {
@@ -98,6 +148,7 @@ func TestEnforcement(t *testing.T) {
 	measured, before := readBaseline(t)
 	type count struct{ kept, declined, authorised, factsOnly, lost, gained, records int }
 	counts := map[string]*count{}
+	controls := map[string]bool{}
 	var now strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(recs)) {
 		fmt.Fprintf(&now, "# %s\n", name)
@@ -109,6 +160,16 @@ func TestEnforcement(t *testing.T) {
 				counts[r.Strategy] = c
 			}
 			c.records++
+			for _, b := range r.Blockers {
+				if b.Position == "" {
+					t.Errorf("%s: %s of %s has no position", name, b.Name, r.AllocationID)
+				}
+				if r.Decision == "authorise" && !slices.ContainsFunc(r.Obligations, func(o ownership.Obligation) bool {
+					return o.Status != ownership.Open && o.Proof != "" && slices.Contains(o.Evidence, b.Position)
+				}) {
+					t.Errorf("%s: %s is authorised over %s at %s without a proof", name, r.AllocationID, b.Name, b.Position)
+				}
+			}
 			line := fmt.Sprintf("%s %s %s %s", name, r.Strategy, r.AllocationID.String(), r.SourcePosition)
 			facts := slices.ContainsFunc(r.Blockers, func(b ownership.Blocker) bool {
 				return b.Source == ownership.SourceTrace || b.Source == ownership.SourceEffects || b.Source == ownership.SourceHolder || b.Source == ownership.SourceID
@@ -128,7 +189,7 @@ func TestEnforcement(t *testing.T) {
 				for _, b := range r.Blockers {
 					why = append(why, b.Name+"@"+b.Position)
 				}
-				t.Logf("REWRITTEN, DECLINED IF ENFORCED %s: open %s: %s", line, strings.Join(open, ","), strings.Join(why, " "))
+				t.Errorf("REWRITTEN, DECLINED BY ITS DECISION %s: open %s: %s", line, strings.Join(open, ","), strings.Join(why, " "))
 			case r.Decision == "authorise":
 				c.authorised++
 			case !facts:
@@ -136,6 +197,12 @@ func TestEnforcement(t *testing.T) {
 			}
 			if r.EmittedDiff == "" {
 				continue
+			}
+			if r.Strategy == ownership.Slots && strings.HasPrefix(name, "testdata/ownership171/") && positives[name] == "" {
+				t.Errorf("REWRITTEN, CHANGES THE OUTPUT %s", line)
+			}
+			if r.Strategy == positives[name] {
+				controls[name] = true
 			}
 			after[line] = true
 			fmt.Fprintln(&now, line)
@@ -149,6 +216,11 @@ func TestEnforcement(t *testing.T) {
 				counts[f[1]].lost++
 				t.Logf("NO LONGER REWRITTEN %s", line)
 			}
+		}
+	}
+	for name, strategy := range positives {
+		if !controls[name] {
+			t.Errorf("NOT REWRITTEN %s: no %s rewrite in the control", name, strategy)
 		}
 	}
 	for _, s := range slices.Sorted(maps.Keys(counts)) {
