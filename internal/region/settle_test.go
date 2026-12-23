@@ -262,3 +262,36 @@ func main() {
 		t.Errorf("cohort of %v, want %v", got, want)
 	}
 }
+
+// What is loaded through a parameter has another type than the parameter. It keeps
+// its way through a variable, so an argument that comes back is known to.
+func TestLoadedThroughAParameterAndAVariable(t *testing.T) {
+	got := cohortsOf(t, `package main
+
+type list struct { next *list; b []byte }
+
+func first(p *[]byte) []byte { c := *p; d := &c; return *d }
+func second(p *list) []byte { c := p.next.b; d := &c; return *d }
+func third(p map[int]func() []byte) []byte { c := p[0](); d := &c; return *d }
+func size() int { return 3 }
+
+func main() {
+	o := make([]byte, 3)
+	for i := range 5 {
+		x := make([]byte, size())
+		y := make([]byte, size())
+		a := make([]byte, size())
+		b := make([]byte, size())
+		c := make([]byte, size())
+		x[0], y[0] = 1, 2
+		println(o[0], x[0], y[0])
+		if i == 1 { o = first(&a) }
+		if i == 2 { o = second(&list{next: &list{b: b}}) }
+		if i == 3 { o = third(map[int]func() []byte{0: func() []byte { return c }}) }
+	}
+}
+`)
+	if want := []string{"eligible", "x", "y"}; !slices.Equal(got, want) {
+		t.Errorf("cohort of %v, want %v", got, want)
+	}
+}

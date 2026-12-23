@@ -5,6 +5,7 @@ import (
 	gotypes "go/types"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -208,6 +209,7 @@ func TestCompatibleIsQuick(t *testing.T) {
 	str, num := gotypes.Typ[gotypes.String], gotypes.Typ[gotypes.Int]
 	start := time.Now()
 	a, b := nest(str, 20, gotypes.NewPointer(num)), nest(num, 20, gotypes.NewPointer(gotypes.Typ[gotypes.Bool]))
+	compatible := func(node, t gotypes.Type) bool { return typeCache{}.compatible(node, t, false) }
 	if compatible(gotypes.NewPointer(a), b) || compatible(a, b) {
 		t.Error("a pointer to int is taken for one to bool")
 	}
@@ -259,6 +261,88 @@ func main() { same(); other(); otherFirst(); variable(); root() }
 	}
 	if n != len(want) {
 		t.Errorf("%d regions, want %d", n, len(want))
+	}
+}
+
+// A child that something else holds as well is no alias of its root, however far the
+// other holder is from it, and whichever of the stores comes first.
+func TestChildWithAHiddenHolder(t *testing.T) {
+	const head = `package main
+
+type T struct { next *T; at **T }
+type G struct { t *T }
+
+var g, g2 *any
+var h, h2 **T
+var hh ***T
+var g1, h1 *T
+var pool = []*G{{}, {}}
+var ch chan *G
+
+func get(i int) *G { return pool[i] }
+func putg(p *T) { g1 = p }
+func puth(p *T) { h1 = p }
+func putboth(p *T) { ORDER{g1 = p}{h1 = p} }
+func putdeep(p *T) { v := p; w := &v; ORDER{h = w}{hh = &w} }
+func putrec(p *T, n int) { if n == 0 { return }; ORDER{g1 = p}{h1 = p}; putrec(p, n-1) }
+func puta(p *T, n int) { if n > 0 { ORDER{g1 = p}{putb(p, n-1)} } }
+func putb(p *T, n int) { if n > 0 { ORDER{h1 = p}{puta(p, n-1)} } }
+func main() {}
+`
+	cases := []struct{ name, body, want string }{
+		// h leads to c only, g to t and to c. The order of the variables counts, too.
+		{"behindFirst", `var w any; v := c; if x { w = &v } else { w = t }; ORDER{g = &w}{h = &v}`, Unknown},
+		{"twoFirst", `var w any; v := c; var u any = &v; if x { w = &v } else { w = t }; ORDER{g = &w}{g2 = &u}`, Unknown},
+		{"behind", `v := c; var w any; if x { w = &v } else { w = t }; ORDER{g = &w}{h = &v}`, Unknown},
+		{"two", `v := c; var u any = &v; var w any; if x { w = &v } else { w = t }; ORDER{g = &w}{g2 = &u}`, Unknown},
+		{"far", `v := c; p := &v; q := &p; var w any; if x { w = q } else { w = t }; ORDER{g = &w}{hh = q}`, Unknown},
+		{"cycle", `var a, b any; a, b = &b, &a; v := c; if x { a = &v } else { b = t }; ORDER{g = &a}{h = &v}`, Unknown},
+		{"moreBehind", `v := c; p := &v; var w any; if x { w = &p } else { w = t }; ORDER{h = p}{h2 = p}; g = &w`, Unknown},
+		{"throughParameter", `v := c; var w any; if x { w = &v } else { w = t }; ORDER{*a1 = &w}{*a2 = &v}`, Unknown},
+		{"twoCallees", `ORDER{putg(t)}{puth(c)}`, Unknown},
+		{"threeCalls", `putg(t); ORDER{putg(c)}{puth(c)}`, Unknown},
+		{"summaryOfTwo", `ORDER{g1 = t}{putboth(c)}`, Unknown},
+		{"summaryOfTwoDeep", `ORDER{h = &t}{putdeep(c)}`, Unknown},
+		{"recursion", `ORDER{g1 = t}{putrec(c, 2)}`, Unknown},
+		{"mutualRecursion", `ORDER{g1 = t}{puta(c, 2)}`, Unknown},
+		{"variables", `v, w := t, c; if x { v = c }; ORDER{h = &v}{h2 = &w}`, Unknown},
+		{"eitherVariable", `v, w := t, c; p := &w; if x { p = &v }; ORDER{h = p}{h2 = &w}`, Unknown},
+		{"eitherVariableDeep", `v, w := t, c; p := &w; if x { p = &v }; ORDER{hh = &p}{h2 = &w}`, Unknown},
+		// Each holder of the child holds the root as well.
+		{"same", `ORDER{g1 = t}{g1 = c}`, Proven},
+		{"sameVariable", `v := t; if x { v = c }; ORDER{h = &v}{h = &v}`, Proven},
+		{"rootOnly", `ORDER{g1 = t}{h1 = t}`, Proven},
+		// What a callee returns need not be the same every time, nor what others reach.
+		{"twoResults", `ORDER{get(0).t = t}{get(1).t = c}`, Unknown},
+		{"twoReceived", `ORDER{(<-ch).t = t}{(<-ch).t = c}`, Unknown},
+		// The first by name stands for the holders of the root.
+		{"first", `ORDER{g1 = t}{h1 = t}; g1 = c`, Proven},
+		{"notFirst", `ORDER{g1 = t}{h1 = t}; h1 = c`, Unknown},
+	}
+	order := regexp.MustCompile(`ORDER\{([^{}]*)\}\{([^{}]*)\}`)
+	for _, as := range []string{"$1; $2", "$2; $1"} {
+		src := head
+		want := map[string]string{}
+		for _, c := range cases {
+			want["m."+c.name] = c.want
+			src += "func " + c.name + "(x bool, a1, a2 *any) { c := &T{}; t := &T{next: c}; " + c.body + " }\n"
+		}
+		ctx := contextOf(t, order.ReplaceAllString(src, as))
+		n := 0
+		for _, p := range AnalyseWith(ctx, "test").Regions {
+			w, ok := want[p.Function]
+			if !ok || p.Kind != KindAggregate || len(p.Members) != 2 {
+				continue
+			}
+			n++
+			child := slices.ContainsFunc(p.Declines, func(d Decline) bool { return d.Category == CatEscapingChild })
+			if p.Properties.OwnershipClosure != w || p.Properties.LifetimeSafety != w || child != (w == Unknown) {
+				t.Errorf("%s, %s: %+v, want %s: %+v", p.Function, as, p.Properties, w, p.ExternalAliases)
+			}
+		}
+		if n != len(want) {
+			t.Errorf("%s: %d regions, want %d", as, n, len(want))
+		}
 	}
 }
 

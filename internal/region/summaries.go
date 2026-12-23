@@ -231,6 +231,9 @@ func (a *freshInfo) join(b *freshInfo) bool {
 			a.esc[i] = with
 			changed = changed || added
 		}
+		for k, e := range a.esc[i] {
+			a.esc[i][k] = e.summarised()
+		}
 	}
 	return changed
 }
@@ -348,7 +351,7 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 			case e.open:
 				fi.open[i] = true
 			case !e.stored && e.kind != escReturned: // results and stores have fields of their own
-				fi.esc[i] = append(fi.esc[i], e)
+				fi.esc[i] = append(fi.esc[i], e.summarised())
 			}
 		}
 	}

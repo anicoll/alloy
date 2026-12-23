@@ -6,6 +6,7 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -38,10 +39,13 @@ type escape struct {
 	kind   string
 	pos    string
 	detail string // what a report shows: the callees on the way, the root, via
-	// into is what holds the storage after a store: an ssa.Value or a
-	// *ssa.Function, or the name of a class of memory. It is nil if the storage
-	// leaves in another way.
-	into any
+	// into is what holds the storage after a store: a package variable, a parameter or
+	// a captured variable. It is nil if the storage leaves in another way, or into
+	// something that need not be the same every time: the results of a callee, memory
+	// that others can reach, one of several holders in a summary (summarised).
+	into ssa.Value
+	// name is the label of into. Of several holders the first by name is kept.
+	name string
 	// more marks that the storage leaves into something else as well.
 	more bool
 	// via marks an escape through a variable.
@@ -70,27 +74,59 @@ func (e escape) class() escapeClass {
 // holding is what tells two holders of storage apart.
 type holding struct {
 	kind string
-	into any
+	into ssa.Value
 	via  bool
 }
 
 func (e escape) holding() holding { return holding{e.kind, e.into, e.via} }
 
-// addEscape adds e to es, or notes in the one of its class that there is more. It
-// reports whether that was new.
+// addEscape adds e to es, or to the one of its class. It reports whether the class
+// is new or has more than one holder now for the first time: a node has none, one or
+// several of a class, so it changes at most twice. Which of several is named does not
+// depend on the order in which they come.
 func addEscape(es []escape, e escape) ([]escape, bool) {
 	for i := range es {
 		x := &es[i]
 		if x.class() != e.class() {
 			continue
 		}
-		if x.more || x.into == nil || x.holding() == e.holding() && !e.more {
-			return es, false
+		more := x.more || e.more || x.holding() != e.holding()
+		added := more && !x.more
+		if e.before(*x) {
+			*x = e
 		}
-		x.more = true
-		return es, true
+		x.more = more
+		return es, added
 	}
 	return append(es, e), true
+}
+
+// before orders the holders of one class. One without a name comes last.
+func (e escape) before(x escape) bool {
+	if e.into == nil || x.into == nil {
+		return e.into != nil
+	}
+	return cmp.Or(strings.Compare(e.name, x.name), compareBool(e.via, x.via)) < 0
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+	return 1
+}
+
+// summarised is e for a summary. That there are several holders is all it says of
+// them, so that it changes at most twice, too. A caller takes none of them for one it
+// knows.
+func (e escape) summarised() escape {
+	if e.more {
+		e.into, e.name = nil, ""
+	}
+	return e
 }
 
 // throughVariable is e for what the variable that leaves leads to.
@@ -144,7 +180,8 @@ type node struct {
 	typ      gotypes.Type
 	block    *ssa.BasicBlock
 	external bool
-	// of says what an external node stands for, as escape.into does.
+	// of says what an external node stands for: an ssa.Value, a *ssa.Function for its
+	// results, or the name of a class of memory.
 	of any
 	// open marks the assumed result of a recursion (summarise).
 	open bool
@@ -476,7 +513,7 @@ func (fa *funcAnalysis) leadsTo(call ssa.Instruction, arg ssa.Value) nset {
 func (fa *funcAnalysis) loadedAs(call ssa.Instruction, arg ssa.Value, t gotypes.Type) nset {
 	s, out := fa.get(arg), nset{}
 	for n := range fa.leadsTo(call, arg) {
-		if !has(s, n) && fa.types.compatible(n.typ, t) {
+		if !has(s, n) && fa.types.refersTo(t, n) {
 			out.add(n)
 		}
 	}
@@ -606,7 +643,11 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset) {
 			if _, ok := h.of.(*ssa.Global); ok {
 				kind = escGlobal
 			}
-			fa.leaves(val, ins, escape{kind: kind, pos: fa.pos(ins), detail: h.label, into: h.of, open: h.open, stored: h.param > 0})
+			into, _ := h.of.(ssa.Value)
+			if _, results := h.of.(*ssa.Function); results {
+				into = nil
+			}
+			fa.leaves(val, ins, escape{kind: kind, pos: fa.pos(ins), detail: h.label, into: into, name: h.label, open: h.open, stored: h.param > 0})
 			continue
 		}
 		for v := range val {
@@ -715,7 +756,7 @@ func (fa *funcAnalysis) load(ins ssa.Instruction, addr nset, t gotypes.Type) nse
 		if h.external {
 			out.add(h)
 			for c := range h.contents {
-				if fa.types.compatible(c.typ, t) {
+				if fa.types.refersTo(t, c) {
 					out.add(c)
 				}
 			}
@@ -737,12 +778,12 @@ func (fa *funcAnalysis) load(ins ssa.Instruction, addr nset, t gotypes.Type) nse
 			out.add(fa.childOf(h))
 		}
 		for c := range h.contents {
-			if fa.types.compatible(c.typ, t) {
+			if fa.types.refersTo(t, c) {
 				out.add(c)
 			}
 		}
 		for b := range h.borrows {
-			if fa.types.compatible(b.typ, t) {
+			if fa.types.refersTo(t, b) {
 				out.add(b)
 			}
 		}
@@ -900,14 +941,20 @@ func (fa *funcAnalysis) recordUses() {
 }
 
 // spread passes the escapes on: whoever gets at a node gets at everything that it
-// leads to, through any reference and whoever owns it. For each class it goes once
-// through what leads on from the nodes that leave directly.
+// leads to, through any reference and whoever owns it. For each class it starts at
+// the nodes that leave directly and goes through what leads on from them.
 //
-// A node that is reached gets the escape of the first of them, except from its
-// owner: a region leaves as a whole with its root, and only what gets out besides
-// is noted at a member. Nothing is lost by that. On a way to a member the last node
-// that is no owner, or the start, notes the escape at the owner after it. That
-// one is in the region of the member, or in another that then shares the member.
+// What matters of the holders behind a node is whether there is one, and which, or
+// several (addEscape). So a node passes on the first two that get to it and no more:
+// what it leads to has several by then. That looks at every reference at most twice.
+// The holders go in the order of before, so the first is the same in any order of the
+// stores.
+//
+// A node that is reached notes the escape, except from its owner: a region leaves as a
+// whole with its root, and only what gets out besides is noted at a member. Nothing is
+// lost by that. On a way to a member the last node that is no owner, or the start,
+// notes the escape at the owner after it. That one is in the region of the member, or
+// in another that then shares the member.
 func (fa *funcAnalysis) spread() {
 	nodes := slices.Clone(fa.nodes)
 	for _, p := range fa.fn.Params {
@@ -927,17 +974,31 @@ func (fa *funcAnalysis) spread() {
 			if from[c] == nil {
 				classes = append(classes, c)
 			}
+			e = e.throughVariable()
 			from[c] = append(from[c], start{n, e})
+			if e.more && e.into != nil {
+				// The others that hold n have no name any more.
+				e.into, e.name = nil, ""
+				from[c] = append(from[c], start{n, e})
+			}
 		}
 	}
 	for _, class := range classes {
-		gone := nset{}
+		slices.SortStableFunc(from[class], func(a, b start) int { return compareBool(b.e.before(a.e), a.e.before(b.e)) })
+		first, second := map[*node]ssa.Value{}, nset{} // the holders that got to a node
+		pass := func(n *node, into ssa.Value) bool {
+			if one, ok := first[n]; ok {
+				return one != into && second.add(n)
+			}
+			first[n] = into
+			return true
+		}
 		for _, s := range from[class] {
-			e, due := s.e.throughVariable(), []*node{s.n}
+			due := []*node{s.n}
 			for len(due) > 0 {
 				n := due[len(due)-1]
 				due = due[:len(due)-1]
-				if !gone.add(n) {
+				if !pass(n, s.e.into) {
 					continue
 				}
 				owner := fa.candidate(n)
@@ -946,7 +1007,7 @@ func (fa *funcAnalysis) spread() {
 						return
 					}
 					if !owner || !fa.candidate(c) {
-						c.esc, _ = addEscape(c.esc, e)
+						c.esc, _ = addEscape(c.esc, s.e)
 					}
 					due = append(due, c)
 				}
@@ -959,7 +1020,10 @@ func (fa *funcAnalysis) spread() {
 			}
 		}
 		if class.open {
-			fa.assumed = gone
+			fa.assumed = nset{}
+			for n := range first {
+				fa.assumed.add(n)
+			}
 		}
 	}
 }
