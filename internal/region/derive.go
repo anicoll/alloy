@@ -39,13 +39,13 @@ func (fa *funcAnalysis) derive(p *Plan, a *assessment, concurrent, unknownCall b
 
 	// Ownership closure: every member is reachable only through the roots.
 	// A static cycle neither establishes nor refutes this.
-	if !a.spans && len(a.childEsc) == 0 {
+	if !a.spans && !a.taken && len(a.childEsc) == 0 {
 		pr.OwnershipClosure = Proven
 	}
 
 	// Lifetime safety.
 	switch {
-	case a.spans || len(a.childEsc) > 0 || concurrent || unknownCall:
+	case a.spans || a.taken || len(a.childEsc) > 0 || concurrent || unknownCall:
 		pr.LifetimeSafety = Unknown
 	case scope == ScopeUnbounded:
 		// The region lives as long as its holder: safe, never reclaimed.
@@ -218,6 +218,8 @@ func closureDetail(a *assessment) string {
 		return "a member is reachable from more than one root"
 	case len(a.childEsc) > 0:
 		return "a child allocation is referenced from outside the region"
+	case a.taken:
+		return "something else that runs gets at a root and may keep a child"
 	}
 	return "every member is reachable only through the region roots"
 }

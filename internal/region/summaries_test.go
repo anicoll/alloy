@@ -102,9 +102,9 @@ func main() {
 		"shared":      func(fi *freshInfo) bool { return fi.shared[0] && fi.shared[1] },
 		"params":      func(fi *freshInfo) bool { return len(fi.params[0]) == 1 },
 		"holds":       func(fi *freshInfo) bool { return len(fi.holds[0]) == 1 },
-		"stores":      func(fi *freshInfo) bool { return fi.stores[[2]int{0, 1}] },
-		"storesSelf":  func(fi *freshInfo) bool { return fi.stores[[2]int{0, 0}] },
-		"heldStores":  func(fi *freshInfo) bool { return fi.heldStores[[2]int{0, 1}] },
+		"stores":      func(fi *freshInfo) bool { return fi.stores[[2]int{itself(0), itself(1)}] },
+		"storesSelf":  func(fi *freshInfo) bool { return fi.stores[[2]int{itself(0), itself(0)}] },
+		"heldStores":  func(fi *freshInfo) bool { return fi.heldStores[[2]int{itself(0), itself(1)}] },
 		"freshStores": func(fi *freshInfo) bool { return fi.freshStores[0] },
 		"otherStores": func(fi *freshInfo) bool { return fi.otherStores[0] },
 		"otherBehind": func(fi *freshInfo) bool { return fi.otherStores[0] },
@@ -175,16 +175,16 @@ func main() { f(nil, nil, 1) }
 		}
 		settle(ctx.Graph, group, ctx.Summaries, info, 0)
 		fi := info[group[0]]
-		if !fi.settled || len(fi.stores) != 9 || len(fi.heldStores) != 9 {
+		if !fi.settled || len(fi.stores) != 36 || len(fi.heldStores) != 36 {
 			t.Errorf("%+v", fi)
 		}
-		for i := range 3 {
+		for i := range 6 {
 			if len(fi.esc[i]) != 1 || !fi.freshStores[i] || !fi.otherStores[i] {
-				t.Errorf("parameter %d: %+v", i, fi)
+				t.Errorf("place %d: %+v", i, fi)
 			}
 		}
 		for i := range 2 {
-			if !fi.other[i] || !fi.otherHeld[i] || !fi.shared[i] || !fi.fresh[i] || len(fi.params[i]) != 3 || len(fi.holds[i]) != 3 {
+			if !fi.other[i] || !fi.otherHeld[i] || !fi.shared[i] || !fi.fresh[i] || !fi.kept[i] || !fi.keptBehind[i] || len(fi.params[i]) != 6 || len(fi.holds[i]) != 6 {
 				t.Errorf("result %d: %+v", i, fi)
 			}
 		}

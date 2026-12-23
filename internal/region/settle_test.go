@@ -16,7 +16,7 @@ import (
 
 // cohortsOf analyses a program and returns the variables in the cohorts of main,
 // and "eligible" for each cohort that is.
-func cohortsOf(t *testing.T, src string) []string {
+func regionsOf(t *testing.T, src string) []region.Plan {
 	t.Helper()
 	dir := t.TempDir()
 	for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": src} {
@@ -28,9 +28,14 @@ func cohortsOf(t *testing.T, src string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return region.Analyse(prog, "test").Regions
+}
+
+func cohortsOf(t *testing.T, src string) []string {
+	t.Helper()
 	lines := strings.Split(src, "\n")
 	var out []string
-	for _, p := range region.Analyse(prog, "test").Regions {
+	for _, p := range regionsOf(t, src) {
 		if p.Kind != region.KindCohort || p.Function != "m.main" {
 			continue
 		}
