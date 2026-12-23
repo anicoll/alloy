@@ -217,7 +217,7 @@ a `//line` directive is declined.
 
 On this tree none of the programs that the table names changes its output. The
 observability check runs each of its 499 statements without a seed too, and seeds 1 to 100 of all 11
-families, 1,100 programs of which 681 were rewritten, gave no divergence and no
+families, 1,100 programs of which 679 were rewritten, gave no divergence and no
 harness error. That is a development result, not the evaluation of section 4.
 
 ## 4. Fresh-seed evaluation
