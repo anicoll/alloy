@@ -54,6 +54,7 @@ func auditOptions(t *testing.T, config string, prog *load.Program) Options {
 		opts.Plans = reclaim.Build(prog, "test")
 		opts.Appends = appendgen.Analyse(prog, "test")
 		opts.Slots = slotgen.Analyse(prog, "test")
+		opts.Slots.Switch = &slotgen.Switch{State: slotgen.StateUnsafe} // slot reuse is off without it
 	default:
 		t.Fatalf("unknown config %q", config)
 	}

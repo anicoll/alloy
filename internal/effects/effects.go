@@ -63,6 +63,10 @@ type Summary struct {
 	ReturnsFreshResults []int `json:"returns_fresh_results,omitempty"`
 	// ReturnsFromParam maps result index -> parameter indices it may derive from.
 	ReturnsFromParam map[int][]int `json:"returns_from_param,omitempty"`
+	// ReturnsAddress has the results of ReturnsFromParam that may be the address
+	// of memory that holds the parameter, not the parameter itself: result index
+	// -> parameter index -> how many loads may still yield it (flow.Trace.Loads).
+	ReturnsAddress map[int]map[int]int `json:"returns_address,omitempty"`
 	// Evidence says where the summary comes from.
 	Evidence summary.Evidence `json:"evidence"`
 	// RelyingOn lists the contracts (callee and evidence class) this
@@ -97,16 +101,36 @@ func (s *Summary) ReturnsArgAsResult(resultIdx, argIdx int) bool {
 	return false
 }
 
+// ResultLoads is the number of loads through result resultIdx that may still
+// yield argument argIdx, if the result comes from it. It is 0 if the result can
+// only be the argument, a part of it, or something reached through it.
+func (s *Summary) ResultLoads(resultIdx, argIdx int) int {
+	return s.ReturnsAddress[resultIdx][argIdx]
+}
+
 // Summaries maps functions in scope to their summaries.
 type Summaries map[*ssa.Function]*Summary
 
-// ComputeAll iterates summaries to a fixed point (bounded rounds).
+// maxRounds ends the iteration of ComputeAll and computeGroup, which need not
+// reach a fixed point. Stopping early is safe for each parameter by itself, and
+// no other summary is given up for one that has not settled.
+//
+// It starts with every function unknown, and a parameter that is passed to an
+// unknown function counts as retained. So what a summary says of a parameter
+// that is not retained rests only on callees that were known a round before. A
+// function is known only if all it calls was, so by induction those callees lead
+// to no recursion, were final when they became known, and stay as they are. A
+// recursion never becomes known: whatever still changes in it, results and
+// numbers of loads included, belongs to parameters that count as retained.
+const maxRounds = 12
+
+// ComputeAll iterates summaries for at most maxRounds rounds.
 func ComputeAll(g *flow.Graph) Summaries {
 	out := Summaries{}
 	for _, fn := range g.Functions {
 		out[fn] = &Summary{Function: fn.String(), Evidence: summary.EvidenceUnknown, Known: false, UnknownReasons: []string{"not yet analysed"}}
 	}
-	for round := 0; round < 12; round++ {
+	for round := 0; round < maxRounds; round++ {
 		next := Summaries{}
 		for _, fn := range g.Functions {
 			next[fn] = computeOne(g, fn, out)
@@ -147,6 +171,13 @@ var unknownCodes = map[string]bool{
 	"unmodelled_use": true, "unmodelled_builtin": true, "unmodelled_callee": true,
 	"dynamic_call": true, "append_may_replace": true, "analysis_limit_exceeded": true,
 	"deferred_use": true, "select_participation": true,
+	flow.ReferenceToInteger: true, flow.UnsafeConversion: true,
+}
+
+// understood reports whether this package knows what a blocker of the trace
+// says about a value. Any other code counts as unknown.
+func understood(code string) bool {
+	return retainedCodes[code] || unknownCodes[code] || code == "channel_reference_transfer" || code == "prints_reference"
 }
 
 func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
@@ -194,7 +225,7 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 	for _, site := range g.AllocSitesIn(fn) {
 		tr := g.TraceFrom(site, map[ssa.Value][]string{site.Value: {"alloc " + site.Object}}, flow.LocalMode)
 		for _, b := range tr.Blockers {
-			if unknownCodes[b.Code] {
+			if unknownCodes[b.Code] || !understood(b.Code) {
 				addUnknown(b.Code)
 			}
 			if retainedCodes[b.Code] {
@@ -251,6 +282,15 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			if sum.ReturnsFromParam == nil {
 				sum.ReturnsFromParam = map[int][]int{}
 			}
+			if n := tr.Loads(r.Value); n > sum.ResultLoads(r.ResultIndex, i) {
+				if sum.ReturnsAddress == nil {
+					sum.ReturnsAddress = map[int]map[int]int{}
+				}
+				if sum.ReturnsAddress[r.ResultIndex] == nil {
+					sum.ReturnsAddress[r.ResultIndex] = map[int]int{}
+				}
+				sum.ReturnsAddress[r.ResultIndex][i] = n
+			}
 			found := false
 			for _, x := range sum.ReturnsFromParam[r.ResultIndex] {
 				if x == i {
@@ -284,11 +324,11 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			case "panic_escape":
 				ps.PanicExit = true
 			}
-			if unknownCodes[b.Code] {
+			if unknownCodes[b.Code] || !understood(b.Code) {
 				ps.Retained = true
 				addUnknown(b.Code)
 			}
-			if b.Code == "send_reference" || b.Code == "channel_reference_transfer" {
+			if b.Code == "channel_reference_transfer" {
 				ps.SentReference = true
 				ps.Retained = true
 			}
@@ -380,6 +420,17 @@ func traceParam(g *flow.Graph, fn *ssa.Function, p *ssa.Parameter, idx int, prev
 		}
 		if !added {
 			break
+		}
+	}
+	for _, e := range tr.Edges {
+		cs := prev[e.Callee]
+		if e.Kind != "call" || cs == nil {
+			continue
+		}
+		for _, r := range slices.Sorted(maps.Keys(cs.ReturnsFromParam)) {
+			if rv := g.ResultValue(e.Instr, r); rv != nil && cs.ReturnsArgAsResult(r, e.ArgIndex) {
+				tr.AddResult(e.Value, rv, cs.ResultLoads(r, e.ArgIndex))
+			}
 		}
 	}
 	return tr

@@ -20,7 +20,7 @@ import (
 
 // RuleVersion identifies the summary rules. Bump it whenever a change to
 // this package can alter any summary, so older cache entries stop matching.
-const RuleVersion = "effects/5"
+const RuleVersion = "effects/7"
 
 // CacheConfig configures ComputeCached.
 type CacheConfig struct {
@@ -162,13 +162,13 @@ func ComputeCached(g *flow.Graph, cfg CacheConfig) (Summaries, *CacheStats, erro
 	return out, stats, nil
 }
 
-// computeGroup runs the fixed point for one package's functions; summaries
-// of imported packages already in out are treated as final.
+// computeGroup iterates the summaries of one package's functions (maxRounds).
+// Those of imported packages, already in out, are treated as final.
 func computeGroup(g *flow.Graph, fns []*ssa.Function, out Summaries) {
 	for _, fn := range fns {
 		out[fn] = &Summary{Function: fn.String(), Evidence: summary.EvidenceUnknown, Known: false, UnknownReasons: []string{"not yet analysed"}}
 	}
-	for round := 0; round < 12; round++ {
+	for round := 0; round < maxRounds; round++ {
 		next := Summaries{}
 		for _, fn := range fns {
 			next[fn] = computeOne(g, fn, out)

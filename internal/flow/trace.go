@@ -114,6 +114,24 @@ type Trace struct {
 	// synchronous call, as opposed to the allocating function or a function
 	// reached by a return or a spawn.
 	enteredByCall map[*ssa.Function]bool
+	// entered holds the functions in which the tracked value is made, or to
+	// which a call returns it.
+	entered map[*ssa.Function]bool
+	starts  map[ssa.Value]bool
+	// links are the steps of the walk, the ones to known values included, with
+	// what each does to the number of loads (Loads).
+	links []link
+	loads map[ssa.Value]int
+	// inside are the stores that the walk took for internal when it met them.
+	// finalizeStores asks again when the walk knows every value.
+	inside []walkedStore
+}
+
+type walkedStore struct {
+	ins  *ssa.Store
+	fn   *ssa.Function
+	v    ssa.Value
+	path []string
 }
 
 // ContractUse is one call whose effect on the tracked value was taken from
@@ -157,13 +175,23 @@ type walkItem struct {
 // TraceFrom walks provenance from starts (value -> initial path).
 // site may be nil for abstract origins (parameters).
 func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode Mode) *Trace {
+	return g.TraceCut(site, starts, mode, nil)
+}
+
+// TraceCut is TraceFrom without the uses for which cut reports true. What the
+// full walk finds and the cut one does not is reachable only through those
+// uses (issue #171: language-rule copies).
+func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mode, cut func(v ssa.Value, u Use) bool) *Trace {
 	const maxValues = 20000
-	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}}
+	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}, starts: map[ssa.Value]bool{}, entered: map[*ssa.Function]bool{}}
 	var queue []walkItem
+	var from ssa.Value
+	var by ssa.Instruction
 	enqueue := func(v ssa.Value, base []string, step string) {
 		if v == nil {
 			return
 		}
+		tr.links = append(tr.links, link{from: from, to: v, by: by})
 		if _, seen := tr.Values[v]; seen {
 			return
 		}
@@ -173,7 +201,10 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 	}
 	// Start order decides the first path found, and so the witness reported.
 	for _, v := range SortedValues(starts) {
-		tr.Values[v] = starts[v]
+		tr.Values[v], tr.starts[v] = starts[v], true
+		if fn := v.Parent(); fn != nil {
+			tr.entered[fn] = true
+		}
 		queue = append(queue, walkItem{v: v, path: starts[v]})
 	}
 	for len(queue) > 0 {
@@ -185,12 +216,27 @@ func (g *Graph) TraceFrom(site *AllocSite, starts map[ssa.Value][]string, mode M
 		queue = queue[1:]
 		v, path := it.v, it.path
 		for _, u := range g.Uses[v] {
+			if cut != nil && cut(v, u) {
+				continue
+			}
+			from, by = v, u.Instr
 			g.step(tr, v, path, u, enqueue)
 		}
 	}
+	g.finalizeStores(tr)
 	g.finalizeCaptures(tr)
 	g.finalizeSyncSpawns(tr)
 	return tr
+}
+
+// finalizeStores blocks a store of the tracked value whose address is among the
+// followed values but may denote other memory as well (inside.go).
+func (g *Graph) finalizeStores(tr *Trace) {
+	for _, st := range tr.inside {
+		if CarriesStorage(st.v.Type()) && !g.onlyFollowed(tr, st.ins.Addr) {
+			tr.addBlocker(Blocker{Code: "store_escape", Detail: "tracked value stored through an address that may also denote memory that is not followed", Func: st.fn, Instr: st.ins, Value: st.v, Path: st.path})
+		}
+	}
 }
 
 func (tr *Trace) addBlocker(b Blocker) {
@@ -349,8 +395,8 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 		}
 	case *ssa.Convert:
 		if ins.X == v {
-			if _, ok := ins.Type().Underlying().(*gotypes.Interface); ok {
-				tr.addBlocker(Blocker{Code: "interface_box", Detail: "tracked value converted to an interface (boxed)", Func: fn, Instr: instr, Value: v, Path: path})
+			if code, detail := conversionHazard(v.Type(), ins.Type()); code != "" {
+				tr.addBlocker(Blocker{Code: code, Detail: detail, Func: fn, Instr: instr, Value: v, Path: path})
 			}
 			enqueue(ins, path, "convert "+DescribeValue(ins))
 		}
@@ -364,6 +410,9 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 		for i, b := range ins.Bindings {
 			if b == v {
 				tr.Captures = append(tr.Captures, Capture{Closure: ins, ClosureFunc: cf, Instr: ins, Binding: v, FreeVarIndex: i, Path: path})
+				if tr.Mode == DeepMode && cf != nil && !g.member[cf] {
+					tr.addBlocker(Blocker{Code: "unmodelled_callee", Detail: fmt.Sprintf("tracked value captured by %s, which is not analysed", cf.String()), Func: fn, Instr: instr, Value: v, Path: path})
+				}
 				if tr.Mode == DeepMode && cf != nil && i < len(cf.FreeVars) {
 					enqueue(cf.FreeVars[i], path, fmt.Sprintf("captured by %s", cf.String()))
 				}
@@ -397,13 +446,52 @@ func (g *Graph) step(tr *Trace, v ssa.Value, path []string, u Use, enqueue enque
 		}
 	case *ssa.Select:
 		tr.addBlocker(Blocker{Code: "select_participation", Detail: "tracked value participates in a select (transfer proof not modelled in v1)", Func: fn, Instr: instr, Value: v, Path: path})
-	case *ssa.BinOp, *ssa.If, *ssa.Jump, *ssa.DebugRef:
-		// scalar use of a tracked value's metadata/size; no dereference.
-	case *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan, *ssa.Alloc:
+	case *ssa.BinOp:
+		// A comparison yields a boolean and arithmetic a number; neither has
+		// a reference in it, because a reference that becomes a number is
+		// blocked where it is converted. x + "" may be x itself.
+		if ins.Op == token.ADD && isString(ins.Type()) {
+			enqueue(ins, path, "concat "+DescribeValue(ins))
+		}
+	case *ssa.If, *ssa.DebugRef:
+		// a condition, or a note for debuggers.
+	case *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan:
 		// tracked value used as a size/capacity operand.
 	default:
 		tr.addBlocker(Blocker{Code: "unmodelled_use", Detail: fmt.Sprintf("unmodelled use in %T", instr), Func: fn, Instr: instr, Value: v, Path: path})
 	}
+}
+
+// Blockers of conversions that take a reference out of the type system. What
+// happens to it afterwards cannot be followed: an integer goes through
+// arithmetic and back, and memory seen as another type can give a reference
+// away as a plain number.
+const (
+	ReferenceToInteger = "reference_to_integer"
+	UnsafeConversion   = "unsafe_conversion"
+)
+
+// conversionHazard names what keeps the walk from following a reference of
+// type from through a conversion to type to, or returns "".
+func conversionHazard(from, to gotypes.Type) (code, detail string) {
+	if _, ok := to.Underlying().(*gotypes.Interface); ok {
+		return "interface_box", "tracked value converted to an interface (boxed)"
+	}
+	if !TypeHasPointer(from) {
+		return "", "" // a number or a string: a copy, or a size
+	}
+	if b, ok := to.Underlying().(*gotypes.Basic); ok && b.Info()&gotypes.IsNumeric != 0 {
+		return ReferenceToInteger, "tracked reference converted to an integer, which can be computed with and converted back"
+	}
+	if isUnsafePointer(from) || isUnsafePointer(to) {
+		return UnsafeConversion, "tracked reference converted from or to unsafe.Pointer, so its memory can be read as another type"
+	}
+	return "", ""
+}
+
+func isUnsafePointer(t gotypes.Type) bool {
+	b, ok := t.Underlying().(*gotypes.Basic)
+	return ok && b.Kind() == gotypes.UnsafePointer
 }
 
 func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string, enqueue enqueuer, ret *ssa.Return) {
@@ -414,8 +502,12 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 		}
 		found = true
 		if rv := g.ResultValue(cs.Instr, idx); rv != nil {
+			tr.entered[cs.Caller] = true
 			enqueue(rv, path, fmt.Sprintf("result%d -> %s", idx, cs.Caller.String()))
 		}
+	}
+	if g.Prog.ScopeResult != nil && g.Prog.ScopeResult.LimitHit {
+		tr.addBlocker(Blocker{Code: "analysis_limit_exceeded", Detail: fmt.Sprintf("tracked value returned from %s, and not every function was analysed", fn.String()), Func: fn, Instr: ret, Path: path})
 	}
 	if !found {
 		tr.addBlocker(Blocker{Code: "returned_to_unknown_caller", Detail: fmt.Sprintf("tracked value returned from %s but no modelled caller call site exists", fn.String()), Func: fn, Instr: ret, Path: path})
@@ -425,19 +517,28 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Function, ins *ssa.Store, enqueue enqueuer) {
 	if ins.Addr == v {
 		tr.Accesses = append(tr.Accesses, Access{Kind: "write_through", Func: fn, Instr: ins, Value: v})
+		if ins.Val == v { // type T *T
+			tr.inside = append(tr.inside, walkedStore{ins, fn, v, path})
+		}
 		return
 	}
 	if ins.Val != v {
 		return
 	}
+	// The checks below ask whether the address may be a followed one. Whether it
+	// must be is decided when the walk is complete.
+	internal := func() {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		tr.inside = append(tr.inside, walkedStore{ins, fn, v, path})
+	}
 	addr := ins.Addr
 	base := RootOfAddr(addr)
 	if _, ok := tr.Values[addr]; ok {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		internal()
 		return
 	}
 	if _, ok := tr.Values[base]; ok {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		internal()
 		return
 	}
 	// A store through a loop phi is still internal to the tracked
@@ -446,7 +547,7 @@ func (g *Graph) stepStore(tr *Trace, v ssa.Value, path []string, fn *ssa.Functio
 	// edge is stored through the head/tail phi after the build loop;
 	// a phi also merging an external pointer remains an escape.
 	if tr.isTrackedStoreBase(base) {
-		tr.Accesses = append(tr.Accesses, Access{Kind: "store_elem", Func: fn, Instr: ins, Value: v})
+		internal()
 		enqueue(base, path, "store base "+DescribeValue(base))
 		return
 	}
@@ -576,8 +677,10 @@ func (g *Graph) stepUnOp(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 			tr.Accesses = append(tr.Accesses, Access{Kind: "recv", Func: fn, Instr: ins, Value: v})
 			enqueue(ins, path, "recv "+DescribeValue(ins))
 		}
+	case token.NOT, token.SUB, token.XOR:
+		// arithmetic on a scalar.
 	default:
-		// arithmetic/copy ops on scalars: benign.
+		tr.addBlocker(Blocker{Code: "unmodelled_use", Detail: "unmodelled unary operator " + ins.Op.String(), Func: fn, Instr: ins, Value: v, Path: path})
 	}
 }
 
@@ -586,10 +689,13 @@ func (g *Graph) stepCall(tr *Trace, v ssa.Value, path []string, fn *ssa.Function
 	if kind == "call" {
 		resultVal = g.ResultValue(instr, 0)
 	}
-	// Tracked value is the callee itself (closure invoked directly).
+	// Tracked value is the callee itself (closure invoked directly), and may
+	// be an argument as well.
 	if c.Value == v {
 		tr.Edges = append(tr.Edges, CallEdge{Kind: kind, Instr: instr, Caller: fn, Value: v, ArgIndex: -1, Result: resultVal})
-		return
+		if !slices.Contains(c.Args, v) {
+			return
+		}
 	}
 	// Builtins.
 	if b, ok := c.Value.(*ssa.Builtin); ok {
@@ -667,7 +773,7 @@ func (g *Graph) stepArg(tr *Trace, v ssa.Value, path []string, fn *ssa.Function,
 		tr.addBlocker(Blocker{Code: "dynamic_call", Detail: "tracked value passed to a dynamically-dispatched (interface) call", Func: fn, Instr: instr, Value: v, Path: path})
 		return
 	}
-	if callee == nil || !g.inScope(callee) || len(callee.Blocks) == 0 {
+	if callee == nil || !g.inScope(callee) || !g.member[callee] || len(callee.Blocks) == 0 {
 		if callee != nil && g.applyContract(tr, v, fn, instr, callee, argIdx) {
 			return
 		}

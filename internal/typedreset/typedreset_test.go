@@ -41,6 +41,30 @@ func (l *Locker) Lock()   {}
 func (l *Locker) Unlock() {}
 type Tree struct{ Left, Right *Tree; V int }
 type Finalized struct{ P *int }
+type List []List
+type Dict map[string]Dict
+type Boxes []Box[Boxes]
+type Box[T any] struct{ V []T; Next []Box[T] }
+type Ping []Pong
+type Pong struct{ M map[string][2]Ping }
+type Ptr *Ptr
+type Fun func(Fun) Fun
+type Chans []chan Chans
+type ByAlias = []ByAlias2
+type ByAlias2 struct{ L ByAlias }
+type MutexAlias = sync.Mutex
+type WithAlias struct{ M MutexAlias }
+type RecMutex struct{ L []RecMutex; M map[string]WithMutex }
+type A0 struct{ A []A1; B []A2; C []A3; D []A4; E []A5; F []A6; G []A7; H []A8; I []A9 }
+type A1 struct{ A []A0; B []A2; C []A3; D []A4; E []A5; F []A6; G []A7; H []A8; I []A9 }
+type A2 struct{ A []A0; B []A1; C []A3; D []A4; E []A5; F []A6; G []A7; H []A8; I []A9 }
+type A3 struct{ A []A0; B []A1; C []A2; D []A4; E []A5; F []A6; G []A7; H []A8; I []A9 }
+type A4 struct{ A []A0; B []A1; C []A2; D []A3; E []A5; F []A6; G []A7; H []A8; I []A9 }
+type A5 struct{ A []A0; B []A1; C []A2; D []A3; E []A4; F []A6; G []A7; H []A8; I []A9 }
+type A6 struct{ A []A0; B []A1; C []A2; D []A3; E []A4; F []A5; G []A7; H []A8; I []A9 }
+type A7 struct{ A []A0; B []A1; C []A2; D []A3; E []A4; F []A5; G []A6; H []A8; I []A9 }
+type A8 struct{ A []A0; B []A1; C []A2; D []A3; E []A4; F []A5; G []A6; H []A7; I []A9 }
+type A9 struct{ A []A0; B []A1; C []A2; D []A3; E []A4; F []A5; G []A6; H []A7; I []A8 }
 `
 
 func typesOf(t *testing.T) map[string]types.Type {
@@ -171,6 +195,40 @@ func TestRecursiveTypeTerminates(t *testing.T) {
 	}
 	if _, err := json.Marshal(r); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A type can lead back to itself through any element or key, not only through a
+// field of a struct. The plan stays finite and has the same declines.
+func TestTypeLeadsBackToItself(t *testing.T) {
+	ts := typesOf(t)
+	for _, tc := range []struct{ name, cut, code string }{
+		{"List", "[]", ""},
+		{"Dict", "[value]", ""},
+		{"Boxes", "[].V[]", ""},
+		{"Ping", "[].M[value][]", ""},
+		{"ByAlias", "[].L[]", ""},
+		{"Ptr", "", ""},
+		{"Fun", "", ""},
+		{"Chans", "", DeclineChannel},
+		{"RecMutex", "L[]", DeclineSync},
+		{"WithAlias", "", DeclineSync},
+		{"A0", "", DeclineTooLarge},
+	} {
+		r := For(ts[tc.name], Options{})
+		code := ""
+		if len(r.Declines) > 0 {
+			code = r.Declines[0].Code
+		}
+		if code != tc.code || len(r.Declines) > 1 {
+			t.Errorf("%s: declines %+v, want %q", tc.name, r.Declines, tc.code)
+		}
+		if n := find(r.Root, tc.cut); tc.cut != "" && (n == nil || n.Action != ActRecursiveCut || len(n.Children) != 0) {
+			t.Errorf("%s: %s is %+v, want it cut", tc.name, tc.cut, n)
+		}
+		if path, custom := CustomDecoder(ts[tc.name]); custom && tc.code == "" {
+			t.Errorf("%s: decoder at %s", tc.name, path)
+		}
 	}
 }
 

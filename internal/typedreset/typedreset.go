@@ -40,7 +40,14 @@ const (
 	DeclineFinalizer = "finalizer_or_weak_reference"
 	DeclineTypeParam = "type_parameter"
 	DeclineNoCopy    = "no_copy"
+	DeclineTooLarge  = "too_many_positions"
 )
+
+// maxPositions bounds the reset tree of one type. Types that hold slices or maps
+// of each other have a position for every path through them, and the number of
+// paths grows with the factorial of the number of types. A type with more
+// positions is declined.
+const maxPositions = 1 << 16
 
 // Node is one position in a type's reset tree.
 type Node struct {
@@ -69,6 +76,8 @@ type Reset struct {
 	// Obligations are what a transformation must do for this type beyond
 	// the lifetime proof.
 	Obligations []string `json:"obligations"`
+
+	positions int
 }
 
 // Decline is one unsupported position.
@@ -110,8 +119,28 @@ func obligations(r *Reset) []string {
 	return o
 }
 
+// walk adds t at path. Only a named type can lead back to itself, through an
+// element or a key as well as through a field, so every named type on the path is
+// cut. Reaching one again adds nothing: the enclosing slice or map is dropped as
+// a whole, and what the type declines was found where it was first entered.
 func walk(path string, t types.Type, onPath map[types.Type]bool, opts Options, r *Reset) *Node {
 	n := &Node{Path: path, Type: t.String()}
+	t = types.Unalias(t)
+	if onPath[t] {
+		n.Kind, n.Action = shapeOf(t), ActRecursiveCut
+		return n
+	}
+	if r.positions++; r.positions > maxPositions {
+		n.Kind, n.Action, n.Code, n.Why = kindOf(t), ActRejected, DeclineTooLarge, "the type has too many positions to list"
+		if r.positions == maxPositions+1 {
+			r.Declines = append(r.Declines, Decline{Path: path, Code: DeclineTooLarge, Detail: n.Why})
+		}
+		return n
+	}
+	if _, ok := t.(*types.Named); ok {
+		onPath[t] = true
+		defer delete(onPath, t)
+	}
 	if code, why := declined(t, opts); code != "" {
 		n.Kind, n.Action, n.Code, n.Why = kindOf(t), ActRejected, code, why
 		r.Declines = append(r.Declines, Decline{Path: path, Code: code, Detail: why})
@@ -149,18 +178,12 @@ func walk(path string, t types.Type, onPath map[types.Type]bool, opts Options, r
 		n.Pointers = c.Pointers
 	case *types.Struct:
 		n.Kind, n.Action = "struct", ActWholeValue
-		if onPath[t] {
-			n.Action = ActRecursiveCut
-			return n
-		}
-		onPath[t] = true
 		for i := 0; i < u.NumFields(); i++ {
 			f := u.Field(i)
 			c := walk(join(path, f.Name()), f.Type(), onPath, opts, r)
 			n.Children = append(n.Children, c)
 			n.Pointers = n.Pointers || c.Pointers
 		}
-		delete(onPath, t)
 	case *types.Chan:
 		n.Kind, n.Action, n.Code, n.Why = "chan", ActRejected, DeclineChannel, "channels are rejected conservatively"
 		r.Declines = append(r.Declines, Decline{Path: path, Code: DeclineChannel, Detail: n.Why})
@@ -181,6 +204,19 @@ func join(path, elem string) string {
 		return path + elem
 	}
 	return path + "." + elem
+}
+
+// shapeOf is the kind of a type that can lead back to itself.
+func shapeOf(t types.Type) string {
+	switch t.Underlying().(type) {
+	case *types.Slice:
+		return "slice"
+	case *types.Map:
+		return "map"
+	case *types.Array:
+		return "array"
+	}
+	return "struct"
 }
 
 func kindOf(t types.Type) string {
@@ -219,6 +255,9 @@ func declined(t types.Type, opts Options) (code, why string) {
 	return "", ""
 }
 
+// DecoderMethods are the methods by which a type decodes itself.
+var DecoderMethods = []string{"UnmarshalJSON", "UnmarshalJSONFrom", "UnmarshalText", "UnmarshalXML", "UnmarshalXMLAttr", "GobDecode", "UnmarshalBinary"}
+
 // CustomDecoder returns the path of the first position at or below t whose
 // type has its own decoding methods (UnmarshalJSON, UnmarshalText,
 // UnmarshalXML, GobDecode, UnmarshalBinary), or "" and false. Such a method
@@ -231,7 +270,7 @@ func CustomDecoder(t types.Type) (string, bool) {
 			return "", false
 		}
 		seen[t] = true
-		for _, name := range []string{"UnmarshalJSON", "UnmarshalJSONFrom", "UnmarshalText", "UnmarshalXML", "UnmarshalXMLAttr", "GobDecode", "UnmarshalBinary"} {
+		for _, name := range DecoderMethods {
 			obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name)
 			if _, ok := obj.(*types.Func); ok {
 				if path == "" {

@@ -92,7 +92,7 @@ type Assumption struct {
 
 // Alias is one value that refers to the site's backing storage.
 type Alias struct {
-	Kind     string `json:"kind"` // allocation, reslice, full_slice, element_address, merge, call_result
+	Kind     string `json:"kind"` // allocation, reslice, full_slice, element_address, merge, call_result, loaded_reference
 	Position string `json:"position,omitempty"`
 	Value    string `json:"value"`
 }
@@ -149,7 +149,10 @@ type analysis struct {
 	sums effects.Summaries
 	loop map[*ssa.BasicBlock]bool
 	hdr  *ssa.BasicBlock
-	set  map[ssa.Value]bool
+	// set has every value that refers to the site's storage, or to memory that
+	// may hold such a reference, with the number of loads through it that may
+	// still yield one (flow.Trace.Loads): 0 for a reference to the storage.
+	set map[ssa.Value]int
 	// late holds the blocks outside the loop that run after it was left from
 	// a back-edge block, that is after an iteration ran to its end.
 	late  map[*ssa.BasicBlock]bool
@@ -166,7 +169,7 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 	if !site.InLoop || !isBufferSite(site) {
 		return v
 	}
-	a := &analysis{g: g, site: site, sums: sums, set: map[ssa.Value]bool{}, v: v, seenR: map[string]bool{}, seenA: map[string]bool{}}
+	a := &analysis{g: g, site: site, sums: sums, set: map[ssa.Value]int{}, v: v, seenR: map[string]bool{}, seenA: map[string]bool{}}
 	hdr, blocks, latches := innermostLoop(site.Instr.Block())
 	if hdr == nil {
 		v.Eligibility = Ineligible
@@ -184,7 +187,7 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 		a.reject(CatUnsupportedControlFlow, "cycle_bypasses_header", "the allocation lies on a control-flow cycle that does not pass through the loop header", site.Instr)
 	}
 
-	a.add(site.Value, "allocation")
+	a.add(site.Value, "allocation", 0)
 	for len(a.queue) > 0 && len(v.Reasons) == 0 {
 		x := a.queue[0]
 		a.queue = a.queue[1:]
@@ -216,12 +219,20 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 	return v
 }
 
-func (a *analysis) add(x ssa.Value, kind string) {
-	if a.set[x] {
+// add tracks x with the given number of loads. A value that was tracked with a
+// smaller one is looked at again. Numbers only go up and lie between -AnyLoads
+// and AnyLoads, so a value is looked at 2*AnyLoads+1 times at most, however the
+// callees call each other.
+func (a *analysis) add(x ssa.Value, kind string, loads int) {
+	old, seen := a.set[x]
+	if seen && loads <= old {
 		return
 	}
-	a.set[x] = true
+	a.set[x] = loads
 	a.queue = append(a.queue, x)
+	if seen {
+		return
+	}
 	a.v.Aliases = append(a.v.Aliases, Alias{Kind: kind, Position: a.g.ValuePosition(x), Value: flow.DescribeValue(x)})
 }
 
@@ -308,13 +319,13 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 		case ins.Max != nil:
 			kind = "full_slice"
 		}
-		a.add(ins, kind)
+		a.add(ins, kind, a.set[x])
 	case *ssa.IndexAddr:
 		if ins.X != x {
 			a.reject(CatUnresolvedBacking, "alias_used_as_index", "alias used as an index", ins)
 			return
 		}
-		a.add(ins, "element_address")
+		a.add(ins, "element_address", a.set[x])
 	case *ssa.FieldAddr:
 		if ins.X != x {
 			a.reject(CatUnresolvedBacking, "alias_used_as_field_base", "alias used as a field address base", ins)
@@ -322,10 +333,11 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 		}
 		// An interior pointer into the record: it is a derived reference
 		// and is tracked like the record itself.
-		a.add(ins, "field_address")
+		a.add(ins, "field_address", a.set[x])
 	case *ssa.UnOp:
 		if ins.Op == token.MUL && ins.X == x {
-			return // load through an element address
+			a.load(x, ins)
+			return
 		}
 		a.reject(CatUnresolvedBacking, "unsupported_unop", "unsupported unary use of an alias", ins)
 	case *ssa.Store:
@@ -347,7 +359,7 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 			}
 			return
 		}
-		a.add(ins, "merge")
+		a.add(ins, "merge", a.set[x])
 	case *ssa.BinOp:
 		if (ins.Op == token.EQL || ins.Op == token.NEQ) && isNil(ins.X) != isNil(ins.Y) {
 			return // nil comparison
@@ -377,6 +389,38 @@ func (a *analysis) use(x ssa.Value, ins ssa.Instruction) {
 	default:
 		a.reject(CatUnresolvedBacking, "unmodelled_use", fmt.Sprintf("alias used by an unmodelled instruction (%T)", ins), ins)
 	}
+}
+
+// load handles a value read through x. The storage itself yields its contents,
+// which are not a reference to it. Memory that may hold a reference yields that.
+func (a *analysis) load(x ssa.Value, ins *ssa.UnOp) {
+	if !flow.CarriesStorage(ins.Type()) {
+		return
+	}
+	n := a.set[x]
+	switch {
+	case n > 0:
+		a.add(ins, "loaded_reference", flow.AfterLoad(n))
+	case !a.holdsReferences():
+		// Storage without references yields none, so x is not what it was
+		// taken for. As long as the numbers are upper bounds this does not
+		// happen: a value with the number 0 refers to the storage or a part of
+		// it, and Go's types give such a value no element that is a reference
+		// (conversions through unsafe are rejected). It is a second check on
+		// the numbers, not a rule of its own.
+		a.add(ins, "loaded_reference", flow.AnyLoads)
+	}
+}
+
+// holdsReferences reports whether the site's own storage can hold references.
+func (a *analysis) holdsReferences() bool {
+	switch t := a.site.Value.Type().Underlying().(type) {
+	case *types.Pointer:
+		return flow.CarriesStorage(t.Elem())
+	case *types.Slice:
+		return flow.CarriesStorage(t.Elem())
+	}
+	return true
 }
 
 // boxed handles a tracked pointer converted to an interface. It is accepted
@@ -481,20 +525,24 @@ func (a *analysis) call(x ssa.Value, call *ssa.Call, c *ssa.CallCommon) {
 				a.reject(cat, code, "builtin "+b.Name()+" may retain, alias or expose the buffer", call)
 				continue
 			}
+			if sl, ok := x.Type().Underlying().(*types.Slice); ok && eff.Read && a.set[x] > 0 && flow.CarriesStorage(sl.Elem()) {
+				a.reject(CatUnresolvedBacking, "alias_stored", "builtin "+b.Name()+" copies elements that may be references to the storage", call)
+				continue
+			}
 			a.v.Calls = append(a.v.Calls, CallUse{Callee: b.Name(), ArgIndex: i, Position: pos, Evidence: eff.Evidence, Note: eff.Note})
 			if b.Name() == "copy" {
 				a.recordCopy(call, c, i)
 			}
 			continue
 		}
-		a.userCall(call, c, i, pos)
+		a.userCall(x, call, c, i, pos)
 	}
 	if c.Value == x {
 		a.reject(CatUnknownCallEffect, "called_as_function", "alias is itself called", call)
 	}
 }
 
-func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string) {
+func (a *analysis) userCall(x ssa.Value, call *ssa.Call, c *ssa.CallCommon, i int, pos string) {
 	if c.IsInvoke() {
 		sig, _ := c.Method.Type().(*types.Signature)
 		// For an invoke call the receiver is not in Args, so the argument
@@ -527,7 +575,7 @@ func (a *analysis) userCall(call *ssa.Call, c *ssa.CallCommon, i int, pos string
 			for _, r := range slices.Sorted(maps.Keys(s.ReturnsFromParam)) {
 				if s.ReturnsArgAsResult(r, i) {
 					if rv := a.g.ResultValue(call, r); rv != nil {
-						a.add(rv, "call_result")
+						a.add(rv, "call_result", flow.SumLoads(a.set[x], s.ResultLoads(r, i)))
 						followed = true
 					}
 				}

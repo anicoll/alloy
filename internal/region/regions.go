@@ -3,6 +3,8 @@ package region
 import (
 	"fmt"
 	gotypes "go/types"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,49 +29,28 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 	g := ctx.Graph
 	sums := ctx.Summaries
 	rep := &Report{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build, Regions: []Plan{}}
-	// Producer results are resolved to a fixed point first: a function
-	// returning the fresh result of another producer is itself a producer.
-	info := map[*ssa.Function]*freshInfo{}
-	// A stable pass needs at most one round per level of the call graph.
-	// Partial results can omit a parameter a result derives from, so if the
-	// bound is reached without stability (recursion that keeps changing),
-	// they are all discarded and every in-scope call is treated as unknown.
-	stable := false
-	for round := 0; !stable && round <= len(g.Functions)+1; round++ {
-		next := map[*ssa.Function]*freshInfo{}
-		for _, fn := range g.Functions {
-			if fn.Blocks == nil {
-				continue
-			}
-			fa := newFuncAnalysis(g, fn, sums, info)
-			fa.run()
-			next[fn] = fa.freshResults()
-		}
-		stable = len(next) == len(info)
-		for fn, fi := range next {
-			if !fi.equal(info[fn]) {
-				stable = false
-			}
-		}
-		info = next
+	// Producer results are resolved first: a function returning the fresh
+	// result of another producer is itself a producer.
+	type found struct {
+		plans     []Plan
+		consumers []*pendingConsumer
 	}
-	if !stable {
-		info = map[*ssa.Function]*freshInfo{}
-	}
+	in := map[*ssa.Function]found{}
+	summarise(g, sums, func(fa *funcAnalysis) {
+		plans, consumers := fa.plans()
+		in[fa.fn] = found{plans, consumers}
+	})
 	var consumers []*pendingConsumer
 	for _, fn := range g.Functions {
-		if fn.Blocks == nil {
-			continue
-		}
-		fa := newFuncAnalysis(g, fn, sums, info)
-		fa.run()
-		plans, cons := fa.plans()
-		rep.Regions = append(rep.Regions, plans...)
-		consumers = append(consumers, cons...)
+		rep.Regions = append(rep.Regions, in[fn].plans...)
+		consumers = append(consumers, in[fn].consumers...)
 	}
 	linkProducers(rep, consumers)
+	authorise(ctx, rep)
 	sort.SliceStable(rep.Regions, func(i, j int) bool { return rep.Regions[i].ID < rep.Regions[j].ID })
-	for _, p := range rep.Regions {
+	for i := range rep.Regions {
+		p := &rep.Regions[i]
+		p.shorten()
 		rep.Summary.Regions++
 		switch p.Properties.Eligibility {
 		case Eligible:
@@ -90,7 +71,7 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 type reg struct {
 	roots   []*node
 	members []*node // includes roots
-	shared  []*node // members reachable from another root component
+	shared  []*node // members reachable from another root component, or maybe from there
 	cohort  bool
 }
 
@@ -110,11 +91,17 @@ func (fa *funcAnalysis) candidate(n *node) bool {
 	return false
 }
 
-// holders returns the owned candidates referenced by h.
+// owns reports whether h, an allocation, has a reference to the allocation v that is
+// not only assumed.
+func (fa *funcAnalysis) owns(h, v *node) bool {
+	return fa.candidate(h) && fa.candidate(v) && !has(fa.assumedOf[h], v)
+}
+
+// owned returns the candidates that h owns.
 func (fa *funcAnalysis) owned(h *node) []*node {
 	var out []*node
 	for _, v := range sortedNodes(h.contents) {
-		if fa.candidate(v) {
+		if fa.owns(h, v) {
 			out = append(out, v)
 		}
 	}
@@ -169,9 +156,18 @@ func (fa *funcAnalysis) plans() ([]Plan, []*pendingConsumer) {
 			reach[m] = append(reach[m], r)
 		}
 	}
+	maybe := map[*node][]*node{} // who may hold a candidate besides its owners
+	for _, h := range cand {
+		for v := range h.contents {
+			if fa.candidate(v) && !fa.owns(h, v) {
+				maybe[v] = append(maybe[v], h)
+			}
+		}
+	}
 	for _, r := range regs {
+		outside := func(h *node) bool { return !slices.Contains(reach[h], r) }
 		for _, m := range r.members {
-			if len(reach[m]) > 1 {
+			if len(reach[m]) > 1 || !fa.leadsAll(m, r) && slices.ContainsFunc(maybe[m], outside) {
 				r.shared = append(r.shared, m)
 			}
 		}
@@ -192,7 +188,10 @@ func (fa *funcAnalysis) plans() ([]Plan, []*pendingConsumer) {
 	// Cohorts: iteration-confined, escape-free regions sharing a loop.
 	byLoop := map[*ssa.BasicBlock][]assessed{}
 	for _, as := range all {
-		if as.a.iterationConfined() {
+		// Storage with pointers from behind which a callee lets something leave stays
+		// out: a cohort with it could not be reused, and it could not be reused itself.
+		opened := !as.a.pointerFree && slices.ContainsFunc(as.r.members, func(n *node) bool { return n.opened })
+		if as.a.iterationConfined() && !opened {
 			byLoop[as.a.loopHeader] = append(byLoop[as.a.loopHeader], as)
 		}
 	}
@@ -239,6 +238,96 @@ func (fa *funcAnalysis) plans() ([]Plan, []*pendingConsumer) {
 	}
 	plans = append(plans, cohorts...)
 	return plans, pending
+}
+
+// leadsAll reports whether m stands for the whole region r: it is the root, or, of the
+// roots of a cycle, one that leads to all others by references that are there on every
+// path. Whoever holds another member holds a child.
+func (fa *funcAnalysis) leadsAll(m *node, r *reg) bool {
+	if !slices.Contains(r.roots, m) {
+		return false
+	}
+	if len(r.roots) == 1 || r.cohort {
+		return true
+	}
+	seen := nset{}
+	for due := []*node{m}; len(due) > 0; {
+		n := due[len(due)-1]
+		due = due[:len(due)-1]
+		if seen.add(n) {
+			due = append(due, fa.always()[n]...)
+		}
+	}
+	return !slices.ContainsFunc(r.roots, func(o *node) bool { return !has(seen, o) })
+}
+
+// always returns the references that are there whenever control gets to the end: a
+// store of the allocation itself into the other itself, neither in a loop nor under a
+// condition, that nothing overwrites.
+func (fa *funcAnalysis) always() map[*node][]*node {
+	if fa.sure != nil {
+		return fa.sure
+	}
+	type field struct {
+		of *node
+		at int // -1 for all
+	}
+	stores := map[field][]ssa.Instruction{}
+	refs := map[ssa.Instruction]*node{}
+	changed := maps.Clone(fa.written)
+	changed.addAll(fa.taken)
+	for _, b := range fa.fn.Blocks {
+		for _, ins := range b.Instrs {
+			switch x := ins.(type) {
+			case *ssa.Store:
+				h, at := fa.allocOf(x.Addr), -1
+				if f, ok := x.Addr.(*ssa.FieldAddr); ok {
+					if at = f.Field; fa.byIns[asInstr(f.X)] == nil {
+						at = -1 // a field of a field
+					}
+				}
+				if h != nil && trackedType(x.Val.Type()) {
+					stores[field{h, at}] = append(stores[field{h, at}], ins)
+					refs[ins] = fa.allocOf(x.Val)
+				} else if trackedType(x.Val.Type()) {
+					changed.addAll(fa.get(x.Addr))
+				}
+			case *ssa.MapUpdate:
+				changed.addAll(fa.get(x.Map))
+			}
+		}
+	}
+	fa.sure = map[*node][]*node{}
+	for f, all := range stores {
+		v := refs[all[0]]
+		if v != nil && f.at >= 0 && len(all) == 1 && len(stores[field{f.of, -1}]) == 0 && !has(changed, f.of) && !fa.factsOf(all[0].Block()).dynamic {
+			fa.sure[f.of] = append(fa.sure[f.of], v)
+		}
+	}
+	return fa.sure
+}
+
+// allocOf returns the allocation that v always refers to, nil if there is none.
+func (fa *funcAnalysis) allocOf(v ssa.Value) *node {
+	for {
+		switch x := v.(type) {
+		case *ssa.FieldAddr:
+			v = x.X
+		case *ssa.MakeInterface:
+			v = x.X
+		case *ssa.ChangeType:
+			v = x.X
+		case *ssa.ChangeInterface:
+			v = x.X
+		default:
+			return fa.byIns[asInstr(v)]
+		}
+	}
+}
+
+func asInstr(v ssa.Value) ssa.Instruction {
+	ins, _ := v.(ssa.Instruction)
+	return ins
 }
 
 func hasCycle(r *reg, fa *funcAnalysis) bool {
@@ -310,6 +399,7 @@ type assessment struct {
 	carried      []string
 	outside      bool
 	spans        bool
+	taken        bool // others may have a reference to a child, loaded through a root
 	replaced     []string
 	loopHeader   *ssa.BasicBlock
 	loopBlocks   map[*ssa.BasicBlock]bool
@@ -368,10 +458,8 @@ func (fa *funcAnalysis) member(n *node, role string, root *node) Member {
 			}
 		}
 	}
-	for _, v := range sortedNodes(n.contents) {
-		if fa.candidate(v) {
-			m.Holds = append(m.Holds, fa.nodeID(v))
-		}
+	for _, v := range fa.owned(n) {
+		m.Holds = append(m.Holds, fa.nodeID(v))
 	}
 	return m
 }
@@ -459,56 +547,33 @@ func (fa *funcAnalysis) assess(r *reg) (Plan, *assessment) {
 		a.spans = true
 		_ = m
 	}
-	// Escapes.
-	for _, m := range r.members {
-		for _, e := range m.esc {
-			if rootSet[m] && !r.cohort {
-				if e.kind == escReturned {
-					a.returned = true
-					continue
-				}
-				a.rootEsc = append(a.rootEsc, e)
-			} else if rootSet[m] && r.cohort {
-				if e.kind == escReturned {
-					a.returned = true
-				}
-				a.rootEsc = append(a.rootEsc, e)
-			} else {
-				a.childEsc = append(a.childEsc, e)
-			}
-			p.ExternalAliases = append(p.ExternalAliases, Alias{Kind: e.kind, Site: fa.nodeID(m), Child: !rootSet[m], Position: e.pos, Detail: e.detail})
+	// Escapes. What a root leads to leaves with it. Only an escape of a member by
+	// itself is one of a child, unless it goes to a holder that has a root as well:
+	// that is the same alias. A cohort is made of regions without any.
+	whole, with := map[*node]bool{}, map[holding]bool{}
+	for _, m := range r.roots {
+		if len(m.esc) == 0 || !fa.leadsAll(m, r) {
+			continue
 		}
-		if a.returned && rootSet[m] {
-			for _, e := range m.esc {
-				if e.kind == escReturned {
-					p.ExternalAliases = append(p.ExternalAliases, Alias{Kind: e.kind, Site: fa.nodeID(m), Position: e.pos, Detail: e.detail})
-				}
-			}
+		whole[m] = true
+		for _, e := range m.esc {
+			with[e.holding()] = e.into != nil
 		}
 	}
-	// A member reaching the same external holder as a root is the same
-	// alias, not an independent escaping child.
-	if len(a.rootEsc) > 0 {
-		var kept []escape
-		for _, c := range a.childEsc {
-			dup := false
-			for _, r := range a.rootEsc {
-				if r.kind == c.kind && r.detail == c.detail && (c.kind == escGlobal || c.kind == escParamMem) {
-					dup = true
-				}
+	for _, m := range r.members {
+		for _, e := range m.esc {
+			child := !whole[m] && (e.more || !with[e.holding()])
+			if child {
+				a.childEsc = append(a.childEsc, e)
 			}
-			if !dup {
-				kept = append(kept, c)
+			switch {
+			case !rootSet[m]:
+			case e.kind == escReturned:
+				a.returned = true
+			default: // a node of a cycle may be both
+				a.rootEsc = append(a.rootEsc, e)
 			}
-		}
-		a.childEsc = kept
-		for i := range p.ExternalAliases {
-			al := &p.ExternalAliases[i]
-			for _, r := range a.rootEsc {
-				if al.Child && al.Kind == r.kind && al.Detail == r.detail && (al.Kind == escGlobal || al.Kind == escParamMem) {
-					al.Child = false
-				}
-			}
+			p.ExternalAliases = append(p.ExternalAliases, Alias{Kind: e.kind, Site: fa.nodeID(m), Child: child, Position: e.pos, Detail: e.detail})
 		}
 	}
 	sort.SliceStable(p.ExternalAliases, func(i, j int) bool {
@@ -560,6 +625,9 @@ func (fa *funcAnalysis) assess(r *reg) (Plan, *assessment) {
 		case escUnknown, escRetains:
 			unknownCall = true
 		}
+	}
+	if len(r.members) > 1 || first.kind == "call_result" {
+		a.taken = concurrent || unknownCall || slices.ContainsFunc(r.members, func(n *node) bool { return has(fa.taken, n) })
 	}
 	// Scope.
 	switch {
@@ -684,16 +752,14 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 			a.carried = append(a.carried, "member "+fa.nodeID(m)+" is allocated outside the loop")
 		}
 	}
+	leads := fa.leading(func(n *node) bool { return members[n] })
 	// Variable cells and other nodes outside the loop holding region storage.
 	for _, n := range fa.nodes {
 		if members[n] || n.block == nil || blocks[n.block] {
 			continue
 		}
-		for c := range n.contents {
-			if members[c] {
-				a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
-				break
-			}
+		if has(leads, n) { // n is no member, so something that it holds leads to one
+			a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
 		}
 	}
 	for _, b := range fa.fn.Blocks {
@@ -706,7 +772,7 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 					continue
 				}
 				set, ok := fa.pts[*op]
-				if !ok || !intersects(set, members) {
+				if !ok || !intersects(set, leads) {
 					continue
 				}
 				if !blocks[b] {
@@ -721,9 +787,9 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 	a.carried = dedup(a.carried)
 }
 
-func intersects(s nset, m map[*node]bool) bool {
+func intersects(s, other nset) bool {
 	for n := range s {
-		if m[n] {
+		if has(other, n) {
 			return true
 		}
 	}

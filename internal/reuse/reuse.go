@@ -200,6 +200,7 @@ func Transform(pkgs []*packages.Package, opts Options) (*Result, error) {
 	res := &Result{Files: map[string][]byte{}}
 	a := &analyzer{pkgs: pkgs, opts: opts, decls: map[*types.Func]*funcDecl{}, memo: map[paramKey]int{}, trustMemo: map[paramKey]bool{}, shadow: map[*packages.Package]map[string]bool{}}
 	a.indexDecls()
+	a.borrowed = borrowedFiles(pkgs)
 	for _, pkg := range pkgs {
 		for i, file := range pkg.Syntax {
 			if i >= len(pkg.CompiledGoFiles) {
@@ -270,6 +271,9 @@ type analyzer struct {
 	// shadow memoises, per package, the predeclared identifiers the package
 	// redeclares somewhere.
 	shadow map[*packages.Package]map[string]bool
+	// borrowed holds the files whose positions a line directive makes
+	// ambiguous (linedir.go).
+	borrowed map[string]bool
 }
 
 // unlistedMakes rejects the byte makes of a goto function that no for or
@@ -394,6 +398,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			fnDeclined = "function contains goto"
 		}
 		declined := fnDeclined
+		if declined == "" && !a.boundFits(pkg, types.Typ[types.Int]) {
+			declined = boundReason
+		}
 		// reentry lazily proves, for the loop being handled, that its body
 		// cannot re-enter this function. It runs only for sites that passed
 		// every other check, so rejection reasons keep their specifics.
@@ -457,6 +464,11 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 					sites = append(sites, site)
 					continue
 				}
+				if !a.boundFits(pkg, info.TypeOf(call.Args[1])) {
+					site.Reason = boundReason
+					sites = append(sites, site)
+					continue
+				}
 				if !isPlainByteSlice(info.TypeOf(call)) {
 					site.Reason = namedByteReason
 					sites = append(sites, site)
@@ -500,7 +512,7 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 				}
 				elide := false
 				if i+1 < len(body.List) {
-					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1], text)
+					elide = overwritesAll(info, body.List[i+1], obj, call.Args[1])
 				}
 				site.ClearElided = elide
 				todo = append(todo, &pending{as: as, call: call, id: id, elide: elide, site: site, region: a.cohortOf(fset, call)})
@@ -524,10 +536,9 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 			for _, p := range todo {
 				nName := fresh("alloyReuseN")
 				iName := fresh("alloyReuseI")
-				lenExpr := text(p.call.Args[1])
 				id := p.id
 				var b strings.Builder
-				fmt.Fprintf(&b, "%s := %s\n", nName, lenExpr)
+				fmt.Fprintf(&b, "%s\n", lengthDecl(info, nName, p.call.Args[1], text))
 				fmt.Fprintf(&b, "var %s []byte\n", id.Name)
 				zero := func() {
 					if !p.elide {
@@ -620,6 +631,8 @@ func (a *analyzer) transformFile(pkg *packages.Package, file *ast.File, path str
 	why := ""
 	if !plainGoPackage(pkg) {
 		why = "cgo_package_overlay_unsupported: the package is built from cgo-generated files, which an overlay of its source files does not replace"
+	} else if a.borrowed[allocid.NormalizeFile(path)] {
+		why = lineDirectiveReason
 	} else if overlapping(edits) {
 		why = "rewrites of different passes overlap in the source"
 	} else if name := a.shadowedInEdits(pkg, edits); name != "" {
@@ -682,9 +695,14 @@ func plainGoPackage(pkg *packages.Package) bool {
 }
 
 // overwritesAll reports whether stmt is `copy(v, src)` where the make length
-// is exactly len(src) for a side-effect-free src, so every byte of v is
-// overwritten before it can be read.
-func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr, text func(ast.Node) string) bool {
+// is len(src) for the same src, so every byte of v is written before it can be
+// read. The caller passes the statement after the make, so nothing can change
+// src in between. The comparison is by object: the new variable, or any other
+// declaration, may give the same spelling another meaning, as in
+//
+//	d := make([]byte, len(d)) // the outer d
+//	copy(d, d)                // the new one, all of it stale
+func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.Expr) bool {
 	es, ok := stmt.(*ast.ExprStmt)
 	if !ok {
 		return false
@@ -694,34 +712,76 @@ func overwritesAll(info *types.Info, stmt ast.Stmt, v types.Object, length ast.E
 		return false
 	}
 	dst, ok := call.Args[0].(*ast.Ident)
-	if !ok || info.Uses[dst] != v {
-		return false
-	}
-	if !pure(call.Args[1]) {
+	if !ok || v == nil || info.Uses[dst] != v {
 		return false
 	}
 	lc, ok := length.(*ast.CallExpr)
 	if !ok || !isBuiltin(info, lc.Fun, "len") || len(lc.Args) != 1 {
 		return false
 	}
-	return text(lc.Args[0]) == text(call.Args[1])
+	return sameOperand(info, lc.Args[0], call.Args[1], v)
 }
 
-// pure reports whether e is an identifier or selector chain (no calls).
-func pure(e ast.Expr) bool {
-	switch e := e.(type) {
+// sameOperand reports whether a and b are the same variable, constant or chain
+// of struct fields from one, and do not mention v. Neither has side effects.
+func sameOperand(info *types.Info, a, b ast.Expr, v types.Object) bool {
+	switch a := ast.Unparen(a).(type) {
 	case *ast.Ident:
-		return true
+		b, ok := ast.Unparen(b).(*ast.Ident)
+		return ok && sameObject(info.Uses[a], info.Uses[b], v)
 	case *ast.SelectorExpr:
-		return pure(e.X)
-	case *ast.ParenExpr:
-		return pure(e.X)
+		b, ok := ast.Unparen(b).(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		sa, field := info.Selections[a]
+		sb, alsoField := info.Selections[b]
+		if !field && !alsoField { // a variable or constant of another package
+			return sameObject(info.Uses[a.Sel], info.Uses[b.Sel], v)
+		}
+		return field && alsoField && sa.Kind() == types.FieldVal && sb.Kind() == types.FieldVal &&
+			sa.Obj() == sb.Obj() && slices.Equal(sa.Index(), sb.Index()) && sameOperand(info, a.X, b.X, v)
 	}
 	return false
 }
 
-// retainableLengthKind lists length types whose range always admits the
-// retention-bound constant, so the rewrite's comparisons compile.
+func sameObject(a, b, v types.Object) bool {
+	if a == nil || a != b || a == v {
+		return false
+	}
+	switch a.(type) {
+	case *types.Var, *types.Const:
+		return true
+	}
+	return false
+}
+
+// boundReason declines a loop whose rewrite would compare a length with a
+// constant that its type cannot represent, which does not compile.
+const boundReason = "retention_bound_exceeds_length_type: the length's type cannot represent the value of -max-retain"
+
+// boundFits reports whether the integer type t, on the target the package is
+// built for, can represent the retention bound.
+func (a *analyzer) boundFits(pkg *packages.Package, t types.Type) bool {
+	b, ok := basic(t)
+	if !ok || b.Info()&types.IsInteger == 0 {
+		return false
+	}
+	size := int64(8)
+	if b.Kind() != types.UntypedInt && pkg.TypesSizes != nil {
+		size = pkg.TypesSizes.Sizeof(b)
+	} else if b.Kind() == types.UntypedInt {
+		return a.boundFits(pkg, types.Typ[types.Int])
+	}
+	bits := 8 * size
+	if b.Info()&types.IsUnsigned == 0 {
+		bits--
+	}
+	return bits >= 63 || int64(a.opts.MaxRetain) < 1<<bits
+}
+
+// retainableLengthKind lists the length types that the rewrite's comparisons
+// are written for.
 func retainableLengthKind(k types.BasicKind) bool {
 	switch k {
 	case types.Int, types.UntypedInt, types.Int32, types.Int64, types.Uint, types.Uint32, types.Uint64:

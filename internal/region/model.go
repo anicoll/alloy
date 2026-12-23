@@ -101,6 +101,42 @@ type Member struct {
 	LastUse      string `json:"last_use,omitempty"`
 	// Holds lists the members this site holds references to.
 	Holds []string `json:"holds,omitempty"`
+	// HoldsMore is how many more there are.
+	HoldsMore int `json:"holds_more,omitempty"`
+}
+
+// The longest lists in a report. In a function in which everything leads to
+// everything they would grow with the square of its size. The decision is made
+// before anything is left out, and there is a decline for every reason.
+const (
+	maxHolds  = 8
+	maxListed = 32
+)
+
+// Omitted is how many entries of a region the report leaves out.
+type Omitted struct {
+	Borrowed        int `json:"borrowed,omitempty"`
+	ExternalAliases int `json:"external_aliases,omitempty"`
+	LoopCarried     int `json:"loop_carried,omitempty"`
+	SlotReplacement int `json:"slot_replacement,omitempty"`
+}
+
+// shorten cuts the long lists of p.
+func (p *Plan) shorten() {
+	for i := range p.Members {
+		m := &p.Members[i]
+		m.Holds, m.HoldsMore = firstOf(m.Holds, maxHolds)
+	}
+	p.Borrowed, p.Omitted.Borrowed = firstOf(p.Borrowed, maxListed)
+	p.ExternalAliases, p.Omitted.ExternalAliases = firstOf(p.ExternalAliases, maxListed)
+}
+
+// firstOf returns the first most entries of list and how many it leaves out.
+func firstOf[T any](list []T, most int) ([]T, int) {
+	if len(list) <= most {
+		return list, 0
+	}
+	return list[:most:most], len(list) - most
 }
 
 // Borrowed is external storage referenced from inside the region. It is not
@@ -202,6 +238,8 @@ type Plan struct {
 	Producers []string `json:"producers,omitempty"`
 	// Cohort links an iteration-confined region to the cohort it is part of.
 	Cohort string `json:"cohort,omitempty"`
+	// Omitted counts what the lists above leave out.
+	Omitted Omitted `json:"omitted,omitzero"`
 	// AllocatedBytesPerInstance is filled by evaluation tooling.
 }
 

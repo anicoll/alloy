@@ -34,6 +34,7 @@ import (
 	"syscall"
 
 	"github.com/anicoll/alloy/internal/publish"
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 const toolVersion = "0.1.0-dev"
@@ -100,7 +101,8 @@ const usage = `usage: alloy <analyse|diff|build|test|suggest|explain|version> [o
 Strategy flags (opt-in, off by default; byte-buffer reuse is the base):
   -typed            typed record/slice reuse (plan engine only)
   -growth           growth-buffer reuse
-  -slots            slot-storage reuse (one supported shape)
+  -slots            slot-storage reuse: switched off, every site declines as
+                    strategy_disabled (docs/research/171)
   -regions          region slab reuse
   -max-retain=N     largest retained buffer length (default 1 MiB)
   -trust-io-contract  accept the documented io no-retain contract at plan
@@ -348,6 +350,8 @@ type analyseReport struct {
 	Summary     previewSummary `json:"summary"`
 	Sites       []previewSite  `json:"sites"`
 	Files       []previewFile  `json:"files"`
+	// Slots says that slot reuse is switched off or, for verification, on.
+	Slots *slotgen.Switch `json:"slots,omitempty"`
 }
 
 type previewSummary struct {
@@ -358,12 +362,13 @@ type previewSummary struct {
 }
 
 type diffReport struct {
-	Tool        string         `json:"tool"`
-	Version     string         `json:"version"`
-	Fingerprint string         `json:"fingerprint"`
-	Patterns    []string       `json:"patterns"`
-	Summary     previewSummary `json:"summary"`
-	Files       []previewFile  `json:"files"`
+	Tool        string          `json:"tool"`
+	Version     string          `json:"version"`
+	Fingerprint string          `json:"fingerprint"`
+	Patterns    []string        `json:"patterns"`
+	Summary     previewSummary  `json:"summary"`
+	Files       []previewFile   `json:"files"`
+	Slots       *slotgen.Switch `json:"slots,omitempty"`
 }
 
 func runPreview(ctx context.Context, cmd string, args []string, stdout, stderr *os.File, diffOnly bool) int {
@@ -394,6 +399,7 @@ func runPreview(ctx context.Context, cmd string, args []string, stdout, stderr *
 		fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
 		return 1
 	}
+	prev.warn(cmd, stderr)
 	if f.Format == "json" {
 		root := prev.Prog.ModuleRoot()
 		// Files are to be opened, from any directory.
@@ -404,13 +410,13 @@ func runPreview(ctx context.Context, cmd string, args []string, stdout, stderr *
 		if diffOnly {
 			err = publish.JSON(stdout, diffReport{
 				Tool: "alloy", Version: toolVersion, Fingerprint: prev.Fingerprint,
-				Patterns: patterns, Summary: prev.summary(), Files: prev.Files,
+				Patterns: patterns, Summary: prev.summary(), Files: prev.Files, Slots: prev.slotSwitch(),
 			}, root, paths...)
 		} else {
 			err = publish.JSON(stdout, analyseReport{
 				Tool: "alloy", Version: toolVersion, Fingerprint: prev.Fingerprint,
 				Patterns: patterns, Strategies: f.strategies(), Engine: "plan",
-				Summary: prev.summary(), Sites: prev.Sites, Files: prev.Files,
+				Summary: prev.summary(), Sites: prev.Sites, Files: prev.Files, Slots: prev.slotSwitch(),
 			}, root, paths...)
 		}
 		if err != nil {
@@ -432,6 +438,9 @@ func writeAnalyseText(stdout *os.File, prev *preview, f *optFlags, patterns []st
 	fmt.Fprintf(stdout, "go %s  %s/%s  patterns %s\n", prev.Build.GoVersion, prev.Build.GOOS, prev.Build.GOARCH, strings.Join(patterns, " "))
 	fmt.Fprintf(stdout, "engine    plan (existing plan engine; no legacy engine, no new eligibility rules)\n")
 	fmt.Fprintf(stdout, "strategies %s\n", strings.Join(f.strategies(), ", "))
+	if sw := prev.slotSwitch(); sw != nil {
+		fmt.Fprintf(stdout, "slots     %s\n", sw)
+	}
 	if a := f.assumptions(); len(a) > 0 {
 		fmt.Fprintf(stdout, "assumptions accepted this run: %s (every site relying on one is marked conditional)\n", strings.Join(a, ", "))
 	}

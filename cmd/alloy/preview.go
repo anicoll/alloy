@@ -19,7 +19,11 @@ import (
 	"github.com/anicoll/alloy/internal/region"
 	"github.com/anicoll/alloy/internal/reuse"
 	"github.com/anicoll/alloy/internal/slotgen"
+	"github.com/anicoll/alloy/internal/textdiff"
 )
+
+// unifiedDiff renders a file's rewrite for people.
+var unifiedDiff = textdiff.Unified
 
 // previewSite is one candidate site in an alloy preview: the proposed
 // rewrite (or the plan engine's decline reason), its exact site ID, any
@@ -70,8 +74,25 @@ type preview struct {
 	Lifetime *lifetime.Report
 	Plans    *reclaim.Set
 	HeapByID map[string]bool
+	// Slots is the report behind -slots, nil without the flag.
+	Slots *slotgen.Report
 	// Escape holds the compiler diagnostics of the one -m run.
 	Escape []coverage.EscapeDiagnostic
+}
+
+// slotSwitch says whether slot reuse is on, or is nil without -slots.
+func (p *preview) slotSwitch() *slotgen.Switch {
+	if p.Slots == nil {
+		return nil
+	}
+	return p.Slots.Switch
+}
+
+// warn prints that slot reuse is off, or unsafe, if it was asked for.
+func (p *preview) warn(cmd string, stderr *os.File) {
+	if sw := p.slotSwitch(); sw != nil {
+		fmt.Fprintf(stderr, "alloy %s: %s\n", cmd, sw)
+	}
 }
 
 func (p *preview) summary() previewSummary {
@@ -129,7 +150,7 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		base.Appends = appendgen.AnalyseWith(ctx, toolVersion)
 	}
 	if f.Slots {
-		base.Slots = slotgen.AnalyseWith(ctx, toolVersion)
+		base.Slots = slotgen.ForCommand(ctx, toolVersion)
 	}
 	if f.Typed {
 		base.Typed = plans
@@ -187,6 +208,7 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		Lifetime:    lifetimeRep,
 		Plans:       plans,
 		HeapByID:    heapByID,
+		Slots:       base.Slots,
 		Escape:      diags,
 	}
 	for _, s := range res.Sites {

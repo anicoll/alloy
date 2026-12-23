@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/anicoll/alloy/internal/slotgen"
 )
 
 // B10 (#121): a rewrite that does not compile must not end in exit status 0.
@@ -52,6 +54,7 @@ func TestReuseShadowedNames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds and runs programs")
 	}
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	bin := buildGolife(t)
 	dir, rep := reuseDir(t, bin, filepath.Join("..", "..", "testdata", "closeout", "shadow_elem"), "-typed", "-slots")
 	by := map[string]string{}

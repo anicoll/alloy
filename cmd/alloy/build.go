@@ -525,6 +525,7 @@ func runBuildTest(ctx context.Context, cmd string, args []string, stdout, stderr
 		fmt.Fprintf(stderr, "alloy %s: %v\n", cmd, err)
 		return 1
 	}
+	prev.warn(cmd, stderr)
 
 	ac, err := analysisContext(ctx, prev, f, effTags, patterns, dir)
 	if err != nil {

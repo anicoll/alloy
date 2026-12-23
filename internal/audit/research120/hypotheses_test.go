@@ -72,8 +72,11 @@ func run(t *testing.T, dir string, args ...string) string {
 // slotRun applies the slot rewrite and returns stock and rewritten output.
 func slotRun(t *testing.T, name string) (stock, rewritten string) {
 	t.Helper()
+	t.Setenv(slotgen.UnsafeEnv, "1") // slot reuse is switched off (docs/research/171)
 	prog := loadFixture(t, name)
-	res, err := reuse.Transform(prog.Packages, reuse.Options{MaxRetain: reuse.DefaultMaxRetain, Slots: slotgen.Analyse(prog, "test")})
+	slots, sw := slotgen.Analyse(prog, "test"), slotgen.CurrentSwitch()
+	slots.Switch = &sw
+	res, err := reuse.Transform(prog.Packages, reuse.Options{MaxRetain: reuse.DefaultMaxRetain, Slots: slots})
 	if err != nil {
 		t.Fatal(err)
 	}

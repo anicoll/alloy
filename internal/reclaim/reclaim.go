@@ -19,6 +19,7 @@ package reclaim
 
 import (
 	gotypes "go/types"
+	"slices"
 	"sort"
 	"strings"
 
@@ -30,6 +31,8 @@ import (
 	"github.com/anicoll/alloy/internal/iterlife"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/loopown"
+	"github.com/anicoll/alloy/internal/ownership"
 	"github.com/anicoll/alloy/internal/typedreset"
 )
 
@@ -194,6 +197,9 @@ type TypedPlan struct {
 	// Type is the allocated type: the struct, or the slice's element.
 	Type  string            `json:"type"`
 	Reset *typedreset.Reset `json:"reset"`
+	// Keepable names the slice fields of a record whose arrays the shared
+	// ownership decision lets the backend use again.
+	Keepable []string `json:"-"`
 }
 
 // EligibleTyped reports whether a typed backend may transform the plan.
@@ -278,8 +284,11 @@ func BuildFrom(rep *lifetime.Report, ctx *analysis.Context, version string) *Set
 	}
 	set := &Set{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build}
 	topts := typedreset.Options{Finalized: finalizedTypes(prog)}
+	auth := loopown.For(ctx)
 	for _, sr := range rep.Sites {
-		set.Plans = append(set.Plans, FromSiteWith(sr, siteByID[sr.ID], topts))
+		p := FromSiteWith(sr, siteByID[sr.ID], topts)
+		p.authorise(auth, siteByID[sr.ID])
+		set.Plans = append(set.Plans, p)
 	}
 	for _, p := range set.Plans {
 		set.Summary.Plans++
@@ -382,6 +391,54 @@ func FromSiteWith(sr lifetime.SiteReport, site *flow.AllocSite, topts typedreset
 	return p
 }
 
+// operations names, for each strategy a loop backend acts on, the shared
+// strategy and the operation it asks for.
+var operations = map[Strategy][2]string{
+	BufferReuse: {ownership.Bytes, "replace-make-with-reuse"},
+	TypedReuse:  {ownership.Typed, "reset-typed-value"},
+}
+
+// authorise puts a plan that this package would let a backend act on to the
+// shared ownership decision (issue #171). It can only take eligibility away:
+// the plan declines with the named blockers, or becomes conditional on an
+// assumption the decision rests on. Every reader of the plan sees the result.
+func (p *Plan) authorise(auth *loopown.Authority, site *flow.AllocSite) {
+	op, asks := operations[p.Strategy]
+	if !asks {
+		return
+	}
+	own := ownership.Obligation{Name: ownership.NotLoopCarried, Proof: "iteration_confinement"}
+	for _, as := range p.Assumptions {
+		own.Assumes = append(own.Assumes, as.Code)
+	}
+	var ans loopown.Answer
+	if site == nil {
+		ans.Open = []ownership.Blocker{{Name: ownership.NoDecision, Source: ownership.SourceID, Position: p.Allocation.Position}}
+	} else {
+		ans = auth.Allocation(site, op[0], op[1], own)
+	}
+	if len(ans.Open) > 0 {
+		for _, b := range ans.Open {
+			d := Decline{Category: categoryOfBlocker(b.Name), Code: b.Name, Detail: loopown.Detail(b), Position: b.Position}
+			if !slices.Contains(p.Declines, d) {
+				p.Declines = append(p.Declines, d)
+			}
+		}
+		p.Strategy, p.Ownership, p.Requirements = RetainGC, OwnedUnknown, nil
+		p.Verification.Static, p.Verification.Detail = StaticFailed, "the shared ownership decision declines"
+		return
+	}
+	if p.Strategy == TypedReuse {
+		p.Typed.Keepable = auth.KeepableFields(site)
+	}
+	for _, code := range ans.Assumes {
+		if !slices.ContainsFunc(p.Assumptions, func(as iterlife.Assumption) bool { return as.Code == code }) {
+			p.Assumptions = append(p.Assumptions, loopown.Assumption(code, p.Allocation.Position))
+			p.Verification.Static, p.Verification.Detail = StaticConditional, "eligible only under the listed trusted assumptions"
+		}
+	}
+}
+
 // declinesFor maps a site's failures into decline categories: the
 // per-iteration reasons when a loop analysis ran, otherwise the general
 // analyser's blockers.
@@ -411,16 +468,21 @@ func declinesFor(sr lifetime.SiteReport) []Decline {
 // category. Pure bookkeeping conditions map to no category.
 func categoryOfBlocker(code string) string {
 	switch code {
-	case "unmodelled_callee", "dynamic_call", "unmodelled_builtin", "unmodelled_use", "analysis_limit_exceeded":
+	case "unmodelled_callee", "dynamic_call", "unmodelled_builtin", "unmodelled_use", "analysis_limit_exceeded",
+		ownership.CalleeRetains, ownership.CalleeUnknown, ownership.SummaryNotConverged, ownership.CallersNotAnalysed,
+		loopown.InstantiationNotAnalysed, loopown.TestsNotAnalysed, loopown.TestFilesChangeCallee:
 		return iterlife.CatUnknownCallEffect
 	case "store_escape", "store_to_map", "interface_box", "append_may_replace", "returned_to_unknown_caller", "prints_reference":
 		return iterlife.CatUnresolvedBacking
-	case "closure_capture_escape", "channel_reference_transfer", "select_participation":
+	case "closure_capture_escape", "channel_reference_transfer", "select_participation",
+		ownership.Captured, ownership.Spawned, ownership.CalleeSpawns:
 		return iterlife.CatConcurrentAlias
 	case "deferred_use":
 		return iterlife.CatUnsupportedControlFlow
 	case "panic_escape":
 		return iterlife.CatUnresolvedPanicPath
+	case ownership.ExternalContract:
+		return iterlife.CatUnverifiedContract
 	case "not_in_loop":
 		return ""
 	}

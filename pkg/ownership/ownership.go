@@ -57,7 +57,7 @@ func Measure(v any) *Tree {
 	name := "value"
 	if rv.IsValid() {
 		t := rv.Type()
-		for t.Kind() == reflect.Pointer {
+		for n := 0; t.Kind() == reflect.Pointer && n < maxDepth; n++ { // type P *P has no end
 			t = t.Elem()
 		}
 		if t.Name() != "" {
@@ -66,7 +66,7 @@ func Measure(v any) *Tree {
 	}
 	// The root pointer is the caller's own variable, not storage the walk
 	// attributes: only what it points at is walked.
-	for rv.IsValid() && (rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface) && !rv.IsNil() {
+	for n := 0; n < maxDepth && rv.IsValid() && (rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface) && !rv.IsNil(); n++ {
 		rv = rv.Elem()
 	}
 	root := w.node(name, "")

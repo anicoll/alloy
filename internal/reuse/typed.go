@@ -1,10 +1,13 @@
 package reuse
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	goversion "go/version"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -91,6 +94,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			positional bool            // the literal lists its values without field names
 			elemType   types.Type
 			stmtPos    ast.Node
+			unknown    string // why this form of allocation is not supported
 		)
 		switch s := st.(type) {
 		case *ast.AssignStmt:
@@ -128,6 +132,9 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 					shape, typeText, ptrForm = "record", text(r.Args[0]), true
 					typeExpr = r.Args[0]
 					lit = typeText + "{}"
+					if !info.Types[r.Args[0]].IsType() {
+						unknown = newValueReason
+					}
 				case isBuiltin(info, r.Fun, "make") && len(r.Args) == 2:
 					at, ok := r.Args[0].(*ast.ArrayType)
 					if !ok || at.Len != nil {
@@ -166,8 +173,8 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		if a.opts.Typed == nil {
 			continue
 		}
-		if declined != "" {
-			site.Reason = declined
+		if why := cmp.Or(declined, unknown); why != "" {
+			site.Reason = why
 			out = append(out, site)
 			continue
 		}
@@ -181,7 +188,13 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			out = append(out, site)
 			continue
 		}
-		if shape == "record" && declaresAny(info, body, typeExpr) && types.SizesFor("gc", "amd64").Sizeof(recordOf(info.TypeOf(id))) > maxZeroVar {
+		shadowed := shape == "record" && declaresAny(info, body, typeExpr)
+		if shape == "slice" && !sizeKnown(elemType) || shadowed && !sizeKnown(recordOf(info.TypeOf(id))) {
+			site.Reason = unknownSizeReason
+			out = append(out, site)
+			continue
+		}
+		if shadowed && types.SizesFor("gc", "amd64").Sizeof(recordOf(info.TypeOf(id))) > maxZeroVar {
 			site.Reason = shadowedRecordReason
 			out = append(out, site)
 			continue
@@ -228,6 +241,11 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 				out = append(out, site)
 				continue
 			}
+			if !hasClear(pkg, fd) {
+				site.Assumption, site.Reason = "", noClearReason
+				out = append(out, site)
+				continue
+			}
 			sizes := types.SizesFor("gc", "amd64")
 			per := sizes.Sizeof(elemType)
 			if per < 1 {
@@ -241,7 +259,7 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			fmt.Fprintf(&hoist, "var %s []%s\nvar %s int\n", buf, typeText, used)
 			fmt.Fprintf(&post, "\n%s, %s = nil, 0", buf, used)
 			var b strings.Builder
-			fmt.Fprintf(&b, "%s := %s\n", n, text(lengthExpr))
+			fmt.Fprintf(&b, "%s\n", lengthIntDecl(info, n, lengthExpr, text))
 			drop := fmt.Sprintf("clear(%s[:%s])\n%s = 0\n", buf, used, used)
 			if a.opts.TypedSeed == SeedNoBufferClear {
 				drop = fmt.Sprintf("_ = %s\n%s = 0\n", used, used)
@@ -267,7 +285,23 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 		name := fresh("alloyRec")
 		var retained []keptField
 		if !positional {
-			retained = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets)
+			var sized bool
+			if retained, sized = a.retainableFields(pkg, body.List[i+1:], obj, ptrForm, info.TypeOf(id).Underlying(), litSets); !sized {
+				site.Assumption, site.Reason = "", unknownSizeReason
+				out = append(out, site)
+				continue
+			}
+			// The shared decision must allow it as well, in every instantiation.
+			for _, plan := range a.plansAt(a.opts.Typed, fset, anchor) {
+				retained = slices.DeleteFunc(retained, func(f keptField) bool {
+					return plan.Typed == nil || !slices.Contains(plan.Typed.Keepable, f.name)
+				})
+			}
+			if len(retained) > 0 && !hasClear(pkg, fd) {
+				site.Assumption, site.Reason = "", noClearReason
+				out = append(out, site)
+				continue
+			}
 		}
 		fmt.Fprintf(&hoist, "var %s %s\n", name, typeText)
 		// b starts the iteration, drop ends it.
@@ -352,6 +386,26 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 	return out
 }
 
+// newValueReason declines new(v), which Go 1.26 allows: the rewrite needs the
+// type of the record in the source, and here there is only a value.
+const newValueReason = "new_of_value: new is given a value, not a type that the rewrite can spell"
+
+// noClearReason declines a rewrite that would call the builtin clear in a file
+// of a language version without it.
+const noClearReason = "go_version_without_clear: the rewrite uses the builtin clear, and the file is compiled as a Go version before 1.21"
+
+// hasClear reports whether the file of fd is compiled as Go 1.21 or later. An
+// unknown version counts as the toolchain's own.
+func hasClear(pkg *packages.Package, fd *ast.FuncDecl) bool {
+	for _, f := range pkg.Syntax {
+		if f.FileStart <= fd.Pos() && fd.Pos() < f.FileEnd {
+			v := pkg.TypesInfo.FileVersions[f]
+			return v == "" || goversion.Compare(v, "go1.21") >= 0
+		}
+	}
+	return false
+}
+
 // shadowedTypeReason declines a slice whose new variable has the name of
 // something its element type mentions: the rewrite declares the variable
 // first and spells the element type after it.
@@ -427,6 +481,30 @@ func recordOf(t types.Type) types.Type {
 		return p.Elem()
 	}
 	return t
+}
+
+// unknownSizeReason declines an allocation in a generic function when the size
+// of what it holds depends on the type arguments: the retention bound is
+// computed from the size, once for the source that every instance shares.
+const unknownSizeReason = "generic_element_size: the size of the allocated type, or of the elements of one of its slices, depends on a type parameter"
+
+// sizeKnown reports whether t has one size, whatever the type arguments of the
+// enclosing function are.
+func sizeKnown(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return sizeKnown(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !sizeKnown(f.Type()) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 const postStatementReason = "post_statement_after_release: the loop's post statement runs after the iteration's storage is cleared and may read it; only i++ or i-- is accepted"
@@ -547,11 +625,12 @@ type keptField struct {
 // the loop body is a length, a range or an element access, never a value that
 // could be stored, resliced, appended to or compared with nil. The record
 // itself may be handed to a decoder, which writes the fields, and to nothing
-// else.
-func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) []keptField {
+// else. It returns false if the size of a field's elements depends on a type
+// parameter.
+func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj types.Object, ptrForm bool, rec types.Type, litSets map[string]bool) ([]keptField, bool) {
 	st, ok := rec.(*types.Struct)
 	if !ok {
-		return nil
+		return nil, true
 	}
 	if ptrForm {
 		if p, ok := rec.(*types.Pointer); ok {
@@ -559,7 +638,7 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		}
 	}
 	if st == nil {
-		return nil
+		return nil, true
 	}
 	bad := map[string]bool{}
 	var body []ast.Node
@@ -567,21 +646,24 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		body = append(body, s)
 	}
 	if a.fieldUses(pkg, body, obj, bad, 0) {
-		return nil
+		return nil, true
 	}
 	var out []keptField
 	sizes := types.SizesFor("gc", "amd64")
 	for i := 0; i < st.NumFields(); i++ {
 		f := st.Field(i)
 		sl, ok := f.Type().Underlying().(*types.Slice)
-		if !ok || bad[f.Name()] || f.Embedded() {
-			continue
+		if !ok || bad[f.Name()] || f.Embedded() || f.Name() == "_" {
+			continue // the rewrite could not name a blank field
 		}
 		if !f.Exported() && f.Pkg() != pkg.Types {
 			continue
 		}
 		if litSets[f.Name()] {
 			continue // the literal sets the field itself
+		}
+		if !sizeKnown(sl.Elem()) {
+			return nil, false
 		}
 		per := sizes.Sizeof(sl.Elem())
 		if per < 1 {
@@ -593,7 +675,7 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 		}
 		out = append(out, keptField{f.Name(), maxN})
 	}
-	return out
+	return out, true
 }
 
 // fieldUses classifies every use of the record variable obj under roots,
@@ -782,6 +864,8 @@ func fieldUseOK(info *types.Info, stack []ast.Node, seedNil bool) bool {
 		var cur ast.Node = p
 		for k := n - 3; k >= 0; k-- {
 			switch q := stack[k].(type) {
+			case *ast.ParenExpr:
+				cur = q // &(r.F[0]) is &r.F[0]
 			case *ast.SelectorExpr:
 				if q.X != cur {
 					return false

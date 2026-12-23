@@ -49,7 +49,7 @@ go run ./cmd/golife appends ./cmd/demo            # append and growth-storage an
 go run ./cmd/golife slots ./cmd/demo              # persistent slot ownership analysis
 go run ./cmd/golife provenance ./cmd/demo         # decode and reflection creation sites with destination field trees
 go run ./cmd/golife reuse -out /tmp/o ./bench/reusebuf  # source-to-source reuse transformation, writes rewritten files and a go build -overlay file
-go run ./cmd/golife reuse -growth -slots -typed -regions -out /tmp/o ./pkg  # opt-in strategies (see LIMITATIONS.md)
+go run ./cmd/golife reuse -growth -typed -regions -out /tmp/o ./pkg  # opt-in strategies (see LIMITATIONS.md)
 go run ./cmd/demo                                 # stock Go, unchanged
 ```
 
@@ -104,6 +104,8 @@ build tags and module versions so results are reproducible.
 | `internal/region` | aggregate ownership and region inference |
 | `internal/appendgen` | append and storage-generation analysis |
 | `internal/slotgen` | persistent slot ownership analysis |
+| `internal/ownership` | the ownership decision that every reuse strategy obeys, and its records (#171) |
+| `internal/loopown` | asks that decision for the loop strategies; checks that every generic instance was analysed |
 | `internal/typedreset` | reset obligations for typed reuse |
 | `internal/reuse` | source-to-source reuse backend (buffers, typed, growth, slots, regions) |
 | `internal/nativetransform` | native shadow instrumenter |
@@ -127,10 +129,11 @@ with the [consolidated audit](docs/audit/README.md), the
   - plan-engine byte buffers;
   - `-typed`;
   - `-growth`;
-  - `-slots`, with one shape only;
   - `-regions`.
 
   Each declines with a named reason whenever its proof does not hold.
+- **Switched off.** `-slots` is accepted but rewrites nothing; every store
+  declines as `strategy_disabled` (#171).
 - **Reuse is not reclamation.** A rewrite reuses storage the program already
   owns. The Go garbage collector stays responsible for all memory, nothing is
   freed, and there is no physical reclamation backend.
