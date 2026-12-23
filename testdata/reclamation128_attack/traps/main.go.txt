@@ -28,6 +28,7 @@ var (
 	gs    []string
 	gm    = map[int]int{}
 	gb    [][]byte
+	last  []byte
 	val   T
 	grown []int
 	ints  = []int{1, 2, 3}
@@ -845,6 +846,84 @@ func AloneShared(n int) {
 	wg.Wait()
 }
 
+// The compiler builds a slice on the stack and moves it to the heap where it
+// leaves its variable.
+func GrownAssigned(n int) {
+	var s []byte
+	for i := range 24 {
+		s = append(s, byte(i))
+	}
+	k, b := s, make([]byte, n) // trap
+	gb = append(gb, k)
+	tot += use(b)
+}
+
+func grownReturned(n int) []byte {
+	var s []byte
+	for i := range 24 {
+		s = append(s, byte(i))
+	}
+	b := make([]byte, n); tot += use(b); return s // trap
+}
+
+func GrownReturned(n int) { gb = append(gb, grownReturned(n)) }
+
+//go:noinline
+func grownNamed(n int) (s []byte) {
+	for i := range 24 {
+		s = append(s, byte(i))
+	}
+	if b := make([]byte, n); use(b) > 0 { return } // trap
+	return nil
+}
+
+func GrownNamed(n int) { gb = append(gb, grownNamed(n)) }
+
+func stash(p []byte) { last = p }
+
+func GrownPassed(n int) {
+	var s []byte
+	for i := range 24 {
+		s = append(s, byte(i))
+	}
+	b := make([]byte, n); stash(s); tot += use(b) // trap
+	gb = append(gb, last)
+}
+
+func grownInlined() (s []byte) {
+	s = append(s, 1)
+	s = append(s, 2)
+	s = append(s, 3)
+	return
+}
+
+func GrownInlined(n int) {
+	k, b := grownInlined(), make([]byte, n)
+	gb = append(gb, k)
+	tot += use(b)
+}
+
+func GrownRead(n int) {
+	var s []byte
+	for i := range 24 {
+		s = append(s, byte(i))
+	}
+	b := make([]byte, n+len(s)) // credit
+	tot += use(b)
+}
+
+// Objects without pointers of less than 16 bytes share a block, which the
+// profile charges to the line that opened it.
+func Tiny(n int) {
+	b := make([]byte, n-93) // trap
+	done := make(chan int)
+	go func(p []byte) { done <- use(p) }(b)
+	tot += <-done
+	x := new(int32)
+	*x = int32(n)
+	keep = append(keep, x)
+}
+
 func main() {
 	gs = append(gs, str)
 	gb = append(gb, bytes)
@@ -867,7 +946,8 @@ func main() {
 		CommaOk, ConstantIndex, Reflect, ReflectCall, Errorf, ErrorsNew,
 		Sprint, Sort, Pool, Builder, Repeat, AfterFunc,
 		LocalOfCallee, Alone, AloneLoop, AloneSized, AloneLiteral, AloneNested,
-		AloneTwo, AloneBlock, AloneShared,
+		AloneTwo, AloneBlock, AloneShared, GrownAssigned, GrownReturned, GrownNamed,
+		GrownPassed, GrownInlined, GrownRead, Tiny,
 	})
 	println(tot, len(keep), len(keepf), pkgKept != nil, pkgSize)
 }

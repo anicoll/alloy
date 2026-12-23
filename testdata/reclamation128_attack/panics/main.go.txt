@@ -50,6 +50,19 @@ func deref(q *int) {
 	tot += use(b)
 }
 
+func ranged(q *[4]int, n int) {
+	b := make([]byte, n)
+	for _, v := range q { tot += v + use(make([]byte, n)) } // trap
+	tot += use(b)
+}
+
+func Ranged(n int) {
+	recovers(func() {
+		defer lib.Leak(lib.Big{})
+		ranged(nil, n)
+	})
+}
+
 func Dynamic(n int) {
 	var c closer = part{}
 	recovers(func() {
@@ -59,6 +72,6 @@ func Dynamic(n int) {
 }
 
 func main() {
-	lib.Run([]func(int){Deferred, Dynamic, fixed, sized})
+	lib.Run([]func(int){Deferred, Dynamic, Ranged, fixed, sized})
 	println(tot)
 }

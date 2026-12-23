@@ -17,11 +17,15 @@ import (
 
 // Which allocations can a heap profile charge to one source line?
 //
-// A lifetime is a claim about every byte of a (function, line) key, so the
-// line has to be accounted for in full. This file lists, from the source, what
-// a line can put on the heap. It names what it knows to be harmless and doubts
-// everything else, so a construct nobody thought of withholds a lifetime
-// instead of granting one.
+// A lifetime covers all bytes of a (function, line) key, so everything on the
+// line that can allocate has to be known. This file lists, from the source,
+// what a line can put on the heap. It names what it takes to be harmless and
+// doubts everything else, so an unknown construct withholds a lifetime.
+//
+// That is an estimate and no proof. A construct listed as harmless can still
+// allocate in a way nobody noticed: the compiler may add an allocation without
+// a message. The line is then credited with bytes that are not its site's. The
+// error only ever adds to a lifetime class.
 //
 // The bytes of a call belong to the callee's own line, also when the compiler
 // inlined it: runtime/pprof expands inlined frames and the innermost one is
@@ -43,6 +47,9 @@ import (
 //     frame. A local of the callee keeps the callee's frame.
 //   - The callee has no Go body. Assembly can jump to the runtime without a
 //     frame of its own.
+//   - A slice built by s = append(s, ...) leaves its variable. See whole.
+//   - Another line's small object shares a block that this line opened. See
+//     tinyBlock.
 //
 // A deferred wrapper also runs on top of whatever line panicked, in any
 // function below the defer. See mayPanic and deferDoubt.
@@ -55,6 +62,9 @@ type inventory struct {
 	packages map[*types.Package]*pkgSyntax
 	scanned  map[string]map[int]*lineFacts
 	callees  map[*types.Func]*doubt
+	// tiny holds the sites with a sampled block that several small objects
+	// may share.
+	tiny     map[int]bool
 	deferred *string
 	goroot   string
 	// instances says why the source of a generic function may run with type
@@ -94,8 +104,14 @@ type pkgSyntax struct {
 	// moves holds the variables that the compiler may move to the heap.
 	moves  map[*types.Var]bool
 	defers []*ast.DeferStmt
-	// values holds the methods that are not called where they are named.
-	values map[*ast.SelectorExpr]bool
+	// grown holds the slice variables s of a statement s = append(s, ...).
+	grown map[*types.Var]bool
+	// values holds the functions and methods that are not called where they
+	// are named, with the interface type's method for a method of one.
+	values map[*types.Func]bool
+	// literals holds the types of the function literals whose parameters or
+	// results may be on the heap.
+	literals []*types.Signature
 	// renamed holds the functions that a //go:linkname directive gives a name
 	// in the runtime.
 	renamed map[string]bool
@@ -175,6 +191,9 @@ func (v *inventory) account(site *flow.AllocSite) (sites []int, unknown []string
 				continue
 			}
 			sites = append(sites, i)
+			if free := pointerFree(v.allocs[i]); v.tiny[i] && (free == nil || *free) {
+				say("an object that may share a 16-byte block with others")
+			}
 			// The profile drops type arguments, so every instance has this key.
 			if generic(v.allocs[i].Instr.Parent()) {
 				if why := v.instances(v.allocs[i]); why != "" {
@@ -233,8 +252,9 @@ func (v *inventory) syntax(p *packages.Package) *pkgSyntax {
 	if s := v.packages[p.Types]; s != nil {
 		return s
 	}
-	s := &pkgSyntax{pkg: p, decls: map[*types.Func]*ast.FuncDecl{}, moves: map[*types.Var]bool{}, values: map[*ast.SelectorExpr]bool{}, renamed: map[string]bool{}}
+	s := &pkgSyntax{pkg: p, decls: map[*types.Func]*ast.FuncDecl{}, moves: map[*types.Var]bool{}, grown: map[*types.Var]bool{}, values: map[*types.Func]bool{}, renamed: map[string]bool{}}
 	v.packages[p.Types] = s
+	var lits []*ast.FuncLit
 	for _, f := range p.Syntax {
 		for _, d := range f.Decls {
 			if fd, ok := d.(*ast.FuncDecl); ok {
@@ -254,22 +274,62 @@ func (v *inventory) syntax(p *packages.Package) *pkgSyntax {
 			}
 		}
 		movable(p.TypesInfo, f, s.moves)
-		called := map[ast.Expr]bool{}
+		// called holds the names that are the target of a call.
+		called := map[*ast.Ident]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.DeferStmt:
 				s.defers = append(s.defers, n)
 			case *ast.CallExpr:
-				called[ast.Unparen(n.Fun)] = true
-			case *ast.SelectorExpr:
-				if x := p.TypesInfo.Selections[n]; x != nil && x.Kind() != types.FieldVal && !called[n] {
-					s.values[n] = true
+				switch fun := ast.Unparen(n.Fun).(type) {
+				case *ast.Ident:
+					called[fun] = true
+				case *ast.SelectorExpr:
+					called[fun.Sel] = true
+				}
+			case *ast.Ident:
+				if fn, ok := p.TypesInfo.Uses[n].(*types.Func); ok && !called[n] {
+					s.values[fn.Origin()] = true
+				}
+			case *ast.FuncLit:
+				lits = append(lits, n)
+			case *ast.AssignStmt:
+				for i, e := range n.Lhs {
+					if len(n.Lhs) == len(n.Rhs) {
+						if x := appended(p.TypesInfo, e, n.Rhs[i]); x != nil {
+							s.grown[x] = true
+						}
+					}
 				}
 			}
 			return true
 		})
 	}
+	for _, l := range lits {
+		if sig, ok := p.TypesInfo.TypeOf(l).(*types.Signature); ok && v.exposes(s, sig) {
+			s.literals = append(s.literals, sig)
+		}
+	}
 	return s
+}
+
+// appended returns the variable x of an assignment x = append(x, ...), or nil.
+func appended(info *types.Info, lhs, rhs ast.Expr) *types.Var {
+	to, ok := ast.Unparen(lhs).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	call, ok := ast.Unparen(rhs).(*ast.CallExpr)
+	if !ok || len(call.Args) == 0 || !info.Types[ast.Unparen(call.Fun)].IsBuiltin() {
+		return nil
+	}
+	fun, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	from, isName := ast.Unparen(call.Args[0]).(*ast.Ident)
+	if !ok || fun.Name != "append" || !isName || info.ObjectOf(from) != info.ObjectOf(to) {
+		return nil
+	}
+	x, _ := info.ObjectOf(to).(*types.Var)
+	return x
 }
 
 // movable adds the variables of f that the compiler may move to the heap: the
@@ -524,8 +584,11 @@ func (v *inventory) deferDoubt() string {
 		}
 	})
 	// What a call that names no function may reach: a method that allocates in
-	// its wrapper, through an interface or as a value.
-	var methods, values []*types.Func
+	// its wrapper, through an interface or as a value, or a function or a
+	// literal with a parameter that moves to the heap. The compiler inlines
+	// the target of a variable that has only one.
+	var methods []*types.Func
+	var values []*types.Signature
 	for _, s := range all {
 		for fn := range s.decls {
 			if fn.Signature().Recv() != nil && v.callee(fn) != nil {
@@ -534,11 +597,18 @@ func (v *inventory) deferDoubt() string {
 		}
 	}
 	for _, s := range all {
-		for sel := range s.values {
-			fn := s.pkg.TypesInfo.Selections[sel].Obj().(*types.Func)
+		values = append(values, s.literals...)
+		for fn := range s.values {
+			recv := fn.Signature().Recv()
+			if recv == nil {
+				if v.callee(fn) != nil {
+					values = append(values, fn.Signature())
+				}
+				continue
+			}
 			for _, m := range methods {
-				if m == fn.Origin() || types.IsInterface(fn.Signature().Recv().Type()) && m.Name() == fn.Name() {
-					values = append(values, m)
+				if m == fn || types.IsInterface(recv.Type()) && m.Name() == fn.Name() {
+					values = append(values, m.Signature())
 				}
 			}
 		}
@@ -555,7 +625,7 @@ func (v *inventory) deferDoubt() string {
 }
 
 // wrapperAllocates reports whether the deferred call may allocate in a wrapper.
-func (v *inventory) wrapperAllocates(s *pkgSyntax, call *ast.CallExpr, methods, values []*types.Func) bool {
+func (v *inventory) wrapperAllocates(s *pkgSyntax, call *ast.CallExpr, methods []*types.Func, values []*types.Signature) bool {
 	info, fun := s.pkg.TypesInfo, ast.Unparen(call.Fun)
 	sig, _ := under(info.TypeOf(fun)).(*types.Signature)
 	if _, ok := fun.(*ast.FuncLit); ok && sig != nil {
@@ -583,20 +653,58 @@ func (v *inventory) wrapperAllocates(s *pkgSyntax, call *ast.CallExpr, methods, 
 			// An embedding type may have the methods this one lacks, and a type
 			// with parameters may have them for some arguments.
 			_, isStruct := under(recv).(*types.Struct)
-			return !ok || isStruct && alike(sig, m) || types.Implements(types.NewPointer(recv), iface)
+			return !ok || isStruct && alike(sig, m.Signature()) || types.Implements(types.NewPointer(recv), iface)
 		})
 	}
-	return slices.ContainsFunc(values, func(m *types.Func) bool { return alike(sig, m) })
+	return slices.ContainsFunc(values, func(s *types.Signature) bool { return alike(sig, s) })
 }
 
-// alike reports whether a value of type sig can be the method m. With type
-// parameters only the numbers of parameters and results are compared.
-func alike(sig *types.Signature, m *types.Func) bool {
-	s := m.Signature()
-	if s.RecvTypeParams().Len() > 0 {
+// alike reports whether a value of type sig can be a function or method with
+// the signature s. With type parameters, also those of the function around a
+// literal, only the numbers of parameters and results are compared.
+func alike(sig, s *types.Signature) bool {
+	if s.RecvTypeParams().Len()+s.TypeParams().Len() > 0 || parametricSignature(s) || parametricSignature(sig) {
 		return sig.Params().Len() == s.Params().Len() && sig.Results().Len() == s.Results().Len()
 	}
 	return types.Identical(sig, types.NewSignatureType(nil, nil, nil, s.Params(), s.Results(), s.Variadic()))
+}
+
+func parametricSignature(s *types.Signature) bool {
+	for _, t := range []*types.Tuple{s.Params(), s.Results()} {
+		for i := range t.Len() {
+			if mentionsTypeParam(t.At(i).Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mentionsTypeParam reports a type written with a type parameter.
+func mentionsTypeParam(t types.Type) bool {
+	switch t := types.Unalias(t).(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Named:
+		for a := range t.TypeArgs().Types() {
+			if mentionsTypeParam(a) {
+				return true
+			}
+		}
+	case *types.Map:
+		return mentionsTypeParam(t.Key()) || mentionsTypeParam(t.Elem())
+	case interface{ Elem() types.Type }:
+		return mentionsTypeParam(t.Elem())
+	case *types.Signature:
+		return parametricSignature(t)
+	case *types.Struct:
+		for f := range t.Fields() {
+			if mentionsTypeParam(f.Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func inRuntime(path string) bool {
@@ -764,6 +872,11 @@ func (w *lineScan) stmt(s ast.Stmt, sc scope) {
 			if sc.defers {
 				u.doubt(returnsWithDefers)
 			}
+			if len(s.Results) == 0 {
+				for x := range sc.results.Variables() {
+					u.whole(x)
+				}
+			}
 			u.pass(s.Results, sc.results, false)
 		})
 	case *ast.IfStmt:
@@ -778,7 +891,9 @@ func (w *lineScan) stmt(s ast.Stmt, sc scope) {
 		header(s.Body, func(u *unit) {
 			u.expr(s.X)
 			switch t := under(u.info.TypeOf(s.X)).(type) {
-			case *types.Basic, *types.Slice, *types.Array, *types.Pointer:
+			case *types.Basic, *types.Slice, *types.Array:
+			case *types.Pointer:
+				u.facts.mayPanic = true
 			default:
 				u.doubt("a range over a map, a channel or a function")
 				if _, ok := t.(*types.Signature); ok || t == nil || isTypeParam(u.info.TypeOf(s.X)) {
@@ -874,7 +989,7 @@ func (u *unit) simple(s ast.Stmt) {
 
 // target reads the left side of an assignment.
 func (u *unit) target(e ast.Expr) {
-	u.expr(e)
+	u.operand(e)
 	if ix, ok := ast.Unparen(e).(*ast.IndexExpr); ok {
 		if _, ok := under(u.info.TypeOf(ix.X)).(*types.Map); ok {
 			u.doubt("a map write")
@@ -1027,6 +1142,24 @@ func (u *unit) operator(op token.Token, x, y ast.Expr) {
 	}
 }
 
+// whole reads the use of all of variable x. The compiler builds a slice that
+// is only appended to on the stack, and copies it to the heap where it leaves
+// its variable: an assignment, a return, a range or an argument of an inlined
+// call (cmd/compile/internal/slice). No message says so.
+func (u *unit) whole(x types.Object) {
+	if x, ok := x.(*types.Var); ok && u.s.grown[x] {
+		u.doubt("a slice built by append, which moves to the heap where it is used")
+	}
+}
+
+// operand reads an expression of which only a part or the length is used.
+func (u *unit) operand(e ast.Expr) {
+	t := u.info.TypeOf(e) // nil for the blank identifier
+	if _, ok := ast.Unparen(e).(*ast.Ident); !ok || t != nil && tooLarge(t) {
+		u.expr(e)
+	}
+}
+
 // expr reads an expression that is evaluated.
 func (u *unit) expr(e ast.Expr) {
 	if e == nil {
@@ -1040,7 +1173,9 @@ func (u *unit) expr(e ast.Expr) {
 		u.facts.doubts = append(u.facts.doubts, doubt{"a value too large for the stack, or of unknown size", !parametric(tv.Type)})
 	}
 	switch e := e.(type) {
-	case *ast.Ident, *ast.BasicLit:
+	case *ast.BasicLit:
+	case *ast.Ident:
+		u.whole(u.info.ObjectOf(e))
 	case *ast.ParenExpr:
 		u.expr(e.X)
 	case *ast.FuncLit:
@@ -1078,7 +1213,7 @@ func (u *unit) expr(e ast.Expr) {
 	case *ast.IndexExpr:
 		u.index(e)
 	case *ast.SliceExpr:
-		u.expr(e.X)
+		u.operand(e.X)
 		for _, b := range []ast.Expr{e.Low, e.High, e.Max} {
 			if b != nil {
 				u.expr(b)
@@ -1103,7 +1238,7 @@ func (u *unit) field(sel *types.Selection) {
 }
 
 func (u *unit) index(e *ast.IndexExpr) {
-	u.expr(e.X)
+	u.operand(e.X)
 	u.expr(e.Index)
 	t := under(u.info.TypeOf(e.X))
 	if p, ok := t.(*types.Pointer); ok {
@@ -1224,7 +1359,11 @@ func (u *unit) builtin(e *ast.CallExpr, fun ast.Expr) {
 		name = id.Name
 	}
 	for _, a := range e.Args {
-		u.expr(a)
+		if name == "len" || name == "cap" {
+			u.operand(a)
+		} else {
+			u.expr(a)
+		}
 	}
 	switch name {
 	case "len", "cap", "real", "imag", "complex", "copy", "min", "max", "print", "println":

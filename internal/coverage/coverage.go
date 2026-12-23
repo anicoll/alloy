@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -129,6 +130,9 @@ type Report struct {
 	// ambiguousGroups keeps the candidates behind AmbiguousBytes, for the
 	// reclamation report. The published ambiguous totals do not use it.
 	ambiguousGroups []*ambiguousGroup
+	// tiny holds the sites whose line made a 16-byte block, for the
+	// reclamation report.
+	tiny map[int]bool
 	// InlinedBytes counts matched bytes whose samples carried inline frames.
 	InlinedBytes int64 `json:"inlined_bytes,omitempty"`
 
@@ -401,9 +405,11 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			allocs[i] = allocByID[s.ID]
 		}
 		view := newCompilerView(prog, diags, opts.EscapePath == "auto")
+		lines := newInventory(prog, view, allocs, openInstances(loopown.For(ctx)))
+		lines.tiny = rep.tiny
 		rep.Reclamation = buildReclamation(reclamationInput{
 			rep: rep, analysis: analysis, plans: plans, attrs: attributions, allocs: allocByID, graph: ctx.Graph,
-			compiler: view, lines: newInventory(prog, view, allocs, openInstances(loopown.For(ctx))),
+			compiler: view, lines: lines,
 			wholeProgram: prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit,
 		})
 	}
@@ -646,6 +652,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 	}
 	rep.UnmatchedByKind = map[string]Cost{}
 	rep.unmatchedCauses = map[string]Cost{}
+	rep.tiny = map[int]bool{}
 	groups := map[string]*ambiguousGroup{}
 
 	for _, sample := range prof.Sample {
@@ -661,6 +668,11 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		matches := []int(nil)
 		if ok {
 			matches = index[key]
+		}
+		if tinyBlock(sample, objects, bytes) {
+			for _, n := range matches {
+				rep.tiny[n] = true
+			}
 		}
 		switch len(matches) {
 		case 0:
@@ -706,6 +718,18 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		}
 	}
 	return nil
+}
+
+// tinyBlock reports a sample of 16-byte blocks. The runtime packs smaller
+// objects without pointers into such a block, which the profile charges to the
+// line that opened it and which lives as long as any of them (mallocgcTiny in
+// runtime/malloc.go).
+func tinyBlock(sample *profile.Sample, objects, bytes int64) bool {
+	const size = 16
+	if label := sample.NumLabel["bytes"]; len(label) > 0 {
+		return slices.Contains(label, size)
+	}
+	return objects > 0 && bytes <= size*objects
 }
 
 func sampleIndex(prof *profile.Profile, typeName string) (int, error) {

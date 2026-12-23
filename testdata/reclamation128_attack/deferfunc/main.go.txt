@@ -1,0 +1,31 @@
+// Command deferfunc defers a variable that holds a function. The compiler
+// inlines the function in the wrapper, and the parameter moves to the heap there.
+package main
+
+import "attack/lib"
+
+var tot int
+
+//go:noinline
+func use(p []byte) int { return len(p) }
+
+func save(b lib.Big) { lib.Keep = append(lib.Keep, &b) }
+
+//go:noinline
+func block(n int) {
+	b := make([]byte, n) // trap
+	tot += use(b)
+}
+
+func Deferred(n int) {
+	defer func() { _ = recover() }()
+	f := save
+	x := lib.Big{}
+	defer f(x)
+	block(-n)
+}
+
+func main() {
+	lib.Run([]func(int){Deferred})
+	println(tot)
+}

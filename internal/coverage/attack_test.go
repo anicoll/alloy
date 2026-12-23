@@ -175,6 +175,7 @@ func matrixProgram(t *testing.T, dir string) {
 		{"lib.Leak(lib.Big{})", "k"}, {"fmt.Errorf(\"%d\", n+1000)", "k"}, {"reflect.New(reflect.TypeFor[T]())", "k"},
 		{"struct{ x any }{val}", "k.x"}, {"val", "&k"}, {"n", "&k"}, {"ints[1]", "&k"}, {"*ptr", "&k"}, {"[2]T{}", "k[1:]"},
 		{"strings.ToUpper(text)", "k"}, {"*new(T)", "&k"}, {"(*wraps).keep(&wraps{})", "k"},
+		{"grown", "k"},
 	}
 	places := []string{
 		"k, b := EXPR, make([]byte, n)\nKEEP\ntot += use(b)",
@@ -231,6 +232,9 @@ func one(yield func() bool) { yield() }
 	for i, r := range routes {
 		for j, p := range places {
 			body := strings.NewReplacer("EXPR", r.expr, "KEEP", "kept = append(kept, "+r.kept+")").Replace(p)
+			if r.expr == "grown" {
+				body = "var grown []int\nfor i := range 24 {\ngrown = append(grown, i)\n}\n" + body
+			}
 			name := fmt.Sprintf("f%d_%d", i, j)
 			fmt.Fprintf(&src, "\nfunc %s(n int) {\n%s\n}\n\nfunc g%s[P any](p P, n int) {\n%s\n}\n", name, body, name, body)
 			names = append(names, name, "func(n int) { g"+name+"(1, n) }")
@@ -271,7 +275,7 @@ func TestReclamationNeverCreditsRetainedMemory(t *testing.T) {
 		flags  []string
 	}
 	variants := []variant{{load.ScopeApplication, "auto", nil}, {load.ScopeApplication, "", nil}}
-	programs := []string{"traps", "panics", "redirect"}
+	programs := []string{"traps", "panics", "redirect", "deferfunc", "deferlit"}
 	if os.Getenv("ALLOY_ATTACK") == "full" {
 		matrixProgram(t, dir)
 		programs = append(programs, "matrix")

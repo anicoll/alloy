@@ -81,10 +81,11 @@ They have no bytes. The site tables count them separately.
 ### Which bytes may have a lifetime
 
 A Go heap profile records a function and a line. It records no column and no
-type arguments. So the bytes of a (function, line) key enter a lifetime class,
-unconditional or conditional, **only if the report accounts for everything on
-that line that can allocate on the heap**. Otherwise they stay unmatched, under
-`ambiguous_allocation_identity`. `ambiguous_lines` then says what was in doubt
+type arguments. So the bytes of a lifetime class are **an estimate by line, not
+a proof about each byte**. To keep it honest, the bytes of a (function, line)
+key enter a lifetime class, unconditional or conditional, only if the report
+finds nothing else on that line that can allocate on the heap, by the rules
+below. Otherwise they stay unmatched, under `ambiguous_allocation_identity`. `ambiguous_lines` then says what was in doubt
 (`unaccounted`), and `lifetime_withheld` adds up the cost.
 
 The report reads every statement that touches the line, in any function. All of
@@ -102,9 +103,13 @@ these must hold:
 6. If the line can panic in the runtime (a `make` of a size that is not known to
    fit, a pointer access, a division), no deferred call in the loaded program
    may allocate in a compiler-made wrapper. Such a wrapper runs on top of the
-   line that panicked, and the profile charges that line.
+   line that panicked, and the profile charges that line. For a deferred call
+   through a variable, every function and literal of a fitting type counts.
+7. The profile has no 16-byte block on the line, if one of its sites holds no
+   pointers. The runtime packs smaller objects into such a block. It charges the
+   block to the line that opened it, and the block lives as long as any of them.
 
-**Harmless** are names, constants, arithmetic, field and pointer access,
+**Harmless** are names (but see `append` below), constants, arithmetic, field and pointer access,
 comparisons without interfaces, map reads whose key holds no interface,
 conversions that keep the storage, `len`, `cap`, `copy`, `min`, `max`, `print`,
 `println`, `real`, `imag`, `complex`, and some direct calls. A call is harmless
@@ -115,15 +120,26 @@ also when it is inlined.
 
 **So these always withhold a lifetime** from their line: an index or slice bound
 that can panic, a conversion to an interface, a string conversion or
-concatenation, `append`, a map write or literal, a function literal, a method
+concatenation, `append`, the use of a whole slice variable `s` that has an
+`s = append(s, ...)`, a map write or literal, a function literal, a method
 value, `go`, `defer`, a channel operation, a dynamic type check, a call through
-an interface or a function value, and a return from a function that defers.
+an interface or a function value, and a return from a function that defers. The
+slice is there because the compiler can build it on the stack and copy it to the
+heap at that use, without a message.
 
 A variable counts as staying off the heap only by the compiler's silence, as
 above, and only if no package compiled without messages can inline it. Without
 messages the source alone decides.
 
-**What the rule cannot rule out:**
+**What the rule cannot rule out.** Five reviews each found a construct of Go
+that put retained bytes on the line of a buffer that dies. Each one is now
+withheld and has a test. There may be more, so no figure here claims that every
+credited byte died. The error has one direction: such a construct adds bytes to
+a lifetime class and never takes any away. So a share of 0.0% cannot come from
+it, and a share above zero is an upper estimate as far as attribution goes. The
+opposite cost is the lifetimes that these rules withhold from lines in doubt.
+`lifetime_withheld` states it for each program. The decision rests on the shares
+of 0.0%. Known and left open:
 
 - *The collector's bookkeeping.* The allocation that starts or helps a
   collection makes the runtime's own small objects on its line. In a run of
@@ -137,9 +153,9 @@ messages the source alone decides.
 - *Code that was not loaded*, such as a plugin, or a profile of other source.
 
 `TestReclamationNeverCreditsRetainedMemory` attacks the rule. Its programs keep
-heap memory on the line of a buffer that dies, by more than 60 routes. The
+heap memory on the line of a buffer that dies, by more than 70 routes. The
 oracle is the profile alone: what is still in use after two collections is
-retained. `ALLOY_ATTACK=full` adds 768 generated functions and repeats all of it
+retained. `ALLOY_ATTACK=full` adds 792 generated functions and repeats all of it
 in `all` scope and with other builds.
 
 ## 2. The report
