@@ -55,7 +55,7 @@ jobs:
       # would serve a cached pass for a changed transformer. The packages job
       # runs these with -count=1 and every other package but cmd/golife with
       # the cache: both steps read this list, so no package can be in neither.
-      UNCACHED: ./internal/audit/difftest ./internal/audit/research120 ./bench/holdout-v2/runner
+      UNCACHED: ./internal/audit/difftest ./internal/audit/research120 ./internal/audit/challenge172 ./bench/holdout-v2/runner
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

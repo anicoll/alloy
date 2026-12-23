@@ -332,12 +332,14 @@ result, and the final table comes from the integrated revision. It found:
   the issue names the families that diverged and says which of them test it.
 - `stress`: the native concurrency fixtures with `ALLOY_STRESS_REPS=20`, as
   the closeout `ci.md` recommended.
+- `challenge`: every program of the #172 corpus once with both tools (its wide
+  mode), with a limit of 110 minutes. Ordinary CI runs a sample of them.
 - `report`: on a scheduled failure, opens an issue titled
   `Scheduled difftest: correctness failure`, `... slot reuse (switched off by
   default) failure` if nothing but `slots` and `combinedslots` was wrong, or
   `... infrastructure failure`, or comments on the open one with that title. A divergence (a rewritten
-  program that timed out included), an unsafe decision, a failing stress test,
-  or a rewrite that does not compile is classed as correctness. Anything else is
+  program that timed out included), an unsafe decision, a failing stress or challenge
+  test, or a rewrite that does not compile is classed as correctness. Anything else is
   infrastructure, because the run showed nothing either way: a test that timed
   out without a divergence, harness errors, or no program rewritten.
   `TestMetamorphic` follows the same rule. It is correctness only when a program
