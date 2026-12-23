@@ -1001,19 +1001,49 @@ var ringFieldPools = stmtPools{
 	},
 }
 
+// cellPools move the value through a memory cell that may be one of two: a
+// store through a pointer to either, and a load through a returned pointer.
+// The look-alikes keep only the other cell. carried is a local that lives
+// across iterations; work declares it when a statement names it.
+var cellPools = stmtPools{
+	near: []string{
+		"storeCell($X, false)",
+		"read(*pickCell($X, true))",
+	},
+	retain: []string{
+		"read(lastP)\n\t\tstoreCell($X, i%2 == 0)",
+		"kept = append(kept, *pickCell($X, i%3 != 0))",
+		"read(carried)\n\t\tcarried = $X",
+		"read(carried)\n\t\tif i%2 == 0 {\n\t\t\tcarried = *pickCell($X, i < 7)\n\t\t}",
+	},
+}
+
+var cellNodePools = stmtPools{
+	near: []string{
+		"storeCellN($X, false)",
+		"readN(*pickCellN($X, true))",
+	},
+	retain: []string{
+		"readN(lastNode)\n\t\tstoreCellN($X, i%2 == 0)",
+		"keptN = append(keptN, *pickCellN($X, i%3 != 0))",
+		"readN(carriedN)\n\t\tcarriedN = $X",
+		"readN(carriedN)\n\t\tif i%2 == 0 {\n\t\t\tcarriedN = *pickCellN($X, i < 7)\n\t\t}",
+	},
+}
+
 // The pools of the families that hold shapes of their own.
 var (
-	bytesFamilyPools  = bytePools.with(shadowPools, genericLoopPools)
-	growthFamilyPools = bytePools.with(loopThrough("GrowG"))
-	regionFamilyPools = bytePools.with(regionShadowPools, loopThrough("SibG"))
-	nodeFamilyPools   = nodePools.with(ringPools)
+	bytesFamilyPools  = bytePools.with(shadowPools, genericLoopPools, cellPools)
+	growthFamilyPools = bytePools.with(loopThrough("GrowG"), cellPools)
+	regionFamilyPools = bytePools.with(regionShadowPools, loopThrough("SibG"), cellPools)
+	nodeFamilyPools   = nodePools.with(ringPools, cellNodePools)
 	valFamilyPools    = nodeFieldPools.with(ringFieldPools)
 
 	// combined takes few of the shapes, one for each way to go wrong, so that
 	// each comes up often enough among its many targets.
 	combinedShapePools = stmtPools{
 		benign: append(append([]string{}, shadowPools.benign...), ringBenign...),
-		retain: []string{regionShadowPools.retain[0], ringPools.retain[0], ringPools.retain[1]},
+		retain: []string{regionShadowPools.retain[0], ringPools.retain[0], ringPools.retain[1], cellPools.retain[3]},
 	}
 
 	genericFamilyPools = genericPools.with(genericLoopPools, typedGenericPools)
@@ -1362,6 +1392,62 @@ func scribble(p []byte, k int) {
 	for j := range p {
 		p[j] = byte(k*5 + j + 1)
 	}
+}
+`},
+	"storecell": {
+		decls: `
+var lastP []byte
+
+// storeCell keeps p in lastP or only in its own local.
+func storeCell(p []byte, keep bool) {
+	cur := p[:0]
+	d := &cur
+	if keep {
+		d = &lastP
+	}
+	*d = p
+	read(cur)
+}
+`,
+		finish: "\tread(lastP)\n",
+	},
+	"pickcell": {decls: `
+// pickCell returns the address of a local that holds p, or of an empty one.
+func pickCell(p []byte, held bool) *[]byte {
+	tmp := p
+	var none []byte
+	d := &none
+	if held {
+		d = &tmp
+	}
+	return d
+}
+`},
+	"storecelln": {
+		decls: `
+var lastNode *Node
+
+func storeCellN(p *Node, keep bool) {
+	cur := &Node{}
+	d := &cur
+	if keep {
+		d = &lastNode
+	}
+	*d = p
+	readN(cur)
+}
+`,
+		finish: "\treadN(lastNode)\n",
+	},
+	"pickcelln": {decls: `
+func pickCellN(p *Node, held bool) **Node {
+	tmp := p
+	none := &Node{}
+	d := &none
+	if held {
+		d = &tmp
+	}
+	return d
 }
 `},
 	"zerop": {decls: "\nvar zeroP = []byte(\"package level\")\n"},
@@ -1715,6 +1801,7 @@ var onDemand = []struct{ token, part string }{
 	{"LogG[", "logg"}, {"logFuncG[", "logfuncg"}, {"FeedG[", "feedg"}, {"TapeG[", "tapeg"}, {"GrowG[", "growg"}, {"SibG[", "sibg"},
 	{"textG", "textg"}, {"runnerG", "runnerg"}, {"applyG(", "applyg"}, {"readAll(", "readall"},
 	{"lineCopy{", "linebytes"}, {"lineCopyG{", "linegrowth"}, {"lineCopyR{", "lineregion"}, {"lineCopyT{", "linetyped"},
+	{"storeCell(", "storecell"}, {"pickCell(", "pickcell"}, {"storeCellN(", "storecelln"}, {"pickCellN(", "pickcelln"},
 	{"Ring", "ring"}, {"reflect.", "reflect"},
 }
 
@@ -1747,6 +1834,12 @@ func prelude(parts []string) string {
 // loop wraps the per-iteration statements and calls to the enclosing
 // function as the frame variant asks.
 func (v frameVars) work(sig, call, setup, iter, body, tail string) string {
+	for _, c := range [][2]string{{"carried", "[]byte"}, {"carriedN", "*Node"}} {
+		if regexp.MustCompile(`\b` + c[0] + `\b`).MatchString(body) {
+			setup += "\tvar " + c[0] + " " + c[1] + "\n"
+			tail += "\tread" + strings.TrimPrefix(c[0], "carried") + "(" + c[0] + ")\n"
+		}
+	}
 	open, close := "", ""
 	if v.Nested {
 		open, close = "\tfor rep := 0; rep < 2; rep++ {\n", "\t}\n"

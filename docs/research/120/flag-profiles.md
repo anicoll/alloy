@@ -83,6 +83,7 @@ of silent miscompiles that #171 and #172 confirmed on `main` at 8c13d33
 | Shadowed names: `d := make([]byte, len(d)); copy(d, d)`, where every byte must be zero | `bytes`; `regions` with a sibling buffer; `combined`; `typedslices` without the copy; `slots` with a parameter | the shadowed name in the length and the source, in the length only, in the source only; a package-level variable; a package-level `copy` that fills half of the buffer; the names the rewrite gives its own variables |
 | A generic loop whose keeping instance no static call reaches, beside one that copies | `bytes`, `generics`, `growth`, `regions`: through an interface; `bytes`, `generics`: a func value; `methodvalues`: a method value; `reflection`, `generics`: named only as a type argument | byte buffers, growth, cohorts and, in `generics`, records. A method of the type argument that keeps the buffer is in `methodvalues` |
 | Values that point back to the record: stored in the record or in its child, loaded and read an iteration later | `typed`, `combined`; `typedslices` for one element that refers to another | by a callee or in the loop; the record, one of its fields, an array in it, and the kept array of a slice field |
+| Values moved through a memory cell that may be one of two: a store through a pointer to either, a load through a returned pointer | `bytes`, `growth`, `regions`, `combined`; `typed` for records | kept in a global, or carried across iterations in a local |
 
 ### Fixed shapes
 
@@ -114,8 +115,8 @@ rewrite with a seeded fault and requires the output to change, and it requires
 the same program without the seed to stay the same. For a statement that
 only reads zeroed storage, the fault is the missing zeroing (`no_zero`, or
 `no_buffer_clear` for a typed slice). It covers every
-family and target, 482 programs, at 5 iterations, the fewest the generator
-picks. 391 of them diverge when forced. The other 91 are listed in the test, which
+family and target, 499 programs, at 5 iterations, the fewest the generator
+picks. 408 of them diverge when forced. The other 91 are listed in the test, which
 checks the reason of each: 60 that the re-entry guard declines even when
 seeded, 17 whose array is never reused, 12 in a file that golife declines for its
 `//line` directive (the fixed shapes; no seed bypasses that check), and 2
@@ -215,7 +216,7 @@ a reference to it is stored in memory that is reached through it; and a file wit
 a `//line` directive is declined.
 
 On this tree none of the programs that the table names changes its output. The
-observability check runs each of its 482 statements without a seed too, and seeds 1 to 100 of all 11
+observability check runs each of its 499 statements without a seed too, and seeds 1 to 100 of all 11
 families, 1,100 programs of which 681 were rewritten, gave no divergence and no
 harness error. That is a development result, not the evaluation of section 4.
 

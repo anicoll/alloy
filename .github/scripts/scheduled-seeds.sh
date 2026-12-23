@@ -20,9 +20,9 @@
 # The test's own limit is 110 minutes, so 250 leaves 2.6 times the estimate
 # for a slower runner and for minimising divergences.
 #
-# The observability step does not depend on N. It has 482 retaining programs and
+# The observability step does not depend on N. It has 499 retaining programs and
 # 13 harmless slot ones, each run with and without the seed:
-#   0.8 x 2 x (482 + 13) = 792 s = 13 min
+#   0.8 x 2 x (499 + 13) = 819 s = 14 min
 # Its own limit is 37 minutes, 2.8 times the estimate. The two limits make
 # 147 of the job's 160 minutes and leave 13 for the checkout, the toolchain and
 # building golife. Raise the job's limit with either of them.
