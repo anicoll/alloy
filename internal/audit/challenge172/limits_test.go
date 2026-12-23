@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/bits"
 	"os"
 	"path/filepath"
@@ -594,6 +595,37 @@ func TestTheFastSubsetHasItsParts(t *testing.T) {
 	}
 }
 
+// Of the programs that show one cause, two in each strategy and status do; one
+// that says which cause it stands for cannot be exchanged for another.
+func TestTheFastSubsetHoldsTwoOfEachCause(t *testing.T) {
+	e, all := &Expectations{}, Fast{"c": {}}
+	var known []Known
+	add := func(strategy, report, status string, ids ...string) {
+		for _, id := range ids {
+			e.Cases = append(e.Cases, Case{ID: id, Strategy: strategy, Family: "f", Semantic: "must_retain"})
+			known = append(known, Known{Case: id, Kind: "rewrite", Status: status, Report: "docs/" + report})
+			all["c"][id] = "defect " + report
+		}
+	}
+	add("bytes", "B172-1", Violation, "b1", "b2", "b3")
+	add("bytes", "B172-1", InfraFail, "loud")
+	add("typed", "B172-1", Violation, "t1")
+	add("bytes", "B172-2", Violation, "x1", "x2")
+	add("bytes", "B172-3", Incomplete, "gap")
+	for _, tc := range []struct{ without, want string }{
+		{"", ""}, {"b1", ""}, {"b3", ""}, {"gap", ""},
+		{"b1 b2", "B172-1 bytes rewrite violation has 1 programs"}, {"loud", "infrastructure_failure has 0"}, {"t1", "B172-1 typed"}, {"x2", "B172-2 bytes"},
+	} {
+		f := Fast{"c": maps.Clone(all["c"])}
+		for _, id := range strings.Fields(tc.without) {
+			delete(f["c"], id)
+		}
+		if got := f.Problems("c", e, known); len(got) != min(1, len(tc.want)) || !strings.Contains(strings.Join(got, "\n"), tc.want) {
+			t.Errorf("without %q: want %q, got %q", tc.without, tc.want, got)
+		}
+	}
+}
+
 // The slots strategy is switched off: a control and three defects of it do, in
 // whatever directory. No other strategy is sampled.
 func TestTheFastSubsetSamplesSlots(t *testing.T) {
@@ -616,7 +648,7 @@ func TestTheFastSubsetSamplesSlots(t *testing.T) {
 		e.Cases[i].Strategy = "bytes"
 	}
 	p := strings.Join((Fast{"c": {"d1": "defect B172-0"}}).Problems("c", e, known), "\n")
-	if !strings.Contains(p, "c1 is a positive control") || !strings.Contains(p, "d2 is in known") {
+	if !strings.Contains(p, "c1 is a positive control") || !strings.Contains(p, "has 1 programs listed as a defect, want at least 2 of d1, d2") {
 		t.Errorf("an enabled strategy: %q", p)
 	}
 }

@@ -2508,7 +2508,15 @@ type Fault struct {
 type Faults struct {
 	Helper string
 	Faults []Fault
+	// Others is othersMechanical where the programs without a fault of their own
+	// get a mechanical one. Without it every must_retain case needs its own.
+	Others string
 }
+
+const othersMechanical = "mechanical"
+
+// byHand says that the faults of a directory are all written by hand.
+func (f *Faults) byHand() bool { return len(f.Faults) > 0 && f.Others != othersMechanical }
 
 // LoadFaults reads faults.json of a challenge directory, if it has one.
 func LoadFaults(module string) (*Faults, error) {
@@ -2520,7 +2528,13 @@ func LoadFaults(module string) (*Faults, error) {
 		return nil, err
 	}
 	var f Faults
-	return &f, json.Unmarshal(data, &f)
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	if f.Others != "" && f.Others != othersMechanical {
+		return nil, fmt.Errorf("%s: faults.json has others %q, want %q or nothing", module, f.Others, othersMechanical)
+	}
+	return &f, nil
 }
 
 // Inject builds each wrong rewrite through an overlay and judges it with the
@@ -3141,9 +3155,15 @@ func LoadFast(path string) (Fast, error) {
 // fast subset, where the family has that many.
 const spread = 1
 
+// perCause is the least number of programs in the fast subset for each group of
+// known entries of a directory with the same report, strategy and status. More
+// programs of one cause cost time and rarely say more; the wide mode has them.
+const perCause = 2
+
 // Problems says what the fast subset of one directory lacks: it holds every
-// positive control, every program that ever showed a defect, and some of each
-// family. The slots strategy is switched off and only sampled, see SlotsSample.
+// positive control, perCause programs of every defect on record in each strategy,
+// and some of each family. The slots strategy is switched off and only sampled,
+// see SlotsSample.
 func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 	var out []string
 	in, all, kinds := map[string]int{}, map[string]int{}, map[string]bool{}
@@ -3152,9 +3172,9 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 		left[id] = true
 	}
 	delete(left, "*")
-	slot := map[string]bool{}
+	strategy := map[string]string{}
 	for _, c := range e.Cases {
-		if slot[c.ID] = c.Strategy == "slots"; slot[c.ID] {
+		if strategy[c.ID] = c.Strategy; c.Strategy == "slots" {
 			delete(left, c.ID)
 			continue
 		}
@@ -3168,12 +3188,22 @@ func (f Fast) Problems(corpus string, e *Expectations, known []Known) []string {
 			out = append(out, c.ID+" is a positive control")
 		}
 	}
+	causes, listed := map[string][]string{}, map[string][]string{}
 	for _, k := range known {
-		if k.Status == Incomplete {
+		if k.Status == Incomplete || strategy[k.Case] == "slots" {
 			continue // a gap in the evidence, not a wrong answer
 		}
-		if !slot[k.Case] && !strings.HasPrefix(f[corpus][k.Case], "defect ") {
+		cause := filepath.Base(k.Report) + " " + strategy[k.Case] + " " + k.Kind + " " + k.Status
+		causes[cause] = appendNew(causes[cause], k.Case)
+		if reason := f[corpus][k.Case]; strings.HasPrefix(reason, "defect ") {
+			listed[cause] = appendNew(listed[cause], k.Case)
+		} else if reason != "" {
 			out = appendNew(out, k.Case+" is in known_discrepancies.json and not listed as a defect")
+		}
+	}
+	for _, cause := range sortedKeys(causes) {
+		if want := min(perCause, len(causes[cause])); len(listed[cause]) < want {
+			out = append(out, fmt.Sprintf("%s has %d programs listed as a defect, want at least %d of %s", cause, len(listed[cause]), want, strings.Join(causes[cause], ", ")))
 		}
 	}
 	for _, id := range sortedKeys(left) {
@@ -3281,6 +3311,9 @@ func Pins(module string, e *Expectations, fs *Faults, known []Known, fast Fast) 
 		out = append(out, fmt.Sprintf("plan %s %s function=%s max=%d paths=%v acceptable=%s positive_control=%v", p.Case, p.Site, p.Function, p.MaxReleasesPerPath, p.Paths, list(p.Acceptable), p.PositiveControl))
 	}
 	if fs != nil {
+		if fs.Others != "" {
+			out = append(out, "faults others="+fs.Others)
+		}
 		for _, f := range fs.Faults {
 			out = append(out, "fault "+f.Case+" "+f.Kind+" edits="+digest(f.File, f.Edits, fs.Helper))
 		}

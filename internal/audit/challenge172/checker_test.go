@@ -40,8 +40,8 @@ func injectFaults(t *testing.T, c *corpus) {
 	}
 	for _, x := range c.cases {
 		switch {
-		case covered[x.ID] || x.Semantic != "must_retain" && len(fs.Faults) > 0:
-		case len(fs.Faults) > 0:
+		case covered[x.ID] || x.Semantic != "must_retain" && fs.byHand():
+		case fs.byHand():
 			t.Errorf("%s has no missed_retention fault", x.ID)
 		case x.showsCapacity():
 		case x.Semantic != "must_retain" && !everyProgram():
@@ -91,6 +91,29 @@ func injectFaults(t *testing.T, c *corpus) {
 		}
 	}
 	t.Logf("faults caught by the output comparison: %v; %d show exactly the recorded wrong output; %d safe programs with the same edit", caught, recorded, controls)
+}
+
+// Hand-written faults may stand beside mechanical ones only where the file says so.
+func TestFaultsSayWhoMakesTheOthers(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"faults":[{}]}`:                       "by hand",
+		`{"faults":[{}],"others":"mechanical"}`: "mechanical",
+		`{"faults":[{}],"others":"none"}`:       "error",
+		`{"others":"mechanical"}`:               "mechanical",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "faults.json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := LoadFaults(dir)
+		got := "error"
+		if err == nil {
+			got = map[bool]string{true: "by hand", false: "mechanical"}[fs.byHand()]
+		}
+		if got != want {
+			t.Errorf("%s: got %s, %v", text, got, err)
+		}
+	}
 }
 
 // faultProblem says what is wrong with the result of an injected fault: the
