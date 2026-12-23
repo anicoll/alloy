@@ -22,23 +22,26 @@ const (
 // function and which are derived from parameters. It is computed by this
 // analysis itself (the general effect summaries stay unknown for any
 // function that stores into its own allocations).
+//
+// It names what belongs to a parameter by its place (itself, behind).
 type freshInfo struct {
-	fresh  map[int]bool
+	fresh map[int]bool
+	// params lists what a result may refer to of the parameters.
 	params map[int][]int
 	// holds lists the parameters that are not the result but can be loaded
 	// through it, such as v for the address of a local variable that holds v.
 	holds map[int][]int
-	// esc lists, per parameter, how the function lets the argument leave
+	// esc lists, per place, how the function lets what is there leave
 	// its own activation (other than returning it).
 	esc map[int][]escape
-	// stores[{i,j}]: parameter i is stored into storage reachable from j, which
-	// may be i itself.
+	// stores[{i,j}]: what is at place i is stored at place j, which may be the same.
 	stores map[[2]int]bool
-	// heldStores is stores for a parameter that the stored value leads to.
+	// heldStores is stores for something that the stored value leads to.
 	heldStores map[[2]int]bool
-	// freshStores[j]: the function stores its own fresh allocations into
-	// storage reachable from parameter j.
+	// freshStores[j]: the function stores its own fresh allocations at place j.
 	freshStores map[int]bool
+	// writes has the places whose memory the function may write to.
+	writes map[int]bool
 	// other holds the results that may also refer to storage that is neither
 	// fresh nor a parameter's: a package variable, a captured one, the result
 	// of an unknown call.
@@ -46,15 +49,18 @@ type freshInfo struct {
 
 	// otherHeld holds the results that are new but lead to such storage.
 	otherHeld map[int]bool
+	// kept holds the results that are new and that others can reach as well,
+	// keptBehind those that lead to something new of which that is true.
+	kept, keptBehind map[int]bool
 	// shared holds the results that lead to memory of the function to which
 	// another result or an argument leads as well.
 	shared map[int]bool
 	// otherStores[j]: the function stores a reference to storage that others can
-	// reach, or a new allocation that leads there, into storage reachable from j.
+	// reach, or a new allocation that leads there, at place j.
 	otherStores map[int]bool
 
 	// While a recursion is summarised, open and openResults are what is still
-	// assumed about it: parameters that may leave in a way nobody has seen, and
+	// assumed about it: places that may leave in a way nobody has seen, and
 	// results that may be anything. A settled summary has none.
 	open, openResults map[int]bool
 	settled           bool
@@ -115,7 +121,7 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 	callers := map[*ssa.Function][]*ssa.Function{}
 	for _, fn := range group {
 		fi := newFreshInfo()
-		for i := range fn.Params {
+		for i := range 2 * len(fn.Params) {
 			fi.open[i] = true
 		}
 		for i := range fn.Signature.Results().Len() {
@@ -170,17 +176,17 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 }
 
 // mostChanges is how often the summaries of a group can change. For a function
-// with P parameters and R results there are 4R + 2RP + 2P² + 2P facts besides
-// the escapes and P + R assumptions. A parameter has one escape for each kind, and
-// each may say once that there is more.
+// with P places, two for each parameter, and R results there are 6R + 2RP + 2P² + 3P
+// facts besides the escapes and P + R assumptions. A place has one escape for each
+// kind, and each may say once that there is more.
 func mostChanges(group []*ssa.Function) int {
-	params, results, facts := 0, 0, 0
+	places, results, facts := 0, 0, 0
 	for _, fn := range group {
-		p, r := len(fn.Params), fn.Signature.Results().Len()
-		params, results = params+p, results+r
-		facts += 4*r + 2*r*p + 2*p*p + 2*p
+		p, r := 2*len(fn.Params), fn.Signature.Results().Len()
+		places, results = places+p, results+r
+		facts += 6*r + 2*r*p + 2*p*p + 3*p
 	}
-	return facts + 2*escapeKinds*params + params + results
+	return facts + 2*escapeKinds*places + places + results
 }
 
 // anything is the summary of a function that may do whatever a function can do.
@@ -189,15 +195,16 @@ func anything(fn *ssa.Function) *freshInfo {
 	fi.settled = true
 	for r := range fn.Signature.Results().Len() {
 		fi.fresh[r], fi.other[r], fi.otherHeld[r], fi.shared[r] = true, true, true, true
-		for p := range fn.Params {
+		fi.kept[r], fi.keptBehind[r] = true, true
+		for p := range 2 * len(fn.Params) {
 			fi.params[r] = append(fi.params[r], p)
 			fi.holds[r] = append(fi.holds[r], p)
 		}
 	}
-	for p := range fn.Params {
+	for p := range 2 * len(fn.Params) {
 		fi.esc[p] = []escape{{kind: escUnknown, detail: recursion}}
-		fi.freshStores[p], fi.otherStores[p] = true, true
-		for q := range fn.Params {
+		fi.freshStores[p], fi.otherStores[p], fi.writes[p] = true, true, true
+		for q := range 2 * len(fn.Params) {
 			fi.stores[[2]int{p, q}], fi.heldStores[[2]int{p, q}] = true, true
 		}
 	}
@@ -208,7 +215,7 @@ func anything(fn *ssa.Function) *freshInfo {
 func (a *freshInfo) join(b *freshInfo) bool {
 	changed := false
 	for _, m := range []struct{ to, from map[int]bool }{
-		{a.fresh, b.fresh}, {a.other, b.other}, {a.otherHeld, b.otherHeld}, {a.shared, b.shared}, {a.freshStores, b.freshStores}, {a.otherStores, b.otherStores},
+		{a.fresh, b.fresh}, {a.other, b.other}, {a.otherHeld, b.otherHeld}, {a.shared, b.shared}, {a.kept, b.kept}, {a.keptBehind, b.keptBehind}, {a.writes, b.writes}, {a.freshStores, b.freshStores}, {a.otherStores, b.otherStores},
 	} {
 		changed = union(m.to, m.from) || changed
 	}
@@ -320,6 +327,7 @@ func staticCallees(fn *ssa.Function) []*ssa.Function {
 // freshResults derives the function's freshInfo from its returns.
 func (fa *funcAnalysis) freshResults() *freshInfo {
 	fi := newFreshInfo()
+	fi.writes = fa.writes
 	for j, set := range fa.into {
 		for n := range set {
 			if n.param > 0 {
@@ -346,13 +354,22 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 		if n == nil {
 			continue
 		}
-		for _, e := range n.esc {
-			switch {
-			case e.open:
-				fi.open[i] = true
-			case !e.stored && e.kind != escReturned: // results and stores have fields of their own
-				fi.esc[i] = append(fi.esc[i], e.summarised())
+		for place, es := range map[int][]escape{itself(i): n.esc, behind(i): n.behind.esc} {
+			for _, e := range es {
+				switch {
+				case e.open:
+					fi.open[place] = true
+				case !e.stored && e.kind != escReturned: // results and stores have fields of their own
+					fi.esc[place] = append(fi.esc[place], e.summarised())
+				}
 			}
+		}
+	}
+	for n := range fa.taken {
+		if n.param > 0 {
+			e := escape{kind: escUnknown, detail: "others get at what leads to it while the function runs"}
+			p := behind((n.param - 1) / 2)
+			fi.esc[p], _ = addEscape(fi.esc[p], e)
 		}
 	}
 	results := make([]nset, fa.fn.Signature.Results().Len())
@@ -386,10 +403,11 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 			for _, e := range n.esc {
 				if !n.external && (e.lets() || e.stored && !loaded) {
 					fi.other[idx] = true // others can reach it as well
+					fi.kept[idx] = fi.kept[idx] || e.lets()
 				}
 			}
 			if has(fa.public, n) {
-				fi.other[idx] = true
+				fi.other[idx], fi.kept[idx] = true, true
 			}
 			if !n.external && has(fa.assumed, n) {
 				fi.openResults[idx] = true
@@ -419,6 +437,7 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 			}
 			ways[n]++
 			fi.otherHeld[idx] = fi.otherHeld[idx] || has(fa.public, n)
+			fi.keptBehind[idx] = fi.keptBehind[idx] || has(fa.public, n) && !has(set, n)
 		}
 		sort.Ints(fi.params[idx])
 		sort.Ints(fi.holds[idx])
@@ -435,7 +454,7 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 
 func newFreshInfo() *freshInfo {
 	return &freshInfo{
-		fresh: map[int]bool{}, other: map[int]bool{}, otherHeld: map[int]bool{}, shared: map[int]bool{},
+		fresh: map[int]bool{}, other: map[int]bool{}, otherHeld: map[int]bool{}, shared: map[int]bool{}, kept: map[int]bool{}, keptBehind: map[int]bool{}, writes: map[int]bool{},
 		params: map[int][]int{}, holds: map[int][]int{}, esc: map[int][]escape{},
 		stores: map[[2]int]bool{}, heldStores: map[[2]int]bool{}, freshStores: map[int]bool{}, otherStores: map[int]bool{},
 		open: map[int]bool{}, openResults: map[int]bool{},
