@@ -326,7 +326,9 @@ Remaining, without a gap or a fix:
   - declares a second variable with the name of a tracked one in a nested scope;
   - keeps storage in a package variable that some function of the package
     allocates at its top level: the policy releases it at the end of that
-    function (`use_after_free`).
+    function (`use_after_free`);
+  - defers a use of a variable that a nested block declares, as in a loop: the
+    policy releases it at the end of the block (`use_after_free`).
 - A clause body that uses tracked storage can make the instrumented program
   fail to build.
 - Only unobserved statements turn an `observed_clean` plan site into
@@ -346,7 +348,13 @@ other is known, the run reports a gap instead of guessing:
   variable was allocated in a nested block, or the storage leaves as a named
   result of a bare return, as a reslice, or from a method or function literal.
   Accesses are still recorded; no release at that point is checked against them.
-  Setting a package variable to nil does release its storage, from any function.
+- `storage … is held by a package variable` or `… may have other holders when a
+  package variable drops it`: setting a package variable to nil releases the
+  storage it was itself assigned, from any function. It is no release point if
+  the storage was assigned to another variable first, or if the file copies the
+  variable into another package variable, a field, an element, a literal or a
+  channel. When a package variable turns out to hold storage after its assumed
+  release, that release is withdrawn. A release the plan proposed is not.
 - `storage used at … was not seen allocated`: a parameter from untracked code,
   a conversion such as `[]byte(s)`, the initial value of a package variable, a
   call result. This used to be reported as an `unknown_access` or

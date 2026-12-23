@@ -372,7 +372,9 @@ type transformer struct {
 	// deferUsed the names a defer statement of the function mentions.
 	sources   map[string]map[string]bool
 	owns      map[string]bool
-	deferUsed map[string]bool
+	deferUsed map[*ast.BlockStmt]map[string]bool
+	// at is the statement being instrumented.
+	at token.Pos
 	// grown lists, per variable, where an append may give it new storage.
 	grown map[string][]ast.Expr
 	// enterLit, enterLoop and enterSwitch say what the next block opened is
@@ -442,7 +444,7 @@ func (t *transformer) transform() {
 	// First pass: identify the global variables that may hold an allocation.
 	t.collectGlobalTracked()
 	t.scopedGlobals = maps.Clone(t.globalTracked)
-	for _, name := range t.names.packageReferences() {
+	for _, name := range t.names.packageReferences(t.file) {
 		t.globalTracked[name] = true
 	}
 
@@ -534,6 +536,9 @@ func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *as
 	post = append(post, &ast.ExprStmt{X: t.trackerCall("ObserveAppend", []ast.Expr{
 		t.ident(old), t.ident(name), t.stringLiteral(class), pos, t.ident(owned),
 	})})
+	if t.inPackage(name, s.Pos()) {
+		post = append(post, &ast.ExprStmt{X: t.trackerCall("OwnPackage", []ast.Expr{t.ident(name), t.stringLiteral(name), pos})})
+	}
 	if plan != nil && plan.RetirePrevious {
 		m := "RetireIfReplaced"
 		args := []ast.Expr{t.ident(old), t.ident(name), pos}
@@ -632,7 +637,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.funcType, t.isMethod = fn.Type, fn.Recv != nil
 	t.sources = map[string]map[string]bool{}
 	t.owns = map[string]bool{}
-	t.deferUsed = deferredNames(fn.Body)
+	t.deferUsed = deferredUses(fn.Body)
 	t.grown = t.grownBy(fn.Body)
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
@@ -741,8 +746,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 
 	var newStmts []ast.Stmt
 	t.openBlock(block)
+	defer func(at token.Pos) { t.at = at }(t.at)
 
 	for _, stmt := range block.List {
+		t.at = stmt.Pos()
 		planBefore, planAfter := t.planReleases(stmt)
 		newStmts = append(newStmts, planBefore...)
 		pre, post := t.syncAround(stmt)
@@ -845,6 +852,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 							}
 						}
 						newStmts = append(newStmts, &ast.ExprStmt{X: call})
+						if t.inPackage(ident.Name, s.Pos()) {
+							newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("OwnPackage", []ast.Expr{t.ident(ident.Name), t.stringLiteral(ident.Name), t.stringLiteral("")})})
+						}
 						newStmts = append(newStmts, t.ruleStmts(ident.Name)...)
 					}
 				}
@@ -872,7 +882,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					}
 					break
 				}
-				if id, ok := x.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+				if id, ok := x.(*ast.Ident); ok && t.observes(id.Name) {
 					newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ObserveValue", []ast.Expr{
 						t.ident(id.Name), t.stringLiteral(t.positionString(rs.Pos())),
 					})})
@@ -969,7 +979,7 @@ func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, block *ast.BlockStmt)
 	leaves := len(stmts) > 0 && isExit(stmts[len(stmts)-1])
 	for _, v := range t.blocks[len(t.blocks)-1].decls {
 		if !leaves && t.tracked[v] && !t.alias[v] && !t.planOwned[v] {
-			stmts = append(stmts, t.scopeRelease(v, block.Rbrace, t.holdersOutside(v, block)))
+			stmts = append(stmts, t.scopeRelease(v, block, block.Rbrace, t.holdersOutside(v, block)))
 		}
 		delete(t.tracked, v)
 	}
@@ -992,7 +1002,7 @@ func (t *transformer) rhsReadVars(stmt ast.Stmt) []string {
 				return false
 			}
 			if ident, ok := n.(*ast.Ident); ok {
-				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+				if t.observes(ident.Name) {
 					vars = append(vars, ident.Name)
 				}
 			}
@@ -1273,7 +1283,7 @@ func (t *transformer) readVars(stmt ast.Stmt) []string {
 		}
 		if ident, ok := n.(*ast.Ident); ok {
 			// Check both per-function and package-level tracking.
-			if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+			if t.observes(ident.Name) {
 				reads = append(reads, ident.Name)
 			}
 		}
@@ -1294,7 +1304,7 @@ func (t *transformer) storageAccessVars(stmt ast.Stmt) []string {
 		case *ast.IndexExpr:
 			// Indexing operation like p[0] or p[x].
 			if ident, ok := n.X.(*ast.Ident); ok {
-				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+				if t.observes(ident.Name) {
 					vars = append(vars, ident.Name)
 				}
 			}
@@ -1302,7 +1312,7 @@ func (t *transformer) storageAccessVars(stmt ast.Stmt) []string {
 			// Indexing operation like p[0, 1].
 			for _, lx := range n.Indices {
 				if ident, ok := lx.(*ast.Ident); ok {
-					if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+					if t.observes(ident.Name) {
 						vars = append(vars, ident.Name)
 					}
 				}
@@ -1310,14 +1320,14 @@ func (t *transformer) storageAccessVars(stmt ast.Stmt) []string {
 		case *ast.SelectorExpr:
 			// Field access like p.field or pkg.Var.
 			if ident, ok := n.X.(*ast.Ident); ok {
-				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+				if t.observes(ident.Name) {
 					vars = append(vars, ident.Name)
 				}
 			}
 		case *ast.StarExpr:
 			// Pointer dereferencing like *p.
 			if ident, ok := n.X.(*ast.Ident); ok {
-				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+				if t.observes(ident.Name) {
 					vars = append(vars, ident.Name)
 				}
 			}
@@ -1325,7 +1335,7 @@ func (t *transformer) storageAccessVars(stmt ast.Stmt) []string {
 			// Check if any tracked variable is passed as an argument.
 			for _, arg := range n.Args {
 				if ident, ok := arg.(*ast.Ident); ok {
-					if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
+					if t.observes(ident.Name) {
 						vars = append(vars, ident.Name)
 					}
 				}
@@ -1346,7 +1356,7 @@ func (t *transformer) writtenTracked(stmt ast.Stmt) []string {
 			// is the base of the access. Bare identifiers on the LHS are
 			// rebinding, not storage writes, so they are not included.
 			for _, lhs := range assignStmt.Lhs {
-				if base := t.storageAccessBase(lhs); base != "" && (t.tracked[base] || t.globalTracked[base]) {
+				if base := t.storageAccessBase(lhs); base != "" && t.observes(base) {
 					writes = append(writes, base)
 				}
 			}
@@ -1404,7 +1414,7 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 	}
 	for _, v := range t.sortedTracked() {
 		if !t.alias[v] && !t.planOwned[v] && t.names.same(v, block.Rbrace, block.Rbrace) {
-			block.List = append(block.List, t.scopeRelease(v, block.Rbrace, t.packageHolders(v)))
+			block.List = append(block.List, t.scopeRelease(v, block, block.Rbrace, nil))
 		}
 	}
 }
@@ -1427,6 +1437,11 @@ func (t *transformer) trackerCall(method string, args []ast.Expr) ast.Expr {
 		t.stats.AllocInstrumented++
 	case "LoadValue", "StoreValue":
 		t.stats.AccessInstrumented++
+	}
+	if len(args) > 0 && (method == "LoadValue" || method == "StoreValue" || method == "ObserveValue") {
+		if id, ok := args[0].(*ast.Ident); ok && t.inPackage(id.Name, t.at) {
+			method += "InPackage"
+		}
 	}
 	tracker := &ast.SelectorExpr{
 		X:   t.ident(t.opts.TrackerVar),
@@ -1533,7 +1548,7 @@ func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
 	for i, lhs := range s.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		rhs, ok2 := s.Rhs[i].(*ast.Ident)
-		if ok && ok2 && rhs.Name == "nil" && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+		if ok && ok2 && rhs.Name == "nil" && t.observes(id.Name) {
 			out = append(out, id.Name)
 		}
 	}
@@ -1624,7 +1639,7 @@ func (t *transformer) noteAliases(s *ast.AssignStmt) {
 		if se, ok := src.(*ast.SliceExpr); ok {
 			src = se.X
 		}
-		if sid, ok := src.(*ast.Ident); ok && (t.tracked[sid.Name] || t.globalTracked[sid.Name]) {
+		if sid, ok := src.(*ast.Ident); ok && t.observes(sid.Name) {
 			t.tracked[id.Name] = true
 			t.alias[id.Name] = true
 		}
@@ -1651,7 +1666,7 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 	// Argument accesses are evaluated before the spawn, so they must be
 	// recorded before GoSpawn or a callee release looks unordered.
 	transferred := func(e ast.Expr) {
-		if id, ok := e.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+		if id, ok := e.(*ast.Ident); ok && t.observes(id.Name) {
 			pre = append(pre, call("LoadValue", t.ident(id.Name), pos))
 		}
 	}
@@ -1952,7 +1967,7 @@ func (t *transformer) lowerNamedGo(g *ast.GoStmt) string {
 	if !ok {
 		return "not a plain function name"
 	}
-	if t.tracked[fn.Name] || t.globalTracked[fn.Name] || !t.topLevelFunc(fn.Name) {
+	if t.observes(fn.Name) || !t.topLevelFunc(fn.Name) {
 		return "not a top-level function of this file"
 	}
 	if g.Call.Ellipsis.IsValid() {
@@ -1968,7 +1983,7 @@ func (t *transformer) lowerNamedGo(g *ast.GoStmt) string {
 			switch {
 			case e.Name == "nil" || e.Name == "true" || e.Name == "false":
 				args[i] = e
-			case t.tracked[e.Name] || t.globalTracked[e.Name] || t.chanVars[e.Name]:
+			case t.observes(e.Name) || t.chanVars[e.Name]:
 				tmp := fmt.Sprintf("__alloy_a%d_%d", t.spawnN+1, i)
 				temps = append(temps, &ast.AssignStmt{
 					Lhs: []ast.Expr{t.ident(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{e},
@@ -2198,7 +2213,7 @@ func (t *transformer) noteCallPropagation(s ast.Stmt, rhs ast.Expr, lhs string) 
 		if sl, ok := a.(*ast.SliceExpr); ok {
 			a = sl.X
 		}
-		if id, ok := a.(*ast.Ident); ok && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
+		if id, ok := a.(*ast.Ident); ok && t.observes(id.Name) {
 			t.noteUnsupported(s, "identity propagation through call result assigned to "+lhs+" not tracked (argument "+id.Name+")")
 			return
 		}

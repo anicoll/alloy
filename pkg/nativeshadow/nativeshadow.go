@@ -50,6 +50,11 @@ type Allocation struct {
 	// RegionGen the region generation it was allocated in.
 	RegionID  int
 	RegionGen int
+	// owner is the package variable the allocation was assigned to, and
+	// assumed marks a release that rests on the end of a scope or on a
+	// variable set to nil, not on a plan.
+	owner   string
+	assumed bool
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").
