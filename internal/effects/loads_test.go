@@ -42,6 +42,7 @@ func (rec) method1(v []byte) *[]byte { return merged1(v) }
 func down0(v []byte) []byte { return *up1(v) }
 func through0(r *rec) **rec { x := r.kid; var n *rec; d := &n; if c { d = &x }; return d }
 func twoLevels2(v []byte) **[]byte { x := v; d := &x; var n *[]byte; q := &n; if c { q = &d }; return q }
+func copied1(r *rec) **rec { x := *r; y := r.kid; if c { y = r }; x.kid = y; return &x.kid }
 func loopX(p self) self { x := p; for range 9 { y := x; if c { x = &y } }; return x }
 
 var _ iter.Seq[int]
@@ -49,7 +50,7 @@ var _ iter.Seq[int]
 func main() {
 	b, r := []byte{1}, &rec{}
 	same0(b); part0(b); elem0(b); field0(r); child0(r); loaded0(&b); back0(b); again0(r); cell1(b); merged1(b); late1(b)
-	up1(b); pair1(b); named1(b); gen1(b); gen1(r); rec{}.method1(b); down0(b); through0(r); twoLevels2(b); loopX(nil)
+	up1(b); pair1(b); named1(b); gen1(b); gen1(r); rec{}.method1(b); down0(b); through0(r); twoLevels2(b); copied1(r); loopX(nil)
 }
 `
 

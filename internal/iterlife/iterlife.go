@@ -220,7 +220,9 @@ func Analyse(g *flow.Graph, site *flow.AllocSite, sums effects.Summaries) *Verdi
 }
 
 // add tracks x with the given number of loads. A value that was tracked with a
-// smaller one is looked at again.
+// smaller one is looked at again. Numbers only go up and lie between -AnyLoads
+// and AnyLoads, so a value is looked at 2*AnyLoads+1 times at most, however the
+// callees call each other.
 func (a *analysis) add(x ssa.Value, kind string, loads int) {
 	old, seen := a.set[x]
 	if seen && loads <= old {
@@ -401,7 +403,11 @@ func (a *analysis) load(x ssa.Value, ins *ssa.UnOp) {
 		a.add(ins, "loaded_reference", flow.AfterLoad(n))
 	case !a.holdsReferences():
 		// Storage without references yields none, so x is not what it was
-		// taken for.
+		// taken for. As long as the numbers are upper bounds this does not
+		// happen: a value with the number 0 refers to the storage or a part of
+		// it, and Go's types give such a value no element that is a reference
+		// (conversions through unsafe are rejected). It is a second check on
+		// the numbers, not a rule of its own.
 		a.add(ins, "loaded_reference", flow.AnyLoads)
 	}
 }

@@ -111,13 +111,26 @@ func (s *Summary) ResultLoads(resultIdx, argIdx int) int {
 // Summaries maps functions in scope to their summaries.
 type Summaries map[*ssa.Function]*Summary
 
-// ComputeAll iterates summaries to a fixed point (bounded rounds).
+// maxRounds ends the iteration of ComputeAll and computeGroup, which need not
+// reach a fixed point. Stopping early is safe for each parameter by itself, and
+// no other summary is given up for one that has not settled.
+//
+// It starts with every function unknown, and a parameter that is passed to an
+// unknown function counts as retained. So what a summary says of a parameter
+// that is not retained rests only on callees that were known a round before. A
+// function is known only if all it calls was, so by induction those callees lead
+// to no recursion, were final when they became known, and stay as they are. A
+// recursion never becomes known: whatever still changes in it, results and
+// numbers of loads included, belongs to parameters that count as retained.
+const maxRounds = 12
+
+// ComputeAll iterates summaries for at most maxRounds rounds.
 func ComputeAll(g *flow.Graph) Summaries {
 	out := Summaries{}
 	for _, fn := range g.Functions {
 		out[fn] = &Summary{Function: fn.String(), Evidence: summary.EvidenceUnknown, Known: false, UnknownReasons: []string{"not yet analysed"}}
 	}
-	for round := 0; round < 12; round++ {
+	for round := 0; round < maxRounds; round++ {
 		next := Summaries{}
 		for _, fn := range g.Functions {
 			next[fn] = computeOne(g, fn, out)
