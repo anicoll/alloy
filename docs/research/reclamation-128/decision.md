@@ -31,7 +31,7 @@ line, so a credited byte is not proven to have died, and lines in doubt get no
 lifetime. What that withheld has to be read beside every 0.0%. It was 0 bytes for
 each of the fourteen programs in a trial run with the current rules, in the scope
 of the program's own packages. The final rerun adds the row "Lifetime withheld"
-to the tables. See section 1 of the README.
+to the tables of both scopes. See section 1 of the README.
 <!-- rerun: results/*/summary.md, "Lifetime withheld" -->
 
 **No collector saving is claimed.** A byte share is not a GC saving. The

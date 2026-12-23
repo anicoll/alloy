@@ -93,7 +93,7 @@ for W in $WORKLOADS; do
     TARGET=(-dir . ./cmd/golife ./internal/...)
     ;;
   gofmt)
-    # One goroutine, so that the profile does not depend on the machine.
+    # One goroutine, so that the number of CPUs does not change the profile.
     test_profile "$(go env GOROOT)/src/cmd/gofmt" "" -test.run='^TestAll$' -n=1 \
       -files="$(ls "$(go env GOROOT)"/src/net/http/*.go | paste -sd,)"
     RUNTIME=()

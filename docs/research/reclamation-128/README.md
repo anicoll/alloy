@@ -378,8 +378,9 @@ and give an exact profile. Trial run with the current rules.
   through its own test `TestAll` with one goroutine. The test formats each file
   twice. 73 MB.
 - `callgraph`, from `golang.org/x/tools` in the version of `go.mod`, analyses
-  `bench/cliparse` with `-algo=rta`. 506 MB. It is dependency-heavy: `go/types`,
-  `go/ssa` and `go/packages` of the same module, `x/mod` and `x/sync`.
+  `bench/cliparse` with `-algo=rta`. 506 MB. It is dependency-heavy: `go/ssa`
+  and `go/packages` of the same module, `x/mod`, `x/sync`, and `go/types` of the
+  standard library.
 
 | Program | Analysed | Any lifetime | Runtime-assisted | Unresolved | Implicit | Unmatched |
 |---|---|---|---|---|---|---|
@@ -395,6 +396,8 @@ and give an exact profile. Trial run with the current rules.
   less than 0.05% of the bytes.
 - The Go compiler was tried first as the second program. Its analysis was
   stopped after 6 min 40 s without a result, so it is not in the table.
+- callgraph is not independent of `golife` above. Its top five packages include
+  `go/types`, `go/parser`, `go/ast` and `os`, as golife's do.
 - Both are command-line tools that work on Go source, from the same authors.
   They are not a sample of Go programs either.
 
@@ -489,7 +492,7 @@ needs runs that change one of them at a time.
   | Existing development workloads | reusebuf, typedreuse, pprofparse, httpreq, compress, jsondecode, slogbench, tmplrender, cliparse |
   | Existing synthetic workloads | the same nine: each is a driver written here with a generated input. reusebuf and typedreuse were written for a transformation |
   | Existing retrospective holdouts | jsonparse, mutablecache. Not independent evidence |
-  | Dependency-heavy public workloads | callgraph, and gofmt with the standard library only. Beside them, pprofparse drives `github.com/google/pprof` and golife drives `golang.org/x/tools`, but those two programs come from this repository. No server or long-running program is among them |
+  | Dependency-heavy public workloads | callgraph, and gofmt with little beyond the standard library. Beside them, pprofparse drives `github.com/google/pprof` and golife drives `golang.org/x/tools`, but those two programs come from this repository. No server or long-running program is among them |
   | The frozen #119 corpus | **nothing**. It may not be given to `golife` before Phase B of #119 |
 
 - Not every program in `bench/`. The nine share a harness that writes an exact
@@ -515,7 +518,7 @@ needs runs that change one of them at a time.
 - Operation counts are arbitrary, so pooled figures weight workloads
   arbitrarily. They rank causes within this corpus only.
 - For the nine, the baseline is the profiled operation loop at rate 1. For the
-  others it is the whole process of the test binary at rate 1.
+  others it is the whole process at rate 1: a test binary, or callgraph itself.
 - An inferred lifetime is only as good as the analysis. #120 and #170 found
   retention the analysis had missed. A later correction can only lower the
   bounded shares.
