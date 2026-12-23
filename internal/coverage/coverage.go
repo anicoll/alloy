@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/loopown"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
 )
@@ -122,6 +124,15 @@ type Report struct {
 	// UnmatchedByKind splits unmatched samples into compiler-generated
 	// wrappers, the Go runtime, and everything else.
 	UnmatchedByKind map[string]Cost `json:"unmatched_by_kind,omitempty"`
+	// unmatchedCauses refines UnmatchedByKind's "other" for the reclamation
+	// report (reflection, out of scope) without changing the published kinds.
+	unmatchedCauses map[string]Cost
+	// ambiguousGroups keeps the candidates behind AmbiguousBytes, for the
+	// reclamation report. The published ambiguous totals do not use it.
+	ambiguousGroups []*ambiguousGroup
+	// tiny holds the sites whose line made a 16-byte block, for the
+	// reclamation report.
+	tiny map[int]bool
 	// InlinedBytes counts matched bytes whose samples carried inline frames.
 	InlinedBytes int64 `json:"inlined_bytes,omitempty"`
 
@@ -157,9 +168,19 @@ type Report struct {
 	CandidateSiteCoverageUnconditional *float64 `json:"candidate_site_coverage_unconditional,omitempty"`
 
 	Pipeline *Pipeline `json:"pipeline,omitempty"`
+	// Reclamation is the deterministic reclamation feasibility report
+	// (analysis only; issue #128).
+	Reclamation *Reclamation `json:"reclamation,omitempty"`
 
 	UnsupportedPatterns []PatternRank     `json:"unsupported_patterns,omitempty"`
 	SiteAttributions    []SiteAttribution `json:"site_attributions,omitempty"`
+}
+
+// ambiguousGroup is profile cost whose line holds several allocations.
+// candidates index the site attributions, then the implicit sites.
+type ambiguousGroup struct {
+	candidates []int
+	cost       Cost
 }
 
 // Cost is an object/byte pair.
@@ -214,6 +235,9 @@ type Options struct {
 	// verification (`run -shadow=native -plan=reclaim -format=json` output).
 	Pipeline       bool
 	NativePlanPath string
+	// Reclamation adds the analysis-only deterministic reclamation
+	// feasibility classification (issue #128).
+	Reclamation bool
 }
 
 // Build runs the lifetime analyser over prog and, when profilePath is
@@ -296,7 +320,7 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 		for i, s := range implicitSites {
 			implicitFuncs[i] = mainProfileName(implicit[i].Function, s.Function)
 		}
-		if err := rep.attributeProfile(profilePath, profileFunc, attributions, scratch, implicitFuncs, implicit); err != nil {
+		if err := rep.attributeProfile(profilePath, profileFunc, attributions, scratch, implicitFuncs, implicit, analysedPackages(prog)); err != nil {
 			return nil, err
 		}
 	}
@@ -368,6 +392,26 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			return nil, err
 		}
 		rep.Pipeline = pl
+	}
+
+	if opts.Reclamation {
+		plans := map[string]*reclaim.Plan{}
+		for i, p := range reclaim.BuildFrom(analysis, ctx, version).Plans {
+			askShared(loopown.For(ctx), analysis.Sites[i], &p, allocByID[p.AllocationID])
+			plans[p.AllocationID] = &p
+		}
+		allocs := make([]*flow.AllocSite, len(analysis.Sites))
+		for i, s := range analysis.Sites {
+			allocs[i] = allocByID[s.ID]
+		}
+		view := newCompilerView(prog, diags, opts.EscapePath == "auto")
+		lines := newInventory(prog, view, allocs, openInstances(loopown.For(ctx)))
+		lines.tiny = rep.tiny
+		rep.Reclamation = buildReclamation(reclamationInput{
+			rep: rep, analysis: analysis, plans: plans, attrs: attributions, allocs: allocByID, graph: ctx.Graph,
+			compiler: view, lines: lines,
+			wholeProgram: prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit,
+		})
 	}
 
 	if relevant > 0 {
@@ -549,7 +593,7 @@ func dominantReason(site lifetime.SiteReport) string {
 	return "unknown"
 }
 
-func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, scratch []bool, implicitFuncs []string, implicit []ImplicitAttribution) error {
+func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attributions []SiteAttribution, scratch []bool, implicitFuncs []string, implicit []ImplicitAttribution, analysed map[string]bool) error {
 	f, err := os.Open(profilePath)
 	if err != nil {
 		return err
@@ -607,6 +651,9 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		}
 	}
 	rep.UnmatchedByKind = map[string]Cost{}
+	rep.unmatchedCauses = map[string]Cost{}
+	rep.tiny = map[int]bool{}
+	groups := map[string]*ambiguousGroup{}
 
 	for _, sample := range prof.Sample {
 		if objectsIdx >= len(sample.Value) || bytesIdx >= len(sample.Value) {
@@ -622,15 +669,24 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		if ok {
 			matches = index[key]
 		}
+		if tinyBlock(sample, objects, bytes) {
+			for _, n := range matches {
+				rep.tiny[n] = true
+			}
+		}
 		switch len(matches) {
 		case 0:
 			rep.UnmatchedObjects += objects
 			rep.UnmatchedBytes += bytes
+			add := func(m map[string]Cost, kind string) {
+				c := m[kind]
+				c.Objects += objects
+				c.Bytes += bytes
+				m[kind] = c
+			}
 			kind := unmatchedKind(sample)
-			c := rep.UnmatchedByKind[kind]
-			c.Objects += objects
-			c.Bytes += bytes
-			rep.UnmatchedByKind[kind] = c
+			add(rep.UnmatchedByKind, kind)
+			add(rep.unmatchedCauses, unmatchedCauseOf(sample, kind, analysed))
 		case 1:
 			if n := matches[0] - len(attributions); n >= 0 {
 				implicit[n].Objects += objects
@@ -651,9 +707,29 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		default:
 			rep.AmbiguousObjects += objects
 			rep.AmbiguousBytes += bytes
+			g := groups[key]
+			if g == nil {
+				g = &ambiguousGroup{candidates: matches}
+				groups[key] = g
+				rep.ambiguousGroups = append(rep.ambiguousGroups, g)
+			}
+			g.cost.Objects += objects
+			g.cost.Bytes += bytes
 		}
 	}
 	return nil
+}
+
+// tinyBlock reports a sample of 16-byte blocks. The runtime packs smaller
+// objects without pointers into such a block, which the profile charges to the
+// line that opened it and which lives as long as any of them (mallocgcTiny in
+// runtime/malloc.go).
+func tinyBlock(sample *profile.Sample, objects, bytes int64) bool {
+	const size = 16
+	if label := sample.NumLabel["bytes"]; len(label) > 0 {
+		return slices.Contains(label, size)
+	}
+	return objects > 0 && bytes <= size*objects
 }
 
 func sampleIndex(prof *profile.Profile, typeName string) (int, error) {

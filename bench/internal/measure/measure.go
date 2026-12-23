@@ -40,9 +40,13 @@ type Result struct {
 	GCCycles   uint32  `json:"gc_cycles"`
 	GCPauseNs  uint64  `json:"gc_pause_total_ns"`
 	GCCPUSec   float64 `json:"gc_cpu_sec"`
-	// GCScanB is the bytes the collector scanned (heap, stacks, globals)
-	// during the run: how much pointer-bearing memory it had to walk.
-	GCScanB    uint64 `json:"gc_scan_bytes"`
+	// GCScanB is how much the scannable space (heap, stacks, globals) changed
+	// over the run. /gc/scan/total is a gauge, not a running total, so this
+	// is NOT the bytes the collector scanned; earlier reports read it so.
+	GCScanB uint64 `json:"gc_scan_bytes"`
+	// ScannableB is the scannable space at the last collection: the
+	// pointer-bearing memory one cycle has to walk.
+	ScannableB uint64 `json:"scannable_bytes"`
 	AllocBytes uint64 `json:"alloc_bytes_total"`
 	AllocObjs  uint64 `json:"alloc_objects_total"`
 	Checksum   uint64 `json:"checksum"`
@@ -146,7 +150,7 @@ func Run(workload string, f *Flags, op func(i int)) {
 		P50Ns: q(0.5), P99Ns: q(0.99), P999Ns: q(0.999),
 		AllocsPerOp: float64(m1.Mallocs-m0.Mallocs) / n, BytesPerOp: float64(m1.TotalAlloc-m0.TotalAlloc) / n,
 		PeakRSSKB: rss, LiveHeapB: m1.HeapAlloc, HeapInUseB: m1.HeapInuse,
-		GCCycles: m1.NumGC - m0.NumGC, GCPauseNs: m1.PauseTotalNs - m0.PauseTotalNs, GCCPUSec: g1 - g0, GCScanB: sc1 - sc0,
+		GCCycles: m1.NumGC - m0.NumGC, GCPauseNs: m1.PauseTotalNs - m0.PauseTotalNs, GCCPUSec: g1 - g0, GCScanB: sc1 - sc0, ScannableB: sc1,
 		AllocBytes: b1 - b0, AllocObjs: o1 - o0,
 		GoVersion: runtime.Version(), GOMAXPROCS: runtime.GOMAXPROCS(0), Seed: f.Seed,
 	}
