@@ -259,7 +259,7 @@ func keepOnly(s, other map[int]bool) bool {
 	return len(s) < n
 }
 
-// addReason adds e to es unless one of the same kind and reason is there. The
+// addReason adds e to es unless one of the same kind and root is there. The
 // chain of callees that it came through does not count, nor does a variable on
 // the way: a recursion lengthens the one and changes the other from pass to
 // pass, and the summaries would never settle.

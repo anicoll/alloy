@@ -1343,14 +1343,27 @@ Now (`internal/region/summaries.go`):
 
 - Functions are summarised once, after their callees. Only functions that call each other in a cycle are
   summarised together.
-- What was seen of them only grows, from nothing. Any set of summaries that a further pass adds nothing
-  to covers a recursion of any depth.
+- What was seen of them only grows, from nothing. Summaries that a further pass adds nothing to hold for
+  a recursion of any depth, as far as the analysis of a single function is right. It was not in every
+  case: see "The region analysis by itself".
 - What is assumed of them only shrinks, from everything: each parameter may leave, each result may be
   anything. It keeps declined what a recursion hands to itself for ever, as before.
-- Both are finite, so it ends: with P parameters and R results in the cycle there are 2R + 2RP + 2P² + P
-  facts, P + R assumptions, and at most one escape for each parameter, kind and reason. A reason is
-  the text of one instruction, without the callees and variables on the way. There is no round limit, and
-  nothing is discarded.
+- Every pass but the last of each phase adds a fact or drops an assumption, and the program text gives all of
+  them: with P parameters and R results in the cycle there are at most 4R + 2RP + 2P² + 2P facts,
+  P + R assumptions, and one escape for each parameter, kind and root. A root is the text of the instruction at
+  which storage leaves, a field of its own; the text of a report, which grows with every call on the way,
+  is never compared.
+
+The first version of this (`91471d0`) did compare that text, after cutting off everything up to the first
+": " of each "callee f: ". The name of an instance has the type arguments in it, and a struct tag may
+contain ": ", so the rest was longer after every pass and `golife regions` never ended. The claims "so it
+ends" and "there is no round limit" were wrong. `TestEscapesAreNotToldApartByText` has such a tag.
+`settle` now has a limit as well, the number of changes that the argument above allows (`mostChanges`). It
+is reached only if the argument has another mistake, and then every function of that cycle may do
+anything (`TestRecursionThatDoesNotSettleIsUnknown`). In 1200 cycles of generated programs at most 0.9% of
+it was used.
+
+`TestRecursionKeepsEveryFact` has one recursion for each field that `join` adds up, and fails if any is left out.
 
 In 23 generated packages for which `9aa1aa8` settles, eligibility is the same region by region
 (before the fixes under "Found on the way").
@@ -1374,6 +1387,10 @@ The other summaries do not have the weakness:
 | settled at `f9f4d29` only (8224) | 1.4 s | 1.4 s | over 500 s, stopped | 1.2 s |
 | settled nowhere (8032) | 68.6 s | 72.6 s | not measured | 1.2 s |
 
+`compatible` compared every field of one type with every field of the other, which took 18 s for two structs of
+7776 fields. It compares their different types now: 0.1 s. With more than 65536 pairs of those it says
+that they match.
+
 A second cause of long runs, at the baseline too: in one generated function (seed 60012) 262 nodes nearly all
 lead to each other. `store` looked for the loop of its block once for every pair of a holder and a
 value, and `confine` walked everything that every operand leads to. `golife reuse` was stopped after ten
@@ -1393,7 +1410,8 @@ Every other function in the module that walks a type was read:
 | `provenance.tree` | ended at 400 fields, but one such field used them all up. Cut like the above |
 | `pkg/ownership.Measure` | endless for `type P *P`, in the type and in the value. Bounded |
 | `flow`: `typeHasPointer`, `parameterised`, `typ`; `holderTrace`: `leadsTo`, `exposed`, `holds`; `hoistable`, `typeHolds`, `boxed`, `visitTypes`, `decoder`, `CustomDecoder`, `containsChan`, `holdsReference` | remember what they have seen |
-| `CarriesStorage`, `PointerFree`, `MayHold`, `hasSlots`, `hasSlice`, `zeroSize`, `pointerShaped`, `sizeKnown`, `region.tracked`, `compatible` | go only into fields and elements of arrays, which cannot lead back |
+| `CarriesStorage`, `PointerFree`, `hasSlots`, `hasSlice`, `zeroSize`, `pointerShaped`, `sizeKnown`, `region.tracked` | go only into fields and elements of arrays, which cannot lead back |
+| `flow.hasPart` (in `MayHold`), `region.parts` (in `compatible`) | the same, and look at each type once |
 | `plainData`, `carriesCode` | stop at depth 6 |
 | `ownership.TypeKey` | stops at a named type |
 
@@ -1407,11 +1425,11 @@ types and local types of generic functions, with every strategy.
 | `iterlife.load`, storage without references | redundant as long as the numbers are upper bounds, and said so there. `TestLoadDoubtsANumberThatIsTooSmall` gives it a wrong number |
 | `iterlife.call`, `append` and `copy` | needed: a callee may return a slice with the reference in it. `TestMovedElementsMayBeReferences` |
 | `flow.MayHold` links | needed: a field that is written has another name when its address is returned. `copied1` in `TestResultLoads` |
-| `region.unknownStores` | needed: `unsafe.Slice(&kept, 1)[0] = y` |
-| `region.reachAs` | needed: a callee loads an address that the caller then loads through |
+| `region.unknownStores` | a net for what the sets may lose; `unsafe.Slice(&kept, 1)[0] = y` is found without it now. `TestEveryPathOutOfAnIteration` has a variable that nothing sets |
+| `region.loadedAs` (was `reachAs`) | needed: a callee loads an address that the caller then loads through |
 | `region.load`, unknown memory of a holder | needed: a store into what the callee put there |
 
-The last three are cases of `TestCallsLeadToTheirArguments`. Each test fails without its guard.
+The last two are cases of `TestCallsLeadToTheirArguments`. Each test fails without its guard.
 
 ### Found on the way
 
@@ -1424,6 +1442,31 @@ of the member declines, or the shared decision.
 - `defer f(x)`, where `f` stores in `x` what it allocates, crashed `golife regions`, at the baseline too.
 - The order in which a report names two escapes at one place depended on a map.
 
+### The region analysis by itself
+
+`golife regions` reports what the analysis finds, joined with the shared decision. The shared decision declined
+the members below, so no output changed, but the region analysis alone took them for confined. A review
+named the first two. Going through the ways in and out of a callee by hand found the others
+(`TestEveryPathOutOfAnIteration`; each guard was removed once, and a test failed). `golife reuse` at `8c13d337a`
+and `91471d0`, run on all these cases, reuses the storage in none that is marked as unsafe.
+
+| Missed | Now |
+|---|---|
+| A parameter stored into itself: `x := *p; *p = &x` | a store like any other |
+| What a callee allocates and stores in a variable was dropped, so the variable led to nothing | `calleeMemory`: one node for all that a call allocates and that more than one way leads to |
+| The same allocation behind two arguments, two results, or one of each | the same node; `shared` in the summary |
+| A callee stores or returns a reference to storage of others, such as a package variable, itself or in something new | `otherStores`, `otherHeld` |
+| A store behind an argument (`p.next.b = v`) | goes to all that the argument leads to and that has room for it |
+| What a function stores in a parameter and loads again | a load through a parameter yields it |
+| A load from storage that has left before: an unknown function, a closure or a goroutine may have changed it | yields unknown memory as well |
+| An allocation that escapes holds a variable | the escape goes on to the variable |
+| An argument of `defer` in a loop | used after the loop |
+| The result of a builtin such as `unsafe.Slice`, a pointer made from a number | unknown memory |
+| A store by a callee, into a map or by `copy`, through an address that the sets lost | as for a plain store |
+
+In 305 fixtures and bench programs the same 55 regions are eligible as at `91471d0`. In 14 generated packages
+1288 stay eligible, 3 aggregates are no longer listed because their cohort is gone, and 8 regions are new, 1 a cohort.
+
 ### Own checks
 
 The reviewer's generator, its own seeds not repeated, stack filter off, all three flags. "Wrong if reused" is measured with
@@ -1434,7 +1477,15 @@ the storage reused by hand.
 | 50000 to 50044, `CELL=1` | 3600 each | 1539, 1464, 1631 | 4519, 1185 | 0 |
 | 60000 to 60044, `CELL=0` | 3600 each | 764, 130, 779 | 5365, 1296 | 0 |
 | 70000 to 70044, `CELL=1` | 3600 each | not measured | 4609, 1264 | 0 |
+
 The first row was run before the change to the cost, the others after it. Seed 60012 did not end before that change.
+
+After "The region analysis by itself", recursive functions only (`RECUR=1`, `CELL=1`):
+
+| Check | Seeds | Functions | Sites reused | Output differs |
+|---|---|---|---|---|
+| Reuse by hand exactly what the region analysis alone accepts | 20000 to 20025 | 5200 | 533 | 0 |
+| `golife reuse -growth -typed -regions` | 21000 to 21025 | 5200 | 2278, 590 from a slab | 0 |
 
 ### Differences against `8c13d337a`
 

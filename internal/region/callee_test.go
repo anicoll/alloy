@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// The region analysis has to see by itself every way in which storage outlives
-// its iteration, whatever the shared decision (authorise) says. y does in every
-// case but those marked.
+// The region analysis has to see by itself how storage outlives its iteration,
+// whatever the shared decision (authorise) says. y does, or may for all that the
+// sets say, in every case that is marked false.
 func TestEveryPathOutOfAnIteration(t *testing.T) {
 	const head = `package main
 
