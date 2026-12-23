@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -294,6 +295,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	// Build the instrumented code.
 	// The files keep their //go:build lines, so they need the same tags.
 	buildArgs := append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, opts.BuildFlags...)
+	buildArgs = append(buildArgs, languageFlags(pkg)...)
 	if race {
 		buildArgs = append(buildArgs, "-race")
 	}
@@ -332,7 +334,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	var ovh *overheadReport
 	if overhead {
 		var oerr error
-		ovh, oerr = measureOverhead(tmpDir, opts.BuildFlags, files, filepath.Join(tmpDir, "instrumented"), 5)
+		ovh, oerr = measureOverhead(tmpDir, pkg.Types.GoVersion(), opts.BuildFlags, files, filepath.Join(tmpDir, "instrumented"), 5)
 		if oerr != nil {
 			fmt.Fprintf(stderr, "golife run -shadow=native: overhead: %v\n", oerr)
 		}
@@ -423,6 +425,18 @@ func readPackage(pkg *packages.Package) ([]nativetransform.SourceFile, error) {
 	}
 	slices.SortFunc(files, func(a, b nativetransform.SourceFile) int { return strings.Compare(a.Name, b.Name) })
 	return files, nil
+}
+
+// languageFlags keeps the loop variables of a module older than Go 1.22, which
+// all iterations share. The instrumented files are built by name, so the go
+// command would give them the toolchain's own language version. Their go.mod
+// cannot lower it: it is raised to the version the alloy module needs. Go 1.21
+// stands for every older version, because the instrumentation needs generics.
+func languageFlags(pkg *packages.Package) []string {
+	if v := pkg.Types.GoVersion(); v != "" && version.Compare(v, "go1.22") < 0 {
+		return []string{"-gcflags=-lang=go1.21"}
+	}
+	return nil
 }
 
 // writeInstrumented writes the instrumented files under names that keep their

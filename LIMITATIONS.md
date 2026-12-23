@@ -337,6 +337,11 @@ the analysis and the instrumented build alike. Two things are gaps:
   positions ambiguous. The run is incomplete, and a `reclaim` or `regions` site
   that would read `observed_clean` reads `unvalidated`.
 
+**Language version (#121).** A module older than Go 1.22 is instrumented with
+its own loop-variable rule: all iterations share one variable. Its other
+version defaults, the `GODEBUG` settings, are not applied: the instrumented
+program runs with those of the installed toolchain.
+
 **References that leave tracked variables (#121, conservatively contained).**
 The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,
 `&y[i]`, parameters, closure captures), and only in an assignment statement:

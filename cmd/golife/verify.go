@@ -363,7 +363,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Build the instrumented code.
-	build := runBounded(tmpDir, buildStepTimeout, "go", slices.Concat([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, prog.Options.BuildFlags, instrumentedPaths)...)
+	build := runBounded(tmpDir, buildStepTimeout, "go", slices.Concat([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, prog.Options.BuildFlags, languageFlags(pkg), instrumentedPaths)...)
 	if build.Err != nil {
 		return fail("golife verify: build failed%s: %v\n%s\n", timedOutNote(build, buildStepTimeout), build.Err, build.Output)
 	}

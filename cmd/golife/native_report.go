@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -149,8 +150,9 @@ func countKinds(events []NativeEvent) (allocs, releases, accesses int) {
 const overheadRunTimeout = 2 * time.Minute
 
 // measureOverhead builds the original sources and times them against the
-// instrumented binary. It returns the median of runs executions of each.
-func measureOverhead(tmpDir string, buildFlags []string, files []nativetransform.SourceFile, instrumentedBin string, runs int) (*overheadReport, error) {
+// instrumented binary, in the language version of their module. It returns the
+// median of runs executions of each.
+func measureOverhead(tmpDir, goVersion string, buildFlags []string, files []nativetransform.SourceFile, instrumentedBin string, runs int) (*overheadReport, error) {
 	dir := filepath.Join(tmpDir, "orig")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -160,7 +162,7 @@ func measureOverhead(tmpDir string, buildFlags []string, files []nativetransform
 			return nil, err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module alloy/shadow/orig\n\ngo 1.21\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module alloy/shadow/orig\n\ngo "+strings.TrimPrefix(cmp.Or(goVersion, "go1.21"), "go")+"\n"), 0o644); err != nil {
 		return nil, err
 	}
 	bin := filepath.Join(dir, "baseline")

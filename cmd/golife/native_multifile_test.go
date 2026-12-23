@@ -72,3 +72,26 @@ func TestPlanSiteMatchesWholeFileName(t *testing.T) {
 		t.Errorf("allocation in xmain.go counted for main.go: %+v", got)
 	}
 }
+
+// The instrumented program must have the loop-variable rule of its module's Go
+// version, not that of the installed toolchain.
+func TestNativeKeepsLoopVariableRule(t *testing.T) {
+	bin := buildGolife(t)
+	for name, want := range map[string]string{"go117": "3 3 3 end", "go121": "3 3 3 end", "go122": "0 1 2 end"} {
+		dir := fixtureDir("native_loopvar", name)
+		stock := testexec.Command("go", "run", ".")
+		stock.Dir = dir
+		if out, err := stock.CombinedOutput(); err != nil || !strings.Contains(string(out), want) {
+			t.Fatalf("%s: stock Go printed %q (%v), want %q", name, out, err, want)
+		}
+		out, _ := testexec.Command(bin, "run", "-shadow=native", "-overhead", "-dir", dir, ".").CombinedOutput()
+		if !strings.Contains(string(out), want) || !strings.Contains(string(out), "Instrumentation overhead") {
+			t.Errorf("%s: want %q and an overhead baseline:\n%s", name, want, out)
+		}
+		// go117 also shows that the build keeps the generics it needs.
+		verify, _ := testexec.Command(bin, "verify", "-differential", "-dir", dir, ".").CombinedOutput()
+		if strings.Contains(string(verify), "INCOMPLETE") {
+			t.Errorf("%s: verify did not finish:\n%s", name, verify)
+		}
+	}
+}
