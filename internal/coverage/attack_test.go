@@ -275,7 +275,7 @@ func TestReclamationNeverCreditsRetainedMemory(t *testing.T) {
 		flags  []string
 	}
 	variants := []variant{{load.ScopeApplication, "auto", nil}, {load.ScopeApplication, "", nil}}
-	programs := []string{"traps", "panics", "redirect", "deferfunc", "deferlit"}
+	programs := []string{"traps", "panics", "redirect", "deferfunc", "deferlit", "defermethod"}
 	if os.Getenv("ALLOY_ATTACK") == "full" {
 		matrixProgram(t, dir)
 		programs = append(programs, "matrix")

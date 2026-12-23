@@ -134,12 +134,14 @@ messages the source alone decides.
 **What the rule cannot rule out.** Five reviews each found a construct of Go
 that put retained bytes on the line of a buffer that dies. Each one is now
 withheld and has a test. There may be more, so no figure here claims that every
-credited byte died. The error has one direction: such a construct adds bytes to
-a lifetime class and never takes any away. So a share of 0.0% cannot come from
-it, and a share above zero is an upper estimate as far as attribution goes. The
-opposite cost is the lifetimes that these rules withhold from lines in doubt.
-`lifetime_withheld` states it for each program. The decision rests on the shares
-of 0.0%. Known and left open:
+credited byte died.
+
+The error can go either way. Bytes of something else on a credited line only add
+to a lifetime class, so they cannot turn a real share into 0.0%. Two things
+lower a share, and could: the rules above withhold lines in doubt, which
+`lifetime_withheld` adds up for each program, and an object of less than 16 bytes
+without pointers can be charged to another line, which nothing counts. Read a
+share together with its `lifetime_withheld`. Known and left open:
 
 - *The collector's bookkeeping.* The allocation that starts or helps a
   collection makes the runtime's own small objects on its line. In a run of

@@ -24,8 +24,7 @@ import (
 //
 // That is an estimate and no proof. A construct listed as harmless can still
 // allocate in a way nobody noticed: the compiler may add an allocation without
-// a message. The line is then credited with bytes that are not its site's. The
-// error only ever adds to a lifetime class.
+// a message. The line is then credited with bytes that are not its site's.
 //
 // The bytes of a call belong to the callee's own line, also when the compiler
 // inlined it: runtime/pprof expands inlined frames and the innermost one is
@@ -107,8 +106,10 @@ type pkgSyntax struct {
 	// grown holds the slice variables s of a statement s = append(s, ...).
 	grown map[*types.Var]bool
 	// values holds the functions and methods that are not called where they
-	// are named, with the interface type's method for a method of one.
-	values map[*types.Func]bool
+	// are named, with the interface type's method for a method of one. The
+	// signatures are the types they have there: a method expression takes the
+	// receiver as its first parameter.
+	values map[*types.Func][]*types.Signature
 	// literals holds the types of the function literals whose parameters or
 	// results may be on the heap.
 	literals []*types.Signature
@@ -252,7 +253,7 @@ func (v *inventory) syntax(p *packages.Package) *pkgSyntax {
 	if s := v.packages[p.Types]; s != nil {
 		return s
 	}
-	s := &pkgSyntax{pkg: p, decls: map[*types.Func]*ast.FuncDecl{}, moves: map[*types.Var]bool{}, grown: map[*types.Var]bool{}, values: map[*types.Func]bool{}, renamed: map[string]bool{}}
+	s := &pkgSyntax{pkg: p, decls: map[*types.Func]*ast.FuncDecl{}, moves: map[*types.Var]bool{}, grown: map[*types.Var]bool{}, values: map[*types.Func][]*types.Signature{}, renamed: map[string]bool{}}
 	v.packages[p.Types] = s
 	var lits []*ast.FuncLit
 	for _, f := range p.Syntax {
@@ -287,9 +288,17 @@ func (v *inventory) syntax(p *packages.Package) *pkgSyntax {
 				case *ast.SelectorExpr:
 					called[fun.Sel] = true
 				}
+			case *ast.SelectorExpr:
+				if x := p.TypesInfo.Selections[n]; x != nil && x.Kind() == types.MethodExpr && !called[n.Sel] {
+					if sig, ok := x.Type().(*types.Signature); ok {
+						fn := x.Obj().(*types.Func).Origin()
+						s.values[fn] = append(s.values[fn], sig)
+					}
+				}
 			case *ast.Ident:
 				if fn, ok := p.TypesInfo.Uses[n].(*types.Func); ok && !called[n] {
-					s.values[fn.Origin()] = true
+					fn = fn.Origin()
+					s.values[fn] = append(s.values[fn], fn.Signature())
 				}
 			case *ast.FuncLit:
 				lits = append(lits, n)
@@ -598,17 +607,17 @@ func (v *inventory) deferDoubt() string {
 	}
 	for _, s := range all {
 		values = append(values, s.literals...)
-		for fn := range s.values {
+		for fn, sigs := range s.values {
 			recv := fn.Signature().Recv()
 			if recv == nil {
 				if v.callee(fn) != nil {
-					values = append(values, fn.Signature())
+					values = append(values, sigs...)
 				}
 				continue
 			}
 			for _, m := range methods {
 				if m == fn || types.IsInterface(recv.Type()) && m.Name() == fn.Name() {
-					values = append(values, m.Signature())
+					values = append(values, sigs...)
 				}
 			}
 		}
@@ -659,52 +668,107 @@ func (v *inventory) wrapperAllocates(s *pkgSyntax, call *ast.CallExpr, methods [
 	return slices.ContainsFunc(values, func(s *types.Signature) bool { return alike(sig, s) })
 }
 
-// alike reports whether a value of type sig can be a function or method with
-// the signature s. With type parameters, also those of the function around a
-// literal, only the numbers of parameters and results are compared.
-func alike(sig, s *types.Signature) bool {
-	if s.RecvTypeParams().Len()+s.TypeParams().Len() > 0 || parametricSignature(s) || parametricSignature(sig) {
-		return sig.Params().Len() == s.Params().Len() && sig.Results().Len() == s.Results().Len()
-	}
-	return types.Identical(sig, types.NewSignatureType(nil, nil, nil, s.Params(), s.Results(), s.Variadic()))
+// alike reports whether a value of type a can be a function of type b. A type
+// parameter stands for every type that its constraint allows.
+func alike(a, b *types.Signature) bool {
+	return a.Variadic() == b.Variadic() && alikeTuple(a.Params(), b.Params()) && alikeTuple(a.Results(), b.Results())
 }
 
-func parametricSignature(s *types.Signature) bool {
-	for _, t := range []*types.Tuple{s.Params(), s.Results()} {
-		for i := range t.Len() {
-			if mentionsTypeParam(t.At(i).Type()) {
-				return true
-			}
+func alikeTuple(a, b *types.Tuple) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i := range a.Len() {
+		if !alikeType(a.At(i).Type(), b.At(i).Type()) {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
-// mentionsTypeParam reports a type written with a type parameter.
+func alikeType(a, b types.Type) bool {
+	a, b = types.Unalias(a), types.Unalias(b)
+	if _, ok := a.(*types.TypeParam); !ok {
+		a, b = b, a
+	}
+	if p, ok := a.(*types.TypeParam); ok {
+		c, ok := p.Constraint().Underlying().(*types.Interface)
+		return !ok || mentionsTypeParam(b) || mentionsTypeParam(c) || types.Satisfies(b, c)
+	}
+	switch a := a.(type) {
+	case *types.Pointer:
+		b, ok := b.(*types.Pointer)
+		return ok && alikeType(a.Elem(), b.Elem())
+	case *types.Slice:
+		b, ok := b.(*types.Slice)
+		return ok && alikeType(a.Elem(), b.Elem())
+	case *types.Array:
+		b, ok := b.(*types.Array)
+		return ok && a.Len() == b.Len() && alikeType(a.Elem(), b.Elem())
+	case *types.Chan:
+		b, ok := b.(*types.Chan)
+		return ok && a.Dir() == b.Dir() && alikeType(a.Elem(), b.Elem())
+	case *types.Map:
+		b, ok := b.(*types.Map)
+		return ok && alikeType(a.Key(), b.Key()) && alikeType(a.Elem(), b.Elem())
+	case *types.Signature:
+		b, ok := b.(*types.Signature)
+		return ok && alike(a, b)
+	case *types.Named:
+		b, ok := b.(*types.Named)
+		if !ok || a.Obj() != b.Obj() || a.TypeArgs().Len() != b.TypeArgs().Len() {
+			return false
+		}
+		for i := range a.TypeArgs().Len() {
+			if !alikeType(a.TypeArgs().At(i), b.TypeArgs().At(i)) {
+				return false
+			}
+		}
+		return true
+	}
+	// Types without a name that hold a type parameter inside are not compared.
+	return types.Identical(a, b) || mentionsTypeParam(a) || mentionsTypeParam(b)
+}
+
+// mentionsTypeParam reports a type written with a type parameter. An unknown
+// kind of type does.
 func mentionsTypeParam(t types.Type) bool {
 	switch t := types.Unalias(t).(type) {
-	case *types.TypeParam:
-		return true
+	case *types.Basic:
+		return false
 	case *types.Named:
 		for a := range t.TypeArgs().Types() {
 			if mentionsTypeParam(a) {
 				return true
 			}
 		}
+		return false
 	case *types.Map:
 		return mentionsTypeParam(t.Key()) || mentionsTypeParam(t.Elem())
 	case interface{ Elem() types.Type }:
 		return mentionsTypeParam(t.Elem())
+	case *types.Tuple:
+		return slices.ContainsFunc(slices.Collect(t.Variables()), func(v *types.Var) bool { return mentionsTypeParam(v.Type()) })
 	case *types.Signature:
-		return parametricSignature(t)
+		return mentionsTypeParam(t.Params()) || mentionsTypeParam(t.Results())
 	case *types.Struct:
-		for f := range t.Fields() {
-			if mentionsTypeParam(f.Type()) {
+		return slices.ContainsFunc(slices.Collect(t.Fields()), func(v *types.Var) bool { return mentionsTypeParam(v.Type()) })
+	case *types.Union:
+		for i := range t.Len() {
+			if mentionsTypeParam(t.Term(i).Type()) {
 				return true
 			}
 		}
+		return false
+	case *types.Interface:
+		for m := range t.ExplicitMethods() {
+			if mentionsTypeParam(m.Signature()) {
+				return true
+			}
+		}
+		return slices.ContainsFunc(slices.Collect(t.EmbeddedTypes()), mentionsTypeParam)
 	}
-	return false
+	return true
 }
 
 func inRuntime(path string) bool {

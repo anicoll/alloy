@@ -1,0 +1,32 @@
+// Command defermethod defers a variable that holds a method expression.
+package main
+
+import "attack/lib"
+
+var tot int
+
+//go:noinline
+func use(p []byte) int { return len(p) }
+
+type T struct{}
+
+func (T) save(b lib.Big) { lib.Keep = append(lib.Keep, &b) }
+
+//go:noinline
+func block(n int) {
+	b := make([]byte, n) // trap
+	tot += use(b)
+}
+
+func Deferred(n int) {
+	defer func() { _ = recover() }()
+	f := T.save
+	x := lib.Big{}
+	defer f(T{}, x)
+	block(-n)
+}
+
+func main() {
+	lib.Run([]func(int){Deferred})
+	println(tot)
+}

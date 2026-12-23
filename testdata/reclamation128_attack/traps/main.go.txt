@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	_ "net/http" // much ordinary code that defers calls
 	"reflect"
 	"runtime"
 	"sort"

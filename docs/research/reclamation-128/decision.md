@@ -25,6 +25,11 @@ they are not independent evidence. `golife` itself, the one program of useful
 size, has none either: 0.0% of 536 MB. That is one more observation for the
 "Reconsider" option, not a sample.
 
+**Shares are an estimate by source line.** A heap profile has no more than the
+line, so a credited byte is not proven to have died, and lines in doubt get no
+lifetime. The tables show what that withheld as "Lifetime withheld". It has to be
+read beside every 0.0%. See section 1 of the README.
+
 **No collector saving is claimed.** A byte share is not a GC saving. The
 collector's work follows the live pointer-bearing heap and how often it runs, not
 the bytes allocated. Nothing here measured the cost of collection with and

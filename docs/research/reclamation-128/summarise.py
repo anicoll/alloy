@@ -74,7 +74,7 @@ SPLIT = [("ordinary", [r for r in rows if r[0] not in BUILT_FOR_REUSE]),
 
 metrics = ["Baseline allocated bytes", "Known allocation identity", "Class known, identity ambiguous", "Ownership understood", "Lifetime inferred",
            "Candidate retirement (unconditional)", "Candidate retirement (contract-dependent)", "Independently evaluated", "Contract-dependent", "Runtime-assisted opportunity",
-           "Region shape, bound not shown", "Unresolved", "Implicit operations", "Unmatched"]
+           "Region shape, bound not shown", "Unresolved", "Implicit operations", "Unmatched", "Lifetime withheld (inside the rows above)"]
 
 
 def matrix(rows):
@@ -100,6 +100,7 @@ def matrix(rows):
             "Unresolved": pct(prim(rc, "unresolved_lifetime"), b),
             "Implicit operations": pct(prim(rc, "implicit_allocation"), b),
             "Unmatched": pct(prim(rc, "unmatched_allocation"), b),
+            "Lifetime withheld (inside the rows above)": pct(weight(rc, "lifetime_withheld"), b),
         }
         for m in metrics:
             table[m].append(vals[m])
