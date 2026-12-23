@@ -267,7 +267,7 @@ Single root package, `package main`, instrumented source-to-source:
 
 - Allocations: `make` of slices/maps, `new`, and composite literals bound to a
   local or package variable by `:=`, `=` or `var x = …`, and functions in the
-  same file that return storage they allocate.
+  package that return storage they allocate.
 - Identity: storage ranges, so `x := y`, `y[a:b]`, `&y[i]`, `&y.f`, function
   parameters and closure captures of a tracked variable share the allocation.
 - Accesses: indexing, slicing, field selection and dereference of a tracked
@@ -277,7 +277,7 @@ Single root package, `package main`, instrumented source-to-source:
 - Synchronization: `go func(){…}()`, `WaitGroup` `Done`/`Wait`, channel send,
   receive and `close`, `Mutex`/`RWMutex` lock and unlock.
 - Named goroutine calls: `go f(a, b)` where `f` is a top-level function of the
-  same file and each argument is a literal, a tracked variable or a channel
+  package and each argument is a literal, a tracked variable or a channel
   variable. It is lowered to a function literal whose arguments are copied in
   the parent at the `go` statement (Go's own evaluation order), so the spawn,
   the child's start and the transfer of tracked arguments are tracked like
@@ -292,38 +292,59 @@ through a call result, an ambiguous release plan); other constructs are simply u
 event is not evidence that an access did not happen. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
+**Clause bodies and labeled statements (#121).** The bodies of switch, type
+switch and select clauses, and labeled loops, switches and selects, are
+instrumented like any other statement list. In a function that contains one,
+the instrumented copy gives every local variable a unique name, so a name that
+is reused or shadowed is not confused with another. Limits, each a named gap:
+
+- The function uses `goto`, labels anything other than a loop, switch or
+  select, or has a composite literal key that syntax alone cannot tell apart
+  from one of several variables. Its clauses and labeled statements are then
+  `not observed (<reason>)`.
+- A variable allocated in a nested statement list of such a function is
+  released at the end of that list only if that is safe. Otherwise the run
+  reports `release of x not checked: <reason>`: a call may end
+  the program or the goroutine, or panic, before the end of the list, the storage may still be in use afterwards (stored, deferred,
+  captured, used by a goroutine, returned through another variable, or passed
+  to a callee that may keep it), the variable may hold storage it did not
+  allocate, or a planned release lies outside its scope. A goroutine counts
+  even when the list waits for it. Accesses are still observed, and a release
+  elsewhere is still checked.
+- `select` itself is still a gap: its channel operations are not modelled.
+
+An array literal is a value, not an allocation. In any function, one whose
+elements allocate is the gap `release of x not checked: an array element holds
+an allocation`.
+
+In those nested lists an access to storage the tracker never registered is
+ignored; elsewhere it is a gap.
+
 **Statements not observed (#121, conservatively contained).** The statement
-walker does not instrument switch, type-switch or select clause bodies,
-labeled statements, `if`/`for`/`switch` headers, or function literals in
-package-level initializers. Where such code could touch memory (a clause body
-or labeled statement that names a variable or calls anything; a header, case
-expression, `var` value, range slice bound, or range operand other than a
-plain or resliced variable that indexes, dereferences, selects, calls, sends
-or builds a literal; a `for … = range` assigning to anything but a plain
-variable) the run reports a `not observed` gap, so it is incomplete and never clean, and a `-plan=reclaim` or `regions`
-site that would read `observed_clean` reads `unvalidated`. The instrumented
-program itself is unchanged: clause bodies are still not observed, and a
-violation or its absence in them means nothing. A function literal inside a
-block, `if`, `for`, `switch` or `select` is instrumented twice; if it sends,
-receives, closes, starts a goroutine, locks or uses a WaitGroup, that is also
-a gap.
+walker does not instrument `if`/`for`/`switch` headers, case expressions,
+function literals in package-level initializers, or the clauses named above.
+Where such code could touch memory (a header, case expression, `var` value,
+select send value or receive target, range slice bound, or range operand other
+than a plain or resliced variable that indexes, dereferences, selects, calls,
+sends or builds a literal; a `for … = range` assigning to anything but a plain
+variable; an unobserved clause that names a variable or calls anything) the
+run reports a `not observed` gap, so it is incomplete and never clean.
+
+With any gap in this section, a `-plan=reclaim` or `regions` site that would
+read `observed_clean` reads `unvalidated`.
 
 Remaining, without a gap or a fix:
 
-- A `switch` on a tracked value (`e := b; switch len(e) {…}`) can fail to
-  build instrumented.
 - A `//go:embed` program does not build instrumented.
-- A package with more than one file does not build instrumented
-  (`__alloy_shadow redeclared`). Native verification of multi-file packages is
-  unsupported.
 - With `-plan=scope`, or wherever a plan falls back to scope exit, a correct
   program can still report a violation when it
-  - leaves a scope from inside a `switch` or `select` clause or a labeled
-    statement, through `os.Exit`, or by a panic raised in a called function
+  - ends through `os.Exit` or by a panic raised in a called function, or leaves
+    a scope from inside a clause of a function that uses `goto`
     (`outstanding_release`);
   - assigns new storage over a variable that still owns some
     (`outstanding_release`);
-  - declares a second variable with the name of a tracked one in a nested scope;
+  - declares a second variable with the name of a tracked one in a nested scope
+    of a function without clauses or labels;
   - keeps storage in a package variable that some function of the package
     allocates at its top level: the policy releases it at the end of that
     function (`use_after_free`);
@@ -331,11 +352,29 @@ Remaining, without a gap or a fix:
     policy releases it at the end of the block (`use_after_free`);
   - discards the storage a function returns, as in `_ = f()`: nothing releases
     it (`outstanding_release`).
-- A clause body that uses tracked storage can make the instrumented program
-  fail to build.
-- Only unobserved statements turn an `observed_clean` plan site into
-  `unvalidated`; other coverage gaps mark the run incomplete but leave the
-  site status.
+- Only unobserved statements, unchecked releases and misplaced `//line` code
+  turn an `observed_clean` plan site into `unvalidated`; other coverage gaps
+  mark the run incomplete but leave the site status.
+
+**Packages with several files (#121).** The files of the package are
+instrumented together and share one tracker, so an allocation, its release and
+a later use may each lie in a different file, as may the two ends of a channel
+and a call to `os.Exit`. The files are those the build selects: a file excluded
+by a build constraint or a name such as `x_windows.go`, and every `_test.go`
+file, is not part of the program and is not checked. `-tags` selects files for
+the analysis and the instrumented build alike. Two things are gaps:
+
+- Tracking is by name. Where a local in one file has the name of a tracked
+  package variable of another file, that file does not track the variable
+  (`package variable x is not tracked in this file`).
+- A `//line` directive that places code in another file of the package makes
+  positions ambiguous. The run is incomplete, and a `reclaim` or `regions` site
+  that would read `observed_clean` reads `unvalidated`.
+
+**Language version (#121).** A module older than Go 1.22 is instrumented with
+its own loop-variable rule: all iterations share one variable. Its other
+version defaults, the `GODEBUG` settings, are not applied: the instrumented
+program runs with those of the installed toolchain.
 
 **Release points under the scope-exit policy.** A scope's owned variables are
 released at its closing brace and before each `return`, `break`, `continue`,
@@ -353,15 +392,15 @@ other is known, the run reports a gap instead of guessing:
 - `storage … is held by a package variable` or `… may have other holders when a
   package variable drops it`: setting a package variable to nil releases the
   storage it was itself assigned, from any function. It is no release point if
-  the storage was assigned to another variable first, or if the file copies the
-  variable into another package variable, a field, an element, a literal or a
+  the storage was assigned to another variable first, or if the package copies
+  the variable into another package variable, a field, an element, a literal or a
   channel. When a package variable turns out to hold storage after its assumed
   release, that release is withdrawn. A release the plan proposed is not.
 - `storage used at … was not seen allocated`: a parameter from untracked code,
   a conversion such as `[]byte(s)`, the initial value of a package variable, a
   call result. This used to be reported as an `unknown_access` or
-  `unknown_release` violation. The run is incomplete, never clean. Strings, scalars, and structs and arrays of them
-  have no lifetime and are not reported.
+  `unknown_release` violation. The run is incomplete, never clean. Strings,
+  scalars, and structs and arrays of them have no lifetime and are not reported.
 - `the variable used at … holds references in its fields or elements`: the
   storage behind the fields of a struct or array variable is not tracked. This
   is noticed only where that variable itself is tracked. Storage allocated

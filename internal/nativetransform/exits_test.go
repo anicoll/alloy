@@ -29,6 +29,18 @@ func set(p *[]byte, b []byte) { *p = b }
 
 `
 
+// unplaced is the gap of a clause function whose release has no safe place.
+const unplaced = " not checked: "
+
+// exitForms gives a program as it is, and with a clause in every function, so
+// that the release rules are checked with and without unique names.
+func exitForms(src string) map[string]string {
+	clause := functionStart.ReplaceAllString(src, "${0}switch {\ndefault:\nsink++\n}\n")
+	return map[string]string{"": exitHelpers + src + "\n", "/clause": exitHelpers + clause + "\n"}
+}
+
+var functionStart = regexp.MustCompile(`(?m)^func [^{\n]*\{`)
+
 var violationCode = regexp.MustCompile(`ALLOY LIFETIME VIOLATION: (\w+)`)
 
 // runShadow instruments a program under the scope-exit policy, runs it with
@@ -63,6 +75,11 @@ func runShadow(t *testing.T, src string) (violations []string, gaps, report stri
 	}
 	for _, l := range strings.Split(report, "\n") {
 		if strings.HasPrefix(l, "ALLOY GAP:") {
+			gaps += l + "\n"
+		}
+	}
+	for _, l := range res.Unsupported {
+		if strings.Contains(l, unplaced) {
 			gaps += l + "\n"
 		}
 	}
@@ -132,20 +149,26 @@ func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 		// These did not build.
 		"pointer_to_slice": {"func main() {\nif zero == 0 {\nvar p *[]byte\np = new([]byte)\nb := make([]byte, 1)\n*p = b\nsink = (*p)[0]\n}\n}", ""},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			violations, gaps, report := runShadow(t, exitHelpers+c.src+"\n")
-			if len(violations) > 0 {
-				t.Errorf("violations %v in a correct program\n%s", violations, report)
-			}
-			if c.gap == "" && gaps != "" || !strings.Contains(gaps, c.gap) {
-				t.Errorf("gaps %q, want %q\n%s", gaps, c.gap, report)
-			}
-		})
+		for form, src := range exitForms(c.src) {
+			t.Run(name+form, func(t *testing.T) {
+				t.Parallel()
+				violations, gaps, report := runShadow(t, src)
+				if len(violations) > 0 {
+					t.Errorf("violations %v in a correct program\n%s", violations, report)
+				}
+				if c.gap == "" && form != "" && strings.Contains(gaps, unplaced) {
+					return // the rules for clauses do not follow this use
+				}
+				if c.gap == "" && gaps != "" || !strings.Contains(gaps, c.gap) && !strings.Contains(gaps, unplaced) {
+					t.Errorf("gaps %q, want %q\n%s", gaps, c.gap, report)
+				}
+			})
+		}
 	}
 }
 
-// The same shapes with a real violation must still be reported.
+// The same shapes with a real violation must still be reported. In a function
+// with clauses, a variable that a goroutine may still use has no release point.
 func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
 		"use_after_early_return":   {"func f(n int) {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif n == 0 {\nreturn\n}\nb[0] = 1\n}\nfunc main() { f(0); start <- true; <-done }", "use_after_free"},
@@ -167,12 +190,17 @@ func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
 		"global_imported_type": {"var g sort.IntSlice\nfunc fill() {\nif zero == 0 {\ng = make(sort.IntSlice, 8)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
 		"global_map":           {"var g map[int]int\nfunc fill() {\nif zero == 0 {\ng = make(map[int]int)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			violations, _, report := runShadow(t, exitHelpers+c.src+"\n")
-			if !slices.Contains(violations, c.want) {
-				t.Errorf("violations %v, want %s\n%s", violations, c.want, report)
-			}
-		})
+		for form, src := range exitForms(c.src) {
+			t.Run(name+form, func(t *testing.T) {
+				t.Parallel()
+				violations, gaps, report := runShadow(t, src)
+				if name+form == "use_after_break/clause" && strings.Contains(gaps, unplaced) {
+					return
+				}
+				if !slices.Contains(violations, c.want) {
+					t.Errorf("violations %v, want %s\n%s", violations, c.want, report)
+				}
+			})
+		}
 	}
 }

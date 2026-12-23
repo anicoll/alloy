@@ -16,19 +16,25 @@ import (
 // blockScope is one block the walker is inside.
 type blockScope struct {
 	block *ast.BlockStmt
-	lit   *ast.FuncLit // the function literal it is the body of
-	decls []string     // tracked variables it declares, in order
+	// from and to are where it lies in the source. A clause has no braces.
+	from, to token.Pos
+	lit      *ast.FuncLit // the function literal it is the body of
+	decls    []string     // tracked variables it declares, in order
 	// loop and breakable say what an unlabeled continue or break leaves.
 	loop, breakable bool
 }
 
 func (t *transformer) openBlock(block *ast.BlockStmt) {
-	b := &blockScope{block: block, loop: t.enterLoop, breakable: t.enterLoop || t.enterSwitch}
+	b := &blockScope{block: block, from: block.Lbrace, to: block.Rbrace, loop: t.enterLoop, breakable: t.enterLoop || t.enterSwitch}
 	b.lit = t.enterLit
 	t.enterLit, t.enterLoop, t.enterSwitch = nil, false, false
+	if !b.from.IsValid() && len(block.List) > 0 {
+		b.from = block.List[0].Pos()
+	}
 	if b.lit != nil {
 		b.decls = resultNames(b.lit.Type)
 	}
+	b.decls = append(b.decls, t.listLocals(block.List)...)
 	t.blocks = append(t.blocks, b)
 }
 
@@ -55,20 +61,6 @@ func (t *transformer) noteDecl(name string) {
 	}
 }
 
-// isPanic reports whether s is a call of panic.
-func isPanic(s ast.Stmt) bool {
-	es, ok := s.(*ast.ExprStmt)
-	if !ok {
-		return false
-	}
-	call, ok := es.X.(*ast.CallExpr)
-	if !ok {
-		return false
-	}
-	id, ok := call.Fun.(*ast.Ident)
-	return ok && id.Name == "panic"
-}
-
 // isExit reports whether control never reaches the statement after s.
 func isExit(s ast.Stmt) bool {
 	switch s := s.(type) {
@@ -77,7 +69,12 @@ func isExit(s ast.Stmt) bool {
 	case *ast.BranchStmt:
 		return s.Tok != token.FALLTHROUGH
 	}
-	return isPanic(s)
+	es, ok := s.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := es.X.(*ast.CallExpr)
+	return ok && isPanic(call)
 }
 
 // exitReleases returns the releases to place before stmt when it leaves
@@ -111,7 +108,7 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 		}
 		ret, _ := stmt.(*ast.ReturnStmt)
 		if ret != nil && len(ret.Results) > 0 {
-			plain = !isLit && !t.isMethod
+			plain = !isLit && !t.isMethod && t.allocFuncs[t.planFunc]
 			for _, r := range ret.Results {
 				if name := referenceRoot(r); name != "" {
 					results = append(results, name)
@@ -130,7 +127,7 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 		if t.alias[v] || t.planOwned[v] && !t.planPending(v, stmt) {
 			return
 		}
-		if !t.names.same(v, stmt.Pos(), declaredIn.Rbrace) {
+		if !t.same(v, stmt.Pos(), declaredIn.Rbrace) {
 			t.noteUnsupported(stmt, "early exit: "+v+" is hidden by another "+v+" here, so its release is not placed")
 			return
 		}
@@ -145,7 +142,7 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 			}
 			call = t.trackerCall("Unplaced", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(stmt.Pos()))})
 		case isBranch:
-			call = t.scopeRelease(v, declaredIn, stmt.Pos(), t.holdersOutside(v, t.blocks[from].block)).(*ast.ExprStmt).X
+			call = t.scopeRelease(v, declaredIn, stmt.Pos(), t.holdersOutside(v, t.blocks[from])).(*ast.ExprStmt).X
 		default:
 			var holders []string
 			for _, r := range results {
@@ -180,7 +177,7 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 	}
 	if from < len(t.blocks) && t.blocks[from].block == t.funcBody {
 		for _, v := range t.sortedTracked() {
-			if !nested[v] {
+			if !nested[v] && t.functionLevel(v) {
 				release(v, t.funcBody)
 			}
 		}
@@ -199,8 +196,7 @@ func (t *transformer) stays(branch *ast.BranchStmt, b *blockScope) bool {
 		if !ok {
 			return true
 		}
-		inside := b.block.Pos() <= target.Pos() && target.Pos() < b.block.End()
-		return inside
+		return b.from <= target.Pos() && target.Pos() < b.to
 	}
 	// Unlabeled: the innermost loop (or switch) body is the last one left.
 	for i := len(t.blocks) - 1; i >= 0 && t.blocks[i] != b; i-- {
@@ -228,7 +224,7 @@ func (t *transformer) planPending(v string, stmt ast.Stmt) bool {
 			continue
 		}
 		// A release at the end of the block goes before its last statement.
-		if p.AtBlockEnd && last.List[len(last.List)-1] == stmt && t.fset.Position(last.Rbrace).Line == p.ReleaseLine {
+		if p.AtBlockEnd && last.Lbrace.IsValid() && last.List[len(last.List)-1] == stmt && t.fset.Position(last.Rbrace).Line == p.ReleaseLine {
 			continue
 		}
 		return true
@@ -259,10 +255,10 @@ func (t *transformer) scopeRelease(v string, declaredIn *ast.BlockStmt, pos toke
 
 // holdersOutside lists the variables declared outside block that v's storage
 // was assigned to.
-func (t *transformer) holdersOutside(v string, block *ast.BlockStmt) []string {
+func (t *transformer) holdersOutside(v string, block *blockScope) []string {
 	var out []string
 	for _, h := range t.sortedTracked() {
-		if h != v && t.sources[h][v] && t.names.declaredOutside(h, block) {
+		if h != v && t.sources[h][v] && t.declaredOutside(h, block) {
 			out = append(out, h)
 		}
 	}
@@ -278,7 +274,7 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("DropPackage", append(args, t.stringLiteral(v), stored))}}
 	}
 	for _, src := range sortedNames(t.sources[v]) {
-		if src != v && t.names.lookup(src, s.Pos()) != nil {
+		if src != v && t.visible(src, s.Pos()) {
 			args = append(args, t.ident(src))
 		}
 	}
@@ -357,7 +353,7 @@ func referenceRoot(e ast.Expr) string {
 // inPackage reports whether name denotes at pos a package variable that no
 // function allocates at its top level (see scopedGlobals).
 func (t *transformer) inPackage(name string, pos token.Pos) bool {
-	return t.globalTracked[name] && !t.scopedGlobals[name] && t.names.packageLevel(name, pos)
+	return t.globalTracked[name] && !t.scopedGlobals[name] && t.packageLevel(name, pos)
 }
 
 // observes reports whether uses of name at the current statement are tracked.
@@ -462,17 +458,19 @@ func sortedNames(m map[string]bool) []string {
 // not loaded, so the type checker's errors are ignored.
 type nameScopes struct {
 	pkg *types.Package
-	// local names the variables declared inside functions of the file.
+	// local names the variables declared inside functions.
 	local map[string]bool
-	// stored names the variables whose reference the file copies into another
+	// stored names the variables whose reference the package copies into another
 	// package variable, a field, an element, a literal or a channel.
 	stored map[string]bool
 }
 
-func resolveNames(fset *token.FileSet, file *ast.File) nameScopes {
+// resolveNames looks at all files of the package together, before any local
+// gets a unique name.
+func resolveNames(fset *token.FileSet, files []*ast.File) nameScopes {
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}}
 	conf := types.Config{Error: func(error) {}, Importer: noImports{}}
-	pkg, _ := conf.Check("p", fset, []*ast.File{file}, info)
+	pkg, _ := conf.Check("p", fset, files, info)
 	n := nameScopes{pkg, map[string]bool{}, map[string]bool{}}
 	for id, obj := range info.Defs {
 		if v, ok := obj.(*types.Var); ok && v.Parent() != pkg.Scope() {
@@ -484,7 +482,7 @@ func resolveNames(fset *token.FileSet, file *ast.File) nameScopes {
 			n.stored[name] = true
 		}
 	}
-	ast.Inspect(file, func(node ast.Node) bool {
+	visit := func(node ast.Node) bool {
 		switch s := node.(type) {
 		case *ast.AssignStmt:
 			for i, l := range s.Lhs {
@@ -509,7 +507,10 @@ func resolveNames(fset *token.FileSet, file *ast.File) nameScopes {
 			store(s.Value)
 		}
 		return true
-	})
+	}
+	for _, f := range files {
+		ast.Inspect(f, visit)
+	}
 	return n
 }
 
@@ -531,8 +532,7 @@ func (n nameScopes) lookup(name string, pos token.Pos) *types.Var {
 	return v
 }
 
-// same reports whether name denotes the same variable at both positions. A
-// name the file does not declare is a package variable of another file.
+// same reports whether name denotes the same variable at both positions.
 func (n nameScopes) same(name string, a, b token.Pos) bool {
 	v := n.lookup(name, a)
 	return v == n.lookup(name, b) && (v != nil || !n.local[name])
@@ -548,9 +548,9 @@ func (n nameScopes) packageLevel(name string, pos token.Pos) bool {
 // pointer. Any function may allocate, read or drop their storage. The type of
 // one declared with an imported type is unknown: it is listed if it is assigned
 // a make, new, append, &T{…} or nil. (Observing any other could copy a lock.)
-func (n nameScopes) packageReferences(file *ast.File) []string {
+func (n nameScopes) packageReferences(files []*ast.File) []string {
 	allocated := map[string]bool{}
-	ast.Inspect(file, func(node ast.Node) bool {
+	visit := func(node ast.Node) bool {
 		s, ok := node.(*ast.AssignStmt)
 		if !ok || len(s.Lhs) != len(s.Rhs) {
 			return true
@@ -576,7 +576,11 @@ func (n nameScopes) packageReferences(file *ast.File) []string {
 			}
 		}
 		return true
-	})
+	}
+	for _, f := range files {
+		ast.Inspect(f, visit)
+	}
+
 	var out []string
 	for _, name := range n.pkg.Scope().Names() {
 		if v, ok := n.pkg.Scope().Lookup(name).(*types.Var); ok {
@@ -593,9 +597,52 @@ func (n nameScopes) packageReferences(file *ast.File) []string {
 	return out
 }
 
-// declaredOutside reports whether name, just before block ends, denotes a
-// local variable declared outside it.
-func (n nameScopes) declaredOutside(name string, block *ast.BlockStmt) bool {
-	v := n.lookup(name, block.Rbrace)
-	return v != nil && v.Parent() != n.pkg.Scope() && (v.Pos() < block.Pos() || v.Pos() >= block.End())
+// The questions below are asked with the names the function being transformed
+// uses now. In a scoped function (clauses.go) every local has a unique name.
+
+func (t *transformer) packageLevel(name string, pos token.Pos) bool {
+	if t.scope != nil {
+		return t.scope[name] == nil
+	}
+	return t.names.packageLevel(name, pos)
+}
+
+// same reports whether name denotes the same variable at both positions.
+func (t *transformer) same(name string, a, b token.Pos) bool {
+	return t.scope != nil || t.names.same(name, a, b)
+}
+
+// functionLevel reports whether name may be declared at the top level of the
+// function or in its signature. In a scoped function that is exact.
+func (t *transformer) functionLevel(name string) bool {
+	l := t.scope[name]
+	return l == nil || l.top || l.pos < t.funcBody.Lbrace
+}
+
+// visible reports whether name can be used at pos.
+func (t *transformer) visible(name string, pos token.Pos) bool {
+	if l := t.scope[name]; l != nil {
+		return l.header || l.top || l.list[0].Pos() <= pos && pos < t.end(l.list[len(l.list)-1])
+	}
+	return t.scope != nil || t.names.lookup(name, pos) != nil
+}
+
+// declaredOutside reports whether name, at the end of block, denotes a local
+// variable declared outside it.
+func (t *transformer) declaredOutside(name string, block *blockScope) bool {
+	var at token.Pos
+	if t.scope != nil {
+		l := t.scope[name]
+		if l == nil {
+			return false
+		}
+		at = l.pos
+	} else {
+		v := t.names.lookup(name, block.to)
+		if v == nil || v.Parent() == t.names.pkg.Scope() {
+			return false
+		}
+		at = v.Pos()
+	}
+	return at < block.from || at >= block.to
 }

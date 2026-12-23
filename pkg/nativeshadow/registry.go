@@ -202,7 +202,8 @@ func storageRangeOf(value any) storageRange {
 			len:  v.Len(),
 		}
 	default:
-		// Scalar or unsupported: no storage identity.
+		// Scalar, or a struct or array passed by value (a copy): no storage
+		// identity.
 		return storageRange{}
 	}
 }

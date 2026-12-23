@@ -279,9 +279,9 @@ Checked against the code and tests on `main` after #161, plus the closing #121 c
 | Stamp-window limitation (R-1, B15) | Deferred | LIMITATIONS §8 | Two racing senders can be mispaired: a theoretical false clean, never seen in 70 perturbed runs. |
 | `-race` with instrumentation (B15) | Contained (#153, #160) | `TestNativeRaceIsNeverClean` | Run `-race` on the uninstrumented program. |
 | `goto` loops (CF-003, B16) | Explicitly unsupported (#164) | `TestGotoLoopIsRejectedByName` | Not rewritten; named in the report. |
-| Named goroutine coverage (`go w.run()`, function values, computed or variadic arguments) | Explicitly unsupported | `TestNamedGoDeclineReasons` | Each is a named gap. Plain same-file functions with simple arguments are supported (LIMITATIONS §8.2). |
+| Named goroutine coverage (`go w.run()`, function values, computed or variadic arguments) | Explicitly unsupported | `TestNamedGoDeclineReasons` | Each is a named gap. Plain functions of the package with simple arguments are supported (LIMITATIONS §8.2). |
 | Native generation and slot plan matching | Fixed (#121) | `TestSlotAndAppendPlansBindByColumn` | Slot-read statements are still matched by line. |
-| False-clean reporting: unobserved statements | Contained (#166) | `TestUnobservedStatementsAreNotClean` | See "clause bodies" below. |
+| False-clean reporting: unobserved statements | Fixed for clause bodies and labels, otherwise contained (#166) | `TestClauseSynchronizationIsObserved`, `TestUnobservedStatementsAreNotClean` | See "clause bodies" below. |
 | False-clean reporting: opaque channel boundary | Contained (#125) | `TestNativeOpaqueChannelBoundaryFailsClosed` | Any program handing a channel to a library is incomplete. |
 | Cross-function native plans (VER-005) | Contained (#117, #162) | `TestNativeCrossFunctionPlanValidated` | Unsupported shapes fall back to scope exit (LIMITATIONS §8.1). |
 | B17 RT-002 window precision | Deferred | `TestAuditFixturesKeepBehaviour` (`rt002*`) keeps the whole-loop proof | Precision only. Two liveness windows were unsound; a new one needs the obligations in #121 Phase 3 and must not be tuned on the frozen holdouts. |
@@ -303,19 +303,19 @@ Checked against the code and tests on `main` after #161, plus the closing #121 c
 
 | Residual | Disposition | Effect |
 |---|---|---|
-| Clause bodies, labeled statements and headers are not instrumented | Contained (#166); full instrumentation deferred, with the #155 branch (`issue-121-1-native-clauses`) as prior work | Run is incomplete. A clause body using tracked storage can also fail to build. |
-| Function literals in nested blocks are instrumented twice | Contained (#166) | A gap when they synchronise. |
+| Clause bodies, labeled statements and headers are not instrumented | Clause bodies and labeled statements fixed; headers contained (#166) | A header that could touch memory makes the run incomplete, as do the clauses of a function that uses `goto` and a clause allocation whose release has no safe place (LIMITATIONS §8.2). |
+| Function literals in nested blocks are instrumented twice | Fixed | None known. |
 | Alias by `var x = b` or in a statement header | Contained (#121), `TestDeclAndHeaderAliasesAreGapsOnly` | Was a clean run over a use after release. Now a gap; not instrumented, because following these by name alone broke builds and reported false violations. |
 | Reference stored where the tracker does not follow it (`s.p = b`, elements, maps, literals, sends, interfaces, receivers, opaque callees) | Contained (#121), `TestStoredReferencesAreNotClean` | Was a clean run over a use after release. Now a `reference leaves tracked variables` gap; instrumentation unchanged, so the access is still not observed. Trusted to keep nothing: audited read-only functions, `fmt` printing (their `String` methods are not examined), decoder destinations, `sync`. Full field and element identity is deferred. |
 | `p = new([]byte)` on a `var p *[]byte` of a nested block fails to build instrumented; field writes on a `var s T` can report `unknown_access` | Fixed, `TestCorrectProgramsHaveNoViolation` | The build failure needs the nested declaration; `p := new([]byte); *p = b` alone builds. Storage of unknown origin is now a gap, not a violation. |
-| `switch` on a tracked value can fail to build instrumented | Deferred | Predates #121. Non-zero exit, never a false clean. |
 | `x := b; x = nil` reports a false release | Fixed, `TestCorrectProgramsHaveNoViolation` | Releasing the owner is still caught (`TestViolationsNextToCorrectShapesAreCaught`). |
-| Multi-file packages: `__alloy_shadow redeclared` | Explicitly unsupported | Native build fails; non-zero exit. |
-| Early `return` or `break` under scope release | Fixed, `TestCorrectProgramsHaveNoViolation` | Exits inside clauses and labeled statements, `os.Exit` and panics from callees still report a false `outstanding_release` (LIMITATIONS §8.2). |
+| Early `return` or `break` under scope release | Fixed, `TestCorrectProgramsHaveNoViolation` | Exits from clauses and labeled statements are placed too. `os.Exit` and panics from callees still report a false `outstanding_release` (LIMITATIONS §8.2). |
 | An alias that outlives the block of its owner | Contained, `TestCorrectProgramsHaveNoViolation` | Was a false `use_after_free`; now the gap `outlives its variable's scope`. |
 | A package variable allocated in a nested block, a literal or its declaration was not observed by other functions | Fixed, `TestViolationsNextToCorrectShapesAreCaught` (`global_*`) | Was a clean run over a use after `g = nil`. Every package variable that holds a slice, map or pointer is now observed. The end of the function that allocated it there is the gap `outlives its variable's scope`; one allocated at a function's top level is still released there. Storage from its initial value is a gap. |
 | Storage allocated straight into a field (`s.d = make(…)`) | Open | Not observed, and no gap: a use after `s.d = nil` can be a clean run. Storing an existing variable's reference is a gap already. |
+| `switch` on a tracked value can fail to build instrumented | Fixed | None known. |
+| Multi-file packages: `__alloy_shadow redeclared` | Fixed (#121), `TestNativeMultiFilePackages`, `TestDifferentialMultiFilePackages` | The files share one tracker. A package variable hidden by a local of the same name in another file, and a `//line` directive into another file of the package, are gaps. |
 | `verify -differential`: model positions have columns, native event positions do not | Deferred | Cosmetic in reports; two events on one line cannot be told apart. |
 | `//line` directive without a column | Deferred | The stack filter declines a heap site with a misleading reason. Fails closed. |
 | Source hashes cover Go files only (summary cache); the plan fingerprint covers no source | Deferred | A change to assembly, embedded or C header files does not invalidate the cache. Analysis does not read those bodies. |
-| Coverage gaps other than unobserved statements leave a plan site `observed_clean` | Deferred | The run is still incomplete. |
+| Coverage gaps other than unobserved statements and unchecked releases leave a plan site `observed_clean` | Deferred | The run is still incomplete. |
