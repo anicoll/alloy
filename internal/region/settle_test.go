@@ -1,0 +1,174 @@
+package region_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/region"
+)
+
+// cohortsOf analyses a program and returns the variables in the cohorts of main.
+func cohortsOf(t *testing.T, src string) []string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": src} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, err := load.Load(load.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(src, "\n")
+	var out []string
+	for _, p := range region.Analyse(prog, "test").Regions {
+		if p.Kind != region.KindCohort || p.Function != "m.main" {
+			continue
+		}
+		for _, m := range p.Members {
+			var line int
+			if _, err := fmt.Sscanf(m.Position[strings.LastIndex(m.Position, "main.go:"):], "main.go:%d:", &line); err != nil {
+				t.Fatal(err)
+			}
+			name, _, _ := strings.Cut(strings.TrimSpace(lines[line-1]), " ")
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// A recursion hands an argument on until it is known where every one of them
+// ends up, however many calls that takes. What it hands to itself for ever stays
+// declined. A recursion elsewhere in the program changes nothing.
+func TestRecursionSettles(t *testing.T) {
+	const head = `package main
+
+var kept, spare []byte
+var at *[]byte
+var I int
+
+func ref[T any](x T) *T { return &x }
+func deref[T any](p *T) T { return *p }
+
+// The arguments change places at every level, through variables or not, so what
+// a level says of the first is what the last one said of the second.
+func turn(a, b []byte, c *[]byte, d int) []byte {
+	low(turn(turn(*(*ref(&b)), (*c)[0:], &kept, d-1), pick(I%3 == 0, kept, deref(&a)), *ref(&a), d-1))
+	return b[:2]
+}
+func low(a []byte) { var v []byte; if I == 2 { *ref(deref(ref(&v))) = ref(a) } }
+func pick[T any](c bool, a, b T) T { if c { return a }; return b }
+
+// Only the fourth level keeps its first argument.
+func shift(a, b, c, d []byte, n int) {
+	if n == 0 { kept = a; return }
+	shift(b, c, d, nil, n-1)
+}
+// No level keeps anything, and the last argument falls out at the first place.
+func drop(a, b, c, d []byte, n int) int {
+	if n == 0 { return 0 }
+	return drop(b, c, d, nil, n-1)
+}
+func even(a []byte, n int) []byte { if n == 0 { return a }; return odd(nil, a, n-1) }
+func odd(_, a []byte, n int) []byte { if n == 0 { return spare }; return even(a, n-1) }
+func round(p *[]byte, n int) *[]byte { if n == 0 { return p }; return round(p, n-1) }
+func made(n int) *[]byte { if n == 0 { return new([]byte) }; return made(n-1) }
+func there(p *[]byte, n int) *[]byte { if n == 0 { return p }; return back(p) }
+func back(p *[]byte) *[]byte { there(nil, 0); return p }
+func fill(p *[][]byte, v []byte, n int) { if n == 0 { *p = append(*p, v); return }; fill(p, v, n-1) }
+func sum(b []byte, n int) int { if n == 0 { return 0 }; return int(b[n-1]) + sum(b, n-1) }
+func total(b []byte) int { t := 0; for _, x := range b { t += int(x) }; return t }
+func size() int { return 3 }
+
+func main() {
+	var got [][]byte
+	turn(nil, nil, nil, 0)
+	for i := range 3 {
+		x := make([]byte, size())
+		y := make([]byte, size())
+		z := make([]byte, size())
+		x[0], y[0] = 1, byte(i)
+		println(total(x), total(z))
+		`
+	for _, tc := range []struct {
+		name, body string
+		with       bool // y is in a cohort as well
+	}{
+		{"not passed on", `println(total(y))`, true},
+		{"falls out of the recursion", `println(drop(nil, nil, nil, y, 5))`, true},
+		{"kept at the fourth level", `shift(nil, nil, nil, y, 3)`, false},
+		{"stored by the last level", `fill(&got, y, 2)`, false},
+		{"returned by one of two", `println(len(even(y, 1)))`, false},
+		{"returned by one of two and kept", `if i == 0 { kept = even(y, 0) }`, false},
+		{"stored in what one of two returns", `var v []byte; *there(&v, 1) = y; println(total(v))`, true},
+		{"stored in what a recursion returns", `var v []byte; *round(&v, 1) = y; println(total(v))`, false},
+		{"stored in what a recursion makes", `v := made(1); *v = y; println(total(*v))`, false},
+		{"passed on for ever", `println(sum(y, 1))`, false},
+		{"in a recursion that never settled", `turn(y, y, &y, 0)`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cohortsOf(t, head+tc.body+"\n\t}\n\tprintln(len(got))\n}\n")
+			want := []string{"x", "z"}
+			if tc.with {
+				want = []string{"x", "y", "z"}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("cohort of %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// The work grows with the program and not with its square: every function is
+// summarised after its callees, and a recursion settles by itself.
+func TestSummariesScale(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("package main\n\nfunc size() int { return 3 }\nfunc f0(b []byte) int { return len(b) }\n")
+	const n = 1200
+	for i := 1; i <= n; i++ {
+		// A chain of calls, and on every link two functions that call each other.
+		fmt.Fprintf(&b, "func f%d(b []byte) int { return f%d(b) + g%d(nil, b, 1) }\n", i, i-1, i)
+		fmt.Fprintf(&b, "func g%d(a, b []byte, n int) int { p := &a; if n == 0 { return len(*p) }; return h%d(b, nil, n-1) }\n", i, i)
+		fmt.Fprintf(&b, "func h%d(a, b []byte, n int) int { if n == 0 { return len(a) }; return g%d(b, nil, n) }\n", i, i)
+	}
+	fmt.Fprintf(&b, "func main() {\n\tfor range 3 {\n\t\tx := make([]byte, size())\n\t\ty := make([]byte, size())\n\t\tprintln(f%d(x), f%d(y))\n\t}\n}\n", n, n)
+	start := time.Now()
+	if got := cohortsOf(t, b.String()); !slices.Equal(got, []string{"x", "y"}) {
+		t.Errorf("cohort of %v, want x and y", got)
+	}
+	t.Logf("%v", time.Since(start))
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("%d functions took %v", 3*n, d)
+	}
+}
+
+// A deferred call has no result to name what it stores after.
+func TestDeferredCallStoresWhatItAllocates(t *testing.T) {
+	got := cohortsOf(t, `package main
+
+type cell struct{ v []byte }
+
+func fill(c *cell) { c.v = make([]byte, size()) }
+func size() int { return 3 }
+
+func main() {
+	for range 3 {
+		x := make([]byte, size())
+		y := make([]byte, size())
+		x[0], y[0] = 1, 2
+		defer fill(&cell{})
+	}
+}
+`)
+	if !slices.Contains(got, "x") || !slices.Contains(got, "y") {
+		t.Errorf("cohort of %v, want x and y", got)
+	}
+}
