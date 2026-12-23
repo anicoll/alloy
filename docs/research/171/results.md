@@ -1191,6 +1191,140 @@ the same sites in all other fixtures there.
 - With `-max-retain` of 2 GiB or more, sites whose length is an `int32`, which did not compile.
 - No fixture or bench workload outside `testdata/ownership171` loses a rewrite.
 
+## A load through the address of memory that holds the storage
+
+At `f9f4d29`, and at `8c13d337a`, these programs changed their output with the default flags,
+with `-typed` and with `-regions`:
+
+```go
+func pick(v []byte, i int) *[]byte {
+	tmp := v
+	var none []byte
+	d := &none
+	if i < 3 { d = &tmp }
+	return d
+}
+// in the loop, with got declared outside it:
+b := make([]byte, n)
+if i == 0 { got = *pick(b, i) }
+```
+
+An analysis follows two kinds of value: references to the storage, and addresses of memory
+that may hold such a reference. Both must be followed, because either one leaving is an escape.
+`iterlife` kept them in one set and took every load through a member for a read of the
+storage's contents, so `*pick(b, i)` was dropped there, and nothing reached the loop header. The
+summary of `pick` said "returns its parameter" and not that the result is an address that leads
+to it. The shared facts were right: the trace follows the load. Only the loop order, which each
+strategy proves by itself, was wrong. `region` had the same mistake in another form: a result
+that is a variable of the callee was no node at all, and the loaded value was "the result of a call".
+
+### The rule
+
+Every followed value has the number of loads through it that may still yield the reference
+(`flow.Trace.Loads`, `internal/flow/loads.go`): 0 for a reference to the storage, 1 for the address
+of a variable that holds it, 2 for the address of that address.
+
+- A load takes one off, and a value put into memory gives the memory's address one more. An element,
+  a field address, a reslice, a capture, an extracted result leave the number as it is. What is loaded
+  from the storage itself is below 0, so storing it and loading it again does not bring it above.
+- A merge has the largest number of its operands. The number is an upper bound and larger is the
+  safe side. From 4 on it means any number, and a load leaves it.
+- A store through an address that was followed already counts for every followed value whose
+  memory has room for the stored type.
+- A summary says, with "result r may be parameter p", how many loads through r may still yield p
+  (`returns_address`, left out when 0). The caller adds the argument's own number.
+- `iterlife`: a load through a value above 0 is followed as a reference. A load through one at 0 is a
+  read of the contents. As a second check, storage without references cannot yield one: if such a load
+  gives a value that can carry a reference, that is followed too, with any number of loads.
+- `region`: the result of a call that is not an argument but leads to one is a node that holds the
+  argument (`holder`). A load from it yields what it holds, the node again, and unknown memory. A
+  callee may load from and store into everything that its arguments lead to. A region outlives its
+  iteration if a value that leads to a member does.
+
+### Every place that classifies a load
+
+| Place | What it takes a load for | Verdict |
+|---|---|---|
+| `iterlife.use`, `load` | contents, whatever the address | **wrong**, fixed by the rule. `outlives`, the header merge and the uses after the loop see the loaded value now |
+| `iterlife.userCall` | the result is a reference to the storage | **wrong**: may be the address of one. Now it has the number of the summary |
+| `iterlife.call`: `append`, `copy` as a source | copies of plain elements | **wrong** for elements that are references: now `alias_stored` |
+| `effects.traceParam`, `computeOne` | result is the parameter or not | **incomplete**: now with the number |
+| `flow.stepUnOp` | followed if the loaded type can have a pointer, whatever the address | right: it does not tell the two apart, and follows both. It is what kept the shared facts right |
+| `flow.step`: `Lookup`, `Next`, `Range`, `Field`, `Index`, `TypeAssert`, receive | the result is followed | right. They leave the number as it is, which is too large at most |
+| `flow.step`: results of calls, returns | followed in every caller | right |
+| `flow.isTrackedStoreBase`, `isVarSlot` | which stores are asked about; a load keeps a variable followed | right: `inside.go` decides |
+| `flow.denotes.only`, `cells`, `stored` | from the storage: memory reached through it; from a variable: what was stored there | right: it tells them apart, by looking up the stores |
+| `effects.keepsSlice` | a read of a byte | right: a store and a return of the slice count as keeping it, so no address of a variable that holds it is ever looked at |
+| `region.load` | the contents of the node, by type | right for a node. **Wrong** for results of calls, which had none, fixed by `holder` |
+| `region.callResult`, `call` | a callee returns, stores into and publishes its arguments, not what they lead to | **wrong**: `load(&v)`, `set(&p, y)` and `at = &v` were not seen. Fixed |
+| `region.confine` | a value that refers to a member | **wrong** for one that only leads to a member. Fixed |
+| `appendgen.classify` | a load through an element's address | right: that address is made from the slice itself. A callee that returns the argument, or an address that leads to it, is `result_escapes`, and so is every store of the header |
+| `ownership.loadsContent`, `maybeVariable` | contents, only if the address cannot be a variable's | right: a result of a call, a parameter, a captured variable and a merge with one of them may be. A field or an element cannot, because a reference stored in one is a fact of its own |
+| `ownership.aboutLoadedValue`, `storedInside`, `keptBy` | the set that the walk above gives | right with it |
+| `ownership.FieldArrays` | a load of a field gives its array | right: that array is what it asks about, as storage of its own |
+| `ownership.strayStores`, `variables` | nothing: an address that was loaded is no variable | right: it declines |
+| `ownership.holderTrace` | a slot's value, followed by the deep trace | right. Slot reuse is off |
+| `reuse.useOK`, `paramSafe` (growth) | nothing: a header that is assigned, stored, returned or has its address taken declines, in callees as well | right |
+| `reuse.fieldUses` (typed) | which arrays of fields may be kept, under the decision about the field | right |
+| `lifetime`, `check`, `depclass` | the deep trace | right with `stepUnOp` |
+| `model/frontend` | names of channels and locks | not about storage |
+
+### Tests
+
+`TestResultLoads` (`internal/effects`); `TestLoadYieldsTheHeldReference` (`internal/iterlife`): 16
+ways to the reference, 6 ways to keep it, for a buffer, a record and a slice of records;
+`TestCallsLeadToTheirArguments` (`internal/region`); `TestGrownBufferLoadedThroughAnAddress`
+(`internal/appendgen`). The second and ten cases of the third fail before the change, and the
+last passed. The first asks for what is new. Fixtures `bytes_held_address`, `typed_held_address`, `regions_held_address`,
+`growth_held_address` with 18 loops each, and a control for each of the first three. Before the
+change the first three had changed output. The growth fixture was not rewritten before either.
+
+### Sweep
+
+Programs composed of 27 ways to put the reference into memory, 16 ways to pass that on (inline; one,
+two and three callees; tuples; generic functions and methods; an interface; an iterator; an
+out-parameter), 7 ways to take it back and 16 ways to use or keep it. Stock against rewritten, stack filter
+off. "Wrong if reused" is measured: the same loop with one buffer written by hand prints something else.
+The generator is by the author of the change, so this is not independent evidence.
+
+| Strategy | Functions | Wrong if reused | Rewritten, before -> now | Of these wrong, before -> now |
+|---|---|---|---|---|
+| bytes | 2043 | 1449 | 157 -> 84 | 69 -> 0 |
+| typed, slices | 2055 | 1404 | 170 -> 92 | 71 -> 0 |
+| typed, records | 2056 | 1423 | 163 -> 87 | 69 -> 0 |
+| regions (the member that is passed on) | 1596 | 1075 | 132 -> 75 | 57 -> 0 |
+| growth | 2203 | 1587 | 0 -> 0 | 0 -> 0 |
+
+The growth line is from a run with another seed: 11105 functions over all strategies, 310 wrong before and
+0 now. The run that the regions line is from had 3176 of bytes and slices as well, 108 and 0. The runs share
+up to 1296 combinations per strategy: every way in and way on, with three of the uses.
+For growth the sweep shows only that the backend declines all of them, not that the analysis is right.
+
+### Differences against `8c13d337a`
+
+`TestEnforcement` with every program. `baseline-rewrites.txt` has the seven new fixtures, from `golife
+reuse` built at `8c13d337a`.
+
+| Strategy | Records | Rewritten | Newly accepted | No longer rewritten | Authorised, not emitted |
+|---|---|---|---|---|---|
+| bytes | 945 | 119 | 0 | 43 | 131 |
+| growth | 204 | 32 | 0 | 3 | 22 |
+| typed | 513 | 47 | 0 | 17 | 22 |
+| regions | 76 | 48 | 0 | 27 | 2 |
+| slots | 133 | 19, and 0 by the commands | 0 | 49 | 14 |
+
+Everything that is no longer rewritten is in `testdata/ownership171`. Against the table before this one,
+the difference is the new fixtures: 16 for bytes, 8 for typed, 16 for regions.
+
+### Eligibility lost
+
+- A buffer taken back through a returned address and used after a `break`, in the same iteration, or
+  compared with the one before. In two sweeps, of 10926 functions, 26 harmless ones are of this kind or
+  of the next.
+- A child read from a record that a callee loaded through such an address: the summary does not say that
+  the callee's load brought the number down, so the child counts as the record.
+- No fixture or bench workload outside `testdata/ownership171` loses a rewrite.
+
 ## What step 7 can delete
 
 **Not to be done.** A review showed that the old checks are not redundant: removing them is not
