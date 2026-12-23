@@ -205,9 +205,9 @@ func (t *transformer) planPending(v string, stmt ast.Stmt) bool {
 // holders are variables that outlive the scope and may hold its storage.
 func (t *transformer) scopeRelease(v string, pos token.Pos, holders []string) ast.Stmt {
 	method, args := "ReleaseValue", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(pos))}
-	if t.deferUsed[v] {
+	if t.deferUsed[v] || t.names.packageLevel(v, pos) {
 		// Deferred calls of the program still use the storage after this
-		// point, so it is not a release point.
+		// point, or a package variable keeps it: not a release point.
 		method = "Unplaced"
 	} else if len(holders) > 0 {
 		method = "ReleaseUnlessOutlived"
@@ -218,9 +218,8 @@ func (t *transformer) scopeRelease(v string, pos token.Pos, holders []string) as
 	return &ast.ExprStmt{X: t.trackerCall(method, args)}
 }
 
-// holdersOutside lists the local variables declared outside block that v's
-// storage was assigned to. Storage left in a package variable is not among
-// them: the scope-exit policy treats a later use of it as a violation.
+// holdersOutside lists the variables declared outside block that v's storage
+// was assigned to.
 func (t *transformer) holdersOutside(v string, block *ast.BlockStmt) []string {
 	var out []string
 	for _, h := range t.sortedTracked() {
@@ -371,9 +370,30 @@ func (n nameScopes) same(name string, a, b token.Pos) bool {
 	return v == n.lookup(name, b) && (v != nil || !n.local[name])
 }
 
+// packageLevel reports whether name denotes a package variable at pos.
+func (n nameScopes) packageLevel(name string, pos token.Pos) bool {
+	v := n.lookup(name, pos)
+	return v != nil && v.Parent() == n.pkg.Scope() || v == nil && !n.local[name]
+}
+
+// packageReferences lists the package variables that hold a slice, map or
+// pointer. Any function may allocate, read or drop their storage.
+func (n nameScopes) packageReferences() []string {
+	var out []string
+	for _, name := range n.pkg.Scope().Names() {
+		if v, ok := n.pkg.Scope().Lookup(name).(*types.Var); ok {
+			switch v.Type().Underlying().(type) {
+			case *types.Slice, *types.Map, *types.Pointer:
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
 // declaredOutside reports whether name, just before block ends, denotes a
-// local variable declared outside it.
+// variable declared outside it.
 func (n nameScopes) declaredOutside(name string, block *ast.BlockStmt) bool {
 	v := n.lookup(name, block.Rbrace)
-	return v != nil && v.Parent() != n.pkg.Scope() && (v.Pos() < block.Pos() || v.Pos() >= block.End())
+	return v != nil && (v.Pos() < block.Pos() || v.Pos() >= block.End())
 }

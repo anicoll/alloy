@@ -346,11 +346,11 @@ fault typed_mapkey_retain missed_retention edits=833864be1f8f03c4
 fault typed_plain_safe missing_zero edits=33be924300f5113f
 fault typed_snap_retain missed_retention edits=0c036a1bd37d745f
 fault typed_tags_retain missed_retention edits=2c75e81f69f6f70c
-known calls_carried_retain native violation tools='golife run -shadow=native' flags=-plan=reclaim report=docs/research/172/discrepancies/B172-3 text=005ee50764431400
+known calls_carried_retain native incomplete tools='golife run -shadow=native' flags=-plan=reclaim report=docs/research/172/discrepancies/B172-3 text=12cf8d04febae2f8
 known slots_address_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=99905f0b59c23b2d
 known slots_addrfield_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=841bf9e502a37a28
 known slots_addrparam_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=32c2d1a691cb37a5
-known slots_generations_safe native violation tools='golife run -shadow=native' flags=-plan=slots report=docs/research/172/discrepancies/B172-4 text=c36cc90a6ba45233
+known slots_generations_safe native incomplete tools='golife run -shadow=native' flags=-plan=slots report=docs/research/172/discrepancies/B172-4 text=c53437ed38783c41
 known slots_snapappend_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=184a53a5c0848de7
 known slots_snapglobal_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=3da161e23a13c552
 known slots_snapouter_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=f99f6bc2d17ad35d

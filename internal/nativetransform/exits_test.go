@@ -101,6 +101,11 @@ func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 		// An alias that outlives the block keeps the storage.
 		"carried_alias": {"func main() {\nvar prev []byte\nfor i := range 3 {\nb := make([]byte, 8)\nif prev != nil {\nb[0] = prev[0]\n}\nprev = b\nif i == 1 {\ncontinue\n}\n}\n}", outlives},
 		"carried_out":   {"func f() []byte {\nvar out []byte\nif zero == 0 {\nb := make([]byte, 8)\nout = b\n}\nreturn out\n}\nfunc main() { x := f(); sink = byte(use(x)) }", outlives},
+		// So does a package variable, until it is set to nil.
+		"global_after_return": {"var g []byte\nfunc f(n int) {\ng = make([]byte, 8)\nif n == 0 {\nreturn\n}\ng[0] = 1\n}\nfunc main() { f(0); sink = g[0] }", outlives},
+		"global_lazy_init":    {"var g map[int]int\nfunc get() int {\nif g == nil {\ng = make(map[int]int)\n}\ng[1]++\nreturn g[1]\n}\nfunc main() { get(); sink = byte(get()) }", outlives},
+		"global_from_loop":    {"var g []byte\nfunc main() {\nfor i := range 2 {\nb := make([]byte, 8)\ng = b\nif i == 0 {\ncontinue\n}\n}\nsink = g[0]\n}", outlives},
+		"global_initialized":  {"var g = make([]byte, 8)\nfunc main() { g[0] = 1; g = nil }", unseen},
 		// These did not build.
 		"pointer_to_slice": {"func main() {\nif zero == 0 {\nvar p *[]byte\np = new([]byte)\nb := make([]byte, 1)\n*p = b\nsink = (*p)[0]\n}\n}", ""},
 	} {
@@ -120,16 +125,18 @@ func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 // The same shapes with a real violation must still be reported.
 func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
-		"use_after_early_return":    {"func f(n int) {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif n == 0 {\nreturn\n}\nb[0] = 1\n}\nfunc main() { f(0); start <- true; <-done }", "use_after_free"},
-		"use_after_break":           {"func main() {\nfor {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif zero == 0 {\nbreak\n}\n}\nstart <- true\n<-done\n}", "use_after_free"},
-		"nil_owner":                 {"func main() {\nb := make([]byte, 8)\nx := b\nb = nil\nsink = x[0]\n}", "use_after_free"},
-		"nil_owner_through_params":  {"func main() {\nb := make([]byte, 8)\nx := b\nb = nil\ndrop(x)\n}", "use_after_free"},
-		"nil_then_return_operand":   {"func f() int {\nb := make([]byte, 8)\nx := b\nb = nil\nreturn use(x)\n}\nfunc main() { f() }", "use_after_free"},
-		"nil_last_reference":        {"func main() {\nb := make([]byte, 8)\nx := b\ny := x\nb = make([]byte, 8)\nx = nil\nsink = y[0] + b[0]\n}", "use_after_free"},
-		"nil_alias_then_owner":      {"func main() {\nb := make([]byte, 8)\nx := b\ny := b\nx = nil\nb = nil\nsink = y[0]\n}", "use_after_free"},
-		"never_released":            {"func main() {\nb := make([]byte, 8)\nb = make([]byte, 8)\nb[0] = 1\n}", "outstanding_release"},
-		"global_after_early_return": {"var g []byte\nfunc f(n int) {\ng = make([]byte, 8)\nif n == 0 {\nreturn\n}\ng[0] = 1\n}\nfunc main() { f(0); sink = g[0] }", "use_after_free"},
-		"stored_in_loop":            {"var g []byte\nfunc main() {\nfor i := range 2 {\nb := make([]byte, 8)\ng = b\nif i == 0 {\ncontinue\n}\n}\nsink = g[0]\n}", "use_after_free"},
+		"use_after_early_return":   {"func f(n int) {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif n == 0 {\nreturn\n}\nb[0] = 1\n}\nfunc main() { f(0); start <- true; <-done }", "use_after_free"},
+		"use_after_break":          {"func main() {\nfor {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif zero == 0 {\nbreak\n}\n}\nstart <- true\n<-done\n}", "use_after_free"},
+		"nil_owner":                {"func main() {\nb := make([]byte, 8)\nx := b\nb = nil\nsink = x[0]\n}", "use_after_free"},
+		"nil_owner_through_params": {"func main() {\nb := make([]byte, 8)\nx := b\nb = nil\ndrop(x)\n}", "use_after_free"},
+		"nil_then_return_operand":  {"func f() int {\nb := make([]byte, 8)\nx := b\nb = nil\nreturn use(x)\n}\nfunc main() { f() }", "use_after_free"},
+		"nil_last_reference":       {"func main() {\nb := make([]byte, 8)\nx := b\ny := x\nb = make([]byte, 8)\nx = nil\nsink = y[0] + b[0]\n}", "use_after_free"},
+		"nil_alias_then_owner":     {"func main() {\nb := make([]byte, 8)\nx := b\ny := b\nx = nil\nb = nil\nsink = y[0]\n}", "use_after_free"},
+		"never_released":           {"func main() {\nb := make([]byte, 8)\nb = make([]byte, 8)\nb[0] = 1\n}", "outstanding_release"},
+		// Any function may allocate or drop the storage of a package variable.
+		"global_set_in_block": {"var g []byte\nfunc fill() {\nif zero == 0 {\ng = make([]byte, 8)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
+		"global_set_in_lit":   {"var g []byte\nfunc clear() { g = nil }\nfunc main() {\nfunc() {\nfor range 1 {\ng = make([]byte, 8)\n}\n}()\nh := g\nclear()\nh[0] = 1\n}", "use_after_free"},
+		"global_map":          {"var g map[int]int\nfunc fill() {\nif zero == 0 {\ng = make(map[int]int)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

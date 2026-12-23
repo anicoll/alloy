@@ -182,12 +182,8 @@ func storageRangeOf(value any) storageRange {
 		if v.IsNil() {
 			return storageRange{}
 		}
-		// Maps are tracked by their header pointer; the "length" is the
-		// number of buckets, but we use the element count for consistency.
-		return storageRange{
-			base: v.Pointer(),
-			len:  v.Len() * int(v.Type().Elem().Size()),
-		}
+		// A map is its header: the address identifies it, whatever it holds.
+		return storageRange{base: v.Pointer(), len: 1}
 	case reflect.Ptr:
 		if v.IsNil() {
 			return storageRange{}

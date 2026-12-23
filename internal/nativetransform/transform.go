@@ -431,8 +431,11 @@ func (t *transformer) transform() {
 	// Add the tracker variable declaration at the package level.
 	t.addTrackerDecl()
 
-	// First pass: identify all global variables that are assigned from allocation expressions.
+	// First pass: identify the global variables that may hold an allocation.
 	t.collectGlobalTracked()
+	for _, name := range t.names.packageReferences() {
+		t.globalTracked[name] = true
+	}
 
 	// Second pass: visit all declarations and insert tracking calls.
 	for _, decl := range t.file.Decls {
