@@ -59,15 +59,19 @@ func buildReleasePlanWith(ctx *analysis.Context, version string) []nativetransfo
 		if len(releases) == 0 && s.Release != nil {
 			releases = []lifetime.ReleaseReport{*s.Release}
 		}
-		seen := map[int]bool{}
+		type point struct {
+			file string
+			line int
+		}
+		seen := map[point]bool{}
 		for _, r := range releases {
 			rfile, rline, ok := splitPos(r.Position)
-			if !ok || rfile != file || seen[rline] {
+			if !ok || !sameDir(r.Position, s.Position) || seen[point{rfile, rline}] {
 				continue
 			}
-			seen[rline] = true
+			seen[point{rfile, rline}] = true
 			plan = append(plan, nativetransform.PlannedRelease{
-				File: file, AllocLine: line, AllocCol: posCol(s.Position), ReleaseLine: rline,
+				File: file, AllocLine: line, AllocCol: posCol(s.Position), ReleaseFile: rfile, ReleaseLine: rline,
 				AllocFunc: s.Function, ReleaseFunc: r.Function, Site: s.ID, Rule: ruleOf(s),
 			})
 		}
@@ -178,6 +182,14 @@ func splitPos(pos string) (string, int, bool) {
 		return "", 0, false
 	}
 	return filepath.Base(id.File), id.Line, true
+}
+
+// sameDir reports whether two positions lie in one directory, and so in one
+// package.
+func sameDir(a, b string) bool {
+	fa, _, oka := splitPosFull(a)
+	fb, _, okb := splitPosFull(b)
+	return oka && okb && filepath.Dir(fa) == filepath.Dir(fb)
 }
 
 // ruleOf names the candidate rule: the strategy and the analyser conditions

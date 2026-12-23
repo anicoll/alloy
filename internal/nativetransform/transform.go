@@ -110,12 +110,15 @@ type PlannedAppend struct {
 }
 
 // PlannedRelease is one analyser-proposed release: the allocation site and
-// the point after which the allocation may be released. Lines are in the
-// file named File (base name); Function is the analyser's function name for
+// the point after which the allocation may be released. AllocLine is in the
+// file named File (base name), ReleaseLine in ReleaseFile; Function is the analyser's function name for
 // both, so a plan whose release lies in another function is ambiguous.
 type PlannedRelease struct {
-	File      string
-	AllocLine int
+	File string
+	// ReleaseFile is the base name of the file holding ReleaseLine; empty
+	// means File.
+	ReleaseFile string
+	AllocLine   int
 	// AllocCol is the allocation's column (0 = unknown). When several
 	// allocation statements share a line it keeps a plan from binding to
 	// the wrong one; a statement that lies wholly on the line and does not
@@ -181,24 +184,14 @@ type Stats struct {
 	AccessInstrumented int `json:"access_instrumented"`
 }
 
-// Transform parses and transforms Go source code into instrumented code.
+// Transform parses and transforms Go source code into instrumented code. The
+// file must be a whole package; see TransformPackage.
 func Transform(src []byte, opts TransformOptions) *TransformResult {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, opts.Filename, src, parser.ParseComments)
-	if err != nil {
-		return &TransformResult{
-			Errors: []error{fmt.Errorf("parse: %w", err)},
-		}
-	}
+	return TransformPackage([]SourceFile{{Name: opts.Filename, Src: src}}, opts)[0]
+}
 
-	t := &transformer{
-		fset: fset,
-		file: file,
-		opts: opts,
-	}
-
-	t.transform()
-
+// result renders the transformed file and collects its report.
+func (t *transformer) result(src []byte) *TransformResult {
 	code, err := t.render()
 	if err != nil {
 		return &TransformResult{
@@ -206,7 +199,7 @@ func Transform(src []byte, opts TransformOptions) *TransformResult {
 		}
 	}
 
-	unobserved := unobservedGaps(src, opts.Filename)
+	unobserved := unobservedGaps(src, t.opts.Filename)
 	return &TransformResult{
 		Code:        code,
 		Imports:     t.importList(),
@@ -328,8 +321,11 @@ func (t *transformer) declAfter(g *ast.CommentGroup) **ast.CommentGroup {
 type transformer struct {
 	fset *token.FileSet
 	file *ast.File
-	opts TransformOptions
-	errs []error
+	// files lists the transformers of every file of the package, this one
+	// included.
+	files []*transformer
+	opts  TransformOptions
+	errs  []error
 	// tracked records, per function-literal scope stack, which variable
 	// names currently hold storage that was allocated in this function.
 	tracked map[string]bool
@@ -349,7 +345,7 @@ type transformer struct {
 	// spawn's pre statements emit them before the go statement.
 	pendingGoTemps []ast.Stmt
 	stats          Stats
-	// allocFuncs names functions in this file that return storage they
+	// allocFuncs names functions of the package that return storage they
 	// allocate, so their callers own (and Allocate) the result.
 	allocFuncs map[string]bool
 	planFunc   string
@@ -396,39 +392,6 @@ type transformer struct {
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
 	globalTracked map[string]bool
-}
-
-// transform performs the actual transformation.
-func (t *transformer) transform() {
-	// Initialize the tracking maps.
-	t.tracked = map[string]bool{}
-	t.globalTracked = map[string]bool{}
-
-	t.countStaticSites()
-	t.collectAppends()
-	t.indexPlan()
-	t.collectAllocFuncs()
-	t.prescanCrossPlans()
-	t.collectChanVars()
-	t.noteUnmodelledSync()
-	t.rewriteReceives()
-
-	// Add the import for the nativeshadow package.
-	t.addImport(t.opts.TrackerPkg)
-
-	// Add the tracker variable declaration at the package level.
-	t.addTrackerDecl()
-
-	// First pass: identify all global variables that are assigned from allocation expressions.
-	t.collectGlobalTracked()
-
-	// Second pass: visit all declarations and insert tracking calls.
-	for _, decl := range t.file.Decls {
-		if d, ok := decl.(*ast.FuncDecl); ok {
-			t.transformFuncDecl(d)
-		}
-	}
-	t.reportUntrackedAppends()
 }
 
 // collectAppends lists every builtin append call before the tree changes.
@@ -551,7 +514,8 @@ func (t *transformer) scanBlockForGlobalTracked(block *ast.BlockStmt) {
 	}
 }
 
-// addTrackerDecl adds a package-level tracker variable declaration.
+// addTrackerDecl adds a package-level tracker variable declaration. Exactly
+// one file of a package may hold it.
 func (t *transformer) addTrackerDecl() {
 	// var __alloy_shadow = nativeshadow.NewTracker()
 	trackerVar := &ast.Ident{
@@ -627,7 +591,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.emitScopeRelease(fn.Body)
 
 	// If this is the main function, add violation reporting at the end.
-	if fn.Name.Name == "main" {
+	if fn.Name.Name == "main" && fn.Recv == nil {
 		t.addViolationReporting(fn.Body)
 	}
 }
@@ -662,12 +626,17 @@ func __alloy_report() {
 	}
 	t.file.Decls = append(t.file.Decls, f.Decls...)
 	block.List = append([]ast.Stmt{&ast.DeferStmt{Call: &ast.CallExpr{Fun: t.ident("__alloy_report")}}}, block.List...)
-	t.rewriteOSExit()
+	declared := false
+	for _, f := range t.files {
+		declared = f.rewriteOSExit(declared) || declared
+	}
 }
 
 // rewriteOSExit routes os.Exit through the report: os.Exit skips deferred
-// calls, so a program that exits that way would otherwise never report.
-func (t *transformer) rewriteOSExit() {
+// calls, so a program that exits that way would otherwise never report. It
+// reports whether the file had such a call. The first file that does declares
+// the wrapper; later ones (declared is true) only keep their import in use.
+func (t *transformer) rewriteOSExit(declared bool) bool {
 	osName := ""
 	for _, imp := range t.file.Imports {
 		if imp.Path.Value == `"os"` {
@@ -678,7 +647,7 @@ func (t *transformer) rewriteOSExit() {
 		}
 	}
 	if osName == "" || osName == "_" || osName == "." {
-		return
+		return false
 	}
 	used := false
 	ast.Inspect(t.file, func(n ast.Node) bool {
@@ -695,13 +664,18 @@ func (t *transformer) rewriteOSExit() {
 		return true
 	})
 	if !used {
-		return
+		return false
 	}
-	f, err := parser.ParseFile(t.fset, "alloy_exit.go", "package p\nfunc __alloy_exit(code int) { __alloy_report(); "+osName+".Exit(code) }\n", 0)
+	src := "func __alloy_exit(code int) { __alloy_report(); " + osName + ".Exit(code) }"
+	if declared {
+		src = "var _ = " + osName + ".Exit"
+	}
+	f, err := parser.ParseFile(t.fset, "alloy_exit.go", "package p\n"+src+"\n", 0)
 	if err != nil {
 		panic("nativetransform: exit template: " + err.Error())
 	}
 	t.file.Decls = append(t.file.Decls, f.Decls...)
+	return true
 }
 
 // transformBlockStmt transforms a block statement, instrumenting each
@@ -1823,8 +1797,9 @@ func (t *transformer) noteUnmodelledSync() {
 // are select cases cannot be rewritten; their clause body starts with the
 // stamp instead (the case ran, so the receive completed). Sends in select
 // cases are reported as gaps, and a receive that finds no matching stamped
-// send is reported as a gap at run time.
-func (t *transformer) rewriteReceives() {
+// send is reported as a gap at run time. It reports whether it rewrote any.
+func (t *transformer) rewriteReceives() bool {
+	rewritten := false
 	skip := map[*ast.UnaryExpr]bool{}
 	commaOK := map[*ast.UnaryExpr]bool{}
 	isRecv := func(e ast.Expr) *ast.UnaryExpr {
@@ -1877,6 +1852,7 @@ func (t *transformer) rewriteReceives() {
 			if commaOK[n] {
 				fn = "Recv2"
 			}
+			rewritten = true
 			c.Replace(&ast.CallExpr{
 				Fun: &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident(fn)},
 				Args: []ast.Expr{t.ident(t.opts.TrackerVar), n.X,
@@ -1885,6 +1861,7 @@ func (t *transformer) rewriteReceives() {
 		}
 		return true
 	}, nil)
+	return rewritten
 }
 
 // selectRecv stamps a receive that is a select case at the start of the
@@ -1940,7 +1917,7 @@ func containsCall(e ast.Expr) bool {
 //	__alloy_aN := a            // arguments evaluated in the parent, as Go does
 //	go func() { f(__alloy_aN, ...) }()
 //
-// It supports only a call of a top-level function declared in this file
+// It supports only a call of a top-level function declared in this package
 // (not shadowed by a tracked variable) whose arguments are literals,
 // tracked variables or channel variables. Anything else (method calls, function values,
 // computed arguments) is declined: it returns the reason and leaves the
@@ -1951,7 +1928,7 @@ func (t *transformer) lowerNamedGo(g *ast.GoStmt) string {
 		return "not a plain function name"
 	}
 	if t.tracked[fn.Name] || t.globalTracked[fn.Name] || !t.topLevelFunc(fn.Name) {
-		return "not a top-level function of this file"
+		return "not a top-level function of this package"
 	}
 	if g.Call.Ellipsis.IsValid() {
 		return "variadic spread argument"
@@ -1992,9 +1969,9 @@ func (t *transformer) lowerNamedGo(g *ast.GoStmt) string {
 }
 
 // topLevelFunc reports whether name is a function (not method) declared in
-// the file being transformed.
+// the package being transformed.
 func (t *transformer) topLevelFunc(name string) bool {
-	for _, d := range t.file.Decls {
+	for d := range t.packageDecls() {
 		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == name {
 			return true
 		}
@@ -2126,14 +2103,14 @@ func (t *transformer) exprAllocates(e ast.Expr) bool {
 }
 
 // collectAllocFuncs finds functions that return storage they allocate:
-// a returned make/new/literal, or a returned local assigned from one.
+// a returned make/new/literal, or a returned local assigned from one. Methods
+// are left out: allocFuncs is only matched against plain function calls.
 func (t *transformer) collectAllocFuncs() {
-	t.allocFuncs = map[string]bool{}
 	for changed := true; changed; {
 		changed = false
-		for _, d := range t.file.Decls {
+		for d := range t.packageDecls() {
 			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Body == nil || t.allocFuncs[fn.Name.Name] {
+			if !ok || fn.Recv != nil || fn.Body == nil || t.allocFuncs[fn.Name.Name] {
 				continue
 			}
 			locals := map[string]bool{}
@@ -2253,38 +2230,46 @@ func shortFuncName(fn string) string {
 // unrelated calls or allocation instances. Closures and cross-package
 // callees are gapped.
 func (t *transformer) prescanCrossPlans() {
-	t.calleePlans = map[declKey]map[string][]PlannedRelease{}
-	t.crossHandled = map[PlannedRelease]bool{}
-	t.crossBound = map[PlannedRelease]bool{}
-	t.planReturnFuncs = map[declKey]bool{}
+	crosses := func(p PlannedRelease) bool {
+		return p.File == t.opts.Filename && p.AllocFunc != "" && p.ReleaseFunc != "" && p.AllocFunc != p.ReleaseFunc
+	}
+	if !slices.ContainsFunc(t.opts.Plan, crosses) {
+		return
+	}
 	// Decl keys disambiguate methods from plain functions: plain
 	// functions key by name, unique-named methods by "method:name".
-	// Methods sharing a name are ambiguous and never bound.
+	// Methods sharing a name are ambiguous and never bound; they and
+	// repeated init functions get a key no lookup produces, so that the
+	// calls they make still count.
 	funcs := map[declKey]*ast.FuncDecl{}
 	methodCount := map[string]int{}
-	for _, d := range t.file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil {
-			if fn.Recv != nil {
-				methodCount[fn.Name.Name]++
-			} else {
-				funcs[declKey(fn.Name.Name)] = fn
-			}
+	for d := range t.packageDecls() {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && fn.Recv != nil {
+			methodCount[fn.Name.Name]++
 		}
 	}
-	for _, d := range t.file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil && fn.Recv != nil && methodCount[fn.Name.Name] == 1 {
-			funcs[declKey("method:"+fn.Name.Name)] = fn
+	for d := range t.packageDecls() {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
 		}
+		key := declKey(fn.Name.Name)
+		if fn.Recv != nil {
+			key = declKey("method:" + fn.Name.Name)
+		}
+		if funcs[key] != nil || fn.Recv != nil && methodCount[fn.Name.Name] > 1 {
+			key = declKey(fmt.Sprintf("%s#%d", key, fn.Pos()))
+		}
+		funcs[key] = fn
 	}
 	if len(funcs) == 0 {
 		return
 	}
-	lookup := func(short string) (declKey, bool) {
-		if _, ok := funcs[declKey(short)]; ok {
-			return declKey(short), true
-		}
-		if _, ok := funcs[declKey("method:"+short)]; ok {
-			return declKey("method:" + short), true
+	lookup := func(short, file string) (declKey, bool) {
+		for _, key := range []declKey{declKey(short), declKey("method:" + short)} {
+			if fn := funcs[key]; fn != nil && t.fset.Position(fn.Pos()).Filename == file {
+				return key, true
+			}
 		}
 		return "", false
 	}
@@ -2423,10 +2408,10 @@ func (t *transformer) prescanCrossPlans() {
 	}
 
 	for _, p := range t.opts.Plan {
-		if p.File != t.opts.Filename || p.AllocFunc == "" || p.ReleaseFunc == "" || p.AllocFunc == p.ReleaseFunc {
+		if !crosses(p) {
 			continue
 		}
-		allocKey, ok := lookup(shortFuncName(p.AllocFunc))
+		allocKey, ok := lookup(shortFuncName(p.AllocFunc), p.File)
 		if !ok {
 			t.planGap(p, "release lies in a different function ("+p.ReleaseFunc+") than the allocation")
 			t.crossHandled[p] = true
@@ -2444,9 +2429,13 @@ func (t *transformer) prescanCrossPlans() {
 			t.crossHandled[p] = true
 			continue
 		}
-		callee, ok := lookup(shortFuncName(p.ReleaseFunc))
+		releaseFile := p.ReleaseFile
+		if releaseFile == "" {
+			releaseFile = p.File
+		}
+		callee, ok := lookup(shortFuncName(p.ReleaseFunc), releaseFile)
 		if !ok {
-			t.planGap(p, "cross-function release: release function "+p.ReleaseFunc+" is not a function in this file")
+			t.planGap(p, "cross-function release: release function "+p.ReleaseFunc+" is not a function in this package")
 			t.crossHandled[p] = true
 			continue
 		}
@@ -2625,8 +2614,6 @@ func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string,
 // indexPlan selects this file's plan entries by allocation line.
 func (t *transformer) indexPlan() {
 	t.planByAlloc = map[int][]PlannedRelease{}
-	t.planDone = map[PlannedRelease]bool{}
-	t.planGapSeen = map[PlannedRelease]bool{}
 	t.planUnbindable = map[PlannedRelease]bool{}
 	for _, p := range t.opts.Plan {
 		if p.File == t.opts.Filename {

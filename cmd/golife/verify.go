@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -283,24 +282,17 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 			[]string{"the instrumented run did not complete: " + strings.TrimSpace(reason)}
 	}
 	// Read all Go files in the package.
-	files := map[string]string{}
-	for _, pkg := range prog.Packages {
-		for _, path := range pkg.GoFiles {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return fail("golife verify: read %s: %v\n", path, err)
-			}
-			files[pathBase(path)] = string(data)
-		}
+	pkg := prog.Packages[0] // runVerify declines any other count
+	files, err := readPackage(pkg)
+	if err != nil {
+		return fail("golife verify: %v\n", err)
 	}
 
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	var unsupported []string
-	if len(prog.Packages) > 0 {
-		unsupported = append(opaqueChannelGaps(prog.Packages[0], stderr), storedReferenceGaps(prog.Packages[0], stderr)...)
-	}
+	unsupported = append(opaqueChannelGaps(pkg, stderr), storedReferenceGaps(pkg, stderr)...)
 	var releasePlan []nativetransform.PlannedRelease
 	if plan.mode == "analyser" {
 		releasePlan = buildReleasePlanWith(analysis.Build(prog), toolVersion)
@@ -311,14 +303,11 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	for _, p := range releasePlan {
 		planSites = append(planSites, fmt.Sprintf("%s:%d", p.File, p.AllocLine))
 	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		src := files[name]
-		transformOpts.Filename = filepath.Base(name)
-		transformOpts.Plan = releasePlan
-		transformOpts.PlanMutate = plan.mutate
-		result := nativetransform.Transform([]byte(src), transformOpts)
+	transformOpts.Plan = releasePlan
+	transformOpts.PlanMutate = plan.mutate
+	for i, result := range nativetransform.TransformPackage(files, transformOpts) {
 		if len(result.Errors) > 0 {
-			return fail("golife verify: transform %s: %v\n", name, result.Errors[0])
+			return fail("golife verify: transform %s: %v\n", files[i].Name, result.Errors[0])
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
 		unsupported = append(unsupported, result.Unsupported...)
@@ -343,13 +332,9 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	defer os.RemoveAll(tmpDir)
 
 	// Write the instrumented files to the temp directory.
-	var instrumentedPaths []string
-	for i, code := range instrumentedFiles {
-		path := filepath.Join(tmpDir, fmt.Sprintf("instrumented_%d.go", i))
-		if err := os.WriteFile(path, []byte(code), 0644); err != nil {
-			return fail("golife verify: write: %v\n", err)
-		}
-		instrumentedPaths = append(instrumentedPaths, path)
+	instrumentedPaths, err := writeInstrumented(tmpDir, instrumentedFiles)
+	if err != nil {
+		return fail("golife verify: write: %v\n", err)
 	}
 
 	// Create a go.mod file for the instrumented code.
@@ -378,7 +363,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Build the instrumented code.
-	build := runBounded(tmpDir, buildStepTimeout, "go", append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, instrumentedPaths...)...)
+	build := runBounded(tmpDir, buildStepTimeout, "go", slices.Concat([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, prog.Options.BuildFlags, instrumentedPaths)...)
 	if build.Err != nil {
 		return fail("golife verify: build failed%s: %v\n%s\n", timedOutNote(build, buildStepTimeout), build.Err, build.Output)
 	}
