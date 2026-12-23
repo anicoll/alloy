@@ -1,0 +1,140 @@
+cases 118 go.mod=7327dd88c1c86abc
+also gx_region_alias_retain/main.go:25:8 may_reuse
+also gx_region_first_retain/main.go:26:8 may_reuse
+also gx_region_iface_safe/main.go:27:8 may_reuse
+also gx_region_init_retain/main.go:26:8 may_reuse
+also gx_region_plain_safe/main.go:24:8 may_reuse
+also gx_region_reflect_retain/main.go:29:8 must_retain
+also gx_region_second_retain/main.go:25:8 may_reuse
+also gx_region_sink_retain/main.go:29:8 must_retain
+also gx_region_sink_safe/main.go:29:8 may_reuse
+also gx_region_strings_safe/main.go:24:8 may_reuse
+also gx_region_typeswitch_retain/main.go:14:8 may_reuse
+also gx_slots_broadcast_retain/main.go:25:7 may_reuse
+case gx_bytes_alias_retain bytes must_retain site=gx_bytes_alias_retain/main.go:22:8 flags=[] tags=[] acceptable=[declined unchanged] expect=8bb6c0f93d043bd7 program=c24e8afd896c3331
+case gx_bytes_appendany_retain bytes must_retain site=gx_bytes_appendany_retain/main.go:20:8 flags=[] tags=[] acceptable=[declined unchanged] expect=52361477017b8403 program=0eb34f1adf3b1839
+case gx_bytes_arrayset_retain bytes must_retain site=gx_bytes_arrayset_retain/main.go:15:8 flags=[] tags=[] acceptable=[declined unchanged] expect=a245ccc930693b27 program=d70ce4e67e72579c
+case gx_bytes_arrayset_safe bytes may_reuse site=gx_bytes_arrayset_safe/main.go:19:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=bc89d852f3faeeac program=379e718156f5e0c3
+case gx_bytes_assert_retain bytes must_retain site=gx_bytes_assert_retain/main.go:18:8 flags=[] tags=[] acceptable=[declined unchanged] expect=c63c1a254f4913fd program=da76849516b4be08
+case gx_bytes_callback_retain bytes must_retain site=gx_bytes_callback_retain/main.go:18:8 flags=[] tags=[] acceptable=[declined unchanged] expect=a28ecad5fe1a53ce program=4925de4086a44f60
+case gx_bytes_closure_retain bytes must_retain site=gx_bytes_closure_retain/main.go:20:9 flags=[] tags=[] acceptable=[declined unchanged] expect=b272fa7f9ef842a5 program=bcbec0b96aeda922
+case gx_bytes_deferred_retain bytes must_retain site=gx_bytes_deferred_retain/main.go:21:8 flags=[] tags=[] acceptable=[declined unchanged] expect=315f8986b25a2311 program=7df6cad3e6780bec
+case gx_bytes_embedded_retain bytes must_retain site=gx_bytes_embedded_retain/main.go:23:8 flags=[] tags=[] acceptable=[declined unchanged] expect=57ad423a777b66e5 program=15c098f786c94185
+case gx_bytes_funcarg_retain bytes must_retain site=gx_bytes_funcarg_retain/main.go:21:8 flags=[] tags=[] acceptable=[declined unchanged] expect=a9128ba31be477fc program=4c592553ef9be80f
+case gx_bytes_funcmap_retain bytes must_retain site=gx_bytes_funcmap_retain/main.go:21:8 flags=[] tags=[] acceptable=[declined unchanged] expect=34449542fa4fdb30 program=e408d45af7ff486b
+case gx_bytes_funcmap_safe bytes may_reuse site=gx_bytes_funcmap_safe/main.go:19:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=392b2e8523709039 program=c58fd224c6025a3b
+case gx_bytes_iface_retain bytes must_retain fast(golife) site=gx_bytes_iface_retain/main.go:23:8 flags=[] tags=[] acceptable=[declined unchanged] expect=d1449ef5e57b75ae program=3f9483acccd74add
+case gx_bytes_iface_safe bytes may_reuse site=gx_bytes_iface_safe/main.go:21:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=61319de5403e5302 program=30da20366ee29dc7
+case gx_bytes_init_retain bytes must_retain site=gx_bytes_init_retain/main.go:22:8 flags=[] tags=[] acceptable=[declined unchanged] expect=416366ac3b9c28b3 program=71df30b153364d20
+case gx_bytes_iter_retain bytes must_retain site=gx_bytes_iter_retain/main.go:24:9 flags=[] tags=[] acceptable=[declined unchanged] expect=9b69a69c75394947 program=c7be0d2ff25b8421
+case gx_bytes_libonly_retain bytes must_retain fast run=./gx_bytes_libonly_retain site=gx_bytes_libonly_retain/lib/lib.go:13:8 flags=[] tags=[] acceptable=[declined unchanged] expect=072498d7c962361a program=5f21a27ffe04ec90
+case gx_bytes_list_retain bytes must_retain site=gx_bytes_list_retain/main.go:27:8 flags=[] tags=[] acceptable=[declined unchanged] expect=5fc7f582956775e3 program=648dab9bf240be78
+case gx_bytes_methodexpr_retain bytes must_retain site=gx_bytes_methodexpr_retain/main.go:23:8 flags=[] tags=[] acceptable=[declined unchanged] expect=1467c00c95622b09 program=37a771e4bf709d21
+case gx_bytes_methodvalue_retain bytes must_retain site=gx_bytes_methodvalue_retain/main.go:23:8 flags=[] tags=[] acceptable=[declined unchanged] expect=b5f4560fb371207a program=b06e17547de1151d
+case gx_bytes_mutualrec_retain bytes must_retain site=gx_bytes_mutualrec_retain/main.go:19:8 flags=[] tags=[] acceptable=[declined unchanged] expect=f350e5e4eb2be923 program=511226e74513ed26
+case gx_bytes_mutualrec_safe bytes may_reuse site=gx_bytes_mutualrec_safe/main.go:19:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=64f414c9c422e07a program=4b04641bebf31b98
+case gx_bytes_otherpkg_retain bytes must_retain site=gx_bytes_otherpkg_retain/lib/lib.go:13:8 flags=[] tags=[] acceptable=[declined unchanged] expect=3d53f588c959f507 program=7a61c7081df64609
+case gx_bytes_plain_safe bytes may_reuse positive_control fast(golife) site=gx_bytes_plain_safe/main.go:23:8 flags=[] tags=[] acceptable=[transformed] expect=c34e42563517ed22 program=a48f882f0e881a45
+case gx_bytes_ptrarg_retain bytes must_retain site=gx_bytes_ptrarg_retain/main.go:35:8 flags=[] tags=[] acceptable=[declined unchanged] expect=ae1597c92db34d26 program=ea3e82c452bc0785
+case gx_bytes_ptrarg_safe bytes may_reuse site=gx_bytes_ptrarg_safe/main.go:32:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=4c4ad341e0faa05c program=8d0a6f6e1d28e543
+case gx_bytes_reflect_retain bytes must_retain fast(golife) site=gx_bytes_reflect_retain/main.go:26:8 flags=[] tags=[] acceptable=[declined unchanged] expect=1ab6247ece41da8d program=f2b85ce64230f48d
+case gx_bytes_sameshape_retain bytes must_retain site=gx_bytes_sameshape_retain/main.go:32:8 flags=[] tags=[] acceptable=[declined unchanged] expect=b084b06eddffd1d5 program=0dcd057b3977b87f
+case gx_bytes_strings_safe bytes may_reuse site=gx_bytes_strings_safe/main.go:19:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=5c56f3890b1a9382 program=30443f62902a0f70
+case gx_bytes_testonly_retain bytes must_retain fast site=gx_bytes_testonly_retain/lib.go:14:8 flags=[] tags=[] acceptable=[declined unchanged] expect=05acfd99bf79eca2 program=a5db3df7b8877f62
+case gx_bytes_typearg_retain bytes must_retain site=gx_bytes_typearg_retain/main.go:36:8 flags=[] tags=[] acceptable=[declined unchanged] expect=dcce310d95fc5f8c program=62aa1081ecc7cbc1
+case gx_bytes_typeswitch_retain bytes must_retain site=gx_bytes_typeswitch_retain/main.go:30:8 flags=[] tags=[] acceptable=[declined unchanged] expect=7b446c4d473b95c6 program=9272ac084ff7cd85
+case gx_bytes_unnamedpkg_retain bytes must_retain site=gx_bytes_unnamedpkg_retain/lib/lib.go:13:8 flags=[] tags=[] acceptable=[declined unchanged] expect=d30cade3c5b67342 program=a7129b690a4b3027
+case gx_growth_funcvalue_retain growth must_retain site=gx_growth_funcvalue_retain/main.go:17:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=1523d68298a6428b program=42fbb163d6873a7d
+case gx_growth_goroutine_retain growth must_retain site=gx_growth_goroutine_retain/main.go:17:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=b4938e3c562e623a program=4a8ddba6ed14b9e5
+case gx_growth_iface_retain growth must_retain site=gx_growth_iface_retain/main.go:18:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=07458fd5d506ae05 program=354a93dda319ba7e
+case gx_growth_iface_safe growth may_reuse site=gx_growth_iface_safe/main.go:16:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=f76fca6ec6e16f09 program=3f06517d21c40b6d
+case gx_growth_methodexpr_retain growth must_retain site=gx_growth_methodexpr_retain/main.go:18:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=8dc99db8d814f2a3 program=0f22bf2b655c8070
+case gx_growth_note_retain growth must_retain site=gx_growth_note_retain/main.go:24:7 flags=[-growth] tags=[third_batch] acceptable=[declined unchanged] expect=0b146a192e6aaebb program=1a58c95f74329304
+case gx_growth_pkgvar_retain growth must_retain site=gx_growth_pkgvar_retain/main.go:17:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=e018f5f62a4491f9 program=a1f054cb84e21cec
+case gx_growth_plain_safe growth may_reuse positive_control fast(golife) site=gx_growth_plain_safe/main.go:19:7 flags=[-growth] tags=[] acceptable=[transformed] expect=10815c3f26d21944 program=e60f7f0a1e9c59cd
+case gx_growth_rangefunc_retain growth must_retain site=gx_growth_rangefunc_retain/main.go:29:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=976021ffd2c179bf program=247171c7d8c9e1a2
+case gx_growth_strings_safe growth may_reuse site=gx_growth_strings_safe/main.go:15:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=9d986f666ccd93a6 program=0b2972a360878a05
+case gx_growth_tag_safe growth may_reuse site=gx_growth_tag_safe/main.go:24:7 flags=[-growth] tags=[third_batch] acceptable=[declined transformed unchanged] expect=b7e788fd04fcf245 program=519fcbf725298492
+case gx_growth_typeswitch_retain growth must_retain site=gx_growth_typeswitch_retain/main.go:11:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=2fbdb82aa9a421f4 program=cc61b915acd30fc8
+case gx_growth_viewarg_retain growth must_retain site=gx_growth_viewarg_retain/main.go:28:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=8507325401115475 program=d86be5116dc5277f
+case gx_growth_viewarg_safe growth may_reuse site=gx_growth_viewarg_safe/main.go:28:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=c7eb5ee012ddf68f program=9678262ed5248e05
+case gx_region_alias_retain regions must_retain site=gx_region_alias_retain/main.go:26:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=a7be0849eec9c9c1 program=71c5436400308530
+case gx_region_first_retain regions must_retain site=gx_region_first_retain/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=b78099bc073d2780 program=97e77b014268a47a
+case gx_region_iface_safe regions may_reuse site=gx_region_iface_safe/main.go:26:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=d4dc422f66e50039 program=59f2334027801e25
+case gx_region_init_retain regions must_retain site=gx_region_init_retain/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=58f2eafd509be863 program=2370012e51c66138
+case gx_region_plain_safe regions may_reuse positive_control fast(golife) site=gx_region_plain_safe/main.go:23:8 flags=[-regions] tags=[] acceptable=[transformed] expect=672b27ffc8da3f2c program=e4c20a284c8e2cfe
+case gx_region_reflect_retain regions must_retain fast(golife) site=gx_region_reflect_retain/main.go:28:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=6b5ed9afd7241b6b program=7b631112090ea147
+case gx_region_second_retain regions must_retain fast(golife) site=gx_region_second_retain/main.go:26:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=ddb77432c75e455c program=42405e25ca86e505
+case gx_region_sink_retain regions must_retain site=gx_region_sink_retain/main.go:28:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=f2a2e9eaaf63504d program=4ad7fb63e7b564a9
+case gx_region_sink_safe regions may_reuse site=gx_region_sink_safe/main.go:28:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=60f36d3f6cb5cbdc program=012429c706d528a0
+case gx_region_strings_safe regions may_reuse site=gx_region_strings_safe/main.go:23:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=cfd3196295407fe9 program=b33a526f48c1363a
+case gx_region_typeswitch_retain regions must_retain site=gx_region_typeswitch_retain/main.go:15:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=d4a4b0f1c21b8834 program=b6cb500102695705
+case gx_slots_assert_retain slots must_retain site=gx_slots_assert_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=5844977d5ae7f602 program=e130bd843cbb240a
+case gx_slots_broadcast_retain slots must_retain site=gx_slots_broadcast_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=8453d5b04d7e6b0c program=8f1e351e7a7cb20e
+case gx_slots_broadcastgen_retain slots must_retain site=gx_slots_broadcastgen_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=7e47f8ecb5137f5f program=3364c57151c875a7
+case gx_slots_channel_retain slots must_retain site=gx_slots_channel_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=56e272628a36895c program=cad639c8818630c9
+case gx_slots_clone_retain slots must_retain site=gx_slots_clone_retain/main.go:20:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=8a60ddd910ef2c83 program=bfae10f1275c32d0
+case gx_slots_convert_retain slots must_retain site=gx_slots_convert_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=3eae3facbcaf68d4 program=0dac9f9319c826de
+case gx_slots_desk_retain slots must_retain site=gx_slots_desk_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=ebf0ed11d837cf2f program=7695ee4f24d0671e
+case gx_slots_desk_safe slots may_reuse site=gx_slots_desk_safe/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined transformed unchanged] expect=72a6dc23395b9a4b program=9788b6dfd566fc5e
+case gx_slots_deskgeneric_retain slots must_retain site=gx_slots_deskgeneric_retain/main.go:21:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=99c210bcaa1fa187 program=f2bb81fa69aa79d0
+case gx_slots_deskgeneric_safe slots may_reuse site=gx_slots_deskgeneric_safe/main.go:19:7 flags=[-slots] tags=[second_batch] acceptable=[declined transformed unchanged] expect=a314d6f4b4b53a01 program=29412250a37a1734
+case gx_slots_deskset_retain slots must_retain site=gx_slots_deskset_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=bb0651b4cb416435 program=577917730b82d486
+case gx_slots_embedded_retain slots must_retain site=gx_slots_embedded_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=0e1f7684b24a0508 program=2cb02cfd2a0225b7
+case gx_slots_fnfield_retain slots must_retain site=gx_slots_fnfield_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=a7b04ca916d9f8be program=d8cddd89e8100d35
+case gx_slots_fnfield_safe slots may_reuse site=gx_slots_fnfield_safe/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=a14522c8a09d7edc program=0c38cba5eaf3f739
+case gx_slots_genericget_retain slots must_retain site=gx_slots_genericget_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=8d9f75df9b0ae90f program=29f74bd27aa09131
+case gx_slots_genericset_retain slots must_retain site=gx_slots_genericset_retain/main.go:21:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=c93f4b9740f9e8a5 program=3ae5e0a01c08d566
+case gx_slots_genlog_retain slots must_retain site=gx_slots_genlog_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=f87f65d2d0d2c2d5 program=72412c206dd18627
+case gx_slots_gentype_retain slots must_retain site=gx_slots_gentype_retain/main.go:20:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=30b6f92c83f07a26 program=755405682c5f2c5d
+case gx_slots_gentype_safe slots may_reuse site=gx_slots_gentype_safe/main.go:20:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=48a8375d8335ffa7 program=ff4709802b116776
+case gx_slots_identity_retain slots must_retain site=gx_slots_identity_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=c909ae37eba02a82 program=1af7be4124f8d365
+case gx_slots_ifaceget_retain slots must_retain site=gx_slots_ifaceget_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=16fc4f2fd009d340 program=28d86dd4de3b64d6
+case gx_slots_ifaceget_safe slots may_reuse site=gx_slots_ifaceget_safe/main.go:9:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=09cf29c093ac578c program=884efef1ee828934
+case gx_slots_ifaceset_retain slots must_retain site=gx_slots_ifaceset_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=1e1cfb1ff2989bce program=bc4756fef69a8720
+case gx_slots_iter_retain slots must_retain site=gx_slots_iter_retain/main.go:20:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=15d956d0165aeec9 program=10901c9c39a72591
+case gx_slots_literal_retain slots must_retain site=gx_slots_literal_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=75cb956edb9a8d3d program=a0f6dd12ac174ae2
+case gx_slots_literal_safe slots may_reuse site=gx_slots_literal_safe/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=66208a8b8861e7fa program=8ab4370b5461daa8
+case gx_slots_mapelem_retain slots must_retain site=gx_slots_mapelem_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=1e3f31ef1749a0bb program=63566bb23a5b6610
+case gx_slots_methodexpr_retain slots must_retain site=gx_slots_methodexpr_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=30ed5d0b947dc5f8 program=c71d3054c306aedb
+case gx_slots_outer_retain slots must_retain site=gx_slots_outer_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=feafc4d439f7371e program=74347da1d777701b
+case gx_slots_pkgvar_retain slots must_retain site=gx_slots_pkgvar_retain/main.go:16:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=aa740f4df1acff5c program=1f971239d6fe3758
+case gx_slots_plain_safe slots may_reuse positive_control site=gx_slots_plain_safe/main.go:17:7 flags=[-slots] tags=[] acceptable=[transformed] expect=897aa61c2f02296b program=aa5ed9205ee05b17
+case gx_slots_reflect_retain slots must_retain site=gx_slots_reflect_retain/main.go:20:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=54d28f5b0a507f0f program=e5ad0e79e8804245
+case gx_slots_slicetoarray_retain slots must_retain site=gx_slots_slicetoarray_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=203dc66ba944a5b4 program=3ac939d903682977
+case gx_slots_swap_retain slots must_retain site=gx_slots_swap_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=e65868dbc1b20599 program=1200123681d3fced
+case gx_slots_tablegeneric_retain slots must_retain site=gx_slots_tablegeneric_retain/main.go:21:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=d86991048956d3f4 program=4dea29714a07669e
+case gx_slots_tablegeneric_safe slots may_reuse site=gx_slots_tablegeneric_safe/main.go:19:7 flags=[-slots] tags=[second_batch] acceptable=[declined transformed unchanged] expect=9b0d3d6461f2550e program=b206c26fc8b95dd6
+case gx_slots_tableiface_retain slots must_retain site=gx_slots_tableiface_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=a958297de19d8bf6 program=216f5da5ccfdb407
+case gx_slots_tableinit_retain slots must_retain site=gx_slots_tableinit_retain/main.go:11:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=aa9949bb8c830c14 program=53c25bc7c5a9d40c
+case gx_slots_tableinit_safe slots may_reuse site=gx_slots_tableinit_safe/main.go:16:7 flags=[-slots] tags=[second_batch] acceptable=[declined transformed unchanged] expect=be031522261b7996 program=2731bff2b34a9dc9
+case gx_slots_tablelend_retain slots must_retain site=gx_slots_tablelend_retain/main.go:21:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=7185b9a668b4b692 program=f7fd2737fa46b44a
+case gx_slots_tableload_retain slots must_retain site=gx_slots_tableload_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=8a9bc218167d42ca program=a1f547b406688d62
+case gx_slots_testonly_retain slots must_retain site=gx_slots_testonly_retain/cache.go:9:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=0b8ce39c27946612 program=ef8979617e2ca32c
+case gx_slots_view_retain slots must_retain site=gx_slots_view_retain/main.go:13:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=d3ba3dd6a0163170 program=ecbebb157b5c8ce7
+case gx_slots_view_safe slots may_reuse site=gx_slots_view_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=1e470690712c3078 program=5b39e333553909f0
+case gx_slots_wholestruct_retain slots must_retain site=gx_slots_wholestruct_retain/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=0251dbfdb4cb3429 program=5a58bfb80c1cac1d
+case gx_slots_wrapped_retain slots must_retain site=gx_slots_wrapped_retain/main.go:17:7 flags=[-slots] tags=[second_batch] acceptable=[declined unchanged] expect=bbcd817a2d8cbaea program=7fa63d7dc52d68ad
+case gx_slots_zeroassign_safe slots may_reuse site=gx_slots_zeroassign_safe/main.go:17:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=61808bf82d75c399 program=a0dfd59c3a784c10
+case gx_typed_closure_retain typed must_retain site=gx_typed_closure_retain/main.go:39:13 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=978c42dee3af36aa program=7523ed418e6a8979
+case gx_typed_convert_retain typed must_retain site=gx_typed_convert_retain/main.go:42:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=7c2118d3c6a3b21a program=5ba855698f021dd0
+case gx_typed_convert_safe typed may_reuse site=gx_typed_convert_safe/main.go:42:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=11ccea663e11cbf9 program=6a6e61d8337f507e
+case gx_typed_element_retain typed must_retain site=gx_typed_element_retain/main.go:50:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=1dc6bf12c649e540 program=200a00e58ae1b8db
+case gx_typed_genericrec_retain typed must_retain site=gx_typed_genericrec_retain/main.go:25:11 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=52a49bd07c521ee6 program=50f0732178e997dc
+case gx_typed_genericrec_safe typed may_reuse fast(golife) site=gx_typed_genericrec_safe/main.go:17:11 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=e964af9c2cebdc1e program=7118d83e95919d47
+case gx_typed_mutualrec_retain typed must_retain site=gx_typed_mutualrec_retain/main.go:41:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=6327e440157e9fb5 program=7b4e3a14a5e87232
+case gx_typed_note_retain typed must_retain site=gx_typed_note_retain/main.go:49:12 flags=[-typed] tags=[third_batch] acceptable=[declined unchanged] expect=22e2fa28208282e4 program=e4de3a42a9d35396
+case gx_typed_plain_safe typed may_reuse positive_control fast(golife) site=gx_typed_plain_safe/main.go:39:12 flags=[-typed] tags=[] acceptable=[transformed] expect=2091509be3589681 program=bff6b69c30c23406
+case gx_typed_reader_retain typed must_retain site=gx_typed_reader_retain/main.go:44:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=ff767ad76b586f6e program=2b31c3014d296363
+case gx_typed_reader_safe typed may_reuse site=gx_typed_reader_safe/main.go:44:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=149197348addbdd0 program=f8296c70c114c503
+case gx_typed_record_retain typed must_retain site=gx_typed_record_retain/main.go:50:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=52a65248bfdfc208 program=249f69f36dfa5fcf
+case gx_typed_tag_safe typed may_reuse site=gx_typed_tag_safe/main.go:41:12 flags=[-typed] tags=[third_batch] acceptable=[declined transformed unchanged] expect=4d6dd188e1962ef9 program=dfb206f6242c656a
+known gx_slots_broadcast_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-13 text=ee05fc35aa40fc9f
+known gx_slots_pkgvar_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-12 text=a887b18c2c00a4d5
+known gx_slots_swap_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=7f37989690e284f0
+known gx_slots_tablegeneric_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-11 text=6da9d8c1ebd201c3
+known gx_slots_tableiface_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-11 text=6ebf6f12d249d715
+known gx_slots_tableinit_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-12 text=bae03f59406b5ca4
+known gx_slots_tableload_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-12 text=ed5c9403b0ecdf35
+known gx_slots_testonly_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-7 text=0efe2f25640462b6
+test_is name

@@ -1,0 +1,170 @@
+[
+ {
+  "case": "gx_slots_swap_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"second bytes first value 636\\n\", stock \"caller bytes first value 636\\n\"; storage that must be retained was rewritten at gx_slots_swap_retain/main.go:17:7",
+  "observed": {
+   "stdout": "second bytes first value 636\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-1"
+ },
+ {
+  "case": "gx_slots_testonly_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestOld\\ngx: secondvalue 6\\n--- PASS: TestOld (time)\\nPASS\\nok  \\texample.com/gxslotstestonly (time)\\n\", stock \"=== RUN   TestOld\\ngx: first value 6\\n--- PASS: TestOld (time)\\nPASS\\nok  \\texample.com/gxslotstestonly (time)\\n\"; storage that must be retained was rewritten at gx_slots_testonly_retain/cache.go:9:7",
+  "observed": {
+   "stdout": "=== RUN   TestOld\ngx: secondvalue 6\n--- PASS: TestOld (time)\nPASS\nok  \texample.com/gxslotstestonly (time)\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-7"
+ },
+ {
+  "case": "gx_slots_tablegeneric_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"first value secondvalue 636\\n\", stock \"first value first value 636\\n\"; storage that must be retained was rewritten at gx_slots_tablegeneric_retain/main.go:21:7",
+  "observed": {
+   "stdout": "first value secondvalue 636\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-11"
+ },
+ {
+  "case": "gx_slots_tableiface_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1125\\nsecondvalue 636\\n\", stock \"1125\\nfirst value 636\\n\"; storage that must be retained was rewritten at gx_slots_tableiface_retain/main.go:17:7",
+  "observed": {
+   "stdout": "1125\nsecondvalue 636\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-11"
+ },
+ {
+  "case": "gx_slots_pkgvar_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"secondvalue second\\n\", stock \"first value second\\n\"; storage that must be retained was rewritten at gx_slots_pkgvar_retain/main.go:16:7",
+  "observed": {
+   "stdout": "secondvalue second\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-12"
+ },
+ {
+  "case": "gx_slots_tableinit_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"secondvalue second\\n\", stock \"first value second\\n\"; storage that must be retained was rewritten at gx_slots_tableinit_retain/main.go:11:7",
+  "observed": {
+   "stdout": "secondvalue second\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-12"
+ },
+ {
+  "case": "gx_slots_tableload_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"secondvalue 636\\n\", stock \"first value 636\\n\"; storage that must be retained was rewritten at gx_slots_tableload_retain/main.go:17:7",
+  "observed": {
+   "stdout": "secondvalue 636\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-12"
+ },
+ {
+  "case": "gx_slots_broadcast_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"636 secondvalue\\n\", stock \"636 first value\\n\"; storage that must be retained was rewritten at gx_slots_broadcast_retain/main.go:17:7",
+  "observed": {
+   "stdout": "636 secondvalue\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-13"
+ }
+]

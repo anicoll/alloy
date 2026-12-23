@@ -1,0 +1,21 @@
+--- a/nx_t_owner_first/main.go
++++ b/nx_t_owner_first/main.go
+@@ -26,11 +26,17 @@
+ 
+ func run() {
+ 	o := &own{}
++	var alloyRec rec
+ 	for i := range 3 {
+-		r := &rec{}
++		alloyRec = rec{}
++		r := &alloyRec
+ 		r.n = i + 1
+ 		r.owner = o
+ 		link(r)
++
++		{
++			alloyRec = rec{}
++		}
+ 	}
+ 	fmt.Println(o.first.n, o.last.n)
+ }

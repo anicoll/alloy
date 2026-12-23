@@ -1,0 +1,22 @@
+--- a/cx_typed_selfphi_retain/main.go
++++ b/cx_typed_selfphi_retain/main.go
+@@ -38,12 +38,18 @@
+ 
+ func run(sizes []int) int {
+ 	total := 0
++	var alloyRec rec
+ 	for i, n := range sizes {
+-		r := &rec{n: n + i}
++		alloyRec = rec{n: n + i}
++		r := &alloyRec
+ 		if i == 0 {
+ 			r.kid = shared
+ 		}
+ 		total += stash(r, i)
++
++		{
++			alloyRec = rec{}
++		}
+ 	}
+ 	return total*100000 + tally(root.kid)
+ }
