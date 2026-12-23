@@ -15,19 +15,19 @@
   ]
  },
  "profile": {
-  "path": "/tmp/tmp.JjISsi7mpL/compress.prof",
-  "samples": 55,
-  "alloc_objects": 12083,
-  "alloc_bytes": 262387888,
+  "path": "compress.prof",
+  "samples": 49,
+  "alloc_objects": 12079,
+  "alloc_bytes": 262363800,
   "period": 1
  },
  "runtime": {
-  "path": "/home/claude/out/rc128/compress.metrics.json",
-  "alloc_bytes": 261964080,
-  "alloc_objects": 12076,
-  "profile_byte_ratio": 1.001617809586719,
-  "profile_object_ratio": 1.0005796621397813,
-  "allocated_byte_coverage": 0.9984391753251056,
+  "path": "docs/research/reclamation-128/results/compress.metrics.json",
+  "alloc_bytes": 262040856,
+  "alloc_objects": 12075,
+  "profile_byte_ratio": 1.0012324185049983,
+  "profile_object_ratio": 1.0003312629399586,
+  "allocated_byte_coverage": 0.9981470675702571,
   "transformed_byte_coverage": 0
  },
  "unmatched_by_kind": {
@@ -36,25 +36,46 @@
    "bytes": 672840
   },
   "runtime": {
-   "objects": 19,
-   "bytes": 8424
+   "objects": 14,
+   "bytes": 5344
   }
  },
  "ambiguous_bytes": 0,
- "unmatched_bytes": 681264,
+ "unmatched_bytes": 678184,
  "reclamation": {
   "note": "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
   "weighted_by": "bytes",
   "baseline": {
-   "sites": 12,
-   "objects": 12083,
-   "bytes": 262387888
+   "sites": 8,
+   "objects": 12079,
+   "bytes": 262363800
   },
+  "unverified_implicit_sites": 7,
   "outside_heap_baseline": {
-   "sites": 1,
+   "sites": 5,
    "objects": 0,
    "bytes": 0
   },
+  "outside_heap_classes": [
+   {
+    "class": "allocation_eliminated",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "compiler_stack_placed",
+    "weight": {
+     "sites": 4,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
   "primary": [
    {
     "class": "stack_eligible",
@@ -68,7 +89,7 @@
    {
     "class": "reusable_storage",
     "weight": {
-     "sites": 1,
+     "sites": 0,
      "objects": 0,
      "bytes": 0
     },
@@ -114,10 +135,10 @@
     "class": "conditional_lifetime",
     "weight": {
      "sites": 1,
-     "objects": 12000,
-     "bytes": 261555200
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
    },
    {
     "class": "runtime_bookkeeping_required",
@@ -131,58 +152,58 @@
    {
     "class": "unresolved_lifetime",
     "weight": {
-     "sites": 7,
-     "objects": 4,
-     "bytes": 110464
+     "sites": 4,
+     "objects": 3,
+     "bytes": 72960
     },
-    "share": 0.0004209950422711585
+    "share": 0.0002780871446441925
    },
    {
     "class": "implicit_allocation",
     "weight": {
      "sites": 3,
-     "objects": 1,
-     "bytes": 40960
+     "objects": 2,
+     "bytes": 57344
     },
-    "share": 0.00015610476654318739
+    "share": 0.0002185667382466636
    },
    {
     "class": "unmatched_allocation",
     "weight": {
      "sites": 0,
-     "objects": 78,
-     "bytes": 681264
+     "objects": 73,
+     "bytes": 678184
     },
-    "share": 0.002596400333844678
+    "share": 0.002584899288697602
    }
   ],
   "opportunities": [
    {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 1,
+     "objects": 12001,
+     "bytes": 261555312
+    },
+    "share": 0.9969184468284116
+   },
+   {
     "class": "reusable_storage",
     "weight": {
-     "sites": 2,
-     "objects": 12000,
-     "bytes": 261555200
+     "sites": 1,
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
    },
    {
     "class": "unique_owner_lifetime",
     "weight": {
-     "sites": 2,
-     "objects": 12000,
-     "bytes": 261555200
-    },
-    "share": 0.996826499857341
-   },
-   {
-    "class": "conditional_lifetime",
-    "weight": {
      "sites": 1,
-     "objects": 12000,
-     "bytes": 261555200
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
    }
   ],
   "evidence": [
@@ -190,28 +211,19 @@
     "class": "static_conditional",
     "weight": {
      "sites": 1,
-     "objects": 12000,
-     "bytes": 261555200
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
    },
    {
     "class": "none",
     "weight": {
-     "sites": 10,
-     "objects": 83,
-     "bytes": 832688
+     "sites": 7,
+     "objects": 78,
+     "bytes": 808488
     },
-    "share": 0.003173500142659024
-   },
-   {
-    "class": "static_unconditional",
-    "weight": {
-     "sites": 1,
-     "objects": 0,
-     "bytes": 0
-    },
-    "share": 0
+    "share": 0.0030815531715884586
    }
   ],
   "primary_blockers": [
@@ -223,43 +235,43 @@
      "objects": 59,
      "bytes": 672840
     },
-    "share": 0.002564295193381792
+    "share": 0.002564530625032874
    },
    {
     "class": "unresolved_pointer_alias",
     "group": "missing_analysis_precision",
     "weight": {
-     "sites": 3,
-     "objects": 4,
-     "bytes": 110464
+     "sites": 2,
+     "objects": 3,
+     "bytes": 72960
     },
-    "share": 0.0004209950422711585
+    "share": 0.0002780871446441925
    },
    {
     "class": "model_unsupported",
     "group": "missing_compiler_implementation",
     "weight": {
      "sites": 3,
-     "objects": 1,
-     "bytes": 40960
+     "objects": 2,
+     "bytes": 57344
     },
-    "share": 0.00015610476654318739
+    "share": 0.0002185667382466636
    },
    {
     "class": "runtime_internal_allocation",
     "group": "missing_compiler_implementation",
     "weight": {
      "sites": 0,
-     "objects": 19,
-     "bytes": 8424
+     "objects": 14,
+     "bytes": 5344
     },
-    "share": 3.2105140462886e-05
+    "share": 2.0368663664728136e-05
    },
    {
     "class": "unknown_call_effect",
     "group": "missing_dependency_information",
     "weight": {
-     "sites": 4,
+     "sites": 2,
      "objects": 0,
      "bytes": 0
     },
@@ -270,54 +282,87 @@
    {
     "class": "missing_dependency_information",
     "weight": {
-     "sites": 4,
+     "sites": 2,
      "objects": 59,
      "bytes": 672840
     },
-    "share": 0.002564295193381792
+    "share": 0.002564530625032874
    },
    {
     "class": "missing_analysis_precision",
     "weight": {
-     "sites": 3,
-     "objects": 4,
-     "bytes": 110464
+     "sites": 2,
+     "objects": 3,
+     "bytes": 72960
     },
-    "share": 0.0004209950422711585
+    "share": 0.0002780871446441925
    },
    {
     "class": "missing_compiler_implementation",
     "weight": {
      "sites": 3,
-     "objects": 20,
-     "bytes": 49384
+     "objects": 16,
+     "bytes": 62688
     },
-    "share": 0.00018820990700607338
+    "share": 0.00023893540191139174
    }
   ],
   "contributing_blockers": [
    {
-    "class": "unresolved_pointer_alias",
+    "class": "outside_analysis_scope",
+    "group": "missing_dependency_information",
     "weight": {
-     "sites": 7,
-     "objects": 4,
-     "bytes": 110464
+     "sites": 0,
+     "objects": 59,
+     "bytes": 672840
     },
-    "share": 0.0004209950422711585
+    "share": 0.002564530625032874
+   },
+   {
+    "class": "unresolved_pointer_alias",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 4,
+     "objects": 3,
+     "bytes": 72960
+    },
+    "share": 0.0002780871446441925
    },
    {
     "class": "shared_mutable_state",
+    "group": "semantic_limitation_of_ownership_strategy",
     "weight": {
      "sites": 1,
-     "objects": 4,
-     "bytes": 110464
+     "objects": 3,
+     "bytes": 72960
     },
-    "share": 0.0004209950422711585
+    "share": 0.0002780871446441925
+   },
+   {
+    "class": "model_unsupported",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 3,
+     "objects": 2,
+     "bytes": 57344
+    },
+    "share": 0.0002185667382466636
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 14,
+     "bytes": 5344
+    },
+    "share": 2.0368663664728136e-05
    },
    {
     "class": "unknown_call_effect",
+    "group": "missing_dependency_information",
     "weight": {
-     "sites": 5,
+     "sites": 3,
      "objects": 0,
      "bytes": 0
     },
@@ -326,65 +371,119 @@
   ],
   "outstanding_obligations": [
    {
-    "class": "transformation_backend_checks",
-    "weight": {
-     "sites": 2,
-     "objects": 12000,
-     "bytes": 261555200
-    },
-    "share": 0.996826499857341
-   },
-   {
     "class": "no_retention_by_callee",
     "weight": {
      "sites": 1,
-     "objects": 12000,
-     "bytes": 261555200
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
+   },
+   {
+    "class": "transformation_backend_checks",
+    "weight": {
+     "sites": 1,
+     "objects": 12001,
+     "bytes": 261555312
+    },
+    "share": 0.9969184468284116
+   },
+   {
+    "class": "no_blockers",
+    "weight": {
+     "sites": 4,
+     "objects": 3,
+     "bytes": 72960
+    },
+    "share": 0.0002780871446441925
+   },
+   {
+    "class": "terminal_release_point",
+    "weight": {
+     "sites": 3,
+     "objects": 3,
+     "bytes": 72960
+    },
+    "share": 0.0002780871446441925
+   },
+   {
+    "class": "access_completes_before_reuse",
+    "weight": {
+     "sites": 2,
+     "objects": 3,
+     "bytes": 72960
+    },
+    "share": 0.0002780871446441925
+   },
+   {
+    "class": "not_in_loop",
+    "weight": {
+     "sites": 2,
+     "objects": 3,
+     "bytes": 72960
+    },
+    "share": 0.0002780871446441925
+   },
+   {
+    "class": "no_retention_in_longer_lived_object",
+    "weight": {
+     "sites": 1,
+     "objects": 3,
+     "bytes": 72960
+    },
+    "share": 0.0002780871446441925
+   },
+   {
+    "class": "no_loop_carried_alias",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
    }
   ],
   "gc_classes": [
    {
     "class": "short_lived_pointer_free",
     "weight": {
-     "sites": 2,
-     "objects": 12000,
-     "bytes": 261555200
+     "sites": 1,
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
    },
    {
     "class": "unknown_type",
     "weight": {
      "sites": 3,
-     "objects": 60,
-     "bytes": 713800
+     "objects": 61,
+     "bytes": 730184
     },
-    "share": 0.0027203999599249794
+    "share": 0.002783097363279538
    },
    {
     "class": "long_or_unknown_lived_pointer_free",
     "weight": {
      "sites": 2,
-     "objects": 4,
-     "bytes": 110464
+     "objects": 3,
+     "bytes": 72960
     },
-    "share": 0.0004209950422711585
+    "share": 0.0002780871446441925
    },
    {
     "class": "runtime_managed",
     "weight": {
      "sites": 0,
-     "objects": 19,
-     "bytes": 8424
+     "objects": 14,
+     "bytes": 5344
     },
-    "share": 3.2105140462886e-05
+    "share": 2.0368663664728136e-05
    },
    {
     "class": "long_or_unknown_lived_pointer_containing",
     "weight": {
-     "sites": 5,
+     "sites": 2,
      "objects": 0,
      "bytes": 0
     },
@@ -396,7 +495,6 @@
     "id": "A",
     "name": "static lifetime inference only",
     "classes": [
-     "stack_eligible",
      "reusable_storage",
      "unique_owner_lifetime",
      "transferred_ownership",
@@ -404,11 +502,11 @@
     ],
     "assumptions": [
      "no dynamic bookkeeping",
-     "unconditional static conclusions only (conditional lifetimes excluded)",
+     "unconditional static conclusions only (conditional lifetimes and stack guesses excluded)",
      "candidate release points would still need independent verification before any reclamation"
     ],
     "weight": {
-     "sites": 1,
+     "sites": 0,
      "objects": 0,
      "bytes": 0
     },
@@ -418,7 +516,6 @@
     "id": "B",
     "name": "static inference plus inferred regions",
     "classes": [
-     "stack_eligible",
      "reusable_storage",
      "unique_owner_lifetime",
      "transferred_ownership",
@@ -430,7 +527,7 @@
      "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"
     ],
     "weight": {
-     "sites": 1,
+     "sites": 0,
      "objects": 0,
      "bytes": 0
     },
@@ -440,7 +537,6 @@
     "id": "C",
     "name": "static inference plus runtime-assisted ownership",
     "classes": [
-     "stack_eligible",
      "reusable_storage",
      "unique_owner_lifetime",
      "transferred_ownership",
@@ -454,7 +550,7 @@
      "pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"
     ],
     "weight": {
-     "sites": 1,
+     "sites": 0,
      "objects": 0,
      "bytes": 0
     },
@@ -464,7 +560,6 @@
     "id": "C+",
     "name": "C plus accepted contract assumptions",
     "classes": [
-     "stack_eligible",
      "reusable_storage",
      "unique_owner_lifetime",
      "transferred_ownership",
@@ -475,20 +570,19 @@
     ],
     "assumptions": [
      "as C",
-     "every listed external contract (io, decoder) is accepted as true"
+     "every external contract and library summary a site names is accepted as true"
     ],
     "weight": {
-     "sites": 2,
-     "objects": 12000,
-     "bytes": 261555200
+     "sites": 1,
+     "objects": 12001,
+     "bytes": 261555312
     },
-    "share": 0.996826499857341
+    "share": 0.9969184468284116
    },
    {
     "id": "D",
     "name": "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)",
     "classes": [
-     "stack_eligible",
      "reusable_storage",
      "unique_owner_lifetime",
      "transferred_ownership",
@@ -501,7 +595,7 @@
      "the existing collector stays responsible for everything else"
     ],
     "weight": {
-     "sites": 1,
+     "sites": 0,
      "objects": 0,
      "bytes": 0
     },
@@ -511,24 +605,27 @@
     "id": "E",
     "name": "strict GC-free compilation",
     "classes": [
-     "stack_eligible",
      "reusable_storage",
      "unique_owner_lifetime",
      "transferred_ownership",
-     "bounded_borrow_lifetime",
-     "region_lifetime",
-     "runtime_bookkeeping_required"
+     "bounded_borrow_lifetime"
     ],
     "assumptions": [
-     "the program qualifies only if no allocation is unresolved, implicit, unmatched or conditional"
+     "counts only allocations with an unconditional lifetime and no outstanding obligation",
+     "the program qualifies only if that is every allocation: none unresolved, implicit, unmatched, conditional, regional or bookkept"
     ],
     "weight": {
-     "sites": 1,
+     "sites": 0,
      "objects": 0,
      "bytes": 0
     },
     "share": 0,
-    "applicable": false
+    "applicable": false,
+    "unestablished": [
+     "dependencies are outside the analysis scope (use -scope=all)",
+     "implicit operations without a compiler verdict (the diagnostics given do not settle them; the compiler reports only on the packages named on the command line)",
+     "baseline allocations with outstanding obligations: 5"
+    ]
    }
   ],
   "independently_evaluated": {
@@ -537,14 +634,34 @@
    "bytes": 0
   },
   "candidate_retirement_unconditional": {
-   "sites": 1,
+   "sites": 0,
    "objects": 0,
    "bytes": 0
   },
   "candidate_retirement_conditional": {
    "sites": 1,
-   "objects": 12000,
-   "bytes": 261555200
+   "objects": 12001,
+   "bytes": 261555312
+  },
+  "candidate_retirement_incomplete": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "ambiguous_class_known": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "ambiguous_resolved_by_compiler": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "lifetime_withheld": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
   },
   "unattributed": [
    {
@@ -555,17 +672,17 @@
      "objects": 59,
      "bytes": 672840
     },
-    "share": 0.002564295193381792
+    "share": 0.002564530625032874
    },
    {
     "class": "runtime_internal_allocation",
     "group": "missing_compiler_implementation",
     "weight": {
      "sites": 0,
-     "objects": 19,
-     "bytes": 8424
+     "objects": 14,
+     "bytes": 5344
     },
-    "share": 3.2105140462886e-05
+    "share": 2.0368663664728136e-05
    }
   ],
   "sites": [
@@ -577,6 +694,7 @@
     "ownership": "iteration_local",
     "lifetime": "iteration",
     "primary": "conditional_lifetime",
+    "placement": "compiler_heap",
     "opportunities": [
      "reusable_storage",
      "unique_owner_lifetime",
@@ -587,7 +705,7 @@
      "transformation_backend_checks"
     ],
     "assumptions": [
-     "io_no_retain"
+     "io_no_retain: (*compress/flate.Writer).Write (io.Reader and io.Writer documentation)"
     ],
     "evidence": "static_conditional",
     "candidate_releases": 0,
@@ -595,8 +713,8 @@
     "retirement_boundary": "iteration_end",
     "pointer_free": true,
     "gc_class": "short_lived_pointer_free",
-    "objects": 12000,
-    "bytes": 261555200
+    "objects": 12001,
+    "bytes": 261555312
    },
    {
     "allocation_id": "github.com/anicoll/alloy/bench/compress.buildBlocks#alloc3@bench/compress/main.go:58:12",
@@ -606,6 +724,14 @@
     "ownership": "escaping_or_shared",
     "lifetime": "unbounded",
     "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "not_in_loop",
+     "no_blockers",
+     "terminal_release_point",
+     "no_retention_in_longer_lived_object",
+     "access_completes_before_reuse"
+    ],
     "blockers": [
      {
       "code": "unresolved_pointer_alias",
@@ -629,14 +755,14 @@
     "authorises_reclamation": false,
     "pointer_free": true,
     "gc_class": "long_or_unknown_lived_pointer_free",
-    "objects": 4,
-    "bytes": 110464
+    "objects": 3,
+    "bytes": 72960
    }
   ],
   "sites_without_profiled_bytes": {
-   "already_eliminated": 1,
-   "unresolved_lifetime": 6,
-   "reusable_storage": 1
+   "compiler_stack_placed": 4,
+   "unresolved_lifetime": 3,
+   "allocation_eliminated": 1
   }
  }
 }
