@@ -36,8 +36,9 @@ for f in "$@"; do
     wrong=$(grep -E "$pattern" "$f") || continue
     # A run that was cut short fails tests that prove nothing. The challenge
     # tests still name what they found: a finding that is not on record is NEW.
+    # A check that was not finished is NEW too, but it is no finding.
     if [ "$job" != difftest ] && grep -qE 'panic: test timed out|the deadline of the whole run is over' "$f" &&
-      ! grep -qE '\(NEW[,)]' "$f"; then continue; fi
+      ! grep -E '\(NEW[,)]' "$f" | grep -qv 'not finished before the deadline of the whole run'; then continue; fi
     off="$slots|$total"
     ;;
   esac
