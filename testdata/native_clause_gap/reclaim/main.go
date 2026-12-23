@@ -17,14 +17,23 @@ func process(messages [][]byte) {
 
 		copy(buffer, message)
 		consume(buffer)
-		switch {
-		default:
-			sink++
-		}
+	}
+}
+
+// The clause is not observed, because the function uses goto.
+func count() {
+again:
+	switch {
+	default:
+		sink++
+	}
+	if sink < 0 {
+		goto again
 	}
 }
 
 func main() {
 	process([][]byte{[]byte("hello"), []byte("world!!"), []byte("x")})
+	count()
 	fmt.Println(sink)
 }

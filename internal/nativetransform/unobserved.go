@@ -6,10 +6,12 @@ import (
 	"go/token"
 )
 
-// The statement walker does not reach every statement. Rather than change
-// what is instrumented, the code it skips is reported as a coverage gap, so a
-// run over it is never read as clean (#121). This pass parses the source
-// again and only produces text: it cannot affect the instrumented output.
+// The statement walker does not reach everything: statement headers, function
+// literals in package-level initializers, and the clauses of a function whose
+// names cannot be made unique (clauses.go). That code is reported as a
+// coverage gap, so a run over it is never read as clean (#121). This pass
+// parses the source again and only produces text: it cannot affect the
+// instrumented output.
 
 // unobservedGaps lists the places in src that the walker leaves unobserved.
 func unobservedGaps(src []byte, filename string) []string {
@@ -23,6 +25,11 @@ func unobservedGaps(src []byte, filename string) []string {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
 			if d.Body != nil {
+				f.reason = ""
+				if hasClauses(d.Body) {
+					// The same decision scopeFunctions makes.
+					_, _, f.reason = localNames(file, d)
+				}
 				f.list(d.Body.List)
 			}
 		case *ast.GenDecl:
@@ -44,36 +51,15 @@ func unobservedGaps(src []byte, filename string) []string {
 type gapFinder struct {
 	t    transformer // for positions and noteUnsupported
 	seen map[string]bool
-	// twice is set while visiting statements of a nested block or clause:
-	// the walker instruments their function literals once from the
-	// enclosing statement and again from their own block.
-	twice bool
+	// reason is why the clauses and labeled statements of the current
+	// function are not instrumented; empty when they are.
+	reason string
 }
 
 func (f *gapFinder) list(list []ast.Stmt) {
 	for _, s := range list {
 		f.stmt(s)
 	}
-}
-
-// nested visits a block that the walker reaches through another statement.
-func (f *gapFinder) nested(s ast.Stmt) {
-	outer := f.twice
-	f.twice = true
-	if b, ok := s.(*ast.BlockStmt); ok {
-		f.list(b.List)
-	} else {
-		f.stmt(s) // an else-if, or nil
-	}
-	f.twice = outer
-}
-
-// lit visits a function literal the walker instruments.
-func (f *gapFinder) lit(lit *ast.FuncLit) {
-	if f.twice && synchronises(lit.Body) {
-		f.report(lit, "function literal instrumented twice: its synchronization is stamped twice")
-	}
-	f.list(lit.Body.List)
 }
 
 func (f *gapFinder) gap(n ast.Node, what string) {
@@ -92,17 +78,17 @@ func (f *gapFinder) stmt(s ast.Stmt) {
 	switch s := s.(type) {
 	case nil:
 	case *ast.BlockStmt:
-		f.nested(s)
+		f.list(s.List)
 	case *ast.IfStmt:
 		f.header(s.Init, "if init statement")
 		f.header(s.Cond, "if condition")
-		f.nested(s.Body)
-		f.nested(s.Else)
+		f.list(s.Body.List)
+		f.stmt(s.Else)
 	case *ast.ForStmt:
 		f.header(s.Init, "for init statement")
 		f.header(s.Cond, "for condition")
 		f.header(s.Post, "for post statement")
-		f.nested(s.Body)
+		f.list(s.Body.List)
 	case *ast.RangeStmt:
 		// A plain or resliced variable is observed by the walker, but
 		// not the slice bounds or what `=` assigns to.
@@ -131,7 +117,7 @@ func (f *gapFinder) stmt(s ast.Stmt) {
 		if _, ok := x.(*ast.Ident); !ok {
 			f.header(x, "range operand")
 		}
-		f.nested(s.Body)
+		f.list(s.Body.List)
 	case *ast.SwitchStmt:
 		f.header(s.Init, "switch init statement")
 		f.header(s.Tag, "switch tag")
@@ -143,8 +129,10 @@ func (f *gapFinder) stmt(s ast.Stmt) {
 	case *ast.SelectStmt:
 		f.clauses(s.Body, "select clause")
 	case *ast.LabeledStmt:
-		if usesNames(s.Stmt) {
-			f.gap(s, "labeled statement")
+		if f.reason == "" {
+			f.stmt(s.Stmt)
+		} else if usesNames(s.Stmt) {
+			f.skipped(s, "labeled statement")
 		}
 	case *ast.DeclStmt:
 		if gd, ok := s.Decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
@@ -169,68 +157,51 @@ func (f *gapFinder) stmt(s ast.Stmt) {
 func (f *gapFinder) funcLits(n ast.Node) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		if lit, ok := n.(*ast.FuncLit); ok {
-			f.lit(lit)
+			f.list(lit.Body.List)
 			return false
 		}
 		return true
 	})
 }
 
-// clauses reports the case expressions and bodies of a switch or select: the
-// walker visits neither.
+// clauses visits a switch or select. Case expressions and what a select case
+// sends or assigns to are headers; bodies are observed unless the function
+// could not be scoped.
 func (f *gapFinder) clauses(body *ast.BlockStmt, kind string) {
 	for _, clause := range body.List {
 		var list []ast.Stmt
 		switch c := clause.(type) {
 		case *ast.CaseClause:
 			list = c.Body
-			outer := f.twice
-			f.twice = true
 			for _, e := range c.List {
 				f.header(e, "case expression")
 			}
-			f.twice = outer
 		case *ast.CommClause:
 			list = c.Body
+			switch comm := c.Comm.(type) {
+			case *ast.SendStmt:
+				f.header(comm.Value, "select send value")
+			case *ast.AssignStmt:
+				for _, l := range comm.Lhs {
+					f.header(l, "select receive target")
+				}
+			}
+		}
+		if f.reason == "" {
+			f.list(list)
+			continue
 		}
 		for _, s := range list {
 			if usesNames(s) {
-				f.gap(clause, kind)
+				f.skipped(clause, kind)
 				break
 			}
 		}
 	}
 }
 
-// synchronises reports whether body contains an operation the instrumentation
-// stamps: a send, receive, close, goroutine, lock or WaitGroup operation, or a
-// range that may be over a channel.
-func synchronises(body *ast.BlockStmt) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.SendStmt, *ast.GoStmt:
-			found = true
-		case *ast.UnaryExpr:
-			found = found || n.Op == token.ARROW
-		case *ast.RangeStmt:
-			// A channel range has no value variable.
-			_, literal := n.X.(*ast.BasicLit)
-			found = found || n.Value == nil && !literal
-		case *ast.CallExpr:
-			switch fun := n.Fun.(type) {
-			case *ast.Ident:
-				found = found || fun.Name == "close"
-			case *ast.SelectorExpr:
-				switch fun.Sel.Name {
-				case "Done", "Wait", "Lock", "Unlock", "RLock", "RUnlock":
-					found = true
-				}
-			}
-		}
-		return !found
-	})
-	return found
+func (f *gapFinder) skipped(n ast.Node, what string) {
+	f.report(n, what+": not observed ("+f.reason+")")
 }
 
 // header reports an init or post statement, condition or operand that could
@@ -244,7 +215,7 @@ func (f *gapFinder) header(n ast.Node, what string) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
-			f.lit(n) // the walker does instrument these
+			f.list(n.Body.List) // the walker does instrument these
 			return false
 		case *ast.IndexExpr, *ast.SliceExpr, *ast.StarExpr, *ast.SelectorExpr, *ast.CompositeLit, *ast.SendStmt:
 			touches = true
