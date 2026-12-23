@@ -15,8 +15,8 @@ import (
 // blockScope is one block the walker is inside.
 type blockScope struct {
 	block *ast.BlockStmt
-	lit   bool     // the body of a function literal
-	decls []string // tracked variables it declares, in order
+	lit   *ast.FuncLit // the function literal it is the body of
+	decls []string     // tracked variables it declares, in order
 	// loop and breakable say what an unlabeled continue or break leaves.
 	loop, breakable bool
 }
@@ -24,8 +24,24 @@ type blockScope struct {
 func (t *transformer) openBlock(block *ast.BlockStmt) {
 	b := &blockScope{block: block, loop: t.enterLoop, breakable: t.enterLoop || t.enterSwitch}
 	b.lit = t.enterLit
-	t.enterLit, t.enterLoop, t.enterSwitch = false, false, false
+	t.enterLit, t.enterLoop, t.enterSwitch = nil, false, false
+	if b.lit != nil {
+		b.decls = resultNames(b.lit.Type)
+	}
 	t.blocks = append(t.blocks, b)
+}
+
+// resultNames lists the named results of a function type.
+func resultNames(f *ast.FuncType) []string {
+	var out []string
+	if f.Results != nil {
+		for _, field := range f.Results.List {
+			for _, n := range field.Names {
+				out = append(out, n.Name)
+			}
+		}
+	}
+	return out
 }
 
 // noteDecl records a variable declared in the innermost block.
@@ -70,21 +86,41 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 		return nil
 	}
 	branch, isBranch := stmt.(*ast.BranchStmt)
-	var results []string
-	if ret, ok := stmt.(*ast.ReturnStmt); ok {
-		for _, r := range ret.Results {
-			if id, ok := r.(*ast.Ident); ok {
-				results = append(results, id.Name)
-			}
-		}
-	}
 
 	// from is the outermost block the statement leaves.
 	from := len(t.blocks)
 	for from > 0 && !t.stays(branch, t.blocks[from-1]) {
 		from--
-		if b := t.blocks[from]; b.lit || !isBranch && b.block == t.funcBody {
+		if b := t.blocks[from]; b.lit != nil || !isBranch && b.block == t.funcBody {
 			break
+		}
+	}
+
+	// results are the variables whose storage the caller receives. plain ones
+	// are returned whole and by name, and the caller of a plain function
+	// registers them. It cannot do so for a reslice, for named results
+	// (returned by a bare return, or after a recovered panic), or for the
+	// results of a method or a function literal.
+	var results []string
+	plain := false
+	if !isBranch && from < len(t.blocks) {
+		ftype, isLit := t.funcType, false
+		if lit := t.blocks[from].lit; lit != nil {
+			ftype, isLit = lit.Type, true
+		}
+		ret, _ := stmt.(*ast.ReturnStmt)
+		if ret != nil && len(ret.Results) > 0 {
+			plain = !isLit && !t.isMethod
+			for _, r := range ret.Results {
+				if name := referenceRoot(r); name != "" {
+					results = append(results, name)
+					if _, ok := r.(*ast.Ident); !ok {
+						plain = false
+					}
+				}
+			}
+		} else {
+			results = resultNames(ftype)
 		}
 	}
 
@@ -103,16 +139,14 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 			// The plan releases further on; this path never gets there.
 			call = t.trackerCall("ReleaseIfLive", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(stmt.Pos()))})
 		case slices.Contains(results, v):
-			// The caller of a plain function registers what it returns.
-			// Nothing follows a method's or a function literal's result.
-			if !t.blocks[from].lit && !t.isMethod {
+			if plain {
 				return
 			}
 			call = t.trackerCall("Unplaced", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(stmt.Pos()))})
 		case isBranch:
 			call = t.scopeRelease(v, stmt.Pos(), t.holdersOutside(v, t.blocks[from].block)).(*ast.ExprStmt).X
 		default:
-			var holders []string
+			holders := t.packageHolders(v)
 			for _, r := range results {
 				if t.sources[r][v] {
 					holders = append(holders, r)
@@ -205,7 +239,7 @@ func (t *transformer) planPending(v string, stmt ast.Stmt) bool {
 // holders are variables that outlive the scope and may hold its storage.
 func (t *transformer) scopeRelease(v string, pos token.Pos, holders []string) ast.Stmt {
 	method, args := "ReleaseValue", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(pos))}
-	if t.deferUsed[v] || t.names.packageLevel(v, pos) {
+	if t.deferUsed[v] || t.names.packageLevel(v, pos) && !t.scopedGlobals[v] {
 		// Deferred calls of the program still use the storage after this
 		// point, or a package variable keeps it: not a release point.
 		method = "Unplaced"
@@ -218,10 +252,22 @@ func (t *transformer) scopeRelease(v string, pos token.Pos, holders []string) as
 	return &ast.ExprStmt{X: t.trackerCall(method, args)}
 }
 
+// packageHolders lists the package variables that v's storage was assigned to.
+// Those under the scope-exit policy are left out: see scopedGlobals.
+func (t *transformer) packageHolders(v string) []string {
+	var out []string
+	for _, h := range sortedNames(t.globalTracked) {
+		if h != v && t.sources[h][v] && !t.scopedGlobals[h] && t.names.packageLevel(h, t.funcBody.Rbrace) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // holdersOutside lists the variables declared outside block that v's storage
 // was assigned to.
 func (t *transformer) holdersOutside(v string, block *ast.BlockStmt) []string {
-	var out []string
+	out := t.packageHolders(v)
 	for _, h := range t.sortedTracked() {
 		if h != v && t.sources[h][v] && t.names.declaredOutside(h, block) {
 			out = append(out, h)
@@ -243,7 +289,12 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 	case len(args) > 2:
 		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseUnlessHeld", args)}}
 	case t.alias[v] && !t.owns[v]:
-		return nil // a parameter, or a view of storage owned elsewhere
+		// A parameter, or a view of storage owned elsewhere. An append that
+		// grew it gave it storage of its own.
+		if len(t.grown[v]) == 0 {
+			return nil
+		}
+		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseGrown", append(args, t.grown[v]...))}}
 	}
 	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseValue", args)}}
 }
@@ -259,56 +310,113 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 		if !ok || id.Name == "_" {
 			continue
 		}
-		src := s.Rhs[i]
-		if u, ok := src.(*ast.UnaryExpr); ok && u.Op == token.AND {
-			src = u.X
-		}
-	unwrap:
-		for {
-			switch e := src.(type) {
-			case *ast.ParenExpr:
-				src = e.X
-			case *ast.SliceExpr:
-				src = e.X
-			case *ast.IndexExpr:
-				if src == s.Rhs[i] {
-					break unwrap // an element is another value
-				}
-				src = e.X
-			case *ast.SelectorExpr:
-				if src == s.Rhs[i] {
-					break unwrap
-				}
-				src = e.X
-			default:
-				break unwrap
-			}
-		}
-		from, ok := src.(*ast.Ident)
-		if !ok || from.Name == id.Name || !t.tracked[from.Name] && !t.globalTracked[from.Name] {
+		from := referenceRoot(s.Rhs[i])
+		if from == "" || from == id.Name || !t.tracked[from] && !t.globalTracked[from] {
 			continue
 		}
 		if t.sources[id.Name] == nil {
 			t.sources[id.Name] = map[string]bool{}
 		}
-		t.sources[id.Name][from.Name] = true
-		for name := range t.sources[from.Name] {
+		t.sources[id.Name][from] = true
+		for name := range t.sources[from] {
 			t.sources[id.Name][name] = true
 		}
 	}
 }
 
-// deferredNames lists the names mentioned by the defer statements in body.
+// referenceRoot returns the variable whose storage e refers to: x for `x`,
+// `x[a:b]`, `&x[i]` and `&x.f`. An element or a field is another value.
+func referenceRoot(e ast.Expr) string {
+	address := false
+	for {
+		switch x := e.(type) {
+		case *ast.Ident:
+			return x.Name
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		case *ast.UnaryExpr:
+			if x.Op != token.AND {
+				return ""
+			}
+			address, e = true, x.X
+		case *ast.IndexExpr:
+			if !address {
+				return ""
+			}
+			e = x.X
+		case *ast.SelectorExpr:
+			if !address {
+				return ""
+			}
+			e = x.X
+		default:
+			return ""
+		}
+	}
+}
+
+// deferredNames lists the names the deferred calls in body can reach: those a
+// defer statement mentions, and through them the variables they were copied
+// from and the ones the function literals they hold mention.
 func deferredNames(body *ast.BlockStmt) map[string]bool {
 	out := map[string]bool{}
+	mentions := func(n ast.Node) {
+		ast.Inspect(n, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				out[id.Name] = true
+			}
+			return true
+		})
+	}
+	bind := func(l, r ast.Expr) {
+		if id, ok := l.(*ast.Ident); !ok || !out[id.Name] {
+			return
+		}
+		if lit, ok := r.(*ast.FuncLit); ok {
+			mentions(lit.Body)
+		} else if name := referenceRoot(r); name != "" {
+			out[name] = true
+		}
+	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		if d, ok := n.(*ast.DeferStmt); ok {
-			ast.Inspect(d.Call, func(n ast.Node) bool {
-				if id, ok := n.(*ast.Ident); ok {
-					out[id.Name] = true
+			mentions(d.Call)
+		}
+		return true
+	})
+	for before := -1; before != len(out); {
+		before = len(out)
+		ast.Inspect(body, func(n ast.Node) bool {
+			switch s := n.(type) {
+			case *ast.AssignStmt:
+				for i := range s.Lhs {
+					if len(s.Lhs) == len(s.Rhs) {
+						bind(s.Lhs[i], s.Rhs[i])
+					}
 				}
-				return true
-			})
+			case *ast.ValueSpec:
+				for i := range s.Values {
+					if len(s.Names) == len(s.Values) {
+						bind(s.Names[i], s.Values[i])
+					}
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// grownBy lists, per variable, the positions of its `x = append(x, ...)`.
+func (t *transformer) grownBy(body *ast.BlockStmt) map[string][]ast.Expr {
+	out := map[string][]ast.Expr{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.AssignStmt); ok {
+			if name, _, ok := appendAssign(s); ok {
+				out[name] = append(out[name], t.stringLiteral(t.positionString(s.Pos())))
+			}
 		}
 		return true
 	})
@@ -392,8 +500,8 @@ func (n nameScopes) packageReferences() []string {
 }
 
 // declaredOutside reports whether name, just before block ends, denotes a
-// variable declared outside it.
+// local variable declared outside it.
 func (n nameScopes) declaredOutside(name string, block *ast.BlockStmt) bool {
 	v := n.lookup(name, block.Rbrace)
-	return v != nil && (v.Pos() < block.Pos() || v.Pos() >= block.End())
+	return v != nil && v.Parent() != n.pkg.Scope() && (v.Pos() < block.Pos() || v.Pos() >= block.End())
 }

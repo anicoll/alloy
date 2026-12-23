@@ -94,18 +94,31 @@ func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 		"nil_parameter":      {"func main() {\nb := make([]byte, 8)\ndrop(b)\nb[0] = 1\n}", ""},
 		"nil_last_reference": {"func main() {\ncur := make([]byte, 8)\nprev := cur\ncur = make([]byte, 8)\nprev[0] = 1\nprev = nil\ncur[0] = 1\n}", ""},
 		// Plain values have no lifetime.
-		"struct_variable": {"func main() {\nvar s T\ns.n = 1\ns = T{n: 2}\ns.n = 3\nsink = byte(s.n)\n}", ""},
-		"array_variable":  {"func main() {\na := [2]int{1}\na[0] = 2\nsink = byte(a[0])\n}", ""},
+		"struct_variable":   {"func main() {\nvar s T\ns.n = 1\ns = T{n: 2}\ns.n = 3\nsink = byte(s.n)\n}", ""},
+		"struct_with_slice": {"func main() {\ns := struct{ d []byte }{}\ns.d = make([]byte, 8)\ns.d[0] = 1\nsink = s.d[0]\n}", "holds references"},
+		"array_variable":    {"func main() {\na := [2]int{1}\na[0] = 2\nsink = byte(a[0])\n}", ""},
 		// Storage of unknown origin has an unknown lifetime.
 		"conversion": {"func main() {\nfor _, s := range []string{\"ab\", \"c\"} {\nsink = byte(use([]byte(s)))\n}\n}", unseen},
 		// An alias that outlives the block keeps the storage.
 		"carried_alias": {"func main() {\nvar prev []byte\nfor i := range 3 {\nb := make([]byte, 8)\nif prev != nil {\nb[0] = prev[0]\n}\nprev = b\nif i == 1 {\ncontinue\n}\n}\n}", outlives},
 		"carried_out":   {"func f() []byte {\nvar out []byte\nif zero == 0 {\nb := make([]byte, 8)\nout = b\n}\nreturn out\n}\nfunc main() { x := f(); sink = byte(use(x)) }", outlives},
-		// So does a package variable, until it is set to nil.
-		"global_after_return": {"var g []byte\nfunc f(n int) {\ng = make([]byte, 8)\nif n == 0 {\nreturn\n}\ng[0] = 1\n}\nfunc main() { f(0); sink = g[0] }", outlives},
-		"global_lazy_init":    {"var g map[int]int\nfunc get() int {\nif g == nil {\ng = make(map[int]int)\n}\ng[1]++\nreturn g[1]\n}\nfunc main() { get(); sink = byte(get()) }", outlives},
-		"global_from_loop":    {"var g []byte\nfunc main() {\nfor i := range 2 {\nb := make([]byte, 8)\ng = b\nif i == 0 {\ncontinue\n}\n}\nsink = g[0]\n}", outlives},
-		"global_initialized":  {"var g = make([]byte, 8)\nfunc main() { g[0] = 1; g = nil }", unseen},
+		// So does a package variable that is not allocated at the top level of a
+		// function, until it is set to nil.
+		"global_lazy_init":   {"var g map[int]int\nfunc get() int {\nif g == nil {\ng = make(map[int]int)\n}\ng[1]++\nreturn g[1]\n}\nfunc main() { get(); sink = byte(get()) }", outlives},
+		"global_borrows":     {"var g []byte\nfunc f() {\nb := make([]byte, 8)\ng = b\n}\nfunc main() { f(); sink = g[0] }", outlives},
+		"global_initialized": {"var g = make([]byte, 8)\nfunc main() { g[0] = 1; g = nil }", unseen},
+		// The caller receives the named results of a bare return, and of a
+		// recovered panic.
+		"named_result":           {"func f(n int) (out []byte, err error) {\nb := make([]byte, 8)\nout = b\nif n == 0 {\nreturn\n}\nreturn b, nil\n}\nfunc main() { x, _ := f(0); sink = x[0]; y, _ := f(1); sink = y[0] }", outlives},
+		"named_result_allocated": {"func f(n int) (b []byte) {\nb = make([]byte, 8)\nif n == 0 {\nreturn\n}\nb[1] = 2\nreturn\n}\nfunc main() { x := f(0); sink = x[0]; y := f(1); sink = y[0] }", outlives},
+		"named_result_in_lit":    {"func main() {\nf := func() (b []byte) {\nb = make([]byte, 8)\nreturn\n}\nx := f()\nsink = x[0]\n}", outlives},
+		"named_result_recovered": {"func f() (b []byte) {\ndefer func() { recover() }()\nb = make([]byte, 8)\npanic(1)\n}\nfunc main() { x := f(); sink = x[0] }", outlives},
+		"return_reslice":         {"func f() []byte {\nb := make([]byte, 8)\nreturn b[:2]\n}\nfunc main() { x := f(); sink = x[0] }", outlives},
+		// Deferred calls reach storage through copies and closures too.
+		"deferred_alias":   {"func main() {\nb := make([]byte, 8)\nc := b\ndefer func() { sink = c[0] }()\nb[0] = 1\n}", outlives},
+		"deferred_closure": {"func f() int {\nb := make([]byte, 8)\nlast := func() { sink = b[0] }\ndefer last()\nb[0] = 1\nreturn 1\n}\nfunc main() { f() }", outlives},
+		// An append within capacity keeps the storage of the caller.
+		"parameter_append_in_place": {"func f(p []byte) {\np = append(p, 1)\np = nil\n_ = p\n}\nfunc main() {\nb := make([]byte, 2, 8)\nf(b)\nsink = b[0]\n}", ""},
 		// These did not build.
 		"pointer_to_slice": {"func main() {\nif zero == 0 {\nvar p *[]byte\np = new([]byte)\nb := make([]byte, 1)\n*p = b\nsink = (*p)[0]\n}\n}", ""},
 	} {
@@ -133,6 +146,11 @@ func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
 		"nil_last_reference":       {"func main() {\nb := make([]byte, 8)\nx := b\ny := x\nb = make([]byte, 8)\nx = nil\nsink = y[0] + b[0]\n}", "use_after_free"},
 		"nil_alias_then_owner":     {"func main() {\nb := make([]byte, 8)\nx := b\ny := b\nx = nil\nb = nil\nsink = y[0]\n}", "use_after_free"},
 		"never_released":           {"func main() {\nb := make([]byte, 8)\nb = make([]byte, 8)\nb[0] = 1\n}", "outstanding_release"},
+		"named_result_dropped":     {"func f() (b []byte) {\nb = make([]byte, 8)\nx := b\nb = nil\nsink = x[0]\nreturn\n}\nfunc main() { f() }", "use_after_free"},
+		"parameter_append_grows":   {"func f(p []byte) {\np = append(p, 1, 2, 3, 4, 5, 6, 7, 8, 9)\nq := p\np = nil\nq[0] = 1\n}\nfunc main() { f(make([]byte, 4)) }", "use_after_free"},
+		// The scope-exit policy releases a package variable at the end of the
+		// function that allocates it at its top level.
+		"global_after_early_return": {"var g []byte\nfunc f(n int) {\ng = make([]byte, 8)\nif n == 0 {\nreturn\n}\ng[0] = 1\n}\nfunc main() { f(0); sink = g[0] }", "use_after_free"},
 		// Any function may allocate or drop the storage of a package variable.
 		"global_set_in_block": {"var g []byte\nfunc fill() {\nif zero == 0 {\ng = make([]byte, 8)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
 		"global_set_in_lit":   {"var g []byte\nfunc clear() { g = nil }\nfunc main() {\nfunc() {\nfor range 1 {\ng = make([]byte, 8)\n}\n}()\nh := g\nclear()\nh[0] = 1\n}", "use_after_free"},

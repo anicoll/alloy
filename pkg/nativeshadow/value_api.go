@@ -63,9 +63,6 @@ func (tr *Tracker) LoadValue(value any, pos string) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
-	if noStorage(value) {
-		return // a nil or empty value has no storage to access
-	}
 	id := tr.registry.Lookup(value)
 	if id == nil {
 		tr.noteUnknown(value, pos)
@@ -100,9 +97,6 @@ func (tr *Tracker) StoreValue(value any, pos string) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
-	if noStorage(value) {
-		return
-	}
 	id := tr.registry.Lookup(value)
 	if id == nil {
 		tr.noteUnknown(value, pos)
@@ -144,9 +138,13 @@ func (tr *Tracker) lookupHeld(value any) *identity {
 // noteUnknown records that the instrumentation met storage whose allocation
 // it did not see: a parameter from untracked code, a conversion, a call
 // result. Nothing is known about its lifetime, so this is a coverage gap and
-// never a violation. A struct, array, string or scalar variable is a plain
-// value, and nil or empty headers reach nothing: neither has a lifetime.
+// never a violation. A string, a scalar, and a struct or array of those are
+// plain values, and nil or empty headers reach nothing: neither has a lifetime.
 func (tr *Tracker) noteUnknown(value any, pos string) {
+	if holdsReferences(reflect.ValueOf(value)) {
+		tr.hb.noteGap("the variable used at " + pos + " holds references in its fields or elements: their storage is not tracked")
+		return
+	}
 	if noStorage(value) || storageRangeOf(value).len == 0 {
 		return
 	}
@@ -158,6 +156,22 @@ func (tr *Tracker) noteUnknown(value any, pos string) {
 // from still holds the same storage, dropping the copy releases nothing.
 func (tr *Tracker) ReleaseUnlessHeld(value any, pos string, holders ...any) {
 	if !tr.held(value, holders) {
+		tr.ReleaseValue(value, pos)
+	}
+}
+
+// ReleaseGrown is ReleaseValue for a variable that borrowed its storage and is
+// set to nil. It owns that storage only if one of its appends, at grown,
+// allocated it.
+func (tr *Tracker) ReleaseGrown(value any, pos string, grown ...string) {
+	tr.mu.Lock()
+	id := tr.lookupHeld(value)
+	owned := false
+	for _, at := range grown {
+		owned = owned || id != nil && tr.objs[id.ID] != nil && tr.objs[id.ID].SiteID == "append@"+at
+	}
+	tr.mu.Unlock()
+	if owned {
 		tr.ReleaseValue(value, pos)
 	}
 }
@@ -305,6 +319,38 @@ func (tr *Tracker) ruleSuffix(a *Allocation) string {
 		return ""
 	}
 	return "; candidate rule: " + a.Rule
+}
+
+// holdsReferences reports whether v is a struct or array with a part that
+// refers to other storage.
+func holdsReferences(v reflect.Value) bool {
+	refers := func(part reflect.Value) bool {
+		switch part.Kind() {
+		case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface, reflect.UnsafePointer:
+			return !part.IsNil()
+		}
+		return holdsReferences(part)
+	}
+	switch v.Kind() {
+	case reflect.Array:
+		switch v.Type().Elem().Kind() {
+		case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface, reflect.UnsafePointer, reflect.Struct, reflect.Array:
+		default:
+			return false // plain elements, perhaps many
+		}
+		for i := range v.Len() {
+			if refers(v.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if refers(v.Field(i)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // noStorage reports whether nothing with a lifetime can be accessed through

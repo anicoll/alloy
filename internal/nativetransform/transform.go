@@ -362,19 +362,23 @@ type transformer struct {
 	// each is released where it goes out of scope (see exits.go).
 	funcBody *ast.BlockStmt
 	blocks   []*blockScope
-	// results reports whether the current function declaration has results,
+	// funcType is the type of the current function declaration, and
 	// isMethod whether it has a receiver.
-	results, isMethod bool
-	names             nameScopes
+	funcType *ast.FuncType
+	isMethod bool
+	names    nameScopes
 	// sources records, per variable, the variables its storage may have been
 	// copied from; owns the variables an allocation was assigned to; and
 	// deferUsed the names a defer statement of the function mentions.
 	sources   map[string]map[string]bool
 	owns      map[string]bool
 	deferUsed map[string]bool
+	// grown lists, per variable, where an append may give it new storage.
+	grown map[string][]ast.Expr
 	// enterLit, enterLoop and enterSwitch say what the next block opened is
 	// the body of.
-	enterLit, enterLoop, enterSwitch bool
+	enterLit               *ast.FuncLit
+	enterLoop, enterSwitch bool
 	// planByAlloc maps allocation line -> planned releases for this file.
 	planByAlloc map[int][]PlannedRelease
 	// planVars maps a variable to its pending planned releases in the
@@ -407,6 +411,10 @@ type transformer struct {
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
 	globalTracked map[string]bool
+	// scopedGlobals are the globalTracked names assigned an allocation at the
+	// top level of a function: the scope-exit policy releases their storage at
+	// the end of that function.
+	scopedGlobals map[string]bool
 }
 
 // transform performs the actual transformation.
@@ -433,6 +441,7 @@ func (t *transformer) transform() {
 
 	// First pass: identify the global variables that may hold an allocation.
 	t.collectGlobalTracked()
+	t.scopedGlobals = maps.Clone(t.globalTracked)
 	for _, name := range t.names.packageReferences() {
 		t.globalTracked[name] = true
 	}
@@ -620,10 +629,11 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.planFunc = fn.Name.Name
 	t.funcBody = fn.Body
 	t.blocks = nil
-	t.results, t.isMethod = fn.Type.Results != nil, fn.Recv != nil
+	t.funcType, t.isMethod = fn.Type, fn.Recv != nil
 	t.sources = map[string]map[string]bool{}
 	t.owns = map[string]bool{}
 	t.deferUsed = deferredNames(fn.Body)
+	t.grown = t.grownBy(fn.Body)
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -1389,12 +1399,12 @@ func (t *transformer) accessBase(expr ast.Expr) string {
 // variable of its scope. A function with results, or one that ends by leaving,
 // has no such end: exitReleases released before each statement that leaves.
 func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
-	if t.results || len(block.List) > 0 && isExit(block.List[len(block.List)-1]) {
+	if t.funcType.Results != nil || len(block.List) > 0 && isExit(block.List[len(block.List)-1]) {
 		return
 	}
 	for _, v := range t.sortedTracked() {
 		if !t.alias[v] && !t.planOwned[v] && t.names.same(v, block.Rbrace, block.Rbrace) {
-			block.List = append(block.List, t.scopeRelease(v, block.Rbrace, nil))
+			block.List = append(block.List, t.scopeRelease(v, block.Rbrace, t.packageHolders(v)))
 		}
 	}
 }
@@ -1700,7 +1710,7 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 				}
 			}
 		}
-		t.enterLit = true
+		t.enterLit = lit
 		t.transformBlockStmt(lit.Body)
 		if g, isGo := stmt.(*ast.GoStmt); isGo && g.Call.Fun == lit && spawn != "" {
 			lit.Body.List = append([]ast.Stmt{call("GoStart", t.ident(spawn))}, lit.Body.List...)
