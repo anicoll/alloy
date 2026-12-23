@@ -41,7 +41,7 @@ The groups are by what is seen from outside; the analyser was not read. B172-1 a
 
 ## Recheck at `da876fd`
 
-Wide mode on this branch, whose tools are those of `da876fd`: 1013 programs, 3160 records. No rewrite by the tools changed an output or took storage that must be kept; the violations among the records are the harness's own planted faults. 14 results are not a pass: two false alarms of the native run and twelve about sites that no tool lists; all are on record, none is `NEW`.
+Wide mode on this branch, whose tools are those of `da876fd`: 1013 programs, 3160 records. No rewrite by the tools changed an output or took storage that must be kept; the violations among the records are the harness's own planted faults. 12 results are on record as not a pass, two false alarms of the native run and ten about sites that no tool lists; none is `NEW`. Another 32 records are no evidence either: 14 of the seven slot controls, which are disabled, and 18 of the nine programs that may be [left out of the report](#entries-on-record).
 
 | Strategy | Programs | Transformed | Declined | Not listed | Disabled | Positive controls transformed |
 |---|--:|--:|--:|--:|--:|--:|
