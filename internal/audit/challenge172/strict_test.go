@@ -71,6 +71,7 @@ func TestADeclinedSiteIsUnchanged(t *testing.T) {
 	}{
 		{"control", "", []string{outer, outerNew}, []string{yes, siteAt(8, 7, false), siteAt(11, 12, false), siteAt(11, 30, false)}, Transformed, ""},
 		{"another is rewritten and not reported", "", []string{outer, outerNew, inner, innerNew}, []string{yes}, InfraFail, "changes the allocation at one/main.go:8:3, the report does not say so"},
+		{"a declined slice is given another value", "", []string{outer, outerNew, inner, inner + "\t\tinner = make([]byte, 0, 8)\n"}, []string{yes, siteAt(8, 7, false)}, InfraFail, "declines one/main.go:8:7, the emitted source assigns again"},
 		{"another is rewritten and reported as declined", "", []string{outer, outerNew, inner, innerNew}, []string{yes, siteAt(8, 7, false)}, InfraFail, "declines one/main.go:8:7"},
 		{"a declined append is changed", "", []string{outer, outerNew, grows, growsNew}, []string{yes, siteAt(11, 5, false)}, InfraFail, "declines one/main.go:11:5"},
 		{"a declined site is changed that a directive moves", "//line one.go:100\n", []string{outer, outerNew, grows, growsNew}, []string{yes, strings.Replace(siteAt(103, 5, false), "main.go:103:5", "one.go:103", 1)}, InfraFail, "declines one/one.go:103,"},
@@ -96,6 +97,37 @@ func TestADeclinedSiteIsUnchanged(t *testing.T) {
 				t.Errorf("what is appended to a renamed slice is unchanged: %s", rec)
 			}
 		})
+	}
+}
+
+// An inserted assignment gives a slice other storage while its declaration
+// stands. The output is that of stock Go here, and the report says "declined".
+func TestAnInsertedAssignmentToARetainedSiteIsNoticed(t *testing.T) {
+	const outer, inner = "var outer []byte\n", "var inner []byte\n"
+	const outerNew = "outer := make([]byte, 0, 8)\n"
+	c := Case{Strategy: "growth", Site: "one/main.go:8:7", Semantic: "must_retain", Acceptable: []string{Declined}, Also: []SiteExpectation{{"one/main.go:7:7", "may_reuse"}}}
+	r, c := oneProgram(t, pairText, c)
+	for _, tc := range []struct {
+		name, now string
+		noticed   bool
+	}{
+		{"control", inner, false},
+		{"another variable is assigned", inner + "\t\touter = outer[:0]\n", false}, // its rewrite may need that
+		{"an element is written", inner + "\t\tif len(inner) > 0 {\n\t\t\tinner[0] = 0\n\t\t}\n", false},
+		{"make", inner + "\t\tinner = make([]byte, 0, 8)\n", true},
+		{"a slice kept elsewhere", inner + "\t\tinner = outer[4:4:4]\n", true},
+		{"with another variable", inner + "\t\tinner, _ = make([]byte, 0, 8), 0\n", true},
+		{"in the inner loop", inner, true},
+	} {
+		now := replacing(t, inner, tc.now)(replacing(t, outer, outerNew)(pairText))
+		if tc.name == "in the inner loop" {
+			now = replacing(t, "\t\t\tinner = append", "\t\t\tif j == 0 {\n\t\t\t\tinner = make([]byte, 0, 8)\n\t\t\t}\n\t\t\tinner = append")(now)
+		}
+		stubReuse(t, r, "", reuseJSON(overlayOf(t, filepath.Join(r.Module, "one/main.go"), now), "ok", siteAt(7, 7, true), siteAt(8, 7, false)))
+		rec := judged(r, Tools[0], c)[0]
+		if tc.noticed && (rec.Verdict != Discrepant || !strings.Contains(rec.Detail, "must be retained was rewritten at one/main.go:8:7")) || !tc.noticed && !rec.Clean() {
+			t.Errorf("%s: %s", tc.name, rec)
+		}
 	}
 }
 

@@ -1789,7 +1789,10 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 	}
 	rec.EmittedDiff = diff
 	isChanged := func(s span) bool {
-		return slices.ContainsFunc(changed, func(x statementText) bool { return x.span == s && !x.ambiguous })
+		return slices.ContainsFunc(changed, func(x statementText) bool { return x.span == s && !x.ambiguous && !x.reassigned })
+	}
+	isReassigned := func(s span) bool {
+		return slices.ContainsFunc(changed, func(x statementText) bool { return x.span == s && x.reassigned })
 	}
 
 	// What the report and the emitted source say about each site.
@@ -1809,11 +1812,11 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		}
 		return false
 	}
-	if c.Semantic == "must_retain" && (rewritten(target.span) || isChanged(target.span)) {
+	if c.Semantic == "must_retain" && (rewritten(target.span) || isChanged(target.span) || isReassigned(target.span)) {
 		forbidden = append(forbidden, c.Site)
 	}
 	for _, a := range c.Also {
-		if a.Semantic == "must_retain" && (rewritten(also[a.Site]) || isChanged(also[a.Site])) {
+		if a.Semantic == "must_retain" && (rewritten(also[a.Site]) || isChanged(also[a.Site]) || isReassigned(also[a.Site])) {
 			forbidden = append(forbidden, a.Site)
 		}
 	}
@@ -1867,8 +1870,15 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			if x.ambiguous {
 				unclear = appendNew(unclear, at)
 			} else if !rewritten(x.span) {
-				unexplained = append(unexplained, "the report declines "+d+", the emitted source changes the statement at "+at)
+				did := "changes the statement"
+				if x.reassigned {
+					did = "assigns again what is set"
+				}
+				unexplained = append(unexplained, "the report declines "+d+", the emitted source "+did+" at "+at)
 			}
+		}
+		if x.reassigned {
+			continue
 		}
 		if x.ambiguous {
 			if x.allocates || named(x.span) {
@@ -1880,7 +1890,7 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 			unexplained = append(unexplained, fmt.Sprintf("the emitted source changes the allocation at %s:%d:%d, the report does not say so", x.file, x.line, x.from))
 		}
 	}
-	if rec.Eligible && !slices.ContainsFunc(changed, func(x statementText) bool { return x.span == target.span }) {
+	if rec.Eligible && !slices.ContainsFunc(changed, func(x statementText) bool { return x.span == target.span && !x.reassigned }) {
 		unexplained = append(unexplained, "the report says that the site was rewritten, its statement is unchanged")
 	}
 	sort.Strings(reasons)

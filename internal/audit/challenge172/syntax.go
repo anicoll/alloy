@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"slices"
 )
 
 // statementText is one assignment or declaration, as syntax: comments, layout
@@ -24,6 +25,11 @@ type statementText struct {
 	appended string
 	values   span
 	renamed  bool // only x took another name, see changedStatements
+	// sets are the variables the statement declares or assigns, as this file knows
+	// them. reassigned is a statement that stands as it was, while a variable of it
+	// is assigned more often than before, see changedStatements.
+	sets       []*ast.Object
+	reassigned bool
 }
 
 func spanOf(fset *token.FileSet, file string, pos, end token.Pos) span {
@@ -54,7 +60,7 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 				}
 				anchor := func(n ast.Node) {
 					pos, end := extent(m)
-					out = append(out, statementText{span: spanOf(fset, file, pos, end), text: fmt.Sprintf("%d loops: %s", loops, printed(n)), allocates: allocates(n), anchor: true, enclosedBy: where})
+					out = append(out, statementText{span: spanOf(fset, file, pos, end), text: fmt.Sprintf("%d loops: %s", loops, printed(n)), allocates: allocates(n), anchor: true, enclosedBy: where, sets: sets(n)})
 				}
 				switch m := m.(type) {
 				case *ast.ForStmt:
@@ -75,6 +81,7 @@ func parseStatements(file string, src []byte) ([]statementText, error) {
 						text:       fmt.Sprintf("%d loops: %s", loops, printed(m)),
 						allocates:  allocates(m),
 						enclosedBy: where,
+						sets:       sets(m),
 					}
 					if call := appended(m); call != nil {
 						s.appended = fmt.Sprintf("%d loops: %s", loops, printed(&ast.CallExpr{Fun: call.Fun, Args: call.Args[1:], Ellipsis: call.Ellipsis}))
@@ -214,6 +221,34 @@ func allocates(n ast.Node) bool {
 	return found
 }
 
+// sets gives the variables that a statement declares or assigns, not what it
+// writes through one: b in b = x, not in b[i] = x. A function literal in it is
+// not looked into. A variable that this file does not declare is nil.
+func sets(n ast.Node) []*ast.Object {
+	var names []ast.Expr
+	switch n := n.(type) {
+	case *ast.AssignStmt:
+		names = n.Lhs
+	case *ast.RangeStmt:
+		names = []ast.Expr{n.Key, n.Value}
+	case *ast.DeclStmt:
+		if d, ok := n.Decl.(*ast.GenDecl); ok && d.Tok == token.VAR {
+			for _, s := range d.Specs {
+				for _, id := range s.(*ast.ValueSpec).Names {
+					names = append(names, id)
+				}
+			}
+		}
+	}
+	var out []*ast.Object
+	for _, e := range names {
+		if id, ok := e.(*ast.Ident); ok {
+			out = append(out, id.Obj)
+		}
+	}
+	return out
+}
+
 func isSlice(t ast.Expr) bool {
 	a, ok := t.(*ast.ArrayType)
 	return ok && a.Len == nil
@@ -234,6 +269,11 @@ func unsliced(e ast.Expr) ast.Expr {
 // Statements are matched in order, function by function, with the statements
 // around them. Where several best matches disagree about a statement, for
 // example because it stands beside an equal one, it is given as ambiguous.
+//
+// A statement that is still there is given as reassigned if a variable it sets
+// is set more often than before: "var b []byte" does nothing where the next line
+// is an inserted "b = kept[:0]". Not so where an allocation for the same variable
+// changed, because that rewrite may need the assignment.
 func changedStatements(file string, before, after []byte) ([]statementText, error) {
 	old, err := parseStatements(file, before)
 	if err != nil {
@@ -252,6 +292,8 @@ func changedStatements(file string, before, after []byte) ([]statementText, erro
 	}
 	was, is := group(old), group(now)
 	var out []statementText
+	type pair struct{ old, now statementText }
+	var stands []pair
 	for _, fn := range sortedKeys(was) {
 		a, b := was[fn], is[fn]
 		// head[i][j] and tail[i][j] are the lengths of the longest common
@@ -277,10 +319,12 @@ func changedStatements(file string, before, after []byte) ([]statementText, erro
 		}
 		best := tail[0][0]
 		for i, s := range a {
-			kept, dropped := false, false
+			kept, dropped, as := false, false, 0
 			for j := range len(b) + 1 {
 				dropped = dropped || head[i][j]+tail[i+1][j] == best
-				kept = kept || j < len(b) && s.text == b[j].text && head[i][j]+1+tail[i+1][j+1] == best
+				if j < len(b) && s.text == b[j].text && head[i][j]+1+tail[i+1][j+1] == best {
+					kept, as = true, j
+				}
 			}
 			if dropped {
 				s.ambiguous = kept
@@ -290,10 +334,34 @@ func changedStatements(file string, before, after []byte) ([]statementText, erro
 					s.allocates, s.renamed = false, true
 				}
 				out = append(out, s)
+			} else {
+				stands = append(stands, pair{s, b[as]})
 			}
 		}
 	}
+	for _, p := range stands {
+		for i, v := range p.old.sets {
+			if v == nil || p.now.sets[i] == nil {
+				continue
+			}
+			if timesSet(now, p.now.sets[i]) > timesSet(old, v) && !slices.ContainsFunc(out, func(s statementText) bool { return s.allocates && slices.Contains(s.sets, v) }) {
+				p.old.reassigned = true
+			}
+		}
+		if p.old.reassigned {
+			out = append(out, p.old)
+		}
+	}
 	return out, nil
+}
+
+func timesSet(all []statementText, v *ast.Object) (n int) {
+	for _, s := range all {
+		if slices.Contains(s.sets, v) {
+			n++
+		}
+	}
+	return n
 }
 
 func count(all []statementText, appended string) (n int) {
