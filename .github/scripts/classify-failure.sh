@@ -37,8 +37,10 @@ for f in "$@"; do
     # A run that was cut short fails tests that prove nothing. The challenge
     # tests still name what they found: a finding that is not on record is NEW.
     # A check that was not finished is NEW too, but it is no finding.
+    # No grep -q behind the pipe: it would stop early, and with pipefail the
+    # first grep's broken pipe would hide the finding in a long log.
     if [ "$job" != difftest ] && grep -qE 'panic: test timed out|the deadline of the whole run is over' "$f" &&
-      ! grep -E '\(NEW[,)]' "$f" | grep -qv 'not finished before the deadline of the whole run'; then continue; fi
+      [ -z "$(grep -E '\(NEW[,)]' "$f" | grep -v 'not finished before the deadline of the whole run')" ]; then continue; fi
     off="$slots|$total"
     ;;
   esac
