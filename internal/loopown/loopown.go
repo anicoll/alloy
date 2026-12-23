@@ -2,9 +2,10 @@
 // #171) for the strategies that reuse storage across the iterations of a loop:
 // bytes, growth, typed and regions.
 //
-// It adds one obligation that a loop strategy owes because its rewrite edits
-// source that several functions may share: every instantiation of a generic
-// function that can run must have been analysed (instances.go).
+// It adds two obligations. A loop strategy owes them because its rewrite edits
+// source that several functions and several builds share: every instantiation of a
+// generic function that can run must have been analysed (instances.go), and what
+// was analysed must call the same functions in a test build (testbuild.go).
 package loopown
 
 import (
@@ -25,6 +26,7 @@ type Authority struct {
 	ctx       *analysis.Context
 	set       *ownership.Set
 	instances *instances
+	tests     *testBuild
 }
 
 type memoKey struct{}
@@ -82,6 +84,9 @@ func (a *Authority) answer(f *ownership.Facts, op ownership.Operation, own []own
 		own = append(slices.Clone(own), ownership.Obligation{Name: "every_instantiation_analysed", Blockers: []ownership.Blocker{*b}})
 	}
 	d := a.set.Decide(f, op, own...)
+	if d.Authorised() {
+		a.inTestBuild(d, op, d.Record("").Assumptions, pos)
+	}
 	ans := Answer{Decision: d, Open: d.Open()}
 	if !d.Authorised() && len(ans.Open) == 0 {
 		ans.Open = []ownership.Blocker{{Name: ownership.NoDecision, Source: ownership.SourceID, Position: pos}}

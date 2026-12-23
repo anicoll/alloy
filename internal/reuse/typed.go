@@ -875,6 +875,8 @@ func fieldUseOK(info *types.Info, stack []ast.Node, seedNil bool) bool {
 		var cur ast.Node = p
 		for k := n - 3; k >= 0; k-- {
 			switch q := stack[k].(type) {
+			case *ast.ParenExpr:
+				cur = q // &(r.F[0]) is &r.F[0]
 			case *ast.SelectorExpr:
 				if q.X != cur {
 					return false

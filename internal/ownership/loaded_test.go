@@ -51,6 +51,8 @@ func sum(xs []int) int   { t := 0; for _, x := range xs { t += x }; return t }
 func hold(xs []int)      { slices = append(slices, xs) }
 func total(r *rec) int   { t := 0; for i := range r.xs { t += r.xs[i] }; return t + len(r.xs) }
 func set(r *rec, xs []int) { r.xs = xs }
+type recp *rec
+type rec2 rec
 func addr(xs *[]int)     { slices = append(slices, *xs) }
 `
 
@@ -243,6 +245,9 @@ func TestFieldArrays(t *testing.T) {
 		{"the record copied", `q := *r; slices = append(slices, q.xs)`, ""},
 		{"captured", `xs := r.xs; f := func() { sum(xs) }; f()`, "ys"},
 		{"sent to a goroutine", `go sum(r.xs)`, "ys"},
+		{"set through a named pointer type", `recp(r).xs = slices[0]`, ""},
+		{"kept through a named pointer type", `slices = append(slices, recp(r).xs)`, ""},
+		{"kept through another struct type", `slices = append(slices, (*rec2)(r).xs)`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := loadSrc(t, recordTypes+"func f() {\n\tr := &rec{c: nil}\n\t"+tc.body+"\n}\nfunc main() { f() }\n")

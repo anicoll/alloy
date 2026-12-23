@@ -837,13 +837,14 @@ an instruction without a case blocks as `unmodelled_use`.
 
 | Instruction | Treatment |
 |---|---|
-| `ChangeType`, `Extract`, `Field`, `FieldAddr`, `Index`, `IndexAddr`, `Lookup`, `Next`, `Phi`, `Range`, `Slice`, `SliceToArrayPointer`, `TypeAssert` | the result is followed |
+| `ChangeType`, `Extract`, `Field`, `FieldAddr`, `Index`, `IndexAddr`, `Lookup`, `Next`, `Range`, `Slice`, `SliceToArrayPointer`, `TypeAssert` | the result is followed |
+| `Phi` | the result is followed, because it may be the reference. It may also be any other edge, so a store through it is judged on all of them (next row) |
 | `UnOp` | a load that yields a reference, and a receive, are followed; a load of a number is an access; `!`, `-` and `^` take scalars |
 | `Convert` | followed. Also blocks: to an integer (`reference_to_integer`), from or to `unsafe.Pointer` (`unsafe_conversion`) |
 | `BinOp` | a comparison or arithmetic yields no reference. String concatenation is followed, because `x + ""` may be `x` |
 | `If`, `DebugRef` | nothing: a condition, a note |
 | `MakeSlice`, `MakeMap`, `MakeChan` | nothing: a size |
-| `Store` | through the reference: an access. Of the reference: followed into a local variable or the storage itself, otherwise `store_escape` |
+| `Store` | through the reference: an access. Of the reference: internal if every memory that the address can denote is the storage itself, memory reached by loading from it, or a local variable that is followed; otherwise `store_escape` ([rule](#a-store-through-an-address-that-can-mean-several-things)). For a decision, a store into memory reached from the storage is `stored_in_followed_memory` |
 | `Call` | into the callee, by trace and by summary. Without a body `unmodelled_callee`, through an interface `dynamic_call`. Builtins: `len`, `cap` and the parts of a complex number read no element; `copy` and `clear` are accesses, or block if the elements hold references; `append` blocks; `print` blocks on a reference; every other one, all of package `unsafe` included, blocks as `unmodelled_builtin` |
 | `Go` | `spawned` |
 | `Defer` | `deferred_use` |
@@ -900,7 +901,9 @@ ALLOY_OWNERSHIP_ALL=1 go test ./internal/ownership/compare -run 'TestEnforcement
 ```
 
 `baseline-rewrites.txt` got the fixtures of `testdata/ownership171` that it did not have,
-from `golife reuse` built at `8c13d337a`, one run per strategy.
+from `golife reuse` built at `8c13d337a`, one run per strategy, with the compiler's stack
+filter off (`-stack-filter=false`). With the default flags some of these sites keep a stack
+allocation and are not rewritten, at either revision.
 
 | Strategy | Records | Rewritten | Newly accepted | No longer rewritten | Authorised, not emitted |
 |---|---|---|---|---|---|
@@ -950,11 +953,243 @@ memory of the largest process, on a shared machine:
 
 The differences are within the noise of the machine.
 
+## Test files that change what other code calls
+
+`go test` compiles in-package test files into their package. It then compiles every
+package that the test binary has, and that depends on this one, against the result. So code
+outside the test files can call something else than in the program that was analysed.
+Confirmed for `260b5be`: a method in a test file hid a promoted one and kept the buffer,
+and a passing test failed on the rewritten source.
+
+### What a test file can change
+
+| Change in the test build | What the analysis does with it |
+|---|---|
+| A method on a type of the package hides one that the type, or a type that embeds it at any depth in any package, gets by promotion. `x.M()`, `x.M` as a value and `T.M` then mean it | **was missed**; now `test_files_change_callee` |
+| The same where `x` has a type parameter as its type, and the type argument embeds the type | the decision missed it, a check of the backend declined; now `test_files_change_callee` |
+| The method hides a promoted field, or a promoted method of an embedded interface | declined as `dynamic_call` before; now the selection counts as well |
+| A package-level declaration has a predeclared name (`copy`, `append`, `len`). The whole package then means it, and so does what the rewrite adds (`cap`, `make`, `clear`) | **was missed**; now `test_files_change_callee` |
+| A method makes a type satisfy an interface, so that a type assertion or switch succeeds or `fmt` calls `String` | declines: a call through an interface is `dynamic_call`, and `fmt` gets the storage as `interface_box` or `unmodelled_callee` |
+| A type of the test file goes into an interface or function parameter | declines: `dynamic_call`. `-trust-io-contract` accepts `Read` and `Write` in the decision, but the backend does not rewrite across a dynamic call |
+| `UnmarshalJSON` or another decoding method on a type in a record that is decoded (`-trust-decoders`) | the decision missed it, a check of the backend declined; now `test_files_change_callee` |
+| `init`, `TestMain` or a test assigns a package variable | declines: a call of a function variable is `dynamic_call`; storage that a variable can hold is `store_escape` |
+| A test calls a function with other arguments, from other goroutines or in a callback | the storage is a local variable of the loop's function. What a parameter keeps or calls is unknown to the analysis in any build |
+| A test instantiates a generic loop with other type arguments | declines: `test_files_not_analysed` |
+| `//go:linkname` in a test file gives access to a variable or function of another package | as assigning the variable or calling the function. It cannot replace a function that has a body: the program does not link |
+| The method makes a selection ambiguous, or a declaration collides with one of the package or an import | the test build does not compile, with or without the rewrite |
+| A method with an unexported name on a type of another package than the hidden one | changes nothing: the two names differ |
+| Declarations of the external test package | change nothing: the package cannot add methods or names to another one. Its test binary matters, because it compiles its imports against the in-package files |
+| Fields, underlying types, constants, method bodies, build tags | a test file cannot change them |
+
+### The rule
+
+`internal/loopown/testbuild.go`. Before a loop strategy is authorised, it looks at the
+function with the allocation and at every function that this one leads to by static calls and
+function values. The decision declines (`same_callees_in_test_build`) if
+
+- a selection in one of them finds its method or field in an embedded field, and a test file
+  declares a method of that name on a type that is embedded less deeply. This is Go's rule for
+  selections, so methods that hide nothing cost nothing;
+- the same holds for a method of a type argument of one of them;
+- its package uses a predeclared name that a test file declares, or the rewrite may add one to
+  the package of the allocation;
+- the proof rests on `decoder_no_retain` and a type in the record gets a decoding method.
+
+The test files are those in the directory of the package that declares the type or the
+function, whether that package was named on the command line or only imported. They are parsed,
+not type-checked or loaded, and only for packages that a question is about. A file counts
+whatever its build constraints say, and one that cannot be parsed declines.
+
+### Tests
+
+`TestLoopReuseCountsCalleesOfTheTestBuild` runs `go test` on nine fixtures, stock and
+rewritten: `bytes_test_override`, `_deep` (two levels, an alias, in a callee), `_dep` (the loop
+is in `q`, the type and the test file in `p`), `_typearg`, `bytes_test_builtin`,
+`growth_test_override`, `typed_test_override`, `typed_test_decoder` and
+`regions_test_override`. Before the change seven were rewritten and their tests failed; the
+other two were authorised and stopped by the backend. The control `test_files_control` has test
+files with methods and functions that hide nothing. All four strategies rewrite it, and output
+and tests stay the same. `TestCalleesOfTheTestBuild` has the variants of one declaration.
+
+Fifty-six more programs were run outside the repository, with all strategies and both trust
+flags. At `260b5be`, 23 of them failed a passing test after the rewrite. Now none does.
+
+### Eligibility lost
+
+- Of the fixtures only the new ones, and nothing in `bench/reusebuf`, `appendgrow`,
+  `typedreuse` and `regioncohort`. Nothing is newly accepted.
+- A package with a test file that does not parse, also one that a build constraint leaves out.
+- A test file under a build constraint counts, although a test without that tag is not affected.
+
+### Slot tests that compared stock with stock
+
+`internal/audit/research120/hypotheses_test.go` called the slot rewrite without the switch:
+`TestARCH008SlotReusePreservesRetainedValue`, `TestOWN004SlotReusePreservesMapKeyTarget` and
+`TestSlotReuseDeclinesStoredContainerAddress`. They set `ALLOY_UNSAFE_SLOTS=1` now, and the slot
+analysis declines all three programs. `TestAnalysisCost` sets it as well.
+`TestLoopReuseSmoke` in `internal/audit/difftest` still passes `-slots` without it, so that flag
+does nothing there; the test belongs to #120. The other tests that use `-slots` set the switch
+or are about its being off.
+
 ### Open
 
-`internal/audit/research120/hypotheses_test.go` calls the slot rewrite without a switch. It
-passes, but it now compares stock with stock. Its owner should set `rep.Switch` as the tests
-in `internal/reuse` do.
+Slot reuse, which is off, analyses the test files of the loaded packages, not those of a
+package that is only imported. The rule above is not applied to it.
+
+## A store through an address that can mean several things
+
+At `260b5be`, and at `8c13d337a`, these programs changed their output with the default flags,
+and with `-typed` for a record without references:
+
+```go
+func (c *cache) put(b []byte, keep bool) {
+	cur := b
+	dst := &cur
+	if keep { dst = &c.last }
+	*dst = cur
+}
+```
+
+The set of values that a trace follows says what **may** be a reference to the storage, or the
+address of a variable that holds one. `stepStore` read it as "points only into followed
+memory". `dst` is in the set because of `&cur`, so the store counted as internal, in the deep
+trace and in the summary of the callee.
+
+### The rule
+
+A store of a reference is internal only if **every** memory that its address can denote is the
+storage itself, memory reached by loading from it, or a local variable that the walk follows
+(`internal/flow/inside.go`). The question is asked when the walk is complete. A store that the
+walk did not take for internal before is not looked at again, so the rule only adds facts.
+
+| Address | Internal if |
+|---|---|
+| the traced allocation or parameter; `nil` | yes |
+| a local variable | it is followed: its address is only loaded from, stored through, captured or merged |
+| `Phi` | every edge is; a loop is proved together with itself |
+| `FieldAddr`, `IndexAddr`, `Slice`, `SliceToArrayPointer`, `ChangeType`, `Field`, `Index` | the operand is |
+| a load from the storage | yes, see below |
+| a load from a local variable | everything that the program stores there is, through every alias of its address and in closures |
+| a parameter, in the deep trace | the argument is, in every call that passes a followed value. No, if the storage is made in the function or returned to it: then any caller counts |
+| a parameter, in a summary | it is the one the summary is about |
+| a captured variable | what every closure is bound to is |
+| the result of a call, one of several results | every `return` of the callee is, with its parameters standing for the arguments of this call |
+| the result of `append` | the first argument is: a new array has no other reference |
+| a package variable, a map entry, a received value, a type assertion, an iterator, any other conversion, an unknown callee, recursion deeper than 6 calls, more than 4000 steps | no |
+
+**A load from the storage.** `r.child.parent = r` stores the record in memory that the record
+leads to, which other code may hold as well. That is only possible if the storage holds
+references, and for such storage every store of a reference other than into a local variable is
+the fact `stored_in_followed_memory` (step 4). The summary of a callee still does not call it
+retained, so the fact is needed: a decision must not rest on summaries alone.
+
+**Storage without references** cannot hold a reference to itself. There a decision asks for
+more: the address of a store must be a followed local variable, or a merge of nothing but such
+variables and `nil` (`ownership.Set.strayStores`), or the store is `stored_in_followed_memory`.
+This does not use the rule above, so each covers a mistake in the other.
+
+### Every place that reads "followed" or an equivalent
+
+| Place | Reads | Verdict |
+|---|---|---|
+| `flow.stepStore`: address among the values, its root among the values (`RootOfAddr`), `isTrackedStoreBase` | may as must | **wrong**, fixed by the rule. The three checks now only choose which stores are asked about |
+| `flow.stepStore`: `*p = p` | an address, and never as the stored value | asked about too |
+| `flow.isVarSlot` | uses of a variable's address | right: a use it does not list makes the variable unfollowed. A merged or captured address is followed itself |
+| `flow.stepCall`: `copy`, `clear`, `append` | the kind of the elements | right: with reference elements each blocks, whatever the destination |
+| `flow`: `MapUpdate`, `Send`, `Select`, `Panic` | nothing | right: they block |
+| `flow.expandReturn`, captures, spawns | the callers | right: they add values and facts, and take none away |
+| `flow.ChannelRoot` | one root of a channel | right: it adds receivers. The send blocks in any case |
+| `effects.computeOne`, `traceParam` | blockers and accesses of the local trace | wrong through the trace, fixed there. The results that a callee returns may be the argument; as an address they are judged by the callee's returns |
+| `effects.keepsSlice` | any store of the slice | right: every store keeps it |
+| `iterlife.use` | any store of an alias | right: every one declines. It relied on the summary for callees |
+| `appendgen.classify`, `rootOf` | any store of a header; reslices of one value | right: every store escapes. `rootOf` passes no merge |
+| `region.funcAnalysis.store` | the points-to set of the address | right for a set with several targets: each gets the value. **Wrong** for an empty one, which means that the target is lost: now an escape |
+| `region.freshResults`, `callResult` | what a callee returns | **wrong**: a result that is the argument or a package variable counted as the argument. Now it is both. The result of a call with several results had the type of all of them, and was lost when read back from a variable |
+| `ownership.about`, `collect` | both traces | right with the rule; `strayStores` is new |
+| `ownership.storedInside`, `keptBy` | the store's address is a followed variable, by name | right: it does not accept a merged address |
+| `ownership.loadsContent`, `maybeVariable` | whether an address may be that of a variable | right: may is what it needs, and it follows the load when in doubt |
+| `ownership.aboutLoadedValue` | the value of the fact is no reference | right: a merged value is a reference |
+| `ownership.selfAppend`, `everyArg` | the operand is among the values | right: they pick the instruction. The fact at every other one stays |
+| `ownership.holderTrace` | every use of a container's address | right: a merge is `holder_published`. `empty` and `emptyCell` accept a list of uses |
+| `slotgen.classify`, `containerUse` | any store or merge | right: they retain, publish or are unknown |
+| `slotgen.orderCheck.cell` | stores that name the variable | **incomplete**: one through a merged or captured address was not ordered. Now such a variable counts as written at any time. Slot reuse is off, and other checks declined the programs that were tried |
+| `lifetime.rootOfValue`, `flow.usePosition` | the root of an address | only words and positions of reports |
+| `check`, `depclass` | the blockers of the deep trace | get the new facts. For the load rule they have no second check: a release candidate may still be stored in an object that it leads to and other code holds (`r.c = get(); r.c.parent = r`), at the baseline as well. **Open.** No rewrite reads candidates |
+
+### Smaller fixes
+
+- **Local types of generic functions.** `type L struct{ n int }` in a generic function is another
+  type in every instance, even if the definitions are alike. The key of a type argument now has
+  the type arguments of the function around it, so a test that runs another instance is seen.
+  Such a type named in uninstantiated source is no instance.
+- **`FieldArrays`** declines every field of a record whose pointer is converted to another type:
+  `(*rec2)(r).xs` was not seen as a use of `xs`.
+- **`&(r.F[0])`** is `&r.F[0]`: the parentheses hid that an element's address is taken.
+- **`Keepable`** has a test: the backend keeps the field arrays that the plan allows and no other.
+- **`-max-retain`** above what the length's type can represent (`int32` and `uint32` lengths, `int` on
+  a 32-bit target) did not compile. The site declines with `retention_bound_exceeds_length_type`.
+
+### Tests
+
+`TestStoreIsInternalOnlyIfEveryTargetIsFollowed`, `TestStoreThroughAMergedParameter`,
+`TestStoreTargetsHaveABudget` (`internal/flow`), `TestStoreThroughAPointerToOneOfSeveral`
+(`internal/ownership`), `TestStoreGoesToEveryTarget` (`internal/region`); the fixtures
+`bytes_cond_dest`, `growth_cond_dest`, `typed_cond_dest`, `typed_cond_owner` and
+`regions_cond_dest`, and the control `bytes_local_pointer`. The growth fixture was not rewritten
+before either: the backend has a check of its own for callees. In the regions fixture the member
+that is kept had a buffer of its own, not a part of the slab.
+
+### Own programs
+
+Stock against rewritten, stack filter off. They were written by the author of the change and
+are not independent evidence.
+
+- 75 callees: conditional destinations, pointers to pointers (in variables, arrays, slices, maps,
+  structs, channels, interfaces, closures), callers merged in one helper, out-parameters,
+  returned addresses. Each with a byte buffer, a grown buffer, a cohort of two, and a record
+  with and without a field for a reference: 375 programs. At `8c13d337a` 19 of the 75 change
+  the output of the byte buffers, 19 of the cohorts and 19 of the records without references.
+  Now none does. The five controls in which nothing is kept are rewritten as before for the
+  buffers, the cohorts and the records. Of the grown buffers one is rewritten, before and now.
+- Random callees with pointers to two local variables and to memory that outlives the call,
+  60 loops a program:
+
+  | 30 programs, 1800 loops, each for buffers and for records | Loops rewritten | Output changes |
+  |---|---|---|
+  | `8c13d337a` | 1264 | 27 |
+  | now | 1231 | 0 |
+
+  Of the 33 that are no longer rewritten 6 were right: the store that keeps the buffer is on a
+  path that does not happen, or there it stores another value.
+
+### Differences against `8c13d337a`
+
+`TestEnforcement` with every program, as in the section on the third review.
+`baseline-rewrites.txt` has the six new fixtures.
+
+| Strategy | Records | Rewritten | Newly accepted | No longer rewritten | Authorised, not emitted |
+|---|---|---|---|---|---|
+| bytes | 844 | 86 | 0 | 27 | 110 |
+| growth | 186 | 32 | 0 | 3 | 22 |
+| typed | 489 | 41 | 0 | 9 | 22 |
+| regions | 64 | 36 | 0 | 11 | 2 |
+| slots | 133 | 19, and 0 by the commands | 0 | 49 | 14 |
+
+Everything that is no longer rewritten is in `testdata/ownership171`. This change adds
+`bytes_cond_dest` (3), `regions_cond_dest` (1), `typed_cond_dest` (1) and `typed_cond_owner` (1,
+declined since step 4). `golife reuse -growth -typed -regions` built before and after it rewrites
+the same sites in all other fixtures there.
+
+### Eligibility lost
+
+- A callee that stores the buffer or the record through a pointer that may also lead to memory
+  that is not followed, although that path never happens.
+- A callee whose pointer leads only to local variables, if the analysis cannot see that: the
+  address comes from a map, an interface or a type assertion, or from deep recursion.
+- Two helpers' callers are merged as before: a helper that stores through its parameter counts
+  for every caller that passes the storage.
+- With `-max-retain` of 2 GiB or more, sites whose length is an `int32`, which did not compile.
+- No fixture or bench workload outside `testdata/ownership171` loses a rewrite.
 
 ## What step 7 can delete
 

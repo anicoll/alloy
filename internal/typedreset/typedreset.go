@@ -219,6 +219,9 @@ func declined(t types.Type, opts Options) (code, why string) {
 	return "", ""
 }
 
+// DecoderMethods are the methods by which a type decodes itself.
+var DecoderMethods = []string{"UnmarshalJSON", "UnmarshalJSONFrom", "UnmarshalText", "UnmarshalXML", "UnmarshalXMLAttr", "GobDecode", "UnmarshalBinary"}
+
 // CustomDecoder returns the path of the first position at or below t whose
 // type has its own decoding methods (UnmarshalJSON, UnmarshalText,
 // UnmarshalXML, GobDecode, UnmarshalBinary), or "" and false. Such a method
@@ -231,7 +234,7 @@ func CustomDecoder(t types.Type) (string, bool) {
 			return "", false
 		}
 		seen[t] = true
-		for _, name := range []string{"UnmarshalJSON", "UnmarshalJSONFrom", "UnmarshalText", "UnmarshalXML", "UnmarshalXMLAttr", "GobDecode", "UnmarshalBinary"} {
+		for _, name := range DecoderMethods {
 			obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), true, nil, name)
 			if _, ok := obj.(*types.Func); ok {
 				if path == "" {

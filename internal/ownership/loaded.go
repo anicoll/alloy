@@ -141,6 +141,50 @@ func (s *Set) storedInside(f *Facts, refs map[ssa.Value]bool, known []Fact) []Fa
 	return out
 }
 
+// strayStores is the same question for storage that holds no references. No
+// reference to it can be stored inside it, so every store of one must go to a
+// local variable that the walk follows, by name or through a merge of nothing but
+// such names. The answer does not depend on what the trace takes for internal.
+func (s *Set) strayStores(traces ...*flow.Trace) []*ssa.Store {
+	var out []*ssa.Store
+	for _, tr := range traces {
+		for _, v := range flow.SortedValues(tr.Values) {
+			if !flow.CarriesStorage(v.Type()) {
+				continue
+			}
+			for _, u := range s.g.Uses[v] {
+				st, ok := u.Instr.(*ssa.Store)
+				if !ok || st.Val != v {
+					continue
+				}
+				if !variables(tr, st.Addr, map[ssa.Value]bool{}) {
+					out = append(out, st)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// variables reports whether addr is the address of a local variable that tr
+// follows, whichever way it was reached.
+func variables(tr *flow.Trace, addr ssa.Value, seen map[ssa.Value]bool) bool {
+	switch x := addr.(type) {
+	case *ssa.Alloc:
+		_, followed := tr.Values[x]
+		return followed
+	case *ssa.Const:
+		return x.IsNil()
+	case *ssa.Phi:
+		if seen[x] {
+			return true // being shown
+		}
+		seen[x] = true
+		return !slices.ContainsFunc(x.Edges, func(e ssa.Value) bool { return !variables(tr, e, seen) })
+	}
+	return false
+}
+
 // aboutLoadedValue: the reference that the fact's instruction uses is one that
 // the storage held, not one to the storage, or the instruction only moves or
 // zeroes elements.
@@ -194,6 +238,13 @@ func (s *Set) FieldArrays(f *Facts) []FieldDecision {
 			continue
 		}
 		for _, u := range s.g.Uses[v] {
+			// Under another type the same fields are other fields, which the
+			// loop below would not see.
+			if to, ok := u.Instr.(ssa.Value); ok && retypes(u.Instr) && !types.Identical(to.Type(), v.Type()) {
+				for i := range facts {
+					add(i, FieldNotOnlyRead, "the record's pointer is converted to another type", u.Instr, v)
+				}
+			}
 			if l, ok := u.Instr.(*ssa.UnOp); ok && l.Op == token.MUL {
 				for i := range facts {
 					add(i, HeldInAggregate, "the whole record is copied, with this slice", l, v)
@@ -234,6 +285,17 @@ func (s *Set) FieldArrays(f *Facts) []FieldDecision {
 		out = append(out, FieldDecision{name, s.Decide(of, op, own)})
 	}
 	return out
+}
+
+// retypes reports an instruction whose result is its operand under a type of
+// its own. Boxing is a fact about the record itself, which only a decoder that
+// fills the fields discharges.
+func retypes(ins ssa.Instruction) bool {
+	switch ins.(type) {
+	case *ssa.ChangeType, *ssa.Convert, *ssa.MultiConvert:
+		return true
+	}
+	return false
 }
 
 // keptBy walks from starts, without what is loaded from the storage they refer

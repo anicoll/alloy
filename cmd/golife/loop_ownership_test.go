@@ -47,6 +47,8 @@ var loopDeclines = []struct {
 	{"bytes", "bytes_shared_helper", ".", nil, "store_escape", "store_escape"},
 	{"bytes", "bytes_pointer_integer", ".", nil, "callee_retains", "reference_to_integer"},
 	{"bytes", "bytes_reinterpreted", ".", nil, "callee_retains", "unsafe_conversion"},
+	{"bytes", "bytes_cond_dest", ".", nil, "callee_retains", "store_escape"},
+	{"growth", "growth_cond_dest", ".", growthFlag, "callee keep may retain", "store_escape"},
 	{"growth", "growth_deep_chain", ".", growthFlag, "callee a may retain", "store_escape"},
 	{"growth", "growth_map_key", ".", growthFlag, "callee note may retain", "store_to_map"},
 	{"growth", "growth_returned", ".", growthFlag, "callee same may retain", "store_escape"},
@@ -61,6 +63,8 @@ var loopDeclines = []struct {
 	{"typed", "typed_generic_iface", ".", typedFlags, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"typed", "typed_self_reference", ".", typedFlags, "stored_in_followed_memory", "stored_in_followed_memory"},
 	{"typed", "typed_child_parent", ".", typedFlags, "stored_in_followed_memory", "stored_in_followed_memory"},
+	{"typed", "typed_cond_dest", ".", typedFlags, "callee_retains", "store_escape"},
+	{"typed", "typed_cond_owner", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_iface_field", ".", typedFlags, "callee_retains", "interface_box"},
 	{"typed", "typed_linked_list", ".", typedFlags, "callee_retains", "store_escape"},
 	{"typed", "typed_elem_pointer", ".", typedFlags, "callee_retains", "store_escape"},
@@ -68,6 +72,7 @@ var loopDeclines = []struct {
 	{"typed", "typed_pointer_integer", ".", typedFlags, "callee_retains", "reference_to_integer"},
 	{"regions", "regions_deep_chain", ".", regionsFlag, "callee_retains", "store_escape"},
 	{"regions", "regions_map_key", ".", regionsFlag, "callee_retains", "store_to_map"},
+	{"regions", "regions_cond_dest", ".", regionsFlag, "callee_retains", "store_escape"},
 	{"regions", "regions_captured", ".", regionsFlag, "closure_capture", "captured"},
 	{"regions", "regions_generic_iface", ".", regionsFlag, "instantiation_not_analysed", "instantiation_not_analysed"},
 	{"regions", "regions_pointer_integer", ".", regionsFlag, "callee_retains", "reference_to_integer"},
@@ -84,6 +89,7 @@ var loopControls = []struct {
 }{
 	{"bytes_control", nil, 3},
 	{"bytes_same_line", nil, 1},
+	{"bytes_local_pointer", nil, 1},
 	{"bytes_shadowed_length", nil, 1},
 	{"bytes_length_type", nil, 6},
 	{"growth_control", growthFlag, 1},
@@ -205,6 +211,80 @@ func TestLoopReuseCountsTestInstantiations(t *testing.T) {
 	}
 	if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, "test_files_not_analysed") {
 		t.Errorf("want a decline that names the test files:\n%s", rep)
+	}
+}
+
+// testFileChanges are programs whose own output a rewrite keeps, but in whose
+// test build a call of a loop goes to a function of the test file, which keeps
+// the storage. blocker is the reason that report and record name.
+var testFileChanges = []struct {
+	strategy, fixture string
+	flags             []string
+}{
+	{"bytes", "bytes_test_override", nil},
+	{"bytes", "bytes_test_override_deep", nil},
+	{"bytes", "bytes_test_override_dep", nil},
+	{"bytes", "bytes_test_override_typearg", nil},
+	{"bytes", "bytes_test_builtin", nil},
+	{"growth", "growth_test_override", growthFlag},
+	{"typed", "typed_test_override", typedFlags},
+	{"typed", "typed_test_decoder", typedFlags},
+	{"regions", "regions_test_override", regionsFlag},
+}
+
+// go test compiles in-package test files into the package, also for the packages
+// that import it. A method there can hide a promoted one, and a function a builtin,
+// so that code outside the test files calls something else.
+func TestLoopReuseCountsCalleesOfTheTestBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	bin := buildGolife(t)
+	for _, tc := range testFileChanges {
+		t.Run(tc.fixture, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", tc.fixture)
+			rep, recs, overlay := loopReuse(t, bin, dir, "./...", tc.flags)
+			if out, err := goCmd(t, dir, "test", "-count=1", "./..."); err != nil {
+				t.Fatalf("stock test: %v\n%s", err, out)
+			}
+			if overlay != "" {
+				if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "./..."); err != nil {
+					t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+				}
+			}
+			const blocker = "test_files_change_callee"
+			if strings.Contains(rep, "TRANSFORMED") || !strings.Contains(rep, blocker) {
+				t.Errorf("want a decline naming %s:\n%s", blocker, rep)
+			}
+			if !slices.ContainsFunc(recs, func(r ownership.Record) bool {
+				return r.Strategy == tc.strategy && r.Decision == "decline" &&
+					slices.ContainsFunc(r.Blockers, func(b ownership.Blocker) bool { return b.Name == blocker })
+			}) {
+				t.Errorf("no %s record declines with %s", tc.strategy, blocker)
+			}
+		})
+	}
+	// Test files that change no callee cost nothing.
+	for strategy, flags := range map[string][]string{"bytes": nil, "growth": growthFlag, "typed": typedFlags, "regions": regionsFlag} {
+		t.Run("test_files_control/"+strategy, func(t *testing.T) {
+			t.Parallel()
+			dir := fixtureDir("ownership171", "test_files_control")
+			rep, recs, overlay := loopReuse(t, bin, dir, "./...", flags)
+			if overlay == "" || !slices.ContainsFunc(recs, func(r ownership.Record) bool { return r.Strategy == strategy && r.EmittedDiff != "" }) {
+				t.Fatalf("no %s rewrite:\n%s", strategy, rep)
+			}
+			stock, err := goCmd(t, dir, "run", ".")
+			if err != nil {
+				t.Fatalf("stock: %v\n%s", err, stock)
+			}
+			if got, err := goCmd(t, dir, "run", "-overlay="+overlay, "."); err != nil || got != stock {
+				t.Errorf("rewritten output %q (%v), stock %q", got, err, stock)
+			}
+			if out, err := goCmd(t, dir, "test", "-count=1", "-overlay="+overlay, "./..."); err != nil {
+				t.Errorf("the rewrite breaks a passing test: %v\n%s", err, out)
+			}
+		})
 	}
 }
 

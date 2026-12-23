@@ -621,6 +621,12 @@ program that uses it is loaded (`callers_not_analysed`), and when a test file us
 another one (`test_files_not_analysed`). So `alloy test ./lib` rewrites less than
 `alloy test ./...`.
 
+A loop is not rewritten if an in-package test file changes what it, or a function it
+leads to, calls in the test build (`test_files_change_callee`): with a method that hides
+a promoted one, on a type of any package involved, or with a package-level name such as
+`copy` that hides a predeclared one. Build constraints of the test file do not count, and
+one that cannot be parsed declines as well.
+
 A file with a `//line` or `/*line*/` directive, or named by one, is never
 rewritten (`line_directive`), because plans are joined to source by position.
 

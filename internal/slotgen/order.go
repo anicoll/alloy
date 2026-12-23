@@ -184,16 +184,25 @@ func (o *orderCheck) runs(fn *ssa.Function, may []*reach) []run {
 }
 
 // cell checks a local variable that holds old values: what a store put in
-// before a run is not read after it. Later stores are not taken into account.
+// before a run is not read after it. Later stores are not taken into account. If
+// the variable's address is more than loaded from and stored through, there may
+// be stores that are not in the list, at any time.
 func (o *orderCheck) cell(a *ssa.Alloc, rs []run) {
 	for _, r := range rs {
 		for _, in := range *a.Referrers() {
-			st, ok := in.(*ssa.Store)
-			if !ok || !passes(st, nil, r.ins, r.ins.Block()) {
+			switch x := in.(type) {
+			case *ssa.DebugRef, *ssa.UnOp:
 				continue
+			case *ssa.Store:
+				if !passes(x, nil, r.ins, r.ins.Block()) {
+					continue
+				}
 			}
 			for _, use := range *a.Referrers() {
-				if _, dbg := use.(*ssa.DebugRef); dbg || use == in {
+				if _, dbg := use.(*ssa.DebugRef); dbg {
+					continue
+				}
+				if _, st := in.(*ssa.Store); st && use == in {
 					continue
 				}
 				if s, ok := use.(*ssa.Store); ok && s.Addr == ssa.Value(a) {

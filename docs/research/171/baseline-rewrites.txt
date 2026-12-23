@@ -388,6 +388,10 @@ testdata/native_typed_ok typed example.com/native_typed_ok.process#alloc1@main.g
 # testdata/own001_slice_literal
 # testdata/own001_sync_callee
 # testdata/own001_sync_callee_spawn
+# testdata/ownership171/bytes_cond_dest
+testdata/ownership171/bytes_cond_dest bytes example.com/bytes_cond_dest.main#alloc1@main.go:45:12 main.go:45:12
+testdata/ownership171/bytes_cond_dest bytes example.com/bytes_cond_dest.main#alloc4@main.go:55:12 main.go:55:12
+testdata/ownership171/bytes_cond_dest bytes example.com/bytes_cond_dest.main#alloc7@main.go:64:12 main.go:64:12
 # testdata/ownership171/bytes_control
 testdata/ownership171/bytes_control bytes example.com/bytes_control.lines[[]byte]#alloc1@main.go:11:12 main.go:11:12
 testdata/ownership171/bytes_control bytes example.com/bytes_control.lines[string]#alloc1@main.go:11:12 main.go:11:12
@@ -424,6 +428,8 @@ testdata/ownership171/bytes_length_type regions example.com/m.run#alloc6@main.go
 testdata/ownership171/bytes_line_directive bytes (*example.com/bytes_line_directive.copies).Run#alloc1@x.go:10:12 x.go:10:12
 # testdata/ownership171/bytes_line_other_file
 testdata/ownership171/bytes_line_other_file bytes (*example.com/bytes_line_other_file.copies).Run#alloc1@main.go:11:12 main.go:11:12
+# testdata/ownership171/bytes_local_pointer
+testdata/ownership171/bytes_local_pointer bytes example.com/bytes_local_pointer.main#alloc1@main.go:23:12 main.go:23:12
 # testdata/ownership171/bytes_map_key
 # testdata/ownership171/bytes_method_receiver
 # testdata/ownership171/bytes_pointer_integer
@@ -439,6 +445,16 @@ testdata/ownership171/bytes_same_line bytes example.com/bytes_same_line.main#all
 testdata/ownership171/bytes_shadowed_length bytes example.com/bytes_shadowed_length.main#alloc1@main.go:17:12 main.go:17:12
 # testdata/ownership171/bytes_shared_helper
 testdata/ownership171/bytes_shared_helper bytes example.com/bytes_shared_helper.main#alloc1@main.go:16:12 main.go:16:12
+# testdata/ownership171/bytes_test_builtin
+testdata/ownership171/bytes_test_builtin bytes example.com/bytestestbuiltin.run#alloc1@main.go:9:12 main.go:9:12
+# testdata/ownership171/bytes_test_override
+testdata/ownership171/bytes_test_override bytes example.com/bytestestoverride.run#alloc1@main.go:15:12 main.go:15:12
+# testdata/ownership171/bytes_test_override_deep
+testdata/ownership171/bytes_test_override_deep bytes example.com/bytestestoverridedeep.run#alloc1@main.go:30:12 main.go:30:12
+# testdata/ownership171/bytes_test_override_dep
+testdata/ownership171/bytes_test_override_dep bytes example.com/bytestestoverridedep/q.Run#alloc1@q/q.go:13:12 q/q.go:13:12
+# testdata/ownership171/bytes_test_override_typearg
+# testdata/ownership171/growth_cond_dest
 # testdata/ownership171/growth_control
 testdata/ownership171/growth_control growth example.com/growth_control.main#append_growth1@main.go:19:14 main.go:19:14
 testdata/ownership171/growth_control growth example.com/growth_control.main#append_growth2@main.go:21:13 main.go:21:13
@@ -451,6 +467,8 @@ testdata/ownership171/growth_generic_iface growth (*example.com/growth_generic_i
 # testdata/ownership171/growth_old_subslice
 # testdata/ownership171/growth_pointer_integer
 # testdata/ownership171/growth_returned
+# testdata/ownership171/growth_test_override
+testdata/ownership171/growth_test_override growth example.com/growthtestoverride.run#append_growth1@main.go:16:14 main.go:16:14
 # testdata/ownership171/order_callback
 testdata/ownership171/order_callback slots (*example.com/order_callback.cache).put#alloc1@main.go:8:11 main.go:10:9
 # testdata/ownership171/order_generic
@@ -484,6 +502,9 @@ testdata/ownership171/order_two_stores slots (*example.com/order_two_stores.cach
 testdata/ownership171/order_two_stores slots (*example.com/order_two_stores.cache).set#alloc2@main.go:31:11 main.go:33:9
 # testdata/ownership171/regions_captured
 testdata/ownership171/regions_captured bytes example.com/regions_captured.main#alloc1@main.go:10:12 main.go:10:12
+# testdata/ownership171/regions_cond_dest
+testdata/ownership171/regions_cond_dest bytes example.com/regions_cond_dest.main#alloc1@main.go:22:12 main.go:22:12
+testdata/ownership171/regions_cond_dest bytes example.com/regions_cond_dest.main#alloc2@main.go:23:12 main.go:23:12
 # testdata/ownership171/regions_control
 testdata/ownership171/regions_control bytes example.com/regions_control.main#alloc1@main.go:16:12 main.go:16:12
 testdata/ownership171/regions_control bytes example.com/regions_control.main#alloc2@main.go:17:12 main.go:17:12
@@ -522,6 +543,11 @@ testdata/ownership171/regions_shared_helper bytes example.com/regions_shared_hel
 testdata/ownership171/regions_shared_helper regions example.com/regions_shared_helper.main#alloc1@main.go:14:12 main.go:14:12
 testdata/ownership171/regions_shared_helper regions example.com/regions_shared_helper.main#alloc2@main.go:15:12 main.go:15:12
 testdata/ownership171/regions_shared_helper regions example.com/regions_shared_helper.main#alloc3@main.go:16:12 main.go:16:12
+# testdata/ownership171/regions_test_override
+testdata/ownership171/regions_test_override bytes example.com/regionstestoverride.run#alloc1@main.go:14:12 main.go:14:12
+testdata/ownership171/regions_test_override bytes example.com/regionstestoverride.run#alloc2@main.go:15:12 main.go:15:12
+testdata/ownership171/regions_test_override regions example.com/regionstestoverride.run#alloc1@main.go:14:12 main.go:14:12
+testdata/ownership171/regions_test_override regions example.com/regionstestoverride.run#alloc2@main.go:15:12 main.go:15:12
 # testdata/ownership171/release_controls
 # testdata/ownership171/release_declined
 # testdata/ownership171/slot_alias_type
@@ -591,9 +617,21 @@ testdata/ownership171/slot_test_accessor slots (*example.com/slot_test_accessor.
 testdata/ownership171/slot_test_generic slots example.com/slot_test_generic.gput#alloc1@main.go:8:11 main.go:10:3
 # testdata/ownership171/slot_unsafe_slice_neighbour
 testdata/ownership171/slot_unsafe_slice_neighbour slots (*example.com/slot_unsafe_slice_neighbour.cache).put#alloc1@main.go:14:11 main.go:16:9
+# testdata/ownership171/test_files_control
+testdata/ownership171/test_files_control bytes example.com/testfilescontrol.bytes#alloc1@main.go:25:12 main.go:25:12
+testdata/ownership171/test_files_control bytes example.com/testfilescontrol.cohort#alloc1@main.go:59:12 main.go:59:12
+testdata/ownership171/test_files_control bytes example.com/testfilescontrol.cohort#alloc2@main.go:60:12 main.go:60:12
+testdata/ownership171/test_files_control growth example.com/testfilescontrol.growth#append_growth1@main.go:39:14 main.go:39:14
+testdata/ownership171/test_files_control typed example.com/testfilescontrol.typed#alloc1@main.go:49:12 main.go:49:12
+testdata/ownership171/test_files_control regions example.com/testfilescontrol.cohort#alloc1@main.go:59:12 main.go:59:12
+testdata/ownership171/test_files_control regions example.com/testfilescontrol.cohort#alloc2@main.go:60:12 main.go:60:12
 # testdata/ownership171/typed_append_record
 # testdata/ownership171/typed_child_parent
 testdata/ownership171/typed_child_parent typed example.com/typed_child_parent.main#alloc2@main.go:21:12 main.go:21:12
+# testdata/ownership171/typed_cond_dest
+testdata/ownership171/typed_cond_dest typed example.com/typed_cond_dest.main#alloc2@main.go:24:14 main.go:24:14
+# testdata/ownership171/typed_cond_owner
+testdata/ownership171/typed_cond_owner typed example.com/typed_cond_owner.main#alloc1@main.go:24:12 main.go:24:12
 # testdata/ownership171/typed_control
 testdata/ownership171/typed_control typed example.com/typed_control.main#alloc1@main.go:37:12 main.go:37:12
 testdata/ownership171/typed_control typed example.com/typed_control.main#alloc6@main.go:46:13 main.go:46:13
@@ -627,6 +665,9 @@ testdata/ownership171/typed_no_clear typed example.com/m.main#alloc2@main.go:27:
 testdata/ownership171/typed_pointer_integer typed example.com/m.main#alloc1@main.go:23:12 main.go:23:12
 # testdata/ownership171/typed_self_reference
 testdata/ownership171/typed_self_reference typed example.com/typed_self_reference.main#alloc1@main.go:18:12 main.go:18:12
+# testdata/ownership171/typed_test_decoder
+# testdata/ownership171/typed_test_override
+testdata/ownership171/typed_test_override typed example.com/typedtestoverride.run#alloc1@main.go:19:12 main.go:19:12
 # testdata/panic_value
 # testdata/parent_read
 # testdata/provenance

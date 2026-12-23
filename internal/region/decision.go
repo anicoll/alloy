@@ -64,7 +64,7 @@ func categoryOf(blocker string) string {
 	case ownership.Captured, ownership.Spawned, ownership.CalleeSpawns, "closure_capture_escape", "channel_reference_transfer", "select_participation":
 		return CatConcurrentAlias
 	case "dynamic_call", "unmodelled_callee", ownership.CalleeRetains, ownership.CalleeUnknown, ownership.SummaryNotConverged, "analysis_limit_exceeded",
-		ownership.CallersNotAnalysed, ownership.ExternalContract, loopown.InstantiationNotAnalysed, loopown.TestsNotAnalysed:
+		ownership.CallersNotAnalysed, ownership.ExternalContract, loopown.InstantiationNotAnalysed, loopown.TestsNotAnalysed, loopown.TestFilesChangeCallee:
 		return CatUnknownCall
 	}
 	return CatExternalAlias
