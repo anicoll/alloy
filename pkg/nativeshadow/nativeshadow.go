@@ -50,6 +50,8 @@ type Allocation struct {
 	// RegionGen the region generation it was allocated in.
 	RegionID  int
 	RegionGen int
+	// Placed marks storage owned by a field or element (see place_api.go).
+	Placed bool
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").

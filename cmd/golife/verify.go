@@ -298,8 +298,11 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	transformOpts := nativetransform.DefaultOptions()
 	var instrumentedFiles []string
 	var unsupported []string
+	var leaving map[string]map[nativetransform.Span]bool
 	if len(prog.Packages) > 0 {
-		unsupported = append(opaqueChannelGaps(prog.Packages[0], stderr), storedReferenceGaps(prog.Packages[0], stderr)...)
+		var stored []string
+		stored, leaving = storedReferenceGaps(prog.Packages[0], stderr)
+		unsupported = append(opaqueChannelGaps(prog.Packages[0], stderr), stored...)
 	}
 	var releasePlan []nativetransform.PlannedRelease
 	if plan.mode == "analyser" {
@@ -315,6 +318,7 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 		src := files[name]
 		transformOpts.Filename = filepath.Base(name)
 		transformOpts.Plan = releasePlan
+		transformOpts.Leaving = leaving[transformOpts.Filename]
 		transformOpts.PlanMutate = plan.mutate
 		result := nativetransform.Transform([]byte(src), transformOpts)
 		if len(result.Errors) > 0 {

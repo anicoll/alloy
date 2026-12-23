@@ -71,6 +71,10 @@ type TransformOptions struct {
 	Slots       []PlannedSlot
 	SlotReads   []PlannedSlotRead
 	SlotGetters []string
+	// Leaving lists the expressions whose reference goes where the tracker
+	// does not follow it, and the bare returns that hand one over in a named
+	// result. The caller reports each as a gap (see places.go).
+	Leaving map[Span]bool
 }
 
 // PlannedSlot is the analysis's claim about one store into a container slot.
@@ -415,6 +419,9 @@ type transformer struct {
 	// top level of a function: the scope-exit policy releases their storage at
 	// the end of that function.
 	scopedGlobals map[string]bool
+	// leaving names, per original expression, the runtime function it is
+	// routed through (see places.go).
+	leaving map[ast.Expr]string
 }
 
 // transform performs the actual transformation.
@@ -431,6 +438,8 @@ func (t *transformer) transform() {
 	t.prescanCrossPlans()
 	t.collectChanVars()
 	t.noteUnmodelledSync()
+	t.collectLeaving()
+	t.registerPlaced()
 	t.rewriteReceives()
 
 	// Add the import for the nativeshadow package.
@@ -453,6 +462,7 @@ func (t *transformer) transform() {
 		}
 	}
 	t.reportUntrackedAppends()
+	t.wrapLeaving()
 }
 
 // collectAppends lists every builtin append call before the tree changes.
@@ -745,6 +755,18 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	for _, stmt := range block.List {
 		planBefore, planAfter := t.planReleases(stmt)
 		newStmts = append(newStmts, planBefore...)
+		switch s := stmt.(type) {
+		case *ast.RangeStmt:
+			if id, ok := storageOperand(s.X).(*ast.Ident); ok && t.names.lookup(id.Name, id.Pos()) != nil {
+				newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ObservePlaced", []ast.Expr{
+					t.ident(id.Name), t.stringLiteral(t.positionString(s.Pos())),
+				})})
+			}
+		case *ast.AssignStmt, *ast.ExprStmt, *ast.IncDecStmt, *ast.SendStmt, *ast.GoStmt, *ast.DeferStmt, *ast.ReturnStmt, *ast.DeclStmt:
+			// The statements inside other ones come one by one, or are gaps.
+			newStmts = append(newStmts, t.placeEvents(s)...)
+			newStmts = append(newStmts, t.leaveNamed(s)...)
+		}
 		pre, post := t.syncAround(stmt)
 		newStmts = append(newStmts, pre...)
 		before := len(newStmts)
@@ -986,12 +1008,16 @@ func (t *transformer) rhsReadVars(stmt ast.Stmt) []string {
 
 	// Only inspect the RHS for reads.
 	var vars []string
+	selected := map[*ast.Ident]bool{}
 	for _, rhs := range assignStmt.Rhs {
 		ast.Inspect(rhs, func(n ast.Node) bool {
 			if _, ok := n.(*ast.FuncLit); ok {
 				return false
 			}
-			if ident, ok := n.(*ast.Ident); ok {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				selected[sel.Sel] = true
+			}
+			if ident, ok := n.(*ast.Ident); ok && !selected[ident] && !t.names.isFieldKey(ident) {
 				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
 					vars = append(vars, ident.Name)
 				}

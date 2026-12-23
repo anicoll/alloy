@@ -47,7 +47,48 @@ type Registry struct {
 	mu     sync.Mutex
 	allocs []trackedStorage
 	byBase map[uintptr]*trackedStorage // fast path: base → storage
+	// pages and large index allocs by address, so that looking up storage
+	// nobody registered does not visit every allocation. pages lists, in
+	// allocation order, the ranges that touch each page; large lists the
+	// ranges that would fill too many pages.
+	pages  map[uintptr][]int
+	large  []int
 	nextID int
+}
+
+const (
+	pageBits = 12
+	maxPages = 64
+)
+
+func (r *Registry) add(s trackedStorage) {
+	i := len(r.allocs)
+	r.allocs = append(r.allocs, s)
+	r.byBase[s.rng.base] = &r.allocs[i]
+	first, last := s.rng.base>>pageBits, (s.rng.base+uintptr(s.rng.len)-1)>>pageBits
+	if last-first >= maxPages {
+		r.large = append(r.large, i)
+		return
+	}
+	for p := first; p <= last; p++ {
+		r.pages[p] = append(r.pages[p], i)
+	}
+}
+
+// containing returns the latest allocation that contains the range, or nil.
+func (r *Registry) containing(base uintptr, length int) *identity {
+	found := -1
+	for _, list := range [][]int{r.pages[base>>pageBits], r.large} {
+		for j := len(list) - 1; j >= 0 && list[j] > found; j-- {
+			if r.allocs[list[j]].rng.contains(base, length) {
+				found = list[j]
+			}
+		}
+	}
+	if found < 0 {
+		return nil
+	}
+	return r.allocs[found].id
 }
 
 // trackedStorage is a range attached to an identity.
@@ -60,6 +101,7 @@ type trackedStorage struct {
 func NewRegistry() *Registry {
 	return &Registry{
 		byBase: map[uintptr]*trackedStorage{},
+		pages:  map[uintptr][]int{},
 	}
 }
 
@@ -81,11 +123,8 @@ func (r *Registry) Allocate(site, pos string, value any) *identity {
 	}
 
 	// Range-based lookup: find the allocation whose range contains this one.
-	for i := len(r.allocs) - 1; i >= 0; i-- {
-		s := r.allocs[i]
-		if s.rng.contains(rng.base, rng.len) {
-			return s.id
-		}
+	if id := r.containing(rng.base, rng.len); id != nil {
+		return id
 	}
 
 	r.nextID++
@@ -96,9 +135,7 @@ func (r *Registry) Allocate(site, pos string, value any) *identity {
 		State: StateLive,
 		pin:   value, // pin the storage so the GC can't reuse the address
 	}
-	s := trackedStorage{rng: rng, id: id}
-	r.allocs = append(r.allocs, s)
-	r.byBase[rng.base] = &r.allocs[len(r.allocs)-1]
+	r.add(trackedStorage{rng: rng, id: id})
 	return id
 }
 
@@ -119,13 +156,7 @@ func (r *Registry) lookupUnsafe(value any) *identity {
 	if s, ok := r.byBase[rng.base]; ok {
 		return s.id
 	}
-	for i := len(r.allocs) - 1; i >= 0; i-- {
-		s := r.allocs[i]
-		if s.rng.contains(rng.base, rng.len) {
-			return s.id
-		}
-	}
-	return nil
+	return r.containing(rng.base, rng.len)
 }
 
 // backingRangeOf is the range an allocation registers: for a slice the whole
@@ -151,12 +182,7 @@ func (r *Registry) lookupBase(base uintptr) *identity {
 	if s, ok := r.byBase[base]; ok {
 		return s.id
 	}
-	for i := len(r.allocs) - 1; i >= 0; i-- {
-		if s := r.allocs[i]; s.rng.contains(base, 1) {
-			return s.id
-		}
-	}
-	return nil
+	return r.containing(base, 1)
 }
 
 // storageRangeOf extracts the storage byte range from a value.

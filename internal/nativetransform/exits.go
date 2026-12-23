@@ -438,13 +438,14 @@ type nameScopes struct {
 	pkg *types.Package
 	// local names the variables declared inside functions of the file.
 	local map[string]bool
+	info  *types.Info
 }
 
 func resolveNames(fset *token.FileSet, file *ast.File) nameScopes {
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
 	conf := types.Config{Error: func(error) {}, Importer: noImports{}}
 	pkg, _ := conf.Check("p", fset, []*ast.File{file}, info)
-	n := nameScopes{pkg, map[string]bool{}}
+	n := nameScopes{pkg, map[string]bool{}, info}
 	for id, obj := range info.Defs {
 		if v, ok := obj.(*types.Var); ok && v.Parent() != pkg.Scope() {
 			n.local[id.Name] = true
