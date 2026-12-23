@@ -411,6 +411,22 @@ testdata/ownership171/bytes_generic_iface bytes (*example.com/bytes_generic_ifac
 testdata/ownership171/bytes_generic_test bytes example.com/bytes_generic_test.lines[string]#alloc1@main.go:10:12 main.go:10:12
 # testdata/ownership171/bytes_generic_typefor
 testdata/ownership171/bytes_generic_typefor bytes (*example.com/bytes_generic_typefor.log[string]).Run#alloc1@main.go:14:12 main.go:14:12
+# testdata/ownership171/bytes_held_address
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.genericCarried#alloc1@main.go:269:12 main.go:269:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.localAfter#alloc1@main.go:430:12 main.go:430:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.localCarried#alloc1@main.go:47:12 main.go:47:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.localStored#alloc1@main.go:482:12 main.go:482:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.methodCarried#alloc1@main.go:297:12 main.go:297:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.tupleAfter#alloc1@main.go:456:12 main.go:456:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.tupleCarried#alloc1@main.go:101:12 main.go:101:12
+testdata/ownership171/bytes_held_address bytes example.com/bytes_held_address.twoCalleesCarried#alloc1@main.go:74:12 main.go:74:12
+# testdata/ownership171/bytes_held_address_control
+testdata/ownership171/bytes_held_address_control bytes example.com/bytes_held_address_control.genericUsed#alloc1@main.go:110:12 main.go:110:12
+testdata/ownership171/bytes_held_address_control bytes example.com/bytes_held_address_control.loadedUsed#alloc1@main.go:159:12 main.go:159:12
+testdata/ownership171/bytes_held_address_control bytes example.com/bytes_held_address_control.localUsed#alloc1@main.go:38:12 main.go:38:12
+testdata/ownership171/bytes_held_address_control bytes example.com/bytes_held_address_control.methodUsed#alloc1@main.go:135:12 main.go:135:12
+testdata/ownership171/bytes_held_address_control bytes example.com/bytes_held_address_control.tupleUsed#alloc1@main.go:86:12 main.go:86:12
+testdata/ownership171/bytes_held_address_control bytes example.com/bytes_held_address_control.twoCalleesUsed#alloc1@main.go:62:12 main.go:62:12
 # testdata/ownership171/bytes_length_type
 testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc1@main.go:22:12 main.go:22:12
 testdata/ownership171/bytes_length_type bytes example.com/m.run#alloc2@main.go:23:12 main.go:23:12
@@ -463,6 +479,7 @@ testdata/ownership171/growth_control growth example.com/growth_control.main#appe
 # testdata/ownership171/growth_generic_iface
 testdata/ownership171/growth_generic_iface growth (*example.com/growth_generic_iface.log[string]).run#append_growth1@main.go:14:13 main.go:14:13
 testdata/ownership171/growth_generic_iface growth (*example.com/growth_generic_iface.log[string]).run#append_growth2@main.go:15:13 main.go:15:13
+# testdata/ownership171/growth_held_address
 # testdata/ownership171/growth_map_key
 # testdata/ownership171/growth_old_subslice
 # testdata/ownership171/growth_pointer_integer
@@ -524,6 +541,71 @@ testdata/ownership171/regions_generic_typefor bytes (*example.com/regions_generi
 testdata/ownership171/regions_generic_typefor bytes (*example.com/regions_generic_typefor.log[string]).Run#alloc2@main.go:15:12 main.go:15:12
 testdata/ownership171/regions_generic_typefor regions (*example.com/regions_generic_typefor.log[string]).Run#alloc1@main.go:14:12 main.go:14:12
 testdata/ownership171/regions_generic_typefor regions (*example.com/regions_generic_typefor.log[string]).Run#alloc2@main.go:15:12 main.go:15:12
+# testdata/ownership171/regions_held_address
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.fieldCarried#alloc1@main.go:138:12 main.go:138:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.genericCarried#alloc1@main.go:293:12 main.go:293:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.genericCarried#alloc2@main.go:294:12 main.go:294:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.loadedCarried#alloc1@main.go:443:12 main.go:443:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.localAfter#alloc1@main.go:472:12 main.go:472:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.localAfter#alloc2@main.go:473:12 main.go:473:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.localCarried#alloc1@main.go:47:12 main.go:47:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.localCarried#alloc2@main.go:48:12 main.go:48:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.localStored#alloc1@main.go:530:12 main.go:530:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.localStored#alloc2@main.go:531:12 main.go:531:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.mappedCarried#alloc1@main.go:264:12 main.go:264:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.methodCarried#alloc1@main.go:324:12 main.go:324:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.methodCarried#alloc2@main.go:325:12 main.go:325:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.outParamCarried#alloc1@main.go:380:12 main.go:380:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.outPointerCarried#alloc1@main.go:411:12 main.go:411:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.pointerCarried#alloc1@main.go:201:12 main.go:201:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.sliceCarried#alloc1@main.go:168:12 main.go:168:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.tupleAfter#alloc1@main.go:501:12 main.go:501:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.tupleAfter#alloc2@main.go:502:12 main.go:502:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.tupleCarried#alloc1@main.go:107:12 main.go:107:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.tupleCarried#alloc2@main.go:108:12 main.go:108:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.twoCalleesCarried#alloc1@main.go:77:12 main.go:77:12
+testdata/ownership171/regions_held_address bytes example.com/regions_held_address.twoCalleesCarried#alloc2@main.go:78:12 main.go:78:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.genericCarried#alloc1@main.go:293:12 main.go:293:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.genericCarried#alloc2@main.go:294:12 main.go:294:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.localAfter#alloc1@main.go:472:12 main.go:472:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.localAfter#alloc2@main.go:473:12 main.go:473:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.localCarried#alloc1@main.go:47:12 main.go:47:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.localCarried#alloc2@main.go:48:12 main.go:48:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.localStored#alloc1@main.go:530:12 main.go:530:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.localStored#alloc2@main.go:531:12 main.go:531:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.methodCarried#alloc1@main.go:324:12 main.go:324:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.methodCarried#alloc2@main.go:325:12 main.go:325:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.tupleAfter#alloc1@main.go:501:12 main.go:501:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.tupleAfter#alloc2@main.go:502:12 main.go:502:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.tupleCarried#alloc1@main.go:107:12 main.go:107:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.tupleCarried#alloc2@main.go:108:12 main.go:108:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.twoCalleesCarried#alloc1@main.go:77:12 main.go:77:12
+testdata/ownership171/regions_held_address regions example.com/regions_held_address.twoCalleesCarried#alloc2@main.go:78:12 main.go:78:12
+# testdata/ownership171/regions_held_address_control
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.genericUsed#alloc1@main.go:119:12 main.go:119:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.genericUsed#alloc2@main.go:120:12 main.go:120:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.loadedUsed#alloc1@main.go:174:12 main.go:174:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.loadedUsed#alloc2@main.go:175:12 main.go:175:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.localUsed#alloc1@main.go:38:12 main.go:38:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.localUsed#alloc2@main.go:39:12 main.go:39:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.methodUsed#alloc1@main.go:147:12 main.go:147:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.methodUsed#alloc2@main.go:148:12 main.go:148:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.tupleUsed#alloc1@main.go:92:12 main.go:92:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.tupleUsed#alloc2@main.go:93:12 main.go:93:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.twoCalleesUsed#alloc1@main.go:65:12 main.go:65:12
+testdata/ownership171/regions_held_address_control bytes example.com/regions_held_address_control.twoCalleesUsed#alloc2@main.go:66:12 main.go:66:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.genericUsed#alloc1@main.go:119:12 main.go:119:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.genericUsed#alloc2@main.go:120:12 main.go:120:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.loadedUsed#alloc1@main.go:174:12 main.go:174:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.loadedUsed#alloc2@main.go:175:12 main.go:175:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.localUsed#alloc1@main.go:38:12 main.go:38:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.localUsed#alloc2@main.go:39:12 main.go:39:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.methodUsed#alloc1@main.go:147:12 main.go:147:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.methodUsed#alloc2@main.go:148:12 main.go:148:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.tupleUsed#alloc1@main.go:92:12 main.go:92:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.tupleUsed#alloc2@main.go:93:12 main.go:93:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.twoCalleesUsed#alloc1@main.go:65:12 main.go:65:12
+testdata/ownership171/regions_held_address_control regions example.com/regions_held_address_control.twoCalleesUsed#alloc2@main.go:66:12 main.go:66:12
 # testdata/ownership171/regions_length_type
 testdata/ownership171/regions_length_type bytes example.com/m.run#alloc1@main.go:19:12 main.go:19:12
 testdata/ownership171/regions_length_type bytes example.com/m.run#alloc2@main.go:20:12 main.go:20:12
@@ -642,6 +724,22 @@ testdata/ownership171/typed_control typed example.com/typed_control.values[strin
 # testdata/ownership171/typed_generic_iface
 testdata/ownership171/typed_generic_iface typed (*example.com/typed_generic_iface.log[[]int]).run#alloc1@main.go:17:15 main.go:17:15
 # testdata/ownership171/typed_generic_retains
+# testdata/ownership171/typed_held_address
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.genericCarried#alloc1@main.go:259:12 main.go:259:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.localAfter#alloc1@main.go:414:12 main.go:414:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.localCarried#alloc1@main.go:45:12 main.go:45:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.localStored#alloc1@main.go:464:12 main.go:464:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.methodCarried#alloc1@main.go:286:12 main.go:286:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.tupleAfter#alloc1@main.go:439:12 main.go:439:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.tupleCarried#alloc1@main.go:97:12 main.go:97:12
+testdata/ownership171/typed_held_address typed example.com/typed_held_address.twoCalleesCarried#alloc1@main.go:71:12 main.go:71:12
+# testdata/ownership171/typed_held_address_control
+testdata/ownership171/typed_held_address_control typed example.com/typed_held_address_control.genericUsed#alloc1@main.go:105:12 main.go:105:12
+testdata/ownership171/typed_held_address_control typed example.com/typed_held_address_control.loadedUsed#alloc1@main.go:152:12 main.go:152:12
+testdata/ownership171/typed_held_address_control typed example.com/typed_held_address_control.localUsed#alloc1@main.go:36:12 main.go:36:12
+testdata/ownership171/typed_held_address_control typed example.com/typed_held_address_control.methodUsed#alloc1@main.go:129:12 main.go:129:12
+testdata/ownership171/typed_held_address_control typed example.com/typed_held_address_control.tupleUsed#alloc1@main.go:82:12 main.go:82:12
+testdata/ownership171/typed_held_address_control typed example.com/typed_held_address_control.twoCalleesUsed#alloc1@main.go:59:12 main.go:59:12
 # testdata/ownership171/typed_iface_field
 # testdata/ownership171/typed_interior_pointer
 # testdata/ownership171/typed_kept_field

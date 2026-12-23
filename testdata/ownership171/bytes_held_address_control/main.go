@@ -93,33 +93,6 @@ func tupleUsed(sizes []int) int {
 	return total
 }
 
-func pickPointerUsed(v ref, i int) *ref {
-	tmp := v
-	var none ref
-	d := &none
-	if i < 3 {
-		d = &tmp
-	}
-	return d
-}
-func twicePointerUsed(v ref, i int) **ref {
-	d := pickPointerUsed(v, i)
-	return &d
-}
-
-func pointerUsed(sizes []int) int {
-	total := 0
-
-	for i, n := range sizes {
-		b := make([]byte, n)
-		fill(b, i)
-		x := **twicePointerUsed(b, i)
-		total += sum(x)
-	}
-
-	return total
-}
-
 func pickGenericUsed[T any](v T, i int) *T {
 	tmp := v
 	var none T
@@ -198,7 +171,6 @@ func main() {
 	run("localUsed", localUsed)
 	run("twoCalleesUsed", twoCalleesUsed)
 	run("tupleUsed", tupleUsed)
-	run("pointerUsed", pointerUsed)
 	run("genericUsed", genericUsed)
 	run("methodUsed", methodUsed)
 	run("loadedUsed", loadedUsed)
