@@ -1,13 +1,33 @@
 package region
 
 import (
+	"fmt"
+	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/load"
 )
+
+func contextOf(t *testing.T, src string) *analysis.Context {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": src} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog, err := load.Load(load.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return analysis.Build(prog)
+}
 
 // What a recursion returns may be more than was seen, as long as the result of
 // a call goes back into the result of its caller.
@@ -21,17 +41,7 @@ func there(p *int, n int) *int { if n == 0 { return p }; return back(p) }
 func back(p *int) *int { there(nil, 0); return p }
 func main() { made(1); ping(nil, 1); there(nil, 1) }
 `
-	dir := t.TempDir()
-	for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": src} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	prog, err := load.Load(load.Options{Dir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := analysis.Build(prog)
+	ctx := contextOf(t, src)
 	open, n := map[string]bool{"made": true, "ping": true, "pong": true}, 0
 	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
 		if fn.Signature.Results().Len() == 0 {
@@ -47,5 +57,174 @@ func main() { made(1); ping(nil, 1); there(nil, 1) }
 	}
 	if n != 5 {
 		t.Errorf("%d functions, want 5", n)
+	}
+}
+
+// Every kind of fact about a recursion is passed on from pass to pass: each of
+// these functions does one thing at the last level only.
+func TestRecursionKeepsEveryFact(t *testing.T) {
+	const src = `package main
+
+type T struct { next *T; b []byte }
+
+var kept *T
+
+func esc(p *T, n int) { if n == 0 { kept = p; return }; esc(p, n-1) }
+func fresh(n int) *T { if n == 0 { return &T{} }; return fresh(n-1) }
+func other(n int) *T { if n > 0 { other(n-1) }; return kept }
+func otherHeld(n int) *T { if n == 0 { return &T{next: kept} }; return otherHeld(n-1) }
+func shared(n int) (*T, *T) { if n == 0 { t := &T{}; return t, t }; return shared(n-1) }
+func params(p *T, n int) *T { if n == 0 { return p }; return params(p, n-1) }
+func holds(p *T, n int) *T { if n == 0 { return &T{next: p} }; return holds(p, n-1) }
+func stores(p, q *T, n int) { if n == 0 { q.next = p; return }; stores(p, q, n-1) }
+func storesSelf(p *T, n int) { if n == 0 { p.next = p; return }; storesSelf(p, n-1) }
+func heldStores(p, q *T, n int) { if n == 0 { q.next = &T{next: p}; return }; heldStores(p, q, n-1) }
+func freshStores(p *T, n int) { if n == 0 { p.next = &T{}; return }; freshStores(p, n-1) }
+func otherStores(p *T, n int) { if n == 0 { p.next = kept; return }; otherStores(p, n-1) }
+func otherBehind(p *T, n int) { if n == 0 { p.next = &T{next: kept}; return }; otherBehind(p, n-1) }
+
+func main() {
+	esc(nil, 1); fresh(1); other(1); otherHeld(1); shared(1); params(nil, 1); holds(nil, 1); stores(nil, nil, 1)
+	storesSelf(nil, 1); heldStores(nil, nil, 1); freshStores(nil, 1); otherStores(nil, 1); otherBehind(nil, 1)
+}
+`
+	ctx := contextOf(t, src)
+	has := map[string]func(*freshInfo) bool{
+		"esc":         func(fi *freshInfo) bool { return len(fi.esc[0]) > 0 && fi.esc[0][0].root == "global m.kept" },
+		"fresh":       func(fi *freshInfo) bool { return fi.fresh[0] },
+		"other":       func(fi *freshInfo) bool { return fi.other[0] },
+		"otherHeld":   func(fi *freshInfo) bool { return fi.otherHeld[0] },
+		"shared":      func(fi *freshInfo) bool { return fi.shared[0] && fi.shared[1] },
+		"params":      func(fi *freshInfo) bool { return len(fi.params[0]) == 1 },
+		"holds":       func(fi *freshInfo) bool { return len(fi.holds[0]) == 1 },
+		"stores":      func(fi *freshInfo) bool { return fi.stores[[2]int{0, 1}] },
+		"storesSelf":  func(fi *freshInfo) bool { return fi.stores[[2]int{0, 0}] },
+		"heldStores":  func(fi *freshInfo) bool { return fi.heldStores[[2]int{0, 1}] },
+		"freshStores": func(fi *freshInfo) bool { return fi.freshStores[0] },
+		"otherStores": func(fi *freshInfo) bool { return fi.otherStores[0] },
+		"otherBehind": func(fi *freshInfo) bool { return fi.otherStores[0] },
+	}
+	n := 0
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+		if check := has[fn.Name()]; check != nil {
+			n++
+			if !check(fi) {
+				t.Errorf("%s: the summary lacks what the last level does: %+v", fn.Name(), fi)
+			}
+		}
+	}
+	if n != len(has) {
+		t.Errorf("%d functions, want %d", n, len(has))
+	}
+}
+
+// The name of an instance may have anything in it. An escape is told from
+// another by its root, never by the text that names the callees on the way.
+func TestEscapesAreNotToldApartByText(t *testing.T) {
+	const src = `package main
+
+var kept []byte
+
+func f[T any](p []byte, x T, n int) { if n == 0 { kept = p; return }; g(p, x, n) }
+func g[T any](p []byte, x T, n int) { v := p; f(v, x, n-1) }
+func main() {
+	var z struct { A int ` + "`json: \"a\" callee x: y`" + ` }
+	f(nil, z, 3)
+}
+`
+	ctx := contextOf(t, src)
+	start := time.Now()
+	n := 0
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+		if len(fn.TypeArgs()) == 0 {
+			continue
+		}
+		n++
+		var roots []string
+		for _, e := range fi.esc[0] {
+			roots = append(roots, e.kind+" "+e.root)
+		}
+		if got, want := fmt.Sprint(roots), "[global global m.kept unknown_call "+recursion+"]"; got != want {
+			t.Errorf("%s: %s, want %s", fn, got, want)
+		}
+	}
+	if d := time.Since(start); n != 2 || d > 5*time.Second {
+		t.Errorf("%d instances in %v", n, d)
+	}
+}
+
+// If the summaries of a recursion did not settle, each would say everything.
+func TestRecursionThatDoesNotSettleIsUnknown(t *testing.T) {
+	const src = `package main
+
+func f(p, q *[]byte, n int) (*[]byte, *[]byte) { if n == 0 { return p, nil }; return f(p, q, n-1) }
+func main() { f(nil, nil, 1) }
+`
+	ctx := contextOf(t, src)
+	for _, group := range callGroups(ctx.Graph) {
+		if group[0].Name() != "f" {
+			continue
+		}
+		info := map[*ssa.Function]*freshInfo{}
+		limit := mostChanges(group, info)
+		settle(ctx.Graph, group, ctx.Summaries, info, limit)
+		if fi := info[group[0]]; len(fi.params[0]) != 1 || len(fi.stores) != 0 {
+			t.Errorf("%d changes are not enough: %+v", limit, fi)
+		}
+		settle(ctx.Graph, group, ctx.Summaries, info, 0)
+		fi := info[group[0]]
+		if !fi.settled || len(fi.stores) != 9 || len(fi.heldStores) != 9 {
+			t.Errorf("%+v", fi)
+		}
+		for i := range 3 {
+			if len(fi.esc[i]) != 1 || !fi.freshStores[i] || !fi.otherStores[i] {
+				t.Errorf("parameter %d: %+v", i, fi)
+			}
+		}
+		for i := range 2 {
+			if !fi.other[i] || !fi.otherHeld[i] || !fi.shared[i] || !fi.fresh[i] || len(fi.params[i]) != 3 || len(fi.holds[i]) != 3 {
+				t.Errorf("result %d: %+v", i, fi)
+			}
+		}
+	}
+}
+
+// Two types of 7776 fields have few different ones.
+func TestCompatibleIsQuick(t *testing.T) {
+	nest := func(leaf gotypes.Type, depth int, last gotypes.Type) gotypes.Type {
+		for i := range depth {
+			var fields []*gotypes.Var
+			for f := range 6 {
+				fields = append(fields, gotypes.NewField(0, nil, fmt.Sprintf("f%d", f), leaf, false))
+			}
+			if i == depth-1 {
+				fields = append(fields, gotypes.NewField(0, nil, "last", last, false))
+			}
+			leaf = gotypes.NewNamed(gotypes.NewTypeName(0, nil, fmt.Sprintf("T%d", i), nil), gotypes.NewStruct(fields, nil), nil)
+		}
+		return leaf
+	}
+	str, num := gotypes.Typ[gotypes.String], gotypes.Typ[gotypes.Int]
+	start := time.Now()
+	a, b := nest(str, 20, gotypes.NewPointer(num)), nest(num, 20, gotypes.NewPointer(gotypes.Typ[gotypes.Bool]))
+	if compatible(gotypes.NewPointer(a), b) || compatible(a, b) {
+		t.Error("a pointer to int is taken for one to bool")
+	}
+	if !compatible(a, nest(num, 20, gotypes.NewPointer(num))) {
+		t.Error("the pointers to int are not found")
+	}
+	// Too many different types to compare: anything goes.
+	many := func(leaf gotypes.Type) gotypes.Type {
+		var fields []*gotypes.Var
+		for f := range 300 {
+			fields = append(fields, gotypes.NewField(0, nil, fmt.Sprintf("f%d", f), gotypes.NewPointer(gotypes.NewArray(leaf, int64(f))), false))
+		}
+		return gotypes.NewStruct(fields, nil)
+	}
+	if !compatible(many(str), many(num)) {
+		t.Error("two types of 300 different fields each are compared")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("took %v", d)
 	}
 }

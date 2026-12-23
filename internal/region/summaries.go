@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -32,7 +31,8 @@ type freshInfo struct {
 	// esc lists, per parameter, how the function lets the argument leave
 	// its own activation (other than returning it).
 	esc map[int][]escape
-	// stores[{i,j}]: parameter i is stored into storage reachable from j.
+	// stores[{i,j}]: parameter i is stored into storage reachable from j, which
+	// may be i itself.
 	stores map[[2]int]bool
 	// heldStores is stores for a parameter that the stored value leads to.
 	heldStores map[[2]int]bool
@@ -43,6 +43,15 @@ type freshInfo struct {
 	// fresh nor a parameter's: a package variable, a captured one, the result
 	// of an unknown call.
 	other map[int]bool
+
+	// otherHeld holds the results that are new but lead to such storage.
+	otherHeld map[int]bool
+	// shared holds the results that lead to memory of the function to which
+	// another result or an argument leads as well.
+	shared map[int]bool
+	// otherStores[j]: the function stores a reference to storage that others can
+	// reach, or a new allocation that leads there, into storage reachable from j.
+	otherStores map[int]bool
 
 	// While a recursion is summarised, open and openResults are what is still
 	// assumed about it: parameters that may leave in a way nobody has seen, and
@@ -62,7 +71,7 @@ func summarise(g *flow.Graph, sums effects.Summaries) map[*ssa.Function]*freshIn
 			info[fn] = fi
 			continue
 		}
-		settle(g, group, sums, info)
+		settle(g, group, sums, info, mostChanges(group, info))
 	}
 	return info
 }
@@ -76,11 +85,11 @@ func summaryOf(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, info map
 // settle summarises functions that call each other in a cycle. A summary has
 // two parts, and each moves in one direction only:
 //
-//   - what was seen (fresh, other, params, holds, esc, stores, heldStores,
-//     freshStores) starts empty and only grows: join adds what a new analysis
-//     of the function finds and takes nothing away. When nothing is added any
-//     more, the summaries cover everything that the functions do with each
-//     other's summaries, for a recursion of any depth.
+//   - what was seen (all fields but the next two) starts empty and only grows:
+//     join adds what a new analysis of the function finds and takes nothing
+//     away. When nothing is added any more, the summaries hold for a recursion
+//     of any depth, as far as the analysis of one function is right about what
+//     it does with the summaries of others.
 //   - what is assumed (open, openResults) starts with every parameter and every
 //     result and only shrinks. It is not needed for the first part to be right.
 //     It keeps what a recursion passes on to itself declined, and lets go of a
@@ -89,20 +98,18 @@ func summaryOf(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, info map
 //     the functions are looked at.
 //
 // This ends. Every pass but the last of each phase adds a fact or drops an
-// assumption, and both are finite: with P parameters and R results in the
-// group there are at most 2R + 2RP + 2P² + P facts besides the escapes, and
-// P + R assumptions. The escapes of a parameter differ in kind and reason
-// (addReason). A reason is the text of one instruction in the program without
-// the callees that it came through, so there are at most as many as
-// instructions. No round limit is needed, and nothing is ever discarded.
-func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info map[*ssa.Function]*freshInfo) {
+// assumption, and there are finitely many of both (mostChanges). A fact is a
+// pair of a kind and of parameters, results or the root of an escape, all of
+// which the program text gives. None is made from another summary: the text that
+// a report shows grows with every call on the way, but nothing compares it.
+//
+// limit is the number of changes after which settle gives up and says of every
+// function that it may do anything. No program gets there: it is for a mistake
+// in the argument above.
+func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info map[*ssa.Function]*freshInfo, limit int) {
 	callers := map[*ssa.Function][]*ssa.Function{}
 	for _, fn := range group {
-		fi := &freshInfo{
-			fresh: map[int]bool{}, other: map[int]bool{}, params: map[int][]int{}, holds: map[int][]int{}, esc: map[int][]escape{},
-			stores: map[[2]int]bool{}, heldStores: map[[2]int]bool{}, freshStores: map[int]bool{},
-			open: map[int]bool{}, openResults: map[int]bool{},
-		}
+		fi := newFreshInfo()
 		for i := range fn.Params {
 			fi.open[i] = true
 		}
@@ -132,6 +139,12 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 					changed = keepOnly(info[fn].openResults, next.openResults) || changed
 				}
 				if changed {
+					if limit--; limit < 0 {
+						for _, fn := range group {
+							info[fn] = anything(fn)
+						}
+						return
+					}
 					for _, c := range callers[fn] {
 						due[c] = true
 					}
@@ -142,7 +155,7 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 	for _, fn := range group {
 		fi := info[fn]
 		for _, i := range slices.Sorted(maps.Keys(fi.open)) {
-			fi.esc[i] = append(fi.esc[i], escape{kind: escUnknown, detail: recursion})
+			fi.esc[i] = append(fi.esc[i], escape{kind: escUnknown, detail: recursion, root: recursion})
 		}
 		for i := range fi.openResults {
 			fi.other[i] = true
@@ -151,10 +164,63 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 	}
 }
 
+// mostChanges is how often the summaries of a group can change. For a function
+// with P parameters and R results there are 4R + 2RP + 2P² + 2P facts besides
+// the escapes and P + R assumptions. An escape is one of a parameter and a
+// root. A root is the text that an instruction of the group has for one of its
+// operands, for itself or for what it calls, the name of a parameter or of a
+// captured variable, one of a few fixed texts, or in the summary of a function
+// outside the group.
+func mostChanges(group []*ssa.Function, info map[*ssa.Function]*freshInfo) int {
+	params, results, facts, roots := 0, 0, 0, 16
+	for _, fn := range group {
+		p, r := len(fn.Params), fn.Signature.Results().Len()
+		params, results = params+p, results+r
+		facts += 4*r + 2*r*p + 2*p*p + 2*p
+		roots += p + len(fn.FreeVars)
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				roots += 4 + len(ins.Operands(nil))
+			}
+		}
+		for _, callee := range staticCallees(fn) {
+			if fi := info[callee]; fi != nil {
+				for _, es := range fi.esc {
+					roots += len(es)
+				}
+			}
+		}
+	}
+	return facts + params*roots + params + results
+}
+
+// anything is the summary of a function that may do whatever a function can do.
+func anything(fn *ssa.Function) *freshInfo {
+	fi := newFreshInfo()
+	fi.settled = true
+	for r := range fn.Signature.Results().Len() {
+		fi.fresh[r], fi.other[r], fi.otherHeld[r], fi.shared[r] = true, true, true, true
+		for p := range fn.Params {
+			fi.params[r] = append(fi.params[r], p)
+			fi.holds[r] = append(fi.holds[r], p)
+		}
+	}
+	for p := range fn.Params {
+		fi.esc[p] = []escape{{kind: escUnknown, detail: recursion, root: recursion}}
+		fi.freshStores[p], fi.otherStores[p] = true, true
+		for q := range fn.Params {
+			fi.stores[[2]int{p, q}], fi.heldStores[[2]int{p, q}] = true, true
+		}
+	}
+	return fi
+}
+
 // join adds what was seen in b to a and reports whether that was new.
 func (a *freshInfo) join(b *freshInfo) bool {
 	changed := false
-	for _, m := range []struct{ to, from map[int]bool }{{a.fresh, b.fresh}, {a.other, b.other}, {a.freshStores, b.freshStores}} {
+	for _, m := range []struct{ to, from map[int]bool }{
+		{a.fresh, b.fresh}, {a.other, b.other}, {a.otherHeld, b.otherHeld}, {a.shared, b.shared}, {a.freshStores, b.freshStores}, {a.otherStores, b.otherStores},
+	} {
 		changed = union(m.to, m.from) || changed
 	}
 	changed = union(a.stores, b.stores) || changed
@@ -193,30 +259,17 @@ func keepOnly(s, other map[int]bool) bool {
 	return len(s) < n
 }
 
-// addReason adds e to es unless one of the same kind and reason is there. The
+// addReason adds e to es unless one of the same kind and root is there. The
 // chain of callees that it came through does not count, nor does a variable on
 // the way: a recursion lengthens the one and changes the other from pass to
 // pass, and the summaries would never settle.
 func addReason(es []escape, e escape) ([]escape, bool) {
 	for _, x := range es {
-		if x.kind == e.kind && reason(x.detail) == reason(e.detail) {
+		if x.kind == e.kind && x.root == e.root {
 			return es, false
 		}
 	}
 	return append(es, e), true
-}
-
-// reason drops the "callee f: " prefixes and the via suffix of a detail.
-func reason(detail string) string {
-	detail = strings.TrimSuffix(detail, via)
-	for strings.HasPrefix(detail, "callee ") {
-		_, rest, ok := strings.Cut(detail, ": ")
-		if !ok {
-			break
-		}
-		detail = rest
-	}
-	return detail
 }
 
 // callGroups returns the functions of g that have a body, callees before their
@@ -287,49 +340,92 @@ func staticCallees(fn *ssa.Function) []*ssa.Function {
 
 // freshResults derives the function's freshInfo from its returns.
 func (fa *funcAnalysis) freshResults() *freshInfo {
-	fi := &freshInfo{fresh: map[int]bool{}, other: map[int]bool{}, params: map[int][]int{}, holds: map[int][]int{}, esc: fa.pesc, stores: fa.pstores, heldStores: fa.pheld, freshStores: fa.pfresh, open: fa.popen, openResults: map[int]bool{}}
+	fi := newFreshInfo()
+	fi.esc, fi.stores, fi.heldStores, fi.freshStores, fi.otherStores, fi.open = fa.pesc, fa.pstores, fa.pheld, fa.pfresh, fa.pother, fa.popen
+	results := make([]nset, fa.fn.Signature.Results().Len())
+	for idx := range results {
+		results[idx] = nset{}
+	}
 	for _, b := range fa.fn.Blocks {
 		for _, ins := range b.Instrs {
-			ret, ok := ins.(*ssa.Return)
-			if !ok {
-				continue
-			}
-			for idx, r := range ret.Results {
-				for n := range fa.pts[r] {
-					for _, e := range n.esc {
-						switch {
-						case e.kind == escReturned:
-						case e.open:
-							fi.openResults[idx] = true
-						default:
-							fi.other[idx] = true // others can reach it as well
-						}
-					}
-					switch {
-					case n.cell:
-					case n.external && n.param > 0:
-						fi.params[idx] = appendUniq(fi.params[idx], n.param-1)
-					case n.open:
-						fi.openResults[idx] = true
-					case n.external:
-						fi.other[idx] = true
-					default:
-						fi.fresh[idx] = true
-					}
-				}
-				for n := range reach(fa.pts[r]) {
-					if n.param > 0 && !has(fa.pts[r], n) {
-						fi.holds[idx] = appendUniq(fi.holds[idx], n.param-1)
-					}
+			if ret, ok := ins.(*ssa.Return); ok {
+				for idx, r := range ret.Results {
+					results[idx].addAll(fa.pts[r])
 				}
 			}
 		}
 	}
-	for k := range fi.params {
-		sort.Ints(fi.params[k])
+	passed := within(fa.passed)
+	ways := map[*node]int{} // how many results lead to a node
+	leads := make([]nset, len(results))
+	for idx, set := range results {
+		own, param := nset{}, false
+		for n := range set {
+			param = param || n.param > 0
+		}
+		for n := range set {
+			// Loaded through a parameter it is what the function stored there,
+			// and shared says so: nothing new, and for the caller to judge.
+			loaded := param && has(fa.passed, n)
+			if !n.external {
+				own.add(n)
+			}
+			for _, e := range n.esc {
+				switch {
+				case e.kind == escReturned, e.stored && loaded:
+				case e.open:
+					fi.openResults[idx] = true
+				default:
+					fi.other[idx] = true // others can reach it as well
+				}
+			}
+			if has(fa.public, n) {
+				fi.other[idx] = true
+			}
+			switch {
+			case n.cell, loaded:
+			case n.external && n.param > 0:
+				fi.params[idx] = append(fi.params[idx], n.param-1)
+			case n.open:
+				fi.openResults[idx] = true
+			case n.external:
+				fi.other[idx] = true
+			default:
+				fi.fresh[idx] = true
+			}
+		}
+		for n := range reach(set) {
+			if n.param > 0 && !has(set, n) {
+				fi.holds[idx] = append(fi.holds[idx], n.param-1)
+			}
+		}
+		leads[idx] = within(own)
+		for n := range leads[idx] {
+			if n.external {
+				fi.otherHeld[idx] = fi.otherHeld[idx] || n.param == 0 && !n.open
+				continue
+			}
+			ways[n]++
+			fi.otherHeld[idx] = fi.otherHeld[idx] || has(fa.public, n)
+		}
+		sort.Ints(fi.params[idx])
+		sort.Ints(fi.holds[idx])
 	}
-	for k := range fi.holds {
-		sort.Ints(fi.holds[k])
+	for idx := range results {
+		for n := range leads[idx] {
+			if !n.external && (ways[n] > 1 || has(passed, n)) {
+				fi.shared[idx] = true
+			}
+		}
 	}
 	return fi
+}
+
+func newFreshInfo() *freshInfo {
+	return &freshInfo{
+		fresh: map[int]bool{}, other: map[int]bool{}, otherHeld: map[int]bool{}, shared: map[int]bool{},
+		params: map[int][]int{}, holds: map[int][]int{}, esc: map[int][]escape{},
+		stores: map[[2]int]bool{}, heldStores: map[[2]int]bool{}, freshStores: map[int]bool{}, otherStores: map[int]bool{},
+		open: map[int]bool{}, openResults: map[int]bool{},
+	}
 }
