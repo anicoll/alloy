@@ -649,20 +649,12 @@ func (v *inventory) wrapperAllocates(s *pkgSyntax, call *ast.CallExpr, methods [
 	if sig == nil {
 		return true
 	}
-	if sel, ok := fun.(*ast.SelectorExpr); ok && info.Selections[sel] != nil && info.Selections[sel].Kind() == types.MethodVal {
-		iface, ok := under(info.Selections[sel].Recv()).(*types.Interface)
+	if sel, ok := fun.(*ast.SelectorExpr); ok && info.Selections[sel] != nil && info.Selections[sel].Kind() != types.FieldVal {
+		// A method of an interface. Its type need not have the interface's
+		// other methods: it may be embedded in one that does.
+		want := info.Selections[sel].Obj().(*types.Func).Signature()
 		return slices.ContainsFunc(methods, func(m *types.Func) bool {
-			if m.Name() != sel.Sel.Name {
-				return false
-			}
-			recv := m.Signature().Recv().Type()
-			if p, ok := recv.(*types.Pointer); ok {
-				recv = p.Elem()
-			}
-			// An embedding type may have the methods this one lacks, and a type
-			// with parameters may have them for some arguments.
-			_, isStruct := under(recv).(*types.Struct)
-			return !ok || isStruct && alike(sig, m.Signature()) || types.Implements(types.NewPointer(recv), iface)
+			return m.Name() == sel.Sel.Name && alike(want, m.Signature())
 		})
 	}
 	return slices.ContainsFunc(values, func(s *types.Signature) bool { return alike(sig, s) })
@@ -727,7 +719,7 @@ func alikeType(a, b types.Type) bool {
 		return true
 	}
 	// Types without a name that hold a type parameter inside are not compared.
-	return types.Identical(a, b) || mentionsTypeParam(a) || mentionsTypeParam(b)
+	return types.IdenticalIgnoreTags(a, b) || mentionsTypeParam(a) || mentionsTypeParam(b)
 }
 
 // mentionsTypeParam reports a type written with a type parameter. An unknown

@@ -27,8 +27,11 @@ size, has none either: 0.0% of 536 MB. That is one more observation for the
 
 **Shares are an estimate by source line.** A heap profile has no more than the
 line, so a credited byte is not proven to have died, and lines in doubt get no
-lifetime. The tables show what that withheld as "Lifetime withheld". It has to be
-read beside every 0.0%. See section 1 of the README.
+lifetime. What that withheld has to be read beside every 0.0%. It was 0 bytes for
+each of the twelve programs in a trial run with the current rules, in the scope
+of the program's own packages. The final rerun adds the row "Lifetime withheld"
+to the tables. See section 1 of the README.
+<!-- rerun: results/*/summary.md, "Lifetime withheld" -->
 
 **No collector saving is claimed.** A byte share is not a GC saving. The
 collector's work follows the live pointer-bearing heap and how often it runs, not

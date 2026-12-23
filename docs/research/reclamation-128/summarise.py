@@ -100,7 +100,7 @@ def matrix(rows):
             "Unresolved": pct(prim(rc, "unresolved_lifetime"), b),
             "Implicit operations": pct(prim(rc, "implicit_allocation"), b),
             "Unmatched": pct(prim(rc, "unmatched_allocation"), b),
-            "Lifetime withheld (inside the rows above)": pct(weight(rc, "lifetime_withheld"), b),
+            "Lifetime withheld (inside the rows above)": pct(weight(rc, "lifetime_withheld"), b) if "lifetime_withheld" in rc else "n/a",
         }
         for m in metrics:
             table[m].append(vals[m])
