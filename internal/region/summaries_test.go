@@ -5,6 +5,7 @@ import (
 	gotypes "go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -226,5 +227,72 @@ func TestCompatibleIsQuick(t *testing.T) {
 	}
 	if d := time.Since(start); d > time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+// A child that only the holder of its root holds as well is the same alias. One
+// that something else holds too is not, whichever of the two is named.
+func TestChildWithAnotherHolder(t *testing.T) {
+	ctx := contextOf(t, `package main
+
+type T struct { next *T }
+
+var g, h *T
+
+func same() { c := &T{}; t := &T{next: c}; g = t; g = c }
+func other() { c := &T{}; t := &T{next: c}; g = t; g = c; h = c }
+func otherFirst() { c := &T{}; t := &T{next: c}; h = c; g = c; g = t }
+func variable() { c := &T{}; t := &T{next: c}; g = t; g = c; v := c; p := &v; go func(**T) {}(p) }
+func root() { t := &T{next: &T{}}; g = t; h = t }
+func main() { same(); other(); otherFirst(); variable(); root() }
+`)
+	want := map[string]string{"m.same": Proven, "m.other": Unknown, "m.otherFirst": Unknown, "m.variable": Unknown, "m.root": Proven}
+	n := 0
+	for _, p := range AnalyseWith(ctx, "test").Regions {
+		if p.Kind != KindAggregate || len(p.Members) != 2 {
+			continue
+		}
+		n++
+		if got := p.Properties.OwnershipClosure; got != want[p.Function] {
+			t.Errorf("%s: closure %s, want %s: %+v", p.Function, got, want[p.Function], p.ExternalAliases)
+		}
+	}
+	if n != len(want) {
+		t.Errorf("%d regions, want %d", n, len(want))
+	}
+}
+
+// A summary says what leaves behind something else, however far behind.
+func TestSummaryOfWhatIsBehind(t *testing.T) {
+	ctx := contextOf(t, `package main
+
+type T struct { next *T; at **T; m map[int]*T }
+
+var kept *T
+var hook func(*T)
+
+func param(p *T) { kept = &T{next: &T{m: map[int]*T{0: {at: &p}}}} }
+func twice(p *T) { t := &T{next: p}; kept = t; hook(t) }
+// In every recursion a leaves behind what is handed on for ever.
+func result(p *T, n int) *T { if n == 0 { return nil }; a := &T{}; result(&T{next: &T{next: a}}, n-1); result(p, n-1); return a }
+func main() { param(nil); twice(nil); result(nil, 1) }
+`)
+	n := 0
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
+		var kinds []string
+		for _, e := range fi.esc[0] {
+			kinds = append(kinds, e.kind)
+		}
+		want := map[string][]string{"param": {escGlobal}, "twice": {escGlobal, escUnknown}, "result": {escUnknown}}[fn.Name()]
+		if want == nil {
+			continue
+		}
+		n++
+		if !slices.Equal(kinds, want) || fn.Name() == "result" && !fi.other[0] {
+			t.Errorf("%s: %v, want %v: %+v", fn, kinds, want, fi)
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d functions, want 3", n)
 	}
 }
