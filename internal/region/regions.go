@@ -29,22 +29,26 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 	rep := &Report{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build, Regions: []Plan{}}
 	// Producer results are resolved first: a function returning the fresh
 	// result of another producer is itself a producer.
-	info := summarise(g, sums)
+	type found struct {
+		plans     []Plan
+		consumers []*pendingConsumer
+	}
+	in := map[*ssa.Function]found{}
+	summarise(g, sums, func(fa *funcAnalysis) {
+		plans, consumers := fa.plans()
+		in[fa.fn] = found{plans, consumers}
+	})
 	var consumers []*pendingConsumer
 	for _, fn := range g.Functions {
-		if fn.Blocks == nil {
-			continue
-		}
-		fa := newFuncAnalysis(g, fn, sums, info)
-		fa.run()
-		plans, cons := fa.plans()
-		rep.Regions = append(rep.Regions, plans...)
-		consumers = append(consumers, cons...)
+		rep.Regions = append(rep.Regions, in[fn].plans...)
+		consumers = append(consumers, in[fn].consumers...)
 	}
 	linkProducers(rep, consumers)
 	authorise(ctx, rep)
 	sort.SliceStable(rep.Regions, func(i, j int) bool { return rep.Regions[i].ID < rep.Regions[j].ID })
-	for _, p := range rep.Regions {
+	for i := range rep.Regions {
+		p := &rep.Regions[i]
+		p.shorten()
 		rep.Summary.Regions++
 		switch p.Properties.Eligibility {
 		case Eligible:
@@ -434,56 +438,28 @@ func (fa *funcAnalysis) assess(r *reg) (Plan, *assessment) {
 		a.spans = true
 		_ = m
 	}
-	// Escapes.
-	for _, m := range r.members {
+	// Escapes. What a root leads to leaves with it. Only an escape of a member by
+	// itself is one of a child, unless it goes to a holder that has a root as well:
+	// that is the same alias. A cohort is made of regions without any.
+	with := map[holding]bool{}
+	for _, m := range r.roots {
 		for _, e := range m.esc {
-			if rootSet[m] && !r.cohort {
-				if e.kind == escReturned {
-					a.returned = true
-					continue
-				}
-				a.rootEsc = append(a.rootEsc, e)
-			} else if rootSet[m] && r.cohort {
-				if e.kind == escReturned {
-					a.returned = true
-				}
-				a.rootEsc = append(a.rootEsc, e)
-			} else {
-				a.childEsc = append(a.childEsc, e)
-			}
-			p.ExternalAliases = append(p.ExternalAliases, Alias{Kind: e.kind, Site: fa.nodeID(m), Child: !rootSet[m], Position: e.pos, Detail: e.detail})
-		}
-		if a.returned && rootSet[m] {
-			for _, e := range m.esc {
-				if e.kind == escReturned {
-					p.ExternalAliases = append(p.ExternalAliases, Alias{Kind: e.kind, Site: fa.nodeID(m), Position: e.pos, Detail: e.detail})
-				}
-			}
+			with[e.holding()] = e.into != nil
 		}
 	}
-	// A member reaching the same external holder as a root is the same
-	// alias, not an independent escaping child.
-	if len(a.rootEsc) > 0 {
-		var kept []escape
-		for _, c := range a.childEsc {
-			dup := false
-			for _, r := range a.rootEsc {
-				if r.kind == c.kind && r.detail == c.detail && (c.kind == escGlobal || c.kind == escParamMem) {
-					dup = true
-				}
+	for _, m := range r.members {
+		for _, e := range m.esc {
+			child := false
+			switch {
+			case rootSet[m] && e.kind == escReturned:
+				a.returned = true
+			case rootSet[m]:
+				a.rootEsc = append(a.rootEsc, e)
+			case e.more || !with[e.holding()]:
+				child = true
+				a.childEsc = append(a.childEsc, e)
 			}
-			if !dup {
-				kept = append(kept, c)
-			}
-		}
-		a.childEsc = kept
-		for i := range p.ExternalAliases {
-			al := &p.ExternalAliases[i]
-			for _, r := range a.rootEsc {
-				if al.Child && al.Kind == r.kind && al.Detail == r.detail && (al.Kind == escGlobal || al.Kind == escParamMem) {
-					al.Child = false
-				}
-			}
+			p.ExternalAliases = append(p.ExternalAliases, Alias{Kind: e.kind, Site: fa.nodeID(m), Child: child, Position: e.pos, Detail: e.detail})
 		}
 	}
 	sort.SliceStable(p.ExternalAliases, func(i, j int) bool {

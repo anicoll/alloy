@@ -61,25 +61,30 @@ type freshInfo struct {
 }
 
 // summarise computes the summary of every function, callees first. Functions
-// that call each other in a cycle are summarised together, by settle.
-func summarise(g *flow.Graph, sums effects.Summaries) map[*ssa.Function]*freshInfo {
+// that call each other in a cycle are summarised together, by settle. It hands out
+// the analysis of every function with the final summaries of its callees.
+func summarise(g *flow.Graph, sums effects.Summaries, each func(*funcAnalysis)) map[*ssa.Function]*freshInfo {
 	info := map[*ssa.Function]*freshInfo{}
 	for _, group := range callGroups(g) {
 		if fn := group[0]; len(group) == 1 && !slices.Contains(staticCallees(fn), fn) {
-			fi := summaryOf(g, fn, sums, info)
-			fi.settled = true
-			info[fn] = fi
+			fa := analysisOf(g, fn, sums, info)
+			info[fn] = fa.freshResults()
+			info[fn].settled = true
+			each(fa)
 			continue
 		}
-		settle(g, group, sums, info, mostChanges(group, info))
+		settle(g, group, sums, info, mostChanges(group))
+		for _, fn := range group {
+			each(analysisOf(g, fn, sums, info))
+		}
 	}
 	return info
 }
 
-func summaryOf(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, info map[*ssa.Function]*freshInfo) *freshInfo {
+func analysisOf(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, info map[*ssa.Function]*freshInfo) *funcAnalysis {
 	fa := newFuncAnalysis(g, fn, sums, info)
 	fa.run()
-	return fa.freshResults()
+	return fa
 }
 
 // settle summarises functions that call each other in a cycle. A summary has
@@ -99,9 +104,9 @@ func summaryOf(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, info map
 //
 // This ends. Every pass but the last of each phase adds a fact or drops an
 // assumption, and there are finitely many of both (mostChanges). A fact is a
-// pair of a kind and of parameters, results or the root of an escape, all of
-// which the program text gives. None is made from another summary: the text that
-// a report shows grows with every call on the way, but nothing compares it.
+// pair of a kind and of parameters or results, or one of the few kinds of escape of
+// a parameter. The text that a report shows grows with every call on the way, but
+// nothing compares it.
 //
 // limit is the number of changes after which settle gives up and says of every
 // function that it may do anything. No program gets there: it is for a mistake
@@ -132,7 +137,7 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 					continue
 				}
 				delete(due, fn)
-				next := summaryOf(g, fn, sums, info)
+				next := analysisOf(g, fn, sums, info).freshResults()
 				changed := info[fn].join(next)
 				if shrink {
 					changed = keepOnly(info[fn].open, next.open) || changed
@@ -155,7 +160,7 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 	for _, fn := range group {
 		fi := info[fn]
 		for _, i := range slices.Sorted(maps.Keys(fi.open)) {
-			fi.esc[i] = append(fi.esc[i], escape{kind: escUnknown, detail: recursion, root: recursion})
+			fi.esc[i], _ = addEscape(fi.esc[i], escape{kind: escUnknown, detail: recursion})
 		}
 		for i := range fi.openResults {
 			fi.other[i] = true
@@ -166,32 +171,16 @@ func settle(g *flow.Graph, group []*ssa.Function, sums effects.Summaries, info m
 
 // mostChanges is how often the summaries of a group can change. For a function
 // with P parameters and R results there are 4R + 2RP + 2P² + 2P facts besides
-// the escapes and P + R assumptions. An escape is one of a parameter and a
-// root. A root is the text that an instruction of the group has for one of its
-// operands, for itself or for what it calls, the name of a parameter or of a
-// captured variable, one of a few fixed texts, or in the summary of a function
-// outside the group.
-func mostChanges(group []*ssa.Function, info map[*ssa.Function]*freshInfo) int {
-	params, results, facts, roots := 0, 0, 0, 16
+// the escapes and P + R assumptions. A parameter has one escape for each kind, and
+// each may say once that there is more.
+func mostChanges(group []*ssa.Function) int {
+	params, results, facts := 0, 0, 0
 	for _, fn := range group {
 		p, r := len(fn.Params), fn.Signature.Results().Len()
 		params, results = params+p, results+r
 		facts += 4*r + 2*r*p + 2*p*p + 2*p
-		roots += p + len(fn.FreeVars)
-		for _, b := range fn.Blocks {
-			for _, ins := range b.Instrs {
-				roots += 4 + len(ins.Operands(nil))
-			}
-		}
-		for _, callee := range staticCallees(fn) {
-			if fi := info[callee]; fi != nil {
-				for _, es := range fi.esc {
-					roots += len(es)
-				}
-			}
-		}
 	}
-	return facts + params*roots + params + results
+	return facts + 2*escapeKinds*params + params + results
 }
 
 // anything is the summary of a function that may do whatever a function can do.
@@ -206,7 +195,7 @@ func anything(fn *ssa.Function) *freshInfo {
 		}
 	}
 	for p := range fn.Params {
-		fi.esc[p] = []escape{{kind: escUnknown, detail: recursion, root: recursion}}
+		fi.esc[p] = []escape{{kind: escUnknown, detail: recursion}}
 		fi.freshStores[p], fi.otherStores[p] = true, true
 		for q := range fn.Params {
 			fi.stores[[2]int{p, q}], fi.heldStores[[2]int{p, q}] = true, true
@@ -238,7 +227,7 @@ func (a *freshInfo) join(b *freshInfo) bool {
 	}
 	for i, es := range b.esc {
 		for _, e := range es {
-			with, added := addReason(a.esc[i], e)
+			with, added := addEscape(a.esc[i], e)
 			a.esc[i] = with
 			changed = changed || added
 		}
@@ -257,19 +246,6 @@ func keepOnly(s, other map[int]bool) bool {
 	n := len(s)
 	maps.DeleteFunc(s, func(i int, _ bool) bool { return !other[i] })
 	return len(s) < n
-}
-
-// addReason adds e to es unless one of the same kind and root is there. The
-// chain of callees that it came through does not count, nor does a variable on
-// the way: a recursion lengthens the one and changes the other from pass to
-// pass, and the summaries would never settle.
-func addReason(es []escape, e escape) ([]escape, bool) {
-	for _, x := range es {
-		if x.kind == e.kind && x.root == e.root {
-			return es, false
-		}
-	}
-	return append(es, e), true
 }
 
 // callGroups returns the functions of g that have a body, callees before their
@@ -341,7 +317,41 @@ func staticCallees(fn *ssa.Function) []*ssa.Function {
 // freshResults derives the function's freshInfo from its returns.
 func (fa *funcAnalysis) freshResults() *freshInfo {
 	fi := newFreshInfo()
-	fi.esc, fi.stores, fi.heldStores, fi.freshStores, fi.otherStores, fi.open = fa.pesc, fa.pstores, fa.pheld, fa.pfresh, fa.pother, fa.popen
+	for j, set := range fa.into {
+		for n := range set {
+			if n.param > 0 {
+				fi.stores[[2]int{n.param - 1, j}] = true
+			}
+			fi.freshStores[j] = fi.freshStores[j] || !n.external
+		}
+		for n := range within(set) {
+			if n.external && n.param == 0 && !n.open || has(fa.public, n) {
+				fi.otherStores[j] = true
+			}
+			if n.external {
+				continue
+			}
+			for b := range n.borrows {
+				if b.param > 0 {
+					fi.heldStores[[2]int{b.param - 1, j}] = true
+				}
+			}
+		}
+	}
+	for i, p := range fa.fn.Params {
+		n := fa.ext[p]
+		if n == nil {
+			continue
+		}
+		for _, e := range n.esc {
+			switch {
+			case e.open:
+				fi.open[i] = true
+			case !e.stored && e.kind != escReturned: // results and stores have fields of their own
+				fi.esc[i] = append(fi.esc[i], e)
+			}
+		}
+	}
 	results := make([]nset, fa.fn.Signature.Results().Len())
 	for idx := range results {
 		results[idx] = nset{}
@@ -371,16 +381,15 @@ func (fa *funcAnalysis) freshResults() *freshInfo {
 				own.add(n)
 			}
 			for _, e := range n.esc {
-				switch {
-				case e.kind == escReturned, e.stored && loaded:
-				case e.open:
-					fi.openResults[idx] = true
-				default:
+				if !n.external && (e.lets() || e.stored && !loaded) {
 					fi.other[idx] = true // others can reach it as well
 				}
 			}
 			if has(fa.public, n) {
 				fi.other[idx] = true
+			}
+			if !n.external && has(fa.assumed, n) {
+				fi.openResults[idx] = true
 			}
 			switch {
 			case n.cell, loaded:

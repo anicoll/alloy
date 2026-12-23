@@ -1350,9 +1350,8 @@ Now (`internal/region/summaries.go`):
   anything. It keeps declined what a recursion hands to itself for ever, as before.
 - Every pass but the last of each phase adds a fact or drops an assumption, and the program text gives all of
   them: with P parameters and R results in the cycle there are at most 4R + 2RP + 2P² + 2P facts,
-  P + R assumptions, and one escape for each parameter, kind and root. A root is the text of the instruction at
-  which storage leaves, a field of its own; the text of a report, which grows with every call on the way,
-  is never compared.
+  P + R assumptions, and for each parameter one escape of each of 11 kinds, which can say once that there is
+  more of its kind. The text of a report, which grows with every call on the way, is never compared.
 
 The first version of this (`91471d0`) did compare that text, after cutting off everything up to the first
 ": " of each "callee f: ". The name of an instance has the type arguments in it, and a struct tag may
@@ -1360,8 +1359,7 @@ contain ": ", so the rest was longer after every pass and `golife regions` never
 ends" and "there is no round limit" were wrong. `TestEscapesAreNotToldApartByText` has such a tag.
 `settle` now has a limit as well, the number of changes that the argument above allows (`mostChanges`). It
 is reached only if the argument has another mistake, and then every function of that cycle may do
-anything (`TestRecursionThatDoesNotSettleIsUnknown`). In 1200 cycles of generated programs at most 0.9% of
-it was used.
+anything (`TestRecursionThatDoesNotSettleIsUnknown`).
 
 `TestRecursionKeepsEveryFact` has one recursion for each field that `join` adds up, and fails if any is left out.
 
@@ -1459,7 +1457,7 @@ and `91471d0`, run on all these cases, reuses the storage in none that is marked
 | A store behind an argument (`p.next.b = v`) | goes to all that the argument leads to and that has room for it |
 | What a function stores in a parameter and loads again | a load through a parameter yields it |
 | A load from storage that has left before: an unknown function, a closure or a goroutine may have changed it | yields unknown memory as well |
-| An allocation that escapes holds a variable | the escape goes on to the variable |
+| An allocation that escapes holds a variable | the escape goes on to the variable. At `3dffbc3` it did so only from the allocation that leaves itself, not from one behind it: see "What escapes is one question" |
 | An argument of `defer` in a loop | used after the loop |
 | The result of a builtin such as `unsafe.Slice`, a pointer made from a number | unknown memory |
 | A store by a callee, into a map or by `copy`, through an address that the sets lost | as for a plain store |
@@ -1501,6 +1499,77 @@ and the baseline.
 - A type with too many positions.
 - A cohort whose member is kept in one of the ways under "Found on the way". In 15 generated packages no
   cohort that was eligible was lost, and in six of them, rewritten, no site.
+
+## What escapes is one question
+
+A review of `3dffbc3` found no output change, but two faults in `region`, both from the way in which escapes were
+passed on.
+
+- A variable behind a second allocation was missed: `t := &T{next: &T{p: &v}}; gT = t; v = y`. An escape stopped at
+  an allocation that another one owns, so it never got to `v`. The shared decision declined `y`, so no output
+  changed, but the row "An allocation that escapes holds a variable" above claimed more than was true.
+- A node kept one escape for every way out. In a function in which most nodes lead to each other every node had
+  every way of every other. `golife regions ./internal/region` took 130 s and wrote 161 MB, with 121827 declines for one
+  region.
+
+Now everything that an escaped node leads to has escaped, whoever owns it and through whatever reference
+(`spread`). For each kind of escape one pass goes once over the references, starting at the nodes that leave
+directly. This replaces the rounds of `propagateCells` and the rules for parameters of their own. A node, and a
+parameter in a summary, keeps one escape of each kind: its own if it leaves directly, otherwise that of the first
+node that leads to it. The decision needs the kinds only.
+
+A member that leaves only with its owner does not get an escape of its own, because the region leaves as a
+whole with its root. That loses nothing. Take a way from a node that leaves to a member. The last node on it
+that owns nothing, or the start, gives an escape to the owner after it. That owner is in the region of the member, or in
+another one that then shares the member, and a shared member is declined.
+
+Whether a child has the same holder as its root was decided by comparing texts. It is the identity of the holder
+now, and a child that something else holds as well is not taken for the same alias.
+
+Three more changes were needed for the time, none of which changes what is found:
+
+- What is stored in a parameter is collected, and followed once at the end instead of at every store.
+- What an argument leads to grows with each new reference instead of being computed again. Two stores by callees
+  that link the same nodes link them once.
+- The analysis that gave the summary of a function also gives its regions. It ran twice.
+
+A report lists at most 32 borrowed references, aliases, loop-carried uses and replaced slots of a region, and 8
+references of a member. `omitted` and `holds_more` count the rest. There is one decline for each kind of escape, so
+every kind is still named. The decision is made before the lists are cut.
+
+`golife regions -format json`, wall time on a shared machine and size of the output. Both analyse the source as it is
+now, except for the column `3dffbc3`, which has the review's numbers for its own source:
+
+| | `91471d0` | `3dffbc3` | now |
+|---|---|---|---|
+| `./internal/region` | 1.0 s, 1.7 MB | 130 s, 161 MB | 1.8 s, 2.6 MB |
+| `./internal/nativetransform` | 0.8 s, 2.7 MB | 13.5 s | 1.6 s, 4.0 MB |
+| `./cmd/...` | 1.1 s, 0.6 MB | | 1.1 s, 0.6 MB |
+| `./internal/...` | 3.0 s, 13.5 MB | over 100 s | 4.4 s, 12.8 MB |
+| 12 functions that call each other, 8 pointers each | 2.9 s, 3.6 MB | 46 s | 5.0 s, 0.3 MB |
+
+The rest of the difference to `91471d0` is that references behind arguments are followed since `3dffbc3`.
+
+Tests: eight cases in `TestEveryPathOutOfAnIteration`, `TestReportOfADenseFunction`, `TestChildWithAnotherHolder`,
+`TestSummaryOfWhatIsBehind`. Six of the eight cases fail at `3dffbc3`, and the second test does not end there.
+
+The reviewer's generators, own seeds. In the first, a quarter of the statements at the top level now build a literal 2 to 4
+deep that holds the address of a variable, which is set before or after the literal leaves. "By hand" reuses exactly
+what the region analysis alone accepts.
+
+| Generator | Functions | Reused by hand | Rewritten by `golife reuse -growth -typed -regions` | Output differs |
+|---|---|---|---|---|
+| references between callees and callers, nested literals | 9000 | 2843 | 23486 | 0, 0 |
+| aliases of T, *T, **T | 5760 by hand, 5760 by `golife` | 337 | 5342 | 0, 0 |
+
+On 1800 functions of the first generator the region analysis of `3dffbc3` gives one difference by hand.
+
+Against `3dffbc3`: `TestEnforcement` with every program has 0 newly accepted sites, and the eligible cohort members of the 307
+fixtures and bench programs are the same 33, or 42 without the shared decision (2 programs load with neither version). In 39 generated packages
+no member of an eligible cohort is lost. 48 are gained: in each case a member that leaves is no longer in the cohort, and the shared
+decision had declined the whole cohort because of it. Of 3331 members that the region analysis alone accepted in 36
+of the packages, one is lost, a case of the first fault.
+
 ## What step 7 can delete
 
 **Not to be done.** A review showed that the old checks are not redundant: removing them is not

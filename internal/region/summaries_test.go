@@ -5,6 +5,8 @@ import (
 	gotypes "go/types"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +45,7 @@ func main() { made(1); ping(nil, 1); there(nil, 1) }
 `
 	ctx := contextOf(t, src)
 	open, n := map[string]bool{"made": true, "ping": true, "pong": true}, 0
-	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
 		if fn.Signature.Results().Len() == 0 {
 			continue
 		}
@@ -90,7 +92,9 @@ func main() {
 `
 	ctx := contextOf(t, src)
 	has := map[string]func(*freshInfo) bool{
-		"esc":         func(fi *freshInfo) bool { return len(fi.esc[0]) > 0 && fi.esc[0][0].root == "global m.kept" },
+		"esc": func(fi *freshInfo) bool {
+			return len(fi.esc[0]) > 0 && strings.HasSuffix(fi.esc[0][0].detail, "global m.kept")
+		},
 		"fresh":       func(fi *freshInfo) bool { return fi.fresh[0] },
 		"other":       func(fi *freshInfo) bool { return fi.other[0] },
 		"otherHeld":   func(fi *freshInfo) bool { return fi.otherHeld[0] },
@@ -105,7 +109,7 @@ func main() {
 		"otherBehind": func(fi *freshInfo) bool { return fi.otherStores[0] },
 	}
 	n := 0
-	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
 		if check := has[fn.Name()]; check != nil {
 			n++
 			if !check(fi) {
@@ -119,7 +123,7 @@ func main() {
 }
 
 // The name of an instance may have anything in it. An escape is told from
-// another by its root, never by the text that names the callees on the way.
+// another by its kind, never by the text that names the callees on the way.
 func TestEscapesAreNotToldApartByText(t *testing.T) {
 	const src = `package main
 
@@ -135,17 +139,14 @@ func main() {
 	ctx := contextOf(t, src)
 	start := time.Now()
 	n := 0
-	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
 		if len(fn.TypeArgs()) == 0 {
 			continue
 		}
 		n++
-		var roots []string
-		for _, e := range fi.esc[0] {
-			roots = append(roots, e.kind+" "+e.root)
-		}
-		if got, want := fmt.Sprint(roots), "[global global m.kept unknown_call "+recursion+"]"; got != want {
-			t.Errorf("%s: %s, want %s", fn, got, want)
+		if es := fi.esc[0]; len(es) != 2 || es[0].kind != escGlobal || !strings.Contains(es[0].detail, ": global m.kept") && es[0].detail != "global m.kept" ||
+			es[1].kind != escUnknown || es[1].detail != recursion {
+			t.Errorf("%s: %+v, want one escape to m.kept and one of the recursion", fn, es)
 		}
 	}
 	if d := time.Since(start); n != 2 || d > 5*time.Second {
@@ -166,7 +167,7 @@ func main() { f(nil, nil, 1) }
 			continue
 		}
 		info := map[*ssa.Function]*freshInfo{}
-		limit := mostChanges(group, info)
+		limit := mostChanges(group)
 		settle(ctx.Graph, group, ctx.Summaries, info, limit)
 		if fi := info[group[0]]; len(fi.params[0]) != 1 || len(fi.stores) != 0 {
 			t.Errorf("%d changes are not enough: %+v", limit, fi)
@@ -226,5 +227,72 @@ func TestCompatibleIsQuick(t *testing.T) {
 	}
 	if d := time.Since(start); d > time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+// A child that only the holder of its root holds as well is the same alias. One
+// that something else holds too is not, whichever of the two is named.
+func TestChildWithAnotherHolder(t *testing.T) {
+	ctx := contextOf(t, `package main
+
+type T struct { next *T }
+
+var g, h *T
+
+func same() { c := &T{}; t := &T{next: c}; g = t; g = c }
+func other() { c := &T{}; t := &T{next: c}; g = t; g = c; h = c }
+func otherFirst() { c := &T{}; t := &T{next: c}; h = c; g = c; g = t }
+func variable() { c := &T{}; t := &T{next: c}; g = t; g = c; v := c; p := &v; go func(**T) {}(p) }
+func root() { t := &T{next: &T{}}; g = t; h = t }
+func main() { same(); other(); otherFirst(); variable(); root() }
+`)
+	want := map[string]string{"m.same": Proven, "m.other": Unknown, "m.otherFirst": Unknown, "m.variable": Unknown, "m.root": Proven}
+	n := 0
+	for _, p := range AnalyseWith(ctx, "test").Regions {
+		if p.Kind != KindAggregate || len(p.Members) != 2 {
+			continue
+		}
+		n++
+		if got := p.Properties.OwnershipClosure; got != want[p.Function] {
+			t.Errorf("%s: closure %s, want %s: %+v", p.Function, got, want[p.Function], p.ExternalAliases)
+		}
+	}
+	if n != len(want) {
+		t.Errorf("%d regions, want %d", n, len(want))
+	}
+}
+
+// A summary says what leaves behind something else, however far behind.
+func TestSummaryOfWhatIsBehind(t *testing.T) {
+	ctx := contextOf(t, `package main
+
+type T struct { next *T; at **T; m map[int]*T }
+
+var kept *T
+var hook func(*T)
+
+func param(p *T) { kept = &T{next: &T{m: map[int]*T{0: {at: &p}}}} }
+func twice(p *T) { t := &T{next: p}; kept = t; hook(t) }
+// In every recursion a leaves behind what is handed on for ever.
+func result(p *T, n int) *T { if n == 0 { return nil }; a := &T{}; result(&T{next: &T{next: a}}, n-1); result(p, n-1); return a }
+func main() { param(nil); twice(nil); result(nil, 1) }
+`)
+	n := 0
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
+		var kinds []string
+		for _, e := range fi.esc[0] {
+			kinds = append(kinds, e.kind)
+		}
+		want := map[string][]string{"param": {escGlobal}, "twice": {escGlobal, escUnknown}, "result": {escUnknown}}[fn.Name()]
+		if want == nil {
+			continue
+		}
+		n++
+		if !slices.Equal(kinds, want) || fn.Name() == "result" && !fi.other[0] {
+			t.Errorf("%s: %v, want %v: %+v", fn, kinds, want, fi)
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d functions, want 3", n)
 	}
 }
