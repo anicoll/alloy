@@ -1,0 +1,23 @@
+[
+ {
+  "case": "lx_r_conditional_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "the report does not mention the site",
+  "observed": {
+   "stdout": "66 [abc ijk mno]\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-8"
+ }
+]

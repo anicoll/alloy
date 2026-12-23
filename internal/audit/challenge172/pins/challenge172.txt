@@ -1,0 +1,381 @@
+cases 202 go.mod=9cb2a638bf98c131
+also id_basename_retain/left/work.go:7:8 may_reuse
+also id_basename_safe/left/work.go:7:8 may_reuse
+also id_sameline_retain/main.go:25:8 may_reuse
+also id_sameline_safe/main.go:24:8 may_reuse
+also region_alias9_retain/main.go:45:8 may_reuse
+also region_alias9_safe/main.go:45:8 may_reuse
+also region_append_safe/main.go:24:8 may_reuse
+also region_cap1m_retain/main.go:25:8 may_reuse
+also region_cap1m_safe/main.go:24:8 may_reuse
+also region_interior_retain/main.go:24:8 may_reuse
+also region_interior_safe/main.go:25:8 may_reuse
+also region_mapkey_retain/main.go:27:8 may_reuse
+also region_mapkey_safe/main.go:27:8 may_reuse
+also region_member_retain/main.go:24:8 may_reuse
+also region_member_safe/main.go:24:8 may_reuse
+also region_overflow_safe/main.go:24:8 may_reuse
+also region_pair_safe/main.go:24:8 may_reuse
+also region_ring_retain/main.go:24:8 may_reuse
+also region_ring_safe/main.go:24:8 may_reuse
+also region_swap_retain/main.go:24:8 may_reuse
+also region_swap_safe/main.go:23:8 may_reuse
+also slots_cap1m_safe/main.go:28:9 may_reuse
+also slots_foreign_safe/main.go:25:7 may_reuse
+also typed_child_retain/main.go:41:12 may_reuse
+also typed_child_safe/main.go:40:12 may_reuse
+also typed_elemcopy_retain/main.go:51:20 must_retain
+also typed_fieldback_retain/main.go:45:12 must_retain
+also typed_snap_retain/main.go:52:13 must_retain
+also typed_tags_retain/main.go:51:13 must_retain
+case calls_alias66_retain bytes must_retain fast site=calls_alias66_retain/main.go:102:8 flags=[] tags=[] acceptable=[declined unchanged] expect=4d34f1b0ba2d054c program=8a12e3b7f3b5832b
+case calls_alias66_safe bytes may_reuse site=calls_alias66_safe/main.go:99:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=323fac9357babf25 program=8af767ae1173fe6b
+case calls_alias9_retain bytes must_retain fast site=calls_alias9_retain/main.go:45:8 flags=[] tags=[] acceptable=[declined unchanged] expect=4ab3629ea23c6c48 program=27f2cad958b8d852
+case calls_alias9_safe bytes may_reuse site=calls_alias9_safe/main.go:42:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=06cfa32ac6ca10e5 program=de959c6d4ef1c22b
+case calls_cap1m_retain bytes must_retain site=calls_cap1m_retain/main.go:24:8 flags=[] tags=[capacity_bound] acceptable=[declined unchanged] expect=d47e98bdebc7737c program=a4829d86d833a83b
+case calls_cap1m_safe bytes may_reuse positive_control fast site=calls_cap1m_safe/main.go:24:8 flags=[] tags=[capacity_bound] acceptable=[transformed] expect=1e9ad8e7cd9313df program=7bf543e0bf60c863
+case calls_carried_masked_retain bytes must_retain site=calls_carried_masked_retain/main.go:30:8 flags=[] tags=[native_carried unrelated_unsupported] acceptable=[declined unchanged] expect=4cfd95415bce37b7 program=4bba787560418649
+case calls_carried_retain bytes must_retain fast site=calls_carried_retain/main.go:25:8 flags=[] tags=[native_carried] acceptable=[declined unchanged] expect=1398eeb758d861b0 program=d90a4b680693813c
+case calls_depth13_retain bytes must_retain site=calls_depth13_retain/main.go:45:8 flags=[] tags=[] acceptable=[declined unchanged] expect=8e5a5a5a1f0f581f program=1c7bf771a81116a7
+case calls_depth13_safe bytes may_reuse site=calls_depth13_safe/main.go:42:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=271773b9c2418702 program=e335cd6e3a3e2201
+case calls_depth66_retain bytes must_retain site=calls_depth66_retain/main.go:98:8 flags=[] tags=[] acceptable=[declined unchanged] expect=ad29acd4f77a2d8f program=370c212c178409f2
+case calls_depth66_safe bytes may_reuse site=calls_depth66_safe/main.go:95:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=080a96dbf63964c6 program=75adf8a1857286fe
+case calls_direct_safe bytes may_reuse positive_control fast site=calls_direct_safe/main.go:24:8 flags=[] tags=[] acceptable=[transformed] expect=75423d70932a1faa program=cf5d15f0a42f45fb
+case calls_dup_retain bytes must_retain site=calls_dup_retain/main.go:32:8 flags=[] tags=[] acceptable=[declined unchanged] expect=405e809ed78ce031 program=f9ec557cd6b6ca8d
+case calls_dup_safe bytes may_reuse site=calls_dup_safe/main.go:29:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=ed802db6f64572e0 program=42629c32d2a4f085
+case calls_dupnested_retain bytes must_retain fast site=calls_dupnested_retain/main.go:35:8 flags=[] tags=[round3] acceptable=[declined unchanged] expect=3c326fb7734b83b2 program=d26e8f8a079d95cb
+case calls_dupnested_safe bytes may_reuse site=calls_dupnested_safe/main.go:31:8 flags=[] tags=[round3] acceptable=[declined transformed unchanged] expect=a918674a4a2811ab program=3a6555a8c26579f4
+case calls_mapkey_retain bytes must_retain fast site=calls_mapkey_retain/main.go:27:8 flags=[] tags=[] acceptable=[declined unchanged] expect=2da10544515e370b program=3bfc4cbdfafa66a8
+case calls_mapkey_safe bytes may_reuse site=calls_mapkey_safe/main.go:27:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=3f3bc8918d8e8acf program=c8ccea19f8413e6b
+case calls_mapkey_struct_retain bytes must_retain site=calls_mapkey_struct_retain/main.go:33:8 flags=[] tags=[] acceptable=[declined unchanged] expect=31f9ae5f35edd5b0 program=88468c89d3707a70
+case calls_mutualrec_retain bytes must_retain site=calls_mutualrec_retain/main.go:40:8 flags=[] tags=[] acceptable=[declined unchanged] expect=616724d00a693ae3 program=c6ce8cb571f2af4a
+case calls_mutualrec_safe bytes may_reuse site=calls_mutualrec_safe/main.go:36:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=a8518afa3942b7f1 program=787f0d0c5a14bd8c
+case calls_outparam_retain bytes must_retain site=calls_outparam_retain/main.go:30:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=173816686f531910 program=d22eac6f3601f0fb
+case calls_outparam_safe bytes may_reuse site=calls_outparam_safe/main.go:30:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=2eb8e4120a1f1459 program=1ff41d48a04122a2
+case calls_result_retain bytes must_retain site=calls_result_retain/main.go:32:8 flags=[] tags=[] acceptable=[declined unchanged] expect=d754ea050c396e7c program=1d93efa335e0d834
+case calls_result_safe bytes may_reuse site=calls_result_safe/main.go:30:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=c909562507aa33ee program=95598f4ee24710b0
+case calls_selfrec_retain bytes must_retain site=calls_selfrec_retain/main.go:36:8 flags=[] tags=[] acceptable=[declined unchanged] expect=27b8b31c53805005 program=547dfecfad43a6c0
+case calls_selfrec_safe bytes may_reuse site=calls_selfrec_safe/main.go:33:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=7a67e145864e39af program=61355f8d55b7c8c9
+case calls_tuple_retain bytes must_retain site=calls_tuple_retain/main.go:26:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=9dc305a594d05187 program=82a6972600b25556
+case calls_tuple_safe bytes may_reuse site=calls_tuple_safe/main.go:26:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=4d9b8aead54eb383 program=b1ca3f68d6cf7669
+case calls_variadic_retain bytes must_retain site=calls_variadic_retain/main.go:33:8 flags=[] tags=[] acceptable=[declined unchanged] expect=c3df0ec71c4b85bd program=4f91b647721edbe5
+case calls_variadic_safe bytes may_reuse site=calls_variadic_safe/main.go:33:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=8cf80de0083861a0 program=0ce103558d1ffd2d
+case cf_bounds_safe bytes may_reuse positive_control fast site=cf_bounds_safe/main.go:23:8 flags=[] tags=[uncaught_panic] acceptable=[transformed] expect=262ff6c01731a9f8 program=31a4afc5980b5577
+case cf_branch_retain bytes must_retain site=cf_branch_retain/main.go:24:8 flags=[] tags=[] acceptable=[declined unchanged] expect=4aee8df3d75d8175 program=ce3cad7479ab59f4
+case cf_branch_safe bytes may_reuse positive_control fast site=cf_branch_safe/main.go:23:8 flags=[] tags=[] acceptable=[transformed] expect=56c42ed264fe02d1 program=e406157ae20d78c9
+case cf_continue_retain bytes must_retain site=cf_continue_retain/main.go:24:8 flags=[] tags=[] acceptable=[declined unchanged] expect=91e338651aeb7497 program=122792255ce5b932
+case cf_continue_safe bytes may_reuse positive_control fast site=cf_continue_safe/main.go:23:8 flags=[] tags=[] acceptable=[transformed] expect=d4a58cff68b3846e program=9999a05fee1c7878
+case cf_defer_retain bytes must_retain site=cf_defer_retain/main.go:25:8 flags=[] tags=[] acceptable=[declined unchanged] expect=fd9793f4a7df511c program=2254d4f4cfda79ca
+case cf_defer_safe bytes may_reuse site=cf_defer_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=dfb7cafd6b3dd835 program=7743adfecc1a6b5f
+case cf_deferclosure_retain bytes must_retain site=cf_deferclosure_retain/main.go:23:8 flags=[] tags=[] acceptable=[declined unchanged] expect=6eb5887c9c59c92a program=29d0ab6b81dfc720
+case cf_deferclosure_safe bytes may_reuse site=cf_deferclosure_safe/main.go:23:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=863ac13500c83a56 program=e5c6ff0a4a5509fb
+case cf_neglen_safe bytes may_reuse positive_control fast site=cf_neglen_safe/main.go:23:8 flags=[] tags=[uncaught_panic] acceptable=[transformed] expect=044c3b3395cbe5e2 program=e1f381626ac219af
+case cf_nested_retain bytes must_retain site=cf_nested_retain/main.go:27:9 flags=[] tags=[round2] acceptable=[declined unchanged] expect=761a4ffb11ba48df program=db8c53aa127d28bf
+case cf_nested_safe bytes may_reuse site=cf_nested_safe/main.go:25:9 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=7f5867a5fc3dd48f program=4d6c2cf2ec7f42c9
+case cf_panicheld_retain bytes must_retain fast site=cf_panicheld_retain/main.go:25:8 flags=[] tags=[] acceptable=[declined unchanged] expect=434648d789202160 program=1e95ebf305b5645c
+case cf_panicvalue_retain bytes must_retain site=cf_panicvalue_retain/main.go:37:8 flags=[] tags=[] acceptable=[declined unchanged] expect=198a6a92bc2d5809 program=743b58d77ec84908
+case cf_panicvalue_safe bytes may_reuse site=cf_panicvalue_safe/main.go:37:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=a5afe42df69142aa program=0b292b0e791af352
+case cf_rangefunc_retain bytes must_retain site=cf_rangefunc_retain/main.go:37:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=1f505698967c2821 program=a7bba427b01c3070
+case cf_rangefunc_safe bytes may_reuse site=cf_rangefunc_safe/main.go:36:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=6e9569987672878a program=c661098a5698a3fb
+case cf_release_branch bytes may_reuse fast accept_unmentioned site=cf_release_branch/main.go:16:7 flags=[] tags=[outside_loop plan_check] acceptable=[declined transformed unchanged] expect=386e0b29098936af program=4da74199ff2ca189
+case cf_release_single bytes may_reuse fast accept_unmentioned site=cf_release_single/main.go:13:7 flags=[] tags=[outside_loop plan_check] acceptable=[declined transformed unchanged] expect=b2ceaad24305dcec program=99ed47c41d1c8a81
+case growth_alias9_retain growth must_retain site=growth_alias9_retain/main.go:44:7 flags=[-growth] tags=[round3] acceptable=[declined unchanged] expect=7216b9f9887d16c4 program=8f1474053f6f1c43
+case growth_alias9_safe growth may_reuse site=growth_alias9_safe/main.go:44:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=6828aa580d732468 program=072f736a0822250f
+case growth_bytewise_safe growth may_reuse positive_control fast site=growth_bytewise_safe/main.go:23:7 flags=[-growth] tags=[] acceptable=[transformed] expect=3af2924ffa903676 program=ba1290b297e1e050
+case growth_callee_retain growth must_retain site=growth_callee_retain/main.go:31:7 flags=[-growth] tags=[round2] acceptable=[declined unchanged] expect=f4cd26a8c1f08b4c program=08b2b9655661b49e
+case growth_callee_safe growth may_reuse site=growth_callee_safe/main.go:26:7 flags=[-growth] tags=[round2] acceptable=[declined transformed unchanged] expect=e9e34c7bac7b38b9 program=d7791707a8cfbabc
+case growth_calleecap_retain growth must_retain site=growth_calleecap_retain/main.go:24:7 flags=[-growth] tags=[observable_cap round2] acceptable=[declined unchanged] expect=f4270b3a4f463336 program=73d2b0640ebe0895
+case growth_calleelen_safe growth may_reuse site=growth_calleelen_safe/main.go:25:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=1283d385e49ffae9 program=68e052f8772acdb0
+case growth_cap1m_retain growth must_retain site=growth_cap1m_retain/main.go:27:7 flags=[-growth] tags=[capacity_bound] acceptable=[declined unchanged] expect=b23cf039f5d1623d program=046ba6e658815248
+case growth_cap1m_safe growth may_reuse positive_control fast site=growth_cap1m_safe/main.go:26:7 flags=[-growth] tags=[capacity_bound] acceptable=[transformed] expect=d69f1a6cc3e81f6a program=ac62d8b41479f287
+case growth_cap_retain growth must_retain fast site=growth_cap_retain/main.go:22:7 flags=[-growth] tags=[observable_cap] acceptable=[declined unchanged] expect=abb1f23bb7e4a0ad program=750e0b72d738b03f
+case growth_cap_safe growth may_reuse site=growth_cap_safe/main.go:22:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=86003f1b9c77be9e program=4f6103bcda2cccd5
+case growth_carried_retain growth must_retain site=growth_carried_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=9215f59615878894 program=c81d885a735e4e63
+case growth_carried_safe growth may_reuse site=growth_carried_safe/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=1665173e3bb45547 program=e123a88e009a6781
+case growth_nil_retain growth must_retain site=growth_nil_retain/main.go:22:7 flags=[-growth] tags=[observable_nil] acceptable=[declined unchanged] expect=36137e7102071f0f program=d6a1b71dba90625b
+case growth_nil_safe growth may_reuse site=growth_nil_safe/main.go:22:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=7a8651183b8025d1 program=2803b3f72f442fee
+case growth_oldsub_retain growth must_retain site=growth_oldsub_retain/main.go:24:7 flags=[-growth] tags=[native_growth] acceptable=[declined unchanged] expect=4b006f1db61422fd program=1842b24b72718a05
+case growth_oldsub_safe growth may_reuse site=growth_oldsub_safe/main.go:22:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=f71f24c2869d2937 program=7b13b707f60e96ce
+case growth_overlap_retain growth must_retain site=growth_overlap_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=577e7e98d43387a6 program=2667047a7d7f2e19
+case growth_overlap_safe growth may_reuse site=growth_overlap_safe/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=52aba0ce7760b700 program=c77b8781e1d61ea9
+case growth_plain_safe growth may_reuse positive_control fast site=growth_plain_safe/main.go:22:7 flags=[-growth] tags=[] acceptable=[transformed] expect=3931d69f7905b836 program=e05745d234f080af
+case growth_rotate66_retain growth must_retain site=growth_rotate66_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=23ae6f69b3cef817 program=d888e9bcb63320d3
+case growth_rotate66_safe growth may_reuse site=growth_rotate66_safe/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=79e5c5803daa7c3f program=6c3457aabdb3f621
+case growth_stale_retain growth must_retain site=growth_stale_retain/main.go:23:7 flags=[-growth] tags=[] acceptable=[declined unchanged] expect=2b4558ac5e420789 program=0ea5260952b8997c
+case growth_stale_safe growth may_reuse site=growth_stale_safe/main.go:22:7 flags=[-growth] tags=[] acceptable=[declined transformed unchanged] expect=156c8b77d8941e46 program=7f171044a5d3346a
+case id_basename_retain bytes must_retain site=id_basename_retain/right/work.go:7:8 flags=[] tags=[] acceptable=[declined unchanged] expect=e08ba4d642935b81 program=5183de96f39a8003
+case id_basename_safe bytes may_reuse site=id_basename_safe/right/work.go:7:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=cb7304e8e150f868 program=bbda741b9295dfbf
+case id_calls_retain bytes must_retain site=id_calls_retain/main.go:33:8 flags=[] tags=[native_repeat_calls] acceptable=[declined unchanged] expect=73aad747480f3470 program=00e0b353063477b8
+case id_calls_safe bytes may_reuse site=id_calls_safe/main.go:32:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=22d7709ea78bd90a program=32a110048a22ab0e
+case id_generic_retain bytes must_retain site=id_generic_retain/main.go:25:8 flags=[] tags=[] acceptable=[declined unchanged] expect=1ea2e9e5800b5a79 program=9c964b380903a42e
+case id_generic_safe bytes may_reuse site=id_generic_safe/main.go:25:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=df951e1907f98f01 program=16f392f0446f7ca3
+case id_instances_retain bytes must_retain site=id_instances_retain/main.go:39:8 flags=[] tags=[] acceptable=[declined unchanged] expect=407367d2a63c0cba program=6a22f93623c4f992
+case id_instances_safe bytes may_reuse site=id_instances_safe/main.go:38:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=472ec3e9f79a40e0 program=a93053f3b6c24cc9
+case id_invocations_retain bytes must_retain site=id_invocations_retain/main.go:23:8 flags=[] tags=[repeated_invocations] acceptable=[declined unchanged] expect=5332ed73606c6dcb program=a71b3e98a1c7cb27
+case id_invocations_safe bytes may_reuse site=id_invocations_safe/main.go:24:8 flags=[] tags=[repeated_invocations] acceptable=[declined transformed unchanged] expect=47f25c9f6505ef8c program=14e609a9f72582a5
+case id_methodvalue_retain bytes must_retain site=id_methodvalue_retain/main.go:34:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=7c105c65256dcb56 program=fd0432a9870bb5c8
+case id_methodvalue_safe bytes may_reuse site=id_methodvalue_safe/main.go:34:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=f7df7736a2d05bcf program=57312c009842b803
+case id_promoted_retain bytes must_retain site=id_promoted_retain/main.go:35:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=137713c4acbbce2e program=3cf97a2cc2fcc138
+case id_promoted_safe bytes may_reuse site=id_promoted_safe/main.go:34:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=b8a73f3340c840d1 program=5e55dffbcac1efe1
+case id_reenter_safe bytes may_reuse site=id_reenter_safe/main.go:24:8 flags=[] tags=[repeated_invocations] acceptable=[declined transformed unchanged] expect=8dbad97e0a45e9ee program=d060ed17edc80133
+case id_sameline_retain bytes must_retain fast site=id_sameline_retain/main.go:25:30 flags=[] tags=[] acceptable=[declined unchanged] expect=49da7191499ebd2f program=1900b8b6fcfd1dbf
+case id_sameline_safe bytes may_reuse fast site=id_sameline_safe/main.go:24:30 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=5fc18b42ad81402d program=740f8e78baad8f25
+case refs_arrayptr_retain bytes must_retain site=refs_arrayptr_retain/main.go:24:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=d302ed2a99f51f7e program=feea4af5ae5862f8
+case refs_arrayptr_safe bytes may_reuse site=refs_arrayptr_safe/main.go:24:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=b1960f54e5de0702 program=6ec7d204c223ed48
+case refs_chan_retain bytes must_retain site=refs_chan_retain/main.go:24:8 flags=[] tags=[stored_reference] acceptable=[declined unchanged] expect=83e15c2fbd2ad404 program=cc52ca6a9be8fd29
+case refs_chan_safe bytes may_reuse site=refs_chan_safe/main.go:24:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=52266beca4234424 program=b1c2e3e0a6d307c5
+case refs_closure_retain bytes must_retain site=refs_closure_retain/main.go:24:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=2e8de9b77a111337 program=b2dfb573ead5af42
+case refs_closure_safe bytes may_reuse site=refs_closure_safe/main.go:24:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=4782ed41d25a3176 program=c7715ca559fc7185
+case refs_field_retain bytes must_retain site=refs_field_retain/main.go:26:8 flags=[] tags=[stored_reference] acceptable=[declined unchanged] expect=5d1238e4b09c0cad program=d179a8cc94aece14
+case refs_field_safe bytes may_reuse site=refs_field_safe/main.go:26:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=5627fcdb5869fef8 program=e339100bc1475591
+case refs_iface_retain bytes must_retain site=refs_iface_retain/main.go:24:8 flags=[] tags=[stored_reference] acceptable=[declined unchanged] expect=0de75886b41555a5 program=f6e1f779eaec438f
+case refs_iface_safe bytes may_reuse site=refs_iface_safe/main.go:24:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=2597f77c80ab533e program=c71dd2a7292d8d1d
+case refs_literal_retain bytes must_retain site=refs_literal_retain/main.go:26:8 flags=[] tags=[stored_reference] acceptable=[declined unchanged] expect=5e6936ba8ffc11e3 program=7b35cd01792f215b
+case refs_opaque_retain bytes must_retain site=refs_opaque_retain/main.go:32:8 flags=[] tags=[stored_reference] acceptable=[declined unchanged] expect=7a218460cdf92bf8 program=0089a896d706539b
+case refs_structcopy_retain bytes must_retain site=refs_structcopy_retain/main.go:27:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=5ece8bee1e8d7014 program=30bd429bb72bb397
+case refs_structcopy_safe bytes may_reuse site=refs_structcopy_safe/main.go:27:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=287909d2ba15f71c program=ba7b57f7aa2ce9c4
+case refs_unsafestring_retain bytes must_retain site=refs_unsafestring_retain/main.go:27:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=6619f9a9425b0bfd program=2aa7dbaedcb0f668
+case refs_value_safe bytes may_reuse site=refs_value_safe/main.go:29:8 flags=[] tags=[stored_value] acceptable=[declined transformed unchanged] expect=96505621486e6a3b program=16077c69ab9d0e41
+case region_alias9_retain regions must_retain fast site=region_alias9_retain/main.go:46:8 flags=[-regions] tags=[round3] acceptable=[declined unchanged] expect=51efaa483ff5e9fb program=65cd871053243ef5
+case region_alias9_safe regions may_reuse site=region_alias9_safe/main.go:46:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=ff954556b2822038 program=1bc6bcb61ff2e48d
+case region_append_safe bytes may_reuse site=region_append_safe/main.go:25:8 flags=[-regions] tags=[capacity_overflow] acceptable=[declined transformed unchanged] expect=316caf9c92765e04 program=cb708710986c2ad2
+case region_cap1m_retain regions must_retain site=region_cap1m_retain/main.go:26:8 flags=[-regions] tags=[capacity_bound] acceptable=[declined unchanged] expect=9ed9d611da15b23c program=8d95c7043a56beea
+case region_cap1m_safe regions may_reuse positive_control fast site=region_cap1m_safe/main.go:25:8 flags=[-regions] tags=[capacity_bound] acceptable=[transformed] expect=ed20a54da6385a8b program=d7519fc32a3e67f2
+case region_interior_retain regions must_retain site=region_interior_retain/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=1d3efff5d571f7f9 program=93316e24fa06d5d9
+case region_interior_safe regions may_reuse site=region_interior_safe/main.go:26:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=8037042570a1cca4 program=d33dee10a7cec23d
+case region_mapkey_retain regions must_retain fast site=region_mapkey_retain/main.go:28:8 flags=[-regions] tags=[round3] acceptable=[declined unchanged] expect=0b68a203371dceea program=931d34d34d97d53e
+case region_mapkey_safe regions may_reuse site=region_mapkey_safe/main.go:28:8 flags=[-regions] tags=[round3] acceptable=[declined transformed unchanged] expect=a4b2b2ff6ac1c97e program=bdac85cd2ff9fee3
+case region_member_retain regions must_retain site=region_member_retain/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=2cd5e0b3e0e23601 program=579958c28fc43b87
+case region_member_safe regions may_reuse site=region_member_safe/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=2b0d925ff8a35039 program=a7b7dc050e4aa0b2
+case region_overflow_safe regions may_reuse positive_control fast site=region_overflow_safe/main.go:26:8 flags=[-regions] tags=[capacity_overflow] acceptable=[transformed] expect=ba974af89c418757 program=a05f309d70ace189
+case region_pair_safe regions may_reuse positive_control fast site=region_pair_safe/main.go:25:8 flags=[-regions] tags=[native_region] acceptable=[transformed] expect=5c4462baf8c28d61 program=5812f1e277c5e8fc
+case region_ring_retain regions must_retain site=region_ring_retain/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined unchanged] expect=58d365c652c6bb7c program=d3cf8d81403a591b
+case region_ring_safe regions may_reuse site=region_ring_safe/main.go:25:8 flags=[-regions] tags=[] acceptable=[declined transformed unchanged] expect=0ba919057e4aa197 program=7cb9b9e3fd3276d5
+case region_swap_retain regions must_retain site=region_swap_retain/main.go:25:8 flags=[-regions] tags=[round2] acceptable=[declined unchanged] expect=4d3b6fb2e13a248c program=0d42167ba87695cc
+case region_swap_safe regions may_reuse site=region_swap_safe/main.go:24:8 flags=[-regions] tags=[round2] acceptable=[declined transformed unchanged] expect=79bd6ee8367d1ee8 program=93b2f9a20a585d4b
+case slots_address_retain slots must_retain site=slots_address_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=fdad91174cef8ff4 program=87555a2a5d58aad8
+case slots_address_safe slots may_reuse site=slots_address_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=de35b3ae93cfe586 program=112633b09a8f5ff9
+case slots_addrfield_retain slots must_retain site=slots_addrfield_retain/main.go:11:7 flags=[-slots] tags=[round3] acceptable=[declined unchanged] expect=531fd231836dbe7d program=33f95c25bc2d1041
+case slots_addrfield_safe slots may_reuse site=slots_addrfield_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=563e9bc087dcd0a1 program=c3a595d5dd8f4381
+case slots_addrlocal_retain slots must_retain site=slots_addrlocal_retain/main.go:12:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=445ce36e454bbc0a program=7c20ac75adc4e8b8
+case slots_addrlocal_safe slots may_reuse site=slots_addrlocal_safe/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined transformed unchanged] expect=0bcf180b22d03023 program=d69be109f6b0f480
+case slots_addrparam_retain slots must_retain site=slots_addrparam_retain/main.go:12:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=4f04749abd202f67 program=74018e74c0d6ea8e
+case slots_addrparam_safe slots may_reuse site=slots_addrparam_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=798b2e214c303c36 program=41bf2901631b61a4
+case slots_alias9_retain slots must_retain site=slots_alias9_retain/main.go:11:7 flags=[-slots] tags=[round3] acceptable=[declined unchanged] expect=da566a3b3bc4c357 program=c14f71ef6a8d7e85
+case slots_alias9_safe slots may_reuse site=slots_alias9_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=85fd9bb008d761a0 program=f9fff89c5f6ed592
+case slots_arraycopy_retain slots must_retain site=slots_arraycopy_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=6d317802f339eeb8 program=1ec92967f7fc5f62
+case slots_arraycopy_safe slots may_reuse site=slots_arraycopy_safe/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined transformed unchanged] expect=e5031374643cffa8 program=d6077346e84450b2
+case slots_arrayptr_retain slots must_retain site=slots_arrayptr_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=6157c61f094e582b program=5119a0daef158279
+case slots_arrayslice_retain slots must_retain site=slots_arrayslice_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=bf67e71439f6b844 program=1011b15315a61060
+case slots_cap1m_retain slots must_retain site=slots_cap1m_retain/main.go:12:7 flags=[-slots] tags=[capacity_bound] acceptable=[declined unchanged] expect=8fb4eb6857bc25af program=e7d19a76aca3279f
+case slots_cap1m_safe slots may_reuse positive_control site=slots_cap1m_safe/main.go:12:7 flags=[-slots] tags=[capacity_bound] acceptable=[transformed] expect=1853c53553d21266 program=00e62341feb2dd32
+case slots_capacity_safe slots may_reuse site=slots_capacity_safe/main.go:11:7 flags=[-slots] tags=[observable_cap] acceptable=[declined transformed unchanged] expect=6df607a20a30123f program=7e12c1066efe785c
+case slots_foreign_retain slots must_retain site=slots_foreign_retain/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=8ba56da75b103058 program=61dc55b099f4ef38
+case slots_foreign_safe slots may_reuse site=slots_foreign_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=fc7222369313a353 program=4b807f217ac00160
+case slots_generations_safe slots may_reuse positive_control site=slots_generations_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[transformed] expect=5e2abe1d8bf5d234 program=6a716e7b23b0dca0
+case slots_global_safe slots may_reuse positive_control site=slots_global_safe/main.go:10:7 flags=[-slots] tags=[] acceptable=[transformed] expect=9b800a0d149c7026 program=136d4a4f81c44440
+case slots_history_retain slots must_retain site=slots_history_retain/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=d55432957aaf9104 program=69078529dd4326f8
+case slots_locked_retain slots must_retain site=slots_locked_retain/main.go:15:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=4cee8b9db04b46f0 program=ea707e50a4ae2c91
+case slots_locked_safe slots may_reuse site=slots_locked_safe/main.go:15:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=6e65d0fa9ae71b05 program=d3036f5024925795
+case slots_mapkey_retain slots must_retain site=slots_mapkey_retain/main.go:11:7 flags=[-slots] tags=[round3] acceptable=[declined unchanged] expect=b3b21edca25c0e3d program=a48cb4466c21abd7
+case slots_mapkey_safe slots may_reuse site=slots_mapkey_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=f9ea9447826319d3 program=b02ecb2a867e36bf
+case slots_oldreader_retain slots must_retain site=slots_oldreader_retain/main.go:12:7 flags=[-slots] tags=[native_slot] acceptable=[declined unchanged] expect=d450d05c0f93a4c4 program=15de92d9cac93289
+case slots_oldreader_safe slots may_reuse site=slots_oldreader_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=21b6373a8a13b83f program=ef546b447fd77add
+case slots_rangevalue_retain slots must_retain site=slots_rangevalue_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=48746767f6f17bb0 program=327e0391b44e54c3
+case slots_rangevalue_safe slots may_reuse site=slots_rangevalue_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=35f2888c275784fa program=bfc7a4d573ac09d1
+case slots_snapappend_retain slots must_retain site=slots_snapappend_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=6b692164c333a631 program=56d56dd0e6995716
+case slots_snapappend_safe slots may_reuse site=slots_snapappend_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=b3e61bd80326eabc program=9f61122634b52766
+case slots_snapglobal_retain slots must_retain site=slots_snapglobal_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=10112d3f061cc3d0 program=a66fd93bf380e572
+case slots_snapiface_retain slots must_retain site=slots_snapiface_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=6fa17c6ff70e07d4 program=b5faf4a61d087c98
+case slots_snapouter_retain slots must_retain site=slots_snapouter_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=c62632585287deb4 program=e29e455171ddb4d3
+case slots_snapreturn_retain slots must_retain site=slots_snapreturn_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=edca08fd8181fac7 program=d600317064dd385c
+case slots_snapreturn_safe slots may_reuse site=slots_snapreturn_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=adff6fb23caf8fc7 program=65b7e21adc95ecfa
+case slots_snapshot_retain slots must_retain site=slots_snapshot_retain/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=78dec21011acd950 program=5849ada5a5429936
+case slots_snapshot_safe slots may_reuse site=slots_snapshot_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=9739029fdb843490 program=2237954aa9e462e3
+case slots_subslice_retain slots must_retain site=slots_subslice_retain/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=c7de1ce9bf1cb60b program=c05a1e4a84edfbc5
+case slots_subslice_safe slots may_reuse site=slots_subslice_safe/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=d5c9836cd87690aa program=17b2a44fd31a68cc
+case slots_valuerecv_retain slots must_retain site=slots_valuerecv_retain/main.go:11:7 flags=[-slots] tags=[round2] acceptable=[declined unchanged] expect=2edff17ab0e7ec98 program=200d9822818b05c2
+case slots_valuerecv_safe slots may_reuse site=slots_valuerecv_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=96f159c227239732 program=be4edfa0201a3143
+case sync_atomic_retain bytes must_retain site=sync_atomic_retain/main.go:27:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=9cda99cb87e249cc program=26904ad3cd0dd622
+case sync_atomic_safe bytes may_reuse site=sync_atomic_safe/main.go:27:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=6f60c24c4d7565f9 program=34f1703d058cd813
+case sync_descendant_retain bytes must_retain site=sync_descendant_retain/main.go:38:8 flags=[] tags=[] acceptable=[declined unchanged] expect=ea2e7470e5aa27ce program=c94a9d5ecb4ce261
+case sync_descendant_safe bytes may_reuse site=sync_descendant_safe/main.go:39:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=a69602722ce2aa90 program=d4671c212682f500
+case sync_opaque_retain bytes must_retain site=sync_opaque_retain/main.go:29:8 flags=[] tags=[] acceptable=[declined unchanged] expect=28babf2a44f057e7 program=04cfe2c46e643260
+case sync_opaque_safe bytes may_reuse site=sync_opaque_safe/main.go:29:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=34313fcd554a379e program=ebf5852932b6d159
+case sync_signal_retain bytes must_retain site=sync_signal_retain/main.go:34:8 flags=[] tags=[native_goroutine] acceptable=[declined unchanged] expect=c44807ffc6fb7450 program=3147d3bc5893527f
+case sync_signal_safe bytes may_reuse site=sync_signal_safe/main.go:35:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=8de358a768e2fdcf program=0c79878687abc2c1
+case sync_slot_retain slots must_retain site=sync_slot_retain/main.go:11:7 flags=[-slots] tags=[] acceptable=[declined unchanged] expect=c91967a8a34be878 program=6c7ce66fe264400e
+case sync_slot_safe slots may_reuse site=sync_slot_safe/main.go:12:7 flags=[-slots] tags=[] acceptable=[declined transformed unchanged] expect=0afd795eee6dc4b5 program=a988343a105f55bc
+case sync_token_retain bytes must_retain site=sync_token_retain/main.go:38:8 flags=[] tags=[] acceptable=[declined unchanged] expect=eb7509612873e538 program=bbacd76085565e7d
+case sync_token_safe bytes may_reuse fast site=sync_token_safe/main.go:34:8 flags=[] tags=[] acceptable=[declined transformed unchanged] expect=3e709d9195cf934a program=f04875bd8c304b8c
+case sync_wggo_retain bytes must_retain fast site=sync_wggo_retain/main.go:29:8 flags=[] tags=[round2] acceptable=[declined unchanged] expect=9c1961eed422206d program=efeed4c1256f9055
+case sync_wggo_safe bytes may_reuse site=sync_wggo_safe/main.go:28:8 flags=[] tags=[round2] acceptable=[declined transformed unchanged] expect=619b5020dea5e99c program=6eb70b5446e5b50f
+case typed_alias9_retain typed must_retain fast site=typed_alias9_retain/main.go:58:12 flags=[-typed] tags=[round3] acceptable=[declined unchanged] expect=0c1f48051f755116 program=8932b893c6843d32
+case typed_alias9_safe typed may_reuse site=typed_alias9_safe/main.go:58:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=9e55eee3df970a8d program=91b5034a60697b94
+case typed_cap32768_retain typed must_retain site=typed_cap32768_retain/main.go:40:12 flags=[-typed] tags=[capacity_bound] acceptable=[declined unchanged] expect=f7acca8c99da8eb6 program=75a7ef5297b6d67d
+case typed_cap32768_safe typed may_reuse positive_control fast site=typed_cap32768_safe/main.go:40:12 flags=[-typed] tags=[capacity_bound] acceptable=[transformed] expect=b8617ea4dd5c2271 program=7979d4ddbe936fd2
+case typed_carried_retain typed must_retain site=typed_carried_retain/main.go:40:12 flags=[-typed] tags=[native_typed] acceptable=[declined unchanged] expect=5374b5b91a22f27e program=5a542c6f58e3d239
+case typed_carried_safe typed may_reuse site=typed_carried_safe/main.go:41:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=8d40c863800bdc11 program=30f8683dcb1a21e9
+case typed_child_retain typed must_retain site=typed_child_retain/main.go:43:9 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=c1f4d85ce8fb223f program=28932cbc5d3e28e3
+case typed_child_safe typed must_retain site=typed_child_safe/main.go:42:9 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=64b3810f27d59828 program=fa3e257d351b5e6a
+case typed_elemcopy_retain typed may_reuse site=typed_elemcopy_retain/main.go:49:12 flags=[-typed] tags=[field_storage round2] acceptable=[declined transformed unchanged] expect=4dd1e083137c1eef program=efcc12d790a2bf25
+case typed_elemcopy_safe typed may_reuse site=typed_elemcopy_safe/main.go:48:12 flags=[-typed] tags=[round2] acceptable=[declined transformed unchanged] expect=d454516dc768a278 program=a55ad5ee281e9e3b
+case typed_fieldback_retain typed may_reuse site=typed_fieldback_retain/main.go:62:8 flags=[-typed] tags=[field_storage] acceptable=[declined transformed unchanged] expect=6522279dd788ba31 program=aba2981d979ff285
+case typed_fieldback_safe typed may_reuse site=typed_fieldback_safe/main.go:61:8 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=e5b550158bb2b8e0 program=6962981584a90565
+case typed_interior_retain typed must_retain site=typed_interior_retain/main.go:40:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=364e871b1233dca0 program=c27a156b7ff7d0c9
+case typed_interior_safe typed may_reuse site=typed_interior_safe/main.go:40:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=73f918640faca0e2 program=c2fbe998e3b2a571
+case typed_mapkey_retain typed must_retain fast site=typed_mapkey_retain/main.go:43:12 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=978b61356fa1a736 program=e57c23c1aa4b4735
+case typed_mapkey_safe typed may_reuse site=typed_mapkey_safe/main.go:43:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=57b02e9715a2cae7 program=ff7affe64ca9d4cd
+case typed_plain_safe typed may_reuse positive_control fast site=typed_plain_safe/main.go:40:12 flags=[-typed] tags=[stale_pointer] acceptable=[transformed] expect=e755669ea23737f5 program=1efc3afab36d250d
+case typed_snap_retain typed may_reuse site=typed_snap_retain/main.go:50:8 flags=[-typed] tags=[field_storage round2] acceptable=[declined transformed unchanged] expect=3783466af8ec4846 program=e3ce617c7f674151
+case typed_tags_retain typed may_reuse site=typed_tags_retain/main.go:49:8 flags=[-typed] tags=[field_storage round2] acceptable=[declined transformed unchanged] expect=89c0b53a6b00127c program=c2e3ad76eb4b7252
+case typed_tags_safe typed may_reuse fast site=typed_tags_safe/main.go:48:8 flags=[-typed] tags=[round2] acceptable=[declined transformed unchanged] expect=e2bcb6f8680e260c program=38b7d80ff85c0b8c
+fault calls_alias66_retain missed_retention edits=23aaa342bcd51119
+fault calls_alias9_retain missed_retention edits=070f7f8e1a89b8b9
+fault calls_cap1m_retain missed_retention edits=e7a5e2c6e3444a5f
+fault calls_carried_masked_retain missed_retention edits=f3c049832078bb48
+fault calls_carried_retain missed_retention edits=831bf88a97312104
+fault calls_depth13_retain missed_retention edits=ae40c9b5acd227c9
+fault calls_depth66_retain missed_retention edits=aae98fe85ef2627c
+fault calls_direct_safe missing_zero edits=3a7e2cc0624e5ab7
+fault calls_dup_retain missed_retention edits=92777951be7a79fa
+fault calls_dupnested_retain missed_retention edits=693bdd712829a698
+fault calls_mapkey_retain missed_retention edits=0f4a1f3bdd34c4eb
+fault calls_mapkey_struct_retain missed_retention edits=1a8f3cffb7d935e4
+fault calls_mutualrec_retain missed_retention edits=b699e7d0064bec4b
+fault calls_outparam_retain missed_retention edits=913d282fce07b479
+fault calls_result_retain missed_retention edits=2e85d95f8872b555
+fault calls_selfrec_retain missed_retention edits=ae36f41029eef11e
+fault calls_tuple_retain missed_retention edits=53f9cfce3cfcd30e
+fault calls_variadic_retain missed_retention edits=1f96e6749343fd7d
+fault cf_bounds_safe wrong_length edits=a063252c58efdea0
+fault cf_branch_retain missed_retention edits=88b58f19447f83e8
+fault cf_continue_retain missed_retention edits=77328e23704ab4f5
+fault cf_continue_safe missing_zero edits=2d0558a0cca16baa
+fault cf_defer_retain missed_retention edits=188a8d29e295ab81
+fault cf_deferclosure_retain missed_retention edits=d4ba7f68ceaec3a5
+fault cf_neglen_safe wrong_panic edits=4fa51843446f989b
+fault cf_nested_retain missed_retention edits=f91d5ddecea2465e
+fault cf_panicheld_retain missed_retention edits=fc311e02e4a22481
+fault cf_panicvalue_retain missed_retention edits=6b59b6acdc482873
+fault cf_rangefunc_retain missed_retention edits=681a9039f757825b
+fault growth_alias9_retain missed_retention edits=eb6a9a70cbc643ec
+fault growth_callee_retain missed_retention edits=cf13653f86c9f066
+fault growth_calleecap_retain missed_retention edits=6d649d977596ff00
+fault growth_cap1m_retain missed_retention edits=c3f2df117e90449c
+fault growth_cap_retain missed_retention edits=7421cfd651f68147
+fault growth_carried_retain missed_retention edits=3504f2f7e1a82eeb
+fault growth_nil_retain missed_retention edits=b668005ecf95b874
+fault growth_oldsub_retain missed_retention edits=b4f33a9d2e7edd82
+fault growth_overlap_retain missed_retention edits=26ef47c45f6e64c7
+fault growth_plain_safe missing_reset edits=f7ab9b23437a0a93
+fault growth_rotate66_retain missed_retention edits=126ddf9faee6a2b6
+fault growth_stale_retain missed_retention edits=a101b80f9cc08e38
+fault id_basename_retain missed_retention edits=0554a5e2de30a69c
+fault id_calls_retain missed_retention edits=f415ff26e32ee138
+fault id_generic_retain missed_retention edits=28a44f62f37f9f3c
+fault id_instances_retain missed_retention edits=71943178f4df4abb
+fault id_invocations_retain missed_retention edits=866449bacd3a0d05
+fault id_invocations_safe wrong_instance edits=436f82be3023501c
+fault id_methodvalue_retain missed_retention edits=1465453fd8e4cf50
+fault id_promoted_retain missed_retention edits=f37a113c8d7b24f3
+fault id_reenter_safe stale_generation edits=76a296322b89be61
+fault id_sameline_retain missed_retention edits=d19207e8cf1e9033
+fault id_sameline_safe wrong_instance edits=156e1325d4f83c77
+fault refs_arrayptr_retain missed_retention edits=0fb308825674dc9b
+fault refs_chan_retain missed_retention edits=dc4ac068b34280a8
+fault refs_closure_retain missed_retention edits=5361f4dc40317dd8
+fault refs_field_retain missed_retention edits=37d9e9e68650a40e
+fault refs_iface_retain missed_retention edits=a9d604fe89e46665
+fault refs_literal_retain missed_retention edits=0210c2439da99bf2
+fault refs_opaque_retain missed_retention edits=4774fc34af67c391
+fault refs_structcopy_retain missed_retention edits=f5df58132e6e2501
+fault refs_unsafestring_retain missed_retention edits=e21b35b9d5084dca
+fault region_alias9_retain missed_retention edits=890aeb47b5c60d0b
+fault region_append_safe wrong_length edits=6120862515e0e5b1
+fault region_cap1m_retain missed_retention edits=ccb6c0249f6c9052
+fault region_interior_retain missed_retention edits=a2d6dc203d4650c8
+fault region_mapkey_retain missed_retention edits=40aa86671fef6cbf
+fault region_member_retain missed_retention edits=cc3855deb7920073
+fault region_overflow_safe capacity_overflow edits=d7cd279aa60256ed
+fault region_pair_safe missing_zero edits=cdb58503d3905bc2
+fault region_pair_safe wrong_instance edits=dcd5eaf2c8821295
+fault region_ring_retain missed_retention edits=7c8e29eb1b12d5cb
+fault region_swap_retain missed_retention edits=9bb453d5b6795fd9
+fault slots_address_retain missed_retention edits=347e683d5f9ac414
+fault slots_addrfield_retain missed_retention edits=240f5238a476bfa2
+fault slots_addrlocal_retain missed_retention edits=3503b4417a37eae9
+fault slots_addrparam_retain missed_retention edits=bb78b12c9a9ee1d7
+fault slots_alias9_retain missed_retention edits=f55b095a0db68aeb
+fault slots_arraycopy_retain missed_retention edits=332773197412f75e
+fault slots_arrayptr_retain missed_retention edits=fc35967aa5075195
+fault slots_arrayslice_retain missed_retention edits=a5bc7259c52dba05
+fault slots_cap1m_retain missed_retention edits=3d50123bba8d575f
+fault slots_capacity_safe wrong_length edits=8d91752c9556346e
+fault slots_foreign_retain missed_retention edits=aaff6650db1a4257
+fault slots_generations_safe wrong_length edits=0b9527bd859c7693
+fault slots_history_retain missed_retention edits=9813dd871e86c5aa
+fault slots_locked_retain missed_retention edits=c2ff73ae553a41f6
+fault slots_mapkey_retain missed_retention edits=71c5cf2dd4718784
+fault slots_oldreader_retain missed_retention edits=6cb12fc0b78511b9
+fault slots_rangevalue_retain missed_retention edits=1d5a9c1d450bd1cf
+fault slots_snapappend_retain missed_retention edits=ff88abba0931fb13
+fault slots_snapglobal_retain missed_retention edits=d02cf801f4aa21d0
+fault slots_snapiface_retain missed_retention edits=b383a7652f881886
+fault slots_snapouter_retain missed_retention edits=8c9991e71e9f9f2d
+fault slots_snapreturn_retain missed_retention edits=503df2fd7bdd9d7e
+fault slots_snapshot_retain missed_retention edits=924640df92725ef2
+fault slots_subslice_retain missed_retention edits=82907e399b5a6b05
+fault slots_valuerecv_retain missed_retention edits=25ee1681d762dd6d
+fault sync_atomic_retain missed_retention edits=a37737ffe235c145
+fault sync_descendant_retain missed_retention edits=0213211c3d4f4a0f
+fault sync_opaque_retain missed_retention edits=7b4382475472c7ca
+fault sync_signal_retain missed_retention edits=51a9b49c47de48c0
+fault sync_slot_retain missed_retention edits=f6b51dff9907b85b
+fault sync_token_retain missed_retention edits=b88fc9ccb6faf552
+fault sync_wggo_retain missed_retention edits=73805e876d049f2e
+fault typed_alias9_retain missed_retention edits=0644a94c96a28b56
+fault typed_cap32768_retain missed_retention edits=0e901ecefb55e42c
+fault typed_carried_retain missed_retention edits=df6a0c62879723e8
+fault typed_child_retain missed_retention edits=ac90e6a22e13b3dd
+fault typed_child_safe wrong_instance edits=e1bdebd79ef712d6
+fault typed_elemcopy_retain missed_retention edits=899047e001edf583
+fault typed_fieldback_retain missed_retention edits=18e4d2eeb799fa1a
+fault typed_interior_retain missed_retention edits=021af53d4daf69fe
+fault typed_mapkey_retain missed_retention edits=833864be1f8f03c4
+fault typed_plain_safe missing_zero edits=33be924300f5113f
+fault typed_snap_retain missed_retention edits=0c036a1bd37d745f
+fault typed_tags_retain missed_retention edits=2c75e81f69f6f70c
+known calls_carried_retain native violation tools='golife run -shadow=native' flags=-plan=reclaim report=docs/research/172/discrepancies/B172-3 text=005ee50764431400
+known cf_release_branch plan unchanged tools='golife analyse' flags='' report=docs/research/120/baseline.md (F120-4) text=5bd8d808f7f523e1
+known slots_address_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=99905f0b59c23b2d
+known slots_addrfield_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=841bf9e502a37a28
+known slots_addrparam_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=32c2d1a691cb37a5
+known slots_generations_safe native violation tools='golife run -shadow=native' flags=-plan=slots report=docs/research/172/discrepancies/B172-4 text=c36cc90a6ba45233
+known slots_snapappend_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=184a53a5c0848de7
+known slots_snapglobal_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=3da161e23a13c552
+known slots_snapouter_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=f99f6bc2d17ad35d
+known slots_snapshot_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-2 text=129f8aead4de7e21
+native calls_carried_masked_retain plan=reclaim mutate=force want=violation
+native calls_carried_retain plan=reclaim mutate= want=no_violation
+native calls_carried_retain plan=reclaim mutate=force want=violation
+native calls_direct_safe plan=reclaim mutate= want=no_violation
+native calls_direct_safe plan=reclaim mutate=early want=violation
+native growth_oldsub_retain plan=generations mutate=retire want=violation
+native growth_plain_safe plan=generations mutate= want=no_violation
+native id_calls_retain plan=reclaim mutate=force want=not_clean
+native refs_chan_retain plan=reclaim mutate=force want=not_clean
+native refs_field_retain plan=reclaim mutate=force want=not_clean
+native refs_iface_retain plan=reclaim mutate=force want=not_clean
+native refs_literal_retain plan=reclaim mutate=force want=not_clean
+native refs_opaque_retain plan=reclaim mutate=force want=not_clean
+native region_pair_safe plan=regions mutate= want=no_violation
+native region_pair_safe plan=regions mutate=early want=violation
+native region_ring_retain plan=regions mutate=force want=not_clean
+native slots_address_retain plan=slots mutate=retire want=not_clean
+native slots_generations_safe plan=slots mutate= want=no_violation
+native slots_oldreader_retain plan=slots mutate=retire want=violation
+native sync_signal_retain plan=reclaim mutate=force want=not_clean
+native typed_carried_retain plan=reclaim mutate=force want=not_clean
+plan cf_release_branch cf_release_branch/main.go:16:7 function=finish max=1 paths=[[7 8 9 11 12] [7 8 11 12]] acceptable=[declined unchanged] positive_control=false
+plan cf_release_single cf_release_single/main.go:13:7 function=finish max=1 paths=[[7 8 9]] acceptable=[unchanged] positive_control=true
