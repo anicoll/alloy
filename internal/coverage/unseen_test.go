@@ -190,6 +190,7 @@ func markedLine(t *testing.T, src, mark string) int {
 // does not show on the line. The bytes may be that variable's, so no lifetime
 // takes them, with the compiler's messages or without.
 func TestReclamationHeapVariableReportedElsewhere(t *testing.T) {
+	t.Parallel()
 	prog := loadSource(t, unseenSource)
 	for _, escape := range []string{"auto", ""} {
 		for _, name := range append([]string{"Alone"}, unseenNames...) {
@@ -230,6 +231,7 @@ func TestReclamationHeapVariableReportedElsewhere(t *testing.T) {
 // The same program, run: whatever the profile holds, the classes add up to it
 // and nothing that shares its line with a moved variable is credited.
 func TestReclamationConservesARealProfile(t *testing.T) {
+	t.Parallel()
 	const run = `
 	f, err := os.Create(os.Args[1])
 	if err != nil {
@@ -287,6 +289,7 @@ func TestReclamationConservesARealProfile(t *testing.T) {
 // Each literal answers to its own message only: not to that of a neighbour of
 // the same type, and with its own text when it has no elements.
 func TestReclamationLiteralPlacement(t *testing.T) {
+	t.Parallel()
 	rc := buildReclamation(t, `package main
 
 type T struct{ a int }
@@ -346,6 +349,7 @@ func main() {
 // it, not copied. And a guess that a site is on the stack does not survive
 // profiled heap bytes: the bytes are unresolved, with a blocker.
 func TestReclamationStackGuessWithBytesIsUnresolved(t *testing.T) {
+	t.Parallel()
 	const src = `package main
 
 type big struct{ a [64]int }

@@ -396,10 +396,14 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			askShared(loopown.For(ctx), analysis.Sites[i], &p, allocByID[p.AllocationID])
 			plans[p.AllocationID] = &p
 		}
+		allocs := make([]*flow.AllocSite, len(analysis.Sites))
+		for i, s := range analysis.Sites {
+			allocs[i] = allocByID[s.ID]
+		}
 		view := newCompilerView(prog, diags, opts.EscapePath == "auto")
 		rep.Reclamation = buildReclamation(reclamationInput{
 			rep: rep, analysis: analysis, plans: plans, attrs: attributions, allocs: allocByID, graph: ctx.Graph,
-			compiler: view, unseen: newUnseen(prog, view, ctx.Graph, allocByID),
+			compiler: view, lines: newInventory(prog, view, allocs, openInstances(loopown.For(ctx))),
 			wholeProgram: prog.ScopeResult != nil && prog.ScopeResult.Mode == load.ScopeAll && !prog.ScopeResult.LimitHit,
 		})
 	}
