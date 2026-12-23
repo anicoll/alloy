@@ -58,11 +58,18 @@ func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
 }
 
 // LoadValue records a load through a value's storage.
-func (tr *Tracker) LoadValue(value any, pos string) {
+func (tr *Tracker) LoadValue(value any, pos string) { tr.access(value, pos, "load", false) }
+
+// access records a load or store. inPackage says that the storage was reached
+// through a package variable, which therefore still holds it.
+func (tr *Tracker) access(value any, pos, kind string, inPackage bool) {
 	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
+	if inPackage {
+		tr.stillHeld(value, pos)
+	}
 	id := tr.registry.Lookup(value)
 	if id == nil {
 		tr.noteUnknown(value, pos)
@@ -71,7 +78,7 @@ func (tr *Tracker) LoadValue(value any, pos string) {
 	if a := tr.objs[id.ID]; a != nil && a.Placed {
 		return // see ObservePlaced
 	}
-	tr.recordAccess(id.ID, pos, "load")
+	tr.recordAccess(id.ID, pos, kind)
 	// Update coverage tracking.
 	if alloc, ok := tr.objs[id.ID]; ok {
 		tr.accCount[alloc.SiteID]++
@@ -95,31 +102,19 @@ func (tr *Tracker) ObserveValue(value any, pos string) {
 }
 
 // StoreValue records a store through a value's storage.
-func (tr *Tracker) StoreValue(value any, pos string) {
-	defer tr.perturb()
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-	tr.steps++
-	id := tr.registry.Lookup(value)
-	if id == nil {
-		tr.noteUnknown(value, pos)
-		return
-	}
-	if a := tr.objs[id.ID]; a != nil && a.Placed {
-		return // see ObservePlaced
-	}
-	tr.recordAccess(id.ID, pos, "store")
-	// Update coverage tracking.
-	if alloc, ok := tr.objs[id.ID]; ok {
-		tr.accCount[alloc.SiteID]++
-	}
-}
+func (tr *Tracker) StoreValue(value any, pos string) { tr.access(value, pos, "store", false) }
 
 // ReleaseValue marks the allocation for a value's storage as logically released.
-func (tr *Tracker) ReleaseValue(value any, pos string) {
+// assumed says that the point follows from the end of a scope or a variable set
+// to nil. Otherwise the analyser's plan proposed it.
+func (tr *Tracker) ReleaseValue(value any, pos string, assumed ...bool) {
 	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
+	tr.releaseValue(value, pos, assumed...)
+}
+
+func (tr *Tracker) releaseValue(value any, pos string, assumed ...bool) {
 	id := tr.lookupHeld(value)
 	if id == nil {
 		tr.noteUnknown(value, pos)
@@ -127,6 +122,9 @@ func (tr *Tracker) ReleaseValue(value any, pos string) {
 	}
 	if a := tr.objs[id.ID]; a != nil && a.Placed {
 		return // released by the place that owns it, not by a variable
+	}
+	if a := tr.objs[id.ID]; a != nil && a.State != StateReleased {
+		a.assumed = len(assumed) > 0 && assumed[0]
 	}
 	tr.release(id.ID, pos)
 	// Update coverage tracking.
@@ -165,7 +163,7 @@ func (tr *Tracker) noteUnknown(value any, pos string) {
 // from still holds the same storage, dropping the copy releases nothing.
 func (tr *Tracker) ReleaseUnlessHeld(value any, pos string, holders ...any) {
 	if !tr.held(value, holders) {
-		tr.ReleaseValue(value, pos)
+		tr.ReleaseValue(value, pos, true)
 	}
 }
 
@@ -181,7 +179,7 @@ func (tr *Tracker) ReleaseGrown(value any, pos string, grown ...string) {
 	}
 	tr.mu.Unlock()
 	if owned {
-		tr.ReleaseValue(value, pos)
+		tr.ReleaseValue(value, pos, true)
 	}
 }
 
@@ -193,7 +191,7 @@ func (tr *Tracker) ReleaseUnlessOutlived(value any, pos string, holders ...any) 
 		tr.Unplaced(value, pos)
 		return
 	}
-	tr.ReleaseValue(value, pos)
+	tr.ReleaseValue(value, pos, true)
 }
 
 // ReleaseIfLive releases storage whose planned release point this path does
@@ -204,7 +202,7 @@ func (tr *Tracker) ReleaseIfLive(value any, pos string) {
 	live := id != nil && tr.objs[id.ID] != nil && tr.objs[id.ID].State == StateLive
 	tr.mu.Unlock()
 	if live {
-		tr.ReleaseValue(value, pos)
+		tr.ReleaseValue(value, pos, true)
 	}
 }
 

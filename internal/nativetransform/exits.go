@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 )
 
 // A scope can end anywhere a return, break, continue, goto or panic leaves it,
@@ -144,15 +145,15 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 			}
 			call = t.trackerCall("Unplaced", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(stmt.Pos()))})
 		case isBranch:
-			call = t.scopeRelease(v, stmt.Pos(), t.holdersOutside(v, t.blocks[from].block)).(*ast.ExprStmt).X
+			call = t.scopeRelease(v, declaredIn, stmt.Pos(), t.holdersOutside(v, t.blocks[from].block)).(*ast.ExprStmt).X
 		default:
-			holders := t.packageHolders(v)
+			var holders []string
 			for _, r := range results {
 				if t.sources[r][v] {
 					holders = append(holders, r)
 				}
 			}
-			call = t.scopeRelease(v, stmt.Pos(), holders).(*ast.ExprStmt).X
+			call = t.scopeRelease(v, declaredIn, stmt.Pos(), holders).(*ast.ExprStmt).X
 		}
 		if isBranch {
 			out = append(out, &ast.ExprStmt{X: call})
@@ -236,10 +237,11 @@ func (t *transformer) planPending(v string, stmt ast.Stmt) bool {
 }
 
 // scopeRelease is the release of an owned variable at the end of its scope.
-// holders are variables that outlive the scope and may hold its storage.
-func (t *transformer) scopeRelease(v string, pos token.Pos, holders []string) ast.Stmt {
+// declaredIn is the block that declares it, and holders are variables that
+// outlive the scope and may hold its storage.
+func (t *transformer) scopeRelease(v string, declaredIn *ast.BlockStmt, pos token.Pos, holders []string) ast.Stmt {
 	method, args := "ReleaseValue", []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(pos))}
-	if t.deferUsed[v] || t.names.packageLevel(v, pos) && !t.scopedGlobals[v] {
+	if t.deferUsed[declaredIn][v] || t.inPackage(v, pos) {
 		// Deferred calls of the program still use the storage after this
 		// point, or a package variable keeps it: not a release point.
 		method = "Unplaced"
@@ -249,25 +251,16 @@ func (t *transformer) scopeRelease(v string, pos token.Pos, holders []string) as
 			args = append(args, t.ident(h))
 		}
 	}
-	return &ast.ExprStmt{X: t.trackerCall(method, args)}
-}
-
-// packageHolders lists the package variables that v's storage was assigned to.
-// Those under the scope-exit policy are left out: see scopedGlobals.
-func (t *transformer) packageHolders(v string) []string {
-	var out []string
-	for _, h := range sortedNames(t.globalTracked) {
-		if h != v && t.sources[h][v] && !t.scopedGlobals[h] && t.names.packageLevel(h, t.funcBody.Rbrace) {
-			out = append(out, h)
-		}
+	if method == "ReleaseValue" {
+		args = append(args, t.ident("true"))
 	}
-	return out
+	return &ast.ExprStmt{X: t.trackerCall(method, args)}
 }
 
 // holdersOutside lists the variables declared outside block that v's storage
 // was assigned to.
 func (t *transformer) holdersOutside(v string, block *ast.BlockStmt) []string {
-	out := t.packageHolders(v)
+	var out []string
 	for _, h := range t.sortedTracked() {
 		if h != v && t.sources[h][v] && t.names.declaredOutside(h, block) {
 			out = append(out, h)
@@ -280,6 +273,10 @@ func (t *transformer) holdersOutside(v string, block *ast.BlockStmt) []string {
 // its storage from a variable that still holds it.
 func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 	args := []ast.Expr{t.ident(v), t.stringLiteral(t.positionString(s.Pos()))}
+	if t.inPackage(v, s.Pos()) {
+		stored := t.ident(strconv.FormatBool(t.names.stored[v]))
+		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("DropPackage", append(args, t.stringLiteral(v), stored))}}
+	}
 	for _, src := range sortedNames(t.sources[v]) {
 		if src != v && t.names.lookup(src, s.Pos()) != nil {
 			args = append(args, t.ident(src))
@@ -296,7 +293,7 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 		}
 		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseGrown", append(args, t.grown[v]...))}}
 	}
-	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseValue", args)}}
+	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseValue", append(args, t.ident("true")))}}
 }
 
 // noteSources records which variables `x := y`, `x = y[a:b]` and `x = &y[i]`
@@ -311,7 +308,7 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 			continue
 		}
 		from := referenceRoot(s.Rhs[i])
-		if from == "" || from == id.Name || !t.tracked[from] && !t.globalTracked[from] {
+		if from == "" || from == id.Name || !t.observes(from) {
 			continue
 		}
 		if t.sources[id.Name] == nil {
@@ -357,9 +354,34 @@ func referenceRoot(e ast.Expr) string {
 	}
 }
 
-// deferredNames lists the names the deferred calls in body can reach: those a
-// defer statement mentions, and through them the variables they were copied
-// from and the ones the function literals they hold mention.
+// inPackage reports whether name denotes at pos a package variable that no
+// function allocates at its top level (see scopedGlobals).
+func (t *transformer) inPackage(name string, pos token.Pos) bool {
+	return t.globalTracked[name] && !t.scopedGlobals[name] && t.names.packageLevel(name, pos)
+}
+
+// observes reports whether uses of name at the current statement are tracked.
+func (t *transformer) observes(name string) bool {
+	return t.tracked[name] || t.scopedGlobals[name] || t.inPackage(name, t.at)
+}
+
+// deferredUses gives, for the body of a function and of each literal in it,
+// the names its deferred calls can reach. Only variables declared at the top
+// level of such a body live until those calls run.
+func deferredUses(body *ast.BlockStmt) map[*ast.BlockStmt]map[string]bool {
+	out := map[*ast.BlockStmt]map[string]bool{body: deferredNames(body)}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.FuncLit); ok {
+			out[lit.Body] = deferredNames(lit.Body)
+		}
+		return true
+	})
+	return out
+}
+
+// deferredNames lists the names the deferred calls of one body can reach:
+// those its defer statements mention, and through them the variables they were
+// copied from and the ones the function literals they hold mention.
 func deferredNames(body *ast.BlockStmt) map[string]bool {
 	out := map[string]bool{}
 	mentions := func(n ast.Node) {
@@ -381,8 +403,12 @@ func deferredNames(body *ast.BlockStmt) map[string]bool {
 		}
 	}
 	ast.Inspect(body, func(n ast.Node) bool {
-		if d, ok := n.(*ast.DeferStmt); ok {
-			mentions(d.Call)
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false // its deferred calls run when it returns
+		case *ast.DeferStmt:
+			mentions(n.Call)
+			return false
 		}
 		return true
 	})
@@ -439,18 +465,52 @@ type nameScopes struct {
 	// local names the variables declared inside functions of the file.
 	local map[string]bool
 	info  *types.Info
+	// stored names the variables whose reference the file copies into another
+	// package variable, a field, an element, a literal or a channel.
+	stored map[string]bool
 }
 
 func resolveNames(fset *token.FileSet, file *ast.File) nameScopes {
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
 	conf := types.Config{Error: func(error) {}, Importer: noImports{}}
 	pkg, _ := conf.Check("p", fset, []*ast.File{file}, info)
-	n := nameScopes{pkg, map[string]bool{}, info}
+	n := nameScopes{pkg: pkg, local: map[string]bool{}, stored: map[string]bool{}, info: info}
 	for id, obj := range info.Defs {
 		if v, ok := obj.(*types.Var); ok && v.Parent() != pkg.Scope() {
 			n.local[id.Name] = true
 		}
 	}
+	store := func(e ast.Expr) {
+		if name := referenceRoot(e); name != "" {
+			n.stored[name] = true
+		}
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch s := node.(type) {
+		case *ast.AssignStmt:
+			for i, l := range s.Lhs {
+				if id, ok := l.(*ast.Ident); len(s.Lhs) == len(s.Rhs) && (!ok || n.packageLevel(id.Name, s.Pos())) {
+					store(s.Rhs[i])
+				}
+			}
+		case *ast.CompositeLit:
+			for _, e := range s.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					e = kv.Value
+				}
+				store(e)
+			}
+		case *ast.CallExpr:
+			if id, ok := s.Fun.(*ast.Ident); ok && id.Name == "append" && !s.Ellipsis.IsValid() {
+				for _, a := range s.Args[1:] {
+					store(a)
+				}
+			}
+		case *ast.SendStmt:
+			store(s.Value)
+		}
+		return true
+	})
 	return n
 }
 
@@ -486,12 +546,46 @@ func (n nameScopes) packageLevel(name string, pos token.Pos) bool {
 }
 
 // packageReferences lists the package variables that hold a slice, map or
-// pointer. Any function may allocate, read or drop their storage.
-func (n nameScopes) packageReferences() []string {
+// pointer. Any function may allocate, read or drop their storage. The type of
+// one declared with an imported type is unknown: it is listed if it is assigned
+// a make, new, append, &T{…} or nil. (Observing any other could copy a lock.)
+func (n nameScopes) packageReferences(file *ast.File) []string {
+	allocated := map[string]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		s, ok := node.(*ast.AssignStmt)
+		if !ok || len(s.Lhs) != len(s.Rhs) {
+			return true
+		}
+		for i, l := range s.Lhs {
+			id, ok := l.(*ast.Ident)
+			if !ok || !n.packageLevel(id.Name, s.Pos()) {
+				continue
+			}
+			switch r := s.Rhs[i].(type) {
+			case *ast.Ident:
+				if r.Name == "nil" {
+					allocated[id.Name] = true
+				}
+			case *ast.CallExpr:
+				if f, ok := r.Fun.(*ast.Ident); ok && (f.Name == "make" && !isChanMake(r) || f.Name == "new" || f.Name == "append") {
+					allocated[id.Name] = true
+				}
+			case *ast.UnaryExpr:
+				if _, ok := r.X.(*ast.CompositeLit); ok && r.Op == token.AND {
+					allocated[id.Name] = true
+				}
+			}
+		}
+		return true
+	})
 	var out []string
 	for _, name := range n.pkg.Scope().Names() {
 		if v, ok := n.pkg.Scope().Lookup(name).(*types.Var); ok {
-			switch v.Type().Underlying().(type) {
+			switch u := v.Type().Underlying().(type) {
+			case *types.Basic:
+				if u.Kind() == types.Invalid && allocated[name] {
+					out = append(out, name)
+				}
 			case *types.Slice, *types.Map, *types.Pointer:
 				out = append(out, name)
 			}

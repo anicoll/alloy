@@ -36,6 +36,9 @@ var violationCode = regexp.MustCompile(`ALLOY LIFETIME VIOLATION: (\w+)`)
 // while it ran.
 func runShadow(t *testing.T, src string) (violations []string, gaps, report string) {
 	t.Helper()
+	if strings.Contains(src, "sort.") {
+		src = strings.Replace(src, "package main\n", "package main\nimport \"sort\"\n", 1)
+	}
 	opts := DefaultOptions()
 	opts.Filename = "main.go"
 	res := Transform([]byte(src), opts)
@@ -70,6 +73,7 @@ func runShadow(t *testing.T, src string) (violations []string, gaps, report stri
 // that takes its place where the release point is not known, "" for none.
 func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 	const outlives, unseen = "outlives its variable's scope", "was not seen allocated"
+	const held, dropped = "is held by a package variable", "may have other holders"
 	for name, c := range map[string]struct{ src, gap string }{
 		// Leaving a scope early releases what it owned.
 		"early_return":         {"func f(n int) int {\nb := make([]byte, 8)\nif n == 0 {\nreturn 0\n}\nb[0] = 1\nreturn int(b[0])\n}\nfunc main() { f(0); f(1) }", ""},
@@ -104,9 +108,15 @@ func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 		"carried_out":   {"func f() []byte {\nvar out []byte\nif zero == 0 {\nb := make([]byte, 8)\nout = b\n}\nreturn out\n}\nfunc main() { x := f(); sink = byte(use(x)) }", outlives},
 		// So does a package variable that is not allocated at the top level of a
 		// function, until it is set to nil.
-		"global_lazy_init":   {"var g map[int]int\nfunc get() int {\nif g == nil {\ng = make(map[int]int)\n}\ng[1]++\nreturn g[1]\n}\nfunc main() { get(); sink = byte(get()) }", outlives},
-		"global_borrows":     {"var g []byte\nfunc f() {\nb := make([]byte, 8)\ng = b\n}\nfunc main() { f(); sink = g[0] }", outlives},
-		"global_initialized": {"var g = make([]byte, 8)\nfunc main() { g[0] = 1; g = nil }", unseen},
+		"global_lazy_init":              {"var g map[int]int\nfunc get() int {\nif g == nil {\ng = make(map[int]int)\n}\ng[1]++\nreturn g[1]\n}\nfunc main() { get(); sink = byte(get()) }", outlives},
+		"global_borrows":                {"var g []byte\nfunc f() {\nb := make([]byte, 8)\ng = b\n}\nfunc main() { f(); sink = g[0] }", held},
+		"global_stored_through_pointer": {"var g []byte\nfunc keep(b []byte) {\np := &g\n*p = b\n}\nfunc main() {\nfor range 2 {\nb := make([]byte, 8)\nkeep(b)\n}\nsink = g[0]\n}", held},
+		"global_copy_dropped":           {"var head, cur *T\nfunc main() {\nhead = &T{n: 1}\nfunc() { cur = head }()\nfunc() { cur = nil }()\nsink = byte(head.n)\n}", dropped},
+		"global_original_dropped":       {"var head, cur *T\nfunc fill() {\nif zero == 0 {\nhead = &T{n: 1}\n}\ncur = head\n}\nfunc clear() { head = nil }\nfunc main() { fill(); clear(); x := cur; sink = byte(x.n) }", dropped},
+		"global_shadowed":               {"var head, cur *T\nfunc find() *T { return head }\nfunc main() {\nif head == nil {\nhead = &T{n: 1}\n}\ncur := find()\nsink = byte(cur.n)\ncur = nil\n_ = cur\nsink = byte(head.n)\n}", outlives},
+		// Its deferred call runs when the goroutine ends, before main does.
+		"deferred_in_goroutine": {"func main() {\nb := make([]byte, 8)\ngo func() {\ndefer func() { done <- true }()\ndefer func() { sink = b[0] }()\n}()\n<-done\n}", ""},
+		"global_initialized":    {"var g = make([]byte, 8)\nfunc main() { g[0] = 1; g = nil }", unseen},
 		// The caller receives the named results of a bare return, and of a
 		// recovered panic.
 		"named_result":           {"func f(n int) (out []byte, err error) {\nb := make([]byte, 8)\nout = b\nif n == 0 {\nreturn\n}\nreturn b, nil\n}\nfunc main() { x, _ := f(0); sink = x[0]; y, _ := f(1); sink = y[0] }", outlives},
@@ -152,9 +162,10 @@ func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
 		// function that allocates it at its top level.
 		"global_after_early_return": {"var g []byte\nfunc f(n int) {\ng = make([]byte, 8)\nif n == 0 {\nreturn\n}\ng[0] = 1\n}\nfunc main() { f(0); sink = g[0] }", "use_after_free"},
 		// Any function may allocate or drop the storage of a package variable.
-		"global_set_in_block": {"var g []byte\nfunc fill() {\nif zero == 0 {\ng = make([]byte, 8)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
-		"global_set_in_lit":   {"var g []byte\nfunc clear() { g = nil }\nfunc main() {\nfunc() {\nfor range 1 {\ng = make([]byte, 8)\n}\n}()\nh := g\nclear()\nh[0] = 1\n}", "use_after_free"},
-		"global_map":          {"var g map[int]int\nfunc fill() {\nif zero == 0 {\ng = make(map[int]int)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
+		"global_set_in_block":  {"var g []byte\nfunc fill() {\nif zero == 0 {\ng = make([]byte, 8)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
+		"global_set_in_lit":    {"var g []byte\nfunc clear() { g = nil }\nfunc main() {\nfunc() {\nfor range 1 {\ng = make([]byte, 8)\n}\n}()\nh := g\nclear()\nh[0] = 1\n}", "use_after_free"},
+		"global_imported_type": {"var g sort.IntSlice\nfunc fill() {\nif zero == 0 {\ng = make(sort.IntSlice, 8)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
+		"global_map":           {"var g map[int]int\nfunc fill() {\nif zero == 0 {\ng = make(map[int]int)\n}\n}\nfunc clear() { g = nil }\nfunc main() { fill(); h := g; clear(); h[0] = 1 }", "use_after_free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
