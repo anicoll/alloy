@@ -55,10 +55,10 @@ Programs are in `testdata/ownership171` unless a path is given.
 
 | Strategy | Rewritten, same output | Declined, or the output would change | Test |
 |---|---|---|---|
-| bytes | `bytes_control`, `bytes_same_line`, `bytes_local_pointer` | `bytes_deep_chain`, `bytes_cond_dest`, `bytes_map_key`, `bytes_dup_arg`, `bytes_returned_alias`, `bytes_method_receiver`, `bytes_generic_*`, `bytes_test_*` | `TestLoopReuseOwnershipControls`, `TestLoopReuseOwnershipDeclines`, `TestLoopReuseCountsTestInstantiations`, `TestLoopReuseCountsCalleesOfTheTestBuild` (`cmd/golife`) |
-| growth | `growth_control` | `growth_deep_chain`, `growth_cond_dest`, `growth_map_key`, `growth_returned`, `growth_old_subslice`, `growth_generic_iface` | the first two of these |
-| typed | `typed_control`, `typed_loaded` | `typed_self_reference`, `typed_child_parent`, `typed_generic_iface`, `typed_cond_dest`, `typed_cond_owner` and ten more `typed_*` | the first two of these |
-| regions | `regions_control` | `regions_deep_chain`, `regions_cond_dest`, `regions_map_key`, `regions_captured`, `regions_generic_iface` | the first two of these |
+| bytes | `bytes_control`, `bytes_same_line`, `bytes_local_pointer`, `bytes_held_address_control` | `bytes_deep_chain`, `bytes_cond_dest`, `bytes_held_address`, `bytes_map_key`, `bytes_dup_arg`, `bytes_returned_alias`, `bytes_method_receiver`, `bytes_generic_*`, `bytes_test_*` | `TestLoopReuseOwnershipControls`, `TestLoopReuseOwnershipDeclines`, `TestLoopReuseCountsTestInstantiations`, `TestLoopReuseCountsCalleesOfTheTestBuild` (`cmd/golife`) |
+| growth | `growth_control` | `growth_deep_chain`, `growth_cond_dest`, `growth_held_address`, `growth_map_key`, `growth_returned`, `growth_old_subslice`, `growth_generic_iface` | the first two of these |
+| typed | `typed_control`, `typed_loaded`, `typed_held_address_control` | `typed_self_reference`, `typed_child_parent`, `typed_generic_iface`, `typed_cond_dest`, `typed_cond_owner`, `typed_held_address` and ten more `typed_*` | the first two of these |
+| regions | `regions_control`, `regions_held_address_control` | `regions_deep_chain`, `regions_cond_dest`, `regions_held_address`, `regions_map_key`, `regions_captured`, `regions_generic_iface` | the first two of these |
 | slots, off | none | every `slot_*` and `order_*`, `testdata/slot_reuse`, `testdata/slotgen`: all decline as `strategy_disabled` | `TestSlotReuseIsSwitchedOff` (`cmd/golife`, `cmd/alloy`), `TestSlotSwitchLeavesOtherStrategies`, `TestSlotSwitchInEveryCommand` |
 | slots, `ALLOY_UNSAFE_SLOTS=1` | `slot_control`, `testdata/slot_reuse` | `slot_*`, `order_*` | `TestSlotReuse*`, `TestReuseSlotsEndToEnd`, `TestUnsafeSlotsAreMarked` (`cmd/golife`) |
 

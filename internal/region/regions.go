@@ -690,7 +690,7 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 		if members[n] || n.block == nil || blocks[n.block] {
 			continue
 		}
-		for c := range n.contents {
+		for c := range reach(n.contents) {
 			if members[c] {
 				a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
 				break
@@ -707,7 +707,7 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 					continue
 				}
 				set, ok := fa.pts[*op]
-				if !ok || !intersects(set, members) {
+				if !ok || !intersects(reach(set), members) {
 					continue
 				}
 				if !blocks[b] {

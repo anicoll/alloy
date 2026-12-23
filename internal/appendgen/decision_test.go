@@ -56,3 +56,51 @@ func main() {
 		}
 	}
 }
+
+// A grown buffer whose header is held by a callee's variable leaves with the
+// variable's address, and a load brings it back.
+func TestGrownBufferLoadedThroughAnAddress(t *testing.T) {
+	const head = `package main
+
+var c bool
+
+func pick(v []byte) *[]byte { tmp := v; var none []byte; d := &none; if c { d = &tmp }; return d }
+func up(v []byte) (int, *[]byte) { return 1, pick(v) }
+func load(p *[]byte) []byte { return *p }
+func use(v []byte) int { tmp := v; p := &tmp; return len(*p) }
+
+func main() {
+	var got []byte
+	for i := range 3 {
+		var b []byte
+		b = append(b, byte(i))
+		`
+	for name, tc := range map[string]struct {
+		code     string
+		eligible bool
+	}{
+		"used":        {"println(use(b))", true},
+		"returned":    {"if i == 0 { got = *pick(b) }", false},
+		"two callees": {"_, d := up(b); if i == 0 { got = load(d) }", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, src := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": head + tc.code + "\n\t}\n\tprintln(string(got))\n}\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prog, err := load.Load(load.Options{Dir: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sites := appendgen.Analyse(prog, "test").Sites
+			if len(sites) != 1 {
+				t.Fatalf("%d appends", len(sites))
+			}
+			if got := slices.Contains(sites[0].Eligible, appendgen.GrowthReuse); got != tc.eligible {
+				t.Errorf("eligible %v, want %v: %+v", got, tc.eligible, sites[0].Blockers)
+			}
+		})
+	}
+}
