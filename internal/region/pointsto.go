@@ -37,6 +37,9 @@ type escape struct {
 	detail string
 	// open marks an escape assumed for a recursion (summarise), not one seen.
 	open bool
+	// stored marks a store into a parameter's memory. The summary has those as
+	// stores and heldStores.
+	stored bool
 }
 
 type nset map[*node]struct{}
@@ -332,7 +335,7 @@ func (fa *funcAnalysis) leaves(set nset, e escape) {
 
 // escapeParam records that the storage of a parameter leaves the function.
 func (fa *funcAnalysis) escapeParam(n *node, e escape) bool {
-	if n.param == 0 || e.kind == escReturned || e.kind == escParamMem {
+	if n.param == 0 || e.kind == escReturned || e.stored {
 		return false
 	}
 	idx := n.param - 1
@@ -405,7 +408,7 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 			if len(h.label) >= 6 && h.label[:6] == "global" {
 				kind = escGlobal
 			}
-			fa.leaves(val, escape{kind: kind, pos: fa.pos(ins), detail: h.label, open: h.open})
+			fa.leaves(val, escape{kind: kind, pos: fa.pos(ins), detail: h.label, open: h.open, stored: h.param > 0})
 			continue
 		}
 		for v := range val {
@@ -469,70 +472,62 @@ func (fa *funcAnalysis) load(addr nset, t gotypes.Type) nset {
 	return out
 }
 
-// compatible reports whether a reference to storage typed nodeTyp can be
-// read through a value of type t. Go's type system keeps unrelated element
-// types apart; unsafe, interfaces and unknown types match everything.
+// compatible reports whether a value of type t can have a reference to a node
+// whose own references have the type nodeTyp. Go's type system keeps unrelated
+// types apart, but a pointer or a slice may refer to a part of the node, and a
+// struct holds references of several types. Interfaces, functions and unknown
+// types match everything, and so does what went through unsafe.
 func compatible(nodeTyp, t gotypes.Type) bool {
 	if nodeTyp == nil || t == nil {
 		return true
 	}
-	return compat(nodeTyp, t, 0)
+	if anyPart(nodeTyp, func(a gotypes.Type) bool { return compatible(a, t) }) || anyPart(t, func(b gotypes.Type) bool { return compatible(nodeTyp, b) }) {
+		return true
+	}
+	au, bu := nodeTyp.Underlying(), t.Underlying()
+	switch au.(type) {
+	case *gotypes.Interface:
+		return true
+	case *gotypes.Map, *gotypes.Chan:
+		// Nothing but the map or the channel itself refers to its storage.
+		if _, ok := bu.(*gotypes.Pointer); ok {
+			return false
+		}
+	}
+	if isUnsafePointer(nodeTyp) || isUnsafePointer(t) {
+		return true
+	}
+	switch b := bu.(type) {
+	case *gotypes.Interface, *gotypes.Signature:
+		return true
+	case *gotypes.Pointer:
+		arr, ok := b.Elem().Underlying().(*gotypes.Array)
+		return flow.MayHold(nodeTyp, b.Elem()) || ok && flow.MayHold(nodeTyp, arr.Elem()) // converted from a slice
+	case *gotypes.Slice:
+		return flow.MayHold(nodeTyp, b.Elem())
+	}
+	return gotypes.IdenticalIgnoreTags(au, bu)
 }
 
-func compat(a, b gotypes.Type, depth int) bool {
-	if depth > 6 {
-		return true
-	}
-	au, bu := a.Underlying(), b.Underlying()
-	if _, ok := au.(*gotypes.Interface); ok {
-		return true
-	}
-	if _, ok := bu.(*gotypes.Interface); ok {
-		return true
-	}
-	if bb, ok := bu.(*gotypes.Basic); ok && bb.Kind() == gotypes.UnsafePointer {
-		return true
-	}
-	if ab, ok := au.(*gotypes.Basic); ok && ab.Kind() == gotypes.UnsafePointer {
-		return true
-	}
-	if _, ok := bu.(*gotypes.Signature); ok {
-		return true
-	}
-	switch bt := bu.(type) {
+// anyPart reports whether f holds for a field, an element or a component of t.
+func anyPart(t gotypes.Type, f func(gotypes.Type) bool) bool {
+	switch u := t.Underlying().(type) {
 	case *gotypes.Struct:
-		for i := 0; i < bt.NumFields(); i++ {
-			if compat(a, bt.Field(i).Type(), depth+1) {
+		for v := range u.Fields() {
+			if f(v.Type()) {
 				return true
 			}
 		}
-		return false
 	case *gotypes.Array:
-		return compat(a, bt.Elem(), depth+1)
+		return f(u.Elem())
 	case *gotypes.Tuple:
-		for i := 0; i < bt.Len(); i++ {
-			if compat(a, bt.At(i).Type(), depth+1) {
+		for v := range u.Variables() {
+			if f(v.Type()) {
 				return true
 			}
 		}
-		return false
-	case *gotypes.Slice:
-		switch at := au.(type) {
-		case *gotypes.Slice:
-			return gotypes.Identical(at.Elem().Underlying(), bt.Elem().Underlying())
-		case *gotypes.Pointer:
-			if arr, ok := at.Elem().Underlying().(*gotypes.Array); ok {
-				return gotypes.Identical(arr.Elem().Underlying(), bt.Elem().Underlying())
-			}
-		}
-		return false
-	case *gotypes.Pointer:
-		if at, ok := au.(*gotypes.Pointer); ok {
-			return gotypes.Identical(at.Elem().Underlying(), bt.Elem().Underlying())
-		}
-		return false
 	}
-	return gotypes.Identical(au, bu)
+	return false
 }
 
 // childOf is the abstract callee-owned child of a producer's fresh result:
@@ -642,7 +637,7 @@ func (fa *funcAnalysis) propagateCells() {
 						continue
 					}
 					c.escSeen[key] = true
-					c.esc = append(c.esc, escape{kind: e.kind, pos: e.pos, detail: detail + via, open: e.open})
+					c.esc = append(c.esc, escape{kind: e.kind, pos: e.pos, detail: detail + via, open: e.open, stored: e.stored})
 					changed = true
 				}
 			}
@@ -655,7 +650,7 @@ func (fa *funcAnalysis) propagateCells() {
 	for _, n := range fa.nodes {
 		for b := range reach(nset{n: {}}) {
 			for _, e := range n.esc {
-				fa.escapeParam(b, escape{kind: e.kind, pos: e.pos, detail: strings.TrimSuffix(e.detail, via) + via, open: e.open})
+				fa.escapeParam(b, escape{kind: e.kind, pos: e.pos, detail: strings.TrimSuffix(e.detail, via) + via, open: e.open, stored: e.stored})
 			}
 		}
 	}

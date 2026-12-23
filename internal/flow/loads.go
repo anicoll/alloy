@@ -78,7 +78,7 @@ func (tr *Trace) countLoads() {
 	// address whose memory has room for the stored type counts.
 	for _, st := range tr.inside {
 		for v := range tr.Values {
-			if v == st.ins.Addr || mayHold(v.Type(), st.v.Type()) {
+			if v == st.ins.Addr || MayHold(v.Type(), st.v.Type()) {
 				links = append(links, link{from: st.v, to: v, by: st.ins})
 			}
 		}
@@ -111,9 +111,9 @@ func (tr *Trace) countLoads() {
 	}
 }
 
-// mayHold reports whether memory that a value of type t refers to has room for a
+// MayHold reports whether memory that a value of type t refers to has room for a
 // value of type elem, itself or in a field or an element.
-func mayHold(t, elem gotypes.Type) bool {
+func MayHold(t, elem gotypes.Type) bool {
 	switch u := t.Underlying().(type) {
 	case *gotypes.Pointer:
 		return hasPart(u.Elem(), elem)
