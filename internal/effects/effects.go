@@ -63,6 +63,10 @@ type Summary struct {
 	ReturnsFreshResults []int `json:"returns_fresh_results,omitempty"`
 	// ReturnsFromParam maps result index -> parameter indices it may derive from.
 	ReturnsFromParam map[int][]int `json:"returns_from_param,omitempty"`
+	// ReturnsAddress has the results of ReturnsFromParam that may be the address
+	// of memory that holds the parameter, not the parameter itself: result index
+	// -> parameter index -> how many loads may still yield it (flow.Trace.Loads).
+	ReturnsAddress map[int]map[int]int `json:"returns_address,omitempty"`
 	// Evidence says where the summary comes from.
 	Evidence summary.Evidence `json:"evidence"`
 	// RelyingOn lists the contracts (callee and evidence class) this
@@ -95,6 +99,13 @@ func (s *Summary) ReturnsArgAsResult(resultIdx, argIdx int) bool {
 		}
 	}
 	return false
+}
+
+// ResultLoads is the number of loads through result resultIdx that may still
+// yield argument argIdx, if the result comes from it. It is 0 if the result can
+// only be the argument, a part of it, or something reached through it.
+func (s *Summary) ResultLoads(resultIdx, argIdx int) int {
+	return s.ReturnsAddress[resultIdx][argIdx]
 }
 
 // Summaries maps functions in scope to their summaries.
@@ -258,6 +269,15 @@ func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 			if sum.ReturnsFromParam == nil {
 				sum.ReturnsFromParam = map[int][]int{}
 			}
+			if n := tr.Loads(r.Value); n > sum.ResultLoads(r.ResultIndex, i) {
+				if sum.ReturnsAddress == nil {
+					sum.ReturnsAddress = map[int]map[int]int{}
+				}
+				if sum.ReturnsAddress[r.ResultIndex] == nil {
+					sum.ReturnsAddress[r.ResultIndex] = map[int]int{}
+				}
+				sum.ReturnsAddress[r.ResultIndex][i] = n
+			}
 			found := false
 			for _, x := range sum.ReturnsFromParam[r.ResultIndex] {
 				if x == i {
@@ -387,6 +407,17 @@ func traceParam(g *flow.Graph, fn *ssa.Function, p *ssa.Parameter, idx int, prev
 		}
 		if !added {
 			break
+		}
+	}
+	for _, e := range tr.Edges {
+		cs := prev[e.Callee]
+		if e.Kind != "call" || cs == nil {
+			continue
+		}
+		for _, r := range slices.Sorted(maps.Keys(cs.ReturnsFromParam)) {
+			if rv := g.ResultValue(e.Instr, r); rv != nil && cs.ReturnsArgAsResult(r, e.ArgIndex) {
+				tr.AddResult(e.Value, rv, cs.ResultLoads(r, e.ArgIndex))
+			}
 		}
 	}
 	return tr

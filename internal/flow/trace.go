@@ -118,6 +118,10 @@ type Trace struct {
 	// which a call returns it.
 	entered map[*ssa.Function]bool
 	starts  map[ssa.Value]bool
+	// links are the steps of the walk, the ones to known values included, with
+	// what each does to the number of loads (Loads).
+	links []link
+	loads map[ssa.Value]int
 	// inside are the stores that the walk took for internal when it met them.
 	// finalizeStores asks again when the walk knows every value.
 	inside []walkedStore
@@ -181,10 +185,13 @@ func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mo
 	const maxValues = 20000
 	tr := &Trace{Site: site, Mode: mode, Values: map[ssa.Value][]string{}, starts: map[ssa.Value]bool{}, entered: map[*ssa.Function]bool{}}
 	var queue []walkItem
+	var from ssa.Value
+	var by ssa.Instruction
 	enqueue := func(v ssa.Value, base []string, step string) {
 		if v == nil {
 			return
 		}
+		tr.links = append(tr.links, link{from: from, to: v, by: by})
 		if _, seen := tr.Values[v]; seen {
 			return
 		}
@@ -212,6 +219,7 @@ func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mo
 			if cut != nil && cut(v, u) {
 				continue
 			}
+			from, by = v, u.Instr
 			g.step(tr, v, path, u, enqueue)
 		}
 	}
