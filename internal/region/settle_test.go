@@ -14,8 +14,7 @@ import (
 	"github.com/anicoll/alloy/internal/region"
 )
 
-// cohortsOf analyses a program and returns the variables in the cohorts of main,
-// and "eligible" for each cohort that is.
+// regionsOf analyses a program and returns the plans of its regions.
 func regionsOf(t *testing.T, src string) []region.Plan {
 	t.Helper()
 	dir := t.TempDir()
@@ -31,6 +30,8 @@ func regionsOf(t *testing.T, src string) []region.Plan {
 	return region.Analyse(prog, "test").Regions
 }
 
+// cohortsOf analyses a program and returns the variables in the cohorts of main,
+// and "eligible" for each cohort that is.
 func cohortsOf(t *testing.T, src string) []string {
 	t.Helper()
 	lines := strings.Split(src, "\n")

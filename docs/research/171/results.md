@@ -1649,7 +1649,7 @@ its scope or safety says that nothing outside does and something does.
 | The caller did not learn that a callee keeps what it returns, or something behind it | yes |
 | A result that the callee also stored in an argument was a second allocation, held by nobody | yes |
 | An argument that a new result holds had no holder but the caller | yes |
-| Any node of a cycle stood for all, also if a reference on the way is under a condition or overwritten | yes |
+| Any node of a cycle stood for all, also if a reference on the way is under a condition (not after a nested `if`/`else`, see LIMITATIONS §12.2) or overwritten | yes |
 | While others can reach the root, another callee, an unknown function or a goroutine may load a child and keep it | yes |
 | If one of several allocations is stored, the child was an alias of the root that is perhaps not stored | yes |
 
