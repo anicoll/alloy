@@ -819,10 +819,31 @@ references and aliases are those of the full lists.
   returned map) declines both regions (`spans_regions`).
 - An escaping child (returned, global, map, closure, goroutine, unknown or
   interface callee, interior pointer, subslice) leaves ownership closure
-  `unknown`. Children are never copied or moved. A child is not escaping if the
-  only thing that holds it is a package variable, parameter or captured variable
-  that holds the root as well. Where several hold the root, only the first by name
-  is compared, so such a child may be reported as escaping.
+  `unknown`. Children are never copied or moved. There is one exception, made for
+  `list = append(list, root)`, which may store in two arrays: a child is not
+  escaping if the only thing that holds it is a package variable, parameter or
+  captured variable that holds the root as well. The order of the stores does not
+  count, so after `g = root; g = child` closure is `proven` although `g` holds
+  only the child at the end. Such a region counts as held by that holder and is
+  never reclaimed. Where several hold the root, only the first by name is
+  compared, so such a child may be reported as escaping. A holder that is only
+  assumed, and a store of one of several allocations, do not count for the
+  exception.
+- What a callee does with an argument is told apart from what it does with
+  something loaded through it. The second may be any allocation that the argument
+  leads to, so it is only assumed of each: it adds escapes and doubt, and never
+  decides which allocation is a root or who owns which.
+- In a cycle of several allocations, closure is proven for an escape only if the
+  one that escapes leads to all others by plain stores that are not in a loop,
+  under a condition or in a callee, and that nothing may overwrite.
+- Whoever gets at a root can load a child through it and keep it. So closure and
+  safety are `unknown` if an unknown callee, a goroutine, a channel or a closure
+  gets the root, or if any call may run after the root became reachable through a
+  package variable. What others do with it after the function has returned, or
+  through a parameter's memory, is not covered: closure is about the references
+  that this function and its callees made.
+- A result that the callee also keeps, or that leads to something new that it keeps,
+  has `lifetime_safety=unknown` (`callee_retains`).
 - Any region touched by a goroutine, channel or closure is `concurrent_alias`:
   joined fork-join regions are not proven in this iteration.
 - Strings are not tracked: string storage is immutable and is not an allocation

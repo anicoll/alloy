@@ -1618,6 +1618,64 @@ Reused by hand, exactly what the region analysis alone accepts: 3000 functions o
 Tests: `TestChildWithAHiddenHolder` has each case with the stores in both orders,
 `TestLoadedThroughAParameterAndAVariable`.
 
+## Seen and assumed
+
+A review of `1826f96` found another wrong `proven`. `put(a1, t); g = c`, where `t` leads to `c` and `put` does
+`*q = p`, stored `t` in everything that `a1` leads to then, `c` included. That made a cycle of `c` and `t` that the code
+does not have, both were roots, and `child_global` was gone. No output changed, and eligibility stayed declined.
+
+It was the third fault of this sort, so the causes were looked for with a sweep. It makes functions with 2 to 5 allocations and
+random stores: direct, through callees, variables, parameters, package variables, channels, closures, results, slices,
+maps, loops, recursion. Each runs with six inputs. Afterwards everything outside is followed to the
+allocations. A region is wrong if closure is `proven` and something outside gets at a member without the root, or if
+its scope or safety says that nothing outside does and something does.
+
+| 10,000 functions | `8c13d337a` | `1826f96` | Now |
+|---|---|---|---|
+| Functions with a wrong region | 723 | 696 | 0 |
+| A child is reached without the root | 306 | 3 | 0 |
+| So is a node of a cycle that does not lead to the others | 88 | 409 | 0 |
+| Something else that is reachable holds a child | 62 | 1 | 0 |
+| Outside, but the scope is the function or the iteration | 599 | 302 | 0 |
+| Outside, but only the result should be | 63 | 15 | 0 |
+| The holder held the root before (the exception in LIMITATIONS §12.2) | 79 | 47 | 4 |
+
+20,000 other functions give no wrong region either.
+
+| Cause | At `8c13d337a` |
+|---|---|
+| A store by a callee was one into all that the argument leads to, and of all that the value leads to. Invented cycles made roots of children | no |
+| A callee that keeps `p.next` was taken to keep `p`, so the child was an alias of the root | yes |
+| The caller did not learn that a callee keeps what it returns, or something behind it | yes |
+| A result that the callee also stored in an argument was a second allocation, held by nobody | yes |
+| An argument that a new result holds had no holder but the caller | yes |
+| Any node of a cycle stood for all, also if a reference on the way is under a condition or overwritten | yes |
+| While others can reach the root, another callee, an unknown function or a goroutine may load a child and keep it | yes |
+| If one of several allocations is stored, the child was an alias of the root that is perhaps not stored | yes |
+
+A summary now names two places for each parameter: what it refers to, and what can be loaded through that. A store or an
+escape at the first is a fact about the argument. One at the second is assumed of each node that is there. Assumed references
+take part in what leaves, is shared, or is carried out of a loop. They have no part in the choice of roots and owners, and
+an assumed holder is never the same holder as another. LIMITATIONS §12.2 has what is left.
+
+A struct from behind which a callee lets something leave used to be taken for one that leaves itself. Now it is known to
+stay in the iteration. If it has pointers, it is kept out of the cohort as before, since the whole cohort would be declined for it.
+
+Against `8c13d337a` no region of the 307 fixtures and bench programs has a stronger property now, and in 20
+generated packages 92 of 6064 have. In 71 the result of a helper such as `ref(x) = &x` was unknown memory. In 17 a
+child of a result, which the function never loads, or what an argument leads to, was taken for a member or for
+the result. In 4 the summary of a recursion replaced an unknown call. Closure or safety is weaker in most other regions that
+leave through a call, for the causes in the table.
+
+Against `1826f96` the eligible cohorts of the fixtures have the same 45 members. In the 20 packages 4 of 658 are gained: each came
+back from a callee only as far as the summary did not tell an argument from what is behind it, and reused by hand no
+output differs. 4 are no longer listed, and none of them was in a cohort that is reused. By hand, 4000 functions
+(633 sites) that the region analysis alone accepts, and by `golife reuse -growth -typed -regions` and `-regions` 4000
+(1286 sites): no output differs. `TestEnforcement` with every program: 0 newly accepted. `golife regions ./internal/...` takes
+8.0 s instead of 6.1 s.
+
+Tests: `TestOnlyTheRootLetsOthersIn`. 29 of its 43 cases fail at `1826f96`, 23 at `8c13d337a`.
+
 ## What step 7 can delete
 
 **Not to be done.** A review showed that the old checks are not redundant: removing them is not
