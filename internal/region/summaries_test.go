@@ -209,6 +209,7 @@ func TestCompatibleIsQuick(t *testing.T) {
 	str, num := gotypes.Typ[gotypes.String], gotypes.Typ[gotypes.Int]
 	start := time.Now()
 	a, b := nest(str, 20, gotypes.NewPointer(num)), nest(num, 20, gotypes.NewPointer(gotypes.Typ[gotypes.Bool]))
+	compatible := func(node, t gotypes.Type) bool { return typeCache{}.compatible(node, t, false) }
 	if compatible(gotypes.NewPointer(a), b) || compatible(a, b) {
 		t.Error("a pointer to int is taken for one to bool")
 	}

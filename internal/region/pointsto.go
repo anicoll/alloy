@@ -513,7 +513,7 @@ func (fa *funcAnalysis) leadsTo(call ssa.Instruction, arg ssa.Value) nset {
 func (fa *funcAnalysis) loadedAs(call ssa.Instruction, arg ssa.Value, t gotypes.Type) nset {
 	s, out := fa.get(arg), nset{}
 	for n := range fa.leadsTo(call, arg) {
-		if !has(s, n) && fa.types.compatible(n.typ, t) {
+		if !has(s, n) && fa.types.refersTo(t, n) {
 			out.add(n)
 		}
 	}
@@ -756,7 +756,7 @@ func (fa *funcAnalysis) load(ins ssa.Instruction, addr nset, t gotypes.Type) nse
 		if h.external {
 			out.add(h)
 			for c := range h.contents {
-				if fa.types.compatible(c.typ, t) {
+				if fa.types.refersTo(t, c) {
 					out.add(c)
 				}
 			}
@@ -778,12 +778,12 @@ func (fa *funcAnalysis) load(ins ssa.Instruction, addr nset, t gotypes.Type) nse
 			out.add(fa.childOf(h))
 		}
 		for c := range h.contents {
-			if fa.types.compatible(c.typ, t) {
+			if fa.types.refersTo(t, c) {
 				out.add(c)
 			}
 		}
 		for b := range h.borrows {
-			if fa.types.compatible(b.typ, t) {
+			if fa.types.refersTo(t, b) {
 				out.add(b)
 			}
 		}
