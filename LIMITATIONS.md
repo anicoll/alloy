@@ -305,10 +305,12 @@ is reused or shadowed is not confused with another. Limits, each a named gap:
 - A variable allocated in a nested statement list of such a function is
   released at the end of that list only if that is safe. Otherwise the run
   reports `release of x not checked: <reason>`: the list can be left early
-  (`return`, `break`, `continue`, `panic`), the storage may still be in use
-  afterwards (stored, deferred, captured, or passed to a callee that may keep
-  it), the variable may hold storage it did not allocate, or a planned release
-  lies outside its scope. Accesses are still observed, and a release elsewhere
+  (`return`, `break`, `continue`, `panic`, or a call that ends the program or
+  goroutine), the storage may still be in use afterwards (stored, deferred,
+  captured, used by a goroutine, returned through another variable, or passed
+  to a callee that may keep it), the variable may hold storage it did not
+  allocate, or a planned release lies outside its scope. A goroutine counts
+  even when the list waits for it. Accesses are still observed, and a release elsewhere
   is still checked.
 - `select` itself is still a gap: its channel operations are not modelled.
 

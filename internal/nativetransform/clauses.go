@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Instrumentation of switch, type switch and select clause bodies and of
@@ -21,7 +22,8 @@ import (
 
 // local is one variable or constant declared in a scoped function.
 type local struct {
-	name string // its unique name
+	name string      // its unique name
+	obj  *ast.Object // its declaration; nil for a callee's parameter
 	// top is a variable declared directly in the function body. header is
 	// one declared by a parameter list, a statement header or a type switch
 	// guard: no statement list ends its scope.
@@ -201,7 +203,7 @@ func literalKind(e ast.Expr) string {
 // or label and can be scoped. It runs before anything reads names.
 func (t *transformer) scopeFunctions() {
 	t.locals = map[*ast.FuncDecl]map[string]*local{}
-	c := &callees{file: t.file, uses: map[*ast.FuncDecl]*uses{}}
+	c := &callees{file: t.file, uses: map[*ast.FuncDecl]*uses{}, exits: map[*ast.FuncDecl]bool{}}
 	// Object positions are looked up by name, so analyse everything first.
 	for _, d := range t.file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
@@ -215,6 +217,15 @@ func (t *transformer) scopeFunctions() {
 			}
 		}
 	}
+	t.ends = map[ast.Node]token.Pos{}
+	for fn := range t.locals {
+		ast.Inspect(fn, func(n ast.Node) bool {
+			if n != nil {
+				t.ends[n] = n.End()
+			}
+			return true
+		})
+	}
 	for fn := range t.locals {
 		u := c.of(fn)
 		for obj, ids := range u.idents {
@@ -225,11 +236,84 @@ func (t *transformer) scopeFunctions() {
 	}
 }
 
+// end is where n ends in the source, whatever its variables are called now.
+func (t *transformer) end(n ast.Node) token.Pos {
+	if end, ok := t.ends[n]; ok {
+		return end
+	}
+	return n.End()
+}
+
 // callees gives the uses of this file's functions, computed on demand; nil
 // for a function whose names cannot be resolved.
 type callees struct {
-	file *ast.File
-	uses map[*ast.FuncDecl]*uses
+	file  *ast.File
+	uses  map[*ast.FuncDecl]*uses
+	exits map[*ast.FuncDecl]bool // functions that may end the program or goroutine
+}
+
+// pkg returns the import path x names, or "".
+func (c *callees) pkg(x ast.Expr) string {
+	id, ok := x.(*ast.Ident)
+	if !ok || id.Obj != nil {
+		return ""
+	}
+	for _, imp := range c.file.Imports {
+		path := strings.Trim(imp.Path.Value, "`\"")
+		name := path[strings.LastIndex(path, "/")+1:]
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == id.Name {
+			return path
+		}
+	}
+	return ""
+}
+
+// ends reports whether call does not return because it ends the program or
+// the goroutine, itself or in a function of this file.
+func (c *callees) ends(call *ast.CallExpr) bool {
+	switch f := unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		switch c.pkg(f.X) + "." + f.Sel.Name {
+		case "os.Exit", "syscall.Exit", "runtime.Goexit", "log.Fatal", "log.Fatalf", "log.Fatalln", "log.Panic", "log.Panicf", "log.Panicln":
+			return true
+		}
+		if c.pkg(f.X) == "" {
+			for _, d := range c.file.Decls { // whichever type's method it is
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.Name == f.Sel.Name && c.mayEnd(fn) {
+					return true
+				}
+			}
+		}
+	case *ast.Ident:
+		if f.Obj != nil {
+			fn, ok := f.Obj.Decl.(*ast.FuncDecl)
+			return ok && c.mayEnd(fn)
+		}
+	}
+	return false
+}
+
+func (c *callees) mayEnd(fn *ast.FuncDecl) bool {
+	if may, ok := c.exits[fn]; ok || fn.Body == nil {
+		return may
+	}
+	c.exits[fn] = false // while it is being looked at
+	found := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			found = found || isPanic(call) || c.ends(call)
+		}
+		return !found
+	})
+	if found {
+		c.exits[fn] = true
+	} else {
+		delete(c.exits, fn) // a caller further up may still end
+	}
+	return found
 }
 
 func (c *callees) of(fn *ast.FuncDecl) *uses {
@@ -244,18 +328,71 @@ func (c *callees) of(fn *ast.FuncDecl) *uses {
 	return u
 }
 
-// method returns this file's only method called name, or nil.
-func (c *callees) method(name string) *ast.FuncDecl {
-	var found *ast.FuncDecl
+// method returns the method called name of the type x is declared with, or nil
+// when syntax does not show that type or it has no such method here.
+func (c *callees) method(x ast.Expr, name string) *ast.FuncDecl {
+	id, ok := x.(*ast.Ident)
+	if !ok || id.Obj == nil {
+		return nil
+	}
+	typ := declaredType(id.Obj)
+	if typ == nil {
+		return nil
+	}
 	for _, d := range c.file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.Name == name {
-			if found != nil {
-				return nil
-			}
-			found = fn
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.Name == name && namedType(fn.Recv.List[0].Type) == typ {
+			return fn
 		}
 	}
-	return found
+	return nil
+}
+
+// declaredType finds the named type T of a variable declared as a T or *T, or
+// with new(T), T{} or &T{}.
+func declaredType(obj *ast.Object) *ast.Object {
+	var value ast.Expr
+	switch d := obj.Decl.(type) {
+	case *ast.Field:
+		return namedType(d.Type)
+	case *ast.ValueSpec:
+		if d.Type != nil {
+			return namedType(d.Type)
+		}
+		for i, n := range d.Names {
+			if n.Obj == obj && len(d.Names) == len(d.Values) {
+				value = d.Values[i]
+			}
+		}
+	case *ast.AssignStmt:
+		for i, l := range d.Lhs {
+			if id, ok := l.(*ast.Ident); ok && id.Obj == obj && len(d.Lhs) == len(d.Rhs) {
+				value = d.Rhs[i]
+			}
+		}
+	}
+	value = unparen(value)
+	if u, ok := value.(*ast.UnaryExpr); ok && u.Op == token.AND {
+		value = unparen(u.X)
+	}
+	switch v := value.(type) {
+	case *ast.CompositeLit:
+		return namedType(v.Type)
+	case *ast.CallExpr:
+		if id, ok := v.Fun.(*ast.Ident); ok && id.Name == "new" && id.Obj == nil && len(v.Args) == 1 {
+			return namedType(v.Args[0])
+		}
+	}
+	return nil
+}
+
+func namedType(e ast.Expr) *ast.Object {
+	if s, ok := e.(*ast.StarExpr); ok {
+		e = s.X
+	}
+	if id, ok := e.(*ast.Ident); ok && id.Obj != nil && id.Obj.Kind == ast.Typ {
+		return id.Obj
+	}
+	return nil
 }
 
 // uses answers scope questions about one function's variables.
@@ -289,7 +426,7 @@ func newUses(fn *ast.FuncDecl, names map[*ast.Object]string, fields map[*ast.Ide
 
 // local finds where obj is declared and how it is used.
 func (u *uses) local(obj *ast.Object, name string) *local {
-	l := &local{name: name, header: true}
+	l := &local{name: name, obj: obj, header: true}
 	var decl ast.Node
 	for _, id := range u.idents[obj] {
 		if id.Pos() == obj.Pos() {
@@ -321,7 +458,7 @@ func (u *uses) local(obj *ast.Object, name string) *local {
 		l.borrowed = "declared by a parameter or statement header"
 		return l
 	}
-	l.exits = leaves(l.list, l.index)
+	l.exits = u.leaves(l.list, l.index)
 	for _, id := range u.idents[obj] {
 		if as, ok := u.parent[id].(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
 			for i, target := range as.Lhs {
@@ -354,41 +491,41 @@ func stmtList(n ast.Node) []ast.Stmt {
 
 // leaves reports whether control can leave list after statement index other
 // than through its end. A trailing return or branch does not count: releases
-// are placed before it. A panic always does.
-func leaves(list []ast.Stmt, index int) bool {
+// are placed before it. A call that panics or ends the program always does.
+func (c *callees) leaves(list []ast.Stmt, index int) bool {
 	found := false
 	inside := map[string]bool{} // labels within list
 	var walk func(s ast.Node, inLoop, inBreakable bool)
 	walk = func(n ast.Node, inLoop, inBreakable bool) {
-		ast.Inspect(n, func(c ast.Node) bool {
-			if c == n {
+		ast.Inspect(n, func(m ast.Node) bool {
+			if m == n {
 				return true
 			}
-			switch c := c.(type) {
+			switch m := m.(type) {
 			case *ast.FuncLit:
 				return false
 			case *ast.ReturnStmt:
 				found = true
 			case *ast.BranchStmt:
 				switch {
-				case c.Tok == token.FALLTHROUGH:
-				case c.Label != nil:
-					found = found || !inside[c.Label.Name]
-				case c.Tok == token.BREAK:
+				case m.Tok == token.FALLTHROUGH:
+				case m.Label != nil:
+					found = found || !inside[m.Label.Name]
+				case m.Tok == token.BREAK:
 					found = found || !inBreakable
 				default:
 					found = found || !inLoop
 				}
 			case *ast.LabeledStmt:
-				inside[c.Label.Name] = true
+				inside[m.Label.Name] = true
 			case *ast.ForStmt, *ast.RangeStmt:
-				walk(c, true, true)
+				walk(m, true, true)
 				return false
 			case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-				walk(c, inLoop, true)
+				walk(m, inLoop, true)
 				return false
 			case *ast.CallExpr:
-				found = found || isPanic(c)
+				found = found || isPanic(m) || c.ends(m)
 			}
 			return true
 		})
@@ -573,8 +710,10 @@ func (u *uses) flows(e ast.Expr, l *local, seen map[*ast.Object]bool) bool {
 		}
 		return false
 	case *ast.ReturnStmt:
-		_, bare := e.(*ast.Ident)
-		return !bare // `return b` hands ownership over (see returned)
+		// `return b` hands ownership over (see returned), but only b's: an
+		// alias takes the storage along while b is released here.
+		id, bare := e.(*ast.Ident)
+		return !bare || l.obj != nil && id.Obj != l.obj
 	}
 	return true
 }
@@ -601,13 +740,13 @@ func (u *uses) interior(e ast.Expr, l *local, seen map[*ast.Object]bool) bool {
 }
 
 // readOnlyPackages keep no argument, other than through their result.
-var readOnlyPackages = map[string]bool{"bytes": true, "fmt": true, "maps": true, "slices": true, "sort": true, "strconv": true, "strings": true, "utf8": true}
+var readOnlyPackages = map[string]bool{"bytes": true, "fmt": true, "maps": true, "slices": true, "sort": true, "strconv": true, "strings": true, "unicode/utf8": true}
 
 // passed follows an argument of call, or its method receiver when arg is nil:
 // into the callee, which may keep it, and through the result.
 func (u *uses) passed(call *ast.CallExpr, arg ast.Expr, l *local, seen map[*ast.Object]bool) bool {
 	if _, ok := u.parent[call].(*ast.GoStmt); ok {
-		return false // a use after the release is a race the tracker reports
+		return true // the end of the scope need not wait for it
 	}
 	var fn *ast.FuncDecl
 	switch f := unparen(call.Fun).(type) {
@@ -622,10 +761,10 @@ func (u *uses) passed(call *ast.CallExpr, arg ast.Expr, l *local, seen map[*ast.
 		}
 		fn, _ = f.Obj.Decl.(*ast.FuncDecl)
 	case *ast.SelectorExpr:
-		if pkg, ok := f.X.(*ast.Ident); ok && pkg.Obj == nil && readOnlyPackages[pkg.Name] {
+		if readOnlyPackages[u.pkg(f.X)] {
 			return u.flows(call, l, seen)
 		}
-		fn = u.method(f.Sel.Name)
+		fn = u.method(f.X, f.Sel.Name)
 	}
 	if fn == nil || fn.Body == nil {
 		return true
@@ -673,6 +812,7 @@ func (u *uses) reaches(target ast.Expr, l *local, seen map[*ast.Object]bool) boo
 	if id.Obj == nil || u.names[id.Obj] == "" {
 		return true
 	}
+	// Runs before the renaming, so End is exact.
 	first, last := l.list[0].Pos(), l.list[len(l.list)-1].End()
 	if pos := id.Obj.Pos(); pos < first || pos >= last {
 		return true
@@ -681,7 +821,7 @@ func (u *uses) reaches(target ast.Expr, l *local, seen map[*ast.Object]bool) boo
 }
 
 // runsInScope reports whether e is evaluated before l's scope ends: not in a
-// deferred call or a stored function literal, and not in a call made by the
+// deferred call, a goroutine or a stored function literal, and not in a call made by the
 // return that a release would precede.
 func (u *uses) runsInScope(e ast.Expr, l *local) bool {
 	inCall := false
@@ -702,6 +842,9 @@ func (u *uses) runsInScope(e ast.Expr, l *local) bool {
 			}
 			call, ok := u.parent[n].(*ast.CallExpr)
 			if !ok || call.Fun != ast.Expr(n) {
+				return false
+			}
+			if _, spawned := u.parent[call].(*ast.GoStmt); spawned {
 				return false
 			}
 			inCall = false
@@ -756,7 +899,7 @@ func (t *transformer) transformClause(list []ast.Stmt) []ast.Stmt {
 	if len(list) == 0 {
 		return list
 	}
-	block := &ast.BlockStmt{List: list, Rbrace: list[len(list)-1].End()}
+	block := &ast.BlockStmt{List: list, Rbrace: t.end(list[len(list)-1])}
 	return t.transformBlockStmt(block).List
 }
 
@@ -813,20 +956,45 @@ func (t *transformer) instrumentFuncLits(n ast.Node, whole bool, done func(*ast.
 // statement list of a scoped function. Only there do the rules below apply.
 func (t *transformer) nested() bool { return t.scope != nil && len(t.declStack) > 1 }
 
-// registers reports whether the value assigned to name is worth registering.
-// In a nested list an allocation buried in another expression
-// (`n := sum([]int{1})`) and a plain struct value have no identity here.
-// An allocation with a planned release is registered whatever its form.
-func (t *transformer) registers(rhs ast.Expr, stmt ast.Node) bool {
+// registers reports whether the value assigned to name is registered here. In
+// a nested list only what is certainly new storage is, or what has a planned
+// release. Another value built from an allocation (`b := clone([]byte{1})`)
+// may be that storage, somebody else's or none, so it is a gap, unless syntax
+// shows that it holds no storage.
+func (t *transformer) registers(rhs ast.Expr, stmt ast.Node, name string) bool {
 	if !t.nested() || rhs == nil || directAllocation(rhs) && !valueLiteral(rhs) || len(t.planByAlloc[t.fset.Position(stmt.Pos()).Line]) > 0 {
 		return true
 	}
-	call, ok := unparen(rhs).(*ast.CallExpr)
-	if !ok {
+	rhs = unparen(rhs)
+	if _, binary := rhs.(*ast.BinaryExpr); binary || valueLiteral(rhs) {
 		return false
 	}
-	id, ok := call.Fun.(*ast.Ident)
-	return ok && t.allocFuncs[id.Name]
+	if call, ok := rhs.(*ast.CallExpr); ok {
+		if id, ok := call.Fun.(*ast.Ident); ok {
+			if t.allocFuncs[id.Name] {
+				return true
+			}
+			if id.Obj == nil && (id.Name == "len" || id.Name == "cap" || id.Name == "copy" || noStorageType(id)) {
+				return false
+			}
+			if id.Obj != nil {
+				if fn, ok := id.Obj.Decl.(*ast.FuncDecl); ok && scalarResults(fn) {
+					return false
+				}
+			}
+		}
+	}
+	t.gapRelease(stmt, name, "may hold storage it did not allocate")
+	return false
+}
+
+// gapRelease reports, once per variable, that nothing checks its release.
+func (t *transformer) gapRelease(at ast.Node, name, why string) {
+	if !t.waived[name] {
+		t.waived[name] = true
+		t.unchecked++
+		t.noteUnsupported(at, "release of "+name+" not checked: "+why)
+	}
 }
 
 // adopt decides who releases an allocation just bound to name in a nested
@@ -847,7 +1015,7 @@ func (t *transformer) adopt(at ast.Node, name string, owned bool) []ast.Stmt {
 	}
 	if l != nil && len(t.planVars[name]) > 0 {
 		for _, p := range t.planVars[name] {
-			if l.header || !l.top && p.ReleaseLine > t.fset.Position(l.list[len(l.list)-1].End()).Line {
+			if l.header || !l.top && p.ReleaseLine > t.fset.Position(t.end(l.list[len(l.list)-1])).Line {
 				t.planDone[p] = true
 				t.planGap(p, "proposed release point lies outside the scope of "+originalName(name))
 				why = "its planned release is out of scope"
@@ -860,10 +1028,8 @@ func (t *transformer) adopt(at ast.Node, name string, owned bool) []ast.Stmt {
 		return nil
 	}
 	t.alias[name] = true
-	if !(t.returned[name] && l != nil && !l.cleared) && !t.waived[name] {
-		t.waived[name] = true
-		t.unchecked++
-		t.noteUnsupported(at, "release of "+name+" not checked: "+why)
+	if !(t.returned[name] && l != nil && !l.cleared) {
+		t.gapRelease(at, name, why)
 	}
 	return []ast.Stmt{t.waive(name)}
 }

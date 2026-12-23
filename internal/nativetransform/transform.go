@@ -407,6 +407,11 @@ type transformer struct {
 	scope     map[string]*local
 	waived    map[string]bool
 	unchecked int
+	// ends is where the nodes of the scoped functions end in the source:
+	// ast.Node.End is computed from names, and unique names are longer.
+	ends map[ast.Node]token.Pos
+	// stamps are the receive stamps selectRecv puts in clause bodies.
+	stamps map[ast.Stmt]bool
 }
 
 // transform performs the actual transformation.
@@ -415,6 +420,7 @@ func (t *transformer) transform() {
 	t.tracked = map[string]bool{}
 	t.globalTracked = map[string]bool{}
 	t.packageTracked = map[string]bool{}
+	t.stamps = map[ast.Stmt]bool{}
 
 	t.scopeFunctions()
 	t.countStaticSites()
@@ -740,8 +746,8 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	t.declStack = append(t.declStack, nil)
 
 	for _, stmt := range block.List {
-		if t.scope != nil && !stmt.Pos().IsValid() {
-			newStmts = append(newStmts, stmt) // a select receive's stamp
+		if t.scope != nil && t.stamps[stmt] {
+			newStmts = append(newStmts, stmt)
 			continue
 		}
 		planBefore, planAfter := t.planReleases(stmt)
@@ -811,7 +817,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 						if value == nil && len(s.Rhs) == 1 {
 							value = s.Rhs[0]
 						}
-						if !t.registers(value, s) {
+						if !t.registers(value, s, ident.Name) {
 							continue
 						}
 						owned := t.tracked[ident.Name] && !t.alias[ident.Name]
@@ -1436,7 +1442,7 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 		if l := t.scope[v]; l != nil && !l.top {
 			continue // out of scope here
 		}
-		pos := t.positionString(block.End())
+		pos := t.positionString(t.end(block))
 		call := t.trackerCall("ReleaseValue", []ast.Expr{
 			t.ident(v),
 			t.stringLiteral(pos),
@@ -1468,7 +1474,12 @@ func (t *transformer) trackerCall(method string, args []ast.Expr) ast.Expr {
 	case "LoadValue", "StoreValue":
 		t.stats.AccessInstrumented++
 	}
-	if t.nested() {
+	loose := t.nested()
+	if len(args) > 0 {
+		id, ok := args[0].(*ast.Ident)
+		loose = loose || ok && t.waived[id.Name]
+	}
+	if loose {
 		// Values of any type and origin pass through a nested list: only
 		// storage the tracker knows is evidence there.
 		switch method {
@@ -1583,7 +1594,7 @@ func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
 	for i, lhs := range s.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		rhs, ok2 := s.Rhs[i].(*ast.Ident)
-		if t.nested() && ok && t.alias[id.Name] {
+		if ok && t.alias[id.Name] && (t.nested() || t.waived[id.Name]) {
 			continue // drops a borrowed reference, which releases nothing
 		}
 		if ok && ok2 && rhs.Name == "nil" && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
@@ -1922,6 +1933,7 @@ func (t *transformer) selectRecv(cl *ast.CommClause, u *ast.UnaryExpr, skip map[
 		return
 	}
 	stamp := &ast.ExprStmt{X: t.trackerCall("ChanRecv", []ast.Expr{u.X, t.stringLiteral(t.positionString(u.Pos()))})}
+	t.stamps[stamp] = true
 	cl.Body = append([]ast.Stmt{stamp}, cl.Body...)
 }
 
@@ -2121,7 +2133,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			continue
 		}
 		for i, name := range vs.Names {
-			if name.Name == "_" || !t.exprAllocates(vs.Values[i]) || !t.registers(vs.Values[i], vs) {
+			if name.Name == "_" || !t.exprAllocates(vs.Values[i]) || !t.registers(vs.Values[i], vs, name.Name) {
 				continue
 			}
 			t.tracked[name.Name] = true
@@ -2607,7 +2619,7 @@ func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string,
 		if span == nil || p.AllocCol == 0 {
 			return true
 		}
-		st, en := t.fset.Position(span.Pos()), t.fset.Position(span.End())
+		st, en := t.fset.Position(span.Pos()), t.fset.Position(t.end(span))
 		return en.Line == st.Line && p.AllocCol >= st.Column && p.AllocCol < en.Column
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
@@ -2721,7 +2733,7 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 			if rhs != nil {
 				span = rhs // tuple form: the allocation is this operand
 			}
-			st, en := t.fset.Position(span.Pos()), t.fset.Position(span.End())
+			st, en := t.fset.Position(span.Pos()), t.fset.Position(t.end(span))
 			if en.Line == st.Line && (p.AllocCol < st.Column || p.AllocCol >= en.Column) {
 				continue // another allocation statement on the same line
 			}
@@ -2772,7 +2784,7 @@ func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
 		}
 	}
 	start := t.fset.Position(stmt.Pos()).Line
-	end := t.fset.Position(stmt.End()).Line
+	end := t.fset.Position(t.end(stmt)).Line
 	names := make([]string, 0, len(t.planVars))
 	for v := range t.planVars {
 		names = append(names, v)
