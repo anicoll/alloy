@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // removable enumerates deletion candidates in an op tree: each returned
@@ -120,8 +122,30 @@ type Fixture struct {
 	Description string
 }
 
+// revision names the checkout the harness runs in: its commit, marked -dirty
+// when files differ from it, or "unknown" outside a git checkout. It is read
+// once, before the first fixture is written, so that fixtures stored inside
+// the checkout do not count as changes. A golife given through GOLIFE_BIN is
+// built by the caller, from whatever revision that was.
+var revision = sync.OnceValue(func() string {
+	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "unknown"
+	}
+	rev := strings.TrimSpace(string(head))
+	status, err := exec.Command("git", "status", "--porcelain").Output()
+	if err != nil {
+		return rev + " (changes unknown)"
+	}
+	if len(status) > 0 {
+		rev += "-dirty"
+	}
+	return rev
+})
+
 // WriteFixture stores a fixture under dir/<ID>.
 func WriteFixture(dir string, f Fixture) error {
+	rev := revision()
 	d := filepath.Join(dir, f.ID)
 	if err := os.MkdirAll(filepath.Join(d, "minimised"), 0o755); err != nil {
 		return err
@@ -140,7 +164,7 @@ func WriteFixture(dir string, f Fixture) error {
 
 - generation seed: %d (profile %s)
 - toolchain: %s
-- pinned revision: 8025452171bfa6b3796b8d2863ad3d8c2b9d7dfc
+- revision: %s
 
 ## Reproduce
 
@@ -161,7 +185,7 @@ func WriteFixture(dir string, f Fixture) error {
 ## Analysis output (golife analyse, abridged)
 
 %s
-`, f.ID, f.Description, f.Seed, f.Profile, runtime.Version(), f.Command, f.Plan, strings.TrimSpace(f.Expected), strings.TrimSpace(f.Actual), f.Analysis)
+`, f.ID, f.Description, f.Seed, f.Profile, runtime.Version(), rev, f.Command, f.Plan, strings.TrimSpace(f.Expected), strings.TrimSpace(f.Actual), f.Analysis)
 	return os.WriteFile(filepath.Join(d, "README.md"), []byte(readme), 0o644)
 }
 

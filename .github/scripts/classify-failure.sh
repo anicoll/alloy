@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Print "correctness", "slots" or "infrastructure" for a failed scheduled job.
+# Correctness: a rewritten program behaved differently or did not compile, a
+# release point was unsafe, or a stress test's assertion failed. Slots: the
+# same, but only in the families of slot reuse, which golife switches off by
+# default. Anything else, a missing log or a timeout included, is
+# infrastructure: the run showed nothing either way.
+#
+# usage: classify-failure.sh difftest|stress FILE...
+# A .jsonl file holds per-program results, written as each program ends, so a
+# divergence counts even when the test log was cut off. Any other file is
+# `go test -v` output.
+set -euo pipefail
+job=$1
+shift
+# The rewritten source is at fault only if the compiler said so: a build that
+# timed out or was killed gives no source position and no exit status.
+uncompilable='the rewritten source does not compile: / go [a-z -]+: exit status|rewritten build: [^"]*\.go:[0-9]+'
+rows='"(diverged|unsafe)": ?true|"outcome": ?"discrepancy"|"err": ?"[^"]*('$uncompilable')'
+# The lines and rows that are about one program of the slot families, and the
+# total that the test prints over all families after a line for each program.
+slots='(DIVERGENCE|ERROR) (slots|combinedslots) seed=|DIVERGENCE (without a seed: "(slots|combinedslots): |on a harmless statement )'
+slotrows='"profile": ?"(slots|combinedslots)"'
+total='divergences: in [0-9]+ a transformation changed program output'
+case $job in
+difftest) pattern='DIVERGENCE |UNSAFE DECISION |CONSERVATIVENESS FAILURE |became unsafe|(^|[^0-9])[1-9][0-9]* (divergences|unsafe analyser decisions)|'$uncompilable ;;
+stress) pattern='^ *--- FAIL: ' ;;
+*) echo "unknown job $job" >&2; exit 2 ;;
+esac
+kind=infrastructure
+for f in "$@"; do
+  [ -f "$f" ] || continue
+  case $f in
+  *.jsonl) wrong=$(grep -E "$rows" "$f") || continue; off=$slotrows ;;
+  *)
+    wrong=$(grep -E "$pattern" "$f") || continue
+    if [ "$job" = stress ] && grep -q 'panic: test timed out' "$f"; then continue; fi
+    off="$slots|$total"
+    ;;
+  esac
+  # Slots only if every such line is, and one names a program.
+  if [ "$job" = difftest ] && grep -qE "$slots|$slotrows" <<< "$wrong" && ! grep -qvE "$off" <<< "$wrong"; then
+    kind=slots
+    continue
+  fi
+  echo correctness
+  exit
+done
+echo "$kind"

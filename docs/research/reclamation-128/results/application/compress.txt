@@ -1,0 +1,90 @@
+Alloy — Ownership Coverage
+Allocation sites                 10
+Heap allocation sites             10
+Excluded non-heap sites           0
+Build                             go1.27.5 linux/amd64 patterns .
+Profile                           /tmp/tmp.JjISsi7mpL/compress.prof (55 samples, 12083 alloc objects, 262387888 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (43 total, 10 escapes to heap, 2 leaking, 13 no-escape, 18 inline; 6 matched sites, 0 ambiguous, 37 unmatched)
+
+Classification
+stack                    sites=1 objects=0 bytes=0
+candidate                sites=0 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=0 objects=0 bytes=0
+transformed              sites=0 objects=0 bytes=0
+unknown                  sites=7 objects=4 bytes=110464
+ambiguous                objects=0 bytes=0
+unmatched                objects=78 bytes=681264
+  runtime                objects=19 bytes=8424
+  other                  objects=59 bytes=672840
+
+Implicit allocations (never eligible; in no category above)
+closure                  sites=1 heap=0 stack=1 unverified=0 objects=0 bytes=0
+boxing                   sites=1 heap=0 stack=0 unverified=1 objects=0 bytes=0
+append_growth            sites=2 heap=2 stack=0 unverified=0 objects=1 bytes=40960
+string_concat            sites=1 heap=1 stack=0 unverified=0 objects=0 bytes=0
+string_conversion        sites=6 heap=0 stack=0 unverified=6 objects=0 bytes=0
+  excluded boxing: pointer_shaped_value (1)
+
+Candidate coverage              22.2% (static sites; includes 1 assumption-dependent)
+Dynamic allocation coverage     99.3% (objects)
+Allocated-byte coverage         99.7% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
+Allocated-byte bounds           [99.7%, 99.9%] (unattributed samples could move it)
+Runtime totals                  261964080 bytes, 12076 objects; profile/runtime bytes 1.00, objects 1.00
+
+Deterministic reclamation feasibility (weighted by bytes)
+analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
+Baseline heap allocation                 sites=12 objects=12083 bytes=262387888
+Outside the heap baseline (compiler)     sites=1
+Primary class (mutually exclusive)
+  stack_eligible                           0.0% sites=0 bytes=0
+  reusable_storage                         0.0% sites=1 bytes=0
+  unique_owner_lifetime                    0.0% sites=0 bytes=0
+  transferred_ownership                    0.0% sites=0 bytes=0
+  bounded_borrow_lifetime                  0.0% sites=0 bytes=0
+  region_lifetime                          0.0% sites=0 bytes=0
+  conditional_lifetime                    99.7% sites=1 bytes=261555200
+  runtime_bookkeeping_required             0.0% sites=0 bytes=0
+  unresolved_lifetime                      0.0% sites=7 bytes=110464
+  implicit_allocation                      0.0% sites=3 bytes=40960
+  unmatched_allocation                     0.3% sites=0 bytes=681264
+Evidence
+  static_conditional                      99.7% sites=1 bytes=261555200
+  none                                     0.3% sites=10 bytes=832688
+  static_unconditional                     0.0% sites=1 bytes=0
+Independently evaluated (model checker)  sites=0 bytes=0
+Candidate retirement, unconditional        0.0% sites=1 bytes=0
+Candidate retirement, contract-dependent  99.7% sites=1 bytes=261555200
+Candidates are inferred boundaries; none authorises reclamation
+Unmatched allocation, by cause
+  outside_analysis_scope                   0.3% sites=0 bytes=672840 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=8424 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  outside_analysis_scope                   0.3% sites=0 bytes=672840 [missing_dependency_information]
+  unresolved_pointer_alias                 0.0% sites=3 bytes=110464 [missing_analysis_precision]
+  model_unsupported                        0.0% sites=3 bytes=40960 [missing_compiler_implementation]
+  runtime_internal_allocation              0.0% sites=0 bytes=8424 [missing_compiler_implementation]
+  unknown_call_effect                      0.0% sites=4 bytes=0 [missing_dependency_information]
+Hypothetical strategies (not implemented or proven)
+  A   static lifetime inference only                         0.0%
+  B   static inference plus inferred regions                 0.0%
+  C   static inference plus runtime-assisted ownership       0.0%
+  C+  C plus accepted contract assumptions                  99.7%
+  D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)   0.0%
+  E   strict GC-free compilation                             0.0% program qualifies: false
+
+Unsupported patterns by allocated bytes
+append_may_replace                  0.0% bytes=110464 sites=1
+unmodelled_callee                   0.0% bytes=0 sites=4
+closure_capture_escape              0.0% bytes=0 sites=1
+interface_box                       0.0% bytes=0 sites=1
+
+Compiler escape diagnostics by site
+/home/claude/wt/w120/bench/compress/main.go:54:19 unknown: [][]byte{...} does not escape
+/home/claude/wt/w120/bench/compress/main.go:55:16 unknown: make([][]byte, n) escapes to heap
+/home/claude/wt/w120/bench/compress/main.go:58:12 unknown: make([]byte, 0, size) escapes to heap
+/home/claude/wt/w120/bench/compress/main.go:18:14 iteration_candidate: make([]byte, len(blk)) escapes to heap
+/home/claude/wt/w120/bench/compress/main.go:36:18 unknown: make([]byte, len(blk)) escapes to heap
+/home/claude/wt/w120/bench/compress/main.go:81:6 unknown: moved to heap: out

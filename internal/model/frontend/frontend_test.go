@@ -785,6 +785,33 @@ func main() {
 	}
 }
 
+// Every SSA instruction the translator has no rule for must be recorded
+// against the function that holds it, or the checker would report on a program
+// it did not fully read (#120, M43).
+func TestTranslateUnknownInstructionIsRecorded(t *testing.T) {
+	for name, body := range map[string]string{
+		"map store":     "m := map[int][]byte{}\n\tm[0] = v",
+		"map lookup":    "m := map[int][]byte{}\n\t_ = m[len(v)]",
+		"select":        "c := make(chan []byte, 1)\n\tselect {\n\tcase c <- v:\n\tdefault:\n\t}",
+		"array pointer": "_ = (*[4]byte)(v)[1]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			prog, unsupported := frontend.Translate(map[string]string{
+				"main.go": "package main\n\nfunc main() {\n\tv := make([]byte, 10)\n\t" + body + "\n}\n",
+			})
+			for _, u := range unsupported {
+				if strings.Contains(u, "main: unsupported instruction *ssa.") {
+					if len(prog.UnsupportedByFunc["main"]) == 0 {
+						t.Errorf("not recorded against main: %v", prog.UnsupportedByFunc)
+					}
+					return
+				}
+			}
+			t.Errorf("no unsupported instruction recorded: %v", unsupported)
+		})
+	}
+}
+
 func TestTranslateInterfaceBoxedReference(t *testing.T) {
 	src := map[string]string{
 		"main.go": `

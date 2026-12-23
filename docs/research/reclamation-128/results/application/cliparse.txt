@@ -1,0 +1,79 @@
+Alloy — Ownership Coverage
+Allocation sites                 4
+Heap allocation sites             4
+Excluded non-heap sites           0
+Build                             go1.27.5 linux/amd64 patterns .
+Profile                           /tmp/tmp.JjISsi7mpL/cliparse.prof (93 samples, 1408313 alloc objects, 93242632 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (22 total, 7 escapes to heap, 0 leaking, 4 no-escape, 11 inline; 1 matched sites, 0 ambiguous, 21 unmatched)
+
+Classification
+stack                    sites=0 objects=0 bytes=0
+candidate                sites=0 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=0 objects=0 bytes=0
+transformed              sites=0 objects=0 bytes=0
+unknown                  sites=4 objects=0 bytes=0
+ambiguous                objects=122832 bytes=8109312
+unmatched                objects=1285481 bytes=85133320
+  runtime                objects=25 bytes=12088
+  other                  objects=1285456 bytes=85121232
+
+Implicit allocations (never eligible; in no category above)
+closure                  sites=1 heap=0 stack=1 unverified=0 objects=0 bytes=0
+boxing                   sites=2 heap=0 stack=0 unverified=2 objects=0 bytes=0
+string_concat            sites=1 heap=1 stack=0 unverified=0 objects=0 bytes=0
+  excluded boxing: constant_value (1)
+
+Candidate coverage              0.0% (static sites; includes 0 assumption-dependent)
+Dynamic allocation coverage     0.0% (objects)
+Allocated-byte coverage         0.0% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
+Allocated-byte bounds           [0.0%, 100.0%] (unattributed samples could move it)
+Runtime totals                  93365544 bytes, 1408780 objects; profile/runtime bytes 1.00, objects 1.00
+
+Deterministic reclamation feasibility (weighted by bytes)
+analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
+Baseline heap allocation                 sites=5 objects=1408313 bytes=93242632
+Outside the heap baseline (compiler)     sites=0
+Primary class (mutually exclusive)
+  stack_eligible                           0.0% sites=0 bytes=0
+  reusable_storage                         0.0% sites=0 bytes=0
+  unique_owner_lifetime                    0.0% sites=0 bytes=0
+  transferred_ownership                    0.0% sites=0 bytes=0
+  bounded_borrow_lifetime                  0.0% sites=0 bytes=0
+  region_lifetime                          0.0% sites=0 bytes=0
+  conditional_lifetime                     0.0% sites=0 bytes=0
+  runtime_bookkeeping_required             0.0% sites=0 bytes=0
+  unresolved_lifetime                      0.0% sites=4 bytes=0
+  implicit_allocation                      0.0% sites=1 bytes=0
+  unmatched_allocation                   100.0% sites=0 bytes=93242632
+Evidence
+  none                                   100.0% sites=5 bytes=93242632
+Independently evaluated (model checker)  sites=0 bytes=0
+Candidate retirement, unconditional        0.0% sites=0 bytes=0
+Candidate retirement, contract-dependent   0.0% sites=0 bytes=0
+Candidates are inferred boundaries; none authorises reclamation
+Unmatched allocation, by cause
+  outside_analysis_scope                  91.3% sites=0 bytes=85121232 [missing_dependency_information]
+  ambiguous_allocation_identity            8.7% sites=0 bytes=8109312 [missing_compiler_implementation]
+  runtime_internal_allocation              0.0% sites=0 bytes=12088 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  outside_analysis_scope                  91.3% sites=0 bytes=85121232 [missing_dependency_information]
+  ambiguous_allocation_identity            8.7% sites=0 bytes=8109312 [missing_compiler_implementation]
+  runtime_internal_allocation              0.0% sites=0 bytes=12088 [missing_compiler_implementation]
+  unknown_call_effect                      0.0% sites=4 bytes=0 [missing_dependency_information]
+  model_unsupported                        0.0% sites=1 bytes=0 [missing_compiler_implementation]
+Hypothetical strategies (not implemented or proven)
+  A   static lifetime inference only                         0.0%
+  B   static inference plus inferred regions                 0.0%
+  C   static inference plus runtime-assisted ownership       0.0%
+  C+  C plus accepted contract assumptions                   0.0%
+  D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)   0.0%
+  E   strict GC-free compilation                             0.0% program qualifies: false
+
+Unsupported patterns by allocated bytes
+unmodelled_callee                   0.0% bytes=0 sites=4
+
+Compiler escape diagnostics by site
+/home/claude/wt/w120/bench/cliparse/main.go:34:20 unknown: []string{...} escapes to heap

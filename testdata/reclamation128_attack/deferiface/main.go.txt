@@ -1,0 +1,42 @@
+// Command deferiface defers a method of an interface that a type has only
+// because another type is embedded in it.
+package main
+
+import "attack/lib"
+
+var tot int
+
+//go:noinline
+func use(p []byte) int { return len(p) }
+
+type part int
+
+type whole struct{ part }
+
+func (whole) name() string { return "whole" }
+
+type saver interface {
+	name() string
+	save(lib.Big)
+}
+
+func (part) save(b lib.Big) { lib.Keep = append(lib.Keep, &b) }
+
+//go:noinline
+func block(n int) {
+	b := make([]byte, n) // trap
+	tot += use(b)
+}
+
+func Deferred(n int) {
+	defer func() { _ = recover() }()
+	var s saver = whole{}
+	x := lib.Big{}
+	defer s.save(x)
+	block(-n)
+}
+
+func main() {
+	lib.Run([]func(int){Deferred})
+	println(tot)
+}
