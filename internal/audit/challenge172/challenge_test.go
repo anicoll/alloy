@@ -34,7 +34,7 @@ import (
 //	ALLOY_CHALLENGE_BASE  a file written by ALLOY_CHALLENGE_OUT: list every site whose status changed since
 //	ALLOY_CHALLENGE_STRICT 1: also fail on known_discrepancies.json (always so with ALLOY_CHALLENGE_TREE)
 //	ALLOY_CHALLENGE_RETIRE with -run TestRetire. list: name the entries of known_discrepancies.json that the tree no
-//	                      longer shows. write: also remove them from the challenge directories and the pins
+//	                      longer shows; one whose strategy lost a positive control stays. write: also remove them from the challenge directories and the pins
 //	ALLOY_CHALLENGE_PIN   1: write pins/<directory>.txt for a challenge directory that has none
 //	ALLOY_CHALLENGE_P     parallel jobs (default: at most 4)
 //	ALLOY_UNSAFE_SLOTS    1: passed on to golife and alloy, and all results are labelled unsafe. Without it no
@@ -213,7 +213,7 @@ func start() ([]*corpus, error) {
 		c.cases = choose(exp, fast[filepath.Base(dir)])
 		if retiring() {
 			c.cases = slices.DeleteFunc(slices.Clone(exp.Cases), func(x Case) bool {
-				return !slices.ContainsFunc(c.known, func(k Known) bool { return k.Case == x.ID })
+				return !c.onList(x) && !x.PositiveControl && !slices.ContainsFunc(exp.PlanChecks, func(p PlanCheck) bool { return p.PositiveControl && p.Case == x.ID })
 			})
 		}
 		selected += len(c.cases)
@@ -263,6 +263,11 @@ func (c *corpus) selected(id string) bool {
 	return slices.ContainsFunc(c.cases, func(x Case) bool { return x.ID == id })
 }
 
+// onList is a program with an entry in known_discrepancies.json.
+func (c *corpus) onList(x Case) bool {
+	return slices.ContainsFunc(c.known, func(k Known) bool { return k.Case == x.ID })
+}
+
 func rewriteRecords(t *testing.T) []Record {
 	cs := theCorpora(t)
 	once[0].Do(func() {
@@ -272,7 +277,9 @@ func rewriteRecords(t *testing.T) []Record {
 			if full() {
 				rewrites = append(rewrites, c.Rewrites(c.cases, "isolated", true, own)...)
 			}
-			if full() || retiring() {
+			if retiring() { // the controls are asked with their own flags only
+				rewrites = append(rewrites, c.Rewrites(slices.DeleteFunc(slices.Clone(c.cases), func(x Case) bool { return !c.onList(x) }), "all-flags", true, everyFlag)...)
+			} else if full() {
 				rewrites = append(rewrites, c.Rewrites(c.cases, "all-flags", true, everyFlag)...)
 			}
 		}

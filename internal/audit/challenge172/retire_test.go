@@ -13,7 +13,7 @@ import (
 
 // retiring is on for the run that lists the entries a fix has ended. It checks
 // the programs that have an entry, with their own flags and with all strategies
-// at once, and nothing else.
+// at once, the positive controls with their own, and nothing else.
 func retiring() bool { return os.Getenv("ALLOY_CHALLENGE_RETIRE") != "" }
 
 // TestRetire lists the entries of known_discrepancies.json that the tree no
@@ -70,12 +70,15 @@ func TestAnEntryIsRetiredOnlyWhenEveryAnswerPasses(t *testing.T) {
 	rec := func(tool, status, verdict, detail string, flags ...string) Record {
 		return Record{Corpus: "c", Case: "x", Kind: "rewrite", Strategy: "bytes", Tool: tool, Flags: flags, ExecutionStatus: status, Verdict: verdict, Detail: detail}
 	}
+	control := func(tool, strategy string) Record {
+		return Record{Corpus: "c", Case: "k_" + strategy, Kind: "rewrite", Mode: "batch", Strategy: strategy, AppliedStrategy: strategy, Tool: tool, PositiveControl: true, ExecutionStatus: Transformed, Verdict: Pass}
+	}
 	run := func(change func([]Record) []Record) []Record {
 		var recs []Record
 		for _, tool := range Tools {
 			recs = append(recs, rec(tool, Declined, Pass, ""), rec(tool, Transformed, Pass, "", "-typed"))
 		}
-		return change(recs)
+		return change(append(recs, control(Tools[0], "bytes"), control(Tools[1], "bytes")))
 	}
 	for name, tc := range map[string]struct {
 		change func([]Record) []Record
@@ -92,8 +95,23 @@ func TestAnEntryIsRetiredOnlyWhenEveryAnswerPasses(t *testing.T) {
 		"one flag list still fails": {func(r []Record) []Record { r[1] = rec(Tools[0], Violation, Discrepant, "d", "-typed"); return r }, false, "by golife reuse -typed: narrow"},
 		"another difference":        {func(r []Record) []Record { r[0] = rec(Tools[0], Violation, Discrepant, "e"); return r }, false, "something else now: golife reuse: violation, e"},
 		"no evidence":               {func(r []Record) []Record { r[0] = rec(Tools[0], Incomplete, NoEvidence, notMentioned); return r }, false, "something else"},
-		"a tool was not asked":      {func(r []Record) []Record { return r[:3] }, false, "not checked with alloy build -optimise -typed"},
+		"a tool was not asked":      {func(r []Record) []Record { return slices.Delete(r, 3, 4) }, false, "not checked with alloy build -optimise -typed"},
 		"nothing was asked":         {func(r []Record) []Record { return nil }, false, "not checked"},
+		"the control is declined":   {func(r []Record) []Record { r[4].ExecutionStatus, r[4].Verdict = Declined, NoEvidence; return r }, false, "it passes, but these positive controls of it do not work on this tree: c/k_bytes (golife reuse, declined)"},
+		"one of two controls is declined": {func(r []Record) []Record {
+			bad := control(Tools[1], "bytes")
+			bad.Case, bad.ExecutionStatus, bad.Verdict = "l_bytes", Declined, NoEvidence
+			return append(r, bad)
+		}, false, "c/l_bytes"},
+		"the control is rewritten by another strategy": {func(r []Record) []Record { r[5].AppliedStrategy = "regions"; return r }, false, "c/k_bytes"},
+		"no control was asked":                         {func(r []Record) []Record { return r[:4] }, false, "no positive control of bytes"},
+		"one tool was asked about no control":          {func(r []Record) []Record { return r[:5] }, false, "no positive control of bytes"},
+		"only a control of another strategy":           {func(r []Record) []Record { r[4].Strategy, r[5].Strategy = "growth", "growth"; return r }, false, "no positive control of bytes"},
+		"a control that all flags together decline": {func(r []Record) []Record {
+			other := control(Tools[0], "bytes")
+			other.Mode, other.ExecutionStatus = "all-flags", Declined
+			return append(r, other)
+		}, true, "passes"},
 		"slots are disabled": {func(r []Record) []Record {
 			for i := range r {
 				r[i].Strategy = "slots"
@@ -106,6 +124,43 @@ func TestAnEntryIsRetiredOnlyWhenEveryAnswerPasses(t *testing.T) {
 		}, true, "passes"},
 	} {
 		if ends, why := k.Retired(run(tc.change)); ends != tc.ends || !strings.Contains(why, tc.why) {
+			t.Errorf("%s: got %v, %q", name, ends, why)
+		}
+	}
+}
+
+// A plan entry needs the control of the plan checks beside those of its strategy,
+// and slots that are declined for an ordinary reason end nothing.
+func TestAnEntryNeedsTheControlsOfItsKind(t *testing.T) {
+	controls := func(strategy, status, verdict string) (out []Record) {
+		for _, tool := range Tools {
+			out = append(out, Record{Corpus: "c", Case: "k", Kind: "rewrite", Strategy: strategy, AppliedStrategy: strategy, Tool: tool, PositiveControl: true, ExecutionStatus: status, Verdict: verdict})
+		}
+		return out
+	}
+	entry := func(kind, tool string) Known {
+		return Known{corpus: "c", Case: "x", Kind: kind, Tools: []string{tool}, Flags: []string{""}, Status: Violation, Verdict: Discrepant, Detail: "d", Observed: json.RawMessage(`null`)}
+	}
+	answer := func(kind, tool, strategy, status string) Record {
+		return Record{Corpus: "c", Case: "x", Kind: kind, Strategy: strategy, Tool: tool, ExecutionStatus: status, Verdict: Pass}
+	}
+	single := Record{Corpus: "c", Case: "single", Kind: "plan", Strategy: "bytes", Tool: "golife analyse", PositiveControl: true, ExecutionStatus: Unchanged, Verdict: Pass}
+	lost := single
+	lost.ExecutionStatus, lost.Verdict = Declined, NoEvidence
+	plan, slot, native := entry("plan", "golife analyse"), entry("rewrite", Tools[0]), entry("native", "golife run")
+	for name, tc := range map[string]struct {
+		k    Known
+		recs []Record
+		ends bool
+	}{
+		"plan":                     {plan, append(controls("bytes", Transformed, Pass), answer("plan", "golife analyse", "bytes", Declined), single), true},
+		"plan, its control is not": {plan, append(controls("bytes", Transformed, Pass), answer("plan", "golife analyse", "bytes", Declined), lost), false},
+		"plan, nobody asked":       {plan, append(controls("bytes", Transformed, Pass), answer("plan", "golife analyse", "bytes", Declined)), false},
+		"slots":                    {slot, append(controls("slots", Transformed, Pass), answer("rewrite", Tools[0], "slots", Declined)), true},
+		"slots, all declined":      {slot, append(controls("slots", Declined, NoEvidence), answer("rewrite", Tools[0], "slots", Declined)), false},
+		"native, all declined":     {native, append(controls("slots", Declined, NoEvidence), answer("native", "golife run", "slots", Unchanged)), false},
+	} {
+		if ends, why := tc.k.Retired(tc.recs); ends != tc.ends {
 			t.Errorf("%s: got %v, %q", name, ends, why)
 		}
 	}

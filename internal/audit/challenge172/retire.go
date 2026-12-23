@@ -7,15 +7,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // Retired says whether a fix has ended an entry, and why it ends or stays. It
 // ends only if every tool it names, with every flag list it names, was asked and
-// passed. Any other answer needs a person: the entry stays as it is.
+// passed, and if the tree still rewrites the positive controls of the strategy: one
+// that declines everything passes too. Any other answer needs a person: the entry
+// stays as it is.
 func (k Known) Retired(recs []Record) (ends bool, why string) {
 	state, _ := SlotsState(recs)
 	var shown, other, missing []string
+	strategy := ""
 	for _, tool := range k.Tools {
 		for _, flags := range k.Flags {
 			asked := strings.TrimSpace(tool + " " + flags)
@@ -24,7 +28,7 @@ func (k Known) Retired(recs []Record) (ends bool, why string) {
 				if r.Tool != tool || strings.Join(r.Flags, " ") != flags || !k.about(r) {
 					continue
 				}
-				found = true
+				found, strategy = true, r.Strategy
 				switch {
 				case k.matches(r):
 					shown = appendNew(shown, asked)
@@ -49,7 +53,50 @@ func (k Known) Retired(recs []Record) (ends bool, why string) {
 	case len(missing) > 0:
 		return false, "not checked with " + strings.Join(missing, "; ")
 	}
+	if missed := controlsMissed(recs, strategy, k.Kind); missed != "" {
+		return false, "it passes, but " + missed
+	}
 	return true, "every tool and flag list it names passes"
+}
+
+// controlsMissed says why recs do not show that the tools still do the work that
+// an entry is about, and is empty if they do: each positive control of the
+// strategy was rewritten by both tools. For an entry about a plan, the control of
+// the plan checks was released as well.
+func controlsMissed(recs []Record, strategy, kind string) string {
+	done, asked := map[string]bool{}, map[string]bool{} // by tool, and "plan"
+	var missed []string
+	for _, r := range recs {
+		var key string
+		var good bool
+		switch {
+		case !r.PositiveControl || r.Mode == "all-flags":
+			continue
+		case r.Kind == "rewrite" && r.Strategy == strategy:
+			key, good = r.Tool, r.Clean() && r.ExecutionStatus == Transformed && r.AppliedStrategy == strategy
+		case r.Kind == "plan" && kind == "plan":
+			key, good = "plan", r.Clean()
+		default:
+			continue
+		}
+		asked[key] = true
+		if good {
+			done[key] = true
+		} else {
+			missed = appendNew(missed, fmt.Sprintf("%s/%s (%s, %s)", r.Corpus, r.Case, r.Tool, r.ExecutionStatus))
+		}
+	}
+	want := slices.Clone(Tools)
+	if kind == "plan" {
+		want = append(want, "plan")
+	}
+	switch {
+	case len(missed) > 0:
+		return "these positive controls of it do not work on this tree: " + clip(strings.Join(missed, "; "), 300)
+	case slices.ContainsFunc(want, func(k string) bool { return !asked[k] || !done[k] }):
+		return "no positive control of " + strategy + " was checked with each tool"
+	}
+	return ""
 }
 
 // Unpin takes the lines of retired entries out of a pin file, so that such an entry
