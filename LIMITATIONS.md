@@ -834,8 +834,11 @@ references and aliases are those of the full lists.
   leads to, so it is only assumed of each: it adds escapes and doubt, and never
   decides which allocation is a root or who owns which.
 - In a cycle of several allocations, closure is proven for an escape only if the
-  one that escapes leads to all others by plain stores that are not in a loop,
-  under a condition or in a callee, and that nothing may overwrite.
+  one that escapes leads to all others by plain stores that are not in a loop or
+  in a callee, and that nothing may overwrite. A store in a block that a condition
+  branches to directly does not count either. One after a nested `if`/`else`
+  inside a branch, or after an `else if` chain with an early return, is still
+  taken for unconditional, so closure may be `proven` though the store did not run.
 - Whoever gets at a root can load a child through it and keep it. So closure and
   safety are `unknown` if an unknown callee, a goroutine, a channel or a closure
   gets the root, or if any call may run after the root became reachable through a
