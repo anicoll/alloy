@@ -2382,6 +2382,7 @@ type plannedDeath struct {
 var planConditions = []string{
 	"supported_site_kind", "not_in_loop", "no_blockers", "single_result_transfer", "unique_spawn_transfer",
 	"spawn_not_in_loop", "no_parent_alias_after_spawn", "no_deferred_or_panic_use", "terminal_release_point", "channel_transfer_proof",
+	"release_not_unique_on_path",
 }
 
 // refusal gives the conditions that an entry names as not met, if it is a

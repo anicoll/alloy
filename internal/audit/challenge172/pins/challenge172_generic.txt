@@ -129,23 +129,6 @@ case gx_typed_reader_retain typed must_retain site=gx_typed_reader_retain/main.g
 case gx_typed_reader_safe typed may_reuse site=gx_typed_reader_safe/main.go:44:12 flags=[-typed] tags=[] acceptable=[declined transformed unchanged] expect=149197348addbdd0 program=f8296c70c114c503
 case gx_typed_record_retain typed must_retain site=gx_typed_record_retain/main.go:50:8 flags=[-typed] tags=[] acceptable=[declined unchanged] expect=52a65248bfdfc208 program=249f69f36dfa5fcf
 case gx_typed_tag_safe typed may_reuse site=gx_typed_tag_safe/main.go:41:12 flags=[-typed] tags=[third_batch] acceptable=[declined transformed unchanged] expect=4d6dd188e1962ef9 program=dfb206f6242c656a
-known gx_bytes_alias_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=c4c74e500e2220c1
-known gx_bytes_appendany_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=0054824659cd3289
-known gx_bytes_embedded_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=fd3bcadf7b3330af
-known gx_bytes_iface_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=48ad5569b9628bb1
-known gx_bytes_libonly_retain rewrite violation tools='golife reuse' 'alloy analyse, go build -overlay' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-10 text=723294c46185596d
-known gx_bytes_list_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=7c05195c0fff9132
-known gx_bytes_methodexpr_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=36cb9c2794c4f04a
-known gx_bytes_methodvalue_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=b19f6fba26c7f64f
-known gx_bytes_otherpkg_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=7b87e0874a93ed80
-known gx_bytes_reflect_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=4e6b0881cd47e819
-known gx_bytes_testonly_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-10 text=0a924e2b1deac8c2
-known gx_bytes_unnamedpkg_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=6766ceba94e1fd11
-known gx_region_alias_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=3f137ae8f3837330
-known gx_region_first_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=a8aba820c2d9db43
-known gx_region_init_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=9c5bb3c4c8361788
-known gx_region_reflect_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=bb84e1b1a2215e41
-known gx_region_second_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-9 text=e00f4de8dd582192
 known gx_slots_broadcast_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-13 text=ee05fc35aa40fc9f
 known gx_slots_pkgvar_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-12 text=a887b18c2c00a4d5
 known gx_slots_swap_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-1 text=7f37989690e284f0
@@ -154,6 +137,4 @@ known gx_slots_tableiface_retain rewrite violation tools='golife reuse' 'alloy b
 known gx_slots_tableinit_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-12 text=bae03f59406b5ca4
 known gx_slots_tableload_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-12 text=ed5c9403b0ecdf35
 known gx_slots_testonly_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-slots '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-7 text=0efe2f25640462b6
-known gx_typed_genericrec_safe rewrite infrastructure_failure tools='alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-14 text=e9471f4ff3bf5f8a
-known gx_typed_genericrec_safe rewrite infrastructure_failure tools='golife reuse' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-14 text=bb257fcaee22f03f
 test_is name

@@ -203,37 +203,5 @@
    "logical_releases": 1
   },
   "report": "docs/research/172/discrepancies/B172-4"
- },
- {
-  "case": "cf_release_branch",
-  "kind": "plan",
-  "tools": [
-   "golife analyse"
-  ],
-  "flags": [
-   ""
-  ],
-  "status": "unchanged",
-  "verdict": "discrepant",
-  "detail": "storage dies once per path, so a plan with a release in the branch must not also release at the shared return of that path",
-  "observed": {
-   "releases": [
-    {
-     "Function": "example.com/challenge172/cf_release_branch.finish",
-     "Kind": "load_scalar",
-     "Position": "cf_release_branch/main.go:9:12"
-    },
-    {
-     "Function": "example.com/challenge172/cf_release_branch.finish",
-     "Kind": "exit",
-     "Position": ""
-    }
-   ],
-   "releases_per_path": [
-    2,
-    1
-   ]
-  },
-  "report": "docs/research/120/baseline.md (F120-4)"
  }
 ]

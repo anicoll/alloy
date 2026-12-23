@@ -276,23 +276,4 @@ case cx_typed_variadic_retain typed must_retain site=cx_typed_variadic_retain/ma
 fault cx_typed_readbacktags_retain missed_retention edits=aa5a6b21e890c80d
 fault cx_typed_retvaluetags_retain missed_retention edits=343f902b7d27d695
 faults others=mechanical
-known cx_bytes_pickglobal_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=2afc43275c5f1bdb
-known cx_bytes_pickinner_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=b598c81eb1c82d49
-known cx_bytes_picktuple_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=20c077d9304a339b
-known cx_bytes_picktwo_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=be030e12917e75c3
-known cx_bytes_retload_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=ff97bf84a7fa8a02
-known cx_region_pickgen_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=ef417dacffcaa681
-known cx_region_retload_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=d5da6fa504e0937d
-known cx_tf_append_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-regions '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-25 text=8426137895a96207
-known cx_tf_copy_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-25 text=5a28e0119eea5b96
-known cx_tf_method_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-21 text=bfa2fd46abe77788
-known cx_tf_middepth_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-21 text=7431149efcaeecec
-known cx_tf_string_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags='' '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-25 text=55e6e68492a46124
-known cx_tf_xpkg_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-growth '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-21 text=1bb7df5d5a4dae19
-known cx_tf_xpkgdepth_retain rewrite violation tools='golife reuse, go test -overlay' 'alloy test -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-21 text=4654338690163912
-known cx_typed_elemlink_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-23 text=75ce20c851decd36
-known cx_typed_pickgen_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=f891209c93d7e837
-known cx_typed_retload_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-24 text=d8ca13d61155309d
-known cx_typed_selfhelper_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-23 text=78dee25a8e1baace
-known cx_typed_selfphi_retain rewrite violation tools='golife reuse' 'alloy build -optimise' flags=-typed '-growth -slots -typed -regions' report=docs/research/172/discrepancies/B172-23 text=095bf7410c06729e
 test_is package_pattern
