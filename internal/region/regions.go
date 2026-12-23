@@ -659,16 +659,14 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 			a.carried = append(a.carried, "member "+fa.nodeID(m)+" is allocated outside the loop")
 		}
 	}
+	leads := fa.leading(func(n *node) bool { return members[n] })
 	// Variable cells and other nodes outside the loop holding region storage.
 	for _, n := range fa.nodes {
 		if members[n] || n.block == nil || blocks[n.block] {
 			continue
 		}
-		for c := range reach(n.contents) {
-			if members[c] {
-				a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
-				break
-			}
+		if has(leads, n) { // n is no member, so something that it holds leads to one
+			a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
 		}
 	}
 	for _, b := range fa.fn.Blocks {
@@ -681,7 +679,7 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 					continue
 				}
 				set, ok := fa.pts[*op]
-				if !ok || !intersects(reach(set), members) {
+				if !ok || !intersects(set, leads) {
 					continue
 				}
 				if !blocks[b] {
@@ -696,9 +694,9 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 	a.carried = dedup(a.carried)
 }
 
-func intersects(s nset, m map[*node]bool) bool {
+func intersects(s, other nset) bool {
 	for n := range s {
-		if m[n] {
+		if has(other, n) {
 			return true
 		}
 	}

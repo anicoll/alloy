@@ -124,6 +124,7 @@ type funcAnalysis struct {
 	pheld       map[[2]int]bool
 	pfresh      map[int]bool
 	popen       map[int]bool
+	blocks      map[*ssa.BasicBlock]*blockFacts
 }
 
 func appendUniq(s []int, v int) []int {
@@ -141,7 +142,7 @@ func newFuncAnalysis(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, in
 		byIns: map[ssa.Instruction]*node{}, ext: map[string]*node{},
 		pts: map[ssa.Value]nset{}, edges: map[[2]*node]*edgeInfo{},
 		assumptions: map[string]bool{}, callNodes: map[string]*node{},
-		pesc: map[int][]escape{}, pstores: map[[2]int]bool{}, pheld: map[[2]int]bool{}, pfresh: map[int]bool{}, popen: map[int]bool{},
+		pesc: map[int][]escape{}, pstores: map[[2]int]bool{}, pheld: map[[2]int]bool{}, pfresh: map[int]bool{}, popen: map[int]bool{}, blocks: map[*ssa.BasicBlock]*blockFacts{},
 	}
 	for _, s := range g.AllocSitesIn(fn) {
 		n := &node{id: len(fa.nodes), kind: s.Kind, label: s.Position, site: s, block: s.Instr.Block(), contents: nset{}, escSeen: map[string]bool{}, borrows: map[*node]string{}, typ: s.Value.Type()}
@@ -273,6 +274,45 @@ func reach(s nset) nset {
 	return out
 }
 
+// leading returns the nodes from which a node that is a target can be loaded, in
+// any number of steps, the targets included: leading(is)[n] holds exactly if is
+// holds for a node of reach({n}). It looks at every reference once.
+func (fa *funcAnalysis) leading(is func(*node) bool) nset {
+	from := map[*node][]*node{}
+	out := nset{}
+	var due []*node
+	add := func(n *node) {
+		if out.add(n) {
+			due = append(due, n)
+		}
+	}
+	visit := func(n *node) {
+		if is(n) {
+			add(n)
+		}
+	}
+	for _, n := range fa.nodes {
+		visit(n)
+		for c := range n.contents {
+			from[c] = append(from[c], n)
+		}
+		for b := range n.borrows {
+			from[b] = append(from[b], n)
+		}
+	}
+	for _, n := range fa.ext {
+		visit(n)
+	}
+	for len(due) > 0 {
+		n := due[len(due)-1]
+		due = due[:len(due)-1]
+		for _, h := range from[n] {
+			add(h)
+		}
+	}
+	return out
+}
+
 // reachAs returns the nodes that a callee may find when it loads from an
 // argument with the set s and that a value of type t can refer to.
 func reachAs(s nset, t gotypes.Type) nset {
@@ -316,6 +356,7 @@ func (fa *funcAnalysis) escapeSet(set nset, kind string, ins ssa.Instruction, de
 }
 
 func (fa *funcAnalysis) leaves(set nset, e escape) {
+	key := e.kind + "@" + e.pos + e.detail
 	for n := range set {
 		if n.external {
 			if fa.escapeParam(n, e) {
@@ -323,7 +364,6 @@ func (fa *funcAnalysis) leaves(set nset, e escape) {
 			}
 			continue
 		}
-		key := e.kind + "@" + e.pos + e.detail
 		if n.escSeen[key] {
 			continue
 		}
@@ -360,16 +400,26 @@ func (fa *funcAnalysis) touch(set nset, ins ssa.Instruction) {
 	}
 }
 
-func (fa *funcAnalysis) dynamicBlock(b *ssa.BasicBlock) bool {
-	if flow.BlockInLoop(b) {
-		return true
+// blockFacts is what store asks about a block, for every pair of a holder and a
+// value.
+type blockFacts struct {
+	// dynamic: the block runs in a loop or under a condition.
+	dynamic bool
+	// loop has the blocks of the innermost loop around it.
+	loop map[*ssa.BasicBlock]bool
+}
+
+func (fa *funcAnalysis) factsOf(b *ssa.BasicBlock) *blockFacts {
+	if f := fa.blocks[b]; f != nil {
+		return f
 	}
+	f := &blockFacts{dynamic: flow.BlockInLoop(b)}
 	for _, p := range b.Preds {
-		if len(p.Succs) > 1 {
-			return true
-		}
+		f.dynamic = f.dynamic || len(p.Succs) > 1
 	}
-	return false
+	_, f.loop, _ = iterlife.InnermostLoop(b)
+	fa.blocks[b] = f
+	return f
 }
 
 // store models holder <- value.
@@ -377,23 +427,34 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 	if len(val) == 0 {
 		return
 	}
+	at := fa.factsOf(ins.Block())
+	var held nset // what the values lead to, apart from those that are external
 	// Sorted: the first of several escapes is the one that a report names.
 	for _, h := range sortedNodes(holders) {
 		if h.external {
 			if h.param > 0 {
+				if held == nil {
+					own := nset{}
+					for v := range val {
+						if !v.external {
+							own.add(v)
+						}
+					}
+					held = reach(own)
+				}
+				for p := range held {
+					k := [2]int{p.param - 1, h.param - 1}
+					if p.param > 0 && !fa.pheld[k] {
+						fa.pheld[k] = true
+						fa.changed = true
+					}
+				}
 				for v := range val {
 					switch {
 					case !v.external:
 						if !fa.pfresh[h.param-1] {
 							fa.pfresh[h.param-1] = true
 							fa.changed = true
-						}
-						for p := range reach(nset{v: {}}) {
-							k := [2]int{p.param - 1, h.param - 1}
-							if p.param > 0 && !fa.pheld[k] {
-								fa.pheld[k] = true
-								fa.changed = true
-							}
 						}
 					case v.param > 0:
 						k := [2]int{v.param - 1, h.param - 1}
@@ -428,7 +489,7 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 				ei = &edgeInfo{}
 				fa.edges[k] = ei
 			}
-			if fa.dynamicBlock(ins.Block()) {
+			if at.dynamic {
 				ei.dynamic = true
 			}
 			if fa.replacing(ins, h, v) {
@@ -647,8 +708,16 @@ func (fa *funcAnalysis) propagateCells() {
 		}
 	}
 	// What leaves the function takes along the parameters that it leads to.
-	for _, n := range fa.nodes {
-		for b := range reach(nset{n: {}}) {
+	for _, p := range fa.fn.Params {
+		b := fa.ext["param:"+p.Name()]
+		if b == nil {
+			continue
+		}
+		holders := fa.leading(func(n *node) bool { return n == b })
+		for _, n := range fa.nodes {
+			if !has(holders, n) {
+				continue
+			}
 			for _, e := range n.esc {
 				fa.escapeParam(b, escape{kind: e.kind, pos: e.pos, detail: strings.TrimSuffix(e.detail, via) + via, open: e.open, stored: e.stored})
 			}
@@ -1037,7 +1106,7 @@ func (fa *funcAnalysis) replacing(ins ssa.Instruction, h, v *node) bool {
 	default:
 		return false
 	}
-	_, blocks, _ := iterlife.InnermostLoop(ins.Block())
+	blocks := fa.factsOf(ins.Block()).loop
 	if blocks == nil || h.block == nil || v.block == nil {
 		return false
 	}
