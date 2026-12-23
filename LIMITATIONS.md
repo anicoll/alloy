@@ -328,7 +328,9 @@ Remaining, without a gap or a fix:
     allocates at its top level: the policy releases it at the end of that
     function (`use_after_free`);
   - defers a use of a variable that a nested block declares, as in a loop: the
-    policy releases it at the end of the block (`use_after_free`).
+    policy releases it at the end of the block (`use_after_free`);
+  - discards the storage a function returns, as in `_ = f()`: nothing releases
+    it (`outstanding_release`).
 - A clause body that uses tracked storage can make the instrumented program
   fail to build.
 - Only unobserved statements turn an `observed_clean` plan site into
