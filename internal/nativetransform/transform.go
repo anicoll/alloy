@@ -1229,7 +1229,19 @@ func (t *transformer) isAllocationExpr(expr ast.Expr) bool {
 }
 
 // stmtContainsAllocation reports whether a statement contains an allocation.
+// An array literal that is the whole value of the statement is not one: it has
+// no storage identity. Inside another expression, such as a call argument, it
+// counts, because the result may be storage built from it.
 func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
+	var values []ast.Expr
+	switch s := stmt.(type) {
+	case *ast.AssignStmt:
+		for _, r := range s.Rhs {
+			values = append(values, unparen(r))
+		}
+	case *ast.ExprStmt:
+		values = []ast.Expr{unparen(s.X)}
+	}
 	var allocFound bool
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		if _, ok := n.(*ast.FuncLit); ok {
@@ -1247,14 +1259,10 @@ func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
 				}
 			}
 		}
-		if e, ok := n.(ast.Expr); ok && arrayLiteral(e) {
-			return true // a value; what its elements allocate counts
-		}
-		if addr, ok := n.(*ast.UnaryExpr); ok && addr.Op == token.AND && arrayLiteral(addr.X) {
-			allocFound = true
-			return false
-		}
-		if _, ok := n.(*ast.CompositeLit); ok {
+		if lit, ok := n.(*ast.CompositeLit); ok {
+			if slices.Contains(values, ast.Expr(lit)) && arrayLiteral(lit) {
+				return true // what its elements allocate still counts
+			}
 			allocFound = true
 			return false
 		}

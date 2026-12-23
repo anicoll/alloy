@@ -530,3 +530,22 @@ func TestDeepCallChain(t *testing.T) {
 		t.Errorf("no early-exit gap: %q", res.Unsupported)
 	}
 }
+
+// The result of a call may be new storage whatever literal it is given, so an
+// array argument must not make the call look free of allocations.
+func TestArrayArgumentIsStillAnAllocation(t *testing.T) {
+	const clone = "\n\nfunc clone(a [2]byte) []byte { return append([]byte(nil), a[:]...) }\n"
+	for name, body := range map[string]string{
+		"define": "b := clone([2]byte{65, 66})\n\tc := b\n\tb = nil\n\tprintln(c[0])",
+		"global": "g = clone([2]byte{65, 66})\n\tc := g\n\tg = nil\n\tprintln(c[0])",
+		"var":    "var b = clone([2]byte{65, 66})\n\tc := b\n\tb = nil\n\tprintln(c[0])",
+	} {
+		if _, out := runInstrumented(t, "package main\n\nvar g []byte\n\nfunc main() {\n\t"+body+"\n}"+clone); !accessedAt.MatchString(out) {
+			t.Errorf("%s: no use after free:\n%s", name, out)
+		}
+	}
+	res := Transform([]byte("package main\n\nfunc main() {\n\tswitch {\n\tdefault:\n\t\tb := clone([2]byte{65, 66})\n\t\tprintln(b[0])\n\t}\n}"+clone), DefaultOptions())
+	if res.Unobserved == 0 {
+		t.Errorf("clause: no gap: %q", res.Unsupported)
+	}
+}
