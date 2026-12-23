@@ -5,6 +5,7 @@ import (
 	gotypes "go/types"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func main() { made(1); ping(nil, 1); there(nil, 1) }
 `
 	ctx := contextOf(t, src)
 	open, n := map[string]bool{"made": true, "ping": true, "pong": true}, 0
-	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
 		if fn.Signature.Results().Len() == 0 {
 			continue
 		}
@@ -90,7 +91,9 @@ func main() {
 `
 	ctx := contextOf(t, src)
 	has := map[string]func(*freshInfo) bool{
-		"esc":         func(fi *freshInfo) bool { return len(fi.esc[0]) > 0 && fi.esc[0][0].root == "global m.kept" },
+		"esc": func(fi *freshInfo) bool {
+			return len(fi.esc[0]) > 0 && strings.HasSuffix(fi.esc[0][0].detail, "global m.kept")
+		},
 		"fresh":       func(fi *freshInfo) bool { return fi.fresh[0] },
 		"other":       func(fi *freshInfo) bool { return fi.other[0] },
 		"otherHeld":   func(fi *freshInfo) bool { return fi.otherHeld[0] },
@@ -105,7 +108,7 @@ func main() {
 		"otherBehind": func(fi *freshInfo) bool { return fi.otherStores[0] },
 	}
 	n := 0
-	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
 		if check := has[fn.Name()]; check != nil {
 			n++
 			if !check(fi) {
@@ -119,7 +122,7 @@ func main() {
 }
 
 // The name of an instance may have anything in it. An escape is told from
-// another by its root, never by the text that names the callees on the way.
+// another by its kind, never by the text that names the callees on the way.
 func TestEscapesAreNotToldApartByText(t *testing.T) {
 	const src = `package main
 
@@ -135,17 +138,14 @@ func main() {
 	ctx := contextOf(t, src)
 	start := time.Now()
 	n := 0
-	for fn, fi := range summarise(ctx.Graph, ctx.Summaries) {
+	for fn, fi := range summarise(ctx.Graph, ctx.Summaries, func(*funcAnalysis) {}) {
 		if len(fn.TypeArgs()) == 0 {
 			continue
 		}
 		n++
-		var roots []string
-		for _, e := range fi.esc[0] {
-			roots = append(roots, e.kind+" "+e.root)
-		}
-		if got, want := fmt.Sprint(roots), "[global global m.kept unknown_call "+recursion+"]"; got != want {
-			t.Errorf("%s: %s, want %s", fn, got, want)
+		if es := fi.esc[0]; len(es) != 2 || es[0].kind != escGlobal || !strings.Contains(es[0].detail, ": global m.kept") && es[0].detail != "global m.kept" ||
+			es[1].kind != escUnknown || es[1].detail != recursion {
+			t.Errorf("%s: %+v, want one escape to m.kept and one of the recursion", fn, es)
 		}
 	}
 	if d := time.Since(start); n != 2 || d > 5*time.Second {
@@ -166,7 +166,7 @@ func main() { f(nil, nil, 1) }
 			continue
 		}
 		info := map[*ssa.Function]*freshInfo{}
-		limit := mostChanges(group, info)
+		limit := mostChanges(group)
 		settle(ctx.Graph, group, ctx.Summaries, info, limit)
 		if fi := info[group[0]]; len(fi.params[0]) != 1 || len(fi.stores) != 0 {
 			t.Errorf("%d changes are not enough: %+v", limit, fi)

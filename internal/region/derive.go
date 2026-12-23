@@ -2,6 +2,7 @@ package region
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -134,10 +135,11 @@ func (fa *funcAnalysis) derive(p *Plan, a *assessment, concurrent, unknownCall b
 	}
 
 	// Declines.
-	for _, e := range a.childEsc {
+	// One for each kind of escape: ExternalAliases has the members.
+	for _, e := range firstOfKind(a.childEsc) {
 		decline(p, CatEscapingChild, "child_"+e.kind, "a child allocation escapes the root: "+e.detail, e.pos)
 	}
-	for _, e := range a.rootEsc {
+	for _, e := range firstOfKind(a.rootEsc) {
 		switch e.kind {
 		case escGoroutine, escChannel, escClosure:
 			decline(p, CatConcurrentAlias, e.kind, e.detail, e.pos)
@@ -149,10 +151,14 @@ func (fa *funcAnalysis) derive(p *Plan, a *assessment, concurrent, unknownCall b
 			decline(p, CatExternalAlias, e.kind, e.detail, e.pos)
 		}
 	}
-	for _, r := range a.replaced {
+	var replaced []string
+	replaced, p.Omitted.SlotReplacement = firstOf(a.replaced, maxListed)
+	for _, r := range replaced {
 		decline(p, CatUnboundedRetain, "slot_replacement", r+": a region-wide release would retain every historical value; per-slot reuse or ownership replacement needs different machinery", "")
 	}
-	for _, c := range a.carried {
+	var carried []string
+	carried, p.Omitted.LoopCarried = firstOf(a.carried, maxListed)
+	for _, c := range carried {
 		decline(p, CatLoopCarried, "loop_carried", c, "")
 	}
 	if a.spans {
@@ -187,6 +193,16 @@ func (fa *funcAnalysis) derive(p *Plan, a *assessment, concurrent, unknownCall b
 		}
 		return p.Declines[i].Position < p.Declines[j].Position
 	})
+}
+
+func firstOfKind(es []escape) []escape {
+	var out []escape
+	for _, e := range es {
+		if !slices.ContainsFunc(out, func(x escape) bool { return x.kind == e.kind }) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func releaseKind(p *Plan) string {

@@ -74,6 +74,12 @@ func first(p **[]byte) *[]byte { return *p }
 func kept2(v []byte) **[]byte { d := &v; if c { d = &kept }; return &d }
 
 type P struct { p *[]byte }
+type Q struct { next *Q; p *[]byte; pp **[]byte }
+var gQ *Q
+var gAny any
+var hookQ func(*Q)
+func keep(p *Q) { gQ = p }
+func putBehind(q *Q, p *[]byte) { q.next.p = p }
 var gP *P
 
 func main() {
@@ -156,6 +162,14 @@ func main() {
 		{"returned twice by a recursion", `a, b := twinRec(2); *a = y; if i == 0 { got = *b }`, false},
 		{"stored where a recursion may return a package variable", `var v []byte; *otherRec(&v, 2) = y`, false},
 		{"in a variable of a kept struct", `var v []byte; t := &P{&v}; gP = t; v = y`, false},
+		{"in a variable that a kept struct leads to", `var v []byte; t := &Q{next: &Q{p: &v}}; gQ = t; v = y`, false},
+		{"in a variable four allocations behind", `var v []byte; t := &Q{next: &Q{next: &Q{next: &Q{p: &v}}}}; gQ = t; v = y`, false},
+		{"in a variable behind a slice and a map", `var v []byte; t := []map[int]*Q{{1: {p: &v}}}; gAny = t; v = y`, false},
+		{"in a variable behind a variable", `var v []byte; p := &v; t := &Q{next: &Q{pp: &p}}; gQ = t; v = y`, false},
+		{"in a variable that an argument leads to", `var v []byte; keep(&Q{next: &Q{p: &v}}); v = y`, false},
+		{"in a variable that a struct for an unknown function leads to", `var v []byte; hookQ(&Q{next: &Q{p: &v}}); v = y`, false},
+		{"in a variable that a callee puts behind", `var v []byte; t := &Q{next: &Q{}}; putBehind(t, &v); gQ = t; v = y`, false},
+		{"in a variable that a struct of this iteration leads to", `var v []byte; t := &Q{next: &Q{p: &v}}; v = y; println(len(*t.next.p))`, true},
 		{"through a number", `var v []byte; *(*[]byte)(unsafe.Pointer(uintptr(unsafe.Pointer(&v)))) = y; if i == 0 { got = v }`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

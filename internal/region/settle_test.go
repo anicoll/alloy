@@ -1,6 +1,7 @@
 package region_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -151,6 +152,63 @@ func TestSummariesScale(t *testing.T) {
 	t.Logf("%v", time.Since(start))
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("%d functions took %v", 3*n, d)
+	}
+}
+
+// Every node of f leads to every other, and most calls let all of them go in
+// several ways. The report and the time grow with the function, not with its square.
+func TestReportOfADenseFunction(t *testing.T) {
+	report := func(n int) (size, declines int, d time.Duration) {
+		var b strings.Builder
+		b.WriteString(`package main
+
+type T struct { next *T; m map[*T]*T; v []*T }
+
+var kept, spare *T
+var hook func(*T)
+
+func size() int { return 3 }
+func all(a, b *T) *T {
+	a.next.next = b.next; b.m[a] = a.next; a.v = append(a.v, b.v...); a.v[0].next = &T{next: b}
+	if a == b { kept = a; hook(b.next) }
+	if a.next == b { spare = b.next; go hook(a) }
+	return a.next
+}
+func f(p *T) {
+`)
+		for i := range n {
+			fmt.Fprintf(&b, "\tx%d := &T{next: p}\n\tp = all(x%d, all(p, x%d))\n", i, i, i/2)
+		}
+		b.WriteString("}\nfunc main() { f(&T{}) }\n")
+		dir := t.TempDir()
+		for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": b.String()} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		prog, err := load.Load(load.Options{Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		rep := region.Analyse(prog, "test")
+		d = time.Since(start)
+		for _, p := range rep.Regions {
+			declines = max(declines, len(p.Declines))
+		}
+		text, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(text), declines, d
+	}
+	size, declines, d := report(40)
+	t.Logf("%d bytes, %d declines, %v", size, declines, d)
+	if declines == 0 || declines > 100 {
+		t.Errorf("%d declines of one region", declines)
+	}
+	if size > 4<<20 || d > 20*time.Second {
+		t.Errorf("%d bytes in %v", size, d)
 	}
 }
 

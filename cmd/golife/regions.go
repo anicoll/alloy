@@ -56,7 +56,7 @@ func runRegions(args []string, stdout, stderr *os.File) int {
 		rep.Summary.Regions, rep.Summary.Eligible, rep.Summary.Conditional, rep.Summary.Declined, rep.Summary.Cyclic)
 	for _, p := range rep.Regions {
 		fmt.Fprintf(stdout, "\n%s [%s, %s lifetime]\n", p.ID, p.Kind, p.Lifetime.Scope)
-		fmt.Fprintf(stdout, "  roots %d, members %d (%s), borrowed %d, external aliases %d\n", len(p.Roots), len(p.Members), memberSummary(p), len(p.Borrowed), len(p.ExternalAliases))
+		fmt.Fprintf(stdout, "  roots %d, members %d (%s), borrowed %d, external aliases %d\n", len(p.Roots), len(p.Members), memberSummary(p), len(p.Borrowed)+p.Omitted.Borrowed, len(p.ExternalAliases)+p.Omitted.ExternalAliases)
 		pr := p.Properties
 		fmt.Fprintf(stdout, "  closure=%s safety=%s retention=%s progress=%s eligibility=%s strategy=%s %s\n",
 			pr.OwnershipClosure, pr.LifetimeSafety, pr.BoundedRetention, pr.ReclamationProgress, pr.Eligibility, p.Strategy,
