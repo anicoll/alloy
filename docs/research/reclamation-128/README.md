@@ -24,8 +24,8 @@ Section 6 says what this leaves out. Holdout v2 is not used.
 > changes from the figures published before it are large. typedreuse in `all`
 > scope fell from 99.7% contract-dependent to 0.0%, because the shared ownership
 > decision of #171 declines the site. In slogbench 98% of the bytes moved from
-> unmatched to implicit operations, because the report now uses the compiler's
-> messages.
+> unmatched to implicit operations, in both scopes, because the report now uses the
+> compiler's messages.
 
 ## 1. What is being distinguished
 
@@ -287,10 +287,10 @@ Shares of allocated bytes, `all` scope.
   in the other eight. All of it is `io/io.go:746` in `io.ReadAll`:
   `b = append([]byte(nil), make([]byte, next)...)[:0]`. The compiler
   (`-gcflags=io=-m`) says that the `make` does not escape and that the `append`
-  does. So the bytes are the append's result, which has no lifetime analysis, and
-  not the `make`, which has one. The report has no compiler messages for
-  dependencies, so it cannot tell. Read it as a line in doubt, not as recoverable
-  lifetime. If all of it counted, pprofparse would have at most 7.4%.
+  does, and the compiled line has one allocating call, `runtime.growslice`. So the
+  bytes are the append's result, which has no lifetime analysis. The `make`, which
+  has one, allocates nothing. The report has no compiler messages for
+  dependencies, so it cannot tell. No recoverable lifetime was withheld here.
 - **Lifetimes exist, but on sites that allocate little.** In jsondecode 61 of
   1,945 heap sites have an inferred lifetime. They carry none of the bytes.
 - **Two workloads look good only with less analysis.** With application scope,

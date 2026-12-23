@@ -26,11 +26,11 @@ line, so a credited byte is not proven to have died, and lines in doubt get no
 lifetime. What that withheld has to be read beside every 0.0%. It was 0 bytes for
 each of the fourteen programs in the scope of the program's own packages. With
 dependencies analysed it was 768 bytes in callgraph and 7.4% of pprofparse
-(70,368,000 bytes), all of the latter on one line of `io.ReadAll`. The compiler
-says that the bytes there are the result of an `append`, which has no lifetime
-analysis, and not the `make` beside it, which has one. So this is not 7.4% of
-recoverable lifetime, and even if all of it counted, pprofparse would have at most
-7.4%. The other twelve have 0 bytes. See sections 1 and 3 of the README.
+(70,368,000 bytes), all of the latter on one line of `io.ReadAll`. In the compiled
+code all bytes of that line are the result of an `append`, which has no lifetime
+analysis. The `make` beside it, which has one, allocates nothing. So no
+recoverable lifetime was withheld there. The other twelve have 0 bytes. See
+sections 1 and 3 of the README.
 
 **No collector saving is claimed.** A byte share is not a GC saving. The
 collector's work follows the live pointer-bearing heap and how often it runs, not
