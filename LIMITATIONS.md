@@ -304,11 +304,12 @@ is reused or shadowed is not confused with another. Limits, each a named gap:
   `not observed (<reason>)`.
 - A variable allocated in a nested statement list of such a function is
   released at the end of that list only if that is safe. Otherwise the run
-  reports `release of x not checked: <reason>`: a call may end
-  the program or the goroutine, or panic, before the end of the list, the storage may still be in use afterwards (stored, deferred,
-  captured, used by a goroutine, returned through another variable, or passed
-  to a callee that may keep it), the variable may hold storage it did not
-  allocate, or a planned release lies outside its scope. A goroutine counts
+  reports `release of x not checked: <reason>`: a call may end the program or the
+  goroutine, or panic, before the end of the list, the storage may still be in
+  use afterwards (stored, deferred, captured, used by a goroutine, returned
+  through another variable, or passed to a callee that may keep it), the
+  variable may hold storage it did not allocate, or a planned release lies
+  outside its scope. A goroutine counts
   even when the list waits for it. Accesses are still observed, and a release
   elsewhere is still checked.
 - `select` itself is still a gap: its channel operations are not modelled.
@@ -350,8 +351,8 @@ Remaining, without a gap or a fix:
     function (`use_after_free`);
   - defers a use of a variable that a nested block declares, as in a loop: the
     policy releases it at the end of the block (`use_after_free`);
-  - discards the storage a function returns, as in `_ = f()`: nothing releases
-    it (`outstanding_release`).
+  - discards the storage a function returns, or passes it straight on, as in
+    `_ = f()` or `g(f())`: nothing releases it (`outstanding_release`).
 - Only unobserved statements, unchecked releases and misplaced `//line` code
   turn an `observed_clean` plan site into `unvalidated`; other coverage gaps
   mark the run incomplete but leave the site status.
