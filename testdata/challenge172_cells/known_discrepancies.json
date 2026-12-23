@@ -1,0 +1,401 @@
+[
+ {
+  "case": "cx_bytes_retload_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1575304000\\n\", stock \"1552003880\\n\"; storage that must be retained was rewritten at cx_bytes_retload_retain/main.go:36:8",
+  "observed": {
+   "stdout": "1575304000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_typed_retload_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"530600000\\n\", stock \"2006005015\\n\"; storage that must be retained was rewritten at cx_typed_retload_retain/main.go:50:12",
+  "observed": {
+   "stdout": "530600000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_bytes_pickglobal_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1507404000\\n\", stock \"1507403880\\n\"; storage that must be retained was rewritten at cx_bytes_pickglobal_retain/main.go:37:8",
+  "observed": {
+   "stdout": "1507404000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_bytes_picktwo_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1575304000\\n\", stock \"1552003880\\n\"; storage that must be retained was rewritten at cx_bytes_picktwo_retain/main.go:38:8",
+  "observed": {
+   "stdout": "1575304000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_bytes_picktuple_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1575304000\\n\", stock \"1552003880\\n\"; storage that must be retained was rewritten at cx_bytes_picktuple_retain/main.go:35:8",
+  "observed": {
+   "stdout": "1575304000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_bytes_pickinner_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"711404000\\n\", stock \"711403880\\n\"; storage that must be retained was rewritten at cx_bytes_pickinner_retain/main.go:36:8",
+  "observed": {
+   "stdout": "711404000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_typed_pickgen_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"530600000\\n\", stock \"2006005015\\n\"; storage that must be retained was rewritten at cx_typed_pickgen_retain/main.go:49:12",
+  "observed": {
+   "stdout": "530600000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_typed_elemlink_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"6800000\\n\", stock \"6802000\\n\"; storage that must be retained was rewritten at cx_typed_elemlink_retain/main.go:52:12",
+  "observed": {
+   "stdout": "6800000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-23"
+ },
+ {
+  "case": "cx_typed_selfphi_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"2700000\\n\", stock \"2701005\\n\"; storage that must be retained was rewritten at cx_typed_selfphi_retain/main.go:42:8",
+  "observed": {
+   "stdout": "2700000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-23"
+ },
+ {
+  "case": "cx_typed_selfhelper_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"2700000\\n\", stock \"2701005\\n\"; storage that must be retained was rewritten at cx_typed_selfhelper_retain/main.go:45:8",
+  "observed": {
+   "stdout": "2700000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-23"
+ },
+ {
+  "case": "cx_region_retload_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1023101410\\n\", stock \"1059401540\\n\"; storage that must be retained was rewritten at cx_region_retload_retain/main.go:37:8",
+  "observed": {
+   "stdout": "1023101410\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_region_pickgen_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"1023101410\\n\", stock \"1059401540\\n\"; storage that must be retained was rewritten at cx_region_pickgen_retain/main.go:36:8",
+  "observed": {
+   "stdout": "1023101410\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-24"
+ },
+ {
+  "case": "cx_tf_method_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestRun\\n    lib_test.go:17: got 15074004000, want 15074003880\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_method_retain (time)\\nFAIL\\n\", stock \"=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_method_retain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_method_retain/lib.go:29:8",
+  "observed": {
+   "stdout": "=== RUN   TestRun\n    lib_test.go:17: got 15074004000, want 15074003880\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_method_retain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "cx_tf_middepth_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestRun\\n    lib_test.go:17: got 530600000, want 530605015\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_middepth_retain (time)\\nFAIL\\n\", stock \"=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_middepth_retain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_middepth_retain/lib.go:47:12",
+  "observed": {
+   "stdout": "=== RUN   TestRun\n    lib_test.go:17: got 530600000, want 530605015\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_middepth_retain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "cx_tf_copy_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestRun\\n    lib_test.go:17: got 153004000, want 153003880\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_copy_retain (time)\\nFAIL\\n\", stock \"=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_copy_retain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_copy_retain/lib.go:23:8",
+  "observed": {
+   "stdout": "=== RUN   TestRun\n    lib_test.go:17: got 153004000, want 153003880\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_copy_retain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-25"
+ },
+ {
+  "case": "cx_tf_append_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestRun\\n    lib_test.go:15: got 1034501410, want 1034501540\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_append_retain (time)\\nFAIL\\n\", stock \"=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_append_retain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_append_retain/lib.go:24:8",
+  "observed": {
+   "stdout": "=== RUN   TestRun\n    lib_test.go:15: got 1034501410, want 1034501540\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_append_retain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-25"
+ },
+ {
+  "case": "cx_tf_string_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestRun\\n    lib_test.go:10: got 1507400200, want 1507400194\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_string_retain (time)\\nFAIL\\n\", stock \"=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_string_retain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_string_retain/lib.go:23:8",
+  "observed": {
+   "stdout": "=== RUN   TestRun\n    lib_test.go:10: got 1507400200, want 1507400194\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_string_retain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-25"
+ },
+ {
+  "case": "cx_tf_xpkg_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-growth",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"?   \\texample.com/cx_tf_xpkg_retain/app\\t[no test files]\\n=== RUN   TestRun\\n    base_test.go:13: got 4436003566, want 4436003427\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_xpkg_retain/base (time)\\nFAIL\\n\", stock \"?   \\texample.com/cx_tf_xpkg_retain/app\\t[no test files]\\n=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_xpkg_retain/base (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_xpkg_retain/app/app.go:19:7",
+  "observed": {
+   "stdout": "?   \texample.com/cx_tf_xpkg_retain/app\t[no test files]\n=== RUN   TestRun\n    base_test.go:13: got 4436003566, want 4436003427\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_xpkg_retain/base (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "cx_tf_xpkgdepth_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"?   \\texample.com/cx_tf_xpkgdepth_retain/app\\t[no test files]\\n?   \\texample.com/cx_tf_xpkgdepth_retain/base\\t[no test files]\\n=== RUN   TestRun\\n    mid_test.go:14: got 542500000, want 542505015\\n--- FAIL: TestRun (time)\\nFAIL\\nFAIL\\texample.com/cx_tf_xpkgdepth_retain/mid (time)\\nFAIL\\n\", stock \"?   \\texample.com/cx_tf_xpkgdepth_retain/app\\t[no test files]\\n?   \\texample.com/cx_tf_xpkgdepth_retain/base\\t[no test files]\\n=== RUN   TestRun\\n--- PASS: TestRun (time)\\nPASS\\nok  \\texample.com/cx_tf_xpkgdepth_retain/mid (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at cx_tf_xpkgdepth_retain/app/app.go:18:8",
+  "observed": {
+   "stdout": "?   \texample.com/cx_tf_xpkgdepth_retain/app\t[no test files]\n?   \texample.com/cx_tf_xpkgdepth_retain/base\t[no test files]\n=== RUN   TestRun\n    mid_test.go:14: got 542500000, want 542505015\n--- FAIL: TestRun (time)\nFAIL\nFAIL\texample.com/cx_tf_xpkgdepth_retain/mid (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ }
+]

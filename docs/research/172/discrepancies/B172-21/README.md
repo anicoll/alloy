@@ -1,6 +1,6 @@
 # B172-21: a method that only a test file declares keeps the storage
 
-**Severity:** P0, a test that passes with stock Go fails after the rewrite. Four of the seven programs need no optional flag. **State:** reproduced. Open at `8c13d33`.
+**Severity:** P0, a test that passes with stock Go fails after the rewrite. Five of the eleven programs need no optional flag. **State:** reproduced. Open at `8c13d33`.
 
 | | |
 |---|---|
@@ -27,7 +27,13 @@ sh docs/research/172/discrepancies/replay.sh B172-21
 | `ux_path_promoted_growth_test_retain` | `-growth` | `got q.r, want a.b` |
 | `ux_path_promoted_region_test_retain` | `-regions` | `got qqq, want aaa` |
 | `ux_path_promoted_typed_test_retain` | `-typed` | `got 0, want 2` |
+| `cx_tf_method_retain` | | `got 15074004000, want 15074003880` |
+| `cx_tf_middepth_retain`, a method in the middle of three embeddings | `-typed` | `got 530600000, want 530605015` |
+| `cx_tf_xpkg_retain`, the test file is in an imported package | `-growth` | `got 4436003566, want 4436003427` |
+| `cx_tf_xpkgdepth_retain`, both | `-typed` | `got 542500000, want 542505015` |
 
-The directories and files of six programs have unusual names. That is not the cause: `promoted_plain` has ordinary ones. The programs themselves print the right thing, and with the method in an ordinary file the site is declined. B172-7 and B172-10 are the same omission for slots and for generic instances.
+The two programs across packages fail with `alloy test -optimise ./...`. When only the package of the test is named, alloy does not rewrite the package that holds the loop, and the test passes.
+
+The directories and files of six `ux_` programs have unusual names. That is not the cause: `promoted_plain` has ordinary ones. The programs themselves print the right thing, and with the method in an ordinary file the site is declined. B172-7 and B172-10 are the same omission for slots and for generic instances, B172-25 for predeclared names.
 
 The cause is described from outside: the analyser was not read.

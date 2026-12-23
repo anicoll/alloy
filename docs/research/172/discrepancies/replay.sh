@@ -29,6 +29,9 @@ B172-19) dir=challenge172_unsafe flags= ask=./ux_bytes_twostep_retain ;;
 B172-20) dir=challenge172_unsafe flags= ask=./ux_bytes_len_runeshift_safe ;;
 B172-20-loud) dir=challenge172_unsafe flags= ask=./ux_bytes_len_floatshift_safe ;;
 B172-21) dir=challenge172_unsafe/mods/promoted flags= ask=./... show='test -count=1' ;;
+B172-23) dir=challenge172_cells flags=-typed ask=./cx_typed_selfphi_retain ;;
+B172-24) dir=challenge172_cells flags= ask=./cx_bytes_retload_retain ;;
+B172-25) dir=challenge172_cells/cx_tf_string_retain flags= ask=./... show='test -count=1' ;;
 B172-22) dir=challenge172_unsafe/mods/hidden flags= ask=./... of=. ;;
 *) echo "$id: no replay here, see its README" >&2; exit 2 ;;
 esac

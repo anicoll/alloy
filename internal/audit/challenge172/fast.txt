@@ -3,7 +3,8 @@
 #
 # control: a positive control, all of them except those of slots. defect: the
 # program showed a wrong answer of the tools at some revision; the line stays
-# after the fix. Of the slots strategy, which is switched off, there is only a
+# after the fix. Two programs of each report, strategy and status in a directory
+# do; the wide mode has the others. Of the slots strategy, which is switched off, there is only a
 # sample, from one directory, because each further one costs three tool runs.
 # family: one program that may reuse and one that must retain in each family.
 # seed: shows a fault that golife can seed. The choice is pinned: see
@@ -71,23 +72,12 @@ challenge172_loops/lx_t_largerecord_safe control
 challenge172_loops/lx_t_pointers_safe control
 
 challenge172_generic/* golife only
-challenge172_generic/gx_bytes_alias_retain defect B172-9
-challenge172_generic/gx_bytes_appendany_retain defect B172-9
-challenge172_generic/gx_bytes_embedded_retain defect B172-9
 challenge172_generic/gx_bytes_iface_retain defect B172-9
 challenge172_generic/gx_bytes_libonly_retain defect B172-10
-challenge172_generic/gx_bytes_list_retain defect B172-9
-challenge172_generic/gx_bytes_methodexpr_retain defect B172-9
-challenge172_generic/gx_bytes_methodvalue_retain defect B172-9
-challenge172_generic/gx_bytes_otherpkg_retain defect B172-9
 challenge172_generic/gx_bytes_plain_safe control
 challenge172_generic/gx_bytes_reflect_retain defect B172-9
 challenge172_generic/gx_bytes_testonly_retain defect B172-10
-challenge172_generic/gx_bytes_unnamedpkg_retain defect B172-9
 challenge172_generic/gx_growth_plain_safe control
-challenge172_generic/gx_region_alias_retain defect B172-9
-challenge172_generic/gx_region_first_retain defect B172-9
-challenge172_generic/gx_region_init_retain defect B172-9
 challenge172_generic/gx_region_plain_safe control
 challenge172_generic/gx_region_reflect_retain defect B172-9
 challenge172_generic/gx_region_second_retain defect B172-9
@@ -97,55 +87,61 @@ challenge172_generic/gx_typed_plain_safe control
 challenge172_names/* golife only
 challenge172_names/nx_copy_param_shadow defect B172-15
 challenge172_names/nx_copy_self_shadow defect B172-15
-challenge172_names/nx_dot_import_shadow defect B172-15
 challenge172_names/nx_lib_plain_safe family, shown by an importer
 challenge172_names/nx_line_both_safe family
 challenge172_names/nx_line_two_loops family, two sites that claim one position
 challenge172_names/nx_pkg_name_shadow defect B172-18
 challenge172_names/nx_r_copy_self_shadow defect B172-15
-challenge172_names/nx_recv_field_shadow defect B172-18
 challenge172_names/nx_shadowed_keep_retain family
 challenge172_names/nx_t_child_parent_safe family
 challenge172_names/nx_t_elements_head defect B172-16
 challenge172_names/nx_t_lib_owner_param defect B172-16
-challenge172_names/nx_t_line_two_funcs defect B172-16
 challenge172_names/nx_t_new_literal_value defect B172-17
-challenge172_names/nx_t_new_proto_value defect B172-17
 challenge172_names/nx_t_new_value defect B172-17
-challenge172_names/nx_t_owner_deep defect B172-16
 challenge172_names/nx_t_owner_first defect B172-16
-challenge172_names/nx_t_owner_through_self defect B172-16
-challenge172_names/nx_t_pointer_to_slot defect B172-16
-challenge172_names/nx_t_ring_insert defect B172-16
-challenge172_names/nx_t_shared_slice defect B172-16
 challenge172_names/nx_two_value_shadow defect B172-18
 
-challenge172_unsafe/ux_bytes_generic_map_retain defect B172-19
 challenge172_unsafe/ux_bytes_genericstore_retain defect B172-19
-challenge172_unsafe/ux_bytes_genericstring_retain defect B172-19
 challenge172_unsafe/ux_bytes_len_floatconst_safe defect B172-20
 challenge172_unsafe/ux_bytes_len_floatshift_safe defect B172-20
-challenge172_unsafe/ux_bytes_len_iotaconst_safe defect B172-20
 challenge172_unsafe/ux_bytes_len_runeshift_safe defect B172-20
 challenge172_unsafe/ux_bytes_plain_safe control
 challenge172_unsafe/ux_bytes_twostep_retain defect B172-19
 challenge172_unsafe/ux_growth_plain_safe control
 challenge172_unsafe/ux_path_files_safe family, names that need quoting
-challenge172_unsafe/ux_path_promoted_dir_test_retain defect B172-21, golife only
 challenge172_unsafe/ux_path_promoted_growth_test_retain defect B172-21, golife only
 challenge172_unsafe/ux_path_promoted_name_test_retain defect B172-21
 challenge172_unsafe/ux_path_promoted_plain_test_retain defect B172-21, golife only
 challenge172_unsafe/ux_path_promoted_region_test_retain defect B172-21, golife only
-challenge172_unsafe/ux_path_promoted_suffix_test_retain defect B172-21, golife only
 challenge172_unsafe/ux_path_promoted_typed_test_retain defect B172-21, golife only
 challenge172_unsafe/ux_region_genericview_retain defect B172-19
 challenge172_unsafe/ux_region_len_constants_safe defect B172-20
 challenge172_unsafe/ux_region_len_shifts_safe defect B172-20
 challenge172_unsafe/ux_region_plain_safe control
 challenge172_unsafe/ux_typed_calleecarried_retain defect B172-19
-challenge172_unsafe/ux_typed_calleefield_retain defect B172-19
 challenge172_unsafe/ux_typed_containerof_retain defect B172-19
 challenge172_unsafe/ux_typed_containerof_safe family, partner of a defect
 challenge172_unsafe/ux_typed_len_floatshift_safe defect B172-20
 challenge172_unsafe/ux_typed_len_mixed_safe defect B172-20
 challenge172_unsafe/ux_typed_plain_safe control
+
+challenge172_cells/* golife only
+challenge172_cells/cx_bytes_pickglobal_retain defect B172-24
+challenge172_cells/cx_bytes_retload_retain defect B172-24
+challenge172_cells/cx_bytes_retload_safe family, partner of a defect
+challenge172_cells/cx_bytes_retptr_retain family
+challenge172_cells/cx_region_pickgen_retain defect B172-24
+challenge172_cells/cx_region_retload_retain defect B172-24
+challenge172_cells/cx_tf_append_retain defect B172-25, golife only
+challenge172_cells/cx_tf_cell_retain family, golife only
+challenge172_cells/cx_tf_copy_retain defect B172-25
+challenge172_cells/cx_tf_method_retain defect B172-21, golife only
+challenge172_cells/cx_tf_method_safe family, partner of a defect, golife only
+challenge172_cells/cx_tf_middepth_retain defect B172-21, golife only
+challenge172_cells/cx_tf_string_retain defect B172-25, golife only
+challenge172_cells/cx_tf_xpkg_retain defect B172-21, golife only
+challenge172_cells/cx_tf_xpkgdepth_retain defect B172-21, golife only
+challenge172_cells/cx_typed_elemlink_retain defect B172-23
+challenge172_cells/cx_typed_pickgen_retain defect B172-24
+challenge172_cells/cx_typed_retload_retain defect B172-24
+challenge172_cells/cx_typed_selfphi_retain defect B172-23
