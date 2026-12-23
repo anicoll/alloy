@@ -1,0 +1,12 @@
+diff --git a/internal/reclaim/reclaim.go b/internal/reclaim/reclaim.go
+index 059d249..a1696a3 100644
+--- a/internal/reclaim/reclaim.go
++++ b/internal/reclaim/reclaim.go
+@@ -392,6 +392,7 @@ func FromSiteWith(sr lifetime.SiteReport, site *flow.AllocSite, topts typedreset
+ // strategy and the operation it asks for.
+ var operations = map[Strategy][2]string{
+ 	BufferReuse: {ownership.Bytes, "replace-make-with-reuse"},
++	TypedReuse:  {ownership.Typed, "reset-typed-value"},
+ }
+ 
+ // authorise puts a plan that this package would let a backend act on to the

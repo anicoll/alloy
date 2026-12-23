@@ -1,0 +1,2 @@
+twomain [golife reuse ./cmd/a ./lib; build ./cmd/b] 8c13d33 DIFF
+twomain [golife reuse ./cmd/a ./lib; build ./cmd/b] 27bba76 DIFF

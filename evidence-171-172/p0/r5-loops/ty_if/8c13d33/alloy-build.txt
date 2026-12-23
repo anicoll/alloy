@@ -1,0 +1,1 @@
+alloy build: -optimise: 1 proposed site(s) in 1 file(s) via temporary overlay /tmp/alloy-1190417539/overlay.json (analysis fingerprint 3d0eac03e4f8e034, build fingerprint 3d0eac03e4f8e034)

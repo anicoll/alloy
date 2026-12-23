@@ -1,0 +1,5 @@
+golife reuse: 1 transformed (0 conditional on trusted assumptions), 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /tmp/revl/p0/g_depgeneric/src/main.go:12:12 in Run (b): buffer reused across iterations
+            analyser: iteration_candidate 
+overlay: /tmp/revl/p0/g_depgeneric/27bba76/overlay/overlay.json  (go build -overlay /tmp/revl/p0/g_depgeneric/27bba76/overlay/overlay.json)
+compiled: ok (rewritten packages and their tests; nothing was executed, behaviour is not verified)

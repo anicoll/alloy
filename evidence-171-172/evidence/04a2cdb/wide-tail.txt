@@ -1,0 +1,113 @@
+s (0.00s)
+=== RUN   TestDisabledSlotsAreNoEvidence
+=== RUN   TestDisabledSlotsAreNoEvidence/switched_off
+=== RUN   TestDisabledSlotsAreNoEvidence/switched_on
+=== RUN   TestDisabledSlotsAreNoEvidence/no_switch_in_the_tree
+--- PASS: TestDisabledSlotsAreNoEvidence (2.55s)
+    --- PASS: TestDisabledSlotsAreNoEvidence/switched_off (0.33s)
+    --- PASS: TestDisabledSlotsAreNoEvidence/switched_on (0.82s)
+    --- PASS: TestDisabledSlotsAreNoEvidence/no_switch_in_the_tree (0.75s)
+=== RUN   TestASwitchThatLeaksIsFound
+--- PASS: TestASwitchThatLeaksIsFound (1.24s)
+=== RUN   TestTheSlotsSwitchIsScrubbed
+--- PASS: TestTheSlotsSwitchIsScrubbed (0.05s)
+=== RUN   TestAnEntryBehindTheSwitchStaysOpen
+--- PASS: TestAnEntryBehindTheSwitchStaysOpen (0.00s)
+=== RUN   TestSeveralDecisionsForOneSite
+--- PASS: TestSeveralDecisionsForOneSite (3.92s)
+=== RUN   TestADeclinedSiteIsUnchanged
+=== RUN   TestADeclinedSiteIsUnchanged/control
+=== RUN   TestADeclinedSiteIsUnchanged/another_is_rewritten_and_not_reported
+=== RUN   TestADeclinedSiteIsUnchanged/a_declined_slice_is_given_another_value
+=== RUN   TestADeclinedSiteIsUnchanged/another_is_rewritten_and_reported_as_declined
+=== RUN   TestADeclinedSiteIsUnchanged/a_declined_append_is_changed
+=== RUN   TestADeclinedSiteIsUnchanged/a_declined_site_is_changed_that_a_directive_moves
+=== RUN   TestADeclinedSiteIsUnchanged/only_its_name_is_changed
+--- PASS: TestADeclinedSiteIsUnchanged (2.58s)
+    --- PASS: TestADeclinedSiteIsUnchanged/control (0.39s)
+    --- PASS: TestADeclinedSiteIsUnchanged/another_is_rewritten_and_not_reported (0.31s)
+    --- PASS: TestADeclinedSiteIsUnchanged/a_declined_slice_is_given_another_value (0.30s)
+    --- PASS: TestADeclinedSiteIsUnchanged/another_is_rewritten_and_reported_as_declined (0.30s)
+    --- PASS: TestADeclinedSiteIsUnchanged/a_declined_append_is_changed (0.36s)
+    --- PASS: TestADeclinedSiteIsUnchanged/a_declined_site_is_changed_that_a_directive_moves (0.36s)
+    --- PASS: TestADeclinedSiteIsUnchanged/only_its_name_is_changed (0.34s)
+=== RUN   TestAnInsertedAssignmentToARetainedSiteIsNoticed
+--- PASS: TestAnInsertedAssignmentToARetainedSiteIsNoticed (2.61s)
+=== RUN   TestAnAmbiguousChangeOfASiteIsKept
+=== RUN   TestAnAmbiguousChangeOfASiteIsKept/the_target_makes_storage
+=== RUN   TestAnAmbiguousChangeOfASiteIsKept/the_target_makes_none
+=== RUN   TestAnAmbiguousChangeOfASiteIsKept/a_second_site_makes_none
+--- PASS: TestAnAmbiguousChangeOfASiteIsKept (1.81s)
+    --- PASS: TestAnAmbiguousChangeOfASiteIsKept/the_target_makes_storage (0.62s)
+    --- PASS: TestAnAmbiguousChangeOfASiteIsKept/the_target_makes_none (0.62s)
+    --- PASS: TestAnAmbiguousChangeOfASiteIsKept/a_second_site_makes_none (0.57s)
+=== RUN   TestWhatAllocates
+--- PASS: TestWhatAllocates (0.00s)
+=== RUN   TestAChangeOutsideTheProgramsIsNotClean
+--- PASS: TestAChangeOutsideTheProgramsIsNotClean (0.78s)
+=== RUN   TestANativeRunWithoutAnAnswerIsNotClean
+--- PASS: TestANativeRunWithoutAnAnswerIsNotClean (0.05s)
+=== RUN   TestAPlanWithoutAnAnswerIsNotClean
+--- PASS: TestAPlanWithoutAnAnswerIsNotClean (0.27s)
+=== RUN   TestADeclinedPlanIsNamed
+--- PASS: TestADeclinedPlanIsNamed (0.44s)
+=== RUN   TestPlanConditionsAreThoseOfTheTool
+--- PASS: TestPlanConditionsAreThoseOfTheTool (0.00s)
+=== RUN   TestPlanChecksSayWhatTheyAccept
+--- PASS: TestPlanChecksSayWhatTheyAccept (0.03s)
+=== RUN   TestEveryDirectoryIsAccountedFor
+--- PASS: TestEveryDirectoryIsAccountedFor (0.05s)
+=== RUN   TestAClosedGapIsReported
+--- PASS: TestAClosedGapIsReported (0.25s)
+=== RUN   TestKnownEntriesArePinned
+--- PASS: TestKnownEntriesArePinned (0.00s)
+=== RUN   TestAFailureSaysWhetherItIsOnRecord
+--- PASS: TestAFailureSaysWhetherItIsOnRecord (0.00s)
+=== RUN   TestTheTableHasOneRowForEachStrategy
+--- PASS: TestTheTableHasOneRowForEachStrategy (0.00s)
+=== RUN   TestTheEvidenceFilesHoldAllDirectories
+--- PASS: TestTheEvidenceFilesHoldAllDirectories (0.00s)
+=== RUN   TestMergedEvidence
+--- PASS: TestMergedEvidence (0.01s)
+=== RUN   TestAProgramWithATestBesideIt
+--- PASS: TestAProgramWithATestBesideIt (6.15s)
+=== RUN   TestAProgramInAModuleIsBuiltByAlloy
+--- PASS: TestAProgramInAModuleIsBuiltByAlloy (0.92s)
+=== RUN   TestModulesElsewhereArePinned
+--- PASS: TestModulesElsewhereArePinned (0.18s)
+=== RUN   TestALaterStockTestIsStillStock
+--- PASS: TestALaterStockTestIsStillStock (1.30s)
+=== RUN   TestOnlySlotsMayBeDisabled
+--- PASS: TestOnlySlotsMayBeDisabled (0.07s)
+=== RUN   TestARenamedGrownSlice
+--- PASS: TestARenamedGrownSlice (0.00s)
+=== RUN   TestMechanicalReuseTakesAnyLength
+--- PASS: TestMechanicalReuseTakesAnyLength (0.73s)
+=== RUN   TestProgramsForGolifeOnly
+--- PASS: TestProgramsForGolifeOnly (0.00s)
+=== RUN   TestMergedEvidenceNamesWhatIsMissing
+--- PASS: TestMergedEvidenceNamesWhatIsMissing (0.00s)
+=== RUN   TestAReportedSiteFromTheChallengeDirectory
+--- PASS: TestAReportedSiteFromTheChallengeDirectory (0.00s)
+=== RUN   TestTheStockTestIsShared
+--- PASS: TestTheStockTestIsShared (3.93s)
+FAIL
+challenge172: 15 results are NOT A PASS
+  NO_EVIDENCE (as on record, B172-8): challenge172_loops/lx_r_conditional_retain, golife reuse -regions: the report does not mention the site
+  NO_EVIDENCE (as on record, B172-8): challenge172_loops/lx_r_conditional_retain, alloy build -optimise -regions: the report does not mention the site
+  NO_EVIDENCE (as on record, B172-18): challenge172_names/nx_two_value_shadow, golife reuse : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-18): challenge172_names/nx_pkg_name_shadow, golife reuse : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-18): challenge172_names/nx_recv_field_shadow, golife reuse : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-18): challenge172_names/nx_two_value_shadow, alloy build -optimise : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-18): challenge172_names/nx_pkg_name_shadow, alloy build -optimise : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-18): challenge172_names/nx_recv_field_shadow, alloy build -optimise : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-22): challenge172_unsafe/ux_path_hidden_dirs_retain, golife reuse : the report does not mention the site
+  NO_EVIDENCE (as on record, B172-22): challenge172_unsafe/ux_path_hidden_dirs_retain, alloy analyse, go build -overlay : the report does not mention the site
+  DISCREPANT (as on record, B172-3): challenge172/calls_carried_retain, golife run -shadow=native -plan=reclaim: want no_violation, the run says violation: a declined site has no release, so nothing can be used after it; this is a safe decline, not evidence of a safe rewrite
+  DISCREPANT (as on record, B172-4): challenge172/slots_generations_safe, golife run -shadow=native -plan=slots: want no_violation, the run says violation: no reader outlives a replacement
+  NO_EVIDENCE (NEW, not as on record in baseline.md (F120-4)): challenge172/cf_release_branch, golife analyse : the report (decision unknown) gives no release on a path of this check and no named decline, so nothing was counted
+  slots: disabled, so no slot rewrite was checked. Positive controls without a rewrite: challenge172/slots_cap1m_safe, challenge172/slots_generations_safe, challenge172/slots_global_safe, challenge172_generic/gx_slots_plain_safe, challenge172_slots/sx_basic_safe, challenge172_slots/sx_constindex_safe, challenge172_slots/sx_global_safe
+  NO EVIDENCE, accepted: the tool does not mention the site of challenge172/cf_release_branch, challenge172/cf_release_single, challenge172_loops/lx_b_samelineboth_safe, challenge172_loops/lx_b_samelinesecond_retain, challenge172_loops/lx_g_pairsecond_retain, challenge172_loops/lx_r_sameline_retain, challenge172_loops/lx_t_samelineright_retain, challenge172_slots/sx_arrayrow_retain, challenge172_unsafe/ux_path_loop_in_test_retain
+challenge172: 29m42s of processor time in 14m10s
+FAIL	github.com/anicoll/alloy/internal/audit/challenge172	849.916s
+FAIL

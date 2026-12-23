@@ -1,0 +1,8 @@
+DIFFERS 1 typed_generic_iface
+golife reuse: 1 transformed (0 conditional on trusted assumptions), 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /tmp/a171t/p0/typed_generic_iface/main.go:17:3 in run (r): buffer reused across iterations
+compiled: ok (rewritten packages and their tests; nothing was executed, behaviour is not verified)
+stock: 1 3 
+1 3 
+rewr:  1 3 
+0 0 

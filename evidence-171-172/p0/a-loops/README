@@ -1,0 +1,5 @@
+Silent output change: default strategy (bytes), no trust flags, default stack filter.
+SHAs: 8c13d337a9198ba1ea8a3828635b3e5f48f5c486 (golife-main) and 84450b4 (golife-start).
+Command: golife reuse -dir <src> -out <dir> ./...   (gen_conv_regions: with -regions)
+Cause: log[T].Run has one plan, for the instantiation a static call reaches (T=string, copies).
+T=[]byte is reached only through an interface, has no plan, and keeps the buffer. Both share the source.

@@ -1,0 +1,7 @@
+Silent output changes, golife reuse -typed, no trust flag. Stack filter off (-stack-filter=false).
+SHA 8c13d337a9198ba1ea8a3828635b3e5f48f5c486 (bin/main); the same at 27bba76 (bin/start).
+Command: golife reuse -typed -stack-filter=false -dir <src> -out <dir> .   then go run -overlay=<dir>/overlay.json .
+typed_generic_iface: stock "1 3 / 1 3", rewritten "1 3 / 0 0". log[[2]int] runs only through an interface, no plan.
+typed_self_callee:   stock "0 1 2", rewritten "0 0 0". A callee stores the record in its own field.
+typed_child_parent:  stock "0 1 2", rewritten "0 0 0". A callee stores the record in the child it points to.
+Each is also rewritten with the default stack filter (1 TRANSFORMED).

@@ -1,0 +1,78 @@
+package main
+
+type N struct {
+	id   int
+	a, b any
+	n    *N
+	l    []*N
+	z    [2]*N
+}
+type H struct {
+	n *N
+	f any
+}
+
+var g0, g1, g2, g3 any
+var gn *N
+var gf func() any
+
+func put(q *any, p any)       { *q = p }
+func putg(q *any, p any)      { g0 = p; *q = p }
+func swap(q, r *any, p any)   { *r = p; *q = p }
+func into(q *any, p any)      { v := p; *q = &v }
+func putNext(q *any, p *N)    { *q = p.n }
+func putNext2(q *any, p *N)   { v := p; *q = v.n }
+func link(p, q *N)            { p.n = q }
+func linkA(p *N, v any)       { p.a = v }
+func linkZ(p, q *N)           { p.z[1] = q }
+func link2(p, q *N)           { p.n = q; q.n = p }
+func linkDeep(p, q *N)        { if p.n != nil { p.n.n = q } }
+func linkMaybe(p, q *N)       { if p.n == nil { p.n = q } else { p.n.n = q } }
+func keep(p *N)               { gn = p }
+func keepNext(p *N)           { gn = p.n }
+func keepA(p any)             { g0 = p }
+func keepVar(p any)           { v := p; g1 = &v }
+func keepIn(p *N)             { g2 = p.a }
+func keepBoth(p *N)           { g2 = p; gn = p.n }
+func next(p *N) *N            { return p.n }
+func same(p *N) *N            { return p }
+func either(p, q *N) *N       { if p.n == nil { return p }; return q }
+func mk(p *N) *N              { t := &N{n: p}; /*C:t*/ return t }
+func mk2(p *N) (*N, *N)       { t := &N{n: p}; /*C:t*/ u := &N{n: t}; /*C:u*/ return t, u }
+func mkKept(p *N) *N          { t := &N{n: p}; /*C:t*/ gn = t; return t }
+func mkIn(p *N) *N            { t := &N{n: p}; /*C:t*/ u := &N{a: t}; /*C:u*/ return u }
+func mkInKept(p *N) *N        { t := &N{n: p}; /*C:t*/ g3 = t; u := &N{a: t}; /*C:u*/ return u }
+func mkNext(p *N) *N          { t := &N{n: p.n}; /*C:t*/ return t }
+func add(p *N) *N             { t := &N{}; /*C:t*/ p.n = t; return t }
+func addOver(p, q *N)         { t := &N{n: q}; /*C:t*/ p.n = t }
+func box(p *N) *H             { h := &H{n: p}; /*C:h*/ return h }
+func rec(p *N, n int)         { if n == 0 { gn = p; return }; rec(p, n-1) }
+func recNext(p *N, n int)     { if p == nil { return }; if n == 0 { g2 = p; return }; recNext(p.n, n-1) }
+func recLink(p, q *N, n int)  { if n == 0 { p.n = q; return }; recLink(p, q, n-1) }
+func recSwap(p, q *N, n int)  { if n == 0 { p.n = q; return }; recSwap(q, p, n-1) }
+func recRet(p *N, n int) *N   { if n == 0 || p.n == nil { return p }; return recRet(p.n, n-1) }
+func app(p, q *N)             { p.l = append(p.l, q); /*C:p.l*/ }
+func set(l []*N, q *N)        { if len(l) > 0 { l[0] = q } }
+func first(l []*N) *N         { if len(l) > 0 { return l[0] }; return nil }
+func keepFirst(l []*N)        { if len(l) > 0 { gn = l[0] } }
+func clos(p *N)               { gf = func() any { return p } }
+func closNext(p *N)           { gf = func() any { _ = p.n; return p } }
+func send(ch chan any, p any) { ch <- p }
+func sendNext(ch chan any, p *N) { ch <- p.n }
+func unlink(p *N)             { p.n = nil }
+func move(p, q *N)            { q.n = p.n }
+func setMap(m map[int]*N, q *N) { m[1] = q }
+func keepMap(m map[int]*N)    { gn = m[1] }
+func show(p any)              { _, _ = p, 0 }
+func addIn(p *N) *N           { t := &N{}; /*C:t*/ p.n = t; u := &N{a: t}; /*C:u*/ return u }
+func addTwo(p, q *N)          { t := &N{}; /*C:t*/ p.n = t; q.a = t }
+func keepH(h H)               { gn = h.n }
+func keepHf(h *H)             { g1 = h.f }
+func late(p *N)               { defer keepNext(p); p.a = nil }
+func twoDeep(p *N)            { if p.n != nil && p.n.n != nil { gn = p.n.n } }
+func ring(p, q *N) *N         { p.n = q; q.n = p; return p }
+func each(l []*N)             { for _, x := range l { g2 = x } }
+func arr(p *[2]*N)            { gn = p[0] }
+func two(p, q *N) []*N        { l := []*N{p, q}; /*C:l*/ return l }
+func steal()                  { if p, ok := g0.(*N); ok && p != nil { gn = p.n } }
+var hook = func(p *N)         { if p != nil { g3 = p.n } }

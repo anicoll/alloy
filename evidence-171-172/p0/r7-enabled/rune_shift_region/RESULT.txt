@@ -1,0 +1,16 @@
+flags: golife reuse -regions . (no trust flag, default stack filter)
+stock:
+0 44 44 88 0
+0 44 44 88 0
+0 44 44 88 0
+0 44 44 88 0
+ce7ecaf42 rc=0 transformed=2
+0 44 44 88 0
+0 44 44 88 0
+0 0 0 0 0
+0 0 0 0 0
+8c13d337a rc=0 transformed=2
+0 44 44 88 0
+0 44 44 88 0
+0 0 0 0 0
+0 0 0 0 0

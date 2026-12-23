@@ -1,0 +1,1 @@
+cd <repo at 3dffbc3>; golife regions -format json ./internal/region  # 130 s, 161 MB, 121827 declines for one region of (*funcAnalysis).step; 91471d0: 0.9 s, 1.5 MB

@@ -1,0 +1,14 @@
+== bytes_generic_lib at 8c13d337a, golife reuse ./lib
+golife reuse: 1 transformed (0 conditional on trusted assumptions), 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/claude/wt/al/testdata/ownership171/bytes_generic_lib/lib/lib.go:9:12 in Lines (b): buffer reused across iterations
+["a\x00\x00" "b\x00\x00" "c\x00\x00"] ["a\x00\x00" "b\x00\x00" "c\x00\x00"]
+["a\x00\x00" "b\x00\x00" "c\x00\x00"] ["c\x00\x00" "c\x00\x00" "c\x00\x00"]
+== bytes_generic_test at 8c13d337a, golife reuse .
+golife reuse: 1 transformed (0 conditional on trusted assumptions), 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/claude/wt/al/testdata/ownership171/bytes_generic_test/main.go:10:12 in lines (b): buffer reused across iterations
+ok  	example.com/bytes_generic_test	0.007s
+--- FAIL: TestLinesAreDistinct (0.00s)
+    main_test.go:7: ["c\x00\x00" "c\x00\x00" "c\x00\x00"]
+FAIL
+FAIL	example.com/bytes_generic_test	0.005s
+FAIL

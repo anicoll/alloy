@@ -1,0 +1,2 @@
+regions_tf pat=./... [-regions] 8c13d33 reuse=DIFF build=DIFF test=FAIL
+regions_tf pat=./... [-regions] 27bba76 reuse=DIFF build=DIFF test=FAIL

@@ -1,0 +1,2 @@
+one, glob, two, twoT, twoU: c is held only by g, t only by the parameter. main: ownership_closure unknown + child_global. c4af6c9 and 1826f96: proven, no child decline,
+two roots, an ownership cycle c<->t that the code does not have (storeByCallee stores t into everything a1 leads to, t and c included). plain (same stores, no call) is right.

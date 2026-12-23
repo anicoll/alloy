@@ -1,0 +1,130 @@
+package ownership
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+
+	"github.com/anicoll/alloy/internal/flow"
+)
+
+func TestXLimit(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(helpers + "func f() {\n\tb := make([]byte, n())\n\ts := string(b)\n")
+	b.WriteString("\tc1 := b[1:]\n\tc2 := c1[1:]\n\tc3 := c2[1:]\n\tc4 := c3[1:]\n\tsink = c4\n")
+	for range 20100 {
+		b.WriteString("\tstr = s[1:]\n")
+	}
+	b.WriteString("}\nfunc main() { f() }\n")
+	s := loadSrc(t, b.String())
+	x := site(t, s, "f")
+	f := s.Allocation(x)
+	for _, strat := range []string{Bytes, Growth, Typed, Regions, Slots} {
+		d := s.Decide(f, Operation{Strategy: strat, At: x.Instr})
+		fmt.Printf("LIMIT %s authorised=%v open=%q all=%q\n", strat, d.Authorised(), names(d.Open()), names(d.blockers))
+	}
+}
+
+func TestXMismatch(t *testing.T) {
+	s := loadSrc(t, helpers+`
+type cache struct{ slots [4][]byte }
+func (c *cache) put(b []byte) { d := make([]byte, len(b)); copy(d, b); c.slots[0] = d }
+func other() { b := make([]byte, n()); use(b) }
+func foreign(c *cache, b []byte) { c.slots[0] = b }
+func esc() { b := make([]byte, n()); sink = b }
+func main() { c := &cache{}; c.put(nil) }
+`)
+	var fstore ssa.Instruction
+	for _, fn := range s.g.Functions { _ = fn }
+	for _, fn := range flow.Declared(s.g.Prog) {
+		if fn.Name() == "foreign" {
+			for _, b := range fn.Blocks { for _, i := range b.Instrs { if st, ok := i.(*ssa.Store); ok { fstore = st } } }
+		}
+	}
+	ot := site(t, s, "other")
+	es := site(t, s, "esc")
+	fmt.Println("MISMATCH other-alloc/at foreign store:", s.Decide(s.Allocation(ot).With(s.Holder(fstore)), Operation{Strategy: Slots, At: fstore}).Authorised())
+	fmt.Println("MISMATCH bytes decision at a store in another function:", s.Decide(s.Allocation(ot), Operation{Strategy: Bytes, At: fstore}).Authorised())
+	fmt.Println("MISMATCH no holder for slots:", s.Decide(s.Allocation(ot), Operation{Strategy: Slots, At: ot.Instr}).Authorised())
+	fmt.Println("MISMATCH unknown strategy:", s.Decide(s.Allocation(ot), Operation{Strategy: "nonsense", At: ot.Instr}).Authorised())
+	fmt.Println("MISMATCH escaping:", s.Decide(s.Allocation(es), Operation{Strategy: Slots, At: ot.Instr}).Authorised())
+	fmt.Println("MISMATCH empty facts:", s.Decide(&Facts{}, Operation{Strategy: Bytes, At: ot.Instr}).Authorised())
+	func() { defer func() { fmt.Println("MISMATCH nil At:", recover()) }(); fmt.Println("MISMATCH nil At authorised:", s.Decide(s.Allocation(ot), Operation{Strategy: Bytes}).Authorised()) }()
+}
+
+func TestXNear(t *testing.T) {
+	for _, tc := range []struct{ name, strat, body string; accept []string }{
+		{"string_copy near: unsafe string", Bytes, "b := make([]byte, n()); str = unsafe.String(&b[0], len(b))", nil},
+		{"string_copy near: slice of string conv then retained slice", Bytes, "b := make([]byte, n()); str = string(b[1:]); sink = b[1:]", nil},
+		{"append src near: element", Bytes, "b := make([]byte, n()); rows = append(rows, b)", nil},
+		{"append src near: dst aliases", Bytes, "b := make([]byte, n()); sink = append(b[:0], b[1:]...)", nil},
+		{"append src near: rows...", Typed, "b := make([][]byte, n()); rows = append(rows, b...)", nil},
+		{"audited near: result aliases (TrimSpace)", Bytes, "b := make([]byte, n()); sink = bytes.TrimSpace(b)", nil},
+		{"audited near: func value", Bytes, "b := make([]byte, n()); g := bytes.Equal; if n() > 3 { g = func(a, c []byte) bool { sink = a; return true } }; g(b, nil)", nil},
+		{"audited near: go", Bytes, "b := make([]byte, n()); go bytes.Equal(b, nil)", nil},
+		{"io near: retaining impl", Bytes, "b := make([]byte, n()); var w io.Writer = keeper{}; w.Write(b)", []string{IONoRetain}},
+		{"io near: other method", Bytes, "b := make([]byte, n()); var w wr; w.Put(b)", []string{IONoRetain}},
+		{"io near: bytes.NewReader", Bytes, "b := make([]byte, n()); io.Copy(io.Discard, bytes.NewReader(b))", []string{IONoRetain}},
+		{"io near: go Write", Bytes, "b := make([]byte, n()); var w io.Writer; go w.Write(b)", []string{IONoRetain}},
+	} {
+		s := loadSrc(t, strings.Replace(helpers, "\"io\"", "\"io\"\n\"unsafe\"", 1)+"var _ unsafe.Pointer\nvar rows [][]byte\ntype wr interface{ Put([]byte) (int, error) }\n"+map[bool]string{true: "type keeper struct{}\nfunc (keeper) Write(b []byte) (int, error) { sink = b; return 0, nil }\n"}[strings.Contains(tc.body, "keeper")]+"func f() {\n"+tc.body+"\n}\nfunc main() { f() }\n")
+		s.Accept = tc.accept
+		x := site(t, s, "f")
+		d := s.Decide(s.Allocation(x), Operation{Strategy: tc.strat, At: x.Instr})
+		fmt.Printf("NEAR %-55s authorised=%v open=%q\n", tc.name, d.Authorised(), names(d.Open()))
+	}
+}
+
+func TestXGrowth(t *testing.T) {
+	s := loadSrc(t, helpers+`
+func f() {
+	for range 3 {
+		var a, k []byte
+		for i := range n() { a = append(a, byte(i)) }
+		k = append(a, 7)
+		sink = k[:1]
+		k = append(k, 9)
+		use(k)
+	}
+}
+func main() { f() }
+`)
+	implicit, _ := s.g.ImplicitSites()
+	var group []ssa.Instruction
+	for _, x := range implicit { if x.Class == flow.ImplicitAppendGrowth && x.Function.Name() == "f" { group = append(group, x.Instr) } }
+	for _, x := range implicit {
+		if x.Class == flow.ImplicitAppendGrowth && x.Function.Name() == "f" {
+			d := s.Decide(s.Growth(x), Operation{Strategy: Growth, At: x.Instr, Group: group})
+			fmt.Printf("GROWTH %s authorised=%v open=%q\n", x.Key.Position(), d.Authorised(), names(d.Open()))
+			for _, o := range d.obligations { if o.Proof != "" { fmt.Println("   ", o.Name, o.Proof, o.Evidence) } }
+		}
+	}
+}
+
+func TestXDecoder(t *testing.T) {
+	for _, tc := range []struct{ name, types, body string }{
+		{"plain", "type rec struct{ N int }", "p := new(rec); json.Unmarshal(data, p)"},
+		{"custom elem", "type rec struct{ N []cu }", "p := new(rec); json.Unmarshal(data, p)"},
+		{"custom map ptr", "type rec struct{ N map[string]*cu }", "p := new(rec); json.Unmarshal(data, p)"},
+		{"custom embedded", "type rec struct{ cu }", "p := new(rec); json.Unmarshal(data, p)"},
+		{"interface field", "type rec struct{ X any; N [3]byte }", "p := new(rec); p.X = &cu{}; json.Unmarshal(data, p)"},
+		{"ptr ptr", "type rec struct{ N int }", "p := new(rec); json.Unmarshal(data, &p)"},
+		{"field ptr", "type rec struct{ N struct{ A int } }", "p := new(rec); json.Unmarshal(data, &p.N)"},
+		{"box also kept", "type rec struct{ N int }", "p := new(rec); var x any = p; json.Unmarshal(data, x); kept = x"},
+		{"wrong arg", "type rec struct{ N int }", "p := new(rec); json.Marshal(p)"},
+		{"text unmarshal field", "type rec struct{ N tu }", "p := new(rec); json.Unmarshal(data, p)"},
+		{"map key text", "type rec struct{ N map[tu]int }", "p := new(rec); json.Unmarshal(data, p)"},
+	} {
+		src := helpers + "var kept any\ntype cu struct{ a int }\nfunc (c *cu) UnmarshalJSON(b []byte) error { kept = c; return nil }\ntype tu string\nfunc (c *tu) UnmarshalText(b []byte) error { kept = c; return nil }\n" + tc.types + "\nfunc f(data []byte) { " + tc.body + " }\nfunc main() { f(nil) }\n"
+		s := loadSrc(t, src)
+		s.Accept = []string{DecoderNoRetain}
+		for _, x := range s.ctx.AllocSites() {
+			if x.Function.Name() == "f" && strings.Contains(x.Value.Type().String(), "rec") && !strings.HasPrefix(x.Value.Type().String(), "**") {
+				d := s.Decide(s.Allocation(x), Operation{Strategy: Typed, At: x.Instr})
+				fmt.Printf("DECODER %-25s authorised=%v open=%q\n", tc.name, d.Authorised(), names(d.Open()))
+			}
+		}
+	}
+}

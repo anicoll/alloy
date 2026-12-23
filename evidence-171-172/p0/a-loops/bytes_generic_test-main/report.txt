@@ -1,0 +1,5 @@
+golife reuse: 1 transformed (0 conditional on trusted assumptions), 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /home/claude/wt/al/testdata/ownership171/bytes_generic_test/main.go:10:12 in lines (b): buffer reused across iterations
+            analyser: iteration_candidate 
+overlay: /tmp/a171l/p0/bytes_generic_test-main/overlay.json  (go build -overlay /tmp/a171l/p0/bytes_generic_test-main/overlay.json)
+compiled: ok (rewritten packages and their tests; nothing was executed, behaviour is not verified)

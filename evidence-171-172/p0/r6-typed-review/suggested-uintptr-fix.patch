@@ -1,0 +1,12 @@
+--- /home/claude/wt/revt/internal/flow/trace.go	2026-12-22 15:50:11.578742672 +0000
++++ internal/flow/trace.go	2026-12-22 16:13:17.987808096 +0000
+@@ -362,6 +362,9 @@
+ 			if _, ok := ins.Type().Underlying().(*gotypes.Interface); ok {
+ 				tr.addBlocker(Blocker{Code: "interface_box", Detail: "tracked value converted to an interface (boxed)", Func: fn, Instr: instr, Value: v, Path: path})
+ 			}
++			if b, ok := ins.Type().Underlying().(*gotypes.Basic); ok && b.Kind() == gotypes.Uintptr {
++				tr.addBlocker(Blocker{Code: "converted_to_uintptr", Detail: "tracked value converted to an integer address, which is not followed", Func: fn, Instr: instr, Value: v, Path: path})
++			}
+ 			enqueue(ins, path, "convert "+DescribeValue(ins))
+ 		}
+ 	case *ssa.MakeInterface:

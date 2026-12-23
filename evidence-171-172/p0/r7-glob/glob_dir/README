@@ -1,0 +1,4 @@
+P0, default flags. Revision ce7ecaf. The module directory's path contains [ ] (br[ack]).
+internal/loopown/instances.go:350 hasTestFiles uses filepath.Glob(dir + "/*_test.go"); a directory name with [ ] is read as a pattern,
+no test file is found, the test-only instantiation lines[[]byte] is missed and the loop is rewritten.
+cd 'br[ack]'; go test . (ok); alloy test -optimise . (FAIL: "c\x00\x00" three times). Same sources in a plain directory: declined test_files_not_analysed.

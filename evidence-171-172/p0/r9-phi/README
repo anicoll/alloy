@@ -1,0 +1,15 @@
+SHA 260b5be; every program here changes at 8c13d337a too. Stock `go test .` passes in all three.
+test_redeclares_copy   alloy test -optimise .          FAIL  (default flags) in-package test file declares func copy; the analysed code's copy() is that function there, and keeps the buffer
+test_redeclares_clear  alloy test -optimise -typed .   FAIL  in-package test file declares func clear; the rewrite of p.go spells clear and calls it, so stale pointers stay
+test_redeclares_cap_loud alloy test -optimise .        panic: slice bounds out of range (cap declared in the test file)
+Also with golife reuse [-typed] -out o . ; go test -overlay o/overlay.json .
+Cause: internal/reuse/reuse.go shadowedPredeclared and the ssa analysis see only the package without its test files.
+
+store_through_phi: production code, no tests, no generics, no unsafe. SHA 260b5be and 8c13d337a both change.
+  glob field out loop arr shadowcopy   default flags     (golife reuse, alloy build -optimise)
+  rec link                             -typed            (record without references)
+Either stack-filter setting. stock "[a b c] d", rewritten "[b c d] d".
+A callee stores the buffer through a pointer that is &local or &elsewhere: cur := b; dst := &cur; if keep { dst = &c.last }; *dst = cur
+Cause: internal/flow/trace.go stepStore, "if _, ok := tr.Values[addr]; ok": a phi of the followed slot and other memory is in
+tr.Values, so the store counts as store_elem (internal) and no blocker is made; the callee summary and the deep trace both miss it.
+internal/ownership/ownership.go about(): storedInside would catch it but runs only if holdsReferences(v), so not for []byte or pointer-free records.

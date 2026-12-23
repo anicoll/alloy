@@ -1,0 +1,1 @@
+golife reuse -dir src -out overlay -typed . ; cd src; go run -overlay ../overlay/overlay.json .

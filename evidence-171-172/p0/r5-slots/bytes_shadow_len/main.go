@@ -1,0 +1,20 @@
+package main
+
+import "fmt"
+
+func sum(b []byte) (n int) {
+	for _, x := range b {
+		n += int(x)
+	}
+	return
+}
+
+func main() {
+	d := []byte("abcd")
+	for i := 0; i < 3; i++ {
+		d := make([]byte, len(d))
+		copy(d, d)
+		fmt.Println(sum(d))
+		d[0] = 9
+	}
+}

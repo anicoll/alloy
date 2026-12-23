@@ -1,0 +1,8803 @@
+package main
+
+import "fmt"
+
+type T struct { n int; next *T; b []byte; p *[]byte; pp **[]byte; l [][]byte; a any }
+
+var gB []byte
+var gPB *[]byte
+var gT *T
+var gA any
+var gPP **[]byte
+var fuel, tick int
+var hookPB = func(p *[]byte) { gPB = p }
+var hookPP = func(p **[]byte) { if tick++; tick%2 == 0 { *p = &gB } else { gPP = p } }
+var hookT = func(p *T) { if tick++; tick%2 == 0 { p.next = gT } else if tick%3 == 0 { p.p = &gB } else { gT = p } }
+
+func size() int { return 3 }
+func b2(x bool) bool { return x }
+func fill(b []byte, k int) { for i := range b { b[i] = byte(k*5 + i + 1) } }
+func remake(k *[]byte, n int) []byte { if cap(*k) < n { *k = make([]byte, n, n+8) }; *k = (*k)[:n]; clear(*k); return (*k)[:n:n] }
+func dump(h uint64, d int, v any) uint64 {
+	h = h*1099511628211 + 7
+	if d == 0 { return h }
+	switch x := v.(type) {
+	case []byte: for _, c := range x { h = h*1099511628211 + uint64(c) }
+	case *[]byte: if x != nil { h = dump(h, d-1, *x) }
+	case **[]byte: if x != nil { h = dump(h, d-1, *x) }
+	case *T: if x != nil { h = dump(dump(dump(dump(dump(dump(h, d-1, x.next), d-1, x.b), d-1, x.p), d-1, x.pp), d-1, x.l), d-1, x.a) }
+	case **T: if x != nil { h = dump(h, d-1, *x) }
+	case [][]byte: for _, e := range x[:cap(x)] { h = dump(h, d-1, e) }
+	}
+	return h
+}
+func reset() { gB, gPB, gT, gA, gPP, tick = []byte{9, 9}, nil, &T{b: []byte{8}}, nil, nil, 0; fuel = 60 }
+func run(k int, f func(*uint64)) {
+	reset()
+	var h uint64
+	func() { defer func() { if e := recover(); e != nil { h = h*31 + 5 } }(); f(&h) }()
+	fmt.Println(k, h, dump(0, 5, gB), dump(0, 5, gPB), dump(0, 5, gT), dump(0, 5, gA), dump(0, 5, gPP))
+}
+func h0_0(p0 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 *T
+v1 = &T{}
+_ = v1
+return 
+}
+var v2 []byte
+if p0 != nil && (*p0) != nil { v2 = (*(*p0)) }
+_ = v2
+return 
+}
+func h0_1(p0 **[]byte, p1 *[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 0) {
+for range 2 {
+}
+}
+return 
+}
+if b2(tick%2 == 1) {
+var v3 *[]byte
+if p0 != nil && (*p0) != nil { v3 = &(*(*p0)) }
+_ = v3
+}
+var v4 **[]byte
+v4 = p0
+_ = v4
+return 
+}
+func h0_2(p0 []byte, n int) (any, **T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r5 any
+r5 = p0
+var r6 **T
+r6 = new(*T)
+return r5, r6
+}
+var r7 any
+r7 = &T{next: &T{}}
+var r8 **T
+r8 = new(*T)
+return r7, r8
+}
+func h0_3(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func t0(h *uint64) {
+var g0 **[]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+for range 2 {
+h0_1(new(*[]byte), &b0, b1, 1)
+}
+var v12 [][]byte
+v12 = make([][]byte, 1, 3)
+_ = v12
+h0_1(new(*[]byte), &b1, b1, 2)
+h0_0(new(*[]byte), 2)
+if i == 0 { g0 = new(*[]byte) }
+if i%2 == 0 { g1 = &b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h1_0(p0 **[]byte, p1 [][]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 1) {
+var v1 *T
+v1 = &T{}
+_ = v1
+}
+return 
+}
+var a2 **[]byte
+if p0 != nil { a2 = &(*p0) }
+h1_1(a2, p1, ([]byte)(nil), n-1)
+p1 = append(p1, p2)
+return 
+}
+func h1_1(p0 **[]byte, p1 [][]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v5 *[]byte
+v5 = &p2
+_ = v5
+return 
+}
+func t1(h *uint64) {
+var g0 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h1_1(new(*[]byte), [][]byte{b0}, gB, 3)
+h1_1(new(*[]byte), [][]byte{b0}, b1, 1)
+var v12 [][]byte
+v12 = make([][]byte, 1, 3)
+_ = v12
+var h13 *T
+h13 = &T{l: v12}
+if h13 != nil { hookT(h13) }
+*h = dump(*h, 5, g0)
+}
+}
+func h2_0(p0 *T, p1 **[]byte, n int) (*[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+var v1 *T
+v1 = p0
+_ = v1
+}
+var r2 *[]byte
+if p0 != nil { r2 = &p0.b }
+var r3 **[]byte
+r3 = p1
+return r2, r3
+}
+v6, v7 := h2_0(p0, p1, n-1)
+_ = v6; _ = v7
+var r8 *[]byte
+r8 = v6
+var r9 **[]byte
+if v7 != nil { r9 = &(*v7) }
+return r8, r9
+}
+func t2(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v10 [][]byte
+v10 = make([][]byte, 1, 3)
+_ = v10
+if cap(b1) > 0 { b1 = b1[:1] }
+var v11 *[]byte
+v11 = &b1
+_ = v11
+if i == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h3_0(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 any
+r1 = new([]byte)
+return r1
+}
+h3_0(p0, n-1)
+var r3 any
+r3 = new([]byte)
+return r3
+}
+func t3(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v5 := h3_0(([]byte)(nil), 2)
+_ = v5
+var v6 *[]byte
+v6 = &b1
+_ = v6
+for range 2 {
+v6 = new([]byte)
+}
+if i == 0 { g0 = &b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h4_0(p0 *T, n int) (*[]byte, **T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+}
+var r1 *[]byte
+r1 = new([]byte)
+var r2 **T
+r2 = new(*T)
+return r1, r2
+}
+if p0 != nil && len(p0.l) > 0 && p0.p != nil { p0.l[0] = (*p0.p) }
+if p0 != nil && p0.pp != nil && p0.p != nil { (*p0.pp) = &(*p0.p) }
+var r3 *[]byte
+if p0 != nil { r3 = &p0.b }
+var r4 **T
+r4 = new(*T)
+return r3, r4
+}
+func h4_1(p0 *[]byte, p1 **T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v5 any
+v5 = new([]byte)
+_ = v5
+var r6 **[]byte
+r6 = &p0
+return r6
+}
+if p1 != nil && (*p1) != nil { (*p1).pp = new(*[]byte) }
+var r7 **[]byte
+r7 = new(*[]byte)
+return r7
+}
+func h4_2(p0 **[]byte, p1 []byte, n int) ([]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r8 []byte
+r8 = p1
+var r9 *[]byte
+r9 = new([]byte)
+return r8, r9
+}
+if p0 != nil { (*p0) = &p1 }
+var r10 []byte
+var r11 *[]byte
+if p0 != nil { r11 = (*p0) }
+return r10, r11
+}
+func t4(h *uint64) {
+var g0 any
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if b2(tick%2 == 1) {
+var v12 *[]byte
+v12 = &b0
+_ = v12
+v15 := h4_1(v12, new(*T), 3)
+_ = v15
+}
+v18 := h4_1(&b0, new(*T), 0)
+_ = v18
+for range 2 {
+}
+if b2(tick%2 == 1) {
+h4_1(&b1, new(*T), 3)
+v23, v24 := h4_2(new(*[]byte), b0, 2)
+_ = v23; _ = v24
+}
+if i == 0 { g1 = v18 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h5_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+}
+for range 2 {
+}
+return 
+}
+var v2 any
+v2 = new(*[]byte)
+_ = v2
+return 
+}
+func h5_1(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r3 *T
+r3 = &T{pp: new(*[]byte)}
+return r3
+}
+defer h5_0(p0, n-1)
+var r5 *T
+r5 = &T{}
+return r5
+}
+func h5_2(p0 **[]byte, p1 *[]byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r6 []byte
+return r6
+}
+if p0 != nil && (*p0) != nil && p1 != nil { (*(*p0)) = (*p1) }
+var v7 *[]byte
+v7 = new([]byte)
+_ = v7
+var r8 []byte
+if p1 != nil { r8 = (*p1) }
+return r8
+}
+func t5(h *uint64) {
+var g0 *T
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h5_0(b0, 3)
+for range 2 {
+var v10 any
+v10 = &T{next: &T{a: nil}, b: b1}
+_ = v10
+}
+v13 := h5_2(new(*[]byte), &b0, 2)
+_ = v13
+if i%2 == 0 { g0 = &T{next: &T{}} }
+if i%2 == 0 { g1 = b0 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h6_0(p0 *[]byte, p1 *[]byte, p2 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 []byte
+v1 = p2
+_ = v1
+var r2 *[]byte
+r2 = p0
+return r2
+}
+var a5 []byte
+if p1 != nil { a5 = (*p1) }
+v6 := h6_0(p0, p1, a5, n-1)
+_ = v6
+if b2(tick%2 == 1) {
+}
+var r7 *[]byte
+r7 = p1
+return r7
+}
+func h6_1(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if p0 != nil && p0.next != nil { p0.next.a = gB }
+return 
+}
+var v8 *[]byte
+v8 = &p1
+_ = v8
+return 
+}
+func t6(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var h9 **[]byte
+h9 = new(*[]byte)
+if h9 != nil { hookPP(h9) }
+b1 = nil
+gT = &T{p: &b1}
+h6_1(&T{}, b0, 3)
+if i == 0 { g0 = gT }
+*h = dump(*h, 5, g0)
+}
+}
+func h7_0(p0 *T, p1 *[]byte, n int) (any, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+if b2(tick%2 == 0) {
+if p0 != nil { _ = append(p0.l, nil) }
+if p0 != nil && p0.next != nil && p1 != nil { _ = append(p0.next.l, (*p1)) }
+}
+}
+var r1 any
+if p1 != nil { r1 = &T{next: p0, b: (*p1)} }
+var r2 [][]byte
+if p1 != nil { r2 = make([][]byte, 1, 3) }
+return r1, r2
+}
+v5, v6 := h7_0(p0, new([]byte), n-1)
+_ = v5; _ = v6
+if p0 != nil && p0.next != nil { p0 = &T{a: p0.next.a, b: p0.b} }
+var r7 any
+r7 = v5
+var r8 [][]byte
+r8 = make([][]byte, 1, 3)
+return r7, r8
+}
+func t7(h *uint64) {
+var g0 [][]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v11, v12 := h7_0(&T{}, new([]byte), 1)
+_ = v11; _ = v12
+b1 = nil
+if i == 0 && cap(b0) > 0 { g0 = [][]byte{b0[:1]} }
+if i == 0 { g1 = &T{} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h8_0(p0 **[]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+if p0 != nil && (*p0) != nil { (*p0) = &(*(*p0)) }
+if b2(tick%2 == 1) {
+}
+}
+return 
+}
+defer h8_0(new(*[]byte), p1, n-1)
+return 
+}
+func h8_1(p0 *T, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v3 **[]byte
+v3 = new(*[]byte)
+_ = v3
+var r4 *T
+r4 = p0
+return r4
+}
+var v5 *T
+if p0 != nil { v5, _ = p0.a.(*T) }
+_ = v5
+v5 = &T{}
+var r6 *T
+r6 = v5
+return r6
+}
+func h8_2(p0 **[]byte, p1 []byte, n int) ([]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r7 []byte
+if p0 != nil && (*p0) != nil { r7 = (*(*p0)) }
+var r8 *[]byte
+r8 = &p1
+return r7, r8
+}
+var v9 **[]byte
+v9 = p0
+_ = v9
+var r10 []byte
+r10 = p1
+var r11 *[]byte
+r11 = new([]byte)
+return r10, r11
+}
+func t8(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v12 []byte
+v12 = b1
+_ = v12
+var v13 **[]byte
+v13 = new(*[]byte)
+_ = v13
+h8_0(v13, ([]byte)(nil), 0)
+h8_0(new(*[]byte), ([]byte)(nil), 3)
+if i == 0 { g0 = &T{next: &T{next: &T{next: nil, l: nil}}} }
+*h = dump(*h, 5, g0)
+}
+}
+func h9_0(p0 [][]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func h9_1(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+p0 = nil
+}
+var r1 any
+r1 = new(*[]byte)
+return r1
+}
+var r2 any
+r2 = new(*[]byte)
+return r2
+}
+func h9_2(p0 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v3 *[]byte
+v3 = &p0
+_ = v3
+var r4 *[]byte
+r4 = new([]byte)
+return r4
+}
+v6 := h9_2(p0, n-1)
+_ = v6
+var r7 *[]byte
+r7 = v6
+return r7
+}
+func h9_3(p0 **[]byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r8 [][]byte
+if p0 != nil && (*p0) != nil { r8 = [][]byte{(*(*p0))} }
+return r8
+}
+var r9 [][]byte
+if p0 != nil && (*p0) != nil { r9 = [][]byte{(*(*p0))} }
+return r9
+}
+func t9(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+for range 2 {
+v11 := h9_3(new(*[]byte), 3)
+_ = v11
+}
+if i == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h10_0(p0 []byte, p1 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *T
+v1 = &T{}
+_ = v1
+var r2 [][]byte
+r2 = make([][]byte, 1, 3)
+return r2
+}
+p0 = nil
+var v3 *[]byte
+v3 = &p1
+_ = v3
+var r4 [][]byte
+if v3 != nil { r4 = make([][]byte, 1, 3) }
+return r4
+}
+func h10_1(p0 *[]byte, p1 [][]byte, n int) (**[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r5 **[]byte
+r5 = &p0
+var r6 *T
+if len(p1) > 0 { r6 = &T{b: p1[0]} }
+return r5, r6
+}
+var a7 *[]byte
+if len(p1) > 0 { a7 = &p1[0] }
+v9, v10 := h10_1(a7, p1, n-1)
+_ = v9; _ = v10
+h10_1(new([]byte), p1, n-1)
+var r13 **[]byte
+if v9 != nil { r13 = &(*v9) }
+var r14 *T
+r14 = v10
+return r13, r14
+}
+func t10(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v15 *T
+v15 = &T{}
+_ = v15
+if v15 != nil { v15.pp = new(*[]byte) }
+var v16 []byte
+v16 = b1
+_ = v16
+var a18 [][]byte
+if cap(v16) > 0 { a18 = make([][]byte, 1, 3) }
+h10_1(new([]byte), a18, 0)
+*h = dump(*h, 5, g0)
+}
+}
+func h11_0(p0 *T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **[]byte
+if p0 != nil { r1 = p0.pp }
+return r1
+}
+var a2 *T
+if p0 != nil && p0.next != nil && p0.next.next != nil { a2 = &T{next: p0, pp: &p0.next.next.p} }
+h11_0(a2, n-1)
+var v3 **[]byte
+v3 = new(*[]byte)
+_ = v3
+var r4 **[]byte
+r4 = v3
+return r4
+}
+func h11_1(p0 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+var v5 *[]byte
+v5 = &p0
+_ = v5
+}
+var r6 *[]byte
+r6 = &p0
+return r6
+}
+gT = &T{p: new([]byte)}
+var v7 *[]byte
+v7 = &p0
+_ = v7
+var r8 *[]byte
+r8 = v7
+return r8
+}
+func t11(h *uint64) {
+var g0 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 *T
+v9 = &T{pp: new(*[]byte)}
+_ = v9
+defer h11_1(b1, 1)
+var v11 **[]byte
+v11 = new(*[]byte)
+_ = v11
+var v12 **[]byte
+if v11 != nil { v12 = &(*v11) }
+_ = v12
+*h = dump(*h, 5, g0)
+}
+}
+func h12_0(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{}
+return r1
+}
+var r2 *T
+r2 = &T{pp: new(*[]byte)}
+return r2
+}
+func h12_1(p0 *T, p1 *[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+}
+var r3 **[]byte
+if p0 != nil { r3 = p0.pp }
+return r3
+}
+if b2(tick%2 == 0) {
+if p0 != nil && len(p0.l) > 0 { p0.l[0] = nil }
+if p1 != nil { p1 = &(*p1) }
+}
+var a4 []byte
+if p1 != nil { a4 = (*p1) }
+v5 := h12_0(a4, n-1)
+_ = v5
+var r6 **[]byte
+if p0 != nil { r6 = p0.pp }
+return r6
+}
+func t12(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if i%2 == 0 { g0 = &T{b: nil, next: &T{}} }
+*h = dump(*h, 5, g0)
+}
+}
+func h13_0(p0 *T, p1 **T, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+var v2 **T
+v2 = p1
+_ = v2
+return 
+}
+func h13_1(p0 []byte, n int) (*T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v3 *[]byte
+v3 = &p0
+_ = v3
+var r4 *T
+r4 = &T{pp: new(*[]byte)}
+var r5 *T
+r5 = &T{a: p0}
+return r4, r5
+}
+v7, v8 := h13_1(([]byte)(nil), n-1)
+_ = v7; _ = v8
+var r9 *T
+r9 = v7
+var r10 *T
+r10 = &T{}
+return r9, r10
+}
+func t13(h *uint64) {
+var g0 []byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v11 any
+v11 = &T{p: &b1}
+_ = v11
+v13, v14 := h13_1(b1, 1)
+_ = v13; _ = v14
+if v13 != nil { v13.p = &b0 }
+if i == 0 { g1 = v14 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h14_0(p0 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+v3 := h14_1(&T{}, &T{p: p0}, n-1)
+_ = v3
+return 
+}
+func h14_1(p0 any, p1 *T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r4 **[]byte
+if p1 != nil { r4 = p1.pp }
+return r4
+}
+if p1 != nil && len(p1.l) > 0 { p1.l = append(p1.l, p1.l[0]) }
+p1 = &T{}
+var r5 **[]byte
+if p1 != nil { r5 = &p1.p }
+return r5
+}
+func h14_2(p0 [][]byte, p1 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if len(p0) > 0 { p0 = append(p0, p0[0]) }
+var v6 []byte
+if p1 != nil && (*p1) != nil { v6 = (*(*p1)) }
+_ = v6
+return 
+}
+if b2(tick%2 == 1) {
+p1 = new(*[]byte)
+}
+return 
+}
+func h14_3(p0 *[]byte, p1 **[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+}
+var r7 **[]byte
+r7 = p1
+return r7
+}
+var r8 **[]byte
+r8 = new(*[]byte)
+return r8
+}
+func t14(h *uint64) {
+var g0 *[]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 *T
+v9 = &T{l: [][]byte{b0}}
+_ = v9
+h14_3(&b1, new(*[]byte), 1)
+h14_2(make([][]byte, 1, 3), new(*[]byte), 0)
+if i%2 == 0 { g0 = &b1 }
+if i%2 == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h15_0(p0 *[]byte, p1 *T, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+if p1 != nil && p1.next != nil { p1.next.l = p1.l }
+var v1 *T
+v1 = p1
+_ = v1
+return 
+}
+func h15_1(p0 []byte, n int) (*[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var h2 *[]byte
+h2 = &p0
+if h2 != nil { hookPB(h2) }
+var r3 *[]byte
+r3 = new([]byte)
+var r4 **[]byte
+r4 = new(*[]byte)
+return r3, r4
+}
+var v5 **[]byte
+v5 = new(*[]byte)
+_ = v5
+var r6 *[]byte
+if v5 != nil { r6 = (*v5) }
+var r7 **[]byte
+r7 = gPP
+return r6, r7
+}
+func t15(h *uint64) {
+var g0 *T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v8 *T
+v8 = &T{}
+_ = v8
+v10, v11 := h15_1(b0, 2)
+_ = v10; _ = v11
+if v8 != nil && v8.pp != nil && (*v8.pp) != nil && v11 != nil && (*v11) != nil { (*(*v8.pp)) = (*(*v11)) }
+if i == 0 { g1 = &b0 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h16_0(p0 **T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v1 []byte
+v1 = p1
+_ = v1
+p0 = new(*T)
+return 
+}
+func h16_1(p0 **[]byte, p1 *T, p2 any, n int) ([]byte, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+var v2 *T
+v2, _ = p2.(*T)
+_ = v2
+if p0 != nil { v2 = &T{p: (*p0), pp: new(*[]byte)} }
+}
+var r3 []byte
+if p0 != nil && (*p0) != nil { r3 = (*(*p0)) }
+var r4 []byte
+return r3, r4
+}
+h16_0(&p1, gB, n-1)
+var r7 []byte
+if p1 != nil && p1.next != nil && p1.next.p != nil { r7 = (*p1.next.p) }
+var r8 []byte
+return r7, r8
+}
+func t16(h *uint64) {
+var g0 **[]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 **T
+v9 = new(*T)
+_ = v9
+for range 2 {
+h16_0(new(*T), b0, 3)
+}
+var a14 any
+if v9 != nil && (*v9) != nil && (*v9).next != nil { a14 = &(*v9).next.b }
+v15, v16 := h16_1(new(*[]byte), &T{}, a14, 3)
+_ = v15; _ = v16
+if i == 0 { g0 = new(*[]byte) }
+if i == 0 && v9 != nil { g1 = (*v9) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h17_0(p0 []byte, n int) (**[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 **[]byte
+r1 = new(*[]byte)
+var r2 *T
+r2 = &T{}
+return r1, r2
+}
+v4, v5 := h17_0(p0, n-1)
+_ = v4; _ = v5
+var r6 **[]byte
+if v5 != nil { r6 = v5.pp }
+var r7 *T
+r7 = v5
+return r6, r7
+}
+func h17_1(p0 *T, p1 *T, p2 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r8 *T
+r8 = p1
+return r8
+}
+p1 = p0
+if p1 != nil { p1.l = make([][]byte, 1, 3) }
+var v9 **T
+v9 = new(*T)
+_ = v9
+var r10 *T
+if p0 != nil { r10 = &T{a: p0.pp} }
+return r10
+}
+func h17_2(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+}
+if b2(tick%2 == 1) {
+var v11 *[]byte
+v11 = &p0
+_ = v11
+if b2(tick%2 == 1) {
+var v12 **[]byte
+v12 = new(*[]byte)
+_ = v12
+}
+}
+return 
+}
+return 
+}
+func h17_3(p0 **[]byte, p1 []byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+v16 := h17_1(&T{}, &T{pp: p0}, p2, n-1)
+_ = v16
+return 
+}
+func t17(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v18, v19 := h17_0(b0, 2)
+_ = v18; _ = v19
+defer h17_1(&T{next: &T{b: nil}}, v19, ([]byte)(nil), 2)
+var v23 *T
+v23 = &T{}
+_ = v23
+var a24 []byte
+if v23 != nil && v23.pp != nil && (*v23.pp) != nil { a24 = (*(*v23.pp)) }
+v25, v26 := h17_0(a24, 0)
+_ = v25; _ = v26
+if v19 != nil && v19.next != nil { v19.next.p = new([]byte) }
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h18_0(p0 *T, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *[]byte
+if p0 != nil { r1 = p0.p }
+return r1
+}
+var a2 **[]byte
+if p0 != nil { a2 = &p0.p }
+v4 := h18_2(a2, ([]byte)(nil), n-1)
+_ = v4
+var r5 *[]byte
+if len(v4) > 0 { r5 = &v4[0] }
+return r5
+}
+func h18_1(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+h18_1(([]byte)(nil), n-1)
+h18_1(p0, n-1)
+return 
+}
+func h18_2(p0 **[]byte, p1 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v8 *T
+if p0 != nil { v8 = &T{next: &T{p: (*p0)}, a: (*p0)} }
+_ = v8
+var v9 *T
+if v8 != nil { v9, _ = v8.a.(*T) }
+_ = v9
+var r10 [][]byte
+r10 = make([][]byte, 1, 3)
+return r10
+}
+var a11 *T
+if p0 != nil && (*p0) != nil { a11 = &T{b: (*(*p0))} }
+h18_0(a11, n-1)
+var r12 [][]byte
+if a11 != nil && a11.next != nil { r12 = a11.next.l }
+return r12
+}
+func t18(h *uint64) {
+var g0 **[]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v13 *T
+v13 = &T{next: &T{l: make([][]byte, 1, 3), p: &b0}, l: make([][]byte, 1, 3)}
+_ = v13
+if v13 != nil && v13.next != nil && v13.next.next != nil { v13.next.next.l = make([][]byte, 1, 3) }
+h18_0(&T{p: &b1}, 1)
+if i == 0 && v13 != nil { g0 = v13.pp }
+if i == 0 { g1 = &T{pp: new(*[]byte)} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h19_0(p0 [][]byte, p1 *T, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+var r2 *T
+r2 = p1
+return r2
+}
+var v3 **[]byte
+v3 = new(*[]byte)
+_ = v3
+var v4 **[]byte
+if p1 != nil { v4 = p1.pp }
+_ = v4
+var r5 *T
+r5 = p1
+return r5
+}
+func h19_1(p0 *T, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r6 *T
+r6 = p0
+return r6
+}
+if p0 != nil { p0.l = append(p0.l, nil) }
+var a7 [][]byte
+if p0 != nil { a7 = [][]byte{p0.b} }
+var a8 *T
+if p0 != nil { a8 = p0.next }
+v9 := h19_0(a7, a8, n-1)
+_ = v9
+if a8 != nil && a8.next != nil && a8.next.pp != nil { (*a8.next.pp) = new([]byte) }
+var r10 *T
+r10 = &T{}
+return r10
+}
+func t19(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v13 := h19_1(&T{a: nil, b: b1}, ([]byte)(nil), 0)
+_ = v13
+var a14 [][]byte
+if v13 != nil { a14 = v13.l }
+h19_0(a14, v13, 2)
+if i == 0 && v13 != nil && v13.next != nil { g0 = v13.next.a }
+*h = dump(*h, 5, g0)
+}
+}
+func h20_0(p0 *T, p1 *T, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = p0
+return r1
+}
+if p1 != nil { p1.pp = new(*[]byte) }
+var r2 *T
+r2 = p1
+return r2
+}
+func t20(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v5 := h20_0(&T{}, &T{l: make([][]byte, 1, 3), pp: new(*[]byte)}, 0)
+_ = v5
+var v6 []byte
+v6 = b1
+_ = v6
+var a8 *T
+if v5 != nil { a8 = v5.next }
+v9 := h20_0(v5, a8, 3)
+_ = v9
+if i == 0 { g0 = &T{p: &b1} }
+*h = dump(*h, 5, g0)
+}
+}
+func h21_0(p0 any, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **[]byte
+r1 = new(*[]byte)
+return r1
+}
+p0 = new([]byte)
+var r2 **[]byte
+r2 = new(*[]byte)
+return r2
+}
+func h21_1(p0 *[]byte, p1 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p0 != nil { gT = &T{p: new([]byte), l: make([][]byte, 1, 3)} }
+var r3 any
+r3 = p1
+return r3
+}
+var r4 any
+r4 = p0
+return r4
+}
+func t21(h *uint64) {
+var g0 any
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+gPB = &b1
+v7 := h21_1(&b1, b0, 0)
+_ = v7
+if i == 0 { g0 = v7 }
+if i == 0 { g1 = &T{} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h22_0(p0 **T, p1 [][]byte, p2 []byte, n int) (**[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 []byte
+v1 = p2
+_ = v1
+var r2 **[]byte
+r2 = new(*[]byte)
+var r3 **[]byte
+r3 = new(*[]byte)
+return r2, r3
+}
+if b2(tick%2 == 1) {
+}
+var r4 **[]byte
+r4 = new(*[]byte)
+var r5 **[]byte
+r5 = new(*[]byte)
+return r4, r5
+}
+func t22(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b1 = nil
+v9, v10 := h22_0(new(*T), [][]byte{b0}, b1, 1)
+_ = v9; _ = v10
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h23_0(p0 [][]byte, p1 **[]byte, p2 []byte, n int) (*T, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+if p1 != nil { p1 = &(*p1) }
+}
+var r1 *T
+r1 = &T{pp: new(*[]byte)}
+var r2 **[]byte
+r2 = p1
+return r1, r2
+}
+if p1 != nil { (*p1) = new([]byte) }
+var r3 *T
+r3 = &T{}
+var r4 **[]byte
+r4 = p1
+return r3, r4
+}
+func h23_1(p0 [][]byte, p1 **T, p2 []byte, n int) (*[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r5 *[]byte
+r5 = &p2
+var r6 **[]byte
+r6 = new(*[]byte)
+return r5, r6
+}
+var a7 [][]byte
+if p1 != nil && (*p1) != nil && (*p1).next != nil { a7 = make([][]byte, 1, 3) }
+v10, v11 := h23_1(a7, p1, ([]byte)(nil), n-1)
+_ = v10; _ = v11
+p1 = new(*T)
+var r12 *[]byte
+if len(a7) > 0 { r12 = &a7[0] }
+var r13 **[]byte
+r13 = new(*[]byte)
+return r12, r13
+}
+func h23_2(p0 *T, p1 *T, p2 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+var v14 *[]byte
+v14 = new([]byte)
+_ = v14
+}
+var r15 [][]byte
+if p0 != nil && p0.next != nil { r15 = p0.next.l }
+return r15
+}
+v17 := h23_3(new(*[]byte), n-1)
+_ = v17
+var r18 [][]byte
+if p1 != nil { r18 = p1.l }
+return r18
+}
+func h23_3(p0 **[]byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r19 *[]byte
+if p0 != nil && (*p0) != nil { r19 = &(*(*p0)) }
+return r19
+}
+p0 = new(*[]byte)
+var r20 *[]byte
+if p0 != nil { r20 = (*p0) }
+return r20
+}
+func t23(h *uint64) {
+var g0 []byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if b2(tick%2 == 0) {
+var v21 *T
+v21 = &T{p: &b0, b: nil}
+_ = v21
+}
+v25 := h23_2(&T{}, &T{p: &b1, b: b1}, b0, 3)
+_ = v25
+if i == 0 { g1 = new([]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h24_0(p0 []byte, n int) (**[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 **[]byte
+r1 = new(*[]byte)
+var r2 *[]byte
+r2 = &p0
+return r1, r2
+}
+var v3 *[]byte
+v3 = &p0
+_ = v3
+var r4 **[]byte
+r4 = new(*[]byte)
+var r5 *[]byte
+r5 = v3
+return r4, r5
+}
+func h24_1(p0 *T, p1 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+}
+p0 = &T{}
+}
+var r6 **[]byte
+if p0 != nil { r6 = p0.pp }
+return r6
+}
+var r7 **[]byte
+r7 = new(*[]byte)
+return r7
+}
+func h24_2(p0 **[]byte, p1 **[]byte, p2 []byte, n int) (**[]byte, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r8 **[]byte
+r8 = p0
+var r9 []byte
+r9 = p2
+return r8, r9
+}
+if p0 != nil && (*p0) != nil { (*(*p0)) = p2 }
+var v10 *[]byte
+v10 = new([]byte)
+_ = v10
+var r11 **[]byte
+r11 = p0
+var r12 []byte
+r12 = p2
+return r11, r12
+}
+func h24_3(p0 []byte, p1 *T, p2 *[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r13 **[]byte
+r13 = new(*[]byte)
+return r13
+}
+var v14 *[]byte
+v14 = new([]byte)
+_ = v14
+var r15 **[]byte
+if p1 != nil && p1.next != nil && p1.next.next != nil { r15 = p1.next.next.pp }
+return r15
+}
+func t24(h *uint64) {
+var g0 **[]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v19 := h24_3(b1, &T{}, &b0, 0)
+_ = v19
+v23, v24 := h24_2(new(*[]byte), v19, ([]byte)(nil), 0)
+_ = v23; _ = v24
+if i%2 == 0 { g0 = v23 }
+if i == 0 && v23 != nil { g1 = (*v23) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h25_0(p0 *T, p1 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **T
+if p0 != nil { r1 = &p0.next }
+return r1
+}
+var r2 **T
+r2 = new(*T)
+return r2
+}
+func h25_1(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 1) {
+}
+}
+var r3 **[]byte
+r3 = new(*[]byte)
+return r3
+}
+var v4 **T
+v4 = new(*T)
+_ = v4
+var r5 **[]byte
+if v4 != nil && (*v4) != nil { r5 = (*v4).pp }
+return r5
+}
+func t25(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v6 []byte
+_ = v6
+if i%2 == 0 { g0 = &T{pp: new(*[]byte)} }
+*h = dump(*h, 5, g0)
+}
+}
+func h26_0(p0 **T, p1 **T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a1 *T
+if p0 != nil { a1 = (*p0) }
+var a2 []byte
+if a1 != nil && len(a1.l) > 0 { a2 = a1.l[0] }
+h26_1(a1, a2, n-1)
+if p0 != nil && (*p0) != nil && (*p0).pp != nil && (*(*p0).pp) != nil && a1 != nil && a1.next != nil { (*(*(*p0).pp)) = a1.next.b }
+return 
+}
+func h26_1(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if p0 != nil && p0.next != nil { p0.next.pp = new(*[]byte) }
+return 
+}
+var v3 *T
+v3 = p0
+_ = v3
+return 
+}
+func h26_2(p0 [][]byte, p1 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a5 *[]byte
+if len(p0) > 0 { a5 = &p0[0] }
+h26_2(p0, a5, n-1)
+return 
+}
+func t26(h *uint64) {
+var g0 *T
+var g1 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v6 **[]byte
+v6 = new(*[]byte)
+_ = v6
+h26_2([][]byte{b0}, &b0, 2)
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h27_0(p0 **[]byte, p1 **[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+if p1 != nil { (*p1) = &p2 }
+if p1 != nil && (*p1) != nil && p0 != nil && (*p0) != nil { (*(*p1)) = (*(*p0)) }
+}
+return 
+}
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+return 
+}
+func h27_1(p0 *T, n int) ([]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r2 []byte
+if p0 != nil && p0.p != nil { r2 = (*p0.p) }
+var r3 *T
+r3 = p0
+return r2, r3
+}
+if p0 != nil && p0.p != nil { p0.p = &(*p0.p) }
+var v4 **[]byte
+if p0 != nil { v4, _ = p0.a.(**[]byte) }
+_ = v4
+var r5 []byte
+var r6 *T
+r6 = &T{a: v4}
+return r5, r6
+}
+func h27_2(p0 **[]byte, p1 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 **[]byte
+if p0 != nil { r7 = &(*p0) }
+return r7
+}
+v10 := h27_2(p0, ([]byte)(nil), n-1)
+_ = v10
+var r11 **[]byte
+r11 = p0
+return r11
+}
+func h27_3(p0 *[]byte, p1 *T, p2 []byte, n int) (**[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r12 **[]byte
+r12 = new(*[]byte)
+var r13 **[]byte
+r13 = new(*[]byte)
+return r12, r13
+}
+var v14 *T
+if p1 != nil { v14, _ = p1.a.(*T) }
+_ = v14
+v18, v19 := h27_3(p0, v14, p2, n-1)
+_ = v18; _ = v19
+var r20 **[]byte
+r20 = new(*[]byte)
+var r21 **[]byte
+r21 = v18
+return r20, r21
+}
+func t27(h *uint64) {
+var g0 *[]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v23, v24 := h27_1(&T{b: b1}, 2)
+_ = v23; _ = v24
+var h25 **[]byte
+h25 = new(*[]byte)
+if h25 != nil { hookPP(h25) }
+if v24 != nil && cap(v23) > 0 { v24.l = make([][]byte, 1, 3) }
+if i == 0 { g0 = &b1 }
+if i == 0 { g1 = &T{pp: new(*[]byte)} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h28_0(p0 *T, p1 []byte, n int) (**[]byte, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 *T
+v1 = &T{a: p1}
+_ = v1
+var r2 **[]byte
+if v1 != nil { r2 = v1.pp }
+var r3 []byte
+if p0 != nil { r3 = p0.b }
+return r2, r3
+}
+var v4 **[]byte
+if p0 != nil && p0.next != nil { v4 = p0.next.pp }
+_ = v4
+var a6 []byte
+if v4 != nil && (*v4) != nil { a6 = (*(*v4)) }
+v7, v8 := h28_0(p0, a6, n-1)
+_ = v7; _ = v8
+var r9 **[]byte
+r9 = v7
+var r10 []byte
+r10 = a6
+return r9, r10
+}
+func t28(h *uint64) {
+var g0 *[]byte
+var g1 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v13, v14 := h28_0(&T{}, b0, 3)
+_ = v13; _ = v14
+if b2(tick%2 == 1) {
+v17, v18 := h28_0(&T{b: b1}, b1, 2)
+_ = v17; _ = v18
+if v17 != nil { (*v17) = &b0 }
+}
+h28_0(&T{pp: v13, p: &b0}, b1, 3)
+v23, v24 := h28_0(&T{}, ([]byte)(nil), 1)
+_ = v23; _ = v24
+if i == 0 { g0 = &v24 }
+if i == 0 { g1 = new(*T) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h29_0(p0 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+p0 = v1
+}
+return 
+}
+var a2 [][]byte
+if p0 != nil && (*p0) != nil { a2 = [][]byte{(*(*p0))} }
+h29_1(a2, ([]byte)(nil), n-1)
+return 
+}
+func h29_1(p0 [][]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v4 [][]byte
+v4 = p0
+_ = v4
+return 
+}
+func h29_2(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r5 *T
+r5 = &T{l: make([][]byte, 1, 3)}
+return r5
+}
+var v6 **T
+v6 = new(*T)
+_ = v6
+var r7 *T
+if v6 != nil { r7 = (*v6) }
+return r7
+}
+func t29(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h29_0(new(*[]byte), 0)
+v10 := h29_2(([]byte)(nil), 1)
+_ = v10
+h29_1([][]byte{b0}, ([]byte)(nil), 3)
+h29_1(make([][]byte, 1, 3), b1, 2)
+*h = dump(*h, 5, g0)
+}
+}
+func h30_0(p0 []byte, n int) (any, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 any
+r1 = gA
+var r2 []byte
+r2 = p0
+return r1, r2
+}
+var r3 any
+r3 = &p0
+var r4 []byte
+r4 = p0
+return r3, r4
+}
+func t30(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v5 [][]byte
+v5 = make([][]byte, 1, 3)
+_ = v5
+v7, v8 := h30_0(b0, 0)
+_ = v7; _ = v8
+v5 = [][]byte{b1}
+if i%2 == 0 { g0 = &b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h31_0(p0 *T, p1 []byte, n int) (*[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 *[]byte
+r1 = &p1
+var r2 *T
+r2 = p0
+return r1, r2
+}
+for range 2 {
+var a3 *T
+if p0 != nil && p0.next != nil { a3 = &T{l: p0.next.l, a: p0.a} }
+v6 := h31_1(a3, p1, p0, n-1)
+_ = v6
+}
+var r7 *[]byte
+r7 = new([]byte)
+var r8 *T
+r8 = p0
+return r7, r8
+}
+func h31_1(p0 *T, p1 []byte, p2 *T, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r9 any
+if p2 != nil { r9 = p2.pp }
+return r9
+}
+var v10 []byte
+_ = v10
+if p2 != nil { p2.l = append(p2.l, nil) }
+var r11 any
+r11 = v10
+return r11
+}
+func h31_2(p0 **[]byte, p1 *T, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p0 != nil && (*p0) != nil && p1 != nil && len(p1.l) > 0 { (*(*p0)) = p1.l[0] }
+var v12 *T
+v12 = p1
+_ = v12
+var r13 []byte
+if p1 != nil && len(p1.l) > 0 { r13 = p1.l[0] }
+return r13
+}
+if p1 != nil && p1.pp != nil { (*p1.pp) = new([]byte) }
+var r14 []byte
+if p1 != nil && p1.next != nil && p1.next.p != nil { r14 = (*p1.next.p) }
+return r14
+}
+func t31(h *uint64) {
+var g0 **T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var a16 []byte
+if cap(b0) > 0 { a16 = b0[:1] }
+v18 := h31_1(&T{l: [][]byte{nil}}, a16, &T{b: a16}, 3)
+_ = v18
+v21, v22 := h31_0(&T{}, b0, 3)
+_ = v21; _ = v22
+var v23 *[]byte
+v23 = &b1
+_ = v23
+for range 2 {
+}
+if v22 != nil { v22.pp = new(*[]byte) }
+if i%2 == 0 { g1 = new([]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h32_0(p0 *[]byte, p1 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 *[]byte
+v1 = p0
+_ = v1
+return 
+}
+return 
+}
+func h32_1(p0 **T, p1 **T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v2 *T
+v2 = &T{p: new([]byte)}
+_ = v2
+var r3 **[]byte
+if p0 != nil && (*p0) != nil { r3 = (*p0).pp }
+return r3
+}
+if p0 != nil && (*p0) != nil { (*p0).p = new([]byte) }
+var r4 **[]byte
+r4 = new(*[]byte)
+return r4
+}
+func t32(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h32_0(new([]byte), new(*[]byte), 3)
+var v7 [][]byte
+v7 = make([][]byte, 1, 3)
+_ = v7
+h32_0(new([]byte), new(*[]byte), 1)
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h33_0(p0 **[]byte, p1 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+}
+}
+return 
+}
+var v1 **[]byte
+if p0 != nil { v1 = &(*p0) }
+_ = v1
+return 
+}
+func h33_1(p0 []byte, p1 *[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+h33_0(new(*[]byte), new([]byte), n-1)
+return 
+}
+func t33(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b1 = nil
+var v4 *[]byte
+v4 = &b1
+_ = v4
+h33_0(new(*[]byte), v4, 1)
+h33_1(([]byte)(nil), &b0, ([]byte)(nil), 1)
+if i%2 == 0 { g0 = v4 }
+*h = dump(*h, 5, g0)
+}
+}
+func h34_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v1 *T
+v1 = &T{}
+_ = v1
+return 
+}
+func h34_1(p0 [][]byte, p1 []byte, n int) (**[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+if len(p0) > 0 { gPB = &p0[0] }
+var v2 **[]byte
+v2 = new(*[]byte)
+_ = v2
+}
+var r3 **[]byte
+r3 = new(*[]byte)
+var r4 *T
+r4 = &T{}
+return r3, r4
+}
+var v5 *[]byte
+if len(p0) > 0 { v5 = &p0[0] }
+_ = v5
+var r6 **[]byte
+r6 = &v5
+var r7 *T
+if len(p0) > 0 { r7 = &T{p: &p0[0]} }
+return r6, r7
+}
+func t34(h *uint64) {
+var g0 *[]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if b2(tick%2 == 0) {
+h34_0(gB, 2)
+var v9 []byte
+_ = v9
+}
+if i == 0 { g0 = &b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h35_0(p0 *T, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+if p0 != nil && p0.p != nil { _ = append(p0.l, (*p0.p)) }
+}
+}
+var r1 *T
+r1 = p0
+return r1
+}
+var a2 *T
+if p0 != nil { a2 = p0.next }
+v3 := h35_0(a2, n-1)
+_ = v3
+v5 := h35_0(v3, n-1)
+_ = v5
+var r6 *T
+r6 = p0
+return r6
+}
+func t35(h *uint64) {
+var g0 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+*h = dump(*h, 5, g0)
+}
+}
+func h36_0(p0 *T, p1 []byte, p2 [][]byte, n int) (*T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 *T
+r1 = p0
+var r2 *T
+r2 = &T{next: p0}
+return r1, r2
+}
+if p0 != nil { p0.next = p0 }
+var r3 *T
+r3 = p0
+var r4 *T
+r4 = p0
+return r3, r4
+}
+func h36_1(p0 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r5 *[]byte
+r5 = &p0
+return r5
+}
+var v6 *T
+v6 = &T{next: &T{}, pp: new(*[]byte)}
+_ = v6
+if v6 != nil { v6 = v6.next }
+var r7 *[]byte
+r7 = new([]byte)
+return r7
+}
+func t36(h *uint64) {
+var g0 *T
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v11, v12 := h36_0(&T{b: b1}, ([]byte)(nil), [][]byte{b0}, 1)
+_ = v11; _ = v12
+var v13 any
+v13 = &T{pp: new(*[]byte)}
+_ = v13
+var v14 *T
+v14 = v11
+_ = v14
+var v15 **T
+v15 = &v12
+_ = v15
+var a17 []byte
+if v15 != nil && (*v15) != nil && (*v15).pp != nil && (*(*v15).pp) != nil { a17 = (*(*(*v15).pp)) }
+v19, v20 := h36_0(v11, a17, [][]byte{b0}, 0)
+_ = v19; _ = v20
+if i%2 == 0 { g0 = &T{} }
+if i%2 == 0 && v15 != nil { g1 = (*v15) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h37_0(p0 []byte, n int) (**T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 **T
+r1 = new(*T)
+var r2 *T
+r2 = &T{b: p0, next: &T{a: nil}}
+return r1, r2
+}
+v4, v5 := h37_0(([]byte)(nil), n-1)
+_ = v4; _ = v5
+var r6 **T
+r6 = v4
+var r7 *T
+r7 = v5
+return r6, r7
+}
+func h37_1(p0 **[]byte, p1 []byte, n int) (**[]byte, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+}
+var r8 **[]byte
+r8 = p0
+var r9 [][]byte
+r9 = [][]byte{p1}
+return r8, r9
+}
+v11, v12 := h37_0(p1, n-1)
+_ = v11; _ = v12
+var a14 []byte
+if v11 != nil && (*v11) != nil && (*v11).pp != nil && (*(*v11).pp) != nil { a14 = (*(*(*v11).pp)) }
+v15, v16 := h37_1(new(*[]byte), a14, n-1)
+_ = v15; _ = v16
+if len(v16) > 0 { v16 = make([][]byte, 1, 3) }
+var r17 **[]byte
+if v12 != nil { r17 = &v12.p }
+var r18 [][]byte
+r18 = v16
+return r17, r18
+}
+func t37(h *uint64) {
+var g0 any
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v21, v22 := h37_1(new(*[]byte), b1, 1)
+_ = v21; _ = v22
+var v23 [][]byte
+v23 = make([][]byte, 1, 3)
+_ = v23
+v26, v27 := h37_1(new(*[]byte), ([]byte)(nil), 3)
+_ = v26; _ = v27
+if i%2 == 0 && len(v23) > 0 { g1 = v23[0] }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h38_0(p0 **[]byte, p1 *[]byte, p2 any, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+if b2(tick%2 == 0) {
+}
+}
+var r1 *T
+r1 = &T{}
+return r1
+}
+var r2 *T
+if p1 != nil { r2 = &T{l: make([][]byte, 1, 3)} }
+return r2
+}
+func h38_1(p0 [][]byte, p1 *T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+for range 2 {
+var v3 [][]byte
+if p1 != nil { v3 = [][]byte{p1.b} }
+_ = v3
+copy(v3, [][]byte{gB})
+}
+}
+if p1 != nil { p0 = append(p0, p1.b) }
+var r4 **[]byte
+r4 = new(*[]byte)
+return r4
+}
+if p1 != nil { copy(p1.l, [][]byte{nil}) }
+if p1 != nil { p1.pp = new(*[]byte) }
+var r5 **[]byte
+if p1 != nil { r5 = p1.pp }
+return r5
+}
+func t38(h *uint64) {
+var g0 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v8 := h38_1([][]byte{b1}, &T{l: [][]byte{nil}}, 0)
+_ = v8
+var v9 *[]byte
+v9 = new([]byte)
+_ = v9
+var v10 [][]byte
+v10 = [][]byte{b0}
+_ = v10
+var a13 any
+if v8 != nil { a13 = &(*v8) }
+v14 := h38_0(v8, v9, a13, 1)
+_ = v14
+if v14 != nil { v14.l = append(v14.l, nil) }
+if i%2 == 0 && v14 != nil { g0 = v14.b }
+*h = dump(*h, 5, g0)
+}
+}
+func h39_0(p0 *[]byte, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{p: new([]byte)}
+return r1
+}
+if b2(tick%2 == 1) {
+}
+for range 2 {
+v4 := h39_0(&p1, ([]byte)(nil), n-1)
+_ = v4
+}
+var r5 *T
+r5 = &T{l: make([][]byte, 1, 3)}
+return r5
+}
+func h39_1(p0 **[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r6 **[]byte
+r6 = new(*[]byte)
+return r6
+}
+p0 = new(*[]byte)
+var v7 **[]byte
+v7 = new(*[]byte)
+_ = v7
+var r8 **[]byte
+r8 = v7
+return r8
+}
+func h39_2(p0 *T, p1 *T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v9 *T
+if p0 != nil { v9, _ = p0.a.(*T) }
+_ = v9
+var r10 **[]byte
+if v9 != nil { r10 = &v9.p }
+return r10
+}
+for range 2 {
+if p1 != nil && p1.p != nil { copy(p1.l, [][]byte{(*p1.p)}) }
+}
+v13 := h39_2(&T{}, p0, n-1)
+_ = v13
+var r14 **[]byte
+r14 = v13
+return r14
+}
+func t39(h *uint64) {
+var g0 *T
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h39_2(&T{l: [][]byte{nil}}, &T{pp: new(*[]byte)}, 0)
+var v17 any
+_ = v17
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h40_0(p0 *T, p1 *[]byte, p2 [][]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a3 [][]byte
+if len(p2) > 0 { a3 = make([][]byte, 1, 3) }
+h40_0(&T{}, new([]byte), a3, n-1)
+return 
+}
+func t40(h *uint64) {
+var g0 *T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v4 *T
+v4 = &T{}
+_ = v4
+if v4 != nil { gPP = v4.pp }
+if i == 0 { g0 = v4 }
+if i%2 == 0 { g1 = &b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h41_0(p0 **T, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+if p0 != nil { r1 = (*p0) }
+return r1
+}
+var v2 *[]byte
+v2 = new([]byte)
+_ = v2
+var r3 *T
+r3 = &T{}
+return r3
+}
+func h41_1(p0 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if p0 != nil && p0.pp != nil && (*p0.pp) != nil { p0.b = (*(*p0.pp)) }
+if b2(tick%2 == 0) {
+if p0 != nil && p0.pp != nil { p0 = &T{pp: p0.pp, next: &T{p: (*p0.pp)}} }
+}
+return 
+}
+var v4 **[]byte
+if p0 != nil { v4 = p0.pp }
+_ = v4
+h41_1(&T{}, n-1)
+if p0 != nil { p0.a = &T{l: make([][]byte, 1, 3), pp: v4} }
+return 
+}
+func t41(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v6 *T
+v6 = &T{l: [][]byte{b0}}
+_ = v6
+var v7 **[]byte
+if v6 != nil { v7 = &v6.p }
+_ = v7
+v7 = new(*[]byte)
+if i == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h42_0(p0 **[]byte, p1 **T, p2 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+var v1 [][]byte
+if cap(p2) > 0 { v1 = [][]byte{p2[:1]} }
+_ = v1
+if p1 != nil && (*p1) != nil { (*p1).b = nil }
+}
+var r2 **[]byte
+r2 = p0
+return r2
+}
+v4, v5 := h42_1(p2, n-1)
+_ = v4; _ = v5
+if v5 != nil && (*v5) != nil { (*v5).b = p2 }
+var r6 **[]byte
+r6 = p0
+return r6
+}
+func h42_1(p0 []byte, n int) (any, **T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r7 any
+r7 = &T{}
+var r8 **T
+r8 = new(*T)
+return r7, r8
+}
+var r9 any
+r9 = &p0
+var r10 **T
+r10 = new(*T)
+return r9, r10
+}
+func t42(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v12, v13 := h42_1(([]byte)(nil), 2)
+_ = v12; _ = v13
+v15, v16 := h42_1(([]byte)(nil), 1)
+_ = v15; _ = v16
+if i == 0 { g0 = &b0 }
+*h = dump(*h, 5, g0)
+}
+}
+func h43_0(p0 [][]byte, p1 **[]byte, p2 **[]byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *T
+v1 = &T{l: p0}
+_ = v1
+var r2 []byte
+if v1 != nil && v1.p != nil { r2 = (*v1.p) }
+return r2
+}
+var v3 []byte
+_ = v3
+v7 := h43_0(p0, p1, new(*[]byte), n-1)
+_ = v7
+var r8 []byte
+r8 = v3
+return r8
+}
+func t43(h *uint64) {
+var g0 []byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v12 := h43_0([][]byte{b1}, new(*[]byte), new(*[]byte), 0)
+_ = v12
+b0 = nil
+if i == 0 { g1 = new([]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h44_0(p0 *[]byte, p1 *T, p2 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+for range 2 {
+}
+if b2(tick%2 == 0) {
+}
+}
+var r1 *[]byte
+r1 = p0
+return r1
+}
+var r2 *[]byte
+r2 = new([]byte)
+return r2
+}
+func h44_1(p0 []byte, n int) (*[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+var v3 **[]byte
+v3 = new(*[]byte)
+_ = v3
+}
+var r4 *[]byte
+r4 = new([]byte)
+var r5 *T
+r5 = &T{a: &p0}
+return r4, r5
+}
+var r6 *[]byte
+r6 = new([]byte)
+var r7 *T
+r7 = &T{pp: new(*[]byte)}
+return r6, r7
+}
+func t44(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v9, v10 := h44_1(([]byte)(nil), 0)
+_ = v9; _ = v10
+if v10 != nil && v10.next != nil { v10.next.pp = &v9 }
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h45_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+h45_0(([]byte)(nil), n-1)
+return 
+}
+func h45_1(p0 *[]byte, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v2 **[]byte
+v2 = &p0
+_ = v2
+var r3 *T
+r3 = &T{}
+return r3
+}
+var v4 **[]byte
+v4 = &p0
+_ = v4
+var v5 []byte
+if p0 != nil { v5 = (*p0) }
+_ = v5
+var r6 *T
+r6 = &T{b: nil}
+return r6
+}
+func t45(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v7 any
+_ = v7
+var v8 [][]byte
+v8 = [][]byte{b0}
+_ = v8
+h45_0(b1, 0)
+v8 = [][]byte{nil}
+if i%2 == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h46_0(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+var r2 any
+r2 = &T{}
+return r2
+}
+var v3 *T
+v3 = &T{a: p0, l: make([][]byte, 1, 3)}
+_ = v3
+var r4 any
+r4 = new(*[]byte)
+return r4
+}
+func h46_1(p0 *[]byte, p1 *T, n int) (*[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v5 **[]byte
+v5 = new(*[]byte)
+_ = v5
+var r6 *[]byte
+r6 = p0
+var r7 *T
+r7 = p1
+return r6, r7
+}
+v10, v11 := h46_1(new([]byte), p1, n-1)
+_ = v10; _ = v11
+var r12 *[]byte
+r12 = p0
+var r13 *T
+if v11 != nil && p1 != nil { r13 = &T{pp: &v10, next: &T{p: &v11.b, b: p1.b}} }
+return r12, r13
+}
+func t46(h *uint64) {
+var g0 *T
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v14 *T
+v14 = &T{}
+_ = v14
+var a15 *[]byte
+if v14 != nil { a15 = v14.p }
+h46_1(a15, &T{l: make([][]byte, 1, 3), p: &b0}, 2)
+if i == 0 { g0 = v14 }
+if i == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h47_0(p0 []byte, p1 **T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+if b2(tick%2 == 0) {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+for range 2 {
+}
+}
+return 
+}
+func h47_1(p0 *[]byte, p1 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+p0 = new([]byte)
+var r2 **[]byte
+r2 = &p0
+return r2
+}
+var v3 *T
+v3 = &T{next: &T{}}
+_ = v3
+var r4 **[]byte
+if v3 != nil { r4 = v3.pp }
+return r4
+}
+func t47(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v5 *T
+v5 = &T{a: new(*[]byte)}
+_ = v5
+if b2(tick%2 == 1) {
+var v6 [][]byte
+v6 = make([][]byte, 1, 3)
+_ = v6
+}
+if b2(tick%2 == 1) {
+var v7 [][]byte
+v7 = [][]byte{b1}
+_ = v7
+v7 = append(v7, nil)
+}
+if i%2 == 0 { g0 = &b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h48_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 1) {
+var v1 *T
+v1 = &T{a: p0}
+_ = v1
+}
+return 
+}
+return 
+}
+func h48_1(p0 [][]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 0) {
+var v2 []byte
+_ = v2
+}
+return 
+}
+var a4 []byte
+if len(p0) > 0 { a4 = p0[0] }
+h48_1(p0, a4, n-1)
+for range 2 {
+var v5 **[]byte
+v5 = new(*[]byte)
+_ = v5
+}
+return 
+}
+func t48(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v6 **[]byte
+v6 = new(*[]byte)
+_ = v6
+h48_1([][]byte{b0}, ([]byte)(nil), 0)
+h48_0(([]byte)(nil), 1)
+if i%2 == 0 { g0 = &T{next: &T{next: &T{next: nil, l: nil}}} }
+*h = dump(*h, 5, g0)
+}
+}
+func h49_0(p0 any, p1 **[]byte, p2 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = p1
+_ = v1
+var r2 *[]byte
+r2 = new([]byte)
+return r2
+}
+var r3 *[]byte
+r3 = new([]byte)
+return r3
+}
+func h49_1(p0 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r4 []byte
+r4 = p0
+return r4
+}
+v6 := h49_1(p0, n-1)
+_ = v6
+var v7 *T
+v7 = &T{pp: new(*[]byte), p: &v6}
+_ = v7
+var r8 []byte
+if v7 != nil && v7.p != nil { r8 = (*v7.p) }
+return r8
+}
+func t49(h *uint64) {
+var g0 **[]byte
+var g1 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if b2(tick%2 == 0) {
+var v9 any
+_ = v9
+var v10 []byte
+v10 = b0
+_ = v10
+}
+if b2(tick%2 == 1) {
+v12 := h49_1(([]byte)(nil), 0)
+_ = v12
+}
+for range 2 {
+var v13 *[]byte
+v13 = &b1
+_ = v13
+}
+if i%2 == 0 { g1 = make([][]byte, 1, 3) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h50_0(p0 *T, p1 *[]byte, p2 []byte, n int) (any, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if p0 != nil { p0.pp = &p1 }
+var r1 any
+r1 = new(*[]byte)
+var r2 *[]byte
+if p0 != nil && len(p0.l) > 0 { r2 = &p0.l[0] }
+return r1, r2
+}
+var r3 any
+r3 = &p2
+var r4 *[]byte
+r4 = new([]byte)
+return r3, r4
+}
+func h50_1(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+p0 = &T{pp: new(*[]byte)}
+if p0 != nil && p0.next != nil { p0.next.l = p0.l }
+for range 2 {
+v8, v9 := h50_0(p0, &p1, ([]byte)(nil), n-1)
+_ = v8; _ = v9
+}
+return 
+}
+func h50_2(p0 []byte, p1 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r10 []byte
+r10 = p0
+return r10
+}
+v14, v15 := h50_0(&T{b: p0}, &p0, ([]byte)(nil), n-1)
+_ = v14; _ = v15
+v18 := h50_2(([]byte)(nil), ([]byte)(nil), n-1)
+_ = v18
+if b2(tick%2 == 0) {
+var v19 *[]byte
+v19 = v15
+_ = v19
+}
+var r20 []byte
+r20 = p0
+return r20
+}
+func t50(h *uint64) {
+var g0 [][]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v21 **T
+v21 = new(*T)
+_ = v21
+var a22 []byte
+if v21 != nil && (*v21) != nil { a22 = (*v21).b }
+v24 := h50_2(a22, ([]byte)(nil), 3)
+_ = v24
+if i%2 == 0 { g0 = [][]byte{nil} }
+if i == 0 { g1 = &T{} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h51_0(p0 *T, p1 *[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a1 *[]byte
+if p0 != nil && p0.p != nil { a1 = &(*p0.p) }
+var a3 []byte
+if a1 != nil && cap((*a1)) > 0 { a3 = (*a1)[:1] }
+h51_1(a1, new(*[]byte), a3, n-1)
+var v4 *T
+v4 = p0
+_ = v4
+return 
+}
+func h51_1(p0 *[]byte, p1 **[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v5 **[]byte
+v5 = &p0
+_ = v5
+var v6 []byte
+v6 = p2
+_ = v6
+var v7 *T
+v7 = &T{next: &T{pp: p1}}
+_ = v7
+return 
+}
+func t51(h *uint64) {
+var g0 **[]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h51_1(&b0, new(*[]byte), b1, 0)
+if i%2 == 0 { g0 = new(*[]byte) }
+if i == 0 { g1 = &T{} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h52_0(p0 []byte, n int) (**[]byte, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 *T
+v1 = &T{b: p0}
+_ = v1
+var v2 []byte
+v2 = p0
+_ = v2
+var r3 **[]byte
+r3 = new(*[]byte)
+var r4 []byte
+if v1 != nil && len(v1.l) > 0 { r4 = v1.l[0] }
+return r3, r4
+}
+v6, v7 := h52_0(p0, n-1)
+_ = v6; _ = v7
+v9 := h52_2(new(*[]byte), n-1)
+_ = v9
+var r10 **[]byte
+r10 = new(*[]byte)
+var r11 []byte
+if v9 != nil { r11 = v9.b }
+return r10, r11
+}
+func h52_1(p0 [][]byte, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r12 *T
+r12 = &T{pp: new(*[]byte)}
+return r12
+}
+var r13 *T
+r13 = &T{a: new(*[]byte), pp: new(*[]byte)}
+return r13
+}
+func h52_2(p0 **[]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r14 *T
+if p0 != nil && (*p0) != nil { r14 = &T{l: [][]byte{(*(*p0))}, b: (*(*p0))} }
+return r14
+}
+var a15 []byte
+if p0 != nil && (*p0) != nil { a15 = (*(*p0)) }
+defer h52_0(a15, n-1)
+var r16 *T
+r16 = &T{b: a15}
+return r16
+}
+func t52(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v17 **[]byte
+v17 = new(*[]byte)
+_ = v17
+v19, v20 := h52_0(([]byte)(nil), 0)
+_ = v19; _ = v20
+var v21 any
+v21 = &T{}
+_ = v21
+if i%2 == 0 { g0 = v17 }
+*h = dump(*h, 5, g0)
+}
+}
+func h53_0(p0 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+}
+var v2 *T
+v2 = &T{next: &T{l: make([][]byte, 1, 3), b: p0}}
+_ = v2
+var r3 **T
+r3 = new(*T)
+return r3
+}
+var v4 *T
+v4 = &T{}
+_ = v4
+var r5 **T
+r5 = new(*T)
+return r5
+}
+func h53_1(p0 *T, n int) (**T, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v6 []byte
+_ = v6
+var r7 **T
+r7 = &p0
+var r8 *[]byte
+r8 = &v6
+return r7, r8
+}
+var r9 **T
+r9 = &p0
+var r10 *[]byte
+r10 = new([]byte)
+return r9, r10
+}
+func t53(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v12, v13 := h53_1(&T{}, 0)
+_ = v12; _ = v13
+var v14 *T
+if v12 != nil && (*v12) != nil { v14, _ = (*v12).a.(*T) }
+_ = v14
+if v14 != nil && v14.next != nil { v14.next.pp = new(*[]byte) }
+var v15 *[]byte
+if v14 != nil { v15, _ = v14.a.(*[]byte) }
+_ = v15
+if i == 0 { g0 = &v13 }
+*h = dump(*h, 5, g0)
+}
+}
+func h54_0(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if p0 != nil { p0.b = nil }
+return 
+}
+h54_0(&T{p: &p1}, ([]byte)(nil), n-1)
+var v3 *[]byte
+if p0 != nil && p0.p != nil { v3 = &(*p0.p) }
+_ = v3
+return 
+}
+func h54_1(p0 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r4 [][]byte
+r4 = [][]byte{nil}
+return r4
+}
+var v5 **[]byte
+v5 = new(*[]byte)
+_ = v5
+var r6 [][]byte
+r6 = make([][]byte, 1, 3)
+return r6
+}
+func h54_2(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v7 *T
+v7 = &T{next: &T{}}
+_ = v7
+var r8 **[]byte
+if v7 != nil { r8 = &v7.p }
+return r8
+}
+var v9 *T
+v9 = &T{}
+_ = v9
+var r10 **[]byte
+r10 = new(*[]byte)
+return r10
+}
+func h54_3(p0 **[]byte, p1 any, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r11 *[]byte
+if p0 != nil { r11 = (*p0) }
+return r11
+}
+h54_0(&T{pp: p0}, ([]byte)(nil), n-1)
+var r14 *[]byte
+r14 = new([]byte)
+return r14
+}
+func t54(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if i%2 == 0 { g0 = &b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h55_0(p0 *T, p1 []byte, p2 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *T
+v1 = p0
+_ = v1
+var r2 **[]byte
+r2 = new(*[]byte)
+return r2
+}
+var r3 **[]byte
+r3 = new(*[]byte)
+return r3
+}
+func h55_1(p0 **[]byte, p1 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+p1 = new([]byte)
+return 
+}
+defer h55_1(new(*[]byte), new([]byte), n-1)
+if p0 != nil && (*p0) != nil && p1 != nil { (*(*p0)) = (*p1) }
+return 
+}
+func t55(h *uint64) {
+var g0 [][]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v9 := h55_0(&T{}, ([]byte)(nil), b0, 3)
+_ = v9
+var v10 *T
+if v9 != nil && (*v9) != nil { v10 = &T{next: &T{b: (*(*v9))}} }
+_ = v10
+v14 := h55_0(&T{}, b1, b0, 3)
+_ = v14
+defer h55_1(v9, &b1, 2)
+if v10 != nil && v10.next != nil { v10.p = &v10.next.b }
+if i == 0 { g0 = make([][]byte, 1, 3) }
+if i%2 == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h56_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 1) {
+for range 2 {
+}
+}
+for range 2 {
+for range 2 {
+}
+}
+return 
+}
+return 
+}
+func h56_1(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 []byte
+if p0 != nil { v1 = p0.b }
+_ = v1
+return 
+}
+return 
+}
+func h56_2(p0 *[]byte, p1 []byte, n int) ([]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r2 []byte
+r2 = p1
+var r3 *T
+r3 = &T{pp: &p0, p: p0}
+return r2, r3
+}
+var a4 []byte
+if p0 != nil { a4 = (*p0) }
+h56_0(a4, n-1)
+var r5 []byte
+r5 = p1
+var r6 *T
+r6 = &T{next: &T{next: &T{next: nil}, l: [][]byte{nil}}}
+return r5, r6
+}
+func t56(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v7 *T
+v7 = &T{}
+_ = v7
+if b2(tick%2 == 1) {
+var v8 *T
+v8 = &T{next: &T{l: [][]byte{nil}}, a: &b1}
+_ = v8
+var v9 **T
+v9 = new(*T)
+_ = v9
+}
+if cap(b0) > 0 { v7 = &T{l: make([][]byte, 1, 3), b: nil} }
+if i == 0 { g0 = new([]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h57_0(p0 **T, p1 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+for range 2 {
+var v1 *T
+v1 = &T{}
+_ = v1
+}
+}
+var r2 any
+r2 = new(*[]byte)
+return r2
+}
+if p0 != nil && (*p0) != nil && (*p0).pp != nil && (*(*p0).pp) != nil { (*p0) = &T{pp: &(*(*p0).pp), l: make([][]byte, 1, 3)} }
+var r3 any
+r3 = gT
+return r3
+}
+func h57_1(p0 **T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var h4 *[]byte
+if p0 != nil && (*p0) != nil && len((*p0).l) > 0 { h4 = &(*p0).l[0] }
+if h4 != nil { hookPB(h4) }
+return 
+}
+if p0 != nil { (*p0) = &T{next: (*p0)} }
+return 
+}
+func t57(h *uint64) {
+var g0 []byte
+var g1 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h57_1(new(*T), ([]byte)(nil), 0)
+if i == 0 { g1 = [][]byte{b0} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h58_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+h58_0(p0, n-1)
+return 
+}
+func h58_1(p0 **[]byte, p1 **T, n int) (*T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+var v2 []byte
+if p1 != nil && (*p1) != nil { v2, _ = (*p1).a.([]byte) }
+_ = v2
+}
+var r3 *T
+if p1 != nil && (*p1) != nil { r3 = &T{a: p0, l: (*p1).l} }
+var r4 *T
+r4 = &T{}
+return r3, r4
+}
+v7, v8 := h58_1(new(*[]byte), new(*T), n-1)
+_ = v7; _ = v8
+if v7 != nil && p0 != nil && (*p0) != nil { copy(v7.l, [][]byte{(*(*p0))}) }
+h58_0(([]byte)(nil), n-1)
+var r10 *T
+r10 = &T{}
+var r11 *T
+r11 = &T{}
+return r10, r11
+}
+func t58(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v12 **T
+v12 = new(*T)
+_ = v12
+if i == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h59_0(p0 *[]byte, p1 []byte, n int) (*T, any) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{}
+var r2 any
+return r1, r2
+}
+var a3 []byte
+if p0 != nil { a3 = (*p0) }
+v4 := h59_1(a3, n-1)
+_ = v4
+var a5 []byte
+if p0 != nil { a5 = (*p0) }
+v6 := h59_1(a5, n-1)
+_ = v6
+var r7 *T
+r7 = &T{}
+var r8 any
+r8 = &T{next: &T{}}
+return r7, r8
+}
+func h59_1(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r9 **[]byte
+r9 = new(*[]byte)
+return r9
+}
+var r10 **[]byte
+r10 = new(*[]byte)
+return r10
+}
+func t59(h *uint64) {
+var g0 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v12 := h59_1(([]byte)(nil), 3)
+_ = v12
+if i%2 == 0 { g0 = new(*T) }
+*h = dump(*h, 5, g0)
+}
+}
+func h60_0(p0 **[]byte, p1 *[]byte, p2 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v1 any
+if p2 != nil { v1 = p2.a }
+_ = v1
+return 
+}
+func t60(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h60_0(new(*[]byte), new([]byte), &T{next: &T{pp: nil}}, 1)
+h60_0(new(*[]byte), &b1, &T{pp: new(*[]byte)}, 2)
+var v8 **[]byte
+v8 = new(*[]byte)
+_ = v8
+var v9 **[]byte
+v9 = new(*[]byte)
+_ = v9
+h60_0(new(*[]byte), new([]byte), &T{}, 1)
+h60_0(v9, &b0, &T{pp: v9, next: &T{a: nil}}, 0)
+if i%2 == 0 { g0 = v9 }
+*h = dump(*h, 5, g0)
+}
+}
+func h61_0(p0 *T, n int) (any, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 any
+if p0 != nil { r1 = p0.b }
+var r2 *T
+r2 = p0
+return r1, r2
+}
+v4, v5 := h61_1(gA, n-1)
+_ = v4; _ = v5
+var a6 any
+if v5 != nil { a6 = (*v5) }
+v7, v8 := h61_1(a6, n-1)
+_ = v7; _ = v8
+var r9 any
+r9 = a6
+var r10 *T
+r10 = p0
+return r9, r10
+}
+func h61_1(p0 any, n int) (**[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r11 **[]byte
+r11 = new(*[]byte)
+var r12 *[]byte
+r12 = new([]byte)
+return r11, r12
+}
+var r13 **[]byte
+r13 = new(*[]byte)
+var r14 *[]byte
+r14 = new([]byte)
+return r13, r14
+}
+func t61(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var a15 *T
+if cap(b0) > 0 { a15 = &T{p: &b1, b: b0[:1]} }
+v16, v17 := h61_0(a15, 1)
+_ = v16; _ = v17
+if a15 != nil && a15.next != nil { a15.next.next = &T{p: new([]byte)} }
+a15 = v17
+var v18 **T
+v18 = new(*T)
+_ = v18
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h62_0(p0 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 **T
+v1 = new(*T)
+_ = v1
+if b2(tick%2 == 1) {
+if b2(tick%2 == 1) {
+}
+}
+return 
+}
+var a2 any
+if p0 != nil && (*p0) != nil { a2 = (*(*p0)) }
+v5, v6 := h62_1(a2, new(*[]byte), new(*T), n-1)
+_ = v5; _ = v6
+return 
+}
+func h62_1(p0 any, p1 **[]byte, p2 **T, n int) ([][]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r7 [][]byte
+if p2 != nil && (*p2) != nil && cap((*p2).b) > 0 { r7 = make([][]byte, 1, 3) }
+var r8 *T
+if p2 != nil && (*p2) != nil && (*p2).next != nil { r8 = &T{a: &(*p2).next.b} }
+return r7, r8
+}
+if b2(tick%2 == 0) {
+h62_0(new(*[]byte), n-1)
+if p2 != nil && (*p2) != nil && (*p2).next != nil && (*p2).next.next != nil && p1 != nil && (*p1) != nil { (*p2).next.next.l = [][]byte{(*(*p1))} }
+}
+var r10 [][]byte
+if p2 != nil && (*p2) != nil && (*p2).pp != nil && (*(*p2).pp) != nil { r10 = make([][]byte, 1, 3) }
+var r11 *T
+if p2 != nil { r11 = (*p2) }
+return r10, r11
+}
+func t62(h *uint64) {
+var g0 **[]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+for range 2 {
+}
+for range 2 {
+var v12 *T
+v12 = &T{}
+_ = v12
+var a13 any
+if v12 != nil { a13 = &v12.p }
+v16, v17 := h62_1(a13, new(*[]byte), new(*T), 1)
+_ = v16; _ = v17
+}
+v21, v22 := h62_1(b0, new(*[]byte), new(*T), 2)
+_ = v21; _ = v22
+if i%2 == 0 { g0 = new(*[]byte) }
+if i == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h63_0(p0 *T, p1 any, p2 **[]byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 []byte
+if p2 != nil && (*p2) != nil { v1 = (*(*p2)) }
+_ = v1
+if b2(tick%2 == 1) {
+}
+var r2 *[]byte
+r2 = &v1
+return r2
+}
+var h3 *T
+h3 = p0
+if h3 != nil { hookT(h3) }
+h63_3(gPB, n-1)
+var r5 *[]byte
+if p2 != nil { r5 = (*p2) }
+return r5
+}
+func h63_1(p0 **[]byte, p1 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+v9 := h63_0(&T{}, p1, new(*[]byte), n-1)
+_ = v9
+var v10 *T
+v10 = &T{b: nil, pp: p0}
+_ = v10
+return 
+}
+func h63_2(p0 **T, p1 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+if p0 != nil && (*p0) != nil { (*p0).l = [][]byte{p1} }
+}
+var r11 *[]byte
+r11 = new([]byte)
+return r11
+}
+var a12 *T
+if p0 != nil { a12 = (*p0) }
+v15 := h63_0(a12, p1, new(*[]byte), n-1)
+_ = v15
+var r16 *[]byte
+r16 = &p1
+return r16
+}
+func h63_3(p0 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func t63(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v17 **T
+v17 = new(*T)
+_ = v17
+if i == 0 { g0 = &b0 }
+*h = dump(*h, 5, g0)
+}
+}
+func h64_0(p0 **[]byte, p1 [][]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{l: p1}
+return r1
+}
+if p0 != nil && (*p0) != nil { (*(*p0)) = nil }
+if b2(tick%2 == 0) {
+v4 := h64_0(p0, p1, n-1)
+_ = v4
+}
+var r5 *T
+r5 = &T{a: &T{p: nil}}
+return r5
+}
+func t64(h *uint64) {
+var g0 **[]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+defer h64_0(new(*[]byte), [][]byte{b0}, 2)
+v10 := h64_0(new(*[]byte), make([][]byte, 1, 3), 2)
+_ = v10
+if i == 0 { g0 = new(*[]byte) }
+if i%2 == 0 { g1 = &b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h65_0(p0 **[]byte, p1 *[]byte, p2 *[]byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *[]byte
+if p0 != nil { r1 = (*p0) }
+return r1
+}
+var a3 *[]byte
+if p0 != nil && (*p0) != nil { a3 = &(*(*p0)) }
+v5 := h65_0(&p2, a3, p1, n-1)
+_ = v5
+var r6 *[]byte
+if p0 != nil { r6 = (*p0) }
+return r6
+}
+func t65(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v7 [][]byte
+v7 = [][]byte{b1}
+_ = v7
+if i%2 == 0 { g0 = &T{} }
+*h = dump(*h, 5, g0)
+}
+}
+func h66_0(p0 []byte, n int) ([][]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+if v1 != nil { (*v1) = nil }
+}
+var v2 [][]byte
+v2 = [][]byte{p0}
+_ = v2
+var r3 [][]byte
+r3 = v2
+var r4 *T
+r4 = &T{pp: new(*[]byte)}
+return r3, r4
+}
+v7 := h66_1(new(*[]byte), p0, n-1)
+_ = v7
+var r8 [][]byte
+r8 = [][]byte{p0}
+var r9 *T
+if v7 != nil { r9 = (*v7) }
+return r8, r9
+}
+func h66_1(p0 **[]byte, p1 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+if p0 != nil { p0 = &(*p0) }
+}
+var r10 **T
+r10 = new(*T)
+return r10
+}
+var v11 *T
+v11 = &T{a: &T{}}
+_ = v11
+var r12 **T
+r12 = new(*T)
+return r12
+}
+func t66(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b0 = b1
+v15 := h66_1(new(*[]byte), ([]byte)(nil), 3)
+_ = v15
+if i == 0 { g0 = &T{} }
+*h = dump(*h, 5, g0)
+}
+}
+func h67_0(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+var r2 **[]byte
+r2 = v1
+return r2
+}
+if b2(tick%2 == 0) {
+var v3 *[]byte
+v3 = &p0
+_ = v3
+}
+for range 2 {
+if b2(tick%2 == 0) {
+var v4 **T
+v4 = new(*T)
+_ = v4
+}
+}
+var r5 **[]byte
+r5 = new(*[]byte)
+return r5
+}
+func t67(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v6 any
+_ = v6
+var v7 **[]byte
+v7 = new(*[]byte)
+_ = v7
+var v8 *T
+v8 = &T{a: &T{l: nil}, next: &T{}}
+_ = v8
+if i == 0 && v7 != nil { g0 = &(*v7) }
+*h = dump(*h, 5, g0)
+}
+}
+func h68_0(p0 []byte, p1 *T, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+if cap(p0) > 0 { p0 = p0[:1] }
+var r2 *[]byte
+r2 = &p0
+return r2
+}
+var v3 *T
+v3 = p1
+_ = v3
+var r4 *[]byte
+if v3 != nil { r4 = v3.p }
+return r4
+}
+func h68_1(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v5 **[]byte
+v5 = new(*[]byte)
+_ = v5
+return 
+}
+return 
+}
+func t68(h *uint64) {
+var g0 *[]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h68_1(([]byte)(nil), 0)
+var v7 []byte
+v7 = b1
+_ = v7
+v10 := h68_0(b0, &T{}, 2)
+_ = v10
+if i%2 == 0 { g0 = v10 }
+if i == 0 { g1 = &b0 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h69_0(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+}
+var r1 **[]byte
+r1 = new(*[]byte)
+return r1
+}
+var r2 **[]byte
+r2 = new(*[]byte)
+return r2
+}
+func h69_1(p0 **T, p1 *T, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+p0 = new(*T)
+}
+if p0 != nil { p1 = (*p0) }
+var r3 *[]byte
+r3 = new([]byte)
+return r3
+}
+var v4 []byte
+if p1 != nil { v4, _ = p1.a.([]byte) }
+_ = v4
+var r5 *[]byte
+r5 = &v4
+return r5
+}
+func t69(h *uint64) {
+var g0 []byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+for range 2 {
+var v6 *T
+v6 = &T{p: &b1}
+_ = v6
+}
+var v7 *[]byte
+v7 = &b1
+_ = v7
+var v8 any
+v8 = &T{b: b1}
+_ = v8
+var v9 **[]byte
+v9, _ = v8.(**[]byte)
+_ = v9
+if i == 0 { g1 = new([]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h70_0(p0 **[]byte, p1 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+h70_0(new(*[]byte), p1, n-1)
+if p0 != nil && p1 != nil && p1.p != nil { (*p0) = &(*p1.p) }
+for range 2 {
+var v3 *[]byte
+v3 = gPB
+_ = v3
+var v4 *[]byte
+if p0 != nil && (*p0) != nil { v4 = &(*(*p0)) }
+_ = v4
+}
+return 
+}
+func h70_1(p0 *[]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v5 *T
+v5 = &T{}
+_ = v5
+return 
+}
+return 
+}
+func h70_2(p0 *T, p1 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v6 **[]byte
+v6 = p1
+_ = v6
+return 
+}
+var v7 [][]byte
+v7 = make([][]byte, 1, 3)
+_ = v7
+return 
+}
+func t70(h *uint64) {
+var g0 *T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h70_1(gPB, b1, 1)
+var v10 *T
+v10 = &T{next: &T{b: b1}}
+_ = v10
+if b2(tick%2 == 0) {
+var v11 **[]byte
+v11 = new(*[]byte)
+_ = v11
+var a13 *T
+if v10 != nil && v10.next != nil { a13 = &T{l: v10.next.l} }
+h70_0(new(*[]byte), a13, 0)
+}
+var v14 **T
+v14 = new(*T)
+_ = v14
+if i%2 == 0 { g0 = v10 }
+if i == 0 { g1 = &b0 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h71_0(p0 []byte, p1 *T, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if p1 != nil { p1.a = gA }
+p1 = &T{p: new([]byte)}
+return 
+}
+return 
+}
+func t71(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v1 *T
+v1 = &T{l: make([][]byte, 1, 3)}
+_ = v1
+h71_0(([]byte)(nil), v1, b1, 3)
+var v5 []byte
+if v1 != nil && cap(v1.b) > 0 { v5 = v1.b[:1] }
+_ = v5
+var v6 *T
+if v1 != nil { v6, _ = v1.a.(*T) }
+_ = v6
+h71_0(([]byte)(nil), v6, b0, 3)
+if i == 0 { g0 = b0 }
+*h = dump(*h, 5, g0)
+}
+}
+func h72_0(p0 *[]byte, p1 *[]byte, p2 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+for range 2 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+}
+}
+var r2 [][]byte
+if p1 != nil { r2 = [][]byte{(*p1)} }
+return r2
+}
+v6 := h72_0(new([]byte), p0, ([]byte)(nil), n-1)
+_ = v6
+var r7 [][]byte
+if p0 != nil { r7 = make([][]byte, 1, 3) }
+return r7
+}
+func h72_1(p0 *[]byte, p1 []byte, n int) (*[]byte, **T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r8 *[]byte
+r8 = p0
+var r9 **T
+r9 = new(*T)
+return r8, r9
+}
+var r10 *[]byte
+r10 = new([]byte)
+var r11 **T
+r11 = new(*T)
+return r10, r11
+}
+func t72(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v15 := h72_0(new([]byte), new([]byte), ([]byte)(nil), 1)
+_ = v15
+var v16 **[]byte
+v16 = new(*[]byte)
+_ = v16
+var a18 []byte
+if len(v15) > 0 { a18 = v15[0] }
+v19, v20 := h72_1(&b1, a18, 1)
+_ = v19; _ = v20
+v24 := h72_0(new([]byte), new([]byte), b1, 1)
+_ = v24
+v16 = &v19
+if i == 0 && len(v15) > 0 { g0 = &T{b: v15[0]} }
+*h = dump(*h, 5, g0)
+}
+}
+func h73_0(p0 *[]byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p0 != nil { (*p0) = nil }
+for range 2 {
+if b2(tick%2 == 1) {
+}
+}
+var r1 [][]byte
+if p0 != nil { r1 = make([][]byte, 1, 3) }
+return r1
+}
+if p0 != nil { (*p0) = nil }
+var v2 *[]byte
+if p0 != nil { v2 = &(*p0) }
+_ = v2
+var r3 [][]byte
+if v2 != nil { r3 = make([][]byte, 1, 3) }
+return r3
+}
+func t73(h *uint64) {
+var g0 *T
+var g1 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b1 = nil
+var v4 *[]byte
+v4 = new([]byte)
+_ = v4
+if i%2 == 0 { g0 = &T{next: &T{}, pp: new(*[]byte)} }
+if i%2 == 0 && cap(b1) > 0 { g1 = make([][]byte, 1, 3) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h74_0(p0 *T, p1 *[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+}
+return 
+}
+if b2(tick%2 == 1) {
+p1 = new([]byte)
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+}
+if b2(tick%2 == 0) {
+var v2 *T
+if p0 != nil { v2, _ = p0.a.(*T) }
+_ = v2
+}
+return 
+}
+func t74(h *uint64) {
+var g0 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h74_0(&T{}, &b0, gB, 2)
+if i == 0 { g0 = new(*T) }
+*h = dump(*h, 5, g0)
+}
+}
+func h75_0(p0 *T, p1 **[]byte, p2 *[]byte, n int) (**[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+p0 = &T{}
+var v1 **[]byte
+if p0 != nil { v1, _ = p0.a.(**[]byte) }
+_ = v1
+var r2 **[]byte
+r2 = new(*[]byte)
+var r3 **[]byte
+r3 = p1
+return r2, r3
+}
+var v4 **[]byte
+if p0 != nil { v4 = p0.pp }
+_ = v4
+if p1 != nil { p1 = &(*p1) }
+var r5 **[]byte
+r5 = new(*[]byte)
+var r6 **[]byte
+r6 = &p2
+return r5, r6
+}
+func h75_1(p0 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 **T
+r7 = new(*T)
+return r7
+}
+if b2(tick%2 == 1) {
+for range 2 {
+}
+}
+var r8 **T
+r8 = new(*T)
+return r8
+}
+func t75(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 **T
+v9 = new(*T)
+_ = v9
+b0 = nil
+if i == 0 { g0 = &T{pp: new(*[]byte)} }
+*h = dump(*h, 5, g0)
+}
+}
+func h76_0(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{}
+return r1
+}
+var r2 *T
+r2 = &T{p: &p0}
+return r2
+}
+func h76_1(p0 [][]byte, n int) (*T, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+}
+var r3 *T
+if len(p0) > 0 { r3 = &T{pp: new(*[]byte), p: &p0[0]} }
+var r4 []byte
+return r3, r4
+}
+v6, v7 := h76_1(p0, n-1)
+_ = v6; _ = v7
+var r8 *T
+r8 = v6
+var r9 []byte
+r9 = v7
+return r8, r9
+}
+func t76(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h76_0(([]byte)(nil), 3)
+v12 := h76_0(([]byte)(nil), 2)
+_ = v12
+if v12 != nil && v12.next != nil { v12.p = &v12.next.b }
+if i == 0 && v12 != nil { g0 = v12.pp }
+*h = dump(*h, 5, g0)
+}
+}
+func h77_0(p0 *T, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **T
+r1 = &p0
+return r1
+}
+var v2 []byte
+if p0 != nil && cap(p0.b) > 0 { v2 = p0.b[:1] }
+_ = v2
+var r3 **T
+r3 = new(*T)
+return r3
+}
+func t77(h *uint64) {
+var g0 **[]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v5 := h77_0(&T{next: &T{}}, 3)
+_ = v5
+var v6 *[]byte
+v6 = &b0
+_ = v6
+var v7 *T
+if v5 != nil { v7 = (*v5) }
+_ = v7
+if v5 != nil { (*v5) = &T{next: v7} }
+if i == 0 { g0 = &v6 }
+if i%2 == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h78_0(p0 *T, p1 []byte, n int) ([]byte, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 **T
+v1 = new(*T)
+_ = v1
+var r2 []byte
+r2 = p1
+var r3 [][]byte
+if p0 != nil { r3 = p0.l }
+return r2, r3
+}
+var a4 *T
+if p0 != nil { a4 = p0.next }
+v6, v7 := h78_0(a4, ([]byte)(nil), n-1)
+_ = v6; _ = v7
+if b2(tick%2 == 0) {
+if cap(v6) > 0 { p1 = v6[:1] }
+p0 = a4
+}
+var r8 []byte
+r8 = p1
+var r9 [][]byte
+r9 = v7
+return r8, r9
+}
+func h78_1(p0 *[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r10 **[]byte
+r10 = &p0
+return r10
+}
+var v11 *T
+v11 = &T{p: p0}
+_ = v11
+var r12 **[]byte
+r12 = &p0
+return r12
+}
+func t78(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v13 *[]byte
+v13 = &b0
+_ = v13
+var h14 *T
+h14 = &T{p: &b1, next: &T{b: b1, pp: &v13}}
+if h14 != nil { hookT(h14) }
+if i%2 == 0 { g0 = new([]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h79_0(p0 *[]byte, p1 *T, p2 *T, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+if b2(tick%2 == 1) {
+if p0 != nil && p1 != nil && p1.next != nil && p1.next.pp != nil && (*p1.next.pp) != nil { (*p0) = (*(*p1.next.pp)) }
+if p1 != nil { _ = append(p1.l, nil) }
+}
+}
+var r1 *[]byte
+if p2 != nil && p2.next != nil { r1 = &p2.next.b }
+return r1
+}
+p1 = &T{next: p2}
+var v2 *[]byte
+v2 = new([]byte)
+_ = v2
+var r3 *[]byte
+if p2 != nil { r3 = p2.p }
+return r3
+}
+func t79(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b0 = b1
+h79_0(&b1, &T{p: &b1, a: nil}, &T{l: [][]byte{nil}, next: &T{next: nil}}, 0)
+var v7 []byte
+v7 = b1
+_ = v7
+v11 := h79_0(new([]byte), &T{}, &T{}, 2)
+_ = v11
+if i%2 == 0 { g0 = &T{l: [][]byte{b0}} }
+*h = dump(*h, 5, g0)
+}
+}
+func h80_0(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{}
+return r1
+}
+defer h80_0(p0, n-1)
+var v3 *T
+v3 = &T{next: &T{next: &T{}}}
+_ = v3
+var r4 *T
+r4 = v3
+return r4
+}
+func h80_1(p0 []byte, p1 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r5 any
+r5 = new(*[]byte)
+return r5
+}
+var r6 any
+return r6
+}
+func t80(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v8 := h80_0(([]byte)(nil), 0)
+_ = v8
+v10 := h80_0(b1, 0)
+_ = v10
+var a11 []byte
+if v10 != nil { a11 = v10.b }
+v12 := h80_0(a11, 0)
+_ = v12
+if i == 0 && v10 != nil && v10.pp != nil { g0 = &(*v10.pp) }
+*h = dump(*h, 5, g0)
+}
+}
+func h81_0(p0 *[]byte, n int) (**[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+}
+var r1 **[]byte
+r1 = &p0
+var r2 *[]byte
+if p0 != nil { r2 = &(*p0) }
+return r1, r2
+}
+v4, v5 := h81_0(p0, n-1)
+_ = v4; _ = v5
+var r6 **[]byte
+r6 = new(*[]byte)
+var r7 *[]byte
+r7 = v5
+return r6, r7
+}
+func t81(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v8 **[]byte
+v8 = new(*[]byte)
+_ = v8
+if i%2 == 0 { g0 = &T{b: b0} }
+*h = dump(*h, 5, g0)
+}
+}
+func h82_0(p0 *T, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p0 != nil && len(p0.l) > 0 && p0.p != nil { p0.l[0] = (*p0.p) }
+var v1 **[]byte
+if p0 != nil { v1, _ = p0.a.(**[]byte) }
+_ = v1
+var r2 []byte
+if p0 != nil && len(p0.l) > 0 { r2 = p0.l[0] }
+return r2
+}
+v6 := h82_3(p0, new(*[]byte), ([]byte)(nil), n-1)
+_ = v6
+var a7 any
+if v6 != nil && (*v6) != nil && (*v6).next != nil && (*v6).next.next != nil { a7 = (*v6).next.next.a }
+v10 := h82_3(a7, new(*[]byte), ([]byte)(nil), n-1)
+_ = v10
+var r11 []byte
+if p0 != nil && len(p0.l) > 0 { r11 = p0.l[0] }
+return r11
+}
+func h82_1(p0 **T, p1 *T, p2 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v12 *T
+if p2 != nil && p2.next != nil && p2.next.next != nil { v12, _ = p2.next.next.a.(*T) }
+_ = v12
+return 
+}
+var a13 []byte
+if p1 != nil && p1.next != nil { a13 = p1.next.b }
+h82_2(a13, n-1)
+return 
+}
+func h82_2(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+for range 2 {
+}
+}
+return 
+}
+return 
+}
+func h82_3(p0 any, p1 **[]byte, p2 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+}
+var r14 **T
+r14 = new(*T)
+return r14
+}
+v16 := h82_0(&T{}, n-1)
+_ = v16
+var r17 **T
+r17 = new(*T)
+return r17
+}
+func t82(h *uint64) {
+var g0 *[]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var a18 []byte
+if cap(b1) > 0 { a18 = b1[:1] }
+h82_2(a18, 2)
+defer h82_2(b0, 3)
+if i%2 == 0 { g0 = &b1 }
+if i%2 == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h83_0(p0 any, p1 []byte, p2 [][]byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+var r2 []byte
+r2 = p1
+return r2
+}
+var v3 *[]byte
+v3, _ = p0.(*[]byte)
+_ = v3
+var r4 []byte
+r4 = p1
+return r4
+}
+func t83(h *uint64) {
+var g0 **[]byte
+var g1 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v8 := h83_0(new(*[]byte), b0, [][]byte{b1}, 2)
+_ = v8
+var v9 [][]byte
+v9 = [][]byte{nil}
+_ = v9
+v13 := h83_0(&T{l: nil}, ([]byte)(nil), [][]byte{b1}, 1)
+_ = v13
+var v14 *T
+v14 = &T{pp: new(*[]byte)}
+_ = v14
+if i == 0 { g0 = new(*[]byte) }
+if i == 0 { g1 = v9 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h84_0(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **[]byte
+r1 = new(*[]byte)
+return r1
+}
+v3 := h84_0(([]byte)(nil), n-1)
+_ = v3
+var v4 any
+v4 = &T{}
+_ = v4
+var r5 **[]byte
+r5 = v3
+return r5
+}
+func t84(h *uint64) {
+var g0 **[]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v7 := h84_0(([]byte)(nil), 1)
+_ = v7
+var v8 **T
+v8 = new(*T)
+_ = v8
+for range 2 {
+v10 := h84_0(([]byte)(nil), 0)
+_ = v10
+}
+if i == 0 { g0 = new(*[]byte) }
+if i == 0 { g1 = v7 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h85_0(p0 *[]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+return 
+}
+var v2 *[]byte
+v2 = &p1
+_ = v2
+v2 = &p1
+return 
+}
+func h85_1(p0 *[]byte, p1 *T, p2 *T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p1 != nil && p2 != nil && p2.next != nil { p1.pp = &p2.next.p }
+var v3 **T
+v3 = &p1
+_ = v3
+var r4 **[]byte
+r4 = new(*[]byte)
+return r4
+}
+var a5 *[]byte
+if p2 != nil { a5 = p2.p }
+v8 := h85_1(a5, p1, p2, n-1)
+_ = v8
+var r9 **[]byte
+r9 = v8
+return r9
+}
+func t85(h *uint64) {
+var g0 *T
+var g1 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v10 []byte
+v10 = b0
+_ = v10
+for range 2 {
+v14 := h85_1(new([]byte), &T{pp: new(*[]byte)}, &T{next: &T{b: nil}}, 1)
+_ = v14
+}
+v18 := h85_1(&b0, &T{b: b1, a: nil}, &T{l: make([][]byte, 1, 3)}, 1)
+_ = v18
+var v19 **[]byte
+v19 = new(*[]byte)
+_ = v19
+if i == 0 { g0 = &T{b: b1} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h86_0(p0 **[]byte, p1 []byte, n int) (*T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if p0 != nil && (*p0) != nil { (*(*p0)) = nil }
+var r1 *T
+if p0 != nil { r1 = &T{a: &(*p0)} }
+var r2 *T
+r2 = &T{l: [][]byte{p1}}
+return r1, r2
+}
+var v3 []byte
+if p0 != nil && (*p0) != nil { v3 = (*(*p0)) }
+_ = v3
+var r4 *T
+r4 = &T{b: v3}
+var r5 *T
+r5 = &T{a: &v3}
+return r4, r5
+}
+func h86_1(p0 *T, p1 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v6 *T
+v6 = p0
+_ = v6
+if b2(tick%2 == 0) {
+if p0 != nil && p0.next != nil { p0.next.b = p0.b }
+for range 2 {
+if v6 != nil { copy(v6.l, [][]byte{nil}) }
+var v7 any
+if v6 != nil { v7 = v6.a }
+_ = v7
+}
+}
+return 
+}
+var v8 *[]byte
+v8 = p1
+_ = v8
+return 
+}
+func h86_2(p0 []byte, p1 *[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 1) {
+var v9 []byte
+_ = v9
+}
+}
+var r10 **[]byte
+r10 = new(*[]byte)
+return r10
+}
+h86_0(new(*[]byte), p0, n-1)
+h86_1(&T{a: nil}, p1, n-1)
+var r15 **[]byte
+r15 = &p1
+return r15
+}
+func h86_3(p0 **[]byte, p1 **T, p2 []byte, n int) (any, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v16 **T
+v16 = p1
+_ = v16
+var r17 any
+if p1 != nil && (*p1) != nil && (*p1).pp != nil { r17 = (*(*p1).pp) }
+var r18 []byte
+if p1 != nil && (*p1) != nil { r18 = (*p1).b }
+return r17, r18
+}
+var a20 *[]byte
+if p0 != nil { a20 = (*p0) }
+v21 := h86_2(([]byte)(nil), a20, n-1)
+_ = v21
+var r22 any
+r22 = &T{}
+var r23 []byte
+return r22, r23
+}
+func t86(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v27, v28 := h86_3(new(*[]byte), new(*T), ([]byte)(nil), 1)
+_ = v27; _ = v28
+h86_1(&T{}, new([]byte), 3)
+if i%2 == 0 { g0 = &b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h87_0(p0 *T, p1 **T, n int) ([][]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 [][]byte
+if p0 != nil { r1 = p0.l }
+var r2 *T
+r2 = p0
+return r1, r2
+}
+v5, v6 := h87_0(&T{}, &p0, n-1)
+_ = v5; _ = v6
+var r7 [][]byte
+if v6 != nil { r7 = make([][]byte, 1, 3) }
+var r8 *T
+r8 = &T{p: new([]byte)}
+return r7, r8
+}
+func h87_1(p0 *T, p1 *[]byte, p2 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+h87_1(p0, new([]byte), p2, n-1)
+return 
+}
+func t87(h *uint64) {
+var g0 *[]byte
+var g1 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v12 *T
+v12 = &T{}
+_ = v12
+var v13 *[]byte
+v13 = &b1
+_ = v13
+for range 2 {
+var v14 *T
+v14 = v12
+_ = v14
+}
+if v12 != nil && cap(v12.b) > 0 { v12 = &T{l: [][]byte{v12.b[:1]}} }
+if i%2 == 0 { g0 = &b1 }
+if i%2 == 0 && v13 != nil && cap((*v13)) > 0 { g1 = (*v13)[:1] }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h88_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func h88_1(p0 [][]byte, p1 **[]byte, p2 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 [][]byte
+r1 = p0
+return r1
+}
+var v2 **[]byte
+v2 = p1
+_ = v2
+var r3 [][]byte
+r3 = make([][]byte, 1, 3)
+return r3
+}
+func t88(h *uint64) {
+var g0 [][]byte
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v7 := h88_1(make([][]byte, 1, 3), new(*[]byte), ([]byte)(nil), 2)
+_ = v7
+if i%2 == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h89_0(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if p0 != nil { copy(p0.l, [][]byte{nil}) }
+if p0 != nil && p0.next != nil { p0.next.l = p0.l }
+return 
+}
+for range 2 {
+var a1 *[]byte
+if p0 != nil && len(p0.l) > 0 { a1 = &p0.l[0] }
+var a2 []byte
+if p0 != nil && p0.p != nil { a2 = (*p0.p) }
+v3 := h89_1(a1, a2, n-1)
+_ = v3
+}
+v6 := h89_1(&p1, p1, n-1)
+_ = v6
+var v7 *[]byte
+v7 = &v6
+_ = v7
+return 
+}
+func h89_1(p0 *[]byte, p1 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r8 []byte
+r8 = p1
+return r8
+}
+var v9 *[]byte
+v9 = p0
+_ = v9
+v12 := h89_1(v9, p1, n-1)
+_ = v12
+var r13 []byte
+return r13
+}
+func t89(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v14 *[]byte
+v14 = &b0
+_ = v14
+for range 2 {
+h89_0(&T{next: &T{}}, ([]byte)(nil), 0)
+}
+if i == 0 { g0 = &T{} }
+*h = dump(*h, 5, g0)
+}
+}
+func h90_0(p0 []byte, p1 []byte, n int) (any, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = gPP
+_ = v1
+var r2 any
+r2 = &T{next: &T{a: nil}, pp: v1}
+var r3 **[]byte
+r3 = v1
+return r2, r3
+}
+var h4 *T
+h4 = &T{b: p1}
+if h4 != nil { hookT(h4) }
+var r5 any
+var r6 **[]byte
+r6 = gPP
+return r5, r6
+}
+func h90_1(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 any
+r7 = &T{}
+return r7
+}
+var v8 any
+v8 = p0
+_ = v8
+var v9 **T
+v9 = new(*T)
+_ = v9
+var r10 any
+if v9 != nil && (*v9) != nil { r10 = (*v9).p }
+return r10
+}
+func t90(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v13, v14 := h90_0(b0, b0, 3)
+_ = v13; _ = v14
+var v15 **T
+v15 = new(*T)
+_ = v15
+v17 := h90_1(([]byte)(nil), 2)
+_ = v17
+if v15 != nil && (*v15) != nil { (*v15).l = append((*v15).l, b0) }
+if i == 0 { g0 = v17 }
+*h = dump(*h, 5, g0)
+}
+}
+func h91_0(p0 **[]byte, p1 **T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+if p1 != nil && (*p1) != nil && (*p1).next != nil && len((*p1).l) > 0 { (*p1).next.b = (*p1).l[0] }
+p1 = new(*T)
+}
+var r1 **[]byte
+r1 = new(*[]byte)
+return r1
+}
+if p0 != nil && (*p0) != nil { (*(*p0)) = nil }
+if p1 != nil && (*p1) != nil && (*p1).p != nil { (*p1) = &T{b: nil, p: &(*(*p1).p)} }
+var r2 **[]byte
+r2 = p0
+return r2
+}
+func h91_1(p0 any, p1 []byte, p2 *[]byte, n int) (any, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r3 any
+r3 = p0
+var r4 []byte
+r4 = p1
+return r3, r4
+}
+var v5 []byte
+if p2 != nil { v5 = (*p2) }
+_ = v5
+var r6 any
+r6 = p0
+var r7 []byte
+r7 = p1
+return r6, r7
+}
+func t91(h *uint64) {
+var g0 []byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v10 := h91_0(new(*[]byte), new(*T), 1)
+_ = v10
+var a12 []byte
+if v10 != nil && (*v10) != nil && cap((*(*v10))) > 0 { a12 = (*(*v10))[:1] }
+v14, v15 := h91_1(&b1, a12, &a12, 3)
+_ = v14; _ = v15
+if i%2 == 0 { g0 = b1 }
+if i%2 == 0 { g1 = v10 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h92_0(p0 *[]byte, p1 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 []byte
+return r1
+}
+v3 := h92_1(make([][]byte, 1, 3), n-1)
+_ = v3
+var v4 *[]byte
+if v3 != nil && v3.next != nil && v3.next.next != nil { v4 = &v3.next.next.b }
+_ = v4
+var r5 []byte
+r5 = p1
+return r5
+}
+func h92_1(p0 [][]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r6 *T
+r6 = &T{a: new(*[]byte)}
+return r6
+}
+var r7 *T
+if len(p0) > 0 { r7 = &T{b: p0[0]} }
+return r7
+}
+func t92(h *uint64) {
+var g0 any
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b0 = nil
+var v8 **[]byte
+v8 = new(*[]byte)
+_ = v8
+if i == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h93_0(p0 *T, p1 [][]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 1) {
+}
+if p0 != nil && p0.next != nil && p0.next.pp != nil && len(p1) > 0 { (*p0.next.pp) = &p1[0] }
+return 
+}
+var a1 any
+if p0 != nil { a1 = p0.a }
+v3 := h93_1(a1, new([]byte), n-1)
+_ = v3
+return 
+}
+func h93_1(p0 any, p1 *[]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+var v4 []byte
+v4, _ = p0.([]byte)
+_ = v4
+}
+var r5 *T
+r5 = &T{}
+return r5
+}
+var v6 *T
+v6, _ = p0.(*T)
+_ = v6
+for range 2 {
+var v7 *[]byte
+if v6 != nil { v7 = &v6.b }
+_ = v7
+var v8 *[]byte
+v8 = new([]byte)
+_ = v8
+}
+var v9 []byte
+if v6 != nil && v6.p != nil { v9 = (*v6.p) }
+_ = v9
+var r10 *T
+r10 = &T{a: p0}
+return r10
+}
+func t93(h *uint64) {
+var g0 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v13 := h93_1(b1, new([]byte), 3)
+_ = v13
+var v14 []byte
+_ = v14
+var a15 any
+if v13 != nil && v13.next != nil && v13.next.next != nil { a15 = v13.next.next.p }
+v17 := h93_1(a15, &v14, 3)
+_ = v17
+var a18 any
+if v13 != nil { a18 = v13.b }
+v20 := h93_1(a18, &v14, 1)
+_ = v20
+var a21 any
+if v13 != nil { a21 = &v13.p }
+var a22 *[]byte
+if v13 != nil { a22 = v13.p }
+v23 := h93_1(a21, a22, 0)
+_ = v23
+if i%2 == 0 { g0 = b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h94_0(p0 *T, p1 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 [][]byte
+if p0 != nil { v1 = [][]byte{p0.b} }
+_ = v1
+var r2 any
+return r2
+}
+v5 := h94_0(p0, ([]byte)(nil), n-1)
+_ = v5
+var r6 any
+r6 = v5
+return r6
+}
+func h94_1(p0 *[]byte, p1 []byte, p2 **[]byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+p1 = nil
+var r7 **T
+r7 = new(*T)
+return r7
+}
+var r8 **T
+r8 = new(*T)
+return r8
+}
+func t94(h *uint64) {
+var g0 *[]byte
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 **[]byte
+v9 = new(*[]byte)
+_ = v9
+if i%2 == 0 { g0 = &b0 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h95_0(p0 **[]byte, p1 *T, p2 any, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **T
+r1 = new(*T)
+return r1
+}
+var v2 *T
+v2 = p1
+_ = v2
+var r3 **T
+r3 = new(*T)
+return r3
+}
+func h95_1(p0 **[]byte, p1 **[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+defer h95_0(new(*[]byte), &T{l: [][]byte{nil}}, &T{p: nil}, n-1)
+return 
+}
+func t95(h *uint64) {
+var g0 *T
+var g1 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v10 := h95_0(new(*[]byte), &T{b: b1, l: make([][]byte, 1, 3)}, &T{a: nil, next: nil}, 0)
+_ = v10
+var v11 **[]byte
+v11 = new(*[]byte)
+_ = v11
+v15 := h95_0(new(*[]byte), &T{p: &b1}, b1, 0)
+_ = v15
+for range 2 {
+h95_1(new(*[]byte), v11, b1, 0)
+}
+if i%2 == 0 && v15 != nil { g0 = (*v15) }
+if i == 0 && v15 != nil && (*v15) != nil { g1 = &T{a: (*v15).a, l: [][]byte{nil}} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h96_0(p0 *T, p1 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *[]byte
+r1 = &p1
+return r1
+}
+if b2(tick%2 == 0) {
+}
+h96_3(new(*[]byte), &p1, n-1)
+var r4 *[]byte
+r4 = new([]byte)
+return r4
+}
+func h96_1(p0 [][]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r5 *T
+r5 = &T{}
+return r5
+}
+var v6 *[]byte
+v6 = new([]byte)
+_ = v6
+_ = append(p0, nil)
+var r7 *T
+r7 = &T{l: p0}
+return r7
+}
+func h96_2(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r8 any
+r8 = &p0
+return r8
+}
+defer h96_0(&T{l: [][]byte{nil}, b: p0}, p0, n-1)
+var r11 any
+r11 = &T{p: &p0}
+return r11
+}
+func h96_3(p0 **[]byte, p1 *[]byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v12 **[]byte
+v12 = &p1
+_ = v12
+var r13 *[]byte
+r13 = p1
+return r13
+}
+if b2(tick%2 == 1) {
+if p1 != nil { (*p1) = nil }
+}
+var v14 *T
+v14 = &T{}
+_ = v14
+var r15 *[]byte
+r15 = p1
+return r15
+}
+func t96(h *uint64) {
+var g0 **[]byte
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v17 := h96_2(([]byte)(nil), 1)
+_ = v17
+if b2(tick%2 == 0) {
+}
+var v18 *T
+v18 = &T{}
+_ = v18
+v21 := h96_3(new(*[]byte), &b0, 0)
+_ = v21
+var v22 *[]byte
+if v18 != nil { v22 = v18.p }
+_ = v22
+if i%2 == 0 { g0 = new(*[]byte) }
+if i%2 == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h97_0(p0 *T, p1 []byte, n int) (any, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+}
+}
+var r1 any
+if p0 != nil && p0.pp != nil && (*p0.pp) != nil { r1 = &(*(*p0.pp)) }
+var r2 *T
+r2 = p0
+return r1, r2
+}
+if p0 != nil { p0 = &T{pp: p0.pp} }
+var v3 *T
+v3 = p0
+_ = v3
+var r4 any
+var r5 *T
+r5 = p0
+return r4, r5
+}
+func h97_1(p0 *T, p1 **[]byte, p2 **T, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v6 *T
+if p0 != nil { v6, _ = p0.a.(*T) }
+_ = v6
+var r7 *T
+r7 = p0
+return r7
+}
+if p2 != nil && (*p2) != nil && (*p2).next != nil && (*p2).next.p != nil && len((*p2).l) > 0 { (*(*p2).next.p) = (*p2).l[0] }
+var r8 *T
+r8 = p0
+return r8
+}
+func t97(h *uint64) {
+var g0 *T
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if i%2 == 0 { g0 = &T{next: &T{b: b0}} }
+if i%2 == 0 { g1 = &T{next: &T{}} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h98_0(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+}
+var r1 *T
+r1 = &T{next: &T{}}
+return r1
+}
+var v2 []byte
+v2 = p0
+_ = v2
+var r3 *T
+r3 = &T{b: v2, p: &v2}
+return r3
+}
+func h98_1(p0 *[]byte, p1 []byte, n int) (*T, any) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r4 *T
+r4 = &T{l: make([][]byte, 1, 3)}
+var r5 any
+r5 = new([]byte)
+return r4, r5
+}
+if b2(tick%2 == 0) {
+h98_2(([]byte)(nil), n-1)
+var v7 *T
+v7 = &T{pp: new(*[]byte)}
+_ = v7
+}
+if b2(tick%2 == 0) {
+h98_2(p1, n-1)
+}
+var v9 *T
+v9 = &T{b: p1}
+_ = v9
+var r10 *T
+if v9 != nil && len(v9.l) > 0 { r10 = &T{p: &v9.l[0], pp: &p0} }
+var r11 any
+return r10, r11
+}
+func h98_2(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v12 *[]byte
+v12 = &p0
+_ = v12
+return 
+}
+p0 = nil
+return 
+}
+func t98(h *uint64) {
+var g0 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+defer h98_2(([]byte)(nil), 1)
+var v14 *T
+v14 = &T{}
+_ = v14
+var v15 **[]byte
+if v14 != nil { v15, _ = v14.a.(**[]byte) }
+_ = v15
+var a16 *[]byte
+if v15 != nil { a16 = (*v15) }
+v18, v19 := h98_1(a16, b1, 1)
+_ = v18; _ = v19
+if i == 0 { g0 = new(*T) }
+*h = dump(*h, 5, g0)
+}
+}
+func h99_0(p0 *T, p1 []byte, n int) (any, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+}
+var r1 any
+if p0 != nil { r1 = p0.a }
+var r2 *[]byte
+r2 = &p1
+return r1, r2
+}
+v5, v6 := h99_0(p0, p1, n-1)
+_ = v5; _ = v6
+var a8 []byte
+if p0 != nil && p0.next != nil { a8 = p0.next.b }
+v9, v10 := h99_0(&T{b: p1}, a8, n-1)
+_ = v9; _ = v10
+var r11 any
+r11 = v5
+var r12 *[]byte
+r12 = new([]byte)
+return r11, r12
+}
+func h99_1(p0 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+if p0 != nil && p0.next != nil && p0.next.next != nil && p0.next.next.next != nil { p0.l = p0.next.next.next.l }
+var v13 **[]byte
+v13 = new(*[]byte)
+_ = v13
+return 
+}
+func t99(h *uint64) {
+var g0 *T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h99_1(&T{next: &T{}}, 0)
+v17, v18 := h99_0(&T{}, b1, 2)
+_ = v17; _ = v18
+v17 = nil
+if i%2 == 0 { g0 = &T{} }
+if i == 0 { g1 = new([]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h100_0(p0 *T, p1 *[]byte, p2 **T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 1) {
+if p0 != nil { copy(p0.l, [][]byte{nil}) }
+}
+if p0 != nil && p0.p != nil && p1 != nil { (*p0.p) = (*p1) }
+}
+if p0 != nil && p0.next != nil { p1 = p0.next.p }
+return 
+}
+var a1 []byte
+if p1 != nil { a1 = (*p1) }
+v2, v3 := h100_1(a1, n-1)
+_ = v2; _ = v3
+return 
+}
+func h100_1(p0 []byte, n int) (**[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r4 **[]byte
+r4 = new(*[]byte)
+var r5 *T
+r5 = &T{l: [][]byte{p0}}
+return r4, r5
+}
+v7, v8 := h100_1(p0, n-1)
+_ = v7; _ = v8
+var v9 **[]byte
+v9 = v7
+_ = v9
+var r10 **[]byte
+r10 = v9
+var r11 *T
+r11 = &T{}
+return r10, r11
+}
+func h100_2(p0 **T, p1 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v12 **[]byte
+if p0 != nil && (*p0) != nil { v12 = (*p0).pp }
+_ = v12
+var r13 *[]byte
+r13 = new([]byte)
+return r13
+}
+var v14 **[]byte
+v14 = new(*[]byte)
+_ = v14
+var v15 **T
+v15 = p0
+_ = v15
+var r16 *[]byte
+r16 = new([]byte)
+return r16
+}
+func t100(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v18, v19 := h100_1(b1, 1)
+_ = v18; _ = v19
+var v20 **[]byte
+v20 = v18
+_ = v20
+v19 = &T{next: v19}
+if i == 0 { g0 = v20 }
+*h = dump(*h, 5, g0)
+}
+}
+func h101_0(p0 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 *T
+if p0 != nil && p0.pp != nil { v1 = &T{next: &T{b: p0.b}, a: (*p0.pp)} }
+_ = v1
+return 
+}
+h101_0(&T{}, n-1)
+return 
+}
+func t101(h *uint64) {
+var g0 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v3 *T
+v3 = &T{a: new(*[]byte)}
+_ = v3
+b1 = nil
+if i%2 == 0 { g0 = new(*T) }
+*h = dump(*h, 5, g0)
+}
+}
+func h102_0(p0 []byte, n int) (*T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 []byte
+_ = v1
+for range 2 {
+}
+var r2 *T
+r2 = &T{pp: new(*[]byte)}
+var r3 *T
+r3 = &T{b: v1}
+return r2, r3
+}
+var v4 any
+v4 = &p0
+_ = v4
+var v5 **T
+v5 = new(*T)
+_ = v5
+v7, v8 := h102_0(p0, n-1)
+_ = v7; _ = v8
+var r9 *T
+r9 = &T{next: v7}
+var r10 *T
+if v5 != nil && (*v5) != nil && v8 != nil { r10 = &T{a: (*v5).a, b: v8.b} }
+return r9, r10
+}
+func h102_1(p0 *T, p1 []byte, p2 **T, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r11 *T
+if p0 != nil { r11 = &T{next: &T{pp: p0.pp, l: make([][]byte, 1, 3)}} }
+return r11
+}
+var v12 *T
+v12 = p0
+_ = v12
+var r13 *T
+r13 = p0
+return r13
+}
+func t102(h *uint64) {
+var g0 *T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v15, v16 := h102_0(([]byte)(nil), 3)
+_ = v15; _ = v16
+var a18 []byte
+if v15 != nil && len(v15.l) > 0 { a18 = v15.l[0] }
+v20 := h102_1(v15, a18, new(*T), 3)
+_ = v20
+if v20 != nil && v20.pp != nil { (*v20.pp) = new([]byte) }
+if i%2 == 0 { g0 = v16 }
+if i == 0 { g1 = &b0 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h103_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v1 *T
+v1 = &T{b: p0, a: new(*[]byte)}
+_ = v1
+return 
+}
+func h103_1(p0 *[]byte, p1 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r2 [][]byte
+r2 = make([][]byte, 1, 3)
+return r2
+}
+v5 := h103_1(&p1, ([]byte)(nil), n-1)
+_ = v5
+if b2(tick%2 == 0) {
+for range 2 {
+}
+}
+var r6 [][]byte
+r6 = v5
+return r6
+}
+func h103_2(p0 []byte, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 *T
+r7 = gT
+return r7
+}
+var v8 *[]byte
+v8 = &p1
+_ = v8
+var v9 *[]byte
+v9 = gPB
+_ = v9
+var r10 *T
+if v9 != nil { r10 = &T{l: make([][]byte, 1, 3), next: &T{pp: &v9, p: &(*v9)}} }
+return r10
+}
+func t103(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+if b2(tick%2 == 1) {
+}
+var h11 *T
+h11 = &T{next: &T{}, pp: new(*[]byte)}
+if h11 != nil { hookT(h11) }
+h103_0(([]byte)(nil), 1)
+gPB = &b1
+var v13 *T
+v13 = &T{next: gT}
+_ = v13
+if i%2 == 0 { g0 = &T{} }
+*h = dump(*h, 5, g0)
+}
+}
+func h104_0(p0 []byte, n int) ([][]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+var r2 [][]byte
+r2 = make([][]byte, 1, 3)
+var r3 *T
+if v1 != nil { r3 = &T{a: &(*v1)} }
+return r2, r3
+}
+v6, v7 := h104_1(&p0, ([]byte)(nil), n-1)
+_ = v6; _ = v7
+v10, v11 := h104_1(v7, ([]byte)(nil), n-1)
+_ = v10; _ = v11
+var r12 [][]byte
+r12 = make([][]byte, 1, 3)
+var r13 *T
+if v10 != nil { r13 = (*v10) }
+return r12, r13
+}
+func h104_1(p0 *[]byte, p1 []byte, n int) (**T, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if p0 != nil { (*p0) = p1 }
+var r14 **T
+r14 = new(*T)
+var r15 *[]byte
+r15 = p0
+return r14, r15
+}
+var v16 **[]byte
+v16 = new(*[]byte)
+_ = v16
+v18, v19 := h104_0(([]byte)(nil), n-1)
+_ = v18; _ = v19
+h104_0(([]byte)(nil), n-1)
+var r21 **T
+r21 = new(*T)
+var r22 *[]byte
+r22 = new([]byte)
+return r21, r22
+}
+func t104(h *uint64) {
+var g0 *T
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v23 **[]byte
+v23 = new(*[]byte)
+_ = v23
+var v24 *[]byte
+if v23 != nil { v24 = (*v23) }
+_ = v24
+if i%2 == 0 && v24 != nil { g0 = &T{l: [][]byte{(*v24)}} }
+if i%2 == 0 && v23 != nil { g1 = &T{pp: &(*v23), l: [][]byte{b0}} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h105_0(p0 *[]byte, p1 *[]byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 1) {
+}
+}
+if p0 != nil { (*p0) = nil }
+var r1 *[]byte
+r1 = p1
+return r1
+}
+var v2 *T
+if p1 != nil { v2 = &T{l: [][]byte{(*p1)}} }
+_ = v2
+var a4 *[]byte
+if v2 != nil { a4 = v2.p }
+v5 := h105_0(new([]byte), a4, n-1)
+_ = v5
+var r6 *[]byte
+r6 = new([]byte)
+return r6
+}
+func h105_1(p0 **[]byte, p1 *[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a9 []byte
+if p1 != nil { a9 = (*p1) }
+h105_1(p0, &p2, a9, n-1)
+var v10 *T
+v10 = &T{}
+_ = v10
+return 
+}
+func h105_2(p0 *T, p1 any, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func t105(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v11 *T
+v11 = &T{pp: new(*[]byte)}
+_ = v11
+h105_2(v11, new(*[]byte), ([]byte)(nil), 2)
+var v15 **T
+v15 = new(*T)
+_ = v15
+if v15 != nil && (*v15) != nil { (*v15).l = append((*v15).l, b1) }
+if i == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h106_0(p0 *[]byte, p1 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **[]byte
+r1 = new(*[]byte)
+return r1
+}
+v4 := h106_0(&p1, ([]byte)(nil), n-1)
+_ = v4
+var r5 **[]byte
+r5 = &p0
+return r5
+}
+func h106_1(p0 **[]byte, p1 *[]byte, p2 *T, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v6 *T
+v6 = p2
+_ = v6
+var r7 *[]byte
+r7 = p1
+return r7
+}
+p1 = new([]byte)
+for range 2 {
+var a9 []byte
+if p1 != nil { a9 = (*p1) }
+v10 := h106_0(new([]byte), a9, n-1)
+_ = v10
+}
+var a12 []byte
+if p1 != nil { a12 = (*p1) }
+v13 := h106_0(new([]byte), a12, n-1)
+_ = v13
+var r14 *[]byte
+r14 = p1
+return r14
+}
+func t106(h *uint64) {
+var g0 *[]byte
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v15 []byte
+v15 = b1
+_ = v15
+v19 := h106_1(new(*[]byte), &b0, &T{}, 0)
+_ = v19
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h107_0(p0 *T, p1 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+var r2 *[]byte
+if p0 != nil && p0.next != nil && p0.next.next != nil { r2 = p0.next.next.p }
+return r2
+}
+var v3 *[]byte
+v3 = &p1
+_ = v3
+h107_1(&p1, n-1)
+var r5 *[]byte
+r5 = v3
+return r5
+}
+func h107_1(p0 *[]byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v6 any
+v6 = p0
+_ = v6
+if b2(tick%2 == 0) {
+for range 2 {
+}
+}
+var r7 **T
+r7 = new(*T)
+return r7
+}
+gPB = p0
+var r8 **T
+r8 = new(*T)
+return r8
+}
+func t107(h *uint64) {
+var g0 *T
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+gPP = new(*[]byte)
+b1 = b0
+v10 := h107_1(&b1, 2)
+_ = v10
+var v11 *T
+v11 = &T{b: nil, p: &b0}
+_ = v11
+if i%2 == 0 { g0 = v11 }
+if i == 0 { g1 = gT }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h108_0(p0 *[]byte, p1 [][]byte, p2 []byte, n int) (*T, any) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 **T
+v1 = new(*T)
+_ = v1
+var r2 *T
+r2 = &T{p: new([]byte)}
+var r3 any
+r3 = &p0
+return r2, r3
+}
+if p0 != nil { p1 = [][]byte{(*p0)} }
+var r4 *T
+r4 = &T{pp: &p0}
+var r5 any
+r5 = new(*[]byte)
+return r4, r5
+}
+func h108_1(p0 any, p1 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v6 *T
+v6 = &T{a: &p1}
+_ = v6
+for range 2 {
+var h7 **[]byte
+h7 = new(*[]byte)
+if h7 != nil { hookPP(h7) }
+}
+var r8 any
+r8 = p0
+return r8
+}
+v11 := h108_1(p0, ([]byte)(nil), n-1)
+_ = v11
+var r12 any
+r12 = v11
+return r12
+}
+func t108(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v15 := h108_1(&b0, ([]byte)(nil), 1)
+_ = v15
+var h16 **[]byte
+h16 = new(*[]byte)
+if h16 != nil { hookPP(h16) }
+if i == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h109_0(p0 *[]byte, p1 *[]byte, p2 **T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+var r2 **[]byte
+r2 = &p0
+return r2
+}
+var v3 []byte
+if p1 != nil { v3 = (*p1) }
+_ = v3
+for range 2 {
+if p2 != nil { (*p2) = &T{} }
+}
+var r4 **[]byte
+if p2 != nil && (*p2) != nil { r4 = (*p2).pp }
+return r4
+}
+func h109_1(p0 **[]byte, p1 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func h109_2(p0 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v5 *T
+v5 = &T{pp: new(*[]byte)}
+_ = v5
+var r6 *[]byte
+r6 = new([]byte)
+return r6
+}
+v10 := h109_0(new([]byte), new([]byte), new(*T), n-1)
+_ = v10
+var r11 *[]byte
+r11 = &p0
+return r11
+}
+func t109(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v15 := h109_0(&b0, &b1, new(*T), 0)
+_ = v15
+var a17 *T
+if v15 != nil { a17 = &T{p: (*v15), a: nil} }
+h109_1(v15, a17, 3)
+var v18 []byte
+if a17 != nil && a17.next != nil && a17.next.next != nil && a17.next.next.p != nil { v18 = (*a17.next.next.p) }
+_ = v18
+if b2(tick%2 == 0) {
+v20 := h109_2(v18, 1)
+_ = v20
+}
+if i%2 == 0 { g0 = a17 }
+*h = dump(*h, 5, g0)
+}
+}
+func h110_0(p0 []byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func h110_1(p0 *T, p1 []byte, p2 [][]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p0 != nil { p0 = p0.next }
+var r1 *T
+r1 = p0
+return r1
+}
+defer h110_0(([]byte)(nil), gB, n-1)
+if len(p2) > 0 { p1 = p2[0] }
+var r4 *T
+r4 = &T{}
+return r4
+}
+func t110(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v5 []byte
+_ = v5
+if i == 0 { g0 = new([]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h111_0(p0 **[]byte, n int) ([]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v1 **[]byte
+if p0 != nil { v1 = &(*p0) }
+_ = v1
+var r2 []byte
+if p0 != nil && (*p0) != nil { r2 = (*(*p0)) }
+var r3 *T
+if p0 != nil && (*p0) != nil { r3 = &T{a: (*(*p0))} }
+return r2, r3
+}
+h111_2(&T{a: nil}, n-1)
+h111_2(&T{a: nil}, n-1)
+var r6 []byte
+if p0 != nil && (*p0) != nil { r6 = (*(*p0)) }
+var r7 *T
+r7 = &T{}
+return r6, r7
+}
+func h111_1(p0 **[]byte, p1 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v8 **[]byte
+v8 = p0
+_ = v8
+return 
+}
+func h111_2(p0 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v9 []byte
+if p0 != nil { v9, _ = p0.a.([]byte) }
+_ = v9
+return 
+}
+var v10 *[]byte
+v10 = new([]byte)
+_ = v10
+var a11 []byte
+if v10 != nil { a11 = (*v10) }
+h111_3(a11, n-1)
+return 
+}
+func h111_3(p0 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r12 *[]byte
+r12 = &p0
+return r12
+}
+h111_2(&T{next: &T{a: nil}}, n-1)
+var v14 **T
+v14 = new(*T)
+_ = v14
+var r15 *[]byte
+r15 = new([]byte)
+return r15
+}
+func t111(h *uint64) {
+var g0 *T
+var g1 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v17 := h111_3(([]byte)(nil), 3)
+_ = v17
+if b2(tick%2 == 0) {
+h111_1(&v17, &T{a: nil}, 2)
+}
+h111_1(&v17, gT, 3)
+h111_1(new(*[]byte), &T{}, 2)
+if i%2 == 0 { g0 = &T{} }
+if i == 0 { g1 = new(*T) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h112_0(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+var v1 *[]byte
+v1 = &p0
+_ = v1
+}
+var r2 **[]byte
+r2 = new(*[]byte)
+return r2
+}
+var v3 *[]byte
+v3 = &p0
+_ = v3
+var r4 **[]byte
+r4 = &v3
+return r4
+}
+func h112_1(p0 **T, n int) ([][]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v5 *[]byte
+if p0 != nil && (*p0) != nil { v5 = &(*p0).b }
+_ = v5
+var r6 [][]byte
+if p0 != nil && (*p0) != nil { r6 = (*p0).l }
+var r7 *[]byte
+r7 = new([]byte)
+return r6, r7
+}
+if p0 != nil && (*p0) != nil { gPB = (*p0).p }
+var r8 [][]byte
+if p0 != nil && (*p0) != nil { r8 = (*p0).l }
+var r9 *[]byte
+if p0 != nil && (*p0) != nil && (*p0).pp != nil { r9 = (*(*p0).pp) }
+return r8, r9
+}
+func h112_2(p0 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r10 *[]byte
+r10 = &p0
+return r10
+}
+v12 := h112_2(gB, n-1)
+_ = v12
+v15 := h112_3(new(*T), ([]byte)(nil), n-1)
+_ = v15
+var r16 *[]byte
+r16 = v12
+return r16
+}
+func h112_3(p0 **T, p1 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+var v17 *T
+if p0 != nil { v17 = (*p0) }
+_ = v17
+}
+}
+var r18 **[]byte
+r18 = new(*[]byte)
+return r18
+}
+var a19 []byte
+if p0 != nil && (*p0) != nil && (*p0).p != nil { a19 = (*(*p0).p) }
+v20 := h112_2(a19, n-1)
+_ = v20
+var v21 *T
+if p0 != nil && (*p0) != nil { v21 = (*p0).next }
+_ = v21
+var r22 **[]byte
+r22 = &v20
+return r22
+}
+func t112(h *uint64) {
+var g0 *[]byte
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+for range 2 {
+var v23 *T
+v23 = &T{l: make([][]byte, 1, 3)}
+_ = v23
+}
+v25, v26 := h112_1(new(*T), 1)
+_ = v25; _ = v26
+for range 2 {
+if b2(tick%2 == 1) {
+v29 := h112_3(new(*T), b1, 3)
+_ = v29
+v31, v32 := h112_1(new(*T), 0)
+_ = v31; _ = v32
+}
+var a33 []byte
+if cap(b1) > 0 { a33 = b1[:1] }
+v34 := h112_2(a33, 0)
+_ = v34
+}
+gT = &T{a: v26}
+var v35 *T
+if v26 != nil { v35 = &T{p: v26, b: (*v26)} }
+_ = v35
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h113_0(p0 *[]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 1) {
+if b2(tick%2 == 0) {
+}
+}
+return 
+}
+h113_2(p0, n-1)
+return 
+}
+func h113_1(p0 []byte, p1 [][]byte, p2 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+_ = append(p1, nil)
+}
+}
+var r2 *T
+r2 = &T{}
+return r2
+}
+var a5 []byte
+if len(p1) > 0 { a5 = p1[0] }
+v6 := h113_1(p2, p1, a5, n-1)
+_ = v6
+var v7 [][]byte
+v7 = p1
+_ = v7
+v11 := h113_1(p2, make([][]byte, 1, 3), p0, n-1)
+_ = v11
+var r12 *T
+r12 = v11
+return r12
+}
+func h113_2(p0 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+var v13 **[]byte
+v13 = &p0
+_ = v13
+}
+return 
+}
+h113_2(new([]byte), n-1)
+var v15 *[]byte
+v15 = new([]byte)
+_ = v15
+var v16 any
+v16 = new([]byte)
+_ = v16
+return 
+}
+func h113_3(p0 *T, p1 **[]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r17 *T
+r17 = p0
+return r17
+}
+var r18 *T
+r18 = p0
+return r18
+}
+func t113(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v22 := h113_1(b0, [][]byte{b0}, ([]byte)(nil), 1)
+_ = v22
+var v23 [][]byte
+v23 = make([][]byte, 1, 3)
+_ = v23
+var v24 [][]byte
+v24 = make([][]byte, 1, 3)
+_ = v24
+if i == 0 { g0 = v23 }
+*h = dump(*h, 5, g0)
+}
+}
+func h114_0(p0 []byte, n int) (*T, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+var v1 *T
+v1 = &T{a: &T{b: nil}, pp: new(*[]byte)}
+_ = v1
+}
+var v2 **T
+v2 = new(*T)
+_ = v2
+var r3 *T
+if v2 != nil { r3 = (*v2) }
+var r4 *T
+if v2 != nil { r4 = (*v2) }
+return r3, r4
+}
+var r5 *T
+r5 = &T{pp: new(*[]byte)}
+var r6 *T
+r6 = &T{next: &T{l: make([][]byte, 1, 3), pp: new(*[]byte)}}
+return r5, r6
+}
+func h114_1(p0 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+}
+var r7 [][]byte
+r7 = make([][]byte, 1, 3)
+return r7
+}
+v9, v10 := h114_0(p0, n-1)
+_ = v9; _ = v10
+if v10 != nil && v10.p != nil { v10.p = &(*v10.p) }
+var r11 [][]byte
+r11 = make([][]byte, 1, 3)
+return r11
+}
+func t114(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v12 []byte
+v12 = b1
+_ = v12
+if b2(tick%2 == 1) {
+for range 2 {
+v14, v15 := h114_0(([]byte)(nil), 2)
+_ = v14; _ = v15
+v17, v18 := h114_0(b0, 0)
+_ = v17; _ = v18
+}
+}
+if i == 0 { g0 = &b0 }
+*h = dump(*h, 5, g0)
+}
+}
+func h115_0(p0 []byte, n int) (*[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+var v1 *T
+v1 = &T{next: &T{next: &T{next: nil, l: nil}}, pp: new(*[]byte)}
+_ = v1
+}
+var r2 *[]byte
+r2 = new([]byte)
+var r3 *[]byte
+r3 = &p0
+return r2, r3
+}
+var v4 *T
+v4 = &T{}
+_ = v4
+var v5 *T
+v5 = &T{next: &T{pp: new(*[]byte)}}
+_ = v5
+if v5 != nil && v5.pp != nil { (*v5.pp) = new([]byte) }
+var r6 *[]byte
+r6 = &p0
+var r7 *[]byte
+if v5 != nil { r7 = v5.p }
+return r6, r7
+}
+func t115(h *uint64) {
+var g0 *T
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v9, v10 := h115_0(b0, 1)
+_ = v9; _ = v10
+for range 2 {
+var a11 []byte
+if v10 != nil { a11 = (*v10) }
+v12, v13 := h115_0(a11, 1)
+_ = v12; _ = v13
+var v14 **T
+v14 = new(*T)
+_ = v14
+}
+if i%2 == 0 && v9 != nil { g0 = &T{b: (*v9)} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h116_0(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{a: &T{b: nil}}
+return r1
+}
+h116_1(new(*T), p0, n-1)
+defer h116_1(new(*T), ([]byte)(nil), n-1)
+var r6 *T
+r6 = &T{a: new(*[]byte)}
+return r6
+}
+func h116_1(p0 **T, p1 []byte, n int) (*[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v7 *T
+if p0 != nil { v7 = (*p0) }
+_ = v7
+var r8 *[]byte
+r8 = &p1
+var r9 *[]byte
+if p0 != nil && (*p0) != nil && (*p0).pp != nil { r9 = (*(*p0).pp) }
+return r8, r9
+}
+v11 := h116_0(p1, n-1)
+_ = v11
+var r12 *[]byte
+r12 = &p1
+var r13 *[]byte
+r13 = &p1
+return r12, r13
+}
+func t116(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v16, v17 := h116_1(new(*T), b0, 0)
+_ = v16; _ = v17
+v17 = new([]byte)
+if i == 0 { g0 = &T{next: &T{next: &T{pp: nil, l: nil}}} }
+*h = dump(*h, 5, g0)
+}
+}
+func h117_0(p0 []byte, p1 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+for range 2 {
+}
+if b2(tick%2 == 0) {
+}
+}
+if b2(tick%2 == 1) {
+var v1 *[]byte
+v1 = &gB
+_ = v1
+}
+var r2 []byte
+r2 = p1
+return r2
+}
+v5 := h117_1(new([]byte), p1, n-1)
+_ = v5
+var r6 []byte
+r6 = p0
+return r6
+}
+func h117_1(p0 *[]byte, p1 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 **[]byte
+r7 = &p0
+return r7
+}
+h117_2(([]byte)(nil), n-1)
+var a10 []byte
+if p0 != nil { a10 = (*p0) }
+h117_3(&T{}, a10, n-1)
+var r11 **[]byte
+r11 = &p0
+return r11
+}
+func h117_2(p0 []byte, n int) (*[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v12 *[]byte
+v12 = &p0
+_ = v12
+if b2(tick%2 == 0) {
+}
+var r13 *[]byte
+r13 = &p0
+var r14 *T
+r14 = &T{pp: new(*[]byte), b: nil}
+return r13, r14
+}
+var v15 *T
+v15 = gT
+_ = v15
+var v16 **T
+v16 = new(*T)
+_ = v16
+if v16 != nil && (*v16) != nil && (*v16).next != nil && (*v16).next.pp != nil { (*(*v16).next.pp) = &p0 }
+var r17 *[]byte
+if v15 != nil { r17 = &v15.b }
+var r18 *T
+r18 = &T{b: nil}
+return r17, r18
+}
+func h117_3(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+v21 := h117_1(new([]byte), ([]byte)(nil), n-1)
+_ = v21
+return 
+}
+func t117(h *uint64) {
+var g0 *T
+var g1 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v24 := h117_1(new([]byte), b1, 0)
+_ = v24
+v27 := h117_1(&b1, b0, 1)
+_ = v27
+if i == 0 { g0 = &T{pp: v24} }
+if i%2 == 0 { g1 = new(*T) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h118_0(p0 *T, p1 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *[]byte
+r1 = new([]byte)
+return r1
+}
+v4 := h118_0(&T{l: [][]byte{nil}}, ([]byte)(nil), n-1)
+_ = v4
+var r5 *[]byte
+if p0 != nil && p0.next != nil && p0.next.pp != nil { r5 = (*p0.next.pp) }
+return r5
+}
+func h118_1(p0 *[]byte, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+p1 = nil
+if b2(tick%2 == 1) {
+}
+var r6 *T
+if p0 != nil { r6 = &T{l: [][]byte{(*p0)}} }
+return r6
+}
+if p0 != nil { p1 = (*p0) }
+var r7 *T
+r7 = &T{l: [][]byte{p1}, next: &T{l: [][]byte{nil}}}
+return r7
+}
+func t118(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v10 := h118_1(new([]byte), ([]byte)(nil), 0)
+_ = v10
+h118_0(&T{}, b0, 2)
+if v10 != nil { v10.pp = new(*[]byte) }
+if i%2 == 0 { g0 = &T{p: &b0} }
+*h = dump(*h, 5, g0)
+}
+}
+func h119_0(p0 **T, p1 *T, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *T
+if p0 != nil && (*p0) != nil { v1, _ = (*p0).a.(*T) }
+_ = v1
+var r2 *[]byte
+r2 = &gB
+return r2
+}
+var a4 *T
+if p0 != nil { a4 = (*p0) }
+h119_0(new(*T), a4, n-1)
+var r5 *[]byte
+if p0 != nil && (*p0) != nil && len((*p0).l) > 0 { r5 = &(*p0).l[0] }
+return r5
+}
+func h119_1(p0 **[]byte, p1 [][]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v6 *T
+if p0 != nil { v6 = &T{p: (*p0)} }
+_ = v6
+if v6 != nil && p0 != nil && (*p0) != nil { v6.l = [][]byte{(*(*p0))} }
+return 
+}
+var v7 **T
+v7 = new(*T)
+_ = v7
+return 
+}
+func h119_2(p0 *[]byte, p1 **[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+if b2(tick%2 == 1) {
+}
+var a8 []byte
+if p1 != nil && (*p1) != nil { a8 = (*(*p1)) }
+v9 := h119_3(a8, n-1)
+_ = v9
+var v10 *[]byte
+v10 = new([]byte)
+_ = v10
+return 
+}
+func h119_3(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r11 *T
+if cap(p0) > 0 && cap(p0[:1]) > 0 { r11 = &T{l: make([][]byte, 1, 3)} }
+return r11
+}
+h119_3(([]byte)(nil), n-1)
+if cap(p0) > 0 { p0 = p0[:1] }
+var r13 *T
+r13 = &T{a: &T{a: nil, pp: nil}}
+return r13
+}
+func t119(h *uint64) {
+var g0 *T
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v16 := h119_0(new(*T), &T{pp: new(*[]byte), next: &T{b: nil}}, 2)
+_ = v16
+var a18 [][]byte
+if v16 != nil { a18 = [][]byte{(*v16)} }
+defer h119_1(&v16, a18, 2)
+v20 := h119_3(([]byte)(nil), 0)
+_ = v20
+if i == 0 { g0 = &T{} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h120_0(p0 *[]byte, p1 *T, p2 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if p1 != nil { p1.pp = &p0 }
+var v1 *T
+v1 = p1
+_ = v1
+var r2 *[]byte
+if p0 != nil { r2 = &(*p0) }
+return r2
+}
+var v3 []byte
+if p0 != nil { v3 = (*p0) }
+_ = v3
+var r4 *[]byte
+r4 = new([]byte)
+return r4
+}
+func t120(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v8 := h120_0(new([]byte), &T{a: nil, next: &T{}}, b0, 3)
+_ = v8
+var v9 **[]byte
+v9 = new(*[]byte)
+_ = v9
+if i%2 == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h121_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+for range 2 {
+}
+var v1 **T
+v1 = new(*T)
+_ = v1
+return 
+}
+func t121(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+defer h121_0(b0, 3)
+b1 = b0
+if b2(tick%2 == 0) {
+h121_0(([]byte)(nil), 3)
+}
+var v4 *[]byte
+v4 = &b0
+_ = v4
+if i == 0 { g0 = new([]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h122_0(p0 *T, p1 **[]byte, p2 []byte, n int) (**T, **T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+p2 = nil
+if b2(tick%2 == 1) {
+if p0 != nil && p1 != nil { p0.a = (*p1) }
+for range 2 {
+}
+}
+var r1 **T
+r1 = new(*T)
+var r2 **T
+r2 = new(*T)
+return r1, r2
+}
+v6, v7 := h122_0(p0, p1, ([]byte)(nil), n-1)
+_ = v6; _ = v7
+if v6 != nil { p0 = (*v6) }
+var r8 **T
+r8 = v7
+var r9 **T
+r9 = v6
+return r8, r9
+}
+func t122(h *uint64) {
+var g0 *T
+var g1 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v10 *T
+v10 = &T{p: &b1}
+_ = v10
+var a12 **[]byte
+if v10 != nil { a12 = v10.pp }
+var a13 []byte
+if a12 != nil && (*a12) != nil { a13 = (*(*a12)) }
+h122_0(v10, a12, a13, 0)
+var a14 *T
+if v10 != nil { a14 = v10.next }
+defer h122_0(a14, a12, ([]byte)(nil), 3)
+if i%2 == 0 && v10 != nil { g0 = &T{pp: new(*[]byte), a: v10.a} }
+if i == 0 { g1 = &T{a: b0, next: &T{}} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h123_0(p0 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *T
+v1 = &T{b: p0, pp: new(*[]byte)}
+_ = v1
+var r2 **T
+r2 = &v1
+return r2
+}
+var r3 **T
+r3 = new(*T)
+return r3
+}
+func h123_1(p0 **[]byte, p1 any, p2 []byte, n int) (any, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+if b2(tick%2 == 0) {
+}
+var v4 *[]byte
+v4 = &p2
+_ = v4
+}
+var r5 any
+r5 = &T{a: p1, l: make([][]byte, 1, 3)}
+var r6 []byte
+return r5, r6
+}
+v8 := h123_0(([]byte)(nil), n-1)
+_ = v8
+if v8 != nil && (*v8) != nil { _ = append((*v8).l, p2) }
+v12, v13 := h123_1(new(*[]byte), p1, p2, n-1)
+_ = v12; _ = v13
+var r14 any
+r14 = p1
+var r15 []byte
+r15 = p2
+return r14, r15
+}
+func t123(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v16 [][]byte
+v16 = make([][]byte, 1, 3)
+_ = v16
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h124_0(p0 *[]byte, n int) (*[]byte, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 *[]byte
+r1 = new([]byte)
+var r2 []byte
+return r1, r2
+}
+var r3 *[]byte
+if p0 != nil { r3 = &(*p0) }
+var r4 []byte
+if p0 != nil { r4 = (*p0) }
+return r3, r4
+}
+func h124_1(p0 *[]byte, n int) (**T, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r5 **T
+r5 = new(*T)
+var r6 **[]byte
+r6 = &p0
+return r5, r6
+}
+var v7 [][]byte
+v7 = make([][]byte, 1, 3)
+_ = v7
+var r8 **T
+r8 = new(*T)
+var r9 **[]byte
+r9 = &p0
+return r8, r9
+}
+func h124_2(p0 []byte, p1 *[]byte, n int) (*[]byte, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v10 **[]byte
+v10 = new(*[]byte)
+_ = v10
+var r11 *[]byte
+r11 = p1
+var r12 **[]byte
+r12 = v10
+return r11, r12
+}
+var v13 [][]byte
+v13 = make([][]byte, 1, 3)
+_ = v13
+var r14 *[]byte
+r14 = new([]byte)
+var r15 **[]byte
+r15 = new(*[]byte)
+return r14, r15
+}
+func t124(h *uint64) {
+var g0 *T
+var g1 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v16 **[]byte
+v16 = new(*[]byte)
+_ = v16
+var v17 []byte
+if cap(b0) > 0 { v17 = b0[:1] }
+_ = v17
+var v18 *T
+v18 = &T{a: &v17, b: v17}
+_ = v18
+if i%2 == 0 { g0 = v18 }
+if i == 0 { g1 = new(*T) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h125_0(p0 any, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{}
+return r1
+}
+var v2 *T
+v2 = &T{a: p0}
+_ = v2
+var r3 *T
+r3 = v2
+return r3
+}
+func h125_1(p0 *[]byte, p1 []byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+gT = &T{}
+return 
+}
+func h125_2(p0 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+for range 2 {
+var h4 *[]byte
+h4 = &p0
+if h4 != nil { hookPB(h4) }
+}
+for range 2 {
+}
+}
+var r5 []byte
+r5 = p0
+return r5
+}
+var v6 []byte
+v6 = p0
+_ = v6
+var r7 []byte
+r7 = v6
+return r7
+}
+func h125_3(p0 *T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v8 **[]byte
+v8 = new(*[]byte)
+_ = v8
+var v9 **[]byte
+v9 = new(*[]byte)
+_ = v9
+return 
+}
+func t125(h *uint64) {
+var g0 [][]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v10 *[]byte
+v10 = new([]byte)
+_ = v10
+var v11 *T
+v11 = &T{p: new([]byte)}
+_ = v11
+if b2(tick%2 == 1) {
+var v12 *[]byte
+v12 = new([]byte)
+_ = v12
+}
+if i == 0 { g0 = [][]byte{nil} }
+if i == 0 && v11 != nil && v11.next != nil { g1 = &v11.next.b }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h126_0(p0 **T, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{p: &p1, b: p1}
+return r1
+}
+v4 := h126_0(new(*T), p1, n-1)
+_ = v4
+var r5 *T
+if p0 != nil { r5 = (*p0) }
+return r5
+}
+func t126(h *uint64) {
+var g0 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v8 := h126_0(new(*T), ([]byte)(nil), 0)
+_ = v8
+v11 := h126_0(new(*T), ([]byte)(nil), 3)
+_ = v11
+v11 = v8
+if v11 != nil && len(v11.l) > 0 { v11.l[0] = b1 }
+if i == 0 && cap(b0) > 0 { g0 = b0[:1] }
+*h = dump(*h, 5, g0)
+}
+}
+func h127_0(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{next: &T{b: p0, a: nil}}
+return r1
+}
+v4 := h127_1(&T{}, make([][]byte, 1, 3), n-1)
+_ = v4
+defer h127_0(([]byte)(nil), n-1)
+var r6 *T
+r6 = v4
+return r6
+}
+func h127_1(p0 *T, p1 [][]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 *T
+r7 = p0
+return r7
+}
+if p0 != nil { p0.a = nil }
+var r8 *T
+if p0 != nil { r8 = p0.next }
+return r8
+}
+func t127(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v11 := h127_1(&T{p: &b0, next: &T{pp: nil}}, make([][]byte, 1, 3), 3)
+_ = v11
+var v12 *[]byte
+v12 = new([]byte)
+_ = v12
+v11 = &T{}
+if b2(tick%2 == 0) {
+var v13 []byte
+v13 = b1
+_ = v13
+}
+var a15 [][]byte
+if v12 != nil { a15 = [][]byte{(*v12)} }
+v16 := h127_1(&T{next: v11}, a15, 1)
+_ = v16
+if i == 0 { g0 = v11 }
+*h = dump(*h, 5, g0)
+}
+}
+func h128_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 1) {
+}
+for range 2 {
+if b2(tick%2 == 1) {
+gPB = &p0
+}
+}
+return 
+}
+v2, v3 := h128_1(([]byte)(nil), n-1)
+_ = v2; _ = v3
+h128_0(gB, n-1)
+return 
+}
+func h128_1(p0 []byte, n int) (**[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var h5 **[]byte
+h5 = new(*[]byte)
+if h5 != nil { hookPP(h5) }
+var r6 **[]byte
+r6 = new(*[]byte)
+var r7 *T
+r7 = &T{l: make([][]byte, 1, 3)}
+return r6, r7
+}
+var r8 **[]byte
+r8 = new(*[]byte)
+var r9 *T
+r9 = &T{}
+return r8, r9
+}
+func t128(h *uint64) {
+var g0 [][]byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+h128_0(b0, 2)
+var v11 *T
+v11 = &T{l: [][]byte{b1}}
+_ = v11
+if i == 0 && v11 != nil { g0 = v11.l }
+if i%2 == 0 { g1 = &b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h129_0(p0 []byte, n int) (*T, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+}
+var r1 *T
+r1 = &T{next: &T{a: nil}, p: &p0}
+var r2 [][]byte
+r2 = [][]byte{nil}
+return r1, r2
+}
+var r3 *T
+r3 = &T{a: &p0, next: &T{l: [][]byte{nil}}}
+var r4 [][]byte
+r4 = [][]byte{p0}
+return r3, r4
+}
+func h129_1(p0 *[]byte, p1 *T, p2 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+var v5 *T
+if p2 != nil { v5, _ = p2.a.(*T) }
+_ = v5
+}
+return 
+}
+var v6 *[]byte
+if p2 != nil { v6 = p2.p }
+_ = v6
+var a7 []byte
+if v6 != nil { a7 = (*v6) }
+v8, v9 := h129_0(a7, n-1)
+_ = v8; _ = v9
+return 
+}
+func h129_2(p0 *[]byte, p1 any, p2 []byte, n int) (*[]byte, []byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+for range 2 {
+for range 2 {
+}
+if b2(tick%2 == 0) {
+}
+}
+var r10 *[]byte
+r10 = new([]byte)
+var r11 []byte
+r11 = p2
+return r10, r11
+}
+v13, v14 := h129_0(([]byte)(nil), n-1)
+_ = v13; _ = v14
+var v15 [][]byte
+v15 = v14
+_ = v15
+var r16 *[]byte
+r16 = p0
+var r17 []byte
+r17 = p2
+return r16, r17
+}
+func t129(h *uint64) {
+var g0 []byte
+var g1 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v19, v20 := h129_0(b0, 3)
+_ = v19; _ = v20
+b1 = nil
+var v21 *T
+if v19 != nil { v21, _ = v19.a.(*T) }
+_ = v21
+var a22 *[]byte
+if v19 != nil && len(v19.l) > 0 { a22 = &v19.l[0] }
+var a23 *T
+if v19 != nil { a23 = v19.next }
+h129_1(a22, a23, a23, 3)
+if i%2 == 0 { g0 = b0 }
+if i%2 == 0 { g1 = new([]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h130_0(p0 any, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *[]byte
+v1 = new([]byte)
+_ = v1
+var r2 **[]byte
+r2 = &v1
+return r2
+}
+var v3 *[]byte
+v3 = new([]byte)
+_ = v3
+v5 := h130_0(p0, n-1)
+_ = v5
+var r6 **[]byte
+r6 = v5
+return r6
+}
+func h130_1(p0 [][]byte, p1 any, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v7 *T
+v7 = &T{b: nil, l: p0}
+_ = v7
+var v8 *T
+v8 = v7
+_ = v8
+var r9 any
+return r9
+}
+h130_1(p0, &T{pp: nil, next: nil}, n-1)
+var v12 **[]byte
+v12 = new(*[]byte)
+_ = v12
+var r13 any
+if len(p0) > 0 { r13 = &p0[0] }
+return r13
+}
+func h130_2(p0 []byte, n int) (any, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r14 any
+r14 = new([]byte)
+var r15 *T
+r15 = &T{}
+return r14, r15
+}
+var v16 **T
+v16 = new(*T)
+_ = v16
+var r17 any
+if v16 != nil && (*v16) != nil { r17 = (*v16).a }
+var r18 *T
+if v16 != nil { r18 = (*v16) }
+return r17, r18
+}
+func h130_3(p0 *[]byte, p1 [][]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v19 *T
+v19 = &T{}
+_ = v19
+for range 2 {
+if b2(tick%2 == 0) {
+}
+}
+return 
+}
+func t130(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v20 *T
+v20 = &T{}
+_ = v20
+v22 := h130_0(v20, 0)
+_ = v22
+*h = dump(*h, 5, g0)
+}
+}
+func h131_0(p0 [][]byte, p1 **T, p2 []byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+_ = append(p0, p2)
+var r1 *[]byte
+if len(p0) > 0 { r1 = &p0[0] }
+return r1
+}
+var a2 any
+if p1 != nil { a2 = (*p1) }
+v3 := h131_1(a2, n-1)
+_ = v3
+var v4 *T
+if p1 != nil { v4 = (*p1) }
+_ = v4
+if p1 != nil && len(p0) > 0 { (*p1) = &T{next: &T{b: p0[0]}} }
+var r5 *[]byte
+r5 = &p2
+return r5
+}
+func h131_1(p0 any, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v6 []byte
+_ = v6
+var r7 **[]byte
+r7 = new(*[]byte)
+return r7
+}
+var v8 **[]byte
+v8 = new(*[]byte)
+_ = v8
+var r9 **[]byte
+r9 = new(*[]byte)
+return r9
+}
+func h131_2(p0 *[]byte, p1 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v10 *T
+v10 = &T{}
+_ = v10
+return 
+}
+func h131_3(p0 **T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v11 *[]byte
+if p0 != nil && (*p0) != nil && (*p0).next != nil { v11 = (*p0).next.p }
+_ = v11
+return 
+}
+var v12 *[]byte
+if p0 != nil && (*p0) != nil { v12 = &(*p0).b }
+_ = v12
+return 
+}
+func t131(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+b1 = nil
+var v13 *T
+v13 = &T{p: new([]byte)}
+_ = v13
+v13 = &T{a: &b1}
+if i == 0 && v13 != nil && v13.next != nil { g0 = v13.next.l }
+*h = dump(*h, 5, g0)
+}
+}
+func h132_0(p0 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+p0 = new(*[]byte)
+return 
+}
+var v1 *T
+v1 = &T{a: p0}
+_ = v1
+var v2 *T
+v2 = v1
+_ = v2
+return 
+}
+func h132_1(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+}
+var r3 any
+r3 = new(*[]byte)
+return r3
+}
+h132_2(new(*T), ([]byte)(nil), n-1)
+var r6 any
+r6 = &T{b: p0, next: &T{pp: nil}}
+return r6
+}
+func h132_2(p0 **T, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a7 **[]byte
+if p0 != nil && (*p0) != nil { a7 = (*p0).pp }
+h132_0(a7, n-1)
+return 
+}
+func t132(h *uint64) {
+var g0 *T
+var g1 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v8 *T
+v8 = &T{}
+_ = v8
+if i == 0 { g0 = &T{a: new(*[]byte)} }
+if i == 0 { g1 = new(*[]byte) }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h133_0(p0 **T, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 []byte
+if p0 != nil && (*p0) != nil && (*p0).next != nil { v1, _ = (*p0).next.a.([]byte) }
+_ = v1
+var r2 *T
+if p0 != nil { r2 = (*p0) }
+return r2
+}
+for range 2 {
+var v3 *T
+v3 = &T{}
+_ = v3
+}
+var r4 *T
+if p0 != nil { r4 = (*p0) }
+return r4
+}
+func h133_1(p0 *T, p1 *[]byte, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v5 **T
+v5 = new(*T)
+_ = v5
+return 
+}
+if p0 != nil { p0.p = p1 }
+return 
+}
+func h133_2(p0 *T, p1 any, n int) (**T, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v6 **[]byte
+if p0 != nil { v6, _ = p0.a.(**[]byte) }
+_ = v6
+var r7 **T
+r7 = new(*T)
+var r8 *[]byte
+r8 = new([]byte)
+return r7, r8
+}
+var v9 **T
+v9 = new(*T)
+_ = v9
+for range 2 {
+}
+var v10 []byte
+if v9 != nil && (*v9) != nil && (*v9).next != nil && len((*v9).next.l) > 0 { v10 = (*v9).next.l[0] }
+_ = v10
+var r11 **T
+r11 = v9
+var r12 *[]byte
+if p0 != nil { r12 = p0.p }
+return r11, r12
+}
+func h133_3(p0 **[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var a14 []byte
+if p0 != nil && (*p0) != nil { a14 = (*(*p0)) }
+v15 := h133_0(new(*T), a14, n-1)
+_ = v15
+var h16 *T
+h16 = &T{}
+if h16 != nil { hookT(h16) }
+return 
+}
+func t133(h *uint64) {
+var g0 *T
+var g1 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v17 **T
+v17 = new(*T)
+_ = v17
+v17 = new(*T)
+if b2(tick%2 == 0) {
+var h18 *T
+if v17 != nil { h18 = (*v17) }
+if h18 != nil { hookT(h18) }
+}
+if i == 0 { g0 = &T{} }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h134_0(p0 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **T
+r1 = new(*T)
+return r1
+}
+v3 := h134_1(&T{a: nil}, n-1)
+_ = v3
+var r4 **T
+r4 = new(*T)
+return r4
+}
+func h134_1(p0 *T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v5 *T
+if p0 != nil && p0.next != nil { v5, _ = p0.next.a.(*T) }
+_ = v5
+var r6 **[]byte
+if v5 != nil { r6 = v5.pp }
+return r6
+}
+v8 := h134_1(p0, n-1)
+_ = v8
+var r9 **[]byte
+r9 = new(*[]byte)
+return r9
+}
+func t134(h *uint64) {
+var g0 any
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v10 [][]byte
+if cap(b1) > 0 { v10 = make([][]byte, 1, 3) }
+_ = v10
+v10 = make([][]byte, 1, 3)
+var v11 any
+if len(v10) > 0 { v11 = &v10[0] }
+_ = v11
+if i == 0 { g0 = v11 }
+*h = dump(*h, 5, g0)
+}
+}
+func h135_0(p0 [][]byte, p1 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 **T
+v1 = new(*T)
+_ = v1
+for range 2 {
+var v2 []byte
+if len(p0) > 0 { v2 = p0[0] }
+_ = v2
+if b2(tick%2 == 0) {
+if len(p0) > 0 { p0 = append(p0, p0[0]) }
+}
+}
+var r3 *T
+if v1 != nil { r3 = (*v1) }
+return r3
+}
+for range 2 {
+}
+var r4 *T
+r4 = &T{}
+return r4
+}
+func t135(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v7 := h135_0(make([][]byte, 1, 3), b1, 0)
+_ = v7
+var v8 *T
+v8 = &T{}
+_ = v8
+defer h135_0([][]byte{b1}, b0, 0)
+if i%2 == 0 { g0 = &b0 }
+*h = dump(*h, 5, g0)
+}
+}
+func h136_0(p0 **[]byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *[]byte
+if p0 != nil { v1 = (*p0) }
+_ = v1
+var r2 *T
+if p0 != nil { r2 = &T{p: (*p0), a: p0} }
+return r2
+}
+v4 := h136_0(new(*[]byte), n-1)
+_ = v4
+var v5 **T
+v5 = new(*T)
+_ = v5
+var r6 *T
+r6 = v4
+return r6
+}
+func h136_1(p0 any, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r7 *[]byte
+r7 = new([]byte)
+return r7
+}
+v9 := h136_0(new(*[]byte), n-1)
+_ = v9
+var a10 **[]byte
+if v9 != nil { a10 = &v9.p }
+v11 := h136_0(a10, n-1)
+_ = v11
+var r12 *[]byte
+if v9 != nil && v9.pp != nil { r12 = (*v9.pp) }
+return r12
+}
+func t136(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v13 *T
+v13 = &T{pp: new(*[]byte)}
+_ = v13
+v15 := h136_0(new(*[]byte), 2)
+_ = v15
+if i == 0 && v15 != nil { g0 = v15.l }
+*h = dump(*h, 5, g0)
+}
+}
+func h137_0(p0 **T, p1 []byte, n int) ([][]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 [][]byte
+if p0 != nil && (*p0) != nil { r1 = (*p0).l }
+return r1
+}
+var r2 [][]byte
+r2 = [][]byte{nil}
+return r2
+}
+func h137_1(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r3 *T
+r3 = &T{next: &T{}}
+return r3
+}
+var r4 *T
+r4 = &T{next: &T{pp: new(*[]byte), a: nil}}
+return r4
+}
+func t137(h *uint64) {
+var g0 **T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v5 *[]byte
+v5 = &b1
+_ = v5
+h137_1(([]byte)(nil), 3)
+v8 := h137_1(b1, 3)
+_ = v8
+if i%2 == 0 { g0 = new(*T) }
+*h = dump(*h, 5, g0)
+}
+}
+func h138_0(p0 *T, p1 **[]byte, p2 **[]byte, n int) (*T, **[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+}
+var r1 *T
+r1 = p0
+var r2 **[]byte
+r2 = p2
+return r1, r2
+}
+var a5 **[]byte
+if p2 != nil { a5 = &(*p2) }
+v6, v7 := h138_0(p0, new(*[]byte), a5, n-1)
+_ = v6; _ = v7
+if a5 != nil { (*a5) = new([]byte) }
+var r8 *T
+r8 = p0
+var r9 **[]byte
+r9 = v7
+return r8, r9
+}
+func t138(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v10 **[]byte
+v10 = new(*[]byte)
+_ = v10
+b0 = nil
+v14, v15 := h138_0(&T{}, v10, new(*[]byte), 3)
+_ = v14; _ = v15
+defer h138_0(&T{pp: new(*[]byte)}, v10, new(*[]byte), 2)
+var v19 any
+if v10 != nil { v19 = (*v10) }
+_ = v19
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h139_0(p0 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v1 **[]byte
+v1 = new(*[]byte)
+_ = v1
+return 
+}
+if p0 != nil && p0.p != nil { _ = append(p0.l, (*p0.p)) }
+return 
+}
+func h139_1(p0 *T, p1 *T, p2 *[]byte, n int) ([]byte, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if p0 != nil && p0.pp != nil { (*p0.pp) = new([]byte) }
+if p1 != nil && p1.next != nil && len(p1.next.l) > 0 { p2 = &p1.next.l[0] }
+var r2 []byte
+var r3 [][]byte
+if p0 != nil { r3 = p0.l }
+return r2, r3
+}
+var a4 *T
+if p0 != nil { a4 = &T{a: p0.a, p: p2} }
+h139_0(a4, n-1)
+var v5 **[]byte
+v5 = new(*[]byte)
+_ = v5
+var r6 []byte
+if a4 != nil && a4.p != nil { r6 = (*a4.p) }
+var r7 [][]byte
+if a4 != nil { r7 = a4.l }
+return r6, r7
+}
+func h139_2(p0 []byte, p1 **[]byte, n int) (*T, any) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r8 *T
+r8 = &T{}
+var r9 any
+r9 = &p0
+return r8, r9
+}
+var r10 *T
+r10 = &T{a: p1}
+var r11 any
+if p1 != nil && (*p1) != nil { r11 = &(*(*p1)) }
+return r10, r11
+}
+func t139(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v12 **[]byte
+v12 = new(*[]byte)
+_ = v12
+if b2(tick%2 == 0) {
+}
+if b2(tick%2 == 1) {
+if cap(b1) > 0 { b1 = b1[:1] }
+for range 2 {
+var v13 []byte
+v13 = b0
+_ = v13
+}
+}
+if i%2 == 0 { g0 = &T{l: make([][]byte, 1, 3)} }
+*h = dump(*h, 5, g0)
+}
+}
+func h140_0(p0 *[]byte, p1 *[]byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+if b2(tick%2 == 1) {
+}
+}
+if b2(tick%2 == 1) {
+if b2(tick%2 == 1) {
+}
+}
+var r1 **[]byte
+r1 = &p0
+return r1
+}
+var r2 **[]byte
+r2 = &p0
+return r2
+}
+func h140_1(p0 *T, p1 **T, p2 []byte, n int) (*[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var v3 *[]byte
+v3 = new([]byte)
+_ = v3
+var r4 *[]byte
+r4 = v3
+var r5 *[]byte
+r5 = v3
+return r4, r5
+}
+if p0 != nil { p0 = p0.next }
+var v6 **[]byte
+v6 = new(*[]byte)
+_ = v6
+var r7 *[]byte
+if v6 != nil && (*v6) != nil { r7 = &(*(*v6)) }
+var r8 *[]byte
+r8 = new([]byte)
+return r7, r8
+}
+func t140(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 *[]byte
+v9 = &b1
+_ = v9
+v9 = &b1
+if i == 0 { g0 = &b1 }
+*h = dump(*h, 5, g0)
+}
+}
+func h141_0(p0 *[]byte, p1 [][]byte, p2 **[]byte, n int) (*[]byte, *[]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r1 *[]byte
+r1 = new([]byte)
+var r2 *[]byte
+r2 = p0
+return r1, r2
+}
+var v3 []byte
+_ = v3
+var a4 []byte
+if p2 != nil && (*p2) != nil { a4 = (*(*p2)) }
+h141_2(a4, n-1)
+var r5 *[]byte
+r5 = p0
+var r6 *[]byte
+if p2 != nil { r6 = (*p2) }
+return r5, r6
+}
+func h141_1(p0 []byte, n int) (**T, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r7 **T
+r7 = new(*T)
+var r8 [][]byte
+r8 = [][]byte{p0}
+return r7, r8
+}
+for range 2 {
+var v9 any
+v9 = &T{}
+_ = v9
+}
+var r10 **T
+r10 = new(*T)
+var r11 [][]byte
+r11 = [][]byte{nil}
+return r10, r11
+}
+func h141_2(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+p0 = nil
+return 
+}
+func h141_3(p0 *T, p1 *[]byte, p2 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if p0 != nil { p0.b = p2 }
+}
+if p0 != nil { p0.a = &T{a: nil} }
+var r12 *T
+r12 = p0
+return r12
+}
+var r13 *T
+r13 = p0
+return r13
+}
+func t141(h *uint64) {
+var g0 **[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v14 **T
+v14 = new(*T)
+_ = v14
+if v14 != nil && (*v14) != nil && (*v14).next != nil { (*v14).next.pp = new(*[]byte) }
+var v15 []byte
+v15 = b1
+_ = v15
+if i%2 == 0 { g0 = new(*[]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func h142_0(p0 *T, p1 **T, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 **[]byte
+if p0 != nil { r1 = p0.pp }
+return r1
+}
+var a2 *T
+if p1 != nil && (*p1) != nil { a2 = &T{next: (*p1), b: (*p1).b} }
+v4 := h142_0(a2, p1, n-1)
+_ = v4
+v6 := h142_1(([]byte)(nil), n-1)
+_ = v6
+if a2 != nil && p0 != nil { a2.l = p0.l }
+var r7 **[]byte
+r7 = v6
+return r7
+}
+func h142_1(p0 []byte, n int) (**[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+if b2(tick%2 == 1) {
+}
+}
+var r8 **[]byte
+r8 = new(*[]byte)
+return r8
+}
+var v9 **T
+v9 = new(*T)
+_ = v9
+var r10 **[]byte
+r10 = new(*[]byte)
+return r10
+}
+func h142_2(p0 *T, p1 **[]byte, p2 [][]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+if b2(tick%2 == 0) {
+var v11 *[]byte
+v11 = new([]byte)
+_ = v11
+}
+return 
+}
+var v12 **[]byte
+v12 = p1
+_ = v12
+var v13 *[]byte
+v13 = new([]byte)
+_ = v13
+return 
+}
+func t142(h *uint64) {
+var g0 []byte
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+v16 := h142_0(&T{l: make([][]byte, 1, 3)}, new(*T), 3)
+_ = v16
+var v17 []byte
+_ = v17
+var v18 *T
+v18 = &T{next: &T{next: &T{a: nil}, pp: v16}, p: &b1}
+_ = v18
+if i%2 == 0 { g1 = b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h143_0(p0 *T, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+if b2(tick%2 == 0) {
+p0 = &T{}
+}
+var r1 **T
+if p0 != nil { r1 = &p0.next }
+return r1
+}
+var v2 []byte
+if p0 != nil && p0.next != nil { v2 = p0.next.b }
+_ = v2
+h143_0(p0, n-1)
+var r4 **T
+r4 = new(*T)
+return r4
+}
+func t143(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v5 *[]byte
+v5 = &b0
+_ = v5
+b1 = nil
+var v6 *T
+v6 = &T{b: b1}
+_ = v6
+if v5 != nil { b1 = (*v5) }
+var v7 **T
+v7 = new(*T)
+_ = v7
+*h = dump(*h, 5, g0)
+}
+}
+func h144_0(p0 *T, p1 *[]byte, p2 *T, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+for range 2 {
+p1 = gPB
+}
+return 
+}
+var a1 *T
+if p2 != nil && p2.p != nil { a1 = &T{b: (*p2.p)} }
+var a2 *[]byte
+if p2 != nil { a2 = &p2.b }
+h144_0(a1, a2, p2, n-1)
+if p2 != nil { p2.pp = new(*[]byte) }
+return 
+}
+func h144_1(p0 any, p1 **[]byte, p2 **T, n int) (**T, [][]byte) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+var r4 **T
+r4 = new(*T)
+var r5 [][]byte
+r5 = make([][]byte, 1, 3)
+return r4, r5
+}
+var v6 *[]byte
+v6, _ = p0.(*[]byte)
+_ = v6
+var r7 **T
+r7 = p2
+var r8 [][]byte
+if v6 != nil && cap((*v6)) > 0 { r8 = [][]byte{(*v6)[:1]} }
+return r7, r8
+}
+func h144_2(p0 *[]byte, p1 *[]byte, n int) (*[]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r9 *[]byte
+r9 = new([]byte)
+return r9
+}
+gPB = new([]byte)
+var r10 *[]byte
+r10 = p1
+return r10
+}
+func t144(h *uint64) {
+var g0 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var h11 *[]byte
+h11 = new([]byte)
+if h11 != nil { hookPB(h11) }
+h144_0(&T{pp: new(*[]byte)}, new([]byte), &T{b: b0}, 3)
+var v15 **T
+v15 = new(*T)
+_ = v15
+if v15 != nil { (*v15) = &T{} }
+if i%2 == 0 { g0 = make([][]byte, 1, 3) }
+*h = dump(*h, 5, g0)
+}
+}
+func h145_0(p0 **[]byte, p1 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+var v1 *T
+v1 = &T{a: &T{p: nil}}
+_ = v1
+return 
+}
+func h145_1(p0 *T, p1 [][]byte, p2 []byte, n int) (**T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v2 *T
+v2 = p0
+_ = v2
+var r3 **T
+r3 = new(*T)
+return r3
+}
+if b2(tick%2 == 1) {
+var v4 *T
+v4 = p0
+_ = v4
+}
+var a5 **[]byte
+if p0 != nil { a5 = p0.pp }
+var a6 []byte
+if len(p1) > 0 { a6 = p1[0] }
+h145_0(a5, a6, n-1)
+var r7 **T
+r7 = new(*T)
+return r7
+}
+func t145(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v8 []byte
+if cap(b0) > 0 { v8 = b0[:1] }
+_ = v8
+var v9 [][]byte
+v9 = [][]byte{b0}
+_ = v9
+var v10 []byte
+_ = v10
+if i == 0 { g0 = &T{pp: gPP} }
+*h = dump(*h, 5, g0)
+}
+}
+func h146_0(p0 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var v1 *T
+v1 = &T{l: make([][]byte, 1, 3), pp: new(*[]byte)}
+_ = v1
+var r2 []byte
+return r2
+}
+var r3 []byte
+r3 = p0
+return r3
+}
+func h146_1(p0 *T, n int) (*[]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+gT = p0
+var v4 *[]byte
+v4 = new([]byte)
+_ = v4
+var r5 *[]byte
+r5 = v4
+var r6 *T
+r6 = p0
+return r5, r6
+}
+if p0 != nil { p0.l = append(p0.l, p0.b) }
+var r7 *[]byte
+r7 = new([]byte)
+var r8 *T
+r8 = &T{}
+return r7, r8
+}
+func h146_2(p0 *T, p1 **T, p2 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+var v9 *T
+v9 = &T{}
+_ = v9
+if b2(tick%2 == 0) {
+if b2(tick%2 == 0) {
+var v10 []byte
+_ = v10
+}
+var v11 []byte
+if v9 != nil && v9.p != nil { v11 = (*v9.p) }
+_ = v11
+}
+return 
+}
+h146_2(p0, p1, p2, n-1)
+return 
+}
+func t146(h *uint64) {
+var g0 any
+var g1 []byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v15 *T
+v15 = gT
+_ = v15
+var v16 [][]byte
+v16 = make([][]byte, 1, 3)
+_ = v16
+var v17 any
+v17 = &b1
+_ = v17
+if i == 0 { g0 = v17 }
+if i == 0 { g1 = b1 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h147_0(p0 *[]byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+return 
+}
+func h147_1(p0 [][]byte, p1 []byte, p2 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 *T
+r1 = &T{next: &T{p: &p2, b: p1}}
+return r1
+}
+var r2 *T
+r2 = &T{}
+return r2
+}
+func t147(h *uint64) {
+var g0 **T
+var g1 [][]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var a3 [][]byte
+if cap(b0) > 0 { a3 = [][]byte{b0[:1]} }
+var a4 []byte
+if len(a3) > 0 { a4 = a3[0] }
+defer h147_1(a3, a4, a4, 3)
+var v6 []byte
+if len(a3) > 0 { v6 = a3[0] }
+_ = v6
+h147_0(&v6, 0)
+h147_0(&b0, 0)
+v6 = b0
+if i%2 == 0 { g0 = new(*T) }
+if i == 0 { g1 = a3 }
+*h = dump(dump(*h, 5, g0), 5, g1)
+}
+}
+func h148_0(p0 *T, p1 []byte, n int) ([]byte) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r1 []byte
+r1 = p1
+return r1
+}
+var a2 []byte
+if p0 != nil && p0.next != nil && p0.next.pp != nil && (*p0.next.pp) != nil { a2 = (*(*p0.next.pp)) }
+defer h148_1(a2, n-1)
+var r3 []byte
+r3 = a2
+return r3
+}
+func h148_1(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+for range 2 {
+if b2(tick%2 == 0) {
+}
+}
+var r4 *T
+r4 = &T{pp: new(*[]byte)}
+return r4
+}
+v7 := h148_0(&T{}, p0, n-1)
+_ = v7
+var v8 **[]byte
+v8 = new(*[]byte)
+_ = v8
+var r9 *T
+r9 = &T{}
+return r9
+}
+func h148_2(p0 *[]byte, p1 **[]byte, n int) ([]byte, *T) {
+if fuel--; fuel < 0 { return nil, nil }
+if n <= 0 {
+if b2(tick%2 == 1) {
+var v10 *T
+v10 = &T{pp: new(*[]byte), next: &T{}}
+_ = v10
+}
+var v11 **T
+v11 = new(*T)
+_ = v11
+var r12 []byte
+if p0 != nil { r12 = (*p0) }
+var r13 *T
+if v11 != nil { r13 = (*v11) }
+return r12, r13
+}
+var v14 **T
+v14 = new(*T)
+_ = v14
+var v15 *T
+if v14 != nil { v15 = (*v14) }
+_ = v15
+var a16 []byte
+if p1 != nil && (*p1) != nil { a16 = (*(*p1)) }
+v17 := h148_1(a16, n-1)
+_ = v17
+var r18 []byte
+if v17 != nil && cap(v17.b) > 0 { r18 = v17.b[:1] }
+var r19 *T
+r19 = v15
+return r18, r19
+}
+func t148(h *uint64) {
+var g0 *T
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+defer h148_0(&T{l: make([][]byte, 1, 3)}, ([]byte)(nil), 2)
+var v22 [][]byte
+v22 = [][]byte{nil}
+_ = v22
+var v23 **[]byte
+v23 = new(*[]byte)
+_ = v23
+if b2(tick%2 == 1) {
+if b2(tick%2 == 1) {
+v26, v27 := h148_2(new([]byte), v23, 3)
+_ = v26; _ = v27
+}
+}
+b0 = nil
+if i%2 == 0 { g0 = &T{next: &T{}} }
+*h = dump(*h, 5, g0)
+}
+}
+func h149_0(p0 []byte, n int) () {
+if fuel--; fuel < 0 { return }
+if n <= 0 {
+return 
+}
+gPB = new([]byte)
+v2 := h149_2(p0, n-1)
+_ = v2
+return 
+}
+func h149_1(p0 []byte, n int) (any) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r3 any
+r3 = new(*[]byte)
+return r3
+}
+var v4 any
+v4 = &p0
+_ = v4
+var r5 any
+r5 = v4
+return r5
+}
+func h149_2(p0 []byte, n int) (*T) {
+if fuel--; fuel < 0 { return nil }
+if n <= 0 {
+var r6 *T
+r6 = &T{l: make([][]byte, 1, 3)}
+return r6
+}
+var v7 **[]byte
+v7 = new(*[]byte)
+_ = v7
+var r8 *T
+r8 = &T{}
+return r8
+}
+func t149(h *uint64) {
+var g0 *[]byte
+n := 0; _ = n
+for i := range 4 {
+x := make([]byte, size()); z := make([]byte, size()+1); fill(x, i); fill(z, i+50); if x[0]+z[0] == 1 { println() }
+b0 := make([]byte, size())
+fill(b0, i*2+0)
+b1 := make([]byte, size())
+fill(b1, i*2+1)
+var v9 **T
+v9 = new(*T)
+_ = v9
+if v9 != nil { (*v9) = &T{l: make([][]byte, 1, 3)} }
+v9 = new(*T)
+h149_0(([]byte)(nil), 1)
+if i%2 == 0 { g0 = new([]byte) }
+*h = dump(*h, 5, g0)
+}
+}
+func main() {
+run(0, t0)
+run(1, t1)
+run(2, t2)
+run(3, t3)
+run(4, t4)
+run(5, t5)
+run(6, t6)
+run(7, t7)
+run(8, t8)
+run(9, t9)
+run(10, t10)
+run(11, t11)
+run(12, t12)
+run(13, t13)
+run(14, t14)
+run(15, t15)
+run(16, t16)
+run(17, t17)
+run(18, t18)
+run(19, t19)
+run(20, t20)
+run(21, t21)
+run(22, t22)
+run(23, t23)
+run(24, t24)
+run(25, t25)
+run(26, t26)
+run(27, t27)
+run(28, t28)
+run(29, t29)
+run(30, t30)
+run(31, t31)
+run(32, t32)
+run(33, t33)
+run(34, t34)
+run(35, t35)
+run(36, t36)
+run(37, t37)
+run(38, t38)
+run(39, t39)
+run(40, t40)
+run(41, t41)
+run(42, t42)
+run(43, t43)
+run(44, t44)
+run(45, t45)
+run(46, t46)
+run(47, t47)
+run(48, t48)
+run(49, t49)
+run(50, t50)
+run(51, t51)
+run(52, t52)
+run(53, t53)
+run(54, t54)
+run(55, t55)
+run(56, t56)
+run(57, t57)
+run(58, t58)
+run(59, t59)
+run(60, t60)
+run(61, t61)
+run(62, t62)
+run(63, t63)
+run(64, t64)
+run(65, t65)
+run(66, t66)
+run(67, t67)
+run(68, t68)
+run(69, t69)
+run(70, t70)
+run(71, t71)
+run(72, t72)
+run(73, t73)
+run(74, t74)
+run(75, t75)
+run(76, t76)
+run(77, t77)
+run(78, t78)
+run(79, t79)
+run(80, t80)
+run(81, t81)
+run(82, t82)
+run(83, t83)
+run(84, t84)
+run(85, t85)
+run(86, t86)
+run(87, t87)
+run(88, t88)
+run(89, t89)
+run(90, t90)
+run(91, t91)
+run(92, t92)
+run(93, t93)
+run(94, t94)
+run(95, t95)
+run(96, t96)
+run(97, t97)
+run(98, t98)
+run(99, t99)
+run(100, t100)
+run(101, t101)
+run(102, t102)
+run(103, t103)
+run(104, t104)
+run(105, t105)
+run(106, t106)
+run(107, t107)
+run(108, t108)
+run(109, t109)
+run(110, t110)
+run(111, t111)
+run(112, t112)
+run(113, t113)
+run(114, t114)
+run(115, t115)
+run(116, t116)
+run(117, t117)
+run(118, t118)
+run(119, t119)
+run(120, t120)
+run(121, t121)
+run(122, t122)
+run(123, t123)
+run(124, t124)
+run(125, t125)
+run(126, t126)
+run(127, t127)
+run(128, t128)
+run(129, t129)
+run(130, t130)
+run(131, t131)
+run(132, t132)
+run(133, t133)
+run(134, t134)
+run(135, t135)
+run(136, t136)
+run(137, t137)
+run(138, t138)
+run(139, t139)
+run(140, t140)
+run(141, t141)
+run(142, t142)
+run(143, t143)
+run(144, t144)
+run(145, t145)
+run(146, t146)
+run(147, t147)
+run(148, t148)
+run(149, t149)
+}

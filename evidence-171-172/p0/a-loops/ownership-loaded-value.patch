@@ -1,0 +1,80 @@
+--- /home/claude/wt/al/internal/ownership/ownership.go	2026-12-22 11:55:32.202732475 +0000
++++ internal/ownership/ownership.go	2026-12-22 12:35:39.863754776 +0000
+@@ -14,6 +14,8 @@
+ import (
+ 	"cmp"
+ 	"fmt"
++	"go/token"
++	"go/types"
+ 	"slices"
+ 	"strings"
+ 
+@@ -53,6 +55,7 @@
+ 	AccessorNotAnalysed  = "accessor_not_analysed"
+ 	CallersNotAnalysed   = "callers_not_analysed"
+ 	stringCopies         = "string_conversion_copies"
++	loadedValue          = "loaded_value_is_not_the_storage"
+ 	appendSourceCopied   = "append_source_copied"
+ 	unmodelledCallee     = "unmodelled_callee"
+ 	dynamicCall          = "dynamic_call"
+@@ -170,6 +173,7 @@
+ 			}
+ 		}
+ 	}
++	missing(loadedValue, true, f.loads)
+ 	missing(stringCopies, str, copiesToString)
+ 	missing(appendSourceCopied, app, copiedByAppend)
+ 	missing(appendSourceCopied, str && app, copied)
+@@ -181,6 +185,42 @@
+ 	return f
+ }
+ 
++// loads reports a load from inside the storage f is about. What it yields is a
++// value the storage held, never a reference to the storage: a reference to it
++// gets into it only through a store, which is a fact of its own.
++func (f *Facts) loads(v ssa.Value, u flow.Use) bool {
++	l, ok := u.Instr.(*ssa.UnOp)
++	return ok && l.Op == token.MUL && l.X == v && f.inside(v, map[ssa.Value]bool{})
++}
++
++// inside reports whether v can only be an address in the storage. A local
++// variable that holds a reference to it is not: a load from that yields the
++// reference itself. So another allocation or a captured variable says no.
++func (f *Facts) inside(v ssa.Value, seen map[ssa.Value]bool) bool {
++	if v == f.value || seen[v] {
++		return true
++	}
++	seen[v] = true
++	switch x := v.(type) {
++	case *ssa.FieldAddr:
++		return f.inside(x.X, seen)
++	case *ssa.IndexAddr:
++		return f.inside(x.X, seen)
++	case *ssa.Slice:
++		return f.inside(x.X, seen)
++	case *ssa.Parameter:
++		return types.Identical(x.Type(), f.value.Type())
++	case *ssa.Phi:
++		for _, e := range x.Edges {
++			if !f.inside(e, seen) {
++				return false
++			}
++		}
++		return true
++	}
++	return false
++}
++
+ // copiesToString reports string(v) of a slice, which copies the elements.
+ func copiesToString(v ssa.Value, u flow.Use) bool {
+ 	c, ok := u.Instr.(*ssa.Convert)
+--- /home/claude/wt/al/internal/ownership/proofs.go	2026-12-22 11:55:32.202732475 +0000
++++ internal/ownership/proofs.go	2026-12-22 12:35:39.863878082 +0000
+@@ -46,6 +46,7 @@
+ // elements. The collector established the condition by following every path
+ // that keeps the reference (Fact.copyRule).
+ var copyProofs = []Proof{
++	{Name: loadedValue, Strategies: []string{Typed}},
+ 	{Name: stringCopies, Strategies: []string{Bytes, Growth, Slots, Typed, Regions}},
+ 	{Name: appendSourceCopied, Strategies: []string{Bytes, Growth, Typed, Regions}},
+ }

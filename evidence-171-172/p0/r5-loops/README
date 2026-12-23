@@ -1,0 +1,10 @@
+Each directory: src/, stock.txt, <sha>/{report,rewritten,alloy-*}.txt and overlay/. result.txt lists the commands' outcomes at 8c13d33 and 27bba76.
+All reproduce at BOTH revisions.
+g_typefor     default flags, ./...  log[[]byte] is named only as a type argument of reflect.TypeFor
+g_depgeneric  default flags, .      log[[]byte].Run is called by a generic function of a package that is not a root
+g_module      default flags, ./...  the same, generic function in another module (src/g_module)
+regions_tf    -regions, ./...       as g_typefor
+line_twoc     default flags, ./...  no generics: two loops with one //line file:line:col; only one has a plan
+ty_line       -typed                as line_twoc
+ty_if         -typed, ./...         plain interface route (the defect f8ab840 closes for bytes), typed has no gate
+twomain       golife reuse ./cmd/a ./lib, overlay then used for ./cmd/b

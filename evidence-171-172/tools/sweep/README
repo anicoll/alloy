@@ -1,0 +1,3 @@
+Which allocations can be reached from outside without the root of their region, against `golife regions`.
+Rerun: python3 /tmp/a20/sweep/check.py /tmp/a20/w 1000 20 500 /tmp/a20/bin/main /tmp/a20/bin/head0 /tmp/a20/bin/new
+Cases: python3 /tmp/a20/sweep/show.py /tmp/a20/w/wrong-new.json "" 5

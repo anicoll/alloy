@@ -1,0 +1,6 @@
+DIFFERS 1 typed_self_callee
+golife reuse: 1 transformed (0 conditional on trusted assumptions), 0 rejected (stock garbage collector retained; no memory is freed)
+TRANSFORMED /tmp/a171t/p0/typed_self_callee/main.go:16:3 in main (r): buffer reused across iterations
+compiled: ok (rewritten packages and their tests; nothing was executed, behaviour is not verified)
+stock: 0 1 2 
+rewr:  0 0 0 

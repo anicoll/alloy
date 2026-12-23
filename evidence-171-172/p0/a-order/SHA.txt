@@ -1,0 +1,3 @@
+failing SHA: 356da11643cf5791dcbf232775934c85f7f1d84f (production code identical to 8c13d337a)
+command: golife reuse -slots -out DIR -dir FIXTURE . ; go run . vs go run -overlay DIR/overlay.json .
+go version go1.27.5 linux/amd64

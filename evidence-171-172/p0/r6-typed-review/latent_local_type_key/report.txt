@@ -1,0 +1,4 @@
+golife reuse: 0 transformed (0 conditional on trusted assumptions), 1 rejected (stock garbage collector retained; no memory is freed)
+REJECTED    /home/claude/out/review-typed/latent_local_type_key/src/main.go:33:12 in run (b): retained_across_unproven_call: a dynamic call (function value, closure or interface method)
+            analyser: iteration_candidate 
+compiled: not run (nothing was rewritten)

@@ -1,0 +1,21 @@
+--- /home/claude/wt/revt/internal/ownership/loaded_test.go	2026-12-22 15:50:11.582890931 +0000
++++ internal/ownership/loaded_test.go	2026-12-22 16:22:50.062236814 +0000
+@@ -51,6 +51,8 @@
+ func hold(xs []int)      { slices = append(slices, xs) }
+ func total(r *rec) int   { t := 0; for i := range r.xs { t += r.xs[i] }; return t + len(r.xs) }
+ func set(r *rec, xs []int) { r.xs = xs }
++type recp *rec
++type rec2 rec
+ func addr(xs *[]int)     { slices = append(slices, *xs) }
+ `
+ 
+@@ -243,6 +245,9 @@
+ 		{"the record copied", `q := *r; slices = append(slices, q.xs)`, ""},
+ 		{"captured", `xs := r.xs; f := func() { sum(xs) }; f()`, "ys"},
+ 		{"sent to a goroutine", `go sum(r.xs)`, "ys"},
++		{"ZZ set through a named pointer", `recp(r).xs = slices[0]`, "ys"},
++		{"ZZ kept through a named pointer", `slices = append(slices, recp(r).xs)`, "ys"},
++		{"ZZ kept through another struct type", `slices = append(slices, (*rec2)(r).xs)`, "ys"},
+ 	} {
+ 		t.Run(tc.name, func(t *testing.T) {
+ 			s := loadSrc(t, recordTypes+"func f() {\n\tr := &rec{c: nil}\n\t"+tc.body+"\n}\nfunc main() { f() }\n")

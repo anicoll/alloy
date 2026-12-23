@@ -1,0 +1,8 @@
+alloy test: -optimise: 1 proposed site(s) in 1 file(s) via temporary overlay /tmp/alloy-494792140/overlay.json (analysis fingerprint 3d0eac03e4f8e034, build fingerprint 3d0eac03e4f8e034)
+--- FAIL: TestOut (0.00s)
+    main_test.go:23: got 0 1 2 
+        0 0 0 
+FAIL
+FAIL	example.com/ty_if	0.011s
+FAIL
+alloy test: optimised go test failed with status 1; not retrying as a stock test

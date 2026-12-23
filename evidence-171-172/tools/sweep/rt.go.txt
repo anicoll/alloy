@@ -1,0 +1,140 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"reflect"
+)
+
+type obj struct {
+	base, size uintptr
+	keys       map[string]bool
+	v          reflect.Value
+}
+
+var objs []*obj
+var curLine string
+
+func at(p uintptr) *obj {
+	for _, o := range objs {
+		if p >= o.base && p < o.base+o.size {
+			return o
+		}
+	}
+	return nil
+}
+
+func regKey(key string, x any) {
+	v := reflect.ValueOf(x)
+	var o obj
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() { return }
+		o = obj{base: v.Pointer(), size: v.Type().Elem().Size(), v: v.Elem()}
+	case reflect.Slice:
+		if v.Cap() == 0 { return }
+		o = obj{base: v.Pointer(), size: uintptr(v.Cap()) * v.Type().Elem().Size(), v: v.Slice(0, v.Cap())}
+	case reflect.Map:
+		if v.IsNil() { return }
+		o = obj{base: v.Pointer(), size: 1, v: v}
+	default:
+		panic("reg")
+	}
+	if old := at(o.base); old != nil {
+		if key[len(key)-1] == 'r' { old.keys[key] = true }
+		return
+	}
+	o.keys = map[string]bool{key: true}
+	objs = append(objs, &o)
+}
+func regO(line string, x any) { regKey(line+"o", x) }
+func regR(line string, x any) { regKey(line+"r", x) }
+func regP(line string, x any) { regKey(line+"p", x) }
+func regC(x any)              { regKey(curLine+"c", x) }
+
+// walk calls hit for every registered object found first on a way from v.
+func walk(v reflect.Value, top bool, seen map[uintptr]bool, hit func(*obj)) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() { return }
+		if o := at(v.Pointer()); o != nil { hit(o); return }
+		if seen[v.Pointer()] { return }
+		seen[v.Pointer()] = true
+		walk(v.Elem(), false, seen, hit)
+	case reflect.Interface:
+		if !v.IsNil() { walk(v.Elem(), false, seen, hit) }
+	case reflect.Slice:
+		if v.Cap() == 0 { return }
+		if !top {
+			if o := at(v.Pointer()); o != nil { hit(o); return }
+			if seen[v.Pointer()] { return }
+			seen[v.Pointer()] = true
+		}
+		v = v.Slice(0, v.Cap())
+		for i := 0; i < v.Len(); i++ { walk(v.Index(i), false, seen, hit) }
+	case reflect.Map:
+		if v.IsNil() { return }
+		if !top {
+			if o := at(v.Pointer()); o != nil { hit(o); return }
+			if seen[v.Pointer()] { return }
+			seen[v.Pointer()] = true
+		}
+		for it := v.MapRange(); it.Next(); { walk(it.Key(), false, seen, hit); walk(it.Value(), false, seen, hit) }
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ { walk(v.Index(i), false, seen, hit) }
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ { walk(v.Field(i), false, seen, hit) }
+	}
+}
+
+type fact struct {
+	F    string
+	X    int
+	Objs [][]string
+	Refs [][]int
+	Ext  map[string][]int
+}
+
+var out = bufio.NewWriter(os.Stdout)
+
+func try(name string, x int, f func(int, *any, *any, *N, chan any) (any, any)) {
+	objs, curLine = nil, ""
+	g0, g1, g2, g3, gn, gf = nil, nil, nil, nil, nil, nil
+	var a1, a2 any
+	ap := &N{id: -1, n: &N{id: -2}}
+	ch := make(chan any, 256)
+	p1, p2 := &a1, &a2
+	if x == 7 { p2 = p1 }
+	var r1, r2 any
+	ok := func() (ok bool) {
+		defer func() { ok = recover() == nil }()
+		r1, r2 = f(x, p1, p2, ap, ch)
+		return true
+	}()
+	if !ok { return }
+	ext := map[string]any{"g0": g0, "g1": g1, "g2": g2, "g3": g3, "gn": gn, "a1": a1, "a2": a2, "ap": ap, "ret1": r1, "ret2": r2}
+	if gf != nil { ext["gf"] = gf() }
+	close(ch)
+	var sent []any
+	for v := range ch { sent = append(sent, v) }
+	ext["ch"] = sent
+	fc := fact{F: name, X: x, Ext: map[string][]int{}}
+	idx := map[*obj]int{}
+	for i, o := range objs {
+		idx[o] = i
+		var ks []string
+		for k := range o.keys { ks = append(ks, k) }
+		fc.Objs = append(fc.Objs, ks)
+	}
+	from := func(v reflect.Value, top bool) []int {
+		set, l := map[int]bool{}, []int{}
+		walk(v, top, map[uintptr]bool{}, func(o *obj) { if !set[idx[o]] { set[idx[o]] = true; l = append(l, idx[o]) } })
+		return l
+	}
+	for _, o := range objs { fc.Refs = append(fc.Refs, from(o.v, true)) }
+	for n, v := range ext { if v != nil { if l := from(reflect.ValueOf(v), false); len(l) > 0 { fc.Ext[n] = l } } }
+	b, _ := json.Marshal(fc)
+	out.Write(b)
+	out.WriteByte('\n')
+}

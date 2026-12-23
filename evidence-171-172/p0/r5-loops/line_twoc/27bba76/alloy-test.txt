@@ -1,0 +1,7 @@
+alloy test: -optimise: 2 proposed site(s) in 1 file(s) via temporary overlay /tmp/alloy-3803906200/overlay.json (analysis fingerprint ec6044635bc6a3df, build fingerprint ec6044635bc6a3df)
+--- FAIL: TestOut (0.01s)
+    main_test.go:23: got ["a\x00\x00" "b\x00\x00" "c\x00\x00"] ["c\x00\x00" "c\x00\x00" "c\x00\x00"]
+FAIL
+FAIL	example.com/line_twoc	0.020s
+FAIL
+alloy test: optimised go test failed with status 1; not retrying as a stock test

@@ -1,0 +1,14 @@
+All: golife reuse -slots (analyser f3ecd338; also 15e2989 and 8c13d337). cd <dir>; golife reuse -slots -out /tmp/x . ; go run . ; go run -overlay=/tmp/x/overlay.json .
+conditional_make_shared default-filter T=1 stock=aaaa bbbb got=bbbb bbbb
+exec_writer default-filter T=1 stock=aaaa got=bbbb
+generic_embedded_iface_getter default-filter T=1 stock=aaaa got=bbbb
+generic_iface_getter_global default-filter T=1 stock=aaaa got=bbbb
+generic_iface_getter_indirect default-filter T=1 stock=aaaa got=bbbb
+generic_iface_storer_global default-filter T=1 stock=aaaa got=bbbb
+global_from_field_of_result default-filter T=1 stock=aaaa got=bbbb
+goto_store_twice default-filter T=1 stock=bbbb aaaa got=bbbb bbbb
+grow_in_place default-filter T=2 stock="abc" got="\x00\x00\x00"
+same_value_all_slots default-filter T=1 stock=bbbb aaaa got=bbbb bbbb
+trunc_in_place default-filter T=2 stock="abcd" got="\x00\x00\x00\x00"
+two_objects_fill default-filter T=1 stock=bbbb aaaa got=bbbb bbbb
+analyser f3ecd338c1f4e43bda35b72d16f65dbaf1ff7afe. alloy_test_generic_helper: go test . passes; alloy test -optimise -slots . fails. x_test.go.txt: internal unit probes (go in internal/ownership). limit_record: golife reuse -decisions=F .

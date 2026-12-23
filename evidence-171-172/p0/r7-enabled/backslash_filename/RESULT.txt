@@ -1,0 +1,7 @@
+flags: golife reuse  ./... (no trust flag, default stack filter)
+stock:
+["a\x00\x00" "b\x00\x00" "c\x00\x00"] ["a\x00\x00" "b\x00\x00" "c\x00\x00"]
+ce7ecaf42 rc=0 transformed=2
+["a\x00\x00" "b\x00\x00" "c\x00\x00"] ["c\x00\x00" "c\x00\x00" "c\x00\x00"]
+8c13d337a rc=0 transformed=2
+["a\x00\x00" "b\x00\x00" "c\x00\x00"] ["c\x00\x00" "c\x00\x00" "c\x00\x00"]

@@ -1,0 +1,1 @@
+golife reuse -dir src -out overlay -regions -stack-filter=false . ; cd src; go run -overlay ../overlay/overlay.json .

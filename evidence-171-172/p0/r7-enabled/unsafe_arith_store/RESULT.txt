@@ -1,0 +1,7 @@
+flags: golife reuse  . (no trust flag, default stack filter)
+stock:
+97 65 98 66 99 67 100 68 
+ce7ecaf42 rc=0 transformed=2
+100 68 100 68 100 68 100 68 
+8c13d337a rc=0 transformed=2
+100 68 100 68 100 68 100 68 
