@@ -1325,6 +1325,131 @@ the difference is the new fixtures: 16 for bytes, 8 for typed, 16 for regions.
   the callee's load brought the number down, so the child counts as the record.
 - No fixture or bench workload outside `testdata/ownership171` loses a rewrite.
 
+## Recursion, types that lead back to themselves, and guards without a test
+
+An independent review of `9aa1aa8` found no output change, and two ways in which the analysis itself
+gives up. Six guards could be removed without a failing test.
+
+### Summaries of regions that never settled
+
+`region.AnalyseWith` computed all summaries again in every round, from those of the round before, until
+two rounds agreed. In `f(a, b) { f(b, a) }` a round says of `a` what the last one said of `b`. If the two
+start with different escapes, they change places for ever. Since `076d6e2` an escape through a variable
+is a reason of its own, so many recursive helpers start that way. After one round per function every summary
+of the program was discarded: a cohort lost its slab because of a recursion that it never calls. The
+baseline does the same to some programs.
+
+Now (`internal/region/summaries.go`):
+
+- Functions are summarised once, after their callees. Only functions that call each other in a cycle are
+  summarised together.
+- What was seen of them only grows, from nothing. Any set of summaries that a further pass adds nothing
+  to covers a recursion of any depth.
+- What is assumed of them only shrinks, from everything: each parameter may leave, each result may be
+  anything. It keeps declined what a recursion hands to itself for ever, as before.
+- Both are finite, so it ends: with P parameters and R results in the cycle there are 2R + 2RP + 2P² + P
+  facts, P + R assumptions, and at most one escape for each parameter, kind and reason. A reason is
+  the text of one instruction, without the callees and variables on the way. There is no round limit, and
+  nothing is discarded.
+
+In 23 generated packages for which `9aa1aa8` settles, eligibility is the same region by region
+(before the fixes under "Found on the way").
+
+The other summaries do not have the weakness:
+
+| Summary | Why it ends | What an early end means |
+|---|---|---|
+| `effects.ComputeAll`, `computeGroup` | 12 rounds | A recursion is never known, and a parameter passed to an unknown function counts as retained. What is said of any other parameter rests on callees that are final (`maxRounds`). Nothing else is given up |
+| `flow.Trace.Loads` | numbers only grow and have a bound | nothing: it runs to the end |
+| `iterlife` | a value is looked at 9 times at most | nothing |
+
+### Time
+
+`golife regions` on generated packages of 200 functions, wall time on a shared machine, one run each:
+
+| Package | `8c13d337a` | `f9f4d29` | `9aa1aa8` | now |
+|---|---|---|---|---|
+| no recursion (seed 8001) | 1.2 s | 1.1 s | 1.4 s | 0.9 s |
+| recursion that settled (8000) | 1.2 s | 1.2 s | 1.4 s | 0.9 s |
+| settled at `f9f4d29` only (8224) | 1.4 s | 1.4 s | over 500 s, stopped | 1.2 s |
+| settled nowhere (8032) | 68.6 s | 72.6 s | not measured | 1.2 s |
+
+A second cause of long runs, at the baseline too: in one generated function (seed 60012) 262 nodes nearly all
+lead to each other. `store` looked for the loop of its block once for every pair of a holder and a
+value, and `confine` walked everything that every operand leads to. `golife reuse` was stopped after ten
+minutes and now takes 27 s. The reports of 18 other packages are the same byte for byte.
+
+### Types that lead back to themselves
+
+`typedreset.For` stopped a recursion only at a struct, so `make([]L, n)` with `type L []L`, or a map of
+itself, ran out of memory without any flag, at the baseline too. Every named type on the path is cut now.
+A type with more than 65536 positions is declined (`too_many_positions`): ten structs with slices of each
+other have millions.
+
+Every other function in the module that walks a type was read:
+
+| Walker | Verdict |
+|---|---|
+| `provenance.tree` | ended at 400 fields, but one such field used them all up. Cut like the above |
+| `pkg/ownership.Measure` | endless for `type P *P`, in the type and in the value. Bounded |
+| `flow`: `typeHasPointer`, `parameterised`, `typ`; `holderTrace`: `leadsTo`, `exposed`, `holds`; `hoistable`, `typeHolds`, `boxed`, `visitTypes`, `decoder`, `CustomDecoder`, `containsChan`, `holdsReference` | remember what they have seen |
+| `CarriesStorage`, `PointerFree`, `MayHold`, `hasSlots`, `hasSlice`, `zeroSize`, `pointerShaped`, `sizeKnown`, `region.tracked`, `compatible` | go only into fields and elements of arrays, which cannot lead back |
+| `plainData`, `carriesCode` | stop at depth 6 |
+| `ownership.TypeKey` | stops at a named type |
+
+`TestLoopReuseOfRecursiveTypes` has slices, maps, arrays, pointers, channels, functions, interfaces, generic
+types and local types of generic functions, with every strategy.
+
+### Guards
+
+| Guard | |
+|---|---|
+| `iterlife.load`, storage without references | redundant as long as the numbers are upper bounds, and said so there. `TestLoadDoubtsANumberThatIsTooSmall` gives it a wrong number |
+| `iterlife.call`, `append` and `copy` | needed: a callee may return a slice with the reference in it. `TestMovedElementsMayBeReferences` |
+| `flow.MayHold` links | needed: a field that is written has another name when its address is returned. `copied1` in `TestResultLoads` |
+| `region.unknownStores` | needed: `unsafe.Slice(&kept, 1)[0] = y` |
+| `region.reachAs` | needed: a callee loads an address that the caller then loads through |
+| `region.load`, unknown memory of a holder | needed: a store into what the callee put there |
+
+The last three are cases of `TestCallsLeadToTheirArguments`. Each test fails without its guard.
+
+### Found on the way
+
+All in `region`, all at `9aa1aa8`. For none of them was a rewrite with other output found: the bytes proof
+of the member declines, or the shared decision.
+
+- A load through the address of a field or an element, through an array made from a slice, or through a
+  type with other tags lost what it yields. So did a parameter in a struct that is copied (`compatible`).
+- A callee that stores its argument in memory it got from another call did not say so in its summary.
+- `defer f(x)`, where `f` stores in `x` what it allocates, crashed `golife regions`, at the baseline too.
+- The order in which a report names two escapes at one place depended on a map.
+
+### Own checks
+
+The reviewer's generator, its own seeds not repeated, stack filter off, all three flags. "Wrong if reused" is measured with
+the storage reused by hand.
+
+| Seeds | Functions of bytes, typed, regions | Wrong if reused | Sites rewritten, of these from a slab | Output differs |
+|---|---|---|---|---|
+| 50000 to 50044, `CELL=1` | 3600 each | 1539, 1464, 1631 | 4519, 1185 | 0 |
+| 60000 to 60044, `CELL=0` | 3600 each | 764, 130, 779 | 5365, 1296 | 0 |
+| 70000 to 70044, `CELL=1` | 3600 each | not measured | 4609, 1264 | 0 |
+The first row was run before the change to the cost, the others after it. Seed 60012 did not end before that change.
+
+### Differences against `8c13d337a`
+
+`TestEnforcement` with every program gives the same numbers as the table before this one, 0 newly
+accepted, and the same list of rewritten sites as `9aa1aa8`. Against `f9f4d29` the list differs only by the fixtures added since.
+The sites that come back are in programs whose summaries did not settle; no fixture is one. In the
+reviewer's program, `x` and `y` of `cohort` (`main.go:312:12` and `313:12`) share a slab again, as at `f9f4d29`
+and the baseline.
+### Eligibility lost
+
+- A field whose type is an alias of a type that is declined, such as `type M = sync.Mutex`: `typedreset` did
+  not look through aliases.
+- A type with too many positions.
+- A cohort whose member is kept in one of the ways under "Found on the way". In 15 generated packages no
+  cohort that was eligible was lost, and in six of them, rewritten, no site.
 ## What step 7 can delete
 
 **Not to be done.** A review showed that the old checks are not redundant: removing them is not

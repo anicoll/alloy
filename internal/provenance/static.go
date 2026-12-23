@@ -236,6 +236,14 @@ func tree(root types.Type) []Field {
 			out = append(out, f)
 			return
 		}
+		// inside lists what a value of type t holds, once per path.
+		inside := func(list func()) {
+			if !onPath[t] {
+				onPath[t] = true
+				list()
+				delete(onPath, t)
+			}
+		}
 		switch u := t.Underlying().(type) {
 		case *types.Basic:
 			if u.Info()&types.IsString != 0 {
@@ -247,7 +255,7 @@ func tree(root types.Type) []Field {
 		case *types.Slice:
 			f.Kind, f.Sink = KindSlice, SinkSliceBacking
 			out = append(out, f)
-			walk(path+"[]", u.Elem(), onPath, false)
+			inside(func() { walk(path+"[]", u.Elem(), onPath, false) })
 		case *types.Array:
 			f.Kind, f.Sink = KindArray, SinkNone
 			out = append(out, f)
@@ -255,17 +263,14 @@ func tree(root types.Type) []Field {
 		case *types.Map:
 			f.Kind, f.Sink = KindMap, SinkMapStorage
 			out = append(out, f)
-			walk(path+"[key]", u.Key(), onPath, false)
-			walk(path+"[value]", u.Elem(), onPath, false)
+			inside(func() {
+				walk(path+"[key]", u.Key(), onPath, false)
+				walk(path+"[value]", u.Elem(), onPath, false)
+			})
 		case *types.Pointer:
 			f.Kind, f.Sink = KindPointer, SinkPointerTarget
 			out = append(out, f)
-			if onPath[t] {
-				return
-			}
-			onPath[t] = true
-			walk(path+"*", u.Elem(), onPath, true)
-			delete(onPath, t)
+			inside(func() { walk(path+"*", u.Elem(), onPath, true) })
 		case *types.Interface:
 			f.Kind, f.Sink, f.Why = KindInterface, SinkDynamic, "the dynamic type is chosen by the input"
 			out = append(out, f)
@@ -274,26 +279,23 @@ func tree(root types.Type) []Field {
 			if path != "" {
 				out = append(out, f)
 			}
-			if onPath[t] {
-				return
-			}
-			onPath[t] = true
-			for i := 0; i < u.NumFields(); i++ {
-				fl := u.Field(i)
-				name := fl.Name()
-				sub := name
-				if path != "" {
-					sub = path + "." + name
+			inside(func() {
+				for i := 0; i < u.NumFields(); i++ {
+					fl := u.Field(i)
+					name := fl.Name()
+					sub := name
+					if path != "" {
+						sub = path + "." + name
+					}
+					tag := reflect.StructTag(u.Tag(i)).Get("json")
+					omitted := !fl.Exported() || tag == "-"
+					if omitted {
+						out = append(out, Field{Path: sub, Type: fl.Type().String(), Kind: kindName(fl.Type()), Sink: SinkNone, Omitted: true})
+						continue
+					}
+					walk(sub, fl.Type(), onPath, false)
 				}
-				tag := reflect.StructTag(u.Tag(i)).Get("json")
-				omitted := !fl.Exported() || tag == "-"
-				if omitted {
-					out = append(out, Field{Path: sub, Type: fl.Type().String(), Kind: kindName(fl.Type()), Sink: SinkNone, Omitted: true})
-					continue
-				}
-				walk(sub, fl.Type(), onPath, false)
-			}
-			delete(onPath, t)
+			})
 		default:
 			f.Kind, f.Sink, f.Why = KindScalar, SinkNone, "not followed"
 			out = append(out, f)

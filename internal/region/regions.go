@@ -27,35 +27,9 @@ func AnalyseWith(ctx *analysis.Context, version string) *Report {
 	g := ctx.Graph
 	sums := ctx.Summaries
 	rep := &Report{Tool: "golife", SchemaVersion: SchemaVersion, Version: version, Fingerprint: prog.Fingerprint, Build: prog.Build, Regions: []Plan{}}
-	// Producer results are resolved to a fixed point first: a function
-	// returning the fresh result of another producer is itself a producer.
-	info := map[*ssa.Function]*freshInfo{}
-	// A stable pass needs at most one round per level of the call graph.
-	// Partial results can omit a parameter a result derives from, so if the
-	// bound is reached without stability (recursion that keeps changing),
-	// they are all discarded and every in-scope call is treated as unknown.
-	stable := false
-	for round := 0; !stable && round <= len(g.Functions)+1; round++ {
-		next := map[*ssa.Function]*freshInfo{}
-		for _, fn := range g.Functions {
-			if fn.Blocks == nil {
-				continue
-			}
-			fa := newFuncAnalysis(g, fn, sums, info)
-			fa.run()
-			next[fn] = fa.freshResults()
-		}
-		stable = len(next) == len(info)
-		for fn, fi := range next {
-			if !fi.equal(info[fn]) {
-				stable = false
-			}
-		}
-		info = next
-	}
-	if !stable {
-		info = map[*ssa.Function]*freshInfo{}
-	}
+	// Producer results are resolved first: a function returning the fresh
+	// result of another producer is itself a producer.
+	info := summarise(g, sums)
 	var consumers []*pendingConsumer
 	for _, fn := range g.Functions {
 		if fn.Blocks == nil {
@@ -685,16 +659,14 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 			a.carried = append(a.carried, "member "+fa.nodeID(m)+" is allocated outside the loop")
 		}
 	}
+	leads := fa.leading(func(n *node) bool { return members[n] })
 	// Variable cells and other nodes outside the loop holding region storage.
 	for _, n := range fa.nodes {
 		if members[n] || n.block == nil || blocks[n.block] {
 			continue
 		}
-		for c := range reach(n.contents) {
-			if members[c] {
-				a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
-				break
-			}
+		if has(leads, n) { // n is no member, so something that it holds leads to one
+			a.carried = append(a.carried, "held by "+n.label+" declared outside the loop")
 		}
 	}
 	for _, b := range fa.fn.Blocks {
@@ -707,7 +679,7 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 					continue
 				}
 				set, ok := fa.pts[*op]
-				if !ok || !intersects(reach(set), members) {
+				if !ok || !intersects(set, leads) {
 					continue
 				}
 				if !blocks[b] {
@@ -722,9 +694,9 @@ func (fa *funcAnalysis) confine(r *reg, roots, members map[*node]bool, a *assess
 	a.carried = dedup(a.carried)
 }
 
-func intersects(s nset, m map[*node]bool) bool {
+func intersects(s, other nset) bool {
 	for n := range s {
-		if m[n] {
+		if has(other, n) {
 			return true
 		}
 	}

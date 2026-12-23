@@ -79,6 +79,9 @@ func main() {
 func TestCallsLeadToTheirArguments(t *testing.T) {
 	const head = `package main
 
+import "unsafe"
+
+var _ unsafe.Pointer
 var c bool
 var kept, spare []byte
 var at *[]byte
@@ -95,7 +98,16 @@ func set(p **[]byte, v []byte) { **p = v }
 func setHeld(p **[]byte, v []byte) { *p = &v }
 func publish(v []byte) { at = &v }
 func share(v []byte) *[]byte { d := &v; at = d; return d }
+func once(p **[]byte) *[]byte { return *p }
+func deep(v []byte) **[]byte { d := &v; if c { d = &kept }; return &d }
+func where() *[]byte { return &kept }
+func keep(v []byte) { *where() = v }
+func keepHeld(v []byte) { *whereTwo() = &v }
+func whereTwo() **[]byte { return &at }
+func publishField(r cell) { t := r; p := &t; kept = p.v }
 func n() int { return 3 }
+
+type tagged struct { v []byte "t" }
 
 func main() {
 	var got []byte
@@ -124,6 +136,18 @@ func main() {
 		{"held in memory of the caller", `var p *[]byte; setHeld(&p, y); if i == 0 { got = *p }`, false},
 		{"published with a variable", `publish(y)`, false},
 		{"stored where others can see it", `*share(spare) = y`, false},
+		{"an address loaded by a callee", `v := y; p := &v; if i == 0 { got = *once(&p) }`, false},
+		{"stored in what a callee may have put there", `**deep(x) = y`, false},
+		{"stored through an address of which nothing is known", `unsafe.Slice(&kept, 1)[0] = y`, false},
+		{"stored by a callee in unknown memory", `keep(y)`, false},
+		{"held in unknown memory by a callee", `keepHeld(y)`, false},
+		{"published from a copy of a struct", `publishField(cell{y})`, false},
+		{"through the address of a field", `r := &cell{}; p := &r.v; q := &p; **q = y; if i == 0 { got = r.v }`, false},
+		{"loaded through the address of a field", `r := &cell{y}; p := &r.v; q := &p; if i == 0 { got = **q }`, false},
+		{"loaded through the address of an element", `r := &[2][]byte{y}; p := &r[0]; q := &p; if i == 0 { got = **q }`, false},
+		{"loaded through a slice of an array", `r := &[2][]byte{y}; p := r[:]; q := &p; if i == 0 { got = (*q)[0] }`, false},
+		{"loaded through an array of a slice", `r := make([][]byte, n()); r[0] = y; p := (*[2][]byte)(r); q := &p; if i == 0 { got = (**q)[0] }`, false},
+		{"loaded through a type with other tags", `r := &cell{y}; p := (*tagged)(r); q := &p; if i == 0 { got = (*q).v }`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

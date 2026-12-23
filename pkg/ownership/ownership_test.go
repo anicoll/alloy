@@ -150,3 +150,13 @@ func TestMeasureIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// A pointer that points to itself has no end to walk to.
+func TestMeasurePointerToItself(t *testing.T) {
+	type P *P
+	var p P
+	p = &p
+	if tr := Measure(p); tr.Root == nil {
+		t.Error("no root")
+	}
+}

@@ -1,11 +1,11 @@
 package region
 
 import (
+	"cmp"
 	"fmt"
 	"go/token"
 	gotypes "go/types"
 	"slices"
-	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -35,6 +35,11 @@ type escape struct {
 	kind   string
 	pos    string
 	detail string
+	// open marks an escape assumed for a recursion (summarise), not one seen.
+	open bool
+	// stored marks a store into a parameter's memory. The summary has those as
+	// stores and heldStores.
+	stored bool
 }
 
 type nset map[*node]struct{}
@@ -72,6 +77,8 @@ type node struct {
 	typ      gotypes.Type
 	block    *ssa.BasicBlock
 	external bool
+	// open marks the assumed result of a recursion (summarise).
+	open bool
 	// cell marks a variable cell: a pointer-typed local whose address is
 	// taken. A cell carries values; it does not own them.
 	cell bool
@@ -116,129 +123,8 @@ type funcAnalysis struct {
 	pstores     map[[2]int]bool
 	pheld       map[[2]int]bool
 	pfresh      map[int]bool
-}
-
-// freshInfo says which results of a function are fresh allocations of that
-// function and which are derived from parameters. It is computed by this
-// analysis itself (the general effect summaries stay unknown for any
-// function that stores into its own allocations).
-type freshInfo struct {
-	fresh  map[int]bool
-	params map[int][]int
-	// holds lists the parameters that are not the result but can be loaded
-	// through it, such as v for the address of a local variable that holds v.
-	holds map[int][]int
-	// esc lists, per parameter, how the function lets the argument leave
-	// its own activation (other than returning it).
-	esc map[int][]escape
-	// stores[{i,j}]: parameter i is stored into storage reachable from j.
-	stores map[[2]int]bool
-	// heldStores is stores for a parameter that the stored value leads to.
-	heldStores map[[2]int]bool
-	// freshStores[j]: the function stores its own fresh allocations into
-	// storage reachable from parameter j.
-	freshStores map[int]bool
-	// other holds the results that may also refer to storage that is neither
-	// fresh nor a parameter's: a package variable, a captured one, the result
-	// of an unknown call.
-	other map[int]bool
-}
-
-func (a *freshInfo) equal(b *freshInfo) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	if len(a.other) != len(b.other) || len(a.fresh) != len(b.fresh) || len(a.params) != len(b.params) || len(a.esc) != len(b.esc) || len(a.stores) != len(b.stores) || len(a.holds) != len(b.holds) || len(a.heldStores) != len(b.heldStores) || len(a.freshStores) != len(b.freshStores) {
-		return false
-	}
-	for k, v := range a.esc {
-		if len(v) != len(b.esc[k]) {
-			return false
-		}
-	}
-	for k := range a.stores {
-		if !b.stores[k] {
-			return false
-		}
-	}
-	for k := range a.heldStores {
-		if !b.heldStores[k] {
-			return false
-		}
-	}
-	for k, v := range a.holds {
-		if !slices.Equal(v, b.holds[k]) {
-			return false
-		}
-	}
-	for k := range a.freshStores {
-		if !b.freshStores[k] {
-			return false
-		}
-	}
-	for k := range a.other {
-		if !b.other[k] {
-			return false
-		}
-	}
-	for k := range a.fresh {
-		if !b.fresh[k] {
-			return false
-		}
-	}
-	for k, v := range a.params {
-		w := b.params[k]
-		if len(v) != len(w) {
-			return false
-		}
-		for i := range v {
-			if v[i] != w[i] {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// freshResults derives the function's freshInfo from its returns.
-func (fa *funcAnalysis) freshResults() *freshInfo {
-	fi := &freshInfo{fresh: map[int]bool{}, other: map[int]bool{}, params: map[int][]int{}, holds: map[int][]int{}, esc: fa.pesc, stores: fa.pstores, heldStores: fa.pheld, freshStores: fa.pfresh}
-	for _, b := range fa.fn.Blocks {
-		for _, ins := range b.Instrs {
-			ret, ok := ins.(*ssa.Return)
-			if !ok {
-				continue
-			}
-			for idx, r := range ret.Results {
-				for n := range fa.pts[r] {
-					if slices.ContainsFunc(n.esc, func(e escape) bool { return e.kind != escReturned }) {
-						fi.other[idx] = true // others can reach it as well
-					}
-					switch {
-					case n.cell:
-					case n.external && n.param > 0:
-						fi.params[idx] = appendUniq(fi.params[idx], n.param-1)
-					case n.external:
-						fi.other[idx] = true
-					default:
-						fi.fresh[idx] = true
-					}
-				}
-				for n := range reach(fa.pts[r]) {
-					if n.param > 0 && !has(fa.pts[r], n) {
-						fi.holds[idx] = appendUniq(fi.holds[idx], n.param-1)
-					}
-				}
-			}
-		}
-	}
-	for k := range fi.params {
-		sort.Ints(fi.params[k])
-	}
-	for k := range fi.holds {
-		sort.Ints(fi.holds[k])
-	}
-	return fi
+	popen       map[int]bool
+	blocks      map[*ssa.BasicBlock]*blockFacts
 }
 
 func appendUniq(s []int, v int) []int {
@@ -256,7 +142,7 @@ func newFuncAnalysis(g *flow.Graph, fn *ssa.Function, sums effects.Summaries, in
 		byIns: map[ssa.Instruction]*node{}, ext: map[string]*node{},
 		pts: map[ssa.Value]nset{}, edges: map[[2]*node]*edgeInfo{},
 		assumptions: map[string]bool{}, callNodes: map[string]*node{},
-		pesc: map[int][]escape{}, pstores: map[[2]int]bool{}, pheld: map[[2]int]bool{}, pfresh: map[int]bool{},
+		pesc: map[int][]escape{}, pstores: map[[2]int]bool{}, pheld: map[[2]int]bool{}, pfresh: map[int]bool{}, popen: map[int]bool{}, blocks: map[*ssa.BasicBlock]*blockFacts{},
 	}
 	for _, s := range g.AllocSitesIn(fn) {
 		n := &node{id: len(fa.nodes), kind: s.Kind, label: s.Position, site: s, block: s.Instr.Block(), contents: nset{}, escSeen: map[string]bool{}, borrows: map[*node]string{}, typ: s.Value.Type()}
@@ -388,6 +274,45 @@ func reach(s nset) nset {
 	return out
 }
 
+// leading returns the nodes from which a node that is a target can be loaded, in
+// any number of steps, the targets included: leading(is)[n] holds exactly if is
+// holds for a node of reach({n}). It looks at every reference once.
+func (fa *funcAnalysis) leading(is func(*node) bool) nset {
+	from := map[*node][]*node{}
+	out := nset{}
+	var due []*node
+	add := func(n *node) {
+		if out.add(n) {
+			due = append(due, n)
+		}
+	}
+	visit := func(n *node) {
+		if is(n) {
+			add(n)
+		}
+	}
+	for _, n := range fa.nodes {
+		visit(n)
+		for c := range n.contents {
+			from[c] = append(from[c], n)
+		}
+		for b := range n.borrows {
+			from[b] = append(from[b], n)
+		}
+	}
+	for _, n := range fa.ext {
+		visit(n)
+	}
+	for len(due) > 0 {
+		n := due[len(due)-1]
+		due = due[:len(due)-1]
+		for _, h := range from[n] {
+			add(h)
+		}
+	}
+	return out
+}
+
 // reachAs returns the nodes that a callee may find when it loads from an
 // argument with the set s and that a value of type t can refer to.
 func reachAs(s nset, t gotypes.Type) nset {
@@ -427,50 +352,41 @@ func (fa *funcAnalysis) flowTo(dst ssa.Value, src nset) {
 func (fa *funcAnalysis) pos(ins ssa.Instruction) string { return fa.g.Position(ins) }
 
 func (fa *funcAnalysis) escapeSet(set nset, kind string, ins ssa.Instruction, detail string) {
+	fa.leaves(set, escape{kind: kind, pos: fa.pos(ins), detail: detail})
+}
+
+func (fa *funcAnalysis) leaves(set nset, e escape) {
+	key := e.kind + "@" + e.pos + e.detail
 	for n := range set {
 		if n.external {
-			if fa.escapeParam(n, escape{kind: kind, pos: fa.pos(ins), detail: detail}) {
+			if fa.escapeParam(n, e) {
 				fa.changed = true
 			}
 			continue
 		}
-		key := kind + "@" + fa.pos(ins) + detail
 		if n.escSeen[key] {
 			continue
 		}
 		n.escSeen[key] = true
-		n.esc = append(n.esc, escape{kind: kind, pos: fa.pos(ins), detail: detail})
+		n.esc = append(n.esc, e)
 		fa.changed = true
 	}
 }
 
 // escapeParam records that the storage of a parameter leaves the function.
 func (fa *funcAnalysis) escapeParam(n *node, e escape) bool {
-	if n.param == 0 || e.kind == escReturned || e.kind == escParamMem {
+	if n.param == 0 || e.kind == escReturned || e.stored {
 		return false
 	}
 	idx := n.param - 1
-	// Compare what happens, not the chain of callees it came through: recursion
-	// lengthens that chain without end, and the summaries would never stabilise.
-	for _, x := range fa.pesc[idx] {
-		if x.kind == e.kind && rootDetail(x.detail) == rootDetail(e.detail) {
-			return false
-		}
+	if e.open {
+		was := fa.popen[idx]
+		fa.popen[idx] = true
+		return !was
 	}
-	fa.pesc[idx] = append(fa.pesc[idx], e)
-	return true
-}
-
-// rootDetail drops the "callee f: " prefixes of an escape detail.
-func rootDetail(detail string) string {
-	for strings.HasPrefix(detail, "callee ") {
-		_, rest, ok := strings.Cut(detail, ": ")
-		if !ok {
-			break
-		}
-		detail = rest
-	}
-	return detail
+	es, added := addReason(fa.pesc[idx], e)
+	fa.pesc[idx] = es
+	return added
 }
 
 func (fa *funcAnalysis) touch(set nset, ins ssa.Instruction) {
@@ -484,16 +400,26 @@ func (fa *funcAnalysis) touch(set nset, ins ssa.Instruction) {
 	}
 }
 
-func (fa *funcAnalysis) dynamicBlock(b *ssa.BasicBlock) bool {
-	if flow.BlockInLoop(b) {
-		return true
+// blockFacts is what store asks about a block, for every pair of a holder and a
+// value.
+type blockFacts struct {
+	// dynamic: the block runs in a loop or under a condition.
+	dynamic bool
+	// loop has the blocks of the innermost loop around it.
+	loop map[*ssa.BasicBlock]bool
+}
+
+func (fa *funcAnalysis) factsOf(b *ssa.BasicBlock) *blockFacts {
+	if f := fa.blocks[b]; f != nil {
+		return f
 	}
+	f := &blockFacts{dynamic: flow.BlockInLoop(b)}
 	for _, p := range b.Preds {
-		if len(p.Succs) > 1 {
-			return true
-		}
+		f.dynamic = f.dynamic || len(p.Succs) > 1
 	}
-	return false
+	_, f.loop, _ = iterlife.InnermostLoop(b)
+	fa.blocks[b] = f
+	return f
 }
 
 // store models holder <- value.
@@ -501,22 +427,34 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 	if len(val) == 0 {
 		return
 	}
-	for h := range holders {
+	at := fa.factsOf(ins.Block())
+	var held nset // what the values lead to, apart from those that are external
+	// Sorted: the first of several escapes is the one that a report names.
+	for _, h := range sortedNodes(holders) {
 		if h.external {
 			if h.param > 0 {
+				if held == nil {
+					own := nset{}
+					for v := range val {
+						if !v.external {
+							own.add(v)
+						}
+					}
+					held = reach(own)
+				}
+				for p := range held {
+					k := [2]int{p.param - 1, h.param - 1}
+					if p.param > 0 && !fa.pheld[k] {
+						fa.pheld[k] = true
+						fa.changed = true
+					}
+				}
 				for v := range val {
 					switch {
 					case !v.external:
 						if !fa.pfresh[h.param-1] {
 							fa.pfresh[h.param-1] = true
 							fa.changed = true
-						}
-						for p := range reach(nset{v: {}}) {
-							k := [2]int{p.param - 1, h.param - 1}
-							if p.param > 0 && !fa.pheld[k] {
-								fa.pheld[k] = true
-								fa.changed = true
-							}
 						}
 					case v.param > 0:
 						k := [2]int{v.param - 1, h.param - 1}
@@ -531,7 +469,7 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 			if len(h.label) >= 6 && h.label[:6] == "global" {
 				kind = escGlobal
 			}
-			fa.escapeSet(val, kind, ins, h.label)
+			fa.leaves(val, escape{kind: kind, pos: fa.pos(ins), detail: h.label, open: h.open, stored: h.param > 0})
 			continue
 		}
 		for v := range val {
@@ -551,7 +489,7 @@ func (fa *funcAnalysis) store(ins ssa.Instruction, holders, val nset, what strin
 				ei = &edgeInfo{}
 				fa.edges[k] = ei
 			}
-			if fa.dynamicBlock(ins.Block()) {
+			if at.dynamic {
 				ei.dynamic = true
 			}
 			if fa.replacing(ins, h, v) {
@@ -595,70 +533,62 @@ func (fa *funcAnalysis) load(addr nset, t gotypes.Type) nset {
 	return out
 }
 
-// compatible reports whether a reference to storage typed nodeTyp can be
-// read through a value of type t. Go's type system keeps unrelated element
-// types apart; unsafe, interfaces and unknown types match everything.
+// compatible reports whether a value of type t can have a reference to a node
+// whose own references have the type nodeTyp. Go's type system keeps unrelated
+// types apart, but a pointer or a slice may refer to a part of the node, and a
+// struct holds references of several types. Interfaces, functions and unknown
+// types match everything, and so does what went through unsafe.
 func compatible(nodeTyp, t gotypes.Type) bool {
 	if nodeTyp == nil || t == nil {
 		return true
 	}
-	return compat(nodeTyp, t, 0)
+	if anyPart(nodeTyp, func(a gotypes.Type) bool { return compatible(a, t) }) || anyPart(t, func(b gotypes.Type) bool { return compatible(nodeTyp, b) }) {
+		return true
+	}
+	au, bu := nodeTyp.Underlying(), t.Underlying()
+	switch au.(type) {
+	case *gotypes.Interface:
+		return true
+	case *gotypes.Map, *gotypes.Chan:
+		// Nothing but the map or the channel itself refers to its storage.
+		if _, ok := bu.(*gotypes.Pointer); ok {
+			return false
+		}
+	}
+	if isUnsafePointer(nodeTyp) || isUnsafePointer(t) {
+		return true
+	}
+	switch b := bu.(type) {
+	case *gotypes.Interface, *gotypes.Signature:
+		return true
+	case *gotypes.Pointer:
+		arr, ok := b.Elem().Underlying().(*gotypes.Array)
+		return flow.MayHold(nodeTyp, b.Elem()) || ok && flow.MayHold(nodeTyp, arr.Elem()) // converted from a slice
+	case *gotypes.Slice:
+		return flow.MayHold(nodeTyp, b.Elem())
+	}
+	return gotypes.IdenticalIgnoreTags(au, bu)
 }
 
-func compat(a, b gotypes.Type, depth int) bool {
-	if depth > 6 {
-		return true
-	}
-	au, bu := a.Underlying(), b.Underlying()
-	if _, ok := au.(*gotypes.Interface); ok {
-		return true
-	}
-	if _, ok := bu.(*gotypes.Interface); ok {
-		return true
-	}
-	if bb, ok := bu.(*gotypes.Basic); ok && bb.Kind() == gotypes.UnsafePointer {
-		return true
-	}
-	if ab, ok := au.(*gotypes.Basic); ok && ab.Kind() == gotypes.UnsafePointer {
-		return true
-	}
-	if _, ok := bu.(*gotypes.Signature); ok {
-		return true
-	}
-	switch bt := bu.(type) {
+// anyPart reports whether f holds for a field, an element or a component of t.
+func anyPart(t gotypes.Type, f func(gotypes.Type) bool) bool {
+	switch u := t.Underlying().(type) {
 	case *gotypes.Struct:
-		for i := 0; i < bt.NumFields(); i++ {
-			if compat(a, bt.Field(i).Type(), depth+1) {
+		for v := range u.Fields() {
+			if f(v.Type()) {
 				return true
 			}
 		}
-		return false
 	case *gotypes.Array:
-		return compat(a, bt.Elem(), depth+1)
+		return f(u.Elem())
 	case *gotypes.Tuple:
-		for i := 0; i < bt.Len(); i++ {
-			if compat(a, bt.At(i).Type(), depth+1) {
+		for v := range u.Variables() {
+			if f(v.Type()) {
 				return true
 			}
 		}
-		return false
-	case *gotypes.Slice:
-		switch at := au.(type) {
-		case *gotypes.Slice:
-			return gotypes.Identical(at.Elem().Underlying(), bt.Elem().Underlying())
-		case *gotypes.Pointer:
-			if arr, ok := at.Elem().Underlying().(*gotypes.Array); ok {
-				return gotypes.Identical(arr.Elem().Underlying(), bt.Elem().Underlying())
-			}
-		}
-		return false
-	case *gotypes.Pointer:
-		if at, ok := au.(*gotypes.Pointer); ok {
-			return gotypes.Identical(at.Elem().Underlying(), bt.Elem().Underlying())
-		}
-		return false
 	}
-	return gotypes.Identical(au, bu)
+	return false
 }
 
 // childOf is the abstract callee-owned child of a producer's fresh result:
@@ -754,7 +684,6 @@ func (fa *funcAnalysis) recordUses() {
 func (fa *funcAnalysis) propagateCells() {
 	// The via-cell suffix is applied once, so a cycle of cells has finitely
 	// many escapes and this reaches a fixpoint.
-	const via = " (via variable cell)"
 	for {
 		changed := false
 		for _, n := range fa.nodes {
@@ -769,7 +698,7 @@ func (fa *funcAnalysis) propagateCells() {
 						continue
 					}
 					c.escSeen[key] = true
-					c.esc = append(c.esc, escape{kind: e.kind, pos: e.pos, detail: detail + via})
+					c.esc = append(c.esc, escape{kind: e.kind, pos: e.pos, detail: detail + via, open: e.open, stored: e.stored})
 					changed = true
 				}
 			}
@@ -779,10 +708,18 @@ func (fa *funcAnalysis) propagateCells() {
 		}
 	}
 	// What leaves the function takes along the parameters that it leads to.
-	for _, n := range fa.nodes {
-		for b := range reach(nset{n: {}}) {
+	for _, p := range fa.fn.Params {
+		b := fa.ext["param:"+p.Name()]
+		if b == nil {
+			continue
+		}
+		holders := fa.leading(func(n *node) bool { return n == b })
+		for _, n := range fa.nodes {
+			if !has(holders, n) {
+				continue
+			}
 			for _, e := range n.esc {
-				fa.escapeParam(b, escape{kind: e.kind, pos: e.pos, detail: strings.TrimSuffix(e.detail, via) + via})
+				fa.escapeParam(b, escape{kind: e.kind, pos: e.pos, detail: strings.TrimSuffix(e.detail, via) + via, open: e.open, stored: e.stored})
 			}
 		}
 	}
@@ -954,7 +891,13 @@ func (fa *funcAnalysis) callResult(call *ssa.Call, idx int) nset {
 					out.add(fa.holderOf(call, "result", idx, fa.get(c.Args[ai])))
 				}
 			}
-			if len(out) > 0 && !fi.other[idx] {
+			if len(out) > 0 && !fi.other[idx] && !fi.openResults[idx] {
+				return out
+			}
+			if !fi.settled && !fi.other[idx] {
+				n := fa.external("open:"+callee.String(), "result of "+callee.String(), nil)
+				n.open = true
+				out.add(n)
 				return out
 			}
 		}
@@ -1026,6 +969,9 @@ func (fa *funcAnalysis) call(ins ssa.Instruction, c *ssa.CallCommon, kind string
 			for _, e := range fi.esc[i] {
 				fa.escapeSet(set, e.kind, ins, "callee "+name+": "+e.detail)
 			}
+			if fi.open[i] {
+				fa.leaves(set, escape{kind: escUnknown, pos: pos, detail: "callee " + name + ": " + recursion, open: true})
+			}
 			for j := range args {
 				k := [2]int{i, j}
 				if j != i && fi.stores[k] {
@@ -1037,8 +983,8 @@ func (fa *funcAnalysis) call(ins ssa.Instruction, c *ssa.CallCommon, kind string
 			}
 			if fi.freshStores[i] {
 				for h := range set {
-					if !h.external && !h.cell {
-						h.contents.add(fa.storedNode(callIns, i, callee))
+					if !h.external && !h.cell && h.contents.add(fa.storedNode(ins, i, callee)) {
+						fa.changed = true
 					}
 				}
 			}
@@ -1084,7 +1030,7 @@ func (fa *funcAnalysis) inside(arg ssa.Value) nset {
 
 // storedNode is the storage a callee allocates and stores into one of its
 // arguments, owned by that argument's holder from then on.
-func (fa *funcAnalysis) storedNode(call *ssa.Call, param int, callee *ssa.Function) *node {
+func (fa *funcAnalysis) storedNode(call ssa.Instruction, param int, callee *ssa.Function) *node {
 	key := fmt.Sprintf("stored:%p:%d", call, param)
 	if n, ok := fa.callNodes[key]; ok {
 		return n
@@ -1146,7 +1092,9 @@ func sortedNodes(s nset) []*node {
 	for n := range s {
 		out = append(out, n)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+	slices.SortFunc(out, func(a, b *node) int {
+		return cmp.Or(cmp.Compare(a.id, b.id), cmp.Compare(a.label, b.label)) // external nodes share one id
+	})
 	return out
 }
 
@@ -1158,7 +1106,7 @@ func (fa *funcAnalysis) replacing(ins ssa.Instruction, h, v *node) bool {
 	default:
 		return false
 	}
-	_, blocks, _ := iterlife.InnermostLoop(ins.Block())
+	blocks := fa.factsOf(ins.Block()).loop
 	if blocks == nil || h.block == nil || v.block == nil {
 		return false
 	}
