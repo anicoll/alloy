@@ -1,0 +1,77 @@
+// Command panics has deferred calls that allocate while another function's
+// line panics. The profile leaves out the wrapper and charges that line.
+package main
+
+import "attack/lib"
+
+var tot int
+
+//go:noinline
+func use(p []byte) int { return len(p) }
+
+func recovers(f func()) {
+	defer func() { _ = recover() }()
+	f()
+}
+
+func block(n int) {
+	b := make([]byte, n) // trap
+	tot += use(b)
+}
+
+func Deferred(n int) {
+	recovers(func() {
+		defer lib.Leak(lib.Big{})
+		block(-n)
+	})
+}
+
+type part struct{ a [90]int }
+
+func (p part) Close() { lib.Keep = append(lib.Keep, &p) }
+
+type closer interface{ Close() }
+
+func fixed(n int) {
+	p := new([100000]byte) // credit
+	p[1] = byte(n)
+	tot += int(p[1])
+}
+
+var zero = make([][]byte, 100)
+
+func sized(n int) {
+	b := make([]byte, len(zero)) // credit
+	tot += use(b)
+}
+
+func deref(q *int) {
+	b := make([]byte, *q) // trap
+	tot += use(b)
+}
+
+func ranged(q *[4]int, n int) {
+	b := make([]byte, n)
+	for _, v := range q { tot += v + use(make([]byte, n)) } // trap
+	tot += use(b)
+}
+
+func Ranged(n int) {
+	recovers(func() {
+		defer lib.Leak(lib.Big{})
+		ranged(nil, n)
+	})
+}
+
+func Dynamic(n int) {
+	var c closer = part{}
+	recovers(func() {
+		defer c.Close()
+		deref(nil)
+	})
+}
+
+func main() {
+	lib.Run([]func(int){Deferred, Dynamic, Ranged, fixed, sized})
+	println(tot)
+}

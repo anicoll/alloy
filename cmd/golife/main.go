@@ -215,6 +215,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 	metricsPath := fs.String("runtime-metrics", "", "workload runtime totals JSON (alloc_bytes_total, alloc_objects_total) to relate to the profile")
 	transform := fs.Bool("transform", false, "classify sites rewritten by `golife reuse` as transformed")
 	pipeline := fs.Bool("pipeline", false, "add the allocation-weighted reclamation pipeline (baseline to automatically optimised) and per-category rejections")
+	reclamation := fs.Bool("reclamation", false, "add the analysis-only deterministic reclamation feasibility classification (issue #128): lifetime classes, outstanding obligations, ranked blockers and hypothetical strategies; authorises nothing")
 	nativePlans := fs.String("native-plans", "", "native plan verification JSON (run -shadow=native -plan=reclaim -format=json); implies -pipeline")
 	sf := bindScopeFlags(fs, "application")
 	trustIO := fs.Bool("trust-io-contract", false, "with -transform: accept the documented io no-retain contract (see golife reuse)")
@@ -242,7 +243,7 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 2
 	}
-	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform, TrustIOContract: *trustIO, Pipeline: *pipeline, NativePlanPath: *nativePlans})
+	rep, err := coverage.BuildWithOptions(prog, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath, RuntimeMetricsPath: *metricsPath, Transform: *transform, TrustIOContract: *trustIO, Pipeline: *pipeline, NativePlanPath: *nativePlans, Reclamation: *reclamation})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife coverage: %v\n", err)
 		return 1
@@ -348,6 +349,9 @@ func runCoverage(args []string, stdout, stderr *os.File) int {
 			w := pl.Rejections[k]
 			fmt.Fprintf(stdout, "  %-40s sites=%d bytes=%d\n", k, w.Sites, w.Bytes)
 		}
+	}
+	if rc := rep.Reclamation; rc != nil {
+		printReclamation(stdout, rc)
 	}
 	if len(rep.UnsupportedPatterns) > 0 {
 		fmt.Fprintln(stdout, "\nUnsupported patterns by allocated bytes")

@@ -205,8 +205,13 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			continue
 		}
 		why, assumed := a.typedEligible(fset, anchor, shape)
-		if why != "" && a.opts.TypedSeed == SeedForceLifetime {
+		// A plan for the byte-buffer pass is not a lifetime decline, and forcing
+		// it here would make both passes rewrite the same make.
+		if why != "" && a.opts.TypedSeed == SeedForceLifetime && why != "plan strategy is "+string(reclaim.BufferReuse) {
 			why, assumed = "", "SEEDED: lifetime verdict ignored"
+		}
+		if why != "" && a.opts.FaultSeed == FaultTrustCustomDecoder && strings.Contains(why, "custom_decoder") {
+			why, assumed = "", "SEEDED: decoder assumption extended to a custom decoder"
 		}
 		if why != "" {
 			site.Reason = why
@@ -293,6 +298,9 @@ func (a *analyzer) typedSites(pkg *packages.Package, fd *ast.FuncDecl, loop ast.
 			}
 			// The shared decision must allow it as well, in every instantiation.
 			for _, plan := range a.plansAt(a.opts.Typed, fset, anchor) {
+				if a.opts.FaultSeed == FaultForceFields {
+					break
+				}
 				retained = slices.DeleteFunc(retained, func(f keptField) bool {
 					return plan.Typed == nil || !slices.Contains(plan.Typed.Keepable, f.name)
 				})
@@ -645,8 +653,11 @@ func (a *analyzer) retainableFields(pkg *packages.Package, stmts []ast.Stmt, obj
 	for _, s := range stmts {
 		body = append(body, s)
 	}
-	if a.fieldUses(pkg, body, obj, bad, 0) {
+	if a.fieldUses(pkg, body, obj, bad, 0) && a.opts.FaultSeed != FaultForceFields {
 		return nil, true
+	}
+	if a.opts.FaultSeed == FaultForceFields {
+		clear(bad)
 	}
 	var out []keptField
 	sizes := types.SizesFor("gc", "amd64")
