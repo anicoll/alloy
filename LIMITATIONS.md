@@ -311,19 +311,44 @@ a gap.
 Remaining, without a gap or a fix:
 
 - A `switch` on a tracked value (`e := b; switch len(e) {…}`) can fail to
-  build instrumented, and `x := b; x = nil` reports a release of `b`.
+  build instrumented.
 - A `//go:embed` program does not build instrumented.
 - A package with more than one file does not build instrumented
   (`__alloy_shadow redeclared`). Native verification of multi-file packages is
   unsupported.
-- With `-plan=scope`, or wherever a plan falls back to scope exit, a `return`
-  or `break` that leaves a scope early skips its release, so a correct program
-  reports `outstanding_release`.
+- With `-plan=scope`, or wherever a plan falls back to scope exit, a correct
+  program can still report a violation when it
+  - leaves a scope from inside a `switch` or `select` clause or a labeled
+    statement, through `os.Exit`, or by a panic raised in a called function
+    (`outstanding_release`);
+  - assigns new storage over a variable that still owns some
+    (`outstanding_release`);
+  - declares a second variable with the name of a tracked one in a nested scope;
+  - keeps storage in a package variable after the function that allocated it
+    returns: the policy releases it there (`use_after_free`).
 - A clause body that uses tracked storage can make the instrumented program
   fail to build.
 - Only unobserved statements turn an `observed_clean` plan site into
   `unvalidated`; other coverage gaps mark the run incomplete but leave the
   site status.
+
+**Release points under the scope-exit policy.** A scope's owned variables are
+released at its closing brace and before each `return`, `break`, `continue`,
+`goto` or `panic` that leaves it. Before a `return` or `panic` the release is
+deferred, so the statement's own operands are read first. `x = nil` releases
+nothing while the variable `x` was copied from still holds the storage, or when
+`x` is a parameter. Where the end of the scope is not a release point and no
+other is known, the run reports a gap instead of guessing:
+
+- `storage allocated at … outlives its variable's scope`: a variable outside
+  the scope holds it, a deferred call mentions the variable, or a method or
+  function literal returns it. Accesses are still recorded; no release is
+  checked against them.
+- `storage used at … was not seen allocated`: a parameter from untracked code,
+  a conversion such as `[]byte(s)`, a map, a call result. This used to be
+  reported as an `unknown_access` or `unknown_release` violation. The run is
+  incomplete, never clean. Structs, arrays and strings held by value have no
+  lifetime and are not reported.
 
 **References that leave tracked variables (#121, conservatively contained).**
 The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,

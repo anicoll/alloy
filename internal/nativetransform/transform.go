@@ -17,8 +17,9 @@
 //     LoadValue(value, pos) call is inserted. Statements that write
 //     through a tracked variable (element/field/pointee assignment)
 //     get a StoreValue(value, pos) call.
-//   - Before each return and at the end of each scope, a ReleaseValue
-//     call is inserted for the tracked variables declared in that scope.
+//   - Before each statement that leaves a scope (return, break, continue,
+//     goto, panic) and at the end of each scope, a release is inserted for
+//     the tracked variables declared in that scope (see exits.go).
 //
 // The instrumentation never introduces synchronization; the stock GC
 // remains responsible for physical reclamation.
@@ -357,10 +358,23 @@ type transformer struct {
 	// declared or passed with a channel type).
 	chanVars map[string]bool
 	// funcBody is the function body block (released by emitScopeRelease);
-	// declStack tracks, per nested block, the tracked variables it declares
-	// so each is released where it goes out of scope.
-	funcBody  *ast.BlockStmt
-	declStack [][]string
+	// blocks tracks, per open block, the tracked variables it declares, so
+	// each is released where it goes out of scope (see exits.go).
+	funcBody *ast.BlockStmt
+	blocks   []*blockScope
+	// results reports whether the current function declaration has results,
+	// isMethod whether it has a receiver.
+	results, isMethod bool
+	names             nameScopes
+	// sources records, per variable, the variables its storage may have been
+	// copied from; owns the variables an allocation was assigned to; and
+	// deferUsed the names a defer statement of the function mentions.
+	sources   map[string]map[string]bool
+	owns      map[string]bool
+	deferUsed map[string]bool
+	// enterLit, enterLoop and enterSwitch say what the next block opened is
+	// the body of.
+	enterLit, enterLoop, enterSwitch bool
 	// planByAlloc maps allocation line -> planned releases for this file.
 	planByAlloc map[int][]PlannedRelease
 	// planVars maps a variable to its pending planned releases in the
@@ -389,10 +403,7 @@ type transformer struct {
 	// inherit the plan's ownership, so their scope-exit release is
 	// suppressed.
 	planReturnFuncs map[declKey]bool
-	// returned names tracked locals the current function returns: ownership
-	// moves to the caller, so they are not released at scope exit.
-	returned    map[string]bool
-	unsupported []string
+	unsupported     []string
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
 	globalTracked map[string]bool
@@ -404,6 +415,7 @@ func (t *transformer) transform() {
 	t.tracked = map[string]bool{}
 	t.globalTracked = map[string]bool{}
 
+	t.names = resolveNames(t.fset, t.file)
 	t.countStaticSites()
 	t.collectAppends()
 	t.indexPlan()
@@ -592,7 +604,6 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 	t.tracked = map[string]bool{}
 	t.alias = map[string]bool{}
-	t.returned = returnedIdents(fn.Body)
 	t.planVars = map[string][]PlannedRelease{}
 	t.planOwned = map[string]bool{}
 	decl := declKey(fn.Name.Name)
@@ -605,7 +616,11 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 	t.planFunc = fn.Name.Name
 	t.funcBody = fn.Body
-	t.declStack = nil
+	t.blocks = nil
+	t.results, t.isMethod = fn.Type.Results != nil, fn.Recv != nil
+	t.sources = map[string]map[string]bool{}
+	t.owns = map[string]bool{}
+	t.deferUsed = deferredNames(fn.Body)
 	// Track parameters that hold allocated storage (they may receive
 	// tracked values from the caller).
 	if fn.Type.Params != nil {
@@ -712,7 +727,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	}
 
 	var newStmts []ast.Stmt
-	t.declStack = append(t.declStack, nil)
+	t.openBlock(block)
 
 	for _, stmt := range block.List {
 		planBefore, planAfter := t.planReleases(stmt)
@@ -727,9 +742,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// reference: a logical release point, emitted before the
 			// assignment while the old value is still observable.
 			for _, v := range t.nilAssigned(s) {
-				newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
-					t.ident(v), t.stringLiteral(t.positionString(s.Pos())),
-				})})
+				newStmts = append(newStmts, t.nilRelease(v, s)...)
 			}
 			// For assignments, transform the statement first, then emit tracking
 			// after the assignment so it records the actual access.
@@ -749,6 +762,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			newStmts = append(newStmts, slotPost...)
 			newStmts = append(newStmts, t.slotRead(s)...)
 			t.noteAliases(s)
+			t.noteSources(s)
 
 			// For assignments, only inspect the RHS for reads (not the LHS,
 			// which is a write target). Emit tracking for reads and writes.
@@ -780,6 +794,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 					if ident, ok := lhs.(*ast.Ident); ok {
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
+						t.owns[ident.Name] = true
 						if s.Tok == token.DEFINE {
 							t.noteDecl(ident.Name)
 						}
@@ -876,6 +891,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			}
 
 			// Transform the statement.
+			newStmts = append(newStmts, t.exitReleases(s)...)
 			newStmts = append(newStmts, t.transformStmt(s))
 		}
 		newStmts = append(newStmts, post...)
@@ -883,11 +899,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	}
 
 	newStmts = t.planBlockEndReleases(newStmts, block)
-	decls := t.declStack[len(t.declStack)-1]
-	t.declStack = t.declStack[:len(t.declStack)-1]
 	if block != t.funcBody {
-		newStmts = t.releaseBlockLocals(newStmts, decls, block.Rbrace)
+		newStmts = t.releaseBlockLocals(newStmts, block)
 	}
+	t.blocks = t.blocks[:len(t.blocks)-1]
 	block.List = newStmts
 	return block
 }
@@ -932,41 +947,20 @@ func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStm
 	return append(stmts, rel...)
 }
 
-// noteDecl records a tracked variable declared in the innermost block.
-func (t *transformer) noteDecl(name string) {
-	if len(t.declStack) > 0 {
-		t.declStack[len(t.declStack)-1] = append(t.declStack[len(t.declStack)-1], name)
-	}
-}
-
 // releaseBlockLocals releases, at the end of a nested block, the owned
 // allocations it declared (each loop iteration's instance is distinct), and
 // removes them from function scope so the function-level release does not
-// refer to a variable that is out of scope.
-func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, decls []string, end token.Pos) []ast.Stmt {
-	if len(decls) == 0 {
-		return stmts
-	}
-	var rel []ast.Stmt
-	for _, v := range decls {
-		if !t.alias[v] && !t.returned[v] && !t.planOwned[v] {
-			rel = append(rel, &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{
-				t.ident(v), t.stringLiteral(t.positionString(end)),
-			})})
+// refer to a variable that is out of scope. A block that ends by leaving
+// needs nothing here: exitReleases already released before that statement.
+func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, block *ast.BlockStmt) []ast.Stmt {
+	leaves := len(stmts) > 0 && isExit(stmts[len(stmts)-1])
+	for _, v := range t.blocks[len(t.blocks)-1].decls {
+		if !leaves && t.tracked[v] && !t.alias[v] && !t.planOwned[v] {
+			stmts = append(stmts, t.scopeRelease(v, block.Rbrace, t.holdersOutside(v, block)))
 		}
 		delete(t.tracked, v)
 	}
-	if len(rel) == 0 {
-		return stmts
-	}
-	// Keep the releases reachable: before a trailing return/branch.
-	if n := len(stmts); n > 0 {
-		switch stmts[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
-		}
-	}
-	return append(stmts, rel...)
+	return stmts
 }
 
 // rhsReadVars returns the names of tracked variables that are read in the
@@ -1079,6 +1073,7 @@ func (t *transformer) transformForStmt(stmt *ast.ForStmt) ast.Stmt {
 		t.transformStmt(stmt.Post)
 	}
 	if stmt.Body != nil {
+		t.enterLoop = true
 		t.transformBlockStmt(stmt.Body)
 	}
 	return stmt
@@ -1089,6 +1084,7 @@ func (t *transformer) transformRangeStmt(stmt *ast.RangeStmt) ast.Stmt {
 	if stmt.Body == nil {
 		return stmt
 	}
+	t.enterLoop = true
 	t.transformBlockStmt(stmt.Body)
 	// Every iteration of a range over a channel is a receive: stamp the
 	// channel at the top of each iteration. The operand's type is unknown
@@ -1162,6 +1158,7 @@ func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
 		t.transformExpr(stmt.Tag)
 	}
 	if stmt.Body != nil {
+		t.enterSwitch = true
 		t.transformBlockStmt(stmt.Body)
 	}
 	return stmt
@@ -1170,6 +1167,7 @@ func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
 // transformSelectStmt transforms a select statement.
 func (t *transformer) transformSelectStmt(stmt *ast.SelectStmt) ast.Stmt {
 	if stmt.Body != nil {
+		t.enterSwitch = true
 		t.transformBlockStmt(stmt.Body)
 	}
 	return stmt
@@ -1384,38 +1382,18 @@ func (t *transformer) accessBase(expr ast.Expr) string {
 	return ""
 }
 
-// emitScopeRelease inserts a ReleaseValue call for each tracked variable
-// declared in the block, before the block's terminating statements.
+// emitScopeRelease releases, where a function runs off its end, each owned
+// variable of its scope. A function with results, or one that ends by leaving,
+// has no such end: exitReleases released before each statement that leaves.
 func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
-	if block == nil || len(t.tracked) == 0 {
+	if t.results || len(block.List) > 0 && isExit(block.List[len(block.List)-1]) {
 		return
 	}
-
-	// Find the insertion point: before the last statement if it's a
-	// return/branch, otherwise at the end.
-	releaseStmts := make([]ast.Stmt, 0, len(t.tracked))
 	for _, v := range t.sortedTracked() {
-		if t.alias[v] || t.returned[v] || t.planOwned[v] {
-			continue
-		}
-		pos := t.positionString(block.End())
-		call := t.trackerCall("ReleaseValue", []ast.Expr{
-			t.ident(v),
-			t.stringLiteral(pos),
-		})
-		releaseStmts = append(releaseStmts, &ast.ExprStmt{X: call})
-	}
-
-	// A trailing return or branch must stay last: appending after it would
-	// leave the function without a terminating statement ("missing return").
-	if n := len(block.List); n > 0 && len(releaseStmts) > 0 {
-		switch block.List[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			block.List = append(append(append([]ast.Stmt{}, block.List[:n-1]...), releaseStmts...), block.List[n-1])
-			return
+		if !t.alias[v] && !t.planOwned[v] && t.names.same(v, block.Rbrace, block.Rbrace) {
+			block.List = append(block.List, t.scopeRelease(v, block.Rbrace, nil))
 		}
 	}
-	block.List = append(block.List, releaseStmts...)
 }
 
 // sortedTracked returns the tracked variable names in sorted order for
@@ -1692,8 +1670,18 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 			})
 		}
 	}
-	// Instrument outermost function literal bodies.
+	// Instrument outermost function literal bodies. The walker visits the
+	// blocks nested in these statements itself, and must meet each literal
+	// once: a second pass would release its variables twice.
+	walked := false
+	switch stmt.(type) {
+	case *ast.BlockStmt, *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
+		walked = true
+	}
 	ast.Inspect(stmt, func(n ast.Node) bool {
+		if _, ok := n.(*ast.BlockStmt); ok && walked {
+			return false
+		}
 		lit, ok := n.(*ast.FuncLit)
 		if !ok {
 			return true
@@ -1709,6 +1697,7 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 				}
 			}
 		}
+		t.enterLit = true
 		t.transformBlockStmt(lit.Body)
 		if g, isGo := stmt.(*ast.GoStmt); isGo && g.Call.Fun == lit && spawn != "" {
 			lit.Body.List = append([]ast.Stmt{call("GoStart", t.ident(spawn))}, lit.Body.List...)
@@ -2080,12 +2069,18 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 		if ok && len(vs.Values) == 0 {
 			// `var s []T` starts nil but may grow by append: the variable
 			// owns whatever storage it ends up with, released at scope exit.
-			if at, isSlice := vs.Type.(*ast.ArrayType); isSlice && at.Len == nil {
-				for _, name := range vs.Names {
-					if name.Name != "_" {
-						t.tracked[name.Name] = true
-						t.noteDecl(name.Name)
-					}
+			at, isSlice := vs.Type.(*ast.ArrayType)
+			for _, name := range vs.Names {
+				if name.Name == "_" {
+					continue
+				}
+				if isSlice && at.Len == nil {
+					t.tracked[name.Name] = true
+					t.noteDecl(name.Name)
+				} else if !t.tracked[name.Name] {
+					// `var p *T` may be assigned an allocation later;
+					// its scope ends with this block all the same.
+					t.noteDecl(name.Name)
 				}
 			}
 			continue
@@ -2098,6 +2093,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 				continue
 			}
 			t.tracked[name.Name] = true
+			t.owns[name.Name] = true
 			t.noteDecl(name.Name)
 			t.bindPlan(vs, name.Name, vs.Values[i])
 			if call, ok := vs.Values[i].(*ast.CallExpr); ok && t.returnsPlanStorage(call.Fun) {
@@ -2163,26 +2159,6 @@ func (t *transformer) collectAllocFuncs() {
 			})
 		}
 	}
-}
-
-// returnedIdents lists identifiers returned directly by body (not by
-// nested function literals).
-func returnedIdents(body *ast.BlockStmt) map[string]bool {
-	out := map[string]bool{}
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.ReturnStmt:
-			for _, r := range n.Results {
-				if id, ok := r.(*ast.Ident); ok {
-					out[id.Name] = true
-				}
-			}
-		}
-		return true
-	})
-	return out
 }
 
 // noteCallPropagation reports identity that may flow through a call result

@@ -176,11 +176,8 @@ func storageRangeOf(value any) storageRange {
 			len:  v.Len() * int(v.Type().Elem().Size()),
 		}
 	case reflect.Array:
-		// For arrays, the storage is the array itself.
-		return storageRange{
-			base: v.Pointer(),
-			len:  v.Len() * int(v.Type().Elem().Size()),
-		}
+		// An array is copied into the interface: it has no address.
+		return storageRange{}
 	case reflect.Map:
 		if v.IsNil() {
 			return storageRange{}

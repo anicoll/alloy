@@ -1,0 +1,142 @@
+package nativetransform
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/anicoll/alloy/internal/testexec"
+)
+
+const exitHelpers = `package main
+
+type T struct {
+	n int
+	p []byte
+}
+
+var sink byte
+var zero int
+var start, done = make(chan bool, 1), make(chan bool, 1)
+
+func use(b []byte) int     { return int(b[0]) }
+func drop(b []byte)        { sink = b[0]; b = nil }
+func (t *T) inc()          { t.n++ }
+func set(p *[]byte, b []byte) { *p = b }
+
+`
+
+var violationCode = regexp.MustCompile(`ALLOY LIFETIME VIOLATION: (\w+)`)
+
+// runShadow instruments a program under the scope-exit policy, runs it with
+// the stock toolchain and returns the violation codes and the gaps reported
+// while it ran.
+func runShadow(t *testing.T, src string) (violations []string, gaps, report string) {
+	t.Helper()
+	opts := DefaultOptions()
+	opts.Filename = "main.go"
+	res := Transform([]byte(src), opts)
+	if len(res.Errors) > 0 {
+		t.Fatalf("transform: %v", res.Errors)
+	}
+	// Named files build as part of the module of the working directory,
+	// wherever they are, so the runtime import resolves.
+	file := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(file, res.Code, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := testexec.Command("go", "run", file).CombinedOutput()
+	report = string(out)
+	if err != nil || !strings.Contains(report, ReportSentinel) {
+		t.Fatalf("instrumented program: %v\n%s\n%s", err, out, res.Code)
+	}
+	for _, m := range violationCode.FindAllStringSubmatch(report, -1) {
+		if !slices.Contains(violations, m[1]) {
+			violations = append(violations, m[1])
+		}
+	}
+	for _, l := range strings.Split(report, "\n") {
+		if strings.HasPrefix(l, "ALLOY GAP:") {
+			gaps += l + "\n"
+		}
+	}
+	return violations, gaps, report + "\n" + string(res.Code)
+}
+
+// Each correct program must run without a violation. gap is the coverage gap
+// that takes its place where the release point is not known, "" for none.
+func TestCorrectProgramsHaveNoViolation(t *testing.T) {
+	const outlives, unseen = "outlives its variable's scope", "was not seen allocated"
+	for name, c := range map[string]struct{ src, gap string }{
+		// Leaving a scope early releases what it owned.
+		"early_return":         {"func f(n int) int {\nb := make([]byte, 8)\nif n == 0 {\nreturn 0\n}\nb[0] = 1\nreturn int(b[0])\n}\nfunc main() { f(0); f(1) }", ""},
+		"early_return_nested":  {"func f(n int) {\nb := make([]byte, 8)\nfor i := 0; i < 2; i++ {\nc := make([]byte, 8)\nif n == i {\nreturn\n}\nc[0] = b[0]\n}\n}\nfunc main() { f(0); f(1); f(2) }", ""},
+		"early_return_nil":     {"func f(n int) []byte {\nb := make([]byte, 8)\nif n == 0 {\nreturn nil\n}\nreturn b\n}\nfunc main() { f(0); x := f(1); sink = x[0] }", ""},
+		"return_in_lit":        {"func main() {\nfor i := 0; i < 2; i++ {\nfunc() {\nb := make([]byte, 8)\nif i == 0 {\nreturn\n}\nb[0] = 1\n}()\n}\n}", ""},
+		"both_arms_return":     {"func f(n int) int {\nb := make([]byte, 8)\nif n == 0 {\nreturn use(b)\n} else {\nreturn 2\n}\n}\nfunc main() { f(0); f(1) }", ""},
+		"break":                {"func main() {\nfor i := 0; i < 3; i++ {\nb := make([]byte, 8)\nif i == 1 {\nbreak\n}\nb[0] = 1\n}\n}", ""},
+		"continue":             {"func main() {\nfor i := range 3 {\nb := make([]byte, 8)\nif i == 1 {\ncontinue\n}\nb[0] = 1\n}\n}", ""},
+		"inner_break":          {"func main() {\nfor i := range 2 {\nb := make([]byte, 8)\nfor {\nc := make([]byte, 8)\nc[0] = b[0]\nif i >= 0 {\nbreak\n}\n}\nb[0] = 1\n}\n}", ""},
+		"break_then_outer_use": {"func main() {\nb := make([]byte, 8)\nfor {\nif zero == 0 {\nbreak\n}\n}\nb[0] = 1\n}", ""},
+		"recovered_panic":      {"func f() {\ndefer func() { recover() }()\nb := make([]byte, 8)\nb[0] = 1\npanic(\"x\")\n}\nfunc main() { f() }", ""},
+		// The operands of a return are evaluated before its release.
+		"return_operand":        {"func f() int {\nb := make([]byte, 8)\nreturn use(b)\n}\nfunc main() { f() }", ""},
+		"nested_return_operand": {"func f() int {\nif zero == 0 {\nb := make([]byte, 8)\nreturn use(b)\n}\nreturn 0\n}\nfunc main() { f() }", ""},
+		// The release comes before the Done that lets main finish.
+		"goroutine_return": {"func main() {\ngo func() {\ndefer func() { done <- true }()\nb := make([]byte, 8)\nif zero == 0 {\nreturn\n}\nb[0] = 1\n}()\n<-done\n}", ""},
+		"deferred_use":     {"func main() {\nb := make([]byte, 8)\ndefer func() { sink = b[0] }()\nif zero == 0 {\nreturn\n}\nb[0] = 1\n}", outlives},
+		// Dropping a borrowed reference releases nothing.
+		"nil_alias":          {"func main() {\nb := make([]byte, 8)\nx := b\nx = nil\n_ = x\nb[0] = 1\n}", ""},
+		"nil_reslice":        {"func main() {\nb := make([]byte, 8)\nx := b[2:4]\ny := x\ny = nil\n_ = y\nx[0] = b[0]\n}", ""},
+		"nil_parameter":      {"func main() {\nb := make([]byte, 8)\ndrop(b)\nb[0] = 1\n}", ""},
+		"nil_last_reference": {"func main() {\ncur := make([]byte, 8)\nprev := cur\ncur = make([]byte, 8)\nprev[0] = 1\nprev = nil\ncur[0] = 1\n}", ""},
+		// Plain values have no lifetime.
+		"struct_variable": {"func main() {\nvar s T\ns.n = 1\ns = T{n: 2}\ns.n = 3\nsink = byte(s.n)\n}", ""},
+		"array_variable":  {"func main() {\na := [2]int{1}\na[0] = 2\nsink = byte(a[0])\n}", ""},
+		// Storage of unknown origin has an unknown lifetime.
+		"conversion": {"func main() {\nfor _, s := range []string{\"ab\", \"c\"} {\nsink = byte(use([]byte(s)))\n}\n}", unseen},
+		// An alias that outlives the block keeps the storage.
+		"carried_alias": {"func main() {\nvar prev []byte\nfor i := range 3 {\nb := make([]byte, 8)\nif prev != nil {\nb[0] = prev[0]\n}\nprev = b\nif i == 1 {\ncontinue\n}\n}\n}", outlives},
+		"carried_out":   {"func f() []byte {\nvar out []byte\nif zero == 0 {\nb := make([]byte, 8)\nout = b\n}\nreturn out\n}\nfunc main() { x := f(); sink = byte(use(x)) }", outlives},
+		// These did not build.
+		"pointer_to_slice": {"func main() {\nif zero == 0 {\nvar p *[]byte\np = new([]byte)\nb := make([]byte, 1)\n*p = b\nsink = (*p)[0]\n}\n}", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			violations, gaps, report := runShadow(t, exitHelpers+c.src+"\n")
+			if len(violations) > 0 {
+				t.Errorf("violations %v in a correct program\n%s", violations, report)
+			}
+			if c.gap == "" && gaps != "" || !strings.Contains(gaps, c.gap) {
+				t.Errorf("gaps %q, want %q\n%s", gaps, c.gap, report)
+			}
+		})
+	}
+}
+
+// The same shapes with a real violation must still be reported.
+func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
+	for name, c := range map[string]struct{ src, want string }{
+		"use_after_early_return":    {"func f(n int) {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif n == 0 {\nreturn\n}\nb[0] = 1\n}\nfunc main() { f(0); start <- true; <-done }", "use_after_free"},
+		"use_after_break":           {"func main() {\nfor {\nb := make([]byte, 8)\ngo func() {\n<-start\nsink = b[0]\ndone <- true\n}()\nif zero == 0 {\nbreak\n}\n}\nstart <- true\n<-done\n}", "use_after_free"},
+		"nil_owner":                 {"func main() {\nb := make([]byte, 8)\nx := b\nb = nil\nsink = x[0]\n}", "use_after_free"},
+		"nil_owner_through_params":  {"func main() {\nb := make([]byte, 8)\nx := b\nb = nil\ndrop(x)\n}", "use_after_free"},
+		"nil_then_return_operand":   {"func f() int {\nb := make([]byte, 8)\nx := b\nb = nil\nreturn use(x)\n}\nfunc main() { f() }", "use_after_free"},
+		"nil_last_reference":        {"func main() {\nb := make([]byte, 8)\nx := b\ny := x\nb = make([]byte, 8)\nx = nil\nsink = y[0] + b[0]\n}", "use_after_free"},
+		"nil_alias_then_owner":      {"func main() {\nb := make([]byte, 8)\nx := b\ny := b\nx = nil\nb = nil\nsink = y[0]\n}", "use_after_free"},
+		"never_released":            {"func main() {\nb := make([]byte, 8)\nb = make([]byte, 8)\nb[0] = 1\n}", "outstanding_release"},
+		"global_after_early_return": {"var g []byte\nfunc f(n int) {\ng = make([]byte, 8)\nif n == 0 {\nreturn\n}\ng[0] = 1\n}\nfunc main() { f(0); sink = g[0] }", "use_after_free"},
+		"stored_in_loop":            {"var g []byte\nfunc main() {\nfor i := range 2 {\nb := make([]byte, 8)\ng = b\nif i == 0 {\ncontinue\n}\n}\nsink = g[0]\n}", "use_after_free"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			violations, _, report := runShadow(t, exitHelpers+c.src+"\n")
+			if !slices.Contains(violations, c.want) {
+				t.Errorf("violations %v, want %s\n%s", violations, c.want, report)
+			}
+		})
+	}
+}
