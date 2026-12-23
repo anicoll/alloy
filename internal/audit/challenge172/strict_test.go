@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -288,6 +289,8 @@ func TestADeclinedPlanIsNamed(t *testing.T) {
 		{"no condition", branch, at(branch, "16:11", "unknown", ""), 0, Incomplete, NoEvidence},
 		{"no condition is named as not met", branch, at(branch, "16:11", "unknown", met), 0, Incomplete, NoEvidence},
 		{"renamed code", branch, at(branch, "16:11", "unknown", strings.ReplaceAll(notMet, "code", "name")), 0, Incomplete, NoEvidence},
+		{"an unknown condition", branch, at(branch, "16:11", "unknown", strings.ReplaceAll(notMet, "terminal_release_point", "todo")), 0, Incomplete, NoEvidence},
+		{"an unknown condition beside a known one", branch, at(branch, "16:11", "unknown", strings.Replace(notMet, "[", `[{"code":"todo","ok":false},`, 1)), 0, Declined, Pass},
 		{"renamed ok", branch, at(branch, "16:11", "unknown", strings.ReplaceAll(notMet, "ok", "holds")), 0, Incomplete, NoEvidence},
 		{"renamed decision", branch, strings.Replace(at(branch, "16:11", "unknown", notMet), "decision", "verdict", 1), 0, InfraFail, NoEvidence},
 		{"a candidate without releases", branch, at(branch, "16:11", "candidate", notMet), 0, Incomplete, NoEvidence},
@@ -308,6 +311,17 @@ func TestADeclinedPlanIsNamed(t *testing.T) {
 	r.golife = script(t, "echo '{\"sites\":["+at(branch, "16:11", "candidate", met+release)+"]}'\n")
 	if rec := r.Plans([]PlanCheck{both})[0]; rec.Verdict != NoEvidence {
 		t.Errorf("a path without a release: %s", rec)
+	}
+}
+
+// The known conditions are those of this tree, no more and no fewer.
+func TestPlanConditionsAreThoseOfTheTool(t *testing.T) {
+	var got []string
+	for _, m := range regexp.MustCompile(`cond\("([a-z_]+)"`).FindAllStringSubmatch(read(t, "../../check/check.go"), -1) {
+		got = appendNew(got, m[1])
+	}
+	if !slices.Equal(got, planConditions) {
+		t.Errorf("internal/check has %q, the harness knows %q", got, planConditions)
 	}
 }
 

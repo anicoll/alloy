@@ -2366,15 +2366,24 @@ type plannedDeath struct {
 	}
 }
 
+// planConditions are the names that golife gives the conditions of a release
+// (internal/check). Only one of these explains a decline. A fix that brings a new
+// one has to be read before its name is added here.
+var planConditions = []string{
+	"supported_site_kind", "not_in_loop", "no_blockers", "single_result_transfer", "unique_spawn_transfer",
+	"spawn_not_in_loop", "no_parent_alias_after_spawn", "no_deferred_or_panic_use", "terminal_release_point", "channel_transfer_proof",
+}
+
 // refusal gives the conditions that an entry names as not met, if it is a
-// decline: no candidate of any kind, no release, and at least one such name.
+// decline: no candidate of any kind, no release, and at least one such name
+// that is known.
 func (d plannedDeath) refusal() []string {
 	if d.Decision == "" || strings.Contains(d.Decision, "candidate") || d.Release != nil || len(d.Releases) > 0 {
 		return nil
 	}
 	var out []string
 	for _, c := range d.Conditions {
-		if c.Code != "" && c.OK != nil && !*c.OK {
+		if slices.Contains(planConditions, c.Code) && c.OK != nil && !*c.OK {
 			out = appendNew(out, c.Code)
 		}
 	}
