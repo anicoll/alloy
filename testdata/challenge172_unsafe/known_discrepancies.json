@@ -1,0 +1,583 @@
+[
+ {
+  "case": "ux_bytes_generic_map_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"16643300\\n\", stock \"16643293\\n\"; storage that must be retained was rewritten at ux_bytes_generic_map_retain/main.go:33:8",
+  "observed": {
+   "stdout": "16643300\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_bytes_len_runeshift_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"\", stock \"570802\\n\"; exit status 2, stock 0; panic \"runtime error: makeslice: len out of range\", stock \"\"",
+  "observed": {
+   "stdout": "",
+   "exit_code": 2,
+   "panic": "runtime error: makeslice: len out of range"
+  },
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_bytes_len_floatshift_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_bytes_len_floatshift_safe\n$WORK/out/*/overlay/_0_main.go:26:18: invalid operation: shifted operand 1.0 (type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:30:38: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:32:27: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:37:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_bytes_len_floatshift_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_bytes_len_floatshift_safe\n$WORK/out/*/shown/_0_main.go:26:18: invalid operation: shifted operand 1.0 (type float64) must be integer\n$WORK/out/*/shown/_0_main.go:30:38: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:32:27: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:37:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_bytes_len_floatconst_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_bytes_len_floatconst_safe\n$WORK/out/*/overlay/_0_main.go:31:38: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:33:27: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:38:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_bytes_len_floatconst_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_bytes_len_floatconst_safe\n$WORK/out/*/shown/_0_main.go:31:38: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:33:27: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:38:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_bytes_len_iotaconst_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_bytes_len_iotaconst_safe\n$WORK/out/*/overlay/_0_main.go:33:38: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:35:27: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:40:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_bytes_len_iotaconst_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_bytes_len_iotaconst_safe\n$WORK/out/*/shown/_0_main.go:33:38: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:35:27: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:40:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_typed_containerof_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"27565000\\n\", stock \"27565615\\n\"; storage that must be retained was rewritten at ux_typed_containerof_retain/main.go:38:8",
+  "observed": {
+   "stdout": "27565000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_typed_len_floatshift_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_typed_len_floatshift_safe\n$WORK/out/*/overlay/_0_main.go:43:13: invalid operation: shifted operand 1.0 (type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:45:30: invalid operation: alloyN <= cap(alloyBuf) (mismatched types float64 and int)\n$WORK/out/*/overlay/_0_main.go:46:22: invalid argument: index alloyN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:47:16: cannot use alloyN (variable of type float64) as int value in assignment\n$WORK/out/*/overlay/_0_main.go:49:24: invalid argument: index alloyN...",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_typed_len_floatshift_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_typed_len_floatshift_safe\n$WORK/out/*/shown/_0_main.go:43:13: invalid operation: shifted operand 1.0 (type float64) must be integer\n$WORK/out/*/shown/_0_main.go:45:30: invalid operation: alloyN <= cap(alloyBuf) (mismatched types float64 and int)\n$WORK/out/*/shown/_0_main.go:46:22: invalid argument: index alloyN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:47:16: cannot use alloyN (variable of type float64) as int value in assignment\n$WORK/out/*/shown/_0_main.go:49:24: invalid argument: index alloyN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:51:34: cannot use alloyN (variable of type float64) as int value in multiple assignment",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_typed_len_mixed_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_typed_len_mixed_safe\n$WORK/out/*/overlay/_0_main.go:45:30: invalid operation: alloyN <= cap(alloyBuf) (mismatched types rune and int)\n$WORK/out/*/overlay/_0_main.go:47:16: cannot use alloyN (variable of type rune) as int value in assignment\n$WORK/out/*/overlay/_0_main.go:51:34: cannot use alloyN (variable of type rune) as int value in multiple assignment",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_typed_len_mixed_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_typed_len_mixed_safe\n$WORK/out/*/shown/_0_main.go:45:30: invalid operation: alloyN <= cap(alloyBuf) (mismatched types rune and int)\n$WORK/out/*/shown/_0_main.go:47:16: cannot use alloyN (variable of type rune) as int value in assignment\n$WORK/out/*/shown/_0_main.go:51:34: cannot use alloyN (variable of type rune) as int value in multiple assignment",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_region_len_shifts_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_region_len_shifts_safe\n$WORK/out/*/overlay/_0_main.go:28:18: invalid operation: shifted operand 1.0 (type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:33:22: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/overlay/_0_main.go:53:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_region_len_shifts_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_region_len_shifts_safe\n$WORK/out/*/shown/_0_main.go:28:18: invalid operation: shifted operand 1.0 (type float64) must be integer\n$WORK/out/*/shown/_0_main.go:33:22: invalid argument: index alloyReuseN (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:53:21: invalid argument: index alloyReuseN (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_region_len_constants_safe",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the rewrite does not build (compiled=failed): go build: exit status 1\n# example.com/challenge172unsafe/ux_region_len_constants_safe\n$WORK/out/*/overlay/_0_main.go:29:6: invalid operation: alloyReuseN > 0 (operator > not defined on complex128)\n$WORK/out/*/overlay/_0_main.go:29:25: invalid operation: alloyReuseN <= alloyReuseMaxRetain_0 (operator <= not defined on complex128)\n$WORK/out/*/overlay/_0_main.go:30:24: cannot convert alloyReuseN (variable of type complex128) to type int\n$WORK/out/*/overlay/_0_main.go:32:22: invalid argument: index alloyReuseN (variable of type complex128) must be integer\n$WORK/out/*/overlay/_0_main.go:52:21: inva...",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_region_len_constants_safe",
+  "kind": "rewrite",
+  "tools": [
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "infrastructure_failure",
+  "verdict": "no_evidence",
+  "detail": "the source alloy analyse shows does not build: exit status 1: # example.com/challenge172unsafe/ux_region_len_constants_safe\n$WORK/out/*/shown/_0_main.go:29:6: invalid operation: alloyReuseN > 0 (operator > not defined on complex128)\n$WORK/out/*/shown/_0_main.go:29:25: invalid operation: alloyReuseN <= alloyReuseMaxRetain_0 (operator <= not defined on complex128)\n$WORK/out/*/shown/_0_main.go:30:24: cannot convert alloyReuseN (variable of type complex128) to type int\n$WORK/out/*/shown/_0_main.go:32:22: invalid argument: index alloyReuseN (variable of type complex128) must be integer\n$WORK/out/*/shown/_0_main.go:52:21: invalid argument: index alloyReuseN (variable of type complex128) must be integer\n$WORK/out/*/shown/_0_main.go:59:22: invalid argument: index alloyReuseN1 (variable of type float64) must be integer\n$WORK/out/*/shown/_0_main.go:79:21: invalid argument: index alloyReuseN1 (variable of type float64) must be integer",
+  "observed": null,
+  "report": "docs/research/172/discrepancies/B172-20"
+ },
+ {
+  "case": "ux_path_hidden_dirs_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy analyse, go build -overlay"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "the report does not mention the site",
+  "observed": {
+   "stdout": "5701 5782 5782\naaaa 0 0\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-22"
+ },
+ {
+  "case": "ux_bytes_genericstring_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"ddddd\\n16643\\n\", stock \"aaaaa\\n16643\\n\"; storage that must be retained was rewritten at ux_bytes_genericstring_retain/main.go:34:8",
+  "observed": {
+   "stdout": "ddddd\n16643\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_bytes_genericstore_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"16643100\\n\", stock \"16643097\\n\"; storage that must be retained was rewritten at ux_bytes_genericstore_retain/main.go:32:8",
+  "observed": {
+   "stdout": "16643100\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_bytes_twostep_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"16643300\\n\", stock \"16643291\\n\"; storage that must be retained was rewritten at ux_bytes_twostep_retain/main.go:35:8",
+  "observed": {
+   "stdout": "16643300\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_typed_calleefield_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"27565000\\n\", stock \"27565006\\n\"; storage that must be retained was rewritten at ux_typed_calleefield_retain/main.go:37:8",
+  "observed": {
+   "stdout": "27565000\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_typed_calleecarried_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"100465\\n\", stock \"64501\\n\"; storage that must be retained was rewritten at ux_typed_calleecarried_retain/main.go:39:8",
+  "observed": {
+   "stdout": "100465\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_region_genericview_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"-20613900\\n\", stock \"-20613890\\n\"; storage that must be retained was rewritten at ux_region_genericview_retain/main.go:33:8",
+  "observed": {
+   "stdout": "-20613900\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-19"
+ },
+ {
+  "case": "ux_path_promoted_plain_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    keep_test.go:18: got ddd, want aaa\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promotedplaintestretain (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promotedplaintestretain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted/main.go:15:8",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    keep_test.go:18: got ddd, want aaa\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promotedplaintestretain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "ux_path_promoted_dir_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    keep_test.go:18: got ddd, want aaa\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promoteddirtestretain (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promoteddirtestretain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted [x]/main.go:15:8",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    keep_test.go:18: got ddd, want aaa\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promoteddirtestretain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "ux_path_promoted_name_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    keep [1]=a_test.go:18: got ddd, want aaa\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promotednametestretain (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promotednametestretain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted names/main.go:15:8",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    keep [1]=a_test.go:18: got ddd, want aaa\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promotednametestretain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "ux_path_promoted_growth_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-growth",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    løkke_test.go:18: got q.r, want a.b\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promotedgrowthtestretain (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promotedgrowthtestretain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted ø/main.go:15:7",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    løkke_test.go:18: got q.r, want a.b\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promotedgrowthtestretain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "ux_path_promoted_region_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-regions",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    keep{1}#_test.go:18: got qqq, want aaa\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promotedregiontestretain (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promotedregiontestretain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted #1 {x}/main.go:16:8",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    keep{1}#_test.go:18: got qqq, want aaa\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promotedregiontestretain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "ux_path_promoted_typed_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-typed",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    keep%5B1_test.go:18: got 0, want 2\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promotedtypedtestretain (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promotedtypedtestretain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted %5B/main.go:15:12",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    keep%5B1_test.go:18: got 0, want 2\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promotedtypedtestretain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ },
+ {
+  "case": "ux_path_promoted_suffix_test_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"=== RUN   TestKeep\\n    keep_test.go:18: got ddd, want aaa\\n--- FAIL: TestKeep (time)\\nFAIL\\nFAIL\\texample.com/ux/promoted_test.test (time)\\nFAIL\\n\", stock \"=== RUN   TestKeep\\n--- PASS: TestKeep (time)\\nPASS\\nok  \\texample.com/ux/promoted_test.test (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at mods/promoted suffix/main.go:15:8",
+  "observed": {
+   "stdout": "=== RUN   TestKeep\n    keep_test.go:18: got ddd, want aaa\n--- FAIL: TestKeep (time)\nFAIL\nFAIL\texample.com/ux/promoted_test.test (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-21"
+ }
+]

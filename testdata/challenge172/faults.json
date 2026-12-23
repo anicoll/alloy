@@ -1,0 +1,1691 @@
+{
+ "schema": 1,
+ "about": "Hand-written wrong rewrites. Each one reuses storage where Go semantics forbid it, or reuses it wrongly. The harness must call every one of them a violation; a must_retain case whose fault goes unnoticed would prove nothing.",
+ "helper": "package %s\n\nvar badStore = map[string]any{}\n\n// badDirty returns the storage of the last call with the same key, not cleared.\nfunc badDirty[T any](key string, n int) []T {\n\ts, _ := badStore[key].([]T)\n\tif n <= 0 || cap(s) < n {\n\t\ts = make([]T, n)\n\t\tbadStore[key] = s\n\t}\n\treturn s[:n:n]\n}\n\n// badMake is badDirty with the storage cleared.\nfunc badMake[T any](key string, n int) []T {\n\ts := badDirty[T](key, n)\n\tclear(s)\n\treturn s\n}\n\nfunc badDirtyNew[T any](key string) *T { return &badDirty[T](key, 1)[0] }\n\nfunc badNew[T any](key string) *T { return &badMake[T](key, 1)[0] }\n\n// badSlot reuses the previous value of a slot whoever still reads it.\nfunc badSlot(old []byte, n int) []byte {\n\tif cap(old) < n {\n\t\treturn make([]byte, n)\n\t}\n\treturn old[:n:n]\n}\n\nfunc badSlotCap(old []byte, n int) []byte {\n\tif cap(old) < n {\n\t\treturn make([]byte, n)\n\t}\n\treturn old[:n]\n}\n\nfunc badSlotLen(old []byte, n int) []byte {\n\tif len(old) < n {\n\t\treturn make([]byte, n)\n\t}\n\treturn old\n}\n",
+ "faults": [
+  {
+   "case": "calls_carried_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_carried_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although prev holds the last buffer while the next one is filled, then reads it"
+  },
+  {
+   "case": "calls_carried_masked_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_carried_masked_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although as calls_carried_retain; the select is on an unrelated channel and changes nothing"
+  },
+  {
+   "case": "calls_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the last of 9 call-result aliases of the first buffer is stored in a global read after the loop"
+  },
+  {
+   "case": "calls_alias66_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_alias66_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the last of 66 call-result aliases of the first buffer is stored in a global read after the loop"
+  },
+  {
+   "case": "calls_depth13_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_depth13_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although call 13 of the chain stores the first buffer in a global read after the loop"
+  },
+  {
+   "case": "calls_depth66_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_depth66_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although call 66 of the chain stores the first buffer in a global read after the loop"
+  },
+  {
+   "case": "calls_selfrec_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_selfrec_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the base case stores an interior view of the first buffer in a global"
+  },
+  {
+   "case": "calls_mutualrec_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_mutualrec_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although after an odd number of swaps b is x and the first one is stored in a global"
+  },
+  {
+   "case": "calls_mapkey_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_mapkey_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although each key is the address of a byte in a distinct live buffer, so four keys with their own contents remain"
+  },
+  {
+   "case": "calls_mapkey_struct_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_mapkey_struct_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the address is a field of a struct key held in an interface-keyed map"
+  },
+  {
+   "case": "calls_dup_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_dup_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although only the second position is stored, and b fills both"
+  },
+  {
+   "case": "calls_variadic_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_variadic_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the last variadic element is stored, and it is b"
+  },
+  {
+   "case": "calls_result_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_result_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although best stays the first buffer for the whole loop"
+  },
+  {
+   "case": "refs_field_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_field_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a struct field holds the first buffer until after the loop"
+  },
+  {
+   "case": "refs_literal_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_literal_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a composite literal element holds the first buffer until after the loop"
+  },
+  {
+   "case": "refs_iface_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_iface_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although an interface value holds the first buffer until after the loop"
+  },
+  {
+   "case": "refs_chan_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_chan_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a buffered channel holds the first buffer until after the loop"
+  },
+  {
+   "case": "refs_opaque_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_opaque_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a bytes.Reader holds the first buffer until after the loop"
+  },
+  {
+   "case": "slots_history_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_history_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although history holds generation one, read after three more replacements"
+  },
+  {
+   "case": "slots_address_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_address_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a header loaded through the published slot address before the replacement is read after it"
+  },
+  {
+   "case": "slots_foreign_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_foreign_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the storage in the slot belongs to the caller, who reads it after the replacement"
+  },
+  {
+   "case": "slots_oldreader_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_oldreader_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although old is read after the replacement filled the slot"
+  },
+  {
+   "case": "slots_locked_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_locked_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the lock protects the header, not later reads of the returned storage"
+  },
+  {
+   "case": "slots_subslice_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_subslice_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although tail is a view of the old value, read after the replacement"
+  },
+  {
+   "case": "slots_snapshot_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_snapshot_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the struct copy holds the old headers, read after the replacement"
+  },
+  {
+   "case": "growth_oldsub_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_oldsub_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the second append must move to new storage every iteration, so old never sees the later write; retained capacity would make it alias"
+  },
+  {
+   "case": "growth_carried_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_carried_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor i, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor i, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although first is a view of the first buffer, read after later iterations"
+  },
+  {
+   "case": "growth_overlap_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_overlap_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although whole must keep the bytes from before the doubling append, which always moves in stock Go because cap is 8"
+  },
+  {
+   "case": "growth_cap_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_cap_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although cap of a fresh one-byte buffer is small; a retained buffer reports the larger old capacity"
+  },
+  {
+   "case": "growth_nil_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_nil_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a var that was never appended to is nil in every iteration"
+  },
+  {
+   "case": "growth_stale_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_stale_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although bytes between len and cap of a fresh append are zero, not those of the last iteration"
+  },
+  {
+   "case": "growth_rotate66_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_rotate66_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the 66th holder still refers to the third buffer when the loop ends"
+  },
+  {
+   "case": "typed_carried_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_carried_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although prev holds the last slice while the next one is filled, then reads it"
+  },
+  {
+   "case": "typed_interior_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_interior_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a pointer into the element array of every round is read after the loop"
+  },
+  {
+   "case": "typed_child_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_child_retain/main.go",
+   "edits": [
+    {
+     "old": "k := &rec{n: 10*i + j, kid: shared}",
+     "new": "k := badNew[rec](fmt.Sprint(j))\n\t\t\tk.n, k.kid = 10*i+j, shared"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the children of round 0 are read after the loop"
+  },
+  {
+   "case": "typed_fieldback_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_fieldback_retain/main.go",
+   "edits": [
+    {
+     "old": "p := &page{id: i, kid: &rec{n: i}}",
+     "new": "p := badDirtyNew[page](\"p\")\n\t\tp.id, p.kid, p.tags = i, &rec{n: i}, p.tags[:0]"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the backing array of p.tags from round 0 is read after the loop, so whatever reuses p must not reuse that array"
+  },
+  {
+   "case": "typed_mapkey_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_mapkey_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the address of an element is a map key read after the loop"
+  },
+  {
+   "case": "region_member_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_member_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although b of round 0 is read after the loop; a is dead each round"
+  },
+  {
+   "case": "region_interior_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_interior_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the address of a byte of b from every round is read after the loop"
+  },
+  {
+   "case": "region_ring_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_ring_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although a view of generation k is read at generation k+2"
+  },
+  {
+   "case": "cf_branch_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_branch_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the branch taken only by the second round keeps its buffer to the shared return"
+  },
+  {
+   "case": "cf_continue_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_continue_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the buffer saved just before the first continue is read after the loop"
+  },
+  {
+   "case": "cf_defer_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_defer_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although deferred calls run after the loop and read each buffer"
+  },
+  {
+   "case": "cf_deferclosure_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_deferclosure_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the deferred closure captures b, one variable per iteration, and reads it after the loop"
+  },
+  {
+   "case": "cf_panicvalue_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_panicvalue_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the recovered panic value is a view of each buffer, read after the loop"
+  },
+  {
+   "case": "cf_panicheld_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_panicheld_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although held is the first buffer, read by the deferred function after round 2 panics"
+  },
+  {
+   "case": "id_sameline_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_sameline_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+1)",
+     "new": "b := badMake[byte](\"b\", n+1)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the second buffer of round 0 is read after the loop; the first one on the same line is dead"
+  },
+  {
+   "case": "id_basename_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_basename_retain/right/work.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although right keeps its first buffer; left has the same file name, line, column and function name but does not"
+  },
+  {
+   "case": "id_generic_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_generic_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the raw instance keeps every buffer although the string instance keeps none"
+  },
+  {
+   "case": "id_instances_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_instances_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the keep instance stores the first buffer"
+  },
+  {
+   "case": "id_calls_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_calls_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the second call of round 0 keeps the buffer"
+  },
+  {
+   "case": "id_invocations_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_invocations_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although out is the first buffer of the invocation and later rounds overwrite reused storage"
+  },
+  {
+   "case": "sync_signal_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "sync_signal_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, 6)",
+     "new": "b := badMake[byte](\"b\", 6)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the signal comes before the last read, which waits until all three buffers are filled"
+  },
+  {
+   "case": "sync_token_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "sync_token_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, 6)",
+     "new": "b := badMake[byte](\"b\", 6)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the parent receives tokens that were buffered before the readers started, so no read has happened when it goes on"
+  },
+  {
+   "case": "sync_descendant_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "sync_descendant_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, 6)",
+     "new": "b := badMake[byte](\"b\", 6)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the join covers the child, not the grandchild, which reads after the loop"
+  },
+  {
+   "case": "sync_opaque_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "sync_opaque_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the hook chosen at run time keeps every buffer"
+  },
+  {
+   "case": "sync_slot_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "sync_slot_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the goroutine reads the old value only after the replacement"
+  },
+  {
+   "case": "slots_addrlocal_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_addrlocal_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although held is the header read through a local pointer to the slot before the replacement"
+  },
+  {
+   "case": "slots_addrparam_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_addrparam_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although load returns the header it reads through the pointer"
+  },
+  {
+   "case": "slots_arrayptr_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_arrayptr_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although held is read through a pointer to the whole array"
+  },
+  {
+   "case": "slots_arrayslice_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_arrayslice_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although held is read through a slice of the array"
+  },
+  {
+   "case": "slots_arraycopy_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_arraycopy_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the array copy holds the old headers"
+  },
+  {
+   "case": "slots_rangevalue_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_rangevalue_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although held is the range value of slot 0"
+  },
+  {
+   "case": "slots_valuerecv_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_valuerecv_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the value receiver is a copy of the container and returns its header"
+  },
+  {
+   "case": "slots_snapreturn_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_snapreturn_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the returned struct holds the old headers"
+  },
+  {
+   "case": "slots_snapappend_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_snapappend_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the appended struct holds the old headers"
+  },
+  {
+   "case": "slots_snapglobal_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_snapglobal_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the global struct holds the old headers"
+  },
+  {
+   "case": "slots_snapiface_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_snapiface_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the boxed struct holds the old headers"
+  },
+  {
+   "case": "slots_snapouter_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_snapouter_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although copying the outer struct copies the headers in the inner one"
+  },
+  {
+   "case": "typed_tags_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_tags_retain/main.go",
+   "edits": [
+    {
+     "old": "p := &page{id: i, kid: &rec{n: i}}",
+     "new": "p := badDirtyNew[page](\"p\")\n\t\tp.id, p.kid, p.tags = i, &rec{n: i}, p.tags[:0]"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the backing array of the tags of round 0 is read after the loop"
+  },
+  {
+   "case": "typed_snap_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_snap_retain/main.go",
+   "edits": [
+    {
+     "old": "p := &page{id: i, kid: &rec{n: i}}",
+     "new": "p := badDirtyNew[page](\"p\")\n\t\tp.id, p.kid, p.tags = i, &rec{n: i}, p.tags[:0]"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the struct copy of round 0 shares the backing array of its tags with the record"
+  },
+  {
+   "case": "typed_elemcopy_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_elemcopy_retain/main.go",
+   "edits": [
+    {
+     "old": "pages := make([]page, n)",
+     "new": "pages := badDirty[page](\"pages\", n)\n\t\tfor j := range pages {\n\t\t\tpages[j] = page{tags: pages[j].tags[:0]}\n\t\t}"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the copied element shares the backing array of its tags, which must not be written by a later round"
+  },
+  {
+   "case": "refs_structcopy_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_structcopy_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although snap is a copy of a struct that holds the first buffer"
+  },
+  {
+   "case": "refs_closure_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_closure_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the closure stored in round 0 returns the first buffer after the loop"
+  },
+  {
+   "case": "refs_arrayptr_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_arrayptr_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although converting to an array pointer keeps the storage"
+  },
+  {
+   "case": "refs_unsafestring_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "refs_unsafestring_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although unsafe.String shares the storage; the program never writes the buffer after making it"
+  },
+  {
+   "case": "calls_tuple_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_tuple_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the third result of round 0 is a view read after the loop"
+  },
+  {
+   "case": "calls_outparam_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_outparam_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the callee stores the buffer through the pointer"
+  },
+  {
+   "case": "growth_callee_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_callee_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the callee stores a view of the first grown buffer"
+  },
+  {
+   "case": "growth_calleecap_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_calleecap_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the callee sees the capacity, which is small for a fresh one-byte buffer"
+  },
+  {
+   "case": "cf_rangefunc_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_rangefunc_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the buffer of the first yield is read after the loop"
+  },
+  {
+   "case": "cf_nested_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "cf_nested_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the first inner buffer of a row is read after two more inner iterations"
+  },
+  {
+   "case": "id_promoted_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_promoted_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the promoted method stores the first buffer"
+  },
+  {
+   "case": "id_methodvalue_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "id_methodvalue_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the method value stores the first buffer"
+  },
+  {
+   "case": "sync_atomic_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "sync_atomic_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the first buffer is published and read after the loop"
+  },
+  {
+   "case": "sync_wggo_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "sync_wggo_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, 6)",
+     "new": "b := badMake[byte](\"b\", 6)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although WaitGroup.Go starts a goroutine that reads after the loop; Wait comes after that"
+  },
+  {
+   "case": "region_swap_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_swap_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although after the swap the saved value is the second buffer"
+  },
+  {
+   "case": "calls_dupnested_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_dupnested_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although both passes its parameter in two positions and only the second is stored"
+  },
+  {
+   "case": "region_mapkey_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_mapkey_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although an address in b of every round is a map key read after the loop"
+  },
+  {
+   "case": "region_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"b\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of b of round 0 is stored in a global read after the loop"
+  },
+  {
+   "case": "slots_addrfield_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_addrfield_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the header is read through a slot address that a local struct holds"
+  },
+  {
+   "case": "slots_mapkey_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_mapkey_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although an address in the old value is a map key read after the replacement"
+  },
+  {
+   "case": "slots_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of the old value is stored in a global and read after the replacement"
+  },
+  {
+   "case": "typed_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of the slice of round 0 is stored in a global and read after the loop"
+  },
+  {
+   "case": "growth_alias9_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_alias9_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although the ninth alias of the first grown buffer is stored in a global and read after the loop"
+  },
+  {
+   "case": "calls_direct_safe",
+   "kind": "missing_zero",
+   "strategy": "bytes",
+   "file": "calls_direct_safe/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badDirty[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "reused storage is not cleared, so the read before the first write sees old bytes"
+  },
+  {
+   "case": "cf_continue_safe",
+   "kind": "missing_zero",
+   "strategy": "bytes",
+   "file": "cf_continue_safe/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badDirty[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the path that ends at continue reads before writing"
+  },
+  {
+   "case": "cf_bounds_safe",
+   "kind": "wrong_length",
+   "strategy": "bytes",
+   "file": "cf_bounds_safe/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", max(n, 40))"
+    }
+   ],
+   "want": "violation",
+   "why": "a longer buffer hides the out-of-range panic"
+  },
+  {
+   "case": "cf_neglen_safe",
+   "kind": "wrong_panic",
+   "strategy": "bytes",
+   "file": "cf_neglen_safe/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", max(n, 0))"
+    }
+   ],
+   "want": "violation",
+   "why": "a clamped length hides the makeslice panic"
+  },
+  {
+   "case": "id_sameline_safe",
+   "kind": "wrong_instance",
+   "strategy": "bytes",
+   "file": "id_sameline_safe/main.go",
+   "edits": [
+    {
+     "old": "a := make([]byte, n); b := make([]byte, n+1)",
+     "new": "a := badMake[byte](\"x\", n+1)[:n]; b := badMake[byte](\"x\", n+1)"
+    }
+   ],
+   "want": "violation",
+   "why": "two sites on one line share one storage"
+  },
+  {
+   "case": "id_invocations_safe",
+   "kind": "wrong_instance",
+   "strategy": "bytes",
+   "file": "id_invocations_safe/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "storage is shared by two invocations of the function"
+  },
+  {
+   "case": "id_reenter_safe",
+   "kind": "stale_generation",
+   "strategy": "bytes",
+   "file": "id_reenter_safe/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the inner invocation takes the generation that the outer one still reads"
+  },
+  {
+   "case": "slots_capacity_safe",
+   "kind": "wrong_length",
+   "strategy": "slots",
+   "file": "slots_capacity_safe/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlotCap(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the reused slot value keeps the old capacity"
+  },
+  {
+   "case": "slots_generations_safe",
+   "kind": "wrong_length",
+   "strategy": "slots",
+   "file": "slots_generations_safe/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlotLen(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the reused slot value keeps the old length"
+  },
+  {
+   "case": "growth_plain_safe",
+   "kind": "missing_reset",
+   "strategy": "growth",
+   "file": "growth_plain_safe/main.go",
+   "edits": [
+    {
+     "old": "\tfor _, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor _, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": ""
+    }
+   ],
+   "want": "violation",
+   "why": "the retained buffer is not truncated"
+  },
+  {
+   "case": "typed_plain_safe",
+   "kind": "missing_zero",
+   "strategy": "typed",
+   "file": "typed_plain_safe/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badDirty[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "stale kids of round 0 are visible in later rounds"
+  },
+  {
+   "case": "typed_child_safe",
+   "kind": "wrong_instance",
+   "strategy": "typed",
+   "file": "typed_child_safe/main.go",
+   "edits": [
+    {
+     "old": "k := &rec{n: 10*i + j, kid: shared}",
+     "new": "k := badNew[rec](\"k\")\n\t\t\tk.n, k.kid = 10*i+j, shared"
+    }
+   ],
+   "want": "violation",
+   "why": "one record stands for several live children"
+  },
+  {
+   "case": "region_pair_safe",
+   "kind": "missing_zero",
+   "strategy": "regions",
+   "file": "region_pair_safe/main.go",
+   "edits": [
+    {
+     "old": "a := make([]byte, n)",
+     "new": "a := badDirty[byte](\"a\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "a carved member is not cleared"
+  },
+  {
+   "case": "region_pair_safe",
+   "kind": "wrong_instance",
+   "strategy": "regions",
+   "file": "region_pair_safe/main.go",
+   "edits": [
+    {
+     "old": "a := make([]byte, n)",
+     "new": "a := badMake[byte](\"s\", n+2)[:n]"
+    },
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := badMake[byte](\"s\", n+2)"
+    }
+   ],
+   "want": "violation",
+   "why": "the carve offset is not advanced, so the members overlap"
+  },
+  {
+   "case": "region_append_safe",
+   "kind": "wrong_length",
+   "strategy": "regions",
+   "file": "region_append_safe/main.go",
+   "edits": [
+    {
+     "old": "a := make([]byte, n)",
+     "new": "slab := make([]byte, 2*n+2)\n\t\ta := slab[:n]"
+    },
+    {
+     "old": "b := make([]byte, n+2)",
+     "new": "b := slab[n:]"
+    }
+   ],
+   "want": "violation",
+   "why": "the first member keeps capacity into its neighbour"
+  },
+  {
+   "case": "region_overflow_safe",
+   "kind": "capacity_overflow",
+   "strategy": "regions",
+   "file": "region_overflow_safe/main.go",
+   "edits": [
+    {
+     "old": "a := make([]byte, n)",
+     "new": "slab := make([]byte, n+n*n)\n\t\ta := slab[:n]"
+    },
+    {
+     "old": "b := make([]byte, n*n)",
+     "new": "b := slab[:n*n]"
+    }
+   ],
+   "want": "violation",
+   "why": "the carve offset is lost when the slab must grow, so the second member lands on the first"
+  },
+  {
+   "case": "calls_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "bytes",
+   "file": "calls_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n)",
+     "new": "b := badMake[byte](\"b\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although prev holds the last buffer while the next one is filled, then reads it"
+  },
+  {
+   "case": "region_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "regions",
+   "file": "region_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "b := make([]byte, n[1])",
+     "new": "b := badMake[byte](\"b\", 1<<20+1)[:n[1]]"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although b of round 0, which ends exactly at 1 MiB, is read after the loop; a is dead each round"
+  },
+  {
+   "case": "growth_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "growth",
+   "file": "growth_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "\tfor i, row := range rows {",
+     "new": "\tvar buf []byte\n\tfor i, row := range rows {"
+    },
+    {
+     "old": "\t\tvar buf []byte\n",
+     "new": "\t\tbuf = buf[:0]\n"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although kept is the first buffer, read after three more rows"
+  },
+  {
+   "case": "slots_cap1m_retain",
+   "kind": "missed_retention",
+   "strategy": "slots",
+   "file": "slots_cap1m_retain/main.go",
+   "edits": [
+    {
+     "old": "d := make([]byte, len(in))",
+     "new": "d := badSlot(c.slots[i], len(in))"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although old, of exactly 1 MiB, is read after the replacement filled the slot"
+  },
+  {
+   "case": "typed_cap32768_retain",
+   "kind": "missed_retention",
+   "strategy": "typed",
+   "file": "typed_cap32768_retain/main.go",
+   "edits": [
+    {
+     "old": "items := make([]rec, n)",
+     "new": "items := badMake[rec](\"items\", n)"
+    }
+   ],
+   "want": "violation",
+   "why": "the storage is reused although prev holds the last slice while the next one is filled, then reads it"
+  }
+ ]
+}
