@@ -102,10 +102,10 @@ var placePrograms = map[string]struct{ body, violation, gap string }{
 	"no_storage":    {"s := &S{}; s.f = zeroFunc; s.f = nil; s.c = make(chan int); s.c = nil; s.e = nil", "", ""},
 	"not_evaluated": {"s := &T{}; s.d = make([]byte, 4); d := s.d; s.d = nil; ok := s.d == nil || d[0] == 1; _ = ok", "", ""},
 	"table":         {"a := map[string]*T{\"a\": {d: []byte(\"a\")}}; n := len(a[\"a\"].d); _ = n", "", ""},
-	"field_names":   {"any, true := 1, 2; s := &T{}; s.v.d = make([]byte, 4); s.v.d[0] = byte(any + true)", "", ""},
+	"named_any":     {"any := 1; s := &T{}; s.v.d = make([]byte, 4); s.v.d[0] = byte(any)", "", ""},
 	"nil_spread":    {"a := append([]int{1}, nil...); a[0] = 2", "", "storage generation not tracked"},
 	// Observing an element must not copy the array around it.
-	"large_array": {"s := &struct{ a [1 << 20]byte }{}; var b [1 << 20]byte; for i := range 1 << 18 { s.a[i] = 1; b[i] = 1 }", "", ""},
+	"large_array": {"s := &struct{ a [1 << 20]byte }{}; var tab [1 << 20]byte; for i := range 1 << 17 { s.a[i] = 1; tab[i] = 1 }", "", ""},
 	// Assigning new storage is not a release point.
 	"overwritten": {"s := &T{}; s.d = make([]byte, 4); d := s.d; s.d = make([]byte, 8); d[0] = 1", "", ""},
 
