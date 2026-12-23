@@ -187,10 +187,14 @@ func sharePackageVars(files []*transformer) {
 	for _, t := range files {
 		maps.Copy(t.chanVars, chans)
 		uses, hidden := map[string]*ast.Ident{}, map[string]bool{}
-		ast.Inspect(t.file, func(n ast.Node) bool {
+		var visit func(n ast.Node) bool
+		visit = func(n ast.Node) bool {
 			switch n := n.(type) {
-			case *ast.StructType:
-				return false // field names hide nothing
+			case *ast.StructType, *ast.InterfaceType:
+				return false // field and method names hide nothing
+			case *ast.SelectorExpr:
+				ast.Inspect(n.X, visit)
+				return false // nor is the selected name the variable
 			case *ast.Ident:
 				switch {
 				case !tracked[n.Name] || t.globalTracked[n.Name]:
@@ -201,7 +205,8 @@ func sharePackageVars(files []*transformer) {
 				}
 			}
 			return true
-		})
+		}
+		ast.Inspect(t.file, visit)
 		for _, name := range slices.Sorted(maps.Keys(uses)) {
 			if hidden[name] {
 				t.noteUnsupported(uses[name], "package variable "+name+" is not tracked in this file, where a local has the same name")

@@ -138,3 +138,21 @@ func TestPackageLineDirectiveIntoAnotherFile(t *testing.T) {
 		}
 	}
 }
+
+// Fields and methods that share a package variable's name are neither uses of
+// it nor names that hide it.
+func TestPackageVariableNameElsewhere(t *testing.T) {
+	const decl = "var buf []byte\n\nfunc main() {\n\tbuf = make([]byte, 4)\n}\n"
+	for name, tc := range map[string]struct {
+		src     string
+		tracked bool
+	}{
+		"field":            {src: "type T struct{ buf int }\n\nfunc f(t T) {\n\tbuf := 1\n\tprintln(buf, t.buf)\n}\n"},
+		"interface method": {src: "type I interface{ buf(buf int) }\n\nfunc f() { println(buf[0]) }\n", tracked: true},
+	} {
+		code, gaps, _ := transformFilesOf(t, DefaultOptions(), "main.go", decl, "use.go", tc.src)
+		if len(gaps) != 0 || strings.Contains(code["use.go"], "LoadValue(buf,") != tc.tracked {
+			t.Errorf("%s: gaps %v, want none; tracked want %v\n%s", name, gaps, tc.tracked, code["use.go"])
+		}
+	}
+}
