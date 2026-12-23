@@ -18,8 +18,8 @@ type State int
 const (
 	StateLive     State = iota // allocated, not yet logically released
 	StateReleased              // logically released at a release point
-	// StateSuperseded: the storage was replaced by a growing append and no
-	// release was claimed for it. It stays accessible through surviving
+	// StateSuperseded: the storage was replaced by a growing append, or
+	// outlived the variable that owned it, and no release was claimed for it. It stays accessible through surviving
 	// headers and is left to the collector; it is not an outstanding release.
 	StateSuperseded
 )

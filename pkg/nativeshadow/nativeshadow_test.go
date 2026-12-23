@@ -69,53 +69,40 @@ func TestDuplicateReleaseDetection(t *testing.T) {
 	}
 }
 
-// TestUnknownReleaseDetection pins the detection of release of untracked object.
-func TestUnknownReleaseDetection(t *testing.T) {
-	tr := NewTracker()
-	untracked := make([]byte, 32)
-
-	// Release without allocating: should violate.
-	tr.ReleaseValue(untracked, "test.go:10")
-
-	violations := tr.Violations()
-	if len(violations) == 0 {
-		t.Fatal("expected violation for unknown release")
-	}
-
-	found := false
-	for _, v := range violations {
-		if v.Code == "unknown_release" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("expected unknown_release violation, got %v", violations)
-	}
-}
-
-// TestUnknownAccessDetection pins the detection of access to untracked object.
-func TestUnknownAccessDetection(t *testing.T) {
-	tr := NewTracker()
-	untracked := make([]byte, 16)
-
-	// Access without allocating: should violate.
-	tr.LoadValue(untracked, "test.go:10")
-
-	violations := tr.Violations()
-	if len(violations) == 0 {
-		t.Fatal("expected violation for unknown access")
-	}
-
-	found := false
-	for _, v := range violations {
-		if v.Code == "unknown_access" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("expected unknown_access violation, got %v", violations)
+// Storage the tracker never saw allocated has an unknown lifetime: using or
+// releasing it is a gap, which keeps the run incomplete, and no violation.
+func TestUnknownStorageIsAGap(t *testing.T) {
+	type pair struct{ a, b int }
+	for name, c := range map[string]struct {
+		value any
+		gap   bool
+	}{
+		"slice":        {make([]byte, 16), true},
+		"pointer":      {new(pair), true},
+		"map":          {map[int]int{1: 1}, true},
+		"struct":       {pair{1, 2}, false},
+		"array":        {[2]int{1, 2}, false},
+		"string":       {"abc", false},
+		"scalar":       {1, false},
+		"nil_slice":    {[]byte(nil), false},
+		"empty_struct": {&struct{}{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for op, use := range map[string]func(*Tracker){
+				"load":    func(tr *Tracker) { tr.LoadValue(c.value, "test.go:10") },
+				"store":   func(tr *Tracker) { tr.StoreValue(c.value, "test.go:10") },
+				"release": func(tr *Tracker) { tr.ReleaseValue(c.value, "test.go:10") },
+			} {
+				tr := NewTracker()
+				use(tr)
+				if v := tr.Violations(); len(v) != 0 {
+					t.Errorf("%s: violations %v", op, v)
+				}
+				if got := len(tr.Gaps()) > 0; got != c.gap {
+					t.Errorf("%s: gaps %q, want a gap: %v", op, tr.Gaps(), c.gap)
+				}
+			}
+		})
 	}
 }
 

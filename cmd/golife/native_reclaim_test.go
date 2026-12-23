@@ -202,3 +202,27 @@ func TestNativeVerifiesTypedPlans(t *testing.T) {
 		}
 	}
 }
+
+// A correct program has no violation when no plan covers its storage and the
+// run falls back to scope exit: the reclaim plan declines native_reclaim_carried,
+// and the slot plan says nothing about storage that comes from a conversion.
+func TestNativeFallbackDoesNotFlagCorrectPrograms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs instrumented programs")
+	}
+	bin := buildGolife(t)
+	for _, c := range []struct{ fixture, plan, gap string }{
+		{"native_reclaim_carried", "reclaim", "outlives its variable's scope"},
+		{"native_early_exit", "analyser", ""},
+		{"native_early_exit", "reclaim", ""},
+		{"native_slot_conversion", "slots", "was not seen allocated"},
+	} {
+		out, err := testexec.Command(bin, "run", "-shadow=native", "-plan="+c.plan, "-dir", fixtureDir(c.fixture), ".").CombinedOutput()
+		if err != nil || strings.Contains(string(out), "VIOLATION") || !strings.Contains(string(out), c.gap) {
+			t.Errorf("%s/%s: want no violation and gap %q (%v)\n%s", c.fixture, c.plan, c.gap, err, out)
+		}
+		if c.gap == "" && !strings.Contains(string(out), "Analysis complete") {
+			t.Errorf("%s/%s: want a complete run\n%s", c.fixture, c.plan, out)
+		}
+	}
+}
