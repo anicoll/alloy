@@ -1,6 +1,11 @@
 package provenance
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"slices"
 	"testing"
 
 	"github.com/anicoll/alloy/internal/load"
@@ -100,5 +105,27 @@ func TestReflectionCreation(t *testing.T) {
 	s := site(t, rep, "CreateSlice")
 	if s.Resolved || s.Why == "" {
 		t.Errorf("a reflect.Type parameter is not statically known: %+v", s)
+	}
+}
+
+// A type that leads back to itself through elements or values is cut the second
+// time, and the fields after it are still listed.
+func TestRecursiveDestinationIsCut(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", "package p\ntype L []L\ntype M map[string]M\ntype T struct { A L; B M; C string }\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := (&types.Config{}).Check("p", fset, []*ast.File{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range tree(pkg.Scope().Lookup("T").Type()) {
+		got = append(got, f.Path)
+	}
+	want := []string{"T.A", "T.A[]", "T.B", "T.B[key]", "T.B[value]", "T.C"}
+	if !slices.Equal(got, want) {
+		t.Errorf("fields %v, want %v", got, want)
 	}
 }
