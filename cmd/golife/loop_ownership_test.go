@@ -451,3 +451,66 @@ func TestLoopReuseFindsTestFilesInAnyDirectory(t *testing.T) {
 		})
 	}
 }
+
+// Types that lead back to themselves through elements, values, results and type
+// arguments, in loops that every strategy looks at. The analyses must end.
+func TestLoopReuseOfRecursiveTypes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "main.go": `package main
+
+type L []L
+type Tree map[string]Tree
+type P *P
+type C chan C
+type F func(F) F
+type I interface{ M(I) I }
+type A [2][]A
+type N[T any] struct { v T; kids []N[T]; m map[string]N[T] }
+type X[T any] struct{ b []Y[T] }
+type Y[T any] struct{ a map[string]X[T] }
+type Z[T any] []Z[T]
+type E struct { l L; t Tree; a A; n N[int]; z Z[string]; x X[Tree] }
+
+func use[T any](x []T) int { return len(x) }
+
+func gen[T any](n int) int {
+	type loc []loc
+	type rec struct { k []rec; t T }
+	s := 0
+	for i := range n {
+		a, b, c := make([]loc, i+1), make([]rec, i+1), make([]N[T], i+1)
+		r := &rec{t: c[0].v}
+		s += len(a) + len(b) + len(c) + len(r.k)
+	}
+	return s
+}
+
+func main() {
+	n := 0
+	for i := range 3 {
+		a, b, c, d := make([]L, i+1), make([]Tree, i+1), make([]P, i+1), make([]C, i+1)
+		e, f, g, h := make([]F, i+1), make([]I, i+1), make([]A, i+1), make([]N[int], i+1)
+		j, k := make([]Z[int], i+1), make([]X[int], i+1)
+		l, m := &E{}, &N[L]{}
+		a[0], b[0] = L{}, Tree{"a": nil}
+		n += use(a) + use(b) + use(c) + use(d) + use(e) + use(f) + use(g) + use(h) + use(j) + use(k) + len(l.l) + len(m.kids) + len(b[0])
+	}
+	println(n, gen[int](3), gen[L](2))
+}
+`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := buildGolife(t)
+	rep, _, overlay := loopReuse(t, bin, dir, ".", []string{"-growth", "-typed", "-regions"})
+	if overlay == "" {
+		t.Fatalf("nothing was rewritten:\n%s", rep)
+	}
+	if got, want := buildAndRun(t, dir, overlay), buildAndRun(t, dir, ""); got != want {
+		t.Errorf("output changed: %q, want %q", got, want)
+	}
+}
