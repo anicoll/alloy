@@ -36,13 +36,18 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// envInt reads a count or a seed. A value that is not a number stops the run:
+// falling back to the default would run a different, much smaller corpus.
 func envInt(k string, def int) int {
-	if v := os.Getenv(k); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
+	v := os.Getenv(k)
+	if v == "" {
+		return def
 	}
-	return def
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		panic(fmt.Sprintf("%s=%q is not a number", k, v))
+	}
+	return n
 }
 
 // TestGeneratedSmoke is the fast default: a handful of generated programs
@@ -148,10 +153,11 @@ func runCorpus(t *testing.T, n int, seed0 int64, profiles []string, out string) 
 	}
 }
 
-// reuseFlagSets are the transformer configurations exercised.
+// reuseFlagSets are the transformer configurations exercised. -slots is off by
+// default and has flag profiles of its own.
 var reuseFlagSets = [][]string{
 	{},
-	{"-growth", "-slots", "-typed", "-regions"},
+	{"-growth", "-typed", "-regions"},
 	{"-typed", "-typed-escape=false"},
 }
 
@@ -163,6 +169,7 @@ type reuseRow struct {
 	Transformed int      `json:"transformed"`
 	Rejected    int      `json:"rejected"`
 	Diverged    bool     `json:"diverged"`
+	Timeout     bool     `json:"timeout,omitempty"` // see flagRow
 	Err         string   `json:"err,omitempty"`
 	Stock       string   `json:"stock,omitempty"`
 	Rewritten   string   `json:"rewritten,omitempty"`
@@ -198,7 +205,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 						work := filepath.Join(root, fmt.Sprintf("w%d-%d-%d-%s", w, s, fi, kind))
 						r := h.CheckReuse(context.Background(), work, src, fl)
 						os.RemoveAll(work)
-						rw := reuseRow{Kind: kind, Seed: s, Bias: bias, Flags: fl, Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Err: r.Err}
+						rw := reuseRow{Kind: kind, Seed: s, Bias: bias, Flags: fl, Transformed: r.Transformed, Rejected: r.Rejected, Diverged: r.Diverged, Timeout: r.TimedOut, Err: r.Err}
 						if r.Diverged {
 							rw.Stock, rw.Rewritten = r.Stock, r.Rewritten
 						}
@@ -215,7 +222,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 	}
 	close(jobs)
 	wg.Wait()
-	var tr, div, errs, withT int
+	var tr, div, timeouts, errs, withT int
 	for _, r := range rows {
 		tr += r.Transformed
 		if r.Transformed > 0 {
@@ -223,7 +230,10 @@ func TestLoopReuseSmoke(t *testing.T) {
 		}
 		if r.Diverged {
 			div++
-			t.Logf("DIVERGENCE seed=%d flags=%v stock=%q rewritten=%q", r.Seed, r.Flags, r.Stock, r.Rewritten)
+			if r.Timeout {
+				timeouts++
+			}
+			t.Logf("DIVERGENCE seed=%d timeout=%v flags=%v stock=%q rewritten=%q", r.Seed, r.Timeout, r.Flags, r.Stock, r.Rewritten)
 		}
 		if r.Err != "" {
 			errs++
@@ -241,7 +251,7 @@ func TestLoopReuseSmoke(t *testing.T) {
 		}
 	}
 	if div > 0 {
-		t.Errorf("%d divergences: a rewrite changed program output", div)
+		t.Errorf("%d divergences: in %d a rewrite changed program output, in %d the rewritten program hit the time limit", div, div-timeouts, timeouts)
 	}
 	if errs > 0 {
 		t.Errorf("%d harness errors: those programs were not compared", errs)
@@ -349,9 +359,10 @@ func TestDump(t *testing.T) {
 
 // TestMetamorphic applies ownership-preserving rewrites (extra lexical
 // scope, irrelevant len() reads, a trailing direct read of the root buffer)
-// and requires that no variant is unsafe when its original was safe. A
+// and requires that neither the original nor any variant is unsafe. A
 // trailing direct read in particular must either move the release point
-// behind it or decline the site.
+// behind it or decline the site. An original that is already unsafe fails the
+// test by itself: no variant could then show a new failure.
 func TestMetamorphic(t *testing.T) {
 	if os.Getenv("ALLOY_DIFFTEST_META_N") == "" {
 		t.Skip("set ALLOY_DIFFTEST_META_N (slow)")
@@ -367,6 +378,7 @@ func TestMetamorphic(t *testing.T) {
 		OrigUnsafe, VarUnsafe bool
 		Err                   string
 	}
+	var programs, poisoned, origUnsafe int
 	variants := []string{"wrap", "noise", "trail"}
 	jobs := make(chan int64)
 	var mu sync.Mutex
@@ -385,6 +397,16 @@ func TestMetamorphic(t *testing.T) {
 					continue
 				}
 				ro := h.Check(context.Background(), filepath.Join(root, fmt.Sprintf("o%d-%d", w, s)), base.Render())
+				mu.Lock()
+				programs++
+				if ro.Poisoned > 0 {
+					poisoned++
+				}
+				if ro.Mismatch {
+					origUnsafe++
+					t.Logf("UNSAFE DECISION seed=%d profile=simple before any variant: plan=%s %s", s, ro.Plan, ro.Detail)
+				}
+				mu.Unlock()
 				for _, v := range variants {
 					p := Generate(s, "simple")
 					switch v {
@@ -408,6 +430,13 @@ func TestMetamorphic(t *testing.T) {
 	}
 	close(jobs)
 	wg.Wait()
+	t.Logf("originals=%d with-poisoned-release=%d unsafe=%d", programs, poisoned, origUnsafe)
+	if origUnsafe > 0 {
+		t.Errorf("%d unsafe analyser decisions in programs without a variant", origUnsafe)
+	}
+	if poisoned == 0 {
+		t.Error("no release point was poisoned in any original, so nothing was compared")
+	}
 	stat := map[string][4]int{} // runs, conservativeness failures, candidate count changes, errors
 	for _, r := range all {
 		st := stat[r.Variant]
@@ -428,6 +457,12 @@ func TestMetamorphic(t *testing.T) {
 	for _, v := range variants {
 		st := stat[v]
 		t.Logf("variant=%s runs=%d unsafe-only-in-variant=%d candidate-count-changed=%d errors=%d", v, st[0], st[1], st[2], st[3])
+		if st[1] > 0 {
+			t.Errorf("variant %s: %d programs became unsafe under an ownership-preserving rewrite", v, st[1])
+		}
+		if st[3] > 0 {
+			t.Errorf("variant %s: %d harness errors: those programs were not compared", v, st[3])
+		}
 	}
 }
 

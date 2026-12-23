@@ -77,6 +77,13 @@ type Result struct {
 // BuildTimeout bounds each `go build` the harness starts.
 const BuildTimeout = 5 * time.Minute
 
+// toolEnv goes to golife and to `go build`, never to a generated program. Most
+// of a comparison's CPU time is golife loading the standard library, and 40% of
+// that was the garbage collector. A process ends after a few hundred megabytes,
+// so it need not collect; the limit is for one that would not end.
+// The setting changes when memory is freed, not what the tools print.
+var toolEnv = []string{"GOGC=off", "GOMEMLIMIT=2GiB"}
+
 // Harness runs programs against a golife binary.
 type Harness struct {
 	Golife  string
@@ -124,7 +131,7 @@ func (h *Harness) buildRun(ctx context.Context, dir, src, tag string) (string, e
 	}
 	bin := filepath.Join(pd, "prog")
 	bctx, bcancel := context.WithTimeout(ctx, BuildTimeout)
-	_, se, err := run(bctx, pd, nil, "go", "build", "-o", bin, ".")
+	_, se, err := run(bctx, pd, toolEnv, "go", "build", "-o", bin, ".")
 	bcancel()
 	if err != nil {
 		return "", fmt.Errorf("build: %v: %s", err, firstLines(se, 4))
@@ -176,7 +183,7 @@ func (h *Harness) Analyse(ctx context.Context, dir string) ([]Site, error) {
 
 // AnalyseFull also returns the model checker's violation count.
 func (h *Harness) AnalyseFull(ctx context.Context, dir string) ([]Site, int, error) {
-	so, se, err := run(ctx, dir, nil, h.Golife, "analyse", "-format=json", "-dir", dir, ".")
+	so, se, err := run(ctx, dir, toolEnv, h.Golife, "analyse", "-format=json", "-dir", dir, ".")
 	if err != nil {
 		return nil, 0, fmt.Errorf("golife analyse: %v: %s", err, firstLines(se, 4))
 	}
