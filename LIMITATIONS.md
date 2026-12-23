@@ -267,7 +267,7 @@ Single root package, `package main`, instrumented source-to-source:
 
 - Allocations: `make` of slices/maps, `new`, and composite literals bound to a
   local or package variable by `:=`, `=` or `var x = …`, and functions in the
-  same file that return storage they allocate.
+  package that return storage they allocate.
 - Identity: storage ranges, so `x := y`, `y[a:b]`, `&y[i]`, `&y.f`, function
   parameters and closure captures of a tracked variable share the allocation.
 - Accesses: indexing, slicing, field selection and dereference of a tracked
@@ -277,7 +277,7 @@ Single root package, `package main`, instrumented source-to-source:
 - Synchronization: `go func(){…}()`, `WaitGroup` `Done`/`Wait`, channel send,
   receive and `close`, `Mutex`/`RWMutex` lock and unlock.
 - Named goroutine calls: `go f(a, b)` where `f` is a top-level function of the
-  same file and each argument is a literal, a tracked variable or a channel
+  package and each argument is a literal, a tracked variable or a channel
   variable. It is lowered to a function literal whose arguments are copied in
   the parent at the `go` statement (Go's own evaluation order), so the spawn,
   the child's start and the transfer of tracked arguments are tracked like
@@ -310,9 +310,13 @@ is reused or shadowed is not confused with another. Limits, each a named gap:
   captured, used by a goroutine, returned through another variable, or passed
   to a callee that may keep it), the variable may hold storage it did not
   allocate, or a planned release lies outside its scope. A goroutine counts
-  even when the list waits for it. Accesses are still observed, and a release elsewhere
-  is still checked.
+  even when the list waits for it. Accesses are still observed, and a release
+  elsewhere is still checked.
 - `select` itself is still a gap: its channel operations are not modelled.
+
+An array literal is a value, not an allocation. In any function, one whose
+elements allocate is the gap `release of x not checked: an array element holds
+an allocation`.
 
 In those nested lists an access to storage the tracker never registered is
 ignored rather than reported as `unknown_access`.
@@ -335,15 +339,32 @@ Remaining, without a gap or a fix:
 - `x := b; x = nil` reports a release of `b`, except in a nested statement list
   of a function with clauses or labels.
 - A `//go:embed` program does not build instrumented.
-- A package with more than one file does not build instrumented
-  (`__alloy_shadow redeclared`). Native verification of multi-file packages is
-  unsupported.
 - With `-plan=scope`, or wherever a plan falls back to scope exit, a `return`
   or `break` that leaves a scope early skips its release, so a correct program
   reports `outstanding_release`.
-- Only unobserved statements and unchecked releases turn an `observed_clean` plan site into
-  `unvalidated`; other coverage gaps mark the run incomplete but leave the
-  site status.
+- Only unobserved statements, unchecked releases and misplaced `//line` code
+  turn an `observed_clean` plan site into `unvalidated`; other coverage gaps
+  mark the run incomplete but leave the site status.
+
+**Packages with several files (#121).** The files of the package are
+instrumented together and share one tracker, so an allocation, its release and
+a later use may each lie in a different file, as may the two ends of a channel
+and a call to `os.Exit`. The files are those the build selects: a file excluded
+by a build constraint or a name such as `x_windows.go`, and every `_test.go`
+file, is not part of the program and is not checked. `-tags` selects files for
+the analysis and the instrumented build alike. Two things are gaps:
+
+- Tracking is by name. Where a local in one file has the name of a tracked
+  package variable of another file, that file does not track the variable
+  (`package variable x is not tracked in this file`).
+- A `//line` directive that places code in another file of the package makes
+  positions ambiguous. The run is incomplete, and a `reclaim` or `regions` site
+  that would read `observed_clean` reads `unvalidated`.
+
+**Language version (#121).** A module older than Go 1.22 is instrumented with
+its own loop-variable rule: all iterations share one variable. Its other
+version defaults, the `GODEBUG` settings, are not applied: the instrumented
+program runs with those of the installed toolchain.
 
 **References that leave tracked variables (#121, conservatively contained).**
 The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,

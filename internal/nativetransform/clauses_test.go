@@ -230,6 +230,9 @@ var correctClauses = map[string]struct {
 	"outer_mixed":        {"p := &kept2\nswitch {\ncase sink < 0:\np = new(pair)\n}\np.n++", "did not allocate"},
 	"short_last_line":    {"k := 1\nb := make([]byte, 1)\nn := 0\nn = k\nuse(b)\nswitch n {\ncase 1:\nsink++\n}", ""},
 	"returned_alias":     {"f := func() []byte {\nswitch {\ndefault:\nb := make([]byte, 1)\nx := b\nreturn x\n}\n}\nuse(f())", "may still be in use"},
+	"array_top_level":    {"a := [2]int{1, 2}\na[0]++\nsink += a[1]\np := &[2]int{1, 2}\nsink += p[0]", ""},
+	"array_of_slices":    {"a := [2][]byte{make([]byte, 1)}\nb := a[0]\na[0] = nil\nb[0] = 2", "an array element holds an allocation"},
+	"array_of_slices2":   {"switch {\ndefault:\na := [2][]byte{make([]byte, 1)}\nsink += len(a[0])\n}", "an array element holds an allocation"},
 	"array_value":        {"switch {\ndefault:\na := [2]int{1, 2}\nsink += a[0]\nq := four{1}\nsink += q[0]\nfunc(a [2]int) { sink += a[1] }(a)\n}", ""},
 	"field_vs_package":   {"shared = make([]byte, 1)\nshared = nil\nvar h holder\nswitch {\ndefault:\ns := h.shared\nv := holder{shared: s}\nsink += len(v.shared)\n}", ""},
 	"type_over_var":      {"b := make([]byte, 1)\nswitch {\ndefault:\ntype b []int\ny := b{1}\nz := b(y)\nsink += z[0]\n}\nuse(b)", ""},
@@ -480,5 +483,50 @@ func TestRenamingKeepsStatementEnds(t *testing.T) {
 	code := string(res.Code)
 	if use, rel := strings.Index(code, "println(b"), strings.Index(code, "ReleaseValue(b"); rel < use || use < 0 {
 		t.Errorf("release before the last use:\n%s", code)
+	}
+}
+
+// A literal's field key is not a variable, even when the type is declared
+// elsewhere or is an alias for a type syntax does not resolve.
+func TestLiteralKeysAreNotReads(t *testing.T) {
+	res := Transform([]byte(`package main
+
+type T = U
+type U = V
+type V struct{ buf []byte }
+
+func f() {
+	buf := make([]byte, 1)
+	println(buf[0])
+}
+
+func main() {
+	d := &T{buf: make([]byte, 2)}
+	d.buf[0] = 1
+	switch {
+	default:
+		e := &T{buf: make([]byte, 2)}
+		e.buf[0] = 1
+	}
+	f()
+}
+`), DefaultOptions())
+	code := string(res.Code)
+	if i := strings.Index(code, "func main"); i < 0 || strings.Contains(code[i:], "(buf,") {
+		t.Errorf("a field key is read as a variable:\n%s", code)
+	}
+}
+
+// Finding the functions that end the program must stay linear in the calls.
+func TestDeepCallChain(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("package main\n\nfunc main() {\n\tswitch {\n\tdefault:\n\t\tb := make([]byte, 1)\n\t\tf0(0)\n\t\tb[0] = 1\n\t}\n}\n")
+	for i := range 200 {
+		fmt.Fprintf(&src, "\nfunc f%d(n int) {\n\tf%d(n)\n\tf%d(n + 1)\n}\n", i, i+1, i+1)
+	}
+	src.WriteString("\nfunc f200(n int) { panic(n) }\n")
+	res := Transform([]byte(src.String()), DefaultOptions())
+	if !slices.ContainsFunc(res.Unsupported, func(g string) bool { return strings.Contains(g, "b not checked: its scope can be left early") }) {
+		t.Errorf("no early-exit gap: %q", res.Unsupported)
 	}
 }

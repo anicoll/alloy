@@ -61,7 +61,7 @@ func hasClauses(body *ast.BlockStmt) bool {
 // localNames plans a unique name for every variable and constant fn declares.
 // fields holds the composite literal keys that name struct fields. reason is
 // set when the function cannot be scoped.
-func localNames(file *ast.File, fn *ast.FuncDecl) (names map[*ast.Object]string, fields map[*ast.Ident]bool, reason string) {
+func localNames(files []*transformer, file *ast.File, fn *ast.FuncDecl) (names map[*ast.Object]string, fields map[*ast.Ident]bool, reason string) {
 	names, fields = map[*ast.Object]string{}, map[*ast.Ident]bool{}
 	declare := func(e ast.Expr) {
 		id, ok := e.(*ast.Ident)
@@ -155,7 +155,7 @@ func localNames(file *ast.File, fn *ast.FuncDecl) (names map[*ast.Object]string,
 		return true
 	})
 	for name, obj := range kept {
-		clash := file.Scope.Lookup(name) != nil
+		clash := slices.ContainsFunc(files, func(f *transformer) bool { return f.file.Scope.Lookup(name) != nil })
 		for other := range names {
 			clash = clash || other != obj && other.Name == name
 		}
@@ -199,38 +199,55 @@ func literalKind(e ast.Expr) string {
 	return ""
 }
 
-// scopeFunctions renames the locals of every function that contains a clause
-// or label and can be scoped. It runs before anything reads names.
-func (t *transformer) scopeFunctions() {
-	t.locals = map[*ast.FuncDecl]map[string]*local{}
-	c := &callees{file: t.file, uses: map[*ast.FuncDecl]*uses{}, exits: map[*ast.FuncDecl]bool{}}
+// scopeFunctions renames the locals of every function of the package that
+// contains a clause or label and can be scoped. It runs before anything reads
+// names.
+func scopeFunctions(files []*transformer) {
+	linkFiles(files)
+	c := newCallees(files)
 	// Object positions are looked up by name, so analyse everything first.
-	for _, d := range t.file.Decls {
-		fn, ok := d.(*ast.FuncDecl)
-		if !ok || fn.Body == nil || !hasClauses(fn.Body) {
-			continue
-		}
-		if u := c.of(fn); u != nil {
+	for _, t := range files {
+		for i, d := range t.file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || !hasClauses(fn.Body) {
+				continue
+			}
+			u := c.of(fn)
+			if u == nil {
+				_, _, t.unscoped[i] = localNames(files, c.file(fn), fn)
+				continue
+			}
 			t.locals[fn] = map[string]*local{}
 			for obj, name := range u.names {
 				t.locals[fn][name] = u.local(obj, name)
 			}
+			ast.Inspect(fn, func(n ast.Node) bool {
+				if n != nil {
+					t.ends[n] = n.End()
+				}
+				return true
+			})
 		}
 	}
-	t.ends = map[ast.Node]token.Pos{}
-	for fn := range t.locals {
-		ast.Inspect(fn, func(n ast.Node) bool {
-			if n != nil {
-				t.ends[n] = n.End()
-			}
-			return true
-		})
-	}
-	for fn := range t.locals {
+	for fn := range files[0].locals {
 		u := c.of(fn)
 		for obj, ids := range u.idents {
 			for _, id := range ids {
 				id.Name = u.names[obj]
+			}
+		}
+	}
+}
+
+// linkFiles resolves names one file uses and another declares. The parser
+// resolves names within a file only.
+func linkFiles(files []*transformer) {
+	for _, t := range files {
+		for _, id := range t.file.Unresolved {
+			for _, other := range files {
+				if id.Obj == nil {
+					id.Obj = other.file.Scope.Lookup(id.Name)
+				}
 			}
 		}
 	}
@@ -244,12 +261,81 @@ func (t *transformer) end(n ast.Node) token.Pos {
 	return n.End()
 }
 
-// callees gives the uses of this file's functions, computed on demand; nil
+// callees gives the uses of the package's functions, computed on demand; nil
 // for a function whose names cannot be resolved.
 type callees struct {
-	file  *ast.File
+	files []*transformer
 	uses  map[*ast.FuncDecl]*uses
-	exits map[*ast.FuncDecl]bool // functions that may end the program or goroutine
+	funcs []*ast.FuncDecl // of the whole package
+	// ending holds the functions that may end the program or goroutine.
+	ending map[*ast.FuncDecl]bool
+}
+
+func newCallees(files []*transformer) *callees {
+	c := &callees{files: files, uses: map[*ast.FuncDecl]*uses{}, ending: map[*ast.FuncDecl]bool{}}
+	for d := range files[0].packageDecls() {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil {
+			c.funcs = append(c.funcs, fn)
+		}
+	}
+	methods := map[string][]*ast.FuncDecl{}
+	for _, fn := range c.funcs {
+		if fn.Recv != nil {
+			methods[fn.Name.Name] = append(methods[fn.Name.Name], fn)
+		}
+	}
+	callers := map[*ast.FuncDecl][]*ast.FuncDecl{}
+	var found []*ast.FuncDecl
+	for _, fn := range c.funcs {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if isPanic(call) || c.ends(call) {
+				found = append(found, fn)
+			}
+			switch f := unparen(call.Fun).(type) {
+			case *ast.Ident:
+				if callee := declaredFunc(f); callee != nil {
+					callers[callee] = append(callers[callee], fn)
+				}
+			case *ast.SelectorExpr: // whichever type's method it is
+				for _, callee := range methods[f.Sel.Name] {
+					callers[callee] = append(callers[callee], fn)
+				}
+			}
+			return true
+		})
+	}
+	for len(found) > 0 {
+		fn := found[len(found)-1]
+		found = found[:len(found)-1]
+		if !c.ending[fn] {
+			c.ending[fn] = true
+			found = append(found, callers[fn]...)
+		}
+	}
+	return c
+}
+
+// declaredFunc returns the package's function id names, or nil.
+func declaredFunc(id *ast.Ident) *ast.FuncDecl {
+	if id.Obj == nil {
+		return nil
+	}
+	fn, _ := id.Obj.Decl.(*ast.FuncDecl)
+	return fn
+}
+
+// file returns the file n is in.
+func (c *callees) file(n ast.Node) *ast.File {
+	for _, t := range c.files {
+		if t.file.FileStart <= n.Pos() && n.Pos() < t.file.FileEnd {
+			return t.file
+		}
+	}
+	return nil
 }
 
 // pkg returns the import path x names, or "".
@@ -258,7 +344,7 @@ func (c *callees) pkg(x ast.Expr) string {
 	if !ok || id.Obj != nil {
 		return ""
 	}
-	for _, imp := range c.file.Imports {
+	for _, imp := range c.file(id).Imports {
 		path := strings.Trim(imp.Path.Value, "`\"")
 		name := path[strings.LastIndex(path, "/")+1:]
 		if imp.Name != nil {
@@ -271,55 +357,29 @@ func (c *callees) pkg(x ast.Expr) string {
 	return ""
 }
 
-// ends reports whether call does not return because it ends the program or
-// the goroutine, itself or in a function of this file.
+// ends reports whether call may not return because it ends the program or the
+// goroutine, itself or in a function of this package.
 func (c *callees) ends(call *ast.CallExpr) bool {
 	switch f := unparen(call.Fun).(type) {
 	case *ast.SelectorExpr:
-		switch c.pkg(f.X) + "." + f.Sel.Name {
+		path := c.pkg(f.X)
+		switch path + "." + f.Sel.Name {
 		case "os.Exit", "syscall.Exit", "runtime.Goexit", "log.Fatal", "log.Fatalf", "log.Fatalln", "log.Panic", "log.Panicf", "log.Panicln":
 			return true
 		}
-		if c.pkg(f.X) == "" {
-			for _, d := range c.file.Decls { // whichever type's method it is
-				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.Name == f.Sel.Name && c.mayEnd(fn) {
-					return true
-				}
-			}
-		}
+		return path == "" && slices.ContainsFunc(c.funcs, func(fn *ast.FuncDecl) bool {
+			return fn.Recv != nil && fn.Name.Name == f.Sel.Name && c.ending[fn]
+		})
 	case *ast.Ident:
-		if f.Obj != nil {
-			fn, ok := f.Obj.Decl.(*ast.FuncDecl)
-			return ok && c.mayEnd(fn)
-		}
+		return c.ending[declaredFunc(f)]
 	}
 	return false
-}
-
-func (c *callees) mayEnd(fn *ast.FuncDecl) bool {
-	if may, ok := c.exits[fn]; ok || fn.Body == nil {
-		return may
-	}
-	c.exits[fn] = false // while it is being looked at
-	found := false
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok {
-			found = found || isPanic(call) || c.ends(call)
-		}
-		return !found
-	})
-	if found {
-		c.exits[fn] = true
-	} else {
-		delete(c.exits, fn) // a caller further up may still end
-	}
-	return found
 }
 
 func (c *callees) of(fn *ast.FuncDecl) *uses {
 	u, ok := c.uses[fn]
 	if !ok {
-		if names, fields, reason := localNames(c.file, fn); reason == "" {
+		if names, fields, reason := localNames(c.files, c.file(fn), fn); reason == "" {
 			u = newUses(fn, names, fields)
 			u.callees = c
 		}
@@ -339,8 +399,8 @@ func (c *callees) method(x ast.Expr, name string) *ast.FuncDecl {
 	if typ == nil {
 		return nil
 	}
-	for _, d := range c.file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.Name == name && namedType(fn.Recv.List[0].Type) == typ {
+	for _, fn := range c.funcs {
+		if fn.Recv != nil && fn.Name.Name == name && namedType(fn.Recv.List[0].Type) == typ {
 			return fn
 		}
 	}
@@ -612,10 +672,27 @@ func valueLiteral(e ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	if a, ok := lit.Type.(*ast.ArrayType); ok {
-		return a.Len != nil
+	return arrayLiteral(lit) || literalKind(lit.Type) == "struct"
+}
+
+// assignsArray reports whether target i of as is assigned an array literal.
+func assignsArray(as *ast.AssignStmt, i int) bool {
+	return len(as.Lhs) == len(as.Rhs) && arrayLiteral(as.Rhs[i])
+}
+
+func arrayLiteral(e ast.Expr) bool {
+	lit, ok := unparen(e).(*ast.CompositeLit)
+	if !ok {
+		return false
 	}
-	return literalKind(lit.Type) == "struct"
+	typ := lit.Type
+	if id, ok := typ.(*ast.Ident); ok && id.Obj != nil {
+		if spec, ok := id.Obj.Decl.(*ast.TypeSpec); ok {
+			typ = spec.Type
+		}
+	}
+	a, ok := typ.(*ast.ArrayType)
+	return ok && a.Len != nil
 }
 
 func unparen(e ast.Expr) ast.Expr {
@@ -962,6 +1039,11 @@ func (t *transformer) nested() bool { return t.scope != nil && len(t.declStack) 
 // may be that storage, somebody else's or none, so it is a gap, unless syntax
 // shows that it holds no storage.
 func (t *transformer) registers(rhs ast.Expr, stmt ast.Node, name string) bool {
+	if arrayLiteral(rhs) {
+		// The array has no storage identity to register.
+		t.gapRelease(stmt, name, "an array element holds an allocation")
+		return false
+	}
 	if !t.nested() || rhs == nil || directAllocation(rhs) && !valueLiteral(rhs) || len(t.planByAlloc[t.fset.Position(stmt.Pos()).Line]) > 0 {
 		return true
 	}

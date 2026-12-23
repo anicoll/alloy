@@ -14,22 +14,19 @@ import (
 // instrumented output.
 
 // unobservedGaps lists the places in src that the walker leaves unobserved.
-func unobservedGaps(src []byte, filename string) []string {
+// unscoped is what scopeFunctions decided about the functions of the file.
+func unobservedGaps(src []byte, filename string, unscoped map[int]string) []string {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, src, 0)
 	if err != nil {
 		return nil // Transform reports the parse error
 	}
 	f := &gapFinder{t: transformer{fset: fset}, seen: map[string]bool{}}
-	for _, decl := range file.Decls {
+	for i, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
 			if d.Body != nil {
-				f.reason = ""
-				if hasClauses(d.Body) {
-					// The same decision scopeFunctions makes.
-					_, _, f.reason = localNames(file, d)
-				}
+				f.reason = unscoped[i]
 				f.list(d.Body.List)
 			}
 		case *ast.GenDecl:
