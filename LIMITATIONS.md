@@ -800,6 +800,16 @@ bounded retention, reclamation progress and transformation eligibility. A region
 held by a global is memory safe (`lifetime_safety=proven`) with
 `bounded_retention=unknown`: safety alone never makes a region eligible.
 
+`-format json` shortens long lists. A region lists at most 32 entries of
+`Borrowed` and of `external_aliases`, and at most 32 declines each for
+`loop_carried` and `slot_replacement`; `omitted` has the number left out of each
+(`borrowed`, `external_aliases`, `loop_carried`, `slot_replacement`). A member lists
+at most 8 references in `holds`; `holds_more` has the number of the others. Both
+fields are absent when nothing is left out. The decision is made on the full lists,
+and every kind of escape has one decline with one example, so shortening hides no
+reason. The text output shows the same declines, and its counts of borrowed
+references and aliases are those of the full lists.
+
 ### 12.2 Conservative decisions
 
 - A static cycle is only a discovery signal. Closure comes from the same escape
@@ -809,7 +819,10 @@ held by a global is memory safe (`lifetime_safety=proven`) with
   returned map) declines both regions (`spans_regions`).
 - An escaping child (returned, global, map, closure, goroutine, unknown or
   interface callee, interior pointer, subslice) leaves ownership closure
-  `unknown`. Children are never copied or moved.
+  `unknown`. Children are never copied or moved. A child is not escaping if the
+  only thing that holds it is a package variable, parameter or captured variable
+  that holds the root as well. Where several hold the root, only the first by name
+  is compared, so such a child may be reported as escaping.
 - Any region touched by a goroutine, channel or closure is `concurrent_alias`:
   joined fork-join regions are not proven in this iteration.
 - Strings are not tracked: string storage is immutable and is not an allocation

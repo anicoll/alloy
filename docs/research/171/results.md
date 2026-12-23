@@ -1514,9 +1514,9 @@ passed on.
 
 Now everything that an escaped node leads to has escaped, whoever owns it and through whatever reference
 (`spread`). For each kind of escape one pass goes once over the references, starting at the nodes that leave
-directly. This replaces the rounds of `propagateCells` and the rules for parameters of their own. A node, and a
-parameter in a summary, keeps one escape of each kind: its own if it leaves directly, otherwise that of the first
-node that leads to it. The decision needs the kinds only.
+directly, at most twice (see "One holder or several" below). This replaces the rounds of `propagateCells` and the
+rules for parameters of their own. A node, and a parameter in a summary, keeps one escape of each kind. The decision
+needs the kinds only.
 
 A member that leaves only with its owner does not get an escape of its own, because the region leaves as a
 whole with its root. That loses nothing. Take a way from a node that leaves to a member. The last node on it
@@ -1524,7 +1524,8 @@ that owns nothing, or the start, gives an escape to the owner after it. That own
 another one that then shares the member, and a shared member is declined.
 
 Whether a child has the same holder as its root was decided by comparing texts. It is the identity of the holder
-now, and a child that something else holds as well is not taken for the same alias.
+now, and a child that something else holds as well is not taken for the same alias. At `c4af6c9` that was not true
+of a holder that is behind another one: see "One holder or several".
 
 Three more changes were needed for the time, none of which changes what is found:
 
@@ -1566,9 +1567,56 @@ On 1800 functions of the first generator the region analysis of `3dffbc3` gives 
 
 Against `3dffbc3`: `TestEnforcement` with every program has 0 newly accepted sites, and the eligible cohort members of the 307
 fixtures and bench programs are the same 33, or 42 without the shared decision (2 programs load with neither version). In 39 generated packages
-no member of an eligible cohort is lost. 48 are gained: in each case a member that leaves is no longer in the cohort, and the shared
-decision had declined the whole cohort because of it. Of 3331 members that the region analysis alone accepted in 36
+no member of an eligible cohort is lost. 48 are gained: in each case a member that leaves is no longer in the cohort. Because of it the
+whole cohort had been declined, for 28 of them by the shared decision (`store_escape`) and for 20 by the region analysis itself
+(`pointer_members`). Of 3331 members that the region analysis alone accepted in 36
 of the packages, one is lost, a case of the first fault.
+
+## One holder or several
+
+A review of `c4af6c9` found reports that were wrong. No output changed, and eligibility stayed declined.
+
+- `spread` went past a node once for each kind of escape. A second holder that led to the same node was not passed
+  on, so a child behind it was taken for an alias of its root. `ownership_closure` and `lifetime_safety` became
+  `proven` and `child_global` was gone, where `8c13d337a` says `unknown`. Whether that happened depended on the order
+  of the variables.
+- Also at `8c13d337a`: all results of one callee counted as one holder, and so did all memory that others can reach. With
+  `get(0).t = t; get(1).t = c` the child `c` was taken for an alias of `t`.
+
+For each kind a node now has no holder, one, or several. It passes on the first two that get to it. Several stay
+several for everything behind the node, through parameters, summaries and cycles. A node changes at most twice, so the
+pass is still linear. Only a package variable, a parameter or a captured variable counts as one holder.
+
+Of several holders the first by name stands for all, so the order of the stores does not matter. A summary names
+none of several. That can be stricter than `8c13d337a`: with `g1 = t; h1 = t` a child in `h1` is reported as one that
+escapes.
+
+One more fault came up in the generated functions reused by hand, and is as old as `8c13d337a`. In
+`c := *p; d := &c; return *d` the value of `c` was looked up by the type of `p`, which is another one, and so was lost.
+The caller did not know that its argument came back, and put it into a cohort. The shared decision declined it, so no
+output of `golife reuse` was wrong. Memory of others now matches every type that can be loaded through it.
+
+`golife regions` at `8c13d337a` and now, over the 307 fixtures and bench programs (2 load with neither) and 20
+generated packages, 6319 regions that both report: 87 have a property that is stronger now, none of them in a fixture.
+
+| Regions | Why it is right |
+|---|---|
+| 66 | the result of a helper such as `ref(x) = &x` was unknown memory; now it is a new variable that holds the argument |
+| 8 | seven cohorts and one region are eligible: a member with pointers is not, or no longer, part of them |
+| 6 | `shared_member`: the two roots turn out to be in one region, or a member is not one |
+| 5 | an argument of a recursion was unknown; now the recursion has a summary |
+| 2 | returned and also kept in a package variable or by a parameter: the region lives as long as that holder, and is declined for it |
+
+Against `c4af6c9`, over the same programs and 16 more packages: no member of an eligible cohort is lost, and 11 are gained,
+because a member that leaves is no longer in their cohort. `golife regions` takes 1.7 s instead of 1.5 s for
+`./internal/region` and 4.3 s instead of 4.0 s for `./internal/...`.
+
+Reused by hand, exactly what the region analysis alone accepts: 3000 functions of the first generator (448 sites) and
+2000 of the second (308 sites). Rewritten by `golife reuse -growth -typed -regions`: 3000 functions (1136 sites). No output differs.
+`TestEnforcement` with every program: 0 newly accepted.
+
+Tests: `TestChildWithAHiddenHolder` has each case with the stores in both orders,
+`TestLoadedThroughAParameterAndAVariable`.
 
 ## What step 7 can delete
 
