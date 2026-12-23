@@ -78,6 +78,9 @@ func (t *transformer) collectLeaving() {
 		if !ok || len(c.Args) != 2 {
 			return true
 		}
+		if t.isNil(c.Args[1]) {
+			return true
+		}
 		if isBuiltinCall(c, "copy") || isBuiltinCall(c, "append") && c.Ellipsis.IsValid() {
 			t.leaving[c.Args[1]] = "Copied"
 		}
@@ -89,6 +92,15 @@ func (t *transformer) collectLeaving() {
 // recognises statements by the form of their operands.
 func (t *transformer) wrapLeaving() {
 	astutil.Apply(t.file, nil, func(c *astutil.Cursor) bool {
+		if b, ok := c.Node().(*ast.BinaryExpr); ok && len(t.conditional[b]) > 0 {
+			b.Y = &ast.CallExpr{
+				Fun: &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident("Evaluated")},
+				Args: []ast.Expr{b.Y, &ast.FuncLit{
+					Type: &ast.FuncType{Params: &ast.FieldList{}},
+					Body: &ast.BlockStmt{List: t.conditional[b]},
+				}},
+			}
+		}
 		e, ok := c.Node().(ast.Expr)
 		if !ok {
 			return true
@@ -188,14 +200,14 @@ func (t *transformer) placed(e ast.Expr) ast.Expr {
 func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 	var out []ast.Stmt
 	pos := t.stringLiteral(t.positionString(s.Pos()))
-	call := func(method string, args ...ast.Expr) {
-		out = append(out, &ast.ExprStmt{X: t.trackerCall(method, args)})
+	call := func(to *[]ast.Stmt, method string, args ...ast.Expr) {
+		*to = append(*to, &ast.ExprStmt{X: t.trackerCall(method, args)})
 	}
-	seen := map[string]bool{}
-	observe := func(e ast.Expr, argument, conditional bool) {
+	observe := func(e ast.Expr, argument bool, to *[]ast.Stmt, seen map[string]bool) {
 		if t.leaving[e] == "Moved" {
 			return // no claim is left on it
 		}
+		whole := e
 		e = storageOperand(e)
 		root, pure := pathRoot(e)
 		if root == nil {
@@ -204,6 +216,21 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 		v := t.names.lookup(root.Name, root.Pos())
 		if v == nil {
 			return // a package, a type or a function
+		}
+		operand := t.names.typeOf(e)
+		if root == e {
+			operand = v.Type().Underlying()
+		}
+		switch operand := operand.(type) {
+		case *types.Struct:
+			if !argument {
+				return // a value: only its parts refer to storage
+			}
+		case *types.Array:
+			// Handing it over would copy it for every element used.
+			if !argument || whole != e || !refers(operand.Elem()) {
+				return
+			}
 		}
 		key := types.ExprString(e)
 		if argument {
@@ -218,10 +245,10 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 			method = "ObserveArgument"
 		}
 		if root == e {
-			call(method, t.ident(root.Name), pos)
+			call(to, method, t.ident(root.Name), pos)
 			return
 		}
-		if !pure || conditional && t.names.indexesMap(e) {
+		if !pure {
 			// Evaluating it a second time could change the program. Behind
 			// a pointer the path is the place itself, which cannot hold
 			// released storage; a local copy of a struct or an array can.
@@ -231,46 +258,54 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 			}
 			return
 		}
-		// The statement may not evaluate the path (`p != nil && p.q.d[0]`),
-		// so the runtime recovers from a nil pointer or an index in it.
+		// The path may panic, as the statement then does itself: the runtime
+		// recovers.
 		path := &ast.FuncLit{
-			Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: t.ident("any")}}}},
+			Type: &ast.FuncType{Params: &ast.FieldList{}, Results: &ast.FieldList{List: []*ast.Field{{Type: &ast.InterfaceType{Methods: &ast.FieldList{}}}}}},
 			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{copyPath(e)}}}},
 		}
-		call("ObservePath", path, t.ident(map[bool]string{true: "true", false: "false"}[argument]), pos)
+		if argument {
+			call(to, "ObservePathArgument", path, pos)
+		} else {
+			call(to, "ObservePath", path, pos)
+		}
 	}
-	var visit func(n ast.Node, conditional bool)
-	visit = func(n ast.Node, conditional bool) {
+	var visit func(n ast.Node, to *[]ast.Stmt, seen map[string]bool)
+	visit = func(n ast.Node, to *[]ast.Stmt, seen map[string]bool) {
 		ast.Inspect(n, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.FuncLit:
 				return false
 			case *ast.BinaryExpr:
 				if n.Op == token.LAND || n.Op == token.LOR {
-					visit(n.X, conditional)
-					visit(n.Y, true)
+					// The right operand may not be evaluated, so what it
+					// accesses is recorded only once it was.
+					visit(n.X, to, seen)
+					var right []ast.Stmt
+					visit(n.Y, &right, map[string]bool{})
+					t.conditional[n] = right
 					return false
 				}
 			case *ast.IndexExpr:
 				if !t.names.isFunc(n.X) {
-					observe(n.X, false, conditional)
+					observe(n.X, false, to, seen)
 				}
 			case *ast.StarExpr:
-				observe(n.X, false, conditional)
+				observe(n.X, false, to, seen)
 			case *ast.SelectorExpr:
-				observe(n.X, false, conditional)
+				observe(n.X, false, to, seen)
 			case *ast.CallExpr:
 				if isBuiltinCall(n, "len") || isBuiltinCall(n, "cap") {
 					return true
 				}
 				for _, a := range n.Args {
-					observe(a, true, conditional)
+					observe(a, true, to, seen)
 				}
 			}
 			return true
 		})
 	}
-	visit(s, false)
+	visit(s, &out, map[string]bool{})
 
 	as, ok := s.(*ast.AssignStmt)
 	if !ok || len(as.Lhs) != len(as.Rhs) || t.plannedSlot(as) != nil {
@@ -281,14 +316,29 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 		computed = computed || !t.isNil(r) && containsCall(r)
 	}
 	for i, l := range as.Lhs {
-		if !isPlace(l) || !t.isNil(as.Rhs[i]) {
+		if !isPlace(l) {
+			continue
+		}
+		if !t.isNil(as.Rhs[i]) {
+			if c, ok := unparen(as.Rhs[i]).(*ast.CallExpr); ok && len(c.Args) == 1 && t.isNil(c.Args[0]) && !t.names.isFunc(c.Fun) {
+				// `net.IP(nil)`: the types of other packages are not loaded.
+				t.noteUnsupported(s, "place set to a value that may be nil: the release of its storage is not tracked")
+			}
 			continue
 		}
 		if _, pure := pathRoot(unparen(l)); computed || !pure {
 			t.noteUnsupported(s, "place set to nil through a computed operand: the release of its storage is not tracked")
 			continue
 		}
-		call("ReleasePlaced", copyPath(l), pos)
+		if ix, ok := unparen(l).(*ast.IndexExpr); ok {
+			container := copyPath(ix.X)
+			if _, array := t.names.typeOf(ix.X).(*types.Array); array {
+				container = &ast.SliceExpr{X: container}
+			}
+			call(&out, "ReleaseElement", container, copyPath(l), pos)
+			continue
+		}
+		call(&out, "ReleasePlaced", copyPath(l), pos)
 	}
 	return out
 }
@@ -402,20 +452,15 @@ func (n nameScopes) isFunc(e ast.Expr) bool {
 	return ok
 }
 
-// indexesMap reports whether evaluating e reads a map, or may do.
-func (n nameScopes) indexesMap(e ast.Expr) bool {
-	found := false
-	ast.Inspect(e, func(node ast.Node) bool {
-		if ix, ok := node.(*ast.IndexExpr); ok {
-			switch n.typeOf(ix.X).(type) {
-			case *types.Slice, *types.Array, *types.Pointer:
-			default:
-				found = true
-			}
-		}
-		return !found
-	})
-	return found
+// refers reports whether a value of type t may refer to storage.
+func refers(t types.Type) bool {
+	switch t := t.Underlying().(type) {
+	case *types.Basic:
+		return t.Kind() == types.Invalid || t.Kind() == types.UnsafePointer
+	case *types.Array:
+		return refers(t.Elem())
+	}
+	return true
 }
 
 // isFieldKey reports whether id is a field name used as the key of a struct
@@ -423,4 +468,15 @@ func (n nameScopes) indexesMap(e ast.Expr) bool {
 func (n nameScopes) isFieldKey(id *ast.Ident) bool {
 	v, ok := n.info.Uses[id].(*types.Var)
 	return ok && v.IsField()
+}
+
+// rangesStorage reports whether id is a variable whose range reads storage it
+// refers to. An array is a value.
+func (n nameScopes) rangesStorage(id *ast.Ident) bool {
+	v := n.lookup(id.Name, id.Pos())
+	if v == nil {
+		return false
+	}
+	_, array := v.Type().Underlying().(*types.Array)
+	return !array
 }

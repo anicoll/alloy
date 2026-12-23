@@ -270,10 +270,13 @@ func (c *storeChecker) file(f *ast.File) {
 				}
 			}
 		case *ast.CompositeLit:
-			_, isStruct := c.info.TypeOf(n).Underlying().(*types.Struct)
+			isMap := false // elsewhere a key is a field name or an index
+			if t := c.info.TypeOf(n); t != nil {
+				_, isMap = t.Underlying().(*types.Map)
+			}
 			for _, e := range n.Elts {
 				if kv, ok := e.(*ast.KeyValueExpr); ok {
-					if !isStruct { // there the key is a field name
+					if isMap {
 						c.flow(kv.Key, nil, false, "used as a map key")
 					}
 					e = kv.Value

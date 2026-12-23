@@ -424,6 +424,9 @@ type transformer struct {
 	// leaving names, per original expression, the runtime function it is
 	// routed through (see places.go).
 	leaving map[ast.Expr]string
+	// conditional lists what to record once the right operand of a && or ||
+	// was evaluated.
+	conditional map[*ast.BinaryExpr][]ast.Stmt
 }
 
 // transform performs the actual transformation.
@@ -440,6 +443,7 @@ func (t *transformer) transform() {
 	t.prescanCrossPlans()
 	t.collectChanVars()
 	t.noteUnmodelledSync()
+	t.conditional = map[*ast.BinaryExpr][]ast.Stmt{}
 	t.collectLeaving()
 	t.registerPlaced()
 	t.rewriteReceives()
@@ -764,7 +768,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		newStmts = append(newStmts, planBefore...)
 		switch s := stmt.(type) {
 		case *ast.RangeStmt:
-			if id, ok := storageOperand(s.X).(*ast.Ident); ok && t.names.lookup(id.Name, id.Pos()) != nil {
+			if id, ok := storageOperand(s.X).(*ast.Ident); ok && t.names.rangesStorage(id) {
 				newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ObservePlaced", []ast.Expr{
 					t.ident(id.Name), t.stringLiteral(t.positionString(s.Pos())),
 				})})

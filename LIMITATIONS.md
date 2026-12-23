@@ -370,7 +370,10 @@ other is known, the run reports a gap instead of guessing:
 straight into a field, element or pointer target (`s.d = make(…)`,
 `T{d: make(…)}`, `append(a, &T{})`) belongs to that place. Setting the place to
 nil (`s.d = nil`) releases it, and a later access through any variable is a
-`use_after_free`, as for `x = nil`. Nothing else releases it: the end of a
+`use_after_free`, as for `x = nil`. This is a rule about ownership, not about
+Go's memory safety: `old := s.d; s.d = nil; use(old)` is a common and correct
+way to take a value out, and it is reported as a violation when `old` is used in
+the same function or passed to a function of the package. Nothing else releases it: the end of a
 scope, a variable set to nil, the release of the struct around it, `delete`,
 `clear`, `*s = T{}` and assigning new storage to the place (`s.d = make(…)`
 again) are not release points. A use after one of those is not reported and is
@@ -384,6 +387,11 @@ The release is no longer checked, and the run has a gap, when
   `x := s.d; s.d = nil; return x` is therefore not a violation;
 - the elements of a slice were copied by `copy` or `append(x, y...)`
   (`elements copied at …`);
+- an element is set to nil after its slice or map was returned, stored
+  elsewhere or passed to code that is not instrumented, which may have copied
+  the elements (`the container … was handed on`);
+- the place is set to a conversion of nil to a type of another package
+  (`s.d = net.IP(nil)`), or to a call `f(nil)` of one;
 - the storage was not seen allocated for the place: a call result, or an element
   whose type is left out (`[]*T{{}}`) (`storage dropped from a field or element
   at …`);

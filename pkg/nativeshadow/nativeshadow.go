@@ -144,6 +144,9 @@ type Tracker struct {
 	accessPos  map[int][]string
 	hb         *hbState
 	regions    *regionState
+	// handedOn holds the containers whose elements may have been copied by
+	// code that is not instrumented (see place_api.go).
+	handedOn map[uintptr]bool
 }
 
 // NewTracker creates a ready-to-use tracker.

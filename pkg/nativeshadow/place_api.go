@@ -105,17 +105,25 @@ func (tr *Tracker) ObserveArgument(value any, pos string) {
 	})
 }
 
-// ObservePath observes a path that the program may not evaluate itself: where
-// evaluating it panics, there is no access to record.
-func (tr *Tracker) ObservePath(path func() any, argument bool, pos string) {
-	value, ok := evaluate(path)
-	switch {
-	case !ok:
-	case argument:
-		tr.ObserveArgument(value, pos)
-	default:
+// ObservePath observes what a path refers to. Where evaluating it panics, there
+// is no access to record.
+func (tr *Tracker) ObservePath(path func() any, pos string) {
+	if value, ok := evaluate(path); ok {
 		tr.ObservePlaced(value, pos)
 	}
+}
+
+// ObservePathArgument is ObserveArgument for a path.
+func (tr *Tracker) ObservePathArgument(path func() any, pos string) {
+	if value, ok := evaluate(path); ok {
+		tr.ObserveArgument(value, pos)
+	}
+}
+
+// Evaluated records the accesses of an operand that was evaluated.
+func Evaluated[T any](v T, record func()) T {
+	record()
+	return v
 }
 
 func evaluate(path func() any) (value any, ok bool) {
@@ -136,10 +144,46 @@ func Moved[T any](tr *Tracker, pos string, v T) T {
 func (tr *Tracker) Leave(value any, pos string) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	give := func(a *Allocation) { a.State = StateSuperseded }
-	v := reflect.ValueOf(value)
-	tr.eachReference(v, give)
-	tr.eachElement(v, give)
+	eachHeader(reflect.ValueOf(value), func(ref reflect.Value) {
+		if a := tr.placedBy(ref); a != nil {
+			a.State = StateSuperseded
+		}
+		// The receiver may copy the elements. They are not read here: the
+		// program may be changing them under a lock it does not hold now.
+		if key := containerKey(ref); key != 0 {
+			if tr.handedOn == nil {
+				tr.handedOn = map[uintptr]bool{}
+			}
+			tr.handedOn[key] = true
+		}
+	})
+}
+
+// containerKey identifies the storage of a slice or map. All reslices that keep
+// the capacity share the end of the backing array.
+func containerKey(v reflect.Value) uintptr {
+	switch v.Kind() {
+	case reflect.Map:
+		return v.Pointer()
+	case reflect.Slice:
+		if v.Cap() > 0 {
+			return v.Pointer() + uintptr(v.Cap())*v.Type().Elem().Size()
+		}
+	}
+	return 0
+}
+
+// ReleaseElement is ReleasePlaced for an element of container.
+func (tr *Tracker) ReleaseElement(container, value any, pos string) {
+	tr.mu.Lock()
+	if key := containerKey(reflect.ValueOf(container)); key != 0 && tr.handedOn[key] {
+		if a := tr.placedBy(reflect.ValueOf(value)); a != nil && a.State == StateLive {
+			a.State = StateSuperseded
+			tr.hb.noteGap("the container of the element set to nil at " + pos + " was handed on, and its elements may have been copied: no release is checked there")
+		}
+	}
+	tr.mu.Unlock()
+	tr.ReleasePlaced(value, pos)
 }
 
 // Copied handles the source of a copy or of an append of a whole slice: each
@@ -147,59 +191,62 @@ func (tr *Tracker) Leave(value any, pos string) {
 func Copied[T any](tr *Tracker, pos string, v T) T {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	tr.eachElement(reflect.ValueOf(v), func(a *Allocation) {
-		if a.State == StateLive {
-			a.State = StateSuperseded
-			tr.hb.noteGap("elements copied at " + pos + " refer to storage allocated at " + a.AllocPos + ": no release point is checked for it")
-		}
-	})
+	s := reflect.ValueOf(v)
+	if s.Kind() != reflect.Slice || !mayRefer(s.Type().Elem()) {
+		return v
+	}
+	for i := range s.Len() {
+		tr.eachReference(s.Index(i), func(a *Allocation) {
+			if a.State == StateLive {
+				a.State = StateSuperseded
+				tr.hb.noteGap("elements copied at " + pos + " refer to storage allocated at " + a.AllocPos + ": no release point is checked for it")
+			}
+		})
+	}
 	return v
 }
 
-// eachElement visits the placed storage that the elements of a slice or map
-// refer to.
-func (tr *Tracker) eachElement(v reflect.Value, visit func(*Allocation)) {
-	switch v.Kind() {
-	case reflect.Slice:
-		if mayRefer(v.Type().Elem()) {
-			for i := range v.Len() {
-				tr.eachReference(v.Index(i), visit)
-			}
-		}
-	case reflect.Map:
-		if mayRefer(v.Type().Elem()) || mayRefer(v.Type().Key()) {
-			for it := v.MapRange(); it.Next(); {
-				tr.eachReference(it.Key(), visit)
-				tr.eachReference(it.Value(), visit)
+// placedBy returns the placed storage that a slice, map or pointer refers to.
+func (tr *Tracker) placedBy(ref reflect.Value) *Allocation {
+	switch ref.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Pointer:
+		if id := tr.registry.lookupBase(ref.Pointer()); id != nil {
+			if a := tr.objs[id.ID]; a != nil && a.Placed {
+				return a
 			}
 		}
 	}
+	return nil
 }
 
 // eachReference visits the placed storage v refers to, itself or through its
 // fields and array elements. Caller holds tr.mu.
 func (tr *Tracker) eachReference(v reflect.Value, visit func(*Allocation)) {
+	eachHeader(v, func(ref reflect.Value) {
+		if a := tr.placedBy(ref); a != nil {
+			visit(a)
+		}
+	})
+}
+
+// eachHeader visits every slice, map and pointer in v that is not nil.
+func eachHeader(v reflect.Value, visit func(reflect.Value)) {
 	switch v.Kind() {
 	case reflect.Interface:
-		tr.eachReference(v.Elem(), visit)
+		eachHeader(v.Elem(), visit)
 	case reflect.Slice, reflect.Map, reflect.Pointer:
-		if v.IsNil() {
-			return
-		}
-		if id := tr.registry.lookupBase(v.Pointer()); id != nil {
-			if a := tr.objs[id.ID]; a != nil && a.Placed {
-				visit(a)
-			}
+		if !v.IsNil() {
+			visit(v)
 		}
 	case reflect.Array:
 		if mayRefer(v.Type().Elem()) {
 			for i := range v.Len() {
-				tr.eachReference(v.Index(i), visit)
+				eachHeader(v.Index(i), visit)
 			}
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
-			tr.eachReference(v.Field(i), visit)
+			eachHeader(v.Field(i), visit)
 		}
 	}
 }

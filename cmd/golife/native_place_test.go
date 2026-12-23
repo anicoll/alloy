@@ -44,6 +44,22 @@ const takeHelpers = `func (t *T) take() []byte { x := t.d; t.d = nil; return x }
 func (t *T) takeNamed() (x []byte) { x, t.d = t.d, nil; return }
 `
 
+const lockedMapHelpers = `
+type lockedMap struct {
+	mu sync.Mutex
+	m  map[int]*T
+}
+
+func (l *lockedMap) get() map[int]*T { return l.m }
+func (l *lockedMap) fill() {
+	for i := range 100000 {
+		l.mu.Lock()
+		l.m[i%100] = nil
+		l.mu.Unlock()
+	}
+}
+`
+
 // placePrograms allocate storage straight into a field or an element. want is
 // the violation of a faulty program, the gap of one that is not followed, or ""
 // for a complete run without a violation. A gap means no violation either.
@@ -84,6 +100,12 @@ var placePrograms = map[string]struct{ body, violation, gap string }{
 	"same_name":     {"s := &T{}; s.d = make([]byte, 4); var d []byte; d, s.d = s.d, nil; _ = d", "", ""},
 	"nothing_held":  {"s := &T{}; s.next = nil; s.d = nil; m := map[int]*T{}; m[0] = nil", "", ""},
 	"no_storage":    {"s := &S{}; s.f = zeroFunc; s.f = nil; s.c = make(chan int); s.c = nil; s.e = nil", "", ""},
+	"not_evaluated": {"s := &T{}; s.d = make([]byte, 4); d := s.d; s.d = nil; ok := s.d == nil || d[0] == 1; _ = ok", "", ""},
+	"table":         {"a := map[string]*T{\"a\": {d: []byte(\"a\")}}; n := len(a[\"a\"].d); _ = n", "", ""},
+	"field_names":   {"any, true := 1, 2; s := &T{}; s.v.d = make([]byte, 4); s.v.d[0] = byte(any + true)", "", ""},
+	"nil_spread":    {"a := append([]int{1}, nil...); a[0] = 2", "", "storage generation not tracked"},
+	// Observing an element must not copy the array around it.
+	"large_array": {"s := &struct{ a [1 << 20]byte }{}; var b [1 << 20]byte; for i := range 1 << 18 { s.a[i] = 1; b[i] = 1 }", "", ""},
 	// Assigning new storage is not a release point.
 	"overwritten": {"s := &T{}; s.d = make([]byte, 4); d := s.d; s.d = make([]byte, 8); d[0] = 1", "", ""},
 
@@ -95,7 +117,12 @@ var placePrograms = map[string]struct{ body, violation, gap string }{
 	"list_unlink":  {"h := &T{}; h.next = &T{}; h.next.next = &T{}; x := h.next; h.next = x.next; x.next = nil; h.next.n = 1", "", storedRefGap},
 	"slice_delete": {"a := [][]byte{make([]byte, 1), make([]byte, 1)}; copy(a, a[1:]); a[1] = nil; a[0][0] = 1", "", "elements copied"},
 
+	"cloned_map": {"m := map[int]*T{}; m[0] = &T{}; c := maps.Clone(m); m[0] = nil; p := c[0]; p.n = 1", "", "was handed on"},
+	// Handing a map on must not read it: the lock is not held there.
+	"locked_map": {"l := &lockedMap{m: map[int]*T{}}; c := make(chan int); go func() { l.fill(); c <- 1 }(); for range 100000 { l.get() }; <-c", "", storedRefGap},
+
 	// Not followed.
+	"imported_nil":   {"s := &struct{ d net.IP }{}; s.d = make(net.IP, 4); d := s.d; s.d = net.IP(nil); d[0] = 1", "", "may be nil"},
 	"elided_type":    {"a := []*T{{}, {}}; x := a[0]; a[0] = nil; x.n = 1", "", "was not seen allocated"},
 	"variable_owned": {"s := &T{}; s.d = fresh(); d := s.d; s.d = nil; d[0] = 1", "", "belongs to a variable"},
 	"computed_place": {"a := []*T{{}}; a[0].d = make([]byte, 4); d := a[0].d; a[zero()].d = nil; d[0] = 1", "", "computed operand"},
@@ -111,6 +138,14 @@ func TestPlacedStorage(t *testing.T) {
 			src := placeHelpers
 			if strings.Contains(c.body, ".take") {
 				src += takeHelpers
+			}
+			if strings.Contains(c.body, "lockedMap") {
+				src += lockedMapHelpers
+			}
+			for _, pkg := range []string{"maps", "net", "sync"} {
+				if strings.Contains(src+c.body, pkg+".") {
+					src = strings.Replace(src, "package main\n", "package main\n\nimport \""+pkg+"\"\n", 1)
+				}
 			}
 			src += "func zeroFunc() {}\n\nfunc main() {\n\t" + strings.ReplaceAll(c.body, "; ", "\n\t") + "\n}\n"
 			for file, data := range map[string]string{"go.mod": "module r\n\ngo 1.25\n", "main.go": src} {
