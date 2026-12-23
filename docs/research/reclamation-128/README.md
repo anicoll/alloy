@@ -133,7 +133,7 @@ A variable counts as staying off the heap only by the compiler's silence, as
 above, and only if no package compiled without messages can inline it. Without
 messages the source alone decides.
 
-**What the rule cannot rule out.** Five reviews each found a construct of Go
+**What the rule cannot rule out.** Seven reviews each found a construct of Go
 that put retained bytes on the line of a buffer that dies. Each one is now
 withheld and has a test. There may be more, so no figure here claims that every
 credited byte died.
