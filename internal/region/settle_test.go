@@ -13,7 +13,8 @@ import (
 	"github.com/anicoll/alloy/internal/region"
 )
 
-// cohortsOf analyses a program and returns the variables in the cohorts of main.
+// cohortsOf analyses a program and returns the variables in the cohorts of main,
+// and "eligible" for each cohort that is.
 func cohortsOf(t *testing.T, src string) []string {
 	t.Helper()
 	dir := t.TempDir()
@@ -31,6 +32,9 @@ func cohortsOf(t *testing.T, src string) []string {
 	for _, p := range region.Analyse(prog, "test").Regions {
 		if p.Kind != region.KindCohort || p.Function != "m.main" {
 			continue
+		}
+		if p.Properties.Eligibility == region.Eligible {
+			out = append(out, "eligible")
 		}
 		for _, m := range p.Members {
 			var line int
@@ -115,7 +119,7 @@ func main() {
 		{"in a recursion that never settled", `turn(y, y, &y, 0)`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := cohortsOf(t, head+tc.body+"\n\t}\n\tprintln(len(got))\n}\n")
+			got := members(cohortsOf(t, head+tc.body+"\n\t}\n\tprintln(len(got))\n}\n"))
 			want := []string{"x", "z"}
 			if tc.with {
 				want = []string{"x", "y", "z"}
@@ -141,7 +145,7 @@ func TestSummariesScale(t *testing.T) {
 	}
 	fmt.Fprintf(&b, "func main() {\n\tfor range 3 {\n\t\tx := make([]byte, size())\n\t\ty := make([]byte, size())\n\t\tprintln(f%d(x), f%d(y))\n\t}\n}\n", n, n)
 	start := time.Now()
-	if got := cohortsOf(t, b.String()); !slices.Equal(got, []string{"x", "y"}) {
+	if got := members(cohortsOf(t, b.String())); !slices.Equal(got, []string{"x", "y"}) {
 		t.Errorf("cohort of %v, want x and y", got)
 	}
 	t.Logf("%v", time.Since(start))
@@ -170,5 +174,33 @@ func main() {
 `)
 	if !slices.Contains(got, "x") || !slices.Contains(got, "y") {
 		t.Errorf("cohort of %v, want x and y", got)
+	}
+}
+
+func members(cohorts []string) []string {
+	return slices.DeleteFunc(cohorts, func(s string) bool { return s == "eligible" })
+}
+
+// What a callee allocates and stores in a variable is no allocation of the
+// caller's: it does not put a member with pointers into the cohort.
+func TestMemoryOfACalleeInAVariable(t *testing.T) {
+	got := cohortsOf(t, `package main
+
+func alloc(p **[]byte) { *p = new([]byte) }
+func size() int { return 3 }
+
+func main() {
+	for range 3 {
+		x := make([]byte, size())
+		y := make([]byte, size())
+		x[0], y[0] = 1, 2
+		var q *[]byte
+		alloc(&q)
+		println(q != nil, x[0], y[0])
+	}
+}
+`)
+	if want := []string{"eligible", "x", "y"}; !slices.Equal(got, want) {
+		t.Errorf("cohort of %v, want %v", got, want)
 	}
 }

@@ -130,18 +130,29 @@ func MayHold(t, elem gotypes.Type) bool {
 }
 
 func hasPart(t, elem gotypes.Type) bool {
-	if gotypes.IdenticalIgnoreTags(t.Underlying(), elem.Underlying()) {
-		return true
-	}
-	switch u := t.Underlying().(type) {
-	case *gotypes.Array:
-		return hasPart(u.Elem(), elem)
-	case *gotypes.Struct:
-		for f := range u.Fields() {
-			if hasPart(f.Type(), elem) {
-				return true
+	elem = elem.Underlying()
+	seen := map[gotypes.Type]bool{} // a type may be the type of many fields
+	var visit func(t gotypes.Type) bool
+	visit = func(t gotypes.Type) bool {
+		if seen[t] {
+			return false
+		}
+		if gotypes.IdenticalIgnoreTags(t.Underlying(), elem) {
+			return true
+		}
+		switch u := t.Underlying().(type) {
+		case *gotypes.Array:
+			seen[t] = true
+			return visit(u.Elem())
+		case *gotypes.Struct:
+			seen[t] = true
+			for f := range u.Fields() {
+				if visit(f.Type()) {
+					return true
+				}
 			}
 		}
+		return false
 	}
-	return false
+	return visit(t)
 }
