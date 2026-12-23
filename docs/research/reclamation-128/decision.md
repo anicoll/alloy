@@ -8,7 +8,7 @@ This interprets one analysis-only measurement. It does not close the research
 phase. #129 takes that decision independently.
 
 > **Every share in this file waits for the final rerun**, unless it names
-> jsonparse, mutablecache or golife. The others were measured before the
+> jsonparse, mutablecache, golife, gofmt or callgraph. The others were measured before the
 > report's rules were tightened.
 <!-- rerun: remove this note once the figures are refreshed -->
 
@@ -19,16 +19,17 @@ just as few for the option chosen here. The 0.0% figure also meets the issue's
 coverage stays negligible across representative applications. These programs are
 not a representative sample, so that option is left open, not rejected.
 
-Three further programs point the same way and do not change the choice. The two
+Five further programs point the same way and do not change the choice. The two
 retrospective holdouts have no unconditional lifetime that carries bytes, and
-they are not independent evidence. `golife` itself, the one program of useful
-size, has none either: 0.0% of 536 MB. That is one more observation for the
+they are not independent evidence. `golife` itself has none either: 0.0% of
+536 MB. Nor have the two public programs that
+others wrote, gofmt and callgraph. These are more observations for the
 "Reconsider" option, not a sample.
 
 **Shares are an estimate by source line.** A heap profile has no more than the
 line, so a credited byte is not proven to have died, and lines in doubt get no
 lifetime. What that withheld has to be read beside every 0.0%. It was 0 bytes for
-each of the twelve programs in a trial run with the current rules, in the scope
+each of the fourteen programs in a trial run with the current rules, in the scope
 of the program's own packages. The final rerun adds the row "Lifetime withheld"
 to the tables. See section 1 of the README.
 <!-- rerun: results/*/summary.md, "Lifetime withheld" -->
@@ -42,7 +43,7 @@ without a lifetime. See section 5 of the README.
 |---|---|
 | Analyser decisions | the figures: `main` at 8c13d33 (contains #169 and #170). The rules described: that revision with #171. The reporting code changes no decision <!-- rerun: pinned commit --> |
 | Toolchain | go1.27.5 linux/amd64 |
-| Workloads | the nine development workloads in `bench/`, seed 1. Apart from them: holdout v1 (`jsonparse`, `mutablecache`), retrospective and not independent evidence, and `golife` itself. Holdout v2 is not used (README section 6) |
+| Workloads | the nine development workloads in `bench/`, seed 1. Apart from them: holdout v1 (`jsonparse`, `mutablecache`), retrospective and not independent evidence, `golife` itself, and two public programs, `gofmt` and `callgraph`. Holdout v2 is not used (README section 6) |
 | Commands | README section 7 |
 | Evidence | [`README.md`](README.md), [`results/`](results) |
 

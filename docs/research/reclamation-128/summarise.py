@@ -8,7 +8,7 @@ they rank causes within this corpus only. The mean column gives every
 workload equal weight.
 
 The first tables cover the nine development workloads only. The retrospective
-holdouts and golife itself follow in sections of their own: they are profiled
+holdouts, golife itself and two public programs follow in sections of their own: most are profiled
 through a test binary, so their figures never enter a mean or a pooled column.
 """
 import glob, json, os, sys
@@ -16,6 +16,7 @@ from collections import defaultdict
 
 RETROSPECTIVE = ["jsonparse", "mutablecache"]
 REAL = ["golife"]
+PUBLIC = ["gofmt", "callgraph"]
 
 d = sys.argv[1]
 rows = []
@@ -28,7 +29,7 @@ for path in sorted(glob.glob(os.path.join(d, "*.json"))):
         continue
     rows.append((os.path.basename(path)[:-5], rep, rc))
 everything = rows
-rows = [r for r in everything if r[0] not in RETROSPECTIVE + REAL]
+rows = [r for r in everything if r[0] not in RETROSPECTIVE + REAL + PUBLIC]
 
 
 def pct(n, total):
@@ -155,6 +156,9 @@ def others():
     separate("A program of useful size: golife",
              "golife analysing one small package of this repository, profiled through a benchmark in its test binary. The scope is the program's own code, cmd/golife and internal/, and under top5 also the five packages that allocate most. There are no runtime totals or collector figures.",
              REAL)
+    separate("Public programs written by others: gofmt and callgraph",
+             "Unmodified. gofmt from the Go toolchain formats package net/http, profiled through its own test TestAll with one goroutine. callgraph from golang.org/x/tools analyses bench/cliparse. The scope is the command's own package, and under top5 also the five packages that allocate most. There are no runtime totals or collector figures.",
+             PUBLIC)
 
 
 if not rows:

@@ -5,7 +5,7 @@ This is an analysis-only measurement. It implements no reclamation and
 authorises none. The conclusion is in [`decision.md`](decision.md).
 
 `golife coverage -reclamation` produces the report. `reproduce.sh` runs it over
-three groups of programs. They are never averaged together.
+four groups of programs. They are never averaged together.
 
 - **Development.** Nine programs in `bench/`. They run their loop through
   `bench/internal/measure`, which writes the exact profile, the runtime totals
@@ -14,6 +14,8 @@ three groups of programs. They are never averaged together.
   `mutablecache`, unmodified. An analysis rule was once changed until
   `jsonparse` passed, so they show nothing about unseen programs.
 - **One program of useful size.** `golife` itself, analysing one small package.
+- **Two public programs that others wrote.** `gofmt` from the Go toolchain and
+  `callgraph` from `golang.org/x/tools`, unmodified.
 
 Section 6 says what this leaves out. Holdout v2 is not used.
 
@@ -21,7 +23,7 @@ Section 6 says what this leaves out. Holdout v2 is not used.
 > workloads, here and in `results/`, was measured before the report's
 > attribution and evidence rules were tightened. They wait for the final rerun
 > on a pinned commit. Those tables and sentences say **"waits for the final
-> rerun"**. The text describes the current rules. The figures for the other two
+> rerun"**. The text describes the current rules. The figures for the other
 > groups come from one trial run with the current rules. The final rerun
 > replaces them too, and puts their tables in `results/`. The largest expected
 > change is typedreuse in `all` scope: 99.7% contract-dependent falls to 0.0%,
@@ -366,6 +368,36 @@ objects. Trial run with the current rules.
 - The profile is a test binary's here too, and there are no runtime totals or
   collector figures.
 
+### Public programs written by others: gofmt and callgraph
+
+Both are unmodified, and their code played no part in any rule. They were picked
+before their classes were known: they had to be public, depend on real packages,
+and give an exact profile. Trial run with the current rules.
+
+- `gofmt`, from the Go toolchain, formats the files of package `net/http`,
+  through its own test `TestAll` with one goroutine. The test formats each file
+  twice. 73 MB.
+- `callgraph`, from `golang.org/x/tools` in the version of `go.mod`, analyses
+  `bench/cliparse` with `-algo=rta`. 506 MB. It is dependency-heavy: `go/types`,
+  `go/ssa` and `go/packages` of the same module, `x/mod` and `x/sync`.
+
+| Program | Analysed | Any lifetime | Runtime-assisted | Unresolved | Implicit | Unmatched |
+|---|---|---|---|---|---|---|
+| gofmt | own package | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| gofmt | own package and the top five | 0.0% | 1.8% | 46.0% | 34.7% | 17.5% |
+| callgraph | own package | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
+| callgraph | own package and the top five | 0.0% | 0.0% | 21.5% | 36.8% | 41.7% |
+<!-- rerun: results/application/summary.md and results/top5/summary.md, "Public programs written by others" -->
+
+- The rules of section 1 withheld a lifetime from 0 bytes in gofmt and from 768
+  bytes in callgraph.
+- callgraph has 8 sites with an inferred lifetime and gofmt has 1. They carry
+  less than 0.05% of the bytes.
+- The Go compiler was tried first as the second program. Its analysis was
+  stopped after 6 min 40 s without a result, so it is not in the table.
+- Both are command-line tools that work on Go source, from the same authors.
+  They are not a sample of Go programs either.
+
 ### What blocks a lifetime
 
 The shares in this table and in the paragraph after it **wait for the final
@@ -446,7 +478,8 @@ needs runs that change one of them at a time.
 
 ## 6. Limits of the measurement
 
-- Nine small programs, two old holdouts and one larger program, one input each.
+- Nine small programs, two old holdouts, `golife` and two public programs, one
+  input each.
   They are not a random sample of Go applications, and nothing here says how
   common any of their shapes is.
 - Section 9 of the issue names five kinds of workload. This is what fills each:
@@ -456,7 +489,7 @@ needs runs that change one of them at a time.
   | Existing development workloads | reusebuf, typedreuse, pprofparse, httpreq, compress, jsondecode, slogbench, tmplrender, cliparse |
   | Existing synthetic workloads | the same nine: each is a driver written here with a generated input. reusebuf and typedreuse were written for a transformation |
   | Existing retrospective holdouts | jsonparse, mutablecache. Not independent evidence |
-  | Dependency-heavy public workloads | in part. pprofparse drives `github.com/google/pprof`, and golife drives `go/types` and `golang.org/x/tools`. Both programs come from this repository. **No public program written by someone else is measured** |
+  | Dependency-heavy public workloads | callgraph, and gofmt with the standard library only. Beside them, pprofparse drives `github.com/google/pprof` and golife drives `golang.org/x/tools`, but those two programs come from this repository. No server or long-running program is among them |
   | The frozen #119 corpus | **nothing**. It may not be given to `golife` before Phase B of #119 |
 
 - Not every program in `bench/`. The nine share a harness that writes an exact
@@ -464,7 +497,8 @@ needs runs that change one of them at a time.
   `bytepipeline`, `provdecode`, `regioncohort`, `regionretention` and
   `slotcache` have flags of their own and most were written to exercise one
   transformation, so they would add to the built-for-reuse group.
-- The retrospective holdouts and `golife` are profiled through test binaries.
+- The retrospective holdouts, `golife` and `gofmt` are profiled through test
+  binaries.
   Section 3 lists how that differs. They have no runtime totals to compare the
   profile with, and no collector figures.
 - The compiler's messages cover only the packages named on the command line. In
@@ -512,8 +546,8 @@ go build -o W ./bench/W
   -runtime-metrics=W.metrics.json -format=json -dir bench/W .
 ```
 
-For the other two groups the profile comes from a test binary, run in the
-package's own directory, and there is no `-runtime-metrics`:
+For the other groups there is no `-runtime-metrics`. The profile comes from a
+test binary, run in the package's own directory, except for callgraph:
 
 ```sh
 go test -c -o jsonparse.test ./bench/jsonparse     # or mutablecache
@@ -525,6 +559,13 @@ golife.test -test.run='^$' -test.bench='^BenchmarkSelfCoverage$' \
 ./golife coverage -reclamation -scope=application -escape=auto \
   -profile=W.prof -dir . ./cmd/golife ./internal/...
 # in place of the scope "all": add -top-allocation-packages=5, written to top5/
+
+# in $(go env GOROOT)/src/cmd/gofmt
+gofmt.test -test.run='^TestAll$' -n=1 -files=GOROOT/src/net/http/*.go,... \
+  -test.memprofilerate=1 -test.memprofile=W.prof
+
+GODEBUG=memprofilerate=1 callgraph -algo=rta -format=digraph \
+  -memprofile=W.prof ./bench/cliparse
 ```
 
 Time per analysis in the trial run, both output formats side by side, on a shared
@@ -535,6 +576,8 @@ machine with 4 CPUs. `times.txt` records it for every workload.
 | jsonparse | 5 s | 43 s |
 | mutablecache | 4 s | 17 s |
 | golife | 12 s | 9 min 15 s for `top5` |
+| gofmt | 4 s | 10 s for `top5` |
+| callgraph | 8 s | 10 min 20 s for `top5`, one format alone |
 
 The operation counts are in `reproduce.sh`. `compact.py` reduces each JSON
 report to its aggregates and the sites that allocated. `KEEP_FULL=1` keeps the
