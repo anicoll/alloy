@@ -313,8 +313,8 @@ is reused or shadowed is not confused with another. Limits, each a named gap:
   elsewhere is still checked.
 - `select` itself is still a gap: its channel operations are not modelled.
 
-An array literal is a value, not an allocation. In any function, one whose
-elements allocate is the gap `release of x not checked: an array element holds
+An array literal assigned to a variable is a value, not an allocation. In any
+function, one whose elements allocate is the gap `release of x not checked: an array element holds
 an allocation`.
 
 In those nested lists an access to storage the tracker never registered is
