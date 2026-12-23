@@ -1,0 +1,23 @@
+[
+ {
+  "case": "ux_path_hidden_dirs_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy analyse, go build -overlay"
+  ],
+  "flags": [
+   "",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "the report does not mention the site",
+  "observed": {
+   "stdout": "5701 5782 5782\naaaa 0 0\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-22"
+ }
+]

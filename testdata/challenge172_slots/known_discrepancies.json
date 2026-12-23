@@ -1,0 +1,149 @@
+[
+ {
+  "case": "sx_chanstruct_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"f2 f2 f2 \\n\", stock \"f0 f1 f2 \\n\"; storage that must be retained was rewritten at sx_chanstruct_retain/main.go:12:7",
+  "observed": {
+   "stdout": "f2 f2 f2 \n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-2"
+ },
+ {
+  "case": "sx_embeddedrange_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"0 -- --\\n1 -- --\\n\", stock \"0 k0 --\\n1 k1 --\\n\"; storage that must be retained was rewritten at sx_embeddedrange_retain/main.go:12:7",
+  "observed": {
+   "stdout": "0 -- --\n1 -- --\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-2"
+ },
+ {
+  "case": "sx_appendgrow_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"after! after!\\n\", stock \"before after!\\n\"; storage that must be retained was rewritten at sx_appendgrow_retain/main.go:12:7",
+  "observed": {
+   "stdout": "after! after!\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-5"
+ },
+ {
+  "case": "sx_copybuiltin_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"... ...\\n... ...\\n\", stock \"bus ...\\ncar ...\\n\"; storage that must be retained was rewritten at sx_copybuiltin_retain/main.go:12:7",
+  "observed": {
+   "stdout": "... ...\n... ...\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-5"
+ },
+ {
+  "case": "sx_methodvalue_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"rookop rook\\n\", stock \"knight rook\\n\"; storage that must be retained was rewritten at sx_methodvalue_retain/main.go:12:7",
+  "observed": {
+   "stdout": "rookop rook\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-6"
+ },
+ {
+  "case": "sx_ifacedispatch_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse",
+   "alloy build -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"ada bob cyd \\nXYZ XYZ XYZ \\nXYZ XYZ XYZ \\n6\\n\", stock \"ada bob cyd \\nada bob cyd \\nXYZ XYZ XYZ \\n6\\n\"; storage that must be retained was rewritten at sx_ifacedispatch_retain/main.go:10:7",
+  "observed": {
+   "stdout": "ada bob cyd \nXYZ XYZ XYZ \nXYZ XYZ XYZ \n6\n",
+   "exit_code": 0,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-6"
+ },
+ {
+  "case": "sx_testfile_retain",
+  "kind": "rewrite",
+  "tools": [
+   "golife reuse, go test -overlay",
+   "alloy test -optimise"
+  ],
+  "flags": [
+   "-slots",
+   "-growth -slots -typed -regions"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "stdout \"--- FAIL: TestOldValueIsStable (time)\\n    main_test.go:11: first value became \\\"two\\\"\\nFAIL\\nFAIL\\texample.com/challenge172slots/sx_testfile_retain (time)\\nFAIL\\n\", stock \"ok  \\texample.com/challenge172slots/sx_testfile_retain (time)\\n\"; exit status 1, stock 0; storage that must be retained was rewritten at sx_testfile_retain/main.go:12:7",
+  "observed": {
+   "stdout": "--- FAIL: TestOldValueIsStable (time)\n    main_test.go:11: first value became \"two\"\nFAIL\nFAIL\texample.com/challenge172slots/sx_testfile_retain (time)\nFAIL\n",
+   "exit_code": 1,
+   "panic": ""
+  },
+  "report": "docs/research/172/discrepancies/B172-7"
+ }
+]
