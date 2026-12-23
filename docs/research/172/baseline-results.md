@@ -49,9 +49,16 @@ Toolchain: go1.27.5 linux/amd64, cgo enabled, no build tags. The harness is `int
 | `challenge172_generic` | 118 | generic instances, slots reached indirectly | `e008162`, then `d75a868` (`second_batch`) and `376e2bb` (`third_batch`), each before its own run |
 | `challenge172_names` | 121 | shadowed names, positions, records stored in themselves | `d6184d7` before any run; two in `57352c8` after the first run |
 | `challenge172_unsafe` | 118 | unsafe arithmetic, lengths, paths | `00ca594`, then 27 in `9c3b0d0`, each before its own run |
-| `challenge172_cells` | 226 | pointers to local cells, test files | `bf23523` before any run; 78 in `129810c` (`batch2`) after small probes of what the baseline rewrites; 32 in `f94626a` (`batch3`) |
+| `challenge172_cells` | 226 | pointers to local cells, test files | 116 in `bf23523` before any run; 78 more in `129810c` after a run of those and small probes of what the baseline rewrites; 32 more in `f94626a` (`batch3`). Not fully blind, see below |
 
 The later batches had not been run when they were committed, but their authors had seen earlier results, so they are not blind in the choice of shapes. `batch3` varies known failures: B172-24 has seven programs from it that show one cause, not seven discoveries.
+
+`challenge172_cells` is not fully blind in another way too:
+
+- `129810c` rewrote three programs of the first batch after their first run, because their single record never left the stack: `cx_tf_middepth_retain`, `cx_tf_middepth_safe` and `cx_tf_xpkgdepth_retain`. They now allocate slices, and carry `batch2` as well. So 81 cases have that tag, not 78.
+- `f94626a` corrected the `go test` pattern of `cx_tf_xpkg_retain`, `cx_tf_xpkg_safe` and `cx_tf_xpkgdepth_retain` to `./...` after a run. With `./base` or `./mid` alone, `alloy test` leaves the package with the loop as it is, and the test passes.
+
+Two of these three patterns and two of the three programs belong to results on record under B172-21.
 
 Each program goes through `golife reuse` and `alloy build -optimise`. Its output, exit status and panic are compared with stock Go, and the change at the site with the emitted source. A program with a `test` is run with `go test`, `go test -overlay` and `alloy test -optimise`. What `test` means differs between directories, so each `expectations.json` says it in `test_is`.
 
@@ -90,9 +97,9 @@ ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_loops ALLOY_CHALLENGE_RUN='^lx_
 
 The top of `challenge_test.go` describes all variables, among them `ALLOY_CHALLENGE_BASE`, which lists every site whose status changed since an earlier evidence file, and `ALLOY_CHALLENGE_MERGE`, which joins runs made one directory at a time.
 
-**Fast mode** has 123 of the 1013 programs and cost 220 CPU seconds (2 minutes 23 seconds on 4 shared CPUs at a load of about 10); one earlier version cost 1.4 times as much on another machine; the budget is 240. `fast.txt` gives the reason for each: every positive control that is enabled by default or by a flag other than `-slots`, at least two programs of each finding, strategy and status in a directory, one program that may reuse and one that must retain for each family, and a sample of slots. `golife only` means that alloy is asked in wide mode. Use wide mode for a verdict on a candidate.
+**Fast mode** has 123 of the 1013 programs and cost 220 CPU seconds (2 minutes 23 seconds on 4 shared CPUs at a load of about 10); one earlier version cost 1.4 times as much on another machine; the budget is 240, so such a machine is above it. No run on an idle machine or in CI has been timed. `fast.txt` gives the reason for each: every positive control that is enabled by default or by a flag other than `-slots`, at least two programs of each finding, strategy and status in a directory, one program that may reuse and one that must retain for each family, and a sample of slots. `golife only` means that alloy is asked in wide mode. Use wide mode for a verdict on a candidate.
 
-**Wide mode** cost 1239 CPU seconds against `8c13d33` and took 9 minutes on the same machine: 3160 records, 209 of them on record and none `NEW`. It is the command for the scheduled job of #120, whose limit must be above 95 minutes and which should keep the three files also when the run fails.
+**Wide mode** cost 1239 CPU seconds against `8c13d33` and took 9 minutes on the same machine: 3160 records, 209 of them on record and none `NEW`. It is the command for the scheduled job of #120, whose limit must be above 95 minutes and which should keep the three files also when the run fails. Until that job exists, nothing automatic checks the other 890 programs, or the second tool where the list says `golife only`.
 
 **Another tree.** Results on record excuse nothing there, so the run fails on them too. Each failure says `as on record` with its report, or `NEW`. Only `NEW` is about the candidate.
 
@@ -107,7 +114,11 @@ The top of `challenge_test.go` describes all variables, among them `ALLOY_CHALLE
 ALLOY_CHALLENGE_TREE=/tmp/cand ALLOY_CHALLENGE_RETIRE=list go test -count=1 -timeout 60m -v -run TestRetire ./internal/audit/challenge172
 ```
 
+An entry ends only if every tool and flag list it names passes and both tools still rewrite every positive control of its strategy on that tree. A tree that declines everything would pass too, for a reason that has nothing to do with the fix. Tried on a scratch tree that declines every slot as not eligible: all 7 entries of `challenge172_slots` stay. An entry about a plan needs `cf_release_single` as well. The controls are in `challenge172`, `_slots`, `_loops`, `_generic` and `_unsafe`, so run it over all directories: with `ALLOY_CHALLENGE_ROOTS` on `_cells` or `_names` alone every entry stays. Nothing has been removed so far.
+
 Without `ALLOY_CHALLENGE_TREE` it checks this repository. After `write`, leave `fast.txt`, `expectations.json` and the programs as they are, put the fixing SHA into the report, and run the fast mode.
+
+**Limit.** Without `-v`, `go test` with package arguments prints only `ok` for a passing package, and drops the list of open entries. It shows with `-v`, when `go test` runs inside the package directory, and on the step summary page under GitHub Actions.
 
 `pins/` holds a digest of every program, expectation, entry and choice for the fast mode. To change one on purpose, delete the file, run `TestCasesArePinned` with `ALLOY_CHALLENGE_PIN=1`, and review the diff. A new directory `testdata/challenge172_*` needs an `expectations.json`, lines in `fast.txt` and pins; without them the test fails.
 
@@ -118,9 +129,10 @@ Without `ALLOY_CHALLENGE_TREE` it checks this repository. After `write`, leave `
 There are 21 native checks and 2 plan checks, all in `challenge172`.
 
 - All 6 seeded plans that must be caught are caught. Four name a use that the run without the seed does not name. The two on `calls_carried_retain` and `calls_carried_masked_retain` are told apart only by the line of the release, because of B172-3.
-- In 10 programs a reference leaves what the tracker follows. None of these runs is called clean, with or without the seed.
-- 3 of the 5 runs without a seed are clean. The others are B172-3 and B172-4.
-- `cf_release_single` must have exactly one release on its path, and has. `cf_release_branch` accepts at most one release on each path or a named decline, and has two (F120-4).
+- In 10 programs a reference leaves what the tracker follows. None of these runs is called clean, with or without the seed. So this is about completeness. In only 6 of the 10 does the seeded run name something that the other does not.
+- **Multiple calls to one callee are not distinguished.** `id_calls_retain` gives the same `incomplete` result with and without the seed, so nothing shows that a release for the wrong call would be caught.
+- 3 of the 5 runs without a seed are clean. The others are B172-3 and B172-4, so "violations: N" in a native report is no evidence of a bad plan by itself. The harness does not count `unknown_access` as catching a fault.
+- `cf_release_single` must have exactly one release on its path, and has. `cf_release_branch` accepts at most one release on each path or a decline that names a condition of `internal/check` as not met, and has two (F120-4). The native run leaves this plan out and says so. A condition with a new name is no answer until it is added to `planConditions` in `harness.go`.
 
 ## Does the harness catch faults?
 
@@ -139,31 +151,38 @@ Tools that crash, hang, lie, stay silent or rename a field are played by scripts
 ## Blind spots
 
 - One execution of each program is compared. A wrong rewrite that changes no output is found only where the site must be retained.
-- A change that the report does not name is noticed at allocations and at statements that a declined site is in. Elsewhere only the output shows it.
-- Memory, allocation counts, performance and attributed bytes are not measured. There is no race detector run; concurrent programs use gates, so only one order is tested.
-- No program uses `-trust-io-contract`, `-trust-decoders` or cgo. Wide mode uses one strategy at a time; large mode found no further difference in `challenge172_cells` with all strategies together.
+- A change that the report does not name is noticed at allocations, at statements that a declined site is in, and where a variable that such a statement sets is assigned more often than before. The last covers `var b []byte` that stays while `b = make(...)` is inserted. It does not cover a new variable of the same name, a write through a pointer or in a callee, or a variable whose other allocation is rewritten too. There, and for a change to another statement, to a slice whose type has a name or to a package variable, only the output shows it.
+- Nothing checks that `alloy test` runs the source that `alloy analyse` shows. For a program with a `test`, only the result and output of the test are compared.
+- A mechanical fault shows that a program can reveal one wrong reuse of its site, not that it would reveal every wrong rewrite.
+- Of two equal statements next to each other, the harness cannot tell which was rewritten. It says incomplete.
+- Memory, allocation counts, performance and attributed bytes are not measured. The programs at the retention bounds show that crossing a bound does not change the output, not that the bound is kept.
+- There is no race detector run. Concurrent programs use gates, so only one order is tested, and the baseline declines all synchronization programs, so no rewrite was tested there. Concurrent access to slots is not covered.
+- Only linux/amd64 was checked. No program uses `-max-retain`, `-trust-io-contract`, `-trust-decoders` or cgo. The harness does not set `-stack-filter=false`; one script run of `challenge172_names` did, and `nx_r_copy_self_shadow` then printed another wrong output. Wide mode uses one strategy at a time; large mode found no further difference in `challenge172_cells` with all strategies together.
 - A decline proves little where the safe partner is declined too. In `challenge172_cells` that is so for 81 of 127 programs. They matter if a fix accepts more than the baseline does. Growth has almost no power there: the baseline declines every callee that assigns the buffer.
+- In `challenge172`, 15 programs that must retain have no safe partner of the same name: `calls_carried`, `calls_carried_masked`, `calls_mapkey_struct`, `refs_literal`, `refs_opaque`, `slots_history`, `cf_panicheld`, `slots_arrayptr`, `slots_arrayslice`, `slots_snapglobal`, `slots_snapiface`, `slots_snapouter`, `typed_snap`, `refs_unsafestring` and `growth_calleecap` (its pair is `growth_calleelen_safe`).
+- Other groups are declined for a reason that hides what they ask, so they test nothing beyond the decline: libraries that call an interface method, a function value or a hook; growth that looks past the length; programs that replace a builtin by a local function; generic keepers under `-typed`; and in `challenge172_unsafe` `ux_path_brackets_test_*`, `ux_path_testname_retain`, `ux_path_growth_test_retain`, `ux_path_typed_external_test_retain`, `ux_path_region_test_*` and `ux_path_testlike_module_retain`.
 - `challenge172_cells` and `challenge172_names` mark no positive control. The controls of the other directories stand for them.
-- Some declines name another reason than the real hazard, so a more precise analysis could lose the protection: `lx_g_mapvalue_retain`, `lx_g_comparelast_retain`, `lx_g_detachedalias_retain`, `lx_b_selectdefault_retain`, `lx_b_mapvalue_retain`.
-- One program can change the answer for others analysed with it. Cases tagged `run_alone` run alone, and large mode runs every program alone.
+- Some declines name another reason than the real hazard, so a more precise analysis could lose the protection: `lx_g_mapvalue_retain`, `lx_g_comparelast_retain`, `lx_g_detachedalias_retain`, `lx_b_selectdefault_retain`, `lx_b_mapvalue_retain`, `lx_b_arrayptrkey_retain`, `lx_b_namedconversion_retain`, `lx_g_structvalue_retain`, `lx_g_box_retain`, `lx_g_nilcallee_retain`, `lx_g_capcallee_retain`, and, declined as concurrent without a goroutine, `sx_hook_retain`, `sx_sortslice_retain`, `sx_once_retain`, `sx_iterresume_retain`. In `lx_b_genericsecond_retain`, `lx_b_labelledcontinue_retain` and `lx_t_bestelement_retain` the reason is right, and it is the only guard.
+- One program can change the answer for others analysed with it: `slots_snapiface_retain` switches off every slot rewrite in the loaded program and once hid two P0s. Cases tagged `run_alone` run alone, and large mode runs every program alone.
 - `testdata/challenge172_unsafe/setup.sh` makes nine modules with names that git or some systems cannot hold. The harness does not run them; at the baseline six of them show B172-21.
 - In fast mode, a defect that only alloy has can go unnoticed for programs marked `golife only`.
 
 ## Corrections and independence
 
-No expected output was changed because of a tool. Four typed expectations were wrong about Go and corrected in `05d9f87`, after the tool rewrote three of them. `typed_child_safe` became stricter in `bb94a22`. A few second buffers that a tool rewrites got the expectation they lacked.
+No expected output was changed because of a tool. Four typed expectations were wrong about Go and corrected in `05d9f87`, after the tool rewrote three of them. `typed_child_safe` became stricter in `bb94a22`. A few second buffers that a tool rewrites got the expectation they lacked. `gx_slots_testonly_retain` gained a function that calls `Put` after a run, because without one the tool lists no site. In five region programs of `challenge172_generic` the named site was changed to the buffer that is kept. For `challenge172_cells` see [What is checked](#what-is-checked).
 
 Authors saw traces of #171 on the shared machine: one command line with a passage of its inventory after `cc901e6`, and fixture names after `37d8591` and `d6184d7`. None of their files was read, and no program was changed because of it.
 
-Three independent reviews led to stricter checks. The last fixes, `challenge172_cells` and this page have not been reviewed. Their author does not approve them.
+Four independent reviews led to stricter checks. The last one accepted the harness with four fixes: admissions that this page had lost, an inserted assignment, positive controls for `TestRetire`, and a fixed list of conditions for a declined plan. These fixes have not been reviewed. Their author does not approve them.
 
 ## What issue #172 still needs
 
 | Box | Missing |
 |---|---|
-| B3, faults through the hooks of #120 | duplicate release, wrong instance, stale generation and a dropped alias in a plan; a mutated summary. Hooks wanted: `-plan-mutate=duplicate`, `=wrong-instance`, `=stale-generation`, `=drop-alias=<site>`, and `-summary-mutate`. They were only shown with overlays or old revisions |
-| B4, fresh seeds | at least 1,500 per profile, owned with #120. Not run |
+| B3, multiple calls to one callee | not distinguished: `id_calls_retain` gives the same `incomplete` result with and without the seed |
+| B3, faults through the hooks of #120 | duplicate release, wrong instance, stale generation and a dropped alias in a plan; a mutated summary. Hooks wanted: `-plan-mutate=duplicate`, `=wrong-instance`, `=stale-generation`, `=drop-alias=<site>`, and `-summary-mutate`; and a field in the native report that separates a use after release from an unknown object and from the fallback at the end of a scope. They were only shown with overlays or old revisions |
+| B4, fresh seeds | at least 1,500 per profile, owned with #120. Not run, and this corpus does not replace it. The generator needs profiles for slot containers whose address is stored or that are copied by value; without them it cannot reach B172-1 and B172-2 |
 | B4, each discrepancy with its plan and event evidence | the reports have program, flags, revision, diff, outputs and replay, but no events |
 | B4, coverage by attributed bytes | not measured, only by site |
-| B4, recheck of each fix and of the integrated revision | nothing here is about a revision after `8c13d33` |
+| B4, recheck of each fix and of the integrated revision | nothing here is about a revision after `8c13d33`. A `TestRetire` list was once tried on `260b5be`, with the first six directories and before it looked at positive controls. It is no recheck. It still showed B172-21 there |
 | B4, verdict to #129 | not given |
