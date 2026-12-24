@@ -172,3 +172,9 @@ func Run(o Options, args []string) (int, error) {
 	}
 	return 0, nil
 }
+
+// MIR compiles Input as far as Alloy's own IR, with ownership checked and drops
+// placed, and optimised unless NoMIROpt. It is what mir/interp runs.
+func MIR(o Options) (*mir.Program, error) {
+	return frontend(&o, &timer{last: time.Now()}, stageAll)
+}
