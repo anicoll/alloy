@@ -288,13 +288,14 @@ var g []byte
 		"moved_then_nil":       {"a := make([]byte, 8)\nvar x []byte\nx = a\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)\nsink = x[0]", "use_after_free"},
 		"moved_in_header":      {"a := make([]byte, 8)\nvar x []byte\nif h := a; len(h) > 1 {\nx = h\n}\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)\nsink = x[0]", "use_after_free"},
 		"left_to_the_result":   {"a := make([]byte, 8)\nx := make([]byte, 1)\nx = nil\nx = id(a)\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0] + a[0]", "use_after_free"},
+		"owner_not_known":      {"a := make([]byte, 8)\nvar b, d []byte\nb = id(a)\nd = a\na = make([]byte, 8)\nd = make([]byte, 8)\nc := b\nb = nil\nsink = c[0] + d[0]\nd = nil\na = nil\na = c", "was last held by a variable"},
 		"left_by_growing":      {"a := make([]byte, 1, 1)\nx := make([]byte, 1)\nx = nil\nx = id(a)\na = append(a, 1)\ny := x\nx = nil\nsink = y[0] + a[0]", "use_after_free"},
 	} {
 		for form, src := range exitForms(helpers + "func main() {\n" + c.body + "\n}") {
 			t.Run(name+form, func(t *testing.T) {
 				t.Parallel()
 				violations, gaps, report := runShadow(t, src)
-				if c.want == "" && len(violations) > 0 || c.want != "" && !slices.Contains(violations, c.want) && !strings.Contains(gaps, unplaced) {
+				if c.want == "" && len(violations) > 0 || c.want != "" && !slices.Contains(violations, c.want) && !strings.Contains(gaps, c.want) && !strings.Contains(gaps, unplaced) {
 					t.Errorf("violations %v, want %q; gaps %q\n%s", violations, c.want, gaps, report)
 				}
 			})

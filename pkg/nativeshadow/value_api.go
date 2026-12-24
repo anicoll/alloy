@@ -431,7 +431,7 @@ func (tr *Tracker) Finish() {
 	sort.Ints(ids)
 	for _, id := range ids {
 		a := tr.objs[id]
-		if a != nil && !a.Placed && !a.waived && (a.State == StateLive && a.borrowed || a.State == StateSuperseded && a.unowned && !a.reported) {
+		if a != nil && !a.Placed && !a.waived && (a.State == StateLive && a.borrowed || a.unowned && !a.reported) {
 			tr.hb.noteGap("storage allocated at " + a.AllocPos + " was last held by a variable that got it from a call: no release point is checked for it")
 		} else if a != nil && a.State == StateLive && !a.Placed && !a.waived {
 			tr.recordViolation("outstanding_release",

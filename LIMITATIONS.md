@@ -406,7 +406,8 @@ reports a gap instead of guessing:
   `x = f(x)` returned other storage, and what the callee did with the old one is
   not known.
 - `storage … was last held by a variable that got it from a call`: the variable was
-  dropped, and the owner of the storage never released it.
+  dropped, and the owner of the storage never released it, or the owner at that
+  moment is not known. A later release by another variable does not remove it.
 - `storage … is held by a package variable` or `… may have other holders when a
   package variable drops it`: setting a package variable to nil releases the
   storage it was itself assigned, from any function. It is no release point if
