@@ -25,8 +25,8 @@ func (g *gen) glue(name, linkage, params string, body func(e *fn)) string {
 		g.queue = append(g.queue, func() {
 			e := &fn{g: g, f: &mir.Func{Sym: name}, kind: map[string]blockKind{}}
 			body(e)
-			fmt.Fprintf(&g.out, "\ndefine internal %svoid %s(%s) #0 {\nentry:\n%s%s%s}\n",
-				linkage, name, params, e.head.String(), e.body.String(), e.cold.String())
+			attr, text := g.glueDebug(e.head.String() + e.body.String() + e.cold.String())
+			fmt.Fprintf(&g.out, "\ndefine internal %svoid %s(%s) #0%s {\nentry:\n%s}\n", linkage, name, params, attr, text)
 		})
 	}
 	return name

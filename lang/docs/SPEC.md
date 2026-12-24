@@ -369,3 +369,11 @@ runs of blank lines become one; struct field types, `const` and composite
 literal values and trailing comments are aligned in neighbouring lines. The
 space around an arithmetic operator or a slice colon may be left out on both
 sides to show what binds tighter (`a*b + c`, `x[i+1 : n]`).
+
+## Stack traces
+
+After the message and the line of a panic comes `stack trace:` with the Alloy
+functions it happened in, innermost first, inlined ones included, each with
+`file:line` (Linux, unless built with `--sanitize`). `ALLOY_BACKTRACE=0` in the
+environment leaves it out. A tail call may leave its caller out. `-g` also
+describes variables and types for a debugger.

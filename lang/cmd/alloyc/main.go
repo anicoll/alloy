@@ -27,7 +27,7 @@ flags of run and build:
   -o out        output file
   -O0 .. -O3    optimisation level (default -O3)
   -cpu name     native (default), baseline, or a CPU name
-  -g            keep debug symbols
+  -g            keep debug information for gdb or lldb
   --emit=kind   ast, hir, mir, mir-opt, llvm or asm
   --sanitize    find memory errors and leaks at run time (slow);
                 --sanitize=thread finds data races

@@ -18,6 +18,9 @@ type fn struct {
 	locals           []string // pointer to each local's storage
 	term             bool     // the current LLVM block is closed
 
+	dbg *funcDebug // nil without debug information
+	cur string     // the current !DILocation
+
 	// refSrc: locals set exactly once, by borrowing a place. A shared borrow of
 	// a String or List drops the header's address and cap; this finds them again.
 	refSrc  map[mir.LocalID]mir.Place
@@ -173,6 +176,10 @@ func (g *gen) function(f *mir.Func) {
 	e := &fn{g: g, f: f, locals: make([]string, len(f.Locals)), kind: map[string]blockKind{}}
 	e.kinds()
 	e.scan()
+	e.dbg = g.subprogram(f)
+	if e.dbg != nil {
+		e.cur = g.location(e.dbg, e.dbg.line, e.dbg.col)
+	}
 	res := f.Locals[0].Type
 	var params []string
 	var entry strings.Builder // parameter spills
@@ -230,12 +237,14 @@ func (g *gen) function(f *mir.Func) {
 			e.locals[i] = e.slot(t)
 		}
 	}
+	e.declareLocals(&entry)
 	e.body.WriteString(entry.String())
 	e.ins("br label %%bb%d", f.Blocks[0].ID)
 	latches := e.latches()
 	for _, b := range f.Blocks {
 		e.begin(fmt.Sprintf("bb%d", b.ID))
 		for _, s := range b.Stmts {
+			e.source(stmtPos(s))
 			e.lifetimeStart(s)
 			e.stmt(s)
 			if e.term {
@@ -272,8 +281,15 @@ func (g *gen) function(f *mir.Func) {
 	if f.Sym == "alloy_main" { // the runtime calls it
 		name, linkage = "@alloy_main", ""
 	}
-	fmt.Fprintf(&g.out, "\ndefine %s%s %s(%s) %s {\nentry:\n%s%s%s}\n",
-		linkage, ret, name, strings.Join(params, ", "), attrs, e.head.String(), e.body.String(), e.cold.String())
+	text := e.head.String() + e.body.String() + e.cold.String()
+	if e.dbg != nil {
+		// The cold blocks mark their own places.
+		start := g.location(e.dbg, e.dbg.line, e.dbg.col)
+		text = withLocations(text, start)
+		attrs += " !dbg " + e.dbg.sp
+	}
+	fmt.Fprintf(&g.out, "\ndefine %s%s %s(%s) %s {\nentry:\n%s}\n",
+		linkage, ret, name, strings.Join(params, ", "), attrs, text)
 }
 
 // latches finds loop back edges that may carry mustprogress: the loop has a
@@ -385,6 +401,7 @@ func (e *fn) terminator(b *mir.Block, latches map[*mir.Block]*mir.Block) {
 		v := e.load(e.locals[0], res)
 		e.ins("ret %s %s", e.g.regTy(res), v)
 	case *mir.Panic:
+		e.source(t.Pos)
 		e.panicString(t.Msg, t.Pos)
 	case *mir.Unreachable, nil:
 		e.ins("unreachable")
@@ -414,16 +431,28 @@ func (e *fn) panicString(msg mir.Operand, pos ast.Pos) {
 		ptr = e.val("load ptr, ptr %s, align 8%s", a, e.g.mark(outside))
 		n = e.loadLen(a)
 	}
-	e.ins("call void %s(ptr %s, i64 %s, %s)", e.g.rt("rt_panic"), ptr, n, e.where(pos))
+	e.ins("call void %s(ptr %s, i64 %s, %s)%s", e.g.rt("rt_panic"), ptr, n, e.where(pos), e.noMerge())
 	e.ins("unreachable")
 	e.term = true
+}
+
+// noMerge keeps LLVM from folding two panics into one, which would lose the
+// line in the stack trace.
+func (e *fn) noMerge() string {
+	if e.dbg == nil {
+		return ""
+	}
+	return " nomerge"
 }
 
 // check branches to a cold block running call when bad is true.
 func (e *fn) check(bad, call string) {
 	p, ok := e.label("panic"), e.label("ok")
 	e.ins("br i1 %s, label %%%s, label %%%s, !prof %s", bad, p, ok, e.g.branchWeights(1, 1<<20))
-	fmt.Fprintf(&e.cold, "%s:\n  %s\n  unreachable\n", p, call)
+	if e.dbg != nil {
+		e.cold.WriteString(locMark + e.cur + "\n")
+	}
+	fmt.Fprintf(&e.cold, "%s:\n  %s%s\n  unreachable\n", p, call, e.noMerge())
 	e.begin(ok)
 }
 

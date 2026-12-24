@@ -214,14 +214,17 @@ func (t *toolchain) link(ll string, objs []string, out string) error {
 	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "-no-pie")
-		if !t.debug {
-			args = append(args, "-s")
-		}
 	}
 	args = append(args, ll)
 	args = append(args, objs...)
 	args = append(args, "-lm", "-o", out)
-	return t.run(args...)
+	if err := t.run(args...); err != nil {
+		return err
+	}
+	if runtime.GOOS == "linux" {
+		return addTrace(out, !t.debug)
+	}
+	return nil
 }
 
 // linkSanitized compiles the program and links it with the sanitizer's runtime:

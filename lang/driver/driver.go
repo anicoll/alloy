@@ -106,6 +106,10 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 		return tcErr
 	}
 	target.Sanitize = o.Sanitize
+	// Line tables cost nothing at run time; assembly and IR stay readable
+	// without them.
+	target.Debug = o.Debug
+	target.Lines = o.Debug || o.Emit == ""
 	var ir bytes.Buffer
 	if err := codegen.Emit(p, target, &ir); err != nil {
 		return err
