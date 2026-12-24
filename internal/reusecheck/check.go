@@ -529,7 +529,7 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 			f.note(rawGap{callee: "Put of a value that is not followed", step: e})
 			continue
 		}
-		if load, ok := x.obj.site.(*ssa.UnOp); ok && x.obj.kind == unknown && load.Op == token.MUL {
+		if x.obj.kind == unknown && loads(x.obj.site) {
 			// An element, or below maxDepth: it has another name at each load.
 			f.note(rawGap{callee: "Put of a value that is not followed", step: e})
 		}
@@ -593,6 +593,17 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 		mark(o, must, gens[o], group, 3)
 	}
 	_ = at
+}
+
+// loads reports whether site reads a place in memory.
+func loads(site any) bool {
+	switch i := site.(type) {
+	case *ssa.UnOp:
+		return i.Op == token.MUL
+	case *ssa.Lookup, *ssa.Next:
+		return true
+	}
+	return false
 }
 
 // leave checks what a return hands to the caller, and what stays behind.

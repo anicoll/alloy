@@ -536,6 +536,18 @@ func deeper(l *level0) {
 	pool.Put(l.l.l.l.l.small) // gap
 }
 
+func putFromMap(m map[string]*buf) {
+	pool.Put(m["a"]) // gap
+	m["a"].b = nil
+}
+
+func putAllOfMap(m map[string]*buf) {
+	for _, b := range m {
+		pool.Put(b) // maybe double_put // gap
+		b.b = nil // maybe use_after_put
+	}
+}
+
 func putInGoroutine() int {
 	b := pool.Get().(*buf)
 	go func() { pool.Put(b); quit <- 1 }() // gap
@@ -577,8 +589,8 @@ func TestRegressions(t *testing.T) {
 		got = append(got, line(g.Position)+" gap")
 	}
 	for i, l := range strings.Split(regressSource, "\n") {
-		if _, mark, ok := strings.Cut(l, "// "); ok {
-			want = append(want, fmt.Sprint(i+1, " ", mark))
+		for _, mark := range strings.Split(l, "// ")[1:] {
+			want = append(want, fmt.Sprint(i+1, " ", strings.TrimSpace(mark)))
 		}
 	}
 	slices.Sort(got)

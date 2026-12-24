@@ -640,6 +640,9 @@ func (f *frame) instr(s *state, instr ssa.Instruction) {
 		var r refs
 		for x := range f.get(s, i.Iter) {
 			r = union(r, s.mem[place{x.obj, x.path + "[]"}].refs)
+			if x.obj.kind != fresh {
+				r = union(r, refs{ref{obj: f.intern(object{kind: unknown, site: instr})}: true})
+			}
 		}
 		f.set(s, i, r.element())
 	case *ssa.Extract:

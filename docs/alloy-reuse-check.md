@@ -53,7 +53,7 @@ The report also lists what the tool did not follow:
 - `gaps`: calls that got pooled memory and whose code is not known, such as
   interface methods, function values and functions that call themselves. A `Put`
   of a part of a value, or of something that the function reaches through a slice
-  or through more than four pointers, is listed here too.
+  or a map, or through more than four pointers, is listed here too.
 - `unfollowed`: functions that are too large to check.
 - `assumed`: functions that were taken to keep none of their arguments, because
   their documentation says so. `(io.Writer).Write` is one.
@@ -78,9 +78,9 @@ it is. So 88% of the findings were false, and 97% did not matter. This is why
 possible findings are hidden by default.
 
 Two of the 60 were definite. Both were in held-out modules and both were false.
-Their causes were corrected. The held-out set can
-therefore no longer serve as an independent test, and the rate of false definite
-findings on new code is not known.
+Their causes were corrected. The held-out set can therefore no longer serve as an
+independent test, and the rate of false definite findings on new code is not
+known.
 
 Both real ones were possible findings. A default run does not show them.
 
@@ -93,7 +93,7 @@ in one run, and each deferred `Put` was moved to the front in another:
 
 | Planted fault | Places | Found | Of these, definite |
 |---|---|---|---|
-| `Put` twice | 210 | 188 (90%) | 161 (77%) |
+| `Put` twice | 210 | 188 (90%) | 160 (76%) |
 | `Put` before the last use | 61 | 56 (92%) | 37 (61%) |
 
 18 of the 22 missed double `Put`s are in one module that uses its pools through
@@ -118,7 +118,9 @@ finding. A default run therefore shows 13.
 - **Elements.** All elements of a slice or map are one object, and so are the
   fields of a struct that is copied or returned as a whole. What is found for
   one of them is always possible. A loop that puts back each element of a
-  slice gives a false `double_put`.
+  slice or a map gives a false `double_put`.
+- **Results of unknown calls.** Two such calls can return the same value. They
+  count as two values.
 - **Errors.** An `error` that holds pooled memory is not followed.
 - **Panics.** The way through `recover` is not checked.
 - **Goroutines.** Memory that a goroutine still uses at `Put` is found. The order
