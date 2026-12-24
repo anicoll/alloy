@@ -52,8 +52,8 @@ The report also lists what the tool did not follow:
 
 - `gaps`: calls that got pooled memory and whose code is not known, such as
   interface methods, function values and functions that call themselves. A `Put`
-  of a part of a value, or of an element of a slice that the function did not
-  fill, is listed here too.
+  of a part of a value, or of something that the function reaches through a slice
+  or through more than four pointers, is listed here too.
 - `unfollowed`: functions that are too large to check.
 - `assumed`: functions that were taken to keep none of their arguments, because
   their documentation says so. `(io.Writer).Write` is one.

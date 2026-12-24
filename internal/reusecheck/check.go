@@ -418,8 +418,15 @@ func (f *frame) covers(rel release, s *state, r refs) bool {
 	same := rel.value != nil && f.sole(s, objs) == rel.value
 	for x := range r {
 		have, ok := s.released[x.obj]
-		if k, called := x.obj.root().site.(resultKey); called && position(k.call) == have.step.pos {
-			return false // the same call made it and gave it back, so it may stand for two things
+		switch site := x.obj.root().site.(type) {
+		case resultKey:
+			if position(site.call) == have.step.pos {
+				return false // the same call made it and gave it back, so it may stand for two things
+			}
+		case ssa.CallInstruction, place, anywhere:
+			if x.obj.root().kind == unknown {
+				return false // one name for all that lies deeper than maxDepth, or that is not known
+			}
 		}
 		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (len(have.group) != len(objs) || !same && (!have.content || s.separate(have.group))) {
 			return false
@@ -519,11 +526,12 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 			continue
 		}
 		if _, ok := x.obj.site.(anywhere); ok {
-			f.note(rawGap{callee: "Put of an element", step: e})
+			f.note(rawGap{callee: "Put of a value that is not followed", step: e})
 			continue
 		}
-		if load, ok := x.obj.site.(*ssa.UnOp); ok && x.elem && load.Op == token.MUL {
-			f.note(rawGap{callee: "Put of an element", step: e})
+		if load, ok := x.obj.site.(*ssa.UnOp); ok && x.obj.kind == unknown && load.Op == token.MUL {
+			// An element, or below maxDepth: it has another name at each load.
+			f.note(rawGap{callee: "Put of a value that is not followed", step: e})
 		}
 		must = must && !x.elem
 		group[x.obj] = true

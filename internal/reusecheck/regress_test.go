@@ -514,6 +514,28 @@ func grown() []byte {
 	return x // want returned_after_put
 }
 
+/* Below some depth the places have one name: big is not small. */
+type level4 struct{ big, small *buf }
+type level3 struct{ l *level4 }
+type level2 struct{ l *level3 }
+type level1 struct{ l *level2 }
+type level0 struct{ l *level1 }
+
+func putSmall(l *level2) {
+	l.l.l.big.b = nil
+	pool.Put(l.l.l.small)
+}
+func useBig(l *level2) { l.l.l.big.b = nil }
+
+func deep(l *level0) {
+	putSmall(l.l.l)
+	useBig(l.l.l) // maybe use_after_put
+}
+
+func deeper(l *level0) {
+	pool.Put(l.l.l.l.l.small) // gap
+}
+
 func putInGoroutine() int {
 	b := pool.Get().(*buf)
 	go func() { pool.Put(b); quit <- 1 }() // gap
