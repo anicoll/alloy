@@ -284,6 +284,14 @@ func (tr *Tracker) WasAssigned(value any, variable string, grown ...string) bool
 	return slices.Contains(a.assigned, variable) || slices.ContainsFunc(grown, func(at string) bool { return a.SiteID == "append@"+at })
 }
 
+// AssignedFrom is Assigned for a copy of what the variable from holds. If from
+// only borrows that storage, so does the copy.
+func (tr *Tracker) AssignedFrom(value any, variable, from string, grown ...string) {
+	if tr.WasAssigned(value, from, grown...) {
+		tr.Assigned(value, variable)
+	}
+}
+
 // IfAssigned returns the value to release for variable: nil if it holds known
 // storage that was assigned to other variables only, as after a call that
 // returned one of its arguments. That storage is released with its owner.

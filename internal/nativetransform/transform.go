@@ -794,10 +794,13 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 				slotPre, slotPost = t.slotStore(s, ps)
 				newStmts = append(newStmts, slotPre...)
 			}
-			oldPre, oldPost := t.replaced(s)
-			newStmts = append(newStmts, oldPre...)
-			newStmts = append(newStmts, t.transformStmt(s))
-			newStmts = append(newStmts, oldPost...)
+			if pre, post := t.replaced(s); len(post) > 0 {
+				// In a block of its own, so that a goto may pass the copies.
+				newStmts = append(newStmts, &ast.BlockStmt{List: slices.Concat(pre, []ast.Stmt{t.transformStmt(s)}, post)})
+			} else {
+				newStmts = append(newStmts, t.transformStmt(s))
+			}
+			newStmts = append(newStmts, t.copied(s)...)
 			newStmts = append(newStmts, appendPost...)
 			newStmts = append(newStmts, slotPost...)
 			newStmts = append(newStmts, t.slotRead(s)...)

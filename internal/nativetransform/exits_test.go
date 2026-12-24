@@ -237,6 +237,7 @@ func TestNilAfterStorageOfUnknownOwner(t *testing.T) {
 func TestCallReturnsExistingStorage(t *testing.T) {
 	const helpers = `func id(b []byte) []byte { return b }
 func longer(a, b []byte) []byte { if len(a) > len(b) { return a }; return b }
+func second(a, b []byte) []byte { b[0] = a[0]; return b }
 func two(b []byte) ([]byte, int) { return b, 1 }
 func same(p *T) *T { return p }
 func (t *T) self() *T { return t }
@@ -259,10 +260,15 @@ var g []byte
 		"dropped_result":    {"a := make([]byte, 8)\nb := make([]byte, 8)\nb = nil\nb = id(a)\nb = nil\nsink = a[0]", ""},
 		"package_storage":   {"if zero == 0 {\ng = make([]byte, 8)\n}\nb := make([]byte, 8)\nb = nil\nb = stored()\nsink = b[0]\nb = nil\nsink = g[0]", ""},
 		"kept_in_result":    {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nbest = hold(b).p\n}\nsink = best[0]", ""},
+		"rolled":            {"prev := make([]byte, 8)\ncur := make([]byte, 8)\nfor range 3 {\ncur = second(prev, cur)\nprev, cur = cur, prev\n}\nsink = prev[0]", ""},
+		"goto_over_call":    {"x := make([]byte, 8)\nif zero == 0 {\ngoto done\n}\nx = id(x)\ndone:\nsink = x[0]", ""},
 		"kept_from_header":  {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nif h := id(b); len(h) > 1 {\nbest = h\n}\n}\nsink = best[0]", ""},
 		"in_same_block":     {"for range 3 {\nb := make([]byte, 8)\nc := id(b)\nsink = c[0]\n}", ""},
 		"other_returned":    {"best := make([]byte, 8)\nfor range 3 {\nb := make([]byte, 1)\nbest = longer(b, best)\nsink = b[0]\n}\nsink = best[0]", ""},
 
+		"rolled_dropped":      {"prev := make([]byte, 8)\ncur := make([]byte, 8)\nfor range 3 {\ncur = second(prev, cur)\nprev, cur = cur, prev\n}\nx := prev\nprev = nil\nsink = x[0]", "use_after_free"},
+		"moved_dropped":       {"a := make([]byte, 8)\nx := make([]byte, 8)\nx = nil\nx = a\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)", "use_after_free"},
+		"moved_converted":     {"a := make([]byte, 8)\nvar x []byte\nx = []byte(a)\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)", "use_after_free"},
 		"owner_dropped":       {"var best []byte\nif zero == 0 {\nb := make([]byte, 8)\nbest = id(b)\nb = nil\n}\ndrop(best)", "use_after_free"},
 		"fresh_after_call":    {"a := make([]byte, 8)\nb := id(a)\nb = make([]byte, 8)\nc := b\nb = nil\nsink = c[0] + a[0]", "use_after_free"},
 		"not_the_returned":    {"best := make([]byte, 8)\nvar p []byte\nfor range 2 {\nb := make([]byte, 1)\nbest = longer(b, best)\np = b\nb = nil\n}\nsink = p[0] + best[0]", "use_after_free"},

@@ -371,6 +371,81 @@ func (t *transformer) ifAssigned(v string, call ast.Expr) ast.Expr {
 	return call
 }
 
+// copied records that a variable which may borrow storage was assigned what
+// another variable, a field or an element holds, as by `prev, cur = cur, prev`:
+// it takes over the release. If the source may borrow too, it does so only for
+// storage that was assigned to the source.
+func (t *transformer) copied(s *ast.AssignStmt) []ast.Stmt {
+	if len(s.Lhs) != len(s.Rhs) || s.Tok != token.ASSIGN && s.Tok != token.DEFINE {
+		return nil
+	}
+	var out []ast.Stmt
+	for i, l := range s.Lhs {
+		id, ok := l.(*ast.Ident)
+		if !ok || !t.borrows[id.Name] || t.packageLevel(id.Name, s.Pos()) {
+			continue
+		}
+		value := copiedValue(s.Rhs[i])
+		from := referenceRoot(value)
+		if value == nil || from == id.Name || from == "nil" || from == "" && !loads(value) {
+			continue
+		}
+		args := []ast.Expr{t.ident(id.Name), t.variableKey(id.Name)}
+		if t.borrows[from] && !t.packageLevel(from, s.Pos()) {
+			args = append(append(args, t.variableKey(from)), t.grown[from]...)
+			out = append(out, &ast.ExprStmt{X: t.trackerCall("AssignedFrom", args)})
+			continue
+		}
+		out = append(out, &ast.ExprStmt{X: t.trackerCall("Assigned", args)})
+	}
+	return out
+}
+
+// copiedValue returns the expression whose storage e shares: the operand of a
+// conversion, and the slice an append may extend in place. It is nil for the
+// result of any other call.
+func copiedValue(e ast.Expr) ast.Expr {
+	for {
+		e = unparen(e)
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			if opaqueCall(e) != nil {
+				return nil
+			}
+			return e
+		}
+		if len(call.Args) == 0 {
+			return nil
+		}
+		switch f := unparen(call.Fun).(type) {
+		case *ast.ArrayType, *ast.MapType, *ast.StarExpr, *ast.InterfaceType:
+		case *ast.Ident:
+			if f.Name != "append" && (f.Obj == nil || f.Obj.Kind != ast.Typ) {
+				return nil
+			}
+		default:
+			return nil
+		}
+		e = call.Args[0]
+	}
+}
+
+// loads reports whether e reads a reference from a field, an element, a pointer
+// or a channel.
+func loads(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.SliceExpr:
+		return loads(unparen(e.X))
+	case *ast.TypeAssertExpr:
+		return true
+	case *ast.UnaryExpr:
+		return e.Op == token.ARROW
+	case *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+		return true
+	}
+	return false
+}
+
 // noteReturned records which variables a call may have returned the storage of.
 // The names are compared by the storage they hold when the program runs, so one
 // too many is harmless.
