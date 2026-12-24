@@ -1,0 +1,164 @@
+Alloy — Ownership Coverage
+Allocation sites                 11006
+Heap allocation sites             1536
+Excluded non-heap sites           9470
+Build                             go1.27.5 linux/amd64 patterns .
+Profile                           mutablecache.prof (85 samples, 708107 alloc objects, 53658984 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (55 total, 17 escapes to heap, 3 leaking, 12 no-escape, 23 inline; 3 matched sites, 0 ambiguous, 52 unmatched)
+
+Classification
+stack                    sites=1 objects=501 bytes=8200112
+candidate                sites=35 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=2 objects=0 bytes=0
+transformed              sites=0 objects=0 bytes=0
+unknown                  sites=1466 objects=704939 bytes=45123328
+ambiguous                objects=2 bytes=104
+unmatched                objects=2570 bytes=334048
+  runtime                objects=26 bytes=13128
+  other                  objects=2544 bytes=320920
+
+Implicit allocations (never eligible; in no category above)
+closure                  sites=109 heap=0 stack=4 unverified=105 objects=0 bytes=0
+boxing                   sites=61 heap=0 stack=0 unverified=61 objects=0 bytes=0
+append_growth            sites=106 heap=0 stack=0 unverified=106 objects=17 bytes=144
+string_concat            sites=20 heap=0 stack=0 unverified=20 objects=0 bytes=0
+string_conversion        sites=13 heap=0 stack=0 unverified=13 objects=78 bytes=1248
+map_growth               sites=314 heap=0 stack=0 unverified=314 objects=0 bytes=0
+goroutine_closure        sites=1 heap=0 stack=0 unverified=1 objects=0 bytes=0
+  excluded boxing: constant_value (127)
+  excluded boxing: pointer_shaped_value (110)
+  excluded boxing: zero_size_value (2)
+  excluded defer_record: defer_not_in_loop (24)
+  excluded goroutine_closure: no_wrapper_closure (3)
+inlined                  bytes=13112176 (matched samples carrying inline frames)
+
+Candidate coverage              4.4% (static sites; includes 0 assumption-dependent)
+Dynamic allocation coverage     0.0% (objects)
+Allocated-byte coverage         0.0% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
+Allocated-byte bounds           [0.0%, 0.6%] (unattributed samples could move it)
+
+Deterministic reclamation feasibility (weighted by bytes)
+analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
+Baseline heap allocation                 sites=10925 objects=708107 bytes=53658984
+  of which only guessed to be on stack   sites=9601 (stack_eligible: no compiler verdict)
+Not accounted for                        617 implicit operations may allocate: no compiler verdict and no profiled bytes of their own
+Outside the heap baseline                sites=84
+  allocation_eliminated                  sites=78
+  compiler_stack_placed                  sites=6
+Primary class (mutually exclusive)
+  stack_eligible                           0.0% sites=9601 bytes=0
+  reusable_storage                         0.0% sites=0 bytes=0
+  unique_owner_lifetime                    0.0% sites=36 bytes=0
+  transferred_ownership                    0.0% sites=2 bytes=0
+  bounded_borrow_lifetime                  0.0% sites=0 bytes=0
+  region_lifetime                          0.0% sites=0 bytes=0
+  conditional_lifetime                     0.0% sites=0 bytes=0
+  runtime_bookkeeping_required            24.4% sites=541 bytes=13107200
+  unresolved_lifetime                     74.9% sites=742 bytes=40216344
+  implicit_allocation                      0.0% sites=3 bytes=1392
+  unmatched_allocation                     0.6% sites=0 bytes=334048
+Evidence
+  none                                   100.0% sites=1286 bytes=53658984
+  ssa_placement_guess                      0.0% sites=9601 bytes=0
+  static_unconditional                     0.0% sites=38 bytes=0
+Independently evaluated (model checker)  sites=0 bytes=0
+Candidate retirement, unconditional        0.0% sites=38 bytes=0
+Candidate retirement, contract-dependent   0.0% sites=0 bytes=0
+Candidate boundary, bound not shown        0.0% sites=0 bytes=0 (regions; in neither total above)
+Candidates are inferred boundaries; none authorises reclamation
+Outstanding obligations (a site can carry several, so rows overlap)
+  no_blockers                             84.1% sites=1210 bytes=45123432
+  terminal_release_point                  84.1% sites=388 bytes=45118424
+  not_in_loop                             59.6% sites=28 bytes=32000288
+  access_completes_before_reuse           59.6% sites=22 bytes=32000288
+  no_retention_in_longer_lived_object     59.6% sites=1 bytes=32000288
+  supported_site_kind                     15.3% sites=13 bytes=8200112
+  no_deferred_or_panic_use                 0.0% sites=47 bytes=8192
+  compiler_stack_placement                 0.0% sites=9601 bytes=0
+  no_parent_alias_after_spawn              0.0% sites=80 bytes=0
+  lowered_pointer_liveness                 0.0% sites=37 bytes=0
+  panic_cleanup                            0.0% sites=37 bytes=0
+  no_retention_by_callee                   0.0% sites=17 bytes=0
+  release_not_unique_on_path               0.0% sites=16 bytes=0
+  no_loop_carried_alias                    0.0% sites=5 bytes=0
+  transformation_backend_checks            0.0% sites=4 bytes=0
+  bounded_lifetime                         0.0% sites=2 bytes=0
+  region_or_per_iteration_lifetime         0.0% sites=2 bytes=0
+  traversal_termination                    0.0% sites=2 bytes=0
+  no_closure_or_goroutine_alias            0.0% sites=1 bytes=0
+  shared_ownership_decision                0.0% sites=1 bytes=0
+  single_result_transfer                   0.0% sites=1 bytes=0
+  spawn_not_in_loop                        0.0% sites=1 bytes=0
+Lines with several allocations           1
+  one candidate left by the compiler       0.0% bytes=0 (counted at that site)
+  same class whichever site it was         0.0% bytes=104 (counted in that class; the site stays ambiguous)
+  beside something that is no site         0.0% bytes=0 (left unmatched)
+  a lifetime withheld for that             0.0% bytes=0 (in the figures above)
+Unmatched allocation, by cause
+  outside_analysis_scope                   0.6% sites=0 bytes=319320 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=13128 [missing_compiler_implementation]
+  no_static_site                           0.0% sites=0 bytes=1600 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  shared_mutable_state                    84.1% sites=966 bytes=45107488 [semantic_limitation_of_ownership_strategy]
+  incomplete_frontend                     15.3% sites=4 bytes=8200112 [missing_compiler_implementation]
+  outside_analysis_scope                   0.6% sites=0 bytes=319320 [missing_dependency_information]
+  unsafe_boundary                          0.0% sites=93 bytes=13200 [semantic_limitation_of_ownership_strategy]
+  runtime_internal_allocation              0.0% sites=0 bytes=13128 [missing_compiler_implementation]
+  unresolved_pointer_alias                 0.0% sites=105 bytes=2640 [missing_analysis_precision]
+  no_static_site                           0.0% sites=0 bytes=1600 [missing_compiler_implementation]
+  model_unsupported                        0.0% sites=3 bytes=1392 [missing_compiler_implementation]
+  ambiguous_allocation_identity            0.0% sites=1 bytes=104 [missing_compiler_implementation]
+  no_release_point_found                   0.0% sites=68 bytes=0 [missing_analysis_precision]
+  unknown_call_effect                      0.0% sites=25 bytes=0 [missing_dependency_information]
+  unresolved_panic_cleanup                 0.0% sites=21 bytes=0 [missing_compiler_implementation]
+All contributing blockers (rows overlap)
+  shared_mutable_state                    84.1% sites=1052 bytes=45115784 [semantic_limitation_of_ownership_strategy]
+  incomplete_frontend                     74.9% sites=44 bytes=40200400 [missing_compiler_implementation]
+  outside_analysis_scope                   0.6% sites=0 bytes=319320 [missing_dependency_information]
+  unsafe_boundary                          0.0% sites=150 bytes=13200 [semantic_limitation_of_ownership_strategy]
+  unknown_call_effect                      0.0% sites=119 bytes=13200 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=13128 [missing_compiler_implementation]
+  unresolved_pointer_alias                 0.0% sites=186 bytes=10936 [missing_analysis_precision]
+  unresolved_panic_cleanup                 0.0% sites=47 bytes=8192 [missing_compiler_implementation]
+  unknown_interface_target                 0.0% sites=24 bytes=8192 [missing_analysis_precision]
+  cross_package_retention                  0.0% sites=15 bytes=2640 [missing_dependency_information]
+  no_static_site                           0.0% sites=0 bytes=1600 [missing_compiler_implementation]
+  model_unsupported                        0.0% sites=114 bytes=1440 [missing_compiler_implementation]
+  no_release_point_found                   0.0% sites=69 bytes=0 [missing_analysis_precision]
+  unjoined_goroutine                       0.0% sites=30 bytes=0 [missing_analysis_precision]
+  ambiguous_allocation_identity            0.0% sites=1 bytes=0 [missing_compiler_implementation]
+Hypothetical strategies (not implemented or proven)
+  A   static lifetime inference only                         0.0%
+  B   static inference plus inferred regions                 0.0%
+  C   static inference plus runtime-assisted ownership      24.4%
+  C+  C plus accepted contract assumptions                  24.4%
+  D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)  24.4%
+  E   strict GC-free compilation                             0.0% program qualifies: false; not established: implicit operations without a compiler verdict (the diagnostics given do not settle them; the compiler reports only on the packages named on the command line); not established: allocations only guessed to be on the stack: 9601; not established: allocations that would need runtime bookkeeping, which does not exist: 541; not established: baseline allocations with outstanding obligations: 1321
+
+Unsupported patterns by allocated bytes
+store_to_map                       59.6% bytes=32000288 sites=2
+store_escape                       24.4% bytes=13107200 sites=1016
+unmodelled_callee                   0.0% bytes=13200 sites=69
+interface_box                       0.0% bytes=2640 sites=46
+closure_capture_escape              0.0% bytes=0 sites=106
+terminal_release_point              0.0% bytes=0 sites=77
+append_may_replace                  0.0% bytes=0 sites=67
+deferred_use                        0.0% bytes=0 sites=23
+prints_reference                    0.0% bytes=0 sites=21
+release_not_unique_on_path          0.0% bytes=0 sites=16
+unsafe_conversion                   0.0% bytes=0 sites=13
+unmodelled_builtin                  0.0% bytes=0 sites=4
+panic_escape                        0.0% bytes=0 sites=3
+unmodelled_use                      0.0% bytes=0 sites=2
+spawn_not_in_loop                   0.0% bytes=0 sites=1
+
+Compiler escape diagnostics by site
+bench/mutablecache/main.go:56:20 unknown: make([]byte, 64) escapes to heap
+bench/mutablecache/main.go:39:15 unknown: make(map[int][]byte, 1024) does not escape
+bench/mutablecache/main.go:42:12 unknown: make([]byte, 64) escapes to heap
+
+scope     all  (2473 function(s) in 63 package(s))
+unanalysed allocation  319320 bytes (0.6% of profile) outside the scope; analysed 53326536 bytes; runtime/generated/unresolved 13128 bytes

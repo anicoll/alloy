@@ -19,18 +19,13 @@ four groups of programs. They are never averaged together.
 
 Section 6 says what this leaves out. Holdout v2 is not used.
 
-> **Which figures are current.** Every figure about the nine development
-> workloads, here and in `results/`, was measured before the report's
-> attribution and evidence rules were tightened. They wait for the final rerun
-> on a pinned commit. Those tables and sentences say **"waits for the final
-> rerun"**. The text describes the current rules. The figures for the other
-> groups come from one trial run with the current rules. The final rerun
-> replaces them too, and puts their tables in `results/`. The largest expected
-> change is typedreuse in `all` scope: 99.7% contract-dependent falls to 0.0%,
-> because the shared ownership decision of #171 declines the site. It stays at
-> 99.5% in application scope. Next is slogbench, where most of the unmatched
-> bytes move to implicit operations.
-<!-- rerun: remove this note and each "waits for the final rerun" once results/ is regenerated -->
+> **Which figures are these.** All of them, here and in `results/`, come from one
+> run of `reproduce.sh` on `5bd658e52d23eb384b3ebfbd7f631ab41df1ba18`. Two
+> changes from the figures published before it are large. typedreuse in `all`
+> scope fell from 99.7% contract-dependent to 0.0%, because the shared ownership
+> decision of #171 declines the site. In slogbench 98% of the bytes moved from
+> unmatched to implicit operations, in both scopes, because the report now uses the
+> compiler's messages.
 
 ## 1. What is being distinguished
 
@@ -267,59 +262,62 @@ workload's own package only).
 
 ### Development workloads
 
-Shares of allocated bytes, `all` scope. **This table and the points below it
-wait for the final rerun**, except the last point.
+Shares of allocated bytes, `all` scope.
 
-<!-- rerun: results/all/summary.md, first table -->
 | Workload | Static, unconditional | Static, contract-dependent | Runtime-assisted | Unresolved | Implicit | Unmatched |
 |---|---|---|---|---|---|---|
 | cliparse | 0.0% | 0.0% | 0.0% | 48.4% | 42.9% | 8.7% |
-| compress | 0.0% | 0.0% | 0.0% | 99.8% | 0.0% | 0.2% |
+| compress | 0.0% | 0.0% | 0.0% | 99.7% | 0.0% | 0.3% |
 | httpreq | 0.0% | 0.0% | 29.6% | 66.0% | 0.4% | 4.0% |
-| jsondecode | 0.0% | 0.0% | 0.0% | 1.2% | 5.9% | 92.8% |
-| pprofparse | 0.0% | 0.0% | 5.7% | 53.1% | 15.8% | 25.3% |
-| slogbench | 0.0% | 0.0% | 0.0% | 0.1% | 0.7% | 99.2% |
+| jsondecode | 0.0% | 0.0% | 0.0% | 1.2% | 5.9% | 92.9% |
+| pprofparse | 0.0% | 0.0% | 5.3% | 53.5% | 15.8% | 25.4% |
+| slogbench | 0.0% | 0.0% | 0.0% | 0.2% | 99.0% | 0.9% |
 | tmplrender | 0.0% | 0.0% | 0.0% | 47.9% | 3.2% | 48.9% |
 | reusebuf (built for reuse) | 100.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
-| typedreuse (built for reuse) | 0.0% | 99.7% | 0.0% | 0.1% | 0.0% | 0.2% |
+| typedreuse (built for reuse) | 0.0% | 0.0% | 0.0% | 99.8% | 0.0% | 0.2% |
 
 - **No ordinary workload has a byte-significant unconditional lifetime.** Only
   reusebuf does. typedreuse has lifetimes that depend on a named contract, and
-  with the current rules only in application scope.
+  only in application scope (99.7%).
   Both were written to exercise the transformations, so a pooled or mean
   figure over all nine would mislead. The summary's "Ordinary workloads and
   those built for reuse" table keeps the two groups apart.
-- **Lifetimes exist, but on sites that allocate little.** In jsondecode 194 of
-  2,367 heap sites have an inferred lifetime. They carry none of the bytes. <!-- rerun: results/all/summary.md, "Sites", jsondecode row -->
-  That count included regions and `append` argument arrays, which the current
-  rules leave out, so the next one will be lower.
+- **One ordinary workload has bytes on a line in doubt.** The rules of section 1
+  withheld a lifetime from 7.4% of pprofparse (70,368,000 bytes), and from 0 bytes
+  in the other eight. All of it is `io/io.go:746` in `io.ReadAll`:
+  `b = append([]byte(nil), make([]byte, next)...)[:0]`. The compiler
+  (`-gcflags=io=-m`) says that the `make` does not escape and that the `append`
+  does, and the compiled line has one allocating call, `runtime.growslice`. So the
+  bytes are the append's result, which has no lifetime analysis. The `make`, which
+  has one, allocates nothing. The report has no compiler messages for
+  dependencies, so it cannot tell. No recoverable lifetime was withheld here.
+- **Lifetimes exist, but on sites that allocate little.** In jsondecode 61 of
+  1,945 heap sites have an inferred lifetime. They carry none of the bytes.
 - **Two workloads look good only with less analysis.** With application scope,
-  compress (99.7%) and httpreq (60.8%) <!-- rerun: results/application/summary.md, first table, "Contract-dependent" -->
+  compress (99.7%) and httpreq (60.8%)
   have contract-dependent lifetimes: the
   buffer is passed to an `io` call assumed not to keep it. With the
   dependency's body in scope, the analysis follows the call and meets one it
   cannot bound. The contract is an assumption, not a result.
 - **Nothing was independently evaluated.** The model checker covered 0 bytes
-  in every workload. <!-- rerun: results/all/summary.md, first table, "Independently evaluated" -->
+  in every workload.
   Every lifetime above is the analyser's own conclusion.
 - **One decimal is more than the measurement supports.** Shares move between
   runs of the same binary, because the runtime's own allocations differ. Over
-  five runs in application scope typedreuse gave 99.40% to 99.51%, and the
-  published run gave 99.71%. The shared line in slogbench gave 97.9% to 98.1%.
+  five earlier runs in application scope typedreuse gave 99.40% to 99.51%, and the
+  published run gives 99.7%. The shared line in slogbench gave 97.9% to 98.1%.
   jsondecode moved by less than 0.01 points. The two that moved allocate under
   10 MB in total, so tens of kilobytes show. Read differences below half a
   point as noise.
 
 ### Retrospective holdouts: not independent evidence
 
-Trial run with the current rules, `all` scope, share of the profiled bytes.
-The final rerun replaces it and writes the full tables to `results/`.
+`all` scope, share of the profiled bytes.
 
 | Workload | Static, unconditional | Static, contract-dependent | Runtime-assisted | Unresolved | Implicit | Unmatched |
 |---|---|---|---|---|---|---|
-| jsonparse | 0.0% | 0.0% | 0.0% | 8.5% | 12.2% | 79.3%, of it reflection 73.0% |
+| jsonparse | 0.0% | 0.0% | 0.0% | 8.5% | 12.2% | 79.4%, of it reflection 73.3% |
 | mutablecache | 0.0% | 0.0% | 24.4% | 74.9% | 0.0% | 0.6% |
-<!-- rerun: results/all/summary.md, "Retrospective holdouts" -->
 
 These two are here because the issue lists them. They cannot support a claim
 about unseen programs: an analysis rule was changed until `jsonparse` passed
@@ -331,9 +329,9 @@ scope only. With the decoder in scope it has none. The programs and
 - The programs have no profile flag, so the profile is their test binary's.
 - The test runs both modes. The stock mode runs once and the hand-reuse mode
   twice. The stock mode makes 71.4% of the bytes in `jsonparse` and 74.9% in
-  `mutablecache`, the hand-reuse mode 19.1% and 24.4%. A stock run alone would
+  `mutablecache`, the hand-reuse mode 19.2% and 24.4%. A stock run alone would
   have other shares.
-- The fixture and the `testing` package allocate too. The fixture makes 4.9% of
+- The fixture and the `testing` package allocate too. The fixture makes 4.8% of
   `jsonparse`. The rest of the process makes 4.6% there and 0.7% in
   `mutablecache`. `testing` is not in the analysed program, so its bytes are
   `outside_analysis_scope`.
@@ -347,13 +345,12 @@ scope only. With the decoder in scope it has none. The programs and
 
 `golife coverage -reclamation` on `bench/cliparse`, run in process by
 `BenchmarkSelfCoverage` in `cmd/golife`. The profile holds 536 MB in 5.1 million
-objects. Trial run with the current rules.
+objects.
 
 | Analysed | Any lifetime | Runtime-assisted | Unresolved | Implicit | Unmatched |
 |---|---|---|---|---|---|
 | own code | 0.0% | 0.0% | 0.0% | 0.0% | 100.0%, of it outside the scope 99.9% |
 | own code and the top five packages | 0.0% | 0.0% | 27.3% | 56.7% | 16.0%, of it outside the scope 5.8% |
-<!-- rerun: results/application/summary.md and results/top5/summary.md, "A program of useful size" -->
 
 - **Own code** is `cmd/golife` and `internal/`. It makes almost none of the
   bytes itself. They come from the Go parser and type checker. The type checker
@@ -372,11 +369,12 @@ objects. Trial run with the current rules.
 
 Both are unmodified, and their code played no part in any rule. They were picked
 before their classes were known: they had to be public, depend on real packages,
-and give an exact profile. Trial run with the current rules.
+and give an exact profile. Their tables are in
+[`results/top5/summary.md`](results/top5/summary.md).
 
 - `gofmt`, from the Go toolchain, formats the files of package `net/http`,
   through its own test `TestAll` with one goroutine. The test formats each file
-  twice. 73 MB.
+  twice. 72 MB.
 - `callgraph`, from `golang.org/x/tools` in the version of `go.mod`, analyses
   `bench/cliparse` with `-algo=rta`. 506 MB. It is dependency-heavy: `go/ssa`
   and `go/packages` of the same module, `x/mod`, `x/sync`, and `go/types` of the
@@ -385,10 +383,9 @@ and give an exact profile. Trial run with the current rules.
 | Program | Analysed | Any lifetime | Runtime-assisted | Unresolved | Implicit | Unmatched |
 |---|---|---|---|---|---|---|
 | gofmt | own package | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
-| gofmt | own package and the top five | 0.0% | 1.8% | 46.0% | 34.7% | 17.5% |
+| gofmt | own package and the top five | 0.0% | 1.8% | 46.0% | 34.6% | 17.5% |
 | callgraph | own package | 0.0% | 0.0% | 0.0% | 0.0% | 100.0% |
 | callgraph | own package and the top five | 0.0% | 0.0% | 21.5% | 36.8% | 41.7% |
-<!-- rerun: results/application/summary.md and results/top5/summary.md, "Public programs written by others" -->
 
 - The rules of section 1 withheld a lifetime from 0 bytes in gofmt and from 768
   bytes in callgraph.
@@ -403,39 +400,34 @@ and give an exact profile. Trial run with the current rules.
 
 ### What blocks a lifetime
 
-The shares in this table and in the paragraph after it **wait for the final
-rerun**. The text in the last column describes the current rules.
+`all` scope, by primary blocker.
 
-<!-- rerun: results/all/summary.md, "Cost without an established lifetime, by primary blocker" -->
 | Cause | Where it dominates | Kind of limit |
 |---|---|---|
 | `reflection_created_storage` | jsondecode 92.7%, tmplrender 38.3% | dynamic: package `reflect` allocates for a type known only at run time |
-| `ambiguous_allocation_identity` | slogbench 98.2%, pprofparse 25.3% | Alloy: several allocations on one line, and a Go heap profile records no column. In slogbench the current rules settle the class: three operations share the line, the compiler keeps the argument array off the heap, and the other two both box a value |
+| `ambiguous_allocation_identity` | pprofparse 25.4%, tmplrender 10.6%, cliparse 8.7% | Alloy: several allocations on one line, and a Go heap profile records no column. In slogbench three operations share a line, but the class is settled: the compiler keeps the argument array off the heap, and the other two both box a value |
 | `unknown_call_effect`, `unknown_interface_target` | compress 99.7%, httpreq 60.8% | Alloy: summaries and dynamic targets in dependencies |
-| `shared_mutable_state` | pprofparse 55.5%, cliparse 31.8%, httpreq 31.4% | the program: the object is stored where others read it |
-| `unresolved_pointer_alias` | typedreuse in `all` scope | Alloy: among others, the object is stored into a local variable that the trace does not follow (source `store_escape_into_local`). Nothing says that others read it |
-| implicit operations (`model_unsupported`) | cliparse 42.9%, pprofparse 15.8% | Alloy: closures, boxing and append growth have no lifetime analysis |
+| `shared_mutable_state` | pprofparse 55.0%, httpreq 31.4%, cliparse 24.2% | the program: the object is stored where others read it |
+| `unresolved_pointer_alias` | typedreuse 99.7%, tmplrender 15.2% | Alloy: among others, the object is stored into a local variable that the trace does not follow (source `store_escape_into_local`). Nothing says that others read it |
+| implicit operations (`model_unsupported`) | slogbench 99.0%, cliparse 42.9%, pprofparse 15.8% | Alloy: closures, boxing and append growth have no lifetime analysis |
 
 The summary's "upper bound" table asks what one added capability could recover
 at most, counting only bytes with no other blocker. Averaged over the nine
-workloads: identity on shared lines 15.9%, reflection 14.6%, dependency call
-effects 11.1%, shared state 9.3%, implicit operations 7.7%. <!-- rerun: results/all/summary.md, "Upper bound on what lifting one blocker could recover", mean column -->
-The current rules move most of the first figure to implicit operations.
-Lifetime analysis of implicit operations is then the largest item that Alloy
-could address. Column-level identity would say which site the remaining bytes
+workloads: implicit operations 18.6%, reflection 14.6%, dependency call effects
+11.1%, shared state 8.4%, identity on shared lines 5.0%. Lifetime analysis of
+implicit operations is the largest item that Alloy could address, though 11.0 of
+its 18.6 points come from slogbench alone, which allocates 1.8 MB. Column-level identity would say which site the remaining bytes
 belong to. It would not bound their lifetime.
 
 ## 4. Tracing or bookkeeping
 
 What else could handle the unresolved cost. A design exercise: none is built.
-The two shares in the reference counting row **wait for the final rerun**.
 
-<!-- rerun: the two shares in the reference counting row, results/all/summary.md, "Runtime-assisted opportunity" -->
 | Mechanism | Covers | Does not cover | Needs |
 |---|---|---|---|
 | Ownership transfer | returned and handed-off objects with one owner | shared or stored objects | precise call effects across packages |
 | Inferred regions | cohorts that die together | members that escape the cohort | a proof that a region's retention is bounded |
-| Reference counting | pointer-free objects in shared state (httpreq 29.6%, pprofparse 5.7%) | cycles | a write barrier on every reference store, atomic across goroutines |
+| Reference counting | pointer-free objects in shared state (httpreq 29.6%, pprofparse 5.3%) | cycles | a write barrier on every reference store, atomic across goroutines |
 | Goroutine-local ownership | hand-offs through a channel or `go` | objects read by several goroutines | knowing every reader |
 | Bounded generations | loop storage with a known number of live versions | unbounded retention | generation checks at run time |
 | Runtime-assisted borrowing | borrows whose end is dynamic | borrowers that never end | a runtime borrow record |
@@ -571,16 +563,17 @@ GODEBUG=memprofilerate=1 callgraph -algo=rta -format=digraph \
   -memprofile=W.prof ./bench/cliparse
 ```
 
-Time per analysis in the trial run, both output formats side by side, on a shared
-machine with 4 CPUs. `times.txt` records it for every workload.
+Time per analysis in this run, both output formats side by side, on an otherwise
+idle machine with 4 CPUs. [`times.txt`](results/times.txt) has every workload. The
+whole script took 33 minutes.
 
 | Workload | `application` | `all` |
 |---|---|---|
-| jsonparse | 5 s | 43 s |
-| mutablecache | 4 s | 17 s |
-| golife | 12 s | 9 min 15 s for `top5` |
-| gofmt | 4 s | 10 s for `top5` |
-| callgraph | 8 s | 10 min 20 s for `top5`, one format alone |
+| jsonparse | 3 s | 33 s |
+| mutablecache | 2 s | 13 s |
+| golife | 29 s | 10 min 17 s for `top5` |
+| gofmt | 3 s | 8 s for `top5` |
+| callgraph | 6 s | 9 min 38 s for `top5` |
 
 The operation counts are in `reproduce.sh`. `compact.py` reduces each JSON
 report to its aggregates and the sites that allocated. `KEEP_FULL=1` keeps the

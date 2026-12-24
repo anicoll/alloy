@@ -19,7 +19,9 @@ import (
 // fixtures lists the development programs: every fixture module, and every
 // fixture package that belongs to this repository's own module. The holdout workloads live under
 // bench/ and are never read; challenge172 belongs to the independent
-// evaluation stream and must not influence this one.
+// evaluation stream and must not influence this one. reclamation128_attack is
+// left out because it has no Go package to load: its programs are .go.txt files,
+// which internal/coverage copies and renames.
 // Without ALLOY_OWNERSHIP_ALL=1 only the retention fixtures are returned: all
 // of them take about two minutes.
 func fixtures(t *testing.T) []string {
@@ -41,7 +43,7 @@ func fixtures(t *testing.T) []string {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() && d.Name() == "challenge172" {
+			if d.IsDir() && (d.Name() == "challenge172" || d.Name() == "reclamation128_attack") {
 				return filepath.SkipDir
 			}
 			switch dir := filepath.Dir(p); {
