@@ -191,7 +191,7 @@ func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mo
 		if v == nil {
 			return
 		}
-		if g.dropsAlias(by, v) {
+		if g.hides(by, v) {
 			return
 		}
 		tr.links = append(tr.links, link{from: from, to: v, by: by})

@@ -91,3 +91,63 @@ func TestSeededAnalysisFaults(t *testing.T) {
 		}
 	}
 }
+
+const sameNameSrc = `package main
+
+var kept []byte
+
+type T struct{ b []byte }
+
+func keep(b []byte)       { kept = b }
+func (t *T) keep(b []byte) { t.b = b[1:] }
+
+func gen[E any](e E) E { return e }
+
+func main() {
+	var t T
+	keep(make([]byte, 4))
+	t.keep(make([]byte, 4))
+	gen(1)
+	gen("")
+}
+`
+
+// A short name stands for every function that has it, a qualified one for one.
+func TestAFaultNamesItsFunctions(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module x/m\n\ngo 1.24\n", "main.go": sameNameSrc} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ fault, names string }{
+		{"drop_summary=keep", "(*x/m.T).keep x/m.keep"},
+		{"drop_summary=x/m.keep", "x/m.keep"},
+		{"drop_summary=(*x/m.T).keep", "(*x/m.T).keep"},
+		{"drop_summary=(*T).keep", "(*x/m.T).keep"},
+		{"drop_summary=gen", "x/m.gen"}, // both instances
+		{"drop_summary=m.keep", ""},
+		{"drop_alias=main.go:8", ""},
+		{"", ""},
+	} {
+		prog, err := load.Load(load.Options{Dir: dir, Fault: tc.fault})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := Build(prog)
+		if got := strings.Join(g.FaultFunctions(), " "); got != tc.names {
+			t.Errorf("%q names %q, want %q", tc.fault, got, tc.names)
+		}
+		if n := g.FaultHidden(); n != 0 {
+			t.Errorf("%q hid %d values before any walk", tc.fault, n)
+		}
+		for _, fn := range g.Functions {
+			for _, p := range fn.Params {
+				g.TraceFrom(nil, map[ssa.Value][]string{p: {"argument"}}, DeepMode)
+			}
+		}
+		if got, want := g.FaultHidden(), strings.Contains(tc.fault, "alias"); (got > 0) != want {
+			t.Errorf("%q hid %d values, want some: %v", tc.fault, got, want)
+		}
+	}
+}

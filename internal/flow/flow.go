@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -36,6 +37,9 @@ type Graph struct {
 	// when Scope.MaxFunctions cut the graph off.
 	member map[*ssa.Function]bool
 	fault  Fault // see ParseFault
+
+	hiddenMu sync.Mutex
+	hidden   map[ssa.Value]bool // see FaultHidden
 }
 
 // Use is one instruction operand occurrence.
