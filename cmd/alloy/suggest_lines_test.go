@@ -109,6 +109,24 @@ func returned() int {
 	) // free returned
 }
 
+// A panic runs the deferred call at the line that panics.
+func panicked(s []int) {
+	defer func() { recover() }()
+	defer keep(
+		field{"a", "b"},
+	)
+	keep(field{string(rune(s[size])), "b"},
+		field{"c", "d"},
+	) // free panicked
+}
+
+func generic[F ~func(...field)](f F) int {
+	defer f(field{"a", "b"})
+	return count(
+		field{"a", "b"},
+	) // free generic
+}
+
 //go:noinline
 func count(fs ...field) int { fields = fs; return len(fs) }
 
@@ -136,6 +154,8 @@ func main() {
 		deferred()
 		returned()
 		spawned()
+		panicked(nil)
+		generic(keep)
 	}
 	writeProfile()
 }

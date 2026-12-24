@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -32,8 +33,8 @@ func (g *Graph) variadicLine(instr ssa.Instruction, pos token.Position) int {
 // opening one. Three kinds of calls are left out, because the samples there
 // are not theirs, or not only theirs:
 //   - The array of a deferred call is made when the function returns, and
-//     charged to the line of the return or of the closing brace.
-//   - So a call that opens on such a line shares it with the deferred one.
+//     charged to the line of the return, of the closing brace or of a panic.
+//   - So any other call in such a function may share its line with that array.
 //   - The array of a go statement is made in a new goroutine, and its samples
 //     name no function. The line has the closure that the statement makes.
 func variadicCalls(prog *load.Program) map[token.Pos]int {
@@ -48,23 +49,17 @@ func variadicCalls(prog *load.Program) map[token.Pos]int {
 		function = func(body *ast.BlockStmt) {
 			calls := map[token.Pos]int{}
 			apart := map[*ast.CallExpr]bool{}
-			returns := map[int]bool{line(body.Rbrace): true}
 			deferred := false
 			ast.Inspect(body, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.FuncLit:
 					function(n.Body)
 					return false
-				case *ast.ReturnStmt:
-					returns[line(n.Return)] = true
 				case *ast.GoStmt:
 					apart[n.Call] = true
 				case *ast.DeferStmt:
 					apart[n.Call] = true
-					if t := p.TypesInfo.TypeOf(n.Call.Fun); t != nil {
-						sig, ok := t.Underlying().(*types.Signature)
-						deferred = deferred || ok && sig.Variadic()
-					}
+					deferred = deferred || maybeVariadic(p.TypesInfo.TypeOf(n.Call.Fun))
 				case *ast.CallExpr:
 					if !apart[n] {
 						calls[n.Rparen] = line(n.Lparen)
@@ -72,10 +67,8 @@ func variadicCalls(prog *load.Program) map[token.Pos]int {
 				}
 				return true
 			})
-			for end, start := range calls {
-				if !deferred || !returns[start] {
-					out[end] = start
-				}
+			if !deferred {
+				maps.Copy(out, calls)
 			}
 		}
 		for _, f := range p.Syntax {
@@ -97,4 +90,14 @@ func variadicCalls(prog *load.Program) map[token.Pos]int {
 		}
 	})
 	return out
+}
+
+// maybeVariadic holds for everything but a function known to have a fixed
+// number of parameters. A type parameter does not say.
+func maybeVariadic(t types.Type) bool {
+	if t == nil {
+		return true
+	}
+	sig, ok := t.Underlying().(*types.Signature)
+	return !ok || sig.Variadic()
 }

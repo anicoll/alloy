@@ -842,8 +842,9 @@ The compiler charges the slice behind variadic arguments to the line of the
 call's opening parenthesis, while its site is at the closing one. If the two
 lines differ, the site has a `profile_line`, and its samples are looked up
 there (#188). Two kinds of calls have no `profile_line`. The slice of a
-deferred variadic call is charged to the line where the function returns: those
-bytes are unmatched, or they go to a site on that line. The slice of a `go`
+deferred variadic call is charged to the line where the function returns or
+panics: those bytes are unmatched, or they go to a site on that line. So no
+call in a function with such a deferred call has a `profile_line`. The slice of a `go`
 statement is allocated in the new goroutine, and its samples name no function.
 
 Not distinguishable from the available evidence: a `compiler_eliminated`
