@@ -179,6 +179,7 @@ static RT_NOINLINE bool block(rt_chan *c, waitq *q, waiter *w) {
 
 bool rt_chan_send(void *ch, const void *elem) {
   rt_chan *c = ch;
+  rt_sched_point();
   rt_spin_lock(&c->lock);
   if (try_send(c, elem, &c, 1)) return true;
   waiter w = {.elem = (void *)elem};
@@ -189,6 +190,7 @@ bool rt_chan_send(void *ch, const void *elem) {
 
 bool rt_chan_recv(void *ch, void *out) {
   rt_chan *c = ch;
+  rt_sched_point();
   rt_spin_lock(&c->lock);
   int r = try_recv(c, out, &c, 1);
   if (r >= 0) return r;
@@ -199,6 +201,7 @@ bool rt_chan_recv(void *ch, void *out) {
 
 void rt_chan_close(void *ch) {
   rt_chan *c = ch;
+  rt_sched_point();
   rt_spin_lock(&c->lock);
   if (c->closed) {
     rt_spin_unlock(&c->lock);
@@ -241,6 +244,7 @@ static int64_t lock_cases(rt_select_case *cases, int64_t n, rt_chan **locked) {
 }
 
 int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default) {
+  rt_sched_point();
   rt_chan **locked = alloca((size_t)n * sizeof *locked);
   uint32_t *order = alloca((size_t)n * sizeof *order);
   for (int64_t i = 0; i < n; i++) {  // inside-out shuffle
@@ -391,6 +395,7 @@ __attribute__((always_inline)) inline void rt_mutex_lock(void *m) {
       return;
     }
   } else {
+    rt_sched_point();
     uint64_t e = 0;
     if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, LOCKED, memory_order_acquire,
                                                           memory_order_relaxed)))
@@ -403,7 +408,10 @@ __attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
   _Atomic uint64_t *w = m;
   uint64_t e = LOCKED;
   if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
-                                                        memory_order_relaxed)))
+                                                        memory_order_relaxed))) {
+    rt_sched_point();
     return;
+  }
   unlock_slow(w);
+  rt_sched_point();
 }

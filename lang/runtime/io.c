@@ -16,7 +16,7 @@ static uint8_t out_buf[OUT_CAP];
 static int64_t out_len;
 static uint64_t out_lock;  // an rt_mutex word
 
-RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
+static int64_t write_all(int32_t fd, const uint8_t *p, int64_t n) {
   int64_t done = 0;
   while (done < n) {
     ssize_t r = write(fd, p + done, (size_t)(n - done));
@@ -31,6 +31,13 @@ RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
     done += r;
   }
   return done;
+}
+
+RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
+  rt_block_enter();  // a full pipe
+  int64_t r = write_all(fd, p, n);
+  rt_block_exit();
+  return r;
 }
 
 static void flush_locked(void) {
@@ -97,11 +104,12 @@ void rt_out_flush_panic(void) {
 RT_NOINLINE int64_t rt_read(int32_t fd, uint8_t *p, int64_t n) {
   if (fd == 0 && isatty(0)) rt_out_flush();
   rt_before_block();
-  for (;;) {
-    ssize_t r = read(fd, p, (size_t)n);
-    if (r >= 0) return r;
-    if (errno != EINTR) return -(int64_t)errno;
-  }
+  ssize_t r;
+  do r = read(fd, p, (size_t)n);
+  while (r < 0 && errno == EINTR);
+  int64_t res = r < 0 ? -(int64_t)errno : r;
+  rt_after_block();
+  return res;
 }
 
 // NUL-terminates a path into buf, or a heap copy when long.
@@ -130,6 +138,7 @@ RT_NOINLINE int32_t rt_open(const uint8_t *path, int64_t path_len, int32_t flags
   do fd = open(s, f | O_CLOEXEC, 0666);
   while (fd < 0 && errno == EINTR);
   int32_t r = fd < 0 ? -errno : fd;
+  rt_after_block();
   if (s != buf) free(s);
   return r;
 }
@@ -173,6 +182,7 @@ RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **
   rt_before_block();
   DIR *d = opendir(s);
   int err = errno;
+  rt_after_block();
   if (s != buf) free(s);
   if (!d) return -(int64_t)err;
   char **names = NULL;

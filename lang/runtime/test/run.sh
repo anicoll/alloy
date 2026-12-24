@@ -16,7 +16,7 @@ if [[ ${1:-} == bench ]]; then
   exit
 fi
 if [[ ${1:-} == tsan ]]; then  # gcc: ships the TSan runtime
-  for t in basic tasks alloc; do
+  for t in basic tasks alloc stall; do
     gcc -std=gnu11 -O1 -g -fsanitize=thread -pthread "$dir/$t.c" "$rt"/*.c -o "$out/$t"
     echo "== tsan $t"
     setarch -R timeout 300 "$out/$t"
@@ -24,12 +24,17 @@ if [[ ${1:-} == tsan ]]; then  # gcc: ships the TSan runtime
   exit
 fi
 
-for t in basic tasks alloc fail float; do build "$t"; done
+for t in basic tasks alloc fail float stall; do build "$t"; done
 for n in 1 2 8; do
   for t in basic tasks alloc; do
     echo "== $t (ALLOY_THREADS=$n)"
     ALLOY_THREADS=$n timeout 120 "$out/$t"
   done
+done
+
+for n in 1 2; do
+  echo "== stall (ALLOY_THREADS=$n)"
+  ALLOY_THREADS=$n timeout 60 "$out/stall"
 done
 
 failed=0

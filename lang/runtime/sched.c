@@ -8,6 +8,14 @@
 // overflow. Idle workers spin
 // briefly, then sleep on a futex; the earliest timer bounds the sleep.
 //
+// A monitor thread adds a spare worker when the others can't get to something:
+// a timer is late because they are all computing, or queued tasks wait while
+// one sits in a blocking system call. Spares retire when no longer needed. It
+// also gives back the memory of stacks a burst left behind.
+//
+// ALLOY_SCHED_SEED=n replaces all of it with one thread that picks the next
+// task at random from a seeded generator, so that a run can be repeated.
+//
 // A task may be readied before it has finished switching out. on_cpu covers
 // that: whoever resumes it first waits for the old switch to complete.
 #include "rt_internal.h"
@@ -46,6 +54,11 @@ void __tsan_switch_to_fiber(void *fiber, unsigned flags);
 #define RING 256
 #define LOCAL_STACKS 32
 #define GLOBAL_STACKS 16384  // kept mapped: munmap costs every thread a TLB flush
+#define WARM_STACKS 64       // never trimmed
+#define TRIM_NS 200000000
+#define MONITOR_NS 10000000
+#define LATE_NS 1000000      // how late a timer is before a spare is called
+#define MAX_SPARES 4         // beyond those replacing blocked workers
 #define STACK_BATCH 16
 #define SPIN_NS 20000
 #define STEAL_NEXT_NS 3000
@@ -108,6 +121,8 @@ typedef struct rt_worker {
   uint8_t *stacks;  // free list
   int nstacks;
   bool spinning, on_idle;
+  _Atomic uint32_t blocking;  // odd while in a system call that may block
+  uint32_t seen_blocking;     // the monitor's last look
   struct rt_worker *idle_next;
   _Atomic uint32_t park;
   uint8_t *guard_lo;  // of the running task
@@ -119,23 +134,33 @@ typedef struct rt_worker {
 
 RT_TLS RT_HIDDEN rt_worker *rt_tls_worker;
 bool rt_mt;
+bool rt_seeded_on;
 
 #define MAX_WORKERS 256
 static rt_worker workers[MAX_WORKERS];
-static int nworkers = 1;
+static int ntarget = 1;               // workers wanted
+static _Atomic int nworkers = 1;      // that have a thread; only grows
+static _Atomic int nactive = 1;       // not retired; changed under idle.lock
+#define rt_seeded rt_seeded_on        // ALLOY_SCHED_SEED
+static struct {
+  _Atomic uint32_t word;
+  _Atomic bool asleep;  // until a worker leaves the idle list
+  bool running;
+} mon;
 
 static struct {
   rt_spin lock;
   rt_task *head, *tail;
   rt_task *starved, *starved_tail;  // waiting for a stack
   _Atomic int64_t count, nstarved;
-  uint8_t *stacks;
-  int nstacks;
+  uint8_t *stacks, *cold;  // cold ones have had their memory released
+  int nstacks, ncold;
+  int low;  // fewest in stacks since the last trim
 } gq;
 
 static struct {
   rt_spin lock;
-  rt_worker *head;
+  rt_worker *head, *retired;
   _Atomic int count, spinning;
 } idle;
 
@@ -328,7 +353,10 @@ static uint8_t *stack_get(rt_worker *w) {
   s = gq.stacks;
   if (s) {
     gq.stacks = STACK_LINK(s);
-    gq.nstacks--;
+    if (--gq.nstacks < gq.low) gq.low = gq.nstacks;
+  } else if ((s = gq.cold)) {
+    gq.cold = STACK_LINK(s);
+    gq.ncold--;
   }
   rt_spin_unlock(&gq.lock);
   if (s) return s;
@@ -374,7 +402,7 @@ static void stack_put(rt_worker *w, uint8_t *s) {
     return;
   }
   rt_spin_lock(&gq.lock);
-  bool keep = gq.nstacks < GLOBAL_STACKS;
+  bool keep = gq.nstacks + gq.ncold < GLOBAL_STACKS;
   if (keep) {
     STACK_LINK(s) = gq.stacks;
     gq.stacks = s;
@@ -384,6 +412,35 @@ static void stack_put(rt_worker *w, uint8_t *s) {
   if (!keep) {
     if (munmap(s - STACK_SIZE - GUARD_SIZE, STACK_SIZE + GUARD_SIZE) == 0)
       atomic_fetch_sub(&live_stacks, 1);
+  }
+}
+
+// Releases the pages of pooled stacks that sat unused since the last call. The
+// top page stays: it holds the free-list link.
+static void trim_stacks(void) {
+  size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  rt_spin_lock(&gq.lock);
+  int drop = gq.low - WARM_STACKS;
+  uint8_t *tail = NULL;
+  if (drop > 0) {  // the bottom of the pile is what went unused
+    int keep = gq.nstacks - drop;
+    uint8_t **p = &gq.stacks;
+    for (int i = 0; i < keep; i++) p = &STACK_LINK(*p);
+    tail = *p;
+    *p = NULL;
+    gq.nstacks = keep;
+  }
+  gq.low = gq.nstacks;
+  rt_spin_unlock(&gq.lock);
+  while (tail) {
+    uint8_t *s = tail;
+    tail = STACK_LINK(s);
+    madvise(s - STACK_SIZE, STACK_SIZE - page, MADV_DONTNEED);
+    rt_spin_lock(&gq.lock);
+    STACK_LINK(s) = gq.cold;
+    gq.cold = s;
+    gq.ncold++;
+    rt_spin_unlock(&gq.lock);
   }
 }
 
@@ -429,7 +486,27 @@ static inline void ring_push_locked(rt_worker *w, rt_task *t) {
   atomic_store(&w->tail, tl + 1);  // seq_cst: pairs with the idle recheck
 }
 
+// The runnable tasks of a seeded run, in no particular order. One thread.
+static struct {
+  rt_task **v;
+  size_t len, cap;
+  uint64_t points;
+} sq;
+
+static RT_NOINLINE void sq_push(rt_task *t) {
+  if (sq.len == sq.cap) {
+    sq.cap = sq.cap ? sq.cap * 2 : 64;
+    sq.v = realloc(sq.v, sq.cap * sizeof *sq.v);
+    if (!sq.v) rt_panic_msg("out of memory");
+  }
+  sq.v[sq.len++] = t;
+}
+
 static inline void ring_push(rt_worker *w, rt_task *t) {
+  if (RT_UNLIKELY(rt_seeded)) {
+    sq_push(t);
+    return;
+  }
   rt_spin_lock(&w->qlock);
   ring_push_locked(w, t);
   rt_spin_unlock(&w->qlock);
@@ -456,6 +533,10 @@ static rt_task *ring_pop(rt_worker *w, bool fair) {
 }
 
 static inline void ready_on(rt_worker *w, rt_task *t) {
+  if (RT_UNLIKELY(rt_seeded)) {
+    sq_push(t);
+    return;
+  }
   rt_task *old = atomic_exchange(&w->next, t);
   if (old) ring_push(w, old);
   if (RT_UNLIKELY(rt_mt)) wake_if_needed();
@@ -476,7 +557,7 @@ static rt_task *global_get(rt_worker *w) {
   if (t) {
     // Take a share: one to run now, the rest into the ring.
     int64_t n = atomic_load(&gq.count);
-    int64_t take = n / nworkers + 1;
+    int64_t take = n / ntarget + 1;
     int64_t room = RING - (int64_t)(LOAD(w->tail) - LOAD(w->head));
     if (take > n) take = n;
     if (take > RING / 2) take = RING / 2;
@@ -498,8 +579,9 @@ static rt_task *global_get(rt_worker *w) {
 // Called with our own ring empty.
 static rt_task *steal(rt_worker *w) {
   uint32_t start = w->rng = w->rng * 1664525u + 1013904223u;
-  int k = (int)((start >> 8) % (uint32_t)nworkers);
-  for (int i = 0; i < nworkers; i++, k = k + 1 == nworkers ? 0 : k + 1) {
+  int nw = atomic_load_explicit(&nworkers, memory_order_relaxed);
+  int k = (int)((start >> 8) % (uint32_t)nw);
+  for (int i = 0; i < nw; i++, k = k + 1 == nw ? 0 : k + 1) {
     rt_worker *v = &workers[k];
     if (v == w || ring_empty(v)) continue;
     rt_task *batch[RING / 2];
@@ -521,7 +603,7 @@ static rt_task *steal(rt_worker *w) {
   }
   // Take a "next" task only from a worker that isn't getting to it: one that
   // parks right after readying runs it itself, and stealing would bounce it.
-  for (int i = 0; i < nworkers; i++) {
+  for (int i = 0; i < nw; i++) {
     rt_worker *v = &workers[i];
     if (v == w) continue;
     rt_task *x = atomic_load(&v->next);
@@ -587,7 +669,9 @@ static RT_NOINLINE void run_timers(rt_worker *w) {
   }
   rt_spin_unlock(&timers.lock);
   for (int i = 0; i < n; i++) ring_push(w, batch[i]);
-  if (n > 1 && rt_mt) wake_if_needed();
+  // Also for one: this worker may now be busy for long, and another has to
+  // watch the next deadline.
+  if (n && rt_mt) wake_if_needed();
 }
 
 void rt_sleep_ns(int64_t ns) {
@@ -633,6 +717,13 @@ static void futex_wake(_Atomic uint32_t *w) {
   syscall(SYS_futex, w, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
 }
 
+static inline void monitor_kick(void) {
+  if (RT_UNLIKELY(atomic_load(&mon.asleep))) {
+    atomic_fetch_add(&mon.word, 1);
+    futex_wake(&mon.word);
+  }
+}
+
 static RT_NOINLINE void wake_one(void) {
   int zero = 0;
   if (!atomic_compare_exchange_strong(&idle.spinning, &zero, 1)) return;
@@ -651,6 +742,7 @@ static RT_NOINLINE void wake_one(void) {
   }
   atomic_store(&w->park, 1);
   futex_wake(&w->park);
+  monitor_kick();
 }
 
 // Leaves the idle list unless a waker already took us off it.
@@ -664,17 +756,19 @@ static void idle_leave(rt_worker *w) {
     atomic_fetch_sub(&idle.count, 1);
   }
   rt_spin_unlock(&idle.lock);
+  monitor_kick();
 }
 
 static bool has_work(rt_worker *self) {
   if (atomic_load(&gq.count)) return true;
   if (atomic_load(&timers.next) != NEVER && atomic_load(&timers.next) <= rt_mono_ns()) return true;
-  for (int i = 0; i < nworkers; i++) {
+  int nw = atomic_load(&nworkers);
+  for (int i = 0; i < nw; i++) {
     rt_worker *v = &workers[i];
     if (atomic_load(&v->head) != atomic_load(&v->tail)) return true;
     rt_task *x = atomic_load(&v->next);
     if (!x) continue;
-    if (v == self || nworkers == 1) return true;
+    if (v == self || nw == 1) return true;
     // A busy worker's "next" counts only if it is stuck there.
     uint64_t tick = atomic_load(&v->tick);
     int64_t until = rt_mono_ns() + STEAL_NEXT_NS;
@@ -689,13 +783,38 @@ static void stop_spinning(rt_worker *w) {
   if (atomic_fetch_sub(&idle.spinning, 1) == 1) wake_if_needed();
 }
 
+// Workers whose thread is in a blocking system call.
+static int count_blocking(void) {
+  int n = 0, nw = atomic_load(&nworkers);
+  for (int i = 0; i < nw; i++) n += atomic_load(&workers[i].blocking) & 1;
+  return n;
+}
+
+// Sleeps as a retired spare if there are more workers than wanted and someone
+// else is awake to notice a deadlock. Returns when called back.
+static RT_NOINLINE void retire(rt_worker *w) {
+  int blocked = count_blocking();
+  rt_spin_lock(&idle.lock);
+  int active = atomic_load(&nactive);
+  bool go = active - blocked > ntarget && atomic_load(&idle.count) < active - 1;
+  if (go) {
+    atomic_store(&w->park, 0);
+    w->idle_next = idle.retired;
+    idle.retired = w;
+    atomic_store(&nactive, active - 1);
+  }
+  rt_spin_unlock(&idle.lock);
+  if (go)
+    while (!atomic_load(&w->park)) futex_wait(&w->park, 0, NEVER);
+}
+
 static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
   for (;;) {
     if (atomic_load_explicit(&timers.next, memory_order_relaxed) != NEVER) run_timers(w);
     rt_task *t = atomic_exchange(&w->next, NULL);
     if (t || (t = ring_pop(w, false)) || (t = global_get(w))) return t;
-    if (nworkers > 1 && can_spin) {
-      if (!w->spinning && 2 * atomic_load(&idle.spinning) < nworkers - atomic_load(&idle.count)) {
+    if (atomic_load_explicit(&nworkers, memory_order_relaxed) > 1 && can_spin) {
+      if (!w->spinning && 2 * atomic_load(&idle.spinning) < atomic_load(&nactive) - atomic_load(&idle.count)) {
         w->spinning = true;
         atomic_fetch_add(&idle.spinning, 1);
       }
@@ -710,6 +829,7 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
         atomic_fetch_sub(&idle.spinning, 1);
       }
     }
+    if (RT_UNLIKELY(atomic_load_explicit(&nactive, memory_order_relaxed) > ntarget)) retire(w);
     // Announce idleness, then look again so no push is missed.
     rt_spin_lock(&idle.lock);
     atomic_store(&w->park, 0);
@@ -720,10 +840,11 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
     rt_spin_unlock(&idle.lock);
     if (!has_work(w)) {
       int64_t deadline = atomic_load(&timers.next);
-      if (deadline == NEVER && atomic_load(&idle.count) == nworkers) {
+      if (deadline == NEVER && atomic_load(&idle.count) == atomic_load(&nactive)) {
         // Nothing is running, queued or due, so nothing can ever wake.
         rt_spin_lock(&idle.lock);
-        bool dead = atomic_load(&idle.count) == nworkers && atomic_load(&timers.next) == NEVER &&
+        bool dead = atomic_load(&idle.count) == atomic_load(&nactive) &&
+                    atomic_load(&timers.next) == NEVER &&
                     !has_work(w);
         rt_spin_unlock(&idle.lock);
         if (dead) {
@@ -740,8 +861,43 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
   }
 }
 
+// The seeded scheduler's clock is virtual: the earliest sleeper wakes when
+// nothing else can run, or now and then so that a polling loop isn't stuck.
+static void seeded_timer(void) {
+  rt_task *t = NULL;
+  rt_spin_lock(&timers.lock);
+  while (!t && timers.len) {
+    rt_task *x = timers.heap[0];
+    heap_remove(0);
+    if (rt_claim(x)) t = x;
+  }
+  rt_spin_unlock(&timers.lock);
+  if (t) sq_push(t);
+}
+
+static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
+  if (++sq.points % 1024 == 0) seeded_timer();
+  while (gq.head) {  // tasks that waited for a stack
+    sq_push(gq.head);
+    gq.head = gq.head->qnext;
+    atomic_fetch_sub(&gq.count, 1);
+  }
+  gq.tail = NULL;
+  if (!sq.len) seeded_timer();
+  if (!sq.len) {
+    if (atomic_load(&gq.nstarved)) rt_panic_msg("out of memory: cannot allocate a task stack");
+    rt_panic_msg("all tasks are asleep - deadlock!");
+  }
+  size_t i = (size_t)(((uint64_t)rt_rand() * sq.len) >> 32);
+  rt_task *t = sq.v[i];
+  sq.v[i] = sq.v[--sq.len];
+  (void)w;
+  return t;
+}
+
 static inline rt_task *find_task(rt_worker *w) {
   rt_task *t;
+  if (RT_UNLIKELY(rt_seeded)) return seeded_find(w);
   uint64_t tick = atomic_load_explicit(&w->tick, memory_order_relaxed) + 1;
   atomic_store_explicit(&w->tick, tick, memory_order_relaxed);
   if (RT_UNLIKELY(atomic_load_explicit(&timers.next, memory_order_relaxed) != NEVER)) run_timers(w);
@@ -825,6 +981,94 @@ static void *worker_main(void *arg) {
   schedule(w);
 }
 
+// ---- monitor ----
+
+static bool start_thread(rt_worker *w) {
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  bool ok = pthread_create(&w->thread, &attr, worker_main, w) == 0;
+  pthread_attr_destroy(&attr);
+  return ok;
+}
+
+static void activate_spare(void) {
+  rt_spin_lock(&idle.lock);
+  rt_worker *w = idle.retired;
+  bool fresh = false;
+  if (w) {
+    idle.retired = w->idle_next;
+  } else {
+    int n = atomic_load(&nworkers);
+    if (n < MAX_WORKERS) {
+      w = &workers[n];
+      w->rng = (uint32_t)n * 2654435761u + 1;
+      atomic_store(&nworkers, n + 1);
+      fresh = true;
+    }
+  }
+  if (w) atomic_fetch_add(&nactive, 1);
+  rt_spin_unlock(&idle.lock);
+  if (!w) return;
+  if (fresh) {
+    if (!start_thread(w)) atomic_fetch_sub(&nactive, 1);  // an empty slot stays
+  } else {
+    atomic_store(&w->park, 1);
+    futex_wake(&w->park);
+  }
+}
+
+static bool work_queued(void) {
+  if (atomic_load(&gq.count)) return true;
+  int nw = atomic_load(&nworkers);
+  for (int i = 0; i < nw; i++)
+    if (atomic_load(&workers[i].head) != atomic_load(&workers[i].tail) ||
+        atomic_load(&workers[i].next))
+      return true;
+  return false;
+}
+
+static void *monitor_main(void *arg) {
+  (void)arg;
+  int64_t trimmed = rt_mono_ns();
+  for (;;) {
+    int64_t now = rt_mono_ns();
+    int64_t due = atomic_load(&timers.next);
+    if (due != NEVER) due += LATE_NS;
+    if (now - trimmed >= TRIM_NS) {
+      trim_stacks();
+      trimmed = now;
+    }
+    uint32_t seq = atomic_load(&mon.word);
+    atomic_store(&mon.asleep, true);
+    if (atomic_load(&idle.count) == atomic_load(&nactive) && due > now) {
+      // Everyone sleeps. Whoever wakes first wakes us.
+      rt_spin_lock(&gq.lock);
+      if (gq.nstacks > WARM_STACKS && now + TRIM_NS < due) due = now + TRIM_NS;
+      rt_spin_unlock(&gq.lock);
+      futex_wait(&mon.word, seq, due);
+      atomic_store(&mon.asleep, false);
+      continue;
+    }
+    atomic_store(&mon.asleep, false);
+    int64_t pause = due <= now ? LATE_NS : due - now < MONITOR_NS ? due - now : MONITOR_NS;
+    struct timespec ts = {.tv_nsec = pause};
+    nanosleep(&ts, NULL);
+
+    int blocked = 0, nw = atomic_load(&nworkers);
+    for (int i = 0; i < nw; i++) {
+      uint32_t b = atomic_load(&workers[i].blocking);
+      if (b & 1 && b == workers[i].seen_blocking) blocked++;  // since the last look
+      workers[i].seen_blocking = b;
+    }
+    due = atomic_load(&timers.next);
+    bool late = due != NEVER && due + LATE_NS <= rt_mono_ns();
+    if (!late && !(blocked && work_queued())) continue;
+    if (atomic_load(&idle.count) > 0) wake_one();
+    else if (atomic_load(&nactive) - blocked < ntarget + (late ? MAX_SPARES : 0)) activate_spare();
+  }
+}
+
 static int cpu_count(void) {
   cpu_set_t set;
   if (sched_getaffinity(0, sizeof set, &set) == 0) {
@@ -845,19 +1089,22 @@ static RT_COLD void start_workers(void) {
   if (n > MAX_WORKERS) n = MAX_WORKERS;
   for (int i = 1; i < n; i++) workers[i].rng = (uint32_t)i * 2654435761u + 1;
   can_spin = cpu_count() > 1;
+  ntarget = n;
   nworkers = n;  // before any thread exists
+  nactive = n;
   rt_mt = true;
-  pthread_attr_t attr;
-  pthread_attr_init(&attr);
-  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   for (int i = 1; i < n; i++)
-    if (pthread_create(&workers[i].thread, &attr, worker_main, &workers[i]) != 0) {
+    if (!start_thread(&workers[i])) {
       if (i == 1) rt_panic_msg("cannot create a thread");
       // The missing ones are never idle, so count them out of deadlock checks.
-      nworkers = i;
+      nworkers = nactive = ntarget = i;
       break;
     }
-  pthread_attr_destroy(&attr);
+  pthread_t m;
+  if (!mon.running && pthread_create(&m, NULL, monitor_main, NULL) == 0) {
+    mon.running = true;
+    pthread_detach(m);
+  }
 }
 
 void rt_yield(void) {
@@ -867,11 +1114,26 @@ void rt_yield(void) {
 }
 
 void rt_before_block(void) {
-  if (!rt_mt) return;
+  if (!rt_mt || rt_seeded) return;
   rt_worker *w = self_w();
   rt_task *t = atomic_exchange(&w->next, NULL);
   if (t) ring_push(w, t);
   if (atomic_load(&w->head) != atomic_load(&w->tail)) wake_if_needed();
+  rt_block_enter();
+}
+
+void rt_block_enter(void) {
+  if (rt_mt) atomic_fetch_add(&self_w()->blocking, 1);
+}
+void rt_block_exit(void) {
+  if (rt_mt) atomic_fetch_add_explicit(&self_w()->blocking, 1, memory_order_release);
+}
+void rt_after_block(void) {
+  if (!rt_seeded) rt_block_exit();
+}
+
+void rt_sched_point_slow(void) {
+  if (rt_rand() & 1) rt_yield();
 }
 
 // ---- tasks and scopes ----
@@ -1006,6 +1268,7 @@ void rt_task_start(void *task) {
   atomic_fetch_add_explicit(&t->scope->pending, 1, memory_order_relaxed);
   if (RT_UNLIKELY(!rt_mt)) start_workers();
   rt_ready(t);
+  rt_sched_point();
 }
 
 // On the scheduler, after the task has left its stack for good.
@@ -1033,6 +1296,7 @@ static void finish(rt_worker *w, rt_task *t) {
 void *rt_task_wait(void *task) {
   rt_task *t = task;
   if (atomic_exchange(&t->waited, 1)) rt_panic_msg("wait called twice on a task");
+  rt_sched_point();
   if (atomic_load_explicit(&t->waiter, memory_order_acquire) != WAITER_DONE) {
     rt_task *me = rt_current(), *none = NULL;
     if (atomic_compare_exchange_strong(&t->waiter, &none, me)) rt_park(me);
@@ -1084,6 +1348,13 @@ int main(int argc, char **argv) {
   struct sigaction sa = {.sa_sigaction = on_segv, .sa_flags = SA_SIGINFO | SA_ONSTACK};
   sigaction(SIGSEGV, &sa, NULL);
   init_limits();
+  const char *seed = getenv("ALLOY_SCHED_SEED");
+  if (seed && *seed) {
+    uint64_t x = strtoull(seed, NULL, 10) * 0x9e3779b97f4a7c15u;
+    workers[0].rng = (uint32_t)(x >> 32) | 1;
+    rt_seeded = true;
+    rt_mt = true;  // the locking paths, with no other thread
+  }
 
   rt_task *root = task_alloc(root_entry, 0, 0, NULL);
   root->stack = stack_map(ROOT_STACK_SIZE);

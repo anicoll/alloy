@@ -65,8 +65,19 @@ extern RT_HIDDEN bool rt_mt;
 _Noreturn void rt_panic_msg(const char *msg);
 // Best-effort flush for the panic paths: never blocks.
 void rt_out_flush_panic(void);
-// Called before a syscall that may block the thread.
+// Around a system call that may block the thread: the monitor gets another
+// thread to run what waits meanwhile. before_block also hands off at once.
 void rt_before_block(void);
+void rt_after_block(void);
+void rt_block_enter(void);  // the same, leaving the handover to the monitor
+void rt_block_exit(void);
+
+// A seeded run may switch tasks here. Never call it holding a spinlock.
+extern RT_HIDDEN bool rt_seeded_on;
+void rt_sched_point_slow(void);
+static inline void rt_sched_point(void) {
+  if (RT_UNLIKELY(rt_seeded_on)) rt_sched_point_slow();
+}
 void rt_set_args(int argc, char **argv);
 
 // ---- between sched.c and chan.c ----
