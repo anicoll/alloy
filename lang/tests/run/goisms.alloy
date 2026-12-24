@@ -33,6 +33,9 @@ func main() {
 	groups["a"].append(1)
 	groups["a"] = append(groups["a"], 2)
 	groups["b"] = append(groups["b"], 3)
+	w := "x"
+	groups[w] = append(groups[w], len(w))
+	delete(groups, w)
 	more := []int{4, 5}
 	groups["b"] = append(groups["b"], more...)
 	groups["c"].extend(more)

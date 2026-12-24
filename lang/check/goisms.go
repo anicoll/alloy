@@ -47,7 +47,7 @@ func (f *fn) mapListAssign(lhs ast.Expr, rhs arg, pos ast.Pos) bool {
 		return false
 	}
 	id, ok := call.Fun.(*ast.Ident)
-	if !ok || id.Name != "append" || f.hasVar("append") || !simplePlace(lhs) || exprString(call.Args[0]) != exprString(lhs) {
+	if !ok || id.Name != "append" || f.hasVar("append") || !repeatable(lhs) || exprString(call.Args[0]) != exprString(lhs) {
 		return false
 	}
 	name := "append"
@@ -114,4 +114,17 @@ func (f *fn) neverReturns(call *opd, pos ast.Pos) *opd {
 		f.emit(&hir.ExprStmt{X: call.x, Pos: pos})
 		return biPanic(f, &bcall{name: "panic", args: []arg{{o: f.strOpd("os.Exit returned", pos)}}, pos: pos})
 	})
+}
+
+// repeatable reports whether writing e twice means the same as evaluating it
+// once, as in m[len(w)] = append(m[len(w)], w).
+func repeatable(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Index:
+		return repeatable(e.X) && len(e.Args) == 1 && repeatable(e.Args[0])
+	case *ast.Call:
+		id, ok := e.Fun.(*ast.Ident)
+		return ok && id.Name == "len" && len(e.Args) == 1 && simplePlace(e.Args[0])
+	}
+	return simplePlace(e)
 }
