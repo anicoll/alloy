@@ -84,7 +84,7 @@ known.
 
 Both real ones were possible findings. A default run does not show them.
 
-With the final version, the 20 modules have 58 findings: 21 in the first group
+With the final version, the 20 modules have 62 findings: 25 in the first group
 and 37 in the second. All are possible and none is definite. These were not
 classified again.
 
