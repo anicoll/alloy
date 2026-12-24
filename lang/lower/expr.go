@@ -474,9 +474,17 @@ func (c *fn) call(e *hir.Call, dst mir.Place) {
 			call.Args = append(call.Args, constant(c.bytePtr(), nil))
 		}
 	} else {
-		es := append([]hir.Expr{e.Ptr}, e.Args...)
-		ops := c.operands(es)
-		call.Ptr, call.Args, res = &ops[0], ops[1:], e.Ptr.Type().Elem.Result
+		res = e.Ptr.Type().Elem.Result
+		if pure(e.Ptr) {
+			// The func value is borrowed last, so that f(f(x)) works for a
+			// closure that needs exclusive access to itself.
+			call.Args = c.operands(e.Args)
+			ptr := c.operand(e.Ptr)
+			call.Ptr = &ptr
+		} else {
+			ops := c.operands(append([]hir.Expr{e.Ptr}, e.Args...))
+			call.Ptr, call.Args = &ops[0], ops[1:]
+		}
 	}
 	c.finishCall(call, res)
 }

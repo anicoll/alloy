@@ -337,7 +337,7 @@ func (v *verifier) rvalue(d *types.Type, x Rvalue) {
 		if t == nil {
 			return
 		}
-		ok := d.Kind == types.Ref && d.Mut == x.Mut
+		ok := d.Kind == types.Ref && (d.Mut == x.Mut || x.Mut) // an exclusive window may be read-only to its holder
 		if ok {
 			switch t.Kind {
 			case types.String:

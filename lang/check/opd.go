@@ -859,6 +859,9 @@ func (f *fn) mutWindow(o *opd) hir.Expr {
 	if o.src == nil || !f.canMutate(o.src, "change") {
 		return nil
 	}
+	if w, ok := o.x.(*hir.Window); ok {
+		w.Mut = true // an exclusive loan on xs, which own follows through the header
+	}
 	b := f.blockExpr(o.pos, func() *opd {
 		h := f.hidden("w", o)
 		n := &hir.Intrinsic{T: ht(c.tInt, o.pos), Op: hir.Len, Args: []hir.Expr{f.borrow(f.deref(h), false)}}

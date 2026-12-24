@@ -708,6 +708,11 @@ func (f *fn) closure(e *ast.FuncLit) *opd {
 		r.clo = cloMut
 		if e.Own {
 			c.ownMut[t] = true
+			g.hf.Guarded = true
+			if g.result.HoldsBorrow() && g.result.Kind != types.Func {
+				// The next call could free what this result points to.
+				f.errf(e.Pos, "an own func that changes what it captured can't return a borrow").Help = "return a copy made with .clone()"
+			}
 		}
 	}
 	return r

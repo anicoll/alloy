@@ -3,7 +3,7 @@ package prelude
 
 func [T any] (s mut []T) append(v own T) {
 	n := len(s)
-	if unlikely(n == list_cap(s)) {
+	if unlikely(n >= list_cap(s)) { // cap is 0 in a window over n elements
 		s.__grow(n + 1)
 	}
 	p := list_ptr(s)
@@ -27,10 +27,12 @@ func [T any] (s mut []T) __grow(need int) {
 		nc = need
 	}
 	if c == 0 {
-		// Storage the list doesn't own, or none: allocate and copy.
-		p := mem_alloc[T](nc)
-		mem_copy(p, list_ptr(s), n)
-		list_set(s, p, n, nc)
+		if n > 0 {
+			// xs[a:b] passed to a mut parameter. Growing a copy would lose the
+			// new elements silently.
+			panic("append to a window xs[a:b]: it borrows its elements and can't grow")
+		}
+		list_set(s, mem_alloc[T](nc), 0, nc)
 	} else {
 		list_set(s, mem_realloc(list_ptr(s), c, nc), n, nc)
 	}
@@ -39,7 +41,10 @@ func [T any] (s mut []T) __grow(need int) {
 // reserve makes room for extra more elements.
 func [T any] (s mut []T) reserve(extra int) {
 	need := len(s) + extra
-	if need > list_cap(s) {
+	if extra > 0 && need < 0 {
+		panic("reserve: size out of range")
+	}
+	if extra > 0 && need > list_cap(s) {
 		s.__grow(need)
 	}
 }
@@ -90,7 +95,7 @@ func [T any] (s mut []T) insert(i int, v own T) {
 	if unlikely(uint(i) > uint(n)) {
 		panic("insert: index out of range")
 	}
-	if n == list_cap(s) {
+	if n >= list_cap(s) {
 		s.__grow(n + 1)
 	}
 	p := list_ptr(s)

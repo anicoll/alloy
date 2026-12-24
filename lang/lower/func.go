@@ -54,7 +54,7 @@ func (l *lowerer) body(hf *hir.Func) {
 		}
 	}
 	if len(hf.Captures) > 0 {
-		c.captures(hf)
+		c.captures(hf, top)
 	}
 	if hf.HasGo {
 		top.scope = c.newScope()
@@ -71,12 +71,8 @@ func (l *lowerer) body(hf *hir.Func) {
 }
 
 // captures maps the captured variables to fields of the environment.
-func (c *fn) captures(hf *hir.Func) {
-	ts := make([]*types.Type, len(hf.Captures))
-	for i, v := range hf.Captures {
-		ts[i] = v.Type
-	}
-	env := c.u.Tuple(ts...)
+func (c *fn) captures(hf *hir.Func, top *frame) {
+	env := c.envType(hf)
 	pt := c.u.RawPtr(env)
 	envp := c.temp(pt)
 	c.assign(mir.L(envp), &mir.Cast{X: use(mir.LocalID(c.f.NParams), c.bytePtr()), To: pt})
@@ -84,6 +80,29 @@ func (c *fn) captures(hf *hir.Func) {
 	for i, v := range hf.Captures {
 		c.locals[v] = base.With(mir.Proj{Kind: mir.ProjField, N: i, Type: v.Type})
 	}
+	if hf.Guarded {
+		busy := func() mir.Operand {
+			word := c.basic(types.Uint64)
+			r := c.temp(c.u.RefMut(word))
+			c.assign(mir.L(r), &mir.Ref{Place: base.With(mir.Proj{Kind: mir.ProjField, N: len(hf.Captures), Type: word}), Mut: true})
+			return c.intrinsicTemp(hir.PtrOfPlace, c.u.RawPtr(word), nil, use(r, c.u.RefMut(word)))
+		}
+		c.rtCall("rt_closure_enter", []mir.Operand{busy()}, c.void())
+		// First in the frame, so released after everything else.
+		top.items = append([]item{{run: func() { c.rtCall("rt_closure_leave", []mir.Operand{busy()}, c.void()) }}}, top.items...)
+	}
+}
+
+// envType is the environment of a closure: its captures, then the busy word.
+func (l *lowerer) envType(hf *hir.Func) *types.Type {
+	ts := make([]*types.Type, 0, len(hf.Captures)+1)
+	for _, v := range hf.Captures {
+		ts = append(ts, v.Type)
+	}
+	if hf.Guarded {
+		ts = append(ts, l.basic(types.Uint64))
+	}
+	return l.u.Tuple(ts...)
 }
 
 // ---- emitting ----

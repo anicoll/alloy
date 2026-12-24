@@ -30,9 +30,13 @@ type Func struct {
 	// Body they are ordinary locals: type Ref(T) or RefMut(T) when captured by
 	// borrow, T when captured by copy or move.
 	Captures []*Local
-	HasGo    bool // contains a task scope of its own (SPEC 8)
-	Inline   bool // small prelude function: always inline
-	Cold     bool
+	// Guarded: an own func that changes its captures. Its environment ends with
+	// a word that is set while it runs, and a call that finds it set panics: the
+	// func value may be reachable twice, and nothing in its type says so.
+	Guarded bool
+	HasGo   bool // contains a task scope of its own (SPEC 8)
+	Inline  bool // small prelude function: always inline
+	Cold    bool
 }
 
 type Local struct {

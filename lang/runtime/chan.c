@@ -297,6 +297,25 @@ int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default) {
   return i;
 }
 
+// ---- busy word of a closure ----
+
+__attribute__((always_inline)) inline void rt_closure_enter(void *busy) {
+  _Atomic uint64_t *w = busy;
+  uint64_t was;
+  if (RT_LIKELY(!rt_mt)) {
+    was = atomic_load_explicit(w, memory_order_relaxed);
+    atomic_store_explicit(w, 1, memory_order_relaxed);
+  } else {
+    was = atomic_exchange_explicit(w, 1, memory_order_acquire);
+  }
+  if (RT_UNLIKELY(was))
+    rt_panic_msg("a func that changes what it captured was called while it was already running");
+}
+
+__attribute__((always_inline)) inline void rt_closure_leave(void *busy) {
+  atomic_store_explicit((_Atomic uint64_t *)busy, 0, memory_order_release);
+}
+
 // ---- mutex ----
 // The word: bit 0 held, bit 1 someone is queued. Waiters live in a table keyed
 // by the word's address. Unlock wakes the first, which competes again.

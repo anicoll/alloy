@@ -93,8 +93,13 @@ func (b *borrows) checkStmt(lv *liveness, s *lstate, st mir.Stmt, after flow.Bit
 		if _, ok := st.X.(*mir.Aggregate); ok {
 			or(extra, b.value(s, st))
 		}
-		flow.Stmt(st, func(p mir.Place, a flow.Acc, _ *mir.Operand) {
-			b.access(s, held, extra, p, a, where)
+		flow.Stmt(st, func(p mir.Place, a flow.Acc, o *mir.Operand) {
+			others := extra
+			if i, ok := b.relent[o]; ok { // the loan this very operand makes
+				others = extra.Clone()
+				others.Clear(i)
+			}
+			b.access(s, held, others, p, a, where)
 		})
 	case *mir.Call:
 		b.checkCall(s, st, held, where)
@@ -122,7 +127,7 @@ func (b *borrows) checkCall(s *lstate, c *mir.Call, held flow.Bits, where at) {
 				or(others, set)
 			}
 		}
-		flow.Operand(&ops[i], func(p mir.Place, a flow.Acc, _ *mir.Operand) {
+		flow.Operand(ops[i], func(p mir.Place, a flow.Acc, _ *mir.Operand) {
 			b.access(s, held, others, p, a, where)
 		})
 		if sets[i] == nil {

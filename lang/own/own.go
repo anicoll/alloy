@@ -15,12 +15,13 @@ import (
 // Check reports uses of moved or unset values and conflicts between borrows.
 // It changes nothing.
 func Check(p *mir.Program, d *diag.List) {
+	ch := findChangers(p)
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 {
 			continue
 		}
 		g := flow.NewGraph(f)
-		c := &checker{f: f, g: g, d: d, seen: map[string]bool{}}
+		c := &checker{f: f, g: g, d: d, seen: map[string]bool{}, changes: ch.of[f]}
 		m := newMoves(f, g)
 		m.solve()
 		c.checkMoves(m)
@@ -33,6 +34,9 @@ type checker struct {
 	g    *flow.Graph
 	d    *diag.List
 	seen map[string]bool // one report per message and position
+	// changes marks the locals that may hold a closure that changes what it
+	// borrowed (see changers). nil: none.
+	changes []bool
 }
 
 func (c *checker) report(pos ast.Pos, msg, help string) {

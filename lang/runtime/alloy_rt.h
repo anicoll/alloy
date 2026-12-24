@@ -22,6 +22,11 @@ void *rt_alloc_zeroed(int64_t size);
 void rt_free(void *p, int64_t size);
 void *rt_realloc(void *p, int64_t old_size, int64_t new_size);
 
+// The busy word of an own func that changes its captures. enter panics if the
+// func is already running, in this task or another.
+void rt_closure_enter(void *busy);
+void rt_closure_leave(void *busy);
+
 // ---- panics: flush stdout, print, exit(2) ----
 _Noreturn void rt_panic(const char *msg, int64_t len, const char *file, int64_t file_len, int32_t line);
 _Noreturn void rt_panic_index(int64_t idx, int64_t len, const char *file, int64_t file_len, int32_t line);

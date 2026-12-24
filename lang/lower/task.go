@@ -57,7 +57,8 @@ func (c *fn) spawn(e *hir.Go, dst mir.Place) {
 	for i, op := range ops {
 		ops[i] = c.stable(op)
 		ts = append(ts, op.Type)
-		if op.Kind != mir.OpConst && op.Type.HoldsBorrow() {
+		// The header of a mutable window looks like a plain list; own knows.
+		if op.Kind != mir.OpConst && (op.Type.HoldsBorrow() || op.Type.Kind == types.List) {
 			held = append(held, mir.Operand{Kind: mir.OpCopy, Place: ops[i].Place, Type: op.Type})
 		}
 	}
@@ -158,11 +159,10 @@ func (c *fn) closure(e *hir.Closure, dst mir.Place) {
 		c.assign(dst, v)
 		return
 	}
-	ts := make([]*types.Type, len(ops))
-	for i, x := range e.Fn.Captures {
-		ts[i] = x.Type
+	env := c.envType(e.Fn)
+	if e.Fn.Guarded {
+		ops = append(ops, constant(c.basic(types.Uint64), uint64(0)))
 	}
-	env := c.u.Tuple(ts...)
 	agg := &mir.Aggregate{Type: env, Elems: ops}
 	if !e.Heap {
 		// The environment lives in the frame, as long as the variables do. The
