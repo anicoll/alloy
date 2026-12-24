@@ -275,7 +275,7 @@ type AllocationID struct {
 type Record struct {
 	Schema          int          `json:"schema"`
 	Corpus          string       `json:"corpus"`
-	Kind            string       `json:"kind"` // rewrite, batch, native, plan or fault
+	Kind            string       `json:"kind"` // rewrite, batch, native, plan, fault or bytes
 	Revision        string       `json:"revision"`
 	Case            string       `json:"case"`
 	Family          string       `json:"family"`

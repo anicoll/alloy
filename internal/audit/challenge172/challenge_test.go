@@ -386,7 +386,7 @@ func TestMain(m *testing.M) {
 	}
 	workDir = dir
 	code := m.Run()
-	all := slices.Concat(rewrites, natives, plans, faultRecords)
+	all := slices.Concat(rewrites, natives, plans, faultRecords, byteRecords)
 	open := openRecords(all)
 	if err := announce(open); err != nil {
 		println(err.Error())
@@ -422,6 +422,7 @@ func openRecords(recs []Record) []string {
 	}
 	for _, r := range recs {
 		switch {
+		case r.Kind == "bytes": // no claim about a tool; the table says what has no profile
 		case r.Clean() || r.Kind == "fault" && !strings.HasPrefix(r.Detail, outOfTime):
 		case r.Accepted != "":
 			gaps[r.Corpus+"/"+r.Case] = true

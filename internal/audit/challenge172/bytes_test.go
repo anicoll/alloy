@@ -1,0 +1,124 @@
+package challenge172
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var byteRecords []Record
+
+// The wide mode says how much of what the programs allocate is at the sites it
+// checks. A program without a profile stays in the table as one.
+func TestCoverageByBytes(t *testing.T) {
+	cs := theCorpora(t)
+	if !everyProgram() {
+		t.Skip("the wide mode measures bytes")
+	}
+	for _, c := range cs {
+		byteRecords = append(byteRecords, c.Bytes(c.cases)...)
+	}
+	recs := byteRecords
+	if len(rewrites) > 0 {
+		recs = append(recs[:len(recs):len(recs)], rewrites...)
+	}
+	profiled := 0
+	for _, r := range byteRecords {
+		if r.Clean() {
+			profiled++
+		}
+	}
+	if profiled == 0 {
+		t.Error("no program has a profile")
+	}
+	t.Log("\n" + BytesTable(recs))
+}
+
+func bytesOf(t *testing.T, id, src string, c Case) SiteBytes {
+	t.Helper()
+	dir := t.TempDir()
+	for name, text := range map[string]string{"go.mod": "module x\n\ngo 1.24\n", id + "/main.go": src} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.ID = id
+	r := &Runner{Module: dir, ModPath: "x", Work: t.TempDir(), Workers: 1, ToolTimeout: toolTimeout, RunTimeout: toolTimeout}
+	rec := r.Bytes([]Case{c})[0]
+	got, ok := rec.Observed.(SiteBytes)
+	if !ok || !rec.Clean() {
+		t.Fatalf("no bytes: %s", rec)
+	}
+	return got
+}
+
+// Every byte goes to one part: the site, its line when that has several
+// allocations, the rest of the program, or what is not matched.
+func TestBytesAreAttributed(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	const src = `package main
+
+import "strings"
+
+var sink [][]byte
+
+func main() {
+	for range 8 {
+		b := make([]byte, 1<<16)
+		sink = append(sink, b)
+	}
+	c, d := make([]byte, 1<<14), make([]byte, 1<<15)
+	sink = append(sink, c, d)
+	var g []byte
+	for range 2 {
+		g = append(g, make([]byte, 1<<13)...)
+	}
+	sink = append(sink, g)
+	sink = append(sink, []byte(strings.Repeat("x", 1<<17)))
+	panic("the profile is written all the same")
+}
+`
+	site := func(strategy, at string) SiteBytes {
+		return bytesOf(t, "prog", src, Case{Strategy: strategy, Site: "prog/main.go:" + at})
+	}
+	b := site("bytes", "9:8")
+	if b.Site != 8<<16 || b.Ambiguous != 0 || b.Program < 1<<14+1<<15+1<<17 || b.Unmatched < 1<<17 {
+		t.Errorf("a site alone on its line: %+v", b)
+	}
+	two := site("bytes", "12:10")
+	if two.Site != 0 || two.Ambiguous != 1<<14+1<<15 {
+		t.Errorf("two allocations on one line: %+v", two)
+	}
+	if b.total() < 8<<16 || two.Unmatched != b.Unmatched {
+		t.Errorf("the site changes what is not matched: %+v, %+v", b, two)
+	}
+	if g := site("growth", "14:6"); g.Site != 0 || g.Ambiguous < 1<<13 {
+		t.Errorf("a buffer that grows beside another allocation: %+v", g)
+	}
+}
+
+func TestBytesTableKeepsWhatHasNoProfile(t *testing.T) {
+	rec := func(kind, id, status, verdict string, seen any) Record {
+		return Record{Kind: kind, Corpus: "c", Case: id, Strategy: "bytes", ExecutionStatus: status, Verdict: verdict, Observed: seen, Detail: map[bool]string{true: "no heap profile: x"}[verdict != Pass]}
+	}
+	table := BytesTable([]Record{
+		rec("rewrite", "a", Transformed, Pass, nil), rec("rewrite", "b", Declined, Pass, nil), rec("rewrite", "d", Declined, Pass, nil),
+		rec("bytes", "a", Unchanged, Pass, SiteBytes{10, 0, 20, 70}), rec("bytes", "b", Unchanged, Pass, SiteBytes{0, 50, 0, 50}), rec("bytes", "d", Incomplete, NoEvidence, nil),
+	})
+	for _, want := range []string{
+		"| bytes | transformed | 1 | 1 | 100 | 10 (10.0%) | 0 (0.0%) | 20 (20.0%) | 70 (70.0%) |",
+		"| bytes | declined | 2 | 1 | 100 | 0 (0.0%) | 50 (50.0%) | 0 (0.0%) | 50 (50.0%) |",
+		"| bytes | all | 3 | 2 | 200 | 10 (5.0%) | 50 (25.0%) | 20 (10.0%) | 120 (60.0%) |",
+		"1 programs without a profile: no heap profile: x",
+	} {
+		if !strings.Contains(table, want) {
+			t.Errorf("want %q in\n%s", want, table)
+		}
+	}
+}
