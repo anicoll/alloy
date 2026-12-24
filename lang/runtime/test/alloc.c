@@ -1,5 +1,7 @@
 // Allocator stress: random sizes, fill patterns that would expose overlap or
 // reuse of live blocks, cross-task (so cross-thread) frees, realloc, alignment.
+#include <sys/resource.h>
+
 #include "t.h"
 
 typedef struct { uint8_t *p; int64_t n; uint8_t tag; } blk;
@@ -69,6 +71,35 @@ static void worker(void *env, void *res) {
     if (live[s].p) verify(live[s], live[s].n), rt_free(live[s].p, live[s].n);
 }
 
+// Phases that each fill memory with blocks of another size: the spans of one
+// must serve the next, while other tasks do the same at other sizes.
+#define PHASE (16 << 20)  // bytes a task has live
+static void phases(void *env, void *res) {
+  (void)res;
+  int id = *(int *)env;
+  for (int k = 0; k < SCALE(48); k++) {
+    int64_t size = 16 + (k * 7 + id * 5) % 40 * 48;
+    int64_t n = PHASE / size;
+    int64_t *at = rt_alloc(n * 8);
+    for (int64_t i = 0; i < n; i++) {
+      blk b = {rt_alloc(size), size, (uint8_t)(i + id + k)};
+      fill(b);
+      at[i] = (int64_t)b.p;
+      if (i % 4096 == 0) rt_yield();
+    }
+    for (int64_t i = 0; i < n; i++) {  // free in two halves, to leave holes
+      int64_t j = i < n / 2 ? i * 2 : (i - n / 2) * 2 + 1;
+      if (j >= n) j = n - 1;
+      if (!at[j]) continue;
+      verify((blk){(uint8_t *)at[j], size, (uint8_t)(j + id + k)}, size);
+      rt_free((void *)at[j], size);
+      at[j] = 0;
+    }
+    for (int64_t i = 0; i < n; i++) CHECK(!at[i]);
+    rt_free(at, n * 8);
+  }
+}
+
 int32_t alloy_main(void) {
   void *ch = rt_chan_new(sizeof(blk), 64, NULL);
   scope_t s;
@@ -82,6 +113,16 @@ int32_t alloy_main(void) {
   rt_select_case c = {ch, &in, 0, 0};
   while (rt_select(&c, 1, true) == 0) verify(in, in.n), rt_free(in.p, in.n);
   rt_chan_release(ch);
+
+  rt_scope_init(&s);
+  for (int i = 0; i < 4; i++) go(&s, phases, ENV(i));
+  rt_scope_join(&s);
+#if !defined(__SANITIZE_THREAD__)
+  struct rusage u;
+  getrusage(RUSAGE_SELF, &u);
+  // 64 MB are live at once. Without reuse between sizes it is over 400 MB.
+  if (u.ru_maxrss > 200 << 10) printf("FAIL: %ld MB resident\n", u.ru_maxrss >> 10), exit(1);
+#endif
   printf("ok\n");
   return 0;
 }
