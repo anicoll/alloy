@@ -280,3 +280,86 @@ func (s []string) join(sep string) string {
 	}
 	return str_from_raw(p, total, total)
 }
+
+// __Drain is the rest of a list whose elements a range loop moves out.
+type __Drain[T any] struct {
+	p   rawptr[T]
+	i   int
+	n   int
+	cap int
+}
+
+func __drain[T any](xs own []T) __Drain[T] {
+	d := __Drain[T]{p: list_ptr(xs), i: 0, n: len(xs), cap: list_cap(xs)}
+	forget(xs)
+	return d
+}
+
+func __drain_more[T any](d __Drain[T]) bool {
+	return d.i < d.n
+}
+
+func __drain_take[T any](d mut __Drain[T]) T {
+	i := d.i
+	d.i = i + 1
+	return ptr_load(ptr_add(d.p, i))
+}
+
+func (d mut __Drain[T]) drop() {
+	if needs_drop[T]() {
+		for i := d.i; i < d.n; i++ {
+			drop_at(ptr_add(d.p, i))
+		}
+	}
+	if d.cap > 0 {
+		mem_free(d.p, d.cap)
+	}
+}
+
+// __Window is a list header over elements of another list that is lent
+// exclusively. It owns nothing (cap 0). B is a borrow, so that borrow checking
+// follows the loan.
+type __Window[T any, B any] struct {
+	list []T
+}
+
+func __window[T any](p rawptr[T], n int) __Window[T, &T] {
+	return __Window[T, &T]{list: list_from_raw(p, n, 0)}
+}
+
+// split_at_mut lends xs as two windows, xs[:i] and xs[i:], that can be changed
+// at the same time.
+func [T __copy] (xs mut []T) split_at_mut(i int) (__Window[T, &T], __Window[T, &T]) {
+	n := len(xs)
+	if i < 0 || i > n {
+		panic("split_at_mut: index out of range")
+	}
+	p := list_ptr(xs)
+	return (__window(p, i), __window(ptr_add(p, i), n - i))
+}
+
+type __Chunks[T any, B any] struct {
+	p    rawptr[T]
+	left int
+	size int
+}
+
+// chunks_mut lends xs as windows of n elements, the last one maybe shorter,
+// that can be changed at the same time.
+func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &T] {
+	if n <= 0 {
+		panic("chunks_mut: the size must be positive")
+	}
+	return __Chunks[T, &T]{p: list_ptr(xs), left: len(xs), size: n}
+}
+
+func [T any] (c mut __Chunks[T, &T]) next() Option[__Window[T, &T]] {
+	if c.left == 0 {
+		return None
+	}
+	n := min(c.size, c.left)
+	p := c.p
+	c.p = ptr_add(p, n)
+	c.left -= n
+	return Some(__window(p, n))
+}

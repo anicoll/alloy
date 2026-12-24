@@ -264,6 +264,10 @@ func (f *fn) findMethod(o *opd, name string) (*methodHit, *opd, string) {
 				return h, r, ""
 			}
 		}
+		if c.isPrelude(o.t, "__Window") {
+			o = f.windowList(o)
+			continue
+		}
 		if !f.canDeref(o.t) {
 			break
 		}
@@ -297,7 +301,11 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 			o.name = n
 		}
 		if name == "clone" && len(args) == 0 {
-			return f.cloneOf(f.noRef(o), pos)
+			o = f.noRef(o)
+			if c.isPrelude(o.t, "__Window") {
+				o = f.windowList(o)
+			}
+			return f.cloneOf(o, pos)
 		}
 		if r := f.findField(o, name, pos); r != nil {
 			if r.isBad(c) {
@@ -413,6 +421,9 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	in := c.instantiate(fo, env, pos)
 	if fo.bad || in.result == c.bad {
 		return c.badOpd(pos)
+	}
+	if fo.pkg == c.prelude && (name == "__drain_take" || name == "next" && recv != nil && c.isPrelude(recv.t, "__Chunks")) {
+		in.hf.Detached = true
 	}
 	call := &hir.Call{T: ht(in.result, pos), Fn: f.dep(in.hf)}
 	ps := in.params
@@ -935,7 +946,7 @@ func (c *checker) checkBody(in *inst) {
 	for range 200 {
 		inf.again = false
 		n, nf := len(c.d.Diags), len(c.funcs)
-		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result}
+		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result, Detached: start.Detached}
 		f := &fn{c: c, tscope: tscope{pkg: in.obj.pkg, file: in.obj.file, env: in.env}, info: inf, hf: start, result: in.result, note: in.note}
 		f.runBody(params, in.params, d.Body)
 		if !inf.again {
@@ -1062,11 +1073,16 @@ func (f *fn) goExpr(e *ast.Go) *opd {
 func (f *fn) once(call *hir.Call, pos ast.Pos) (*hir.Func, []hir.Expr) {
 	c := f.c
 	temp := func(x hir.Expr) *hir.Temp {
-		if b, ok := x.(*hir.Borrow); ok {
-			t, _ := b.Place.(*hir.Temp)
-			return t
+		b, ok := x.(*hir.Borrow)
+		if !ok {
+			return nil
 		}
-		return nil
+		place := b.Place
+		if p, ok := place.(*hir.Field); ok && c.isPrelude(p.X.Type(), "__Window") {
+			place = p.X
+		}
+		t, _ := place.(*hir.Temp)
+		return t
 	}
 	plain := call.Fn != nil && !call.Fn.Extern
 	for _, a := range call.Args {
@@ -1090,7 +1106,11 @@ func (f *fn) once(call *hir.Call, pos ast.Pos) (*hir.Func, []hir.Expr) {
 		v := &hir.Var{T: ht(t, pos), Local: l}
 		if tmp != nil {
 			args = append(args, tmp.X)
-			return &hir.Borrow{T: ht(x.Type(), pos), Place: v, Mut: x.(*hir.Borrow).Mut}
+			var place hir.Expr = v
+			if p, ok := x.(*hir.Borrow).Place.(*hir.Field); ok {
+				place = &hir.Field{T: p.T, X: v, Index: p.Index}
+			}
+			return &hir.Borrow{T: ht(x.Type(), pos), Place: place, Mut: x.(*hir.Borrow).Mut}
 		}
 		args = append(args, x)
 		return g.readLocal(l, pos)
@@ -1100,8 +1120,18 @@ func (f *fn) once(call *hir.Call, pos ast.Pos) (*hir.Func, []hir.Expr) {
 	} else {
 		inner.Ptr = pass(call.Ptr)
 	}
-	for _, a := range call.Args {
-		inner.Args = append(inner.Args, pass(a))
+	// Windows move into the task last: go f(w, len(w)).
+	inner.Args = make([]hir.Expr, len(call.Args))
+	window := func(x hir.Expr) bool {
+		t := temp(x)
+		return t != nil && c.isPrelude(t.X.Type(), "__Window")
+	}
+	for _, last := range []bool{false, true} {
+		for i, a := range call.Args {
+			if window(a) == last {
+				inner.Args[i] = pass(a)
+			}
+		}
 	}
 	if call.Ty.Kind == types.Void {
 		g.emit(&hir.ExprStmt{X: inner, Pos: pos})

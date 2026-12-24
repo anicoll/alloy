@@ -37,6 +37,8 @@
 | | |
 |---|---|
 | `parallel(items, f)` | `f` on every item over all CPUs, results in order |
+| `parallel_mut(items, f)` | `f` may change its item: `func(x) { x.N++ }` |
+| `a, b := xs.split_at_mut(i)`, `for w := range xs.chunks_mut(n)` | windows that tasks can change at the same time: `go f(w)` |
 | `sync.TryParallel(items, f)` | `f` returns `Result`; one task per item; the first `Err` cancels the rest and is returned |
 | `time.After(d)` | a `chan time.Time` that yields once; one allocation, no task |
 | `time.WithTimeout(d, f)` | `Result` of `f`; on timeout cancels `f`, **waits for it**, returns `Err` |

@@ -1,0 +1,15 @@
+// error: does not live long enough
+package main
+
+import "fmt"
+
+func main() {
+	xs := []int{1, 2}
+	a, b := xs.split_at_mut(1)
+	{
+		ys := []int{1, 2}
+		c, _ := ys.split_at_mut(1)
+		a = c
+	}
+	fmt.Println(a, b)
+}

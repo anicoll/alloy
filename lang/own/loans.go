@@ -501,6 +501,9 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 					}
 				}
 			}
+			if st.Detached {
+				all = b.carried(s, ops[0])
+			}
 			b.store(s, st.Dst, all, st.Pos)
 		}
 	case *mir.Hold:
@@ -512,6 +515,23 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 	case *mir.Forget:
 		b.drop(s, st.Local)
 	}
+}
+
+// carried returns the loans that the local o refers to holds, without the loan
+// on that local.
+func (b *borrows) carried(s *lstate, o *mir.Operand) flow.Bits {
+	out := b.set()
+	if set := b.operand(s, o); set != nil {
+		set.Each(func(i int) {
+			l := &b.loans[i]
+			if l.param >= 0 || l.view != nil || b.throughRef(l.place, 0) {
+				out.Set(i)
+			} else {
+				or(out, s.of[l.place.Local])
+			}
+		})
+	}
+	return out
 }
 
 func (b *borrows) drop(s *lstate, l mir.LocalID) {

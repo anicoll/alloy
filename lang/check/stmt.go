@@ -1024,6 +1024,8 @@ func (f *fn) rangeStmt(s *ast.RangeStmt) {
 				f.rangeMap(s, q)
 			case q.t.Kind == types.String:
 				f.rangeString(s, q)
+			case f.isMove(s.X) && !q.place && q.t.Kind == types.List && !c.isCopy(q.t.Elem) && s.Value != "" && s.Value != "_":
+				f.rangeOwned(s, q)
 			default:
 				f.rangeList(s, q)
 			}
@@ -1131,6 +1133,37 @@ func (f *fn) rangeList(s *ast.RangeStmt, o *opd) {
 			f.loopVar(s.Value, el, s.Pos)
 		}
 	}, func() { f.emit(f.incr(i, 1)) })
+}
+
+func (f *fn) isMove(e ast.Expr) bool {
+	call, ok := e.(*ast.Call)
+	if !ok {
+		return false
+	}
+	id, ok := call.Fun.(*ast.Ident)
+	return ok && id.Name == "move" && !f.hasVar("move")
+}
+
+// rangeOwned is the loop over range move(xs): the
+// elements are moved out one by one, and those left after a break are dropped.
+func (f *fn) rangeOwned(s *ast.RangeStmt, o *opd) {
+	c := f.c
+	list := *o
+	list.t = c.base(o.t)
+	d := f.preludeCall(s.Pos, "__drain", &list)
+	if d.isBad(c) {
+		return
+	}
+	d = f.hidden("xs", d)
+	more := f.preludeCall(s.Pos, "__drain_more", d)
+	f.rangeLoop(s, more.x, func() {
+		if s.Key != "" && s.Key != "_" {
+			f.loopVar(s.Key, val(f.take(f.field(d, 1), ""), c.tInt, s.Pos), s.Pos)
+		}
+		el := f.preludeCall(s.Pos, "__drain_take", d)
+		el.name = "an element of " + orDefault(o.name, "the list")
+		f.loopVar(s.Value, el, s.Pos)
+	}, nil)
 }
 
 func (f *fn) rangeString(s *ast.RangeStmt, o *opd) {

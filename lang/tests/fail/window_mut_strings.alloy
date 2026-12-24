@@ -1,0 +1,10 @@
+// error: split_at_mut needs elements that are copied, like numbers, not string
+package main
+
+import "fmt"
+
+func main() {
+	xs := []string{"a"}
+	a, b := xs.split_at_mut(1)
+	fmt.Println(a, b)
+}

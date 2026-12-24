@@ -856,6 +856,13 @@ func (f *fn) useRef(o *opd, want *types.Type, what string) hir.Expr {
 	c := f.c
 	orig := o
 	for {
+		if c.isPrelude(o.t, "__Window") && want.Elem.Kind == types.List {
+			if f.inGo && o.v != nil && o.v.owned && !o.v.byRef { // the task takes the window along
+				o = f.moveOf(o)
+			}
+			o = f.windowList(o)
+			o.tempOK = true
+		}
 		if o.t.Kind == types.Ref && f.same(o.t.Elem, want.Elem) {
 			if !want.Mut && !o.t.Mut || want.Mut && o.t.Mut && !o.place {
 				return f.take(o, what)
@@ -906,6 +913,13 @@ func (f *fn) mutWindow(o *opd) hir.Expr {
 	})
 	b.tempOK = true
 	return f.borrow(b, true)
+}
+
+// windowList is the list inside a window made by split_at_mut or chunks_mut.
+func (f *fn) windowList(o *opd) *opd {
+	r := f.field(o, 0)
+	r.name, r.window, r.v = o.name, true, nil
+	return r
 }
 
 func (f *fn) mismatch(o *opd, want *types.Type, what string) {

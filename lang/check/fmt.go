@@ -363,6 +363,9 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 	for o.t.Kind == types.Ref {
 		o = f.deref(o)
 	}
+	if c.isPrelude(o.t, "__Window") {
+		o = f.windowList(o)
+	}
 	t := o.t
 	if sp.verb == 'v' && sp.flags&flagPlus != 0 && (t.IsInt() || t.IsFloat()) {
 		// Go's %+v names fields; it doesn't sign numbers.

@@ -23,7 +23,7 @@ var basicKinds = map[string]types.Kind{"bool": types.Bool, "int": types.Int64, "
 	"uint32": types.Uint32, "uint64": types.Uint64, "uintptr": types.Uint64, "byte": types.Uint8, "rune": types.Int32,
 	"float32": types.Float32, "float64": types.Float64, "string": types.String, "void": types.Void, "never": types.Never}
 
-var constraintNames = map[string]bool{"any": true, "comparable": true, "ordered": true, "number": true}
+var constraintNames = map[string]bool{"any": true, "comparable": true, "ordered": true, "number": true, "__copy": true}
 
 // sourceNames maps type names of the language to their prelude declarations.
 var sourceNames = map[string]string{"shared": "Shared"}
@@ -615,6 +615,10 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 			if why := c.whyNotComparable(t); why != "" {
 				return why
 			}
+		case "__copy":
+			if !c.isCopy(t) {
+				return "it moves"
+			}
 		case "ordered":
 			if !c.isOrdered(t) {
 				return "it has no order (numbers, strings, and tuples and structs of those do)"
@@ -942,6 +946,9 @@ func (c *checker) method(t *types.Type, name string) *methodHit {
 			if a := env[tp.name]; a != nil {
 				if why := c.satisfies(a, tp.con, s); why != "" {
 					fail = fmt.Sprintf("%s needs a list or value of %s types: %s", name, typeString(tp.con), why)
+					if typeString(tp.con) == "__copy" {
+						fail = name + " needs elements that are copied, like numbers, not " + c.ts(a) + "; parallel_mut works for any type"
+					}
 				}
 			}
 		}
@@ -1123,6 +1130,10 @@ func (c *checker) ts(t *types.Type) string {
 				return "chan " + c.ts(as[0])
 			case "Shared":
 				return "shared[" + c.ts(as[0]) + "]"
+			case "__Window":
+				return "window of []" + c.ts(as[0])
+			case "__Chunks":
+				return "chunks of []" + c.ts(as[0])
 			}
 		}
 		n := o.d.Name

@@ -666,6 +666,9 @@ func (f *fn) container(o *opd) *opd {
 		if c.isPrelude(o.t, "Map") {
 			return o
 		}
+		if c.isPrelude(o.t, "__Window") {
+			return f.windowList(o)
+		}
 		if !f.canDeref(o.t) {
 			return nil
 		}

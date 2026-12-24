@@ -85,7 +85,8 @@ Every value has one owner. When the owner goes out of scope, the value is freed.
   the value. `mut` lets the function change it. `own` hands it over. Call sites
   need no `&`.
 - Reading a part (`x := s.name`, `for _, v := range xs`) borrows it. To keep
-  it, or to store it somewhere else, write `.clone()`.
+  it, or to store it somewhere else, write `.clone()`. A list you are done with
+  can be emptied instead: `for _, v := range move(xs)` gives you each element.
 - Slicing (`xs[a:b]`, `s[i:j]`) is a borrowed window. It copies nothing and
   cannot be appended to.
 - While a borrow is still going to be used, the source cannot be changed.
@@ -410,6 +411,12 @@ func square(n int) int {
 	return n * n
 }
 
+func fill(xs mut []int, v int) {
+	for i := range xs {
+		xs[i] = v
+	}
+}
+
 func main() {
 	// A task has a result.
 	t := go square(7)
@@ -458,6 +465,16 @@ func main() {
 
 	// parallel maps over a list on every CPU and keeps the order.
 	fmt.Println(parallel([]int{1, 2, 3}, square))
+
+	// Tasks can change parts of one list that don't overlap.
+	xs := make([]int, 6)
+	scope {
+		for w := range xs.chunks_mut(2) {
+			go fill(w, 7)
+		}
+	}
+	parallel_mut(xs, func(x) { x++ })
+	fmt.Println(xs)
 }
 ```
 
@@ -466,6 +483,7 @@ func main() {
 285
 5 [0 1 2 3 4]
 [1 4 9]
+[8 8 8 8 8 8]
 ```
 
 ## Command-line programs

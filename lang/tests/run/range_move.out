@@ -1,0 +1,25 @@
+see r0
+drop r0
+drop r2
+kept 2
+0 r0
+drop r0
+1 r1
+drop r1
+drop r2
+drop r3
+after break
+drop r0
+drop r2
+found r1
+drop r1
+r0
+drop r0
+[a b c]
+1
+3
+[1 9]
+[2 3 9]
+end
+drop r1
+drop r3

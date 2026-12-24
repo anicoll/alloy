@@ -168,11 +168,12 @@ type (
 	// Call: Sym is a function, or "" with Ptr a Ref(Func) operand. Dst.Local is 0
 	// with a Void type when the result is unused or absent.
 	Call struct {
-		Dst  Place
-		Sym  string
-		Ptr  *Operand
-		Args []Operand
-		Pos  ast.Pos
+		Dst      Place
+		Sym      string
+		Ptr      *Operand
+		Args     []Operand
+		Pos      ast.Pos
+		Detached bool // see hir.Func
 	}
 	// Drop ends the value in Place. lower emits it on every path where the place
 	// may be initialised; own removes it where the value has been moved and adds

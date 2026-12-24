@@ -52,6 +52,9 @@ type Func struct {
 	// a word that is set while it runs, and a call that finds it set panics: the
 	// func value may be reachable twice, and nothing in its type says so.
 	Guarded bool
+	// Detached: the result carries what the first argument's referent borrows,
+	// but doesn't borrow the referent itself (next of chunks_mut).
+	Detached bool
 	HasGo   bool // contains a task scope of its own (SPEC 8)
 	Inline  bool // small prelude function: always inline
 	Cold    bool

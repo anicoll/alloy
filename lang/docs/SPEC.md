@@ -227,6 +227,12 @@ result, channel element and `own` parameter:
    changed at the same time, even if they don't overlap. A window can't grow:
    `append`, `insert` or `reserve` on one through a `mut` parameter panics, and
    so do `replace(w, v)` and `swap(w, v)`, which would take the list away.
+   For windows that don't overlap, `a, b := xs.split_at_mut(i)` gives `xs[:i]`
+   and `xs[i:]`, and `for w := range xs.chunks_mut(n)` pieces of `n` elements.
+   Such a window is a value that borrows `xs` exclusively. It can be indexed,
+   ranged over, sliced, and passed as `[]T` or `mut []T`, but not resized or
+   stored. `go f(w)` moves it into the task. The elements must be copied types.
+   `parallel_mut(xs, f)` calls `f func(mut T)` on every element of any list.
 10. Every local is assignable. Taking `mut` of a local needs no marker.
 11. `move(x)` moves a local explicitly. `move(x.f)` takes the field `f` out of
     an owned local struct without a `drop` method and gives up `x`: its other
@@ -245,6 +251,9 @@ Go's operators and precedence, with these differences:
 - `s1 + s2` allocates a new string. `s += t` appends in place. `==`, `<` compare
   contents. `==` works on any `comparable` type (structs, enums, tuples, arrays
   of comparables, strings).
+- `for _, x := range move(xs)` empties a list that isn't needed any more: each
+  `x` owns its element, without a copy. `move(f())` works for a result. After a
+  `break` the rest is dropped. (Any other list lends its elements to the loop.)
 - `s[i]` is a byte, `len(s)` bytes. `for i, r := range s` yields runes.
 - `x?` on `Result[T]` yields the value or returns the error from the function.
   On `Option[T]` it returns `None`. The function must return `Result`/`Option`.

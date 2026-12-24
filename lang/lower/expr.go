@@ -534,7 +534,7 @@ func (c *fn) window(e *hir.Window, dst mir.Place) {
 }
 
 func (c *fn) call(e *hir.Call, dst mir.Place) {
-	call := &mir.Call{Dst: dst, Pos: e.Position()}
+	call := &mir.Call{Dst: dst, Pos: e.Position(), Detached: e.Fn != nil && e.Fn.Detached}
 	var res *types.Type
 	if e.Fn != nil {
 		f := c.declare(e.Fn)
