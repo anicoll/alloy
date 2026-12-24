@@ -284,7 +284,9 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os bufio math time sort errors sync args path
-  rand unicode testing json log regexp os/exec os/signal`.
+  rand unicode testing json log regexp os/exec os/signal
+  crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
+  encoding/base64`.
 - `regexp` is RE2 syntax without `\p`; bytes that aren't valid UTF-8 are not
   matched by `.` or by classes.
 - `exec.Run` and `Cmd.Run` collect output; a non-zero exit is `Ok` with

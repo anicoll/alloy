@@ -674,6 +674,35 @@ example/bob, test/amy
 Err(error parsing regexp: missing closing ): `a(`)
 ```
 
+## Digests and encodings
+
+`crypto/sha256`, `crypto/sha1`, `crypto/md5`, `hash/crc32`, `encoding/hex` and
+`encoding/base64` have Go's names.
+
+```go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"hash/crc32"
+)
+
+func main() {
+	data := []byte("hello")
+	sum := sha256.Sum256(data)
+	fmt.Println(hex.EncodeToString(sum[:])[:16])
+	fmt.Println(base64.StdEncoding.EncodeToString(data), crc32.ChecksumIEEE(data))
+}
+```
+
+```text
+2cf24dba5fb0a30e
+aGVsbG8= 907060870
+```
+
 ## Not there yet
 
 - Interface values work (lists, fields, results), but there is no type switch on

@@ -1,0 +1,175 @@
+// Package md5 implements MD5. It is broken as a security measure.
+package md5
+
+const Size = 16
+const BlockSize = 64
+
+// A Digest is a MD5 computation in progress.
+type Digest struct {
+	h [4]uint32
+	block [64]byte
+	n int // bytes in block
+	total uint64
+}
+
+func New() Digest {
+	var block [64]byte
+	return Digest{h: [4]uint32{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476}, block: block, n: 0, total: 0}
+}
+
+func (d mut Digest) __write(p rawptr[byte], len_ int) {
+	d.total += uint64(len_)
+	i := 0
+	if d.n > 0 {
+		for d.n < 64 && i < len_ {
+			d.block[d.n] = ptr_load(ptr_add(p, i))
+			d.n++
+			i++
+		}
+		if d.n < 64 {
+			return
+		}
+		__compress(d.h, ptr_cast[byte](ptr_of(d.block)))
+		d.n = 0
+	}
+	for len_ - i >= 64 {
+		__compress(d.h, ptr_add(p, i))
+		i += 64
+	}
+	for i < len_ {
+		d.block[d.n] = ptr_load(ptr_add(p, i))
+		d.n++
+		i++
+	}
+}
+
+func (d mut Digest) Write(data []byte) Result[int] {
+	d.__write(list_ptr(data), len(data))
+	return Ok(len(data))
+}
+
+func (d mut Digest) WriteString(s string) Result[int] {
+	d.__write(str_ptr(s), len(s))
+	return Ok(len(s))
+}
+
+func (d Digest) __final(out mut [16]byte) {
+	// Work on a copy, so more may be written afterwards.
+	c := Digest{h: d.h, block: d.block, n: d.n, total: d.total}
+	var pad [72]byte
+	pad[0] = 0x80
+	gap := (55 - c.n + 64) % 64 + 1
+	bits := c.total * 8
+	for i := 0; i < 8; i++ {
+		pad[gap + i] = byte(bits >> uint64(8 * i))
+	}
+	c.__write(ptr_cast[byte](ptr_of(pad)), gap + 8)
+	for i := 0; i < 16; i++ {
+		out[i] = byte(c.h[i / 4] >> uint32(8 * (i % 4)))
+	}
+}
+
+// Sum appends the digest of what was written to b.
+func (d Digest) Sum(b []byte) []byte {
+	var out [16]byte
+	d.__final(out)
+	r := b.clone()
+	for i := 0; i < 16; i++ {
+		r.append(out[i])
+	}
+	return r
+}
+
+// Sum is the digest of data.
+func Sum(data []byte) [16]byte {
+	d := New()
+	d.__write(list_ptr(data), len(data))
+	var out [16]byte
+	d.__final(out)
+	return out
+}
+
+func __le(p rawptr[byte], i int) uint32 {
+	x := uint32(0)
+	mem_copy(ptr_cast[byte](ptr_of(x)), ptr_add(p, i), 4)
+	return x
+}
+
+func __compress(h mut [4]uint32, p rawptr[byte]) {
+	var w [16]uint32
+	for i := 0; i < 16; i++ {
+		w[i] = __le(p, 4 * i)
+	}
+	a := h[0]
+	b := h[1]
+	c := h[2]
+	d := h[3]
+	a = b + rotl(a + (d ^ b & (c ^ d)) + uint32(0xd76aa478) + w[0], 7)
+	d = a + rotl(d + (c ^ a & (b ^ c)) + uint32(0xe8c7b756) + w[1], 12)
+	c = d + rotl(c + (b ^ d & (a ^ b)) + uint32(0x242070db) + w[2], 17)
+	b = c + rotl(b + (a ^ c & (d ^ a)) + uint32(0xc1bdceee) + w[3], 22)
+	a = b + rotl(a + (d ^ b & (c ^ d)) + uint32(0xf57c0faf) + w[4], 7)
+	d = a + rotl(d + (c ^ a & (b ^ c)) + uint32(0x4787c62a) + w[5], 12)
+	c = d + rotl(c + (b ^ d & (a ^ b)) + uint32(0xa8304613) + w[6], 17)
+	b = c + rotl(b + (a ^ c & (d ^ a)) + uint32(0xfd469501) + w[7], 22)
+	a = b + rotl(a + (d ^ b & (c ^ d)) + uint32(0x698098d8) + w[8], 7)
+	d = a + rotl(d + (c ^ a & (b ^ c)) + uint32(0x8b44f7af) + w[9], 12)
+	c = d + rotl(c + (b ^ d & (a ^ b)) + uint32(0xffff5bb1) + w[10], 17)
+	b = c + rotl(b + (a ^ c & (d ^ a)) + uint32(0x895cd7be) + w[11], 22)
+	a = b + rotl(a + (d ^ b & (c ^ d)) + uint32(0x6b901122) + w[12], 7)
+	d = a + rotl(d + (c ^ a & (b ^ c)) + uint32(0xfd987193) + w[13], 12)
+	c = d + rotl(c + (b ^ d & (a ^ b)) + uint32(0xa679438e) + w[14], 17)
+	b = c + rotl(b + (a ^ c & (d ^ a)) + uint32(0x49b40821) + w[15], 22)
+	a = b + rotl(a + (c ^ d & (b ^ c)) + uint32(0xf61e2562) + w[1], 5)
+	d = a + rotl(d + (b ^ c & (a ^ b)) + uint32(0xc040b340) + w[6], 9)
+	c = d + rotl(c + (a ^ b & (d ^ a)) + uint32(0x265e5a51) + w[11], 14)
+	b = c + rotl(b + (d ^ a & (c ^ d)) + uint32(0xe9b6c7aa) + w[0], 20)
+	a = b + rotl(a + (c ^ d & (b ^ c)) + uint32(0xd62f105d) + w[5], 5)
+	d = a + rotl(d + (b ^ c & (a ^ b)) + uint32(0x02441453) + w[10], 9)
+	c = d + rotl(c + (a ^ b & (d ^ a)) + uint32(0xd8a1e681) + w[15], 14)
+	b = c + rotl(b + (d ^ a & (c ^ d)) + uint32(0xe7d3fbc8) + w[4], 20)
+	a = b + rotl(a + (c ^ d & (b ^ c)) + uint32(0x21e1cde6) + w[9], 5)
+	d = a + rotl(d + (b ^ c & (a ^ b)) + uint32(0xc33707d6) + w[14], 9)
+	c = d + rotl(c + (a ^ b & (d ^ a)) + uint32(0xf4d50d87) + w[3], 14)
+	b = c + rotl(b + (d ^ a & (c ^ d)) + uint32(0x455a14ed) + w[8], 20)
+	a = b + rotl(a + (c ^ d & (b ^ c)) + uint32(0xa9e3e905) + w[13], 5)
+	d = a + rotl(d + (b ^ c & (a ^ b)) + uint32(0xfcefa3f8) + w[2], 9)
+	c = d + rotl(c + (a ^ b & (d ^ a)) + uint32(0x676f02d9) + w[7], 14)
+	b = c + rotl(b + (d ^ a & (c ^ d)) + uint32(0x8d2a4c8a) + w[12], 20)
+	a = b + rotl(a + (b ^ c ^ d) + uint32(0xfffa3942) + w[5], 4)
+	d = a + rotl(d + (a ^ b ^ c) + uint32(0x8771f681) + w[8], 11)
+	c = d + rotl(c + (d ^ a ^ b) + uint32(0x6d9d6122) + w[11], 16)
+	b = c + rotl(b + (c ^ d ^ a) + uint32(0xfde5380c) + w[14], 23)
+	a = b + rotl(a + (b ^ c ^ d) + uint32(0xa4beea44) + w[1], 4)
+	d = a + rotl(d + (a ^ b ^ c) + uint32(0x4bdecfa9) + w[4], 11)
+	c = d + rotl(c + (d ^ a ^ b) + uint32(0xf6bb4b60) + w[7], 16)
+	b = c + rotl(b + (c ^ d ^ a) + uint32(0xbebfbc70) + w[10], 23)
+	a = b + rotl(a + (b ^ c ^ d) + uint32(0x289b7ec6) + w[13], 4)
+	d = a + rotl(d + (a ^ b ^ c) + uint32(0xeaa127fa) + w[0], 11)
+	c = d + rotl(c + (d ^ a ^ b) + uint32(0xd4ef3085) + w[3], 16)
+	b = c + rotl(b + (c ^ d ^ a) + uint32(0x04881d05) + w[6], 23)
+	a = b + rotl(a + (b ^ c ^ d) + uint32(0xd9d4d039) + w[9], 4)
+	d = a + rotl(d + (a ^ b ^ c) + uint32(0xe6db99e5) + w[12], 11)
+	c = d + rotl(c + (d ^ a ^ b) + uint32(0x1fa27cf8) + w[15], 16)
+	b = c + rotl(b + (c ^ d ^ a) + uint32(0xc4ac5665) + w[2], 23)
+	a = b + rotl(a + (c ^ (b | ^d)) + uint32(0xf4292244) + w[0], 6)
+	d = a + rotl(d + (b ^ (a | ^c)) + uint32(0x432aff97) + w[7], 10)
+	c = d + rotl(c + (a ^ (d | ^b)) + uint32(0xab9423a7) + w[14], 15)
+	b = c + rotl(b + (d ^ (c | ^a)) + uint32(0xfc93a039) + w[5], 21)
+	a = b + rotl(a + (c ^ (b | ^d)) + uint32(0x655b59c3) + w[12], 6)
+	d = a + rotl(d + (b ^ (a | ^c)) + uint32(0x8f0ccc92) + w[3], 10)
+	c = d + rotl(c + (a ^ (d | ^b)) + uint32(0xffeff47d) + w[10], 15)
+	b = c + rotl(b + (d ^ (c | ^a)) + uint32(0x85845dd1) + w[1], 21)
+	a = b + rotl(a + (c ^ (b | ^d)) + uint32(0x6fa87e4f) + w[8], 6)
+	d = a + rotl(d + (b ^ (a | ^c)) + uint32(0xfe2ce6e0) + w[15], 10)
+	c = d + rotl(c + (a ^ (d | ^b)) + uint32(0xa3014314) + w[6], 15)
+	b = c + rotl(b + (d ^ (c | ^a)) + uint32(0x4e0811a1) + w[13], 21)
+	a = b + rotl(a + (c ^ (b | ^d)) + uint32(0xf7537e82) + w[4], 6)
+	d = a + rotl(d + (b ^ (a | ^c)) + uint32(0xbd3af235) + w[11], 10)
+	c = d + rotl(c + (a ^ (d | ^b)) + uint32(0x2ad7d2bb) + w[2], 15)
+	b = c + rotl(b + (d ^ (c | ^a)) + uint32(0xeb86d391) + w[9], 21)
+	h[0] += a
+	h[1] += b
+	h[2] += c
+	h[3] += d
+}
