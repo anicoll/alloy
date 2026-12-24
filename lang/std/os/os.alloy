@@ -1,6 +1,7 @@
 // Package os: arguments, environment, files and directories.
 package os
 
+// Args is the command line, the program's own name first.
 func Args() []string {
 	n := rt_argc()
 	out := make([]string, 0, n)
@@ -12,10 +13,12 @@ func Args() []string {
 	return out
 }
 
+// Exit ends the program with the status code. Deferred calls are not run.
 func Exit(code int) {
 	rt_exit(int32(code))
 }
 
+// Getenv is the value of an environment variable, or None if it is not set.
 func Getenv(name string) Option[string] {
 	n := 0
 	p := rt_getenv(str_ptr(name), len(name), n)
@@ -37,6 +40,7 @@ func __os_error(op string, path string, code int) error {
 
 extern func dup(fd int32) int32
 
+// File is an open file. It is closed when dropped.
 type File struct {
 	fd    int32
 	owned bool
@@ -49,14 +53,17 @@ func (f mut File) drop() {
 	}
 }
 
+// Stdin is standard input.
 func Stdin() File {
 	return File{fd: 0, owned: false}
 }
 
+// Stdout is standard output.
 func Stdout() File {
 	return File{fd: 1, owned: false}
 }
 
+// Stderr is standard error.
 func Stderr() File {
 	return File{fd: 2, owned: false}
 }
@@ -130,14 +137,17 @@ func (f File) __write(p rawptr[byte], n int) Result[int] {
 	return Ok(w)
 }
 
+// Write writes all of data and returns how many bytes that was.
 func (f File) Write(data []byte) Result[int] {
 	return f.__write(list_ptr(data), len(data))
 }
 
+// WriteString is Write for a string.
 func (f File) WriteString(s string) Result[int] {
 	return f.__write(str_ptr(s), len(s))
 }
 
+// Close closes the file, reporting an error that dropping it would lose.
 func (f mut File) Close() Result[void] {
 	if !f.owned {
 		return Ok()
@@ -151,6 +161,7 @@ func (f mut File) Close() Result[void] {
 	return Ok()
 }
 
+// ReadAll reads from the current position to the end.
 func (f File) ReadAll() Result[[]byte] {
 	size := rt_file_size(f.fd)
 	want := 4096
@@ -175,6 +186,7 @@ func (f File) ReadAll() Result[[]byte] {
 	}
 }
 
+// ReadFile reads a whole file.
 func ReadFile(path string) Result[[]byte] {
 	f := Open(path)?
 	return f.ReadAll()
@@ -197,25 +209,31 @@ func __write_file(path string, p rawptr[byte], n int, flags int32) Result[void] 
 	return f.Close()
 }
 
+// WriteFile replaces the contents of the file at path with data, creating it
+// if needed.
 func WriteFile(path string, data []byte) Result[void] {
 	return __write_file(path, list_ptr(data), len(data), 1)
 }
 
+// WriteTextFile is WriteFile for a string.
 func WriteTextFile(path string, data string) Result[void] {
 	return __write_file(path, str_ptr(data), len(data), 1)
 }
 
+// AppendFile adds data to the end of the file at path, creating it if needed.
 func AppendFile(path string, data string) Result[void] {
 	return __write_file(path, str_ptr(data), len(data), 2)
 }
 
 // ---- directories ----
 
+// FileInfo is what Stat reports.
 type FileInfo struct {
 	Size  int
 	IsDir bool
 }
 
+// Stat tells the size of what is at path and whether it is a directory.
 func Stat(path string) Result[FileInfo] {
 	size := 0
 	dir := int32(0)
@@ -254,10 +272,12 @@ func MkdirAll(path string) Result[void] {
 	return Ok()
 }
 
+// Exists reports whether there is a file or directory at path.
 func Exists(path string) bool {
 	return Stat(path).is_ok()
 }
 
+// Remove deletes a file or an empty directory.
 func Remove(path string) Result[void] {
 	r := rt_remove(str_ptr(path), len(path))
 	if r < 0 {
@@ -266,6 +286,7 @@ func Remove(path string) Result[void] {
 	return Ok()
 }
 
+// Mkdir makes one directory.
 func Mkdir(path string) Result[void] {
 	r := rt_mkdir(str_ptr(path), len(path))
 	if r < 0 {

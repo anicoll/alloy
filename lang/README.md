@@ -85,6 +85,7 @@ Hello, world!
 | `alloyc test [-v] [-run name] [dir/...]` | runs `_test.alloy` tests |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
+| `alloyc doc [pkg[.Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |
 | `alloyc version`, `alloyc help` | |
 
 A directory is one package. A package of your own in a subdirectory is imported

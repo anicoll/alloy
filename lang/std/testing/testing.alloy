@@ -8,6 +8,7 @@ package testing
 
 import "os"
 
+// T is the state of one running test.
 type T struct {
 	failed bool
 }
@@ -16,28 +17,34 @@ func (t mut T) __line(msg string) {
 	_ = os.Stdout().WriteString("    " + msg + "\n")
 }
 
+// Log prints msg.
 func (t mut T) Log(msg string) {
 	t.__line(msg)
 }
 
+// Error prints msg and marks the test as failed; the test goes on.
 func (t mut T) Error(msg string) {
 	t.__line(msg)
 	t.failed = true
 }
 
+// Fail marks the test as failed; the test goes on.
 func (t mut T) Fail() {
 	t.failed = true
 }
 
+// Fatal prints msg and ends the test at once as failed.
 func (t mut T) Fatal(msg string) {
 	t.__line(msg)
 	os.Exit(1)
 }
 
+// FailNow ends the test at once as failed.
 func (t mut T) FailNow() {
 	os.Exit(1)
 }
 
+// Failed reports whether the test has failed.
 func (t T) Failed() bool {
 	return t.failed
 }

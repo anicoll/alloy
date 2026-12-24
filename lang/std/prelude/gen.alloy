@@ -9,6 +9,8 @@ type __GenBox[T any] struct {
 	stop bool
 }
 
+// Gen is a generator: a function that yields values one at a time, as each is
+// asked for with next.
 type Gen[T any] struct {
 	p rawptr[__GenBox[T]]
 }

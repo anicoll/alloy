@@ -1,52 +1,74 @@
 // Package time. A Duration is a count of nanoseconds.
 package time
 
+// Duration is a length of time in nanoseconds.
 type Duration int
 
+// Nanosecond is the unit of Duration.
 const Nanosecond Duration = 1
+
+// Microsecond is a thousand nanoseconds.
 const Microsecond Duration = 1000
+
+// Millisecond is a thousand microseconds.
 const Millisecond Duration = 1000000
+
+// Second is a thousand milliseconds.
 const Second Duration = 1000000000
+
+// Minute is sixty seconds.
 const Minute Duration = 60000000000
+
+// Hour is sixty minutes.
 const Hour Duration = 3600000000000
 
+// Time is a moment, as read by Now.
 type Time struct {
 	wall int
 	mono int
 }
 
+// Now is the current time.
 func Now() Time {
 	return Time{wall: rt_now_ns(), mono: rt_mono_ns()}
 }
 
+// Since is the time that has passed since t.
 func Since(t Time) Duration {
 	return Duration(rt_mono_ns() - t.mono)
 }
 
+// Sub is the time from u to t.
 func (t Time) Sub(u Time) Duration {
 	return Duration(t.mono - u.mono)
 }
 
+// Unix is t in seconds since 1970 UTC.
 func (t Time) Unix() int {
 	return t.wall / 1000000000
 }
 
+// UnixNano is t in nanoseconds since 1970 UTC.
 func (t Time) UnixNano() int {
 	return t.wall
 }
 
+// UnixMilli is t in milliseconds since 1970 UTC.
 func (t Time) UnixMilli() int {
 	return t.wall / 1000000
 }
 
+// Sleep pauses the current task for at least d.
 func Sleep(d Duration) {
 	rt_sleep_ns(int(d))
 }
 
+// Seconds is d as a number of seconds.
 func (d Duration) Seconds() float64 {
 	return float64(int(d)) / 1e9
 }
 
+// Milliseconds is d as a whole number of milliseconds.
 func (d Duration) Milliseconds() int {
 	return int(d) / 1000000
 }

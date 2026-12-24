@@ -19,6 +19,8 @@ func __log2(n int) int {
 	return r
 }
 
+// sort puts the list in ascending order. The order of equal elements is not
+// kept.
 func [T ordered] (s mut []T) sort() {
 	if len(s) > 1 {
 		__pdq(list_ptr(s), 0, len(s), __log2(len(s)) + 1, true)

@@ -2,6 +2,7 @@
 // knows the Latin-1, Greek and Cyrillic letters.
 package unicode
 
+// ToUpper returns r in upper case.
 func ToUpper(r rune) rune {
 	if r >= 'a' && r <= 'z' {
 		return r - 32
@@ -24,6 +25,7 @@ func ToUpper(r rune) rune {
 	return r
 }
 
+// ToLower returns r in lower case.
 func ToLower(r rune) rune {
 	if r >= 'A' && r <= 'Z' {
 		return r + 32
@@ -46,14 +48,17 @@ func ToLower(r rune) rune {
 	return r
 }
 
+// IsUpper reports whether r is an upper case letter.
 func IsUpper(r rune) bool {
 	return ToLower(r) != r
 }
 
+// IsLower reports whether r is a lower case letter.
 func IsLower(r rune) bool {
 	return ToUpper(r) != r
 }
 
+// IsLetter reports whether r is a letter.
 func IsLetter(r rune) bool {
 	if r < 128 {
 		c := r | 32
@@ -62,14 +67,17 @@ func IsLetter(r rune) bool {
 	return IsUpper(r) || IsLower(r)
 }
 
+// IsDigit reports whether r is a decimal digit.
 func IsDigit(r rune) bool {
 	return r >= '0' && r <= '9'
 }
 
+// IsSpace reports whether r is white space.
 func IsSpace(r rune) bool {
 	return r == ' ' || (r >= 9 && r <= 13) || r == 133 || r == 160
 }
 
+// IsPunct reports whether r is punctuation.
 func IsPunct(r rune) bool {
 	if r >= 128 {
 		return false

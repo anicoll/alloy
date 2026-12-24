@@ -1,6 +1,7 @@
 // Package errors.
 package errors
 
+// New returns an error with the given message.
 func New(msg string) error {
 	return errorf("%s", msg)
 }

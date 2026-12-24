@@ -1,6 +1,7 @@
 // Tasks, channels, shared handles, locks, atomics and parallel.
 package prelude
 
+// Task is a running go call with a result.
 type Task[T any] struct {
 	h rawptr[byte]
 }
@@ -15,6 +16,7 @@ func (t mut Task[T]) drop() {
 	rt_task_release(t.h)
 }
 
+// Chan is a channel, written chan T: tasks pass values through it.
 type Chan[T any] struct {
 	h rawptr[byte]
 }
@@ -62,14 +64,18 @@ func (c Chan[T]) recv() Option[T] {
 	return out
 }
 
+// close ends the channel: receivers get what is left and then None. Closing
+// twice panics.
 func (c Chan[T]) close() {
 	rt_chan_close(c.h)
 }
 
+// len is the number of values waiting in the channel.
 func (c Chan[T]) len() int {
 	return rt_chan_len(c.h)
 }
 
+// clone gives another handle on the same channel.
 func (c Chan[T]) clone() Chan[T] {
 	rt_chan_retain(c.h)
 	return Chan[T]{h: c.h}
@@ -84,20 +90,26 @@ type __SharedBox[T any] struct {
 	val  T
 }
 
+// Shared is a read-only value with several owners, freed when the last one is
+// dropped.
 type Shared[T any] struct {
 	p rawptr[__SharedBox[T]]
 }
 
+// shared puts v on the heap with a reference count, so several owners can read
+// it.
 func shared[T any](v own T) Shared[T] {
 	p := mem_alloc[__SharedBox[T]](1)
 	ptr_store(p, __SharedBox[T]{refs: 1, val: v})
 	return Shared[T]{p: p}
 }
 
+// get borrows the value.
 func (s Shared[T]) get() &T {
 	return ptr_ref(s.p).val
 }
 
+// clone gives another owner of the same value.
 func (s Shared[T]) clone() Shared[T] {
 	_ = atomic_add(ptr_cast[int](s.p), 1)
 	return Shared[T]{p: s.p}
@@ -115,10 +127,12 @@ type __MutexBox[T any] struct {
 	val  T
 }
 
+// Mutex is a value behind a lock, which any number of tasks may use.
 type Mutex[T any] struct {
 	p rawptr[__MutexBox[T]]
 }
 
+// mutex puts v behind a lock that tasks can share; reach it with with.
 func mutex[T any](v own T) Mutex[T] {
 	p := mem_alloc[__MutexBox[T]](1)
 	ptr_store(p, __MutexBox[T]{lock: 0, val: v})
@@ -138,10 +152,12 @@ func (m mut Mutex[T]) drop() {
 	mem_free(m.p, 1)
 }
 
+// Atomic is an int that tasks may read and change at the same time.
 type Atomic struct {
 	p rawptr[int]
 }
 
+// atomic returns a new counter starting at v that tasks can share.
 func atomic(v int) Atomic {
 	p := mem_alloc[int](1)
 	ptr_store(p, v)
@@ -153,14 +169,17 @@ func (a Atomic) add(n int) int {
 	return atomic_add(a.p, n) + n
 }
 
+// load reads the value.
 func (a Atomic) load() int {
 	return atomic_load(a.p)
 }
 
+// store sets the value.
 func (a Atomic) store(v int) {
 	atomic_store(a.p, v)
 }
 
+// cas sets the value to new if it is old, and reports whether it did.
 func (a Atomic) cas(old int, new int) bool {
 	return atomic_cas(a.p, old, new)
 }

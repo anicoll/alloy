@@ -1,6 +1,7 @@
 // Package strconv converts between strings and numbers.
 package strconv
 
+// Itoa formats i in decimal.
 func Itoa(i int) string {
 	f := __fmt_new()
 	f.int(i, 10, 0, -1, 0)
@@ -15,6 +16,7 @@ func __base(base int) {
 	}
 }
 
+// FormatInt formats i in the given base.
 func FormatInt(i int, base int) string {
 	__base(base)
 	f := __fmt_new()
@@ -22,6 +24,7 @@ func FormatInt(i int, base int) string {
 	return __fmt_string(f)
 }
 
+// FormatUint formats i in the given base.
 func FormatUint(i uint, base int) string {
 	__base(base)
 	f := __fmt_new()
@@ -29,6 +32,9 @@ func FormatUint(i uint, base int) string {
 	return __fmt_string(f)
 }
 
+// FormatFloat formats v as Go does: format is 'f', 'e' or 'g' and friends,
+// prec the number of digits (-1 for the fewest that read back the same), bits
+// 32 or 64.
 func FormatFloat(v float64, format byte, prec int, bits int) string {
 	f := __fmt_new()
 	var tmp [64]uint64
@@ -38,6 +44,7 @@ func FormatFloat(v float64, format byte, prec int, bits int) string {
 	return __fmt_string(f)
 }
 
+// FormatBool returns "true" or "false".
 func FormatBool(b bool) string {
 	if b {
 		return "true"
@@ -45,6 +52,7 @@ func FormatBool(b bool) string {
 	return "false"
 }
 
+// Quote returns s as a double-quoted literal with escapes.
 func Quote(s string) string {
 	f := __fmt_new()
 	f.__quote(s, '"')
@@ -132,6 +140,7 @@ func __parse(s string, base0 int, bits int) (int, int) {
 	return int(v), 0
 }
 
+// Atoi parses a decimal whole number.
 func Atoi(s string) Result[int] {
 	v, code := __parse(s, 10, 64)
 	if code == 1 {
@@ -143,6 +152,8 @@ func Atoi(s string) Result[int] {
 	return Ok(v)
 }
 
+// ParseInt parses a whole number in the given base (0 takes it from the
+// prefix) that fits in bits bits.
 func ParseInt(s string, base int, bits int) Result[int] {
 	size := bits
 	if size == 0 {
@@ -158,6 +169,7 @@ func ParseInt(s string, base int, bits int) Result[int] {
 	return Ok(v)
 }
 
+// ParseFloat parses a floating point number of 32 or 64 bits.
 func ParseFloat(s string, bits int) Result[float64] {
 	out := 0.0
 	if !rt_parse_float(str_ptr(s), len(s), out) {
@@ -169,6 +181,8 @@ func ParseFloat(s string, bits int) Result[float64] {
 	return Ok(out)
 }
 
+// ParseBool accepts 1, t, T, true, TRUE, True and 0, f, F, false, FALSE,
+// False.
 func ParseBool(s string) Result[bool] {
 	if s == "1" || s == "t" || s == "T" || s == "true" || s == "TRUE" || s == "True" {
 		return Ok(true)

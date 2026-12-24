@@ -1,6 +1,7 @@
 // Package sync. Mutex, Atomic, channels and tasks are built in.
 package sync
 
+// NumCPU is the number of CPUs the program can use.
 func NumCPU() int {
 	return rt_num_cpus()
 }
@@ -56,6 +57,7 @@ type Semaphore struct {
 	held chan bool
 }
 
+// NewSemaphore returns a semaphore with n permits.
 func NewSemaphore(n int) Semaphore {
 	if n < 1 {
 		panic("NewSemaphore: the limit must be at least 1")
@@ -69,6 +71,7 @@ func (s Semaphore) Acquire() bool {
 	return s.held.__offer(true)
 }
 
+// Release gives back a permit taken with Acquire.
 func (s Semaphore) Release() {
 	if len(s.held) == 0 {
 		panic("Release of a Semaphore that isn't held")
@@ -97,6 +100,7 @@ type RWMutex[T any] struct {
 	p rawptr[__RWBox[T]]
 }
 
+// NewRWMutex puts v behind a readers-writer lock.
 func NewRWMutex[T any](v own T) RWMutex[T] {
 	p := mem_alloc[__RWBox[T]](1)
 	var lock [4]int
@@ -104,6 +108,7 @@ func NewRWMutex[T any](v own T) RWMutex[T] {
 	return RWMutex[T]{p: p}
 }
 
+// Read runs f while holding the lock for reading; other readers may run too.
 func (m RWMutex[T]) Read(f func(T)) {
 	lock := ptr_cast[byte](m.p)
 	rt_rw_lock(lock, false)
@@ -111,6 +116,7 @@ func (m RWMutex[T]) Read(f func(T)) {
 	rt_rw_unlock(lock, false)
 }
 
+// Write runs f while holding the lock alone, so f may change the value.
 func (m RWMutex[T]) Write(f func(mut T)) {
 	lock := ptr_cast[byte](m.p)
 	rt_rw_lock(lock, true)

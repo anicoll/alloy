@@ -1,6 +1,7 @@
 // Methods of []T. append is the hot path: the growth code is kept out of line.
 package prelude
 
+// append adds v at the end.
 func [T any] (s mut []T) append(v own T) {
 	n := len(s)
 	if unlikely(n >= list_cap(s)) { // cap is 0 in a window over n elements
@@ -55,6 +56,7 @@ func [T any] (s mut []T) reserve(extra int) {
 	}
 }
 
+// extend appends a copy of every element of xs.
 func [T any] (s mut []T) extend(xs []T) {
 	m := len(xs)
 	if m == 0 {
@@ -73,6 +75,7 @@ func [T any] (s mut []T) extend(xs []T) {
 	}
 }
 
+// pop removes and returns the last element, or returns None.
 func [T any] (s mut []T) pop() Option[T] {
 	n := len(s)
 	if n == 0 {
@@ -84,6 +87,8 @@ func [T any] (s mut []T) pop() Option[T] {
 	return Some(v)
 }
 
+// remove takes out element i and moves later elements down. It panics if i is
+// out of range.
 func [T any] (s mut []T) remove(i int) T {
 	n := len(s)
 	if unlikely(uint(i) >= uint(n)) {
@@ -96,6 +101,8 @@ func [T any] (s mut []T) remove(i int) T {
 	return v
 }
 
+// insert puts v at position i, moving later elements up. It panics if i is out
+// of range.
 func [T any] (s mut []T) insert(i int, v own T) {
 	n := len(s)
 	if unlikely(uint(i) > uint(n)) {
@@ -110,6 +117,7 @@ func [T any] (s mut []T) insert(i int, v own T) {
 	list_set(s, p, n + 1, list_cap(s))
 }
 
+// truncate drops the elements after the first keep.
 func [T any] (s mut []T) truncate(keep int) {
 	n := len(s)
 	if keep < 0 {
@@ -127,10 +135,12 @@ func [T any] (s mut []T) truncate(keep int) {
 	}
 }
 
+// clear drops every element and keeps the capacity.
 func [T any] (s mut []T) clear() {
 	s.truncate(0)
 }
 
+// get borrows element i, or returns None if i is out of range.
 func [T any] (s []T) get(i int) Option[&T] {
 	if uint(i) >= uint(len(s)) {
 		return None
@@ -138,14 +148,17 @@ func [T any] (s []T) get(i int) Option[&T] {
 	return Some(unchecked_get(s, i))
 }
 
+// first borrows the first element, or returns None.
 func [T any] (s []T) first() Option[&T] {
 	return s.get(0)
 }
 
+// last borrows the last element, or returns None.
 func [T any] (s []T) last() Option[&T] {
 	return s.get(len(s) - 1)
 }
 
+// contains reports whether some element equals v.
 func [T comparable] (s []T) contains(v T) bool {
 	for i := 0; i < len(s); i++ {
 		if unchecked_get(s, i) == v {
@@ -155,6 +168,7 @@ func [T comparable] (s []T) contains(v T) bool {
 	return false
 }
 
+// index is the position of the first element equal to v.
 func [T comparable] (s []T) index(v T) Option[int] {
 	for i := 0; i < len(s); i++ {
 		if unchecked_get(s, i) == v {
@@ -164,6 +178,7 @@ func [T comparable] (s []T) index(v T) Option[int] {
 	return None
 }
 
+// reverse reverses the list in place.
 func [T any] (s mut []T) reverse() {
 	p := list_ptr(s)
 	i := 0
@@ -177,6 +192,7 @@ func [T any] (s mut []T) reverse() {
 	}
 }
 
+// map returns a new list of f applied to every element.
 func [T any, U any] (s []T) map(f func(T) U) []U {
 	n := len(s)
 	out := make([]U, 0, n)
@@ -190,6 +206,7 @@ func [T any, U any] (s []T) map(f func(T) U) []U {
 	return out
 }
 
+// filter returns a new list with copies of the elements for which pred holds.
 func [T any] (s []T) filter(pred func(T) bool) []T {
 	out := []T{}
 	if !needs_drop[T]() && size_of[T]() <= 16 {
@@ -222,6 +239,7 @@ func [T any] (s []T) filter(pred func(T) bool) []T {
 	return out
 }
 
+// fold combines the elements into one value, starting from init.
 func [T any, U any] (s []T) fold(init own U, f func(U, T) U) U {
 	acc := init
 	for i := 0; i < len(s); i++ {
@@ -230,12 +248,14 @@ func [T any, U any] (s []T) fold(init own U, f func(U, T) U) U {
 	return acc
 }
 
+// each calls f with every element in order.
 func [T any] (s []T) each(f func(T)) {
 	for i := 0; i < len(s); i++ {
 		f(unchecked_get(s, i))
 	}
 }
 
+// any reports whether pred holds for some element.
 func [T any] (s []T) any(f func(T) bool) bool {
 	for i := 0; i < len(s); i++ {
 		if f(unchecked_get(s, i)) {
@@ -245,6 +265,7 @@ func [T any] (s []T) any(f func(T) bool) bool {
 	return false
 }
 
+// all reports whether pred holds for every element.
 func [T any] (s []T) all(f func(T) bool) bool {
 	for i := 0; i < len(s); i++ {
 		if !f(unchecked_get(s, i)) {

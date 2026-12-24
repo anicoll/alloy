@@ -20,6 +20,7 @@ usage:
   alloyc test  [-v] [-run name] [dir | dir/...]   run the tests in _test.alloy files
   alloyc fmt   [-w] [-check] [paths...]           format source
   alloyc lsp                                      language server for editors
+  alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
   alloyc version
   alloyc help
 
@@ -55,6 +56,8 @@ func run(args []string) int {
 		return fmtCmd(args[1:])
 	case "test":
 		return testCmd(args[1:], os.Stdout, os.Stderr)
+	case "doc":
+		return docCommand(args[1:])
 	case "lsp":
 		return lspCmd(args[1:])
 	case "new":
