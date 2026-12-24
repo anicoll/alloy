@@ -1978,6 +1978,89 @@ Error and Errorf record a failure and go on. Fatal and Fatalf record it and
 end that test at once: each test runs in a process of its own, and deferred
 calls are not run.
 
+A benchmark is a function func BenchX(b mut testing.B) that does the thing
+being timed b.N times; "alloyc test -bench ." finds b.N and prints the time of
+one round. Give results to testing.Keep, or the optimiser may drop the work,
+and take constant sizes through testing.Opaque, or it may do the work while
+compiling.
+
+	func BenchSum(b mut testing.B) {
+		for i := 0; i < b.N; i++ {
+			testing.Keep(sum(testing.Opaque(1000)))
+		}
+	}
+
+```
+func Keep[T any](v T)
+```
+
+Keep makes the optimiser treat v as used, at no other cost.
+
+```
+func Opaque(v int) int
+```
+
+Opaque returns v in a way the optimiser can't see through, so that work on
+it is not done at compile time.
+
+```
+func RunBenchmark(name string, nanos string, f func(mut B))
+```
+
+RunBenchmark is what "alloyc test" calls: it runs f with a growing N until a
+run takes nanos nanoseconds, then prints the time of one round.
+
+```
+type B struct {
+	N int
+	// unexported fields
+}
+```
+
+B is the state of one running benchmark.
+
+```
+func (b mut B) Error(msg string)
+```
+
+Error prints msg and marks the benchmark as failed; it goes on.
+
+```
+func (b mut B) Fatal(msg string)
+```
+
+Fatal prints msg and ends the benchmark at once as failed.
+
+```
+func (b mut B) Log(msg string)
+```
+
+Log prints msg.
+
+```
+func (b mut B) ResetTimer()
+```
+
+ResetTimer forgets the time counted so far.
+
+```
+func (b mut B) SetBytes(n int)
+```
+
+SetBytes says how many bytes one round handles, to have MB/s printed too.
+
+```
+func (b mut B) StartTimer()
+```
+
+StartTimer counts the time from here. The timer runs when a benchmark starts.
+
+```
+func (b mut B) StopTimer()
+```
+
+StopTimer leaves what follows out of the time, such as making test data.
+
 ```
 type T struct { /* unexported fields */ }
 ```

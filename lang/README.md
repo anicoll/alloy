@@ -82,7 +82,7 @@ Hello, world!
 | `alloyc run <file or dir> [args]` | builds and runs |
 | `alloyc build [-o out] [file or dir]` | builds an executable |
 | `alloyc check [file or dir]` | reports errors only |
-| `alloyc test [-v] [-run name] [dir/...]` | runs `_test.alloy` tests |
+| `alloyc test [-v] [-run name] [-bench name] [dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
 | `alloyc doc [pkg[.Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |

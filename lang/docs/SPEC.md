@@ -296,6 +296,14 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `alloyc test`, each in its own process with the package directory as the
   working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
   `fmt` functions.
+- `alloyc test -run name` picks tests; `-parallel n` runs up to n at once
+  (they are separate processes, reported in order).
+- Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
+  timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
+  `-O3` unless `-O` is given), one at a time, after the tests pass.
+  `testing.Keep(v)` counts v as used and `testing.Opaque(n)` hides a constant
+  from the optimiser. `b.StartTimer`, `StopTimer`, `ResetTimer`, `SetBytes`,
+  `Errorf` and `Fatalf` work as in Go. There is no coverage report.
 
 `fmt.Println`, `Print`, `Printf`, `Sprintf`, `Eprintln`, `Eprintf` and `errorf` are
 expanded at compile time from the static argument types. The format string

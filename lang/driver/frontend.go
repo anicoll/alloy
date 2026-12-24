@@ -170,11 +170,11 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		return nil, err
 	}
 	if o.tests {
-		names, err := l.testMain(o.Input)
+		names, benches, err := l.testMain(o.Input)
 		if err != nil {
 			return nil, err
 		}
-		o.testNames = names
+		o.testNames, o.benchNames = names, benches
 	}
 	if o.Emit == "ast" {
 		var keys []string

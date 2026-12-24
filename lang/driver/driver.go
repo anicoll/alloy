@@ -32,8 +32,9 @@ type Options struct {
 	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
 	NoMIROpt bool
 
-	tests     bool     // include _test.alloy files and replace main
-	testNames []string // filled in by the frontend when tests is set
+	tests      bool     // include _test.alloy files and replace main
+	testNames  []string // filled in by the frontend when tests is set
+	benchNames []string
 
 	Stdout, Stderr io.Writer
 }

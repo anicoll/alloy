@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -22,6 +23,10 @@ type TestOptions struct {
 	Run     string // only tests whose name contains this
 	Verbose bool
 	Timeout time.Duration // per test
+
+	Parallel  int           // how many tests may run at once
+	Bench     string        // run the benchmarks whose name contains this; "." is all, "" none
+	BenchTime time.Duration // how long to time each benchmark
 }
 
 // TestDirs finds the directories at or under root that hold _test.alloy files.
@@ -47,11 +52,10 @@ func TestDirs(root string) ([]string, error) {
 	return dirs, err
 }
 
-// testMain gives the main package a main that runs the test named by its first
-// argument. The program's own main is kept under another name, so that what
-// only it uses stays used.
-func (l *loader) testMain(input string) ([]string, error) {
-	var names []string
+// testMain gives the main package a main that runs the test or benchmark named
+// by its first argument. The program's own main is kept under another name, so
+// that what only it uses stays used.
+func (l *loader) testMain(input string) (names, benches []string, err error) {
 	for _, f := range l.in.User[""] {
 		if f == nil {
 			continue
@@ -64,27 +68,42 @@ func (l *loader) testMain(input string) ([]string, error) {
 			if fn.Name == "main" {
 				fn.Name = "__program_main"
 			}
-			rest, ok := strings.CutPrefix(fn.Name, "Test")
-			r, _ := utf8.DecodeRuneInString(rest)
-			if ok && testSource(f.Path) && !unicode.IsLower(r) && len(fn.Params) == 1 && len(fn.TypeParams) == 0 {
+			if !testSource(f.Path) || len(fn.Params) != 1 || len(fn.TypeParams) != 0 {
+				continue
+			}
+			if isTestName(fn.Name, "Test") {
 				names = append(names, fn.Name)
+			} else if isTestName(fn.Name, "Bench") {
+				benches = append(benches, fn.Name)
 			}
 		}
 	}
 	sort.Strings(names)
+	sort.Strings(benches)
 	var b strings.Builder
 	b.WriteString("package main\n\n")
-	if len(names) == 0 {
+	if len(names)+len(benches) == 0 {
 		b.WriteString("func main() {}\n")
 	} else {
 		b.WriteString("import (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc main() {\n\targs := os.Args()\n\tswitch args[1] {\n")
 		for _, n := range names {
 			fmt.Fprintf(&b, "\tcase %q:\n\t\tt := testing.T{}\n\t\t%s(t)\n\t\tif t.Failed() {\n\t\t\tos.Exit(1)\n\t\t}\n", n, n)
 		}
+		for _, n := range benches {
+			fmt.Fprintf(&b, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, n)
+		}
 		b.WriteString("\t}\n}\n")
 	}
 	l.in.User[""] = append(l.in.User[""], l.parse(filepath.Join(input, "alloyc_test_main.alloy"), []byte(b.String())))
-	return names, nil
+	return names, benches, nil
+}
+
+// isTestName reports whether name is prefix followed by something that doesn't
+// start in lower case, as in Go: TestX and Test_x, not Testimony.
+func isTestName(name, prefix string) bool {
+	rest, ok := strings.CutPrefix(name, prefix)
+	r, _ := utf8.DecodeRuneInString(rest)
+	return ok && !unicode.IsLower(r)
 }
 
 // Test builds the package in o.Input with its tests and runs each test in a
@@ -105,36 +124,28 @@ func Test(o Options, t TestOptions) (ok bool, err error) {
 	if err := backend(&o, clock, p); err != nil {
 		return false, err
 	}
-	ok = true
-	ran := 0
+	var selected []string
 	for _, name := range o.testNames {
-		if !strings.Contains(name, t.Run) {
-			continue
+		if strings.Contains(name, t.Run) {
+			selected = append(selected, name)
 		}
-		ran++
-		if t.Verbose {
-			fmt.Fprintf(o.Stdout, "=== RUN   %s\n", name)
-		}
-		began := time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), t.Timeout)
-		cmd := exec.CommandContext(ctx, o.Out, name)
-		cmd.Dir = o.Input // tests find their files beside them, as in Go
-		var out bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &out
-		cmd.WaitDelay = time.Second
-		runErr := cmd.Run()
-		timedOut := ctx.Err() != nil
-		cancel()
-		took := time.Since(began).Seconds()
-		switch {
-		case runErr != nil:
-			ok = false
-			fmt.Fprintf(o.Stdout, "--- FAIL: %s (%.2fs)\n%s", name, took, out.String())
-			if timedOut {
-				fmt.Fprintf(o.Stdout, "    stopped after %s\n", t.Timeout)
+	}
+	ran := len(selected)
+	ok = runTests(&o, t, selected)
+	if t.Bench != "" && ok {
+		for _, name := range o.benchNames {
+			if t.Bench != "." && !strings.Contains(name, t.Bench) {
+				continue
 			}
-		case t.Verbose:
-			fmt.Fprintf(o.Stdout, "%s--- PASS: %s (%.2fs)\n", out.String(), name, took)
+			ran++
+			cmd := exec.Command(o.Out, name, strconv.FormatInt(t.BenchTime.Nanoseconds(), 10))
+			cmd.Dir = o.Input
+			// A benchmark prints as it goes, and only one runs at a time.
+			cmd.Stdout, cmd.Stderr = o.Stdout, o.Stdout
+			if err := cmd.Run(); err != nil {
+				ok = false
+				fmt.Fprintf(o.Stdout, "--- FAIL: %s\n", name)
+			}
 		}
 	}
 	word := "ok  "
@@ -147,4 +158,58 @@ func Test(o Options, t TestOptions) (ok bool, err error) {
 	}
 	fmt.Fprintf(o.Stdout, "%s\t%s\t%.2fs%s\n", word, o.Input, time.Since(start).Seconds(), note)
 	return ok, nil
+}
+
+// runTests runs each named test in a process of its own, up to t.Parallel at
+// once, and reports them in the order given.
+func runTests(o *Options, t TestOptions, names []string) bool {
+	type result struct {
+		out      bytes.Buffer
+		err      error
+		timedOut bool
+		took     float64
+		done     chan struct{}
+	}
+	results := make([]*result, len(names))
+	slots := make(chan struct{}, max(t.Parallel, 1))
+	for i := range results {
+		results[i] = &result{done: make(chan struct{})}
+	}
+	go func() {
+		for i, name := range names {
+			slots <- struct{}{}
+			go func(r *result, name string) {
+				defer func() { <-slots; close(r.done) }()
+				began := time.Now()
+				ctx, cancel := context.WithTimeout(context.Background(), t.Timeout)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, o.Out, name)
+				cmd.Dir = o.Input // tests find their files beside them, as in Go
+				cmd.Stdout, cmd.Stderr = &r.out, &r.out
+				cmd.WaitDelay = time.Second
+				r.err = cmd.Run()
+				r.timedOut = ctx.Err() != nil
+				r.took = time.Since(began).Seconds()
+			}(results[i], name)
+		}
+	}()
+	ok := true
+	for i, name := range names {
+		if t.Verbose {
+			fmt.Fprintf(o.Stdout, "=== RUN   %s\n", name)
+		}
+		r := results[i]
+		<-r.done
+		switch {
+		case r.err != nil:
+			ok = false
+			fmt.Fprintf(o.Stdout, "--- FAIL: %s (%.2fs)\n%s", name, r.took, r.out.String())
+			if r.timedOut {
+				fmt.Fprintf(o.Stdout, "    stopped after %s\n", t.Timeout)
+			}
+		case t.Verbose:
+			fmt.Fprintf(o.Stdout, "%s--- PASS: %s (%.2fs)\n", r.out.String(), name, r.took)
+		}
+	}
+	return ok
 }

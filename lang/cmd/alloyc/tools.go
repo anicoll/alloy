@@ -132,14 +132,23 @@ func fmtCmd(args []string) int {
 }
 
 func testCmd(args []string, stdout, stderr io.Writer) int {
-	f := flags("test", "alloyc test [-v] [-run name] [dir | dir/...]")
+	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-bench name] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
 	only := f.String("run", "", "only tests whose name contains this")
 	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
-	opt := f.Int("O", 1, "optimisation level, 0 to 3")
+	parallel := f.Int("parallel", 1, "how many tests may run at once")
+	bench := f.String("bench", "", "also time the benchmarks whose name contains this (. for all)")
+	benchtime := f.Duration("benchtime", time.Second, "how long to time each benchmark")
+	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 1, or 3 with -bench)")
 	paths, code := parseArgs(f, args)
 	if code >= 0 {
 		return code
+	}
+	if *opt < 0 {
+		*opt = 1
+		if *bench != "" {
+			*opt = 3
+		}
 	}
 	if len(paths) == 0 {
 		paths = []string{"."}
@@ -172,7 +181,8 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 			abs = d
 		}
 		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
-		ok, err := driver.Test(o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout})
+		ok, err := driver.Test(o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
+			Parallel: *parallel, Bench: *bench, BenchTime: *benchtime})
 		if err != nil {
 			if !errors.Is(err, driver.ErrDiagnostics) {
 				fmt.Fprintln(stderr, "alloyc:", err)
