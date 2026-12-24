@@ -1,0 +1,18 @@
+{
+ "id": "M49",
+ "area": "cross-function release placement",
+ "file": "internal/effects/effects.go",
+ "desc": "a callee whose summary is not known (for example one cut off by a limit) is treated as known not to retain",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "6aecdf9efdf2a94441f0fbabf90ded253c8bddcb9e5147888578c7383f352919",
+ "applied": true,
+ "compiles": true,
+ "verdict": "killed (stage1)",
+ "stage1": {
+  "rc": 1,
+  "seconds": 87,
+  "first_failure": "TestRecursiveGroupIsConservative"
+ }
+}

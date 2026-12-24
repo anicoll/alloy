@@ -1,7 +1,7 @@
 // Package research120 holds the permanent regression fixtures for the
 // hypotheses investigated in docs/research/120/baseline.md. Tests of a
-// confirmed defect assert the CORRECT behaviour and are skipped unless
-// ALLOY_KNOWN_DEFECTS=1; the others pin current behaviour.
+// confirmed defect assert the CORRECT behaviour. All of those defects are
+// fixed. The other tests pin current behaviour.
 package research120
 
 import (
@@ -20,13 +20,6 @@ import (
 	"github.com/anicoll/alloy/internal/slotgen"
 	"github.com/anicoll/alloy/internal/testexec"
 )
-
-func knownDefect(t *testing.T, finding string) {
-	t.Helper()
-	if os.Getenv("ALLOY_KNOWN_DEFECTS") != "1" {
-		t.Skip("known defect " + finding + " (docs/research/120/baseline.md); set ALLOY_KNOWN_DEFECTS=1 to reproduce")
-	}
-}
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
@@ -159,10 +152,9 @@ func TestOWN004NoReleaseCandidateForMapKey(t *testing.T) {
 	}
 }
 
-// F120-4 (OWN-003, P2, report only): a block release and an exit release lie
-// on one path.
+// F120-4 (OWN-003, P2, report only): a block release and an exit release lay
+// on one path. #171 declines such a plan.
 func TestOWN003OneReleasePerPath(t *testing.T) {
-	knownDefect(t, "F120-4 OWN-003 P2")
 	if s := bufferSite(t, "own003", "consume"); len(s.Releases) > 1 {
 		t.Errorf("%d releases on the single return path: %+v", len(s.Releases), s.Releases)
 	}

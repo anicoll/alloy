@@ -1,0 +1,18 @@
+{
+ "id": "M48",
+ "area": "external contract assumptions",
+ "file": "internal/reuse/reuse.go",
+ "desc": "-trust-io-contract: an implementation in the program that keeps the buffer no longer stops the assumption",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "84d8f9561a637745bb23cedf5374cabd5ada5410830dd0f94f4e928113196755",
+ "applied": true,
+ "compiles": true,
+ "verdict": "killed (stage1)",
+ "stage1": {
+  "rc": 1,
+  "seconds": 27,
+  "first_failure": "TestGrowthDeclinesViolatingImplementer"
+ }
+}

@@ -1,0 +1,5172 @@
+{
+ "tool": "golife",
+ "version": "0.1.0-dev",
+ "build": {
+  "go_version": "go1.27.5",
+  "goos": "linux",
+  "goarch": "amd64",
+  "patterns": [
+   "./cmd/golife",
+   "./internal/..."
+  ],
+  "packages": [
+   {
+    "path": "github.com/anicoll/alloy/cmd/golife"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/allocid"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/analysis"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/appendgen"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/attribution"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/audit/challenge172"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/audit/difftest"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/audit/research120"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/check"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/contract"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/coverage"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/depclass"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/effects"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/flow"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/iterlife"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/lifetime"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/load"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/loopown"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/model"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/model/frontend"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/nativetransform"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/ownership"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/ownership/compare"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/ownership/decisions"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/provenance"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/publish"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/reclaim"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/region"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/reuse"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/slotgen"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/suggest"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/summary"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/testexec"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/textdiff"
+   },
+   {
+    "path": "github.com/anicoll/alloy/internal/typedreset"
+   }
+  ]
+ },
+ "profile": {
+  "path": "golife.prof",
+  "samples": 242823,
+  "alloc_objects": 5073875,
+  "alloc_bytes": 535986472,
+  "period": 1
+ },
+ "unmatched_by_kind": {
+  "other": {
+   "objects": 5071775,
+   "bytes": 535528856
+  },
+  "runtime": {
+   "objects": 329,
+   "bytes": 169616
+  }
+ },
+ "ambiguous_bytes": 65720,
+ "unmatched_bytes": 535698472,
+ "reclamation": {
+  "note": "analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation",
+  "weighted_by": "bytes",
+  "baseline": {
+   "sites": 5102,
+   "objects": 5073875,
+   "bytes": 535986472
+  },
+  "unverified_implicit_sites": 3721,
+  "outside_heap_baseline": {
+   "sites": 2708,
+   "objects": 0,
+   "bytes": 0
+  },
+  "outside_heap_classes": [
+   {
+    "class": "allocation_eliminated",
+    "weight": {
+     "sites": 938,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "compiler_stack_placed",
+    "weight": {
+     "sites": 1770,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "primary": [
+   {
+    "class": "stack_eligible",
+    "weight": {
+     "sites": 1863,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "reusable_storage",
+    "weight": {
+     "sites": 3,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unique_owner_lifetime",
+    "weight": {
+     "sites": 3,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "transferred_ownership",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "bounded_borrow_lifetime",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "region_lifetime",
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "runtime_bookkeeping_required",
+    "weight": {
+     "sites": 23,
+     "objects": 17,
+     "bytes": 400
+    },
+    "share": 7.462874921216295e-07
+   },
+   {
+    "class": "unresolved_lifetime",
+    "weight": {
+     "sites": 2027,
+     "objects": 206,
+     "bytes": 25216
+    },
+    "share": 4.704596350334752e-05
+   },
+   {
+    "class": "implicit_allocation",
+    "weight": {
+     "sites": 1182,
+     "objects": 1349,
+     "bytes": 251856
+    },
+    "share": 0.00046989245653946283
+   },
+   {
+    "class": "unmatched_allocation",
+    "weight": {
+     "sites": 0,
+     "objects": 5072303,
+     "bytes": 535709000
+    },
+    "share": 0.9994823152924651
+   }
+  ],
+  "opportunities": [
+   {
+    "class": "runtime_bookkeeping_required",
+    "weight": {
+     "sites": 1152,
+     "objects": 80,
+     "bytes": 4624
+    },
+    "share": 8.627083408926037e-06
+   },
+   {
+    "class": "stack_eligible",
+    "weight": {
+     "sites": 1863,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "region_lifetime",
+    "weight": {
+     "sites": 310,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unique_owner_lifetime",
+    "weight": {
+     "sites": 194,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "reusable_storage",
+    "weight": {
+     "sites": 4,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "conditional_lifetime",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "transferred_ownership",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "evidence": [
+   {
+    "class": "none",
+    "weight": {
+     "sites": 3232,
+     "objects": 5073875,
+     "bytes": 535986472
+    },
+    "share": 1
+   },
+   {
+    "class": "ssa_placement_guess",
+    "weight": {
+     "sites": 1863,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "static_unconditional",
+    "weight": {
+     "sites": 6,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "static_conditional",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "primary_blockers": [
+   {
+    "class": "outside_analysis_scope",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 0,
+     "objects": 5069947,
+     "bytes": 535240328
+    },
+    "share": 0.998607905163696
+   },
+   {
+    "class": "reflection_created_storage",
+    "group": "dynamic_information_unavailable_statically",
+    "weight": {
+     "sites": 0,
+     "objects": 1806,
+     "bytes": 287568
+    },
+    "share": 0.0005365210038360819
+   },
+   {
+    "class": "model_unsupported",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 1182,
+     "objects": 1349,
+     "bytes": 251856
+    },
+    "share": 0.00046989245653946283
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 329,
+     "bytes": 169616
+    },
+    "share": 0.0003164557481592558
+   },
+   {
+    "class": "shared_mutable_state",
+    "group": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 908,
+     "objects": 187,
+     "bytes": 18704
+    },
+    "share": 3.4896403131607394e-05
+   },
+   {
+    "class": "ambiguous_allocation_identity",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 203,
+     "bytes": 11088
+    },
+    "share": 2.068708928161157e-05
+   },
+   {
+    "class": "incomplete_frontend",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 125,
+     "objects": 12,
+     "bytes": 3744
+    },
+    "share": 6.9852509262584525e-06
+   },
+   {
+    "class": "unresolved_pointer_alias",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 579,
+     "objects": 13,
+     "bytes": 2416
+    },
+    "share": 4.5075764524146425e-06
+   },
+   {
+    "class": "no_static_site",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 22,
+     "bytes": 960
+    },
+    "share": 1.7910899810919108e-06
+   },
+   {
+    "class": "no_release_point_found",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 9,
+     "objects": 2,
+     "bytes": 112
+    },
+    "share": 2.0896049779405627e-07
+   },
+   {
+    "class": "unknown_call_effect",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 395,
+     "objects": 5,
+     "bytes": 80
+    },
+    "share": 1.492574984243259e-07
+   },
+   {
+    "class": "cross_package_retention",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 32,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unresolved_panic_cleanup",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "blocker_groups": [
+   {
+    "class": "missing_dependency_information",
+    "weight": {
+     "sites": 427,
+     "objects": 5069952,
+     "bytes": 535240408
+    },
+    "share": 0.9986080544211944
+   },
+   {
+    "class": "missing_compiler_implementation",
+    "weight": {
+     "sites": 1309,
+     "objects": 1915,
+     "bytes": 437264
+    },
+    "share": 0.0008158116348876806
+   },
+   {
+    "class": "dynamic_information_unavailable_statically",
+    "weight": {
+     "sites": 0,
+     "objects": 1806,
+     "bytes": 287568
+    },
+    "share": 0.0005365210038360819
+   },
+   {
+    "class": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 908,
+     "objects": 187,
+     "bytes": 18704
+    },
+    "share": 3.4896403131607394e-05
+   },
+   {
+    "class": "missing_analysis_precision",
+    "weight": {
+     "sites": 588,
+     "objects": 15,
+     "bytes": 2528
+    },
+    "share": 4.716536950208699e-06
+   }
+  ],
+  "contributing_blockers": [
+   {
+    "class": "outside_analysis_scope",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 0,
+     "objects": 5069947,
+     "bytes": 535240328
+    },
+    "share": 0.998607905163696
+   },
+   {
+    "class": "reflection_created_storage",
+    "group": "dynamic_information_unavailable_statically",
+    "weight": {
+     "sites": 0,
+     "objects": 1806,
+     "bytes": 287568
+    },
+    "share": 0.0005365210038360819
+   },
+   {
+    "class": "model_unsupported",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 1196,
+     "objects": 1349,
+     "bytes": 251856
+    },
+    "share": 0.00046989245653946283
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 329,
+     "bytes": 169616
+    },
+    "share": 0.0003164557481592558
+   },
+   {
+    "class": "shared_mutable_state",
+    "group": "semantic_limitation_of_ownership_strategy",
+    "weight": {
+     "sites": 1183,
+     "objects": 201,
+     "bytes": 21088
+    },
+    "share": 3.934427658465231e-05
+   },
+   {
+    "class": "unresolved_pointer_alias",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 778,
+     "objects": 120,
+     "bytes": 16816
+    },
+    "share": 3.13739261687933e-05
+   },
+   {
+    "class": "unknown_call_effect",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 645,
+     "objects": 91,
+     "bytes": 13408
+    },
+    "share": 2.5015556735917022e-05
+   },
+   {
+    "class": "ambiguous_allocation_identity",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 199,
+     "bytes": 10528
+    },
+    "share": 1.9642286792641287e-05
+   },
+   {
+    "class": "unjoined_goroutine",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 105,
+     "objects": 66,
+     "bytes": 8320
+    },
+    "share": 1.5522779836129894e-05
+   },
+   {
+    "class": "incomplete_frontend",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 189,
+     "objects": 43,
+     "bytes": 7552
+    },
+    "share": 1.4089907851256365e-05
+   },
+   {
+    "class": "no_release_point_found",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 114,
+     "objects": 14,
+     "bytes": 3856
+    },
+    "share": 7.194211424052509e-06
+   },
+   {
+    "class": "no_static_site",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 22,
+     "bytes": 960
+    },
+    "share": 1.7910899810919108e-06
+   },
+   {
+    "class": "cross_package_retention",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 65,
+     "objects": 8,
+     "bytes": 944
+    },
+    "share": 1.7612384814070456e-06
+   },
+   {
+    "class": "unresolved_panic_cleanup",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "unknown_interface_target",
+    "group": "missing_analysis_precision",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "outstanding_obligations": [
+   {
+    "class": "terminal_release_point",
+    "weight": {
+     "sites": 1388,
+     "objects": 181,
+     "bytes": 22880
+    },
+    "share": 4.2687644549357206e-05
+   },
+   {
+    "class": "no_blockers",
+    "weight": {
+     "sites": 1927,
+     "objects": 209,
+     "bytes": 21760
+    },
+    "share": 4.0598039571416646e-05
+   },
+   {
+    "class": "supported_site_kind",
+    "weight": {
+     "sites": 710,
+     "objects": 138,
+     "bytes": 14032
+    },
+    "share": 2.6179765223626765e-05
+   },
+   {
+    "class": "no_parent_alias_after_spawn",
+    "weight": {
+     "sites": 347,
+     "objects": 84,
+     "bytes": 10912
+    },
+    "share": 2.0358722785078053e-05
+   },
+   {
+    "class": "not_in_loop",
+    "weight": {
+     "sites": 340,
+     "objects": 28,
+     "bytes": 3568
+    },
+    "share": 6.656884429724936e-06
+   },
+   {
+    "class": "access_completes_before_reuse",
+    "weight": {
+     "sites": 234,
+     "objects": 26,
+     "bytes": 3472
+    },
+    "share": 6.477775431615744e-06
+   },
+   {
+    "class": "no_retention_in_longer_lived_object",
+    "weight": {
+     "sites": 98,
+     "objects": 26,
+     "bytes": 3472
+    },
+    "share": 6.477775431615744e-06
+   },
+   {
+    "class": "no_retention_by_callee",
+    "weight": {
+     "sites": 136,
+     "objects": 4,
+     "bytes": 1792
+    },
+    "share": 3.3433679647049003e-06
+   },
+   {
+    "class": "compiler_stack_placement",
+    "weight": {
+     "sites": 1863,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "no_closure_or_goroutine_alias",
+    "weight": {
+     "sites": 9,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "transformation_backend_checks",
+    "weight": {
+     "sites": 5,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "lowered_pointer_liveness",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "no_deferred_or_panic_use",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "no_loop_carried_alias",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "panic_cleanup",
+    "weight": {
+     "sites": 2,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "single_result_transfer",
+    "weight": {
+     "sites": 1,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "gc_classes": [
+   {
+    "class": "unknown_type",
+    "weight": {
+     "sites": 1182,
+     "objects": 5073323,
+     "bytes": 535791240
+    },
+    "share": 0.9996357520008453
+   },
+   {
+    "class": "runtime_managed",
+    "weight": {
+     "sites": 0,
+     "objects": 329,
+     "bytes": 169616
+    },
+    "share": 0.0003164557481592558
+   },
+   {
+    "class": "long_or_unknown_lived_pointer_containing",
+    "weight": {
+     "sites": 1912,
+     "objects": 206,
+     "bytes": 25216
+    },
+    "share": 4.704596350334752e-05
+   },
+   {
+    "class": "long_or_unknown_lived_pointer_free",
+    "weight": {
+     "sites": 138,
+     "objects": 17,
+     "bytes": 400
+    },
+    "share": 7.462874921216295e-07
+   },
+   {
+    "class": "short_lived_pointer_containing",
+    "weight": {
+     "sites": 1797,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "class": "short_lived_pointer_free",
+    "weight": {
+     "sites": 73,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   }
+  ],
+  "strategies": [
+   {
+    "id": "A",
+    "name": "static lifetime inference only",
+    "classes": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime"
+    ],
+    "assumptions": [
+     "no dynamic bookkeeping",
+     "unconditional static conclusions only (conditional lifetimes and stack guesses excluded)",
+     "candidate release points would still need independent verification before any reclamation"
+    ],
+    "weight": {
+     "sites": 6,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "B",
+    "name": "static inference plus inferred regions",
+    "classes": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime"
+    ],
+    "assumptions": [
+     "as A",
+     "a region's members share one reclamation boundary; region bounded retention is not proven by the analyser"
+    ],
+    "weight": {
+     "sites": 6,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0
+   },
+   {
+    "id": "C",
+    "name": "static inference plus runtime-assisted ownership",
+    "classes": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "as B",
+     "runtime bookkeeping (reference counting or goroutine-local ownership) for pointer-free objects handed between goroutines or stored in shared state",
+     "pointer-containing shared objects are excluded: they may form cycles, which reference counting alone does not reclaim"
+    ],
+    "weight": {
+     "sites": 29,
+     "objects": 17,
+     "bytes": 400
+    },
+    "share": 7.462874921216295e-07
+   },
+   {
+    "id": "C+",
+    "name": "C plus accepted contract assumptions",
+    "classes": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required",
+     "conditional_lifetime"
+    ],
+    "assumptions": [
+     "as C",
+     "every external contract and library summary a site names is accepted as true"
+    ],
+    "weight": {
+     "sites": 30,
+     "objects": 17,
+     "bytes": 400
+    },
+    "share": 7.462874921216295e-07
+   },
+   {
+    "id": "D",
+    "name": "hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)",
+    "classes": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime",
+     "region_lifetime",
+     "runtime_bookkeeping_required"
+    ],
+    "assumptions": [
+     "as C for the covered weight",
+     "the existing collector stays responsible for everything else"
+    ],
+    "weight": {
+     "sites": 29,
+     "objects": 17,
+     "bytes": 400
+    },
+    "share": 7.462874921216295e-07
+   },
+   {
+    "id": "E",
+    "name": "strict GC-free compilation",
+    "classes": [
+     "reusable_storage",
+     "unique_owner_lifetime",
+     "transferred_ownership",
+     "bounded_borrow_lifetime"
+    ],
+    "assumptions": [
+     "counts only allocations with an unconditional lifetime and no outstanding obligation",
+     "the program qualifies only if that is every allocation: none unresolved, implicit, unmatched, conditional, regional or bookkept"
+    ],
+    "weight": {
+     "sites": 0,
+     "objects": 0,
+     "bytes": 0
+    },
+    "share": 0,
+    "applicable": false,
+    "unestablished": [
+     "dependencies are outside the analysis scope (use -scope=all)",
+     "implicit operations without a compiler verdict (the diagnostics given do not settle them; the compiler reports only on the packages named on the command line)",
+     "allocations only guessed to be on the stack: 1863",
+     "allocations that would need runtime bookkeeping, which does not exist: 23",
+     "baseline allocations with outstanding obligations: 2057"
+    ]
+   }
+  ],
+  "independently_evaluated": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_unconditional": {
+   "sites": 6,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_conditional": {
+   "sites": 1,
+   "objects": 0,
+   "bytes": 0
+  },
+  "candidate_retirement_incomplete": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "ambiguous_class_known": {
+   "sites": 0,
+   "objects": 479,
+   "bytes": 52072
+  },
+  "ambiguous_resolved_by_compiler": {
+   "sites": 0,
+   "objects": 39,
+   "bytes": 3120
+  },
+  "lifetime_withheld": {
+   "sites": 0,
+   "objects": 0,
+   "bytes": 0
+  },
+  "ambiguous_lines": [
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/flow.build#append_growth2@internal/flow/flow.go:169:27",
+     "github.com/anicoll/alloy/internal/flow.build#map_growth2@internal/flow/flow.go:169:13"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "append_growth"
+     }
+    ],
+    "objects": 200,
+    "bytes": 27504
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#map_growth1@internal/flow/trace.go:204:12",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#map_growth2@internal/flow/trace.go:204:26"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "map_growth"
+     }
+    ],
+    "objects": 24,
+    "bytes": 6720
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#alloc2@internal/flow/trace.go:186:14",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#alloc3@internal/flow/trace.go:186:69",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#alloc4@internal/flow/trace.go:186:99",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#alloc5@internal/flow/trace.go:186:134"
+    ],
+    "kept_off_heap": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut#alloc1@internal/flow/trace.go:186:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "objects": 48,
+    "bytes": 5568
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).recordCall#append_growth1@internal/flow/flow.go:251:31",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).recordCall#map_growth1@internal/flow/flow.go:251:14"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "append_growth"
+     }
+    ],
+    "objects": 33,
+    "bytes": 3480
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).AllocSitesIn#alloc1@internal/flow/flow.go:310:36",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).AllocSitesIn#append_growth1@internal/flow/flow.go:310:18"
+    ],
+    "objects": 12,
+    "bytes": 2496
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut$1#alloc3@internal/flow/trace.go:198:30",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut$1#append_growth2@internal/flow/trace.go:198:21",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).TraceCut$1#append_growth3@internal/flow/trace.go:198:14"
+    ],
+    "objects": 78,
+    "bytes": 1968
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/lifetime.applyModelCheck#string_conversion1@internal/lifetime/modelcheck.go:103:38",
+     "github.com/anicoll/alloy/internal/lifetime.applyModelCheck#map_growth1@internal/lifetime/modelcheck.go:103:8"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "string_conversion"
+     }
+    ],
+    "objects": 1,
+    "bytes": 1536
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/iterlife.innermostLoop#alloc3@internal/iterlife/iterlife.go:742:14",
+     "github.com/anicoll/alloy/internal/iterlife.innermostLoop#alloc4@internal/iterlife/iterlife.go:742:55"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_use"
+     }
+    ],
+    "objects": 18,
+    "bytes": 1440
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc31@internal/coverage/reclamation.go:1129:2",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc32@internal/coverage/reclamation.go:1129:15"
+    ],
+    "objects": 1,
+    "bytes": 1408
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/effects.computeOne#alloc4@internal/effects/effects.go:184:17"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/effects.computeOne#alloc3@internal/effects/effects.go:184:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 6,
+    "bytes": 1152
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.releasePoints#append_growth1@internal/check/check.go:1151:45",
+     "github.com/anicoll/alloy/internal/check.releasePoints#map_growth1@internal/check/check.go:1151:19"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "append_growth"
+     }
+    ],
+    "objects": 7,
+    "bytes": 1040
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).implicitIn#alloc5@internal/flow/implicit.go:114:39",
+     "(*github.com/anicoll/alloy/internal/flow.Graph).implicitIn#append_growth2@internal/flow/implicit.go:114:18"
+    ],
+    "objects": 4,
+    "bytes": 768
+   },
+   {
+    "candidates": [
+     "(github.com/anicoll/alloy/internal/allocid.ID).String#boxing1@internal/allocid/allocid.go:175:39",
+     "(github.com/anicoll/alloy/internal/allocid.ID).String#boxing2@internal/allocid/allocid.go:175:61",
+     "(github.com/anicoll/alloy/internal/allocid.ID).String#boxing3@internal/allocid/allocid.go:175:75",
+     "(github.com/anicoll/alloy/internal/allocid.ID).String#boxing4@internal/allocid/allocid.go:175:95"
+    ],
+    "kept_off_heap": [
+     "(github.com/anicoll/alloy/internal/allocid.ID).String#alloc2@internal/allocid/allocid.go:175:97"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 48,
+    "bytes": 768
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/effects.ComputeAll#alloc2@internal/effects/effects.go:131:21",
+     "github.com/anicoll/alloy/internal/effects.ComputeAll#alloc3@internal/effects/effects.go:131:118",
+     "github.com/anicoll/alloy/internal/effects.ComputeAll#map_growth1@internal/effects/effects.go:131:6"
+    ],
+    "objects": 7,
+    "bytes": 768
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.newInventory#append_growth1@internal/coverage/lines.go:130:23",
+     "github.com/anicoll/alloy/internal/coverage.newInventory#map_growth1@internal/coverage/lines.go:130:11"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "append_growth"
+     }
+    ],
+    "objects": 3,
+    "bytes": 608
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc4@internal/coverage/reclamation.go:1054:20"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc3@internal/coverage/reclamation.go:1054:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 1,
+    "bytes": 576
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/effects.computeOne#alloc10@internal/effects/effects.go:226:49",
+     "github.com/anicoll/alloy/internal/effects.computeOne#alloc11@internal/effects/effects.go:226:62",
+     "github.com/anicoll/alloy/internal/effects.computeOne#string_concat1@internal/effects/effects.go:226:72"
+    ],
+    "objects": 16,
+    "bytes": 480
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation$1#alloc2@cmd/golife/reclamation.go:33:114",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation$1#boxing1@cmd/golife/reclamation.go:33:61",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation$1#boxing2@cmd/golife/reclamation.go:33:75",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation$1#boxing3@cmd/golife/reclamation.go:33:90",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation$1#boxing4@cmd/golife/reclamation.go:33:106",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation$1#boxing5@cmd/golife/reclamation.go:33:113"
+    ],
+    "objects": 29,
+    "bytes": 464
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.Load#alloc10@internal/load/load.go:125:17",
+     "github.com/anicoll/alloy/internal/load.Load#alloc11@internal/load/load.go:125:107"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "ambiguous_allocation_identity",
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "objects": 2,
+    "bytes": 464
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/iterlife.Analyse#alloc3@internal/iterlife/iterlife.go:172:69",
+     "github.com/anicoll/alloy/internal/iterlife.Analyse#alloc4@internal/iterlife/iterlife.go:172:101",
+     "github.com/anicoll/alloy/internal/iterlife.Analyse#alloc5@internal/iterlife/iterlife.go:172:127"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/iterlife.Analyse#alloc2@internal/iterlife/iterlife.go:172:16"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "objects": 9,
+    "bytes": 432
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/lifetime.AnalyseWith#alloc2@internal/lifetime/lifetime.go:239:16"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/lifetime.AnalyseWith#alloc1@internal/lifetime/lifetime.go:239:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "objects": 1,
+    "bytes": 384
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/lifetime.analyseSite#alloc4@internal/lifetime/lifetime.go:280:15",
+     "github.com/anicoll/alloy/internal/lifetime.analyseSite#string_concat1@internal/lifetime/lifetime.go:280:48",
+     "github.com/anicoll/alloy/internal/lifetime.analyseSite#map_growth1@internal/lifetime/lifetime.go:280:13"
+    ],
+    "objects": 4,
+    "bytes": 368
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc67@internal/coverage/reclamation.go:1388:77",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc69@internal/coverage/reclamation.go:1388:127",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth15@internal/coverage/reclamation.go:1388:68",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth16@internal/coverage/reclamation.go:1388:61"
+    ],
+    "objects": 3,
+    "bytes": 320
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/flow.blockInLoop#alloc2@internal/flow/flow.go:335:35",
+     "github.com/anicoll/alloy/internal/flow.blockInLoop#append_growth1@internal/flow/flow.go:335:17"
+    ],
+    "objects": 23,
+    "bytes": 320
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/flow.build#append_growth3@internal/flow/flow.go:191:30",
+     "github.com/anicoll/alloy/internal/flow.build#map_growth3@internal/flow/flow.go:191:17"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "append_growth"
+     }
+    ],
+    "objects": 2,
+    "bytes": 296
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/ownership.New#alloc1@internal/ownership/ownership.go:183:13",
+     "github.com/anicoll/alloy/internal/ownership.New#alloc2@internal/ownership/ownership.go:183:110",
+     "github.com/anicoll/alloy/internal/ownership.New#alloc3@internal/ownership/ownership.go:183:140",
+     "github.com/anicoll/alloy/internal/ownership.New#alloc4@internal/ownership/ownership.go:183:176"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_builtin"
+     },
+     {
+      "code": "cross_package_retention",
+      "group": "missing_dependency_information",
+      "source": "returned_to_unknown_caller"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "objects": 4,
+    "bytes": 256
+   },
+   {
+    "candidates": [
+     "(github.com/anicoll/alloy/internal/allocid.ID).Position#boxing6@internal/allocid/allocid.go:167:36",
+     "(github.com/anicoll/alloy/internal/allocid.ID).Position#boxing7@internal/allocid/allocid.go:167:45",
+     "(github.com/anicoll/alloy/internal/allocid.ID).Position#boxing8@internal/allocid/allocid.go:167:54"
+    ],
+    "kept_off_heap": [
+     "(github.com/anicoll/alloy/internal/allocid.ID).Position#alloc5@internal/allocid/allocid.go:167:60"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 16,
+    "bytes": 256
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc61@internal/coverage/reclamation.go:1374:39",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth13@internal/coverage/reclamation.go:1374:30",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth14@internal/coverage/reclamation.go:1374:23"
+    ],
+    "objects": 2,
+    "bytes": 240
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc3@internal/coverage/placement.go:84:2",
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc4@internal/coverage/placement.go:84:20",
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc5@internal/coverage/placement.go:84:58",
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc6@internal/coverage/placement.go:84:87",
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc7@internal/coverage/placement.go:84:113",
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc8@internal/coverage/placement.go:84:140"
+    ],
+    "objects": 5,
+    "bytes": 240
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.newInventory#alloc1@internal/coverage/lines.go:124:2",
+     "github.com/anicoll/alloy/internal/coverage.newInventory#alloc2@internal/coverage/lines.go:124:17",
+     "github.com/anicoll/alloy/internal/coverage.newInventory#alloc3@internal/coverage/lines.go:124:110",
+     "github.com/anicoll/alloy/internal/coverage.newInventory#alloc4@internal/coverage/lines.go:124:149"
+    ],
+    "objects": 3,
+    "bytes": 224
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing32@cmd/golife/reclamation.go:97:48",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing33@cmd/golife/reclamation.go:97:54",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing34@cmd/golife/reclamation.go:97:67",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing35@cmd/golife/reclamation.go:97:73"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#alloc33@cmd/golife/reclamation.go:97:78"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 13,
+    "bytes": 208
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc59@internal/coverage/reclamation.go:1373:39",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth11@internal/coverage/reclamation.go:1373:30",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth12@internal/coverage/reclamation.go:1373:23"
+    ],
+    "objects": 2,
+    "bytes": 192
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.terminalFuncs#alloc5@internal/check/check.go:901:48"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/check.terminalFuncs#alloc4@internal/check/check.go:901:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 4,
+    "bytes": 192
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.NewScopeResult#alloc2@internal/load/scope.go:116:21",
+     "github.com/anicoll/alloy/internal/load.NewScopeResult#alloc3@internal/load/scope.go:116:118"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "objects": 2,
+    "bytes": 192
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation$10#closure1@internal/coverage/reclamation.go:1333:21",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation$10#boxing1@internal/coverage/reclamation.go:1333:14"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "closure"
+     }
+    ],
+    "objects": 7,
+    "bytes": 168
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/model.ShadowRun#alloc3@internal/model/shadow.go:60:22"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/model.ShadowRun#alloc2@internal/model/shadow.go:60:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "unresolved_pointer_alias",
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 1,
+    "bytes": 160
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#boxing5@internal/coverage/reclamation.go:1429:92",
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#append_growth24@internal/coverage/reclamation.go:1429:16"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc92@internal/coverage/reclamation.go:1429:97"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 128
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/reclaim.declinesFor#string_concat1@internal/reclaim/reclaim.go:461:14",
+     "github.com/anicoll/alloy/internal/reclaim.declinesFor#map_growth1@internal/reclaim/reclaim.go:461:7"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "string_concat"
+     }
+    ],
+    "objects": 2,
+    "bytes": 128
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.Check#boxing1@internal/check/check.go:66:41",
+     "github.com/anicoll/alloy/internal/check.Check#boxing2@internal/check/check.go:66:52"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/check.Check#alloc2@internal/check/check.go:66:58"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 8,
+    "bytes": 128
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#string_conversion1@internal/load/load.go:174:29"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#alloc7@internal/load/load.go:174:2"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "string_conversion"
+     }
+    ],
+    "objects": 1,
+    "bytes": 112
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.newInventory#alloc6@internal/coverage/lines.go:126:42",
+     "github.com/anicoll/alloy/internal/coverage.newInventory#alloc7@internal/coverage/lines.go:126:77"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc10@internal/coverage/placement.go:85:69",
+     "github.com/anicoll/alloy/internal/coverage.newCompilerView#alloc9@internal/coverage/placement.go:85:33"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/loopown.For$1#alloc2@internal/loopown/loopown.go:41:20",
+     "github.com/anicoll/alloy/internal/loopown.For$1#alloc3@internal/loopown/loopown.go:41:62"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "ambiguous_allocation_identity",
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "cross_package_retention",
+      "group": "missing_dependency_information",
+      "source": "returned_to_unknown_caller"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/flow.build#alloc2@internal/flow/flow.go:89:2",
+     "github.com/anicoll/alloy/internal/flow.build#alloc3@internal/flow/flow.go:89:13"
+    ],
+    "objects": 1,
+    "bytes": 96
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.newImplicitInventory#alloc2@internal/coverage/implicit.go:157:27",
+     "github.com/anicoll/alloy/internal/coverage.newImplicitInventory#alloc3@internal/coverage/implicit.go:157:68",
+     "github.com/anicoll/alloy/internal/coverage.newImplicitInventory#alloc4@internal/coverage/implicit.go:157:106"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/coverage.newImplicitInventory#alloc1@internal/coverage/implicit.go:157:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "objects": 1,
+    "bytes": 80
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).stepArg#boxing1@internal/flow/trace.go:784:130"
+    ],
+    "kept_off_heap": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).stepArg#alloc9@internal/flow/trace.go:784:134"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 5,
+    "bytes": 80
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing5@cmd/golife/main.go:278:13",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing6@cmd/golife/main.go:278:34",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing7@cmd/golife/main.go:278:50",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing8@cmd/golife/main.go:278:70"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#alloc15@cmd/golife/main.go:278:85"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 4,
+    "bytes": 64
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc29@internal/coverage/reclamation.go:1075:20"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc28@internal/coverage/reclamation.go:1075:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "unresolved_pointer_alias",
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 1,
+    "bytes": 64
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.blockerSummary#boxing1@internal/check/check.go:197:45",
+     "github.com/anicoll/alloy/internal/check.blockerSummary#boxing2@internal/check/check.go:197:69"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/check.blockerSummary#alloc4@internal/check/check.go:197:82"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 4,
+    "bytes": 64
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/lifetime.analyseSite#alloc3@internal/lifetime/lifetime.go:279:48"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/lifetime.analyseSite#alloc2@internal/lifetime/lifetime.go:279:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "unknown_call_effect",
+    "blockers": [
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "objects": 4,
+    "bytes": 64
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing36@cmd/golife/main.go:312:7",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing37@cmd/golife/main.go:312:16",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing38@cmd/golife/main.go:312:25",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing39@cmd/golife/main.go:312:33",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing40@cmd/golife/main.go:312:42",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing41@cmd/golife/main.go:312:56",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing42@cmd/golife/main.go:312:67"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#alloc33@cmd/golife/main.go:312:72"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc30@internal/coverage/coverage.go:449:15"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc29@internal/coverage/coverage.go:449:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "unresolved_pointer_alias",
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/model.ShadowRun#alloc11@internal/model/shadow.go:74:58"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/model.ShadowRun#alloc10@internal/model/shadow.go:74:15"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/iterlife.analysis).userCall#boxing3@internal/iterlife/iterlife.go:624:108"
+    ],
+    "kept_off_heap": [
+     "(*github.com/anicoll/alloy/internal/iterlife.analysis).userCall#alloc9@internal/iterlife/iterlife.go:624:112"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/iterlife.hasBypassCycle#alloc2@internal/iterlife/iterlife.go:818:35",
+     "github.com/anicoll/alloy/internal/iterlife.hasBypassCycle#append_growth1@internal/iterlife/iterlife.go:818:17"
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.releasePoints#boxing5@internal/check/check.go:1191:191"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/check.releasePoints#alloc13@internal/check/check.go:1191:193"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.releasePoints$2#alloc2@internal/check/check.go:1168:36",
+     "github.com/anicoll/alloy/internal/check.releasePoints$2#append_growth1@internal/check/check.go:1168:18"
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).finalizeCaptures#boxing1@internal/flow/trace.go:273:121"
+    ],
+    "kept_off_heap": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).finalizeCaptures#alloc5@internal/flow/trace.go:273:123"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/flow.build#alloc9@internal/flow/flow.go:97:35"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/flow.build#alloc8@internal/flow/flow.go:97:2"
+    ],
+    "class": "unresolved_lifetime",
+    "evidence": "none",
+    "primary_blocker": "shared_mutable_state",
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing1@internal/load/load.go:169:47",
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing2@internal/load/load.go:169:61",
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing3@internal/load/load.go:169:70"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#alloc3@internal/load/load.go:169:76"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 3,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.collectOrigins#alloc3@internal/load/scope.go:177:2",
+     "github.com/anicoll/alloy/internal/load.collectOrigins#alloc4@internal/load/scope.go:177:26"
+    ],
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing10@cmd/golife/reclamation.go:26:42",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing11@cmd/golife/reclamation.go:26:58"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#alloc11@cmd/golife/reclamation.go:26:63"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 2,
+    "bytes": 32
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing43@cmd/golife/main.go:315:54",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing44@cmd/golife/main.go:315:63",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing45@cmd/golife/main.go:315:73"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#alloc35@cmd/golife/main.go:315:78"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 2,
+    "bytes": 32
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing71@cmd/golife/main.go:362:56",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing72@cmd/golife/main.go:362:66",
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#boxing73@cmd/golife/main.go:362:75"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.runCoverage#alloc53@cmd/golife/main.go:362:80"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing6@cmd/golife/reclamation.go:18:109",
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing7@cmd/golife/reclamation.go:18:118"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#alloc7@cmd/golife/reclamation.go:18:123"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing2@cmd/golife/reclamation.go:14:28"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#alloc4@cmd/golife/reclamation.go:14:32"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#boxing1@cmd/golife/reclamation.go:13:82"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/cmd/golife.printReclamation#alloc3@cmd/golife/reclamation.go:13:92"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/lifetime.applyModelCheck#alloc21@internal/lifetime/modelcheck.go:140:35",
+     "github.com/anicoll/alloy/internal/lifetime.applyModelCheck#append_growth8@internal/lifetime/modelcheck.go:140:26"
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/model.ShadowRun#alloc6@internal/model/shadow.go:63:31",
+     "github.com/anicoll/alloy/internal/model.ShadowRun#append_growth1@internal/model/shadow.go:63:22"
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.Check#boxing9@internal/check/check.go:144:100",
+     "github.com/anicoll/alloy/internal/check.Check#boxing10@internal/check/check.go:144:122",
+     "github.com/anicoll/alloy/internal/check.Check#boxing11@internal/check/check.go:144:138"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/check.Check#alloc14@internal/check/check.go:144:148"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/check.releasePoints#boxing7@internal/check/check.go:1231:114",
+     "github.com/anicoll/alloy/internal/check.releasePoints#boxing8@internal/check/check.go:1231:135"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/check.releasePoints#alloc21@internal/check/check.go:1231:137"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).step#boxing2@internal/flow/trace.go:417:75"
+    ],
+    "kept_off_heap": [
+     "(*github.com/anicoll/alloy/internal/flow.Graph).step#alloc15@internal/flow/trace.go:417:77"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing6@internal/load/load.go:172:47",
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing7@internal/load/load.go:172:55",
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing8@internal/load/load.go:172:65"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#alloc6@internal/load/load.go:172:78"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "candidates": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing4@internal/load/load.go:170:57",
+     "github.com/anicoll/alloy/internal/load.fingerprint#boxing5@internal/load/load.go:170:89"
+    ],
+    "kept_off_heap": [
+     "github.com/anicoll/alloy/internal/load.fingerprint#alloc4@internal/load/load.go:170:109"
+    ],
+    "class": "implicit_allocation",
+    "evidence": "none",
+    "primary_blocker": "model_unsupported",
+    "blockers": [
+     {
+      "code": "model_unsupported",
+      "group": "missing_compiler_implementation",
+      "source": "boxing"
+     }
+    ],
+    "objects": 1,
+    "bytes": 16
+   }
+  ],
+  "unattributed": [
+   {
+    "class": "outside_analysis_scope",
+    "group": "missing_dependency_information",
+    "weight": {
+     "sites": 0,
+     "objects": 5069947,
+     "bytes": 535240328
+    },
+    "share": 0.998607905163696
+   },
+   {
+    "class": "reflection_created_storage",
+    "group": "dynamic_information_unavailable_statically",
+    "weight": {
+     "sites": 0,
+     "objects": 1806,
+     "bytes": 287568
+    },
+    "share": 0.0005365210038360819
+   },
+   {
+    "class": "runtime_internal_allocation",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 329,
+     "bytes": 169616
+    },
+    "share": 0.0003164557481592558
+   },
+   {
+    "class": "ambiguous_allocation_identity",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 199,
+     "bytes": 10528
+    },
+    "share": 1.9642286792641287e-05
+   },
+   {
+    "class": "no_static_site",
+    "group": "missing_compiler_implementation",
+    "weight": {
+     "sites": 0,
+     "objects": 22,
+     "bytes": 960
+    },
+    "share": 1.7910899810919108e-06
+   }
+  ],
+  "sites": [
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.dominantReason#alloc2@internal/coverage/coverage.go:571:33",
+    "function": "github.com/anicoll/alloy/internal/coverage.dominantReason",
+    "position": "internal/coverage/coverage.go:571:33",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "supported_site_kind"
+     },
+     {
+      "code": "no_release_point_found",
+      "group": "missing_analysis_precision",
+      "source": "terminal_release_point"
+     }
+    ],
+    "primary_blocker": "incomplete_frontend",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 12,
+    "bytes": 3744
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc20@internal/coverage/coverage.go:399:10",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:399:10",
+    "heap": true,
+    "ownership": "escaping_or_shared",
+    "lifetime": "unbounded",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "not_in_loop",
+     "no_blockers",
+     "terminal_release_point",
+     "no_retention_in_longer_lived_object",
+     "no_retention_by_callee",
+     "access_completes_before_reuse"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unknown_call_effect"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_use"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 4,
+    "bytes": 1792
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/effects.computeOne#alloc4@internal/effects/effects.go:184:17",
+    "function": "github.com/anicoll/alloy/internal/effects.computeOne",
+    "position": "internal/effects/effects.go:184:17",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 6,
+    "bytes": 1152
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/iterlife.Analyse#alloc1@internal/iterlife/iterlife.go:168:15",
+    "function": "github.com/anicoll/alloy/internal/iterlife.Analyse",
+    "position": "internal/iterlife/iterlife.go:168:15",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 4,
+    "bytes": 832
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc7@internal/coverage/coverage.go:283:22",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:283:22",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 704
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.ClassifyImplicit#alloc7@internal/coverage/implicit.go:104:13",
+    "function": "github.com/anicoll/alloy/internal/coverage.ClassifyImplicit",
+    "position": "internal/coverage/implicit.go:104:13",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 640
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc63@internal/coverage/reclamation.go:1379:28",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1379:28",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 640
+   },
+   {
+    "allocation_id": "(*github.com/anicoll/alloy/internal/iterlife.analysis).obligations#alloc2@internal/iterlife/iterlife.go:685:30",
+    "function": "(*github.com/anicoll/alloy/internal/iterlife.analysis).obligations",
+    "position": "internal/iterlife/iterlife.go:685:30",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 3,
+    "bytes": 576
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/check.effectiveBlockers#alloc2@internal/check/check.go:211:13",
+    "function": "github.com/anicoll/alloy/internal/check.effectiveBlockers",
+    "position": "internal/check/check.go:211:13",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 4,
+    "bytes": 576
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc4@internal/coverage/reclamation.go:1054:20",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1054:20",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 576
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc3@internal/coverage/coverage.go:267:16",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:267:16",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "cross_package_retention",
+      "group": "missing_dependency_information",
+      "source": "returned_to_unknown_caller"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 512
+   },
+   {
+    "allocation_id": "(*github.com/anicoll/alloy/internal/load.ScopeResult).Exclude#alloc2@internal/load/scope.go:128:23",
+    "function": "(*github.com/anicoll/alloy/internal/load.ScopeResult).Exclude",
+    "position": "internal/load/scope.go:128:23",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 6,
+    "bytes": 480
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation$1#alloc1@internal/coverage/reclamation.go:1079:15",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation$1",
+    "position": "internal/coverage/reclamation.go:1079:15",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "runtime_bookkeeping_required",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": true,
+    "gc_class": "long_or_unknown_lived_pointer_free",
+    "objects": 16,
+    "bytes": 384
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/lifetime.AnalyseWith#alloc2@internal/lifetime/lifetime.go:239:16",
+    "function": "github.com/anicoll/alloy/internal/lifetime.AnalyseWith",
+    "position": "internal/lifetime/lifetime.go:239:16",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 384
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/reclaim.BuildFrom#alloc2@internal/reclaim/reclaim.go:285:13",
+    "function": "github.com/anicoll/alloy/internal/reclaim.BuildFrom",
+    "position": "internal/reclaim/reclaim.go:285:13",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 240
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/check.terminalFuncs#alloc5@internal/check/check.go:901:48",
+    "function": "github.com/anicoll/alloy/internal/check.terminalFuncs",
+    "position": "internal/check/check.go:901:48",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 4,
+    "bytes": 192
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.newImplicitInventory#alloc7@internal/coverage/implicit.go:162:26",
+    "function": "github.com/anicoll/alloy/internal/coverage.newImplicitInventory",
+    "position": "internal/coverage/implicit.go:162:26",
+    "heap": true,
+    "ownership": "escaping_or_shared",
+    "lifetime": "unbounded",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "not_in_loop",
+     "no_blockers",
+     "terminal_release_point",
+     "no_retention_in_longer_lived_object",
+     "access_completes_before_reuse"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_use"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 3,
+    "bytes": 192
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/lifetime.applyModelCheck#alloc2@internal/lifetime/modelcheck.go:78:26",
+    "function": "github.com/anicoll/alloy/internal/lifetime.applyModelCheck",
+    "position": "internal/lifetime/modelcheck.go:78:26",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 176
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.ShadowRun#alloc3@internal/model/shadow.go:60:22",
+    "function": "github.com/anicoll/alloy/internal/model.ShadowRun",
+    "position": "internal/model/shadow.go:60:22",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 160
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/iterlife.Analyse#alloc6@internal/iterlife/iterlife.go:181:16",
+    "function": "github.com/anicoll/alloy/internal/iterlife.Analyse",
+    "position": "internal/iterlife/iterlife.go:181:16",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 3,
+    "bytes": 144
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/iterlife.lateBlocks#alloc1@internal/iterlife/iterlife.go:264:34",
+    "function": "github.com/anicoll/alloy/internal/iterlife.lateBlocks",
+    "position": "internal/iterlife/iterlife.go:264:34",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 3,
+    "bytes": 144
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.run#alloc7@internal/model/machine.go:318:18",
+    "function": "github.com/anicoll/alloy/internal/model.run",
+    "position": "internal/model/machine.go:318:18",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 144
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/effects.computeOne#alloc12@internal/effects/effects.go:263:19",
+    "function": "github.com/anicoll/alloy/internal/effects.computeOne",
+    "position": "internal/effects/effects.go:263:19",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 128
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.newWorld#alloc1@internal/model/machine.go:75:13",
+    "function": "github.com/anicoll/alloy/internal/model.newWorld",
+    "position": "internal/model/machine.go:75:13",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 128
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model/frontend.TranslateWithPlans$1#alloc1@internal/model/frontend/frontend.go:47:24",
+    "function": "github.com/anicoll/alloy/internal/model/frontend.TranslateWithPlans$1",
+    "position": "internal/model/frontend/frontend.go:47:24",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 128
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/effects.ComputeAll#alloc4@internal/effects/effects.go:134:20",
+    "function": "github.com/anicoll/alloy/internal/effects.ComputeAll",
+    "position": "internal/effects/effects.go:134:20",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "not_in_loop",
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.newWorld#alloc2@internal/model/machine.go:77:27",
+    "function": "github.com/anicoll/alloy/internal/model.newWorld",
+    "position": "internal/model/machine.go:77:27",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.newWorld#alloc3@internal/model/machine.go:78:29",
+    "function": "github.com/anicoll/alloy/internal/model.newWorld",
+    "position": "internal/model/machine.go:78:29",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.newWorld#alloc4@internal/model/machine.go:79:31",
+    "function": "github.com/anicoll/alloy/internal/model.newWorld",
+    "position": "internal/model/machine.go:79:31",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.newWorld#alloc5@internal/model/machine.go:80:30",
+    "function": "github.com/anicoll/alloy/internal/model.newWorld",
+    "position": "internal/model/machine.go:80:30",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 2,
+    "bytes": 96
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/analysis.Build#alloc1@internal/analysis/analysis.go:59:17",
+    "function": "github.com/anicoll/alloy/internal/analysis.Build",
+    "position": "internal/analysis/analysis.go:59:17",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_builtin"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_use"
+     },
+     {
+      "code": "cross_package_retention",
+      "group": "missing_dependency_information",
+      "source": "returned_to_unknown_caller"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 80
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc8@internal/coverage/coverage.go:284:21",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:284:21",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "no_release_point_found",
+      "group": "missing_analysis_precision",
+      "source": "terminal_release_point"
+     }
+    ],
+    "primary_blocker": "no_release_point_found",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 64
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc29@internal/coverage/reclamation.go:1075:20",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1075:20",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 64
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/lifetime.analyseSite#alloc3@internal/lifetime/lifetime.go:279:48",
+    "function": "github.com/anicoll/alloy/internal/lifetime.analyseSite",
+    "position": "internal/lifetime/lifetime.go:279:48",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "unknown_call_effect",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 4,
+    "bytes": 64
+   },
+   {
+    "allocation_id": "(*github.com/anicoll/alloy/internal/analysis.Context).Memo#alloc1@internal/analysis/analysis.go:48:24",
+    "function": "(*github.com/anicoll/alloy/internal/analysis.Context).Memo",
+    "position": "internal/analysis/analysis.go:48:24",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/cmd/golife.bindScopeFlags#alloc1@cmd/golife/scope.go:26:20",
+    "function": "github.com/anicoll/alloy/cmd/golife.bindScopeFlags",
+    "position": "cmd/golife/scope.go:26:20",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "no_release_point_found",
+      "group": "missing_analysis_precision",
+      "source": "terminal_release_point"
+     }
+    ],
+    "primary_blocker": "no_release_point_found",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc18@internal/coverage/coverage.go:380:22",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:380:22",
+    "heap": true,
+    "ownership": "escaping_or_shared",
+    "lifetime": "unbounded",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "not_in_loop",
+     "no_blockers",
+     "terminal_release_point",
+     "no_retention_in_longer_lived_object",
+     "access_completes_before_reuse"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "incomplete_frontend",
+      "group": "missing_compiler_implementation",
+      "source": "unmodelled_use"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc19@internal/coverage/coverage.go:398:36",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:398:36",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc2@internal/coverage/coverage.go:262:41",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:262:41",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_to_map"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc30@internal/coverage/coverage.go:449:15",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:449:15",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc4@internal/coverage/coverage.go:273:36",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:273:36",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc5@internal/coverage/coverage.go:274:38",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:274:38",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc6@internal/coverage/coverage.go:275:38",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:275:38",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc64@internal/coverage/reclamation.go:1380:64",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1380:64",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc66@internal/coverage/reclamation.go:1385:87",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1385:87",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.newInventory#alloc5@internal/coverage/lines.go:125:42",
+    "function": "github.com/anicoll/alloy/internal/coverage.newInventory",
+    "position": "internal/coverage/lines.go:125:42",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/effects.ComputeAll#alloc1@internal/effects/effects.go:129:18",
+    "function": "github.com/anicoll/alloy/internal/effects.ComputeAll",
+    "position": "internal/effects/effects.go:129:18",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "no_parent_alias_after_spawn",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/flow.build#alloc4@internal/flow/flow.go:91:48",
+    "function": "github.com/anicoll/alloy/internal/flow.build",
+    "position": "internal/flow/flow.go:91:48",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/flow.build#alloc5@internal/flow/flow.go:92:34",
+    "function": "github.com/anicoll/alloy/internal/flow.build",
+    "position": "internal/flow/flow.go:92:34",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/flow.build#alloc6@internal/flow/flow.go:93:46",
+    "function": "github.com/anicoll/alloy/internal/flow.build",
+    "position": "internal/flow/flow.go:93:46",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/flow.build#alloc7@internal/flow/flow.go:94:51",
+    "function": "github.com/anicoll/alloy/internal/flow.build",
+    "position": "internal/flow/flow.go:94:51",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/flow.build#alloc9@internal/flow/flow.go:97:35",
+    "function": "github.com/anicoll/alloy/internal/flow.build",
+    "position": "internal/flow/flow.go:97:35",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/lifetime.summariseVerification#alloc3@internal/lifetime/assurance.go:114:48",
+    "function": "github.com/anicoll/alloy/internal/lifetime.summariseVerification",
+    "position": "internal/lifetime/assurance.go:114:48",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/load.Load#alloc13@internal/load/load.go:140:33",
+    "function": "github.com/anicoll/alloy/internal/load.Load",
+    "position": "internal/load/load.go:140:33",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.ShadowRun#alloc11@internal/model/shadow.go:74:58",
+    "function": "github.com/anicoll/alloy/internal/model.ShadowRun",
+    "position": "internal/model/shadow.go:74:58",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model.run#alloc2@internal/model/machine.go:307:26",
+    "function": "github.com/anicoll/alloy/internal/model.run",
+    "position": "internal/model/machine.go:307:26",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/reclaim.finalizedTypes#alloc1@internal/reclaim/reclaim.go:579:24",
+    "function": "github.com/anicoll/alloy/internal/reclaim.finalizedTypes",
+    "position": "internal/reclaim/reclaim.go:579:24",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "supported_site_kind",
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 48
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc21@internal/coverage/coverage.go:403:17",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:403:17",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc57@internal/coverage/reclamation.go:1354:48",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1354:48",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "no_parent_alias_after_spawn"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "append_may_replace"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     },
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "closure_capture_escape"
+     },
+     {
+      "code": "unjoined_goroutine",
+      "group": "missing_analysis_precision",
+      "source": "spawn_in_sync_callee"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc65@internal/coverage/reclamation.go:1383:77",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1383:77",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc71@internal/coverage/reclamation.go:1391:80",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1391:80",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.buildReclamation#alloc96@internal/coverage/reclamation.go:1433:24",
+    "function": "github.com/anicoll/alloy/internal/coverage.buildReclamation",
+    "position": "internal/coverage/reclamation.go:1433:24",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/load.fingerprint#alloc2@internal/load/load.go:168:6",
+    "function": "github.com/anicoll/alloy/internal/load.fingerprint",
+    "position": "internal/load/load.go:168:6",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers",
+     "terminal_release_point"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "interface_box"
+     },
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/loopown.For$1#alloc1@internal/loopown/loopown.go:40:24",
+    "function": "github.com/anicoll/alloy/internal/loopown.For$1",
+    "position": "internal/loopown/loopown.go:40:24",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "unknown",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 32
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx#alloc24@internal/coverage/coverage.go:419:3",
+    "function": "github.com/anicoll/alloy/internal/coverage.BuildWithOptionsCtx",
+    "position": "internal/coverage/coverage.go:419:3",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "runtime_bookkeeping_required",
+    "placement": "compiler_heap",
+    "opportunities": [
+     "runtime_bookkeeping_required"
+    ],
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "shared_mutable_state",
+      "group": "semantic_limitation_of_ownership_strategy",
+      "source": "store_escape"
+     }
+    ],
+    "primary_blocker": "shared_mutable_state",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": true,
+    "gc_class": "long_or_unknown_lived_pointer_free",
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/coverage.classifyReclamation#alloc18@internal/coverage/reclamation.go:898:27",
+    "function": "github.com/anicoll/alloy/internal/coverage.classifyReclamation",
+    "position": "internal/coverage/reclamation.go:898:27",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "unresolved_pointer_alias",
+      "group": "missing_analysis_precision",
+      "source": "store_escape_into_local"
+     }
+    ],
+    "primary_blocker": "unresolved_pointer_alias",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 16
+   },
+   {
+    "allocation_id": "github.com/anicoll/alloy/internal/model/frontend.TranslateWithPlans#alloc16@internal/model/frontend/frontend.go:89:41",
+    "function": "github.com/anicoll/alloy/internal/model/frontend.TranslateWithPlans",
+    "position": "internal/model/frontend/frontend.go:89:41",
+    "heap": true,
+    "ownership": "unknown",
+    "lifetime": "unknown",
+    "primary": "unresolved_lifetime",
+    "placement": "compiler_heap",
+    "outstanding_obligations": [
+     "no_blockers"
+    ],
+    "blockers": [
+     {
+      "code": "unknown_call_effect",
+      "group": "missing_dependency_information",
+      "source": "unmodelled_callee"
+     }
+    ],
+    "primary_blocker": "unknown_call_effect",
+    "evidence": "none",
+    "candidate_releases": 0,
+    "authorises_reclamation": false,
+    "pointer_free": false,
+    "gc_class": "long_or_unknown_lived_pointer_containing",
+    "objects": 1,
+    "bytes": 16
+   }
+  ],
+  "sites_without_profiled_bytes": {
+   "allocation_eliminated": 938,
+   "stack_eligible": 1863,
+   "compiler_stack_placed": 1770,
+   "unresolved_lifetime": 1962,
+   "unique_owner_lifetime": 3,
+   "runtime_bookkeeping_required": 21,
+   "conditional_lifetime": 1,
+   "reusable_storage": 3
+  }
+ }
+}
