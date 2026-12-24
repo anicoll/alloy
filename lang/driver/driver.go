@@ -1,0 +1,163 @@
+// Package driver runs the compiler's phases and the C toolchain.
+package driver
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/anicoll/alloy/lang/codegen"
+	"github.com/anicoll/alloy/lang/mir"
+)
+
+// Options of one compiler run.
+type Options struct {
+	Input string // a .alloy file or a package directory
+	Out   string // executable, or file for --emit; "" chooses
+	Opt   int    // 0..3
+	CPU   string // "native", "baseline" or a name
+	Debug bool
+	Emit  string // "", ast, hir, mir, mir-opt, llvm, asm
+	Time  bool
+
+	Stdout, Stderr io.Writer
+}
+
+// ErrDiagnostics means the program had errors, which have been printed.
+var ErrDiagnostics = errors.New("errors in program")
+
+type timer struct {
+	on   bool
+	w    io.Writer
+	last time.Time
+}
+
+func (t *timer) phase(name string) {
+	if t.on {
+		fmt.Fprintf(t.w, "%-10s %8.1f ms\n", name, float64(time.Since(t.last).Microseconds())/1000)
+	}
+	t.last = time.Now()
+}
+
+// emitText writes a textual artefact to Out or standard output.
+func (o *Options) emitText(b []byte) error {
+	if o.Out != "" {
+		return os.WriteFile(o.Out, b, 0o644)
+	}
+	_, err := o.Stdout.Write(b)
+	return err
+}
+
+// DefaultOutput names the executable after the input.
+func DefaultOutput(input string) string {
+	abs, err := filepath.Abs(input)
+	if err != nil {
+		abs = input
+	}
+	name := strings.TrimSuffix(filepath.Base(abs), ".alloy")
+	if fi, err := os.Stat(name); err == nil && fi.IsDir() {
+		name += ".out"
+	}
+	return name
+}
+
+// Build compiles Input to an executable, or prints what Emit asks for.
+func Build(o Options) error {
+	t := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
+	p, err := frontend(&o, t, stageAll)
+	if err != nil || p == nil {
+		return err
+	}
+	return backend(&o, t, p)
+}
+
+// Check reports the program's errors without building it.
+func Check(o Options) error {
+	t := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
+	_, err := frontend(&o, t, stageCheck)
+	return err
+}
+
+func backend(o *Options, t *timer, p *mir.Program) error {
+	var objs []string
+	var target codegen.Options
+	tc, tcErr := newToolchain(*o)
+	if tcErr == nil {
+		if objs, target, tcErr = tc.prepare(); tcErr != nil && o.Emit != "llvm" {
+			return tcErr
+		}
+		t.phase("runtime")
+	} else if o.Emit != "llvm" {
+		return tcErr
+	}
+	var ir bytes.Buffer
+	if err := codegen.Emit(p, target, &ir); err != nil {
+		return err
+	}
+	t.phase("codegen")
+	if o.Emit == "llvm" {
+		return o.emitText(ir.Bytes())
+	}
+	dir, err := os.MkdirTemp("", "alloyc-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	ll := filepath.Join(dir, "program.ll")
+	if err := os.WriteFile(ll, ir.Bytes(), 0o644); err != nil {
+		return err
+	}
+	if o.Emit == "asm" {
+		s := filepath.Join(dir, "program.s")
+		if err := tc.asm(ll, s); err != nil {
+			return err
+		}
+		b, err := os.ReadFile(s)
+		if err != nil {
+			return err
+		}
+		return o.emitText(b)
+	}
+	out := o.Out
+	if out == "" {
+		out = DefaultOutput(o.Input)
+	}
+	err = tc.link(ll, objs, out)
+	t.phase("clang")
+	return err
+}
+
+// Run builds Input and runs it with args, returning its exit status.
+func Run(o Options, args []string) (int, error) {
+	dir, err := os.MkdirTemp("", "alloyc-run-")
+	if err != nil {
+		return 1, err
+	}
+	defer os.RemoveAll(dir)
+	o.Out, o.Emit = filepath.Join(dir, "program"), ""
+	if err := Build(o); err != nil {
+		return 1, err
+	}
+	cmd := exec.Command(o.Out, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, o.Stdout, o.Stderr
+	err = cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			fmt.Fprintln(o.Stderr, "alloyc: program killed:", ws.Signal())
+			return 128 + int(ws.Signal()), nil
+		}
+		return exit.ExitCode(), nil
+	}
+	if err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
