@@ -1,0 +1,81 @@
+fn f(_1: bool) -> int {
+    // _1: c
+    let _2: (string, int);
+    let _3: string; // s
+    let _4: [4]int; // a
+    let _5: int;
+    let _6: bool;
+    let _7: []int; // xs
+    let _8: void;
+    let _9: int;
+    let _10: &mut []int;
+    let _11: *int; // p
+    let _12: rawptr[int];
+    let _13: &[]int; // w
+    let _14: int;
+    let _15: int;
+    let _16: int;
+    let _17: rawptr[int];
+    bb0:
+        _2 = mk()
+        _3 = move _2.0
+        forget _2
+        _4 = zero [4]int
+        _5 = 0
+        goto bb1
+    bb1: // loop
+        _6 = _5 < 4
+        if _6 then bb2 else bb3
+    bb2:
+        _4[_5] = 7
+        _5 = _5 + 1
+        goto bb1
+    bb3:
+        _7 = zero []int
+        _9 = len(_7)
+        _10 = &mut _7
+        push(move _10, _9)
+        _12 = mem_alloc[int](1)
+        _8 = ptr_store(_12, 3)
+        _11 = _12 as *int
+        check 3 <= 4
+        check 1 <= 3
+        _13 = &_4[1:3]
+        if _1 then bb4 else bb5 // likely else
+    bb4:
+        fail()
+        unreachable
+    bb5:
+        if _1 then bb6 else bb7
+    bb6:
+        _14 = 1
+        goto bb8
+    bb7:
+        _14 = 2
+        goto bb8
+    bb8:
+        _15 = len(_7)
+        check 0 < _15
+        _7[0] = _14
+        _16 = (*_11)
+        _17 = move _11 as rawptr[int]
+        _8 = mem_free[int](_17, 1)
+        forget _11
+        _0 = _16
+        dead _13
+        drop _11
+        dead _11
+        drop _7
+        dead _7
+        dead _4
+        drop _3
+        dead _3
+        dead _1
+        return
+}
+
+extern fn mk() -> (string, int)
+
+extern fn push(_1: &mut []int, _2: int)
+
+extern fn fail() -> never cold

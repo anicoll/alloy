@@ -1,0 +1,150 @@
+fn f() {
+    let _1: [8]uint; // scope
+    let _2: &mut [8]uint;
+    let _3: rawptr[[8]uint];
+    let _4: []int; // data
+    let _5: rawptr[int];
+    let _6: rawptr[int];
+    let _7: Task[string]; // t
+    let _8: &[]int;
+    let _9: string;
+    let _10: rawptr[byte];
+    let _11: &mut [8]uint;
+    let _12: rawptr[[8]uint];
+    let _13: int;
+    let _14: int;
+    let _15: rawptr[byte];
+    let _16: (&[]int, string);
+    let _17: rawptr[byte];
+    let _18: rawptr[(&[]int, string)];
+    let _19: [8]uint; // scope
+    let _20: &mut [8]uint;
+    let _21: rawptr[[8]uint];
+    let _22: Task[string];
+    let _23: &[]int;
+    let _24: string;
+    let _25: rawptr[byte];
+    let _26: &mut [8]uint;
+    let _27: rawptr[[8]uint];
+    let _28: int;
+    let _29: int;
+    let _30: rawptr[byte];
+    let _31: (&[]int, string);
+    let _32: rawptr[byte];
+    let _33: rawptr[(&[]int, string)];
+    let _34: &mut [8]uint;
+    let _35: rawptr[[8]uint];
+    let _36: &mut [8]uint;
+    let _37: rawptr[[8]uint];
+    let _38: &mut [8]uint;
+    let _39: rawptr[[8]uint];
+    let _40: &mut [8]uint;
+    let _41: rawptr[[8]uint];
+    let _42: &mut [8]uint;
+    let _43: rawptr[[8]uint];
+    let _44: &mut [8]uint;
+    let _45: rawptr[[8]uint];
+    bb0:
+        _1 = zero [8]uint
+        _2 = &mut _1
+        _3 = ptr_of(move _2)
+        rt_scope_init(_3)
+        _5 = mem_alloc[int](2)
+        _0 = ptr_store(_5, 1)
+        _6 = ptr_add(_5, 1)
+        _0 = ptr_store(_6, 2)
+        _4 = list_from_raw[int](_5, 2, 2)
+        _8 = &_4
+        _9 = mk()
+        hold _1 <- _8
+        _10 = drop_fn[string]()
+        _11 = &mut _1
+        _12 = ptr_of(move _11)
+        _13 = size_of[(&[]int, string)]()
+        _14 = size_of[string]()
+        _15 = rt_task_new(_12, fnptr worker$task, _13, _14, _10)
+        _16 = (&[]int, string){_8, move _9}
+        _17 = rt_task_env(_15)
+        _18 = _17 as rawptr[(&[]int, string)]
+        _0 = ptr_store(_18, move _16)
+        rt_task_start(_15)
+        _7 = Task[string]{_15}
+        _19 = zero [8]uint
+        _20 = &mut _19
+        _21 = ptr_of(move _20)
+        rt_scope_init(_21)
+        _23 = &_4
+        _24 = mk()
+        hold _19 <- _23
+        _25 = drop_fn[string]()
+        _26 = &mut _19
+        _27 = ptr_of(move _26)
+        _28 = size_of[(&[]int, string)]()
+        _29 = size_of[string]()
+        _30 = rt_task_new(_27, fnptr worker$task, _28, _29, _25)
+        _31 = (&[]int, string){_23, move _24}
+        _32 = rt_task_env(_30)
+        _33 = _32 as rawptr[(&[]int, string)]
+        _0 = ptr_store(_33, move _31)
+        rt_task_start(_30)
+        _22 = Task[string]{_30}
+        _34 = &mut _19
+        _35 = ptr_of(move _34)
+        rt_scope_cancel(_35)
+        _36 = &mut _19
+        _37 = ptr_of(move _36)
+        rt_scope_join(_37)
+        keep _19
+        _38 = &mut _1
+        _39 = ptr_of(move _38)
+        rt_scope_cancel(_39)
+        _40 = &mut _1
+        _41 = ptr_of(move _40)
+        rt_scope_join(_41)
+        keep _1
+        dead _7
+        drop _4
+        dead _4
+        return
+}
+
+extern fn mk() -> string
+
+extern fn rt_scope_init(_1: rawptr[[8]uint])
+
+fn worker(_1: &[]int, _2: string) -> string {
+    // _1: xs
+    // _2: name
+    bb0:
+        _0 = move _2
+        drop _2
+        dead _2
+        return
+}
+
+fn worker$task(_1: rawptr[byte], _2: rawptr[byte]) {
+    // _1: env
+    // _2: result
+    let _3: rawptr[(&[]int, string)];
+    let _4: (&[]int, string);
+    let _5: string;
+    let _6: rawptr[string];
+    bb0:
+        _3 = _1 as rawptr[(&[]int, string)]
+        _4 = ptr_load(_3)
+        _5 = worker(_4.0, move _4.1)
+        forget _4
+        _6 = _2 as rawptr[string]
+        _0 = ptr_store(_6, move _5)
+        return
+}
+
+extern fn rt_task_new(_1: rawptr[[8]uint], _2: rawptr[byte], _3: int, _4: int, _5: rawptr[byte]) -> rawptr[byte]
+
+extern fn rt_task_env(_1: rawptr[byte]) -> rawptr[byte]
+
+extern fn rt_task_start(_1: rawptr[byte])
+
+extern fn rt_scope_cancel(_1: rawptr[[8]uint])
+
+extern fn rt_scope_join(_1: rawptr[[8]uint])

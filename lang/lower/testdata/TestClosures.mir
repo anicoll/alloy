@@ -1,0 +1,111 @@
+fn f() {
+    let _1: string; // s
+    let _2: int;
+    let _3: &func(int) int;
+    let _4: func(int) int;
+    let _5: &string;
+    let _6: (&string);
+    let _7: &(&string);
+    let _8: int;
+    let _9: &func(int) int;
+    let _10: func(int) int;
+    let _11: int;
+    let _12: &func(int) int;
+    let _13: func(int) int;
+    let _14: (string);
+    let _15: rawptr[(string)];
+    let _16: rawptr[byte];
+    bb0:
+        _1 = "hi"
+        _5 = &_1
+        _6 = (&string){_5}
+        _7 = &_6
+        _4 = func f$1 env=_7
+        _3 = &_4
+        _2 = apply(_3)
+        drop _4
+        dead _4
+        _10 = func double$shim
+        _9 = &_10
+        _8 = apply(_9)
+        drop _10
+        dead _10
+        _14 = (string){move _1}
+        _15 = mem_alloc[(string)](1)
+        _0 = ptr_store(_15, move _14)
+        _16 = _15 as rawptr[byte]
+        _13 = func f$2 env=_16 envdrop=envdrop$13
+        _12 = &_13
+        _11 = apply(_12)
+        drop _13
+        dead _13
+        dead _6
+        drop _1
+        dead _1
+        return
+}
+
+fn apply(_1: &func(int) int) -> int {
+    // _1: g
+    bb0:
+        _0 = (_1)(1)
+        return
+}
+
+fn double(_1: int) -> int {
+    // _1: z
+    bb0:
+        _0 = 2
+        dead _1
+        return
+}
+
+fn f$1(_1: int, _2: rawptr[byte]) -> int closure {
+    // _1: x
+    // _2: env
+    let _3: rawptr[(&string)];
+    let _4: int;
+    let _5: int;
+    let _6: &string;
+    bb0:
+        _3 = _2 as rawptr[(&string)]
+        _4 = _1
+        _6 = (*_3).0
+        _5 = len((*_6))
+        _0 = _4 + _5
+        dead _1
+        return
+}
+
+fn double$shim(_1: int, _2: rawptr[byte]) -> int closure inline {
+    bb0:
+        _0 = double(_1)
+        return
+}
+
+fn f$2(_1: int, _2: rawptr[byte]) -> int closure {
+    // _1: y
+    // _2: env
+    let _3: rawptr[(string)];
+    let _4: int;
+    let _5: int;
+    bb0:
+        _3 = _2 as rawptr[(string)]
+        _4 = _1
+        _5 = len((*_3).0)
+        _0 = _4 + _5
+        dead _1
+        return
+}
+
+fn envdrop$13(_1: rawptr[byte]) {
+    // _1: env
+    let _2: rawptr[(string)];
+    let _3: (string);
+    bb0:
+        _2 = _1 as rawptr[(string)]
+        _3 = ptr_load(_2)
+        drop _3
+        _0 = mem_free[(string)](_2, 1)
+        return
+}

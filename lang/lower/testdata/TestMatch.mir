@@ -1,0 +1,94 @@
+fn f() -> string {
+    let _1: Shape;
+    let _2: int;
+    let _3: bool;
+    let _4: string; // left
+    let _5: string; // inner
+    let _6: rawptr[string];
+    let _7: void;
+    let _8: int; // n
+    bb0:
+        _1 = mk()
+        _2 = discr(_1)
+        switch _2 [0: bb2, 1: bb3, 2: bb1]
+    bb1:
+        switch (_1 as 2).0 [1: bb5, 2: bb5, _: bb4]
+    bb2:
+        _4 = move (_1 as 0).0
+        drop (_1 as 0).1
+        forget _1
+        _0 = move _4
+        drop _4
+        dead _4
+        goto bb8
+    bb3:
+        _5 = move (*(_1 as 1).0)
+        _6 = move (_1 as 1).0 as rawptr[string]
+        _7 = mem_free[string](_6, 1)
+        forget _1
+        _0 = move _5
+        drop _5
+        dead _5
+        goto bb8
+    bb4:
+        _3 = (_1 as 2).0 > 10
+        if _3 then bb6 else bb7
+    bb5:
+        _0 = "small"
+        drop _1
+        dead _1
+        goto bb8
+    bb6:
+        _8 = (_1 as 2).0
+        _0 = "big"
+        dead _8
+        drop _1
+        dead _1
+        goto bb8
+    bb7:
+        _0 = "other"
+        drop _1
+        dead _1
+        goto bb8
+    bb8:
+        return
+}
+
+fn g(_1: &string, _2: &(string, bool)) -> int {
+    // _1: name
+    // _2: p
+    let _3: bool;
+    let _4: &string;
+    let _5: bool;
+    let _6: &string;
+    bb0:
+        _4 = &(*_2).0
+        _3 = eq(_4, &"a")
+        if _3 then bb1 else bb2
+    bb1:
+        if (*_2).1 then bb3 else bb4
+    bb2:
+        _6 = &(*_2).0
+        _5 = eq(_6, &"b")
+        if _5 then bb5 else bb7
+    bb3:
+        _0 = 1
+        goto bb8
+    bb4:
+        _0 = 2
+        goto bb8
+    bb5:
+        if (*_2).1 then bb6 else bb7
+    bb6:
+        _0 = 3
+        goto bb8
+    bb7:
+        _0 = 4
+        goto bb8
+    bb8:
+        return
+}
+
+extern fn mk() -> Shape
+
+extern fn eq(_1: &string, _2: &string) -> bool

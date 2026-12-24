@@ -1,0 +1,47 @@
+fn sum(_1: &[]int) -> int {
+    // _1: xs
+    let _2: int; // sum
+    let _3: int; // i
+    let _4: bool;
+    let _5: int;
+    let _6: int;
+    let _7: bool;
+    let _8: bool;
+    let _9: int;
+    let _10: int;
+    let _11: int;
+    let _12: int;
+    bb0:
+        _2 = 0
+        _3 = 0
+        goto bb1
+    bb1: // loop
+        _5 = _3
+        _6 = len((*_1))
+        _4 = _5 < _6
+        if _4 then bb5 else bb4
+    bb2:
+        _10 = len((*_1))
+        check _3 < _10
+        _9 = (*_1)[_3] % 2
+        _8 = _9 == 1
+        if _8 then bb3 else bb6
+    bb3:
+        _3 = _3 + 1
+        goto bb1
+    bb4:
+        _0 = _2
+        dead _3
+        dead _2
+        return
+    bb5:
+        _7 = _2 != 100
+        if _7 then bb2 else bb4
+    bb6:
+        _12 = len((*_1))
+        check _3 < _12
+        check _3 != 0
+        _11 = (*_1)[_3] / _3
+        _2 = _2 + _11
+        goto bb3
+}
