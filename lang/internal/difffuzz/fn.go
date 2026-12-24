@@ -278,7 +278,15 @@ type Program struct {
 }
 
 func Generate(seed int64, units int) *Program {
+	return GenerateSized(seed, units, 6, 14, units)
+}
+
+// GenerateSized is Generate with unitMin to unitMin+unitSpan-1 statements per
+// unit, and there are kernels of each kind of kernel. Small units and few
+// kernels compile much faster per function.
+func GenerateSized(seed int64, units, unitMin, unitSpan, kernels int) *Program {
 	g := NewGen(seed)
+	g.unitMin, g.unitSpan = unitMin, unitSpan
 	g.types()
 	for i := 0; i < 7; i++ {
 		g.helper(i)
@@ -299,7 +307,7 @@ func Generate(seed int64, units int) *Program {
 			_, d := g.decl(t, g.literal(t))
 			body.add(d)
 		}
-		for k := 6 + g.r.Intn(14); k > 0; k-- {
+		for k := g.unitMin + g.r.Intn(g.unitSpan); k > 0; k-- {
 			g.stmt(body)
 		}
 		for _, v := range g.vars {
@@ -310,12 +318,12 @@ func Generate(seed int64, units int) *Program {
 		main.add(s("fmt.Println(\"" + name + "\")\n" + name + "()"))
 	}
 	g.vars = nil
-	for u := 0; u < units; u++ {
+	for u := 0; u < kernels; u++ {
 		name := fmt.Sprintf("k%d", u)
 		g.decls = append(g.decls, g.kernel(name, false))
 		main.add(sf("%s()", name))
 	}
-	for u := 0; u < units; u++ {
+	for u := 0; u < kernels; u++ {
 		name := fmt.Sprintf("t%d", u)
 		g.decls = append(g.decls, g.tight(name, false))
 		main.add(sf("%s()", name))

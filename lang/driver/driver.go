@@ -33,6 +33,8 @@ type Options struct {
 	PGO string
 	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
 	NoMIROpt bool
+	// NoLTO links the runtime as ordinary objects, which builds faster.
+	NoLTO bool
 
 	running   bool     // the program is run and thrown away
 	tests     bool     // include _test.alloy files and replace main
@@ -188,4 +190,10 @@ func Run(o Options, args []string) (int, error) {
 		return 1, err
 	}
 	return 0, nil
+}
+
+// MIR compiles Input as far as Alloy's own IR, with ownership checked and drops
+// placed, and optimised unless NoMIROpt. It is what mir/interp runs.
+func MIR(o Options) (*mir.Program, error) {
+	return frontend(&o, &timer{last: time.Now()}, stageAll)
 }

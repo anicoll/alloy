@@ -27,6 +27,7 @@ type toolchain struct {
 	flags       []string // shared by the runtime, the program and the link
 	lld         bool
 	sanitize    string
+	noLTO       bool
 }
 
 func newToolchain(o Options) (*toolchain, error) {
@@ -42,7 +43,7 @@ func newToolchain(o Options) (*toolchain, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s --version: %w", cc, err)
 	}
-	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize}
+	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize, noLTO: o.NoLTO}
 	_, err = exec.LookPath("ld.lld")
 	t.lld = err == nil && runtime.GOOS == "linux"
 	t.flags = []string{fmt.Sprintf("-O%d", o.Opt), "-fno-pie", "-pthread", "-fomit-frame-pointer"}
@@ -65,7 +66,7 @@ func newToolchain(o Options) (*toolchain, error) {
 // lto reports whether the runtime is linked as bitcode so that it inlines.
 // -O1 is for quick builds: it goes without, which halves the time.
 func (t *toolchain) lto() bool {
-	return t.sanitize == "" && t.opt > 1 && (t.lld || runtime.GOOS == "darwin")
+	return !t.noLTO && t.sanitize == "" && t.opt > 1 && (t.lld || runtime.GOOS == "darwin")
 }
 
 func (t *toolchain) run(args ...string) error {

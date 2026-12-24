@@ -1,0 +1,28 @@
+package main
+
+import "fmt"
+
+func pick_vec(a []int, b []int, c bool) &[]int {
+	if c {
+		return a
+	}
+	return b
+}
+
+// Borrows swapped inside a loop end with the block that holds them.
+func main() {
+	v := []int{8}
+	w := [][]int{[]int{6, 2}, []int{}}
+	for _, e := range w {
+		if len(e) < 9 {
+			a := Some(pick_vec(v, e, true))
+			b := Some(pick_vec(v, e, false))
+			b = replace(a, b)
+			swap(a, b)
+			if Some(x) := a {
+				fmt.Println(len(x))
+			}
+		}
+		v = append(v, 7)
+	}
+}

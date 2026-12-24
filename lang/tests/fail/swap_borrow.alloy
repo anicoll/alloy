@@ -1,0 +1,19 @@
+// error: cannot change "xs" while "o" still refers to it
+// So did swap.
+package main
+
+import "fmt"
+
+func first(xs []int) &[]int { return xs }
+func consume(v own []int) int { return len(v) }
+func call(f func()) { f() }
+func set[T any](d mut T, v own T) { d = v }
+
+func main() {
+	xs := []int{1}
+	var o Option[&[]int] = None
+	p := Some(first(xs))
+	swap(o, p)
+	xs.append(2)
+	fmt.Println(o)
+}

@@ -1,0 +1,177 @@
+package own_test
+
+import (
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A mutation switches off one rule of the checker. Some test must notice.
+type mutation struct {
+	name, file, old, new string
+}
+
+var mutations = []mutation{
+	{"read under an exclusive borrow", "conflicts.go", "case flow.Read, flow.Borrow:\n\t\treturn l.mut", "case flow.Read, flow.Borrow:\n\t\treturn false"},
+	{"write under a borrow", "conflicts.go", "return !b.throughRef(l.place, len(p.Proj))", "return false"},
+	{"move under a borrow", "conflicts.go", "len(p.Proj))\n\t}\n\treturn true", "len(p.Proj))\n\t}\n\treturn false"},
+	{"any index is the same", "conflicts.go", "x, y := a.Proj[i], b.Proj[i]", "x, y := a.Proj[i], b.Proj[i]\n\t\tif x.Kind == mir.ProjIndex {\n\t\t\treturn false\n\t\t}"},
+	{"operands of one aggregate", "conflicts.go", "or(extra, b.value(s, st))", "_ = b.value"},
+	{"other arguments of a call", "conflicts.go", "or(others, set)\n\t\t\t}", "_ = set\n\t\t\t}"},
+	{"one value twice in a call", "conflicts.go", "(l.mut || m.mut) && overlap", "false && overlap"},
+	{"two-phase borrow", "conflicts.go", "b.access(s, held, others, l.place, flow.BorrowMut, where)", "_ = where"},
+	{"return of a local reference", "conflicts.go", "b.returnsLocal(l, pos)\n\t\t}", "_ = pos\n\t\t}"},
+	{"borrow outliving its source", "conflicts.go", "if a == flow.Dead {", "if a == flow.Dead {\n\t\treturn\n\t}\n\tif false {"},
+	{"moves in one branch", "moves.go", "a := s.uninit.Or(o.uninit)", "a := false"},
+	{"moved parts", "moves.go", "if !s.uninit.Has(i) {\n\t\t\tcontinue", "if true {\n\t\t\tcontinue"},
+	{"move of a whole value", "moves.go", "if s.uninit.Has(l) {\n\t\treturn l", "if false {\n\t\treturn l"},
+	{"move out of a capture", "moves.go", "if capturedIn(c.f, p) && ", "if false && "},
+	{"move out of a borrow", "moves.go", "j.Kind == mir.ProjDeref && t.Kind == types.Ref:", "false:"},
+	{"move of an element", "moves.go", "j.Kind == mir.ProjIndex && t.Kind != types.Array:", "false:"},
+	{"loans meet at a join", "loans.go", "if b != nil && s.of[i].Or(b) {", "if b != nil && false && s.of[i].Or(b) {"},
+	{"loan of a Ref", "loans.go", "case *mir.Ref:\n\t\tout.Set(b.site[a])", "case *mir.Ref:"},
+	{"loan of a window", "loans.go", "case *mir.Window:\n\t\tout.Set(b.site[a])", "case *mir.Window:"},
+	{"loans of parameters", "loans.go", "s.of[l.param].Set(i)", "_ = i"},
+	{"changing closure is exclusive", "loans.go", "l.mut = true\n\t\t\t\t}", "}"},
+	{"copies of a changing closure", "loans.go", "b.relend(s)", "_ = b.relend"},
+	{"assignment takes the loans", "loans.go", "s.of[l] = in.Clone()", "_ = l"},
+	{"store into a field", "loans.go", "if b.holds[l] {\n\t\ts.of[l].Or(in)\n\t}\n}", "}"},
+	{"store outliving the function", "loans.go", "if external >= 0 {", "if false {"},
+	{"store through a reference", "loans.go", "for _, t := range roots {\n\t\tif b.holds[t] {", "for _, t := range roots {\n\t\tif false {"},
+	{"borrow in a task result", "loans.go", "len(g.Elems) == 1 && b.opType(&g.Elems[0]).Kind == types.RawPtr", "false"},
+	{"callee stores into an argument", "loans.go", "if !others.Empty() && o.Kind != mir.OpConst {", "if false {"},
+	{"borrow in a call result", "loans.go", "b.store(s, st.Dst, all, st.Pos)", "_ = all"},
+	{"closure handed back by a call", "loans.go", "case ot.Mut: // replace and the like hand back what was there\n\t\t\t\t\t\tor(all, b.contents(s, o))", "case ot.Mut:"},
+	{"tasks hold borrows", "loans.go", "or(s.of[st.Holder], b.operand(s, &st.Args[i]))", "_ = i"},
+	{"tasks hold them until the scope ends", "loans.go", "b.sticky[s.Holder] = true", "b.sticky[s.Holder] = false"},
+	{"environment pointers", "loans.go", "if fv, ok := a.X.(*mir.FuncVal); ok && mark(fv.Env) {", "if fv, ok := a.X.(*mir.FuncVal); ok && false && mark(fv.Env) {"},
+	{"window headers", "loans.go", "ok && windowHeader(in) && len(a.Dst.Proj) == 0", "ok && false && windowHeader(in)"},
+	{"a reference to a reference", "loans.go", "out.Set(b.site[a])\n\t\tor(out, s.of[r.Place.Local])\n\tcase *mir.Window:", "out.Set(b.site[a])\n\tcase *mir.Window:"},
+	{"a kept borrowing closure", "stored.go", "b.report(pos, \"cannot store or give away a closure that borrows\",", "_ = pos\n\t\t_ = (\"x\" +"},
+	{"stored in a struct or enum literal", "loans.go", "ok && storage(g.Type) {", "ok && false && storage(g.Type) {"},
+	{"stored by assignment", "loans.go", "ok && b.intoStorage(st.Dst) {", "ok && false && b.intoStorage(st.Dst) {"},
+	{"stored by a call", "loans.go", "b.keeps(s, &st.Args[i], st.Pos)\n\t\t}", "_ = i\n\t\t}"},
+	{"stored through a raw pointer", "loans.go", "b.keeps(s, &in.Args[1], st.Pos)", "_ = in"},
+	{"func values of a parameter in a closure", "stored.go", "if b.f.IsClosure && !covered.Has(i) {", "if false {"},
+	{"drop is a use of what it borrows", "live.go", "case a == flow.Drop && !lv.drops[p.Local]:", "case a == flow.Drop:"},
+	{"drop methods see borrows", "live.go", "if t.Named.DropFn != \"\" {\n\t\t\treturn true\n\t\t}\n\t\tfor _, f", "for _, f"},
+	{"a closure's drop sees borrows", "live.go", "case types.Func:\n\t\treturn true", "case types.Func:\n\t\treturn false"},
+	{"replaced through a mutable borrow", "live.go", "ok && r.Mut {\n\t\t\t\t\t\tnot(r.Place.Local)", "ok && false {\n\t\t\t\t\t\tnot(r.Place.Local)"},
+	{"changers in tasks", "funcs.go", "task = task || has(&s.Args[i])", "task = task || false && has(&s.Args[i])"},
+	{"changers as arguments", "funcs.go", "c.mark(g, mir.LocalID(i+1))", "_ = i"},
+	{"exclusive captures", "funcs.go", "from = has(&r.Env) || changesEnv(r.Env.Type)", "from = has(&r.Env)"},
+}
+
+// unnoticed are the rules no test tells apart yet. For several the type
+// checker rejects the same programs first; that is not proven for all of them.
+// A mutation outside this list that nothing notices fails TestMutations.
+var unnoticed = map[string]bool{
+	"two-phase borrow":                  true,
+	"return of a local reference":       true,
+	"moved parts":                       true,
+	"move out of a capture":             true,
+	"move out of a borrow":              true,
+	"move of an element":                true,
+	"callee stores into an argument":    true,
+	"closure handed back by a call":     true,
+	"environment pointers":              true,
+	"stored by assignment":              true,
+	"stored by a call":                  true,
+	"a closure's drop sees borrows":     true,
+	"replaced through a mutable borrow": true,
+	"changers in tasks":                 true,
+}
+
+// TestMutationsApply keeps the list in step with the checker.
+func TestMutationsApply(t *testing.T) {
+	for _, m := range mutations {
+		src, err := os.ReadFile(m.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(src), m.old); n != 1 {
+			t.Errorf("%s: the text to replace is in %s %d times, want once", m.name, m.file, n)
+		}
+	}
+}
+
+// TestMutations runs the checker's tests and the programs that must be
+// rejected against each mutation. It takes an hour or so of one CPU, so it
+// runs only with ALLOY_MUTATE set, to "all" or to part of a mutation's name.
+func TestMutations(t *testing.T) {
+	which := os.Getenv("ALLOY_MUTATE")
+	if which == "" {
+		t.Skip("set ALLOY_MUTATE=all")
+	}
+	root := t.TempDir()
+	err := filepath.WalkDir("..", func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel("..", p)
+		if e.IsDir() {
+			return os.MkdirAll(filepath.Join(root, rel), 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(root, rel), b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ALLOY_MUTATE_BUILD=dir builds a compiler with each mutation instead,
+	// for finding a program that tells it from the real one.
+	out := os.Getenv("ALLOY_MUTATE_BUILD")
+	for _, m := range mutations {
+		if which != "all" && !strings.Contains(m.name, which) {
+			continue
+		}
+		t.Run(m.name, func(t *testing.T) {
+			file := filepath.Join(root, "own", m.file)
+			src, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.WriteFile(file, src, 0o644)
+			mutated := strings.Replace(string(src), m.old, m.new, 1)
+			if err := os.WriteFile(file, []byte(mutated), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			build := exec.Command("go", "build", "./own")
+			build.Dir = root
+			if out, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("the mutation does not compile:\n%s", out)
+			}
+			if out != "" {
+				build := exec.Command("go", "build", "-o", filepath.Join(out, strings.ReplaceAll(m.name, " ", "_")), "./cmd/alloyc")
+				build.Dir = root
+				if o, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("%s", o)
+				}
+				return
+			}
+			// Cheap tests first.
+			for _, args := range [][]string{
+				{"test", "-count=1", "-timeout", "10m", "-skip", "Mutation", "./own"},
+				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail", "./tests"},
+			} {
+				cmd := exec.Command("go", args...)
+				cmd.Dir = root
+				if _, err := cmd.CombinedOutput(); err != nil {
+					if unnoticed[m.name] {
+						t.Logf("now noticed, take it off the list: %s", m.name)
+					}
+					return
+				}
+			}
+			if !unnoticed[m.name] {
+				t.Errorf("no test notices: %s", m.name)
+			}
+		})
+	}
+}
