@@ -296,6 +296,8 @@ output; the unseeded run must not.
 | `force_growth` | `-growth -fault-seed` | a growth buffer reused although the growth analysis declined it | same |
 | `force_region` | `-regions -fault-seed` | every byte buffer of a loop put in one cohort although the plan declined it | same |
 | `force_fields` | `-typed -fault-seed` | a record's field array kept although the field rule or the shared ownership decision declined it, shown together with `force_lifetime` | same, and `TestSeededFieldFaultIsDetected` with a real decoder |
+| `drop_alias=FILE.go:LINE` | `-fault-seed` | the analysis misses the values that one line derives from tracked storage | `TestAnalysisSeeds` in `internal/audit/challenge172` |
+| `drop_summary=FUNCTION` | `-fault-seed` | the analysis takes one function for one that keeps and returns none of its arguments | same |
 | `force_lifetime` | `-typed -typed-seed` (existing) | a typed record reused although its lifetime verdict declined it | same; the other six typed seeds in `internal/reuse` |
 | `trust_io_implementers` | `reuse.Options.FaultSeed` | `-trust-io-contract` assumed although a `Write` in the program keeps the buffer | `TestSeededTrustFaultsAreDetected` |
 | `trust_custom_decoder` | `reuse.Options.FaultSeed` | `-trust-decoders` extended to a type whose `UnmarshalJSON` keeps the destination | same |

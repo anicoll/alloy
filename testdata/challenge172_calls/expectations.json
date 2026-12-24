@@ -1502,6 +1502,7 @@
   "After the first run: drop-alias on yx_b_argsswapped_retain is no longer checked. It changes no plan, because the site is also declined for the alias that the loop carries. The run without a seed is checked instead (B172-26). Its first replacement, yx_n_slicekept_retain, failed for the same reason after batch2 was committed: a second analysis of the loop still sees the kept part. yx_n_calleepart_retain, where the alias is made in a callee, and yx_n_partread_safe, outside a loop, replace both.",
   "The six yx_n programs (batch2) and their checks were committed before a tool ran on them, but written after the first run and chosen to suit the native run.",
   "After the second run: yx_b_firstcall, yx_b_twoimplementers and yx_n_slicekept, each with its partner, use the sizes 5, 6, 3, 4 instead of 5, 3, 6, 4, and their outputs follow from stock Go. With the old sizes a wrong reuse of the kept buffer did not change the output, because the next buffer did not fit into it and got storage of its own.",
-  "The three programs of batch3 were tried with the seeds before they were written down here, so they are not blind."
+  "The three programs of batch3 were tried with the seeds before they were written down here, so they are not blind.",
+  "After the first wide run: main of yx_t_secondlist_retain and yx_t_secondlist_safe prints at most nine records. A wrong reuse links a record to itself, and the program then printed without end. The output of the stock program is the same."
  ]
 }

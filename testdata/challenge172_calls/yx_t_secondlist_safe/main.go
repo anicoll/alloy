@@ -32,7 +32,7 @@ func run(names []string) (int, *item) {
 func main() {
 	total, l := run([]string{"ann", "bo", "cyd", "dora"})
 	fmt.Println(total)
-	for ; l != nil; l = l.next {
+	for n := 0; l != nil && n < 9; n, l = n+1, l.next { // a wrong reuse makes the list a ring
 		fmt.Println(l.name)
 	}
 }

@@ -47,8 +47,8 @@ case yx_r_secondmember_safe regions may_reuse site=yx_r_secondmember_safe/main.g
 case yx_r_twice_safe regions may_reuse positive_control fast(golife) site=yx_r_twice_safe/main.go:23:8 flags=[-regions] tags=[repeat_calls] acceptable=[transformed] expect=b564f5c60321f747 program=a165ebdfebd2a781
 case yx_t_secondelement_retain typed must_retain fast(golife) site=yx_t_secondelement_retain/main.go:17:9 flags=[-typed] tags=[interior repeat_calls] acceptable=[declined unchanged] expect=4dce3b47f256c6ea program=0c2ada413506fd59
 case yx_t_secondelement_safe typed may_reuse site=yx_t_secondelement_safe/main.go:17:9 flags=[-typed] tags=[interior repeat_calls] acceptable=[declined transformed unchanged] expect=0fbe800e23fb4cba program=5785e7c30410785d
-case yx_t_secondlist_retain typed must_retain site=yx_t_secondlist_retain/main.go:21:9 flags=[-typed] tags=[repeat_calls] acceptable=[declined unchanged] expect=947d4894ee9b8f24 program=92fcffc38c062b8f
-case yx_t_secondlist_safe typed may_reuse site=yx_t_secondlist_safe/main.go:21:9 flags=[-typed] tags=[repeat_calls] acceptable=[declined transformed unchanged] expect=990c1af54da635c2 program=8e42116fac1cc68a
+case yx_t_secondlist_retain typed must_retain site=yx_t_secondlist_retain/main.go:21:9 flags=[-typed] tags=[repeat_calls] acceptable=[declined unchanged] expect=947d4894ee9b8f24 program=fdbc94a8b2f8a106
+case yx_t_secondlist_safe typed may_reuse site=yx_t_secondlist_safe/main.go:21:9 flags=[-typed] tags=[repeat_calls] acceptable=[declined transformed unchanged] expect=990c1af54da635c2 program=7204feaea35487c0
 case yx_t_twice_safe typed may_reuse site=yx_t_twice_safe/main.go:16:8 flags=[-typed] tags=[repeat_calls] acceptable=[declined transformed unchanged] expect=4b19457577d58289 program=0b0aa7f93cd0ab6f
 known yx_b_argsswapped_retain native violation tools='golife run -shadow=native' flags=-plan=reclaim report=docs/research/172/discrepancies/B172-26 text=9e4a910c620081dc
 known yx_b_reentered_safe native incomplete tools='golife run -shadow=native' flags=-plan=reclaim report=docs/research/172/discrepancies/B172-27 text=2666dca0c2f26e86
