@@ -5,11 +5,15 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+_Atomic bool rt_child_pipes;
 
 #define OUT_CAP (64 * 1024)
 static uint8_t out_buf[OUT_CAP];
@@ -35,7 +39,20 @@ static int64_t write_all(int32_t fd, const uint8_t *p, int64_t n) {
 
 RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
   rt_block_enter();  // a full pipe
+  sigset_t pipes, old;
+  bool guard = RT_UNLIKELY(atomic_load_explicit(&rt_child_pipes, memory_order_relaxed)) && fd > 2;
+  if (guard) {
+    // A child that has gone gives an error here, not a signal.
+    sigemptyset(&pipes);
+    sigaddset(&pipes, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipes, &old);
+  }
   int64_t r = write_all(fd, p, n);
+  if (guard) {
+    struct timespec zero = {0, 0};
+    if (r < 0) sigtimedwait(&pipes, NULL, &zero);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+  }
   rt_block_exit();
   return r;
 }

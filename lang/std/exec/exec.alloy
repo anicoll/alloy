@@ -1,0 +1,286 @@
+// Package exec runs other programs.
+//
+//	out := exec.Run("git", "status")?        // captured output and exit code
+//
+//	cmd := exec.Command("sort", "-r")
+//	cmd.Stdin = "a\nb\n"
+//	out := cmd.Run()?
+//
+//	p := exec.Command("tail", "-f", path).Start()?   // streaming
+//	sc := bufio.NewScanner(p.Stdout)
+package exec
+
+import "os"
+
+extern func rt_spawn(argv rawptr[byte], argvLen int, env rawptr[byte], envLen int, dir rawptr[byte], dirLen int, flags int, fds rawptr[int32]) int
+extern func rt_communicate(pid int, fds rawptr[int32], input rawptr[byte], inputLen int, out mut rawptr[byte], outLen mut int, outCap mut int, err mut rawptr[byte], errLen mut int, errCap mut int) bool
+extern func rt_wait(pid int, sig mut int) int
+extern func rt_kill(pid int, sig int) int
+
+const __pipe_in = 1
+const __pipe_out = 2
+const __pipe_err = 4
+const __null_in = 8
+const __merge_err = 16
+
+type Cmd struct {
+	// The program, looked up on PATH when it has no slash.
+	Path string
+	Args []string
+	// The working directory; "" is the current one.
+	Dir string
+	// "NAME=value" entries. An empty list inherits the environment.
+	Env []string
+	// What Run feeds to the program's standard input.
+	Stdin string
+	// Send standard error where standard output goes.
+	MergeStderr bool
+}
+
+func Command(name string, args ...string) Cmd {
+	return Cmd{Path: name.clone(), Args: args.clone()}
+}
+
+type Output struct {
+	Stdout string
+	Stderr string
+	// The exit status; 128 + the signal number if a signal ended it.
+	Code int
+	Signal int
+}
+
+func (o Output) Success() bool {
+	return o.Code == 0
+}
+
+// Check turns a failed exit status into an error carrying standard error.
+func (o own Output) Check() Result[Output] {
+	if o.Code == 0 {
+		return Ok(move(o))
+	}
+	if len(o.Stderr) > 0 {
+		return Err(errorf("exit status %d: %s", o.Code, o.Stderr))
+	}
+	return Err(errorf("exit status %d", o.Code))
+}
+
+func __add(blob mut []byte, s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0 {
+			return false
+		}
+		blob.append(s[i])
+	}
+	blob.append(0)
+	return true
+}
+
+func (c Cmd) __spawn(flags int, fds mut [3]int32) Result[int] {
+	argv := []byte{}
+	ok := __add(argv, c.Path)
+	for _, a := range c.Args {
+		ok = __add(argv, a) && ok
+	}
+	env := []byte{}
+	for _, e := range c.Env {
+		ok = __add(env, e) && ok
+	}
+	if !ok {
+		return Err(errorf("exec: %q: an argument contains a zero byte", c.Path))
+	}
+	envLen := -1
+	if len(c.Env) > 0 {
+		envLen = len(env)
+	}
+	all := flags
+	if c.MergeStderr {
+		all = flags & ^__pipe_err | __merge_err
+	}
+	pid := rt_spawn(list_ptr(argv), len(argv), list_ptr(env), envLen, str_ptr(c.Dir), len(c.Dir), all, ptr_cast[int32](ptr_of(fds)))
+	if pid < 0 {
+		return Err(c.__fail(-pid))
+	}
+	return Ok(pid)
+}
+
+func (c Cmd) __fail(code int) error {
+	var buf [32]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_strerror(int32(code), p, 256)
+	msg := __str_copy(p, n)
+	// ENOENT from a bare name means the search of PATH found nothing.
+	if code == 2 && len(c.Dir) == 0 {
+		for i := 0; i < len(c.Path); i++ {
+			if c.Path[i] == '/' {
+				return errorf("exec: %q: %s", c.Path, msg)
+			}
+		}
+		return errorf("exec: %q: executable file not found in $PATH", c.Path)
+	}
+	return errorf("exec: %q: %s", c.Path, msg)
+}
+
+func __take(p rawptr[byte], n int, cap_ int) string {
+	if cap_ == 0 {
+		return ""
+	}
+	return str_from_raw(p, n, cap_)
+}
+
+// Run runs the program to completion and collects what it wrote. A non-zero
+// exit status is not an error: see Output.Code and Check. In a cancelled scope
+// the program is killed.
+func (c Cmd) Run() Result[Output] {
+	var fds [3]int32
+	flags := __pipe_out | __pipe_err
+	if len(c.Stdin) > 0 {
+		flags |= __pipe_in
+	} else {
+		flags |= __null_in
+	}
+	pid := c.__spawn(flags, fds)?
+	outp := ptr_null[byte]()
+	errp := ptr_null[byte]()
+	outn := 0
+	outc := 0
+	errn := 0
+	errc := 0
+	done := rt_communicate(pid, ptr_cast[int32](ptr_of(fds)), str_ptr(c.Stdin), len(c.Stdin), outp, outn, outc, errp, errn, errc)
+	stdout := __take(outp, outn, outc)
+	stderr := __take(errp, errn, errc)
+	sig := 0
+	code := rt_wait(pid, sig)
+	if !done {
+		return Err(errorf("exec: %q: cancelled", c.Path))
+	}
+	if code < 0 {
+		return Err(c.__fail(-code))
+	}
+	return Ok(Output{Stdout: stdout, Stderr: stderr, Code: code, Signal: sig})
+}
+
+// Attach runs the program on this program's own standard streams, as for an
+// editor or a build step, and returns its exit status.
+func (c Cmd) Attach() Result[int] {
+	var fds [3]int32
+	pid := c.__spawn(0, fds)?
+	sig := 0
+	code := rt_wait(pid, sig)
+	if code < 0 {
+		return Err(c.__fail(-code))
+	}
+	return Ok(code)
+}
+
+// Run is Command(name, args...).Run().
+func Run(name string, args ...string) Result[Output] {
+	return Command(name, args...).Run()
+}
+
+// A Process is a started program. Stdin and Stdout are pipes to it; its
+// standard error is this program's unless PipeStderr asked for it.
+type Process struct {
+	Pid int
+	Stdin os.File
+	Stdout os.File
+	Stderr os.File
+	waited bool
+	code int
+}
+
+func (c Cmd) __start(flags int) Result[Process] {
+	var fds [3]int32
+	pid := c.__spawn(flags, fds)?
+	return Ok(Process{Pid: pid, Stdin: __file(fds[0]), Stdout: __file(fds[1]), Stderr: __file(fds[2]), waited: false, code: 0})
+}
+
+func __file(fd int32) os.File {
+	if fd < 0 {
+		// An empty handle: reads and writes on it fail.
+		return os.NewFile(-1)
+	}
+	return os.NewFile(int(fd))
+}
+
+// Start runs the program in the background. Read Stdout to the end before Wait,
+// or a program with much to say never finishes.
+func (c Cmd) Start() Result[Process] {
+	return c.__start(__pipe_in | __pipe_out)
+}
+
+// StartAll is Start with standard error on a pipe too.
+func (c Cmd) StartAll() Result[Process] {
+	return c.__start(__pipe_in | __pipe_out | __pipe_err)
+}
+
+// Wait closes Stdin, waits for the program and returns its exit status.
+func (p mut Process) Wait() Result[int] {
+	if p.waited {
+		return Ok(p.code)
+	}
+	_ = p.Stdin.Close()
+	sig := 0
+	code := rt_wait(p.Pid, sig)
+	if code < 0 {
+		return Err(errorf("exec: wait failed for process %d", p.Pid))
+	}
+	p.waited = true
+	p.code = code
+	return Ok(code)
+}
+
+// Signal sends a signal; Kill sends SIGKILL. After Wait they do nothing.
+func (p Process) Signal(sig int) Result[void] {
+	if !p.waited && rt_kill(p.Pid, sig) < 0 {
+		return Err(errorf("exec: cannot signal process %d", p.Pid))
+	}
+	return Ok()
+}
+
+func (p Process) Kill() Result[void] {
+	return p.Signal(9)
+}
+
+// LookPath finds a program as Run would.
+func LookPath(name string) Result[string] {
+	for i := 0; i < len(name); i++ {
+		if name[i] == '/' {
+			if __executable(name) {
+				return Ok(name.clone())
+			}
+			return Err(errorf("exec: %q: not an executable file", name))
+		}
+	}
+	path := os.Getenv("PATH").or("")
+	start := 0
+	for i := 0; i <= len(path); i++ {
+		if i == len(path) || path[i] == ':' {
+			full := "."
+			if i > start {
+				full = path[start:i].clone()
+			}
+			full += "/"
+			full += name
+			if __executable(full) {
+				return Ok(full)
+			}
+			start = i + 1
+		}
+	}
+	return Err(errorf("exec: %q: executable file not found in $PATH", name))
+}
+
+extern func access(path rawptr[byte], mode int32) int32
+
+func __executable(path string) bool {
+	z := []byte(path)
+	z.append(0)
+	if access(list_ptr(z), int32(1)) != 0 {
+		return false
+	}
+	info := os.Stat(path)
+	match info {
+		Ok(i) => return !i.IsDir
+		Err(_) => return false
+	}
+}

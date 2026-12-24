@@ -549,11 +549,55 @@ Sun 7 Apr 2024 02:07 780h0m0s
 `time.Local` is the zone of the machine. `time.NewTicker(d)` gives a channel
 `t.C` to receive from until `t.Stop()`.
 
+## Running programs
+
+`exec.Run` captures a program's output and exit status; a `Cmd` sets input,
+directory and environment, and `Start` streams. Waiting doesn't stop other
+tasks, and a cancelled scope kills the program.
+
+```go
+package main
+
+import (
+	"bufio"
+	"exec"
+	"fmt"
+)
+
+func main() {
+	out := exec.Run("sh", "-c", "echo hi; exit 3").unwrap()
+	fmt.Printf("%q %d\n", out.Stdout, out.Code)
+
+	cmd := exec.Command("sort")
+	cmd.Stdin = "b\na\n"
+	fmt.Print(cmd.Run().unwrap().Stdout)
+
+	p := exec.Command("cat").Start().unwrap()
+	_ = p.Stdin.WriteString("streamed\n")
+	_ = p.Stdin.Close()
+	sc := bufio.NewScanner(p.Stdout)
+	for sc.Scan() {
+		fmt.Println("read", sc.Text())
+	}
+	fmt.Println(p.Wait())
+	fmt.Println(exec.Run("no-such-program"))
+}
+```
+
+```text
+"hi\n" 3
+a
+b
+read streamed
+Ok(0)
+Err(exec: "no-such-program": executable file not found in $PATH)
+```
+
 ## Not there yet
 
 - Interface values work (lists, fields, results), but there is no type switch on
   them; use an `enum` with `match` when you need to know which type it is.
 - No struct embedding, struct patterns, local types, type aliases or `recover`.
 - A closure cannot call itself. Write a named function.
-- No running of other programs, no networking.
+- No networking.
 - `_ = xs[i]` does not check the index.

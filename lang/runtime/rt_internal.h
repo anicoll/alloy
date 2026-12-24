@@ -77,6 +77,8 @@ void rt_out_flush_panic(void);
 // thread to run what waits meanwhile. before_block also hands off at once.
 void rt_before_block(void);
 void rt_after_block(void);
+// Set once a pipe to a child exists: writing to one must not raise SIGPIPE.
+extern RT_HIDDEN _Atomic bool rt_child_pipes;
 void rt_block_enter(void);  // the same, leaving the handover to the monitor
 void rt_block_exit(void);
 

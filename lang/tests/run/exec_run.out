@@ -1,0 +1,20 @@
+before
+0 "hi a b\n" ""
+3 "out\n" "err\n"
+exec: "nope-nope": executable file not found in $PATH
+exec: "./nope": No such file or directory
+0 "c\nb\na\n" ""
+0 "/usr\n" ""
+0 "bar:\n" ""
+3000000
+0 "yyyyy" ""
+137 "" ""
+got line 0
+got line 1
+got line 2
+Ok(0)
+true Ok(0)
+attached
+Ok(2)
+true Err(exec: "zzz-none": executable file not found in $PATH)
+done

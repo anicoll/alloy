@@ -209,6 +209,16 @@ func AppendFile(path string, data string) Result[void] {
 	return __write_file(path, str_ptr(data), len(data), 2)
 }
 
+// NewFile wraps an open descriptor, which is closed with the File.
+func NewFile(fd int) File {
+	return File{fd: int32(fd), owned: true}
+}
+
+// Fd is the descriptor of an open file, or -1.
+func (f File) Fd() int {
+	return int(f.fd)
+}
+
 // ---- directories ----
 
 type FileInfo struct {
