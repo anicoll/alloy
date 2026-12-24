@@ -93,6 +93,13 @@ void rt_set_fired(rt_task *t, void *w);
 void *rt_get_fired(rt_task *t);
 uint32_t rt_rand(void);
 
+// Deadlines and timers.
+int64_t rt_timer_clock(void);
+int64_t rt_deadline(int64_t ns);
+void rt_timer_arm(rt_task *t, int64_t deadline);
+void rt_timer_disarm(rt_task *t);
+bool rt_sleep_until(int64_t deadline);
+
 // Makes t visible to cancels from above; cheap after the first time.
 void rt_task_link_once(rt_task *t);
 

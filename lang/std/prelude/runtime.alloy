@@ -28,6 +28,7 @@ extern func rt_fmt_float(v float64, verb byte, prec int32, bits int32, buf rawpt
 extern func rt_parse_float(p rawptr[byte], n int, out mut float64) bool
 
 extern func rt_cancelled() bool
+extern func rt_scope_cancel(s rawptr[byte])
 extern func rt_yield()
 extern func rt_num_cpus() int
 
@@ -35,6 +36,7 @@ extern func rt_task_wait(task rawptr[byte]) rawptr[byte]
 extern func rt_task_release(task rawptr[byte])
 
 extern func rt_chan_new(elemSize int, cap int, dropElem rawptr[byte]) rawptr[byte]
+extern func rt_chan_timer(ns int) rawptr[byte]
 extern func rt_chan_retain(ch rawptr[byte])
 extern func rt_chan_release(ch rawptr[byte])
 extern func rt_chan_send(ch rawptr[byte], elem rawptr[byte]) bool

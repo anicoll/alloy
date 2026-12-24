@@ -77,6 +77,9 @@ int64_t rt_num_cpus(void);
 
 // ---- channels: elements are moved in and out with memcpy ----
 void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem);
+// A receive-only channel that yields one {wall ns, monotonic ns} pair once ns
+// have passed. It needs no task.
+void *rt_chan_timer(int64_t ns);
 void rt_chan_retain(void *ch);
 void rt_chan_release(void *ch);                  // last one drops what is queued
 bool rt_chan_send(void *ch, const void *elem);   // false if cancelled (elem not taken); panics if closed

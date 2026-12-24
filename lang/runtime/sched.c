@@ -674,32 +674,57 @@ static RT_NOINLINE void run_timers(rt_worker *w) {
   if (n && rt_mt) wake_if_needed();
 }
 
-void rt_sleep_ns(int64_t ns) {
-  if (ns <= 0) {
-    rt_yield();
-    return;
-  }
-  rt_task *t = rt_current();
-  if (!rt_prepare_cancellable(t)) return;
-  int64_t now = rt_mono_ns();
-  t->deadline = ns > NEVER - 1 - now ? NEVER - 1 : now + ns;
+// The clock that deadlines are on. A seeded run's is virtual, and moves only
+// when a timer fires.
+static int64_t vnow;
+int64_t rt_timer_clock(void) { return RT_UNLIKELY(rt_seeded) ? vnow : rt_mono_ns(); }
+int64_t rt_deadline(int64_t ns) {
+  int64_t now = rt_timer_clock();
+  return ns > NEVER - 1 - now ? NEVER - 1 : now + (ns > 0 ? ns : 0);
+}
+
+// Readies t at the deadline unless something else claims it first. t has
+// published its wait and will park; it must disarm after waking.
+void rt_timer_arm(rt_task *t, int64_t deadline) {
+  t->deadline = deadline;
   rt_spin_lock(&timers.lock);
   if (timers.len == timers.cap) {
     timers.cap = timers.cap ? timers.cap * 2 : 64;
     timers.heap = realloc(timers.heap, (size_t)timers.cap * sizeof *timers.heap);
     if (!timers.heap) rt_panic_msg("out of memory");
   }
-  bool earlier = t->deadline < atomic_load(&timers.next);
+  bool earlier = deadline < atomic_load(&timers.next);
   heap_up(timers.len++, t);
   atomic_store(&timers.next, timers.heap[0]->deadline);
   rt_spin_unlock(&timers.lock);
   // A sleeping worker may need a shorter timeout.
   if (earlier && rt_mt) wake_if_needed();
-  rt_park(t);
+}
+
+void rt_timer_disarm(rt_task *t) {
   rt_spin_lock(&timers.lock);
   if (t->timer_idx >= 0) heap_remove(t->timer_idx);
   rt_spin_unlock(&timers.lock);
+}
+
+// False if cancelled first.
+bool rt_sleep_until(int64_t deadline) {
+  rt_task *t = rt_current();
+  if (!rt_prepare_cancellable(t)) return false;
+  rt_timer_arm(t, deadline);
+  rt_park(t);
+  rt_timer_disarm(t);
+  bool ok = atomic_load(&t->wake) != RT_CANCELLED;
   atomic_store_explicit(&t->wake, RT_RUNNING, memory_order_relaxed);
+  return ok;
+}
+
+void rt_sleep_ns(int64_t ns) {
+  if (ns <= 0) {
+    rt_yield();
+    return;
+  }
+  rt_sleep_until(rt_deadline(ns));
 }
 
 // ---- idle workers ----
@@ -870,6 +895,7 @@ static void seeded_timer(void) {
     rt_task *x = timers.heap[0];
     heap_remove(0);
     if (rt_claim(x)) t = x;
+    if (t && t->deadline > vnow) vnow = t->deadline;
   }
   rt_spin_unlock(&timers.lock);
   if (t) sq_push(t);
