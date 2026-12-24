@@ -259,6 +259,109 @@ func twice(yield func(int) bool) {
 	yield(2)
 }
 
+/* Like a reader that swaps its buffer when it is full. The report is false. */
+type chunks struct {
+	b    *buf
+	r, w int
+}
+
+func (c *chunks) next(in io.Reader, n int) ([]byte, error) {
+	if c.r == c.w {
+		pool.Put(c.b)
+		c.b = pool.Get().(*buf)
+		c.r, c.w = 0, 0
+	}
+	if len(c.b.b)-c.w < n {
+		old := c.b
+		c.b = pool.Get().(*buf)
+		copy(c.b.b, old.b[c.r:c.w])
+		pool.Put(old)
+	}
+	k, err := io.ReadAtLeast(in, c.b.b[c.w:], n)
+	c.w += k
+	return c.b.b[:n], err
+}
+
+func (c *chunks) until(in io.Reader, stop byte) error {
+	for {
+		x, err := c.next(in, 1)
+		if err != nil || x[0] == stop { // maybe use_after_put
+			return err
+		}
+	}
+}
+
+func readChunks(c *chunks, in io.Reader) error {
+	if err := c.until(in, 1); err != nil {
+		return err
+	}
+	return c.until(in, 2)
+}
+
+func take(n int) *[]byte {
+	if n > 64 {
+		b := make([]byte, n)
+		return &b
+	}
+	return slices.Get().(*[]byte)
+}
+
+func give(b *[]byte) {
+	if cap(*b) <= 64 {
+		slices.Put(b)
+	}
+}
+
+type reader struct {
+	b    *[]byte
+	r, w int
+}
+
+func (c *reader) next(in io.Reader, n int) (byte, error) {
+	if c.r == c.w {
+		give(c.b)
+		c.b = take(n)
+		c.r, c.w = 0, 0
+	}
+	k, err := io.ReadAtLeast(in, (*c.b)[c.w:], n)
+	c.w += k
+	return (*c.b)[0], err
+}
+
+func (c *reader) until(in io.Reader, stop byte) error {
+	for {
+		x, err := c.next(in, int(stop))
+		if err != nil || x == stop {
+			return err
+		}
+	}
+}
+
+func readTwice(c *reader, in io.Reader) error {
+	if err := c.until(in, 1); err != nil {
+		return err
+	}
+	return c.until(in, 2)
+}
+
+type window struct{ b []byte }
+
+func (w *window) refill(in io.Reader) error {
+	slices.Put(&w.b) // gap
+	w.b = *slices.Get().(*[]byte)
+	_, err := io.ReadFull(in, w.b)
+	return err
+}
+
+func refillTwice(w *window, in io.Reader) error {
+	if err := w.refill(in); err != nil {
+		return err
+	}
+	return w.refill(in)
+}
+
+var slices = sync.Pool{New: func() any { b := make([]byte, 64); return &b }}
+
 func putInGoroutine() int {
 	b := pool.Get().(*buf)
 	go func() { pool.Put(b); quit <- 1 }() // gap
