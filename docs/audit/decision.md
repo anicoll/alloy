@@ -1,6 +1,8 @@
 # Research decision (issue #92 §17, §19)
 
-**Decision: Proceed with restrictions.** Continued research is justified for one clearly defined subset: the opt-in reuse-by-assignment transformations of `golife reuse`. Those are plan-engine byte-buffer reuse, `-typed`, `-growth`, `-slots` (one shape) and `-regions`. In every one of them the garbage collector stays and nothing is freed. Nothing in the audit justifies moving towards physical or "more general deterministic" reclamation, or any backend that consumes the analyser's `candidate` release points. Nothing justifies backend investment either, because the performance evidence is weak (section 3). The decision is conditional on the correctness restrictions in section 4 and carries explicit kill criteria (section 6). All six fix PRs (#106 to #111) have merged on VALID verdicts.
+**Current decision (2026-12-24): Reconsider.** The performance gate of section 6 failed: 0 of 4 holdout workloads pass. See [section 11](#11-performance-gate-result-2026-12-24). Sections 1 to 10 are the earlier decision, kept as written.
+
+**Earlier decision (2026-12-21): Proceed with restrictions.** Continued research is justified for one clearly defined subset: the opt-in reuse-by-assignment transformations of `golife reuse`. Those are plan-engine byte-buffer reuse, `-typed`, `-growth`, `-slots` (one shape) and `-regions`. In every one of them the garbage collector stays and nothing is freed. Nothing in the audit justifies moving towards physical or "more general deterministic" reclamation, or any backend that consumes the analyser's `candidate` release points. Nothing justifies backend investment either, because the performance evidence is weak (section 3). The decision is conditional on the correctness restrictions in section 4 and carries explicit kill criteria (section 6). All six fix PRs (#106 to #111) have merged on VALID verdicts.
 
 ## 1. Evidence the decision rests on
 
@@ -259,3 +261,19 @@ Local results on `9d1bf2e` (go1.27.5, `GOMAXPROCS=4`, `-p 2`, on a shared machin
 - `-count=10` passes for `pkg/nativeshadow`, `internal/nativetransform`, `internal/typedreset` and `internal/audit/difftest`.
 - The known-defect test `TestKnownDefectRT001TypedSliceRetention` is skipped by default. It fails as intended with `ALLOY_KNOWN_DEFECTS=1`, showing rewritten idle heap `[32 32 32]` MiB against stock `[0 0 0]` (closeout verification `counterexamples-r1.md`).
 
+## 11. Performance gate result (2026-12-24)
+
+**Reconsider.** The gate in section 6 needed at least 2 of 4 holdout v2 workloads to pass. None did (#119). By the rule fixed there, investment in transformations stops and Alloy is treated as an analysis tool.
+
+- `golife reuse -typed -growth -slots -regions` at `5bd658e` rewrote none of the 22 sites it considered. In both sessions the generated binaries are identical to stock.
+- Hand-written reuse takes more than 10% off CPU/op in 2 of the 4 workloads, so the result does not come from workloads without an opportunity.
+- The runner withheld its own verdict, because `MemTotal` differs by 8 kB between the two sessions, across a kernel update. The #119 document explains why the result is recorded with that objection standing.
+- Slot reuse was off at the pinned commit. The three sites this affected are set-up code.
+
+What it means:
+- No new reuse strategy, and no work to widen an existing one.
+- The existing `golife reuse` flags stay opt-in, with the restrictions of section 4. This result says nothing against their correctness.
+- The correctness and verification gates of section 6 are separate and are not decided here.
+- Holdout v2 has now been seen. A later change to Alloy cannot use it as independent evidence.
+
+Data, calculations and limits: [`docs/research/119`](../research/119/README.md).
