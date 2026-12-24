@@ -2,6 +2,7 @@ package check
 
 import (
 	"go/constant"
+	"math"
 
 	"github.com/anicoll/alloy/lang/ast"
 	"github.com/anicoll/alloy/lang/hir"
@@ -961,6 +962,7 @@ func (f *fn) forStmt(s *ast.ForStmt) bool {
 	forever := s.Cond == nil && s.Pat == nil
 	var j *jump
 	f.withInit(s.Init, func() {
+		f.countRoom(s)
 		loop := &hir.Loop{}
 		j = f.jump(s.Label, true, func() {
 			loop.Label = f.jumps[len(f.jumps)-1].hl
@@ -1094,6 +1096,9 @@ func (f *fn) rangeInt(s *ast.RangeStmt, o *opd) {
 	}
 	i := f.hidden("i", f.typed(konst(constant.MakeInt64(0), utInt, nil, s.Pos), o.t))
 	one := f.typed(konst(constant.MakeInt64(1), utInt, nil, s.Pos), o.t)
+	if o.t == c.tInt {
+		f.makeRoom(f.rooms(s.Body, s.X), n, maxRoom)
+	}
 	f.rangeLoop(s, f.less(i, n, s.Pos), func() { f.loopVar(s.Key, i, s.Pos) }, func() {
 		f.emit(&hir.Assign{Place: i.x, Pos: s.Pos, Value: &hir.Binary{T: ht(o.t, s.Pos), Op: "+", X: f.take(i, ""), Y: f.toValue(one)}})
 	})
@@ -1127,6 +1132,7 @@ func (f *fn) rangeList(s *ast.RangeStmt, o *opd) {
 	if n.cv == nil {
 		n = f.hidden("n", n)
 	}
+	f.makeRoom(f.rooms(s.Body, s.X), n, math.MaxInt64)
 	i := f.hidden("i", f.intOpd(0, s.Pos))
 	f.rangeLoop(s, f.less(i, n, s.Pos), func() {
 		f.loopVar(s.Key, i, s.Pos)

@@ -317,8 +317,9 @@ Go's operators and precedence, with these differences:
   calling it while it is already running, in this task or another, panics. It
   can't return a borrow.
 - `len(x)`, `cap(x)`, `make([]T, n)` (zeroed), `make([]T, 0, cap)`,
-  `make(chan T, cap)`, `make(map[K]V)`, `append(xs, a, b)` (takes and returns
-  the list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
+  `make(chan T, cap)`, `make(map[K]V)`, `make(map[K]V, room)`, `append(xs, a, b)` (takes and returns
+  the list; how far it grows is up to the compiler, so don't rely on `cap`, which is the length for a
+  window or a borrowed list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
 
 In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
 so `xs[f(xs)]` sees the list as `f` left it.
@@ -371,7 +372,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   for `[]string`; on `[]Result[T]`: `partition() ([]T, []error)`, `all_ok() Result[[]T]`.
 - map: `m[k]` yields `Option[&V]`; `m[k] = v`; `m[k] += x` starts from zero;
   `get(k)`, `get_mut(k)`, `get_or(k, d)`, `has(k)`, `insert(k, v)`,
-  `remove(k) Option[V]`, `keys()`, `values()`, `clear()`, `len(m)`.
+  `remove(k) Option[V]`, `reserve(n)`, `keys()`, `values()`, `clear()`, `len(m)`.
   Iteration order is insertion order if nothing was removed.
 - Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)

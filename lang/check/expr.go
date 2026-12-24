@@ -1106,18 +1106,69 @@ func (f *fn) isVariant(x, y *opd, op string, pos ast.Pos) *opd {
 	return val(m, f.c.tBool, pos)
 }
 
+// concats are the prelude functions that join 2, 3.. strings in one allocation.
+var concats = [...]string{2: "__str_concat", 3: "__str_concat3", 4: "__str_concat4", 5: "__str_concat5", 6: "__str_concat6"}
+
 func (f *fn) concat(x, y *opd, pos ast.Pos) *opd {
 	c := f.c
-	if x.cv == nil && !x.place { // a + b + c: grow the first result
+	parts := []*opd{x, y}
+	if n := len(x.parts); n > 0 && n+1 < len(concats) && harmless(y) {
+		parts = append(append([]*opd(nil), x.parts...), y)
+	} else if x.cv == nil && !x.place { // a + b + c: grow the first result
 		return f.blockExpr(pos, func() *opd {
 			s := f.hidden("s", x)
 			f.emitCall(pos, f.callMethod(s, "append", []arg{{o: y}}, nil, pos))
 			return f.moveOf(s)
 		})
 	}
-	call := f.preludeCall(pos, "__str_concat", x, y)
+	call := f.preludeCall(pos, concats[len(parts)], parts...)
 	call.t = c.tString
+	if !call.isBad(c) {
+		call.parts = parts
+	}
 	return call
+}
+
+// harmless reports an operand that can't change the operands to its left, which
+// stay borrowed while it is worked out if all are joined at once.
+func harmless(o *opd) bool { return o.cv != nil || readsOnly(o.x) }
+
+func readsOnly(x hir.Expr) bool {
+	all := func(xs ...hir.Expr) bool {
+		for _, x := range xs {
+			if x != nil && !readsOnly(x) {
+				return false
+			}
+		}
+		return true
+	}
+	switch x := x.(type) {
+	case *hir.Borrow:
+		return !x.Mut && readsOnly(x.Place)
+	case *hir.Window:
+		return !x.Mut && all(x.Place, x.Lo, x.Hi)
+	case *hir.Index:
+		return all(x.X, x.I)
+	case *hir.Field:
+		return readsOnly(x.X)
+	case *hir.Deref:
+		return readsOnly(x.X)
+	case *hir.Temp:
+		return readsOnly(x.X)
+	case *hir.Copy:
+		return readsOnly(x.Place)
+	case *hir.Binary:
+		return all(x.X, x.Y)
+	case *hir.Unary:
+		return readsOnly(x.X)
+	case *hir.Conv:
+		return readsOnly(x.X)
+	case *hir.Call:
+		return x.Fn != nil && all(x.Args...)
+	case *hir.Var, *hir.Const:
+		return true
+	}
+	return false
 }
 
 // ---- tuples and ? ----

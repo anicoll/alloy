@@ -1,0 +1,60 @@
+// Rows such as h[y-1] are looked up once before the inner loop. The program
+// must not tell, also when a row or an element doesn't exist.
+package main
+
+import "fmt"
+
+func blur(g mut [][]int, h [][]int, y0 int, y1 int, x0 int, x1 int) {
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			g[y][x] = h[y-1][x] + h[y+1][x] + h[y][x-1] + h[y][x+1]
+		}
+	}
+}
+
+func ragged(h [][]int, r int) int {
+	s := 0
+	for x := 0; x < 100; x++ {
+		if x >= len(h[r+1]) {
+			break
+		}
+		s += h[r+1][x] * 10
+		if x < len(h[r-1]) {
+			s += h[r-1][x]
+		}
+	}
+	return s
+}
+
+func swapRows(h mut [][]int, r int) int {
+	s := 0
+	for x := 0; x < 3; x++ {
+		s = s*10 + h[r+1][x]
+		t := h[r].clone()
+		h[r+1] = t
+	}
+	return s
+}
+
+func table(n int) [][]int {
+	out := [][]int{}
+	for y := range n {
+		row := []int{}
+		for x := range n {
+			row = append(row, y*n+x)
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func main() {
+	h := table(6)
+	g := table(6)
+	blur(g, h, 1, 5, 1, 5)
+	fmt.Println(g)
+	blur(g, h, 0, 6, 3, 3) // no x: the rows -1 and 6 are never looked at
+	r := [][]int{[]int{1}, []int{}, []int{2, 3, 4}}
+	fmt.Println(ragged(r, 1), swapRows(h, 1))
+	blur(g, h, 4, 6, 1, 2) // row 6 doesn't exist
+}

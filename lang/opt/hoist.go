@@ -324,17 +324,52 @@ func (h *hoister) resolve(p mir.Place) mir.Place {
 	return p
 }
 
-// steady: no local of p is assigned in the loop.
+// steady: p's locals have the same values in every iteration.
 func (h *hoister) steady(p mir.Place) bool {
 	if h.assigned[p.Local] {
 		return false
 	}
 	for _, j := range p.Proj {
-		if j.Kind == mir.ProjIndex && j.Idx.Kind != mir.OpConst && (len(j.Idx.Place.Proj) != 0 || h.assigned[j.Idx.Place.Local]) {
+		if j.Kind == mir.ProjIndex && !h.constant(j.Idx) {
 			return false
 		}
 	}
 	return true
+}
+
+// constant: o has the same value whenever the loop evaluates it.
+func (h *hoister) constant(o mir.Operand) bool {
+	return o.Kind == mir.OpConst || len(o.Place.Proj) == 0 && (!h.assigned[o.Place.Local] || h.sameTemp(o.Place.Local, 0))
+}
+
+// sameTemp: l is set once in the function, in the loop, to a computation on
+// numbers that don't change in the loop: the y-1 of `h[y-1][x]`. Every use comes
+// after it in the same iteration, as own.Check rejects a use before a
+// definition, so every use sees the one value. Its copy has another name.
+func (h *hoister) sameTemp(l mir.LocalID, depth int) bool {
+	ok := func(o mir.Operand) bool {
+		if o.Kind == mir.OpConst {
+			return true
+		}
+		if len(o.Place.Proj) != 0 || !h.f.Locals[o.Place.Local].Type.IsNumber() {
+			return false
+		}
+		return !h.assigned[o.Place.Local] || depth < 8 && h.sameTemp(o.Place.Local, depth+1)
+	}
+	if h.exposed[l] || !h.f.Locals[l].Type.IsNumber() {
+		return false
+	}
+	switch r := h.src[l].(type) {
+	case *mir.Use:
+		return ok(r.X)
+	case *mir.Unary:
+		return ok(r.X)
+	case *mir.Cast:
+		return ok(r.X)
+	case *mir.Binary:
+		return ok(r.X) && ok(r.Y)
+	}
+	return false
 }
 
 // steadySince: p, evaluated anywhere in the loop, is what it was when l was
@@ -351,7 +386,7 @@ func (h *hoister) steadySince(l mir.LocalID, p mir.Place) bool {
 		return false
 	}
 	for _, j := range p.Proj {
-		if j.Kind == mir.ProjIndex && j.Idx.Kind != mir.OpConst && h.defs[j.Idx.Place.Local] > 1 {
+		if j.Kind == mir.ProjIndex && j.Idx.Kind != mir.OpConst && (h.defs[j.Idx.Place.Local] > 1 || h.assigned[j.Idx.Place.Local]) {
 			return false
 		}
 	}
@@ -427,10 +462,20 @@ func (h *hoister) viewOf(p mir.Place, whole, create bool) mir.Place {
 		if !create || !h.invariant(q) {
 			return p
 		}
+		at := mir.Place{Local: q.Local, Proj: slices.Clone(q.Proj)}
+		for i := range at.Proj {
+			if j := &at.Proj[i]; j.Kind == mir.ProjIndex && j.Idx.Kind != mir.OpConst && h.assigned[j.Idx.Place.Local] {
+				l, ok := h.fresh[j.Idx.Place.Local]
+				if !ok {
+					return p // not copied yet
+				}
+				j.Idx.Place = mir.L(l)
+			}
+		}
 		t := h.u.Ref(h.f.PlaceType(q))
 		v = &view{h: h.f.NewLocal("", t, h.f.Pos), inHead: h.inHead}
 		h.views[k] = v
-		h.out.Stmts = append(h.out.Stmts, &mir.Assign{Dst: mir.L(v.h), X: &mir.Ref{Place: q}, Pos: h.f.Pos})
+		h.out.Stmts = append(h.out.Stmts, &mir.Assign{Dst: mir.L(v.h), X: &mir.Ref{Place: at}, Pos: h.f.Pos})
 	}
 	if !create && h.inHead && !v.inHead {
 		return p
@@ -571,10 +616,6 @@ func (h *hoister) leaveOut(s *mir.Assign) bool {
 	}
 	h.stores = append(h.stores, q)
 	return true
-}
-
-func (h *hoister) constant(o mir.Operand) bool {
-	return o.Kind == mir.OpConst || len(o.Place.Proj) == 0 && !h.assigned[o.Place.Local]
 }
 
 // rvalue copies x, or returns nil if it isn't pure.

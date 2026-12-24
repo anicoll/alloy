@@ -132,9 +132,10 @@ type opd struct {
 	window  bool // made by x[a:b]
 	src     *opd // the x of x[a:b], when it's written right here
 	clo     cloKind
-	borrows bool // a closure that captured by borrow
-	fparam  int  // func parameter this value is, or -1
-	recast  bool // see variable.recast
+	borrows bool   // a closure that captured by borrow
+	fparam  int    // func parameter this value is, or -1
+	recast  bool   // see variable.recast
+	parts   []*opd // of a concatenation that is a single __str_concat call
 }
 
 type utKind int

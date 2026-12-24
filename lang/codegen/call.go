@@ -38,6 +38,32 @@ func (e *fn) pairParts(o mir.Operand) (p, n string) {
 	return p, e.loadLen(h)
 }
 
+// frozen reports a place that nobody can write to while a call runs. A large
+// value of a copy type is passed as a pointer to it, without a copy, because a
+// callee never writes to such a parameter: it copies it on entry if it wants to
+// (function). There are two kinds of frozen places:
+//
+//   - a part of a local or parameter that is nowhere borrowed mutably, so that no
+//     pointer that could write to it exists;
+//   - anything reached through a shared borrow the function got as a parameter,
+//     whose loan lasts until it returns. Not through a raw pointer or &mut.
+func (e *fn) frozen(p mir.Place) bool {
+	if direct(p) {
+		return !e.mutable[p.Local]
+	}
+	t := e.f.Locals[p.Local].Type
+	if l := int(p.Local); l < 1 || l > e.f.NParams || t.Kind != types.Ref || e.written[p.Local] {
+		return false
+	}
+	for _, j := range p.Proj {
+		if j.Kind == mir.ProjDeref && (t.Kind == types.RawPtr || t.Kind == types.Ref && t.Mut) {
+			return false
+		}
+		t = j.Type
+	}
+	return true
+}
+
 func (e *fn) call(s *mir.Call) {
 	g := e.g
 	var params []*types.Type
@@ -108,6 +134,10 @@ func (e *fn) call(s *mir.Call) {
 			// A moved local is dead afterwards, so the callee can have it.
 			if o.Kind == mir.OpMove && len(o.Place.Proj) == 0 && !e.taken[o.Place.Local] && o.Place.Local != 0 {
 				args = append(args, "ptr "+e.locals[o.Place.Local])
+				continue
+			}
+			if t.IsCopy() && o.Kind != mir.OpConst && e.frozen(o.Place) {
+				args = append(args, "ptr "+e.place(o.Place))
 				continue
 			}
 			tmp := e.slot(t)

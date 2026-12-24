@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/anicoll/alloy/lang"
 	"github.com/anicoll/alloy/lang/codegen"
@@ -62,8 +63,9 @@ func newToolchain(o Options) (*toolchain, error) {
 }
 
 // lto reports whether the runtime is linked as bitcode so that it inlines.
+// -O1 is for quick builds: it goes without, which halves the time.
 func (t *toolchain) lto() bool {
-	return t.sanitize == "" && t.opt > 0 && (t.lld || runtime.GOOS == "darwin")
+	return t.sanitize == "" && t.opt > 1 && (t.lld || runtime.GOOS == "darwin")
 }
 
 func (t *toolchain) run(args ...string) error {
@@ -135,7 +137,10 @@ func (t *toolchain) prepare() (objs []string, o codegen.Options, err error) {
 		if err := t.compileRuntime(root, dir, names, data); err != nil {
 			return nil, o, err
 		}
+		pruneRuntimes(root)
 	}
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now) // in use: see pruneRuntimes
 	for _, n := range names {
 		if ext := path.Ext(n); ext != ".h" {
 			objs = append(objs, filepath.Join(dir, n+".o"))
@@ -200,17 +205,29 @@ func (t *toolchain) compileRuntime(root, dir string, names []string, data map[st
 }
 
 // link compiles the program's IR together with the runtime.
-func (t *toolchain) link(ll string, objs []string, out string) error {
+func (t *toolchain) link(ll string, objs []string, out string, extra []string) error {
+	if t.sanitize != "" {
+		return t.linkSanitized(ll, objs, out)
+	}
+	args := append(append(t.linkArgs(), extra...), ll)
+	args = append(args, objs...)
+	args = append(args, "-lm", "-o", out)
+	return t.run(args...)
+}
+
+func (t *toolchain) linkArgs() []string {
 	args := append([]string{}, t.flags...)
 	args = append(args, "-Wno-override-module")
 	if t.lto() {
 		args = append(args, "-flto=full")
 		if t.lld {
-			args = append(args, "-fuse-ld=lld", "-Wl,--lto-O"+fmt.Sprint(min(t.opt, 3)))
+			// The program has been through clang's pipeline once before it is
+			// linked. LLVM's LTO pipeline unrolls loops before it looks for
+			// straight-line code to vectorise, and then packs neighbouring
+			// passes of loops that carry values from one pass to the next
+			// (SHA-256 lost a quarter); the first time round it does so after.
+			args = append(args, "-fuse-ld=lld", "-Wl,--lto-O"+fmt.Sprint(min(t.opt, 3)), "-Wl,-mllvm,-vectorize-slp=false")
 		}
-	}
-	if t.sanitize != "" {
-		return t.linkSanitized(ll, objs, out)
 	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "-no-pie")
@@ -218,10 +235,7 @@ func (t *toolchain) link(ll string, objs []string, out string) error {
 			args = append(args, "-s")
 		}
 	}
-	args = append(args, ll)
-	args = append(args, objs...)
-	args = append(args, "-lm", "-o", out)
-	return t.run(args...)
+	return args
 }
 
 // linkSanitized compiles the program and links it with the sanitizer's runtime:

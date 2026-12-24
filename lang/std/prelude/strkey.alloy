@@ -1,0 +1,93 @@
+// String keys of maps. A map keeps a key of up to 23 bytes inside its entry, so
+// that a lookup reads no further block and inserting a short key allocates
+// nothing. The key field of an entry is 24 bytes and holds either an ordinary
+// string header {ptr, len, cap}, or the key's bytes with 128 + length in the
+// last byte. The last byte of a header is the top byte of cap, always 0.
+//
+// All keys of 23 bytes or less are stored inline. Entries move by plain copy,
+// so nothing may keep the address of an inline key while its map can change; a
+// borrow of a key borrows the map.
+//
+// Writes to the key field of an entry must stay unmarked for LLVM's alias
+// analysis (codegen/alias.go): use mem_copy and stores through rawptr[byte],
+// uint64 or a whole string.
+package prelude
+
+func __key_word(e rawptr[byte], i int) uint64 {
+	return ptr_load(ptr_add(ptr_cast[uint64](e), i))
+}
+
+func __key_inline(e rawptr[byte]) bool {
+	return __key_word(e, 2) >> 63 != 0
+}
+
+// __key_view is the key stored at e.
+func __key_view(e rawptr[byte]) &string {
+	if likely(__key_inline(e)) {
+		return str_window(e, int(__key_word(e, 2) >> 56) & 127)
+	}
+	return ptr_ref(ptr_cast[string](e))
+}
+
+// __key_put stores a copy of s at e.
+func __key_put(e rawptr[byte], s string) {
+	n := len(s)
+	if unlikely(n > 23) {
+		ptr_store(ptr_cast[string](e), s.clone())
+		return
+	}
+	p := str_ptr(s)
+	if n >= 16 {
+		mem_copy(e, p, 16)
+		mem_copy(ptr_add(e, n - 8), ptr_add(p, n - 8), 8)
+	} else if n >= 8 {
+		mem_copy(e, p, 8)
+		mem_copy(ptr_add(e, n - 8), ptr_add(p, n - 8), 8)
+	} else if n >= 4 {
+		mem_copy(e, p, 4)
+		mem_copy(ptr_add(e, n - 4), ptr_add(p, n - 4), 4)
+	} else if n > 0 {
+		b := ptr_load(ptr_add(p, n >> 1))
+		c := ptr_load(ptr_add(p, n - 1))
+		ptr_store(e, ptr_load(p))
+		ptr_store(ptr_add(e, n >> 1), b)
+		ptr_store(ptr_add(e, n - 1), c)
+	}
+	ptr_store(ptr_add(e, 23), byte(128 | n))
+}
+
+// __key_is compares the key stored at e with s. For the usual 4 to 16 bytes it
+// reads four overlapping words of each, as the hash does, and doesn't branch on
+// the length.
+func __key_is(e rawptr[byte], s string) bool {
+	n := len(s)
+	p := str_ptr(s)
+	if likely(n <= 16) {
+		d := __key_word(e, 2) >> 56 ^ uint64(128 | n)
+		if likely(n >= 4) {
+			q := (n >> 3) << 2
+			d = d | (__load32(e) ^ __load32(p)) | (__load32(ptr_add(e, q)) ^ __load32(ptr_add(p, q)))
+			at := n - 4
+			d = d | (__load32(ptr_add(e, at)) ^ __load32(ptr_add(p, at)))
+			d = d | (__load32(ptr_add(e, at - q)) ^ __load32(ptr_add(p, at - q)))
+			return d == 0
+		}
+		if d != 0 {
+			return false
+		}
+		for i := 0; i < n; i++ {
+			if ptr_load(ptr_add(e, i)) != ptr_load(ptr_add(p, i)) {
+				return false
+			}
+		}
+		return true
+	}
+	if n <= 23 {
+		if __key_word(e, 2) >> 56 != uint64(128 | n) {
+			return false
+		}
+		d := (__load64(e) ^ __load64(p)) | (__load64(ptr_add(e, 8)) ^ __load64(ptr_add(p, 8)))
+		return d | (__load64(ptr_add(e, n - 8)) ^ __load64(ptr_add(p, n - 8))) == 0
+	}
+	return !__key_inline(e) && ptr_ref(ptr_cast[string](e)) == s
+}

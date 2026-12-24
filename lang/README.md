@@ -86,6 +86,10 @@ Hello, world!
 | `alloyc fmt [-w] [-check] [paths]` | formats source, keeping comments |
 | `alloyc version`, `alloyc help` | |
 
+`-O0` and `-O1` build faster. An unchanged program isn't built twice.
+`alloyc build --pgo=collect` helps to build one laid out for typical input
+([PERFORMANCE.md](docs/PERFORMANCE.md)).
+
 A directory is one package. A package of your own in a subdirectory is imported
 as `import "./name"`.
 

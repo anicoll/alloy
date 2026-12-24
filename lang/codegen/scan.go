@@ -99,6 +99,8 @@ func direct(p mir.Place) bool {
 func (e *fn) scan() {
 	e.refSrc = map[mir.LocalID]mir.Place{}
 	e.taken = map[mir.LocalID]bool{}
+	e.mutable = map[mir.LocalID]bool{}
+	e.written = map[mir.LocalID]bool{}
 	sets := map[mir.LocalID]int{}
 	for _, b := range e.f.Blocks {
 		for _, s := range b.Stmts {
@@ -111,6 +113,7 @@ func (e *fn) scan() {
 				case *mir.Ref:
 					if direct(r.Place) {
 						e.taken[r.Place.Local] = true
+						e.mutable[r.Place.Local] = e.mutable[r.Place.Local] || r.Mut
 					}
 					if len(s.Dst.Proj) == 0 {
 						e.refSrc[s.Dst.Local] = r.Place
@@ -118,9 +121,16 @@ func (e *fn) scan() {
 				case *mir.Window:
 					if direct(r.Place) {
 						e.taken[r.Place.Local] = true
+						e.mutable[r.Place.Local] = e.mutable[r.Place.Local] || r.Mut
 					}
 				}
+				if direct(s.Dst) {
+					e.written[s.Dst.Local] = true
+				}
 			case *mir.Call:
+				if direct(s.Dst) {
+					e.written[s.Dst.Local] = true
+				}
 				if len(s.Dst.Proj) == 0 {
 					sets[s.Dst.Local]++
 				}
@@ -149,6 +159,9 @@ func (e *fn) scan() {
 				}
 			}
 		}
+	}
+	for l := range e.escaped {
+		e.mutable[l] = true
 	}
 	e.lifetimes()
 }

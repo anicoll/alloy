@@ -187,7 +187,7 @@ func (w mut Writer) __put(p rawptr[byte], n int) {
 		}
 	}
 	d := list_ptr(w.buf)
-	mem_copy(ptr_add(d, at), p, n)
+	__copy(ptr_add(d, at), p, n)
 	list_set(w.buf, d, at + n, list_cap(w.buf))
 }
 

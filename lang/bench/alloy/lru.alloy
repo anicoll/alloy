@@ -1,0 +1,92 @@
+// An LRU cache: a map from key to slot and a doubly linked list of slots.
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Slot struct {
+	key string
+	value int
+	prev int
+	next int
+}
+
+type Cache struct {
+	slots []Slot
+	index map[string]int
+	room int
+	head int
+	tail int
+}
+
+func newCache(room int) Cache {
+	return Cache{slots: []Slot{}, index: map[string]int{}, room: room, head: -1, tail: -1}
+}
+
+func (c mut Cache) unlink(i int) {
+	p := c.slots[i].prev
+	n := c.slots[i].next
+	if p >= 0 { c.slots[p].next = n } else { c.head = n }
+	if n >= 0 { c.slots[n].prev = p } else { c.tail = p }
+}
+
+func (c mut Cache) toFront(i int) {
+	c.slots[i].prev = -1
+	c.slots[i].next = c.head
+	if c.head >= 0 { c.slots[c.head].prev = i } else { c.tail = i }
+	c.head = i
+}
+
+func (c mut Cache) get(key string) Option[int] {
+	i := *c.index.get(key)?
+	if i != c.head {
+		c.unlink(i)
+		c.toFront(i)
+	}
+	return Some(c.slots[i].value)
+}
+
+func (c mut Cache) put(key string, value int) {
+	if Some(at) := c.index.get(key) {
+		i := *at
+		c.slots[i].value = value
+		c.unlink(i)
+		c.toFront(i)
+		return
+	}
+	i := len(c.slots)
+	if i < c.room {
+		c.slots.append(Slot{key: key.clone(), value: value, prev: -1, next: -1})
+	} else {
+		i = c.tail
+		c.unlink(i)
+		_ = c.index.remove(c.slots[i].key)
+		c.slots[i].key = key.clone()
+		c.slots[i].value = value
+	}
+	c.index[key.clone()] = i
+	c.toFront(i)
+}
+
+func main() {
+	c := newCache(10000)
+	hits := 0
+	sum := 0
+	x := 99
+	for i := 0; i < 3000000; i++ {
+		x = (x * 1103515245 + 12345) % 2147483648
+		r := x >> 9
+		k := r % 40000
+		if r & 3 != 0 { k = r % 5000 }
+		key := "user:" + strconv.Itoa(k)
+		if Some(v) := c.get(key) {
+			hits++
+			sum += v
+		} else {
+			c.put(key, i)
+		}
+	}
+	fmt.Println(hits, sum)
+}

@@ -1,0 +1,144 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The compiler turns copies into borrows or moves where nobody can tell. Here
+// everybody could: each copy must stay a copy.
+
+type Rec struct {
+	name string
+	tags []string
+}
+
+func changedAfter() {
+	s := "abc"
+	c := s.clone()
+	s += "def"
+	fmt.Println(c, s)
+	b := []byte("xyz")
+	t := string(b)
+	b[0] = '!'
+	fmt.Println(t, string(b))
+	u := []byte(t)
+	fmt.Println(len(u), t)
+}
+
+func loops() {
+	name := "n"
+	out := []string{}
+	for i := 0; i < 3; i++ {
+		out.append(name.clone())
+		if i == 1 {
+			name += "!"
+		}
+	}
+	fmt.Println(out, name)
+	last := ""
+	for _, w := range out {
+		k := w.clone()
+		last = k.clone()
+	}
+	fmt.Println(last)
+}
+
+func maybe(c bool) string {
+	s := strings.Repeat("ab", 10)
+	t := s.clone()
+	if c {
+		return s
+	}
+	return t + s
+}
+
+func selfKey() {
+	m := map[string]string{"a": "b", "b": "c"}
+	for i := 0; i < 20; i++ {
+		if Some(v) := m.get("a") {
+			k := v.clone() + "x"
+			m["a"] = k.clone()
+			m[k] = "seen"
+		}
+	}
+	fmt.Println(len(m), m["a"])
+	counts := map[string]int{"aa": 1}
+	keys := [][]byte{[]byte("aa"), []byte("bb"), []byte("aa")}
+	for _, k := range keys {
+		counts[string(k)] += 10
+	}
+	for i := range 3 {
+		counts[string(keys[i][0:1])] += 1
+	}
+	fmt.Println(counts)
+}
+
+func concat() {
+	s := "s"
+	t := "t"
+	s += s + t
+	s += t + s
+	r := s + t + s + "," + t + "," + s + "," + t
+	fmt.Println(s, r)
+	xs := []string{"p", "q", "r"}
+	line := ""
+	for i, x := range xs {
+		line += x + "=" + fmt.Sprint(i) + ";"
+		line += line + "|"
+	}
+	fmt.Println(line)
+	e := "" + "" + s[0:0] + s[1:1]
+	fmt.Println(len(e))
+}
+
+func structs() {
+	r := Rec{name: "r", tags: []string{"x", "y"}}
+	c := r.clone()
+	r.tags[0] = "changed"
+	r.tags.append("z")
+	fmt.Println(c, r)
+	d := r.clone()
+	e := d.clone()
+	d.name = "d"
+	fmt.Println(d, lenAll(e.tags))
+	parts := r.tags.clone()
+	parts.sort_by(func(a string, b string) bool { return a > b })
+	fmt.Println(parts, r.tags)
+}
+
+func lenAll(xs []string) int {
+	n := 0
+	for _, x := range xs { n += len(x) }
+	return n
+}
+
+func pop(xs mut []string) string {
+	return xs.pop().or("none")
+}
+
+func order() {
+	xs := []string{"one", "two"}
+	s := xs[1].clone() + "-" + pop(xs) + "-" + pop(xs) + "-" + pop(xs)
+	fmt.Println(s, len(xs))
+}
+
+func tasks() {
+	s := strings.Repeat("t", 5)
+	c := s.clone()
+	t := go func() int { return len(s) }()
+	c += "u"
+	fmt.Println(t.wait(), c)
+	fmt.Println(s)
+}
+
+func main() {
+	changedAfter()
+	loops()
+	fmt.Println(maybe(true), maybe(false))
+	selfKey()
+	concat()
+	structs()
+	order()
+	tasks()
+}

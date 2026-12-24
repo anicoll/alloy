@@ -1,0 +1,37 @@
+package main
+
+import ("fmt"; "strconv"; "strings")
+
+func main() {
+	low := -9223372036854775807 - 1
+	fmt.Println(strconv.Itoa(low), strconv.Itoa(0), strconv.Itoa(-7), strconv.Itoa(9223372036854775807), strconv.Itoa(100), strconv.Itoa(-10))
+	src := ""
+	for i := range 70 { src += string(rune(48 + i)) }
+	b := strings.Builder{}
+	total := 0
+	for n := range 70 {
+		for off := range 5 {
+			if off + n <= 70 {
+				t := src[off:off + n].clone()
+				if t != src[off:off + n] { panic("copy") }
+				b.WriteString(src[off:off + n])
+				u := t + "|"
+				if len(u) != n + 1 || u[n] != '|' { panic("add") }
+				total += len(u)
+			}
+		}
+	}
+	s := b.String()
+	h := 0
+	for c := range []byte(s) { h = (h * 31 + c) % 1000003 }
+	at := 0
+	for n := range 70 {
+		for off := range 5 {
+			if off + n <= 70 {
+				if s[at:at + n] != src[off:off + n] { panic("builder") }
+				at += n
+			}
+		}
+	}
+	fmt.Println(at == len(s), total)
+}

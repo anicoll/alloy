@@ -29,9 +29,12 @@ type Options struct {
 	// Sanitize builds the program and runtime with "address" or "thread"
 	// sanitizer; "" is off.
 	Sanitize string
+	// PGO is "collect", or where a program built so has written its profile.
+	PGO string
 	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
 	NoMIROpt bool
 
+	running   bool     // the program is run and thrown away
 	tests     bool     // include _test.alloy files and replace main
 	testNames []string // filled in by the frontend when tests is set
 
@@ -138,8 +141,23 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 	if out == "" {
 		out = DefaultOutput(o.Input)
 	}
-	err = tc.link(ll, objs, out)
+	pgo, err := tc.pgoArgs(o.PGO, out, dir)
+	if err != nil {
+		return err
+	}
+	entry := ""
+	if o.Sanitize == "" && o.PGO == "" { // they also depend on gcc and on the profile
+		entry = programCache(objs, tc.linkArgs(), ir.Bytes())
+	}
+	if fetch(entry, out, o.running) {
+		t.phase("cached")
+		return nil
+	}
+	err = tc.link(ll, objs, out, pgo)
 	t.phase("clang")
+	if err == nil {
+		store(entry, out)
+	}
 	return err
 }
 
@@ -151,6 +169,7 @@ func Run(o Options, args []string) (int, error) {
 	}
 	defer os.RemoveAll(dir)
 	o.Out, o.Emit = filepath.Join(dir, "program"), ""
+	o.running = true
 	if err := Build(o); err != nil {
 		return 1, err
 	}

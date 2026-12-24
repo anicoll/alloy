@@ -1,0 +1,143 @@
+// Loops that append once a round get their room first (check/room.go). Nothing
+// but cap may tell, and a loop that may end early must get none.
+package main
+
+import "fmt"
+
+func squares(xs []int) []int {
+	out := []int{}
+	for _, x := range xs {
+		out = append(out, x*x)
+	}
+	return out
+}
+
+func pairs(n int) []string {
+	out := []string{}
+	for i := range n {
+		out = append(out, "a")
+		if i%2 == 0 {
+			fmt.Print("")
+		}
+		out = append(out, "b")
+	}
+	return out
+}
+
+func until(n int, stop int) []int {
+	out := []int{}
+	for i := range n {
+		if i == stop {
+			break
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+func untilReturn(n int, stop int) int {
+	out := []int{}
+	for i := 0; i < n; i++ {
+		out = append(out, i)
+		if i == stop {
+			return cap(out)
+		}
+	}
+	return -1
+}
+
+func full(x string) Result[int] {
+	if len(x) == 0 {
+		return Err(errorf("empty"))
+	}
+	return Ok(len(x))
+}
+
+func parse(xs []string) Result[[]int] {
+	out := []int{}
+	for _, x := range xs {
+		out = append(out, full(x)?)
+	}
+	return Ok(out)
+}
+
+func window(xs mut []int, more []int) {
+	for _, x := range more {
+		fmt.Println("before", x)
+		xs = append(xs, x)
+	}
+}
+
+func rows(w int, h int) [][]int {
+	out := [][]int{}
+	for y := 0; y < h; y++ {
+		row := []int{}
+		for x := 0; x < w; x++ {
+			row = append(row, x*y)
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func main() {
+	xs := []int{1, 2, 3, 4, 5, 6, 7}
+	sq := squares(xs)
+	fmt.Println(sq, cap(sq))
+	fmt.Println(squares([]int{}), squares([]int{9}))
+	p := pairs(3)
+	fmt.Println(p, len(p), len(pairs(0)), len(pairs(-5)))
+
+	// As much as this would not fit: no room may be asked for all of it.
+	huge := 1 << 60
+	u := until(huge, 5)
+	fmt.Println(u, cap(u) < 100, untilReturn(huge, 5) < 100)
+
+	// A count that never comes true is no reason to ask for it all either.
+	many := []int{}
+	for i := range 100000 {
+		many = append(many, i)
+	}
+	fmt.Println(len(many), many[99999])
+
+	fmt.Println(parse([]string{"a", "bb"}).unwrap(), parse([]string{""}).is_err())
+
+	r := rows(4, 3)
+	fmt.Println(r)
+
+	// Grown over many rounds, the room still doubles.
+	flat := []int{}
+	for _, row := range r {
+		for _, x := range row {
+			flat = append(flat, x)
+		}
+	}
+	fmt.Println(flat)
+
+	// The list is used for something else as well.
+	seen := []int{0}
+	for i := range 5 {
+		last := seen[len(seen)-1]
+		seen = append(seen, last+i)
+	}
+	fmt.Println(seen)
+
+	// A name of its own inside the loop.
+	out := []int{}
+	for i := range 3 {
+		out := []int{i}
+		out = append(out, i)
+		fmt.Print(out, " ")
+	}
+	fmt.Println(out)
+
+	add := func(k int) {
+		for i := range k {
+			out = append(out, i)
+		}
+	}
+	add(3)
+	fmt.Println(out)
+	window(xs, []int{8, 9})
+	fmt.Println(xs)
+}

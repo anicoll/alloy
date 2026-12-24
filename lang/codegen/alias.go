@@ -21,6 +21,10 @@ import (
 //     has no unions of blocks, and std never casts list_ptr to another type
 //     (an enum's payload does change type, but an enum that can hold a pointer
 //     is never plain, and one that can't is never outside);
+//     The one exception is the key field of a string-keyed map entry, which
+//     holds a header or, for short keys, the bytes themselves; std writes it
+//     only by unmarked copies and stores (std/prelude/strkey.alloy), and reads
+//     of both kinds may pass each other;
 //   - when the allocator hands the memory out again, everything done to the old
 //     block is separated from everything done to the new one by rt_free or
 //     rt_realloc, which are opaque calls or, once inlined by LTO, contain a

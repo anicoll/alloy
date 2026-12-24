@@ -1,0 +1,110 @@
+// An LZ77 compressor with a hash table of recent positions, and its decoder.
+package main
+
+import "fmt"
+
+func hash4(b []byte, i int) int {
+	v := uint32(b[i]) | uint32(b[i + 1]) << 8 | uint32(b[i + 2]) << 16 | uint32(b[i + 3]) << 24
+	return int(v * 2654435761 >> 16)
+}
+
+func putLen(out mut []byte, n int) {
+	x := n
+	for x >= 128 {
+		out.append(byte(x & 127 | 128))
+		x >>= 7
+	}
+	out.append(byte(x))
+}
+
+func compress(src []byte) []byte {
+	out := []byte{}
+	table := make([]int, 65536)
+	lit := 0
+	i := 0
+	for i + 4 <= len(src) {
+		h := hash4(src, i)
+		cand := table[h] - 1
+		table[h] = i + 1
+		if cand >= 0 && i - cand < 65536 && src[cand] == src[i] && src[cand + 1] == src[i + 1] && src[cand + 2] == src[i + 2] && src[cand + 3] == src[i + 3] {
+			n := 4
+			for i + n < len(src) && src[cand + n] == src[i + n] {
+				n++
+			}
+			putLen(out, i - lit)
+			out.extend(src[lit:i])
+			putLen(out, n)
+			putLen(out, i - cand)
+			i += n
+			lit = i
+		} else {
+			i++
+		}
+	}
+	putLen(out, len(src) - lit)
+	out.extend(src[lit:])
+	return out
+}
+
+func getLen(src []byte, at mut int) int {
+	n := 0
+	shift := 0
+	for {
+		b := src[at]
+		at++
+		n |= int(b & 127) << shift
+		if b < 128 {
+			return n
+		}
+		shift += 7
+	}
+}
+
+func decompress(src []byte) []byte {
+	out := []byte{}
+	at := 0
+	for at < len(src) {
+		n := getLen(src, at)
+		out.extend(src[at:at + n])
+		at += n
+		if at >= len(src) {
+			break
+		}
+		m := getLen(src, at)
+		dist := getLen(src, at)
+		start := len(out) - dist
+		for k := 0; k < m; k++ {
+			out.append(out[start + k])
+		}
+	}
+	return out
+}
+
+func main() {
+	words := []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"}
+	data := []byte{}
+	x := 42
+	for len(data) < 4000000 {
+		x = (x * 1103515245 + 12345) % 2147483648
+		data.extend([]byte(words[(x >> 8) % len(words)]))
+		if x >> 12 & 7 == 0 {
+			data.append(byte(x >> 16 & 255))
+		}
+		data.append(' ')
+	}
+	size := 0
+	for round := 0; round < 5; round++ {
+		packed := compress(data)
+		back := decompress(packed)
+		size += len(packed)
+		if len(back) != len(data) {
+			panic("wrong length")
+		}
+		for i := 0; i < len(back); i++ {
+			if back[i] != data[i] {
+				panic("wrong byte")
+			}
+		}
+	}
+	fmt.Println(len(data), size)
+}

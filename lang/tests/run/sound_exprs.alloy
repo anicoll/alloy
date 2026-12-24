@@ -10,9 +10,9 @@ func h01() { t := go h01Work(3)
  t.wait()
  u := go func() { fmt.Println("x") }()
  u.wait()
- ts := []Task[void]{}
- for i := range 3 { ts.append(go h01Work(i+10)) }
- for _, t := range ts { t.wait() } }
+ ts := []Task[int]{}
+ for i := range 3 { ts.append(go h01Id(i+10)) }
+ for _, t := range ts { fmt.Println(t.wait()) } }
 
 type H03W struct { words map[string]int; order []string }
 func (w mut H03W) add(s string) { if !w.words.has(s) { w.order.append(s.clone()) }

@@ -1,0 +1,93 @@
+// Big integers in base 10^9: factorials, Fibonacci numbers and products.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Big struct {
+	limbs []uint32 // least significant first
+}
+
+func fromInt(n int) Big { return Big{limbs: []uint32{uint32(n)}} }
+
+func (a Big) add(b Big) Big {
+	out := make([]uint32, 0, max(len(a.limbs), len(b.limbs)) + 1)
+	carry := uint32(0)
+	for i := 0; i < max(len(a.limbs), len(b.limbs)); i++ {
+		s := carry
+		if i < len(a.limbs) { s += a.limbs[i] }
+		if i < len(b.limbs) { s += b.limbs[i] }
+		if s >= 1000000000 {
+			out.append(s - 1000000000)
+			carry = 1
+		} else {
+			out.append(s)
+			carry = 0
+		}
+	}
+	if carry > 0 { out.append(carry) }
+	return Big{limbs: out}
+}
+
+func (a mut Big) scale(k int) {
+	carry := uint(0)
+	for i := range a.limbs {
+		v := uint(a.limbs[i]) * uint(k) + carry
+		a.limbs[i] = uint32(v % 1000000000)
+		carry = v / 1000000000
+	}
+	if carry > 0 { a.limbs.append(uint32(carry)) }
+}
+
+func (a Big) mul(b Big) Big {
+	out := make([]uint32, len(a.limbs) + len(b.limbs))
+	for i := 0; i < len(a.limbs); i++ {
+		carry := uint(0)
+		x := uint(a.limbs[i])
+		for j := 0; j < len(b.limbs); j++ {
+			v := x * uint(b.limbs[j]) + uint(out[i + j]) + carry
+			out[i + j] = uint32(v % 1000000000)
+			carry = v / 1000000000
+		}
+		out[i + len(b.limbs)] = uint32(carry)
+	}
+	for len(out) > 1 && out[len(out) - 1] == 0 { _ = out.pop() }
+	return Big{limbs: out}
+}
+
+func (a Big) String() string {
+	b := strings.Builder{}
+	b.WriteString(fmt.Sprint(a.limbs[len(a.limbs) - 1]))
+	for i := len(a.limbs) - 2; i >= 0; i-- {
+		b.WriteString(fmt.Sprintf("%09d", a.limbs[i]))
+	}
+	return b.String()
+}
+
+func digitSum(s string) int {
+	n := 0
+	for i := 0; i < len(s); i++ { n += int(s[i] - '0') }
+	return n
+}
+
+func main() {
+	f := fromInt(1)
+	for i := 2; i <= 5000; i++ { f.scale(i) }
+	text := f.String()
+	fmt.Println(len(text), digitSum(text))
+	a := fromInt(0)
+	b := fromInt(1)
+	for i := 0; i < 30000; i++ {
+		c := a.add(b)
+		a = b
+		b = c
+	}
+	text = b.String()
+	fmt.Println(len(text), digitSum(text))
+	p := f.mul(b)
+	for i := 0; i < 15; i++ { p = f.mul(b.add(p)) ; p.limbs.truncate(3000) }
+	text = p.String()
+	fmt.Println(len(text), digitSum(text))
+}

@@ -1,0 +1,104 @@
+// Shortest paths on a random graph with adjacency lists and a binary heap.
+package main
+
+import "fmt"
+
+type Edge struct {
+	to int
+	cost int
+}
+
+type Item struct {
+	dist int
+	node int
+}
+
+type Heap struct {
+	items []Item
+}
+
+func (h mut Heap) push(x Item) {
+	h.items.append(x)
+	i := len(h.items) - 1
+	for i > 0 {
+		up := (i - 1) / 2
+		if h.items[up].dist <= h.items[i].dist {
+			break
+		}
+		swap(h.items, up, i)
+		i = up
+	}
+}
+
+func (h mut Heap) pop() Option[Item] {
+	if len(h.items) == 0 {
+		return None
+	}
+	top := h.items[0]
+	last := h.items.pop()?
+	if len(h.items) == 0 {
+		return Some(top)
+	}
+	h.items[0] = last
+	i := 0
+	for {
+		kid := 2 * i + 1
+		if kid >= len(h.items) {
+			break
+		}
+		if kid + 1 < len(h.items) && h.items[kid + 1].dist < h.items[kid].dist {
+			kid++
+		}
+		if h.items[i].dist <= h.items[kid].dist {
+			break
+		}
+		swap(h.items, i, kid)
+		i = kid
+	}
+	return Some(top)
+}
+
+func shortest(graph [][]Edge, from int) []int {
+	dist := make([]int, len(graph))
+	for i := range dist {
+		dist[i] = 1 << 60
+	}
+	dist[from] = 0
+	h := Heap{}
+	h.push(Item{0, from})
+	for Some(it) := h.pop() {
+		if it.dist > dist[it.node] {
+			continue
+		}
+		for _, e := range graph[it.node] {
+			d := it.dist + e.cost
+			if d < dist[e.to] {
+				dist[e.to] = d
+				h.push(Item{d, e.to})
+			}
+		}
+	}
+	return dist
+}
+
+func main() {
+	n := 50000
+	graph := make([][]Edge, n)
+	x := 1
+	for i := 0; i < n * 5; i++ {
+		x = (x * 1103515245 + 12345) % 2147483648
+		a := x >> 8
+		x = (x * 1103515245 + 12345) % 2147483648
+		b := x >> 8
+		graph[a % n].append(Edge{to: b % n, cost: 1 + a % 97})
+	}
+	sum := 0
+	for s := 0; s < 10; s++ {
+		for _, d := range shortest(graph, s * 37) {
+			if d < 1 << 60 {
+				sum += d
+			}
+		}
+	}
+	fmt.Println(sum)
+}
