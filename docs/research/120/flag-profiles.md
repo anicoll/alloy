@@ -160,7 +160,7 @@ Go's test cache does not see the golife binary, so use `-count=1` locally.
 |---|---|
 | 1 to 999,999 | development |
 | 1,001,000 to 1,999,999 and 3,000,000 to 9,999,999 | the scheduled job, 1,000 apart, at most 250 seeds per family (`.github/scripts/scheduled-seeds.sh`) |
-| 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below; not used for any fix |
+| 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below, run once; not used for any fix. No longer fresh |
 | 10,000,000 and up | reserved for the #129 independent validation; never used here |
 
 ## 3. Defects found on `main` at 8c13d33
@@ -222,22 +222,54 @@ harness error. That is a development result, not the evaluation of section 4.
 
 ## 4. Fresh-seed evaluation
 
-Not run yet. It runs once, with `scripts/campaign.sh DIR 2000000 1500`, on the
-integrated revision that is pinned for it. That is 1,500 seeds for each of the 11
-families, 16,500 programs, in two campaigns that are judged apart:
+It ran once, with `scripts/campaign.sh DIR 2000000 1500`, on
+`5bd658e52d23eb384b3ebfbd7f631ab41df1ba18`, the merge of #176. That is 1,500 seeds
+(2,000,000 to 2,001,499), used for nothing before, for each of the 11 families, in
+two campaigns that are judged apart. **No program changed its output, and there
+was no harness error and no timeout.**
 
-| Directory | Families | Programs | Says something about |
+| Campaign | Says something about | Programs | Rewritten | Declined | Output differences | Harness errors |
+|---|---|---|---|---|---|---|
+| nine families of the enabled strategies | what golife does | 13,500 | 8,358 (62%) | 5,142 | 0 | 0 |
+| `slots`, `combinedslots` | slot reuse, which is switched off | 3,000 | 1,824 (61%) | 1,176 | 0 | 0 |
+
+Per family, for the enabled strategies:
+
+| Family | Rewritten, of 1,500 | By the family's own strategy | Rewrote storage that a retaining statement is about |
 |---|---|---|---|
-| `DIR/enabled` | the nine of the enabled strategies | 13,500 | what golife does |
-| `DIR/slots` | `slots`, `combinedslots` | 3,000 | slot reuse, which is switched off |
+| `bytes` | 757 | 757 | 167 |
+| `typed` | 1,311 | 1,311 | 157 |
+| `typedslices` | 797 | 797 | 124 |
+| `growth` | 1,102 | 1,102 | 0 |
+| `regions` | 1,216 | 842 | 14 |
+| `generics` | 978 | 978 | 0 |
+| `methodvalues` | 433 | 433 | 0 |
+| `reflection` | 433 | 433 | 0 |
+| `combined` | 1,331 | 1,331 | 101 |
 
-Each has its own exit status, `summary.md` and retries, so a divergence in slot
-reuse neither fails the first campaign nor stops a retry in it. The script fails
-if either does. `PROFILES` runs a subset as one campaign instead. On the idle
-development machine (4 CPUs) the whole should take about 3 hours, half an hour of
-it for slot reuse, and add about 5 GB to the Go build cache. That is extrapolated
-from 0.65 s per program over 220 programs. With other work running it was 1.14 s
-over 1,100.
+Full tables and configurations: [`results/seeds/`](results/seeds).
+
+How to read it:
+
+- A declined program ran only as stock Go. It says that golife was careful, not
+  that a rewrite is right. The evidence about rewriting is the 8,358 programs.
+- The last column is where a wrong rewrite would show most directly. Its 563
+  programs are not missed retention. In 310 a statement is about storage that may be
+  reused if it is zeroed. In the other 253, all with `-typed`, a record is reused.
+  Where they have only one retaining statement, it keeps the array of one of the
+  record's fields and not the record, and that array is not reused.
+- The column is 0 for four families. golife declined every such storage there, so the
+  evidence for them is about declining it and about the rewrites beside it.
+- 0 of 8,358 is bounded evidence about the shapes of section 2, not a proof. Section
+  8 lists shapes that are never generated.
+- The slot figures say nothing about the default, and do not make slot reuse safe to
+  switch on.
+
+The machine stopped once during the first campaign and the run stood still for
+2 hours 23 minutes. The same command then went on. The interrupted chunk had 303
+finished programs without a difference and was run again whole. No other chunk ran
+twice, and no attempt was set aside for harness errors. Without the pause the run
+took about 2 hours 15 minutes on 4 CPUs with nothing else heavy running.
 
 A pass means more than no divergence. Every chunk's exit status must be
 explained by its rows. Revision, toolchain, range and families are fixed when
@@ -299,25 +331,55 @@ own golife. A rerun skips the mutants that already have a finished result for
 the same revision, toolchain, driver and mutant definition, unless `--rerun` is
 given.
 
-A first pass ran on ebeb727, before that baseline existed. It is a development
-result, and the final table comes from the integrated revision. It found:
+### Result on 5bd658e
 
-- **M36** (a `Wait` on a different group accepted as a join) and three #92
-  survivors (M07, M12, M21) had no test. `internal/audit/research120/mutants_test.go`
-  now catches all four.
-- **M43** (an SSA instruction the model frontend cannot translate is skipped
-  silently) survived every stage. `TestTranslateUnknownInstructionIsRecorded`
-  now catches it.
+One run on `5bd658e52d23eb384b3ebfbd7f631ab41df1ba18`, the commit that section 4
+uses too. BASE was clean at every stage, and **14 of the 16 mutants were killed**.
+Raw results: [`results/mutation/`](results/mutation).
+
+| Mutant | Area | Wrong behaviour | Verdict | First failing test |
+|---|---|---|---|---|
+| M35 | join analysis | a WaitGroup Done executed outside the spawned child is accepted as the child's completion signal | killed at 1 | `TestWaitGroupParentDoneIsNotAJoin` |
+| M36 | join analysis | a Wait on a different group is accepted as joining the spawned group | killed at 2 | `TestSurvivingMutantGuards` |
+| M37 | join analysis (native) | native happens-before: every event is taken as ordered before every other, so an unjoined access is never reported | killed at 1 | `TestChanBufferedReceivePairsWithOneSender` |
+| M38 | native generation identity | a region reset does not advance the region generation | killed at 1 | `TestRegionLifecycleIsClean` |
+| M39 | native generation identity | a slot replacement does not advance the slot generation | killed at 1 | `TestSlotReplaceTracksGenerationsAndOwnership` |
+| M40 | native generation identity | every tracked allocation gets generation 0, so generations cannot be told apart | killed at 4 | `TestNativeObservation` |
+| M41 | native generation identity | retiring an append generation records nothing, so a later access through an old header is not an access after release | killed at 1 | `TestRetiredGenerationAccessIsDetected` |
+| M42 | frontend Unsupported | the model frontend drops every unsupported construct silently | killed at 1 | `TestTranslateDistinctStructInstancesDoNotMerge` |
+| M43 | frontend Unsupported | an SSA instruction the frontend cannot translate is skipped without a record | killed at 1 | `TestTranslateUnknownInstructionIsRecorded/map_store` |
+| M44 | frontend Unsupported | a site whose allocating or release function has an unsupported construct can still be reported as model-checked | **survived** | none |
+| M45 | frontend Unsupported (native) | statements the native walker leaves uninstrumented are not reported as coverage gaps | killed at 1 | `TestUnobservedCodeIsAGap/select_clause` |
+| M46 | region storage sizing | region slab: the per-iteration bound that keeps a cohort within -max-retain is doubled | **survived** | none |
+| M47 | growth capacity and zeroing | growth: the append analysis verdict is ignored | killed at 1 | `TestGrowthReuseTwoAppendsOnOneLine` |
+| M48 | external contract assumptions | -trust-io-contract: an implementation in the program that keeps the buffer no longer stops the assumption | killed at 1 | `TestGrowthDeclinesViolatingImplementer` |
+| M49 | cross-function release placement | a callee whose summary is not known (for example one cut off by a limit) is treated as known not to retain | killed at 1 | `TestRecursiveGroupIsConservative` |
+| M50 | region storage sizing | region slab: the growth check ignores what earlier members already carved, so a member can run past the slab's capacity | killed at 1 | `TestCloseoutShadowedPredeclared/copy` |
+
+The tests of `bench/holdout-v2/runner` were left out of stage 4, because nothing
+in that directory may run before the #119 sessions. So M44 and M46 survived every
+package except that one.
+
 - **M44** is equivalent for the verdict. When any unsupported construct is
   recorded, `model.Verify` never reports the program sound, so the site reaches
   the default case and gets the same `model_unsupported` status. Only the
   explanatory text differs.
+- **M46** is equivalent for the output. A member past the bound finds the slab too
+  small, so a fresh slab is made and the member starts at offset 0. It costs an
+  allocation and overlaps nothing. M50 mutates the check that does prevent an
+  overrun.
+- **M40** was killed because the #172 harness compares a report word for word. The
+  native run reports a violation on the correct program `calls_carried_retain` with
+  and without the mutant. That is the open false alarm B172-3. With the mutant every
+  generation in it is 0, so it no longer matches the entry on record. In an earlier
+  rehearsal, where that harness did not kill it, tests of `cmd/golife` did.
 
-- **M46** (the slab's per-iteration bound doubled) is equivalent for the output.
-  A member past the bound finds the slab too small, so a fresh slab is made and
-  the member starts at offset 0. It costs an allocation and overlaps nothing.
-  M50 mutates the check that does prevent an overrun.
-- The other eleven were killed.
+A first pass on ebeb727, during development, had found missing tests. **M36** (a
+`Wait` on a different group accepted as a join) and three #92 survivors (M07, M12,
+M21) had none, and `internal/audit/research120/mutants_test.go` now catches all
+four. **M43** (an SSA instruction the model frontend cannot translate is skipped
+silently) survived every stage, and `TestTranslateUnknownInstructionIsRecorded` now
+catches it.
 
 ## 7. Scheduled CI
 

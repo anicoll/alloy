@@ -1,0 +1,18 @@
+{
+ "id": "M45",
+ "area": "frontend Unsupported (native)",
+ "file": "internal/nativetransform/transform.go",
+ "desc": "statements the native walker leaves uninstrumented are not reported as coverage gaps",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "2f8ca3c9ebaf77a1f3638e8391c2d86fc0f5f879cac653ee9574fee8f8d9b5bc",
+ "applied": true,
+ "compiles": true,
+ "verdict": "killed (stage1)",
+ "stage1": {
+  "rc": 1,
+  "seconds": 1,
+  "first_failure": "TestUnobservedCodeIsAGap/select_clause"
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "id": "M50",
+ "area": "region storage sizing",
+ "file": "internal/reuse/reuse.go",
+ "desc": "region slab: the growth check ignores what earlier members already carved, so a member can run past the slab's capacity",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "603aa5d0670c450137aad045350b92d1cda0464a598f6b46089f4c6b0a530625",
+ "applied": true,
+ "compiles": true,
+ "verdict": "killed (stage1)",
+ "stage1": {
+  "rc": 1,
+  "seconds": 46,
+  "first_failure": "TestCloseoutShadowedPredeclared/copy"
+ }
+}
