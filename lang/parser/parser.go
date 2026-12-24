@@ -118,6 +118,13 @@ func (p *parser) errorf(pos ast.Pos, format string, args ...any) {
 	}
 }
 
+// help adds advice to the error just reported at pos.
+func (p *parser) help(pos ast.Pos, format string, args ...any) {
+	if n := len(p.d.Diags); n > 0 && p.d.Diags[n-1].Pos == pos {
+		p.d.Diags[n-1].Help = fmt.Sprintf(format, args...)
+	}
+}
+
 func (p *parser) expected(what string) {
 	p.errorf(p.pos(), "expected %s, found %s", what, describe(p.tok()))
 }
@@ -169,6 +176,13 @@ func (p *parser) list(close string, item func()) {
 		start := p.i
 		item()
 		if !p.got(",") {
+			// The line ended without the comma Go wants there too: say so once
+			// and go on as if it were there.
+			if t := p.tok(); t.auto && close == "}" && p.peek(1).kind != tEOF && !startsDecl(p.peek(1)) && p.peek(1).col > 1 {
+				p.errorf(p.pos(), "expected \",\" or %q before the end of the line", close)
+				p.next()
+				continue
+			}
 			break
 		}
 		if p.i == start {
@@ -466,7 +480,9 @@ func (p *parser) funcDecl(pos ast.Pos, extern bool) *ast.FuncDecl {
 		f.Body = p.block()
 	default:
 		if p.nerr == nerr {
+			at := p.pos()
 			p.expected("\"{\" to start the function body")
+			p.help(at, "the \"{\" goes on the same line as func")
 		}
 		f.Body = &ast.Block{Pos: p.pos(), End: p.pos()}
 	}
@@ -483,7 +499,7 @@ func startsType(t token) bool {
 		return false
 	}
 	switch t.text {
-	case "*", "[", "(", "&", "&&", "map", "chan", "func", "struct", "enum", "interface":
+	case "*", "[", "(", "&", "&&", "<-", "map", "chan", "func", "struct", "enum", "interface":
 		return true
 	}
 	return false
@@ -621,7 +637,12 @@ func (p *parser) typ() ast.TypeExpr {
 		p.expected("type")
 		return bad
 	}
+	const direction = "channels have no direction: write chan T"
 	switch t.text {
+	case "<-":
+		p.errorf(pos, direction)
+		p.next()
+		return p.typ()
 	case "*":
 		p.mark(p.i, roleUnary)
 		p.next()
@@ -664,6 +685,9 @@ func (p *parser) typ() ast.TypeExpr {
 		return &ast.MapType{Pos: pos, Key: k, Value: p.typ()}
 	case "chan":
 		p.next()
+		if at := p.pos(); p.got("<-") {
+			p.errorf(at, direction)
+		}
 		return &ast.ChanType{Pos: pos, Elem: p.typ()}
 	case "(":
 		p.next()
@@ -700,8 +724,17 @@ func (p *parser) body(commas bool, item func()) {
 		if p.got(";") || commas && p.got(",") {
 			continue
 		}
+		if at := p.pos(); p.got(",") {
+			p.errorf(at, "fields and methods go one per line, without commas")
+			continue
+		}
 		start := p.i
 		item()
+		if at := p.pos(); !commas && p.at(",") {
+			p.errorf(at, "fields and methods go one per line, without commas")
+			p.next()
+			continue
+		}
 		if !p.at("}") && !p.got(";") && !(commas && p.got(",")) {
 			p.expected("newline or \"}\"")
 			p.skipPast("}")

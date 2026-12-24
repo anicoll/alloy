@@ -481,9 +481,16 @@ func (f *fn) place(e ast.Expr) *opd {
 	if id, ok := e.(*ast.Ident); ok {
 		v := f.lookupVar(id.Name, id.Pos)
 		if v == nil || f.lookupConst(id.Name) != nil {
+			n := len(c.d.Diags)
 			o := f.expr(e, nil)
 			if !o.isBad(c) {
-				f.errf(id.Pos, "can't assign to %s: it is not a variable", id.Name)
+				what := "it is not a variable"
+				if o.cv != nil {
+					what = "it is a constant"
+				}
+				f.errf(id.Pos, "can't assign to %s: %s", id.Name, what)
+			} else if len(c.d.Diags) == n+1 && c.d.Diags[n].Help == "" {
+				c.d.Diags[n].Help = "declare a variable with " + id.Name + " := .."
 			}
 			return c.badOpd(id.Pos)
 		}

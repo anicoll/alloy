@@ -33,6 +33,8 @@ func (f *fn) constExpr(o *opd, want *types.Type) hir.Expr {
 			h := f.errf(o.pos, "cannot use %s as %s", f.describe(o), c.ts(want))
 			if o.t != nil && o.t.IsNumber() && want.IsNumber() {
 				h.Help = "convert it: " + c.ts(want) + "(" + orDefault(o.name, "x") + ")"
+			} else if o.cv != nil && o.cv.Kind() == constant.String && want.IsNumber() {
+				h.Help = c.mismatchHelp(c.tString, want)
 			} else if c.isPrelude(want, "error") && o.cv.Kind() == constant.String {
 				h.Help = "make an error: errorf(\"..\")"
 			} else if c.isPrelude(want, "Option") {

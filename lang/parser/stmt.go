@@ -100,6 +100,21 @@ func (p *parser) stmt() []ast.Stmt {
 		p.errorf(pos, "a label must be on a for, switch or select")
 		return nil
 	}
+	// Words that are not Alloy's, followed by what only they could be.
+	if n := p.peek(1); t.kind == tIdent && (n.kind == tIdent || n.kind == tInt || n.is("!")) {
+		switch t.text {
+		case "while":
+			p.errorf(pos, "there is no while")
+			p.help(pos, "write for condition { .. }")
+			return one(p.forStmt(pos, ""))
+		case "goto":
+			p.errorf(pos, "there is no goto")
+			p.help(pos, "use a loop, or break and continue with a label")
+			p.next()
+			p.next()
+			return nil
+		}
+	}
 	if t.kind != tOp {
 		return one(p.simple(false))
 	}
@@ -293,7 +308,10 @@ func (p *parser) cond(s ast.Stmt) ast.Expr {
 	if es, ok := s.(*ast.ExprStmt); ok {
 		return es.X
 	}
-	p.errorf(s.Position(), "expected a condition, found a statement")
+	// Whatever is wrong with it may have been said already.
+	if p.last.Line != s.Position().Line {
+		p.errorf(s.Position(), "expected a condition, found a statement")
+	}
 	return p.bad(s.Position())
 }
 
@@ -321,6 +339,10 @@ func (p *parser) ifStmt() *ast.IfStmt {
 		default:
 			p.expected("condition")
 		}
+	}
+	if at := p.pos(); !p.at("{") && !p.eof() {
+		p.expected("\"{\"")
+		p.help(at, "the body of an if always has braces: if condition { .. }")
 	}
 	s.Then = p.block()
 	if p.got("else") {

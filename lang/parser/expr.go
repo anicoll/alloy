@@ -278,7 +278,12 @@ func (p *parser) postfix(x ast.Expr) ast.Expr {
 			if p.tok().kind == tInt {
 				x = &ast.Selector{Pos: pos, X: x, Name: p.next().text}
 			} else if p.at("(") {
-				p.errorf(pos, "type assertions are not supported")
+				what := "type assertions"
+				if p.peek(1).is("type") {
+					what = "type switches"
+				}
+				p.errorf(pos, "%s are not supported", what)
+				p.help(pos, "put the kinds in an enum and use match on it")
 				p.next()
 				p.skipPast(")")
 			} else {

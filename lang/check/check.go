@@ -298,6 +298,9 @@ func (c *checker) collect(key, name string, kind pkgKind, files []*ast.File) *pk
 				fo := &funcObj{pkg: p, file: f, d: d, insts: map[string]*inst{}}
 				p.funcs = append(p.funcs, fo)
 				if d.Recv == nil {
+					if d.Name == "init" && kind == pkgUser {
+						c.errf(d.Pos, "init functions are not run").Help = "call it from main"
+					}
 					add(d.Name, d.Pos, fo)
 				} else {
 					for _, o := range c.methods[d.Name] {
