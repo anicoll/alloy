@@ -83,6 +83,8 @@ type Config struct {
 	CPU      string
 	// NoLTO skips link-time optimisation of the runtime, for speed.
 	NoLTO bool
+	// Interp also runs the program in the MIR interpreter.
+	Interp bool
 }
 
 // buildAlloy compiles a file in this process; a compiler panic is an error.
@@ -122,6 +124,13 @@ func Compare(p *Program, dir string, c Config) *Failure {
 	want := execute(gobin)
 	if want.Kind == "timeout" {
 		return nil
+	}
+	if c.Interp {
+		for _, noOpt := range []bool{true, false} {
+			if f := interpretCheck(afile, noOpt, want, c.CPU); f != nil {
+				return f
+			}
+		}
 	}
 	type variant struct {
 		name  string

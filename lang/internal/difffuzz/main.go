@@ -26,6 +26,7 @@ func main() {
 		lto    = flag.Int("lto", 8, "link every Nth program with LTO, as users do; the others without, which is faster (0: none)")
 		small  = flag.Int("stmts", 3, "fewest statements of a unit; a unit has up to twice as many")
 	)
+	interpret := flag.Bool("interp", false, "also run each program in the MIR interpreter, which checks ownership")
 	flag.Parse()
 	if abs, err := filepath.Abs(*keep); err == nil && *keep != "" {
 		*keep = abs // go build takes a relative file name for a package
@@ -38,7 +39,7 @@ func main() {
 		}
 		*keep = d
 	}
-	cfg := Config{Opts: []int{0, 3}, NoMIROpt: *nomir, CPU: *cpu}
+	cfg := Config{Opts: []int{0, 3}, NoMIROpt: *nomir, CPU: *cpu, Interp: *interpret}
 	began := time.Now()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -79,6 +80,9 @@ func main() {
 	wg.Wait()
 	// Units, kernels, tight kernels, 7 helpers and a recursion.
 	fmt.Printf("total: %d programs (seeds %d..), %d functions, %d failed, %v; kept in %s\n", done, *start, done*(*units+2**kerns+8), failed, time.Since(began).Round(time.Second), *keep)
+	if *interpret {
+		fmt.Printf("interpreter: %d runs compared, %d skipped (unsupported, or a panic)\n", interpreted.Load(), skipped.Load())
+	}
 	if failed > 0 {
 		os.Exit(1)
 	}
