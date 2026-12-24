@@ -44,6 +44,7 @@ type callRelease struct {
 	results int
 	v, pos  string
 	plan    PlannedRelease
+	last    bool // no later call of the callee is in the same statement
 }
 
 // releasesAfterCalls chooses the call for each plan that has one and takes the
@@ -82,7 +83,7 @@ func releasesAfterCalls(files []*transformer) []callRelease {
 					continue
 				}
 				pos := fmt.Sprintf("%s (right after call %d of %d to %s)", t.positionString(calls[n-1].Pos()), n, len(calls), name)
-				out = append(out, callRelease{t, fn, calls[n-1], results[name], v, pos, p})
+				out = append(out, callRelease{t, fn, calls[n-1], results[name], v, pos, p, n == len(calls) || t.statementOf(fn, calls[n]) != t.statementOf(fn, calls[n-1])})
 				done[p], t.planDone[p] = true, true
 			}
 		}
@@ -92,6 +93,21 @@ func releasesAfterCalls(files []*transformer) []callRelease {
 		t.unsupported = append(t.unsupported, fmt.Sprintf("the seeded plan %s changed no release: no planned variable goes to one function of the package in %d or more calls", t.opts.PlanMutate, max(n, 2)))
 	}
 	return out
+}
+
+// statementOf returns the innermost statement around the call.
+func (t *transformer) statementOf(fn *ast.FuncDecl, call *ast.CallExpr) ast.Stmt {
+	var at ast.Stmt
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if n == nil || n.Pos() > call.Pos() || n.End() < call.End() {
+			return false
+		}
+		if s, ok := n.(ast.Stmt); ok {
+			at = s
+		}
+		return true
+	})
+	return at
 }
 
 // repeatedCalls returns the calls, in the order in which they end, that pass v
@@ -130,10 +146,16 @@ func (t *transformer) repeatedCalls(fn *ast.FuncDecl, v string, line int, known 
 	return "", nil
 }
 
-// place wraps the call, in the rewritten tree.
+// place puts the release into the rewritten tree: behind the statement when no
+// later call of the callee stands in it, and inside the expression otherwise.
+// The uses that a statement makes of its operands are observed behind it, so a
+// release inside the last one would seem to come before its own call.
 func (r callRelease) place() {
 	t, placed := r.t, false
 	release := &ast.ExprStmt{X: t.trackerCall("ReleaseValue", []ast.Expr{t.ident(r.v), t.stringLiteral(r.pos)})}
+	if r.last {
+		placed = r.placeBehind(release)
+	}
 	fn := func(body ...ast.Stmt) *ast.FuncLit {
 		return &ast.FuncLit{Type: &ast.FuncType{Params: &ast.FieldList{}}, Body: &ast.BlockStmt{List: body}}
 	}
@@ -155,4 +177,70 @@ func (r callRelease) place() {
 	} else {
 		t.planGap(r.plan, "the call after which the seeded release belongs is not in the instrumented program")
 	}
+}
+
+// placeBehind inserts release behind the simple statement that makes the call
+// and the observations that follow it.
+func (r callRelease) placeBehind(release ast.Stmt) bool {
+	placed := false
+	in := func(list []ast.Stmt) []ast.Stmt {
+		for i, s := range list {
+			switch s.(type) {
+			case *ast.ExprStmt, *ast.AssignStmt, *ast.DeclStmt:
+			default:
+				continue
+			}
+			if !calls(s, r.call) {
+				continue
+			}
+			for i++; i < len(list) && r.t.recordsUse(list[i]); i++ {
+			}
+			placed = true
+			return slices.Insert(list, i, release)
+		}
+		return list
+	}
+	ast.Inspect(r.fn.Body, func(n ast.Node) bool {
+		if placed {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.BlockStmt:
+			n.List = in(n.List)
+		case *ast.CaseClause:
+			n.Body = in(n.Body)
+		case *ast.CommClause:
+			n.Body = in(n.Body)
+		}
+		return !placed
+	})
+	return placed
+}
+
+func calls(s ast.Stmt, call *ast.CallExpr) bool {
+	found := false
+	ast.Inspect(s, func(n ast.Node) bool {
+		found = found || n == ast.Node(call)
+		return !found
+	})
+	return found
+}
+
+// recordsUse reports whether s is a load or store that the instrumentation records.
+func (t *transformer) recordsUse(s ast.Stmt) bool {
+	x, ok := s.(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	c, ok := x.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	f, ok := c.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	tracker, ok := f.X.(*ast.Ident)
+	return ok && tracker.Name == t.opts.TrackerVar &&
+		(strings.HasPrefix(f.Sel.Name, "LoadValue") || strings.HasPrefix(f.Sel.Name, "StoreValue") || strings.HasPrefix(f.Sel.Name, "ObserveValue"))
 }
