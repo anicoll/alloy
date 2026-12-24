@@ -275,13 +275,15 @@ Single root package, `package main`, instrumented source-to-source:
 
 - Allocations: `make` of slices/maps, `new`, and composite literals bound to a
   local or package variable by `:=`, `=` or `var x = …`, and functions in the
-  package that return storage they allocate.
+  package that return storage they allocate. Storage allocated straight into a
+  field, element or pointer target has rules of its own (below).
 - Identity: storage ranges, so `x := y`, `y[a:b]`, `&y[i]`, `&y.f`, function
   parameters and closure captures of a tracked variable share the allocation.
 - Accesses: indexing, slicing, field selection and dereference of a tracked
   variable, arguments passed to calls, values sent on channels and passed to
   `go` statements.
-- Releases: the analyser's proposed point (default), scope exit, `x = nil`.
+- Releases: the analyser's proposed point (default), scope exit, `x = nil`, and
+  `s.d = nil` for storage allocated into a field or element (below).
 - Synchronization: `go func(){…}()`, `WaitGroup` `Done`/`Wait`, channel send,
   receive and `close`, `Mutex`/`RWMutex` lock and unlock.
 - Named goroutine calls: `go f(a, b)` where `f` is a top-level function of the
@@ -408,13 +410,51 @@ other is known, the run reports a gap instead of guessing:
 - `storage used at … was not seen allocated`: a parameter from untracked code,
   a conversion such as `[]byte(s)`, the initial value of a package variable, a
   call result. This used to be reported as an `unknown_access` or
-  `unknown_release` violation. The run is incomplete, never clean. Strings,
-  scalars, and structs and arrays of them have no lifetime and are not reported.
-- `the variable used at … holds references in its fields or elements`: the
-  storage behind the fields of a struct or array variable is not tracked. This
-  is noticed only where that variable itself is tracked. Storage allocated
-  straight into a field (`s.d = make(…)` on another variable, or through a
-  pointer) is not observed and gives no gap.
+  `unknown_release` violation. The run is incomplete, never clean. Strings, scalars, and structs and arrays of them
+  have no lifetime and are not reported.
+- `the variable used at … holds references in its fields or elements`: a tracked
+  struct or array variable refers to other storage. That storage is checked only
+  as described next.
+
+**Storage allocated into a field or element (#121).** Storage that is allocated
+straight into a field, element or pointer target (`s.d = make(…)`,
+`T{d: make(…)}`, `append(a, &T{})`) belongs to that place. Setting the place to
+nil (`s.d = nil`) releases it, and a later access through any variable is a
+`use_after_free`, as for `x = nil`. This is a rule about ownership, not about
+Go's memory safety: `old := s.d; s.d = nil; use(old)` is a common and correct
+way to take a value out, and it is reported as a violation when `old` is used in
+the same function or passed to a function of the package. Nothing else releases it: the end of a
+scope, a variable set to nil, the release of the struct around it, `delete`,
+`clear`, `*s = T{}` and assigning new storage to the place (`s.d = make(…)`
+again) are not release points. A use after one of those is not reported and is
+not a gap. No release is expected either, so such storage is never an
+`outstanding_release`.
+
+The release is no longer checked, and the run has a gap, when
+
+- the reference was also stored elsewhere, returned or handed to code that is
+  not instrumented (the gaps below). Taking a value out with
+  `x := s.d; s.d = nil; return x` is therefore not a violation;
+- the elements of a slice were copied by `copy` or `append(x, y...)`
+  (`elements copied at …`);
+- an element is set to nil after its slice or map was returned, stored
+  elsewhere or passed to code that is not instrumented, which may have copied
+  the elements (`the container … was handed on`). The same goes for a container
+  that such code returned, as `slices.Clone` does, and for a field of an element
+  that is a struct;
+- the storage was in a slice that `append` moved to a new array, because an older
+  slice may still hold it (`… an append moved to a new array`);
+- the place is set to a conversion of nil to a type of another package
+  (`s.d = net.IP(nil)`), or to a call `f(nil)` of one;
+- the storage was not seen allocated for the place: a call result, or an element
+  whose type is left out (`[]*T{{}}`) (`storage dropped from a field or element
+  at …`);
+- the place, or an access through a local struct or array, has a computed
+  operand (`a[f()].d = nil`) (`… through a computed operand`).
+
+Accesses through a call result (`f().d[0]`), or through a path with a computed
+index behind a pointer, are not recorded. They cannot reach released storage,
+but a release that no synchronization orders after them is missed.
 
 **References that leave tracked variables (#121, conservatively contained).**
 The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,
@@ -430,8 +470,8 @@ or an interface method; as a method receiver or method value; out of a function
 unless it is a local that only held new storage; or into an alias form the
 transformer does not follow (`(b)`, a conversion, `b[1:][1:]`, `&b`, a `for`
 post statement). The run is incomplete, and a `reclaim` or `regions` site that
-would read `observed_clean` reads `unvalidated`. Instrumentation is unchanged,
-so such accesses are still not observed. Copying plain values is not a gap, nor is a method
+would read `observed_clean` reads `unvalidated`. Accesses to a variable's storage
+through such a reference are still not observed. Copying plain values is not a gap, nor is a method
 call on a `var w T` that is never assigned as a whole (nothing to release).
 Trusted to keep no reference: the audited read-only functions, `fmt.Print*`,
 `Sprint*` and `Fprint*` (including any `String` or `Format` method they call,
