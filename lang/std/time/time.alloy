@@ -100,3 +100,33 @@ func (d Duration) String() string {
 	}
 	return __fmt_string(f)
 }
+
+// After returns a channel that yields the time once, after d. It costs one
+// allocation and no task.
+func After(d Duration) chan Time {
+	return __chan_timer[Time](int(d))
+}
+
+func __signal[T any](f func() T, done chan bool) T {
+	v := f()
+	done <- true
+	return v
+}
+
+// WithTimeout runs f in a task. If d passes first, f is cancelled (its blocking
+// calls return early and cancelled() is true) and the result is an error, once f
+// has returned.
+func WithTimeout[T any](d Duration, f func() T) Result[T] {
+	done := make(chan bool, 1)
+	timer := After(d)
+	scope {
+		t := go __signal(f, done)
+		select {
+		case <-done:
+			return Ok(t.wait())
+		case <-timer:
+			rt_scope_cancel(scope_current())
+		}
+	}
+	return Err(errorf("timed out after %v", d))
+}

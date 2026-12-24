@@ -87,7 +87,9 @@ func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 	for _, d := range g.declOrder {
 		b.WriteString(d + "\n")
 	}
-	attrs := "nounwind"
+	// probe-stack: a frame bigger than the guard page is touched page by page, so
+	// it faults there instead of landing in whatever is below.
+	attrs := "nounwind \"probe-stack\"=\"inline-asm\""
 	if o.Sanitize != "" {
 		attrs += " sanitize_" + o.Sanitize
 	}

@@ -10,7 +10,8 @@
 typedef void (*rt_drop_fn)(void *);              // NULL: nothing to drop
 typedef void (*rt_entry_fn)(void *env, void *result);
 
-// Environment: ALLOY_THREADS sets the worker count, ALLOY_MAX_STACKS caps task stacks.
+// Environment: ALLOY_THREADS sets the worker count, ALLOY_MAX_STACKS caps task
+// stacks, ALLOY_SCHED_SEED=n runs a repeatable schedule on one thread.
 
 // The compiled program's entry point. The runtime's main() runs it as the root
 // task, flushes stdout and exits with its return value.
@@ -75,14 +76,24 @@ void *rt_task_new(void *scope, rt_entry_fn entry, int64_t env_size, int64_t resu
 void *rt_task_env(void *task);                   // fill this in, then start
 void rt_task_start(void *task);
 void *rt_task_wait(void *task);                  // blocks; returns the result storage. Panics the second time.
-void rt_task_retain(void *task);
-void rt_task_release(void *task);                // last reference drops an untaken result
+void rt_task_release(void *task);                // the one handle goes; an untaken result is dropped
 bool rt_cancelled(void);                         // is the current task's scope, or one around it, cancelled
 void rt_yield(void);
 int64_t rt_num_cpus(void);
 
+// ---- coroutines: a stack of their own, resumed by the caller, not scheduled ----
+typedef void (*rt_entry1_fn)(void *arg);
+void *rt_coro_new(void *entry, void *arg);       // entry is an rt_entry1_fn; nothing runs yet
+bool rt_coro_resume(void *co);                   // to the next yield (true) or the end (false)
+void rt_coro_yield(void *co);                    // only from inside co
+bool rt_coro_suspended(void *co);                // started and not finished
+void rt_coro_free(void *co);                     // never started, or finished
+
 // ---- channels: elements are moved in and out with memcpy ----
 void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem);
+// A receive-only channel that yields one {wall ns, monotonic ns} pair once ns
+// have passed. It needs no task.
+void *rt_chan_timer(int64_t ns);
 void rt_chan_retain(void *ch);
 void rt_chan_release(void *ch);                  // last one drops what is queued
 bool rt_chan_send(void *ch, const void *elem);   // false if cancelled (elem not taken); panics if closed
@@ -102,4 +113,6 @@ int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default);
 // ---- locks: one word, zero is unlocked; blocks the task, not the thread ----
 void rt_mutex_lock(void *m);
 void rt_mutex_unlock(void *m);
+void rt_rw_lock(void *m, bool write);         // 4 words, zero is unlocked
+void rt_rw_unlock(void *m, bool write);
 #endif

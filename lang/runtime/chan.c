@@ -20,6 +20,8 @@ typedef struct {
 typedef struct rt_chan {
   rt_spin lock;
   bool closed;
+  bool fired;          // a timer's value has been taken
+  int64_t timer_at;    // 0: an ordinary channel
   _Atomic int64_t refs;
   int64_t elem_size, cap, count, head;
   rt_drop_fn drop_elem;
@@ -83,6 +85,13 @@ void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem) {
   return c;
 }
 
+void *rt_chan_timer(int64_t ns) {
+  rt_chan *c = rt_chan_new(2 * sizeof(int64_t), 0, NULL);
+  c->timer_at = rt_deadline(ns);
+  if (!c->timer_at) c->timer_at = 1;
+  return c;
+}
+
 void rt_chan_retain(void *ch) {
   atomic_fetch_add_explicit(&((rt_chan *)ch)->refs, 1, memory_order_relaxed);
 }
@@ -98,12 +107,17 @@ void rt_chan_release(void *ch) {
 
 // The non-blocking halves: called with the channels locked, they unlock on success.
 static RT_COLD void send_closed(void) { rt_panic_msg("send on closed channel"); }
+static RT_COLD void timer_misuse(void) { rt_panic_msg("send on or close of a timer channel"); }
 
 static inline void unlock_all(rt_chan **chs, int64_t n) {
   for (int64_t i = n - 1; i >= 0; i--) rt_spin_unlock(&chs[i]->lock);
 }
 
 static inline bool try_send(rt_chan *c, const void *elem, rt_chan **locked, int64_t nlocked) {
+  if (RT_UNLIKELY(c->timer_at)) {
+    unlock_all(locked, nlocked);
+    timer_misuse();
+  }
   if (RT_UNLIKELY(c->closed)) {
     unlock_all(locked, nlocked);
     send_closed();
@@ -127,6 +141,14 @@ static inline bool try_send(rt_chan *c, const void *elem, rt_chan **locked, int6
 // 1 got a value, 0 closed, -1 would block.
 static inline int try_recv(rt_chan *c, void *out, rt_chan **locked, int64_t nlocked) {
   waiter *s;
+  if (RT_UNLIKELY(c->timer_at)) {
+    if (c->fired || rt_timer_clock() < c->timer_at) return -1;
+    int64_t v[2] = {rt_now_ns(), rt_mono_ns()};
+    memcpy(out, v, sizeof v);
+    c->fired = true;
+    unlock_all(locked, nlocked);
+    return 1;
+  }
   if (c->count > 0) {
     copy_elem(out, slot(c, 0), c->elem_size);
     if (++c->head == c->cap) c->head = 0;
@@ -179,6 +201,7 @@ static RT_NOINLINE bool block(rt_chan *c, waitq *q, waiter *w) {
 
 bool rt_chan_send(void *ch, const void *elem) {
   rt_chan *c = ch;
+  rt_sched_point();
   rt_spin_lock(&c->lock);
   if (try_send(c, elem, &c, 1)) return true;
   waiter w = {.elem = (void *)elem};
@@ -189,9 +212,16 @@ bool rt_chan_send(void *ch, const void *elem) {
 
 bool rt_chan_recv(void *ch, void *out) {
   rt_chan *c = ch;
+  rt_sched_point();
   rt_spin_lock(&c->lock);
   int r = try_recv(c, out, &c, 1);
   if (r >= 0) return r;
+  while (RT_UNLIKELY(c->timer_at && !c->fired)) {
+    rt_spin_unlock(&c->lock);
+    if (!rt_sleep_until(c->timer_at)) return false;
+    rt_spin_lock(&c->lock);
+    if ((r = try_recv(c, out, &c, 1)) >= 0) return r;
+  }
   waiter w = {.elem = out};
   if (!block(c, &c->recvq, &w)) return false;
   return w.ok;
@@ -199,10 +229,15 @@ bool rt_chan_recv(void *ch, void *out) {
 
 void rt_chan_close(void *ch) {
   rt_chan *c = ch;
+  rt_sched_point();
   rt_spin_lock(&c->lock);
   if (c->closed) {
     rt_spin_unlock(&c->lock);
     rt_panic_msg("close of closed channel");
+  }
+  if (c->timer_at) {
+    rt_spin_unlock(&c->lock);
+    timer_misuse();
   }
   c->closed = true;
   waiter *woken = NULL, *w;
@@ -241,6 +276,7 @@ static int64_t lock_cases(rt_select_case *cases, int64_t n, rt_chan **locked) {
 }
 
 int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default) {
+  rt_sched_point();
   rt_chan **locked = alloca((size_t)n * sizeof *locked);
   uint32_t *order = alloca((size_t)n * sizeof *order);
   for (int64_t i = 0; i < n; i++) {  // inside-out shuffle
@@ -249,6 +285,10 @@ int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default) {
     order[j] = (uint32_t)i;
   }
   int64_t m = lock_cases(cases, n, locked);
+  rt_task *t = NULL;
+  waiter *ws = NULL;
+retry:;
+  int64_t due = INT64_MAX;  // the earliest timer case
   for (int64_t k = 0; k < n; k++) {
     rt_select_case *sc = &cases[order[k]];
     if (sc->is_send) {
@@ -257,40 +297,52 @@ int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default) {
         return order[k];
       }
     } else {
-      int r = try_recv(sc->ch, sc->elem, locked, m);
+      rt_chan *c = sc->ch;
+      int r = try_recv(c, sc->elem, locked, m);
       if (r >= 0) {
         sc->ok = r;
         return order[k];
       }
+      if (RT_UNLIKELY(c->timer_at && !c->fired && c->timer_at < due)) due = c->timer_at;
     }
   }
   if (has_default) {
     unlock_all(locked, m);
     return -1;
   }
-  rt_task *t = rt_current();
-  waiter *ws = alloca((size_t)n * sizeof *ws);
+  if (!t) {
+    t = rt_current();
+    ws = alloca((size_t)n * sizeof *ws);
+  }
   for (int64_t i = 0; i < n; i++) {
     rt_chan *c = cases[i].ch;
     ws[i] = (waiter){.task = t, .elem = cases[i].elem};
     enqueue(cases[i].is_send ? &c->sendq : &c->recvq, &ws[i]);
   }
+  rt_set_fired(t, NULL);
   bool park = rt_prepare_cancellable(t);
   if (park) {
     // The lock list is read again after waking; nothing else changes it.
     unlock_all(locked, m);
-    rt_park(t);
+    if (RT_UNLIKELY(due != INT64_MAX)) {
+      rt_timer_arm(t, due);
+      rt_park(t);
+      rt_timer_disarm(t);
+    } else {
+      rt_park(t);
+    }
     for (int64_t i = 0; i < m; i++) rt_spin_lock(&locked[i]->lock);
   }
   for (int64_t i = 0; i < n; i++) {
     rt_chan *c = cases[i].ch;
     if (ws[i].queued) unlink_waiter(cases[i].is_send ? &c->sendq : &c->recvq, &ws[i]);
   }
-  unlock_all(locked, m);
   bool cancelled = !park || atomic_load(rt_wake_word(t)) == RT_CANCELLED;
   atomic_store_explicit(rt_wake_word(t), RT_RUNNING, memory_order_relaxed);
+  waiter *w = cancelled ? NULL : rt_get_fired(t);
+  if (!cancelled && !w) goto retry;  // a timer came due
+  unlock_all(locked, m);
   if (cancelled) return -1;
-  waiter *w = rt_get_fired(t);
   int64_t i = w - ws;
   if (cases[i].is_send && !w->ok) send_closed();
   cases[i].ok = w->ok;
@@ -410,6 +462,7 @@ __attribute__((always_inline)) inline void rt_mutex_lock(void *m) {
       return;
     }
   } else {
+    rt_sched_point();
     uint64_t e = 0;
     if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, LOCKED, memory_order_acquire,
                                                           memory_order_relaxed)))
@@ -422,7 +475,65 @@ __attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
   _Atomic uint64_t *w = m;
   uint64_t e = LOCKED;
   if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
-                                                        memory_order_relaxed)))
+                                                        memory_order_relaxed))) {
+    rt_sched_point();
     return;
+  }
   unlock_slow(w);
+  rt_sched_point();
+}
+
+// ---- readers-writer lock ----
+// Four words, zero is unlocked. Waiters are served in arrival order, so writers
+// aren't starved; unlock hands the lock over before waking.
+
+typedef struct rwaiter {
+  struct rwaiter *next;
+  rt_task *task;
+  bool write;
+} rwaiter;
+
+typedef struct {
+  rt_spin lock;
+  int32_t readers;  // -1: a writer
+  rwaiter *head, *tail;
+} rt_rwlock;
+_Static_assert(sizeof(rt_rwlock) <= 32, "RWMutex keeps 4 words");
+
+void rt_rw_lock(void *m, bool write) {
+  rt_rwlock *l = m;
+  rt_sched_point();
+  rt_spin_lock(&l->lock);
+  if (!l->head && (write ? l->readers == 0 : l->readers >= 0)) {
+    l->readers = write ? -1 : l->readers + 1;
+    rt_spin_unlock(&l->lock);
+    return;
+  }
+  rwaiter me = {.task = rt_current(), .write = write};
+  if (l->head) l->tail->next = &me;
+  else l->head = &me;
+  l->tail = &me;
+  rt_spin_unlock(&l->lock);
+  rt_park(me.task);
+}
+
+void rt_rw_unlock(void *m, bool write) {
+  rt_rwlock *l = m;
+  rt_spin_lock(&l->lock);
+  l->readers = write ? 0 : l->readers - 1;
+  rwaiter *first = l->head, *last = NULL;
+  while (l->head && (l->head->write ? l->readers == 0 : l->readers >= 0)) {
+    last = l->head;
+    l->readers = last->write ? -1 : l->readers + 1;
+    l->head = last->next;
+  }
+  if (last) last->next = NULL;
+  rt_spin_unlock(&l->lock);
+  if (!last) first = NULL;
+  while (first) {
+    rt_task *t = first->task;
+    first = first->next;  // gone once its task runs
+    rt_ready(t);
+  }
+  rt_sched_point();
 }

@@ -1,0 +1,40 @@
+// A timer fires although every worker is computing: by another thread, or in a
+// seeded run because the compute loop yields.
+package main
+
+import (
+	"fmt"
+	"os"
+	"sync"
+	"time"
+)
+
+func spin(stop Atomic) {
+	for stop.load() == 0 {
+		if cancelled() {
+			return
+		}
+		sync.Yield()
+	}
+}
+
+func busy(stop Atomic) {
+	for stop.load() == 0 {
+	}
+}
+
+func main() {
+	stop := atomic(0)
+	scope {
+		go spin(stop)
+		go spin(stop)
+		// Nothing can stop a loop that never yields on the seeded scheduler.
+		if os.Getenv("ALLOY_SCHED_SEED").is_none() {
+			go busy(stop)
+			go busy(stop)
+		}
+		time.Sleep(5 * time.Millisecond)
+		stop.store(1)
+	}
+	fmt.Println("polling done")
+}

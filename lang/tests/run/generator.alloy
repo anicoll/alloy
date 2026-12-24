@@ -1,0 +1,68 @@
+// Generators: lazy values, early exit, locals dropped, blocking inside a body,
+// and use from tasks.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func fibs() Gen[int] {
+	return gen(own func(yield func(own int) bool) {
+		a, b := 0, 1
+		for yield(a) {
+			a, b = b, a+b
+		}
+	})
+}
+
+func words(n int, prefix own string) Gen[string] {
+	return gen(own func(yield func(own string) bool) {
+		held := prefix + "-held"
+		for i := 0; i < n; i++ {
+			time.Sleep(time.Microsecond)
+			if !yield(fmt.Sprintf("%s%d", prefix, i)) {
+				fmt.Println("stopped with", held)
+				return
+			}
+		}
+	})
+}
+
+func sum(n int) int {
+	s := 0
+	for v := range fibs() {
+		if v > n {
+			break
+		}
+		s += v
+	}
+	return s
+}
+
+func main() {
+	for w := range words(3, "w") {
+		fmt.Println(w)
+	}
+	for w := range words(100, "x") {
+		if w == "x2" {
+			break
+		}
+		fmt.Println(w)
+	}
+	g := words(5, "n")
+	fmt.Println(g.next(), g.next())
+	_ = words(5, "never started")
+	total := atomic(0)
+	scope {
+		for i := 0; i < 200; i++ {
+			go func() {
+				_ = total.add(sum(1000))
+				for w := range words(3, "t") {
+					_ = total.add(len(w))
+				}
+			}()
+		}
+	}
+	fmt.Println(total.load())
+}

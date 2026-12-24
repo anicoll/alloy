@@ -23,11 +23,25 @@ func __chan_new[T any](cap int) Chan[T] {
 	return Chan[T]{h: rt_chan_new(size_of[T](), cap, drop_fn[T]())}
 }
 
+// __chan_timer is time.After: a channel that yields once after ns nanoseconds.
+func __chan_timer[T any](ns int) Chan[T] {
+	return Chan[T]{h: rt_chan_timer(ns)}
+}
+
 // send moves v into the channel. In a cancelled scope it gives up and drops v.
 func (c Chan[T]) send(v own T) {
 	if rt_chan_send(c.h, ptr_cast[byte](ptr_of(v))) {
 		forget(v)
 	}
+}
+
+// __offer is send for code that must know whether the value went in.
+func (c Chan[T]) __offer(v own T) bool {
+	sent := rt_chan_send(c.h, ptr_cast[byte](ptr_of(v)))
+	if sent {
+		forget(v)
+	}
+	return sent
 }
 
 // recv yields None once the channel is closed and empty.
