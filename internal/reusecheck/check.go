@@ -144,10 +144,12 @@ func Check(prog *load.Program) *Report {
 		}
 		fns = append(fns, fn)
 	}
-	slices.SortFunc(fns, func(x, y *ssa.Function) int {
-		return cmp.Or(cmp.Compare(x.Pos(), y.Pos()), cmp.Compare(x.String(), y.String()))
-	})
+	// Not by Pos: the files get theirs in the order in which they were parsed.
 	fset := prog.SSA.Fset
+	slices.SortFunc(fns, func(x, y *ssa.Function) int {
+		p, q := fset.Position(x.Pos()), fset.Position(y.Pos())
+		return cmp.Or(cmp.Compare(p.Filename, q.Filename), cmp.Compare(p.Offset, q.Offset), cmp.Compare(x.String(), y.String()))
+	})
 	position := func(p token.Pos) string {
 		if !p.IsValid() {
 			return ""

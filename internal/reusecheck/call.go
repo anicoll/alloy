@@ -240,7 +240,10 @@ func (f *frame) outside(s *state, at ssa.CallInstruction, c *ssa.CallCommon, nam
 			f.assume(name)
 			continue
 		}
-		for x := range union(all, s.held(all, anything)) {
+		if f.report {
+			all = union(all, s.held(all, anything))
+		}
+		for x := range all {
 			f.gap(x.obj, rawGap{callee: name, step: step{what: "passed to " + name, pos: position(at)}})
 		}
 		if _, ok := v.Type().Underlying().(*types.Pointer); !ok {
@@ -529,6 +532,9 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 	slices.SortFunc(sets, func(a, b set) int { return cmp.Compare(len(a.p.path), len(b.p.path)) })
 	for _, x := range sets {
 		f.store(s, x.p, x.c, x.only, x.whole)
+	}
+	if !f.report {
+		gaps = nil // see gap
 	}
 	for _, o := range sortedObjects(gaps) {
 		f.gap(o, gaps[o])
