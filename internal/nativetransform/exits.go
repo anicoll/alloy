@@ -252,7 +252,7 @@ func (t *transformer) scopeRelease(v string, declaredIn *ast.BlockStmt, pos toke
 	if method == "ReleaseValue" {
 		args = append(args, t.ident("true"))
 	}
-	return &ast.ExprStmt{X: t.ifAssigned(v, t.trackerCall(method, args))}
+	return &ast.ExprStmt{X: t.ifAssigned(v, pos, t.trackerCall(method, args))}
 }
 
 // holdersOutside lists the variables declared outside block that v's storage
@@ -286,7 +286,7 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 	}
 	switch {
 	case len(args) > 2:
-		return []ast.Stmt{&ast.ExprStmt{X: t.ifAssigned(v, t.trackerCall("ReleaseUnlessHeld", args))}}
+		return []ast.Stmt{&ast.ExprStmt{X: t.ifAssigned(v, s.Pos(), t.trackerCall("ReleaseUnlessHeld", args))}}
 	case t.alias[v] && !t.owns[v]:
 		// A parameter, or a view of storage owned elsewhere. An append that
 		// grew it gave it storage of its own.
@@ -295,7 +295,7 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 		}
 		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseGrown", append(args, t.grown[v]...))}}
 	}
-	return []ast.Stmt{&ast.ExprStmt{X: t.ifAssigned(v, t.trackerCall("ReleaseValue", append(args, t.ident("true"))))}}
+	return []ast.Stmt{&ast.ExprStmt{X: t.ifAssigned(v, s.Pos(), t.trackerCall("ReleaseValue", append(args, t.ident("true"))))}}
 }
 
 // mayHold reports whether h was assigned v's reference, or the result of a call
@@ -348,61 +348,145 @@ func eachResult(s *ast.AssignStmt, f func(name string, call *ast.CallExpr)) {
 }
 
 // borrowers names the variables of body that are assigned the result of an
-// opaque call somewhere. Releases of such a variable must check that it holds
-// storage it was itself assigned.
+// opaque call somewhere, or a copy of such a variable. Their releases must
+// check that they own the storage they hold.
 func (t *transformer) borrowers(body *ast.BlockStmt) map[string]bool {
 	out := map[string]bool{}
+	var assigns []*ast.AssignStmt
 	ast.Inspect(body, func(n ast.Node) bool {
-		if s, ok := n.(*ast.AssignStmt); ok && !t.stmtContainsAllocation(s) {
+		switch s := n.(type) {
+		case *ast.AssignStmt:
+			assigns = append(assigns, s)
+		case *ast.DeclStmt:
+			assigns = append(assigns, initialValues(s)...)
+		}
+		return true
+	})
+	for _, s := range assigns {
+		if !t.stmtContainsAllocation(s) {
 			eachResult(s, func(name string, _ *ast.CallExpr) { out[name] = true })
+		}
+	}
+	for before := 0; before != len(out); {
+		before = len(out)
+		for _, s := range assigns {
+			for i, l := range s.Lhs {
+				if id, ok := l.(*ast.Ident); ok && len(s.Lhs) == len(s.Rhs) && id.Name != "_" && out[referenceRoot(s.Rhs[i])] {
+					out[id.Name] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// initialValues gives each `var x, y = v, w` of d as an assignment.
+func initialValues(d *ast.DeclStmt) []*ast.AssignStmt {
+	var out []*ast.AssignStmt
+	gd, ok := d.Decl.(*ast.GenDecl)
+	if !ok || gd.Tok != token.VAR {
+		return nil
+	}
+	for _, spec := range gd.Specs {
+		if vs, ok := spec.(*ast.ValueSpec); ok && len(vs.Values) > 0 {
+			s := &ast.AssignStmt{TokPos: vs.Pos(), Tok: token.DEFINE, Rhs: vs.Values}
+			for _, name := range vs.Names {
+				s.Lhs = append(s.Lhs, name)
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ifAssigned makes the release of v that call performs at pos apply only to
+// storage v owns, if v may also hold the result of an opaque call. The other
+// variables it may have that storage from are passed along: while one of them
+// that owned it before v still holds it, v only borrows it.
+func (t *transformer) ifAssigned(v string, pos token.Pos, call ast.Expr) ast.Expr {
+	if !t.borrows[v] || t.packageLevel(v, t.at) {
+		return call
+	}
+	from := maps.Clone(t.returned[v])
+	if from == nil {
+		from = map[string]bool{}
+	}
+	maps.Copy(from, t.sources[v])
+	c := call.(*ast.CallExpr)
+	args := []ast.Expr{c.Args[0], t.variableKey(v)}
+	for _, name := range sortedNames(from) {
+		if name != v && t.oneVariable(name, pos) {
+			args = append(args, t.variableKey(name), t.ident(name))
+		}
+	}
+	c.Args[0] = t.trackerCall("IfAssigned", args)
+	return call
+}
+
+// oneVariable reports whether name can be used at pos and its variableKey
+// stands for that variable alone.
+func (t *transformer) oneVariable(name string, pos token.Pos) bool {
+	if t.scope != nil {
+		l := t.scope[name]
+		return l == nil || l.pos < pos && t.visible(name, pos)
+	}
+	return t.declared[name] < 2 && t.visible(name, pos)
+}
+
+// declarations counts the variables of each name that fn can refer to.
+func (n nameScopes) declarations(fn *ast.FuncDecl) map[string]int {
+	out := map[string]int{}
+	ast.Inspect(fn, func(node ast.Node) bool {
+		id, ok := node.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if v, ok := n.info.Defs[id].(*types.Var); ok && !v.IsField() {
+			out[id.Name]++
+			if n.pkg.Scope().Lookup(id.Name) != nil {
+				out[id.Name]++ // hides a package variable
+			}
 		}
 		return true
 	})
 	return out
 }
 
-// ifAssigned makes a release of v that call performs apply only to storage v
-// was assigned, if v may also hold the result of an opaque call.
-func (t *transformer) ifAssigned(v string, call ast.Expr) ast.Expr {
-	if t.borrows[v] && !t.packageLevel(v, t.at) {
-		c := call.(*ast.CallExpr)
-		c.Args[0] = t.trackerCall("IfAssigned", append([]ast.Expr{c.Args[0], t.variableKey(v)}, t.grown[v]...))
-	}
-	return call
-}
-
-// copied records that a variable which may borrow storage was assigned what
-// another variable, a field or an element holds, as by `prev, cur = cur, prev`:
-// it takes over the release. If the source may borrow too, it does so only for
-// storage that was assigned to the source.
-func (t *transformer) copied(s *ast.AssignStmt) []ast.Stmt {
-	if len(s.Lhs) != len(s.Rhs) || s.Tok != token.ASSIGN && s.Tok != token.DEFINE {
+// moved passes ownership on where s copies a reference, as in `x = y` or
+// `prev, cur = cur, prev`, for the release of a variable that may also hold call
+// results: see Tracker.Moved.
+func (t *transformer) moved(s *ast.AssignStmt) []ast.Stmt {
+	if len(t.borrows) == 0 {
 		return nil
 	}
 	var out []ast.Stmt
 	for i, l := range s.Lhs {
+		if i >= len(s.Rhs) {
+			break // `x, ok = m[k]`, or the results of a call
+		}
 		id, ok := l.(*ast.Ident)
-		if !ok || !t.borrows[id.Name] || t.packageLevel(id.Name, s.Pos()) {
+		if !ok || id.Name == "_" {
 			continue
 		}
 		value := copiedValue(s.Rhs[i])
 		from := referenceRoot(value)
-		if value == nil || from == id.Name || from == "nil" || from == "" && !loads(value) {
+		if from == id.Name || from == "" && !loads(value) || from != "" && !t.follows(from) {
 			continue
 		}
 		args := []ast.Expr{t.ident(id.Name), t.variableKey(id.Name)}
-		if t.borrows[from] && !t.packageLevel(from, s.Pos()) {
-			args = append(append(args, t.variableKey(from)), t.grown[from]...)
-			out = append(out, &ast.ExprStmt{X: t.trackerCall("AssignedFrom", args)})
-			continue
+		if from != "" && !t.packageLevel(from, id.Pos()) {
+			args = append(args, t.variableKey(from))
 		}
-		out = append(out, &ast.ExprStmt{X: t.trackerCall("Assigned", args)})
+		if from != "" && from != referenceRoot(s.Rhs[i]) {
+			t.mayReturn(id.Name, from) // through a conversion or an append
+		}
+		out = append(out, &ast.ExprStmt{X: t.trackerCall("Moved", args)})
 	}
 	return out
 }
 
 // copiedValue returns the expression whose storage e shares: the operand of a
-// conversion, and the slice an append may extend in place. It is nil for the
+// conversion, or the slice an append may extend in place. It is nil for the
 // result of any other call.
 func copiedValue(e ast.Expr) ast.Expr {
 	for {
@@ -413,6 +497,9 @@ func copiedValue(e ast.Expr) ast.Expr {
 				return nil
 			}
 			return e
+		}
+		if loads(call) {
+			return call
 		}
 		if len(call.Args) == 0 {
 			return nil
@@ -436,11 +523,15 @@ func loads(e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.SliceExpr:
 		return loads(unparen(e.X))
-	case *ast.TypeAssertExpr:
-		return true
-	case *ast.UnaryExpr:
-		return e.Op == token.ARROW
-	case *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+	case *ast.CallExpr:
+		// By now a receive is a call of the runtime.
+		f, ok := e.Fun.(*ast.SelectorExpr)
+		if !ok || f.Sel.Name != "Recv" && f.Sel.Name != "Recv2" {
+			return false
+		}
+		pkg, ok := f.X.(*ast.Ident)
+		return ok && pkg.Name == "nativeshadow"
+	case *ast.TypeAssertExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
 		return true
 	}
 	return false
@@ -451,15 +542,24 @@ func loads(e ast.Expr) bool {
 // too many is harmless.
 func (t *transformer) noteReturned(s *ast.AssignStmt) {
 	eachResult(s, func(name string, call *ast.CallExpr) {
-		if t.returned[name] == nil {
-			t.returned[name] = map[string]bool{}
-		}
+		t.mayReturn(name)
 		for from := range t.mentioned(call) {
-			t.returned[name][from] = true
-			maps.Copy(t.returned[name], t.sources[from])
-			maps.Copy(t.returned[name], t.returned[from])
+			t.mayReturn(name, from)
 		}
 	})
+}
+
+// mayReturn records that name may hold the storage of from, or any that from
+// may hold. Without from, it may hold storage the function does not know.
+func (t *transformer) mayReturn(name string, from ...string) {
+	if t.returned[name] == nil {
+		t.returned[name] = map[string]bool{}
+	}
+	for _, from := range from {
+		t.returned[name][from] = true
+		maps.Copy(t.returned[name], t.sources[from])
+		maps.Copy(t.returned[name], t.returned[from])
+	}
 }
 
 // headerInit returns the statement that runs first in the header of s, or nil.
@@ -481,7 +581,7 @@ func headerInit(s ast.Stmt) ast.Stmt {
 func (t *transformer) mentioned(n ast.Node) map[string]bool {
 	out := map[string]bool{}
 	ast.Inspect(n, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && (t.observes(id.Name) || t.returned[id.Name] != nil) {
+		if id, ok := n.(*ast.Ident); ok && t.follows(id.Name) {
 			out[id.Name] = true
 		}
 		return true
@@ -491,9 +591,12 @@ func (t *transformer) mentioned(n ast.Node) map[string]bool {
 
 // replaced handles `x = f(…, x, …)`. When the result is other storage, the
 // callee decided what becomes of the storage x held: no release point is known.
-func (t *transformer) replaced(s *ast.AssignStmt) (pre, post []ast.Stmt) {
+// The old value is kept in a block of its own, since goto must not jump over a
+// declaration.
+func (t *transformer) replaced(s *ast.AssignStmt) ast.Stmt {
+	var pre, post []ast.Stmt
 	if s.Tok != token.ASSIGN {
-		return nil, nil
+		return s
 	}
 	eachResult(s, func(name string, call *ast.CallExpr) {
 		if !t.mentioned(call)[name] || !t.tracked[name] || t.alias[name] || t.planOwned[name] || t.packageLevel(name, s.Pos()) {
@@ -504,7 +607,16 @@ func (t *transformer) replaced(s *ast.AssignStmt) (pre, post []ast.Stmt) {
 		pre = append(pre, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(old)}, Tok: token.DEFINE, Rhs: []ast.Expr{t.ident(name)}})
 		post = append(post, &ast.ExprStmt{X: t.trackerCall("Replaced", []ast.Expr{t.ident(old), t.ident(name), t.stringLiteral(t.positionString(s.Pos()))})})
 	})
-	return pre, post
+	if pre == nil {
+		return s
+	}
+	return &ast.BlockStmt{List: append(append(pre, s), post...)}
+}
+
+// follows reports whether name may hold storage the tracker knows. A variable
+// of a statement header is not tracked, but it can pass a reference on.
+func (t *transformer) follows(name string) bool {
+	return t.observes(name) || t.returned[name] != nil || t.sources[name] != nil
 }
 
 // noteSources records which variables `x := y`, `x = y[a:b]` and `x = &y[i]`
@@ -519,7 +631,7 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 			continue
 		}
 		from := referenceRoot(s.Rhs[i])
-		if from == "" || from == id.Name || !t.observes(from) && t.returned[from] == nil {
+		if from == "" || from == id.Name || !t.follows(from) {
 			continue
 		}
 		if t.sources[id.Name] == nil {
@@ -849,7 +961,13 @@ func (t *transformer) functionLevel(name string) bool {
 // visible reports whether name can be used at pos.
 func (t *transformer) visible(name string, pos token.Pos) bool {
 	if l := t.scope[name]; l != nil {
-		return l.header || l.top || l.list[0].Pos() <= pos && pos < t.end(l.list[len(l.list)-1])
+		if l.header {
+			// A header's scope is its statement, also for the type checker.
+			// It gives a parameter the scope around the function.
+			s := t.names.pkg.Scope().Innermost(l.pos)
+			return s == nil || s.Contains(pos)
+		}
+		return l.top || l.list[0].Pos() <= pos && pos < t.end(l.list[len(l.list)-1])
 	}
 	return t.scope != nil || t.names.lookup(name, pos) != nil
 }

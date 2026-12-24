@@ -386,10 +386,12 @@ released at its closing brace and before each `return`, `break`, `continue`,
 `goto` or `panic` that leaves it. Before a `return` or `panic` the release is
 deferred, so the statement's own operands are read first. `x = nil` releases
 nothing while the variable `x` was copied from still holds the storage, or when
-`x` is a parameter. A variable that is assigned a call result somewhere releases
-only storage it was itself assigned, because the call may have returned one of
-its arguments. Where the end of the scope is not a release point and no
-other is known, the run reports a gap instead of guessing:
+`x` is a parameter. A variable that is assigned a call result somewhere, or a
+copy of such a variable, releases only storage it owns, because the call may have
+returned one of its arguments. It owns what it was itself assigned and what it
+got by a copy or swap from the owner. It also owns a call result once the variable
+that owned that storage holds something else. Where the end of the scope is not a
+release point and no other is known, the run reports a gap instead of guessing:
 
 - `storage allocated at … outlives its variable's scope`: a variable
   outside the scope holds it, a deferred call can reach the variable, a package
@@ -401,6 +403,8 @@ other is known, the run reports a gap instead of guessing:
 - `storage … was replaced at … by the result of a call that received it`:
   `x = f(x)` returned other storage, and what the callee did with the old one is
   not known.
+- `storage … was last held by a variable that got it from a call`: the variable was
+  dropped, and the owner of the storage never released it.
 - `storage … is held by a package variable` or `… may have other holders when a
   package variable drops it`: setting a package variable to nil releases the
   storage it was itself assigned, from any function. It is no release point if

@@ -446,6 +446,8 @@ type transformer struct {
 	// returned to it, and borrows the variables assigned such results.
 	returned map[string]map[string]bool
 	borrows  map[string]bool
+	// declared counts the variables of each name in the function.
+	declared map[string]int
 	// drops holds the releases placed at each `v = nil`: see guardDrops.
 	drops map[string][]*ast.BlockStmt
 	// ends is where the nodes of the scoped functions end in the source:
@@ -547,6 +549,10 @@ func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *as
 			m, args = "RetireGeneration", []ast.Expr{t.ident(old), pos}
 		}
 		post = append(post, &ast.ExprStmt{X: t.trackerCall(m, args)})
+	}
+	if len(t.borrows) > 0 {
+		grown := t.stringLiteral("append@" + t.positionString(s.Pos()))
+		post = append(post, &ast.ExprStmt{X: t.trackerCall("Moved", []ast.Expr{t.ident(name), t.variableKey(name), grown})})
 	}
 	t.tracked[name] = true
 	return pre, post
@@ -650,6 +656,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.sources = map[string]map[string]bool{}
 	t.returned = map[string]map[string]bool{}
 	t.borrows = t.borrowers(fn.Body)
+	t.declared = t.names.declarations(fn)
 	t.owns = map[string]bool{}
 	t.deferUsed = deferredUses(fn.Body)
 	t.grown = t.grownBy(fn.Body)
@@ -820,14 +827,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 				slotPre, slotPost = t.slotStore(s, ps)
 				newStmts = append(newStmts, slotPre...)
 			}
-			if pre, post := t.replaced(s); len(post) > 0 {
-				// In a block of its own, so that a goto may pass the copies.
-				newStmts = append(newStmts, &ast.BlockStmt{List: slices.Concat(pre, []ast.Stmt{t.transformStmt(s)}, post)})
-			} else {
-				newStmts = append(newStmts, t.transformStmt(s))
-			}
-			newStmts = append(newStmts, t.copied(s)...)
+			newStmts = append(newStmts, t.replaced(s))
 			newStmts = append(newStmts, appendPost...)
+			newStmts = append(newStmts, t.moved(s)...)
 			newStmts = append(newStmts, slotPost...)
 			newStmts = append(newStmts, t.slotRead(s)...)
 			t.noteAliases(s)
@@ -925,6 +927,11 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// var x = make(...) / var x = f() binds an allocation like :=.
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
+			for _, init := range initialValues(s) {
+				newStmts = append(newStmts, t.moved(init)...)
+				t.noteSources(init)
+				t.noteReturned(init)
+			}
 		case *ast.LabeledStmt:
 			newStmts = append(newStmts, t.labeled(s)...)
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:

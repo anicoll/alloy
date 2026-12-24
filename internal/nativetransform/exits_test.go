@@ -237,7 +237,6 @@ func TestNilAfterStorageOfUnknownOwner(t *testing.T) {
 func TestCallReturnsExistingStorage(t *testing.T) {
 	const helpers = `func id(b []byte) []byte { return b }
 func longer(a, b []byte) []byte { if len(a) > len(b) { return a }; return b }
-func second(a, b []byte) []byte { b[0] = a[0]; return b }
 func two(b []byte) ([]byte, int) { return b, 1 }
 func same(p *T) *T { return p }
 func (t *T) self() *T { return t }
@@ -246,6 +245,7 @@ func hold(b []byte) *T { return &T{p: b} }
 func stored() []byte { return g }
 var g []byte
 `
+	const roll = "prev := make([]byte, 8)\ncur := make([]byte, 8)\nfor range 3 {\ncur = longer(prev, cur)\nprev, cur = cur, prev\n}\n"
 	for name, c := range map[string]struct{ body, want string }{
 		"kept_over_loop":    {"best := []byte{1}\nfor n := range 5 {\nb := make([]byte, 5-n)\nbest = longer(b, best)\n}\nsink = best[0]", ""},
 		"kept_nested_call":  {"best := make([]byte, 1)\nfor range 3 {\nb := make([]byte, 8)\nbest = id(longer(b, id(best)))\n}\nsink = best[0]", ""},
@@ -260,20 +260,31 @@ var g []byte
 		"dropped_result":    {"a := make([]byte, 8)\nb := make([]byte, 8)\nb = nil\nb = id(a)\nb = nil\nsink = a[0]", ""},
 		"package_storage":   {"if zero == 0 {\ng = make([]byte, 8)\n}\nb := make([]byte, 8)\nb = nil\nb = stored()\nsink = b[0]\nb = nil\nsink = g[0]", ""},
 		"kept_in_result":    {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nbest = hold(b).p\n}\nsink = best[0]", ""},
-		"rolled":            {"prev := make([]byte, 8)\ncur := make([]byte, 8)\nfor range 3 {\ncur = second(prev, cur)\nprev, cur = cur, prev\n}\nsink = prev[0]", ""},
-		"goto_over_call":    {"x := make([]byte, 8)\nif zero == 0 {\ngoto done\n}\nx = id(x)\ndone:\nsink = x[0]", ""},
 		"kept_from_header":  {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nif h := id(b); len(h) > 1 {\nbest = h\n}\n}\nsink = best[0]", ""},
 		"in_same_block":     {"for range 3 {\nb := make([]byte, 8)\nc := id(b)\nsink = c[0]\n}", ""},
 		"other_returned":    {"best := make([]byte, 8)\nfor range 3 {\nb := make([]byte, 1)\nbest = longer(b, best)\nsink = b[0]\n}\nsink = best[0]", ""},
+		"swapped":           {roll + "sink = prev[0]", ""},
+		"swapped_dropped":   {roll + "sink = prev[0] + cur[0]\nprev = nil\ncur = nil", ""},
+		"owner_reassigned":  {"var a []byte\nif zero == 0 {\na = make([]byte, 8)\n}\nb := id(a)\nsink = b[0]\nb = nil\nsink = a[0]", ""},
+		"copy_of_result":    {"a := make([]byte, 8)\nb := id(a)\nx := make([]byte, 1)\nx = nil\nx = b\nx = nil\nsink = a[0]", ""},
+		"kept_by_declared":  {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nvar c = id(b)\nbest = c\n}\nsink = best[0]", ""},
+		"copied_in_header":  {"a := make([]byte, 8)\nvar x []byte\nif h := id(a); len(h) > 1 {\nx = h\n}\nsink = x[0]\nx = nil\nsink = a[0]", ""},
+		"converted":         {"a := make([]byte, 8)\nx := make([]byte, 1)\nx = nil\nx = []byte(a)\nsink = x[0]\nx = nil\nsink = a[0]\nx = id(a)\nsink = x[0]", ""},
+		"goto_over_call":    {"b := make([]byte, 8)\nif zero == 0 {\ngoto done\n}\nb = id(b)\ndone:\nsink = b[0]", ""},
 
-		"rolled_dropped":      {"prev := make([]byte, 8)\ncur := make([]byte, 8)\nfor range 3 {\ncur = second(prev, cur)\nprev, cur = cur, prev\n}\nx := prev\nprev = nil\nsink = x[0]", "use_after_free"},
-		"moved_dropped":       {"a := make([]byte, 8)\nx := make([]byte, 8)\nx = nil\nx = a\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)", "use_after_free"},
-		"moved_converted":     {"a := make([]byte, 8)\nvar x []byte\nx = []byte(a)\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)", "use_after_free"},
-		"owner_dropped":       {"var best []byte\nif zero == 0 {\nb := make([]byte, 8)\nbest = id(b)\nb = nil\n}\ndrop(best)", "use_after_free"},
-		"fresh_after_call":    {"a := make([]byte, 8)\nb := id(a)\nb = make([]byte, 8)\nc := b\nb = nil\nsink = c[0] + a[0]", "use_after_free"},
-		"not_the_returned":    {"best := make([]byte, 8)\nvar p []byte\nfor range 2 {\nb := make([]byte, 1)\nbest = longer(b, best)\np = b\nb = nil\n}\nsink = p[0] + best[0]", "use_after_free"},
-		"argument_released":   {"b := make([]byte, 8)\nx := b\nb = nil\ny := make([]byte, 1)\ny = longer(x, y)\nsink = y[0]", "use_after_free"},
-		"never_released_call": {"b := make([]byte, 8)\nb = make([]byte, 8)\nb = id(b)\nsink = b[0]", "outstanding_release"},
+		"owner_dropped":        {"var best []byte\nif zero == 0 {\nb := make([]byte, 8)\nbest = id(b)\nb = nil\n}\ndrop(best)", "use_after_free"},
+		"fresh_after_call":     {"a := make([]byte, 8)\nb := id(a)\nb = make([]byte, 8)\nc := b\nb = nil\nsink = c[0] + a[0]", "use_after_free"},
+		"not_the_returned":     {"best := make([]byte, 8)\nvar p []byte\nfor range 2 {\nb := make([]byte, 1)\nbest = longer(b, best)\np = b\nb = nil\n}\nsink = p[0] + best[0]", "use_after_free"},
+		"argument_released":    {"b := make([]byte, 8)\nx := b\nb = nil\ny := make([]byte, 1)\ny = longer(x, y)\nsink = y[0]", "use_after_free"},
+		"never_released_call":  {"b := make([]byte, 8)\nb = make([]byte, 8)\nb = id(b)\nsink = b[0]", "outstanding_release"},
+		"moved_converted":      {"a := make([]byte, 8)\nvar x []byte\nx = []byte(a)\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)", "use_after_free"},
+		"taken_from_a_channel": {"c := make(chan []byte, 1)\na := make([]byte, 8)\nc <- a\nx := make([]byte, 1)\nx = id(x)\nx = <-c\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0] + a[0]", "use_after_free"},
+		"swapped_then_nil":     {roll + "x := prev\nprev = nil\nsink = x[0] + cur[0]", "use_after_free"},
+		"swapped_grown":        {"var a, b []byte\nfor range 9 {\na = append(a, 1)\nb = append(b, 1)\n}\na = id(a)\na, b = b, a\nc := a\na = nil\nsink = c[0] + b[0]", "use_after_free"},
+		"moved_then_nil":       {"a := make([]byte, 8)\nvar x []byte\nx = a\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)\nsink = x[0]", "use_after_free"},
+		"moved_in_header":      {"a := make([]byte, 8)\nvar x []byte\nif h := a; len(h) > 1 {\nx = h\n}\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0]\nx = id(a)\nsink = x[0]", "use_after_free"},
+		"left_to_the_result":   {"a := make([]byte, 8)\nx := make([]byte, 1)\nx = nil\nx = id(a)\na = make([]byte, 8)\ny := x\nx = nil\nsink = y[0] + a[0]", "use_after_free"},
+		"left_by_growing":      {"a := make([]byte, 1, 1)\nx := make([]byte, 1)\nx = nil\nx = id(a)\na = append(a, 1)\ny := x\nx = nil\nsink = y[0] + a[0]", "use_after_free"},
 	} {
 		for form, src := range exitForms(helpers + "func main() {\n" + c.body + "\n}") {
 			t.Run(name+form, func(t *testing.T) {

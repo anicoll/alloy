@@ -1101,7 +1101,7 @@ func (t *transformer) variableKey(name string) ast.Expr {
 
 // assigned records that name was assigned the allocation it now holds.
 func (t *transformer) assigned(name string) []ast.Stmt {
-	if t.scope[name] == nil && !t.borrows[name] {
+	if t.scope[name] == nil && len(t.borrows) == 0 {
 		return nil
 	}
 	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("Assigned", []ast.Expr{t.ident(name), t.variableKey(name)})}}
