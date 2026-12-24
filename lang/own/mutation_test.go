@@ -104,6 +104,9 @@ func TestMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// ALLOY_MUTATE_BUILD=dir builds a compiler with each mutation instead,
+	// for finding a program that tells it from the real one.
+	out := os.Getenv("ALLOY_MUTATE_BUILD")
 	for _, m := range mutations {
 		if which != "all" && !strings.Contains(m.name, which) {
 			continue
@@ -123,6 +126,14 @@ func TestMutations(t *testing.T) {
 			build.Dir = root
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("the mutation does not compile:\n%s", out)
+			}
+			if out != "" {
+				build := exec.Command("go", "build", "-o", filepath.Join(out, strings.ReplaceAll(m.name, " ", "_")), "./cmd/alloyc")
+				build.Dir = root
+				if o, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("%s", o)
+				}
+				return
 			}
 			// Cheap tests first.
 			for _, args := range [][]string{

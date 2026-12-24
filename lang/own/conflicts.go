@@ -188,7 +188,9 @@ func (b *borrows) access(s *lstate, held, extra flow.Bits, p mir.Place, a flow.A
 	// Prefer a named holder for the message.
 	for _, named := range []bool{true, false} {
 		held.Each(func(h int) {
-			if !done && h < len(s.of) && s.of[h] != nil && (b.f.Locals[h].Name != "" || h == 0) == named {
+			// A raw pointer only says where borrows go (refPointee); it
+			// forbids nothing.
+			if !done && h < len(s.of) && s.of[h] != nil && (b.f.Locals[h].Name != "" || h == 0) == named && !refPointee(b.f.Locals[h].Type) {
 				done = check(s.of[h], h)
 			}
 		})

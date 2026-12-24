@@ -1,0 +1,22 @@
+// error: cannot change "xs[..]" while "a" still refers to it
+// Any two indices may be the same element.
+package main
+
+import "fmt"
+
+func first(xs []int) &[]int { return xs }
+func consume(v own []int) int { return len(v) }
+func two(a []int, b own []int) int { return len(a) + len(b) }
+func call(f func()) { f() }
+func set[T any](d mut T, v own T) { d = v }
+
+type Rec struct {
+	vals []int
+}
+
+func main() {
+	xs := [][]int{[]int{1}, []int{2}}
+	a := xs[0]
+	xs[0] = []int{3}
+	fmt.Println(a)
+}

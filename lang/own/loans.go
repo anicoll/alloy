@@ -166,7 +166,7 @@ func otherUses(g *flow.Graph, n int) []bool {
 // something checked: a func value's environment, and a closure's captures.
 func (b *borrows) trackRaw() {
 	for i, l := range b.f.Locals {
-		if l.Type.Kind == types.RawPtr && ownsFuncs(l.Type.Elem) {
+		if l.Type.Kind == types.RawPtr && (ownsFuncs(l.Type.Elem) || refPointee(l.Type)) {
 			b.holds[i] = true
 		}
 	}
@@ -229,6 +229,32 @@ func (b *borrows) trackRaw() {
 			}
 		}
 	}
+}
+
+// refPointee reports a raw pointer to something that holds references. replace
+// and swap are lowered to loads and stores through such pointers, which have to
+// move the borrows as an assignment would.
+func refPointee(t *types.Type) bool {
+	return t != nil && t.Kind == types.RawPtr && t.Elem != nil && hasRef(t.Elem)
+}
+
+// loaded returns the loans in what the raw pointer in o points to: what the
+// locals it may point into hold, or a parameter's own loan.
+func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
+	out := b.set()
+	set := b.operand(s, o)
+	if set == nil {
+		return out
+	}
+	set.Each(func(i int) {
+		l := &b.loans[i]
+		if l.param >= 0 {
+			out.Set(i)
+			return
+		}
+		or(out, s.of[l.place.Local])
+	})
+	return out
 }
 
 // windowHeader reports list_from_raw(p, n, 0) with constant cap 0.
@@ -298,6 +324,14 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 	case *mir.Intrinsic:
 		for i := range r.Args {
 			o := &r.Args[i]
+			if r.Op == hir.PtrLoad && refPointee(b.opType(o)) {
+				or(out, b.loaded(s, o))
+				continue
+			}
+			if r.Op == hir.PtrOfPlace && a.Dst.Local != 0 && refPointee(b.f.Locals[a.Dst.Local].Type) {
+				or(out, b.operand(s, o))
+				continue
+			}
 			// A func value read through a pointer: what it borrowed where it
 			// was, not the place it was in.
 			if r.Op == hir.PtrLoad && ownsFuncs(r.Type) {
@@ -418,6 +452,11 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 		// A value written through a raw pointer that may become an environment.
 		if in, ok := st.X.(*mir.Intrinsic); ok && in.Op == hir.PtrStore && len(in.Args) == 2 {
 			b.keeps(s, &in.Args[1], st.Pos)
+			if a := in.Args[0]; a.Kind != mir.OpConst && refPointee(b.opType(&in.Args[0])) {
+				if v := b.operand(s, &in.Args[1]); v != nil && !v.Empty() {
+					b.storeThrough(s, a.Place.Local, v, st.Pos)
+				}
+			}
 			if a := in.Args[0]; a.Kind != mir.OpConst && b.holds[a.Place.Local] {
 				or(s.of[a.Place.Local], b.operand(s, &in.Args[1]))
 			}
