@@ -1063,9 +1063,13 @@ func (f *fn) deferArgs(call *ast.Call) *ast.Call {
 		if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) {
 			continue
 		}
+		h := f.hidden("d", o)
+		if h.v == nil {
+			continue // no value: the call itself is wrong
+		}
 		f.c.deferred++
 		name := fmt.Sprintf("$d%d", f.c.deferred)
-		f.bindHidden(name, f.hidden("d", o))
+		f.bindHidden(name, h)
 		out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name}
 	}
 	return &out

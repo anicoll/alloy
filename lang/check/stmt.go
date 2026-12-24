@@ -629,8 +629,10 @@ func (f *fn) opAssign(lhs ast.Expr, op string, rhs ast.Expr, pos ast.Pos) {
 		b := f.block(func() {
 			// The key comes first, as in Go.
 			if ko := f.expr(k, m.t.Named.Args[0]); !ko.isBad(c) && ko.cv == nil && !ko.place {
-				k = &ast.Ident{Pos: pos, Name: "$key"}
-				f.bindHidden("$key", f.hidden("k", ko))
+				if h := f.hidden("k", ko); h.v != nil {
+					k = &ast.Ident{Pos: pos, Name: "$key"}
+					f.bindHidden("$key", h)
+				}
 			}
 			if o.cv == nil && !(vt.Kind == types.String && o.place) {
 				o = f.hidden("v", o)
