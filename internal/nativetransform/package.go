@@ -102,6 +102,11 @@ func transformFiles(files []*transformer) {
 		asts[i] = t.file
 	}
 	names := resolveNames(files[0].fset, asts)
+	for _, t := range files {
+		t.names = names
+		t.conditional = map[*ast.BinaryExpr][]ast.Stmt{}
+		t.collectLeaving()
+	}
 	scopeFunctions(files)
 	for _, t := range files {
 		t.countStaticSites()
@@ -119,7 +124,6 @@ func transformFiles(files []*transformer) {
 	sharePackageVars(files)
 	references := names.packageReferences(asts)
 	for _, t := range files {
-		t.names = names
 		t.scopedGlobals, t.scopedPackage = maps.Clone(t.globalTracked), maps.Clone(t.packageTracked)
 		for _, name := range references {
 			t.globalTracked[name], t.packageTracked[name] = true, true
@@ -128,6 +132,7 @@ func transformFiles(files []*transformer) {
 
 	for i, t := range files {
 		t.noteUnmodelledSync()
+		t.registerPlaced()
 		receives := t.rewriteReceives()
 		if i == 0 || receives {
 			t.addImport(t.opts.TrackerPkg)
@@ -144,6 +149,10 @@ func transformFiles(files []*transformer) {
 	}
 	for _, t := range files {
 		t.reportUntrackedAppends()
+		t.wrapLeaving()
+		if t.runtime && !t.hasImport(t.opts.TrackerPkg) {
+			t.addImport(t.opts.TrackerPkg)
+		}
 	}
 }
 

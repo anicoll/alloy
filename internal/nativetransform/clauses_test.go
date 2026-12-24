@@ -231,7 +231,7 @@ var correctClauses = map[string]struct {
 	"short_last_line":    {"k := 1\nb := make([]byte, 1)\nn := 0\nn = k\nuse(b)\nswitch n {\ncase 1:\nsink++\n}", ""},
 	"returned_alias":     {"f := func() []byte {\nswitch {\ndefault:\nb := make([]byte, 1)\nx := b\nreturn x\n}\n}\nuse(f())", "may still be in use"},
 	"array_top_level":    {"a := [2]int{1, 2}\na[0]++\nsink += a[1]\np := &[2]int{1, 2}\nsink += p[0]", ""},
-	"array_of_slices":    {"a := [2][]byte{make([]byte, 1)}\nb := a[0]\na[0] = nil\nb[0] = 2", "an array element holds an allocation"},
+	"array_of_slices":    {"a := [2][]byte{make([]byte, 1)}\nb := a[0]\nb[0] = 2\na[0] = nil", "an array element holds an allocation"},
 	"array_of_slices2":   {"switch {\ndefault:\na := [2][]byte{make([]byte, 1)}\nsink += len(a[0])\n}", "an array element holds an allocation"},
 	"array_value":        {"switch {\ndefault:\na := [2]int{1, 2}\nsink += a[0]\nq := four{1}\nsink += q[0]\nfunc(a [2]int) { sink += a[1] }(a)\n}", ""},
 	"field_vs_package":   {"shared = make([]byte, 1)\nshared = nil\nvar h holder\nswitch {\ndefault:\ns := h.shared\nv := holder{shared: s}\nsink += len(v.shared)\n}", ""},

@@ -681,6 +681,7 @@ type nameScopes struct {
 	pkg *types.Package
 	// local names the variables declared inside functions.
 	local map[string]bool
+	info  *types.Info
 	// stored names the variables whose reference the package copies into another
 	// package variable, a field, an element, a literal or a channel.
 	stored map[string]bool
@@ -689,10 +690,10 @@ type nameScopes struct {
 // resolveNames looks at all files of the package together, before any local
 // gets a unique name.
 func resolveNames(fset *token.FileSet, files []*ast.File) nameScopes {
-	info := &types.Info{Defs: map[*ast.Ident]types.Object{}}
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
 	conf := types.Config{Error: func(error) {}, Importer: noImports{}}
 	pkg, _ := conf.Check("p", fset, files, info)
-	n := nameScopes{pkg, map[string]bool{}, map[string]bool{}}
+	n := nameScopes{pkg: pkg, info: info, local: map[string]bool{}, stored: map[string]bool{}}
 	for id, obj := range info.Defs {
 		if v, ok := obj.(*types.Var); ok && v.Parent() != pkg.Scope() {
 			n.local[id.Name] = true
@@ -737,7 +738,12 @@ func resolveNames(fset *token.FileSet, files []*ast.File) nameScopes {
 
 type noImports struct{}
 
-func (noImports) Import(string) (*types.Package, error) { return nil, errors.New("not loaded") }
+func (noImports) Import(path string) (*types.Package, error) {
+	if path == "unsafe" {
+		return types.Unsafe, nil // built in
+	}
+	return nil, errors.New("not loaded")
+}
 
 // lookup returns the variable name denotes at pos, or nil.
 func (n nameScopes) lookup(name string, pos token.Pos) *types.Var {

@@ -76,6 +76,9 @@ func (tr *Tracker) access(value any, pos, kind string, inPackage bool) {
 		tr.noteUnknown(value, pos)
 		return
 	}
+	if a := tr.objs[id.ID]; a != nil && a.Placed {
+		return // see ObservePlaced
+	}
 	tr.recordAccess(id.ID, pos, kind)
 	// Update coverage tracking.
 	if alloc, ok := tr.objs[id.ID]; ok {
@@ -117,6 +120,9 @@ func (tr *Tracker) releaseValue(value any, pos string, assumed ...bool) {
 	if id == nil {
 		tr.noteUnknown(value, pos)
 		return
+	}
+	if a := tr.objs[id.ID]; a != nil && a.Placed {
+		return // released by the place that owns it, not by a variable
 	}
 	if a := tr.objs[id.ID]; a != nil && a.State != StateReleased {
 		a.assumed = len(assumed) > 0 && assumed[0]
@@ -211,7 +217,7 @@ func (tr *Tracker) Unplaced(value any, pos string) {
 	if id == nil {
 		return
 	}
-	if a := tr.objs[id.ID]; a != nil && a.State == StateLive {
+	if a := tr.objs[id.ID]; a != nil && a.State == StateLive && !a.Placed {
 		a.State = StateSuperseded
 		tr.hb.noteGap("storage allocated at " + a.AllocPos + " outlives its variable's scope at " + pos + ": no release point is checked for it")
 	}
@@ -385,7 +391,7 @@ func (tr *Tracker) Finish() {
 	sort.Ints(ids)
 	for _, id := range ids {
 		a := tr.objs[id]
-		if a != nil && a.State == StateLive && !a.waived {
+		if a != nil && a.State == StateLive && !a.Placed && !a.waived {
 			tr.recordViolation("outstanding_release",
 				fmt.Sprintf("allocation %s from %s was never released", a.NameRef(), a.AllocPos),
 				a.NameRef(), a.AllocPos, "no release point was reached before normal termination")

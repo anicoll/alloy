@@ -71,6 +71,10 @@ type TransformOptions struct {
 	Slots       []PlannedSlot
 	SlotReads   []PlannedSlotRead
 	SlotGetters []string
+	// Leaving lists the expressions whose reference goes where the tracker
+	// does not follow it, and the bare returns that hand one over in a named
+	// result, per file name. The caller reports each as a gap (see places.go).
+	Leaving map[string]map[Span]bool
 }
 
 // PlannedSlot is the analysis's claim about one store into a container slot.
@@ -414,6 +418,16 @@ type transformer struct {
 	// top level of a function: the scope-exit policy releases their storage at
 	// the end of that function.
 	scopedGlobals map[string]bool
+	// leaving names, per original expression, the runtime function it is
+	// routed through (see places.go).
+	leaving map[ast.Expr]string
+	// growing gives, per append, how many elements it adds.
+	growing map[*ast.CallExpr]ast.Expr
+	// conditional lists what to record just before the right operand of a &&
+	// or || is evaluated.
+	conditional map[*ast.BinaryExpr][]ast.Stmt
+	// runtime is set once the file calls the runtime package directly.
+	runtime bool
 	// packageTracked is globalTracked without the names of locals.
 	packageTracked map[string]bool
 	// scopedPackage is scopedGlobals without the names of locals.
@@ -769,6 +783,18 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 		}
 		planBefore, planAfter := t.planReleases(stmt)
 		newStmts = append(newStmts, planBefore...)
+		switch s := stmt.(type) {
+		case *ast.RangeStmt:
+			if id, ok := storageOperand(s.X).(*ast.Ident); ok && t.names.rangesStorage(id) {
+				newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("ObservePlaced", []ast.Expr{
+					t.ident(id.Name), t.stringLiteral(t.positionString(s.Pos())),
+				})})
+			}
+		case *ast.AssignStmt, *ast.ExprStmt, *ast.IncDecStmt, *ast.SendStmt, *ast.GoStmt, *ast.DeferStmt, *ast.ReturnStmt, *ast.DeclStmt:
+			// The statements inside other ones come one by one, or are gaps.
+			newStmts = append(newStmts, t.placeEvents(s)...)
+			newStmts = append(newStmts, t.leaveNamed(s)...)
+		}
 		pre, post := t.syncAround(stmt)
 		newStmts = append(newStmts, pre...)
 		before := len(newStmts)
@@ -886,6 +912,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 						waive := t.adopt(s, ident.Name, owned)
 						newStmts = append(newStmts, &ast.ExprStmt{X: call})
 						newStmts = append(newStmts, t.assigned(ident.Name)...)
+						newStmts = append(newStmts, t.foreignResult(rhs, ident.Name, s.Pos())...)
 						if t.inPackage(ident.Name, s.Pos()) {
 							newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("OwnPackage", []ast.Expr{t.ident(ident.Name), t.stringLiteral(ident.Name), t.stringLiteral("")})})
 						}
@@ -2196,6 +2223,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			waive := t.adopt(vs, name.Name, false)
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{site, pos, t.ident(name.Name)})})
 			out = append(out, t.assigned(name.Name)...)
+			out = append(out, t.foreignResult(vs.Values[i], name.Name, vs.Pos())...)
 			out = append(out, t.ruleStmts(name.Name)...)
 			out = append(out, waive...)
 		}
