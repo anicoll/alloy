@@ -176,7 +176,7 @@ func main() { }`,
 		`cannot use "a" (a constant string) as int`},
 	{`type I interface { M() }
 func main() { var x I; fmt.Println(x) }`,
-		`I is an interface and has no zero value`},
+		`I is an interface and has no zero value, so x needs a value`},
 	{`	x := 1
 	defer x`,
 		`defer needs a function call`},
