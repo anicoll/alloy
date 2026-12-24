@@ -1,0 +1,37 @@
+// sync.TryParallel: results in order, or the first error with the rest cancelled.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+func work(n int) Result[string] {
+	if n == 13 {
+		return Err(errors.New("unlucky " + "13"))
+	}
+	if n > 13 {
+		// Would take an hour unless cancelled.
+		time.Sleep(time.Hour)
+	}
+	return Ok(fmt.Sprintf("item %d", n))
+}
+
+func main() {
+	match sync.TryParallel([]int{1, 2, 3}, work) {
+		Ok(v) => fmt.Println(v)
+		Err(e) => fmt.Println(e.message())
+	}
+	for i := 0; i < 50; i++ {
+		match sync.TryParallel([]int{20, 1, 13, 14, 2, 15}, work) {
+			Ok(v) => fmt.Println(v)
+			Err(e) => {
+				if i == 0 {
+					fmt.Println(e.message())
+				}
+			}
+		}
+	}
+}

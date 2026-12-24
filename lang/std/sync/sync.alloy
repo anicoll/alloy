@@ -9,3 +9,43 @@ func NumCPU() int {
 func Yield() {
 	rt_yield()
 }
+
+// TryParallel runs f on every item, each in its own task, and returns the
+// results in order. The first Err cancels the other tasks and is the result,
+// once they have all returned.
+func TryParallel[T any, U any](items []T, f func(T) Result[U]) Result[[]U] {
+	n := len(items)
+	slots := make([]Option[U], 0, n)
+	for i := 0; i < n; i++ {
+		slots.append(None)
+	}
+	dst := list_ptr(slots)
+	failed := atomic(0)
+	errs := make(chan error, 1)
+	scope {
+		s := scope_current()
+		for i := 0; i < n; i++ {
+			go __try_one(items, i, f, dst, failed, errs, s)
+		}
+	}
+	if failed.load() != 0 {
+		return Err((<-errs).unwrap())
+	}
+	out := make([]U, 0, n)
+	for i := 0; i < n; i++ {
+		out.append(ptr_mut(ptr_add(dst, i)).take().unwrap())
+	}
+	return Ok(out)
+}
+
+func __try_one[T any, U any](items []T, i int, f func(T) Result[U], dst rawptr[Option[U]], failed Atomic, errs chan error, s rawptr[byte]) {
+	match f(unchecked_get(items, i)) {
+		Ok(v) => ptr_store(ptr_add(dst, i), Some(v))
+		Err(e) => {
+			if failed.cas(0, 1) {
+				errs <- e
+				rt_scope_cancel(s)
+			}
+		}
+	}
+}
