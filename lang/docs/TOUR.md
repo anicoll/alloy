@@ -346,6 +346,51 @@ func main() {
 `sc.Text()` borrows from the scanner and is gone at the next `Scan`; clone it to
 keep it. Programs in [../examples](../examples) show more.
 
+## Networking
+
+`net` has TCP, UDP and Unix sockets; `http` an HTTP/1.1 server and client. A
+call that waits parks its task, so a connection costs a task and no thread.
+Sockets close when dropped. There is no TLS, so no https.
+
+```go
+package main
+
+import (
+	"fmt"
+	"http"
+	"net"
+)
+
+func main() Result[void] {
+	srv := http.NewServer()
+	srv.Handle("GET /hello/{name}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		fmt.Fprintf(&w, "hello, %s", r.Param("name"))
+		return Ok()
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")? // port 0: pick a free one
+	stop := make(chan bool, 1)
+	scope {
+		t := go srv.ServeUntil(l, stop) // one task for each connection
+		res := http.Get("http://" + l.Addr() + "/hello/gopher")?
+		fmt.Println(res.Status, res.Text())
+		stop <- true
+		t.wait()?
+	}
+	return Ok()
+}
+```
+
+```text
+200 hello, gopher
+```
+
+A handler that returns `Err` answers 500 and logs the message. A panic in a
+handler ends the program: there is no `recover`.
+
+`os.File`, `net.Conn` and the response writer are `io.Writer`s, and the first two
+are `io.Reader`s; `bufio.NewReaderFrom`, `NewScannerFrom` and `NewWriterTo`
+buffer any of them.
+
 ## Tests
 
 Tests are functions `func TestX(t mut testing.T)` in files ending
@@ -469,5 +514,5 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
   them; use an `enum` with `match` when you need to know which type it is.
 - No struct embedding, struct patterns, local types, type aliases or `recover`.
 - A closure cannot call itself. Write a named function.
-- No `log`, no time formatting, no running of other programs, no networking.
+- No `log`, no time formatting, no running of other programs, no TLS.
 - `_ = xs[i]` does not check the index.

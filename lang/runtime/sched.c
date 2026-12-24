@@ -919,8 +919,10 @@ static bool poll_sleep(rt_worker *w, int64_t deadline) {
   atomic_store(&poller, NULL);
   idle_leave(w);
   atomic_store_explicit(&polled_at, rt_mono_ns(), memory_order_relaxed);
-  // Someone else should take over watching while we run what woke.
-  if (n && rt_poll_dispatch(ev, n, ready_ring, w) && rt_mt) wake_if_needed();
+  // With more than one task woken, others should share them. A lone one is run
+  // here without the cost of waking a thread; should it compute for long, the
+  // monitor looks at the descriptors within 10 ms.
+  if (n && rt_poll_dispatch(ev, n, ready_ring, w) > 1 && rt_mt) wake_if_needed();
   return true;
 }
 

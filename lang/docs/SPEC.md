@@ -283,7 +283,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
-- Packages: `fmt strings strconv os bufio math time sort errors sync args path
+- Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
   rand unicode testing`.
 - Spellings kept from Go: `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` used
   as values call the function of that name. `m[k].append(v)` and
