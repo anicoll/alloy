@@ -78,15 +78,26 @@ it is. So 88% of the findings were false, and 97% did not matter. This is why
 possible findings are hidden by default.
 
 Two of the 60 were definite. Both were in held-out modules and both were false.
-Their causes were corrected.@@DEF@@ The held-out set can
+Their causes were corrected. The held-out set can
 therefore no longer serve as an independent test, and the rate of false definite
 findings on new code is not known.
 
 Both real ones were possible findings. A default run does not show them.
 
-@@COUNTS@@
+With the final version, the 20 modules have 58 findings: 21 in the first group
+and 37 in the second. All are possible and none is definite. These were not
+classified again.
 
-**Planted faults.** @@PLANT@@
+**Planted faults.** In copies of the modules, each `sync.Pool` `Put` was doubled
+in one run, and each deferred `Put` was moved to the front in another:
+
+| Planted fault | Places | Found | Of these, definite |
+|---|---|---|---|
+| `Put` twice | 210 | 188 (90%) | 161 (77%) |
+| `Put` before the last use | 61 | 56 (92%) | 37 (61%) |
+
+18 of the 22 missed double `Put`s are in one module that uses its pools through
+an interface.
 
 A planted fault is simpler than most real ones, so expect less on real code.
 
