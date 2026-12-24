@@ -499,9 +499,9 @@ func (p *Program) Source(gol bool) string {
 	f2a, f2g := f2iRuntime()
 	if gol {
 		b.WriteString("package main\n\nimport (\n\"cmp\"\n\"fmt\"\n\"math\"\n\"os\"\n\"slices\"\n\"strings\"\n)\n\nvar _ = cmp.Compare[int]\n")
-		b.WriteString(goRuntime + "\n" + f2g)
+		b.WriteString(goRuntime + "\n" + f2g + kernelShared + kernelGo)
 	} else {
-		b.WriteString("package main\n\nimport \"fmt\"\n" + alloyRuntime + "\n" + f2a)
+		b.WriteString("package main\n\nimport \"fmt\"\n" + alloyRuntime + "\n" + f2a + kernelShared + kernelAlloy)
 	}
 	b.WriteString(g.typeDecls(gol))
 	if gol {

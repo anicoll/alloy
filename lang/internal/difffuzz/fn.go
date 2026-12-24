@@ -206,6 +206,7 @@ func (g *Gen) helper(i int) {
 	}
 	if len(f.Params) > 0 && f.Params[0].T.K == Struct && g.pct(60) {
 		f.Method = true
+		f.Params[0].Own = false
 		f.Name = fmt.Sprintf("m%d", i)
 	}
 	saved := g.vars
@@ -309,7 +310,17 @@ func Generate(seed int64, units int) *Program {
 		main.add(s("fmt.Println(\"" + name + "\")\n" + name + "()"))
 	}
 	g.vars = nil
-	return &Program{decls: &Node{Block: true, Stmts: g.decls}, main: main, probe: g.probe(), g: g}
+	for u := 0; u < units; u++ {
+		name := fmt.Sprintf("k%d", u)
+		g.decls = append(g.decls, g.kernel(name, false))
+		main.add(sf("%s()", name))
+	}
+	probe := g.probe()
+	if g.pct(60) {
+		g.decls = append(g.decls, g.kernel("risky", true))
+		probe = s("risky()")
+	}
+	return &Program{decls: &Node{Block: true, Stmts: g.decls}, main: main, probe: probe, g: g}
 }
 
 // probe is a statement that usually panics.

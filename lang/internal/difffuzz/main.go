@@ -24,6 +24,9 @@ func main() {
 		quiet  = flag.Bool("q", false, "print only failures and the total")
 	)
 	flag.Parse()
+	if abs, err := filepath.Abs(*keep); err == nil && *keep != "" {
+		*keep = abs // go build takes a relative file name for a package
+	}
 	if *keep == "" {
 		d, err := os.MkdirTemp("", "difffuzz-")
 		if err != nil {
