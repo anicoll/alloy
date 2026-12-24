@@ -168,6 +168,9 @@ type release struct {
 	as    *types.TypeName // see ref
 	// content: it was in the value that was put back.
 	content bool
+	// value is what was put back, where that is one value of the function. It
+	// tells x from y where each can be either of two objects.
+	value ssa.Value
 }
 
 type truncation struct {
@@ -345,7 +348,10 @@ func (s *state) join(t *state, a *analyser) bool {
 		maps.Copy(n.group, r.group)
 		n.gens = maps.Clone(have.gens)
 		maps.Copy(n.gens, r.gens)
-		if n.must != have.must || len(n.group) != len(have.group) || len(n.gens) != len(have.gens) {
+		if n.value != r.value {
+			n.value = nil
+		}
+		if n.must != have.must || n.value != have.value || len(n.group) != len(have.group) || len(n.gens) != len(have.gens) {
 			s.released[o], changed = n, true
 		}
 	}

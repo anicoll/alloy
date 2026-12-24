@@ -52,6 +52,7 @@ func calleeName(c *ssa.CallCommon) string {
 // call returns the states after the call: s itself, unless the callee can leave
 // in ways that differ in what they gave back.
 func (f *frame) call(s *state, at ssa.CallInstruction, c *ssa.CallCommon) []*state {
+	f.at = at
 	if b, ok := c.Value.(*ssa.Builtin); ok {
 		f.builtin(s, at, c, b.Name())
 		return []*state{s}

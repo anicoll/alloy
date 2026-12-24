@@ -435,6 +435,26 @@ func filledHolderKept(h *holder, keep func(*holder)) {
 	pool.Put(h.b)
 }
 
+func getOrMake() int {
+	b, _ := pool.Get().(*buf)
+	if b == nil {
+		b = new(buf)
+	}
+	pool.Put(b)
+	return len(b.b) // want use_after_put
+}
+
+func turned(turn bool) int {
+	x, y := getBuf(), getBuf()
+	if turn {
+		x, y = y, x
+	}
+	putBuf(x)
+	n := len(y.b) // maybe use_after_put
+	putBuf(y) // maybe double_put
+	return n
+}
+
 func putInGoroutine() int {
 	b := pool.Get().(*buf)
 	go func() { pool.Put(b); quit <- 1 }() // gap

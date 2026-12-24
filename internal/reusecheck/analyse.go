@@ -72,6 +72,7 @@ type frame struct {
 	sum    *summary
 	loops  map[*ssa.BasicBlock]bool
 	work   int                 // a measure of the time spent, the same in each run
+	at     ssa.Instruction     // the one at hand
 	report bool                // the last pass, over states that no longer change
 	hits   map[*rawFinding]int // for the block at hand, on how many of its paths
 }
@@ -536,7 +537,7 @@ func (f *frame) store(s *state, p place, c content, strong bool, whole bool) {
 // block runs b on every state at once, and returns the states at its end.
 func (f *frame) block(all []*state, b *ssa.BasicBlock) []*state {
 	for _, instr := range b.Instrs {
-		f.hits = map[*rawFinding]int{}
+		f.at, f.hits = instr, map[*rawFinding]int{}
 		live := len(all)
 		switch i := instr.(type) {
 		case *ssa.Call:

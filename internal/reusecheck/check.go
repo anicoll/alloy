@@ -384,7 +384,7 @@ func (f *frame) useAs(s *state, code string, r refs, e step, sure bool) {
 			if e.inner != nil && !allReleased(s, r) {
 				continue
 			}
-			f.find(code, rel.step.pos, rawFinding{pos: e.pos, definite: sure && rel.covers(s, r),
+			f.find(code, rel.step.pos, rawFinding{pos: e.pos, definite: sure && f.covers(rel, s, r),
 				path: append(f.origin(x.obj), rel.step, e)})
 			return
 		}
@@ -409,20 +409,64 @@ func allReleased(s *state, r refs) bool {
 }
 
 // covers reports whether r is certainly the memory that was released.
-func (rel release) covers(s *state, r refs) bool {
+func (f *frame) covers(rel release, s *state, r refs) bool {
 	// More than one object can be the parts of a struct, or what one buffer
 	// holds after different appends.
 	objs := r.objects()
+	same := rel.value != nil && f.sole(s, objs) == rel.value
 	for x := range r {
 		have, ok := s.released[x.obj]
 		if k, called := x.obj.site.(resultKey); called && position(k.call) == have.step.pos {
 			return false // the same call made it and gave it back, so it may stand for two things
 		}
-		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (!have.content || len(have.group) != len(objs)) {
+		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (len(have.group) != len(objs) || !have.content && !same) {
 			return false
 		}
 	}
 	return true
+}
+
+// sole returns the value that the instruction at hand works on, if only one of
+// its operands can be the objects.
+func (f *frame) sole(s *state, objs map[*object]bool) ssa.Value {
+	if f.at == nil {
+		return nil
+	}
+	var found ssa.Value
+	for _, op := range f.at.Operands(nil) {
+		if *op == nil || !maps.Equal(f.get(s, *op).objects(), objs) {
+			continue
+		}
+		v := base(*op)
+		if found != nil && found != v {
+			return nil
+		}
+		found = v
+	}
+	if i, ok := found.(ssa.Instruction); ok && f.loops[i.Block()] {
+		return nil // it can be another one in each round
+	}
+	return found
+}
+
+// base returns the value that v is, or is the address of a part of.
+func base(v ssa.Value) ssa.Value {
+	for {
+		switch x := v.(type) {
+		case *ssa.MakeInterface:
+			v = x.X
+		case *ssa.ChangeInterface:
+			v = x.X
+		case *ssa.ChangeType:
+			v = x.X
+		case *ssa.FieldAddr:
+			v = x.X
+		case *ssa.IndexAddr:
+			v = x.X
+		default:
+			return v
+		}
+	}
 }
 
 // release puts what r points to back in a pool, with the buffers that it holds.
@@ -451,10 +495,11 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 	for _, o := range sortedObjects(group) {
 		if rel, ok := s.released[o]; ok && (e.inner == nil || allReleased(s, r)) {
 			first := rel.step
-			f.find(DoublePut, first.pos, rawFinding{pos: e.pos, definite: must && rel.covers(s, r), path: append(f.origin(o), first, e)})
+			f.find(DoublePut, first.pos, rawFinding{pos: e.pos, definite: must && f.covers(rel, s, r), path: append(f.origin(o), first, e)})
 			break
 		}
 	}
+	value := f.sole(s, group)
 	var mark func(o *object, must bool, gens map[generation]bool, group map[*object]bool, depth int)
 	as := map[*object]*types.TypeName{}
 	for x := range r {
@@ -470,7 +515,7 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 		if f.report && o.symbolic() {
 			f.sum.puts[o] = true
 		}
-		s.released[o] = release{step: e, must: must, group: group, gens: gens, as: as[o], content: depth < 3}
+		s.released[o] = release{step: e, must: must, group: group, gens: gens, as: as[o], content: depth < 3, value: value}
 		if depth == 0 {
 			return
 		}
@@ -524,7 +569,7 @@ func (f *frame) leave(s *state, ret *ssa.Return) {
 			if !ok || x.obj.kind == loaded && x.obj.parent == p.obj && x.obj.path == p.path {
 				continue
 			}
-			f.find(EscapedBeforePut, rel.step.pos, rawFinding{pos: at.pos, definite: p.obj.isGlobal() && rel.covers(s, c.refs), path: append(f.origin(x.obj), at, rel.step)})
+			f.find(EscapedBeforePut, rel.step.pos, rawFinding{pos: at.pos, definite: p.obj.isGlobal() && f.covers(rel, s, c.refs), path: append(f.origin(x.obj), at, rel.step)})
 			break
 		}
 	}
