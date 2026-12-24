@@ -62,7 +62,7 @@ func newBorrows(c *checker) *borrows {
 	}
 	b.trackRaw()
 	for i := 1; i <= f.NParams; i++ {
-		if b.holds[i] {
+		if b.holds[i] && !ownsFuncs(f.Locals[i].Type) {
 			b.loans = append(b.loans, loan{place: mir.L(mir.LocalID(i)), param: i, pos: f.Locals[i].Pos})
 		}
 	}
@@ -140,6 +140,11 @@ func otherUses(g *flow.Graph, n int) []bool {
 // trackRaw makes raw pointers carry loans where they can turn back into
 // something checked: a func value's environment, and a closure's captures.
 func (b *borrows) trackRaw() {
+	for i, l := range b.f.Locals {
+		if l.Type.Kind == types.RawPtr && ownsFuncs(l.Type.Elem) {
+			b.holds[i] = true
+		}
+	}
 	raw := func(id mir.LocalID) bool { return b.f.Locals[id].Type.Kind == types.RawPtr }
 	mark := func(o mir.Operand) bool {
 		if o.Kind != mir.OpConst && raw(o.Place.Local) && !b.holds[o.Place.Local] {
@@ -244,6 +249,12 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 		or(out, s.of[r.Place.Local])
 	case *mir.Intrinsic:
 		for _, o := range r.Args {
+			// A func value read through a pointer: what it borrowed where it
+			// was, not the place it was in.
+			if r.Op == hir.PtrLoad && ownsFuncs(r.Type) {
+				or(out, b.contents(s, o))
+				continue
+			}
 			// ptr_of keeps loans only for environment pointers (see trackRaw).
 			if r.Op == hir.PtrOfPlace || r.Type != nil && r.Type.HoldsBorrow() {
 				or(out, b.operand(s, o))
@@ -351,6 +362,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 	case *mir.Assign:
 		// A value written through a raw pointer that may become an environment.
 		if in, ok := st.X.(*mir.Intrinsic); ok && in.Op == hir.PtrStore && len(in.Args) == 2 {
+			b.keeps(s, in.Args[1], st.Pos)
 			if a := in.Args[0]; a.Kind != mir.OpConst && b.holds[a.Place.Local] {
 				or(s.of[a.Place.Local], b.operand(s, in.Args[1]))
 			}
@@ -365,8 +377,19 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			len(g.Elems) == 1 && b.opType(g.Elems[0]).Kind == types.RawPtr {
 			b.report(st.Pos, "a task cannot return a borrowed value", "return a copy made with .clone()")
 		}
+		if g, ok := st.X.(*mir.Aggregate); ok && dropsLoans(g.Type) {
+			for _, o := range g.Elems {
+				b.keeps(s, o, st.Pos)
+			}
+		}
+		if u, ok := st.X.(*mir.Use); ok && b.intoStorage(st.Dst) {
+			b.keeps(s, u.X, st.Pos)
+		}
 		b.store(s, st.Dst, b.value(s, st), st.Pos)
 	case *mir.Call:
+		for _, o := range st.Args {
+			b.keeps(s, o, st.Pos)
+		}
 		ops := callOperands(st)
 		all := b.set()
 		for _, o := range ops {
@@ -381,7 +404,11 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			}
 			others := b.set()
 			for j, q := range ops {
-				if j != i {
+				switch {
+				case j == i:
+				case ownsFuncs(t.Elem):
+					or(others, b.contents(s, q))
+				default:
 					or(others, b.operand(s, q))
 				}
 			}
@@ -395,8 +422,12 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 				// that borrows its arguments, only hand back one passed in.
 				all = b.set()
 				for _, o := range st.Args {
-					if ot := b.opType(o); ot != nil && ot.Kind != types.Ref && ot.HoldsBorrow() {
+					switch ot := b.opType(o); {
+					case ot == nil || !ot.HoldsBorrow():
+					case ot.Kind != types.Ref:
 						or(all, b.operand(s, o))
+					case ot.Mut: // replace and the like hand back what was there
+						or(all, b.contents(s, o))
 					}
 				}
 			}
