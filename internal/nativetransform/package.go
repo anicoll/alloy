@@ -35,6 +35,9 @@ func TransformPackage(files []SourceFile, opts TransformOptions) []*TransformRes
 		crossHandled:    map[PlannedRelease]bool{},
 		crossBound:      map[PlannedRelease]bool{},
 		planReturnFuncs: map[declKey]bool{},
+		locals:          map[*ast.FuncDecl]map[string]*local{},
+		ends:            map[ast.Node]token.Pos{},
+		stamps:          map[ast.Stmt]bool{},
 	}
 	failed := false
 	for i, f := range files {
@@ -48,7 +51,8 @@ func TransformPackage(files []SourceFile, opts TransformOptions) []*TransformRes
 		t := shared
 		t.fset, t.file, t.files, t.opts = fset, file, pkg, opts
 		t.opts.Filename = f.Name
-		t.tracked, t.globalTracked = map[string]bool{}, map[string]bool{}
+		t.tracked, t.globalTracked, t.packageTracked = map[string]bool{}, map[string]bool{}, map[string]bool{}
+		t.unscoped = map[int]string{}
 		pkg[i] = &t
 	}
 	if failed || len(files) == 0 {
@@ -93,6 +97,7 @@ func misplacedLines(files []*transformer) []string {
 // transformFiles instruments the files of one package. Everything that reads
 // other files' declarations runs before the first file is rewritten.
 func transformFiles(files []*transformer) {
+	scopeFunctions(files)
 	for _, t := range files {
 		t.countStaticSites()
 		t.collectAppends()
@@ -176,8 +181,8 @@ func sharePackageVars(files []*transformer) {
 				if !ok || !t.stmtContainsAllocation(as) {
 					continue
 				}
-				for _, l := range as.Lhs {
-					if id, ok := l.(*ast.Ident); ok && declared[id.Name] && !t.isLocal(id) {
+				for i, l := range as.Lhs {
+					if id, ok := l.(*ast.Ident); ok && !assignsArray(as, i) && declared[id.Name] && !t.isLocal(id) {
 						tracked[id.Name] = true
 					}
 				}
@@ -211,14 +216,16 @@ func sharePackageVars(files []*transformer) {
 			if hidden[name] {
 				t.noteUnsupported(uses[name], "package variable "+name+" is not tracked in this file, where a local has the same name")
 			} else {
-				t.globalTracked[name] = true
+				t.globalTracked[name], t.packageTracked[name] = true, true
 			}
 		}
 	}
 }
 
 // isLocal reports whether id refers to something declared inside a function
-// of the file. The parser leaves names from other files unresolved.
+// of the file. A name no file declares is unresolved.
 func (t *transformer) isLocal(id *ast.Ident) bool {
-	return id.Obj != nil && t.file.Scope.Lookup(id.Name) != id.Obj
+	return id.Obj != nil && !slices.ContainsFunc(t.files, func(f *transformer) bool {
+		return f.file.Scope.Lookup(id.Name) == id.Obj
+	})
 }

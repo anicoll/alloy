@@ -24,6 +24,16 @@ func TestNativeMultiFilePackages(t *testing.T) {
 		{name: "named_go", want: []string{"released at main.go:8; accessed at worker.go:4"}},
 		{name: "package_var", want: []string{"access 1 use.go:4", "released at main.go:9; accessed at use.go:8"}},
 		{name: "hidden_var", want: []string{"use.go:4: package variable shared is not tracked in this file", "Analysis incomplete"}},
+		// Clauses whose callees and types are declared in another file.
+		{name: "clauses_clean", clean: true},
+		{name: "clauses_release", want: []string{"released at main.go:8; accessed at"}},
+		{name: "clauses_escape", want: []string{
+			"release of stored not checked: may still be in use",
+			"release of hidden not checked: may still be in use",
+			"release of method not checked: may still be in use",
+			"release of exits not checked: its scope can be left early",
+			"no violations observed",
+		}},
 		// The report must survive os.Exit in a file other than main's.
 		{name: "os_exit", want: []string{"released at main.go:7; accessed at main.go:8", "sound=false"}},
 		{name: "plan_release", clean: true, want: []string{"release 1 worker.go:4"}},

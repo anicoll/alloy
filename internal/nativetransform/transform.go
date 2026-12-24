@@ -159,7 +159,8 @@ type TransformResult struct {
 	// so reports can name verification gaps instead of implying coverage.
 	Unsupported []string
 	// Unobserved counts the entries of Unsupported for code the walker
-	// skips altogether (see unobserved.go).
+	// skips altogether (see unobserved.go) or whose lifetimes it cannot check
+	// (see adopt).
 	Unobserved int
 	// Stats is the approximate, syntactic instrumentation coverage.
 	Stats Stats
@@ -199,12 +200,12 @@ func (t *transformer) result(src []byte) *TransformResult {
 		}
 	}
 
-	unobserved := unobservedGaps(src, t.opts.Filename)
+	unobserved := unobservedGaps(src, t.opts.Filename, t.unscoped)
 	return &TransformResult{
 		Code:        code,
 		Imports:     t.importList(),
 		Unsupported: append(t.unsupported, unobserved...),
-		Unobserved:  len(unobserved),
+		Unobserved:  len(unobserved) + t.unchecked,
 		Stats:       t.stats,
 		Plan:        t.planReport,
 	}
@@ -392,6 +393,23 @@ type transformer struct {
 	// globalTracked records which variable names are tracked at the package level.
 	// This includes global variables that are assigned from allocation expressions.
 	globalTracked map[string]bool
+	// packageTracked is globalTracked without the names of locals.
+	packageTracked map[string]bool
+	// locals describes the variables of each scoped function, by unique name;
+	// scope is the entry of the function being transformed, nil when it is
+	// not scoped (clauses.go). unscoped holds the reason for each function
+	// that has clauses but is not, by its index in the file. waived names the variables adopt reported and
+	// unchecked counts those reports.
+	locals    map[*ast.FuncDecl]map[string]*local
+	scope     map[string]*local
+	unscoped  map[int]string
+	waived    map[string]bool
+	unchecked int
+	// ends is where the nodes of the scoped functions end in the source:
+	// ast.Node.End is computed from names, and unique names are longer.
+	ends map[ast.Node]token.Pos
+	// stamps are the receive stamps selectRecv puts in clause bodies.
+	stamps map[ast.Stmt]bool
 }
 
 // collectAppends lists every builtin append call before the tree changes.
@@ -466,6 +484,9 @@ func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *as
 	if plan != nil {
 		class = plan.Class
 	}
+	if !t.tracked[name] {
+		t.adopt(s, name, false)
+	}
 	owned := "true"
 	if t.alias[name] {
 		owned = "false"
@@ -504,9 +525,12 @@ func (t *transformer) scanBlockForGlobalTracked(block *ast.BlockStmt) {
 			// Check if this is an assignment from an allocation.
 			if t.stmtContainsAllocation(assignStmt) {
 				// Mark the assigned variables as globally tracked.
-				for _, lhs := range assignStmt.Lhs {
-					if ident, ok := lhs.(*ast.Ident); ok {
+				for i, lhs := range assignStmt.Lhs {
+					if ident, ok := lhs.(*ast.Ident); ok && !assignsArray(assignStmt, i) {
 						t.globalTracked[ident.Name] = true
+						if !t.isLocal(ident) {
+							t.packageTracked[ident.Name] = true
+						}
 					}
 				}
 			}
@@ -568,6 +592,12 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 		t.planOwned[param] = true
 	}
 	t.planFunc = fn.Name.Name
+	t.scope = t.locals[fn]
+	t.waived = map[string]bool{}
+	if t.scope != nil {
+		defer func(all map[string]bool) { t.globalTracked = all }(t.globalTracked)
+		t.globalTracked = t.packageTracked
+	}
 	t.funcBody = fn.Body
 	t.declStack = nil
 	// Track parameters that hold allocated storage (they may receive
@@ -689,6 +719,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 	t.declStack = append(t.declStack, nil)
 
 	for _, stmt := range block.List {
+		if t.scope != nil && t.stamps[stmt] {
+			newStmts = append(newStmts, stmt)
+			continue
+		}
 		planBefore, planAfter := t.planReleases(stmt)
 		newStmts = append(newStmts, planBefore...)
 		pre, post := t.syncAround(stmt)
@@ -752,6 +786,14 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			if t.stmtContainsAllocation(s) {
 				for _, lhs := range t.assignTarget(s) {
 					if ident, ok := lhs.(*ast.Ident); ok {
+						value := t.rhsFor(s, ident)
+						if value == nil && len(s.Rhs) == 1 {
+							value = s.Rhs[0]
+						}
+						if !t.registers(value, s, ident.Name) {
+							continue
+						}
+						owned := t.tracked[ident.Name] && !t.alias[ident.Name]
 						// Mark this variable as tracked.
 						t.tracked[ident.Name] = true
 						if s.Tok == token.DEFINE {
@@ -790,8 +832,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 								break
 							}
 						}
+						waive := t.adopt(s, ident.Name, owned)
 						newStmts = append(newStmts, &ast.ExprStmt{X: call})
 						newStmts = append(newStmts, t.ruleStmts(ident.Name)...)
+						newStmts = append(newStmts, waive...)
 					}
 				}
 			}
@@ -799,7 +843,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// var x = make(...) / var x = f() binds an allocation like :=.
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
-		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.SelectStmt:
+		case *ast.LabeledStmt:
+			newStmts = append(newStmts, t.labeled(s)...)
+		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 			// For compound statements, do not emit tracking for the compound
 			// statement itself. Instead, recurse into the body and instrument
 			// each statement. This ensures that tracking calls are only emitted
@@ -826,6 +872,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			}
 			newStmts = append(newStmts, t.transformStmt(s))
 		default:
+			if b, ok := s.(*ast.BlockStmt); ok && t.scope != nil {
+				newStmts = append(newStmts, t.transformBlockStmt(b))
+				break
+			}
 			// For simple statements (ExprStmt, etc.), emit tracking before the
 			// statement, then transform the statement.
 			if reads := t.storageAccessVars(s); len(reads) > 0 {
@@ -858,10 +908,11 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 
 	newStmts = t.planBlockEndReleases(newStmts, block)
 	decls := t.declStack[len(t.declStack)-1]
-	t.declStack = t.declStack[:len(t.declStack)-1]
 	if block != t.funcBody {
+		newStmts, decls = t.closeList(block.List, newStmts, decls)
 		newStmts = t.releaseBlockLocals(newStmts, decls, block.Rbrace)
 	}
+	t.declStack = t.declStack[:len(t.declStack)-1]
 	block.List = newStmts
 	return block
 }
@@ -872,8 +923,17 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 // which has no simple final statement to release after. They are placed at
 // the end of the block, before a trailing return or branch.
 func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStmt) []ast.Stmt {
-	if block.Rbrace == token.NoPos {
-		return stmts
+	if block.Rbrace == token.NoPos || !block.Lbrace.IsValid() {
+		return stmts // a clause has no closing brace
+	}
+	if n := len(stmts); n > 0 {
+		switch stmts[n-1].(type) {
+		case *ast.ReturnStmt, *ast.BranchStmt:
+		default:
+			if isTerminating(stmts[n-1], "") {
+				return stmts // never reached: finishPlan reports the plan
+			}
+		}
 	}
 	end := t.fset.Position(block.Rbrace).Line
 	names := make([]string, 0, len(t.planVars))
@@ -897,13 +957,7 @@ func (t *transformer) planBlockEndReleases(stmts []ast.Stmt, block *ast.BlockStm
 	if len(rel) == 0 {
 		return stmts
 	}
-	if n := len(stmts); n > 0 {
-		switch stmts[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
-		}
-	}
-	return append(stmts, rel...)
+	return placeReleases(stmts, rel)
 }
 
 // noteDecl records a tracked variable declared in the innermost block.
@@ -933,14 +987,7 @@ func (t *transformer) releaseBlockLocals(stmts []ast.Stmt, decls []string, end t
 	if len(rel) == 0 {
 		return stmts
 	}
-	// Keep the releases reachable: before a trailing return/branch.
-	if n := len(stmts); n > 0 {
-		switch stmts[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			return append(append(append([]ast.Stmt{}, stmts[:n-1]...), rel...), stmts[n-1])
-		}
-	}
-	return append(stmts, rel...)
+	return placeReleases(stmts, rel)
 }
 
 // rhsReadVars returns the names of tracked variables that are read in the
@@ -953,18 +1000,37 @@ func (t *transformer) rhsReadVars(stmt ast.Stmt) []string {
 
 	// Only inspect the RHS for reads.
 	var vars []string
-	for _, rhs := range assignStmt.Rhs {
-		ast.Inspect(rhs, func(n ast.Node) bool {
-			if _, ok := n.(*ast.FuncLit); ok {
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.SelectorExpr:
+			ast.Inspect(n.X, visit) // a field is not the variable of that name
+			return false
+		case *ast.CompositeLit:
+			// A key that is a name is a field or a constant index, unless
+			// the literal is a map.
+			if literalKind(n.Type) != "map" {
+				for _, e := range n.Elts {
+					if kv, ok := e.(*ast.KeyValueExpr); ok {
+						if _, name := kv.Key.(*ast.Ident); name {
+							e = kv.Value
+						}
+					}
+					ast.Inspect(e, visit)
+				}
 				return false
 			}
-			if ident, ok := n.(*ast.Ident); ok {
-				if t.tracked[ident.Name] || t.globalTracked[ident.Name] {
-					vars = append(vars, ident.Name)
-				}
+		case *ast.Ident:
+			if t.tracked[n.Name] || t.globalTracked[n.Name] {
+				vars = append(vars, n.Name)
 			}
-			return true
-		})
+		}
+		return true
+	}
+	for _, rhs := range assignStmt.Rhs {
+		ast.Inspect(rhs, visit)
 	}
 	return vars
 }
@@ -998,11 +1064,8 @@ func (t *transformer) transformStmt(stmt ast.Stmt) ast.Stmt {
 		return t.transformSwitchStmt(s)
 	case *ast.SelectStmt:
 		return t.transformSelectStmt(s)
-	case *ast.CaseClause:
-		return s
-	case *ast.CommClause:
-		return s
-	case *ast.LabeledStmt:
+	case *ast.TypeSwitchStmt:
+		t.transformClauses(s.Body)
 		return s
 	case *ast.BlockStmt:
 		return t.transformBlockStmt(s)
@@ -1135,32 +1198,13 @@ func (t *transformer) transformSwitchStmt(stmt *ast.SwitchStmt) ast.Stmt {
 	if stmt.Tag != nil {
 		t.transformExpr(stmt.Tag)
 	}
-	if stmt.Body != nil {
-		t.transformBlockStmt(stmt.Body)
-	}
+	t.transformClauses(stmt.Body)
 	return stmt
 }
 
 // transformSelectStmt transforms a select statement.
 func (t *transformer) transformSelectStmt(stmt *ast.SelectStmt) ast.Stmt {
-	if stmt.Body != nil {
-		t.transformBlockStmt(stmt.Body)
-	}
-	return stmt
-}
-
-// transformCaseClause transforms a case clause.
-func (t *transformer) transformCaseClause(stmt *ast.CaseClause) ast.Stmt {
-	return stmt
-}
-
-// transformCommClause transforms a communication clause.
-func (t *transformer) transformCommClause(stmt *ast.CommClause) ast.Stmt {
-	return stmt
-}
-
-// transformLabeledStmt transforms a labeled statement.
-func (t *transformer) transformLabeledStmt(stmt *ast.LabeledStmt) ast.Stmt {
+	t.transformClauses(stmt.Body)
 	return stmt
 }
 
@@ -1185,7 +1229,19 @@ func (t *transformer) isAllocationExpr(expr ast.Expr) bool {
 }
 
 // stmtContainsAllocation reports whether a statement contains an allocation.
+// An array literal that is the whole value of the statement is not one: it has
+// no storage identity. Inside another expression, such as a call argument, it
+// counts, because the result may be storage built from it.
 func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
+	var values []ast.Expr
+	switch s := stmt.(type) {
+	case *ast.AssignStmt:
+		for _, r := range s.Rhs {
+			values = append(values, unparen(r))
+		}
+	case *ast.ExprStmt:
+		values = []ast.Expr{unparen(s.X)}
+	}
 	var allocFound bool
 	ast.Inspect(stmt, func(n ast.Node) bool {
 		if _, ok := n.(*ast.FuncLit); ok {
@@ -1203,7 +1259,10 @@ func (t *transformer) stmtContainsAllocation(stmt ast.Stmt) bool {
 				}
 			}
 		}
-		if _, ok := n.(*ast.CompositeLit); ok {
+		if lit, ok := n.(*ast.CompositeLit); ok {
+			if slices.Contains(values, ast.Expr(lit)) && arrayLiteral(lit) {
+				return true // what its elements allocate still counts
+			}
 			allocFound = true
 			return false
 		}
@@ -1372,7 +1431,10 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 		if t.alias[v] || t.returned[v] || t.planOwned[v] {
 			continue
 		}
-		pos := t.positionString(block.End())
+		if l := t.scope[v]; l != nil && !l.top {
+			continue // out of scope here
+		}
+		pos := t.positionString(t.end(block))
 		call := t.trackerCall("ReleaseValue", []ast.Expr{
 			t.ident(v),
 			t.stringLiteral(pos),
@@ -1380,16 +1442,9 @@ func (t *transformer) emitScopeRelease(block *ast.BlockStmt) {
 		releaseStmts = append(releaseStmts, &ast.ExprStmt{X: call})
 	}
 
-	// A trailing return or branch must stay last: appending after it would
-	// leave the function without a terminating statement ("missing return").
-	if n := len(block.List); n > 0 && len(releaseStmts) > 0 {
-		switch block.List[n-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			block.List = append(append(append([]ast.Stmt{}, block.List[:n-1]...), releaseStmts...), block.List[n-1])
-			return
-		}
+	if len(releaseStmts) > 0 {
+		block.List = placeReleases(block.List, releaseStmts)
 	}
-	block.List = append(block.List, releaseStmts...)
 }
 
 // sortedTracked returns the tracked variable names in sorted order for
@@ -1410,6 +1465,21 @@ func (t *transformer) trackerCall(method string, args []ast.Expr) ast.Expr {
 		t.stats.AllocInstrumented++
 	case "LoadValue", "StoreValue":
 		t.stats.AccessInstrumented++
+	}
+	loose := t.nested()
+	if len(args) > 0 {
+		id, ok := args[0].(*ast.Ident)
+		loose = loose || ok && t.waived[id.Name]
+	}
+	if loose {
+		// Values of any type and origin pass through a nested list: only
+		// storage the tracker knows is evidence there.
+		switch method {
+		case "LoadValue", "StoreValue":
+			method = "ObserveValue"
+		case "ReleaseValue":
+			method = "ReleaseKnown"
+		}
 	}
 	tracker := &ast.SelectorExpr{
 		X:   t.ident(t.opts.TrackerVar),
@@ -1516,6 +1586,9 @@ func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
 	for i, lhs := range s.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		rhs, ok2 := s.Rhs[i].(*ast.Ident)
+		if ok && t.alias[id.Name] && (t.nested() || t.waived[id.Name]) {
+			continue // drops a borrowed reference, which releases nothing
+		}
 		if ok && ok2 && rhs.Name == "nil" && (t.tracked[id.Name] || t.globalTracked[id.Name]) {
 			out = append(out, id.Name)
 		}
@@ -1666,28 +1739,10 @@ func (t *transformer) syncAround(stmt ast.Stmt) (pre, post []ast.Stmt) {
 			})
 		}
 	}
-	// Instrument outermost function literal bodies.
-	ast.Inspect(stmt, func(n ast.Node) bool {
-		lit, ok := n.(*ast.FuncLit)
-		if !ok {
-			return true
-		}
-		if lit.Type.Params != nil {
-			for _, f := range lit.Type.Params.List {
-				isChan := noStorageType(f.Type)
-				for _, nm := range f.Names {
-					if nm.Name != "_" && !isChan && !t.tracked[nm.Name] {
-						t.tracked[nm.Name] = true
-						t.alias[nm.Name] = true
-					}
-				}
-			}
-		}
-		t.transformBlockStmt(lit.Body)
+	t.instrumentFuncLits(stmt, false, func(lit *ast.FuncLit) {
 		if g, isGo := stmt.(*ast.GoStmt); isGo && g.Call.Fun == lit && spawn != "" {
 			lit.Body.List = append([]ast.Stmt{call("GoStart", t.ident(spawn))}, lit.Body.List...)
 		}
-		return false
 	})
 
 	// Synchronization effects of the statement itself. A channel operand
@@ -1873,6 +1928,7 @@ func (t *transformer) selectRecv(cl *ast.CommClause, u *ast.UnaryExpr, skip map[
 		return
 	}
 	stamp := &ast.ExprStmt{X: t.trackerCall("ChanRecv", []ast.Expr{u.X, t.stringLiteral(t.positionString(u.Pos()))})}
+	t.stamps[stamp] = true
 	cl.Body = append([]ast.Stmt{stamp}, cl.Body...)
 }
 
@@ -2012,7 +2068,7 @@ func isChanMake(call *ast.CallExpr) bool {
 }
 
 func (t *transformer) noteUnsupported(n ast.Node, what string) {
-	t.unsupported = append(t.unsupported, t.positionString(n.Pos())+": "+what)
+	t.unsupported = append(t.unsupported, t.positionString(n.Pos())+": "+originalName(what))
 }
 
 // countStaticSites counts allocation and access sites in the untransformed
@@ -2062,6 +2118,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 					if name.Name != "_" {
 						t.tracked[name.Name] = true
 						t.noteDecl(name.Name)
+						t.adopt(name, name.Name, false)
 					}
 				}
 			}
@@ -2071,7 +2128,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			continue
 		}
 		for i, name := range vs.Names {
-			if name.Name == "_" || !t.exprAllocates(vs.Values[i]) {
+			if name.Name == "_" || !t.exprAllocates(vs.Values[i]) || !t.registers(vs.Values[i], vs, name.Name) {
 				continue
 			}
 			t.tracked[name.Name] = true
@@ -2090,8 +2147,10 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 					break
 				}
 			}
+			waive := t.adopt(vs, name.Name, false)
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{site, pos, t.ident(name.Name)})})
 			out = append(out, t.ruleStmts(name.Name)...)
+			out = append(out, waive...)
 		}
 	}
 	return out
@@ -2567,7 +2626,7 @@ func (t *transformer) crossAllocVar(fn *ast.FuncDecl, p PlannedRelease) (string,
 		if span == nil || p.AllocCol == 0 {
 			return true
 		}
-		st, en := t.fset.Position(span.Pos()), t.fset.Position(span.End())
+		st, en := t.fset.Position(span.Pos()), t.fset.Position(t.end(span))
 		return en.Line == st.Line && p.AllocCol >= st.Column && p.AllocCol < en.Column
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
@@ -2679,7 +2738,7 @@ func (t *transformer) bindPlan(stmt ast.Node, name string, rhs ast.Expr) {
 			if rhs != nil {
 				span = rhs // tuple form: the allocation is this operand
 			}
-			st, en := t.fset.Position(span.Pos()), t.fset.Position(span.End())
+			st, en := t.fset.Position(span.Pos()), t.fset.Position(t.end(span))
 			if en.Line == st.Line && (p.AllocCol < st.Column || p.AllocCol >= en.Column) {
 				continue // another allocation statement on the same line
 			}
@@ -2709,6 +2768,9 @@ func (t *transformer) planGap(p PlannedRelease, why string) {
 	}
 	t.planGapSeen[p] = true
 	t.planReport.Ambiguous++
+	if t.scope != nil {
+		t.unchecked++ // the site was allocated but its plan not validated
+	}
 	t.planReport.Gaps = append(t.planReport.Gaps, fmt.Sprintf("release plan %s: %s; excluded from validated coverage", p.Site, why))
 }
 
@@ -2721,9 +2783,13 @@ func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
 	case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt,
 		*ast.SelectStmt, *ast.BlockStmt, *ast.LabeledStmt, *ast.ReturnStmt, *ast.BranchStmt:
 		return nil, nil
+	case *ast.ExprStmt:
+		if isTerminating(stmt, "") {
+			return nil, nil // nothing after a panic runs
+		}
 	}
 	start := t.fset.Position(stmt.Pos()).Line
-	end := t.fset.Position(stmt.End()).Line
+	end := t.fset.Position(t.end(stmt)).Line
 	names := make([]string, 0, len(t.planVars))
 	for v := range t.planVars {
 		names = append(names, v)

@@ -292,35 +292,59 @@ through a call result, an ambiguous release plan); other constructs are simply u
 event is not evidence that an access did not happen. `-format=json` exposes
 `coverage_gaps` and `complete` for this reason.
 
+**Clause bodies and labeled statements (#121).** The bodies of switch, type
+switch and select clauses, and labeled loops, switches and selects, are
+instrumented like any other statement list. In a function that contains one,
+the instrumented copy gives every local variable a unique name, so a name that
+is reused or shadowed is not confused with another. Limits, each a named gap:
+
+- The function uses `goto`, labels anything other than a loop, switch or
+  select, or has a composite literal key that syntax alone cannot tell apart
+  from one of several variables. Its clauses and labeled statements are then
+  `not observed (<reason>)`.
+- A variable allocated in a nested statement list of such a function is
+  released at the end of that list only if that is safe. Otherwise the run
+  reports `release of x not checked: <reason>`: the list can be left early
+  (`return`, `break`, `continue`, `panic`, or a call that ends the program or
+  goroutine), the storage may still be in use afterwards (stored, deferred,
+  captured, used by a goroutine, returned through another variable, or passed
+  to a callee that may keep it), the variable may hold storage it did not
+  allocate, or a planned release lies outside its scope. A goroutine counts
+  even when the list waits for it. Accesses are still observed, and a release
+  elsewhere is still checked.
+- `select` itself is still a gap: its channel operations are not modelled.
+
+An array literal assigned to a variable is a value, not an allocation. In any
+function, one whose elements allocate is the gap `release of x not checked: an array element holds
+an allocation`.
+
+In those nested lists an access to storage the tracker never registered is
+ignored rather than reported as `unknown_access`.
+
 **Statements not observed (#121, conservatively contained).** The statement
-walker does not instrument switch, type-switch or select clause bodies,
-labeled statements, `if`/`for`/`switch` headers, or function literals in
-package-level initializers. Where such code could touch memory (a clause body
-or labeled statement that names a variable or calls anything; a header, case
-expression, `var` value, range slice bound, or range operand other than a
-plain or resliced variable that indexes, dereferences, selects, calls, sends
-or builds a literal; a `for … = range` assigning to anything but a plain
-variable) the run reports a `not observed` gap, so it is incomplete and never clean, and a `-plan=reclaim` or `regions`
-site that would read `observed_clean` reads `unvalidated`. The instrumented
-program itself is unchanged: clause bodies are still not observed, and a
-violation or its absence in them means nothing. A function literal inside a
-block, `if`, `for`, `switch` or `select` is instrumented twice; if it sends,
-receives, closes, starts a goroutine, locks or uses a WaitGroup, that is also
-a gap.
+walker does not instrument `if`/`for`/`switch` headers, case expressions,
+function literals in package-level initializers, or the clauses named above.
+Where such code could touch memory (a header, case expression, `var` value,
+select send value or receive target, range slice bound, or range operand other
+than a plain or resliced variable that indexes, dereferences, selects, calls,
+sends or builds a literal; a `for … = range` assigning to anything but a plain
+variable; an unobserved clause that names a variable or calls anything) the
+run reports a `not observed` gap, so it is incomplete and never clean.
+
+With any gap in this section, a `-plan=reclaim` or `regions` site that would
+read `observed_clean` reads `unvalidated`.
 
 Remaining, without a gap or a fix:
 
-- A `switch` on a tracked value (`e := b; switch len(e) {…}`) can fail to
-  build instrumented, and `x := b; x = nil` reports a release of `b`.
+- `x := b; x = nil` reports a release of `b`, except in a nested statement list
+  of a function with clauses or labels.
 - A `//go:embed` program does not build instrumented.
 - With `-plan=scope`, or wherever a plan falls back to scope exit, a `return`
   or `break` that leaves a scope early skips its release, so a correct program
   reports `outstanding_release`.
-- A clause body that uses tracked storage can make the instrumented program
-  fail to build.
-- Only unobserved statements turn an `observed_clean` plan site into
-  `unvalidated`; other coverage gaps mark the run incomplete but leave the
-  site status.
+- Only unobserved statements, unchecked releases and misplaced `//line` code
+  turn an `observed_clean` plan site into `unvalidated`; other coverage gaps
+  mark the run incomplete but leave the site status.
 
 **Packages with several files (#121).** The files of the package are
 instrumented together and share one tracker, so an allocation, its release and
