@@ -7,14 +7,20 @@ import (
 	"github.com/anicoll/alloy/lang/types"
 )
 
-const maxStackElems = 32
+const (
+	maxStackBytes   = 256 // of numbers and bools
+	maxStackStrings = 32
+)
 
-// stackLists puts the storage of a small list literal in the frame.
+// stackLists puts the storage of a small list literal, or of make([]T, n) with
+// a small constant n, in the frame.
 //
 // Sound when the list has this one definition and is afterwards only read,
-// shared-borrowed and dropped: it can't grow, be moved out of the function or
-// be overwritten, and the borrow checker keeps every shared borrow inside the
-// frame. Its cap becomes 0, "storage not owned", so the drop frees nothing.
+// shared-borrowed and dropped, or changed one element at a time: it can't grow,
+// be moved out of the function or be overwritten, and the borrow checker keeps
+// every borrow inside the frame. Its cap becomes 0, "storage not owned", so the
+// drop frees nothing; cap() reports the length, which is what it was. A mutable borrow of the list itself rules it out: whoever
+// gets that could append.
 func stackLists(u *types.Universe, f *mir.Func) {
 	g := flow.NewGraph(f)
 	n := len(f.Locals)
@@ -27,6 +33,8 @@ func stackLists(u *types.Universe, f *mir.Func) {
 		switch {
 		case a == flow.Write && len(p.Proj) == 0:
 			defs[p.Local]++
+		case (a == flow.Write || a == flow.BorrowMut) && p.Proj != nil && p.Proj[0].Kind == mir.ProjIndex:
+			// one element
 		case a == flow.Write || a == flow.BorrowMut || a == flow.Move:
 			fixed[p.Local] = true
 		}
@@ -59,9 +67,14 @@ func stackLists(u *types.Universe, f *mir.Func) {
 			m := alloc[raw]
 			size, isConst := in.Args[2].Const.(int64)
 			t := f.Locals[l].Type
-			if m == nil || defs[raw] != 1 || !isConst || size < 1 || size > maxStackElems || t.Kind != types.List ||
+			if m == nil || defs[raw] != 1 || !isConst || size < 1 || size > maxStackBytes || t.Kind != types.List ||
 				!(t.Elem.IsNumber() || t.Elem.Kind == types.Bool || t.Elem.Kind == types.String) ||
-				m.X.(*mir.Intrinsic).Args[0].Const != any(size) {
+				m.X.(*mir.Intrinsic).Args[0].Const != any(size) || in.Args[1].Const != any(size) {
+				continue
+			}
+			switch {
+			case t.Elem.Kind == types.String && size > maxStackStrings,
+				t.Elem.IsNumber() && size > int64(maxStackBytes*8/t.Elem.Bits()):
 				continue
 			}
 			arr := u.Array(size, t.Elem)

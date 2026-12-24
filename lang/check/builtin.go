@@ -379,7 +379,13 @@ func biCap(f *fn, b *bcall) *opd {
 		if q := f.container(o); q != nil {
 			switch q.t.Kind {
 			case types.List:
-				return val(intr(c.tInt, b.pos, hir.ListCap, f.borrow(q, false)), c.tInt, b.pos)
+				// A window, a borrowed list and a list in the frame say 0 for
+				// "not my storage". Their cap is their length, as in Go.
+				return f.blockExpr(b.pos, func() *opd {
+					xs := f.source(q)
+					room := val(intr(c.tInt, b.pos, hir.ListCap, f.borrow(xs, false)), c.tInt, b.pos)
+					return f.preludeCall(b.pos, "__at_least", room, f.lenOf(xs, b.pos))
+				})
 			case types.Array:
 				return f.intOpd(q.t.Len, b.pos)
 			}

@@ -44,6 +44,13 @@ func __not_window[T any](p rawptr[[]T]) {
 	}
 }
 
+func __at_least(a int, b int) int {
+	if a < b {
+		return b
+	}
+	return a
+}
+
 // reserve makes room for extra more elements.
 func [T any] (s mut []T) reserve(extra int) {
 	need := len(s) + extra
@@ -52,6 +59,18 @@ func [T any] (s mut []T) reserve(extra int) {
 	}
 	if extra > 0 && need > list_cap(s) {
 		s.__grow(need)
+	}
+}
+
+// __room is what check/room.go calls before a loop of n rounds with each
+// appends to s. Only the first most rounds count.
+func __room[T any](s mut []T, n int, each int, most int) {
+	m := n
+	if m > most {
+		m = most
+	}
+	if m > 0 {
+		s.reserve(m * each)
 	}
 }
 

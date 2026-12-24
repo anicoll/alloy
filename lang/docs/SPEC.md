@@ -249,7 +249,8 @@ Go's operators and precedence, with these differences:
   can't return a borrow.
 - `len(x)`, `cap(x)`, `make([]T, n)` (zeroed), `make([]T, 0, cap)`,
   `make(chan T, cap)`, `make(map[K]V)`, `make(map[K]V, room)`, `append(xs, a, b)` (takes and returns
-  the list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
+  the list; how far it grows is up to the compiler, so don't rely on `cap`, which is the length for a
+  window or a borrowed list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
 
 In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
 so `xs[f(xs)]` sees the list as `f` left it.
