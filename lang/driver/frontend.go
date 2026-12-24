@@ -215,7 +215,7 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		return nil, nil
 	}
 	own.Elaborate(p)
-	opt.Run(p, opt.Options{NoBoundsElim: o.Opt == 0, NoDropElide: o.Opt == 0, NoForward: o.Opt == 0})
+	opt.Run(p, opt.Options{NoBoundsElim: o.Opt == 0, NoDropElide: o.Opt == 0, NoForward: o.Opt == 0, NoHoist: o.Opt == 0})
 	if err := mir.Verify(p); err != nil {
 		return nil, fmt.Errorf("internal error after optimisation: %w", err)
 	}
