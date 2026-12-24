@@ -65,7 +65,9 @@ The fixes were made against these programs, so this shows that the reported defe
 
 ## Fresh programs and bytes on main
 
-Wide mode on main with #181 and this harness: 1058 programs, the 1013 of the baseline and 45 new ones in `challenge172_calls`. The new ones pass one buffer to a function several times, or have several live buffers of one site. No rewrite by the tools changed an output or took storage that must be kept. Every result that is not a pass is on record, disabled or accepted with a reason. On record are the reports without a site (B172-8, -18, -22), the incomplete native runs (B172-3, -4, -27) and one false alarm of the native run (B172-26). None is `NEW`.
+Wide mode at `6a37414`, which is main with #180 and #181 and this harness: 4389 records of 1058 programs, the 1013 of the baseline and 45 new ones in `challenge172_calls`. The new ones pass one buffer to a function several times, or have several live buffers of one site. No rewrite by the tools changed an output or took storage that must be kept. Every result that is not a pass is on record, disabled or accepted with a reason. On record are the reports without a site (B172-8, -18, -22), the incomplete native runs (B172-3, -4, -27) and one false alarm of the native run (B172-26). None is `NEW`.
+
+Of the 57 native checks, #180 changed the answer of one: the run of `yx_b_reentered_safe` observes 18 allocations instead of 14, because storage that is put straight into an element is tracked now. It has the same gaps and stays incomplete, so its entry stays, with the new count. Every seeded fault is still caught by the same violations. The forced run of `refs_literal_retain` lost a gap that was wrong, which took a field name for a map key.
 
 | Strategy | Programs | Transformed | Declined | Not listed | Disabled | Positive controls transformed |
 |---|--:|--:|--:|--:|--:|--:|
@@ -79,13 +81,14 @@ The same by what the stock programs allocate, from a heap profile that records e
 
 | Strategy | Bytes | At a transformed site | At a declined site | On a line with several allocations | Elsewhere in the program | Unmatched |
 |---|--:|--:|--:|--:|--:|--:|
-| bytes | 19,853,064 | 63.5% | 21.3% | 0.0% | 0.2% | 15.0% |
-| growth | 20,893,760 | 53.2% | 16.4% | 0.0% | 0.1% | 30.3% |
-| typed | 10,468,528 | 42.4% | 44.2% | 0.0% | 0.2% | 13.1% |
-| regions | 15,292,744 | 13.2% | 11.5% | 0.0% | 68.2% | 7.2% |
-| slots | 11,714,920 | 0 | 9.0%, and 35.9% disabled | 0.0% | 44.9% | 10.2% |
+| bytes | 19,914,984 | 63.3% | 21.3% | 0.0% | 0.2% | 15.2% |
+| growth | 20,933,720 | 53.1% | 16.4% | 0.0% | 0.1% | 30.5% |
+| typed | 10,495,416 | 42.3% | 44.1% | 0.0% | 0.2% | 13.4% |
+| regions | 15,329,544 | 13.2% | 11.5% | 0.0% | 68.0% | 7.4% |
+| slots | 11,768,304 | 0 | 8.9%, and 35.7% disabled | 0.0% | 44.7% | 10.6% |
 
 - Unmatched is allocated in the standard library, for example by `fmt`, or has no frame of the program. The figures vary slightly from run to run.
+- A site is its file with the whole path, its line and its function. Earlier figures compared only the base name and the line. They gave the site the bytes of a file of the same name in another package (`id_basename_safe`, `id_basename_retain`, `ux_path_hidden_dirs_retain`), or of another function or allocation with the same line directive (ten more programs of `challenge172_names` and `challenge172_unsafe`). `nx_basename_no_line` and `nx_line_two_packages` could have been wrong in the same way, but the namesake of their site is on the stack. These programs are small: no share above changes by more than 0.01 points.
 - For regions, the other members of the group count as elsewhere in the program, because a program names one site.
 - A few programs at the retention bounds allocate most of the bytes. The programs were written to test decisions, so the shares say nothing about real programs. [reclamation-128](../reclamation-128) has figures for those.
 - Three programs have no profile, because `go test` writes none for several packages. They are in the table of the wide mode as such.
@@ -151,11 +154,11 @@ ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_loops ALLOY_CHALLENGE_RUN='^lx_
 
 The top of `challenge_test.go` describes all variables, among them `ALLOY_CHALLENGE_BASE`, which lists every site whose status changed since an earlier evidence file, and `ALLOY_CHALLENGE_MERGE`, which joins runs made one directory at a time.
 
-**Fast mode** has 137 of the 1058 programs. Its cost depends much on the machine. It was 227 CPU seconds, 1 minute 26 seconds, on 4 idle CPUs; 309 and 338 for a reviewer on a loaded machine; and 350 and 330 on 4 CPUs of a Xeon at 2.1 GHz, where the revision before the last change to the seeds took 365. So it is above the budget of 240 there. Only five of its programs are no control, no finding and no seed, and have another program of the same family, strategy and expected answer beside them, so leaving programs out cannot bring it down to the budget. Before `challenge172_calls` it had 123 of 1013 and cost 220 CPU seconds (2 minutes 23 seconds on 4 shared CPUs at a load of about 10); one earlier version cost 1.4 times as much on another machine. With the tools of `da876fd`, which disable slots, an idle machine with 4 CPUs took 216 CPU seconds, 1 minute 32 seconds. No run in CI has been timed. `fast.txt` gives the reason for each: every positive control that is enabled by default or by a flag other than `-slots`, at least two programs of each finding, strategy and status in a directory, one program that may reuse and one that must retain for each family, and a sample of slots. `golife only` means that alloy is asked in wide mode. Use wide mode for a verdict on a candidate.
+**Fast mode** has 137 of the 1058 programs. Its cost depends much on the machine. It was 227 CPU seconds, 1 minute 26 seconds, on 4 idle CPUs; 309 and 338 for a reviewer on a loaded machine; and 350 and 330 on 4 CPUs of a Xeon at 2.1 GHz, where the revision before the last change to the seeds took 365. With #180 it took 355 there, 2 minutes 12 seconds. So it is above the budget of 240 there. Only five of its programs are no control, no finding and no seed, and have another program of the same family, strategy and expected answer beside them, so leaving programs out cannot bring it down to the budget. Before `challenge172_calls` it had 123 of 1013 and cost 220 CPU seconds (2 minutes 23 seconds on 4 shared CPUs at a load of about 10); one earlier version cost 1.4 times as much on another machine. With the tools of `da876fd`, which disable slots, an idle machine with 4 CPUs took 216 CPU seconds, 1 minute 32 seconds. No run in CI has been timed. `fast.txt` gives the reason for each: every positive control that is enabled by default or by a flag other than `-slots`, at least two programs of each finding, strategy and status in a directory, one program that may reuse and one that must retain for each family, and a sample of slots. `golife only` means that alloy is asked in wide mode. Use wide mode for a verdict on a candidate.
 
 `ALLOY_CHALLENGE_TREE` must name a tree that has the seeds above. With an older one the native checks that use them fail as an infrastructure failure, and so do the analysis seeds.
 
-**Wide mode** cost 1760 CPU seconds and took 8 minutes in two parts at the same time, one half of the directories each. A reviewer measured 2252 on a loaded machine. At the baseline it cost 1239 CPU seconds against `8c13d33` and took 9 minutes on the same machine: 3160 records, 209 of them on record and none `NEW`. It is the command of the nightly job `challenge` in `.github/workflows/difftest-scheduled.yml`, which has a limit of 110 minutes and keeps the files also when the run fails. Nothing else automatic checks the other 921 programs, or the second tool where the list says `golife only`.
+**Wide mode** cost 1760 CPU seconds and took 8 minutes in two parts at the same time, one half of the directories each. At `6a37414`, in one part on 4 CPUs, it was 1982, 9 minutes 35 seconds. A reviewer measured 2252 on a loaded machine. At the baseline it cost 1239 CPU seconds against `8c13d33` and took 9 minutes on the same machine: 3160 records, 209 of them on record and none `NEW`. It is the command of the nightly job `challenge` in `.github/workflows/difftest-scheduled.yml`, which has a limit of 110 minutes and keeps the files also when the run fails. Nothing else automatic checks the other 921 programs, or the second tool where the list says `golife only`.
 
 **Another tree.** Results on record excuse nothing there, so the run fails on them too. Each failure says `as on record` with its report, or `NEW`. Only `NEW` is about the candidate.
 
