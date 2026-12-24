@@ -903,7 +903,7 @@ static RT_NOINLINE bool poll_now(rt_worker *w) {
 }
 
 static inline bool poll_wanted(void) {
-  return RT_UNLIKELY(atomic_load_explicit(&rt_poll_waiters, memory_order_relaxed) > 0);
+  return RT_UNLIKELY(atomic_load_explicit(&rt_poll_waiters, memory_order_acquire) > 0);
 }
 
 // Instead of the futex, if tasks wait for descriptors and no one else is

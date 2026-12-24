@@ -364,6 +364,13 @@ RT_NOINLINE int32_t rt_net_shutdown(int32_t fd, int32_t how) {
   return shutdown(fd, how) != 0 ? -errno : 0;
 }
 
+// Whether an idle connection is still worth reusing: nothing to read and not
+// closed by the peer.
+RT_NOINLINE bool rt_net_alive(int32_t fd) {
+  char c;
+  return recv(fd, &c, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && errno == EAGAIN;
+}
+
 int64_t rt_net_addr(int32_t fd, int32_t peer, uint8_t *out, int64_t cap) {
   struct sockaddr_storage ss = {0};
   socklen_t len = sizeof ss;
