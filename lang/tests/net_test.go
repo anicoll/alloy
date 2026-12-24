@@ -192,3 +192,50 @@ func TestManyIdleConnections(t *testing.T) {
 		t.Fatalf("shutdown: %v %q", err, rest)
 	}
 }
+
+// The two HTTP examples, against each other.
+func TestExampleServerAndClient(t *testing.T) {
+	build := func(name string) string {
+		src, err := os.ReadFile("../examples/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return buildAlloy(t, string(src))
+	}
+	server, fetch := build("restkv.alloy"), build("fetch.alloy")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, server, "-addr", "127.0.0.1:0")
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	out := bufio.NewReader(pipe)
+	line, err := out.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + strings.TrimSpace(strings.TrimPrefix(line, "listening on "))
+	run := func(wantCode int, want string, args ...string) {
+		t.Helper()
+		stdout, stderr, code := command(".", "", 30*time.Second, fetch, args...)
+		if code != wantCode || !strings.Contains(stdout+stderr, want) {
+			t.Errorf("fetch %v: status %d, want %d with %q\n%s%s", args, code, wantCode, want, stdout, stderr)
+		}
+	}
+	run(0, "201 Created", "-i", "-X", "PUT", "-d", "Ann", base+"/keys/name")
+	run(0, "", "-X", "PUT", "-d", "36", base+"/keys/age")
+	run(0, "Annage\nname\n", base+"/keys/name", base+"/keys")
+	run(0, "", "-X", "DELETE", base+"/keys/age")
+	run(1, "404: no such key", base+"/keys/age")
+	run(1, "no TLS", "https://example.invalid/")
+	run(0, "stopping", "-X", "POST", base+"/shutdown")
+	rest, _ := io.ReadAll(out)
+	if err := cmd.Wait(); err != nil || string(rest) != "stopped\n" {
+		t.Fatalf("shutdown: %v %q", err, rest)
+	}
+}

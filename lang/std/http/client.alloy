@@ -351,7 +351,7 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 	with_body := true
 	first_host := ""
 	started := time.Now()
-	for hop := 0; ; hop++ {
+	for hop := 0;; hop++ {
 		u := __parse_url(url)?
 		if hop == 0 {
 			first_host = u.host.clone()
