@@ -30,6 +30,7 @@ var (
 	fn     func() int
 	table  map[string]int
 	ptr    *field
+	done   = make(chan int)
 )
 
 //go:noinline
@@ -92,10 +93,34 @@ func spread() {
 }
 
 func deferred() {
-	defer keep( // no cost here
+	defer keep(
 		field{"a", "b"},
-	) // site deferred
+	) // free deferred
 }
+
+// The deferred slice is charged to the line of the return, so the cost there
+// is not only that of returned.
+func returned() int {
+	defer keep(
+		field{"a", "b"},
+	)
+	return count(
+		field{"a", "b"},
+	) // free returned
+}
+
+//go:noinline
+func count(fs ...field) int { fields = fs; return len(fs) }
+
+func spawned() {
+	go signal(
+		field{"a", "b"},
+	) // free spawned
+	<-done
+}
+
+//go:noinline
+func signal(fs ...field) { fields = fs; done <- 1 }
 
 func main() {
 	runtime.MemProfileRate = 1
@@ -109,6 +134,8 @@ func main() {
 		closure(i)
 		spread()
 		deferred()
+		returned()
+		spawned()
 	}
 	writeProfile()
 }
@@ -141,12 +168,6 @@ func TestSuggestCostsStatementsOverSeveralLines(t *testing.T) {
 				continue
 			}
 			found = true
-			if fn == "deferred" {
-				if s.Cost.Objects != 0 || s.ProfileLine != 0 {
-					t.Errorf("deferred: %d objects, profile line %d; the compiler charges the return", s.Cost.Objects, s.ProfileLine)
-				}
-				continue
-			}
 			if s.Cost.Objects < 200 || s.Attribution != "exact" {
 				t.Errorf("%s: %d objects (%s), want 200 exact", fn, s.Cost.Objects, s.Attribution)
 			}
@@ -159,6 +180,17 @@ func TestSuggestCostsStatementsOverSeveralLines(t *testing.T) {
 		}
 	}
 
+	// The profile does not say what these cost.
+	for fn, line := range markedLines(linesSource, "free") {
+		i := slices.IndexFunc(rep.Suggestions, func(s suggestpkg.Suggestion) bool {
+			return strings.Contains(s.Position, fmt.Sprintf("main.go:%d:", line))
+		})
+		if i < 0 {
+			t.Errorf("%s: no site at line %d", fn, line)
+		} else if s := rep.Suggestions[i]; s.Cost.Objects != 0 || s.ProfileLine != 0 {
+			t.Errorf("%s: %d objects, profile line %d, want neither", fn, s.Cost.Objects, s.ProfileLine)
+		}
+	}
 	line := markedLines(linesSource, "implicit")["closure"]
 	if !slices.ContainsFunc(rep.Implicit, func(s suggestpkg.ImplicitSuggestion) bool {
 		return strings.Contains(s.Position, fmt.Sprintf("main.go:%d:", line)) && s.Cost.Objects == 200

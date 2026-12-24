@@ -44,7 +44,7 @@ type Graph struct {
 	unlisted map[*ssa.Function]bool
 
 	openingsOnce sync.Once
-	openings     map[token.Pos]token.Pos // see variadicLine
+	openings     map[token.Pos]int // see variadicCalls
 
 	hiddenMu sync.Mutex
 	hidden   map[ssa.Value]bool // see FaultHidden
