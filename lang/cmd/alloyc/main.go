@@ -24,6 +24,7 @@ flags:
   --sanitize    find memory errors and leaks at run time (slow);
                 --sanitize=thread finds data races
   --time        print how long each phase takes
+  --no-mir-opt  skip Alloy's own optimiser (for finding compiler bugs)
 `
 
 func main() {
@@ -78,6 +79,8 @@ func run(args []string) int {
 			o.Sanitize = "address"
 		case a == "--sanitize=thread":
 			o.Sanitize = "thread"
+		case a == "--no-mir-opt":
+			o.NoMIROpt = true
 		case a == "--time" || a == "-time":
 			o.Time = true
 		case strings.HasPrefix(a, "-"):

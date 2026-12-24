@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"go/constant"
 	"strings"
 
@@ -582,7 +583,12 @@ func (f *fn) conversion(te ast.TypeExpr, args []arg, pos ast.Pos) *opd {
 	if len(args) != 1 {
 		return f.bad(pos, "a conversion to %s takes one value", c.ts(t))
 	}
-	o := f.argOpd(&args[0], t)
+	want := t
+	if m, ok := args[0].e.(*ast.Match); args[0].o == nil && ok && (!t.IsNumber() || typedArms(m)) {
+		// Go's conversions don't type their operand: a match keeps its own type.
+		want = nil
+	}
+	o := f.argOpd(&args[0], want)
 	if o.isBad(c) {
 		return o
 	}
@@ -635,6 +641,23 @@ func (f *fn) conversionTo(t *types.Type, o *opd, pos ast.Pos) *opd {
 		return o
 	}
 	return val(&hir.Conv{T: ht(t, pos), X: o.x}, t, pos)
+}
+
+// typedArms reports whether m has an arm that may have a type of
+// its own.
+func typedArms(m *ast.Match) bool {
+	for _, a := range m.Arms {
+		switch x := a.Body.(type) {
+		case *ast.BasicLit:
+		case *ast.Unary:
+			if _, lit := x.X.(*ast.BasicLit); !lit {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // retype gives a value a declared type with the same representation.
@@ -1010,7 +1033,11 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		}
 	}
 	if !isLit || len(s.Call.Args) > 0 && home.defers != nil {
-		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{s.Call}}}}
+		call := s.Call
+		if !isLit {
+			call = f.deferArgs(call)
+		}
+		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{call}}}}
 	}
 	if home.defers != nil {
 		o := f.closure(lit)
@@ -1033,6 +1060,29 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		return
 	}
 	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos})
+}
+
+// deferArgs evaluates a deferred call's arguments now, as Go does, for calls
+// that are wrapped in a closure to run later. Constants stay, and so do places
+// that own storage, which the closure borrows.
+func (f *fn) deferArgs(call *ast.Call) *ast.Call {
+	out := *call
+	out.Args = append([]ast.Expr(nil), call.Args...)
+	for i, e := range out.Args {
+		o := f.argOpd(&arg{e: e}, nil)
+		if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) {
+			continue
+		}
+		h := f.hidden("d", o)
+		if h.v == nil {
+			continue // no value: the call itself is wrong
+		}
+		f.c.deferred++
+		name := fmt.Sprintf("$d%d", f.c.deferred)
+		f.bindHidden(name, h)
+		out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name}
+	}
+	return &out
 }
 
 // deferList opens a function that has a defer in a loop: every deferred call

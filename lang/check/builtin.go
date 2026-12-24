@@ -596,9 +596,14 @@ func biMinMax(f *fn, b *bcall) *opd {
 			if y.cv == nil {
 				y = f.hidden("b", y)
 			}
-			pick := &hir.If{T: ht(t, b.pos), Cond: &hir.Binary{T: ht(c.tBool, b.pos), Op: op, X: f.toValue(best), Y: f.toValue(y)},
-				Then: f.toValue(best), Else: f.toValue(y)}
-			best = val(pick, t, b.pos)
+			if t.IsFloat() {
+				// Go's rules for NaN and the sign of zero need more than one compare.
+				best = f.preludeCall(b.pos, "__f"+b.name, best, y)
+			} else {
+				pick := &hir.If{T: ht(t, b.pos), Cond: &hir.Binary{T: ht(c.tBool, b.pos), Op: op, X: f.toValue(best), Y: f.toValue(y)},
+					Then: f.toValue(best), Else: f.toValue(y)}
+				best = val(pick, t, b.pos)
+			}
 			if len(b.args) > 2 {
 				best = f.hidden("a", best)
 			}

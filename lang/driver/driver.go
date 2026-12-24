@@ -29,6 +29,8 @@ type Options struct {
 	// Sanitize builds the program and runtime with "address" or "thread"
 	// sanitizer; "" is off.
 	Sanitize string
+	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
+	NoMIROpt bool
 
 	Stdout, Stderr io.Writer
 }

@@ -76,22 +76,17 @@ func IsInf(x float64, sign int) bool {
 	return (sign >= 0 && x > MaxFloat64) || (sign <= 0 && x < -MaxFloat64)
 }
 
+// As in Go, an infinity of the wanted sign wins over NaN.
 func Max(a float64, b float64) float64 {
-	if a != a {
-		return a
+	if a > MaxFloat64 || b > MaxFloat64 {
+		return Inf(1)
 	}
-	if a > b {
-		return a
-	}
-	return b
+	return max(a, b)
 }
 
 func Min(a float64, b float64) float64 {
-	if a != a {
-		return a
+	if a < -MaxFloat64 || b < -MaxFloat64 {
+		return Inf(-1)
 	}
-	if a < b {
-		return a
-	}
-	return b
+	return min(a, b)
 }

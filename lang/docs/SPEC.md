@@ -207,6 +207,11 @@ Go's operators and precedence, with these differences:
 
 In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
 so `xs[f(xs)]` sees the list as `f` left it.
+As in Go: `min`/`max` of floats give NaN if any argument is NaN and put -0
+below +0; index expressions on the left of an assignment are evaluated before
+the value; `defer` evaluates a call's arguments when it runs (arguments that own
+storage are borrowed until the function returns); a trailing comma may follow
+the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and

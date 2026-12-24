@@ -361,6 +361,12 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		o = f.deref(o)
 	}
 	t := o.t
+	if sp.verb == 'v' && sp.flags&flagPlus != 0 && (t.IsInt() || t.IsFloat()) {
+		// Go's %+v names fields; it doesn't sign numbers.
+		q := *sp
+		q.flags &^= flagPlus
+		sp = &q
+	}
 	wrong := func(need string) {
 		f.errf(pos, "%%%c needs %s, not %s", sp.verb, need, f.describe(o))
 	}
@@ -426,8 +432,7 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 			f.sinkCall(sink, "rune", pos, conv(c.tRune), w, flags(extra))
 			return
 		case 'U':
-			f.fmtRaw(sink, "U+", pos)
-			f.sinkCall(sink, "uint", pos, conv(c.tUint), f.smallInt(16, pos), f.smallInt(0, pos), f.smallInt(4, pos), f.smallInt(flagUpper, pos))
+			f.sinkCall(sink, "unicode", pos, conv(c.tUint), w, flags(0))
 			return
 		case 's':
 			wrong("a string")

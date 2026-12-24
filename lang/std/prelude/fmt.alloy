@@ -9,8 +9,8 @@ type __Fmt struct {
 const __digits2 = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
 const __digits_lower = "0123456789abcdefghijklmnopqrstuvwxyz"
 const __digits_upper = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-const __hex_lower = "0123456789abcdefx"
-const __hex_upper = "0123456789ABCDEFX"
+const __hex_lower = "0123456789abcdef"
+const __hex_upper = "0123456789ABCDEF"
 
 func __fmt_new() __Fmt {
 	return __Fmt{buf: make([]byte, 0, 64)}
@@ -59,11 +59,14 @@ func (f mut __Fmt) __pad(pre string, p rawptr[byte], n int, runes int, width int
 }
 
 func __rune_count(p rawptr[byte], n int) int {
+	// Each byte that isn't part of a valid sequence counts as one rune, as in Go.
+	s := str_window(p, n)
 	c := 0
-	for i := 0; i < n; i++ {
-		if ptr_load(ptr_add(p, i)) & 192 != 128 {
-			c++
-		}
+	i := 0
+	for i < n {
+		_, w := __rune_at(s, i)
+		i += w
+		c++
 	}
 	return c
 }
@@ -195,19 +198,6 @@ func __radix(p rawptr[byte], end int, v uint, base uint, upper bool) int {
 	}
 }
 
-func __hex_prefix(neg bool, upper bool) string {
-	if neg {
-		if upper {
-			return "-0X"
-		}
-		return "-0x"
-	}
-	if upper {
-		return "0X"
-	}
-	return "0x"
-}
-
 // __mag is the magnitude of a signed number.
 func __mag(v int) uint {
 	if v < 0 {
@@ -216,6 +206,8 @@ func __mag(v int) uint {
 	return uint(v)
 }
 
+// __number lays a number out as Go does: zero padding is a precision that
+// counts the sign but not the base prefix.
 func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, flags int) {
 	var tmp [72]byte
 	p := ptr_cast[byte](ptr_of(tmp))
@@ -225,14 +217,21 @@ func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, fla
 	} else {
 		at = __radix(p, 72, v, uint(base), flags & 16 != 0)
 	}
+	digits := prec
 	if prec >= 0 {
-		for 72 - at < prec && at > 0 {
-			at--
-			ptr_store(ptr_add(p, at), byte('0'))
-		}
 		if prec == 0 && v == 0 {
-			at = 72
+			f.__fill(' ', width)
+			return
 		}
+	} else if flags & 3 == 2 {
+		digits = width
+		if neg || flags & 68 != 0 {
+			digits--
+		}
+	}
+	for 72 - at < digits && at > 0 {
+		at--
+		ptr_store(ptr_add(p, at), byte('0'))
 	}
 	pre := ""
 	if neg {
@@ -242,26 +241,27 @@ func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, fla
 	} else if flags & 64 != 0 {
 		pre = " "
 	}
-	fl := flags
-	if prec >= 0 {
-		fl = flags & ^2
-	}
 	if flags & 8 != 0 {
 		if base == 16 {
-			pre = __hex_prefix(neg, flags & 16 != 0)
-		} else if base == 8 {
-			pre = "0"
-			if neg {
-				pre = "-0"
+			x := byte('x')
+			if flags & 16 != 0 {
+				x = 'X'
 			}
+			at--
+			ptr_store(ptr_add(p, at), x)
+			at--
+			ptr_store(ptr_add(p, at), byte('0'))
 		} else if base == 2 {
-			pre = "0b"
-			if neg {
-				pre = "-0b"
-			}
+			at--
+			ptr_store(ptr_add(p, at), byte('b'))
+			at--
+			ptr_store(ptr_add(p, at), byte('0'))
+		} else if base == 8 && ptr_load(ptr_add(p, at)) != '0' {
+			at--
+			ptr_store(ptr_add(p, at), byte('0'))
 		}
 	}
-	f.__pad(pre, ptr_add(p, at), 72 - at, 72 - at, width, fl)
+	f.__pad(pre, ptr_add(p, at), 72 - at, 72 - at, width, flags & ^2)
 }
 
 func (f mut __Fmt) int(v int, base int, width int, prec int, flags int) {
@@ -315,6 +315,14 @@ func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, fl
 		fl = flags & ^2
 	}
 	f.__pad(pre, ptr_add(p, at), n - at, n - at, width, fl)
+}
+
+// unicode writes %U: U+0041, padded with spaces only.
+func (f mut __Fmt) unicode(v uint, width int, flags int) {
+	q := __Fmt{buf: make([]byte, 0, 24)}
+	q.raw("U+")
+	q.__number(false, v, 16, 0, 4, 16)
+	f.__pad("", list_ptr(q.buf), len(q.buf), len(q.buf), width, flags & 1)
 }
 
 func (f mut __Fmt) boolean(v bool, width int, flags int) {

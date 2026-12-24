@@ -1,0 +1,77 @@
+package main
+
+import (
+	"fmt"
+)
+
+type E enum {
+	A(int, int,),
+	B,
+}
+
+type S struct {
+	a, b int
+}
+
+type G[T any, U any,] struct {
+	t T
+	u U
+}
+
+const (
+	x = 1
+)
+
+func f(a int, b int,) (int, int,) {
+	return a, b
+}
+
+func g(o E) int {
+	return match o {
+		A(p, q,) => p + q,
+		B => 0,
+	}
+}
+
+func h(o E) int {
+	r := match o { A(p, _) => p, B => 1, }
+	match o {
+		A(_, _) => fmt.Println(1,),
+		B => r++,
+	}
+	return r
+}
+
+func id[T any,](v T) T {
+	return v
+}
+
+func main() {
+	a, b := f(
+		1,
+		2,
+	)
+	xs := []int{
+		a,
+		b,
+	}
+	s := S{a: 1, b: 2,}
+	m := map[string]int{"a": 1,}
+	g1 := G[int, int,]{t: 1, u: 2,}
+	v := id[int,](3)
+	fn := func(a int,) int { return a }
+	fmt.Println(
+		g(E.A(1, 2,)),
+		h(E.B),
+		xs,
+		s,
+		m,
+		g1,
+		v,
+		fn(1,),
+	)
+	switch v {
+	case 1, 3:
+		fmt.Println(min(1, 2,))
+	}
+}

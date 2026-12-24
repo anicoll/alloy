@@ -34,7 +34,7 @@ func (p *parser) header() ast.Expr {
 
 func (p *parser) exprList() []ast.Expr {
 	out := []ast.Expr{p.expr()}
-	for p.at(",") && !(p.inArm && p.armFollows()) {
+	for p.at(",") && !(p.inArm && (p.peek(1).is("}") || p.armFollows())) {
 		p.next()
 		out = append(out, p.expr())
 	}
