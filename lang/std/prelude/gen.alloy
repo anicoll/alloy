@@ -1,0 +1,57 @@
+// Generators: a function that yields values, run as a coroutine by whoever asks
+// for the next one. Switching costs a few nanoseconds; no task is involved.
+package prelude
+
+type __GenBox[T any] struct {
+	co rawptr[byte]
+	body func(func(own T) bool)
+	slot Option[T]
+	stop bool
+}
+
+type Gen[T any] struct {
+	p rawptr[__GenBox[T]]
+}
+
+// gen makes a generator from body, which calls yield once per value. yield
+// returns false when the consumer is gone, and body must then return.
+//
+//	for v := range gen(own func(yield func(own int) bool) { _ = yield(1) }) { }
+func gen[T any](body own func(func(own T) bool)) Gen[T] {
+	p := mem_alloc[__GenBox[T]](1)
+	ptr_store(p, __GenBox[T]{co: ptr_null[byte](), body: body, slot: None, stop: false})
+	ptr_mut(p).co = rt_coro_new(fn_ptr(__gen_main[T]), ptr_cast[byte](p))
+	return Gen[T]{p: p}
+}
+
+func __gen_main[T any](arg rawptr[byte]) {
+	p := ptr_cast[__GenBox[T]](arg)
+	ptr_ref(p).body(func(v own T) bool {
+		if ptr_ref(p).stop {
+			panic("yield after it returned false")
+		}
+		ptr_mut(p).slot = Some(v)
+		rt_coro_yield(ptr_ref(p).co)
+		return !ptr_ref(p).stop
+	})
+}
+
+// next runs the body to its next yield. None means it has returned.
+func (g mut Gen[T]) next() Option[T] {
+	if rt_coro_resume(ptr_ref(g.p).co) {
+		return ptr_mut(g.p).slot.take()
+	}
+	return None
+}
+
+// A generator dropped part way resumes once, so that its body can clean up.
+func (g mut Gen[T]) drop() {
+	co := ptr_ref(g.p).co
+	if rt_coro_suspended(co) {
+		ptr_mut(g.p).stop = true
+		_ = rt_coro_resume(co)
+	}
+	rt_coro_free(co)
+	drop_at(g.p)
+	mem_free(g.p, 1)
+}

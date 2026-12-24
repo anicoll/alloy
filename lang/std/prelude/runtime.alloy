@@ -49,3 +49,9 @@ extern func rt_mutex_unlock(m rawptr[byte])
 
 extern func memcmp(a rawptr[byte], b rawptr[byte], n uint) int32
 extern func memchr(p rawptr[byte], c int32, n uint) rawptr[byte]
+
+extern func rt_coro_new(entry rawptr[byte], arg rawptr[byte]) rawptr[byte]
+extern func rt_coro_resume(co rawptr[byte]) bool
+extern func rt_coro_yield(co rawptr[byte])
+extern func rt_coro_suspended(co rawptr[byte]) bool
+extern func rt_coro_free(co rawptr[byte])

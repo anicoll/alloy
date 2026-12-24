@@ -1,0 +1,17 @@
+// Yielding with a task scope open in the body panics.
+package main
+
+import "fmt"
+
+func nothing() {}
+
+func main() {
+	for v := range gen(own func(yield func(own int) bool) {
+		scope {
+			go nothing()
+			_ = yield(1)
+		}
+	}) {
+		fmt.Println(v)
+	}
+}

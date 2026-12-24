@@ -85,6 +85,7 @@ _Static_assert(sizeof(rt_scope) == 64, "a scope is 8 words");
 struct rt_task {
   void *sp;
   uint8_t *stack;  // top; NULL until first run
+  uint8_t *guard;  // low end of the guard under the stack in use
   _Atomic uint32_t wake;
   _Atomic uint32_t on_cpu;
   _Atomic uint32_t refs;
@@ -219,18 +220,20 @@ __asm__(
     "  .cfi_startproc\n  .cfi_undefined rip\n"
     "  movq %r12, %rdi\n"
     "  andq $-16, %rsp\n"
-    "  callq rt_task_main\n"
+    "  callq *%r13\n"
     "  ud2\n"
     "  .cfi_endproc\n"
     ".size rt_task_trampoline,.-rt_task_trampoline\n"
     ".popsection\n");
 
-static void ctx_init(rt_task *t) {
-  uint64_t *sp = (uint64_t *)(t->stack - 16) - 7;
+// A stack that calls fn(arg) when first switched to. fn must not return.
+static void *ctx_make(uint8_t *top, void (*fn)(void *), void *arg) {
+  uint64_t *sp = (uint64_t *)(top - 16) - 7;
   memset(sp, 0, 7 * 8);
-  sp[3] = (uint64_t)t;  // r12
+  sp[2] = (uint64_t)fn;   // r13
+  sp[3] = (uint64_t)arg;  // r12
   sp[6] = (uint64_t)&rt_task_trampoline;
-  t->sp = sp;
+  return sp;
 }
 #else
 __asm__(
@@ -255,20 +258,27 @@ __asm__(
     "rt_task_trampoline:\n"
     "  .cfi_startproc\n  .cfi_undefined x30\n"
     "  mov x0, x19\n"
-    "  bl rt_task_main\n"
+    "  blr x20\n"
     "  brk #1\n"
     "  .cfi_endproc\n"
     ".size rt_task_trampoline,.-rt_task_trampoline\n"
     ".popsection\n");
 
-static void ctx_init(rt_task *t) {
-  uint64_t *sp = (uint64_t *)(t->stack - 16) - 20;
+static void *ctx_make(uint8_t *top, void (*fn)(void *), void *arg) {
+  uint64_t *sp = (uint64_t *)(top - 16) - 20;
   memset(sp, 0, 20 * 8);
-  sp[0] = (uint64_t)t;  // x19
+  sp[0] = (uint64_t)arg;  // x19
+  sp[1] = (uint64_t)fn;   // x20
   sp[11] = (uint64_t)&rt_task_trampoline;  // x30
-  t->sp = sp;
+  return sp;
 }
 #endif
+
+static void task_main(void *arg);
+static void ctx_init(rt_task *t) {
+  t->sp = ctx_make(t->stack, task_main, t);
+  t->guard = t->stack - (t->scope ? STACK_SIZE : ROOT_STACK_SIZE) - GUARD_SIZE;
+}
 
 static inline void switch_out(rt_task *t) {
   rt_worker *w = self_w();
@@ -287,7 +297,8 @@ static inline void drop_if_second(rt_task *t) {
     t->drop_result((char *)t + t->result_off);
 }
 
-__attribute__((used)) RT_HIDDEN void rt_task_main(rt_task *t) {
+static void task_main(void *arg) {
+  rt_task *t = arg;
   t->entry((char *)t + HDR, (char *)t + t->result_off);
   drop_if_second(t);
   t->state = T_DONE;
@@ -974,7 +985,7 @@ static _Noreturn void schedule(rt_worker *w) {
     atomic_store_explicit(&t->on_cpu, 1, memory_order_relaxed);
     t->state = T_RUNNING;
     w->cur = t;
-    w->guard_lo = t->stack - (t->scope ? STACK_SIZE : ROOT_STACK_SIZE) - GUARD_SIZE;
+    w->guard_lo = t->guard;
 #ifdef RT_TSAN
     if (!t->fiber) t->fiber = __tsan_create_fiber(0);
     __tsan_switch_to_fiber(t->fiber, 0);
@@ -991,6 +1002,113 @@ static _Noreturn void schedule(rt_worker *w) {
       if (rt_mt) wake_if_needed();
     }
   }
+}
+
+// ---- coroutines ----
+// A second stack that the current task switches to and back, with no
+// scheduling. The task may block or move threads while on it.
+
+typedef struct rt_coro {
+  void *sp, *ret_sp;  // its own while suspended, the resumer's while running
+  uint8_t *stack;     // NULL before the first resume and after the end
+  rt_entry1_fn entry;
+  void *arg;
+  // The bottom of its scope chain; the parent is the resumer's scope, so that
+  // cancellation reaches what blocks in here.
+  rt_scope base;
+  bool done;
+#ifdef RT_TSAN
+  void *fiber, *ret_fiber;
+#endif
+} rt_coro;
+
+void *rt_coro_new(void *entry, void *arg) {
+  rt_coro *c = rt_alloc_zeroed(sizeof *c);
+  c->entry = (rt_entry1_fn)entry;
+  c->arg = arg;
+  return c;
+}
+
+// The base scope is linked under the resumer's only while running.
+static void coro_unlink(rt_coro *c) {
+  rt_scope *s = &c->base, *p = s->parent;
+  if (p && atomic_load_explicit(&s->registered, memory_order_relaxed) == 2) {
+    rt_spin_lock(&p->lock);
+    if (s->sib_prev) s->sib_prev->sib_next = s->sib_next;
+    else p->children = s->sib_next;
+    if (s->sib_next) s->sib_next->sib_prev = s->sib_prev;
+    rt_spin_unlock(&p->lock);
+    s->sib_next = s->sib_prev = NULL;
+    atomic_store_explicit(&s->registered, 0, memory_order_relaxed);
+  }
+}
+
+static void coro_switch_back(rt_coro *c) {
+#ifdef RT_TSAN
+  __tsan_switch_to_fiber(c->ret_fiber, 0);
+#endif
+  rt_ctx_switch(&c->sp, c->ret_sp);
+}
+
+static void coro_main(void *arg) {
+  rt_coro *c = arg;
+  c->entry(c->arg);
+  c->done = true;
+  coro_switch_back(c);
+  __builtin_trap();
+}
+
+// Runs the coroutine to its next yield (true) or to its end (false).
+bool rt_coro_resume(void *co) {
+  rt_coro *c = co;
+  if (c->done) return false;
+  rt_task *t = rt_current();
+  if (!c->stack) {
+    if (!(c->stack = stack_get(self_w()))) rt_panic_msg("out of memory: cannot allocate a coroutine stack");
+    c->sp = ctx_make(c->stack, coro_main, c);
+#ifdef RT_TSAN
+    c->fiber = __tsan_create_fiber(0);
+#endif
+  }
+  rt_scope *scope = t->cur_scope;
+  uint8_t *guard = t->guard;
+  c->base.parent = scope;
+  t->cur_scope = &c->base;
+  t->guard = self_w()->guard_lo = c->stack - STACK_SIZE - GUARD_SIZE;
+#ifdef RT_TSAN
+  c->ret_fiber = __tsan_get_current_fiber();
+  t->fiber = c->fiber;
+  __tsan_switch_to_fiber(c->fiber, 0);
+#endif
+  rt_ctx_switch(&c->ret_sp, c->sp);
+#ifdef RT_TSAN
+  t->fiber = c->ret_fiber;
+#endif
+  coro_unlink(c);
+  t->cur_scope = scope;
+  t->guard = self_w()->guard_lo = guard;
+  if (!c->done) return true;
+  stack_put(self_w(), c->stack);
+  c->stack = NULL;
+  return false;
+}
+
+void rt_coro_yield(void *co) {
+  rt_coro *c = co;
+  if (rt_current()->cur_scope != &c->base) rt_panic_msg("yield inside a task scope");
+  coro_switch_back(c);
+}
+
+bool rt_coro_suspended(void *co) {
+  rt_coro *c = co;
+  return c->stack && !c->done;
+}
+
+void rt_coro_free(void *co) {
+#ifdef RT_TSAN
+  if (((rt_coro *)co)->fiber) __tsan_destroy_fiber(((rt_coro *)co)->fiber);
+#endif
+  rt_free(co, sizeof(rt_coro));
 }
 
 // ---- start-up ----

@@ -75,6 +75,14 @@ bool rt_cancelled(void);                         // is the current task's scope,
 void rt_yield(void);
 int64_t rt_num_cpus(void);
 
+// ---- coroutines: a stack of their own, resumed by the caller, not scheduled ----
+typedef void (*rt_entry1_fn)(void *arg);
+void *rt_coro_new(void *entry, void *arg);       // entry is an rt_entry1_fn; nothing runs yet
+bool rt_coro_resume(void *co);                   // to the next yield (true) or the end (false)
+void rt_coro_yield(void *co);                    // only from inside co
+bool rt_coro_suspended(void *co);                // started and not finished
+void rt_coro_free(void *co);                     // never started, or finished
+
 // ---- channels: elements are moved in and out with memcpy ----
 void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem);
 // A receive-only channel that yields one {wall ns, monotonic ns} pair once ns
