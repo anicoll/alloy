@@ -30,6 +30,8 @@ flags of run and build:
   --emit=kind   ast, hir, mir, mir-opt, llvm or asm
   --sanitize    find memory errors and leaks at run time (slow);
                 --sanitize=thread finds data races
+  --pgo=collect build a program that records what it does in OUT.profile;
+                --pgo=OUT.profile then builds one that is laid out for it
   --time        print how long each phase takes
   --no-mir-opt  skip Alloy's own optimiser (for finding compiler bugs)
 
@@ -105,6 +107,10 @@ func run(args []string) int {
 			o.Sanitize = "address"
 		case a == "--sanitize=thread":
 			o.Sanitize = "thread"
+		case strings.HasPrefix(a, "--pgo=") || strings.HasPrefix(a, "-pgo="):
+			if o.PGO = a[strings.IndexByte(a, '=')+1:]; o.PGO == "" || cmd != "build" {
+				return fail("usage: alloyc build --pgo=collect, then alloyc build --pgo=DIR")
+			}
 		case a == "--no-mir-opt":
 			o.NoMIROpt = true
 		case a == "--time" || a == "-time":

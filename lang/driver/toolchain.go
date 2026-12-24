@@ -205,11 +205,11 @@ func (t *toolchain) compileRuntime(root, dir string, names []string, data map[st
 }
 
 // link compiles the program's IR together with the runtime.
-func (t *toolchain) link(ll string, objs []string, out string) error {
+func (t *toolchain) link(ll string, objs []string, out string, extra []string) error {
 	if t.sanitize != "" {
 		return t.linkSanitized(ll, objs, out)
 	}
-	args := append(t.linkArgs(), ll)
+	args := append(append(t.linkArgs(), extra...), ll)
 	args = append(args, objs...)
 	args = append(args, "-lm", "-o", out)
 	return t.run(args...)
