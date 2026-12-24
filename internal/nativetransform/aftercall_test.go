@@ -20,12 +20,30 @@ func same(n int) int {
 	return sum(b)*2 + sum(b)
 }
 
+func add(x, b []byte) []byte { x[0] += b[0]; return x }
+
+func keep(n int) int {
+	b := make([]byte, n)
+	x := make([]byte, n)
+	x = add(x, b)
+	x = add(x, b)
+	return int(x[0])
+}
+
+func pair(n int) int {
+	b := make([]byte, n)
+	x := make([]byte, n)
+	y, c := x, sum(b)
+	y, c = x, sum(b)
+	return c + len(y)
+}
+
 func once(n int) int {
 	b := make([]byte, n)
 	return sum(b)
 }
 
-func main() { println(run(3), same(4), once(5)) }
+func main() { println(run(3), same(4), keep(5), pair(5), once(5)) }
 `
 
 func afterCall(t *testing.T, mutate, fn string, line int) (string, []string, PlanReport) {
@@ -69,6 +87,11 @@ func TestASeededReleaseFollowsTheCallItNames(t *testing.T) {
 		{"after-call-1", "run", 6, []string{"sum(b)", release, "right after call 1 of 2 to sum", "sum(b)"}},
 		{"after-call-2", "run", 6, []string{"sum(b)", "sum(b)", release, "right after call 2 of 2 to sum"}},
 		{"after-call-1", "same", 14, []string{"nativeshadow.AfterCall(sum(b)", release, "right after call 1 of 2 to sum", "sum(b)"}},
+		// The release stands behind the uses that the call's own statement makes.
+		{"after-call-1", "keep", 21, []string{"add(x, b)", "Replaced(", "LoadValue(b,", release, "right after call 1 of 2 to add", "add(x, b)", "LoadValue(b,"}},
+		{"after-call-2", "keep", 21, []string{"add(x, b)", "add(x, b)", "Replaced(", "LoadValue(b,", release, "right after call 2 of 2 to add"}},
+		{"after-call-1", "pair", 29, []string{"sum(b)", "Moved(", "LoadValue(b,", release, "right after call 1 of 2 to sum", "sum(b)", "LoadValue(b,"}},
+		{"after-call-2", "pair", 29, []string{"sum(b)", "sum(b)", "Moved(", "LoadValue(b,", release, "right after call 2 of 2 to sum"}},
 	} {
 		code, gaps, rep := afterCall(t, tc.mutate, tc.fn, tc.line)
 		if !order(code, tc.fn, tc.words...) || rep.Mapped != 1 {
@@ -81,7 +104,7 @@ func TestASeededReleaseWithoutItsCallIsAGap(t *testing.T) {
 	for _, tc := range []struct {
 		mutate, fn string
 		line       int
-	}{{"after-call-3", "run", 6}, {"after-call-1", "once", 19}} {
+	}{{"after-call-3", "run", 6}, {"after-call-1", "once", 37}} {
 		code, gaps, _ := afterCall(t, tc.mutate, tc.fn, tc.line)
 		if !strings.Contains(strings.Join(gaps, "\n"), "changed no release") || strings.Contains(code, "right after call") {
 			t.Errorf("%s in %s: want a gap and no such release, got %q:\n%s", tc.mutate, tc.fn, gaps, code)

@@ -63,6 +63,12 @@ type Allocation struct {
 	// assigned holds the variables the allocation was assigned to when it
 	// was registered: see Tracker.Assigned.
 	assigned []string
+	// moved holds the variables that got ownership by a copy. borrowed and
+	// unowned say that a variable was dropped without a release: any, or one
+	// that never owned the storage. See IfAssigned. reported says that a gap
+	// already names the missing release point.
+	moved                       []string
+	borrowed, unowned, reported bool
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").

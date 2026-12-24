@@ -445,6 +445,15 @@ type transformer struct {
 	unscoped  map[int]string
 	waived    map[string]bool
 	unchecked int
+	// returned names, per variable, those whose storage it may hold through a
+	// call or a variable that is not tracked, and borrows the variables that
+	// are assigned call results.
+	returned map[string]map[string]bool
+	borrows  map[string]bool
+	// replacing holds the blocks that stand for one statement: see replaced.
+	replacing map[ast.Stmt]bool
+	// declared counts the variables of each name in the function.
+	declared map[string]int
 	// drops holds the releases placed at each `v = nil`: see guardDrops.
 	drops map[string][]*ast.BlockStmt
 	// ends is where the nodes of the scoped functions end in the source:
@@ -547,6 +556,10 @@ func (t *transformer) appendObservation(s *ast.AssignStmt, name string, call *as
 		}
 		post = append(post, &ast.ExprStmt{X: t.trackerCall(m, args)})
 	}
+	if len(t.borrows) > 0 {
+		grown := t.stringLiteral("append@" + t.positionString(s.Pos()))
+		post = append(post, &ast.ExprStmt{X: t.trackerCall("Moved", []ast.Expr{t.ident(name), t.variableKey(name), grown})})
+	}
 	t.tracked[name] = true
 	return pre, post
 }
@@ -647,6 +660,9 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.blocks = nil
 	t.funcType, t.isMethod = fn.Type, fn.Recv != nil
 	t.sources = map[string]map[string]bool{}
+	t.returned = map[string]map[string]bool{}
+	t.borrows = t.borrowers(fn.Body)
+	t.declared = t.names.declarations(fn)
 	t.owns = map[string]bool{}
 	t.deferUsed = deferredUses(fn.Body)
 	t.grown = t.grownBy(fn.Body)
@@ -817,12 +833,14 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 				slotPre, slotPost = t.slotStore(s, ps)
 				newStmts = append(newStmts, slotPre...)
 			}
-			newStmts = append(newStmts, t.transformStmt(s))
+			newStmts = append(newStmts, t.replaced(s))
 			newStmts = append(newStmts, appendPost...)
+			newStmts = append(newStmts, t.moved(s)...)
 			newStmts = append(newStmts, slotPost...)
 			newStmts = append(newStmts, t.slotRead(s)...)
 			t.noteAliases(s)
 			t.noteSources(s)
+			t.noteReturned(s)
 
 			// For assignments, only inspect the RHS for reads (not the LHS,
 			// which is a write target). Emit tracking for reads and writes.
@@ -915,6 +933,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// var x = make(...) / var x = f() binds an allocation like :=.
 			newStmts = append(newStmts, t.transformStmt(s))
 			newStmts = append(newStmts, t.declAllocations(s)...)
+			for _, init := range initialValues(s) {
+				newStmts = append(newStmts, t.moved(init)...)
+				t.noteInitial(init)
+			}
 		case *ast.LabeledStmt:
 			newStmts = append(newStmts, t.labeled(s)...)
 		case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
@@ -922,6 +944,9 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// statement itself. Instead, recurse into the body and instrument
 			// each statement. This ensures that tracking calls are only emitted
 			// for accesses that actually execute.
+			if init, ok := headerInit(s).(*ast.AssignStmt); ok {
+				t.noteInitial(init)
+			}
 			if rs, ok := s.(*ast.RangeStmt); ok {
 				// Ranging over a tracked slice reads its storage.
 				x := rs.X

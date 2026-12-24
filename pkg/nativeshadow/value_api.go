@@ -223,7 +223,7 @@ func (tr *Tracker) Unplaced(value any, pos string) {
 		return
 	}
 	if a := tr.objs[id.ID]; a != nil && a.State == StateLive && !a.Placed {
-		a.State = StateSuperseded
+		a.State, a.reported = StateSuperseded, true
 		tr.hb.noteGap("storage allocated at " + a.AllocPos + " outlives its variable's scope at " + pos + ": no release point is checked for it")
 	}
 }
@@ -295,6 +295,88 @@ func (tr *Tracker) WasAssigned(value any, variable string, grown ...string) bool
 	return slices.Contains(a.assigned, variable) || slices.ContainsFunc(grown, func(at string) bool { return a.SiteID == "append@"+at })
 }
 
+// Moved records that `variable = from` copied the reference to value: variable
+// may release that storage if from owned it. Without from, it was copied from
+// a package variable, a field or an element. from is an append site if variable
+// grew the storage.
+func (tr *Tracker) Moved(value any, variable string, from ...string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.lookupHeld(value)
+	if id == nil {
+		return
+	}
+	a := tr.objs[id.ID]
+	if a == nil || slices.Contains(a.owners(), variable) {
+		return
+	}
+	if len(from) == 0 || a.SiteID == from[0] || slices.Contains(a.owners(), from[0]) {
+		a.moved = append(a.moved, variable)
+	}
+}
+
+// owners lists the variables that owned the allocation, in order.
+func (a *Allocation) owners() []string { return slices.Concat(a.assigned, a.moved) }
+
+// IfAssigned returns the value to release for variable, or nil if the variable
+// only borrows that storage, as after a call that returned one of its
+// arguments. others are pairs of a variable and its value. The storage is
+// borrowed while one of them that owned it earlier still holds it. If variable
+// never owned it, ownership passed to it only if the last owner is one of
+// others and holds something else by now. If the last owner is not one of them,
+// the release is not known, unless another variable still holds the storage.
+func (tr *Tracker) IfAssigned(value any, variable string, others ...any) any {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.lookupHeld(value)
+	if id == nil || tr.objs[id.ID] == nil {
+		return value
+	}
+	a := tr.objs[id.ID]
+	owners := a.owners()
+	at := slices.Index(owners, variable)
+	passed := at >= 0
+	if !passed {
+		at = len(owners)
+	}
+	held := false
+	for i := 0; i+1 < len(others); i += 2 {
+		n := slices.Index(owners, others[i].(string))
+		other := tr.lookupHeld(others[i+1])
+		same := other != nil && other.ID == id.ID
+		held = held || same
+		if n < 0 || n >= at {
+			continue
+		}
+		if same {
+			a.borrowed = true
+			return nil
+		}
+		passed = passed || n == len(owners)-1
+	}
+	if slices.Contains(a.assigned, variable) || passed && a.State != StateReleased {
+		return value
+	}
+	a.borrowed, a.unowned = true, a.unowned || !held
+	return nil
+}
+
+// Replaced gives up the release obligation for the storage a variable held
+// before it was assigned the result of a call that received it, unless the call
+// returned the same storage. The callee may have kept, copied or dropped it.
+func (tr *Tracker) Replaced(before, after any, pos string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	old, now := tr.lookupHeld(before), tr.lookupHeld(after)
+	if old == nil || now != nil && now.ID == old.ID {
+		return
+	}
+	if a := tr.objs[old.ID]; a != nil && a.State == StateLive {
+		a.State, a.reported = StateSuperseded, true
+		tr.hb.noteGap("storage allocated at " + a.AllocPos + " was replaced at " + pos + " by the result of a call that received it: no release point is checked for it")
+	}
+}
+
 // release is the internal release implementation.
 func (tr *Tracker) release(id int, pos string) { tr.releaseAs(id, pos, "release") }
 
@@ -360,7 +442,9 @@ func (tr *Tracker) Finish() {
 	sort.Ints(ids)
 	for _, id := range ids {
 		a := tr.objs[id]
-		if a != nil && a.State == StateLive && !a.Placed && !a.waived {
+		if a != nil && !a.Placed && !a.waived && (a.State == StateLive && a.borrowed || a.unowned && !a.reported) {
+			tr.hb.noteGap("storage allocated at " + a.AllocPos + " was last held by a variable that got it from a call: no release point is checked for it")
+		} else if a != nil && a.State == StateLive && !a.Placed && !a.waived {
 			tr.recordViolation("outstanding_release",
 				fmt.Sprintf("allocation %s from %s was never released", a.NameRef(), a.AllocPos),
 				a.NameRef(), a.AllocPos, "no release point was reached before normal termination")

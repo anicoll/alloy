@@ -1090,14 +1090,18 @@ func (t *transformer) waive(name string) ast.Stmt {
 // waived is known at the end of the function: a loop may run a later clause
 // first.
 
-// variableKey identifies a local of a scoped function in the whole package.
+// variableKey identifies a local in the whole package. In a function that is
+// not scoped, the locals of one name share it.
 func (t *transformer) variableKey(name string) ast.Expr {
+	if t.scope[name] == nil {
+		return t.stringLiteral(name + "@" + t.positionString(t.funcBody.Lbrace))
+	}
 	return t.stringLiteral(name + "@" + t.positionString(t.scope[name].pos))
 }
 
 // assigned records that name was assigned the allocation it now holds.
 func (t *transformer) assigned(name string) []ast.Stmt {
-	if t.scope[name] == nil {
+	if t.scope[name] == nil && len(t.borrows) == 0 {
 		return nil
 	}
 	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("Assigned", []ast.Expr{t.ident(name), t.variableKey(name)})}}

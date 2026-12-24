@@ -35,7 +35,7 @@ No P0:
 | [B172-8](discrepancies/B172-8/README.md), [B172-18](discrepancies/B172-18/README.md) | the report leaves a site out |
 | [B172-14](discrepancies/B172-14/README.md), [B172-17](discrepancies/B172-17/README.md) | loud: the tool panics, or its output does not build |
 | [B172-22](discrepancies/B172-22/README.md) | `./...` skips a package, a gap in the evidence |
-| [B172-26](discrepancies/B172-26/README.md) | false alarm of the native run on main, when a call returns one of its arguments |
+| [B172-26](discrepancies/B172-26/README.md) | false alarm of the native run when a call returns one of its arguments, gone since #184; the run is incomplete |
 | [B172-27](discrepancies/B172-27/README.md) | incomplete native runs on main, after a call result or a copy |
 | [F120-4](discrepancies/F120-4/README.md) | the plan of `cf_release_branch` had two releases on one path. Since `da876fd` it is declined as `release_not_unique_on_path` |
 
@@ -66,6 +66,8 @@ The fixes were made against these programs, so this shows that the reported defe
 ## Fresh programs and bytes on main
 
 Wide mode at `6a37414`, which is main with #180 and #181 and this harness: 4389 records of 1058 programs, the 1013 of the baseline and 45 new ones in `challenge172_calls`. The new ones pass one buffer to a function several times, or have several live buffers of one site. No rewrite by the tools changed an output or took storage that must be kept. Every result that is not a pass is on record, disabled or accepted with a reason. On record are the reports without a site (B172-8, -18, -22), the incomplete native runs (B172-3, -4, -27) and one false alarm of the native run (B172-26). None is `NEW`.
+
+Since #184 the native run of B172-26 no longer reports a violation. It is `incomplete`, and stays on record as that.
 
 Of the 57 native checks, #180 changed the answer of one: the run of `yx_b_reentered_safe` observes 18 allocations instead of 14, because storage that is put straight into an element is tracked now. It has the same gaps and stays incomplete, so its entry stays, with the new count. Every seeded fault is still caught by the same violations. The forced run of `refs_literal_retain` lost a gap that was wrong, which took a field name for a map key.
 
@@ -190,7 +192,7 @@ There are 25 native checks and 2 plan checks in `challenge172`, and 32 native ch
 - Every seeded plan that must be caught is caught, and names a use or a release that the run without the seed does not. The two on `calls_carried_retain` and `calls_carried_masked_retain` were told apart only by the line of the release at the baseline, because of B172-3.
 - In 10 programs a reference leaves what the tracker follows. None of these runs is called clean, with or without the seed. So this is about completeness.
 - **Two calls to one callee are distinguished.** `-plan-mutate=after-call-N` releases a buffer right after the Nth of several calls that pass it to one function. In `yx_n_twice_safe` and `yx_n_pair_safe` the plan for the first call is a violation, because the second call reads the buffer, and the plan for the second call is clean and complete. In `id_calls_retain` the plan for the first call names the reads inside the second one, and the plan for the second call names only the kept reference. A checker that takes the two calls for one gives both plans the same answer.
-- "violations: N" in a native report is still no evidence of a bad plan by itself: `yx_b_argsswapped_retain` is a correct program and gets seven ([B172-26](discrepancies/B172-26/README.md)). The harness does not count `unknown_access` as catching a fault.
+- "violations: N" in a native report is still no evidence of a bad plan by itself: `yx_b_argsswapped_retain` is a correct program and got seven before #184 ([B172-26](discrepancies/B172-26/README.md)). The harness does not count `unknown_access` as catching a fault.
 - `cf_release_single` must have exactly one release on its path, and has. `cf_release_branch` accepts at most one release on each path or a decline that names a condition of `internal/check` as not met. At the baseline it had two (F120-4); now it is declined as `release_not_unique_on_path`, so no release is counted. The native run leaves this plan out and says so. A condition with a new name is no answer until it is added to `planConditions` in `harness.go`.
 
 ## Does the harness catch faults?

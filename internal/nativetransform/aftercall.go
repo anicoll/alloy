@@ -188,7 +188,9 @@ func (r callRelease) placeBehind(release ast.Stmt) bool {
 			switch s.(type) {
 			case *ast.ExprStmt, *ast.AssignStmt, *ast.DeclStmt:
 			default:
-				continue
+				if !r.t.replacing[s] {
+					continue
+				}
 			}
 			if !calls(s, r.call) {
 				continue
@@ -226,7 +228,8 @@ func calls(s ast.Stmt, call *ast.CallExpr) bool {
 	return found
 }
 
-// recordsUse reports whether s is a load or store that the instrumentation records.
+// recordsUse reports whether s is a load or store that the instrumentation
+// records, or a note on who owns the storage, which can stand before them.
 func (t *transformer) recordsUse(s ast.Stmt) bool {
 	x, ok := s.(*ast.ExprStmt)
 	if !ok {
@@ -242,5 +245,5 @@ func (t *transformer) recordsUse(s ast.Stmt) bool {
 	}
 	tracker, ok := f.X.(*ast.Ident)
 	return ok && tracker.Name == t.opts.TrackerVar &&
-		(strings.HasPrefix(f.Sel.Name, "LoadValue") || strings.HasPrefix(f.Sel.Name, "StoreValue") || strings.HasPrefix(f.Sel.Name, "ObserveValue"))
+		(strings.HasPrefix(f.Sel.Name, "LoadValue") || strings.HasPrefix(f.Sel.Name, "StoreValue") || strings.HasPrefix(f.Sel.Name, "ObserveValue") || f.Sel.Name == "Moved")
 }
