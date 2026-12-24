@@ -37,6 +37,6 @@ func run(sizes []int, k *keeper) int {
 
 func main() {
 	k := &keeper{}
-	fmt.Println(run([]int{5, 3, 6, 4}, k))
+	fmt.Println(run([]int{5, 6, 3, 4}, k))
 	fmt.Println(string(k.got))
 }

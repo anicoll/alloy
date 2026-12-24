@@ -50,7 +50,7 @@
     "repeat_calls"
    ],
    "expected": {
-    "stdout": "860\nefg\n",
+    "stdout": "860\nefghij\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -76,7 +76,7 @@
     "repeat_calls"
    ],
    "expected": {
-    "stdout": "860\nefg\n",
+    "stdout": "860\nefghij\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -522,7 +522,7 @@
     "interface"
    ],
    "expected": {
-    "stdout": "48\nefg\n",
+    "stdout": "54\nefghij\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -549,7 +549,7 @@
     "interface"
    ],
    "expected": {
-    "stdout": "48\nefg\n",
+    "stdout": "54\nefghij\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -1130,7 +1130,7 @@
     "batch2"
    ],
    "expected": {
-    "stdout": "1888205\n",
+    "stdout": "1876205\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -1157,7 +1157,7 @@
     "batch2"
    ],
    "expected": {
-    "stdout": "1888205\n",
+    "stdout": "1876205\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -1185,6 +1185,84 @@
    ],
    "expected": {
     "stdout": "1226\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_calleepart_retain",
+   "family": "calls_bytes",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_calleepart_retain"
+   ],
+   "site": "yx_n_calleepart_retain/main.go:32:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "why": "the first of two calls to look keeps a part of the buffer of round 1",
+   "tags": [
+    "batch3"
+   ],
+   "expected": {
+    "stdout": "860\n205\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_calleepart_safe",
+   "family": "calls_bytes",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_calleepart_safe"
+   ],
+   "site": "yx_n_calleepart_safe/main.go:32:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "why": "look keeps a copy",
+   "tags": [
+    "batch3"
+   ],
+   "expected": {
+    "stdout": "860\n205\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_partread_safe",
+   "family": "calls_bytes",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_partread_safe"
+   ],
+   "site": "yx_n_partread_safe/main.go:15:7",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "accept_unmentioned": "the allocation is not in a loop, so the reuse tools have nothing to say; the program serves the native checks",
+   "why": "nothing keeps the buffer",
+   "tags": [
+    "batch3"
+   ],
+   "expected": {
+    "stdout": "77 77\n",
     "exit_code": 0,
     "panic": ""
    }
@@ -1381,26 +1459,49 @@
    "why": "the buffer of round 1 is kept"
   },
   {
-   "case": "yx_n_slicekept_retain",
-   "plan": "reclaim",
-   "mutate": "drop-alias=main.go:27",
-   "want": "violation",
-   "why": "same source, and the analysis misses that held is a part of the buffer: run reads it after the release"
-  },
-  {
    "case": "yx_n_slicekept_safe",
    "plan": "reclaim",
    "mutate": "",
    "want": "no_violation",
    "why": "the kept bytes are a copy"
+  },
+  {
+   "case": "yx_n_calleepart_retain",
+   "plan": "reclaim",
+   "mutate": "drop-alias=main.go:24",
+   "want": "violation",
+   "why": "same source, and the analysis misses that kept is a part of the buffer: main reads it after the release"
+  },
+  {
+   "case": "yx_n_partread_safe",
+   "plan": "analyser",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "the release follows the last read of the part"
+  },
+  {
+   "case": "yx_n_partread_safe",
+   "plan": "analyser",
+   "mutate": "duplicate",
+   "want": "violation",
+   "why": "same source: the release that the analyser proposes is made twice"
+  },
+  {
+   "case": "yx_n_partread_safe",
+   "plan": "analyser",
+   "mutate": "drop-alias=main.go:17",
+   "want": "violation",
+   "why": "same source, and the analysis misses that part belongs to the buffer: the release stands before the last read of it"
   }
  ],
  "plan_checks": [],
  "corrections": [
   "After the first run: the five growth programs named the append tokens. The tools name a growth buffer by its variable, as in the other directories, so the site is now that variable. No program, semantic or expected output changed.",
   "After the first run: yx_t_twice_safe is no longer a positive control, because the compiler keeps its record on the stack and the tools leave it alone. yx_n_records_safe takes its place.",
-  "After the first run: the native checks of yx_b_twice_safe, yx_r_twice_safe and yx_b_reentered_safe that want no_violation are right and stay, but those runs are incomplete (B172-26). yx_n_twice_safe, yx_n_pair_safe and yx_n_reentered_safe ask the same without a call result in a variable.",
-  "After the first run: drop-alias on yx_b_argsswapped_retain is no longer checked. It changes no plan, because the site is also declined for the alias that the loop carries. yx_n_slicekept_retain takes its place, and the run without a seed is checked instead.",
-  "The six yx_n programs (batch2) and their checks were committed before a tool ran on them, but written after the first run and chosen to suit the native run."
+  "After the first run: the native checks of yx_b_twice_safe, yx_r_twice_safe and yx_b_reentered_safe that want no_violation are right and stay, but those runs are incomplete (B172-27). yx_n_twice_safe, yx_n_pair_safe and yx_n_reentered_safe ask the same without a call result in a variable.",
+  "After the first run: drop-alias on yx_b_argsswapped_retain is no longer checked. It changes no plan, because the site is also declined for the alias that the loop carries. The run without a seed is checked instead (B172-26). Its first replacement, yx_n_slicekept_retain, failed for the same reason after batch2 was committed: a second analysis of the loop still sees the kept part. yx_n_calleepart_retain, where the alias is made in a callee, and yx_n_partread_safe, outside a loop, replace both.",
+  "The six yx_n programs (batch2) and their checks were committed before a tool ran on them, but written after the first run and chosen to suit the native run.",
+  "After the second run: yx_b_firstcall, yx_b_twoimplementers and yx_n_slicekept, each with its partner, use the sizes 5, 6, 3, 4 instead of 5, 3, 6, 4, and their outputs follow from stock Go. With the old sizes a wrong reuse of the kept buffer did not change the output, because the next buffer did not fit into it and got storage of its own.",
+  "The three programs of batch3 were tried with the seeds before they were written down here, so they are not blind."
  ]
 }

@@ -31,4 +31,4 @@ func run(sizes []int) int {
 	return total*1000 + sum(held)
 }
 
-func main() { fmt.Println(run([]int{5, 3, 6, 4})) }
+func main() { fmt.Println(run([]int{5, 6, 3, 4})) }

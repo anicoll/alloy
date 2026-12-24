@@ -1,0 +1,208 @@
+[
+ {
+  "case": "yx_b_twice_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "main.go:25: identity propagation through call result assigned to first not tracked (argument b)",
+    "main.go:26: identity propagation through call result assigned to second not tracked (argument b)"
+   ],
+   "allocations_observed": 4,
+   "logical_releases": 4
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ },
+ {
+  "case": "yx_b_twice_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim -plan-mutate=after-call-2"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "main.go:25: identity propagation through call result assigned to first not tracked (argument b)",
+    "main.go:26: identity propagation through call result assigned to second not tracked (argument b)"
+   ],
+   "allocations_observed": 4,
+   "logical_releases": 4,
+   "unseeded_result": "incomplete"
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ },
+ {
+  "case": "yx_b_reentered_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "reference leaves tracked variables at main.go:30 (address of a reference variable taken): later use is not observed",
+    "main.go:22: append: storage generation not tracked (only `x = append(x, ...)` on a variable is observed)",
+    "runtime: storage used at main.go:18 was not seen allocated: its lifetime is not checked",
+    "runtime: storage used at main.go:22 was not seen allocated: its lifetime is not checked",
+    "runtime: storage used at main.go:34 was not seen allocated: its lifetime is not checked"
+   ],
+   "allocations_observed": 14,
+   "logical_releases": 14
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ },
+ {
+  "case": "yx_r_twice_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=regions"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "main.go:27: identity propagation through call result assigned to x not tracked (argument a)",
+    "main.go:28: identity propagation through call result assigned to y not tracked (argument b)",
+    "main.go:29: identity propagation through call result assigned to z not tracked (argument a)"
+   ],
+   "allocations_observed": 8,
+   "logical_releases": 8
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ },
+ {
+  "case": "yx_r_twice_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=regions -plan-mutate=after-call-2"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "main.go:27: identity propagation through call result assigned to x not tracked (argument a)",
+    "main.go:28: identity propagation through call result assigned to y not tracked (argument b)",
+    "main.go:29: identity propagation through call result assigned to z not tracked (argument a)"
+   ],
+   "allocations_observed": 8,
+   "logical_releases": 8,
+   "unseeded_result": "incomplete"
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ },
+ {
+  "case": "yx_b_argsswapped_retain",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim"
+  ],
+  "status": "violation",
+  "verdict": "discrepant",
+  "detail": "want no_violation, the run says violation: the program never reads a buffer that it no longer holds",
+  "observed": {
+   "result": "violation",
+   "caught_use": true,
+   "violations": [
+    "use_after_free: access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 2)",
+    "use_after_free: access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 2)",
+    "use_after_free: access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 4)",
+    "use_after_free: access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 4)",
+    "use_after_free: access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:28; generation 4)",
+    "double_release: duplicate release of object #4 (allocated at main.go:23; first released at main.go:27; released again at main.go:28)",
+    "outstanding_release: allocation #1 from main.go:21 was never released"
+   ],
+   "gaps": [
+    "reference leaves tracked variables at main.go:14 (returned): later use is not observed",
+    "reference leaves tracked variables at main.go:16 (returned): later use is not observed"
+   ],
+   "allocations_observed": 5,
+   "logical_releases": 5
+  },
+  "report": "docs/research/172/discrepancies/B172-26"
+ },
+ {
+  "case": "yx_n_slicekept_retain",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "runtime: storage allocated at main.go:24 outlives its variable's scope at main.go:30: no release point is checked for it"
+   ],
+   "allocations_observed": 4,
+   "logical_releases": 3
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ },
+ {
+  "case": "yx_n_slicekept_safe",
+  "kind": "native",
+  "tools": [
+   "golife run -shadow=native"
+  ],
+  "flags": [
+   "-plan=reclaim"
+  ],
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
+  "observed": {
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "main.go:27: append: storage generation not tracked (only `x = append(x, ...)` on a variable is observed)"
+   ],
+   "allocations_observed": 5,
+   "logical_releases": 5
+  },
+  "report": "docs/research/172/discrepancies/B172-27"
+ }
+]

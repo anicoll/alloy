@@ -145,3 +145,19 @@ challenge172_cells/cx_typed_elemlink_retain defect B172-23
 challenge172_cells/cx_typed_pickgen_retain defect B172-24
 challenge172_cells/cx_typed_retload_retain defect B172-24
 challenge172_cells/cx_typed_selfphi_retain defect B172-23
+
+challenge172_calls/* golife only
+challenge172_calls/yx_b_argsswapped_retain defect B172-26
+challenge172_calls/yx_b_reentered_retain family
+challenge172_calls/yx_b_reentered_safe defect B172-27
+challenge172_calls/yx_b_twice_safe control
+challenge172_calls/yx_g_secondcall_retain family
+challenge172_calls/yx_g_twice_safe control
+challenge172_calls/yx_n_calleepart_retain seed
+challenge172_calls/yx_n_pair_safe control
+challenge172_calls/yx_n_partread_safe seed
+challenge172_calls/yx_n_records_safe control
+challenge172_calls/yx_n_twice_safe control
+challenge172_calls/yx_r_secondmember_retain family
+challenge172_calls/yx_r_twice_safe control
+challenge172_calls/yx_t_secondelement_retain family

@@ -30,6 +30,6 @@ func run(sizes []int) int {
 }
 
 func main() {
-	fmt.Println(run([]int{5, 3, 6, 4}))
+	fmt.Println(run([]int{5, 6, 3, 4}))
 	fmt.Println(string(kept))
 }
