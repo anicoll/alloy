@@ -40,10 +40,13 @@ RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
   return r;
 }
 
+// Atomic only for the unlocked look in rt_out_flush_waiting.
+static inline void set_len(int64_t n) { __atomic_store_n(&out_len, n, __ATOMIC_RELAXED); }
+
 static void flush_locked(void) {
   if (out_len) {
     rt_write(1, out_buf, out_len);
-    out_len = 0;
+    set_len(0);
   }
 }
 
@@ -53,14 +56,14 @@ static RT_NOINLINE void out_slow(const uint8_t *p, int64_t n) {
     rt_write(1, p, n);
   } else {
     memcpy(out_buf, p, (size_t)n);
-    out_len = n;
+    set_len(n);
   }
 }
 
 static inline void out_put(const uint8_t *p, int64_t n) {
   if (RT_LIKELY(n <= OUT_CAP - out_len)) {
     memcpy(out_buf + out_len, p, (size_t)n);
-    out_len += n;
+    set_len(out_len + n);
   } else {
     out_slow(p, n);
   }
@@ -84,6 +87,11 @@ void rt_out_flush(void) {
   rt_mutex_lock(&out_lock);
   flush_locked();
   rt_mutex_unlock(&out_lock);
+}
+
+// Before a wait that may be long: what was printed should be seen.
+void rt_out_flush_waiting(void) {
+  if (__atomic_load_n(&out_len, __ATOMIC_RELAXED)) rt_out_flush();
 }
 
 // From a panic or the overflow handler: take the lock if it is free soon,

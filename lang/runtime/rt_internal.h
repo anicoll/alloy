@@ -73,6 +73,7 @@ extern RT_HIDDEN bool rt_mt;
 _Noreturn void rt_panic_msg(const char *msg);
 // Best-effort flush for the panic paths: never blocks.
 void rt_out_flush_panic(void);
+void rt_out_flush_waiting(void);
 // Around a system call that may block the thread: the monitor gets another
 // thread to run what waits meanwhile. before_block also hands off at once.
 void rt_before_block(void);

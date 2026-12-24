@@ -38,6 +38,7 @@ RT_NOINLINE int64_t rt_net_read(int32_t fd, uint8_t *p, int64_t n, int64_t deadl
     if (r >= 0) return r;
     if (errno == EINTR) continue;
     if (errno != EAGAIN) return -errno;
+    rt_out_flush_waiting();
     int w = rt_io_wait(fd, 0, seq, deadline);
     if (w < 0) return w;
   }
@@ -354,6 +355,7 @@ RT_NOINLINE int32_t rt_net_accept(int32_t fd, int64_t deadline) {
     }
     if (errno == EINTR || errno == ECONNABORTED) continue;
     if (errno != EAGAIN) return -errno;
+    rt_out_flush_waiting();
     int w = rt_io_wait(fd, 0, seq, deadline);
     if (w < 0) return w;
   }

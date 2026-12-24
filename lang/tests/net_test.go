@@ -1,12 +1,18 @@
 package tests
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -21,6 +27,13 @@ func buildAlloy(t *testing.T, source string, flags ...string) string {
 	src, bin := filepath.Join(dir, "p.alloy"), filepath.Join(dir, "p")
 	if err := os.WriteFile(src, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	switch v := os.Getenv("ALLOY_SANITIZE"); v {
+	case "", "0":
+	case "1":
+		flags = append(flags, "--sanitize", "-g")
+	default:
+		flags = append(flags, "--sanitize="+v, "-g")
 	}
 	args := append([]string{"run", "../cmd/alloyc", "build", "-o", bin}, flags...)
 	if out, err := exec.Command("go", append(args, src)...).CombinedOutput(); err != nil {
@@ -66,5 +79,116 @@ func main() {
 	err = cmd.Wait() // the pipe is still open
 	if err != nil || out.String() != "hello\ntrue\n" {
 		t.Fatalf("err %v, output %q", err, out.String())
+	}
+}
+
+const idleServer = `package main
+
+import (
+	"fmt"
+	"http"
+	"net"
+	"time"
+)
+
+func main() Result[void] {
+	s := http.NewServer()
+	s.IdleTimeout = 5 * time.Minute
+	s.Handle("GET /", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("ok")
+		return Ok()
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	fmt.Println(l.Addr())
+	buf := make([]byte, 1)
+	stop := make(chan bool, 1)
+	scope {
+		t := go s.ServeUntil(l, stop)
+		// Standard input closing is the signal to stop.
+		for os.Stdin.Read(buf)? > 0 {
+		}
+		stop <- true
+		t.wait()?
+	}
+	fmt.Println("stopped")
+	return Ok()
+}
+`
+
+// Ten thousand connections, each a task, all idle but answering when asked.
+func TestManyIdleConnections(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short")
+	}
+	conns := 10000
+	if v := os.Getenv("ALLOY_SANITIZE"); v != "" && v != "0" {
+		conns = 500
+	}
+	var lim syscall.Rlimit
+	if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &lim) != nil || lim.Max < uint64(conns+200) {
+		t.Skip("the file descriptor limit is too low")
+	}
+	bin := buildAlloy(t, strings.Replace(idleServer, `"net"`, "\"net\"\n\t\"os\"", 1))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	out := bufio.NewReader(pipe)
+	addr, err := out.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr = strings.TrimSpace(addr)
+
+	open := make([]net.Conn, conns)
+	for i := range open {
+		c, err := net.DialTimeout("tcp", addr, 10*time.Second)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		defer c.Close()
+		open[i] = c
+	}
+	ask := func(i int) {
+		c := open[i]
+		c.SetDeadline(time.Now().Add(20 * time.Second))
+		if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		r, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != "ok" {
+			t.Fatalf("connection %d: %q %v", i, body, err)
+		}
+	}
+	for i := 0; i < conns; i += 1 {
+		ask(i)
+	}
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", cmd.Process.Pid)); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(l, "VmRSS") || strings.HasPrefix(l, "Threads") {
+				t.Log(l)
+			}
+		}
+	}
+	in.Close()
+	rest, _ := io.ReadAll(out)
+	if err := cmd.Wait(); err != nil || string(rest) != "stopped\n" {
+		t.Fatalf("shutdown: %v %q", err, rest)
 	}
 }
