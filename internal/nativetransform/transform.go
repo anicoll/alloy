@@ -388,6 +388,7 @@ type transformer struct {
 	planDone   map[PlannedRelease]bool
 	planOwned  map[string]bool
 	planReport PlanReport
+	planMoved  int // releases that the seeded plan "before" moved
 	// planGapSeen dedupes planGap reports for one plan.
 	planGapSeen map[PlannedRelease]bool
 	// planUnbindable marks plans that proved ambiguous: once an
@@ -2818,6 +2819,7 @@ func (t *transformer) planReleases(stmt ast.Stmt) (before, after []ast.Stmt) {
 				t.ident(v), t.stringLiteral(t.positionString(stmt.Pos())),
 			})}
 			if t.opts.PlanMutate == "before" {
+				t.planMoved++
 				before = append(before, rel)
 			} else {
 				after = append(after, rel)

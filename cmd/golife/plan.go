@@ -49,9 +49,15 @@ func (p nativePlan) valid() bool {
 	return false
 }
 
+// verifiable reports whether golife verify applies the plan. It builds a release
+// plan in the mode analyser only; a seed of another mode would change nothing.
+func (p nativePlan) verifiable() bool {
+	return p.valid() && (p.mutate == "" || p.mode == "analyser" || p.mode == "scope")
+}
+
 // planMutations is the part of the -plan-mutate help that all commands share.
 var planMutations = "for verification only, a plan that is wrong in another way while the program stays the same: '" + strings.Join(nativeshadow.PlanFaults, "', '") +
-	"' or 'after-call-N' (right after the Nth of several calls that pass the variable to one function; also plans declined loop buffers) in the modes analyser, reclaim and regions; 'drop-alias=FILE.go:LINE' or 'drop-summary=FUNCTION' plans with an analysis that misses that alias, or believes that function keeps none of its arguments"
+	"' or 'after-call-N' (right after the Nth of several calls that pass the variable to one function; also plans declined loop buffers) in the modes analyser, reclaim and regions; 'drop-alias=FILE.go:LINE' or 'drop-summary=FUNCTION' plans with an analysis that misses that alias, or believes that function (path/to/pkg.F, (*path/to/pkg.T).F, or F for every function of that name) keeps none of its arguments"
 
 // analysisFault is the mutation as a fault of the analysis behind the plan
 // (flow.ParseFault), or "".

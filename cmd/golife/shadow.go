@@ -185,39 +185,31 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
-	var releasePlan []nativetransform.PlannedRelease
-	var appendPlan []nativetransform.PlannedAppend
-	var slotPlan []nativetransform.PlannedSlot
-	var slotReads []nativetransform.PlannedSlotRead
-	var slotGetters []string
-	var planSites []planSiteStatus
 	// One shared context for whichever plan builder this run needs.
 	ctx := analysis.Build(prog)
 	if err := ctx.Graph.FaultApplies(); err != nil {
 		fmt.Fprintf(stderr, "golife run -shadow=native: -plan-mutate=%s: %v\n", plan.mutate, err)
 		return 2
 	}
-	switch plan.mode {
-	case "analyser":
-		releasePlan = buildReleasePlanWith(ctx, toolVersion)
-	case "reclaim":
-		releasePlan, planSites, _ = buildReclaimReleasePlanWith(ctx, plan.mutate)
-	case "regions":
-		releasePlan, planSites = buildRegionReleasePlanWith(ctx, plan.mutate)
-	case "generations":
-		appendPlan = buildAppendPlanWith(ctx, plan.mutate)
-	case "slots":
-		slotPlan, slotReads, slotGetters = buildSlotPlanWith(ctx, plan.mutate)
+	built := plan.build(ctx)
+	seedGap, err := plan.seedGap(prog, ctx, built)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: -plan-mutate=%s: %v\n", plan.mutate, err)
+		return 1
 	}
 	var instrumentedFiles []string
 	nativeGaps := opaqueChannelGaps(pkg, stderr) // NATIVE-OPAQUE-001: fail closed on channels crossing uninstrumented boundaries
+	if seedGap != "" {
+		nativeGaps = append(nativeGaps, seedGap)
+		fmt.Fprintf(stderr, "native shadow gap: %s\n", seedGap)
+	}
 	var planMapped, planAmbiguous, unobserved int
 	stored := storedReferenceGaps(pkg, stderr) // #121: fail closed on references the tracker loses
 	nativeGaps = append(nativeGaps, stored...)
 	unobserved += len(stored)
-	transformOpts.Plan = releasePlan
-	transformOpts.Appends = appendPlan
-	transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = slotPlan, slotReads, slotGetters
+	transformOpts.Plan = built.releases
+	transformOpts.Appends = built.appends
+	transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = built.slots, built.reads, built.getters
 	transformOpts.PlanMutate = plan.mutate
 	for i, result := range nativetransform.TransformPackage(files, transformOpts) {
 		if len(result.Errors) > 0 {
@@ -344,11 +336,11 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 
 	if format == "json" {
 		rep := nativeJSON{
-			Mode: "native", AllocationsObserved: allocs, LogicalReleases: releases, AccessesObserved: accesses,
+			Mode: "native", Seeded: plan.mutate, SeededFunctions: ctx.Graph.FaultFunctions(), AllocationsObserved: allocs, LogicalReleases: releases, AccessesObserved: accesses,
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			PlanSites:     stampSources(ctx, resolvePlanSites(planSites, events, violations, unobserved > 0)),
+			PlanSites:     stampSources(ctx, resolvePlanSites(built.sites, events, violations, unobserved > 0)),
 			Regions:       summariseRegions(events),
 			Generations:   summariseGenerations(events),
 			Complete:      reported && run.Completed() && runErr == nil && len(nativeGaps) == 0,
@@ -368,6 +360,9 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	// Display the instrumented program's output.
 	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
 	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
+	if seed := plan.seedText(ctx.Graph); seed != "" {
+		fmt.Fprintln(stdout, seed)
+	}
 	fmt.Fprintln(stdout, strings.TrimSpace(strings.ReplaceAll(output, nativetransform.ReportSentinel+"\n", "")))
 	if ovh != nil {
 		fmt.Fprintf(stdout, "\nInstrumentation overhead (measured separately, median of %d runs):\n  baseline %.1f ms, instrumented %.1f ms, ratio %.2fx\n  includes process start and the event report printed at exit\n",

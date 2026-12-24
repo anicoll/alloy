@@ -26,6 +26,10 @@ type verifyOutput struct {
 	// Verdict is the one field to read: OK stays true with model gaps and
 	// with nothing compared. See differentialVerdict.
 	Verdict string `json:"verdict"`
+	// Seeded is the -plan-mutate fault of the native side, and SeededFunctions
+	// what a drop-summary fault names.
+	Seeded          string   `json:"seeded_mutation,omitempty"`
+	SeededFunctions []string `json:"seeded_functions,omitempty"`
 }
 
 type NativeReport struct {
@@ -45,6 +49,9 @@ type NativeReport struct {
 	// printed its report. An incomplete native side proves nothing.
 	Incomplete       bool   `json:"incomplete,omitempty"`
 	IncompleteReason string `json:"incomplete_reason,omitempty"`
+
+	seedText        string // the line about the seeded plan, or ""
+	seededFunctions []string
 }
 
 type NativeEvent struct {
@@ -94,7 +101,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	planMode := fs.String("plan", "analyser", "native release plan: analyser or scope")
-	planMutate := fs.String("plan-mutate", "", "seed an incorrect plan; 'before' moves each proposed release before its statement; "+planMutations)
+	planMutate := fs.String("plan-mutate", "", "with -plan=analyser: seed an incorrect plan; 'before' moves each proposed release before its statement; "+planMutations)
 	emit := fs.String("emit-fixture", "", "on discrepancy, write a reproducible regression fixture under this directory")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -111,8 +118,8 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	}
 
 	plan := nativePlan{mode: *planMode, mutate: *planMutate}
-	if !plan.valid() {
-		fmt.Fprintf(stderr, "golife verify: invalid -plan/-plan-mutate\n")
+	if !plan.verifiable() {
+		fmt.Fprintf(stderr, "golife verify: invalid -plan/-plan-mutate (a seed needs -plan=analyser)\n")
 		return 2
 	}
 
@@ -158,6 +165,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		OK:     ok,
 
 		Verdict: differentialVerdict(diff, nativeRep, len(modelRep.Gaps)),
+		Seeded:  plan.mutate, SeededFunctions: nativeRep.seededFunctions,
 	}
 
 	if *format == "json" {
@@ -173,7 +181,11 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 
 	// Text format following the issue's §6 example report structure.
 	fmt.Fprintf(stdout, "Alloy — Differential Lifetime Verification\n")
-	fmt.Fprintf(stdout, "mode: %s\n\n", differentialModeLabel())
+	fmt.Fprintf(stdout, "mode: %s\n", differentialModeLabel())
+	if nativeRep.seedText != "" {
+		fmt.Fprintln(stdout, nativeRep.seedText)
+	}
+	fmt.Fprintln(stdout)
 
 	// Aggregate counts per the §6 format.
 	modelCounts := make(map[string]int)
@@ -279,12 +291,13 @@ func differentialModeLabel() string {
 
 // runInstrumented executes the instrumented program and returns its events.
 func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan, stderr *os.File) (*NativeReport, []string) {
+	seedText := plan.seedText(nil)
 	// fail reports why the instrumented run could not be set up. Every such
 	// outcome is incomplete: the differential must not read it as "no violations".
 	fail := func(format string, a ...any) (*NativeReport, []string) {
 		reason := fmt.Sprintf(format, a...)
 		fmt.Fprintln(stderr, strings.TrimSpace(reason))
-		return &NativeReport{Events: []NativeEvent{}, Violations: []NativeViolation{}, Incomplete: true, IncompleteReason: strings.TrimSpace(reason)},
+		return &NativeReport{Events: []NativeEvent{}, Violations: []NativeViolation{}, Incomplete: true, IncompleteReason: strings.TrimSpace(reason), seedText: seedText},
 			[]string{"the instrumented run did not complete: " + strings.TrimSpace(reason)}
 	}
 	// Read all Go files in the package.
@@ -299,21 +312,30 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	var instrumentedFiles []string
 	var unsupported []string
 	unsupported = append(opaqueChannelGaps(pkg, stderr), storedReferenceGaps(pkg, stderr)...)
-	var releasePlan []nativetransform.PlannedRelease
+	var built releasePlan
+	var seededFunctions []string
 	if plan.mode == "analyser" {
 		ctx := analysis.Build(prog)
 		if err := ctx.Graph.FaultApplies(); err != nil {
 			return fail("golife verify: -plan-mutate=%s: %v\n", plan.mutate, err)
 		}
-		releasePlan = buildReleasePlanWith(ctx, toolVersion)
+		built = plan.build(ctx)
+		gap, err := plan.seedGap(prog, ctx, built)
+		if err != nil {
+			return fail("golife verify: -plan-mutate=%s: %v\n", plan.mutate, err)
+		}
+		if gap != "" {
+			unsupported = append(unsupported, gap)
+		}
+		seedText, seededFunctions = plan.seedText(ctx.Graph), ctx.Graph.FaultFunctions()
 	}
 	var static nativetransform.Stats
 	planMapped, planAmbiguous := 0, 0
 	var planSites []string
-	for _, p := range releasePlan {
+	for _, p := range built.releases {
 		planSites = append(planSites, fmt.Sprintf("%s:%d", p.File, p.AllocLine))
 	}
-	transformOpts.Plan = releasePlan
+	transformOpts.Plan = built.releases
 	transformOpts.PlanMutate = plan.mutate
 	for i, result := range nativetransform.TransformPackage(files, transformOpts) {
 		if len(result.Errors) > 0 {
@@ -430,6 +452,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 		Static:     static,
 		Incomplete: incomplete, IncompleteReason: reason,
 		PlanMapped: planMapped, PlanAmbiguous: planAmbiguous, PlanSites: planSites,
+		seedText: seedText, seededFunctions: seededFunctions,
 	}, unsupported
 }
 
