@@ -286,7 +286,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - Packages: `fmt strings strconv os bufio math time sort errors sync args path
   rand unicode testing json log regexp os/exec os/signal
   crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
-  encoding/base64`.
+  encoding/base64 encoding/csv bytes slices maps container/heap
+  container/deque container/set container/list text/tabwriter`.
 - `regexp` is RE2 syntax without `\p`; bytes that aren't valid UTF-8 are not
   matched by `.` or by classes.
 - `exec.Run` and `Cmd.Run` collect output; a non-zero exit is `Ok` with

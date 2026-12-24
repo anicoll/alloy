@@ -703,6 +703,50 @@ func main() {
 aGVsbG8= 907060870
 ```
 
+## Containers, tables and CSV
+
+`slices`, `maps`, `bytes`, `container/heap` (a priority queue),
+`container/deque`, `container/set`, `container/list`, `text/tabwriter` and
+`encoding/csv` are generic where Go's use interfaces.
+
+```go
+package main
+
+import (
+	"container/heap"
+	"encoding/csv"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"text/tabwriter"
+)
+
+func main() {
+	stock := map[string]int{"pear": 4, "apple": 7}
+	w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, ' ', 0)
+	for _, name := range slices.Sorted(maps.Keys(stock)) {
+		fmt.Fprintf(w, "%s\t%d\n", name, stock[name].or(0))
+	}
+	w.Flush().unwrap()
+
+	q := heap.Ordered[int]()
+	q.Push(3)
+	q.Push(1)
+	fmt.Println(q.Pop(), q.Len())
+
+	r := csv.NewReader("a,\"b,c\"\n1,2\n")
+	fmt.Println(r.ReadAll())
+}
+```
+
+```text
+apple 7
+pear  4
+Some(1) 1
+Ok([[a b,c] [1 2]])
+```
+
 ## Not there yet
 
 - Interface values work (lists, fields, results), but there is no type switch on

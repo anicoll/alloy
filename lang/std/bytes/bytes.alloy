@@ -1,0 +1,240 @@
+// Package bytes is package strings for []byte. Functions that only cut return a
+// borrowed window; ones that build make new lists.
+package bytes
+
+import "strings"
+
+// __s views a byte slice as a string without copying.
+func __s(b []byte) &string {
+	return str_window(list_ptr(b), len(b))
+}
+
+func __w(b []byte, lo int, hi int) &[]byte {
+	return window_from_raw(ptr_add(list_ptr(b), lo), hi - lo)
+}
+
+// __sub is the window of b that the string window w is.
+func __of(b []byte, w &string) &[]byte {
+	return window_from_raw(str_ptr(w), len(w))
+}
+
+func __copy(s string) []byte {
+	return []byte(s)
+}
+
+func __copies(xs []string) [][]byte {
+	out := make([][]byte, 0, len(xs))
+	for _, x := range xs {
+		out.append([]byte(x))
+	}
+	return out
+}
+
+func Equal(a []byte, b []byte) bool {
+	return __s(a) == __s(b)
+}
+
+func Compare(a []byte, b []byte) int {
+	x := __s(a)
+	y := __s(b)
+	if x < y {
+		return -1
+	}
+	if x == y {
+		return 0
+	}
+	return 1
+}
+
+func Index(b []byte, sep []byte) int {
+	return strings.Index(__s(b), __s(sep))
+}
+
+func IndexByte(b []byte, c byte) int {
+	return strings.IndexByte(__s(b), c)
+}
+
+func LastIndex(b []byte, sep []byte) int {
+	return strings.LastIndex(__s(b), __s(sep))
+}
+
+func Contains(b []byte, sub []byte) bool {
+	return strings.Contains(__s(b), __s(sub))
+}
+
+func ContainsAny(b []byte, chars string) bool {
+	return strings.ContainsAny(__s(b), chars)
+}
+
+func Count(b []byte, sep []byte) int {
+	return strings.Count(__s(b), __s(sep))
+}
+
+func HasPrefix(b []byte, prefix []byte) bool {
+	return strings.HasPrefix(__s(b), __s(prefix))
+}
+
+func HasSuffix(b []byte, suffix []byte) bool {
+	return strings.HasSuffix(__s(b), __s(suffix))
+}
+
+func Split(b []byte, sep []byte) [][]byte {
+	return __copies(strings.Split(__s(b), __s(sep)))
+}
+
+func SplitN(b []byte, sep []byte, n int) [][]byte {
+	return __copies(strings.SplitN(__s(b), __s(sep), n))
+}
+
+func Fields(b []byte) [][]byte {
+	return __copies(strings.Fields(__s(b)))
+}
+
+func Join(parts [][]byte, sep []byte) []byte {
+	n := 0
+	for _, p := range parts {
+		n += len(p) + len(sep)
+	}
+	out := make([]byte, 0, n)
+	for i, p := range parts {
+		if i > 0 {
+			out.extend(sep)
+		}
+		out.extend(p)
+	}
+	return out
+}
+
+func TrimSpace(b []byte) &[]byte {
+	return __of(b, strings.TrimSpace(__s(b)))
+}
+
+func Trim(b []byte, cutset string) &[]byte {
+	return __of(b, strings.Trim(__s(b), cutset))
+}
+
+func TrimLeft(b []byte, cutset string) &[]byte {
+	return __of(b, strings.TrimLeft(__s(b), cutset))
+}
+
+func TrimRight(b []byte, cutset string) &[]byte {
+	return __of(b, strings.TrimRight(__s(b), cutset))
+}
+
+func TrimPrefix(b []byte, prefix []byte) &[]byte {
+	if HasPrefix(b, prefix) {
+		return __w(b, len(prefix), len(b))
+	}
+	return __w(b, 0, len(b))
+}
+
+func TrimSuffix(b []byte, suffix []byte) &[]byte {
+	if HasSuffix(b, suffix) {
+		return __w(b, 0, len(b) - len(suffix))
+	}
+	return __w(b, 0, len(b))
+}
+
+func ToUpper(b []byte) []byte {
+	return __copy(strings.ToUpper(__s(b)))
+}
+
+func ToLower(b []byte) []byte {
+	return __copy(strings.ToLower(__s(b)))
+}
+
+func EqualFold(a []byte, b []byte) bool {
+	return strings.EqualFold(__s(a), __s(b))
+}
+
+func Replace(b []byte, old []byte, new []byte, n int) []byte {
+	return __copy(strings.Replace(__s(b), __s(old), __s(new), n))
+}
+
+func ReplaceAll(b []byte, old []byte, new []byte) []byte {
+	return Replace(b, old, new, -1)
+}
+
+func Repeat(b []byte, count int) []byte {
+	return __copy(strings.Repeat(__s(b), count))
+}
+
+// A Buffer grows as it is written to and is read from the front.
+type Buffer struct {
+	data []byte
+	off int
+}
+
+func NewBuffer(data own []byte) Buffer {
+	return Buffer{data: move(data), off: 0}
+}
+
+func NewBufferString(s string) Buffer {
+	return Buffer{data: []byte(s), off: 0}
+}
+
+func (b mut Buffer) Write(p []byte) Result[int] {
+	b.data.extend(p)
+	return Ok(len(p))
+}
+
+func (b mut Buffer) WriteString(s string) Result[int] {
+	for i := 0; i < len(s); i++ {
+		b.data.append(s[i])
+	}
+	return Ok(len(s))
+}
+
+func (b mut Buffer) WriteByte(c byte) {
+	b.data.append(c)
+}
+
+func (b mut Buffer) WriteRune(r rune) {
+	_ = b.WriteString(string(r))
+}
+
+func (b Buffer) Len() int {
+	return len(b.data) - b.off
+}
+
+// Bytes is the unread part.
+func (b Buffer) Bytes() &[]byte {
+	return __w(b.data, b.off, len(b.data))
+}
+
+func (b Buffer) String() string {
+	return __s(b.data)[b.off:].clone()
+}
+
+func (b mut Buffer) Reset() {
+	b.data.clear()
+	b.off = 0
+}
+
+// Read moves bytes into p and returns how many; 0 when nothing is left.
+func (b mut Buffer) Read(p mut []byte) int {
+	n := min(len(p), len(b.data) - b.off)
+	for i := 0; i < n; i++ {
+		p[i] = b.data[b.off + i]
+	}
+	b.off += n
+	return n
+}
+
+// ReadString reads up to and including delim; the rest of the buffer if there
+// is none, and None when the buffer is empty.
+func (b mut Buffer) ReadString(delim byte) Option[string] {
+	if b.off >= len(b.data) {
+		return None
+	}
+	end := b.off
+	for end < len(b.data) && b.data[end] != delim {
+		end++
+	}
+	if end < len(b.data) {
+		end++
+	}
+	out := __s(b.data)[b.off:end].clone()
+	b.off = end
+	return Some(out)
+}
