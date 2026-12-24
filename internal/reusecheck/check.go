@@ -418,7 +418,7 @@ func (f *frame) covers(rel release, s *state, r refs) bool {
 	same := rel.value != nil && f.sole(s, objs) == rel.value
 	for x := range r {
 		have, ok := s.released[x.obj]
-		if k, called := x.obj.site.(resultKey); called && position(k.call) == have.step.pos {
+		if k, called := x.obj.root().site.(resultKey); called && position(k.call) == have.step.pos {
 			return false // the same call made it and gave it back, so it may stand for two things
 		}
 		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (len(have.group) != len(objs) || !same && (!have.content || s.separate(have.group))) {
