@@ -702,7 +702,7 @@ func (g *Gen) verb(t *Type) (string, *Node) {
 			prec = "." + fmt.Sprint(g.r.Intn(6))
 		}
 		if g.pct(8) {
-			v, flags, prec = pick(g, []string{"c", "q", "U"}), strings.ReplaceAll(flags, "0", ""), ""
+			v, flags, prec = pick(g, []string{"c", "q", "U"}), strings.ReplaceAll(strings.ReplaceAll(flags, "0", ""), "#", ""), ""
 			a = s("($0 & 0x7f)", a)
 			if t.Bits == 8 && t.Signed {
 				a = s("($0 & 0x7f)", typed(g.expr(t), t))

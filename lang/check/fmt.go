@@ -361,6 +361,12 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		o = f.deref(o)
 	}
 	t := o.t
+	if sp.verb == 'v' && sp.flags&flagPlus != 0 && (t.IsInt() || t.IsFloat()) {
+		// Go's %+v names fields; it doesn't sign numbers.
+		q := *sp
+		q.flags &^= flagPlus
+		sp = &q
+	}
 	wrong := func(need string) {
 		f.errf(pos, "%%%c needs %s, not %s", sp.verb, need, f.describe(o))
 	}

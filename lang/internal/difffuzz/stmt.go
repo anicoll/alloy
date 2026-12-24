@@ -208,7 +208,7 @@ func (g *Gen) stmt(b *Node) {
 				t = g.scalar()
 			}
 			g.n++
-			b.add(s(fmt.Sprintf("defer fmt.Println(\"defer%d\", $0)", g.n), g.expr(t)))
+			b.add(s(fmt.Sprintf("defer fmt.Println(\"defer%d\", $0)", g.n), typed(g.expr(t), t)))
 		}
 	case 20:
 		if nest < 2 {
