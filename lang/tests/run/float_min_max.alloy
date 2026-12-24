@@ -1,0 +1,17 @@
+package main
+
+import "fmt"
+
+func show(a float64, b float64) {
+	fmt.Println(min(a, b), max(a, b), min(b, a), max(b, a))
+}
+
+func main() {
+	zero := 0.0
+	nan := zero / zero
+	show(nan, 1)
+	show(-zero, zero)
+	show(2, -3)
+	x := float32(zero)
+	fmt.Println(min(x, -x, 1), max(-x, x), max(x, float32(2.5), -1))
+}
