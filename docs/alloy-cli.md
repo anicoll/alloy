@@ -74,6 +74,10 @@ for the reproducible example, provenance/confidence rules and metric
 definitions coordinated with #119. The four flags above are rejected
 by `analyse`/`diff`/`build`/`test`.
 
+`reuse-check` reports memory that is used after it went back to a `sync.Pool`
+or was truncated for reuse. It takes only `-format`, `-tags`, `-dir` and
+`-possible`. See [`docs/alloy-reuse-check.md`](alloy-reuse-check.md).
+
 ### Supported go build/test flags
 
 Validated before anything runs; anything else is rejected with the flag
