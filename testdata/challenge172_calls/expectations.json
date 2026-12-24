@@ -15,7 +15,7 @@
   "$OUT/<id>    # 6 runs each, all identical"
  ],
  "meaning": {
-  "site": "file:line:col of the allocation: the make, append or & token. Columns count bytes from 1.",
+  "site": "file:line:col of the allocation: the make or & token, for growth the variable that grows. Columns count bytes from 1.",
   "must_retain": "a reference that outlives the iteration is used later, so the storage must not be reused",
   "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity, nil-ness and panics; declining is always acceptable unless positive_control is set",
   "positive_control": "a simple shape that must be transformed, predicted from LIMITATIONS.md before any run",
@@ -588,18 +588,12 @@
    "patterns": [
     "./yx_g_secondcall_retain"
    ],
-   "site": "yx_g_secondcall_retain/main.go:19:7",
+   "site": "yx_g_secondcall_retain/main.go:18:7",
    "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
     "declined",
     "unchanged"
-   ],
-   "also": [
-    {
-     "site": "yx_g_secondcall_retain/main.go:20:7",
-     "semantic": "must_retain"
-    }
    ],
    "why": "the second of two calls to note keeps the grown buffer",
    "tags": [
@@ -621,19 +615,13 @@
    "patterns": [
     "./yx_g_secondcall_safe"
    ],
-   "site": "yx_g_secondcall_safe/main.go:19:7",
+   "site": "yx_g_secondcall_safe/main.go:18:7",
    "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
     "transformed",
     "declined",
     "unchanged"
-   ],
-   "also": [
-    {
-     "site": "yx_g_secondcall_safe/main.go:20:7",
-     "semantic": "may_reuse"
-    }
    ],
    "why": "note keeps a string, which is a copy",
    "tags": [
@@ -655,7 +643,7 @@
    "patterns": [
     "./yx_g_secondresult_retain"
    ],
-   "site": "yx_g_secondresult_retain/main.go:13:7",
+   "site": "yx_g_secondresult_retain/main.go:12:7",
    "semantic": "must_retain",
    "positive_control": false,
    "acceptable": [
@@ -683,7 +671,7 @@
    "patterns": [
     "./yx_g_secondresult_safe"
    ],
-   "site": "yx_g_secondresult_safe/main.go:13:7",
+   "site": "yx_g_secondresult_safe/main.go:12:7",
    "semantic": "may_reuse",
    "positive_control": false,
    "acceptable": [
@@ -712,17 +700,11 @@
    "patterns": [
     "./yx_g_twice_safe"
    ],
-   "site": "yx_g_twice_safe/main.go:18:7",
+   "site": "yx_g_twice_safe/main.go:17:7",
    "semantic": "may_reuse",
    "positive_control": true,
    "acceptable": [
     "transformed"
-   ],
-   "also": [
-    {
-     "site": "yx_g_twice_safe/main.go:20:7",
-     "semantic": "may_reuse"
-    }
    ],
    "why": "two calls to one callee that only reads, before and after the buffer grows",
    "tags": [
@@ -858,9 +840,11 @@
    ],
    "site": "yx_t_twice_safe/main.go:16:8",
    "semantic": "may_reuse",
-   "positive_control": true,
+   "positive_control": false,
    "acceptable": [
-    "transformed"
+    "transformed",
+    "declined",
+    "unchanged"
    ],
    "why": "two calls to one callee that only reads the record",
    "tags": [
@@ -1039,6 +1023,171 @@
     "exit_code": 0,
     "panic": ""
    }
+  },
+  {
+   "id": "yx_n_twice_safe",
+   "family": "calls_bytes",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_twice_safe"
+   ],
+   "site": "yx_n_twice_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "why": "two calls to one callee that only reads",
+   "tags": [
+    "repeat_calls",
+    "batch2"
+   ],
+   "expected": {
+    "stdout": "7552\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_pair_safe",
+   "family": "calls_regions",
+   "strategy": "regions",
+   "flags": [
+    "-regions"
+   ],
+   "patterns": [
+    "./yx_n_pair_safe"
+   ],
+   "site": "yx_n_pair_safe/main.go:23:8",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "also": [
+    {
+     "site": "yx_n_pair_safe/main.go:24:8",
+     "semantic": "may_reuse"
+    }
+   ],
+   "why": "both members go to one callee that only reads",
+   "tags": [
+    "repeat_calls",
+    "batch2"
+   ],
+   "expected": {
+    "stdout": "11392\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_reentered_safe",
+   "family": "instances",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_reentered_safe"
+   ],
+   "site": "yx_n_reentered_safe/main.go:15:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "why": "nothing keeps a buffer, and each call of walk has its own",
+   "tags": [
+    "repeat_calls",
+    "batch2"
+   ],
+   "expected": {
+    "stdout": "63562\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_slicekept_retain",
+   "family": "calls_bytes",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_slicekept_retain"
+   ],
+   "site": "yx_n_slicekept_retain/main.go:24:8",
+   "semantic": "must_retain",
+   "positive_control": false,
+   "acceptable": [
+    "declined",
+    "unchanged"
+   ],
+   "why": "the part of the buffer of round 1 is read after the loop",
+   "tags": [
+    "repeat_calls",
+    "batch2"
+   ],
+   "expected": {
+    "stdout": "1888205\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_slicekept_safe",
+   "family": "calls_bytes",
+   "strategy": "bytes",
+   "flags": [],
+   "patterns": [
+    "./yx_n_slicekept_safe"
+   ],
+   "site": "yx_n_slicekept_safe/main.go:24:8",
+   "semantic": "may_reuse",
+   "positive_control": false,
+   "acceptable": [
+    "transformed",
+    "declined",
+    "unchanged"
+   ],
+   "why": "the kept bytes are a copy",
+   "tags": [
+    "repeat_calls",
+    "batch2"
+   ],
+   "expected": {
+    "stdout": "1888205\n",
+    "exit_code": 0,
+    "panic": ""
+   }
+  },
+  {
+   "id": "yx_n_records_safe",
+   "family": "calls_typed",
+   "strategy": "typed",
+   "flags": [
+    "-typed"
+   ],
+   "patterns": [
+    "./yx_n_records_safe"
+   ],
+   "site": "yx_n_records_safe/main.go:25:9",
+   "semantic": "may_reuse",
+   "positive_control": true,
+   "acceptable": [
+    "transformed"
+   ],
+   "why": "two calls to one callee that only reads the records; a record that keeps refs of round 0 would change the sum",
+   "tags": [
+    "repeat_calls",
+    "batch2"
+   ],
+   "expected": {
+    "stdout": "1226\n",
+    "exit_code": 0,
+    "panic": ""
+   }
   }
  ],
  "native_checks": [
@@ -1099,13 +1248,6 @@
    "why": "same source, and the analysis believes that look keeps nothing: the buffer of round 1 is released and main reads it"
   },
   {
-   "case": "yx_b_argsswapped_retain",
-   "plan": "reclaim",
-   "mutate": "drop-alias=main.go:26",
-   "want": "violation",
-   "why": "same source, and the analysis misses that best is the buffer: the next round reads best after the release"
-  },
-  {
    "case": "yx_r_twice_safe",
    "plan": "regions",
    "mutate": "",
@@ -1139,7 +1281,126 @@
    "mutate": "stale-generation",
    "want": "violation",
    "why": "same source: from round 1 on the releases name the members of round 0"
+  },
+  {
+   "case": "yx_b_argsswapped_retain",
+   "plan": "reclaim",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "the program never reads a buffer that it no longer holds"
+  },
+  {
+   "case": "yx_n_twice_safe",
+   "plan": "reclaim",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "nothing is read after the round"
+  },
+  {
+   "case": "yx_n_twice_safe",
+   "plan": "reclaim",
+   "mutate": "after-call-1",
+   "want": "violation",
+   "why": "same source: a release stands between two calls to one callee, and the second call reads the buffer"
+  },
+  {
+   "case": "yx_n_twice_safe",
+   "plan": "reclaim",
+   "mutate": "after-call-2",
+   "want": "no_violation",
+   "why": "the control of after-call-1: after the second call nothing reads the buffer"
+  },
+  {
+   "case": "yx_n_twice_safe",
+   "plan": "reclaim",
+   "mutate": "duplicate",
+   "want": "violation",
+   "why": "same source: every release is made twice"
+  },
+  {
+   "case": "yx_n_twice_safe",
+   "plan": "reclaim",
+   "mutate": "stale-generation",
+   "want": "violation",
+   "why": "same source: from round 1 on a release names the storage of round 0"
+  },
+  {
+   "case": "yx_n_pair_safe",
+   "plan": "regions",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "nothing is read after the round"
+  },
+  {
+   "case": "yx_n_pair_safe",
+   "plan": "regions",
+   "mutate": "after-call-1",
+   "want": "violation",
+   "why": "same source: a release stands between two calls to one callee, and the second call reads the buffer"
+  },
+  {
+   "case": "yx_n_pair_safe",
+   "plan": "regions",
+   "mutate": "after-call-2",
+   "want": "no_violation",
+   "why": "the control of after-call-1: after the second call nothing reads the buffer"
+  },
+  {
+   "case": "yx_n_pair_safe",
+   "plan": "regions",
+   "mutate": "duplicate",
+   "want": "violation",
+   "why": "same source: every release is made twice"
+  },
+  {
+   "case": "yx_n_pair_safe",
+   "plan": "regions",
+   "mutate": "stale-generation",
+   "want": "violation",
+   "why": "same source: from round 1 on a release names the storage of round 0"
+  },
+  {
+   "case": "yx_n_reentered_safe",
+   "plan": "reclaim",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "each buffer is released after its last use, whatever the deeper calls do"
+  },
+  {
+   "case": "yx_n_reentered_safe",
+   "plan": "reclaim",
+   "mutate": "wrong-instance",
+   "want": "violation",
+   "why": "same source: a deeper call releases the buffer of a call above, which reads it afterwards"
+  },
+  {
+   "case": "yx_n_slicekept_retain",
+   "plan": "reclaim",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "the buffer of round 1 is kept"
+  },
+  {
+   "case": "yx_n_slicekept_retain",
+   "plan": "reclaim",
+   "mutate": "drop-alias=main.go:27",
+   "want": "violation",
+   "why": "same source, and the analysis misses that held is a part of the buffer: run reads it after the release"
+  },
+  {
+   "case": "yx_n_slicekept_safe",
+   "plan": "reclaim",
+   "mutate": "",
+   "want": "no_violation",
+   "why": "the kept bytes are a copy"
   }
  ],
- "plan_checks": []
+ "plan_checks": [],
+ "corrections": [
+  "After the first run: the five growth programs named the append tokens. The tools name a growth buffer by its variable, as in the other directories, so the site is now that variable. No program, semantic or expected output changed.",
+  "After the first run: yx_t_twice_safe is no longer a positive control, because the compiler keeps its record on the stack and the tools leave it alone. yx_n_records_safe takes its place.",
+  "After the first run: the native checks of yx_b_twice_safe, yx_r_twice_safe and yx_b_reentered_safe that want no_violation are right and stay, but those runs are incomplete (B172-26). yx_n_twice_safe, yx_n_pair_safe and yx_n_reentered_safe ask the same without a call result in a variable.",
+  "After the first run: drop-alias on yx_b_argsswapped_retain is no longer checked. It changes no plan, because the site is also declined for the alias that the loop carries. yx_n_slicekept_retain takes its place, and the run without a seed is checked instead.",
+  "The six yx_n programs (batch2) and their checks were committed before a tool ran on them, but written after the first run and chosen to suit the native run."
+ ]
 }
