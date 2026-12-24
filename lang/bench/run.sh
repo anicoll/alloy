@@ -2,7 +2,7 @@
 # Builds and runs the benchmarks in Alloy, C and Go, checks that the outputs
 # agree and prints the best wall time of N runs. X.cc instead of X.c is C++. A benchmark without a Go
 # version shows "-". A version using the C++ standard library, X_std.cc, is shown on a line of
-# its own.
+# its own, and so is a Rust version, rust/X.rs, if rustc is there.
 #
 #   ./run.sh [-n N] [benchmark...]
 set -u
@@ -65,6 +65,13 @@ for name in "$@"; do
         verdict="C++ standard library"
         cmp -s "$out/$name.a.out" "$out/$name.cc.out" || verdict="C++ DIFFERS" status=1
         printf '%-14s %9s %9s %9s  %s\n' "  $name (C++)" "" "$c" "" "$verdict"
+    fi
+    if [ -f "$here/rust/$name.rs" ] && command -v rustc >/dev/null &&
+        rustc -C opt-level=3 -C target-cpu=native -C panic=abort -o "$out/$name.r" "$here/rust/$name.rs"; then
+        r=$(best "$out/$name.r" "$out/$name.r.out")
+        verdict=Rust
+        cmp -s "$out/$name.a.out" "$out/$name.r.out" || verdict="RUST DIFFERS" status=1
+        printf '%-14s %9s %9s %9s  %s\n' "  $name (Rust)" "" "$r" "" "$verdict"
     fi
 done
 exit $status
