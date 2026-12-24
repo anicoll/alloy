@@ -531,4 +531,3 @@ func (c *checker) jsonDecodeEnum(g *jsonGen, t *types.Type, self string) {
 	}
 	g.line("return Err(d.__unknown_variant(%s))", q)
 }
-
