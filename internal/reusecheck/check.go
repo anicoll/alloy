@@ -572,7 +572,8 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 				// A slice of the caller can be in the value for the length of a
 				// call. In a Put of &b it is the value.
 				if _, many := x.site.(anywhere); !many && x != o && (!x.symbolic() || x.within(o) || o.kind == fresh && p.path == "") {
-					mark(x, must, kgens, kids, depth-1)
+					// With two wrappers only one of the buffers goes back.
+					mark(x, must && len(group) == 1, kgens, kids, depth-1)
 				}
 			}
 		}

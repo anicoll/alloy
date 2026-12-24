@@ -467,6 +467,18 @@ func swapped(n int) byte {
 	return front[0] // maybe use_after_put
 }
 
+func swappedWrappers(lines []string) {
+	cur, next := getBuf(), getBuf()
+	for _, l := range lines {
+		next.b = append(next.b[:0], l...)
+		cur, next = next, cur
+	}
+	pool.Put(next)
+	if n := len(cur.b); n > 0 { // maybe use_after_put
+		cur.b[0] = 'x'
+	}
+}
+
 type double struct{ cur, spare []byte }
 
 func (d *double) turn() { d.cur, d.spare = d.spare, d.cur }
