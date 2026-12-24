@@ -123,6 +123,8 @@ finding. A default run therefore shows 13.
   returns an element, two calls can return the same value. They count as two
   values, and a `Put` of the result is a gap.
 - **Errors.** An `error` that holds pooled memory is not followed.
+- **`defer` in a loop over a function.** In `for x := range f`, with `f` a function,
+  a deferred `Put` in the body is ignored.
 - **Panics.** The way through `recover` is not checked.
 - **Goroutines.** Memory that a goroutine still uses at `Put` is found. The order
   of events between goroutines is not, except for a call to a `Wait` method. A
