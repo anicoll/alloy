@@ -207,7 +207,68 @@ func (c *fn) toInt(op mir.Operand) mir.Operand {
 	return use(id, c.intT())
 }
 
+// indexesFirst evaluates the indexes of a place like xs[f()][g()], left to
+// right, before the place itself: a bounds check made for xs[f()] would mean
+// nothing after g() has changed xs. A place that starts with a call needs no
+// care, because own sees the borrow the call returned.
+//
+// after is set when something impure still follows e. The result reports
+// whether the place may be computed after that.
+func (c *fn) indexesFirst(e hir.Expr, after bool) bool {
+	var chain []*hir.Index
+	for x := e; ; {
+		switch p := x.(type) {
+		case *hir.Index:
+			chain = append(chain, p)
+			x = p.X
+			continue
+		case *hir.Field:
+			x = p.X
+			continue
+		case *hir.Deref:
+			x = p.X
+			continue
+		case *hir.Copy:
+			x = p.Place
+			continue
+		case *hir.Borrow:
+			x = p.Place
+			continue
+		case *hir.Var:
+		default:
+			return false
+		}
+		break
+	}
+	impure := after
+	for _, p := range chain {
+		impure = impure || !pure(p.I)
+	}
+	if !impure || len(chain) < 2 && !after {
+		return true
+	}
+	if c.early == nil {
+		c.early = map[*hir.Index]mir.Operand{}
+	}
+	for n := len(chain) - 1; n >= 0; n-- {
+		if _, ok := c.early[chain[n]]; ok {
+			return true
+		}
+		c.early[chain[n]] = c.stable(c.toInt(c.operand(chain[n].I)))
+	}
+	return true
+}
+
 func (c *fn) index(e *hir.Index) mir.Place {
+	c.indexesFirst(e, false)
+	if i, ok := c.early[e]; ok {
+		base := c.place(e.X)
+		delete(c.early, e) // the node may be lowered again
+		if !e.Unchecked {
+			c.emit(&mir.BoundsCheck{Idx: i, Len: c.length(base), Pos: e.Position()})
+		}
+		return base.With(mir.Proj{Kind: mir.ProjIndex, Idx: i, Type: e.Type()})
+	}
 	base := c.place(e.X)
 	if !pure(e.I) {
 		// Index temporaries of base must not be read after e.I changes them.
@@ -434,7 +495,11 @@ func (c *fn) repeat(e *hir.Repeat, dst mir.Place) {
 }
 
 func (c *fn) window(e *hir.Window, dst mir.Place) {
-	base := c.place(e.Place)
+	late := !(pure(e.Lo) && pure(e.Hi)) && c.indexesFirst(e.Place, true)
+	var base mir.Place
+	if !late {
+		base = c.place(e.Place)
+	}
 	bound := func(x hir.Expr) mir.Operand {
 		op := c.toInt(c.operand(x))
 		if op.Kind != mir.OpConst {
@@ -450,6 +515,11 @@ func (c *fn) window(e *hir.Window, dst mir.Place) {
 	}
 	if e.Hi != nil {
 		hi = bound(e.Hi)
+	}
+	if late {
+		base = c.place(e.Place)
+	}
+	if e.Hi != nil {
 		c.emit(&mir.BoundsCheck{Idx: hi, Len: c.length(base), Slice: true, Pos: e.Position()})
 		if e.Lo != nil {
 			c.emit(&mir.BoundsCheck{Idx: lo, Len: hi, Slice: true, Pos: e.Position()})

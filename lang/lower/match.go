@@ -322,19 +322,43 @@ func (mt *matcher) leaf(i int, rest []row) {
 		c.goTo(mt.arms[i])
 		return
 	}
+	// The arm and the tests after a failed guard rely on what was tested, so the
+	// guard must not change the scrutinee: a borrow of it is kept alive across
+	// the guard. With exclusive bindings it is those that are kept.
+	var keep []mir.LocalID
+	mut := false
+	for _, b := range mt.binds[i] {
+		mut = mut || b.pat.Mode == hir.BindRefMut
+	}
+	if t := c.f.PlaceType(mt.root); !mut && !isVoid(t) {
+		r := c.temp(c.u.Ref(t))
+		c.assign(mir.L(r), &mir.Ref{Place: mt.root})
+		keep = append(keep, r)
+	}
 	// While the guard runs, bindings are the matched parts themselves.
 	for _, b := range mt.binds[i] {
 		switch b.pat.Mode {
 		case hir.BindRef, hir.BindRefMut:
-			mt.bind(mt.declare(b), b)
+			id := mt.declare(b)
+			mt.bind(id, b)
+			if b.pat.Mode == hir.BindRefMut {
+				keep = append(keep, id)
+			}
 		default:
 			c.locals[b.pat.Local] = b.place
 		}
 	}
-	fail := c.f.NewBlock()
+	pass, fail := c.f.NewBlock(), c.f.NewBlock()
 	c.conds++
-	c.branch(g, mt.arms[i], fail, 0)
+	c.branch(g, pass, fail, 0)
 	c.conds--
+	for _, b := range []*mir.Block{pass, fail} {
+		for _, id := range keep {
+			b.Stmts = append(b.Stmts, &mir.Keep{Local: id})
+		}
+	}
+	c.b = pass
+	c.goTo(mt.arms[i])
 	c.b = fail
 	mt.tree(rest)
 }

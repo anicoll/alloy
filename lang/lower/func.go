@@ -20,6 +20,7 @@ type fn struct {
 	loops  int
 	conds  int // depth of conditionally executed code
 	pos    ast.Pos
+	early  map[*hir.Index]mir.Operand // indexes evaluated before their place
 	cold   map[*mir.Block]bool // rarely entered
 }
 
