@@ -80,11 +80,14 @@ type SiteAttribution struct {
 	ID       string `json:"id"`
 	Function string `json:"function"`
 	Position string `json:"position,omitempty"`
-	Decision string `json:"decision"`
-	Category string `json:"category"`
-	Heap     bool   `json:"heap"`
-	Objects  int64  `json:"objects"`
-	Bytes    int64  `json:"bytes"`
+	// ProfileLine is the line whose samples belong to the site, if it is not
+	// the line of Position (see flow.AllocSite).
+	ProfileLine int    `json:"profile_line,omitempty"`
+	Decision    string `json:"decision"`
+	Category    string `json:"category"`
+	Heap        bool   `json:"heap"`
+	Objects     int64  `json:"objects"`
+	Bytes       int64  `json:"bytes"`
 	// InlineCallers are the functions the site's code was inlined into
 	// (from pprof inline frames), and InlinedBytes the bytes whose sample
 	// carried such a chain.
@@ -290,6 +293,9 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			ID: site.ID, Function: site.Function, Position: site.Position,
 			Decision: site.Decision, Category: categoryOf(site), Heap: heap,
 		})
+		if a := allocByID[site.ID]; a != nil {
+			attributions[i].ProfileLine = a.ProfileLine
+		}
 		if !heap {
 			rep.ExcludedNonHeapSites++
 		}
@@ -622,7 +628,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		// Index under the profile's name and the SSA name (synthetic
 		// profiles and non-main packages use the import path).
 		for _, name := range []string{siteFuncs[i], attributions[i].Function} {
-			key, ok := siteKey(name, attributions[i].Position)
+			key, ok := siteKey(name, attributions[i].Position, attributions[i].ProfileLine)
 			if !ok {
 				continue
 			}
@@ -641,7 +647,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		}
 		n := len(attributions) + i
 		for _, name := range []string{implicitFuncs[i], implicit[i].Function} {
-			key, ok := siteKey(name, implicit[i].Position)
+			key, ok := siteKey(name, implicit[i].Position, 0)
 			if !ok {
 				continue
 			}
@@ -744,7 +750,9 @@ func sampleIndex(prof *profile.Profile, typeName string) (int, error) {
 
 var positionRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+)$`)
 
-func siteKey(function, position string) (string, bool) {
+// siteKey is the join key of a site at position whose samples are charged to
+// profileLine, or to the line of position if that is 0.
+func siteKey(function, position string, profileLine int) (string, bool) {
 	m := positionRe.FindStringSubmatch(position)
 	if m == nil || function == "" {
 		return "", false
@@ -752,6 +760,9 @@ func siteKey(function, position string) (string, bool) {
 	line, err := strconv.Atoi(m[2])
 	if err != nil {
 		return "", false
+	}
+	if profileLine != 0 {
+		line = profileLine
 	}
 	return keyOf(function, filepath.Base(m[1]), line), true
 }

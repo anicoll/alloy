@@ -66,7 +66,9 @@ cost and attribution state, eligibility with its reason, the
 retention/alias path and retention root where known, outstanding
 obligations (with statuses), trusted assumptions, decline reasons, and
 — when the existing plan-engine rewrite applies — the proposed preview
-(full diff via `explain`/`diff`). Unmatched cost (runtime, compiler
+(full diff via `explain`/`diff`). `profile_line` is present when a profile shows
+the cost at another line than the position: the slice behind variadic arguments
+is profiled at the line of the call's opening parenthesis. Unmatched cost (runtime, compiler
 generated, dependencies, unanalysed packages) is grouped under
 `unmatched` in JSON and listed in text; it stays in the profile total.
 
@@ -82,7 +84,7 @@ profile join.
 | `-profile=mem.prof` | Go pprof heap profile with `alloc_space` and `alloc_objects` sample types. Omit for the static-only report. |
 | `-rank=bytes\|objects\|static` | Ranking key. Default: `bytes` with a profile, `static` without. `-rank=bytes/objects` without `-profile` is an error. |
 | `-top=N` | suggest only: keep the top N suggestions (`0` = all). Totals and unmatched totals are unaffected. |
-| `-site=<id>` | explain only: exact site ID or exact `file:line:col` position. A column-less `file:line` matching several sites is ambiguous and refused, naming the exact IDs. |
+| `-site=<id>` | explain only: exact site ID or exact `file:line:col` position. A column-less `file:line` also matches a site whose `profile_line` it names; one matching several sites is ambiguous and refused, naming the exact IDs. |
 | `-format=json\|text` | Output (default text). JSON is versioned (`schema_version: 1`). |
 
 `-optimise` is rejected for both commands. `-profile/-rank/-site/-top`

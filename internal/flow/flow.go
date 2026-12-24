@@ -43,6 +43,9 @@ type Graph struct {
 	plain    *Graph
 	unlisted map[*ssa.Function]bool
 
+	openingsOnce sync.Once
+	openings     map[token.Pos]int // see variadicCalls
+
 	hiddenMu sync.Mutex
 	hidden   map[ssa.Value]bool // see FaultHidden
 }
@@ -78,6 +81,9 @@ type AllocSite struct {
 	Function *ssa.Function
 	Position string
 	InLoop   bool
+	// ProfileLine is the line that a heap profile charges the allocation to
+	// when that is not the line of Position, and otherwise 0. See variadicLine.
+	ProfileLine int
 }
 
 // Build constructs the graph for the loaded program. Scope is the root
@@ -378,6 +384,8 @@ func (g *Graph) AllocSitesIn(fn *ssa.Function) []*AllocSite {
 				Instr:    instr,
 				Function: fn,
 				Position: g.Position(instr),
+
+				ProfileLine: g.variadicLine(instr, pos),
 			})
 		}
 	}
