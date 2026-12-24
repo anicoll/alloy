@@ -115,6 +115,11 @@ interface is both a constraint and a type of its own (§4.1). A method written
 A type with a method `func (x mut T) drop()` has it called automatically when a
 value dies, before its fields are dropped. Such a type is never copy.
 
+Variadic parameters: `func f(sep string, xs ...int)`, called `f(",", 1, 2)` or
+`f(",", list...)`. `xs` is a `[]int`. The separate arguments are put into a new
+list, so a value that moves is moved into it. Only declared functions and
+methods can be variadic, not func literals or func types, and not `mut`.
+
 ### 4.1 Interface values
 
 An interface type can be the type of a list element, field, map value, local,

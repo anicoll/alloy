@@ -165,6 +165,9 @@ func (c *checker) resolve(s *tscope, te ast.TypeExpr) *types.Type {
 	case *ast.FuncType:
 		var ps []*types.Type
 		for _, p := range te.Params {
+			if p.Variadic {
+				c.errf(p.Pos, "a func type can't be variadic; take a []T")
+			}
 			t := c.resolve(s, p.Type)
 			if t == c.bad {
 				return t

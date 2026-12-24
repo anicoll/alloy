@@ -11,11 +11,17 @@ import (
 
 // arg is an argument: written in the source, or already checked.
 type arg struct {
-	e ast.Expr
-	o *opd
+	e      ast.Expr
+	o      *opd
+	spread bool  // written x...
+	pack   []arg // the arguments that make up a variadic parameter
+	at     ast.Pos
 }
 
 func (a arg) pos() ast.Pos {
+	if a.pack != nil {
+		return a.at
+	}
 	if a.o != nil {
 		return a.o.pos
 	}
@@ -31,6 +37,9 @@ func argsOf(es []ast.Expr) []arg {
 }
 
 func (f *fn) argOpd(a *arg, want *types.Type) *opd {
+	if a.o == nil && a.pack != nil {
+		a.o = f.packList(a, want)
+	}
 	if a.o == nil {
 		a.o = f.expr(a.e, want)
 	}
@@ -86,9 +95,10 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 	c := f.c
 	args := argsOf(e.Args)
 	fun := e.Fun
-	if e.Spread {
-		if id, ok := fun.(*ast.Ident); !ok || id.Name != "append" || f.hasVar("append") {
-			return f.bad(e.Pos, "... only works in append")
+	if e.Spread && len(args) > 0 {
+		args[len(args)-1].spread = true
+		if id, ok := fun.(*ast.Ident); ok && builtins[id.Name] != nil && id.Name != "append" && !f.hasVar(id.Name) {
+			return f.bad(e.Pos, "... only works in append and variadic functions")
 		}
 	}
 	if ix, ok := fun.(*ast.Index); ok {
@@ -194,6 +204,9 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		return f.bad(pos, "%s is not a function", f.describe(o))
 	}
 	t := o.t
+	if len(args) > 0 && args[len(args)-1].spread {
+		return f.bad(pos, "... only works in append and variadic functions, not func values")
+	}
 	if len(args) != len(t.Elems) {
 		return f.bad(pos, "%s takes %s, got %d", name, plural(len(t.Elems), "argument"), len(args))
 	}
@@ -322,6 +335,17 @@ func (f *fn) preludeCall(pos ast.Pos, name string, args ...*opd) *opd {
 func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args []arg, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	c := f.c
 	name := fo.d.Name
+	spread := len(args) > 0 && args[len(args)-1].spread
+	if n := len(fo.params) - 1; n >= 0 && fo.params[n].Variadic {
+		if spread && len(args) != n+1 {
+			return f.bad(pos, "%s: x... must be the only variadic argument", name)
+		}
+		if !spread && len(args) >= n {
+			args = append(args[:n:n], arg{pack: append([]arg{}, args[n:]...), at: pos})
+		}
+	} else if spread {
+		return f.bad(pos, "%s is not variadic, so ... can't be used", name)
+	}
 	if len(args) != len(fo.params) {
 		f.quietly(func() {
 			for i := range args {
@@ -439,12 +463,11 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 		}
 		return false
 	}
-	bind := func(i int, o *opd) bool {
+	bindTo := func(pt ast.TypeExpr, o *opd) bool {
 		t := f.typeOf(o)
 		if t == c.bad {
 			return false
 		}
-		pt := fo.params[i].Type
 		nt, bare := pt.(*ast.NamedType)
 		if t.Kind == types.Ref && bare && tps[nt.Name] {
 			t = t.Elem
@@ -461,6 +484,7 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 		}
 		return true // the mismatch is reported when the argument is passed
 	}
+	bind := func(i int, o *opd) bool { return bindTo(fo.params[i].Type, o) }
 	hinted := make([]bool, len(args))
 	ok := true
 	for i := range args {
@@ -473,6 +497,19 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 		}
 		pt := fo.params[i].Type
 		if !c.unresolved(pt, tps, env) {
+			continue
+		}
+		if args[i].pack != nil { // typed arguments first, then constants
+			et := pt.(*ast.ListType).Elem
+			for _, constants := range []bool{false, true} {
+				for j := range args[i].pack {
+					if a := &args[i].pack[j]; c.unresolved(et, tps, env) && (a.e == nil || !f.isVariantName(a.e)) {
+						if o := f.argOpd(a, nil); (o.cv != nil && o.t == nil) == constants {
+							ok = bindTo(et, o) && ok
+						}
+					}
+				}
+			}
 			continue
 		}
 		if cl, isLit := args[i].e.(*ast.CompositeLit); isLit && cl.Type == nil {
@@ -744,6 +781,9 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block)
 	f.push()
 	for i, p := range params {
 		var t *types.Type
+		if p.Variadic && lowered == nil {
+			f.errf(p.Pos, "a func literal can't be variadic; take a []T")
+		}
 		if lowered != nil {
 			t = lowered[i]
 		} else {
@@ -1056,4 +1096,24 @@ func (f *fn) deferList(pos ast.Pos) {
 		g.finish(nil)
 	}
 	f.emit(&hir.Defer{Call: f.callHIR(pos, run, f.borrow(f.defers, true)), Pos: pos})
+}
+
+// packList is the new list the extra arguments of a variadic call go into.
+func (f *fn) packList(a *arg, want *types.Type) *opd {
+	c := f.c
+	for want != nil && want.Kind == types.Ref {
+		want = want.Elem
+	}
+	if want == nil || want.Kind != types.List {
+		return c.badOpd(a.at)
+	}
+	lit := &hir.ListLit{T: ht(want, a.at)}
+	for i := range a.pack {
+		x := f.use(f.argOpd(&a.pack[i], want.Elem), want.Elem, "a variadic argument")
+		if x.Type() == c.bad {
+			return c.badOpd(a.at)
+		}
+		lit.Elems = append(lit.Elems, x)
+	}
+	return val(lit, want, a.at)
 }

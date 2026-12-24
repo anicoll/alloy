@@ -43,10 +43,11 @@ type TypeParam struct {
 }
 
 type Param struct {
-	Pos  Pos
-	Name string // "" or "_" if unnamed
-	Mode Mode
-	Type TypeExpr
+	Pos      Pos
+	Name     string // "" or "_" if unnamed
+	Mode     Mode
+	Type     TypeExpr
+	Variadic bool // Type is the *ListType of "...T"
 }
 
 type FuncDecl struct {

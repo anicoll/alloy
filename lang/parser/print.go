@@ -142,6 +142,11 @@ func (p *printer) param(a ast.Param) {
 	case ast.ModeOwn:
 		p.ws("own ")
 	}
+	if a.Variadic {
+		p.ws("...")
+		p.typ(a.Type.(*ast.ListType).Elem)
+		return
+	}
 	p.typ(a.Type)
 }
 
