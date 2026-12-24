@@ -1,0 +1,38 @@
+// Package signal receives operating system signals on channels.
+//
+//	stop := signal.Notify(os.Interrupt, os.SIGTERM)
+//	select {
+//	case <-stop:
+//		...
+//	}
+package signal
+
+import "os"
+
+extern func rt_signal_ignore(mask uint64)
+extern func rt_signal_reset(mask uint64)
+
+func __mask(sigs []os.Signal) uint64 {
+	m := uint64(0)
+	for _, s := range sigs {
+		if int(s) > 0 && int(s) < 64 {
+			m |= uint64(1) << uint64(int(s))
+		}
+	}
+	return m
+}
+
+// Notify returns a channel that receives these signals, which no longer end the
+// program. With several channels for one signal, one of them gets it.
+func Notify(sigs ...os.Signal) chan os.Signal {
+	return __chan_signal[os.Signal](__mask(sigs))
+}
+
+func Ignore(sigs ...os.Signal) {
+	rt_signal_ignore(__mask(sigs))
+}
+
+// Reset gives the signals their usual effect again.
+func Reset(sigs ...os.Signal) {
+	rt_signal_reset(__mask(sigs))
+}

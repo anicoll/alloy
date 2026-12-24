@@ -46,7 +46,6 @@ func TestErrors2(t *testing.T) {
 		{"func f(c chan<- int) {}", "a channel type has no direction"},
 		{"func f() (n int, err error) {}", "results have no names"},
 		{"func f() { goto x }", "there is no goto"},
-		{"type T struct { x int `json` }", "struct tags are not supported"},
 		{"type T interface { int | string }", "an interface can't list types"},
 		{"func f() { x := s.(T) }", "there are no type assertions"},
 		{"func f() { P{.., x} := p }", "must come last"},

@@ -112,9 +112,8 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- The standard library is small: `args bufio errors fmt http io math net os path rand
-  sort strconv strings sync testing time unicode`.
-- No TLS, no running of other programs, no C library bindings beyond
+- The standard library is a subset of Go's; docs/TOUR.md shows what is there.
+- No TLS, no HTTP/2, no C library bindings beyond
   `extern func`.
 - Build times are clang's: a second or so for a small program.
 

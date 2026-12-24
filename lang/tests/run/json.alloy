@@ -1,0 +1,60 @@
+package main
+
+import (
+	"fmt"
+	"json"
+)
+
+type Shape enum {
+	Empty
+	Circle(float64)
+	Rect(float64, float64)
+}
+
+type Item struct {
+	Name  string `json:"name"`
+	Count int    `json:"count,omitempty"`
+	Tags  []string
+	Price float64
+	Shape Shape
+	Extra Option[int]
+	Kids  []Item
+	M     map[string]int
+	N     map[int]bool
+	Small int8
+	U     uint16
+	Flag  bool
+	Pos   (int, string)
+	Arr   [3]int
+	Next  Option[*Item]
+	secret int
+}
+
+type ID int
+
+func main() {
+	it := Item{Name: "a\"b\n<é>", Tags: []string{"x", "y"}, Price: 1.5, Shape: Shape.Rect(1.0, 2.5), M: map[string]int{"b": 2, "a": 1}, N: map[int]bool{10: true, 2: false}, Arr: [3]int{1, 2, 3}, Pos: (1, "p")}
+	s := json.Encode(it)
+	fmt.Println(s)
+	match json.Decode[Item](s) {
+		Ok(v) => {
+			fmt.Println(json.Encode(v) == s)
+			fmt.Printf("%v\n", v)
+		}
+		Err(e) => fmt.Println(e)
+	}
+	fmt.Println(json.EncodeIndent([]int{1, 2}, "", "  "))
+	fmt.Println(json.Encode(ID(4)), json.Encode(Shape.Empty), json.Encode(Shape.Circle(2.0)))
+	fmt.Println(json.Decode[Shape]("{\"Circle\": 2}"))
+	fmt.Println(json.Decode[Shape]("\"Empty\""))
+	fmt.Println(json.Decode[Shape]("\"Nope\""))
+	fmt.Println(json.Decode[ID]("12"))
+	fmt.Println(json.Decode[int8]("300"))
+	fmt.Println(json.Decode[[]int]("[1,\n 2,\n x]"))
+	fmt.Println(json.Decode[Item]("{\"NAME\":\"z\",\"unknown\":[{\"a\":{}},1]}"))
+	v := json.Parse("{\"a\":[1,2.5,true,null,\"\\u00e9\\ud83d\\ude00\"],\"b\":{}}")
+	match v {
+		Ok(x) => fmt.Println(x.String())
+		Err(e) => fmt.Println(e)
+	}
+}

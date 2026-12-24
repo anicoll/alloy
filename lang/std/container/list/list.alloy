@@ -1,0 +1,155 @@
+// Package list is a doubly linked list. An element is named by a handle, which
+// stops working once the element is removed.
+package list
+
+type Element struct {
+	at int
+	gen int
+}
+
+type __Node[T any] struct {
+	value Option[T]
+	prev int
+	next int
+	gen int
+}
+
+// Node 0 is the ring's head, so nothing needs a special case at the ends.
+type List[T any] struct {
+	nodes []__Node[T]
+	free []int
+	n int
+}
+
+func New[T any]() List[T] {
+	l := List[T]{nodes: []__Node[T]{}, free: []int{}, n: 0}
+	l.nodes.append(__Node[T]{value: None, prev: 0, next: 0, gen: 0})
+	return l
+}
+
+func (l List[T]) Len() int {
+	return l.n
+}
+
+func (l List[T]) __valid(e Element) bool {
+	return e.at > 0 && e.at < len(l.nodes) && l.nodes[e.at].gen == e.gen
+}
+
+func (l List[T]) __element(at int) Option[Element] {
+	if at == 0 {
+		return None
+	}
+	return Some(Element{at: at, gen: l.nodes[at].gen})
+}
+
+func (l List[T]) Front() Option[Element] {
+	return l.__element(l.nodes[0].next)
+}
+
+func (l List[T]) Back() Option[Element] {
+	return l.__element(l.nodes[0].prev)
+}
+
+func (l List[T]) Next(e Element) Option[Element] {
+	if !l.__valid(e) {
+		return None
+	}
+	return l.__element(l.nodes[e.at].next)
+}
+
+func (l List[T]) Prev(e Element) Option[Element] {
+	if !l.__valid(e) {
+		return None
+	}
+	return l.__element(l.nodes[e.at].prev)
+}
+
+func (l List[T]) Value(e Element) Option[&T] {
+	if !l.__valid(e) {
+		return None
+	}
+	if Some(v) := l.nodes[e.at].value {
+		return Some(v)
+	}
+	return None
+}
+
+func (l mut List[T]) __link(at int, after int) {
+	next := l.nodes[after].next
+	l.nodes[at].prev = after
+	l.nodes[at].next = next
+	l.nodes[after].next = at
+	l.nodes[next].prev = at
+}
+
+func (l mut List[T]) __unlink(at int) {
+	p := l.nodes[at].prev
+	n := l.nodes[at].next
+	l.nodes[p].next = n
+	l.nodes[n].prev = p
+}
+
+func (l mut List[T]) __new(v own T, after int) Element {
+	at := 0
+	if Some(i) := l.free.pop() {
+		at = i
+		l.nodes[at].value = Some(v)
+	} else {
+		at = len(l.nodes)
+		l.nodes.append(__Node[T]{value: Some(v), prev: 0, next: 0, gen: 0})
+	}
+	l.__link(at, after)
+	l.n++
+	return Element{at: at, gen: l.nodes[at].gen}
+}
+
+func (l mut List[T]) PushFront(v own T) Element {
+	return l.__new(v, 0)
+}
+
+func (l mut List[T]) PushBack(v own T) Element {
+	last := l.nodes[0].prev
+	return l.__new(v, last)
+}
+
+// InsertAfter and InsertBefore panic on a removed mark.
+func (l mut List[T]) InsertAfter(v own T, mark Element) Element {
+	if !l.__valid(mark) {
+		panic("list: the mark was removed")
+	}
+	return l.__new(v, mark.at)
+}
+
+func (l mut List[T]) InsertBefore(v own T, mark Element) Element {
+	if !l.__valid(mark) {
+		panic("list: the mark was removed")
+	}
+	before := l.nodes[mark.at].prev
+	return l.__new(v, before)
+}
+
+func (l mut List[T]) Remove(e Element) Option[T] {
+	if !l.__valid(e) {
+		return None
+	}
+	l.__unlink(e.at)
+	l.n--
+	l.nodes[e.at].gen++
+	l.free.append(e.at)
+	return l.nodes[e.at].value.take()
+}
+
+func (l mut List[T]) MoveToFront(e Element) {
+	if l.__valid(e) {
+		l.__unlink(e.at)
+		l.__link(e.at, 0)
+	}
+}
+
+func (l mut List[T]) MoveToBack(e Element) {
+	if l.__valid(e) {
+		l.__unlink(e.at)
+		last := l.nodes[0].prev
+		l.__link(e.at, last)
+	}
+}

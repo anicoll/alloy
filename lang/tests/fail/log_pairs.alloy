@@ -1,0 +1,8 @@
+// error: takes a message and then pairs of a key and a value
+package main
+
+import "log"
+
+func main() {
+	log.Info("x", "key")
+}

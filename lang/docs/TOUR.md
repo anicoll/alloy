@@ -696,7 +696,290 @@ func main() {
 
 Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 
+## JSON
+
+`json.Encode` and `json.Decode[T]` are compiled for each type: no reflection.
+Exported fields are written under their names or `json:"name,omitempty"` tags,
+as in Go. An enum variant is `"Empty"`, `{"Circle":2}` or `{"Rect":[1,2]}`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"json"
+)
+
+type Shape enum {
+	Empty
+	Circle(float64)
+}
+
+type User struct {
+	Name  string   `json:"name"`
+	Admin bool     `json:"admin,omitempty"`
+	Tags  []string `json:"tags"`
+	Shape Shape
+}
+
+func main() {
+	u := User{Name: "Ann", Tags: []string{"a"}, Shape: Shape.Circle(2.0)}
+	text := json.Encode(u)
+	fmt.Println(text)
+	match json.Decode[User](text) {
+		Ok(v) => fmt.Println(v.Name, v.Shape)
+		Err(e) => fmt.Println(e)
+	}
+	fmt.Println(json.Decode[[]int]("[1,\n x]"))
+	doc := json.Parse("{\"n\": [1, 2.5]}").unwrap()
+	if Some(n) := doc.Get("n") {
+		fmt.Println(n.String(), n.Len())
+	}
+}
+```
+
+```text
+{"name":"Ann","tags":["a"],"Shape":{"Circle":2}}
+Ann Circle(2)
+Err(json: line 2, column 2: invalid character)
+[1,2.5] 2
+```
+
+A type may give its own form with `MarshalJSON() string` and
+`UnmarshalJSON(data string) Result[void]`. Nesting deeper than 256 is refused.
+
+## Time and logging
+
+`time` has Go's `Time`, `Duration` and layouts; `log` writes Go's log lines to
+standard error.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"time"
+)
+
+func main() {
+	t := time.Date(2024, time.March, 5, 14, 7, 0, 0, time.UTC)
+	later := t.Add(36 * time.Hour).AddDate(0, 1, 0)
+	fmt.Println(later.Format("Mon 2 Jan 2006 15:04"), later.Sub(t))
+	p := time.Parse(time.RFC3339, "2024-03-05T14:07:00+01:00").unwrap()
+	fmt.Println(p.UTC().Format(time.Kitchen), time.ParseDuration("1h30m").unwrap())
+
+	// key, value pairs of any types; Debug is off until log.SetLevel
+	log.Info("served", "path", "/index", "took", 3 * time.Millisecond)
+}
+```
+
+```text
+Sun 7 Apr 2024 02:07 780h0m0s
+1:07PM 1h30m0s
+```
+
+`time.Local` is the zone of the machine. `time.NewTicker(d)` gives a channel
+`t.C` to receive from until `t.Stop()`.
+
+## Running programs
+
+`exec.Run` captures a program's output and exit status; a `Cmd` sets input,
+directory and environment, and `Start` streams. Waiting doesn't stop other
+tasks, and a cancelled scope kills the program.
+
+```go
+package main
+
+import (
+	"bufio"
+	"os/exec"
+	"fmt"
+)
+
+func main() {
+	out := exec.Run("sh", "-c", "echo hi; exit 3").unwrap()
+	fmt.Printf("%q %d\n", out.Stdout, out.Code)
+
+	cmd := exec.Command("sort")
+	cmd.Stdin = "b\na\n"
+	fmt.Print(cmd.Run().unwrap().Stdout)
+
+	p := exec.Command("cat").Start().unwrap()
+	_ = p.Stdin.WriteString("streamed\n")
+	_ = p.Stdin.Close()
+	sc := bufio.NewScanner(p.Stdout)
+	for sc.Scan() {
+		fmt.Println("read", sc.Text())
+	}
+	fmt.Println(p.Wait())
+	fmt.Println(exec.Run("no-such-program"))
+}
+```
+
+```text
+"hi\n" 3
+a
+b
+read streamed
+Ok(0)
+Err(exec: "no-such-program": executable file not found in $PATH)
+```
+
+## Files, paths and signals
+
+`os` has `Walk`, `CopyFile`, `RemoveAll`, `CreateTemp`, `MkdirTemp`, `Chmod`,
+`Stat` with a `FileMode`, `Getwd`, `UserHomeDir` and `Hostname`; `path` has
+`Match`, `Glob`, `Rel` and `Abs`. `signal.Notify` returns a channel.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"path"
+	"time"
+)
+
+func main() {
+	dir := os.MkdirTemp("", "tour-*").unwrap()
+	defer os.RemoveAll(dir)
+	os.MkdirAll(path.Join(dir, "src")).unwrap()
+	os.WriteTextFile(path.Join(dir, "src/a.txt"), "a").unwrap()
+	n := len(dir)
+	os.Walk(dir, func(p string, info os.FileInfo) os.WalkAction {
+		fmt.Println("." + p[n:], info.IsDir)
+		return os.WalkAction.Continue
+	}).unwrap()
+	fmt.Println(len(path.Glob(dir + "/*/*.txt").unwrap()), path.Match("*.go", "x.go"))
+
+	stop := signal.Notify(os.Interrupt, os.SIGTERM)
+	select {
+	case <-stop:
+		fmt.Println("interrupted")
+	case <-time.After(time.Millisecond):
+		fmt.Println("finished")
+	}
+}
+```
+
+```text
+. true
+./src true
+./src/a.txt false
+1 Ok(true)
+finished
+```
+
+## Regular expressions
+
+`regexp` has Go's syntax and leftmost-first rules, in linear time. `Find`
+functions return an `Option`. `\p` classes are not supported.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+func main() {
+	re := regexp.MustCompile(`(?P<user>\w+)@(\w+)\.com`)
+	line := "bob@example.com, amy@test.com"
+	fmt.Println(re.MatchString(line), re.FindString(line))
+	if Some(m) := re.FindStringSubmatch(line) {
+		fmt.Println(m[re.SubexpIndex("user")], m[2])
+	}
+	fmt.Println(re.ReplaceAllString(line, "$2/${user}"))
+	fmt.Println(regexp.MustCompile(`\s*,\s*`).Split(line, -1))
+	fmt.Println(regexp.Compile("a("))
+}
+```
+
+```text
+true Some(bob@example.com)
+bob example
+example/bob, test/amy
+[bob@example.com amy@test.com]
+Err(error parsing regexp: missing closing ): `a(`)
+```
+
+## Digests and encodings
+
+`crypto/sha256`, `crypto/sha1`, `crypto/md5`, `hash/crc32`, `encoding/hex` and
+`encoding/base64` have Go's names.
+
+```go
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"hash/crc32"
+)
+
+func main() {
+	data := []byte("hello")
+	sum := sha256.Sum256(data)
+	fmt.Println(hex.EncodeToString(sum[:])[:16])
+	fmt.Println(base64.StdEncoding.EncodeToString(data), crc32.ChecksumIEEE(data))
+}
+```
+
+```text
+2cf24dba5fb0a30e
+aGVsbG8= 907060870
+```
+
+## Containers, tables and CSV
+
+`slices`, `maps`, `bytes`, `container/heap` (a priority queue),
+`container/deque`, `container/set`, `container/list`, `text/tabwriter` and
+`encoding/csv` are generic where Go's use interfaces.
+
+```go
+package main
+
+import (
+	"container/heap"
+	"encoding/csv"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"text/tabwriter"
+)
+
+func main() {
+	stock := map[string]int{"pear": 4, "apple": 7}
+	w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, ' ', 0)
+	for _, name := range slices.Sorted(maps.Keys(stock)) {
+		fmt.Fprintf(w, "%s\t%d\n", name, stock[name].or(0))
+	}
+	w.Flush().unwrap()
+
+	q := heap.Ordered[int]()
+	q.Push(3)
+	q.Push(1)
+	fmt.Println(q.Pop(), q.Len())
+
+	r := csv.NewReader("a,\"b,c\"\n1,2\n")
+	fmt.Println(r.ReadAll())
+}
+```
+
+```text
+apple 7
+pear  4
+Some(1) 1
+Ok([[a b,c] [1 2]])
+```
+
 ## Not there yet
 
-- No `recover`.
-- No `log`, no time formatting, no running of other programs, no TLS.
+- No `recover` and no TLS.

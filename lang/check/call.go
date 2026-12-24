@@ -169,6 +169,9 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 					return f.fmtCall(fun.Name, args, fun.X.Position())
 				}
 			}
+			if im.pkg.path == "log" && im.pkg.kind == pkgStd && isLogCall(fun.Name) {
+				return f.logCall(fun.Name, args, fun.X.Position())
+			}
 			break
 		}
 		if o, ok := f.enumRef(fun.X, fun.Name, e.Args, want, fun.X.Position()); ok {
@@ -418,6 +421,7 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 			return f.bad(pos, "%s can't be used here, %s needs a type that is %s: %s", c.ts(env[tp.name]), name, typeString(tp.con), why)
 		}
 	}
+	c.checkJSONCall(fo, env, pos)
 	in := c.instantiate(fo, env, pos)
 	if fo.bad || in.result == c.bad {
 		return c.badOpd(pos)
@@ -643,6 +647,7 @@ func (f *fn) funcValue(fo *funcObj, targs []*types.Type, want *types.Type, pos a
 	} else if len(targs) > 0 {
 		return f.bad(pos, "%s is not generic", fo.d.Name)
 	}
+	c.checkJSONCall(fo, env, pos)
 	in := c.instantiate(fo, env, pos)
 	if fo.bad || in.result == c.bad {
 		return c.badOpd(pos)

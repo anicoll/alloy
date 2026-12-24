@@ -713,7 +713,7 @@ func (p *parser) structType(pos ast.Pos) *ast.StructType {
 				p.errorf(f.Pos, "an embedded field is a named type T or *T")
 				return
 			}
-			p.noTag()
+			f.Tag, f.TagText = p.tag()
 			s.Fields = append(s.Fields, f)
 			return
 		}
@@ -727,9 +727,9 @@ func (p *parser) structType(pos ast.Pos) *ast.StructType {
 			}
 		}
 		t := p.typ()
-		p.noTag()
+		tag, text := p.tag()
 		for _, f := range fs {
-			f.Type = t
+			f.Type, f.Tag, f.TagText = t, tag, text
 			s.Fields = append(s.Fields, f)
 		}
 	})
@@ -746,11 +746,13 @@ func embeddedName(t ast.TypeExpr) string {
 	return ""
 }
 
-func (p *parser) noTag() {
+// tag reads the optional string after a field: decoded, and as written.
+func (p *parser) tag() (tag, text string) {
 	if p.tok().kind == tString {
-		p.errorf(p.pos(), "struct tags are not supported")
-		p.next()
+		t := p.next()
+		return t.str, t.text
 	}
+	return "", ""
 }
 
 func (p *parser) enumType(pos ast.Pos) *ast.EnumType {

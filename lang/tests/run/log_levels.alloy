@@ -1,0 +1,21 @@
+package main
+
+import (
+	"fmt"
+	"log"
+)
+
+func next(n mut int) int {
+	n++
+	return n
+}
+
+func main() {
+	n := 0
+	log.Debug("not written", "n", next(n))
+	log.SetLevel(log.LevelError)
+	log.Info("not written", "n", next(n))
+	log.Error("written", "path", "/a b", "n", next(n))
+	fmt.Println(n, log.Enabled(log.LevelWarn), log.Enabled(log.LevelError))
+	log.Fatal("done ", 4)
+}

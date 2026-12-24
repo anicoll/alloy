@@ -149,7 +149,10 @@ type Field struct {
 	Pos      Pos
 	Name     string
 	Type     TypeExpr
-	Embedded bool // written as a type only; Name is the type's name
+	Embedded bool   // written as a type only; Name is the type's name
+	Tag      string // the decoded struct tag, or ""
+	// TagText is the tag as written, for printing.
+	TagText string
 }
 
 type Variant struct {

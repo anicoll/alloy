@@ -78,6 +78,11 @@ void rt_out_flush_waiting(void);
 // thread to run what waits meanwhile. before_block also hands off at once.
 void rt_before_block(void);
 void rt_after_block(void);
+// Signals: catch those in the mask, and take one that has arrived (or 0).
+RT_HIDDEN void rt_signal_watch(uint64_t mask);
+RT_HIDDEN int64_t rt_signal_take(uint64_t mask);
+// Set once a pipe to a child exists: writing to one must not raise SIGPIPE.
+extern RT_HIDDEN _Atomic bool rt_child_pipes;
 void rt_block_enter(void);  // the same, leaving the handover to the monitor
 void rt_block_exit(void);
 

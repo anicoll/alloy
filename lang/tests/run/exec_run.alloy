@@ -1,0 +1,62 @@
+package main
+
+import (
+	"bufio"
+	"os/exec"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+func run(c exec.Cmd) {
+	match c.Run() {
+		Ok(o) => fmt.Printf("%d %q %q\n", o.Code, o.Stdout, o.Stderr)
+		Err(e) => fmt.Println(e)
+	}
+}
+
+
+func main() {
+	fmt.Println("before")
+	run(exec.Command("echo", "hi", "a b"))
+	run(exec.Command("sh", "-c", "echo out; echo err >&2; exit 3"))
+	run(exec.Command("nope-nope"))
+	run(exec.Command("./nope"))
+	c := exec.Command("sort", "-r")
+	c.Stdin = "a\nc\nb\n"
+	run(c)
+	d := exec.Command("pwd")
+	d.Dir = "/usr"
+	run(d)
+	e := exec.Command("sh", "-c", "echo $FOO:$HOME")
+	e.Env = []string{"FOO=bar", "PATH=/bin:/usr/bin"}
+	run(e)
+	big := exec.Command("cat")
+	big.Stdin = strings.Repeat("x", 3000000)
+	match big.Run() {
+		Ok(o) => fmt.Println(len(o.Stdout))
+		Err(x) => fmt.Println(x)
+	}
+	h := exec.Command("head", "-c", "5")
+	h.Stdin = strings.Repeat("y", 3000000)
+	run(h)
+	k := exec.Command("sh", "-c", "kill -9 $$")
+	run(k)
+	p := exec.Command("cat").Start().unwrap()
+	for i := 0; i < 3; i++ {
+		_ = p.Stdin.WriteString(fmt.Sprintf("line %d\n", i))
+	}
+	_ = p.Stdin.Close()
+	sc := bufio.NewScanner(p.Stdout)
+	for sc.Scan() {
+		fmt.Println("got", sc.Text())
+	}
+	fmt.Println(p.Wait())
+	q := exec.Command("true").Start().unwrap()
+	time.Sleep(100 * time.Millisecond)
+	fmt.Println(q.Stdin.WriteString("x").is_err(), q.Wait())
+	fmt.Println(exec.Command("sh", "-c", "echo attached; exit 2").Attach())
+	fmt.Println(exec.LookPath("sh").is_ok(), exec.LookPath("zzz-none"))
+	fmt.Fprintln(os.Stdout, "done")
+}

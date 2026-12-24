@@ -76,6 +76,8 @@ func init() {
 		"atomic_add": raw(hir.AtomicAdd, "n", p, n), "atomic_cas": raw(hir.AtomicCAS, "B", p, n, n),
 		"scope_current": raw(hir.ScopeCurrent, "b"),
 		"fn_ptr":        raw(hir.FnPtr, "b", "F"),
+		"__json_enc":    biJSONEnc,
+		"__json_dec":    biJSONDec,
 	}
 }
 

@@ -1,0 +1,35 @@
+Ok(c.go)
+g.txt 5 false -rwxr-xr-x -rwxr-xr-x true
+drwx------ Lrwxrwxrwx
+ true
+/a true
+/a/b true
+/a/c.go false
+/a/g.txt false
+/a/link false
+/a/g.txt
+/a/b/f.txt
+.log Ok(abc)
+false true Err(stat /nonexistent: No such file or directory)
+true true
+true true true
+* a Ok(true)
+a*b?c*x abxbbxcx Ok(true)
+a/*/c a/b/c Ok(true)
+a*c a/c Ok(false)
+[^a-c] d Ok(true)
+\* * Ok(true)
+[ a Err(syntax error in pattern)
+a[\]]b a]b Ok(true)
+*.go x.go Ok(true)
+ab[ x Err(syntax error in pattern)
+a/b a/c/d Ok(../c/d)
+/a /a/b/c Ok(b/c)
+a a Ok(.)
+/a/b / Ok(../..)
+.. a Err(Rel: can't make a relative to ..)
+a ../b Ok(../../b)
+ x Ok(x)
+a /a Err(Rel: can't make /a relative to a)
+Some(user defined signal 1)
+got interrupt

@@ -67,11 +67,11 @@ func (f *fn) mapListAssign(lhs ast.Expr, rhs arg, pos ast.Pos) bool {
 // values they are in Go. They are functions, so this calls them.
 func (f *fn) osValue(im *importRef, e *ast.Selector, o any, want *types.Type) (*opd, bool) {
 	fo, ok := o.(*funcObj)
-	if !ok || im.pkg.path != "os" || im.pkg.kind != pkgStd || want != nil && want.Kind == types.Func {
+	if !ok || im.pkg.kind != pkgStd || want != nil && want.Kind == types.Func {
 		return nil, false
 	}
-	switch e.Name {
-	case "Args", "Stdin", "Stdout", "Stderr":
+	switch im.pkg.path + "." + e.Name {
+	case "os.Args", "os.Stdin", "os.Stdout", "os.Stderr", "encoding/base64.StdEncoding", "encoding/base64.URLEncoding", "encoding/base64.RawStdEncoding", "encoding/base64.RawURLEncoding":
 		return f.callFunc(fo, nil, nil, nil, nil, nil, e.Pos), true
 	}
 	return nil, false
