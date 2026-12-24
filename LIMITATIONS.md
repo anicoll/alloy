@@ -707,6 +707,9 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   a matching Go version, stale detection is mtime-based, and measured
   savings are always reported as zero (a baseline profile is not an
   A/B measurement; #119 owns that).
+- `alloy reuse-check` (#193) can miss faults, and most of its possible findings
+  are false, so it hides them by default. Rates and limits:
+  `docs/alloy-reuse-check.md`.
 - Packages that use cgo are not rewritten
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.
