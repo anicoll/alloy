@@ -634,6 +634,11 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 		if from == "" || from == id.Name || !t.follows(from) {
 			continue
 		}
+		if !t.observes(from) {
+			// Nothing releases what from holds: `x = nil` must not wait for it.
+			t.mayReturn(id.Name, from)
+			continue
+		}
 		if t.sources[id.Name] == nil {
 			t.sources[id.Name] = map[string]bool{}
 		}
@@ -648,6 +653,22 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 			maps.Copy(t.returned[id.Name], held)
 		}
 	}
+}
+
+// noteInitial is noteSources for a `var` declaration or a statement header. The
+// variable is known to share that storage only until it is assigned again, so
+// it is compared by what it holds and never keeps `x = nil` from releasing.
+func (t *transformer) noteInitial(s *ast.AssignStmt) {
+	for i, l := range s.Lhs {
+		id, ok := l.(*ast.Ident)
+		if !ok || id.Name == "_" || len(s.Lhs) != len(s.Rhs) {
+			continue
+		}
+		if from := referenceRoot(s.Rhs[i]); from != "" && from != id.Name && t.follows(from) {
+			t.mayReturn(id.Name, from)
+		}
+	}
+	t.noteReturned(s)
 }
 
 // referenceRoot returns the variable whose storage e refers to: x for `x`,

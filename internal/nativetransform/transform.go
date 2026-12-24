@@ -442,8 +442,9 @@ type transformer struct {
 	unscoped  map[int]string
 	waived    map[string]bool
 	unchecked int
-	// returned names, per variable, those whose storage a call may have
-	// returned to it, and borrows the variables assigned such results.
+	// returned names, per variable, those whose storage it may hold through a
+	// call or a variable that is not tracked, and borrows the variables that
+	// are assigned call results.
 	returned map[string]map[string]bool
 	borrows  map[string]bool
 	// declared counts the variables of each name in the function.
@@ -929,8 +930,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			newStmts = append(newStmts, t.declAllocations(s)...)
 			for _, init := range initialValues(s) {
 				newStmts = append(newStmts, t.moved(init)...)
-				t.noteSources(init)
-				t.noteReturned(init)
+				t.noteInitial(init)
 			}
 		case *ast.LabeledStmt:
 			newStmts = append(newStmts, t.labeled(s)...)
@@ -940,8 +940,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// each statement. This ensures that tracking calls are only emitted
 			// for accesses that actually execute.
 			if init, ok := headerInit(s).(*ast.AssignStmt); ok {
-				t.noteSources(init)
-				t.noteReturned(init)
+				t.noteInitial(init)
 			}
 			if rs, ok := s.(*ast.RangeStmt); ok {
 				// Ranging over a tracked slice reads its storage.

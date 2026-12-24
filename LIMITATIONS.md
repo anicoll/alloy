@@ -390,8 +390,10 @@ nothing while the variable `x` was copied from still holds the storage, or when
 copy of such a variable, releases only storage it owns, because the call may have
 returned one of its arguments. It owns what it was itself assigned and what it
 got by a copy or swap from the owner. It also owns a call result once the variable
-that owned that storage holds something else. Where the end of the scope is not a
-release point and no other is known, the run reports a gap instead of guessing:
+that owned that storage holds something else. A variable that is only ever
+assigned call results (`b := id(a)`) is not tracked and releases nothing. Where
+the end of the scope is not a release point and no other is known, the run
+reports a gap instead of guessing:
 
 - `storage allocated at … outlives its variable's scope`: a variable
   outside the scope holds it, a deferred call can reach the variable, a package
