@@ -1,0 +1,710 @@
+// The parser: RE2 syntax into a tree.
+package regexp
+
+import "unicode"
+
+// An inclusive range of runes.
+type __Range struct {
+	lo int
+	hi int
+}
+
+const (
+	__empty_node = iota
+	__class_node
+	__concat_node
+	__alt_node
+	__star_node // sub[0] repeated min..max times; max < 0 is no limit
+	__capture_node
+	__assert_node
+)
+
+const (
+	__begin_text = iota
+	__end_text
+	__begin_line
+	__end_line
+	__word_boundary
+	__not_word_boundary
+)
+
+type __Node struct {
+	kind int
+	ranges []__Range
+	sub []__Node
+	min int
+	max int
+	greedy bool
+	cap int // capture number, or the kind of an assertion
+}
+
+const (
+	__fold = 1     // (?i)
+	__multi = 2    // (?m)
+	__dot_nl = 4   // (?s)
+	__ungreedy = 8 // (?U)
+)
+
+const __max_rune = 0x10ffff
+const __max_repeat = 1000
+
+type __Parse struct {
+	p string
+	i int
+	flags int
+	ncap int
+	names []string
+	depth int
+}
+
+func __leaf(kind int) __Node {
+	return __Node{kind: kind, ranges: []__Range{}, sub: []__Node{}, min: 0, max: 0, greedy: true, cap: 0}
+}
+
+func __assertion(k int) __Node {
+	n := __leaf(__assert_node)
+	n.cap = k
+	return n
+}
+
+func (s __Parse) __error(what string, at int) error {
+	return errorf("error parsing regexp: %s: `%s`", what, s.p[at:])
+}
+
+func (s __Parse) __at(i int) byte {
+	if i >= len(s.p) {
+		return 0
+	}
+	return s.p[i]
+}
+
+func (s mut __Parse) __next_rune() int {
+	r, w := __rune_at(s.p, s.i)
+	s.i += w
+	return int(r)
+}
+
+// __alt parses alternatives up to a ) or the end.
+func (s mut __Parse) __alt() Result[__Node] {
+	first := s.__concat()?
+	if s.__at(s.i) != '|' || s.i >= len(s.p) {
+		return Ok(first)
+	}
+	n := __leaf(__alt_node)
+	n.sub.append(first)
+	for s.i < len(s.p) && s.p[s.i] == '|' {
+		s.i++
+		next := s.__concat()?
+		n.sub.append(next)
+	}
+	return Ok(n)
+}
+
+func (s mut __Parse) __concat() Result[__Node] {
+	n := __leaf(__concat_node)
+	for s.i < len(s.p) {
+		c := s.p[s.i]
+		if c == '|' || c == ')' {
+			break
+		}
+		at := s.i
+		if c == '*' || c == '+' || c == '?' {
+			return Err(s.__error("missing argument to repetition operator", at))
+		}
+		if c == '{' {
+			_, _, end := s.__counts(s.i)
+			if end > 0 {
+				return Err(s.__error("missing argument to repetition operator", at))
+			}
+		}
+		if c == '\\' && s.__at(s.i + 1) == 'Q' {
+			s.i += 2
+			for s.i < len(s.p) {
+				if s.p[s.i] == '\\' && s.__at(s.i + 1) == 'E' {
+					s.i += 2
+					break
+				}
+				r := s.__next_rune()
+				lit := s.__literal(r)
+				n.sub.append(lit)
+			}
+			// A repetition applies to the last character quoted.
+			if len(n.sub) > 0 {
+				lit := n.sub.pop().unwrap()
+				node := s.__repeats(lit)?
+				n.sub.append(node)
+			}
+			continue
+		}
+		atom := s.__atom()?
+		node := s.__repeats(atom)?
+		if node.kind != __empty_node {
+			n.sub.append(node)
+		}
+	}
+	return Ok(n)
+}
+
+func (s __Parse) __number(i int) (int, int) {
+	v := 0
+	j := i
+	for s.__at(j) >= '0' && s.__at(j) <= '9' {
+		if v <= __max_repeat {
+			v = v * 10 + int(s.__at(j) - '0')
+		}
+		j++
+	}
+	if j == i {
+		return (-1, i)
+	}
+	return (v, j)
+}
+
+// __counts reads {n}, {n,} or {n,m} at i. end is 0 if it isn't one.
+func (s __Parse) __counts(i int) (int, int, int) {
+	lo, j := s.__number(i + 1)
+	if lo < 0 {
+		return (0, 0, 0)
+	}
+	hi := lo
+	if s.__at(j) == ',' {
+		hi = -1
+		if s.__at(j + 1) != '}' {
+			h, k := s.__number(j + 1)
+			if h < 0 {
+				return (0, 0, 0)
+			}
+			hi = h
+			j = k
+		} else {
+			j++
+		}
+	}
+	if s.__at(j) != '}' {
+		return (0, 0, 0)
+	}
+	return (lo, hi, j + 1)
+}
+
+func (s mut __Parse) __repeats(atom own __Node) Result[__Node] {
+	node := move(atom)
+	repeated := false
+	for s.i < len(s.p) {
+		c := s.p[s.i]
+		at := s.i
+		lo := 0
+		hi := -1
+		if c == '*' {
+			s.i++
+		} else if c == '+' {
+			lo = 1
+			s.i++
+		} else if c == '?' {
+			hi = 1
+			s.i++
+		} else if c == '{' {
+			a, b, end := s.__counts(s.i)
+			if end == 0 {
+				break
+			}
+			if a > __max_repeat || b > __max_repeat || b >= 0 && b < a {
+				return Err(errorf("error parsing regexp: invalid repeat count: `%s`", s.p[at:end]))
+			}
+			lo = a
+			hi = b
+			s.i = end
+		} else {
+			break
+		}
+		lazy := false
+		if s.__at(s.i) == '?' && s.i < len(s.p) {
+			lazy = true
+			s.i++
+		}
+		if repeated {
+			return Err(errorf("error parsing regexp: invalid nested repetition operator: `%s`", s.p[at - 1:s.i]))
+		}
+		repeated = true
+		r := __leaf(__star_node)
+		r.min = lo
+		r.max = hi
+		r.greedy = lazy == (s.flags & __ungreedy != 0)
+		r.sub.append(move(node))
+		node = r
+	}
+	return Ok(node)
+}
+
+func (s mut __Parse) __literal(r int) __Node {
+	n := __leaf(__class_node)
+	n.ranges.append(__Range{lo: r, hi: r})
+	if s.flags & __fold != 0 {
+		__fold_ranges(n.ranges)
+	}
+	return n
+}
+
+// __fold_ranges adds the other case of every letter in the ranges.
+func __fold_ranges(rs mut []__Range) {
+	n := len(rs)
+	for i := 0; i < n; i++ {
+		lo := rs[i].lo
+		hi := rs[i].hi
+		// ASCII by ranges, the few other letters unicode knows one by one.
+		a := max(lo, 'a')
+		b := min(hi, 'z')
+		if a <= b {
+			rs.append(__Range{lo: a - 32, hi: b - 32})
+		}
+		a = max(lo, 'A')
+		b = min(hi, 'Z')
+		if a <= b {
+			rs.append(__Range{lo: a + 32, hi: b + 32})
+		}
+		for r := max(lo, 128); r <= min(hi, 1200); r++ {
+			u := int(unicode.ToUpper(rune(r)))
+			l := int(unicode.ToLower(rune(r)))
+			if u != r {
+				rs.append(__Range{lo: u, hi: u})
+			}
+			if l != r {
+				rs.append(__Range{lo: l, hi: l})
+			}
+		}
+		// The Kelvin sign and the long s fold to ASCII letters.
+		if lo <= 'k' && 'k' <= hi || lo <= 'K' && 'K' <= hi {
+			rs.append(__Range{lo: 0x212a, hi: 0x212a})
+		}
+		if lo <= 's' && 's' <= hi || lo <= 'S' && 'S' <= hi {
+			rs.append(__Range{lo: 0x17f, hi: 0x17f})
+		}
+	}
+}
+
+// __tidy sorts the ranges and merges those that touch.
+func __tidy(rs mut []__Range) {
+	rs.sort_by(func(a __Range, b __Range) bool { return a.lo < b.lo })
+	k := 0
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if k > 0 && r.lo <= rs[k - 1].hi + 1 {
+			rs[k - 1].hi = max(rs[k - 1].hi, r.hi)
+		} else {
+			rs[k] = r
+			k++
+		}
+	}
+	rs.truncate(k)
+}
+
+func __negate(rs []__Range) []__Range {
+	out := []__Range{}
+	at := 0
+	for _, r := range rs {
+		if r.lo > at {
+			out.append(__Range{lo: at, hi: r.lo - 1})
+		}
+		at = r.hi + 1
+	}
+	if at <= __max_rune {
+		out.append(__Range{lo: at, hi: __max_rune})
+	}
+	return out
+}
+
+// __pairs appends the ranges of a string of low, high byte pairs.
+func __pairs(rs mut []__Range, spec string) {
+	for i := 0; i + 1 < len(spec); i += 2 {
+		rs.append(__Range{lo: int(spec[i]), hi: int(spec[i + 1])})
+	}
+}
+
+func __perl_class(c byte, rs mut []__Range) bool {
+	l := c | 32
+	if l == 'd' {
+		__pairs(rs, "09")
+	} else if l == 's' {
+		__pairs(rs, "\t\n\f\r  ")
+	} else if l == 'w' {
+		__pairs(rs, "09AZ__az")
+	} else {
+		return false
+	}
+	return true
+}
+
+func __posix_class(name string) string {
+	if name == "alnum" {
+		return "09AZaz"
+	}
+	if name == "alpha" {
+		return "AZaz"
+	}
+	if name == "ascii" {
+		return "\x00\x7f"
+	}
+	if name == "blank" {
+		return "\t\t  "
+	}
+	if name == "cntrl" {
+		return "\x00\x1f\x7f\x7f"
+	}
+	if name == "digit" {
+		return "09"
+	}
+	if name == "graph" {
+		return "!~"
+	}
+	if name == "lower" {
+		return "az"
+	}
+	if name == "print" {
+		return " ~"
+	}
+	if name == "punct" {
+		return "!/:@[`{~"
+	}
+	if name == "space" {
+		return "\t\r  "
+	}
+	if name == "upper" {
+		return "AZ"
+	}
+	if name == "word" {
+		return "09AZ__az"
+	}
+	if name == "xdigit" {
+		return "09AFaf"
+	}
+	return ""
+}
+
+func __is_punct(c byte) bool {
+	return c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~' || c == ' '
+}
+
+func __hex_value(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c | 32 >= 'a' && c | 32 <= 'f' {
+		return int(c | 32) - 'a' + 10
+	}
+	return -1
+}
+
+// __char_escape reads an escape that stands for one character, after the \.
+func (s mut __Parse) __char_escape(at int) Result[int] {
+	if s.i >= len(s.p) {
+		return Err(errorf("error parsing regexp: trailing backslash at end of expression: ``"))
+	}
+	c := s.p[s.i]
+	s.i++
+	if c == 'n' {
+		return Ok('\n')
+	}
+	if c == 't' {
+		return Ok('\t')
+	}
+	if c == 'r' {
+		return Ok('\r')
+	}
+	if c == 'f' {
+		return Ok(12)
+	}
+	if c == 'v' {
+		return Ok(11)
+	}
+	if c == 'a' {
+		return Ok(7)
+	}
+	if c == '0' {
+		v := 0
+		for k := 0; k < 2 && s.__at(s.i) >= '0' && s.__at(s.i) <= '7'; k++ {
+			v = v * 8 + int(s.p[s.i] - '0')
+			s.i++
+		}
+		return Ok(v)
+	}
+	if c == 'x' {
+		v := 0
+		if s.__at(s.i) == '{' {
+			s.i++
+			digits := 0
+			for __hex_value(s.__at(s.i)) >= 0 && v <= __max_rune {
+				v = v * 16 + __hex_value(s.p[s.i])
+				s.i++
+				digits++
+			}
+			if digits > 0 && s.__at(s.i) == '}' && v <= __max_rune {
+				s.i++
+				return Ok(v)
+			}
+		} else {
+			a := __hex_value(s.__at(s.i))
+			b := __hex_value(s.__at(s.i + 1))
+			if a >= 0 && b >= 0 {
+				s.i += 2
+				return Ok(a * 16 + b)
+			}
+		}
+		return Err(s.__error("invalid escape sequence", at))
+	}
+	if c < 128 && __is_punct(c) {
+		return Ok(int(c))
+	}
+	return Err(errorf("error parsing regexp: invalid escape sequence: `%s`", s.p[at:s.i]))
+}
+
+func (s mut __Parse) __class() Result[__Node] {
+	at := s.i
+	s.i++
+	negated := s.__at(s.i) == '^'
+	if negated {
+		s.i++
+	}
+	n := __leaf(__class_node)
+	first := true
+	for {
+		if s.i >= len(s.p) {
+			return Err(s.__error("missing closing ]", at))
+		}
+		c := s.p[s.i]
+		if c == ']' && !first {
+			s.i++
+			break
+		}
+		first = false
+		if c == '[' && s.__at(s.i + 1) == ':' {
+			end := s.i + 2
+			for end + 1 < len(s.p) && !(s.p[end] == ':' && s.p[end + 1] == ']') {
+				end++
+			}
+			if end + 1 < len(s.p) {
+				name := s.p[s.i + 2:end].clone()
+				neg := len(name) > 0 && name[0] == '^'
+				if neg {
+					name = name[1:].clone()
+				}
+				spec := __posix_class(name)
+				if len(spec) == 0 {
+					return Err(errorf("error parsing regexp: invalid character class range: `%s`", s.p[s.i:end + 2]))
+				}
+				part := []__Range{}
+				__pairs(part, spec)
+				if s.flags & __fold != 0 {
+					__fold_ranges(part)
+				}
+				if neg {
+					__tidy(part)
+					part = __negate(part)
+				}
+				n.ranges.extend(part)
+				s.i = end + 2
+				continue
+			}
+		}
+		if c == '\\' && s.i + 1 < len(s.p) {
+			e := s.p[s.i + 1]
+			part := []__Range{}
+			if __perl_class(e, part) {
+				if s.flags & __fold != 0 {
+					__fold_ranges(part)
+				}
+				if e < 'a' {
+					__tidy(part)
+					part = __negate(part)
+				}
+				n.ranges.extend(part)
+				s.i += 2
+				continue
+			}
+		}
+		start := s.i
+		lo := s.__class_member()?
+		hi := lo
+		if s.__at(s.i) == '-' && s.i + 1 < len(s.p) && s.p[s.i + 1] != ']' {
+			s.i++
+			hi = s.__class_member()?
+			if hi < lo {
+				return Err(errorf("error parsing regexp: invalid character class range: `%s`", s.p[start:s.i]))
+			}
+		}
+		one := []__Range{__Range{lo: lo, hi: hi}}
+		if s.flags & __fold != 0 {
+			__fold_ranges(one)
+		}
+		n.ranges.extend(one)
+	}
+	__tidy(n.ranges)
+	if negated {
+		n.ranges = __negate(n.ranges)
+	}
+	return Ok(n)
+}
+
+func (s mut __Parse) __class_member() Result[int] {
+	if s.p[s.i] == '\\' {
+		at := s.i
+		s.i++
+		return s.__char_escape(at)
+	}
+	return Ok(s.__next_rune())
+}
+
+func (s mut __Parse) __atom() Result[__Node] {
+	c := s.p[s.i]
+	at := s.i
+	if c == '.' {
+		s.i++
+		n := __leaf(__class_node)
+		if s.flags & __dot_nl != 0 {
+			n.ranges.append(__Range{lo: 0, hi: __max_rune})
+		} else {
+			n.ranges.append(__Range{lo: 0, hi: 9})
+			n.ranges.append(__Range{lo: 11, hi: __max_rune})
+		}
+		return Ok(n)
+	}
+	if c == '^' {
+		s.i++
+		if s.flags & __multi != 0 {
+			return Ok(__assertion(__begin_line))
+		}
+		return Ok(__assertion(__begin_text))
+	}
+	if c == '$' {
+		s.i++
+		if s.flags & __multi != 0 {
+			return Ok(__assertion(__end_line))
+		}
+		return Ok(__assertion(__end_text))
+	}
+	if c == '[' {
+		return s.__class()
+	}
+	if c == '(' {
+		return s.__group()
+	}
+	if c == '\\' {
+		s.i++
+		e := s.__at(s.i)
+		if e == 'A' {
+			s.i++
+			return Ok(__assertion(__begin_text))
+		}
+		if e == 'z' {
+			s.i++
+			return Ok(__assertion(__end_text))
+		}
+		if e == 'b' {
+			s.i++
+			return Ok(__assertion(__word_boundary))
+		}
+		if e == 'B' {
+			s.i++
+			return Ok(__assertion(__not_word_boundary))
+		}
+		n := __leaf(__class_node)
+		if __perl_class(e, n.ranges) {
+			s.i++
+			if s.flags & __fold != 0 {
+				__fold_ranges(n.ranges)
+			}
+			__tidy(n.ranges)
+			if e < 'a' {
+				n.ranges = __negate(n.ranges)
+			}
+			return Ok(n)
+		}
+		r := s.__char_escape(at)?
+		return Ok(s.__literal(r))
+	}
+	r := s.__next_rune()
+	return Ok(s.__literal(r))
+}
+
+func (s mut __Parse) __group() Result[__Node] {
+	at := s.i
+	s.i++
+	saved := s.flags
+	capture := -1
+	if s.__at(s.i) == '?' {
+		s.i++
+		if s.__at(s.i) == 'P' && s.__at(s.i + 1) == '<' || s.__at(s.i) == '<' {
+			if s.p[s.i] == 'P' {
+				s.i++
+			}
+			s.i++
+			start := s.i
+			for s.i < len(s.p) && __is_word(s.p[s.i]) {
+				s.i++
+			}
+			if s.__at(s.i) != '>' || s.i == start {
+				return Err(s.__error("invalid named capture", at))
+			}
+			name := s.p[start:s.i].clone()
+			s.i++
+			s.ncap++
+			capture = s.ncap
+			s.names.append(name)
+		} else {
+			on := true
+			for {
+				c := s.__at(s.i)
+				s.i++
+				bit := 0
+				if c == 'i' {
+					bit = __fold
+				} else if c == 'm' {
+					bit = __multi
+				} else if c == 's' {
+					bit = __dot_nl
+				} else if c == 'U' {
+					bit = __ungreedy
+				} else if c == '-' && on {
+					on = false
+					continue
+				} else if c == ':' {
+					break
+				} else if c == ')' {
+					// Flags that hold to the end of the enclosing group.
+					return Ok(__leaf(__empty_node))
+				} else {
+					return Err(errorf("error parsing regexp: invalid or unsupported Perl syntax: `%s`", s.p[at:min(s.i, len(s.p))]))
+				}
+				if on {
+					s.flags |= bit
+				} else {
+					s.flags &= ^bit
+				}
+			}
+		}
+	} else {
+		s.ncap++
+		capture = s.ncap
+		s.names.append("")
+	}
+	s.depth++
+	if s.depth > 100 {
+		return Err(s.__error("expression nests too deeply", at))
+	}
+	inner := s.__alt()?
+	s.depth--
+	if s.__at(s.i) != ')' || s.i >= len(s.p) {
+		return Err(errorf("error parsing regexp: missing closing ): `%s`", s.p))
+	}
+	s.i++
+	s.flags = saved
+	if capture < 0 {
+		return Ok(inner)
+	}
+	n := __leaf(__capture_node)
+	n.cap = capture
+	n.sub.append(inner)
+	return Ok(n)
+}
+
+func __is_word(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}

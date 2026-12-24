@@ -640,6 +640,40 @@ func main() {
 finished
 ```
 
+## Regular expressions
+
+`regexp` has Go's syntax and leftmost-first rules, in linear time. `Find`
+functions return an `Option`. `\p` classes are not supported.
+
+```go
+package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+func main() {
+	re := regexp.MustCompile(`(?P<user>\w+)@(\w+)\.com`)
+	line := "bob@example.com, amy@test.com"
+	fmt.Println(re.MatchString(line), re.FindString(line))
+	if Some(m) := re.FindStringSubmatch(line) {
+		fmt.Println(m[re.SubexpIndex("user")], m[2])
+	}
+	fmt.Println(re.ReplaceAllString(line, "$2/${user}"))
+	fmt.Println(regexp.MustCompile(`\s*,\s*`).Split(line, -1))
+	fmt.Println(regexp.Compile("a("))
+}
+```
+
+```text
+true Some(bob@example.com)
+bob example
+example/bob, test/amy
+[bob@example.com amy@test.com]
+Err(error parsing regexp: missing closing ): `a(`)
+```
+
 ## Not there yet
 
 - Interface values work (lists, fields, results), but there is no type switch on
