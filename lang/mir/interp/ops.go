@@ -776,20 +776,44 @@ func (m *machine) copyCells(dst, src pointer, n int64, elem *types.Type) {
 	}
 }
 
-func (m *machine) table(i int) pointer {
-	if p, ok := m.tables[i]; ok {
-		return p
+// table is a borrow of a constant: a header for a list, else a pointer.
+func (m *machine) table(i int) value {
+	if v, ok := m.tables[i]; ok {
+		return v
 	}
 	t := m.p.Tables[i]
-	a := &agg{make([]*cell, len(t.Values))}
-	for j, v := range t.Values {
-		x := m.constant(v, t.Type.Elem)
-		if h, ok := x.(header); ok {
-			x = header{h.data, h.len, 0}
-		}
-		a.c[j] = &cell{x}
+	v := m.tableValue(t.Value, t.Type)
+	if t.Type.Kind != types.List {
+		v = pointer{cells: []*cell{{v}}, life: &life{what: "constant table"}}
 	}
-	p := pointer{cells: []*cell{{a}}, life: &life{what: "constant table"}}
-	m.tables[i] = p
-	return p
+	m.tables[i] = v
+	return v
+}
+
+// tableValue is a constant of a Table. Lists in it have capacity 0, as
+// literals do: they are never freed.
+func (m *machine) tableValue(v any, t *types.Type) value {
+	switch v := v.(type) {
+	case hir.TableTag:
+		return &enum{tag: int(v), vars: map[int][]*cell{}}
+	case []any:
+		cs := make([]*cell, len(v))
+		for i, x := range v {
+			e := t.Elem
+			if t.Kind != types.Array && t.Kind != types.List {
+				e = memberTypes(t)[i]
+			}
+			cs[i] = &cell{m.tableValue(x, e)}
+		}
+		if t.Kind == types.List {
+			return header{data: pointer{cells: cs, life: &life{what: "constant table"}}, len: int64(len(cs))}
+		}
+		return &agg{cs}
+	}
+	x := m.constant(v, t)
+	if h, ok := x.(header); ok {
+		h.cap = 0
+		return h
+	}
+	return x
 }

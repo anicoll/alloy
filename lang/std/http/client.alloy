@@ -1,0 +1,442 @@
+package http
+
+import (
+	"net"
+	"strings"
+	"time"
+)
+
+extern func rt_net_alive(fd int32) bool
+
+// ---- requests and responses ----
+
+// ClientRequest is a request to send. Make one with NewRequest.
+type ClientRequest struct {
+	Method string
+	URL string
+	Body []byte
+	headers []byte
+	agent bool // a User-Agent was set
+	auth string
+	problem string
+}
+
+func NewRequest(method string, url string) ClientRequest {
+	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", problem: ""}
+}
+
+// SetHeader adds a header line. Host and the framing headers are the
+// client's to set. A bad name or value makes Do fail.
+func (r mut ClientRequest) SetHeader(name string, value string) {
+	if !__token(name) || !__clean(value) {
+		r.problem = "bad header: " + name
+		return
+	}
+	if __same(name, "Host") || __same(name, "Content-Length") || __same(name, "Transfer-Encoding") || __same(name, "Connection") {
+		return
+	}
+	if __same(name, "Authorization") {
+		r.auth = value.clone() // dropped if a redirect leaves the host
+		return
+	}
+	if __same(name, "User-Agent") {
+		r.agent = true
+	}
+	__put(r.headers, name)
+	__put(r.headers, ": ")
+	__put(r.headers, value)
+	__put(r.headers, "\r\n")
+}
+
+type Response struct {
+	Status int
+	Proto string
+	URL string // after redirects
+	Body []byte
+	head __Head
+}
+
+// Header gives the first value of a header, "" if it isn't there.
+func (r Response) Header(name string) &string {
+	return r.head.get(name)
+}
+
+// Text is the body as a string.
+func (r Response) Text() string {
+	return string(r.Body)
+}
+
+// ---- URLs ----
+
+type __URL struct {
+	address string // host:port to dial
+	host string    // the Host header
+	target string  // path and query
+}
+
+func __parse_url(url string) Result[__URL] {
+	for i := 0; i < len(url); i++ {
+		if url[i] <= ' ' || url[i] == 127 {
+			return Err(errorf("bad URL %q: space or control byte", url))
+		}
+	}
+	if strings.HasPrefix(url, "https://") {
+		return Err(errorf("https is not supported yet: std/http has no TLS (%s)", url))
+	}
+	if !strings.HasPrefix(url, "http://") {
+		return Err(errorf("bad URL %q: it must start with http://", url))
+	}
+	rest := url[7:].clone()
+	hash := strings.IndexByte(rest, '#')
+	if hash >= 0 {
+		rest = rest[:hash].clone()
+	}
+	end := strings.IndexByte(rest, '/')
+	q := strings.IndexByte(rest, '?')
+	if q >= 0 && (end < 0 || q < end) {
+		end = q
+	}
+	host := ""
+	target := "/"
+	if end < 0 {
+		host = rest.clone()
+	} else {
+		host = rest[:end].clone()
+		target = rest[end:].clone()
+		if target[0] == '?' {
+			target = "/" + target
+		}
+	}
+	if len(host) == 0 || strings.IndexByte(host, '@') >= 0 {
+		return Err(errorf("bad URL %q: no host, or a user name in it", url))
+	}
+	address := host.clone()
+	colon := strings.LastIndex(host, ":")
+	bracket := strings.LastIndex(host, "]")
+	if colon < 0 || colon < bracket {
+		address.append(":80")
+	}
+	return Ok(__URL{address: address, host: host, target: target})
+}
+
+// ---- the client ----
+
+// Client keeps connections for reuse. Share one between tasks.
+type Client struct {
+	Timeout time.Duration // for a whole exchange, redirects included; 0: none
+	MaxRedirects int
+	MaxBodyBytes int
+	MaxIdlePerHost int
+	pool Mutex[map[string][]net.Conn]
+}
+
+func NewClient() Client {
+	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, pool: mutex(make(map[string][]net.Conn))}
+}
+
+func (c Client) __take(address string) Option[net.Conn] {
+	var out Option[net.Conn] = None
+	c.pool.with(func(m mut map[string][]net.Conn) {
+		if Some(list) := m.get_mut(address) {
+			for Some(conn) := list.pop() {
+				if rt_net_alive(conn.Fd()) {
+					out = Some(conn)
+					break
+				}
+			}
+		}
+	})
+	return out
+}
+
+func (c Client) __keep(address string, conn own net.Conn) {
+	var held Option[net.Conn] = Some(conn)
+	c.pool.with(func(m mut map[string][]net.Conn) {
+		if Some(list) := m.get_mut(address) {
+			if len(list) < c.MaxIdlePerHost {
+				if Some(x) := held.take() {
+					list.append(x)
+				}
+			}
+		} else {
+			if Some(x) := held.take() {
+				list := []net.Conn{}
+				list.append(x)
+				m[address.clone()] = list
+			}
+		}
+	})
+}
+
+// CloseIdle drops the connections kept for reuse.
+func (c Client) CloseIdle() {
+	c.pool.with(func(m mut map[string][]net.Conn) {
+		m.clear()
+	})
+}
+
+type __Exchange struct {
+	res Response
+	reuse bool
+}
+
+// __left is the time remaining, or an error once it has run out.
+func (c Client) __left(started time.Time) Result[time.Duration] {
+	if int(c.Timeout) <= 0 {
+		return Ok(time.Duration(0))
+	}
+	left := c.Timeout - time.Since(started)
+	if int(left) <= 0 {
+		return Err(errorf("http: i/o timeout"))
+	}
+	return Ok(left)
+}
+
+// __exchange sends one request and reads its response. got_any says whether
+// the server answered at all, for retrying a stale pooled connection.
+func (c Client) __exchange(conn mut net.Conn, head []byte, body []byte, method string, got_any mut bool) Result[__Exchange] {
+	_ = conn.WriteBoth(head, body)?
+	in := __new_input()
+	status := 0
+	proto := "HTTP/1.1"
+	res_head := __empty_head()
+	for {
+		seen := 0
+		n := in.head_end(seen)
+		for n < 0 {
+			if in.end - in.pos > 65536 {
+				return Err(errorf("http: response header too large"))
+			}
+			if !in.fill(conn)? {
+				return Err(errorf("http: the server closed the connection before a full response"))
+			}
+			got_any = true
+			n = in.head_end(seen)
+		}
+		text := __copy(in.buf, in.pos, in.pos + n - 2)
+		in.pos += n
+		nl := strings.IndexByte(text, '\n')
+		if nl < 13 || text[nl - 1] != '\r' || !strings.HasPrefix(text, "HTTP/1.") || text[8] != ' ' {
+			return Err(errorf("http: malformed status line"))
+		}
+		if text[7] == '0' {
+			proto = "HTTP/1.0"
+		}
+		status = __number(__window(text, 9, 12))
+		if status < 100 {
+			return Err(errorf("http: malformed status line"))
+		}
+		res_head.text = text[nl + 1:].clone()
+		res_head.marks.clear()
+		if !__parse_fields(res_head, 0) {
+			return Err(errorf("http: malformed response header"))
+		}
+		// An interim response is followed by the real one.
+		if status >= 200 || status == 101 {
+			break
+		}
+	}
+	res := Response{Status: status, Proto: proto.clone(), URL: "", Body: []byte{}, head: res_head}
+	connection := res.head.get("Connection").clone()
+	reuse := proto == "HTTP/1.1" && !__has_token(connection, "close")
+	chunked := false
+	length := -1
+	for i := 0; i < len(res.head.marks); i += 4 {
+		name := __window(res.head.text, res.head.marks[i], res.head.marks[i + 1])
+		value := __window(res.head.text, res.head.marks[i + 2], res.head.marks[i + 3])
+		if __same(name, "Content-Length") {
+			v := __number(value)
+			if v < 0 || (length >= 0 && v != length) {
+				return Err(errorf("http: bad Content-Length"))
+			}
+			length = v
+		} else if __same(name, "Transfer-Encoding") {
+			if chunked || !__same(value, "chunked") {
+				return Err(errorf("http: unsupported Transfer-Encoding"))
+			}
+			chunked = true
+		}
+	}
+	if method == "HEAD" || status == 204 || status == 304 || status == 101 {
+		// no body
+	} else if chunked {
+		if length >= 0 {
+			reuse = false // the chunks decide, but trust nothing after them
+		}
+		code := __read_chunked(in, conn, res.Body, c.MaxBodyBytes)?
+		if code == 413 {
+			return Err(errorf("http: response body too large"))
+		}
+		if code != 0 {
+			return Err(errorf("http: malformed chunked body"))
+		}
+	} else if length >= 0 {
+		if length > c.MaxBodyBytes {
+			return Err(errorf("http: response body too large"))
+		}
+		if !in.take(conn, res.Body, length)? {
+			return Err(errorf("http: the body was cut short"))
+		}
+	} else {
+		// The end of the connection ends the body.
+		reuse = false
+		__put_bytes(res.Body, in.buf[in.pos:in.end])
+		in.pos = in.end
+		chunk := make([]byte, 32768)
+		for {
+			n := conn.Read(chunk)?
+			if n == 0 {
+				break
+			}
+			if len(res.Body) + n > c.MaxBodyBytes {
+				return Err(errorf("http: response body too large"))
+			}
+			__put_bytes(res.Body, chunk[:n])
+		}
+	}
+	return Ok(__Exchange{res: res, reuse: reuse && in.pos == in.end})
+}
+
+func __idempotent(method string) bool {
+	return method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "PUT" || method == "DELETE"
+}
+
+// __once does one request over a pooled or a new connection.
+func (c Client) __once(u __URL, head []byte, body []byte, method string, started time.Time) Result[Response] {
+	retried := false
+	for {
+		reused := false
+		var pooled Option[net.Conn] = None
+		if !retried {
+			pooled = c.__take(u.address)
+		}
+		conn := match move(pooled) {
+			Some(x) => { reused = true; x }
+			None => net.DialTimeout("tcp", u.address, c.__left(started)?)?
+		}
+		conn.SetTimeout(c.__left(started)?)
+		got_any := false
+		match c.__exchange(conn, head, body, method, got_any) {
+			Ok(x) => {
+				reuse := x.reuse
+				if reuse {
+					c.__keep(u.address, conn)
+				}
+				return Ok(move(x.res))
+			}
+			Err(e) => {
+				// The server may have closed an idle connection just as we
+				// used it.
+				if reused && !got_any && __idempotent(method) && !net.IsTimeout(e) && !net.IsCancelled(e) {
+					retried = true
+					continue
+				}
+				return Err(e)
+			}
+		}
+	}
+}
+
+// Do sends a request and reads the whole response, following redirects. A
+// status such as 404 is not an error.
+func (c Client) Do(r ClientRequest) Result[Response] {
+	if len(r.problem) > 0 {
+		return Err(errorf("http: %s", r.problem))
+	}
+	if !__token(r.Method) {
+		return Err(errorf("http: bad method %q", r.Method))
+	}
+	method := r.Method.clone()
+	url := r.URL.clone()
+	with_body := true
+	first_host := ""
+	started := time.Now()
+	for hop := 0;; hop++ {
+		u := __parse_url(url)?
+		if hop == 0 {
+			first_host = u.host.clone()
+		}
+		head := []byte{}
+		__put(head, method)
+		head.append(' ')
+		__put(head, u.target)
+		__put(head, " HTTP/1.1\r\nHost: ")
+		__put(head, u.host)
+		__put(head, "\r\n")
+		if !r.agent {
+			__put(head, "User-Agent: alloy-http\r\n")
+		}
+		__put_bytes(head, r.headers)
+		if len(r.auth) > 0 && u.host == first_host {
+			__put(head, "Authorization: ")
+			__put(head, r.auth)
+			__put(head, "\r\n")
+		}
+		if with_body && (len(r.Body) > 0 || method == "POST" || method == "PUT" || method == "PATCH") {
+			__put(head, "Content-Length: ")
+			__put_int(head, len(r.Body))
+			__put(head, "\r\n")
+		}
+		__put(head, "\r\n")
+		var body &[]byte = r.Body[:0]
+		if with_body {
+			body = r.Body[:]
+		}
+		res := c.__once(u, head, body, method, started)?
+		s := res.Status
+		location := res.head.get("Location").clone()
+		if (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) || len(location) == 0 || c.MaxRedirects <= 0 {
+			res.URL = url
+			return Ok(res)
+		}
+		if hop >= c.MaxRedirects {
+			return Err(errorf("http: stopped after %d redirects", c.MaxRedirects))
+		}
+		if s == 303 || ((s == 301 || s == 302) && method == "POST") {
+			if method != "HEAD" {
+				method = "GET"
+			}
+			with_body = false
+		}
+		if strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://") {
+			url = location
+		} else if strings.HasPrefix(location, "//") {
+			url = "http:" + location
+		} else if strings.HasPrefix(location, "/") {
+			url = "http://" + u.host + location
+		} else {
+			// Relative to the current path's directory.
+			path := u.target.clone()
+			q := strings.IndexByte(path, '?')
+			if q >= 0 {
+				path = path[:q].clone()
+			}
+			slash := strings.LastIndex(path, "/")
+			url = "http://" + u.host + path[:slash + 1] + location
+		}
+	}
+}
+
+func (c Client) Get(url string) Result[Response] {
+	r := NewRequest("GET", url)
+	return c.Do(r)
+}
+
+func (c Client) Post(url string, content_type string, body []byte) Result[Response] {
+	r := NewRequest("POST", url)
+	r.SetHeader("Content-Type", content_type)
+	__put_bytes(r.Body, body)
+	return c.Do(r)
+}
+
+// Get fetches a URL with a client of its own. Use a Client to reuse
+// connections.
+func Get(url string) Result[Response] {
+	c := NewClient()
+	return c.Get(url)
+}
+
+func Post(url string, content_type string, body []byte) Result[Response] {
+	c := NewClient()
+	return c.Post(url, content_type, body)
+}

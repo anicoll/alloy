@@ -35,7 +35,7 @@ type machine struct {
 	p       *mir.Program
 	out     bytes.Buffer
 	strings map[string]header
-	tables  map[int]pointer
+	tables  map[int]value
 	heap    map[*life]string // live allocations, with where they were made
 	steps   int
 	limit   int
@@ -46,7 +46,7 @@ type machine struct {
 
 // Run interprets p, stopping after limit statements.
 func Run(p *mir.Program, limit int) (res Result, err error) {
-	m := &machine{p: p, strings: map[string]header{}, tables: map[int]pointer{}, heap: map[*life]string{}, limit: limit}
+	m := &machine{p: p, strings: map[string]header{}, tables: map[int]value{}, heap: map[*life]string{}, limit: limit}
 	m.sched.init()
 	code := 0
 	err = m.guard(func() {

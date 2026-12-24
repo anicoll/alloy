@@ -1,0 +1,69 @@
+package main
+
+import (
+	"fmt"
+	"net"
+	"io"
+	"time"
+)
+
+func handle(c own net.Conn) Result[void] {
+	buf := make([]byte, 1024)
+	for {
+		n := c.Read(buf)?
+		if n == 0 {
+			return Ok()
+		}
+		_ = c.Write(buf[:n])?
+	}
+}
+
+func serve(l net.Listener) {
+	for {
+		match l.Accept() {
+			Ok(c) => { _ = go handle(c) }
+			Err(e) => {
+				fmt.Println("serve:", e.message())
+				return
+			}
+		}
+	}
+}
+
+func client(addr string, i int) Result[string] {
+	c := net.Dial("tcp", addr)?
+	_ = c.WriteString(fmt.Sprintf("hello %d", i))?
+	c.CloseWrite()?
+	b := io.ReadAll(c)?
+	return Ok(string(b))
+}
+
+func main() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	addr := l.Addr()
+	scope {
+		go serve(l)
+		for i := 0; i < 5; i++ {
+			t := go client(addr, i)
+			fmt.Println(t.wait().unwrap())
+		}
+		ts := []Task[Result[string]]{}
+		for i := 0; i < 200; i++ {
+			ts.append(go client(addr, i))
+		}
+		ok := 0
+		for _, t := range ts {
+			if t.wait().is_ok() {
+				ok++
+			}
+		}
+		fmt.Println("ok", ok)
+		l.Shutdown()
+	}
+	r := time.WithTimeout(50 * time.Millisecond, func() bool {
+		l2 := net.Listen("tcp", ":0").unwrap()
+		return l2.Accept().is_ok()
+	})
+	fmt.Println(r.is_err())
+	return Ok()
+}

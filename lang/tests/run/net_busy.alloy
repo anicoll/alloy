@@ -1,0 +1,48 @@
+// One connection's task computes for a long time; another is still served.
+package main
+
+import (
+	"fmt"
+	"net"
+	"time"
+)
+
+func busy(c own net.Conn) Result[void] {
+	buf := make([]byte, 8)
+	_ = c.Read(buf)?
+	x := 1
+	start := time.Now()
+	for time.Since(start) < 1500 * time.Millisecond {
+		x = x * 31 + 1
+	}
+	_ = c.WriteString("done")?
+	return Ok()
+}
+
+func echo(c own net.Conn) Result[void] {
+	buf := make([]byte, 8)
+	n := c.Read(buf)?
+	_ = c.Write(buf[:n])?
+	return Ok()
+}
+
+func main() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	a := net.Dial("tcp", l.Addr())?
+	sa := l.Accept()?
+	b := net.Dial("tcp", l.Addr())?
+	sb := l.Accept()?
+	t := go busy(sa)
+	u := go echo(sb)
+	time.Sleep(20 * time.Millisecond)
+	_ = a.WriteString("go")?
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	_ = b.WriteString("hi")?
+	buf := make([]byte, 8)
+	n := b.Read(buf)?
+	fmt.Println(string(buf[:n].clone()), time.Since(start) < 1000 * time.Millisecond)
+	t.wait()?
+	u.wait()?
+	return Ok()
+}

@@ -1,0 +1,538 @@
+// Package http: an HTTP/1.1 server and client on std net. There is no TLS, so
+// no https.
+package http
+
+import (
+	"net"
+	"strings"
+)
+
+extern func rt_http_date(out rawptr[byte])
+
+// ---- bytes ----
+
+func __put(out mut []byte, s string) {
+	n := len(s)
+	at := len(out)
+	if at + n > list_cap(out) {
+		out.__grow(at + n)
+	}
+	d := list_ptr(out)
+	mem_copy(ptr_add(d, at), str_ptr(s), n)
+	list_set(out, d, at + n, list_cap(out))
+}
+
+func __put_bytes(out mut []byte, b []byte) {
+	n := len(b)
+	at := len(out)
+	if at + n > list_cap(out) {
+		out.__grow(at + n)
+	}
+	d := list_ptr(out)
+	mem_copy(ptr_add(d, at), list_ptr(b), n)
+	list_set(out, d, at + n, list_cap(out))
+}
+
+func __put_int(out mut []byte, n int) {
+	v := n
+	var tmp [20]byte
+	i := 20
+	for {
+		i--
+		tmp[i] = byte('0' + v % 10)
+		v /= 10
+		if v == 0 {
+			break
+		}
+	}
+	for ; i < 20; i++ {
+		out.append(tmp[i])
+	}
+}
+
+func __put_hex(out mut []byte, n int) {
+	v := n
+	var tmp [16]byte
+	i := 16
+	for {
+		i--
+		d := v & 15
+		if d < 10 {
+			tmp[i] = byte('0' + d)
+		} else {
+			tmp[i] = byte('a' + d - 10)
+		}
+		v >>= 4
+		if v == 0 {
+			break
+		}
+	}
+	for ; i < 16; i++ {
+		out.append(tmp[i])
+	}
+}
+
+func __window(s string, lo int, hi int) &string {
+	return str_window(ptr_add(str_ptr(s), lo), hi - lo)
+}
+
+func __copy(b []byte, lo int, hi int) string {
+	return __str_copy(ptr_add(list_ptr(b), lo), hi - lo)
+}
+
+func __lower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + 32
+	}
+	return c
+}
+
+// __same compares header names and tokens, ignoring ASCII case.
+func __same(a string, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if __lower(a[i]) != __lower(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// __has_token looks for a word in a comma-separated list.
+func __has_token(list string, word string) bool {
+	start := 0
+	for i := 0; i <= len(list); i++ {
+		if i == len(list) || list[i] == ',' {
+			lo := start
+			hi := i
+			for lo < hi && __blank(list[lo]) {
+				lo++
+			}
+			for hi > lo && __blank(list[hi - 1]) {
+				hi--
+			}
+			if __same(__window(list, lo, hi), word) {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	return false
+}
+
+func __blank(c byte) bool {
+	return c == ' ' || c == '\t'
+}
+
+// __tchar: the bytes a method or header name is made of.
+func __tchar(c byte) bool {
+	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		return true
+	}
+	return c == '-' || c == '_' || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '.' || c == '^' || c == '`' || c == '|' || c == '~'
+}
+
+func __token(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !__tchar(s[i]) {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// __clean: a header value that can't start another line.
+func __clean(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 32 && c != '\t') || c == 127 {
+			return false
+		}
+	}
+	return true
+}
+
+// __number parses decimal digits only; -1 for anything else or too large.
+func __number(s string) int {
+	if len(s) == 0 || len(s) > 15 {
+		return -1
+	}
+	v := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return -1
+		}
+		v = v * 10 + int(c - '0')
+	}
+	return v
+}
+
+// ---- heads ----
+
+// __Head is a request or status line's header block, kept as received, with
+// the place of each name and value in it.
+type __Head struct {
+	text string
+	marks []int // name start, name end, value start, value end
+}
+
+func __empty_head() __Head {
+	return __Head{text: "", marks: []int{}}
+}
+
+func (h __Head) get(name string) &string {
+	i := h.find(name, 0)
+	if i < 0 {
+		return __window(h.text, 0, 0)
+	}
+	return __window(h.text, h.marks[i + 2], h.marks[i + 3])
+}
+
+// find gives the mark index of the next header called name, from i, or -1.
+func (h __Head) find(name string, from int) int {
+	for i := from; i < len(h.marks); i += 4 {
+		if __same(__window(h.text, h.marks[i], h.marks[i + 1]), name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// __parse_fields reads "name: value\r\n" lines from text[at:]. False if any is
+// malformed: a space before the colon, a folded line, a control byte or a bare
+// line feed.
+func __parse_fields(h mut __Head, from int) bool {
+	at := from
+	text := h.text
+	n := len(text)
+	for at < n {
+		start := at
+		for at < n && __tchar(text[at]) {
+			at++
+		}
+		if at == start || at >= n || text[at] != ':' {
+			return false
+		}
+		name_end := at
+		at++
+		for at < n && __blank(text[at]) {
+			at++
+		}
+		value := at
+		for at < n && text[at] != '\r' {
+			c := text[at]
+			if (c < 32 && c != '\t') || c == 127 {
+				return false
+			}
+			at++
+		}
+		if at + 1 >= n || text[at + 1] != '\n' {
+			return false
+		}
+		end := at
+		for end > value && __blank(text[end - 1]) {
+			end--
+		}
+		h.marks.append(start)
+		h.marks.append(name_end)
+		h.marks.append(value)
+		h.marks.append(end)
+		at += 2
+	}
+	return true
+}
+
+// ---- reading ----
+
+// __Input buffers what has arrived on a connection and isn't consumed yet.
+type __Input struct {
+	buf []byte
+	pos int
+	end int
+}
+
+func __new_input() __Input {
+	return __Input{buf: make([]byte, 4096), pos: 0, end: 0}
+}
+
+// fill reads more; false on end of stream or an error.
+func (in mut __Input) fill(c net.Conn) Result[bool] {
+	if in.pos == in.end {
+		in.pos = 0
+		in.end = 0
+	}
+	if in.end == len(in.buf) {
+		if in.pos > 0 {
+			p := list_ptr(in.buf)
+			mem_move(p, ptr_add(p, in.pos), in.end - in.pos)
+			in.end -= in.pos
+			in.pos = 0
+		} else {
+			size := len(in.buf) * 2
+			in.buf.__grow(size)
+			list_set(in.buf, list_ptr(in.buf), size, list_cap(in.buf))
+		}
+	}
+	n := c.Read(in.buf[in.end:])?
+	in.end += n
+	return Ok(n > 0)
+}
+
+// head_end finds the blank line that ends a head: the length up to and
+// including it, or -1. *seen is how far earlier calls looked.
+func (in __Input) head_end(seen mut int) int {
+	p := list_ptr(in.buf)
+	have := in.end - in.pos
+	at := seen
+	for at < have {
+		q := memchr(ptr_add(p, in.pos + at), 10, uint(have - at))
+		if ptr_is_null(q) {
+			break
+		}
+		i := ptr_sub(q, p) - in.pos
+		if i >= 3 && in.buf[in.pos + i - 1] == '\r' && in.buf[in.pos + i - 2] == '\n' && in.buf[in.pos + i - 3] == '\r' {
+			return i + 1
+		}
+		at = i + 1
+	}
+	seen = have
+	return -1
+}
+
+// line_end is the length of the next line with its CRLF, -1 if there is none
+// yet and -2 if it ends in a bare line feed.
+func (in __Input) line_end() int {
+	have := in.end - in.pos
+	if have == 0 {
+		return -1
+	}
+	p := list_ptr(in.buf)
+	q := memchr(ptr_add(p, in.pos), 10, uint(have))
+	if ptr_is_null(q) {
+		return -1
+	}
+	i := ptr_sub(q, p) - in.pos
+	if i == 0 || in.buf[in.pos + i - 1] != '\r' {
+		return -2
+	}
+	return i + 1
+}
+
+// take appends up to n bytes of the stream to out; false if it ended first.
+func (in mut __Input) take(c net.Conn, out mut []byte, count int) Result[bool] {
+	n := count
+	have := min(n, in.end - in.pos)
+	if have > 0 {
+		__put_bytes(out, in.buf[in.pos:in.pos + have])
+		in.pos += have
+		n -= have
+	}
+	// The rest straight into out, without a stop in the buffer.
+	for n > 0 {
+		at := len(out)
+		room := min(n, 1 << 16)
+		if at + room > list_cap(out) {
+			out.__grow(at + room)
+		}
+		d := list_ptr(out)
+		list_set(out, d, at + room, list_cap(out))
+		got := c.Read(out[at:])
+		match move(got) {
+			Ok(k) => {
+				list_set(out, d, at + k, list_cap(out))
+				if k == 0 {
+					return Ok(false)
+				}
+				n -= k
+			}
+			Err(e) => {
+				list_set(out, d, at, list_cap(out))
+				return Err(e)
+			}
+		}
+	}
+	return Ok(true)
+}
+
+// line reads one CRLF line of at most max bytes, without the CRLF. None for a
+// bare line feed, a long line or the end of the stream.
+func (in mut __Input) line(c net.Conn, max int) Result[Option[string]] {
+	for {
+		n := in.line_end()
+		if n == -2 || n > max {
+			return Ok(None)
+		}
+		if n >= 0 {
+			s := __copy(in.buf, in.pos, in.pos + n - 2)
+			in.pos += n
+			return Ok(Some(s))
+		}
+		if in.end - in.pos > max {
+			return Ok(None)
+		}
+		if !in.fill(c)? {
+			return Ok(None)
+		}
+	}
+}
+
+// __read_chunked reads a chunked body into out. It gives 0, or the status a
+// server should answer with: 400 malformed, 413 too large.
+func __read_chunked(in mut __Input, c net.Conn, out mut []byte, limit int) Result[int] {
+	trailer := 0
+	for {
+		line := match in.line(c, 4096)? {
+			Some(s) => s
+			None => return Ok(400)
+		}
+		size := 0
+		i := 0
+		for ; i < len(line); i++ {
+			d := line[i]
+			v := 0
+			if d >= '0' && d <= '9' {
+				v = int(d - '0')
+			} else if d >= 'a' && d <= 'f' {
+				v = int(d - 'a') + 10
+			} else if d >= 'A' && d <= 'F' {
+				v = int(d - 'A') + 10
+			} else {
+				break
+			}
+			if i >= 14 {
+				return Ok(413)
+			}
+			size = size * 16 + v
+		}
+		// Only an extension may follow the size.
+		if i == 0 || (i < len(line) && line[i] != ';') || !__clean(line) {
+			return Ok(400)
+		}
+		if size == 0 {
+			break
+		}
+		if size > limit - len(out) {
+			return Ok(413)
+		}
+		if !in.take(c, out, size)? {
+			return Ok(400)
+		}
+		end := match in.line(c, 2)? {
+			Some(s) => s
+			None => return Ok(400)
+		}
+		if len(end) != 0 {
+			return Ok(400)
+		}
+	}
+	for {
+		line := match in.line(c, 4096)? {
+			Some(s) => s
+			None => return Ok(400)
+		}
+		if len(line) == 0 {
+			return Ok(0)
+		}
+		trailer += len(line)
+		if trailer > 8192 {
+			return Ok(400)
+		}
+	}
+}
+
+// StatusText is the reason phrase of a status code.
+func StatusText(code int) string {
+	switch code {
+	case 100: return "Continue"
+	case 101: return "Switching Protocols"
+	case 200: return "OK"
+	case 201: return "Created"
+	case 202: return "Accepted"
+	case 204: return "No Content"
+	case 206: return "Partial Content"
+	case 301: return "Moved Permanently"
+	case 302: return "Found"
+	case 303: return "See Other"
+	case 304: return "Not Modified"
+	case 307: return "Temporary Redirect"
+	case 308: return "Permanent Redirect"
+	case 400: return "Bad Request"
+	case 401: return "Unauthorized"
+	case 403: return "Forbidden"
+	case 404: return "Not Found"
+	case 405: return "Method Not Allowed"
+	case 408: return "Request Timeout"
+	case 409: return "Conflict"
+	case 411: return "Length Required"
+	case 413: return "Content Too Large"
+	case 415: return "Unsupported Media Type"
+	case 417: return "Expectation Failed"
+	case 422: return "Unprocessable Content"
+	case 429: return "Too Many Requests"
+	case 431: return "Request Header Fields Too Large"
+	case 500: return "Internal Server Error"
+	case 501: return "Not Implemented"
+	case 502: return "Bad Gateway"
+	case 503: return "Service Unavailable"
+	case 504: return "Gateway Timeout"
+	case 505: return "HTTP Version Not Supported"
+	}
+	return "Status"
+}
+
+func __unhex(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c - 'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c - 'A') + 10
+	}
+	return -1
+}
+
+// __unescape decodes %xx, and "+" as a space in a query.
+func __unescape(s string, plus bool) Option[string] {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '%' {
+			if i + 2 >= len(s) {
+				return None
+			}
+			hi := __unhex(s[i + 1])
+			lo := __unhex(s[i + 2])
+			if hi < 0 || lo < 0 {
+				return None
+			}
+			c = byte(hi * 16 + lo)
+			i += 2
+		} else if c == '+' && plus {
+			c = ' '
+		}
+		out.append(c)
+	}
+	return Some(string(out))
+}
+
+// QueryEscape makes a string safe to put in a query or a path segment.
+func QueryEscape(s string) string {
+	out := []byte{}
+	digits := "0123456789ABCDEF"
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			out.append(c)
+		} else {
+			out.append('%')
+			out.append(digits[int(c >> 4)])
+			out.append(digits[int(c & 15)])
+		}
+	}
+	return string(out)
+}

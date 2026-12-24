@@ -112,9 +112,9 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- The standard library is small: `args bufio errors fmt math os path rand
+- The standard library is small: `args bufio errors fmt http io math net os path rand
   sort strconv strings sync testing time unicode`.
-- No networking, no running of other programs, no C library bindings beyond
+- No TLS, no running of other programs, no C library bindings beyond
   `extern func`.
 - Build times are clang's: a second or so for a small program.
 

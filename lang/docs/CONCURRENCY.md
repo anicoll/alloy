@@ -18,10 +18,12 @@
   scopes, then waits for them. In a cancelled scope, a channel operation or
   sleep that would block returns early (`send` drops the value, `recv` gives
   `None`), and `cancelled()` is true. An operation that can complete at once
-  still does. `wait`, scope exit, `Mutex`, `RWMutex` and file I/O are not
-  interrupted.
-- **Deadlock**: if every task is blocked and no timer is pending, the program
-  panics with `all tasks are asleep - deadlock!`.
+  still does. Socket operations and reads of pipes and terminals are
+  interrupted too and return an error. `wait`, scope exit, `Mutex`, `RWMutex`,
+  file I/O and writes to standard output are not.
+- **Deadlock**: if every task is blocked, no timer is pending and none waits
+  for a descriptor, the program panics with
+  `all tasks are asleep - deadlock!`.
 - **Stack overflow** in a task, a generator or `main` panics with
   `stack overflow` (exit 2), whatever the frame size.
 - **Timers and blocking I/O**: a monitor thread adds a spare worker when a timer
@@ -89,6 +91,59 @@ for v := range count() {
 - `yield` while a task scope is open inside the body panics.
 - Each live generator holds a 256 KiB stack mapping from the first `next` to
   the end.
+
+## Networking
+
+Sockets are non-blocking. An operation that would block parks its task in an
+epoll poller that the scheduler's idle workers sleep in; busy workers look at it
+when their queue runs out, and the monitor thread does when all of them compute.
+A program that starts no task waits in `poll` instead and pays nothing for the
+scheduler. A regular file never parks; a slow disk is handled by the monitor as
+before. Name lookups run `getaddrinfo` on a helper thread.
+
+- **Deadlines** are per connection: `SetTimeout(d)` gives reads and writes `d`
+  from now. An expired one gives an error for which `net.IsTimeout` is true.
+- **Cancellation** ends a blocked accept, connect, read, write or lookup with an
+  error for which `net.IsCancelled` is true.
+- **Sharing**: `net.Conn` methods only borrow the connection, so one task may
+  read while another writes. Closing needs it exclusively, so no task can be
+  inside a call on a closed socket.
+- **Shutdown**: `Listener.Shutdown` ends an `Accept` in another task,
+  `Conn.CloseRead` a read. `Server.ServeUntil` stops accepting on the signal,
+  closes idle connections, gives requests in progress `ShutdownTimeout` and then
+  cancels them.
+- Standard output is flushed before a task waits on a socket, so what a server
+  printed is seen.
+
+`http.Server` answers one request at a time on each connection, with keep-alive
+and chunked bodies. It refuses with 400 a request that has both
+`Content-Length` and `Transfer-Encoding`, unequal lengths, a space before a
+header's colon, folded lines or bare line feeds. Limits and their defaults:
+header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
+`MaxConns` is off. There is no TLS, no HTTP/2 and no way for a handler to take
+over the connection. An idle connection costs about 20 KiB of memory; 10,000 of
+them are in the tests.
+
+### HTTP speed
+
+`bench/http` holds a closed-loop load generator in C, `server.alloy` and the
+same two handlers with Go's `net/http`. Loopback, x86-64, 4 CPUs that were busy
+with other work (load average 10 or more), so throughput and latency move a lot
+between runs; CPU time per request is steadier. Ranges are over five 2 s runs,
+server and generator on the same CPUs, Go 1.27.
+
+| connections | handler | Alloy req/s | Go req/s | Alloy CPU/req | Go CPU/req |
+|---|---|---|---|---|---|
+| 64 | hello | 140-200 k | 47-71 k | 3.4-6.6 us | 15-16 us |
+| 64 | JSON, 10 items | 126-164 k | 39-78 k | 4.2-7.6 us | 17-19 us |
+| 512 | hello | 114-136 k | 49-54 k | 4.5-6.3 us | 14-16 us |
+| 512 | JSON, 10 items | 107-118 k | 34-61 k | 4.9-6.2 us | 18 us |
+
+With a single connection, each request waking an idle process, the two are alike:
+tens of microseconds, mostly the kernel's wake-up. Go's server does more per
+request (contexts, header maps, more checks), so this compares the two as they
+come, not the same work. One request is about one `recv`, one `send` and a
+twentieth of an `epoll_wait`.
 
 ## Replaying a schedule
 

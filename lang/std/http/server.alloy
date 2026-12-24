@@ -1,0 +1,905 @@
+package http
+
+import (
+	"fmt"
+	"net"
+	"strings"
+	"time"
+)
+
+// ---- requests ----
+
+type Request struct {
+	Method string
+	Path string  // as sent, without the query
+	Query string // as sent, without "?"
+	Proto string // "HTTP/1.1" or "HTTP/1.0"
+	Body []byte
+	RemoteAddr string
+	head __Head
+	names []string
+	values []string
+}
+
+// Header gives the first value of a header, "" if it isn't there. The name's
+// case doesn't matter.
+func (r Request) Header(name string) &string {
+	return r.head.get(name)
+}
+
+// Param gives what the route's {name} matched, decoded.
+func (r Request) Param(name string) &string {
+	for i, n := range r.names {
+		if n == name {
+			return r.values[i]
+		}
+	}
+	return __window(r.Path, 0, 0)
+}
+
+// QueryParam gives the first value of name in the query, decoded.
+func (r Request) QueryParam(name string) Option[string] {
+	for _, pair := range strings.Split(r.Query, "&") {
+		cut := strings.IndexByte(pair, '=')
+		key := ""
+		val := ""
+		if cut < 0 {
+			key = pair.clone()
+		} else {
+			key = pair[:cut].clone()
+			val = pair[cut + 1:].clone()
+		}
+		if Some(k) := __unescape(key, true) {
+			if k == name {
+				return __unescape(val, true)
+			}
+		}
+	}
+	return None
+}
+
+// ---- responses ----
+
+// ResponseWriter collects a response. It is sent with a Content-Length when the
+// handler returns, or in chunks once more than 64 KiB has been written or
+// Flush is called.
+type ResponseWriter struct {
+	c net.Conn
+	status int
+	extra []byte // header lines the handler added
+	body []byte
+	out []byte
+	typed bool  // a Content-Type was set
+	sent bool   // the head has gone, chunked
+	broken bool // writing failed
+	head bool   // answering HEAD: no body
+	http10 bool
+	close bool
+}
+
+func __new_writer(c own net.Conn) ResponseWriter {
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false}
+}
+
+func (w mut ResponseWriter) __reset() {
+	w.status = 200
+	w.extra.clear()
+	w.body.clear()
+	w.typed = false
+	w.sent = false
+	w.head = false
+	w.http10 = false
+	w.close = false
+	if list_cap(w.body) > 1 << 20 {
+		w.body = []byte{}
+	}
+}
+
+// SetHeader adds a header line. Names and values with line breaks or other
+// control bytes are refused, as are the framing headers the server sets.
+// "Connection: close" ends the connection after this response.
+func (w mut ResponseWriter) SetHeader(name string, value string) {
+	if !__token(name) || !__clean(value) {
+		fmt.Eprintf("http: header %q refused\n", name)
+		return
+	}
+	if __same(name, "Content-Length") || __same(name, "Transfer-Encoding") || __same(name, "Date") {
+		return
+	}
+	if __same(name, "Connection") {
+		if __has_token(value, "close") {
+			w.close = true
+		}
+		return
+	}
+	if __same(name, "Content-Type") {
+		w.typed = true
+	}
+	__put(w.extra, name)
+	__put(w.extra, ": ")
+	__put(w.extra, value)
+	__put(w.extra, "\r\n")
+}
+
+// WriteHeader sets the status code, 200 if never called.
+func (w mut ResponseWriter) WriteHeader(code int) {
+	if code >= 100 && code <= 999 && !w.sent {
+		w.status = code
+	}
+}
+
+func (w ResponseWriter) __bodiless() bool {
+	return w.status == 204 || w.status == 304 || w.status < 200
+}
+
+func (w mut ResponseWriter) WriteString(s string) {
+	if w.head || w.__bodiless() {
+		if !w.sent {
+			__put(w.body, s) // counted for Content-Length, never sent
+		}
+		return
+	}
+	__put(w.body, s)
+	if len(w.body) > 65536 {
+		_ = w.Flush()
+	}
+}
+
+// Write adds to the body. With WriteString it makes the writer an io.Writer and
+// a target for fmt.Fprintf.
+func (w mut ResponseWriter) Write(data []byte) Result[int] {
+	if !w.head && !w.__bodiless() && len(data) > 65536 && !w.http10 {
+		// Large: send it from where it is, as a chunk of its own.
+		w.Flush()?
+		w.__send_chunk(data)?
+		return Ok(len(data))
+	}
+	if !w.sent || !w.head {
+		__put_bytes(w.body, data)
+	}
+	if len(w.body) > 65536 && !w.head {
+		w.Flush()?
+	}
+	return Ok(len(data))
+}
+
+// Error replaces the response with a plain message.
+func (w mut ResponseWriter) Error(code int, message string) {
+	if w.sent {
+		return
+	}
+	w.status = code
+	w.extra.clear()
+	w.typed = false
+	w.body.clear()
+	__put(w.body, message)
+	__put(w.body, "\n")
+}
+
+func (w mut ResponseWriter) __start(length int) {
+	w.out.clear()
+	__put(w.out, "HTTP/1.1 ")
+	__put_int(w.out, w.status)
+	w.out.append(' ')
+	__put(w.out, StatusText(w.status))
+	__put(w.out, "\r\nDate: ")
+	at := len(w.out)
+	if at + 29 > list_cap(w.out) {
+		w.out.__grow(at + 29)
+	}
+	d := list_ptr(w.out)
+	rt_http_date(ptr_add(d, at))
+	list_set(w.out, d, at + 29, list_cap(w.out))
+	__put(w.out, "\r\n")
+	__put_bytes(w.out, w.extra)
+	if !w.typed && !w.__bodiless() && len(w.body) > 0 {
+		__put(w.out, "Content-Type: text/plain; charset=utf-8\r\n")
+	}
+	if length >= 0 {
+		if !w.__bodiless() {
+			__put(w.out, "Content-Length: ")
+			__put_int(w.out, length)
+			__put(w.out, "\r\n")
+		}
+	} else if !w.http10 {
+		__put(w.out, "Transfer-Encoding: chunked\r\n")
+	}
+	if w.close {
+		__put(w.out, "Connection: close\r\n")
+	} else if w.http10 {
+		__put(w.out, "Connection: keep-alive\r\n")
+	}
+	__put(w.out, "\r\n")
+}
+
+func (w mut ResponseWriter) __check(r own Result[int]) Result[void] {
+	match move(r) {
+		Ok(_) => {}
+		Err(e) => {
+			w.broken = true
+			return Err(e)
+		}
+	}
+	return Ok()
+}
+
+func (w mut ResponseWriter) __send_chunk(data []byte) Result[void] {
+	if len(data) == 0 {
+		return Ok()
+	}
+	if w.http10 {
+		return w.__check(w.c.Write(data))
+	}
+	w.out.clear()
+	__put_hex(w.out, len(data))
+	__put(w.out, "\r\n")
+	w.__check(w.c.WriteBoth(w.out, data))?
+	return w.__check(w.c.WriteString("\r\n"))
+}
+
+// Flush sends what has been written so far.
+func (w mut ResponseWriter) Flush() Result[void] {
+	if w.broken {
+		return Err(errorf("write: the connection has failed"))
+	}
+	if w.head {
+		return Ok()
+	}
+	if !w.sent {
+		if w.http10 {
+			// No chunks: the end of the connection ends the body.
+			w.close = true
+		}
+		w.__start(-1)
+		w.sent = true
+		w.__check(w.c.Write(w.out))?
+	}
+	body := replace(w.body, []byte{})
+	r := w.__send_chunk(body)
+	w.body = body
+	w.body.clear()
+	return r
+}
+
+func (w mut ResponseWriter) __finish() Result[void] {
+	if w.broken {
+		return Err(errorf("write: the connection has failed"))
+	}
+	if w.sent {
+		w.Flush()?
+		if !w.http10 {
+			w.__check(w.c.WriteString("0\r\n\r\n"))?
+		}
+		return Ok()
+	}
+	w.__start(len(w.body))
+	if w.head || w.__bodiless() {
+		return w.__check(w.c.Write(w.out))
+	}
+	if len(w.body) <= 4096 {
+		__put_bytes(w.out, w.body)
+		return w.__check(w.c.Write(w.out))
+	}
+	return w.__check(w.c.WriteBoth(w.out, w.body))
+}
+
+// ---- routes ----
+
+type __Route struct {
+	method string // "" is any
+	parts []string
+	rest bool // the last part is {name...}
+	handler func(Request, mut ResponseWriter) Result[void]
+}
+
+type Server struct {
+	routes []__Route
+	MaxHeaderBytes int
+	MaxBodyBytes int
+	MaxConns int                     // 0: no limit
+	ReadHeaderTimeout time.Duration  // from the first byte of a request
+	ReadTimeout time.Duration        // for the whole request
+	WriteTimeout time.Duration       // for the response
+	IdleTimeout time.Duration        // between requests
+	ShutdownTimeout time.Duration    // for requests in progress at shutdown
+}
+
+func NewServer() Server {
+	return Server{
+		routes: []__Route{},
+		MaxHeaderBytes: 65536,
+		MaxBodyBytes: 10 << 20,
+		MaxConns: 0,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout: 60 * time.Second,
+		ShutdownTimeout: 10 * time.Second,
+	}
+}
+
+// Handle adds a route. A pattern is "/path" or "METHOD /path"; a segment
+// "{name}" matches any one segment and a final "{name...}" the rest. The most
+// literal match wins. A bad pattern panics.
+func (s mut Server) Handle(pattern string, handler own func(Request, mut ResponseWriter) Result[void]) {
+	method := ""
+	path := pattern.clone()
+	space := strings.IndexByte(pattern, ' ')
+	if space >= 0 {
+		method = pattern[:space].clone()
+		path = pattern[space + 1:].clone()
+	}
+	if len(path) == 0 || path[0] != '/' {
+		panic("http: a pattern's path starts with /: " + pattern)
+	}
+	parts := strings.Split(path[1:], "/")
+	rest := false
+	for i, p := range parts {
+		if len(p) > 4 && p[0] == '{' && strings.HasSuffix(p, "...}") {
+			if i != len(parts) - 1 {
+				panic("http: {name...} must be last: " + pattern)
+			}
+			rest = true
+		}
+	}
+	s.routes.append(__Route{method: method, parts: parts, rest: rest, handler: handler})
+}
+
+// __split cuts a path into decoded segments; None if an escape is bad.
+func __split(path string) Option[[]string] {
+	out := []string{}
+	start := 1
+	for i := 1; i <= len(path); i++ {
+		if i == len(path) || path[i] == '/' {
+			s := __unescape(__window(path, start, i), false)?
+			out.append(s)
+			start = i + 1
+		}
+	}
+	return Some(out)
+}
+
+// __score says how well a route's path fits: -1 not at all, else higher is more
+// specific.
+func (r __Route) __score(segs []string) int {
+	n := len(r.parts)
+	if len(segs) != n && !(r.rest && len(segs) >= n - 1) {
+		return -1
+	}
+	score := 0
+	for i, p := range r.parts {
+		if r.rest && i == n - 1 {
+			break
+		}
+		if i >= len(segs) {
+			return -1
+		}
+		param := len(p) > 2 && p[0] == '{' && p[len(p) - 1] == '}'
+		score *= 4
+		if param {
+			if len(segs[i]) == 0 {
+				return -1
+			}
+			score += 1
+		} else {
+			if segs[i] != p {
+				return -1
+			}
+			score += 2
+		}
+	}
+	if !r.rest {
+		score = score * 4 + 3
+	}
+	return score
+}
+
+func (r __Route) __bind(segs []string, req mut Request) {
+	n := len(r.parts)
+	for i, p := range r.parts {
+		if r.rest && i == n - 1 {
+			req.names.append(p[1:len(p) - 4].clone())
+			tail := strings.Builder{}
+			for j := i; j < len(segs); j++ {
+				if j > i {
+					tail.WriteByte('/')
+				}
+				tail.WriteString(segs[j])
+			}
+			req.values.append(tail.String())
+		} else if len(p) > 2 && p[0] == '{' && p[len(p) - 1] == '}' {
+			req.names.append(p[1:len(p) - 1].clone())
+			req.values.append(segs[i].clone())
+		}
+	}
+}
+
+func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
+	segs := match __split(req.Path) {
+		Some(v) => v
+		None => {
+			w.Error(400, "Bad Request")
+			return
+		}
+	}
+	best := -1
+	score := -1
+	allowed := false
+	for i := 0; i < len(s.routes); i++ {
+		n := s.routes[i].__score(segs)
+		if n < 0 {
+			continue
+		}
+		m := s.routes[i].method.clone()
+		if len(m) == 0 || m == req.Method || (m == "GET" && req.Method == "HEAD") {
+			if n > score || (n == score && len(m) > 0 && s.routes[best].method != req.Method) {
+				best = i
+				score = n
+			}
+		} else {
+			allowed = true
+		}
+	}
+	if best < 0 {
+		if !allowed {
+			w.Error(404, "Not Found")
+			return
+		}
+		w.Error(405, "Method Not Allowed")
+		allow := strings.Builder{}
+		for i := 0; i < len(s.routes); i++ {
+			if s.routes[i].__score(segs) >= 0 {
+				if allow.Len() > 0 {
+					allow.WriteString(", ")
+				}
+				allow.WriteString(s.routes[i].method)
+			}
+		}
+		w.SetHeader("Allow", allow.View())
+		return
+	}
+	s.routes[best].__bind(segs, req)
+	match s.routes[best].handler(req, w) {
+		Ok(_) => {}
+		Err(e) => {
+			fmt.Eprintf("http: %s %s: %s\n", req.Method, req.Path, e.message())
+			if w.sent {
+				w.broken = true // the response can't be completed
+			} else {
+				w.Error(500, "Internal Server Error")
+			}
+		}
+	}
+}
+
+// ---- connections ----
+
+// __Idle is where connections waiting for a request are listed, so that a
+// shutdown can end their reads. Sharded to keep its locks cheap.
+type __Idle struct {
+	stopping Atomic
+	shards []Mutex[map[int]bool]
+}
+
+func __new_idle() __Idle {
+	shards := []Mutex[map[int]bool]{}
+	for i := 0; i < 32; i++ {
+		shards.append(mutex(make(map[int]bool)))
+	}
+	return __Idle{stopping: atomic(0), shards: shards}
+}
+
+// enter lists fd as idle; false once the server is stopping.
+func (t __Idle) enter(fd int) bool {
+	ok := false
+	t.shards[fd & 31].with(func(m mut map[int]bool) {
+		if t.stopping.load() == 0 {
+			m[fd] = true
+			ok = true
+		}
+	})
+	return ok
+}
+
+func (t __Idle) leave(fd int) {
+	t.shards[fd & 31].with(func(m mut map[int]bool) {
+		_ = m.remove(fd)
+	})
+}
+
+// stop ends the idle reads. An fd listed here is open: its task has to take the
+// lock to unlist it before closing.
+func (t __Idle) stop() {
+	t.stopping.store(1)
+	for i := 0; i < len(t.shards); i++ {
+		t.shards[i].with(func(m mut map[int]bool) {
+			for fd, _ := range m {
+				_ = rt_net_shutdown(int32(fd), 0)
+			}
+		})
+	}
+}
+
+extern func rt_net_shutdown(fd int32, how int32) int32
+
+type __Parsed struct {
+	req Request
+	status int // 0, or why the request is refused
+	length int // Content-Length; -1 chunked
+	close bool
+	expect bool
+}
+
+func __bad(status int) __Parsed {
+	req := Request{Method: "", Path: "", Query: "", Proto: "", Body: []byte{}, RemoteAddr: "", head: __empty_head(), names: []string{}, values: []string{}}
+	return __Parsed{req: req, status: status, length: 0, close: true, expect: false}
+}
+
+// __parse_request reads a head of n bytes, which ends in a blank line.
+func __parse_request(buf []byte, from int, n int) __Parsed {
+	p := list_ptr(buf)
+	nl := memchr(ptr_add(p, from), 10, uint(n))
+	line_len := ptr_sub(nl, ptr_add(p, from)) - 1
+	if line_len < 0 || buf[from + line_len] != '\r' {
+		return __bad(400)
+	}
+	line := str_window(ptr_add(p, from), line_len)
+	s1 := strings.IndexByte(line, ' ')
+	if s1 <= 0 {
+		return __bad(400)
+	}
+	s2 := strings.LastIndex(line, " ")
+	if s2 <= s1 + 1 {
+		return __bad(400)
+	}
+	for i := 0; i < s1; i++ {
+		if !__tchar(line[i]) {
+			return __bad(400)
+		}
+	}
+	for i := s1 + 1; i < s2; i++ {
+		if line[i] <= ' ' || line[i] == 127 {
+			return __bad(400)
+		}
+	}
+	version := __window(line, s2 + 1, line_len)
+	http10 := false
+	proto := "HTTP/1.1"
+	if version == "HTTP/1.0" {
+		http10 = true
+		proto = "HTTP/1.0"
+	} else if version != "HTTP/1.1" {
+		if strings.HasPrefix(version, "HTTP/") {
+			return __bad(505)
+		}
+		return __bad(400)
+	}
+	out := __bad(0)
+	out.req.Proto = proto
+	m := __window(line, 0, s1)
+	if m == "GET" {
+		out.req.Method = "GET"
+	} else if m == "POST" {
+		out.req.Method = "POST"
+	} else {
+		out.req.Method = m.clone()
+	}
+	// The target: a path, "*" or an absolute http URL.
+	lo := s1 + 1
+	if line[lo] != '/' {
+		target := __window(line, lo, s2)
+		if strings.HasPrefix(target, "http://") {
+			slash := strings.IndexByte(__window(line, lo + 7, s2), '/')
+			if slash < 0 {
+				return __bad(400)
+			}
+			lo += 7 + slash
+		} else if !(target == "*" && m == "OPTIONS") {
+			return __bad(400)
+		}
+	}
+	q := strings.IndexByte(__window(line, lo, s2), '?')
+	if q < 0 {
+		out.req.Path = __window(line, lo, s2).clone()
+	} else {
+		out.req.Path = __window(line, lo, lo + q).clone()
+		out.req.Query = __window(line, lo + q + 1, s2).clone()
+	}
+	// The header lines, without the blank one.
+	start := line_len + 2
+	out.req.head.text = __str_copy(ptr_add(p, from + start), n - start - 2)
+	if !__parse_fields(out.req.head, 0) {
+		return __bad(400)
+	}
+
+	text := out.req.head.text
+	marks := out.req.head.marks
+	length := 0
+	have_length := false
+	chunked := false
+	hosts := 0
+	close := http10
+	for i := 0; i < len(marks); i += 4 {
+		name := __window(text, marks[i], marks[i + 1])
+		value := __window(text, marks[i + 2], marks[i + 3])
+		if __same(name, "Content-Length") {
+			v := __number(value)
+			if v < 0 || (have_length && v != length) {
+				return __bad(400)
+			}
+			length = v
+			have_length = true
+		} else if __same(name, "Transfer-Encoding") {
+			if chunked || http10 {
+				return __bad(400)
+			}
+			if !__same(value, "chunked") {
+				return __bad(501)
+			}
+			chunked = true
+		} else if __same(name, "Host") {
+			hosts++
+		} else if __same(name, "Connection") {
+			if __has_token(value, "close") {
+				close = true
+			} else if __has_token(value, "keep-alive") {
+				close = false
+			}
+		} else if __same(name, "Expect") {
+			if !__same(value, "100-continue") {
+				return __bad(417)
+			}
+			out.expect = !http10
+		}
+	}
+	// Both framings at once is how requests are smuggled.
+	if (chunked && have_length) || hosts > 1 || (hosts == 0 && !http10) {
+		return __bad(400)
+	}
+	out.length = length
+	if chunked {
+		out.length = -1
+	}
+	out.close = close
+	return out
+}
+
+// __read_failure: 408 for a client too slow, -1 for one that has gone.
+func __read_failure(e error) int {
+	if net.IsTimeout(e) {
+		return 408
+	}
+	return -1
+}
+
+// __refuse answers a request that can't be served, then reads on for a moment:
+// closing with unread input would reset the connection and lose the answer.
+func __refuse(w mut ResponseWriter, status int) {
+	w.__reset()
+	w.close = true
+	w.Error(status, StatusText(status))
+	w.c.SetTimeout(2 * time.Second)
+	if w.__finish().is_err() {
+		return
+	}
+	_ = w.c.CloseWrite()
+	w.c.SetReadTimeout(500 * time.Millisecond)
+	junk := make([]byte, 4096)
+	for i := 0; i < 256; i++ {
+		match w.c.Read(junk) {
+			Ok(n) => {
+				if n == 0 {
+					return
+				}
+			}
+			Err(_) => return
+		}
+	}
+}
+
+func __serve_conn(c own net.Conn, s Server, idle __Idle) {
+	remote := c.RemoteAddr()
+	fd := int(c.Fd())
+	w := __new_writer(c)
+	in := __new_input()
+	served := 0
+	for {
+		// A client that always has the next request ready must not keep the
+		// worker to itself: scheduling is cooperative.
+		served++
+		if served % 16 == 0 {
+			rt_yield()
+		}
+		if in.pos == in.end {
+			// Between requests: a shutdown may end this wait.
+			if !idle.enter(fd) {
+				return
+			}
+			w.c.SetReadTimeout(s.IdleTimeout)
+			got := in.fill(w.c)
+			idle.leave(fd)
+			match got {
+				Ok(more) => {
+					if !more {
+						return
+					}
+				}
+				Err(_) => return
+			}
+		}
+		started := time.Now()
+		w.c.SetReadTimeout(s.ReadHeaderTimeout)
+		seen := 0
+		n := in.head_end(seen)
+		for n < 0 {
+			if in.end - in.pos > s.MaxHeaderBytes {
+				__refuse(w, 431)
+				return
+			}
+			match in.fill(w.c) {
+				Ok(more) => {
+					if !more {
+						return
+					}
+				}
+				Err(e) => {
+					if net.IsTimeout(e) {
+						__refuse(w, 408)
+					}
+					return
+				}
+			}
+			n = in.head_end(seen)
+		}
+		if n > s.MaxHeaderBytes {
+			__refuse(w, 431)
+			return
+		}
+		parsed := __parse_request(in.buf, in.pos, n)
+		in.pos += n
+		if parsed.status != 0 {
+			__refuse(w, parsed.status)
+			return
+		}
+		w.__reset()
+		length := parsed.length
+		if length != 0 {
+			if length > s.MaxBodyBytes {
+				__refuse(w, 413)
+				return
+			}
+			if int(s.ReadTimeout) > 0 {
+				left := s.ReadTimeout - time.Since(started)
+				w.c.SetReadTimeout(max(left, time.Duration(1)))
+			}
+			if parsed.expect && in.pos == in.end {
+				w.c.SetWriteTimeout(s.WriteTimeout)
+				if w.c.WriteString("HTTP/1.1 100 Continue\r\n\r\n").is_err() {
+					return
+				}
+			}
+			status := 0
+			if length > 0 {
+				status = match in.take(w.c, parsed.req.Body, length) {
+					Ok(all) => { code := 400; if all { code = 0 }; code }
+					Err(e) => __read_failure(e)
+				}
+			} else {
+				status = match __read_chunked(in, w.c, parsed.req.Body, s.MaxBodyBytes) {
+					Ok(code) => code
+					Err(e) => __read_failure(e)
+				}
+			}
+			if status < 0 {
+				return
+			}
+			if status != 0 {
+				__refuse(w, status)
+				return
+			}
+		}
+		parsed.req.RemoteAddr = remote.clone()
+		w.head = parsed.req.Method == "HEAD"
+		w.http10 = parsed.req.Proto == "HTTP/1.0"
+		w.close = parsed.close || idle.stopping.load() != 0
+		w.c.SetWriteTimeout(s.WriteTimeout)
+		s.__dispatch(parsed.req, w)
+		if w.__finish().is_err() || w.close {
+			return
+		}
+	}
+}
+
+func __conn_task(c own net.Conn, s Server, idle __Idle, slots chan bool) {
+	__serve_conn(c, s, idle)
+	if s.MaxConns > 0 {
+		_ = <-slots
+	}
+}
+
+// __watch waits for the stop signal, then ends the accept loop and the idle
+// connections, and after a grace period cancels what is left.
+func __watch(s Server, l net.Listener, idle __Idle, stop chan bool, finished chan bool, scopes chan rawptr[byte]) {
+	conns := match <-scopes {
+		Some(p) => p
+		None => return
+	}
+	select {
+	case <-stop:
+	case <-finished:
+		return
+	}
+	idle.stop()
+	l.Shutdown()
+	grace := time.After(s.ShutdownTimeout)
+	select {
+	case <-finished:
+	case <-grace:
+		rt_scope_cancel(conns)
+		_ = <-finished
+	}
+}
+
+// ServeUntil accepts connections until a value is sent on stop or it is
+// closed. Then requests in progress get ShutdownTimeout to finish and idle
+// connections are closed. Each connection is a task.
+func (s Server) ServeUntil(l net.Listener, stop chan bool) Result[void] {
+	idle := __new_idle()
+	finished := make(chan bool, 1)
+	scopes := make(chan rawptr[byte], 1)
+	slots := make(chan bool, max(s.MaxConns, 1))
+	failed := ""
+	scope {
+		go __watch(s, l, idle, stop, finished, scopes)
+		scope {
+			scopes <- scope_current()
+			delay := 0
+			for {
+				if s.MaxConns > 0 {
+					slots <- true
+				}
+				match l.Accept() {
+					Ok(c) => {
+						delay = 0
+						go __conn_task(c, s, idle, slots)
+					}
+					Err(e) => {
+						if s.MaxConns > 0 {
+							_ = <-slots
+						}
+						if idle.stopping.load() != 0 || cancelled() {
+							break
+						}
+						m := e.message().clone()
+						if strings.HasSuffix(m, "listener closed") || net.IsTimeout(e) {
+							failed = m
+							break
+						}
+						// Out of descriptors, say: wait and go on.
+						fmt.Eprintf("http: %s\n", m)
+						delay = max(5, min(delay * 2, 1000))
+						time.Sleep(time.Duration(delay) * time.Millisecond)
+					}
+				}
+			}
+			// Connections that are waiting for a request would hold us here.
+			idle.stop()
+		}
+		finished <- true
+	}
+	if len(failed) > 0 {
+		return Err(errorf("%s", failed))
+	}
+	return Ok()
+}
+
+// Serve is ServeUntil with no stop signal.
+func (s Server) Serve(l net.Listener) Result[void] {
+	stop := make(chan bool)
+	return s.ServeUntil(l, stop)
+}
+
+func (s Server) ListenAndServe(address string) Result[void] {
+	l := net.Listen("tcp", address)?
+	return s.Serve(l)
+}
