@@ -1,0 +1,6 @@
+// error: it is a constant
+package main
+
+const t = [2]int{1, 2}
+
+func main() { t[0] = 3 }

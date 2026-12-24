@@ -68,6 +68,8 @@ extern func getpid() int32          // C function, no body
 ```
 
 - There are no mutable package variables. `const` only.
+- A `const` can also be an array of numbers, bools or strings written out,
+  `const primes = [5]int{2, 3, 5}`: it is read-only data in the executable.
 - Names starting with a capital are exported from a package, as in Go.
 - A program is `package main` with `func main()`, `func main() Result[void]`
   (an `Err` prints `error: msg` on stderr and exits 1).

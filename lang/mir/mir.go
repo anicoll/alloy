@@ -19,6 +19,7 @@ type VTable struct {
 }
 
 type Program struct {
+	Tables  []*hir.Table
 	VTables []*VTable
 	U       *types.Universe
 	Funcs   []*Func

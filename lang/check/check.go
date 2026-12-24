@@ -143,6 +143,7 @@ type checker struct {
 
 	ifaces    map[*types.Type]*ifaceInfo
 	vtables   []*hir.VTable
+	tables    []*hir.Table
 	vtableIdx map[vtableKey]int
 
 	// Which func parameters end up being called from several tasks.
@@ -223,7 +224,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	if len(d.Diags) > before || start == nil {
 		return nil
 	}
-	prog := &hir.Program{U: c.U, Main: start, Funcs: c.reachable(start), VTables: c.vtables}
+	prog := &hir.Program{U: c.U, Main: start, Funcs: c.reachable(start), VTables: c.vtables, Tables: c.tables}
 	c.erase(prog)
 	return prog
 }

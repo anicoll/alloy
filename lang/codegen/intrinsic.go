@@ -106,6 +106,8 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 	}
 
 	switch r.Op {
+	case hir.StaticRef:
+		set(g.table(int(*e.constInt(a[0]))))
 	case hir.IfaceMake:
 		e.ifaceMake(s, r)
 	case hir.IfaceRef:

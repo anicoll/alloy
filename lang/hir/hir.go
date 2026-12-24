@@ -13,6 +13,12 @@ import (
 	"github.com/anicoll/alloy/lang/types"
 )
 
+// Table is a constant array; Values are as in Const.
+type Table struct {
+	Type   *types.Type
+	Values []any
+}
+
 // VTable is the method table of one concrete type used as one interface.
 type VTable struct {
 	Iface    *types.Type
@@ -23,6 +29,7 @@ type VTable struct {
 }
 
 type Program struct {
+	Tables  []*Table // constant arrays, read by StaticRef
 	VTables []*VTable
 	U       *types.Universe
 	Funcs   []*Func // every instantiation that is reachable, prelude included
@@ -332,6 +339,7 @@ const (
 	AtomicCAS    // (p, old, new) bool
 	ScopeCurrent // () RawPtr[byte]: the innermost scope's handle
 	FnPtr        // (FuncRef) RawPtr[byte]: C function pointer of a non-closure
+	StaticRef    // (table int) Ref(Array): the data of Program.Tables[table]
 	IfaceMake    // (v own C, vtable int) Iface: moves v to the heap
 	IfaceRef     // (Borrow C, vtable int) Ref(Iface): no allocation
 	IfaceMethod  // (Borrow Iface, k int) Ref(Func): method k bound to the value
