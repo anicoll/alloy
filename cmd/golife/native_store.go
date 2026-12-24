@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/summary"
 )
 
@@ -19,15 +20,19 @@ import (
 // The tracker follows a reference only through a variable: `x := y`, a
 // reslice of y, an address into y, a parameter and a closure capture. A
 // reference that goes anywhere else can be used after y's release without an
-// event, so each such place is a gap. Nothing is instrumented differently.
+// event, so each such place is a gap. The second result lists, per file base
+// name, the expressions that hand a reference on: storage a field owns has a
+// second owner from there on, so the instrumentation stops claiming its
+// release.
 //
 // Loads need no gap: whatever they read was put there by a store this pass
-// has already reported, or by a fresh allocation no release is claimed for.
-func storedReferenceGaps(pkg *packages.Package, stderr io.Writer) []string {
+// has already reported, or by an allocation that the instrumentation registers
+// for its place (or reports when the place is set to nil).
+func storedReferenceGaps(pkg *packages.Package, stderr io.Writer) ([]string, map[string]map[nativetransform.Span]bool) {
 	if pkg == nil || pkg.TypesInfo == nil || pkg.Fset == nil {
-		return nil // opaqueChannelGaps reports missing type information
+		return nil, nil // opaqueChannelGaps reports missing type information
 	}
-	c := &storeChecker{pkg: pkg, info: pkg.TypesInfo, seen: map[string]bool{}}
+	c := &storeChecker{pkg: pkg, info: pkg.TypesInfo, seen: map[string]bool{}, leaving: map[string]map[nativetransform.Span]bool{}}
 	for _, f := range pkg.Syntax {
 		c.file(f)
 	}
@@ -35,7 +40,7 @@ func storedReferenceGaps(pkg *packages.Package, stderr io.Writer) []string {
 	for _, g := range c.out {
 		fmt.Fprintf(stderr, "native shadow gap: %s\n", g)
 	}
-	return c.out
+	return c.out, c.leaving
 }
 
 type storeChecker struct {
@@ -44,6 +49,19 @@ type storeChecker struct {
 	out   []string
 	seen  map[string]bool
 	stack []ast.Node
+	// leaving is the second result of storedReferenceGaps.
+	leaving map[string]map[nativetransform.Span]bool
+}
+
+// leaves reports a gap for a node that hands a reference on.
+func (c *storeChecker) leaves(n ast.Node, what string) {
+	c.gap(n, what)
+	start, end := c.pkg.Fset.PositionFor(n.Pos(), false), c.pkg.Fset.PositionFor(n.End(), false)
+	file := filepath.Base(start.Filename)
+	if c.leaving[file] == nil {
+		c.leaving[file] = map[nativetransform.Span]bool{}
+	}
+	c.leaving[file][nativetransform.Span{Start: start.Offset, End: end.Offset}] = true
 }
 
 func (c *storeChecker) gap(n ast.Node, what string) {
@@ -138,12 +156,12 @@ func (c *storeChecker) flow(e ast.Expr, dst types.Type, followed bool, what stri
 	}
 	if dst != nil && types.IsInterface(dst) {
 		if _, param := types.Unalias(dst).(*types.TypeParam); !param {
-			c.gap(e, "converted to an interface")
+			c.leaves(e, "converted to an interface")
 			return
 		}
 	}
 	if !followed {
-		c.gap(e, what)
+		c.leaves(e, what)
 	}
 }
 
@@ -252,9 +270,15 @@ func (c *storeChecker) file(f *ast.File) {
 				}
 			}
 		case *ast.CompositeLit:
+			isMap := false // elsewhere a key is a field name or an index
+			if t := c.info.TypeOf(n); t != nil {
+				_, isMap = t.Underlying().(*types.Map)
+			}
 			for _, e := range n.Elts {
 				if kv, ok := e.(*ast.KeyValueExpr); ok {
-					c.flow(kv.Key, nil, false, "used as a map key")
+					if isMap {
+						c.flow(kv.Key, nil, false, "used as a map key")
+					}
 					e = kv.Value
 				}
 				c.flow(e, nil, false, "stored in a composite literal")
@@ -354,6 +378,14 @@ func (c *storeChecker) call(call *ast.CallExpr) {
 		return
 	default:
 		return
+	}
+	if sel, ok := unparen(call.Fun).(*ast.SelectorExpr); ok {
+		if b, ok := c.info.Uses[sel.Sel].(*types.Builtin); ok {
+			switch b.Name() {
+			case "Alignof", "Offsetof", "Sizeof":
+				return // package unsafe: the operand is not evaluated
+			}
+		}
 	}
 	if _, lit := unparen(call.Fun).(*ast.FuncLit); !lit {
 		f := c.callee(call)
@@ -469,7 +501,7 @@ func (c *storeChecker) returns(r *ast.ReturnStmt) {
 	if len(r.Results) == 0 {
 		for i := 0; i < sig.Results().Len(); i++ {
 			if v := sig.Results().At(i); v.Name() != "" && c.holdsReference(v.Type(), nil) && !c.onlyFresh(body, v) {
-				c.gap(r, "returned in a named result")
+				c.leaves(r, "returned in a named result")
 			}
 		}
 		return
