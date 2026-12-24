@@ -1,12 +1,11 @@
 // Hash map. Entries sit densely in insertion order; a separate open-addressing
 // index (linear probing, at most half full) finds them. An index slot holds the
 // high 32 bits of the hash and the entry number plus one; 0 is empty. The home
-// position of a slot comes from those same hash bits, so growing and deleting
-// never touch the keys.
+// position of a slot comes from those same hash bits, so growing never touches
+// the entries, and entries needn't store a hash.
 package prelude
 
 type __Entry[K any, V any] struct {
-	hash uint64
 	key K
 	val V
 }
@@ -66,19 +65,26 @@ func (m mut Map[K, V]) __place(tag uint64, i int) {
 func (m mut Map[K, V]) __grow() {
 	nc := max(8, m.cap * 2)
 	slots := nc * 2
+	old := m.table
+	oldSlots := int(m.mask) + 1
 	if m.cap == 0 {
 		m.ents = mem_alloc[__Entry[K, V]](nc)
 	} else {
 		m.ents = mem_realloc(m.ents, m.cap, nc)
-		mem_free(m.table, int(m.mask) + 1)
 	}
 	m.table = mem_alloc[uint64](slots)
 	mem_zero(m.table, slots)
 	m.mask = uint64(slots - 1)
-	m.cap = nc
-	for i := 0; i < m.n; i++ {
-		m.__place(ptr_ref(ptr_add(m.ents, i)).hash >> 32, i)
+	if m.cap != 0 {
+		for j := 0; j < oldSlots; j++ {
+			s := ptr_load(ptr_add(old, j))
+			if s != 0 {
+				m.__place(s >> 32, int(s & 0xffffffff) - 1)
+			}
+		}
+		mem_free(old, oldSlots)
 	}
+	m.cap = nc
 }
 
 // __add appends a new entry; k must not be present.
@@ -87,7 +93,7 @@ func (m mut Map[K, V]) __add(h uint64, k own K, v own V) int {
 		m.__grow()
 	}
 	i := m.n
-	ptr_store(ptr_add(m.ents, i), __Entry[K, V]{hash: h, key: k, val: v})
+	ptr_store(ptr_add(m.ents, i), __Entry[K, V]{key: k, val: v})
 	m.n = i + 1
 	m.__place(h >> 32, i)
 	return i
@@ -153,13 +159,14 @@ func (m Map[K, V]) __slot_of(tag uint64, i int) uint64 {
 
 // remove takes k out. The last entry moves into its place.
 func (m mut Map[K, V]) remove(k K) Option[V] {
-	i := m.__find(k, hash_of(k))
+	h := hash_of(k)
+	i := m.__find(k, h)
 	if i < 0 {
 		return None
 	}
 	mask := m.mask
 	// Close the gap in the index by shifting later slots back.
-	hole := m.__slot_of(ptr_ref(ptr_add(m.ents, i)).hash >> 32, i)
+	hole := m.__slot_of(h >> 32, i)
 	pos := (hole + 1) & mask
 	for {
 		s := ptr_load(ptr_add(m.table, int(pos)))
@@ -180,7 +187,7 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 	drop_at(ptr_of(ptr_mut(e).key))
 	last := m.n - 1
 	if i != last {
-		tag := ptr_ref(ptr_add(m.ents, last)).hash >> 32
+		tag := hash_of(ptr_ref(ptr_add(m.ents, last)).key) >> 32
 		at := m.__slot_of(tag, last)
 		ptr_store(ptr_add(m.table, int(at)), tag << 32 | uint64(i + 1))
 		mem_copy(e, ptr_add(m.ents, last), 1)
@@ -236,9 +243,19 @@ func (m Map[K, V]) __value(i int) &V {
 
 func (m Map[K, V]) clone() Map[K, V] {
 	out := __map_new[K, V]()
+	if m.n == 0 {
+		return out
+	}
+	slots := int(m.mask) + 1
+	out.table = mem_alloc[uint64](slots)
+	mem_copy(out.table, m.table, slots)
+	out.ents = mem_alloc[__Entry[K, V]](m.cap)
+	out.mask = m.mask
+	out.cap = m.cap
 	for i := 0; i < m.n; i++ {
 		e := ptr_ref(ptr_add(m.ents, i))
-		_ = out.__add(e.hash, e.key.clone(), e.val.clone())
+		ptr_store(ptr_add(out.ents, i), __Entry[K, V]{key: e.key.clone(), val: e.val.clone()})
+		out.n = i + 1
 	}
 	return out
 }

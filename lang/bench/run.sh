@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs the benchmarks in Alloy, C and Go, checks that the outputs
 # agree and prints the best wall time of N runs. A benchmark without a Go
-# version shows "-". A second C or C++ version, X_std.cc, is shown on a line of
+# version shows "-". A version using the C++ standard library, X_std.cc, is shown on a line of
 # its own.
 #
 #   ./run.sh [-n N] [benchmark...]
@@ -40,7 +40,7 @@ for name in "$@"; do
     case $name in
     sortints) note="(C is qsort, which can't inline the comparison: see the C++ line)" ;;
     spawn | pingpong) note="(C uses OS threads, not tasks: not like for like, compare with Go)" ;;
-    wordmap) note="(C: fixed-size table, FNV hash, borrowed keys)" ;;
+    wordmap) note="(C: hand-written fixed-size table that borrows its keys)" ;;
     esac
     if "$out/alloyc" build -O3 -o "$out/$name.a" "$here/alloy/$name.alloy"; then
         a=$(best "$out/$name.a" "$out/$name.a.out")
@@ -60,7 +60,7 @@ for name in "$@"; do
     printf '%-14s %9s %9s %9s  %s\n' "$name" "$a" "$c" "$g" "$verdict $note"
     if [ -f "$here/c/${name}_std.cc" ] && clang++ -O3 -march=native -o "$out/$name.cc" "$here/c/${name}_std.cc"; then
         c=$(best "$out/$name.cc" "$out/$name.cc.out")
-        verdict="C++ with std::sort"
+        verdict="C++ standard library"
         cmp -s "$out/$name.a.out" "$out/$name.cc.out" || verdict="C++ DIFFERS" status=1
         printf '%-14s %9s %9s %9s  %s\n' "  $name (C++)" "" "$c" "" "$verdict"
     fi

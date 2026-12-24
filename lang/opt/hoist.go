@@ -114,7 +114,7 @@ type hoister struct {
 	u        *types.Universe
 	f        *mir.Func
 	l        *loopInfo
-	assigned map[mir.LocalID]bool // in the loop
+	assigned map[mir.LocalID]bool       // in the loop
 	src      map[mir.LocalID]mir.Rvalue // of locals set once
 	defs     map[mir.LocalID]int
 	touched  []mir.Place // places the loop may change
