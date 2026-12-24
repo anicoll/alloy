@@ -1,0 +1,25 @@
+// A frame bigger than the guard page still ends in "stack overflow" (task).
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func deep(n int, k int) int {
+	var a [20000]int
+	a[(n * k) % 20000] = n
+	a[(n + k) % 20000] += k
+	if n == 0 {
+		return a[(k * 7) % 20000]
+	}
+	r := deep(n-1, k)
+	return r + a[(r % 7 + k) % 20000]
+}
+
+func main() {
+	k := len(os.Args()) + 2
+	fmt.Println("start")
+	t := go deep(1000000, k)
+	fmt.Println(t.wait())
+}
