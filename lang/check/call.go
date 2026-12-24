@@ -164,6 +164,9 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 					return f.fmtCall(fun.Name, args, fun.X.Position())
 				}
 			}
+			if im.pkg.path == "log" && im.pkg.kind == pkgStd && isLogCall(fun.Name) {
+				return f.logCall(fun.Name, args, fun.X.Position())
+			}
 			break
 		}
 		if o, ok := f.enumRef(fun.X, fun.Name, e.Args, want, fun.X.Position()); ok {

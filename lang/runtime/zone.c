@@ -20,3 +20,9 @@ int64_t rt_zone(int64_t unix_sec, uint8_t *abbrev, int64_t *n) {
   }
   return tm.tm_gmtoff;
 }
+
+// The level of package log: there are no mutable package variables.
+static _Atomic int64_t log_level;
+
+int64_t rt_log_level(void) { return atomic_load_explicit(&log_level, memory_order_relaxed); }
+void rt_log_set_level(int64_t l) { atomic_store_explicit(&log_level, l, memory_order_relaxed); }

@@ -515,11 +515,45 @@ Err(json: line 2, column 2: invalid character)
 A type may give its own form with `MarshalJSON() string` and
 `UnmarshalJSON(data string) Result[void]`. Nesting deeper than 256 is refused.
 
+## Time and logging
+
+`time` has Go's `Time`, `Duration` and layouts; `log` writes Go's log lines to
+standard error.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"time"
+)
+
+func main() {
+	t := time.Date(2024, time.March, 5, 14, 7, 0, 0, time.UTC)
+	later := t.Add(36 * time.Hour).AddDate(0, 1, 0)
+	fmt.Println(later.Format("Mon 2 Jan 2006 15:04"), later.Sub(t))
+	p := time.Parse(time.RFC3339, "2024-03-05T14:07:00+01:00").unwrap()
+	fmt.Println(p.UTC().Format(time.Kitchen), time.ParseDuration("1h30m").unwrap())
+
+	// key, value pairs of any types; Debug is off until log.SetLevel
+	log.Info("served", "path", "/index", "took", 3 * time.Millisecond)
+}
+```
+
+```text
+Sun 7 Apr 2024 02:07 780h0m0s
+1:07PM 1h30m0s
+```
+
+`time.Local` is the zone of the machine. `time.NewTicker(d)` gives a channel
+`t.C` to receive from until `t.Stop()`.
+
 ## Not there yet
 
 - Interface values work (lists, fields, results), but there is no type switch on
   them; use an `enum` with `match` when you need to know which type it is.
 - No struct embedding, struct patterns, local types, type aliases or `recover`.
 - A closure cannot call itself. Write a named function.
-- No `log`, no time formatting, no running of other programs, no networking.
+- No running of other programs, no networking.
 - `_ = xs[i]` does not check the index.

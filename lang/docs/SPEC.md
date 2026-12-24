@@ -284,7 +284,14 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os bufio math time sort errors sync args path
-  rand unicode testing json`.
+  rand unicode testing json log`.
+- `time.Time` is a copy value: an instant since year 1, a monotonic reading and
+  a location (`time.UTC`, `time.Local`, `time.FixedZone`). The zero value is
+  year 1, UTC. `Format` and `Parse` take Go's layouts. A zone abbreviation that
+  the local zone doesn't use parses as UTC.
+- `log.Debug/Info/Warn/Error(msg, k, v, ..)` and `log.Print*/Fatal*/Panic*` are
+  expanded like the `fmt` functions; lines go to stderr in one write. Arguments
+  of a disabled level are not evaluated. `log.SetLevel` sets the level.
 - `json.Encode`, `EncodeIndent` and `Decode[T]` are generated per type. A
   struct is an object of its exported fields (`json:"name,omitempty"`, `"-"`);
   keys match exactly, else ignoring ASCII case; unknown keys are skipped;
