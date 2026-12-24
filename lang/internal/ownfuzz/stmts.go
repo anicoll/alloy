@@ -328,6 +328,52 @@ func init() {
 		})
 	})
 
+	// Borrows moved about by replace, swap, take and plain assignment.
+	nesting(func(g *G) action {
+		a := g.pick(kVec, read)
+		if a == nil {
+			return nil
+		}
+		b := g.pick(kVec, read, a)
+		if b == nil {
+			return nil
+		}
+		return g.region(func() []action {
+			defer freeze(a, b)()
+			o, p := g.name("o"), g.name("o")
+			g.emit("%s := Some(pick_vec(%s, %s, true))", o, a.name, b.name)
+			g.emit("%s := Some(pick_vec(%s, %s, false))", p, a.name, b.name)
+			// Which variable each of the two options borrows from.
+			x, y := a, b
+			var steps []action
+			for k := 1 + g.r.Intn(4); k > 0; k-- {
+				switch g.r.Intn(5) {
+				case 0:
+					g.emit("swap(%s, %s)", o, p)
+					x, y = y, x
+				case 1:
+					g.emit("%s = replace(%s, %s)", p, o, p)
+					x, y = y, x
+				case 2:
+					g.emit("_ = replace(%s, Some(pick_vec(%s, %s, false)))", o, a.name, b.name)
+					x = b
+				case 3:
+					g.emit("%s = %s", o, p)
+					x = y
+				default:
+					steps = append(steps, g.block(g.count()))
+				}
+			}
+			q := g.name("q")
+			g.emit("%s := [2]Option[&[]int]{%s, None}", q, o)
+			g.emit("swap(%s, 0, 1)", q)
+			g.emit("fmt.Println(\"%s\", view(%s[0]), view(%s[1]), view(%s))", o, q, q, p)
+			return append(steps, func(m *machine) {
+				m.println(o, -1, show(m.env[x]), show(m.env[y]))
+			})
+		})
+	})
+
 	// A closure that reads what it borrowed.
 	nesting(func(g *G) action {
 		a := g.anyVar(read, func(v *Var) bool { return v.k != kNoisy && v.k != kBag })

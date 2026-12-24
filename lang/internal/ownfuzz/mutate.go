@@ -78,7 +78,9 @@ func Mutate(r *rand.Rand, src string) string {
 				"defer fmt.Println(" + v + ")",
 				v + ".clear()",
 				u + ".append(" + v + ")",
-			}[r.Intn(8)]
+				"push_int(" + v + ", 1)",
+				v + " = []int{1, 2, 3, 4, 5, 6, 7, 8, 9}",
+			}[r.Intn(10)]
 			lines = slices.Insert(lines, i, add)
 		default: // an owning closure that borrows, or the other way round
 			if strings.Contains(l, "own func") && r.Intn(2) == 0 {

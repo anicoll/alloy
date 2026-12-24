@@ -197,7 +197,8 @@ func tasks() {
 		if a == nil {
 			return nil
 		}
-		own := a.allows(move, g.loopBase) && g.pct(50)
+		// A list of funcs may hold borrows, so an own func can't take it.
+		own := a.k != kFns && a.allows(move, g.loopBase) && g.pct(50)
 		return g.within("if always() {", func() []action {
 			f := g.name("f")
 			if own {

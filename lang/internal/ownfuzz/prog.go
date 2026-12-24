@@ -136,6 +136,13 @@ func pick_vec(a []int, b []int, c bool) &[]int {
 	return b
 }
 
+func view(o Option[&[]int]) int {
+	if Some(v) := o {
+		return show0(v)
+	}
+	return -1
+}
+
 func apply(f func() int) int {
 	return f()
 }
