@@ -1,0 +1,18 @@
+{
+ "id": "M42",
+ "area": "frontend Unsupported",
+ "file": "internal/model/frontend/frontend.go",
+ "desc": "the model frontend drops every unsupported construct silently",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "d780b846ae0d1972b87d840b65393fdf31ab6ff2a61b0d9fbafd53e01721f956",
+ "applied": true,
+ "compiles": true,
+ "verdict": "killed (stage1)",
+ "stage1": {
+  "rc": 1,
+  "seconds": 60,
+  "first_failure": "TestTranslateDistinctStructInstancesDoNotMerge"
+ }
+}

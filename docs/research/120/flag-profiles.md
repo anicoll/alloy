@@ -299,25 +299,55 @@ own golife. A rerun skips the mutants that already have a finished result for
 the same revision, toolchain, driver and mutant definition, unless `--rerun` is
 given.
 
-A first pass ran on ebeb727, before that baseline existed. It is a development
-result, and the final table comes from the integrated revision. It found:
+### Result on 5bd658e
 
-- **M36** (a `Wait` on a different group accepted as a join) and three #92
-  survivors (M07, M12, M21) had no test. `internal/audit/research120/mutants_test.go`
-  now catches all four.
-- **M43** (an SSA instruction the model frontend cannot translate is skipped
-  silently) survived every stage. `TestTranslateUnknownInstructionIsRecorded`
-  now catches it.
+One run on `5bd658e52d23eb384b3ebfbd7f631ab41df1ba18`, the commit that section 4
+uses too. BASE was clean at every stage, and **14 of the 16 mutants were killed**.
+Raw results: [`results/mutation/`](results/mutation).
+
+| Mutant | Area | Wrong behaviour | Verdict | First failing test |
+|---|---|---|---|---|
+| M35 | join analysis | a WaitGroup Done executed outside the spawned child is accepted as the child's completion signal | killed at 1 | `TestWaitGroupParentDoneIsNotAJoin` |
+| M36 | join analysis | a Wait on a different group is accepted as joining the spawned group | killed at 2 | `TestSurvivingMutantGuards` |
+| M37 | join analysis (native) | native happens-before: every event is taken as ordered before every other, so an unjoined access is never reported | killed at 1 | `TestChanBufferedReceivePairsWithOneSender` |
+| M38 | native generation identity | a region reset does not advance the region generation | killed at 1 | `TestRegionLifecycleIsClean` |
+| M39 | native generation identity | a slot replacement does not advance the slot generation | killed at 1 | `TestSlotReplaceTracksGenerationsAndOwnership` |
+| M40 | native generation identity | every tracked allocation gets generation 0, so generations cannot be told apart | killed at 4 | `TestNativeObservation` |
+| M41 | native generation identity | retiring an append generation records nothing, so a later access through an old header is not an access after release | killed at 1 | `TestRetiredGenerationAccessIsDetected` |
+| M42 | frontend Unsupported | the model frontend drops every unsupported construct silently | killed at 1 | `TestTranslateDistinctStructInstancesDoNotMerge` |
+| M43 | frontend Unsupported | an SSA instruction the frontend cannot translate is skipped without a record | killed at 1 | `TestTranslateUnknownInstructionIsRecorded/map_store` |
+| M44 | frontend Unsupported | a site whose allocating or release function has an unsupported construct can still be reported as model-checked | **survived** | none |
+| M45 | frontend Unsupported (native) | statements the native walker leaves uninstrumented are not reported as coverage gaps | killed at 1 | `TestUnobservedCodeIsAGap/select_clause` |
+| M46 | region storage sizing | region slab: the per-iteration bound that keeps a cohort within -max-retain is doubled | **survived** | none |
+| M47 | growth capacity and zeroing | growth: the append analysis verdict is ignored | killed at 1 | `TestGrowthReuseTwoAppendsOnOneLine` |
+| M48 | external contract assumptions | -trust-io-contract: an implementation in the program that keeps the buffer no longer stops the assumption | killed at 1 | `TestGrowthDeclinesViolatingImplementer` |
+| M49 | cross-function release placement | a callee whose summary is not known (for example one cut off by a limit) is treated as known not to retain | killed at 1 | `TestRecursiveGroupIsConservative` |
+| M50 | region storage sizing | region slab: the growth check ignores what earlier members already carved, so a member can run past the slab's capacity | killed at 1 | `TestCloseoutShadowedPredeclared/copy` |
+
+The tests of `bench/holdout-v2/runner` were left out of stage 4, because nothing
+in that directory may run before the #119 sessions. So M44 and M46 survived every
+package except that one.
+
 - **M44** is equivalent for the verdict. When any unsupported construct is
   recorded, `model.Verify` never reports the program sound, so the site reaches
   the default case and gets the same `model_unsupported` status. Only the
   explanatory text differs.
+- **M46** is equivalent for the output. A member past the bound finds the slab too
+  small, so a fresh slab is made and the member starts at offset 0. It costs an
+  allocation and overlaps nothing. M50 mutates the check that does prevent an
+  overrun.
+- **M40** was killed because the #172 harness compares a report word for word. The
+  native run reports a violation on the correct program `calls_carried_retain` with
+  and without the mutant. That is the open false alarm B172-3. With the mutant every
+  generation in it is 0, so it no longer matches the entry on record. In an earlier
+  rehearsal, where that harness did not kill it, tests of `cmd/golife` did.
 
-- **M46** (the slab's per-iteration bound doubled) is equivalent for the output.
-  A member past the bound finds the slab too small, so a fresh slab is made and
-  the member starts at offset 0. It costs an allocation and overlaps nothing.
-  M50 mutates the check that does prevent an overrun.
-- The other eleven were killed.
+A first pass on ebeb727, during development, had found missing tests. **M36** (a
+`Wait` on a different group accepted as a join) and three #92 survivors (M07, M12,
+M21) had none, and `internal/audit/research120/mutants_test.go` now catches all
+four. **M43** (an SSA instruction the model frontend cannot translate is skipped
+silently) survived every stage, and `TestTranslateUnknownInstructionIsRecorded` now
+catches it.
 
 ## 7. Scheduled CI
 

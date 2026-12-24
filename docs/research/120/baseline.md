@@ -5,7 +5,7 @@
 > same value passed twice to a helper; `&c.slots` published under `-slots`), are
 > fixed in the change that adds this note. An independent adversarial pass of
 > about 150 programs found no stock/rewritten difference afterwards; that is not
-> a proof. F120-4 (P2, two releases on one path) remains open.
+> a proof. F120-4 (P2, two releases on one path) was closed later, by #171.
 >
 > **`decision.md` §6 consequence.** More than two P0s were confirmed within three
 > months, which meets the pre-registered **Refactor** trigger. The trigger is
@@ -17,7 +17,7 @@ Discovery only. No implementation code changed.
 >
 > The first version of this report said both were confined to `-slots`. An independent verification pass disproved that.
 
-> **Status on the fix branch.** Sections 1 to 8 describe the pinned baseline. F120-1, F120-2, F120-3, F120-5 and F120-7 are fixed afterwards and their tests are no longer skipped. F120-4 stays open. F120-6 is unchanged (conservative).
+> **Status on the fix branch.** Sections 1 to 8 describe the pinned baseline. F120-1, F120-2, F120-3, F120-5 and F120-7 are fixed afterwards and their tests are no longer skipped. F120-4 is closed by #171: such a plan is declined as `release_not_unique_on_path`. F120-6 is unchanged (conservative).
 >
 > Three further defects of the same kinds were found and fixed: a value passed in two argument positions was followed through the first only (`dup_arg`, a default-flag miscompile); the address of a slot array stored elsewhere was not an escape (`slot_fieldaddr`, a `-slots` miscompile); and two `region` round caps stopped silently.
 
