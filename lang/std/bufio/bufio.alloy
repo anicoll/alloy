@@ -180,8 +180,9 @@ func (w mut Writer) __put(p rawptr[byte], n int) {
 	at := len(w.buf)
 	if at + n > list_cap(w.buf) {
 		_ = w.Flush()
+		// The flush can fail and leave the data where it is.
 		at = len(w.buf)
-		if n > list_cap(w.buf) {
+		if at + n > list_cap(w.buf) {
 			w.buf.reserve(n)
 		}
 	}

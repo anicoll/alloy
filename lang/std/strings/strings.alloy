@@ -288,10 +288,13 @@ func Repeat(s string, count int) string {
 	if count < 0 {
 		panic("strings: negative Repeat count")
 	}
-	n := len(s) * count
-	if n == 0 {
+	if len(s) == 0 || count == 0 {
 		return ""
 	}
+	if count > 0x7fffffffffffffff / len(s) {
+		panic("strings: Repeat result is too long")
+	}
+	n := len(s) * count
 	p := mem_alloc[byte](n)
 	mem_copy(p, str_ptr(s), len(s))
 	done := len(s)

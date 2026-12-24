@@ -7,13 +7,23 @@ func Itoa(i int) string {
 	return __fmt_string(f)
 }
 
+// __base checks a base. The formatter's digit table and its buffer only have
+// room for these.
+func __base(base int) {
+	if base < 2 || base > 36 {
+		panic("strconv: the base must be from 2 to 36")
+	}
+}
+
 func FormatInt(i int, base int) string {
+	__base(base)
 	f := __fmt_new()
 	f.int(i, base, 0, -1, 0)
 	return __fmt_string(f)
 }
 
 func FormatUint(i uint, base int) string {
+	__base(base)
 	f := __fmt_new()
 	f.uint(i, base, 0, -1, 0)
 	return __fmt_string(f)
