@@ -1,0 +1,65 @@
+{
+  "name": "Alloy",
+  "scopeName": "source.alloy",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#calls" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.alloy", "match": "//.*$" },
+        { "name": "comment.block.alloy", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        { "name": "string.quoted.double.alloy", "begin": "\"", "end": "\"|$", "patterns": [{ "include": "#escapes" }, { "include": "#verbs" }] },
+        { "name": "string.quoted.single.alloy", "begin": "'", "end": "'|$", "patterns": [{ "include": "#escapes" }] },
+        { "name": "string.quoted.raw.alloy", "begin": "`", "end": "`", "patterns": [{ "include": "#verbs" }] }
+      ]
+    },
+    "escapes": { "name": "constant.character.escape.alloy", "match": "\\\\([abfnrtv\\\\'\"]|[0-7]{3}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})" },
+    "verbs": { "name": "constant.other.placeholder.alloy", "match": "%[-+# 0]*[0-9*]*(\\.[0-9*]+)?[vTtbcdoqxXUeEfFgGsp%]" },
+    "declarations": {
+      "patterns": [
+        { "match": "\\b(func)\\s+(?:\\[[^\\]]*\\]\\s*)?(?:\\([^)]*\\)\\s*)?([\\p{L}_][\\p{L}\\p{N}_]*)", "captures": { "1": { "name": "keyword.declaration.function.alloy" }, "2": { "name": "entity.name.function.alloy" } } },
+        { "match": "\\b(type)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)", "captures": { "1": { "name": "keyword.declaration.type.alloy" }, "2": { "name": "entity.name.type.alloy" } } },
+        { "match": "\\b(package)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)", "captures": { "1": { "name": "keyword.other.package.alloy" }, "2": { "name": "entity.name.namespace.alloy" } } }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.alloy", "match": "\\b(break|case|continue|default|defer|else|for|go|if|match|range|return|scope|select|switch)\\b" },
+        { "name": "storage.modifier.alloy", "match": "\\b(mut|own|extern)\\b" },
+        { "name": "keyword.other.alloy", "match": "\\b(chan|const|enum|func|import|interface|map|package|struct|type|var)\\b" }
+      ]
+    },
+    "types": {
+      "patterns": [
+        { "name": "storage.type.alloy", "match": "\\b(bool|byte|error|float32|float64|int|int8|int16|int32|int64|rune|string|uint|uint8|uint16|uint32|uint64|any|comparable|ordered|number)\\b" },
+        { "name": "support.type.alloy", "match": "\\b(Option|Result|Task|Mutex|Atomic|Chan|Map|Gen)\\b" }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        { "name": "constant.language.alloy", "match": "\\b(true|false|None|iota)\\b" },
+        { "name": "support.function.variant.alloy", "match": "\\b(Some|Ok|Err)\\b" },
+        { "name": "constant.numeric.alloy", "match": "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(\\.[0-9_]*)?([eE][+-]?[0-9]+)?)\\b" }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        { "name": "support.function.builtin.alloy", "match": "\\b(append|box|cap|close|copy|delete|len|make|max|min|move|panic|print|println|replace|swap)(?=\\s*[\\(\\[])" },
+        { "name": "entity.name.function.call.alloy", "match": "\\b[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()" }
+      ]
+    },
+    "operators": { "name": "keyword.operator.alloy", "match": "=>|<-|:=|\\.\\.\\.|&&|\\|\\||[-+*/%&|^!<>=]=?|\\?" }
+  }
+}

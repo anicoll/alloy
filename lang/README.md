@@ -84,6 +84,7 @@ Hello, world!
 | `alloyc check [file or dir]` | reports errors only |
 | `alloyc test [-v] [-run name] [dir/...]` | runs `_test.alloy` tests |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
+| `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
 | `alloyc version`, `alloyc help` | |
 
 A directory is one package. A package of your own in a subdirectory is imported
