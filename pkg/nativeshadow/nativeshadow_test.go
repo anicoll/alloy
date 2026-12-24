@@ -190,3 +190,29 @@ func TestReportCoverage(t *testing.T) {
 		t.Fatal("expected releases in coverage")
 	}
 }
+
+// Lookups go through an index by address; the latest allocation that contains
+// the range wins, whatever its size.
+func TestRegistryIndexFindsContainingStorage(t *testing.T) {
+	r := NewRegistry()
+	big := make([]byte, 1<<20)
+	small := make([]byte, 3<<pageBits)
+	inner := r.Allocate("inner", "", big[5000:5010])
+	bigID := r.Allocate("big", "", big)
+	smallID := r.Allocate("small", "", small)
+	for _, c := range []struct {
+		value []byte
+		want  *identity
+	}{
+		{big[5001:5004], bigID},
+		{big[len(big)-1:], bigID},
+		{big[5000:5010], inner}, // the exact base
+		{small[2<<pageBits:], smallID},
+		{small[len(small)-1:], smallID},
+		{make([]byte, 10), nil},
+	} {
+		if got := r.Lookup(c.value); got != c.want {
+			t.Errorf("got %+v, want %+v", got, c.want)
+		}
+	}
+}

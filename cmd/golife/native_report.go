@@ -139,7 +139,7 @@ func summariseGenerations(events []NativeEvent) *generationEvents {
 func countKinds(events []NativeEvent) (allocs, releases, accesses int) {
 	for _, e := range events {
 		switch e.Kind {
-		case "alloc":
+		case "alloc", "alloc_placed":
 			allocs++
 		case "release", "duplicate_release":
 			releases++

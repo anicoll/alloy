@@ -204,10 +204,11 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 		fmt.Fprintf(stderr, "native shadow gap: %s\n", seedGap)
 	}
 	var planMapped, planAmbiguous, unobserved int
-	stored := storedReferenceGaps(pkg, stderr) // #121: fail closed on references the tracker loses
+	stored, leaving := storedReferenceGaps(pkg, stderr) // #121: fail closed on references the tracker loses
 	nativeGaps = append(nativeGaps, stored...)
 	unobserved += len(stored)
 	transformOpts.Plan = built.releases
+	transformOpts.Leaving = leaving
 	transformOpts.Appends = built.appends
 	transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = built.slots, built.reads, built.getters
 	transformOpts.PlanMutate = plan.mutate

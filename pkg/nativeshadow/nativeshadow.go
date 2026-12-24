@@ -7,6 +7,7 @@ package nativeshadow
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +41,7 @@ func (s State) String() string {
 // its lifecycle state, and the positions that explain it.
 type Allocation struct {
 	waived     bool   // see Tracker.Waive
+	regrown    bool   // see Growing
 	ID         int    // allocation identity, unique per dynamic instance
 	Generation int    // creating site generation; reused addresses must not validate stale IDs
 	SiteID     string // static allocation site identity
@@ -51,6 +53,8 @@ type Allocation struct {
 	// RegionGen the region generation it was allocated in.
 	RegionID  int
 	RegionGen int
+	// Placed marks storage owned by a field or element (see place_api.go).
+	Placed bool
 	// owner is the package variable the allocation was assigned to, and
 	// assumed marks a release that rests on the end of a scope or on a
 	// variable set to nil, not on a plan.
@@ -150,6 +154,11 @@ type Tracker struct {
 	// it changed: see SeedPlan.
 	planFault  string
 	planFaults int
+	// handedOn holds the containers whose elements may have been copied by
+	// code that is not instrumented (see place_api.go).
+	handedOn map[uintptr]bool
+	// handedOnElem holds the element types of those containers.
+	handedOnElem map[reflect.Type]bool
 }
 
 // NewTracker creates a ready-to-use tracker.
