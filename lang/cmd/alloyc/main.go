@@ -22,6 +22,7 @@ flags:
   -g            keep debug symbols
   --emit=kind   ast, hir, mir, mir-opt, llvm or asm
   --time        print how long each phase takes
+  --no-mir-opt  skip Alloy's own optimiser (for finding compiler bugs)
 `
 
 func main() {
@@ -71,6 +72,8 @@ func run(args []string) int {
 			o.Debug = true
 		case strings.HasPrefix(a, "--emit=") || strings.HasPrefix(a, "-emit="):
 			o.Emit = a[strings.IndexByte(a, '=')+1:]
+		case a == "--no-mir-opt":
+			o.NoMIROpt = true
 		case a == "--time" || a == "-time":
 			o.Time = true
 		case strings.HasPrefix(a, "-"):

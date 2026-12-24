@@ -26,6 +26,8 @@ type Options struct {
 	Debug bool
 	Emit  string // "", ast, hir, mir, mir-opt, llvm, asm
 	Time  bool
+	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
+	NoMIROpt bool
 
 	Stdout, Stderr io.Writer
 }

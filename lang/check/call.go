@@ -577,7 +577,12 @@ func (f *fn) conversion(te ast.TypeExpr, args []arg, pos ast.Pos) *opd {
 	if len(args) != 1 {
 		return f.bad(pos, "a conversion to %s takes one value", c.ts(t))
 	}
-	o := f.argOpd(&args[0], t)
+	want := t
+	if t.IsNumber() && args[0].o == nil && typedArms(args[0].e) {
+		// Go's conversions don't type their operand: a match keeps its own type.
+		want = nil
+	}
+	o := f.argOpd(&args[0], want)
 	if o.isBad(c) {
 		return o
 	}
@@ -630,6 +635,27 @@ func (f *fn) conversionTo(t *types.Type, o *opd, pos ast.Pos) *opd {
 		return o
 	}
 	return val(&hir.Conv{T: ht(t, pos), X: o.x}, t, pos)
+}
+
+// typedArms reports whether e is a match with an arm that may have a type of
+// its own.
+func typedArms(e ast.Expr) bool {
+	m, ok := e.(*ast.Match)
+	if !ok {
+		return false
+	}
+	for _, a := range m.Arms {
+		switch x := a.Body.(type) {
+		case *ast.BasicLit:
+		case *ast.Unary:
+			if _, lit := x.X.(*ast.BasicLit); !lit {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // retype gives a value a declared type with the same representation.
