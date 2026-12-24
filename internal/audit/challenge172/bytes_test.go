@@ -1,8 +1,10 @@
 package challenge172
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,16 +25,53 @@ func TestCoverageByBytes(t *testing.T) {
 	if len(rewrites) > 0 {
 		recs = append(recs[:len(recs):len(recs)], rewrites...)
 	}
-	profiled := 0
-	for _, r := range byteRecords {
-		if r.Clean() {
-			profiled++
+	n := 0
+	for _, c := range cs {
+		n += len(c.cases)
+		for _, m := range unprofiled(c.cases, slices.DeleteFunc(slices.Clone(byteRecords), func(r Record) bool { return r.Corpus != c.Corpus })) {
+			t.Errorf("%s/%s", c.Corpus, m)
 		}
 	}
-	if profiled == 0 {
-		t.Error("no program has a profile")
+	if n == 0 {
+		t.Error("no program was measured")
 	}
 	t.Log("\n" + BytesTable(recs))
+}
+
+// unprofiled lists the programs that lack a profile and should have one. The go
+// command writes none for the tests of several packages.
+func unprofiled(cases []Case, recs []Record) []string {
+	profiled, why := map[string]bool{}, map[string]string{}
+	for _, r := range recs {
+		profiled[r.Case], why[r.Case] = r.Clean(), r.Detail
+	}
+	var out []string
+	for _, c := range cases {
+		several := c.Test != nil && c.Run == "" && slices.ContainsFunc(c.Test.Command, func(a string) bool { return strings.HasSuffix(a, "...") })
+		if profiled[c.ID] == several {
+			out = append(out, fmt.Sprintf("%s: has a profile: %v, want %v: %s", c.ID, profiled[c.ID], !several, why[c.ID]))
+		}
+	}
+	return out
+}
+
+func TestAMissingProfileIsNoticed(t *testing.T) {
+	cases := []Case{{ID: "a"}, {ID: "b"}, {ID: "several", Test: &TestSpec{Command: []string{"go", "test", "./..."}}}}
+	rec := func(id, verdict string) Record { return Record{Case: id, Verdict: verdict} }
+	for _, tc := range []struct {
+		recs []Record
+		want int
+	}{
+		{[]Record{rec("a", Pass), rec("b", Pass), rec("several", NoEvidence)}, 0},
+		{[]Record{rec("a", Pass), rec("b", NoEvidence), rec("several", NoEvidence)}, 1},
+		{[]Record{rec("a", Pass), rec("several", NoEvidence)}, 1},
+		{[]Record{rec("a", Pass), rec("b", Pass), rec("several", Pass)}, 1}, // the exception has ended
+		{nil, 2},
+	} {
+		if got := unprofiled(cases, tc.recs); len(got) != tc.want {
+			t.Errorf("%v: got %q, want %d", tc.recs, got, tc.want)
+		}
+	}
 }
 
 func bytesOf(t *testing.T, id, src string, c Case) SiteBytes {

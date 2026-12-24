@@ -1,6 +1,7 @@
 package challenge172
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -804,7 +805,8 @@ var typedSeeds = map[string]string{
 // strategy (flow.ParseFault). The program is the same with and without the seed.
 // What happens to a site that must be kept is on record for each seed: the
 // rewrite changes the output, or a guard that does not use that fact still
-// declines the site.
+// declines the site. A decline looks the same without the seed, so the tool has
+// to say what the seed changed, and that it met the line where it changed nothing.
 func TestAnalysisSeeds(t *testing.T) {
 	i := slices.IndexFunc(theCorpora(t), func(c *corpus) bool { return c.Corpus == "challenge172_calls" })
 	if i < 0 {
@@ -826,6 +828,11 @@ func TestAnalysisSeeds(t *testing.T) {
 	})
 	for i, s := range seeds {
 		rec := recs[i]
+		if got := rec.Seeded; got == nil || got.Fault != s.Seed || got.Changed != cmp.Or(s.Changed, "sites") {
+			t.Errorf("%s: want a seed that changes %s, the tool says %+v", s.Seed, cmp.Or(s.Changed, "sites"), got)
+		} else if alias := strings.HasPrefix(s.Seed, "drop_alias"); alias != (got.Hidden > 0) || alias == (len(got.Functions) == 1) {
+			t.Errorf("%s: the seed did not meet the analysis: %+v", s.Seed, *got)
+		}
 		if s.Guard != "" {
 			if rec.ExecutionStatus != Declined || !strings.Contains(rec.ToolReason, s.Guard) {
 				t.Errorf("%s: want a decline for %q, got %s", s.Seed, s.Guard, rec)
@@ -842,25 +849,28 @@ func TestAnalysisSeeds(t *testing.T) {
 type analysisSeed struct {
 	Case, Seed string
 	Guard      string // part of the reason of the decline, or "" when the output changes
+	// Changed is what the seed changes in the answer of the tool: "" for the
+	// sites, records for the decision records alone, or nothing.
+	Changed string
 }
 
 var analysisSeeds = []analysisSeed{
-	{"yx_n_calleepart_retain", "drop_alias=main.go:24", ""},
-	{"yx_b_argsswapped_retain", "drop_alias=main.go:26", "back_edge_alias"},
-	{"yx_b_argsswapped_retain", "drop_summary=join", ""},
-	{"yx_b_firstcall_retain", "drop_summary=look", ""},
-	{"yx_n_slicekept_retain", "drop_alias=main.go:27", "back_edge_alias"},
-	{"yx_b_middlecall_retain", "drop_alias=main.go:16", ""},
-	{"yx_b_middlecall_retain", "drop_summary=mark", ""},
-	{"yx_b_recursetwice_retain", "drop_summary=descend", ""},
-	{"yx_b_secondresult_retain", "drop_summary=from", ""},
-	{"yx_b_tworeceivers_retain", "drop_summary=add", ""},
-	{"yx_b_twoimplementers_retain", "drop_summary=give", "retained_across_unproven_call"},
-	{"yx_g_secondcall_retain", "drop_summary=note", "may retain the buffer"},
-	{"yx_g_secondresult_retain", "drop_summary=head", "may retain the buffer"},
-	{"yx_n_calleepart_retain", "drop_summary=look", ""},
-	{"yx_r_resultofpair_retain", "drop_summary=longer", ""},
-	{"yx_r_secondmember_retain", "drop_summary=use", ""},
-	{"yx_t_secondelement_retain", "drop_summary=pick", "pointer_elements"},
-	{"yx_t_secondlist_retain", "drop_summary=link", ""},
+	{"yx_n_calleepart_retain", "drop_alias=main.go:24", "", ""},
+	{"yx_b_argsswapped_retain", "drop_alias=main.go:26", "back_edge_alias", "nothing"},
+	{"yx_b_argsswapped_retain", "drop_summary=join", "", ""},
+	{"yx_b_firstcall_retain", "drop_summary=look", "", ""},
+	{"yx_n_slicekept_retain", "drop_alias=main.go:27", "back_edge_alias", "nothing"},
+	{"yx_b_middlecall_retain", "drop_alias=main.go:16", "", ""},
+	{"yx_b_middlecall_retain", "drop_summary=mark", "", ""},
+	{"yx_b_recursetwice_retain", "drop_summary=descend", "", ""},
+	{"yx_b_secondresult_retain", "drop_summary=from", "", ""},
+	{"yx_b_tworeceivers_retain", "drop_summary=add", "", ""},
+	{"yx_b_twoimplementers_retain", "drop_summary=give", "retained_across_unproven_call", ""},
+	{"yx_g_secondcall_retain", "drop_summary=note", "may retain the buffer", "records"},
+	{"yx_g_secondresult_retain", "drop_summary=head", "may retain the buffer", "records"},
+	{"yx_n_calleepart_retain", "drop_summary=look", "", ""},
+	{"yx_r_resultofpair_retain", "drop_summary=longer", "", ""},
+	{"yx_r_secondmember_retain", "drop_summary=use", "", ""},
+	{"yx_t_secondelement_retain", "drop_summary=pick", "pointer_elements", ""},
+	{"yx_t_secondlist_retain", "drop_summary=link", "", ""},
 }
