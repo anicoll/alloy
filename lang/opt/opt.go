@@ -30,6 +30,7 @@ func Run(p *mir.Program, o Options) {
 		if !o.NoBoundsElim || !o.NoDropElide {
 			prove(f, o)
 		}
+		expectSuccess(f)
 		if !o.NoStack {
 			stackLists(p.U, f)
 		}
