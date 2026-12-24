@@ -53,7 +53,7 @@ func (g *Graph) channelAncestors(v ssa.Value, seen map[ssa.Value]bool, out map[s
 				}
 			}
 		}
-		if !found {
+		if !found || g.open[fn] {
 			out[v] = true
 		}
 	case *ssa.FreeVar:

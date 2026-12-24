@@ -810,6 +810,17 @@ the same tags and target; an overlay from `golife reuse -out` does not check.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
+The report commands (`golife analyse`, `coverage` and `depreport`, `alloy
+suggest` and `explain`) cover every function and method that the root packages
+can run, also a method that is only called through an interface (#187). Such a
+method, and a function used as a value, may have callers that are not in the
+graph, so a value it returns stays `returned_to_unknown_caller` even where some
+callers are known. The commands that rewrite, and the ones that plan or run a
+check, keep to the functions that a static call reaches: the wider graph does
+not widen what is rewritten. In a dependency added with `-scope` or `-include`,
+methods without a static caller are still missing. Name the package as a
+pattern to include them.
+
 Heap sites are classified as `stack` (compiler escape diagnostics say the
 allocation does not escape and never say it escapes), `candidate`, `checked`,
 `region_candidate`, `transformed` (`-transform`: rewritten by `golife reuse`,

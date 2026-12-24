@@ -72,6 +72,15 @@ func BuildDeclared(prog *load.Program) *Context {
 	return BuildWithSummaries(prog, g, effects.ComputeAll(g))
 }
 
+// BuildForReport is BuildDeclared for the commands that describe a program and
+// change nothing. The scope they print is that of the larger graph. A rewrite
+// must keep to Build: a wider graph would widen what is rewritten.
+func BuildForReport(prog *load.Program) *Context {
+	ctx := BuildDeclared(prog)
+	prog.ScopeResult = ctx.Graph.Prog.ScopeResult
+	return ctx
+}
+
 // BuildWithSummaries constructs a context over prog's graph with
 // caller-supplied summaries (the effects disk-cache path). The
 // caller must have computed the summaries over the same graph.

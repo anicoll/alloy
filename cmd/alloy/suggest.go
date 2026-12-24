@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/attribution"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/flow"
+	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
 	"github.com/anicoll/alloy/internal/reuse"
@@ -144,19 +146,40 @@ func disabledSlots(prev *preview, reuseByPos map[string]*reuse.Site) {
 	}
 }
 
+// planIndex finds the reclamation plan of a site.
+type planIndex struct{ byID, byPos map[string]*reclaim.Plan }
+
+func indexPlans(set *reclaim.Set) planIndex {
+	x := planIndex{map[string]*reclaim.Plan{}, map[string]*reclaim.Plan{}}
+	for i := range set.Plans {
+		p := &set.Plans[i]
+		x.byID[p.AllocationID] = p
+		x.byPos[p.Allocation.Position] = p
+	}
+	return x
+}
+
+func (x planIndex) of(s lifetime.SiteReport) *reclaim.Plan {
+	if p := x.byID[s.ID]; p != nil {
+		return p
+	}
+	return x.byPos[s.Position]
+}
+
 // suggestInput joins the preview's shared static views into the
 // suggest engine's input. Eligibility evidence comes only from the
 // lifetime report, the reclamation plans and the reuse transform that
 // buildPreview already ran over the one load.
 func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
-	plansByID := map[string]*reclaim.Plan{}
-	plansByPos := map[string]*reclaim.Plan{}
-	if prev.Plans != nil {
-		for i := range prev.Plans.Plans {
-			p := &prev.Plans.Plans[i]
-			plansByID[p.AllocationID] = p
-			plansByPos[p.Allocation.Position] = p
-		}
+	// The report covers every function that the packages can run, also a method
+	// that is only called through an interface. The rewrites do not.
+	rewrites := indexPlans(prev.Plans)
+	ctx, life, plans, heap := prev.Ctx, prev.Lifetime, rewrites, prev.HeapByID
+	if wide := analysis.BuildForReport(prev.Prog); len(wide.Graph.Functions) != len(ctx.Graph.Functions) {
+		ctx = wide
+		life = lifetime.AnalyseWith(ctx, toolVersion)
+		plans = indexPlans(reclaim.BuildFrom(life, ctx, toolVersion))
+		heap = heapSites(ctx)
 	}
 	reuseByPos := map[string]*reuse.Site{}
 	if prev.Result != nil {
@@ -193,22 +216,20 @@ func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
 		AnalysedPackages: analysed,
 		SourceFiles:      sourceFiles,
 	}
-	if prev.Lifetime != nil {
-		for _, s := range prev.Lifetime.Sites {
-			plan := plansByID[s.ID]
-			if plan == nil {
-				plan = plansByPos[s.Position]
-			}
-			in.Sites = append(in.Sites, suggest.SiteInput{
-				Site: s, Plan: plan,
-				Heap:  prev.HeapByID[s.ID],
-				Reuse: reuseByPos[s.Position],
-			})
-		}
-	}
-	implicit, _ := prev.Ctx.Graph.ImplicitSites()
-	scratch := map[string]bool{}
+	rewritable := map[string]bool{}
 	for _, s := range prev.Ctx.AllocSites() {
+		rewritable[s.ID] = true
+	}
+	for _, s := range life.Sites {
+		si := suggest.SiteInput{Site: s, Plan: plans.of(s), Rewrite: rewrites.of(s), Heap: heap[s.ID], Reuse: reuseByPos[s.Position]}
+		if !rewritable[s.ID] && si.Reuse != nil && !si.Reuse.Transformed {
+			si.Reuse = nil // it only says that there is no plan
+		}
+		in.Sites = append(in.Sites, si)
+	}
+	implicit, _ := ctx.Graph.ImplicitSites()
+	scratch := map[string]bool{}
+	for _, s := range ctx.AllocSites() {
 		scratch[s.ID] = flow.AppendScratch(s)
 	}
 	var explicit []string

@@ -60,7 +60,7 @@ func runDepReport(args []string, stdout, stderr *os.File) int {
 		return 1
 	}
 	// One shared context for coverage and the dependency classes.
-	ctx := analysis.Build(prog)
+	ctx := analysis.BuildForReport(prog)
 	cov, err := coverage.BuildWithOptionsCtx(ctx, toolVersion, coverage.Options{ProfilePath: *profilePath, EscapePath: *escapePath})
 	if err != nil {
 		fmt.Fprintf(stderr, "golife depreport: %v\n", err)

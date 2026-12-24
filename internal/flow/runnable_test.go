@@ -145,3 +145,42 @@ func main() { f(); g(); h(); sink = t{}.get() }
 		}
 	}
 }
+
+// A method brings calls with it that Build does not see. They must not make a
+// function look as if it had no other callers.
+func TestDeclaredCallersAreNotAllCallers(t *testing.T) {
+	prog := loadRunnable(t, `
+type maker interface{ make() []byte }
+type t struct{ n int }
+func (t) make() []byte { return make([]byte, 1) }
+func (x t) hidden() int { return len(x.make()) }
+func (x t) usesValue() int { return len(value()) }
+func (x t) usesPlain() int { return len(plain()) }
+func (x t) usesBoth() int { return len(both()) }
+func value() []byte { return make([]byte, 2) }
+func plain() []byte { return make([]byte, 3) }
+func both() []byte { return make([]byte, 4) }
+var f = value
+var m maker = t{}
+func main() { _ = len(both()); f(); m.make() }
+`)
+	unknown := func(g *Graph) map[string]bool {
+		out := map[string]bool{}
+		for _, s := range g.AllocSites() {
+			if s.Kind == "make_slice" || s.Kind == "alloc" {
+				tr := g.TraceFrom(s, map[ssa.Value][]string{s.Value: nil}, DeepMode)
+				out[s.Function.Name()] = tr.HasBlockerCode("returned_to_unknown_caller")
+			}
+		}
+		return out
+	}
+	before, after := unknown(Build(prog)), unknown(BuildDeclared(prog))
+	if _, ok := before["make"]; ok {
+		t.Error("Build lists the method, so this test shows nothing")
+	}
+	for fn, want := range map[string]bool{"make": true, "value": true, "plain": false, "both": false} {
+		if got, ok := after[fn]; !ok || got != want {
+			t.Errorf("%s: unknown caller = %v (listed %v), want %v", fn, got, ok, want)
+		}
+	}
+}

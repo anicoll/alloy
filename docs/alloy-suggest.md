@@ -152,6 +152,8 @@ estimates rather than count exact allocations.
 
 ## Limitations
 
+- A method that no static call reaches is reported but never eligible, because
+  `diff` and `build` do not rewrite it.
 - Static-only reports carry no observed cost: ordering is
   eligible → conditional → declined, then position. Treat it as a
   checklist, not a ranking by cost.

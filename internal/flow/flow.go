@@ -37,6 +37,9 @@ type Graph struct {
 	// when Scope.MaxFunctions cut the graph off.
 	member map[*ssa.Function]bool
 	fault  Fault // see ParseFault
+	// open holds the functions that BuildDeclared added callers to without
+	// being able to list them all: see markOpen. It is nil after Build.
+	open map[*ssa.Function]bool
 
 	hiddenMu sync.Mutex
 	hidden   map[ssa.Value]bool // see FaultHidden
@@ -86,8 +89,47 @@ func Build(p *load.Program) *Graph { return build(p, nil) }
 // through an interface, and code that is not loaded may call an exported one.
 // It leaves p as it is.
 func BuildDeclared(p *load.Program) *Graph {
-	own := *p
-	return build(&own, Runnable(p).Functions)
+	plain, own := *p, *p
+	called := build(&plain, nil).CallSites
+	g := build(&own, Runnable(p).Functions)
+	g.markOpen(called)
+	return g
+}
+
+// markOpen finds the functions whose callers the graph lists only in part. The
+// declared methods bring new static calls with them. For a function that Build
+// saw no call of, such a call would otherwise turn "called by unknown code"
+// into "called here and nowhere else". That holds for a plain function that is
+// only ever called, but a method may also be called through an interface, and a
+// function value from anywhere.
+func (g *Graph) markOpen(called map[*ssa.Function][]CallSiteRef) {
+	g.open = map[*ssa.Function]bool{}
+	for _, fn := range g.Functions {
+		if len(called[fn]) == 0 && (fn.Signature.Recv() != nil || g.usedAsValue(fn)) {
+			g.open[fn] = true
+		}
+	}
+}
+
+// usedAsValue reports whether v, a function or a closure, is used other than by
+// calling it.
+func (g *Graph) usedAsValue(v ssa.Value) bool {
+	for _, use := range g.Uses[v] {
+		switch ins := use.Instr.(type) {
+		case ssa.CallInstruction:
+			if ins.Common().Value != v || slices.Contains(ins.Common().Args, v) {
+				return true
+			}
+		case *ssa.MakeClosure:
+			if ins.Fn != v || slices.Contains(ins.Bindings, v) || g.usedAsValue(ins) {
+				return true
+			}
+		case *ssa.DebugRef:
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func build(p *load.Program, extra []*ssa.Function) *Graph {
