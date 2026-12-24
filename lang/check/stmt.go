@@ -154,10 +154,21 @@ func (f *fn) exprStmt(s *ast.ExprStmt) bool {
 	}
 	x := o.x
 	if o.place {
+		f.touch(o, pos)
 		return false
 	}
 	f.emit(&hir.ExprStmt{X: x, Pos: pos})
 	return o.t.Kind == types.Never
+}
+
+// touch evaluates a place whose value is thrown away: index checks and calls in
+// it still happen.
+func (f *fn) touch(o *opd, pos ast.Pos) {
+	if o.place && !pure(o.x) {
+		q := *o
+		q.ro, q.up = "", nil
+		f.emit(&hir.ExprStmt{X: f.borrow(&q, false), Pos: pos})
+	}
 }
 
 // ---- declarations ----
@@ -172,6 +183,8 @@ func (f *fn) let(name string, x hir.Expr, o *opd, pos ast.Pos) {
 	if name == "_" {
 		if t != c.bad && !o.place && o.cv == nil {
 			f.emit(&hir.ExprStmt{X: x, Pos: pos})
+		} else if t != c.bad {
+			f.touch(o, pos)
 		}
 		return
 	}
@@ -510,7 +523,11 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 	c := f.c
 	if id, ok := lhs.(*ast.Ident); ok && id.Name == "_" {
 		o := f.argOpd(&rhs, nil)
-		if o.isBad(c) || o.cv != nil || o.place {
+		if o.isBad(c) || o.cv != nil {
+			return
+		}
+		if o.place {
+			f.touch(o, pos)
 			return
 		}
 		if o.t.Kind == types.Void {

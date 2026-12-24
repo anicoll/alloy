@@ -470,4 +470,3 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 - No struct embedding, struct patterns, local types, type aliases or `recover`.
 - A closure cannot call itself. Write a named function.
 - No `log`, no time formatting, no running of other programs, no networking.
-- `_ = xs[i]` does not check the index.

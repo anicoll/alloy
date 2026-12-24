@@ -264,7 +264,7 @@ Out-of-range index, slice bounds, integer division by zero, and unwrapping
 exits with code 2.** It doesn't unwind or run defers.
 
 Discarding a `Result` from a call in statement position is an error; write
-`_ = f()`.
+`_ = f()`. `_ = x` evaluates `x`: calls run and indexes are checked.
 
 ## 7. Standard surface in draft 0
 
