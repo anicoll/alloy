@@ -993,6 +993,10 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 	}
 	if d.Extern {
 		name = d.Name
+		if strings.HasPrefix(name, "rt_") && !fo.pkg.std() {
+			c.errf(d.Pos, "%s belongs to the runtime and can't be declared here", name)
+			fo.bad = true
+		}
 		c.externs[name] = in
 	}
 	in.hf.Sym, in.hf.Result = name, in.result

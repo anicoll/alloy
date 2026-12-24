@@ -282,6 +282,11 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 	if !f.visible(h.obj.pkg.prefix, name) && (h.obj.pkg != c.prelude || strings.HasPrefix(name, "__")) {
 		return f.bad(pos, "%s has no method %s that can be used here: it is not exported", c.ts(recv.t), name)
 	}
+	if name == "drop" && len(args) == 0 && recv.t.Named != nil && !f.pkgStd() {
+		// It runs again when the value dies, and for a std type frees twice.
+		return f.bad(pos, "drop can't be called: it runs by itself when %s dies", o.text()).
+			help(f, "end the value early by moving it into a smaller scope: { _ = move("+orDefault(o.name, "x")+") }")
+	}
 	recv.pos = o.pos
 	recv.tempOK = true
 	if h.obj.d.Recv.Mode == ast.ModeMut {

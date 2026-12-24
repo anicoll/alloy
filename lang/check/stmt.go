@@ -752,6 +752,11 @@ func (f *fn) returnStmt(s *ast.ReturnStmt) {
 			f.emitOK(s.Pos, o)
 			return
 		}
+		if o.t != nil && o.t.Kind == types.Void && f.note != "" { // T is void here
+			f.emitOK(s.Pos, o)
+			ret(nil)
+			return
+		}
 		if !o.isBad(c) {
 			f.errf(s.Pos, "this function returns nothing, but return has a value").Help = "add a result type to the function"
 		}
