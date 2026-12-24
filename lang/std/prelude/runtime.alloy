@@ -1,0 +1,49 @@
+// C functions the prelude and std call: the runtime (runtime/alloy_rt.h) and
+// libc. Each is declared once, here.
+package prelude
+
+extern func rt_out_write(p rawptr[byte], n int)
+extern func rt_out_flush()
+extern func rt_write(fd int32, p rawptr[byte], n int) int
+extern func rt_read(fd int32, p rawptr[byte], n int) int
+extern func rt_open(path rawptr[byte], pathLen int, flags int32) int32
+extern func rt_close(fd int32) int32
+extern func rt_file_size(fd int32) int
+extern func rt_remove(path rawptr[byte], pathLen int) int32
+extern func rt_mkdir(path rawptr[byte], pathLen int) int32
+extern func rt_stat(path rawptr[byte], pathLen int, size mut int, isDir mut int32) int32
+extern func rt_readdir(path rawptr[byte], pathLen int, out mut rawptr[byte], cap mut int) int
+extern func rt_isatty(fd int32) int32
+extern func rt_argc() int
+extern func rt_argv(i int, n mut int) rawptr[byte]
+extern func rt_getenv(name rawptr[byte], nameLen int, n mut int) rawptr[byte]
+extern func rt_strerror(err int32, buf rawptr[byte], cap int) int
+extern func rt_exit(code int32)
+
+extern func rt_now_ns() int
+extern func rt_mono_ns() int
+extern func rt_sleep_ns(ns int)
+
+extern func rt_fmt_float(v float64, verb byte, prec int32, bits int32, buf rawptr[byte]) int
+extern func rt_parse_float(p rawptr[byte], n int, out mut float64) bool
+
+extern func rt_cancelled() bool
+extern func rt_yield()
+extern func rt_num_cpus() int
+
+extern func rt_task_wait(task rawptr[byte]) rawptr[byte]
+extern func rt_task_release(task rawptr[byte])
+
+extern func rt_chan_new(elemSize int, cap int, dropElem rawptr[byte]) rawptr[byte]
+extern func rt_chan_retain(ch rawptr[byte])
+extern func rt_chan_release(ch rawptr[byte])
+extern func rt_chan_send(ch rawptr[byte], elem rawptr[byte]) bool
+extern func rt_chan_recv(ch rawptr[byte], out rawptr[byte]) bool
+extern func rt_chan_close(ch rawptr[byte])
+extern func rt_chan_len(ch rawptr[byte]) int
+
+extern func rt_mutex_lock(m rawptr[byte])
+extern func rt_mutex_unlock(m rawptr[byte])
+
+extern func memcmp(a rawptr[byte], b rawptr[byte], n uint) int32
+extern func memchr(p rawptr[byte], c int32, n uint) rawptr[byte]

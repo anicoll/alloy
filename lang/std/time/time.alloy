@@ -1,0 +1,102 @@
+// Package time. A Duration is a count of nanoseconds.
+package time
+
+type Duration int
+
+const Nanosecond Duration = 1
+const Microsecond Duration = 1000
+const Millisecond Duration = 1000000
+const Second Duration = 1000000000
+const Minute Duration = 60000000000
+const Hour Duration = 3600000000000
+
+type Time struct {
+	wall int
+	mono int
+}
+
+func Now() Time {
+	return Time{wall: rt_now_ns(), mono: rt_mono_ns()}
+}
+
+func Since(t Time) Duration {
+	return Duration(rt_mono_ns() - t.mono)
+}
+
+func (t Time) Sub(u Time) Duration {
+	return Duration(t.mono - u.mono)
+}
+
+func (t Time) Unix() int {
+	return t.wall / 1000000000
+}
+
+func (t Time) UnixNano() int {
+	return t.wall
+}
+
+func (t Time) UnixMilli() int {
+	return t.wall / 1000000
+}
+
+func Sleep(d Duration) {
+	rt_sleep_ns(int(d))
+}
+
+func (d Duration) Seconds() float64 {
+	return float64(int(d)) / 1e9
+}
+
+func (d Duration) Milliseconds() int {
+	return int(d) / 1000000
+}
+
+// __frac formats v/unit with up to digits decimals, trailing zeros removed.
+func __frac(f mut __Fmt, v int, unit int, digits int) {
+	f.int(v / unit, 10, 0, -1, 0)
+	rest := v % unit
+	if rest != 0 {
+		d := digits
+		for rest % 10 == 0 {
+			rest /= 10
+			d--
+		}
+		f.raw(".")
+		f.int(rest, 10, 0, d, 0)
+	}
+}
+
+// String prints a Duration as Go does: 1.5s, 2m3s, 450ms.
+func (d Duration) String() string {
+	f := __fmt_new()
+	v := int(d)
+	if v == 0 {
+		return "0s"
+	}
+	if v < 0 {
+		f.raw("-")
+		v = -v
+	}
+	if v < 1000 {
+		f.int(v, 10, 0, -1, 0)
+		f.raw("ns")
+	} else if v < 1000000 {
+		__frac(f, v, 1000, 3)
+		f.raw("µs")
+	} else if v < 1000000000 {
+		__frac(f, v, 1000000, 6)
+		f.raw("ms")
+	} else {
+		if v >= 3600000000000 {
+			f.int(v / 3600000000000, 10, 0, -1, 0)
+			f.raw("h")
+		}
+		if v >= 60000000000 {
+			f.int(v / 60000000000 % 60, 10, 0, -1, 0)
+			f.raw("m")
+		}
+		__frac(f, v % 60000000000, 1000000000, 9)
+		f.raw("s")
+	}
+	return __fmt_string(f)
+}

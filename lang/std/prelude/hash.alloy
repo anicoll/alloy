@@ -1,0 +1,50 @@
+// Hashing: a wyhash-style multiply-fold hash. hash_of(v) uses these.
+package prelude
+
+func __mix(a uint64, b uint64) uint64 {
+	return (a * b) ^ mul_hi(a, b)
+}
+
+func __hash_int(x uint64) uint64 {
+	return __mix(x ^ 0xa0761d6478bd642f, 0xe7037ed1a0b428db)
+}
+
+func __load64(p rawptr[byte]) uint64 {
+	var x uint64
+	mem_copy(ptr_cast[byte](ptr_of(x)), p, 8)
+	return x
+}
+
+func __load32(p rawptr[byte]) uint64 {
+	var x uint32
+	mem_copy(ptr_cast[byte](ptr_of(x)), p, 4)
+	return uint64(x)
+}
+
+func __hash_bytes(p rawptr[byte], n int) uint64 {
+	seed := uint64(0xa0761d6478bd642f)
+	a := uint64(0)
+	b := uint64(0)
+	if likely(n <= 16) {
+		if n >= 4 {
+			q := (n >> 3) << 2
+			a = __load32(p) << 32 | __load32(ptr_add(p, q))
+			b = __load32(ptr_add(p, n - 4)) << 32 | __load32(ptr_add(p, n - 4 - q))
+		} else if n > 0 {
+			a = uint64(ptr_load(p)) << 16 | uint64(ptr_load(ptr_add(p, n >> 1))) << 8 | uint64(ptr_load(ptr_add(p, n - 1)))
+		}
+	} else {
+		i := 0
+		for i + 16 < n {
+			seed = __mix(__load64(ptr_add(p, i)) ^ 0xe7037ed1a0b428db, __load64(ptr_add(p, i + 8)) ^ seed)
+			i += 16
+		}
+		a = __load64(ptr_add(p, n - 16))
+		b = __load64(ptr_add(p, n - 8))
+	}
+	return __mix(0xe7037ed1a0b428db ^ uint64(n), __mix(a ^ 0xe7037ed1a0b428db, b ^ seed))
+}
+
+func __hash_str(s string) uint64 {
+	return __hash_bytes(str_ptr(s), len(s))
+}

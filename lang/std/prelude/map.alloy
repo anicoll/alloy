@@ -1,0 +1,253 @@
+// Hash map. Entries sit densely in insertion order; a separate open-addressing
+// index (linear probing, at most half full) finds them. An index slot holds the
+// high 32 bits of the hash and the entry number plus one; 0 is empty. The home
+// position of a slot comes from those same hash bits, so growing and deleting
+// never touch the keys.
+package prelude
+
+type __Entry[K any, V any] struct {
+	hash uint64
+	key K
+	val V
+}
+
+type Map[K comparable, V any] struct {
+	table rawptr[uint64]
+	ents rawptr[__Entry[K, V]]
+	mask uint64
+	n int
+	cap int
+}
+
+// An all-zero Map is the empty map. (A composite literal of a Map type means a
+// map literal, so it is built this way.)
+func __map_new[K comparable, V any]() Map[K, V] {
+	var zeroes [5]uint64
+	return ptr_load(ptr_cast[Map[K, V]](ptr_of(zeroes)))
+}
+
+func (m Map[K, V]) len() int {
+	return m.n
+}
+
+// __find returns the entry number of k, or -1.
+func (m Map[K, V]) __find(k K, h uint64) int {
+	if m.n == 0 {
+		return -1
+	}
+	tag := h >> 32
+	mask := m.mask
+	pos := tag & mask
+	for {
+		s := ptr_load(ptr_add(m.table, int(pos)))
+		if s == 0 {
+			return -1
+		}
+		if s >> 32 == tag {
+			i := int(s & 0xffffffff) - 1
+			if ptr_ref(ptr_add(m.ents, i)).key == k {
+				return i
+			}
+		}
+		pos = (pos + 1) & mask
+	}
+}
+
+// __place puts entry i with hash tag into the first free index slot.
+func (m mut Map[K, V]) __place(tag uint64, i int) {
+	mask := m.mask
+	pos := tag & mask
+	for ptr_load(ptr_add(m.table, int(pos))) != 0 {
+		pos = (pos + 1) & mask
+	}
+	ptr_store(ptr_add(m.table, int(pos)), tag << 32 | uint64(i + 1))
+}
+
+func (m mut Map[K, V]) __grow() {
+	nc := max(8, m.cap * 2)
+	slots := nc * 2
+	if m.cap == 0 {
+		m.ents = mem_alloc[__Entry[K, V]](nc)
+	} else {
+		m.ents = mem_realloc(m.ents, m.cap, nc)
+		mem_free(m.table, int(m.mask) + 1)
+	}
+	m.table = mem_alloc[uint64](slots)
+	mem_zero(m.table, slots)
+	m.mask = uint64(slots - 1)
+	m.cap = nc
+	for i := 0; i < m.n; i++ {
+		m.__place(ptr_ref(ptr_add(m.ents, i)).hash >> 32, i)
+	}
+}
+
+// __add appends a new entry; k must not be present.
+func (m mut Map[K, V]) __add(h uint64, k own K, v own V) int {
+	if unlikely(m.n == m.cap) {
+		m.__grow()
+	}
+	i := m.n
+	ptr_store(ptr_add(m.ents, i), __Entry[K, V]{hash: h, key: k, val: v})
+	m.n = i + 1
+	m.__place(h >> 32, i)
+	return i
+}
+
+func (m mut Map[K, V]) insert(k own K, v own V) {
+	h := hash_of(k)
+	i := m.__find(k, h)
+	if i >= 0 {
+		ptr_mut(ptr_add(m.ents, i)).val = v
+	} else {
+		_ = m.__add(h, k, v)
+	}
+}
+
+// __entry is m[k] op= x: the value of k, inserting zero first if absent.
+func (m mut Map[K, V]) __entry(k K, zero own V) &mut V {
+	h := hash_of(k)
+	i := m.__find(k, h)
+	if i < 0 {
+		i = m.__add(h, k.clone(), zero)
+	}
+	return ptr_mut(ptr_add(m.ents, i)).val
+}
+
+func (m Map[K, V]) get(k K) Option[&V] {
+	i := m.__find(k, hash_of(k))
+	if i < 0 {
+		return None
+	}
+	return Some(ptr_ref(ptr_add(m.ents, i)).val)
+}
+
+func (m mut Map[K, V]) get_mut(k K) Option[&mut V] {
+	i := m.__find(k, hash_of(k))
+	if i < 0 {
+		return None
+	}
+	return Some(ptr_mut(ptr_add(m.ents, i)).val)
+}
+
+// get_or returns a copy of the value of k, or d.
+func (m Map[K, V]) get_or(k K, d own V) V {
+	i := m.__find(k, hash_of(k))
+	if i < 0 {
+		return d
+	}
+	return ptr_ref(ptr_add(m.ents, i)).val.clone()
+}
+
+func (m Map[K, V]) has(k K) bool {
+	return m.__find(k, hash_of(k)) >= 0
+}
+
+// __slot_of returns the index position that refers to entry i.
+func (m Map[K, V]) __slot_of(tag uint64, i int) uint64 {
+	pos := tag & m.mask
+	for int(ptr_load(ptr_add(m.table, int(pos))) & 0xffffffff) != i + 1 {
+		pos = (pos + 1) & m.mask
+	}
+	return pos
+}
+
+// remove takes k out. The last entry moves into its place.
+func (m mut Map[K, V]) remove(k K) Option[V] {
+	i := m.__find(k, hash_of(k))
+	if i < 0 {
+		return None
+	}
+	mask := m.mask
+	// Close the gap in the index by shifting later slots back.
+	hole := m.__slot_of(ptr_ref(ptr_add(m.ents, i)).hash >> 32, i)
+	pos := (hole + 1) & mask
+	for {
+		s := ptr_load(ptr_add(m.table, int(pos)))
+		if s == 0 {
+			break
+		}
+		home := (s >> 32) & mask
+		if (pos - home) & mask >= (pos - hole) & mask {
+			ptr_store(ptr_add(m.table, int(hole)), s)
+			hole = pos
+		}
+		pos = (pos + 1) & mask
+	}
+	ptr_store(ptr_add(m.table, int(hole)), uint64(0))
+	// Move the value out and drop the key where they are.
+	e := ptr_add(m.ents, i)
+	v := ptr_load(ptr_of(ptr_mut(e).val))
+	drop_at(ptr_of(ptr_mut(e).key))
+	last := m.n - 1
+	if i != last {
+		tag := ptr_ref(ptr_add(m.ents, last)).hash >> 32
+		at := m.__slot_of(tag, last)
+		ptr_store(ptr_add(m.table, int(at)), tag << 32 | uint64(i + 1))
+		mem_copy(e, ptr_add(m.ents, last), 1)
+	}
+	m.n = last
+	return Some(v)
+}
+
+func (m Map[K, V]) keys() []K {
+	out := make([]K, 0, m.n)
+	for i := 0; i < m.n; i++ {
+		out.append(ptr_ref(ptr_add(m.ents, i)).key.clone())
+	}
+	return out
+}
+
+func (m Map[K, V]) values() []V {
+	out := make([]V, 0, m.n)
+	for i := 0; i < m.n; i++ {
+		out.append(ptr_ref(ptr_add(m.ents, i)).val.clone())
+	}
+	return out
+}
+
+func (m mut Map[K, V]) clear() {
+	if m.n == 0 {
+		return
+	}
+	n := m.n
+	m.n = 0
+	mem_zero(m.table, int(m.mask) + 1)
+	if needs_drop[__Entry[K, V]]() {
+		for i := 0; i < n; i++ {
+			drop_at(ptr_add(m.ents, i))
+		}
+	}
+}
+
+func (m Map[K, V]) __next(i int) int {
+	if i < m.n {
+		return i
+	}
+	return -1
+}
+
+func (m Map[K, V]) __key(i int) &K {
+	return ptr_ref(ptr_add(m.ents, i)).key
+}
+
+func (m Map[K, V]) __value(i int) &V {
+	return ptr_ref(ptr_add(m.ents, i)).val
+}
+
+func (m Map[K, V]) clone() Map[K, V] {
+	out := __map_new[K, V]()
+	for i := 0; i < m.n; i++ {
+		e := ptr_ref(ptr_add(m.ents, i))
+		_ = out.__add(e.hash, e.key.clone(), e.val.clone())
+	}
+	return out
+}
+
+func (m mut Map[K, V]) drop() {
+	if m.cap == 0 {
+		return
+	}
+	m.clear()
+	mem_free(m.table, int(m.mask) + 1)
+	mem_free(m.ents, m.cap)
+}

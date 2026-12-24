@@ -1,0 +1,11 @@
+// Package sync. Mutex, Atomic, channels and tasks are built in.
+package sync
+
+func NumCPU() int {
+	return rt_num_cpus()
+}
+
+// Yield lets other tasks run.
+func Yield() {
+	rt_yield()
+}

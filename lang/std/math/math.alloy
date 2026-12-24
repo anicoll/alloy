@@ -1,0 +1,97 @@
+// Package math. Operations LLVM knows are built in; the rest come from libm.
+package math
+
+const Pi = 3.14159265358979323846264338327950288
+const E = 2.71828182845904523536028747135266250
+const Sqrt2 = 1.41421356237309504880168872420969808
+const Ln2 = 0.693147180559945309417232121458176568
+const MaxInt = 9223372036854775807
+const MinInt = -9223372036854775808
+const MaxInt32 = 2147483647
+const MinInt32 = -2147483648
+const MaxInt64 = 9223372036854775807
+const MinInt64 = -9223372036854775808
+const MaxUint32 = 4294967295
+const MaxFloat64 = 1.79769313486231570814527423731704357e308
+
+extern func sin(x float64) float64
+extern func cos(x float64) float64
+extern func tan(x float64) float64
+extern func asin(x float64) float64
+extern func acos(x float64) float64
+extern func atan(x float64) float64
+extern func atan2(y float64, x float64) float64
+extern func pow(x float64, y float64) float64
+extern func exp(x float64) float64
+extern func log(x float64) float64
+extern func log2(x float64) float64
+extern func log10(x float64) float64
+extern func cbrt(x float64) float64
+extern func hypot(x float64, y float64) float64
+extern func round(x float64) float64
+extern func fmod(x float64, y float64) float64
+
+func Sqrt(x float64) float64 { return sqrt(x) }
+func Floor(x float64) float64 { return floor(x) }
+func Ceil(x float64) float64 { return ceil(x) }
+func Trunc(x float64) float64 { return trunc(x) }
+func Abs(x float64) float64 { return fabs(x) }
+func FMA(a float64, b float64, c float64) float64 { return fma(a, b, c) }
+func Round(x float64) float64 { return round(x) }
+func Sin(x float64) float64 { return sin(x) }
+func Cos(x float64) float64 { return cos(x) }
+func Tan(x float64) float64 { return tan(x) }
+func Asin(x float64) float64 { return asin(x) }
+func Acos(x float64) float64 { return acos(x) }
+func Atan(x float64) float64 { return atan(x) }
+func Atan2(y float64, x float64) float64 { return atan2(y, x) }
+func Pow(x float64, y float64) float64 { return pow(x, y) }
+func Exp(x float64) float64 { return exp(x) }
+func Log(x float64) float64 { return log(x) }
+func Log2(x float64) float64 { return log2(x) }
+func Log10(x float64) float64 { return log10(x) }
+func Cbrt(x float64) float64 { return cbrt(x) }
+func Hypot(x float64, y float64) float64 { return hypot(x, y) }
+func Mod(x float64, y float64) float64 { return fmod(x, y) }
+
+func Inf(sign int) float64 {
+	zero := 0.0
+	x := 1.0 / zero
+	if sign >= 0 {
+		return x
+	}
+	return -x
+}
+
+func NaN() float64 {
+	zero := 0.0
+	return zero / zero
+}
+
+func IsNaN(x float64) bool {
+	return x != x
+}
+
+func IsInf(x float64, sign int) bool {
+	return (sign >= 0 && x > MaxFloat64) || (sign <= 0 && x < -MaxFloat64)
+}
+
+func Max(a float64, b float64) float64 {
+	if a != a {
+		return a
+	}
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func Min(a float64, b float64) float64 {
+	if a != a {
+		return a
+	}
+	if a < b {
+		return a
+	}
+	return b
+}

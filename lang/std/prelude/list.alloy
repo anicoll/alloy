@@ -1,0 +1,247 @@
+// Methods of []T. append is the hot path: the growth code is kept out of line.
+package prelude
+
+func [T any] (s mut []T) append(v own T) {
+	n := len(s)
+	if unlikely(n == list_cap(s)) {
+		s.__grow(n + 1)
+	}
+	p := list_ptr(s)
+	ptr_store(ptr_add(p, n), v)
+	list_set(s, p, n + 1, list_cap(s))
+}
+
+// __grow makes room for at least need elements. Capacity doubles.
+func [T any] (s mut []T) __grow(need int) {
+	c := list_cap(s)
+	n := len(s)
+	nc := c * 2
+	lowest := 4
+	if size_of[T]() == 1 {
+		lowest = 64
+	}
+	if nc < lowest {
+		nc = lowest
+	}
+	if nc < need {
+		nc = need
+	}
+	if c == 0 {
+		// Storage the list doesn't own, or none: allocate and copy.
+		p := mem_alloc[T](nc)
+		mem_copy(p, list_ptr(s), n)
+		list_set(s, p, n, nc)
+	} else {
+		list_set(s, mem_realloc(list_ptr(s), c, nc), n, nc)
+	}
+}
+
+// reserve makes room for extra more elements.
+func [T any] (s mut []T) reserve(extra int) {
+	need := len(s) + extra
+	if need > list_cap(s) {
+		s.__grow(need)
+	}
+}
+
+func [T any] (s mut []T) extend(xs []T) {
+	m := len(xs)
+	if m == 0 {
+		return
+	}
+	s.reserve(m)
+	if needs_drop[T]() {
+		for i := 0; i < m; i++ {
+			s.append(unchecked_get(xs, i).clone())
+		}
+	} else {
+		n := len(s)
+		p := list_ptr(s)
+		mem_copy(ptr_add(p, n), list_ptr(xs), m)
+		list_set(s, p, n + m, list_cap(s))
+	}
+}
+
+func [T any] (s mut []T) pop() Option[T] {
+	n := len(s)
+	if n == 0 {
+		return None
+	}
+	p := list_ptr(s)
+	v := ptr_load(ptr_add(p, n - 1))
+	list_set(s, p, n - 1, list_cap(s))
+	return Some(v)
+}
+
+func [T any] (s mut []T) remove(i int) T {
+	n := len(s)
+	if unlikely(uint(i) >= uint(n)) {
+		panic("remove: index out of range")
+	}
+	p := list_ptr(s)
+	v := ptr_load(ptr_add(p, i))
+	mem_move(ptr_add(p, i), ptr_add(p, i + 1), n - i - 1)
+	list_set(s, p, n - 1, list_cap(s))
+	return v
+}
+
+func [T any] (s mut []T) insert(i int, v own T) {
+	n := len(s)
+	if unlikely(uint(i) > uint(n)) {
+		panic("insert: index out of range")
+	}
+	if n == list_cap(s) {
+		s.__grow(n + 1)
+	}
+	p := list_ptr(s)
+	mem_move(ptr_add(p, i + 1), ptr_add(p, i), n - i)
+	ptr_store(ptr_add(p, i), v)
+	list_set(s, p, n + 1, list_cap(s))
+}
+
+func [T any] (s mut []T) truncate(keep int) {
+	n := len(s)
+	if keep < 0 {
+		panic("truncate: negative length")
+	}
+	if keep >= n {
+		return
+	}
+	p := list_ptr(s)
+	list_set(s, p, keep, list_cap(s))
+	if needs_drop[T]() {
+		for i := keep; i < n; i++ {
+			drop_at(ptr_add(p, i))
+		}
+	}
+}
+
+func [T any] (s mut []T) clear() {
+	s.truncate(0)
+}
+
+func [T any] (s []T) get(i int) Option[&T] {
+	if uint(i) >= uint(len(s)) {
+		return None
+	}
+	return Some(unchecked_get(s, i))
+}
+
+func [T any] (s []T) first() Option[&T] {
+	return s.get(0)
+}
+
+func [T any] (s []T) last() Option[&T] {
+	return s.get(len(s) - 1)
+}
+
+func [T comparable] (s []T) contains(v T) bool {
+	for i := 0; i < len(s); i++ {
+		if unchecked_get(s, i) == v {
+			return true
+		}
+	}
+	return false
+}
+
+func [T comparable] (s []T) index(v T) Option[int] {
+	for i := 0; i < len(s); i++ {
+		if unchecked_get(s, i) == v {
+			return Some(i)
+		}
+	}
+	return None
+}
+
+func [T any] (s mut []T) reverse() {
+	p := list_ptr(s)
+	i := 0
+	j := len(s) - 1
+	for i < j {
+		a := ptr_load(ptr_add(p, i))
+		ptr_store(ptr_add(p, i), ptr_load(ptr_add(p, j)))
+		ptr_store(ptr_add(p, j), a)
+		i++
+		j--
+	}
+}
+
+func [T any, U any] (s []T) map(f func(T) U) []U {
+	n := len(s)
+	out := make([]U, 0, n)
+	p := list_ptr(out)
+	for i := 0; i < n; i++ {
+		ptr_store(ptr_add(p, i), f(unchecked_get(s, i)))
+		list_set(out, p, i + 1, n)
+	}
+	return out
+}
+
+func [T any] (s []T) filter(pred func(T) bool) []T {
+	out := []T{}
+	for i := 0; i < len(s); i++ {
+		if pred(unchecked_get(s, i)) {
+			out.append(unchecked_get(s, i).clone())
+		}
+	}
+	return out
+}
+
+func [T any, U any] (s []T) fold(init own U, f func(U, T) U) U {
+	acc := init
+	for i := 0; i < len(s); i++ {
+		acc = f(acc, unchecked_get(s, i))
+	}
+	return acc
+}
+
+func [T any] (s []T) each(f func(T)) {
+	for i := 0; i < len(s); i++ {
+		f(unchecked_get(s, i))
+	}
+}
+
+func [T any] (s []T) any(f func(T) bool) bool {
+	for i := 0; i < len(s); i++ {
+		if f(unchecked_get(s, i)) {
+			return true
+		}
+	}
+	return false
+}
+
+func [T any] (s []T) all(f func(T) bool) bool {
+	for i := 0; i < len(s); i++ {
+		if !f(unchecked_get(s, i)) {
+			return false
+		}
+	}
+	return true
+}
+
+// join concatenates with sep between elements, in one allocation.
+func (s []string) join(sep string) string {
+	n := len(s)
+	if n == 0 {
+		return ""
+	}
+	total := len(sep) * (n - 1)
+	for i := 0; i < n; i++ {
+		total += len(unchecked_get(s, i))
+	}
+	if total == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](total)
+	at := 0
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			mem_copy(ptr_add(p, at), str_ptr(sep), len(sep))
+			at += len(sep)
+		}
+		x := unchecked_get(s, i)
+		mem_copy(ptr_add(p, at), str_ptr(x), len(x))
+		at += len(x)
+	}
+	return str_from_raw(p, total, total)
+}

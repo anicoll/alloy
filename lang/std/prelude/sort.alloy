@@ -1,0 +1,401 @@
+// Sorting: pattern-defeating quicksort over raw storage, so there are no bounds
+// checks. There are two copies, one using < and one using a function, so that
+// sorting numbers costs no indirect calls.
+package prelude
+
+func [T any] __swap_raw(a rawptr[T], b rawptr[T]) {
+	x := ptr_load(a)
+	ptr_store(a, ptr_load(b))
+	ptr_store(b, x)
+}
+
+func __log2(n int) int {
+	x := n
+	r := 0
+	for x > 1 {
+		x >>= 1
+		r++
+	}
+	return r
+}
+
+func [T ordered] (s mut []T) sort() {
+	if len(s) > 1 {
+		__pdq(list_ptr(s), 0, len(s), __log2(len(s)) + 1, true)
+	}
+}
+
+// sort_by orders the list with less. The order of equal elements is not kept.
+func [T any] (s mut []T) sort_by(less func(T, T) bool) {
+	if len(s) > 1 {
+		__pdq_by(list_ptr(s), 0, len(s), __log2(len(s)) + 1, true, less)
+	}
+}
+
+// ---- natural order ----
+
+func [T ordered] __insertion(p rawptr[T], lo int, hi int) {
+	for i := lo + 1; i < hi; i++ {
+		if ptr_ref(ptr_add(p, i)) < ptr_ref(ptr_add(p, i - 1)) {
+			v := ptr_load(ptr_add(p, i))
+			j := i
+			for {
+				ptr_store(ptr_add(p, j), ptr_load(ptr_add(p, j - 1)))
+				j--
+				if j == lo || !(v < ptr_ref(ptr_add(p, j - 1))) {
+					break
+				}
+			}
+			ptr_store(ptr_add(p, j), v)
+		}
+	}
+}
+
+// __partial finishes a nearly sorted range, giving up after a few moves.
+func [T ordered] __partial(p rawptr[T], lo int, hi int) bool {
+	moved := 0
+	for i := lo + 1; i < hi; i++ {
+		if ptr_ref(ptr_add(p, i)) < ptr_ref(ptr_add(p, i - 1)) {
+			v := ptr_load(ptr_add(p, i))
+			j := i
+			for {
+				ptr_store(ptr_add(p, j), ptr_load(ptr_add(p, j - 1)))
+				j--
+				if j == lo || !(v < ptr_ref(ptr_add(p, j - 1))) {
+					break
+				}
+			}
+			ptr_store(ptr_add(p, j), v)
+			moved += i - j
+			if moved > 8 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func [T ordered] __sift(p rawptr[T], root int, n int) {
+	i := root
+	for {
+		c := 2 * i + 1
+		if c >= n {
+			return
+		}
+		if c + 1 < n && ptr_ref(ptr_add(p, c)) < ptr_ref(ptr_add(p, c + 1)) {
+			c++
+		}
+		if !(ptr_ref(ptr_add(p, i)) < ptr_ref(ptr_add(p, c))) {
+			return
+		}
+		__swap_raw(ptr_add(p, i), ptr_add(p, c))
+		i = c
+	}
+}
+
+func [T ordered] __heap(p rawptr[T], n int) {
+	for i := n / 2 - 1; i >= 0; i-- {
+		__sift(p, i, n)
+	}
+	for end := n - 1; end > 0; end-- {
+		__swap_raw(p, ptr_add(p, end))
+		__sift(p, 0, end)
+	}
+}
+
+// __sort2 orders two slots.
+func [T ordered] __sort2(a rawptr[T], b rawptr[T]) {
+	if ptr_ref(b) < ptr_ref(a) {
+		__swap_raw(a, b)
+	}
+}
+
+func [T ordered] __sort3(a rawptr[T], b rawptr[T], c rawptr[T]) {
+	__sort2(a, b)
+	__sort2(b, c)
+	__sort2(a, b)
+}
+
+// Pattern-defeating quicksort. The pivot sits at lo while partitioning.
+// leftmost is false when p[lo-1] exists and is <= everything in the range.
+func [T ordered] __pdq(p rawptr[T], lo0 int, hi0 int, bad0 int, leftmost0 bool) {
+	lo := lo0
+	hi := hi0
+	bad := bad0
+	leftmost := leftmost0
+	for {
+		n := hi - lo
+		if n <= 24 {
+			__insertion(p, lo, hi)
+			return
+		}
+		mid := lo + n / 2
+		if n > 128 {
+			__sort3(ptr_add(p, lo), ptr_add(p, mid), ptr_add(p, hi - 1))
+			__sort3(ptr_add(p, lo + 1), ptr_add(p, mid - 1), ptr_add(p, hi - 2))
+			__sort3(ptr_add(p, lo + 2), ptr_add(p, mid + 1), ptr_add(p, hi - 3))
+			__sort3(ptr_add(p, mid - 1), ptr_add(p, mid), ptr_add(p, mid + 1))
+			__swap_raw(ptr_add(p, lo), ptr_add(p, mid))
+		} else {
+			__sort3(ptr_add(p, mid), ptr_add(p, lo), ptr_add(p, hi - 1))
+		}
+		piv := ptr_add(p, lo)
+		// Many equal keys: put everything equal to the pivot on the left.
+		if !leftmost && !(ptr_ref(ptr_add(p, lo - 1)) < ptr_ref(piv)) {
+			i := lo + 1
+			j := hi - 1
+			for {
+				for i <= j && !(ptr_ref(piv) < ptr_ref(ptr_add(p, i))) {
+					i++
+				}
+				for i <= j && ptr_ref(piv) < ptr_ref(ptr_add(p, j)) {
+					j--
+				}
+				if i > j {
+					break
+				}
+				__swap_raw(ptr_add(p, i), ptr_add(p, j))
+				i++
+				j--
+			}
+			__swap_raw(piv, ptr_add(p, j))
+			lo = j + 1
+			continue
+		}
+		i := lo + 1
+		j := hi - 1
+		swapped := false
+		for {
+			for i <= j && ptr_ref(ptr_add(p, i)) < ptr_ref(piv) {
+				i++
+			}
+			for i <= j && !(ptr_ref(ptr_add(p, j)) < ptr_ref(piv)) {
+				j--
+			}
+			if i > j {
+				break
+			}
+			__swap_raw(ptr_add(p, i), ptr_add(p, j))
+			swapped = true
+			i++
+			j--
+		}
+		at := j
+		__swap_raw(piv, ptr_add(p, at))
+		left := at - lo
+		right := hi - at - 1
+		if left < n / 8 || right < n / 8 {
+			bad--
+			if bad <= 0 {
+				__heap(ptr_add(p, lo), n)
+				return
+			}
+			// Break up the pattern that caused the bad split.
+			if left > 24 {
+				__swap_raw(ptr_add(p, lo), ptr_add(p, lo + left / 4))
+				__swap_raw(ptr_add(p, at - 1), ptr_add(p, at - left / 4))
+			}
+			if right > 24 {
+				__swap_raw(ptr_add(p, at + 1), ptr_add(p, at + 1 + right / 4))
+				__swap_raw(ptr_add(p, hi - 1), ptr_add(p, hi - right / 4))
+			}
+		} else if !swapped {
+			if __partial(p, lo, at) && __partial(p, at + 1, hi) {
+				return
+			}
+		}
+		// Recurse into the smaller side, loop on the larger.
+		if left < right {
+			__pdq(p, lo, at, bad, leftmost)
+			lo = at + 1
+			leftmost = false
+		} else {
+			__pdq(p, at + 1, hi, bad, false)
+			hi = at
+		}
+	}
+}
+
+// ---- order given by less ----
+
+func [T any] __insertion_by(p rawptr[T], lo int, hi int, less func(T, T) bool) {
+	for i := lo + 1; i < hi; i++ {
+		if less(ptr_ref(ptr_add(p, i)), ptr_ref(ptr_add(p, i - 1))) {
+			v := ptr_load(ptr_add(p, i))
+			j := i
+			for {
+				ptr_store(ptr_add(p, j), ptr_load(ptr_add(p, j - 1)))
+				j--
+				if j == lo || !(less(v, ptr_ref(ptr_add(p, j - 1)))) {
+					break
+				}
+			}
+			ptr_store(ptr_add(p, j), v)
+		}
+	}
+}
+
+// __partial_by finishes a nearly sorted range, giving up after a few moves.
+func [T any] __partial_by(p rawptr[T], lo int, hi int, less func(T, T) bool) bool {
+	moved := 0
+	for i := lo + 1; i < hi; i++ {
+		if less(ptr_ref(ptr_add(p, i)), ptr_ref(ptr_add(p, i - 1))) {
+			v := ptr_load(ptr_add(p, i))
+			j := i
+			for {
+				ptr_store(ptr_add(p, j), ptr_load(ptr_add(p, j - 1)))
+				j--
+				if j == lo || !(less(v, ptr_ref(ptr_add(p, j - 1)))) {
+					break
+				}
+			}
+			ptr_store(ptr_add(p, j), v)
+			moved += i - j
+			if moved > 8 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func [T any] __sift_by(p rawptr[T], root int, n int, less func(T, T) bool) {
+	i := root
+	for {
+		c := 2 * i + 1
+		if c >= n {
+			return
+		}
+		if c + 1 < n && less(ptr_ref(ptr_add(p, c)), ptr_ref(ptr_add(p, c + 1))) {
+			c++
+		}
+		if !(less(ptr_ref(ptr_add(p, i)), ptr_ref(ptr_add(p, c)))) {
+			return
+		}
+		__swap_raw(ptr_add(p, i), ptr_add(p, c))
+		i = c
+	}
+}
+
+func [T any] __heap_by(p rawptr[T], n int, less func(T, T) bool) {
+	for i := n / 2 - 1; i >= 0; i-- {
+		__sift_by(p, i, n, less)
+	}
+	for end := n - 1; end > 0; end-- {
+		__swap_raw(p, ptr_add(p, end))
+		__sift_by(p, 0, end, less)
+	}
+}
+
+// __sort2_by orders two slots.
+func [T any] __sort2_by(a rawptr[T], b rawptr[T], less func(T, T) bool) {
+	if less(ptr_ref(b), ptr_ref(a)) {
+		__swap_raw(a, b)
+	}
+}
+
+func [T any] __sort3_by(a rawptr[T], b rawptr[T], c rawptr[T], less func(T, T) bool) {
+	__sort2_by(a, b, less)
+	__sort2_by(b, c, less)
+	__sort2_by(a, b, less)
+}
+
+// Pattern-defeating quicksort. The pivot sits at lo while partitioning.
+// leftmost is false when p[lo-1] exists and is <= everything in the range.
+func [T any] __pdq_by(p rawptr[T], lo0 int, hi0 int, bad0 int, leftmost0 bool, less func(T, T) bool) {
+	lo := lo0
+	hi := hi0
+	bad := bad0
+	leftmost := leftmost0
+	for {
+		n := hi - lo
+		if n <= 24 {
+			__insertion_by(p, lo, hi, less)
+			return
+		}
+		mid := lo + n / 2
+		if n > 128 {
+			__sort3_by(ptr_add(p, lo), ptr_add(p, mid), ptr_add(p, hi - 1), less)
+			__sort3_by(ptr_add(p, lo + 1), ptr_add(p, mid - 1), ptr_add(p, hi - 2), less)
+			__sort3_by(ptr_add(p, lo + 2), ptr_add(p, mid + 1), ptr_add(p, hi - 3), less)
+			__sort3_by(ptr_add(p, mid - 1), ptr_add(p, mid), ptr_add(p, mid + 1), less)
+			__swap_raw(ptr_add(p, lo), ptr_add(p, mid))
+		} else {
+			__sort3_by(ptr_add(p, mid), ptr_add(p, lo), ptr_add(p, hi - 1), less)
+		}
+		piv := ptr_add(p, lo)
+		// Many equal keys: put everything equal to the pivot on the left.
+		if !leftmost && !(less(ptr_ref(ptr_add(p, lo - 1)), ptr_ref(piv))) {
+			i := lo + 1
+			j := hi - 1
+			for {
+				for i <= j && !(less(ptr_ref(piv), ptr_ref(ptr_add(p, i)))) {
+					i++
+				}
+				for i <= j && less(ptr_ref(piv), ptr_ref(ptr_add(p, j))) {
+					j--
+				}
+				if i > j {
+					break
+				}
+				__swap_raw(ptr_add(p, i), ptr_add(p, j))
+				i++
+				j--
+			}
+			__swap_raw(piv, ptr_add(p, j))
+			lo = j + 1
+			continue
+		}
+		i := lo + 1
+		j := hi - 1
+		swapped := false
+		for {
+			for i <= j && less(ptr_ref(ptr_add(p, i)), ptr_ref(piv)) {
+				i++
+			}
+			for i <= j && !(less(ptr_ref(ptr_add(p, j)), ptr_ref(piv))) {
+				j--
+			}
+			if i > j {
+				break
+			}
+			__swap_raw(ptr_add(p, i), ptr_add(p, j))
+			swapped = true
+			i++
+			j--
+		}
+		at := j
+		__swap_raw(piv, ptr_add(p, at))
+		left := at - lo
+		right := hi - at - 1
+		if left < n / 8 || right < n / 8 {
+			bad--
+			if bad <= 0 {
+				__heap_by(ptr_add(p, lo), n, less)
+				return
+			}
+			// Break up the pattern that caused the bad split.
+			if left > 24 {
+				__swap_raw(ptr_add(p, lo), ptr_add(p, lo + left / 4))
+				__swap_raw(ptr_add(p, at - 1), ptr_add(p, at - left / 4))
+			}
+			if right > 24 {
+				__swap_raw(ptr_add(p, at + 1), ptr_add(p, at + 1 + right / 4))
+				__swap_raw(ptr_add(p, hi - 1), ptr_add(p, hi - right / 4))
+			}
+		} else if !swapped {
+			if __partial_by(p, lo, at, less) && __partial_by(p, at + 1, hi, less) {
+				return
+			}
+		}
+		// Recurse into the smaller side, loop on the larger.
+		if left < right {
+			__pdq_by(p, lo, at, bad, leftmost, less)
+			lo = at + 1
+			leftmost = false
+		} else {
+			__pdq_by(p, at + 1, hi, bad, false, less)
+			hi = at
+		}
+	}
+}

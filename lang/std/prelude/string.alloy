@@ -1,0 +1,198 @@
+// Strings. Concatenation, comparison and UTF-8.
+package prelude
+
+func __str_concat(a string, b string) string {
+	la := len(a)
+	lb := len(b)
+	n := la + lb
+	if n == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](n)
+	mem_copy(p, str_ptr(a), la)
+	mem_copy(ptr_add(p, la), str_ptr(b), lb)
+	return str_from_raw(p, n, n)
+}
+
+// __str_eq compares short strings with two overlapping loads, without a call.
+func __str_eq(a string, b string) bool {
+	n := len(a)
+	if n != len(b) {
+		return false
+	}
+	p := str_ptr(a)
+	q := str_ptr(b)
+	if likely(n <= 16) {
+		if n >= 8 {
+			return (__load64(p) ^ __load64(q)) | (__load64(ptr_add(p, n - 8)) ^ __load64(ptr_add(q, n - 8))) == 0
+		}
+		if n >= 4 {
+			return (__load32(p) ^ __load32(q)) | (__load32(ptr_add(p, n - 4)) ^ __load32(ptr_add(q, n - 4))) == 0
+		}
+		for i := 0; i < n; i++ {
+			if ptr_load(ptr_add(p, i)) != ptr_load(ptr_add(q, i)) {
+				return false
+			}
+		}
+		return true
+	}
+	return memcmp(p, q, uint(n)) == 0
+}
+
+func __str_cmp(a string, b string) int {
+	la := len(a)
+	lb := len(b)
+	n := min(la, lb)
+	if n > 0 {
+		c := memcmp(str_ptr(a), str_ptr(b), uint(n))
+		if c < 0 {
+			return -1
+		}
+		if c > 0 {
+			return 1
+		}
+	}
+	if la < lb {
+		return -1
+	}
+	if la > lb {
+		return 1
+	}
+	return 0
+}
+
+// append is s += t.
+func (s mut string) append(t string) {
+	n := len(s)
+	m := len(t)
+	if m == 0 {
+		return
+	}
+	if unlikely(n + m > str_cap(s)) {
+		s.__grow(n + m)
+	}
+	p := str_ptr(s)
+	mem_copy(ptr_add(p, n), str_ptr(t), m)
+	str_set(s, p, n + m, str_cap(s))
+}
+
+func (s mut string) __grow(need int) {
+	c := str_cap(s)
+	n := len(s)
+	nc := c * 2
+	if nc < 32 {
+		nc = 32
+	}
+	if nc < need {
+		nc = need
+	}
+	if c == 0 {
+		p := mem_alloc[byte](nc)
+		mem_copy(p, str_ptr(s), n)
+		str_set(s, p, n, nc)
+	} else {
+		str_set(s, mem_realloc(str_ptr(s), c, nc), n, nc)
+	}
+}
+
+func __str_copy(src rawptr[byte], n int) string {
+	if n == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](n)
+	mem_copy(p, src, n)
+	return str_from_raw(p, n, n)
+}
+
+func __str_from_bytes(b []byte) string {
+	return __str_copy(list_ptr(b), len(b))
+}
+
+func __bytes_from_str(s string) []byte {
+	n := len(s)
+	if n == 0 {
+		return []byte{}
+	}
+	p := mem_alloc[byte](n)
+	mem_copy(p, str_ptr(s), n)
+	return list_from_raw(p, n, n)
+}
+
+// __put_rune writes r as UTF-8 at p (4 bytes of room) and returns the length.
+func __put_rune(p rawptr[byte], r rune) int {
+	c := uint32(r)
+	if c < 128 {
+		ptr_store(p, byte(c))
+		return 1
+	}
+	if c < 2048 {
+		ptr_store(p, byte(192 | (c >> 6)))
+		ptr_store(ptr_add(p, 1), byte(128 | (c & 63)))
+		return 2
+	}
+	if c > 1114111 || (c >= 55296 && c <= 57343) {
+		c = 65533
+	}
+	if c < 65536 {
+		ptr_store(p, byte(224 | (c >> 12)))
+		ptr_store(ptr_add(p, 1), byte(128 | ((c >> 6) & 63)))
+		ptr_store(ptr_add(p, 2), byte(128 | (c & 63)))
+		return 3
+	}
+	ptr_store(p, byte(240 | (c >> 18)))
+	ptr_store(ptr_add(p, 1), byte(128 | ((c >> 12) & 63)))
+	ptr_store(ptr_add(p, 2), byte(128 | ((c >> 6) & 63)))
+	ptr_store(ptr_add(p, 3), byte(128 | (c & 63)))
+	return 4
+}
+
+func __str_from_rune(r rune) string {
+	p := mem_alloc[byte](4)
+	n := __put_rune(p, r)
+	return str_from_raw(p, n, 4)
+}
+
+// __rune_at decodes the rune starting at byte i and returns it with its width.
+// Invalid input gives (U+FFFD, 1), as in Go.
+func __rune_at(s string, i int) (rune, int) {
+	p := str_ptr(s)
+	c := uint32(ptr_load(ptr_add(p, i)))
+	if likely(c < 128) {
+		return rune(c), 1
+	}
+	return __rune_slow(p, i, len(s))
+}
+
+func __cont(p rawptr[byte], i int) uint32 {
+	return uint32(ptr_load(ptr_add(p, i))) ^ 128
+}
+
+func __rune_slow(p rawptr[byte], i int, n int) (rune, int) {
+	c := uint32(ptr_load(ptr_add(p, i)))
+	if c >= 194 && c < 224 && i + 1 < n {
+		a := __cont(p, i + 1)
+		if a < 64 {
+			return rune((c & 31) << 6 | a), 2
+		}
+	} else if c >= 224 && c < 240 && i + 2 < n {
+		a := __cont(p, i + 1)
+		b := __cont(p, i + 2)
+		if a < 64 && b < 64 {
+			r := (c & 15) << 12 | a << 6 | b
+			if r >= 2048 && (r < 55296 || r > 57343) {
+				return rune(r), 3
+			}
+		}
+	} else if c >= 240 && c < 245 && i + 3 < n {
+		a := __cont(p, i + 1)
+		b := __cont(p, i + 2)
+		d := __cont(p, i + 3)
+		if a < 64 && b < 64 && d < 64 {
+			r := (c & 7) << 18 | a << 12 | b << 6 | d
+			if r >= 65536 && r <= 1114111 {
+				return rune(r), 4
+			}
+		}
+	}
+	return rune(65533), 1
+}

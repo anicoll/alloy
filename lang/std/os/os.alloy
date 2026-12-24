@@ -1,0 +1,262 @@
+// Package os: arguments, environment, files and directories.
+package os
+
+func Args() []string {
+	n := rt_argc()
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		k := 0
+		p := rt_argv(i, k)
+		out.append(__str_copy(p, k))
+	}
+	return out
+}
+
+func Exit(code int) {
+	rt_exit(int32(code))
+}
+
+func Getenv(name string) Option[string] {
+	n := 0
+	p := rt_getenv(str_ptr(name), len(name), n)
+	if ptr_is_null(p) {
+		return None
+	}
+	return Some(__str_copy(p, n))
+}
+
+func __os_error(op string, path string, code int) error {
+	var buf [32]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_strerror(int32(-code), p, 256)
+	msg := __str_copy(p, n)
+	return errorf("%s %s: %s", op, path, msg)
+}
+
+// ---- files ----
+
+type File struct {
+	fd int32
+	owned bool
+}
+
+func (f mut File) drop() {
+	if f.owned {
+		_ = rt_close(f.fd)
+		f.owned = false
+	}
+}
+
+func Stdin() File {
+	return File{fd: 0, owned: false}
+}
+
+func Stdout() File {
+	return File{fd: 1, owned: false}
+}
+
+func Stderr() File {
+	return File{fd: 2, owned: false}
+}
+
+func __open(path string, flags int32) Result[File] {
+	fd := rt_open(str_ptr(path), len(path), flags)
+	if fd < 0 {
+		return Err(__os_error("open", path, int(fd)))
+	}
+	return Ok(File{fd: fd, owned: true})
+}
+
+// Open opens for reading.
+func Open(path string) Result[File] {
+	return __open(path, 0)
+}
+
+// Create opens for writing, emptying the file.
+func Create(path string) Result[File] {
+	return __open(path, 1)
+}
+
+// OpenAppend opens for writing at the end, creating the file if needed.
+func OpenAppend(path string) Result[File] {
+	return __open(path, 2)
+}
+
+// __read is a raw read for bufio. Below 0 is -errno.
+func (f File) __read(p rawptr[byte], n int) int {
+	if f.fd == 0 && rt_isatty(0) != 0 {
+		rt_out_flush()
+	}
+	return rt_read(f.fd, p, n)
+}
+
+// ReadInto is __read for other std packages.
+func (f File) ReadInto(p rawptr[byte], n int) int {
+	return f.__read(p, n)
+}
+
+// Read fills at most len(buf) bytes of buf; 0 means end of file.
+func (f File) Read(buf mut []byte) Result[int] {
+	n := f.__read(list_ptr(buf), len(buf))
+	if n < 0 {
+		return Err(__os_error("read", "file", n))
+	}
+	return Ok(n)
+}
+
+func (f File) __write(p rawptr[byte], n int) Result[int] {
+	if f.fd == 1 {
+		rt_out_write(p, n)
+		return Ok(n)
+	}
+	if f.fd == 2 {
+		rt_out_flush()
+	}
+	w := rt_write(f.fd, p, n)
+	if w < 0 {
+		return Err(__os_error("write", "file", w))
+	}
+	return Ok(w)
+}
+
+func (f File) Write(data []byte) Result[int] {
+	return f.__write(list_ptr(data), len(data))
+}
+
+func (f File) WriteString(s string) Result[int] {
+	return f.__write(str_ptr(s), len(s))
+}
+
+func (f mut File) Close() Result[void] {
+	if !f.owned {
+		return Ok()
+	}
+	f.owned = false
+	r := rt_close(f.fd)
+	f.fd = -1
+	if r < 0 {
+		return Err(__os_error("close", "file", int(r)))
+	}
+	return Ok()
+}
+
+func (f File) ReadAll() Result[[]byte] {
+	size := rt_file_size(f.fd)
+	want := 4096
+	if size > 0 {
+		want = size + 1
+	}
+	out := make([]byte, 0, want)
+	for {
+		n := len(out)
+		if n == list_cap(out) {
+			out.__grow(n + 1)
+		}
+		p := list_ptr(out)
+		got := f.__read(ptr_add(p, n), list_cap(out) - n)
+		if got < 0 {
+			return Err(__os_error("read", "file", got))
+		}
+		if got == 0 {
+			return Ok(out)
+		}
+		list_set(out, p, n + got, list_cap(out))
+	}
+}
+
+func ReadFile(path string) Result[[]byte] {
+	f := Open(path)?
+	return f.ReadAll()
+}
+
+// ReadTextFile reads a whole file as a string, without a second copy.
+func ReadTextFile(path string) Result[string] {
+	b := ReadFile(path)?
+	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
+	forget(b)
+	return Ok(s)
+}
+
+func __write_file(path string, p rawptr[byte], n int, flags int32) Result[void] {
+	f := __open(path, flags)?
+	w := rt_write(f.fd, p, n)
+	if w < 0 {
+		return Err(__os_error("write", path, w))
+	}
+	return f.Close()
+}
+
+func WriteFile(path string, data []byte) Result[void] {
+	return __write_file(path, list_ptr(data), len(data), 1)
+}
+
+func WriteTextFile(path string, data string) Result[void] {
+	return __write_file(path, str_ptr(data), len(data), 1)
+}
+
+func AppendFile(path string, data string) Result[void] {
+	return __write_file(path, str_ptr(data), len(data), 2)
+}
+
+// ---- directories ----
+
+type FileInfo struct {
+	Size int
+	IsDir bool
+}
+
+func Stat(path string) Result[FileInfo] {
+	size := 0
+	dir := int32(0)
+	r := rt_stat(str_ptr(path), len(path), size, dir)
+	if r < 0 {
+		return Err(__os_error("stat", path, int(r)))
+	}
+	return Ok(FileInfo{Size: size, IsDir: dir != 0})
+}
+
+func Exists(path string) bool {
+	return Stat(path).is_ok()
+}
+
+func Remove(path string) Result[void] {
+	r := rt_remove(str_ptr(path), len(path))
+	if r < 0 {
+		return Err(__os_error("remove", path, int(r)))
+	}
+	return Ok()
+}
+
+func Mkdir(path string) Result[void] {
+	r := rt_mkdir(str_ptr(path), len(path))
+	if r < 0 {
+		return Err(__os_error("mkdir", path, int(r)))
+	}
+	return Ok()
+}
+
+// ReadDir lists the names in a directory, sorted.
+func ReadDir(path string) Result[[]string] {
+	buf := ptr_null[byte]()
+	cap_ := 0
+	used := rt_readdir(str_ptr(path), len(path), buf, cap_)
+	if used < 0 {
+		return Err(__os_error("readdir", path, used))
+	}
+	out := []string{}
+	start := 0
+	for i := 0; i < used; i++ {
+		if ptr_load(ptr_add(buf, i)) == 0 {
+			out.append(__str_copy(ptr_add(buf, start), i - start))
+			start = i + 1
+		}
+	}
+	if start < used {
+		out.append(__str_copy(ptr_add(buf, start), used - start))
+	}
+	if cap_ > 0 {
+		mem_free(buf, cap_)
+	}
+	out.sort()
+	return Ok(out)
+}
