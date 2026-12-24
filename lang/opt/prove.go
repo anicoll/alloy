@@ -258,7 +258,17 @@ func (p *prover) canon(q mir.Place) mir.Place {
 // lenTerm names the length of place q. It fails when something could change the
 // length without the analysis seeing a write or a mutable borrow of the place.
 func (p *prover) lenTerm(q mir.Place) (term, bool) {
+	orig := q
 	q = p.canon(q)
+	for _, j := range q.Proj {
+		// The length of a list inside a list isn't tracked, but a shared
+		// borrow of one, set once, carries its own copy.
+		if l := p.f.Locals[orig.Local].Type; j.Kind == mir.ProjIndex && len(orig.Proj) == 1 &&
+			l.Kind == types.Ref && !l.Mut && p.defs[orig.Local] == 1 {
+			q = orig
+			break
+		}
+	}
 	t := p.f.PlaceType(q)
 	if t.Kind == types.Array {
 		return konst(t.Len), true

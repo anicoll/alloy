@@ -1,0 +1,35 @@
+package main
+
+import "fmt"
+
+func prefix(xs []int, out mut []int) {
+	sum := 0
+	for i, x := range xs {
+		sum += x
+		out[i] = sum
+	}
+}
+
+func total(xs []int) int {
+	sum := 0
+	for _, x := range xs {
+		sum += x
+	}
+	return sum
+}
+
+func main() {
+	n := 10000
+	xs := make([]int, n)
+	for i := 0; i < n; i++ {
+		xs[i] = i * 37 % 101
+	}
+	out := make([]int, n)
+	check := 0
+	for r := 0; r < 20000; r++ {
+		prefix(xs, out)
+		xs[r % n] += 1
+		check ^= total(out)
+	}
+	fmt.Println(check)
+}

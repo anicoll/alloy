@@ -35,7 +35,7 @@ func (e *fn) dataLen(o mir.Operand) (data, n string) {
 		return e.operand(o), fmt.Sprint(o.Type.Elem.Len)
 	}
 	h := e.header(o)
-	data = e.val("load ptr, ptr %s, align 8", h)
+	data = e.val("load ptr, ptr %s, align 8%s", h, e.g.mark(outside))
 	return data, e.loadLen(h)
 }
 
@@ -203,7 +203,7 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 	case hir.RefFromPtr, hir.RefMutFromPtr:
 		p := e.operand(a[0])
 		if isPair(t) {
-			d := e.val("load ptr, ptr %s, align 8", p)
+			d := e.val("load ptr, ptr %s, align 8%s", p, g.mark(outside))
 			n := e.loadLen(p)
 			e.storePair(e.place(s.Dst), d, n)
 		} else {

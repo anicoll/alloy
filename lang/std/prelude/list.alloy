@@ -181,15 +181,39 @@ func [T any, U any] (s []T) map(f func(T) U) []U {
 	n := len(s)
 	out := make([]U, 0, n)
 	p := list_ptr(out)
+	// The length is set once, so that this can become vector code. Nobody can
+	// see the list half filled: a panic in f doesn't unwind.
 	for i := 0; i < n; i++ {
 		ptr_store(ptr_add(p, i), f(unchecked_get(s, i)))
-		list_set(out, p, i + 1, n)
 	}
+	list_set(out, p, n, n)
 	return out
 }
 
 func [T any] (s []T) filter(pred func(T) bool) []T {
 	out := []T{}
+	if !needs_drop[T]() && size_of[T]() <= 16 {
+		// Store first and keep by moving on: no branch to mispredict.
+		p := list_ptr(out)
+		c := 0
+		k := 0
+		for i := 0; i < len(s); i++ {
+			if unlikely(k == c) {
+				list_set(out, p, k, c)
+				out.__grow(k + 1)
+				p = list_ptr(out)
+				c = list_cap(out)
+			}
+			x := unchecked_get(s, i).clone()
+			keep := pred(x)
+			ptr_store(ptr_add(p, k), x)
+			if keep {
+				k++
+			}
+		}
+		list_set(out, p, k, c)
+		return out
+	}
 	for i := 0; i < len(s); i++ {
 		if pred(unchecked_get(s, i)) {
 			out.append(unchecked_get(s, i).clone())

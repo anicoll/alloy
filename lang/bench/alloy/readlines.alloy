@@ -1,0 +1,40 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+)
+
+func main() Result[void] {
+	path := "readlines.tmp"
+	{
+		w := bufio.NewWriter(os.Create(path)?)
+		for i := 0; i < 2000000; i++ {
+			w.WriteString("line of text with some words ")
+			if i % 3 == 0 {
+				w.WriteString("and then a few more of them")
+			}
+			w.WriteByte('\n')
+		}
+		w.Flush()?
+	}
+	lines := 0
+	bytes := 0
+	longest := 0
+	for r := 0; r < 5; r++ {
+		sc := bufio.NewScanner(os.Open(path)?)
+		for sc.Scan() {
+			line := sc.Text()
+			lines++
+			bytes += len(line)
+			longest = max(longest, len(line))
+			if len(line) > 0 && line[0] == 'x' {
+				lines++
+			}
+		}
+	}
+	os.Remove(path)?
+	fmt.Println(lines, bytes, longest)
+	return Ok()
+}

@@ -1,0 +1,32 @@
+package main
+
+import "fmt"
+
+// map and filter store results without per-element bookkeeping: check the
+// edges of growth, both kinds of filter, and that dropped results are right.
+
+type Big struct {
+	a int
+	b int
+	c int
+}
+
+func main() {
+	for _, n := range []int{0, 1, 4, 5, 64, 65, 1000} {
+		xs := make([]int, n)
+		for i := 0; i < n; i++ {
+			xs[i] = i
+		}
+		all := xs.filter(func(x int) bool { return x >= 0 })
+		none := xs.filter(func(x int) bool { return x < 0 })
+		some := xs.filter(func(x int) bool { return x % 3 == 0 })
+		small := xs.map(func(x int) byte { return byte(x) }).filter(func(x byte) bool { return x & 1 == 1 })
+		big := xs.map(func(x int) Big { return Big{a: x, b: 2 * x, c: 3 * x} }).filter(func(b Big) bool { return b.b % 4 == 0 })
+		words := xs.map(func(x int) string { return fmt.Sprintf("w%d", x) }).filter(func(s string) bool { return len(s) == 2 })
+		sum := some.fold(0, func(a int, b int) int { return a + b })
+		fmt.Println(n, len(all), all.fold(0, func(a int, b int) int { return a + b }), len(none), len(some), sum, len(small), len(big), words.join(","))
+	}
+	grown := []int{1, 2, 3, 4, 5, 6}.filter(func(x int) bool { return x != 3 })
+	grown.append(7)
+	fmt.Println(grown)
+}

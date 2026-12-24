@@ -1,0 +1,42 @@
+package main
+
+import "fmt"
+
+func matrix(n int, seed int) [][]float64 {
+	m := [][]float64{}
+	for i := 0; i < n; i++ {
+		row := make([]float64, n)
+		for j := 0; j < n; j++ {
+			row[j] = float64((i * n + j) * seed % 100) / 10.0
+		}
+		m.append(row)
+	}
+	return m
+}
+
+func multiply(a [][]float64, b [][]float64, c mut [][]float64) {
+	n := len(a)
+	for i := 0; i < n; i++ {
+		for k := 0; k < n; k++ {
+			x := a[i][k]
+			for j := 0; j < n; j++ {
+				c[i][j] += x * b[k][j]
+			}
+		}
+	}
+}
+
+func main() {
+	n := 700
+	a := matrix(n, 31)
+	b := matrix(n, 17)
+	c := matrix(n, 0)
+	multiply(a, b, c)
+	sum := 0.0
+	for _, row := range c {
+		for _, v := range row {
+			sum += v
+		}
+	}
+	fmt.Printf("%.2f\n", sum)
+}

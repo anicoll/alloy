@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds and runs the benchmarks in Alloy, C and Go, checks that the outputs
-# agree and prints the best wall time of N runs.
+# agree and prints the best wall time of N runs. A benchmark without a Go
+# version shows "-". A version using the C++ standard library, X_std.cc, is shown on a line of
+# its own.
 #
 #   ./run.sh [-n N] [benchmark...]
 set -u
@@ -23,7 +25,7 @@ best() {
     local bin=$1 file=$2 min="" i start end t
     for ((i = 0; i < runs; i++)); do
         start=$(date +%s%N)
-        timeout 120 "$bin" >"$file" || { echo fail; return; }
+        (cd "$out" && exec timeout 120 "$bin" >"$file") || { echo fail; return; }
         end=$(date +%s%N)
         t=$(((end - start) / 1000000))
         if [ -z "$min" ] || [ "$t" -lt "$min" ]; then min=$t; fi
@@ -34,20 +36,33 @@ best() {
 printf '%-14s %9s %9s %9s  %s\n' benchmark alloy c go output
 status=0
 for name in "$@"; do
-    a=build c=build g=build
+    a=build c=build g=build note=
+    case $name in
+    sortints) note="(C is qsort, which can't inline the comparison: see the C++ line)" ;;
+    spawn | pingpong) note="(C uses OS threads, not tasks: not like for like, compare with Go)" ;;
+    wordmap) note="(C: hand-written fixed-size table that borrows its keys)" ;;
+    esac
     if "$out/alloyc" build -O3 -o "$out/$name.a" "$here/alloy/$name.alloy"; then
         a=$(best "$out/$name.a" "$out/$name.a.out")
     fi
     if clang -O3 -march=native -o "$out/$name.c" "$here/c/$name.c" -lm -lpthread; then
         c=$(best "$out/$name.c" "$out/$name.c.out")
     fi
-    if (cd "$here/.." && go build -o "$out/$name.g" "./bench/go/$name"); then
+    if [ ! -d "$here/go/$name" ]; then
+        g=-
+    elif (cd "$here/.." && go build -o "$out/$name.g" "./bench/go/$name"); then
         g=$(best "$out/$name.g" "$out/$name.g.out")
     fi
     verdict=ok
-    cmp -s "$out/$name.c.out" "$out/$name.g.out" || verdict="C and Go differ"
+    [ "$g" = - ] || cmp -s "$out/$name.c.out" "$out/$name.g.out" || verdict="C and Go differ"
     cmp -s "$out/$name.a.out" "$out/$name.c.out" || verdict="ALLOY DIFFERS"
     [ "$verdict" = ok ] || status=1
-    printf '%-14s %9s %9s %9s  %s\n' "$name" "$a" "$c" "$g" "$verdict"
+    printf '%-14s %9s %9s %9s  %s\n' "$name" "$a" "$c" "$g" "$verdict $note"
+    if [ -f "$here/c/${name}_std.cc" ] && clang++ -O3 -march=native -o "$out/$name.cc" "$here/c/${name}_std.cc"; then
+        c=$(best "$out/$name.cc" "$out/$name.cc.out")
+        verdict="C++ standard library"
+        cmp -s "$out/$name.a.out" "$out/$name.cc.out" || verdict="C++ DIFFERS" status=1
+        printf '%-14s %9s %9s %9s  %s\n' "  $name (C++)" "" "$c" "" "$verdict"
+    fi
 done
 exit $status

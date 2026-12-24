@@ -23,7 +23,7 @@ func (g *gen) glue(name, linkage, params string, body func(e *fn)) string {
 	if !g.helpers[name] {
 		g.helpers[name] = true
 		g.queue = append(g.queue, func() {
-			e := &fn{g: g, f: &mir.Func{Sym: name}}
+			e := &fn{g: g, f: &mir.Func{Sym: name}, kind: map[string]blockKind{}}
 			body(e)
 			fmt.Fprintf(&g.out, "\ndefine internal %svoid %s(%s) #0 {\nentry:\n%s%s%s}\n",
 				linkage, name, params, e.head.String(), e.body.String(), e.cold.String())
@@ -111,7 +111,7 @@ func (e *fn) dropBody(t *types.Type, p string) {
 	switch t.Kind {
 	case types.String, types.List:
 		if t.Kind == types.List && !isVoid(t.Elem) && t.Elem.NeedsDrop() {
-			data := e.val("load ptr, ptr %s, align 8", p)
+			data := e.val("load ptr, ptr %s, align 8%s", p, g.mark(outside))
 			e.dropElems(t.Elem, data, e.loadLen(p))
 		}
 		size := int64(1)
@@ -120,12 +120,12 @@ func (e *fn) dropBody(t *types.Type, p string) {
 		}
 		c := e.loadCap(p)
 		e.when(e.val("icmp ne i64 %s, 0", c), func() {
-			data := e.val("load ptr, ptr %s, align 8", p)
+			data := e.val("load ptr, ptr %s, align 8%s", p, g.mark(outside))
 			free(data, e.val("mul nuw nsw i64 %s, %d", c, size))
 		})
 	case types.Box:
 		// A Box is never null, except inside a zeroed enum (MIR-NOTES).
-		data := e.val("load ptr, ptr %s, align 8", p)
+		data := e.val("load ptr, ptr %s, align 8%s", p, g.mark(outside))
 		e.when(e.val("icmp ne ptr %s, null", data), func() {
 			e.dropAt(t.Elem, data)
 			free(data, fmt.Sprint(g.size(t.Elem)))
@@ -147,7 +147,7 @@ func (e *fn) dropBody(t *types.Type, p string) {
 	case types.Enum:
 		l := g.layoutOf(t)
 		if l.niche {
-			q := e.val("load ptr, ptr %s, align 8", p)
+			q := e.val("load ptr, ptr %s, align 8%s", p, g.mark(outside))
 			e.when(e.val("icmp ne ptr %s, null", q), func() {
 				for _, m := range t.Named.Variants[l.full].Types {
 					e.dropAt(m, p)

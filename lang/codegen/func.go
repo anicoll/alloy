@@ -25,6 +25,8 @@ type fn struct {
 	starts  map[any][]mir.LocalID
 	marked  map[mir.LocalID]bool // has lifetime markers
 	escaped map[mir.LocalID]bool // address held as a raw pointer
+	points  []blockKind          // where each pointer local points
+	kind    map[string]blockKind // of LLVM pointers, where known
 }
 
 func (e *fn) tmp() string {
@@ -168,7 +170,8 @@ func canCapture(f *mir.Func) bool {
 // ---- function ----
 
 func (g *gen) function(f *mir.Func) {
-	e := &fn{g: g, f: f, locals: make([]string, len(f.Locals))}
+	e := &fn{g: g, f: f, locals: make([]string, len(f.Locals)), kind: map[string]blockKind{}}
+	e.kinds()
 	e.scan()
 	res := f.Locals[0].Type
 	var params []string
@@ -408,7 +411,7 @@ func (e *fn) panicString(msg mir.Operand, pos ast.Pos) {
 		} else {
 			a = e.operandAddr(msg)
 		}
-		ptr = e.val("load ptr, ptr %s, align 8", a)
+		ptr = e.val("load ptr, ptr %s, align 8%s", a, e.g.mark(outside))
 		n = e.loadLen(a)
 	}
 	e.ins("call void %s(ptr %s, i64 %s, %s)", e.g.rt("rt_panic"), ptr, n, e.where(pos))

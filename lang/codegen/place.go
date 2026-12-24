@@ -36,12 +36,12 @@ func (e *fn) elemPtr(t *types.Type, p, idx string) string {
 
 func (e *fn) loadLen(header string) string {
 	q := e.gep(headerTy, header, 1)
-	return e.val("load i64, ptr %s, align 8, !range %s", q, e.g.nonNeg())
+	return e.val("load i64, ptr %s, align 8, !range %s%s", q, e.g.nonNeg(), e.g.mark(outside))
 }
 
 func (e *fn) loadCap(header string) string {
 	q := e.gep(headerTy, header, 2)
-	return e.val("load i64, ptr %s, align 8, !range %s", q, e.g.nonNeg())
+	return e.val("load i64, ptr %s, align 8, !range %s%s", q, e.g.nonNeg(), e.g.mark(outside))
 }
 
 // loadPtr loads a pointer of pointer-like type t from p.
@@ -54,14 +54,14 @@ func (e *fn) loadPtr(p string, t *types.Type) string {
 			md += ", !dereferenceable " + e.g.cached(fmt.Sprint("deref", s), fmt.Sprintf("!{i64 %d}", s))
 		}
 	}
-	return e.val("load ptr, ptr %s, align 8%s", p, md)
+	return e.val("load ptr, ptr %s, align 8%s%s", p, md, e.g.mark(outside))
 }
 
 // view loads a {ptr, len} pair stored at p.
 func (e *fn) view(p string) addr {
-	d := e.val("load ptr, ptr %s, align 8", p)
+	d := e.val("load ptr, ptr %s, align 8%s", p, e.g.mark(outside))
 	q := e.gep(pairTy, p, 1)
-	n := e.val("load i64, ptr %s, align 8, !range %s", q, e.g.nonNeg())
+	n := e.val("load i64, ptr %s, align 8, !range %s%s", q, e.g.nonNeg(), e.g.mark(outside))
 	return addr{p: d, view: true, n: n}
 }
 
@@ -105,7 +105,7 @@ func (e *fn) address(p mir.Place) addr {
 			case a.view:
 				a = addr{p: e.elemPtr(j.Type, a.p, idx)}
 			default:
-				d := e.val("load ptr, ptr %s, align 8", a.p)
+				d := e.val("load ptr, ptr %s, align 8%s", a.p, e.g.mark(outside))
 				a.p = e.elemPtr(j.Type, d, idx)
 			}
 		case mir.ProjDeref:
@@ -116,6 +116,11 @@ func (e *fn) address(p mir.Place) addr {
 			}
 		}
 		t = j.Type
+	}
+	if !a.view && len(p.Proj) > 0 {
+		if k := e.placeKind(p, e.points); k == inPlain || k == outside && !hasArray(t) {
+			e.kind[a.p] = k
+		}
 	}
 	return a
 }
@@ -129,12 +134,12 @@ func (e *fn) load(p string, t *types.Type) string {
 	case isVoid(t):
 		return ""
 	case t.Kind == types.Bool:
-		v := e.val("load i8, ptr %s, align 1, !range %s", p, g.cached("bool", "!{i8 0, i8 2}"))
+		v := e.val("load i8, ptr %s, align 1, !range %s%s", p, g.cached("bool", "!{i8 0, i8 2}"), e.at(p, t))
 		return e.val("trunc i8 %s to i1", v)
 	case t.Kind == types.Box || t.Kind == types.Ref && !isPair(t):
 		return e.loadPtr(p, t)
 	}
-	return e.val("load %s, ptr %s, align %d", g.ty(t), p, g.alignOf(t))
+	return e.val("load %s, ptr %s, align %d%s", g.ty(t), p, g.alignOf(t), e.at(p, t))
 }
 
 // store writes a register value.
@@ -152,7 +157,7 @@ func (e *fn) store(v, p string, t *types.Type) {
 			v = e.val("zext i1 %s to i8", v)
 		}
 	}
-	e.ins("store %s %s, ptr %s, align %d", e.g.ty(t), v, p, e.g.alignOf(t))
+	e.ins("store %s %s, ptr %s, align %d%s", e.g.ty(t), v, p, e.g.alignOf(t), e.at(p, t))
 }
 
 // copyMem copies a value of type t between two places.
