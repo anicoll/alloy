@@ -539,6 +539,11 @@ func (f *fn) cantMove(o *opd, what string) {
 		what = " " + what
 	}
 	help := "write " + o.text() + ".clone() to get a copy of your own"
+	if x, ok := o.x.(*hir.Field); ok {
+		if v, ok := x.X.(*hir.Var); ok && v.Type().Kind == types.Struct && v.Type().Named.DropFn == "" {
+			help += ", or move(" + o.text() + ") to take it and give up the rest of " + rootName(o.name)
+		}
+	}
 	if o.name == "" {
 		help = "write .clone() to get a copy of your own"
 	}
