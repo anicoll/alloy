@@ -135,27 +135,20 @@
   "flags": [
    "-plan=reclaim"
   ],
-  "status": "violation",
-  "verdict": "discrepant",
-  "detail": "want no_violation, the run says violation: the program never reads a buffer that it no longer holds",
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
   "observed": {
-   "result": "violation",
-   "caught_use": true,
-   "violations": [
-    "use_after_free: access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 2)",
-    "use_after_free: access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 2)",
-    "use_after_free: access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 4)",
-    "use_after_free: access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 4)",
-    "use_after_free: access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:28; generation 4)",
-    "double_release: duplicate release of object #4 (allocated at main.go:23; first released at main.go:27; released again at main.go:28)",
-    "outstanding_release: allocation #1 from main.go:21 was never released"
-   ],
+   "result": "incomplete",
+   "caught_use": false,
    "gaps": [
     "reference leaves tracked variables at main.go:14 (returned): later use is not observed",
-    "reference leaves tracked variables at main.go:16 (returned): later use is not observed"
+    "reference leaves tracked variables at main.go:16 (returned): later use is not observed",
+    "runtime: storage allocated at main.go:21 was replaced at main.go:26 by the result of a call that received it: no release point is checked for it",
+    "runtime: storage allocated at main.go:23 outlives its variable's scope at main.go:27: no release point is checked for it"
    ],
    "allocations_observed": 5,
-   "logical_releases": 5
+   "logical_releases": 2
   },
   "report": "docs/research/172/discrepancies/B172-26"
  },
