@@ -83,7 +83,7 @@ Hello, world!
 | `alloyc build [-o out] [file or dir]` | builds an executable |
 | `alloyc check [file or dir]` | reports errors only |
 | `alloyc test [-v] [-run name] [dir/...]` | runs `_test.alloy` tests |
-| `alloyc fmt [-w] [-check] [paths]` | formats source, keeping comments |
+| `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc version`, `alloyc help` | |
 
 A directory is one package. A package of your own in a subdirectory is imported

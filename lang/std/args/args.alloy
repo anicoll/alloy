@@ -26,15 +26,15 @@ type kind enum {
 }
 
 type flag struct {
-	name string
-	help string
+	name  string
+	help  string
 	value string
-	def string
-	k kind
+	def   string
+	k     kind
 }
 
 type Parser struct {
-	name string
+	name  string
 	about string
 	usage string
 	flags []flag
@@ -43,7 +43,7 @@ type Parser struct {
 // CommandLine is the result of parsing.
 type CommandLine struct {
 	flags []flag
-	rest []string
+	rest  []string
 }
 
 func New(name string, about string) Parser {

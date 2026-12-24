@@ -9,8 +9,8 @@ type Job struct {
 }
 
 type Done struct {
-	worker int
-	n int
+	worker  int
+	n       int
 	factors []int
 }
 

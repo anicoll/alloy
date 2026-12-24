@@ -4,7 +4,7 @@ import "fmt"
 func main() {
 	xs := []string{hp("ab")}
 	f := func(g bool) &string { if g { xs = []string{hp("nn")} }
-	 return xs[0] }
+		return xs[0] }
 	a := f(false)
 	b := f(true)
 	fmt.Println(a, b)

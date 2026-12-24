@@ -3,8 +3,8 @@ package main
 
 import "fmt"
 
-type Shape interface { Area() int }
-type Sq struct { s int; l []int }
+type Shape interface{ Area() int }
+type Sq struct{ s int; l []int }
 func (s Sq) Area() int { return s.s }
 func main() {
 	xs := []Sq{Sq{1, []int{}}}

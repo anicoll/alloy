@@ -12,10 +12,10 @@ type __Entry[K any, V any] struct {
 
 type Map[K comparable, V any] struct {
 	table rawptr[uint64]
-	ents rawptr[__Entry[K, V]]
-	mask uint64
-	n int
-	cap int
+	ents  rawptr[__Entry[K, V]]
+	mask  uint64
+	n     int
+	cap   int
 }
 
 // An all-zero Map is the empty map. (A composite literal of a Map type means a

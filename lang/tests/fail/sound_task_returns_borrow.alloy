@@ -3,11 +3,11 @@ package main
 import "fmt"
 func f(s string) &string { return s }
 func main() { var k = "q"
- a := []string{k}
- r := a[0]
- { s := hp("ab")
-  t := go f(s)
-  r = t.wait() }
- fmt.Println(r) }
+	a := []string{k}
+	r := a[0]
+	{ s := hp("ab")
+		t := go f(s)
+		r = t.wait() }
+	fmt.Println(r) }
 
 func hp(s string) string { return s + "-" }

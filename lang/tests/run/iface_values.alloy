@@ -8,22 +8,22 @@ type Shape interface {
 	mut Grow(k float64)
 }
 
-type Circle struct { r float64 }
+type Circle struct{ r float64 }
 func (c Circle) Area() float64 { return 3.0 * c.r * c.r }
 func (c Circle) Name() string { return "circle" }
 func (c mut Circle) Grow(k float64) { c.r *= k }
 
-type Square struct { s float64; label string }
+type Square struct{ s float64; label string }
 func (s Square) Area() float64 { return s.s * s.s }
 func (s Square) Name() string { return s.label.clone() }
 func (s mut Square) Grow(k float64) { s.s *= k }
 func (s mut Square) drop() { fmt.Println("drop square", s.label) }
 
-type Noisy interface { String() string }
+type Noisy interface{ String() string }
 type N int
 func (n N) String() string { return fmt.Sprintf("N%d", int(n)) }
 
-type Holder struct { s Shape }
+type Holder struct{ s Shape }
 
 func show(s Shape) { fmt.Println(s.Name(), s.Area()) }
 func total(xs []Shape) float64 {

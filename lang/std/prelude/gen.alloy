@@ -3,7 +3,7 @@
 package prelude
 
 type __GenBox[T any] struct {
-	co rawptr[byte]
+	co   rawptr[byte]
 	body func(func(own T) bool)
 	slot Option[T]
 	stop bool

@@ -88,7 +88,7 @@ func (s Semaphore) With(f func()) bool {
 
 type __RWBox[T any] struct {
 	lock [4]int
-	val T
+	val  T
 }
 
 // RWMutex guards a value that many may read at once or one may write. Like

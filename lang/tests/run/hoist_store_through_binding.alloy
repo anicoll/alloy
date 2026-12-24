@@ -1,6 +1,6 @@
 package main
 import "fmt"
-type C struct { x int; name string }
+type C struct{ x int; name string }
 func h(c mut []C, d mut [][]int, k int) int {
 	t := 0
 	for i := 0; i < len(c); i++ {

@@ -14,11 +14,11 @@ import (
 type Options struct {
 	pattern string
 	numbers bool
-	fold bool
+	fold    bool
 }
 
 type Report struct {
-	lines []string
+	lines   []string
 	problem string
 }
 

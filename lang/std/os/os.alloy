@@ -38,7 +38,7 @@ func __os_error(op string, path string, code int) error {
 extern func dup(fd int32) int32
 
 type File struct {
-	fd int32
+	fd    int32
 	owned bool
 }
 
@@ -212,7 +212,7 @@ func AppendFile(path string, data string) Result[void] {
 // ---- directories ----
 
 type FileInfo struct {
-	Size int
+	Size  int
 	IsDir bool
 }
 

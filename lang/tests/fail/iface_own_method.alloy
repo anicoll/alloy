@@ -3,8 +3,8 @@ package main
 
 import "fmt"
 
-type Shape interface { Area() int }
-type Sq struct { s int; l []int }
+type Shape interface{ Area() int }
+type Sq struct{ s int; l []int }
 func (s Sq) Area() int { return s.s }
 type M struct{ x []int }
 func (m own M) Area() int { return len(m.x) }

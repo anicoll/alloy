@@ -3,7 +3,7 @@ package main
 
 import "fmt"
 
-type U struct { a string; b string }
+type U struct{ a string; b string }
 
 func main() {
 	u := U{"a".clone(), "b".clone()}

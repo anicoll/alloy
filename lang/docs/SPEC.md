@@ -360,3 +360,12 @@ optimise the library like user code.
   so this is the one place where a program can break memory safety.
 - `func [T any] (s mut []T) append(v own T)`: type parameters before the
   receiver let the prelude add methods to built-in types.
+
+## Source layout (`alloyc fmt`)
+
+One style, applied from the tokens: it never changes them, keeps comments and
+the author's line breaks, and is stable after one run. Indentation is tabs;
+runs of blank lines become one; struct field types, `const` and composite
+literal values and trailing comments are aligned in neighbouring lines. The
+space around an arithmetic operator or a slice colon may be left out on both
+sides to show what binds tighter (`a*b + c`, `x[i+1 : n]`).

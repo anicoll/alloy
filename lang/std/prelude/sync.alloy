@@ -81,7 +81,7 @@ func (c mut Chan[T]) drop() {
 
 type __SharedBox[T any] struct {
 	refs int
-	val T
+	val  T
 }
 
 type Shared[T any] struct {
@@ -112,7 +112,7 @@ func (s mut Shared[T]) drop() {
 
 type __MutexBox[T any] struct {
 	lock int
-	val T
+	val  T
 }
 
 type Mutex[T any] struct {

@@ -6,15 +6,15 @@ import "os"
 // Scanner reads lines, or words after SplitWords. Text borrows from the
 // scanner's buffer, so it is gone at the next Scan; clone it to keep it.
 type Scanner struct {
-	f os.File
-	buf []byte
-	pos int
-	end int
-	at int
-	n int
-	eof bool
+	f     os.File
+	buf   []byte
+	pos   int
+	end   int
+	at    int
+	n     int
+	eof   bool
 	words bool
-	msg string
+	msg   string
 }
 
 func NewScanner(f os.File) Scanner {
@@ -159,7 +159,7 @@ func (r mut Reader) ReadLine() Result[Option[string]] {
 // Writer collects output and writes it in large pieces. It flushes when
 // dropped; call Flush to see errors.
 type Writer struct {
-	f os.File
+	f   os.File
 	buf []byte
 }
 

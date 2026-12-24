@@ -13,10 +13,10 @@ import (
 )
 
 type Node struct {
-	name string
-	size int
+	name  string
+	size  int
 	files int
-	dirs []Node
+	dirs  []Node
 }
 
 type Big struct {

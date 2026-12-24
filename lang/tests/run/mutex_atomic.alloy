@@ -3,7 +3,7 @@ package main
 import "fmt"
 
 type Stats struct {
-	hits int
+	hits  int
 	names []string
 }
 

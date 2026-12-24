@@ -7,8 +7,8 @@ import (
 )
 
 type Item struct {
-	id int
-	name string
+	id    int
+	name  string
 	score int
 }
 

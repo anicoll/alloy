@@ -3,7 +3,7 @@ package main
 import "fmt"
 
 type Config struct {
-	name string
+	name   string
 	limits []int
 }
 

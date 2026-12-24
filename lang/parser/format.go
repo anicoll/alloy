@@ -4,36 +4,48 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/anicoll/alloy/lang/ast"
 	"github.com/anicoll/alloy/lang/diag"
 )
 
-// Format lays a source file out in the standard way. It keeps the author's line
-// breaks and comments, and changes only indentation, spacing and blank lines,
-// so it works from the tokens and not from the tree. A result that would not
-// scan back to the same tokens is refused.
+// Format lays a source file out in the one standard way. It keeps the author's
+// line breaks and comments, and changes only indentation, spacing, alignment
+// and blank lines, so it works from the tokens; the parser says what each
+// ambiguous token is. A result that would not scan back to the same tokens is
+// refused.
+//
+// The one thing left to the author is the space around an arithmetic operator
+// and a slice colon, which may be left out on both sides to show what binds
+// tighter, as gofmt does: a*b + c, x[i+1 : n].
 
 // item is a token or a comment with the white space in front of it.
 type item struct {
 	text    string
 	comment bool
 	op      bool // operator, punctuation or keyword
-	lines   int  // newlines in the gap before it
+	role    role
+	lines   int // newlines in the gap before it
 	gap     string
 }
 
 // Format returns src laid out, or the file's syntax errors.
 func Format(path string, src []byte, d *diag.List) ([]byte, error) {
+	text := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
 	before := len(d.Diags)
-	ParseFile(path, src, d)
+	p := &parser{path: path, d: d}
+	p.toks = lex(path, []byte(text), p.errorf)
+	p.roles = make([]role, len(p.toks))
+	if p.nerr >= maxErrors {
+		p.i = len(p.toks) - 1
+	}
+	p.file()
 	if len(d.Diags) > before {
 		return nil, errors.New("syntax errors")
 	}
-	text := strings.ReplaceAll(strings.TrimPrefix(string(src), "\uFEFF"), "\r\n", "\n")
-	toks := scanTokens(path, text)
-	out := render(items(text, toks))
-	if !sameTokens(toks, scanTokens(path, out)) {
+	out := render(items(text, p.toks, p.roles))
+	if !sameTokens(p.toks, scanTokens(path, out)) {
 		return nil, errors.New("alloyc fmt: internal error: formatting " + path + " would change its meaning")
 	}
 	return []byte(out), nil
@@ -50,7 +62,7 @@ func sameTokens(a, b []token) bool {
 }
 
 // items splits the source into tokens and comments.
-func items(text string, toks []token) []item {
+func items(text string, toks []token, roles []role) []item {
 	starts := []int{0}
 	for i := 0; i < len(text); i++ {
 		if text[i] == '\n' {
@@ -85,13 +97,13 @@ func items(text string, toks []token) []item {
 		gap := text[from:to]
 		return gap, strings.Count(gap, "\n")
 	}
-	for _, t := range toks {
+	for i, t := range toks {
 		if t.auto || t.kind == tEOF {
 			continue
 		}
 		at := starts[t.line-1] + t.col - 1
 		gap, n := gapUpTo(at)
-		out = append(out, item{text: t.text, op: t.kind == tOp, lines: n, gap: gap})
+		out = append(out, item{text: t.text, op: t.kind == tOp, role: roles[i], lines: n, gap: gap})
 		end = at + len(t.text)
 	}
 	gapUpTo(len(text))
@@ -102,37 +114,56 @@ func items(text string, toks []token) []item {
 type open struct {
 	bracket string
 	line    int
-	cases   bool // the braces of a switch or select
-	inCase  bool // past its first label
-	aligned bool // a struct or a group, where manual alignment stays
-	indent  int  // of the lines inside
+	cases   bool   // the braces of a switch or select
+	inCase  bool   // past its first label
+	table   string // "struct", "const" or "lit": lines inside are aligned
+	indent  int    // of the lines inside
 }
 
-var binaryOps = map[string]bool{}
-var assignOps = map[string]bool{}
-var spacedWords = map[string]bool{}
+// row is one output line, split where alignment pads it.
+type row struct {
+	indent int
+	cells  []string
+}
+
 var blockWords = map[string]bool{}
+var spacedOps = map[string]bool{}
+var tightOps = map[string]bool{}
 
 func init() {
-	for _, s := range strings.Fields("if for switch select func struct interface scope else") {
+	for _, s := range strings.Fields("struct enum interface") {
 		blockWords[s] = true
 	}
-	for _, s := range strings.Fields(":= = == != <= >= < > && || => += -= *= /= %= &= |= ^= <<= >>= &^=") {
-		assignOps[s] = true
+	// always a space on both sides
+	for _, s := range strings.Fields(":= = == != <= >= < > && || => += -= *= /= %= &= |= ^= <<= >>= &^= <-") {
+		spacedOps[s] = true
 	}
-	for _, s := range strings.Fields("+ - * / % & | ^ << >> &^ < > <- == != <= >= && ||") {
-		binaryOps[s] = true
-	}
-	for _, s := range strings.Fields("if for switch return go defer case var type const package import range else select") {
-		spacedWords[s] = true
+	// spaced on both sides or on neither, as written
+	for _, s := range strings.Fields("+ - * / % & | ^ << >> &^") {
+		tightOps[s] = true
 	}
 }
 
 func render(its []item) string {
-	var b strings.Builder
+	var rows []row
+	var cur strings.Builder
+	var cells []string
+	indent := 0
 	var stack []open
 	line := 0
 	keyword := "" // the last switch, select or struct still waiting for its brace
+	split := false // a cell of this row ends before the next thing
+	plain := true  // nothing on this row spans lines
+	lineStart := 0 // index of the first item of this row
+	flush := func() {
+		cells = append(cells, cur.String())
+		if !plain {
+			cells = []string{strings.Join(cells, " ")}
+		}
+		rows = append(rows, row{indent, cells})
+		cur.Reset()
+		cells, plain, split = nil, true, false
+	}
 	prev := item{}
 	for i, it := range its {
 		closing := !it.comment && (it.text == ")" || it.text == "]" || it.text == "}")
@@ -144,13 +175,14 @@ func render(its []item) string {
 		}
 		if newline {
 			if i > 0 {
+				flush()
 				line++
-				b.WriteByte('\n')
 				if it.lines > 1 && !closing && prev.text != "{" && prev.text != "(" {
-					b.WriteByte('\n')
+					rows = append(rows, row{})
 				}
 			}
-			indent := 0
+			lineStart = i
+			indent = 0
 			if n := len(stack); n > 0 {
 				top := &stack[n-1]
 				indent = top.indent
@@ -173,29 +205,57 @@ func render(its []item) string {
 			} else if isLabel(its[i:]) {
 				indent--
 			}
-			b.WriteString(strings.Repeat("\t", max(indent, 0)))
+			indent = max(indent, 0)
 		} else {
-			aligned := len(stack) > 0 && stack[len(stack)-1].aligned
+			table := ""
+			if n := len(stack); n > 0 {
+				table = stack[n-1].table
+			}
 			switch {
-			case it.text == "{" && !it.comment && opensBlock(its, i):
-				b.WriteByte(' ')
+			case it.comment && (i+1 == len(its) || its[i+1].lines > 0):
+				cells = append(cells, cur.String())
+				cur.Reset()
+			case split, table == "const" && it.text == "=" && it.op:
+				cells = append(cells, cur.String())
+				cur.Reset()
+			case table == "struct" && !it.comment && prev.text != "," && it.text != "," && onlyNames(its[lineStart:i]):
+				cells = append(cells, cur.String())
+				cur.Reset()
 			default:
-				b.WriteString(space(prev, it, aligned))
+				cur.WriteString(space(its, i))
+			}
+			split = false
+			if table == "lit" && it.op && it.text == ":" && i == lineStart+1 && i+1 < len(its) && its[i+1].lines == 0 {
+				split = true
 			}
 		}
-		b.WriteString(it.text)
+		cur.WriteString(it.text)
+		if strings.Contains(it.text, "\n") {
+			plain = false
+		}
 		if !it.comment && it.op {
 			switch it.text {
 			case "switch", "select", "struct":
 				keyword = it.text
+			case "const":
+				if i+1 < len(its) && its[i+1].text == "(" {
+					keyword = it.text
+				}
 			case "(", "[", "{":
 				o := open{bracket: it.text, line: line}
 				if it.text == "{" && keyword != "" {
 					o.cases = keyword != "struct"
-					o.aligned = keyword == "struct"
+					if keyword == "struct" {
+						o.table = "struct"
+					}
 					keyword = ""
 				}
-				o.aligned = o.aligned || it.text == "(" && i > 0 && (its[i-1].text == "const" || its[i-1].text == "type")
+				if it.text == "(" && keyword == "const" {
+					o.table, keyword = "const", ""
+				}
+				if it.text == "{" && it.role == roleLit {
+					o.table = "lit"
+				}
 				// One more level per line that opens, however many brackets
 				// it opens.
 				base := 0
@@ -217,8 +277,63 @@ func render(its []item) string {
 		}
 		prev = it
 	}
-	b.WriteByte('\n')
+	flush()
+	return layout(rows)
+}
+
+// layout pads the cells of neighbouring rows into columns and joins them.
+func layout(rows []row) string {
+	widths := make([][]int, len(rows))
+	for i := range rows {
+		widths[i] = make([]int, len(rows[i].cells))
+	}
+	for col := 0; ; col++ {
+		any := false
+		for i := 0; i < len(rows); {
+			if len(rows[i].cells) <= col+1 {
+				i++
+				continue
+			}
+			any = true
+			j, w := i, 0
+			for j < len(rows) && len(rows[j].cells) > col+1 && rows[j].indent == rows[i].indent {
+				w = max(w, utf8.RuneCountInString(rows[j].cells[col]))
+				j++
+			}
+			for ; i < j; i++ {
+				widths[i][col] = w
+			}
+		}
+		if !any {
+			break
+		}
+	}
+	var b strings.Builder
+	for i, r := range rows {
+		if len(r.cells) > 1 || len(r.cells) == 1 && r.cells[0] != "" {
+			for range r.indent {
+				b.WriteByte('\t')
+			}
+		}
+		for c, s := range r.cells {
+			b.WriteString(s)
+			if c+1 < len(r.cells) {
+				b.WriteString(strings.Repeat(" ", widths[i][c]-utf8.RuneCountInString(s)+1))
+			}
+		}
+		b.WriteByte('\n')
+	}
 	return b.String()
+}
+
+// onlyNames reports whether a line so far is "a" or "a, b".
+func onlyNames(its []item) bool {
+	for i, it := range its {
+		if it.comment || (i%2 == 0) == it.op || i%2 == 1 && it.text != "," {
+			return false
+		}
+	}
+	return len(its)%2 == 1
 }
 
 func nextIsLabel(rest []item) bool {
@@ -243,88 +358,120 @@ func continues(prev, it item) bool {
 	if it.op && it.text == "." {
 		return true
 	}
-	return prev.op && (binaryOps[prev.text] || prev.text == "=" || prev.text == ":=" || prev.text == ".")
-}
-
-// opensBlock reports whether the "{" at i ends a line that starts a block, so
-// that a space goes before it. A composite literal keeps what was written.
-func opensBlock(its []item, i int) bool {
-	if i+1 < len(its) && its[i+1].lines == 0 && !its[i+1].comment {
+	if !prev.op || prev.role == roleUnary {
 		return false
 	}
-	for j := i - 1; j >= 0; j-- {
-		if its[j].op && blockWords[its[j].text] || its[j].text == "match" || its[j].text == "enum" {
-			return true
-		}
-		if its[j].lines > 0 {
-			break
-		}
-	}
-	return false
+	return tightOps[prev.text] || spacedOps[prev.text] && prev.text != "=>" || prev.text == "."
 }
 
-// space is what goes between two things on one line.
-func space(prev, it item, aligned bool) string {
-	keep := func() string {
-		if it.gap == "" {
-			return ""
-		}
-		if aligned && len(it.gap) > 1 && !strings.ContainsAny(it.gap, "\n") {
-			return it.gap
-		}
+// space is what goes between its[i-1] and its[i] on one line.
+func space(its []item, i int) string {
+	prev, it := its[i-1], its[i]
+	if it.comment || prev.comment {
 		return " "
 	}
-	if it.comment {
-		if strings.Trim(it.gap, " ") == "" && len(it.gap) > 1 {
-			return it.gap // comments lined up by hand stay so
-		}
+	s := spacing(its, i)
+	// Two operators must not run together into another one: "- -x".
+	if s == "" && it.op && prev.op && !splits(prev.text, it.text) {
 		return " "
 	}
-	if prev.comment {
-		return " "
-	}
+	return s
+}
+
+// splits reports whether a and b written together scan as a and then b.
+func splits(a, b string) bool {
+	t := scanTokens("", a+b)
+	return len(t) >= 2 && t[0].text == a && t[1].text == b
+}
+
+func spacing(its []item, i int) string {
+	prev, it := its[i-1], its[i]
 	t, p := it.text, prev.text
-	if it.op {
-		switch t {
-		case ",", ")", "]":
+	op := func(x item, s string) bool { return x.op && x.text == s }
+
+	// What the token on the left decides.
+	if prev.op {
+		switch {
+		case prev.role == roleUnary, prev.role == roleTypeClose && t != "=" && t != ")":
 			return ""
-		case ";":
-			if p != "for" {
+		case p == "(" || p == "[" || p == ".":
+			return ""
+		case p == "{":
+			if it.op && t == "}" || prev.role == roleLit {
 				return ""
 			}
 			return " "
-		case ".":
-			if p != "case" && p != "return" {
-				return ""
-			}
-		case ":":
+		case prev.role == roleSlice:
+			return tight(its, i-1)
+		case p == ":":
+			return " "
+		}
+	}
+	// What the token on the right decides.
+	if it.op {
+		switch {
+		case t == "," || t == ")" || t == "]" || t == "?" || t == "++" || t == "--" || t == ".":
+			// "case .x" doesn't exist; a keyword before "." is a field name.
 			return ""
-		case "++", "--":
-			return ""
-		case "}":
-			if prev.op && p == "{" {
-				return ""
-			}
-		case "{":
-			if prev.op && (p == ")" || p == "else") {
+		case t == ";":
+			if op(prev, "for") || op(prev, ";") {
 				return " "
 			}
-		case "else":
+			return ""
+		case it.role == roleSlice:
+			return tight(its, i)
+		case t == ":" || it.role == rolePostfix:
+			return ""
+		case t == "}":
+			if it.role == roleLit {
+				return ""
+			}
 			return " "
-		}
-		if assignOps[t] {
+		case t == "{":
+			switch {
+			case it.role == roleLit:
+				return ""
+			// "struct{}" and "struct{ x int }" on one line
+			case prev.op && blockWords[p] && i+1 < len(its) && its[i+1].lines == 0:
+				return ""
+			}
 			return " "
+		case t == "(" && it.role == roleAttach:
+			return ""
+		case t == "[" && it.role == roleAttach:
+			if op(prev, "func") {
+				return " "
+			}
+			return ""
 		}
 	}
 	if prev.op {
-		switch {
-		case p == "(" || p == "[" || p == ".":
-			return ""
-		case p == "," || p == ";" || assignOps[p]:
-			return " "
-		case spacedWords[p]:
+		if prev.role == rolePattern || spacedOps[p] || p == "," || p == ";" {
 			return " "
 		}
+		if tightOps[p] && prev.role != rolePostfix {
+			return tight(its, i-1)
+		}
+		if p == "]" && it.op && t == "[" {
+			return ""
+		}
 	}
-	return keep()
+	if it.op {
+		if it.role == rolePattern || spacedOps[t] {
+			return " "
+		}
+		if tightOps[t] && it.role != roleUnary {
+			return tight(its, i)
+		}
+	}
+	return " "
+}
+
+// tight is the space around the arithmetic operator or slice colon at i: none
+// if it was written with none on either side.
+func tight(its []item, i int) string {
+	if its[i].gap == "" && (i+1 >= len(its) || its[i+1].gap == "") {
+		return ""
+	}
+	return " "
 }
