@@ -191,6 +191,9 @@ func (g *Graph) TraceCut(site *AllocSite, starts map[ssa.Value][]string, mode Mo
 		if v == nil {
 			return
 		}
+		if g.dropsAlias(by, v) {
+			return
+		}
 		tr.links = append(tr.links, link{from: from, to: v, by: by})
 		if _, seen := tr.Values[v]; seen {
 			return
@@ -766,6 +769,10 @@ func (g *Graph) stepArg(tr *Trace, v ssa.Value, path []string, fn *ssa.Function,
 		return
 	}
 	if tr.Mode == LocalMode {
+		return
+	}
+	if g.DropsSummary(callee) {
+		tr.Accesses = append(tr.Accesses, Access{Kind: "call_use", Func: fn, Instr: instr, Value: v})
 		return
 	}
 	// Deep mode: cross into the callee.

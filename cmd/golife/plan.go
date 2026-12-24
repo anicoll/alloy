@@ -6,12 +6,14 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/anicoll/alloy/internal/allocid"
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/appendgen"
+	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/reclaim"
@@ -27,6 +29,13 @@ type nativePlan struct {
 }
 
 func (p nativePlan) valid() bool {
+	if fault := p.analysisFault(); fault != "" {
+		_, err := flow.ParseFault(fault)
+		return err == nil && slices.Contains([]string{"analyser", "reclaim", "regions", "generations", "slots"}, p.mode)
+	}
+	if slices.Contains(nativeshadow.PlanFaults, p.mutate) || nativetransform.ReleaseAfterCall(p.mutate) > 0 {
+		return p.mode == "analyser" || p.mode == "reclaim" || p.mode == "regions"
+	}
 	switch p.mode {
 	case "analyser", "scope":
 		return p.mutate == "" || p.mutate == "before"
@@ -38,6 +47,26 @@ func (p nativePlan) valid() bool {
 		return p.mutate == "" || p.mutate == "retire"
 	}
 	return false
+}
+
+// planMutations is the part of the -plan-mutate help that all commands share.
+var planMutations = "for verification only, a plan that is wrong in another way while the program stays the same: '" + strings.Join(nativeshadow.PlanFaults, "', '") +
+	"' or 'after-call-N' (right after the Nth of several calls that pass the variable to one function; also plans declined loop buffers) in the modes analyser, reclaim and regions; 'drop-alias=FILE.go:LINE' or 'drop-summary=FUNCTION' plans with an analysis that misses that alias, or believes that function keeps none of its arguments"
+
+// analysisFault is the mutation as a fault of the analysis behind the plan
+// (flow.ParseFault), or "".
+func (p nativePlan) analysisFault() string {
+	kind, arg, _ := strings.Cut(p.mutate, "=")
+	switch kind {
+	case "drop-alias", "drop-summary":
+		return strings.ReplaceAll(kind, "-", "_") + "=" + arg
+	}
+	return ""
+}
+
+// forced reports whether the mutation also plans what the analysis declined.
+func forced(mutate string) bool {
+	return mutate == "force" || nativetransform.ReleaseAfterCall(mutate) > 0
 }
 
 // buildReleasePlan runs the analyser and returns its proposed releases for
@@ -238,8 +267,8 @@ func buildReclaimReleasePlanWith(ctx *analysis.Context, mutate string) ([]native
 	var sites []planSiteStatus
 	for _, p := range set.Plans {
 		reuse := p.Strategy == reclaim.BufferReuse || p.Strategy == reclaim.TypedReuse
-		forced := mutate == "force" && !reuse && p.Lifetime.Loop != nil
-		if !reuse && !forced {
+		against := forced(mutate) && !reuse && p.Lifetime.Loop != nil
+		if !reuse && !against {
 			continue
 		}
 		fullFile, line, ok := splitPosFull(p.Allocation.Position)
@@ -264,7 +293,7 @@ func buildReclaimReleasePlanWith(ctx *analysis.Context, mutate string) ([]native
 		if p.Strategy == reclaim.TypedReuse {
 			rule = "typed_reuse [iteration plan, " + p.Verification.Static + "]"
 		}
-		if forced {
+		if against {
 			rule = "buffer_reuse [seeded: forced against the analyser verdict, " + p.Verification.Static + "]"
 		}
 		rel = append(rel, nativetransform.PlannedRelease{
@@ -308,7 +337,7 @@ func buildRegionReleasePlanWith(ctx *analysis.Context, mutate string) ([]nativet
 	for _, r := range rel {
 		pos := posOf[r.Site]
 		id := cohortOf[pos]
-		if id == "" && mutate == "force" {
+		if id == "" && forced(mutate) {
 			id = loopOf[r.Site]
 		}
 		if id == "" {

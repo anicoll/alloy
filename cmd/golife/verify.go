@@ -94,7 +94,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	tags := fs.String("tags", "", "comma-separated build tags")
 	dir := fs.String("dir", "", "directory to load packages from (default: working directory)")
 	planMode := fs.String("plan", "analyser", "native release plan: analyser or scope")
-	planMutate := fs.String("plan-mutate", "", "seed an incorrect plan; 'before' moves each proposed release before its statement")
+	planMutate := fs.String("plan-mutate", "", "seed an incorrect plan; 'before' moves each proposed release before its statement; "+planMutations)
 	emit := fs.String("emit-fixture", "", "on discrepancy, write a reproducible regression fixture under this directory")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -110,8 +110,14 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 
+	plan := nativePlan{mode: *planMode, mutate: *planMutate}
+	if !plan.valid() {
+		fmt.Fprintf(stderr, "golife verify: invalid -plan/-plan-mutate\n")
+		return 2
+	}
+
 	// Load the program.
-	opts := load.Options{Patterns: patterns, Dir: *dir}
+	opts := load.Options{Patterns: patterns, Dir: *dir, Fault: plan.analysisFault()}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -135,7 +141,7 @@ func runVerify(args []string, stdout, stderr *os.File) int {
 	}
 
 	// Run the native shadow (instrumented).
-	nativeRep, nativeGaps := runInstrumented(prog, *timeout, nativePlan{mode: *planMode, mutate: *planMutate}, stderr)
+	nativeRep, nativeGaps := runInstrumented(prog, *timeout, plan, stderr)
 
 	// Build the differential result.
 	diff := buildDifferential(modelRep, nativeRep, modelGaps, nativeGaps)
@@ -295,7 +301,11 @@ func runInstrumented(prog *load.Program, timeout time.Duration, plan nativePlan,
 	unsupported = append(opaqueChannelGaps(pkg, stderr), storedReferenceGaps(pkg, stderr)...)
 	var releasePlan []nativetransform.PlannedRelease
 	if plan.mode == "analyser" {
-		releasePlan = buildReleasePlanWith(analysis.Build(prog), toolVersion)
+		ctx := analysis.Build(prog)
+		if err := ctx.Graph.FaultApplies(); err != nil {
+			return fail("golife verify: -plan-mutate=%s: %v\n", plan.mutate, err)
+		}
+		releasePlan = buildReleasePlanWith(ctx, toolVersion)
 	}
 	var static nativetransform.Stats
 	planMapped, planAmbiguous := 0, 0

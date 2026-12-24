@@ -126,6 +126,7 @@ func transformFiles(files []*transformer) {
 		}
 	}
 
+	seeds := releasesAfterCalls(files)
 	for i, t := range files {
 		t.noteUnmodelledSync()
 		receives := t.rewriteReceives()
@@ -141,6 +142,9 @@ func transformFiles(files []*transformer) {
 				t.transformFuncDecl(d)
 			}
 		}
+	}
+	for _, s := range seeds {
+		s.place()
 	}
 	for _, t := range files {
 		t.reportUntrackedAppends()

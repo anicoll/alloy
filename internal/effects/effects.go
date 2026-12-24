@@ -182,6 +182,12 @@ func understood(code string) bool {
 
 func computeOne(g *flow.Graph, fn *ssa.Function, prev Summaries) *Summary {
 	sum := &Summary{Function: fn.String(), Known: true, Evidence: summary.EvidenceInferredStatic}
+	if g.DropsSummary(fn) {
+		for i, p := range fn.Params {
+			sum.Params = append(sum.Params, ParamSummary{Index: i, Name: p.Name(), Type: p.Type().String(), IsPointer: flow.TypeHasPointer(p.Type()), Read: true})
+		}
+		return sum
+	}
 	if len(fn.Blocks) == 0 {
 		sum.Known = false
 		sum.Evidence = summary.EvidenceUnknown

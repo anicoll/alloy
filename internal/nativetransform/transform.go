@@ -57,7 +57,9 @@ type TransformOptions struct {
 	Plan []PlannedRelease
 	// PlanMutate moves only the proposed releases: "before" places each
 	// release immediately before the statement containing the proposed
-	// point instead of after it (a seeded incorrect plan).
+	// point instead of after it (a seeded incorrect plan). One of
+	// nativeshadow.PlanFaults makes the tracker release the wrong object, and
+	// "after-call-N" is explained in aftercall.go. Other values do nothing here.
 	PlanMutate string
 	// Appends is the generation plan: what the analysis claims about each
 	// `x = append(x, ...)` statement. Without it appends are still
@@ -592,7 +594,7 @@ func (t *transformer) addTrackerDecl() {
 		Specs: []ast.Spec{
 			&ast.ValueSpec{
 				Names:  []*ast.Ident{trackerVar},
-				Values: []ast.Expr{newTracker},
+				Values: []ast.Expr{t.seeded(newTracker)},
 			},
 		},
 	}

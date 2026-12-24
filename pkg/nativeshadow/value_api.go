@@ -118,10 +118,15 @@ func (tr *Tracker) releaseValue(value any, pos string, assumed ...bool) {
 		tr.noteUnknown(value, pos)
 		return
 	}
+	guess := len(assumed) > 0 && assumed[0]
 	if a := tr.objs[id.ID]; a != nil && a.State != StateReleased {
-		a.assumed = len(assumed) > 0 && assumed[0]
+		a.assumed = guess
 	}
-	tr.release(id.ID, pos)
+	if guess {
+		tr.release(id.ID, pos)
+	} else {
+		tr.planned(id.ID, pos)
+	}
 	// Update coverage tracking.
 	if alloc, ok := tr.objs[id.ID]; ok {
 		tr.relCount[alloc.SiteID]++
@@ -341,6 +346,7 @@ func (tr *Tracker) Finish() {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.finishRegions()
+	tr.finishFault()
 	ids := make([]int, 0, len(tr.objs))
 	for id := range tr.objs {
 		ids = append(ids, id)

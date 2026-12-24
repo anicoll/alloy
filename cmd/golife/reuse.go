@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/coverage"
+	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
 	"github.com/anicoll/alloy/internal/ownership/decisions"
@@ -74,7 +76,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	slots := fs.Bool("slots", false, "SWITCHED OFF, declines every site as strategy_disabled (docs/research/171): reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
-	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth, slot or typed rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(reuse.FaultSeeds, ", ")+")")
+	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth, slot or typed rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(slices.Concat(reuse.FaultSeeds, flow.AnalysisFaults), ", ")+")")
 	var stackFilter bool
 	fs.BoolVar(&stackFilter, "stack-filter", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
 	fs.BoolVar(&stackFilter, "typed-escape", true, "deprecated alias for -stack-filter")
@@ -105,6 +107,13 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		return 1
 	}
 	opts := load.Options{Patterns: patterns, Dir: root}
+	if strings.Contains(*faultSeed, "=") {
+		if _, err := flow.ParseFault(*faultSeed); err != nil {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed: %v\n", err)
+			return 2
+		}
+		opts.Fault = *faultSeed
+	}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -129,8 +138,8 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		for _, sd := range reuse.FaultSeeds {
 			ok = ok || sd == *faultSeed
 		}
-		if !ok {
-			fmt.Fprintf(stderr, "golife reuse: -fault-seed must be one of %s, got %q\n", strings.Join(reuse.FaultSeeds, ", "), *faultSeed)
+		if !ok && opts.Fault == "" {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed must be one of %s, got %q\n", strings.Join(slices.Concat(reuse.FaultSeeds, flow.AnalysisFaults), ", "), *faultSeed)
 			return 2
 		}
 		need := map[string]struct {
@@ -164,6 +173,10 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	// verdict map all derive from them, so the model checker runs
 	// once, not once per consumer (#118 B6).
 	ctx := analysis.Build(prog)
+	if err := ctx.Graph.FaultApplies(); err != nil {
+		fmt.Fprintf(stderr, "golife reuse: -fault-seed=%s: %v\n", *faultSeed, err)
+		return 2
+	}
 	lifetimeRep := lifetime.AnalyseWith(ctx, toolVersion)
 	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept}
 	if *regions {
@@ -353,7 +366,7 @@ func writeDecisions(path string, ctx *analysis.Context, opts reuse.Options, flag
 // decisionFlags lists the flags that can change a decision.
 func decisionFlags(fs *flag.FlagSet) []string {
 	var out []string
-	for _, name := range []string{"growth", "regions", "slots", "typed", "typed-seed", "trust-decoders", "trust-io-contract", "stack-filter", "max-retain", "tags"} {
+	for _, name := range []string{"growth", "regions", "slots", "typed", "typed-seed", "fault-seed", "trust-decoders", "trust-io-contract", "stack-filter", "max-retain", "tags"} {
 		if f := fs.Lookup(name); f.Value.String() != f.DefValue || name == "stack-filter" {
 			out = append(out, "-"+name+"="+f.Value.String())
 		}

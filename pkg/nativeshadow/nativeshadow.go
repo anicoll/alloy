@@ -146,6 +146,10 @@ type Tracker struct {
 	accessPos  map[int][]string
 	hb         *hbState
 	regions    *regionState
+	// planFault is the seeded fault of the plan, planFaults how many releases
+	// it changed: see SeedPlan.
+	planFault  string
+	planFaults int
 }
 
 // NewTracker creates a ready-to-use tracker.
