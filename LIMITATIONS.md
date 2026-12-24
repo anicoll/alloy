@@ -418,8 +418,8 @@ reports a gap instead of guessing:
   moment is not known. A later release by another variable does not remove it.
   There is no such gap while a variable that `x` was copied from, or that was
   passed to the call, still holds the storage: `x = nil` releases nothing then.
-  The exception is a variable that was only passed to the call, as in `x = f(y)`,
-  when `x` owned the storage before `y` did.
+  The exception is a variable that was only passed to the call, as in `x = f(y)`:
+  if `x` owns the storage, `x = nil` may release it although `y` still holds it.
   These variables are matched by name in the order of the text, so after
   `b = f(a, c)` that includes a `c` that only later got the storage from `b`.
 - `storage … is held by a package variable` or `… may have other holders when a
