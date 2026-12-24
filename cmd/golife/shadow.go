@@ -5,7 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"maps"
+	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/tools/go/packages"
 
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/load"
@@ -77,7 +79,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 			fmt.Fprintf(stderr, "golife run -shadow=native: invalid -plan/-plan-mutate\n")
 			return 2
 		}
-		return runShadowNative(strings.Fields(*progArgs), *dir, patterns, *timeout, *execute, *race, *overhead, plan, *format, stdout, stderr)
+		return runShadowNative(strings.Fields(*progArgs), *dir, patterns, *timeout, *tags, *execute, *race, *overhead, plan, *format, stdout, stderr)
 	}
 
 	// Model mode (existing implementation).
@@ -156,8 +158,11 @@ func builtWithRace(binary string) bool {
 	return slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
 }
 
-func runShadowNative(progArgs []string, dir string, patterns []string, timeout time.Duration, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
+func runShadowNative(progArgs []string, dir string, patterns []string, timeout time.Duration, tags string, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
 	opts := load.Options{Patterns: patterns, Dir: dir}
+	if tags != "" {
+		opts.BuildFlags = []string{"-tags=" + tags}
+	}
 	prog, err := load.Load(opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "golife run -shadow=native: %v\n", err)
@@ -172,14 +177,10 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	pkg := prog.Packages[0]
 
 	// Read all Go files in the package.
-	files := map[string]string{}
-	for _, path := range pkg.GoFiles {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			fmt.Fprintf(stderr, "golife run -shadow=native: read %s: %v\n", path, err)
-			return 1
-		}
-		files[pathBase(path)] = string(data)
+	files, err := readPackage(pkg)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: %v\n", err)
+		return 1
 	}
 
 	// Transform each file with instrumentation.
@@ -210,18 +211,15 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	stored := storedReferenceGaps(pkg, stderr) // #121: fail closed on references the tracker loses
 	nativeGaps = append(nativeGaps, stored...)
 	unobserved += len(stored)
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		src := files[name]
-		transformOpts.Filename = filepath.Base(name)
-		transformOpts.Plan = releasePlan
-		transformOpts.Appends = appendPlan
-		transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = slotPlan, slotReads, slotGetters
-		if plan.mode != "reclaim" && plan.mode != "regions" && plan.mode != "generations" && plan.mode != "slots" {
-			transformOpts.PlanMutate = plan.mutate
-		}
-		result := nativetransform.Transform([]byte(src), transformOpts)
+	transformOpts.Plan = releasePlan
+	transformOpts.Appends = appendPlan
+	transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = slotPlan, slotReads, slotGetters
+	if plan.mode != "reclaim" && plan.mode != "regions" && plan.mode != "generations" && plan.mode != "slots" {
+		transformOpts.PlanMutate = plan.mutate
+	}
+	for i, result := range nativetransform.TransformPackage(files, transformOpts) {
 		if len(result.Errors) > 0 {
-			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", name, result.Errors[0])
+			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", files[i].Name, result.Errors[0])
 			return 1
 		}
 		instrumentedFiles = append(instrumentedFiles, string(result.Code))
@@ -252,14 +250,10 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 	defer os.RemoveAll(tmpDir)
 
 	// Write the instrumented files to the temp directory.
-	var instrumentedPaths []string
-	for i, code := range instrumentedFiles {
-		path := filepath.Join(tmpDir, fmt.Sprintf("instrumented_%d.go", i))
-		if err := os.WriteFile(path, []byte(code), 0644); err != nil {
-			fmt.Fprintf(stderr, "golife run -shadow=native: write: %v\n", err)
-			return 1
-		}
-		instrumentedPaths = append(instrumentedPaths, path)
+	instrumentedPaths, err := writeInstrumented(tmpDir, instrumentedFiles)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: write: %v\n", err)
+		return 1
 	}
 
 	// Create a go.mod file for the instrumented code.
@@ -299,7 +293,9 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 
 	// Build the instrumented code.
-	buildArgs := []string{"build", "-o", filepath.Join(tmpDir, "instrumented")}
+	// The files keep their //go:build lines, so they need the same tags.
+	buildArgs := append([]string{"build", "-o", filepath.Join(tmpDir, "instrumented")}, opts.BuildFlags...)
+	buildArgs = append(buildArgs, languageFlags(pkg)...)
 	if race {
 		buildArgs = append(buildArgs, "-race")
 	}
@@ -338,7 +334,7 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	var ovh *overheadReport
 	if overhead {
 		var oerr error
-		ovh, oerr = measureOverhead(tmpDir, files, filepath.Join(tmpDir, "instrumented"), 5)
+		ovh, oerr = measureOverhead(tmpDir, pkg.Types.GoVersion(), opts.BuildFlags, files, filepath.Join(tmpDir, "instrumented"), 5)
 		if oerr != nil {
 			fmt.Fprintf(stderr, "golife run -shadow=native: overhead: %v\n", oerr)
 		}
@@ -414,6 +410,47 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	}
 	fmt.Fprintln(stdout, "\n"+nativeCleanText)
 	return 0
+}
+
+// readPackage reads the package's Go files in name order, the order in which
+// the go command compiles them (and so initialises their variables).
+func readPackage(pkg *packages.Package) ([]nativetransform.SourceFile, error) {
+	var files []nativetransform.SourceFile
+	for _, path := range pkg.GoFiles {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+		files = append(files, nativetransform.SourceFile{Name: filepath.Base(path), Src: data})
+	}
+	slices.SortFunc(files, func(a, b nativetransform.SourceFile) int { return strings.Compare(a.Name, b.Name) })
+	return files, nil
+}
+
+// languageFlags keeps the loop variables of a module older than Go 1.22, which
+// all iterations share. The instrumented files are built by name, so the go
+// command would give them the toolchain's own language version. Their go.mod
+// cannot lower it: it is raised to the version the alloy module needs. Go 1.21
+// stands for every older version, because the instrumentation needs generics.
+func languageFlags(pkg *packages.Package) []string {
+	if v := pkg.Types.GoVersion(); v != "" && version.Compare(v, "go1.22") < 0 {
+		return []string{"-gcflags=-lang=go1.21"}
+	}
+	return nil
+}
+
+// writeInstrumented writes the instrumented files under names that keep their
+// order and carry no _GOOS, _GOARCH or _test suffix.
+func writeInstrumented(dir string, files []string) ([]string, error) {
+	var paths []string
+	for i, code := range files {
+		path := filepath.Join(dir, fmt.Sprintf("instrumented_%04d.go", i))
+		if err := os.WriteFile(path, []byte(code), 0o644); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, nil
 }
 
 func pathBase(p string) string {

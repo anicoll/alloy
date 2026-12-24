@@ -279,7 +279,7 @@ Checked against the code and tests on `main` after #161, plus the closing #121 c
 | Stamp-window limitation (R-1, B15) | Deferred | LIMITATIONS §8 | Two racing senders can be mispaired: a theoretical false clean, never seen in 70 perturbed runs. |
 | `-race` with instrumentation (B15) | Contained (#153, #160) | `TestNativeRaceIsNeverClean` | Run `-race` on the uninstrumented program. |
 | `goto` loops (CF-003, B16) | Explicitly unsupported (#164) | `TestGotoLoopIsRejectedByName` | Not rewritten; named in the report. |
-| Named goroutine coverage (`go w.run()`, function values, computed or variadic arguments) | Explicitly unsupported | `TestNamedGoDeclineReasons` | Each is a named gap. Plain same-file functions with simple arguments are supported (LIMITATIONS §8.2). |
+| Named goroutine coverage (`go w.run()`, function values, computed or variadic arguments) | Explicitly unsupported | `TestNamedGoDeclineReasons` | Each is a named gap. Plain functions of the package with simple arguments are supported (LIMITATIONS §8.2). |
 | Native generation and slot plan matching | Fixed (#121) | `TestSlotAndAppendPlansBindByColumn` | Slot-read statements are still matched by line. |
 | False-clean reporting: unobserved statements | Contained (#166) | `TestUnobservedStatementsAreNotClean` | See "clause bodies" below. |
 | False-clean reporting: opaque channel boundary | Contained (#125) | `TestNativeOpaqueChannelBoundaryFailsClosed` | Any program handing a channel to a library is incomplete. |
@@ -309,7 +309,7 @@ Checked against the code and tests on `main` after #161, plus the closing #121 c
 | Reference stored where the tracker does not follow it (`s.p = b`, elements, maps, literals, sends, interfaces, receivers, opaque callees) | Contained (#121), `TestStoredReferencesAreNotClean` | Was a clean run over a use after release. Now a `reference leaves tracked variables` gap; instrumentation unchanged, so the access is still not observed. Trusted to keep nothing: audited read-only functions, `fmt` printing (their `String` methods are not examined), decoder destinations, `sync`. Full field and element identity is deferred. |
 | `p := new([]byte)` with `*p = b` fails to build instrumented; field writes on a `var s T` can report `unknown_access` | Deferred | Both predate #121. Non-zero exit or a false violation, never a false clean. |
 | `switch` on a tracked value can fail to build instrumented; `x := b; x = nil` reports a false release | Deferred | Both predate #121. Non-zero exit or a false violation, never a false clean. |
-| Multi-file packages: `__alloy_shadow redeclared` | Explicitly unsupported | Native build fails; non-zero exit. |
+| Multi-file packages: `__alloy_shadow redeclared` | Fixed (#121), `TestNativeMultiFilePackages`, `TestDifferentialMultiFilePackages` | The files share one tracker. A package variable hidden by a local of the same name in another file, and a `//line` directive into another file of the package, are gaps. |
 | Early `return` or `break` under scope release | Deferred | False `outstanding_release` on correct programs. Fails loud. |
 | `verify -differential`: model positions have columns, native event positions do not | Deferred | Cosmetic in reports; two events on one line cannot be told apart. |
 | `//line` directive without a column | Deferred | The stack filter declines a heap site with a misleading reason. Fails closed. |
