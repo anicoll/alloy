@@ -284,7 +284,14 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os bufio math time sort errors sync args path
-  rand unicode testing`.
+  rand unicode testing json`.
+- `json.Encode`, `EncodeIndent` and `Decode[T]` are generated per type. A
+  struct is an object of its exported fields (`json:"name,omitempty"`, `"-"`);
+  keys match exactly, else ignoring ASCII case; unknown keys are skipped;
+  missing ones leave the zero value, and are an error for a field without one.
+  Maps are written in key order. `<`, `>`, `&`, U+2028 and U+2029 are escaped as
+  in Go. A NaN or infinite float panics. `null` leaves a zero value. A
+  struct field may be followed by a tag string; only `json` reads it.
 - Spellings kept from Go: `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` used
   as values call the function of that name. `m[k].append(v)` and
   `m[k] = append(m[k], v)` on a map of lists start from an empty list. The

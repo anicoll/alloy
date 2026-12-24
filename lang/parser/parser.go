@@ -696,8 +696,13 @@ func (p *parser) structType(pos ast.Pos) *ast.StructType {
 			return
 		}
 		t := p.typ()
+		tag, text := "", ""
+		if p.tok().kind == tString {
+			tk := p.next()
+			tag, text = tk.str, tk.text
+		}
 		for _, f := range fs {
-			f.Type = t
+			f.Type, f.Tag, f.TagText = t, tag, text
 			s.Fields = append(s.Fields, f)
 		}
 	})

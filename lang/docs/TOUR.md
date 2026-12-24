@@ -463,6 +463,58 @@ func main() {
 
 Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 
+## JSON
+
+`json.Encode` and `json.Decode[T]` are compiled for each type: no reflection.
+Exported fields are written under their names or `json:"name,omitempty"` tags,
+as in Go. An enum variant is `"Empty"`, `{"Circle":2}` or `{"Rect":[1,2]}`.
+
+```go
+package main
+
+import (
+	"fmt"
+	"json"
+)
+
+type Shape enum {
+	Empty
+	Circle(float64)
+}
+
+type User struct {
+	Name  string   `json:"name"`
+	Admin bool     `json:"admin,omitempty"`
+	Tags  []string `json:"tags"`
+	Shape Shape
+}
+
+func main() {
+	u := User{Name: "Ann", Tags: []string{"a"}, Shape: Shape.Circle(2.0)}
+	text := json.Encode(u)
+	fmt.Println(text)
+	match json.Decode[User](text) {
+		Ok(v) => fmt.Println(v.Name, v.Shape)
+		Err(e) => fmt.Println(e)
+	}
+	fmt.Println(json.Decode[[]int]("[1,\n x]"))
+	doc := json.Parse("{\"n\": [1, 2.5]}").unwrap()
+	if Some(n) := doc.Get("n") {
+		fmt.Println(n.String(), n.Len())
+	}
+}
+```
+
+```text
+{"name":"Ann","tags":["a"],"Shape":{"Circle":2}}
+Ann Circle(2)
+Err(json: line 2, column 2: invalid character)
+[1,2.5] 2
+```
+
+A type may give its own form with `MarshalJSON() string` and
+`UnmarshalJSON(data string) Result[void]`. Nesting deeper than 256 is refused.
+
 ## Not there yet
 
 - Interface values work (lists, fields, results), but there is no type switch on

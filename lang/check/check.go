@@ -142,6 +142,8 @@ type checker struct {
 
 	gen map[string]*hir.Func // clone$T, eq$T, ...
 
+	jsonInsts map[jsonKey]*inst // the functions written for std/json
+
 	ifaces    map[*types.Type]*ifaceInfo
 	vtables   []*hir.VTable
 	tables    []*hir.Table
@@ -171,7 +173,7 @@ type mutSite struct {
 
 // Check type-checks the program. It returns nil if there were errors.
 func Check(in *Input, d *diag.List) *hir.Program {
-	c := &checker{U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
+	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, deps: map[*hir.Func][]*hir.Func{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}}
@@ -322,7 +324,7 @@ func (c *checker) link(p *pkg) {
 			if q == nil {
 				h := c.errf(im.Pos, "package %q not found", im.Path)
 				if !strings.HasPrefix(im.Path, ".") {
-					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode; a package of yours is imported by a path starting with ./"
+					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode json; a package of yours is imported by a path starting with ./"
 				}
 				q = &pkg{path: im.Path, name: path.Base(im.Path), objs: nil}
 			}

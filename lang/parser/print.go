@@ -239,6 +239,9 @@ func (p *printer) typ(t ast.TypeExpr) {
 		members(p, t.Fields, func(f ast.Field) {
 			p.ws(f.Name, " ")
 			p.typ(f.Type)
+			if f.TagText != "" {
+				p.ws(" ", f.TagText)
+			}
 		})
 	case *ast.EnumType:
 		p.ws("enum ")

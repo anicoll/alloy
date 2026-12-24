@@ -1,0 +1,692 @@
+// The decoder. It reads from the caller's string, which outlives it: Decode and
+// Parse borrow the text for the whole call.
+package json
+
+// Deeper input is refused: decoding recurses and a task's stack is small.
+const __max_depth = 256
+
+type __Dec struct {
+	p rawptr[byte]
+	n int
+	i int
+	depth int
+	// The last key: a range of the input, or of scratch if it had escapes.
+	kp rawptr[byte]
+	kn int
+	scratch []byte
+}
+
+func __dec(text string) __Dec {
+	return __Dec{p: str_ptr(text), n: len(text), i: 0, depth: 0, kp: str_ptr(text), kn: 0, scratch: []byte{}}
+}
+
+// __errorAt names the line and column of byte at.
+func (d __Dec) __errorAt(at int, msg string) error {
+	line := 1
+	col := 1
+	for i := 0; i < at && i < d.n; i++ {
+		c := ptr_load(ptr_add(d.p, i))
+		if c == '\n' {
+			line++
+			col = 1
+		} else if c & 0xc0 != 0x80 {
+			col++
+		}
+	}
+	return errorf("json: line %d, column %d: %s", line, col, msg)
+}
+
+func (d __Dec) __error(msg string) error {
+	return d.__errorAt(d.i, msg)
+}
+
+func (d mut __Dec) __ws() {
+	for d.i < d.n {
+		c := ptr_load(ptr_add(d.p, d.i))
+		if c > ' ' || c != ' ' && c != '\n' && c != '\t' && c != '\r' {
+			break
+		}
+		d.i++
+	}
+}
+
+// __peek is the next byte after white space, or 0 at the end.
+func (d mut __Dec) __peek() byte {
+	d.__ws()
+	if d.i >= d.n {
+		return 0
+	}
+	return ptr_load(ptr_add(d.p, d.i))
+}
+
+func (d __Dec) __kind_at() string {
+	if d.i >= d.n {
+		return "end of input"
+	}
+	c := ptr_load(ptr_add(d.p, d.i))
+	if c == '"' {
+		return "string"
+	}
+	if c == '{' {
+		return "object"
+	}
+	if c == '[' {
+		return "array"
+	}
+	if c == 't' || c == 'f' {
+		return "bool"
+	}
+	if c == 'n' {
+		return "null"
+	}
+	if c == '-' || c >= '0' && c <= '9' {
+		return "number"
+	}
+	return "invalid character"
+}
+
+// __mismatch is the error for a value of the wrong kind, or bad syntax.
+func (d __Dec) __mismatch(want string) error {
+	k := d.__kind_at()
+	if k == "end of input" {
+		return d.__error("unexpected end of input")
+	}
+	if k == "invalid character" {
+		return d.__error("invalid character")
+	}
+	return d.__error("cannot decode " + k + " into " + want)
+}
+
+func (d mut __Dec) __end() Result[void] {
+	d.__ws()
+	if d.i < d.n {
+		return Err(d.__error("unexpected data after the value"))
+	}
+	return Ok()
+}
+
+func (d mut __Dec) __word(w string) bool {
+	m := len(w)
+	if d.i + m > d.n || memcmp(ptr_add(d.p, d.i), str_ptr(w), uint(m)) != 0 {
+		return false
+	}
+	d.i += m
+	return true
+}
+
+// __null consumes a null if one is next.
+func (d mut __Dec) __null() bool {
+	if d.__peek() != 'n' {
+		return false
+	}
+	return d.__word("null")
+}
+
+func (d mut __Dec) __bool() Result[bool] {
+	c := d.__peek()
+	if c == 't' && d.__word("true") {
+		return Ok(true)
+	}
+	if c == 'f' && d.__word("false") {
+		return Ok(false)
+	}
+	if c == 'n' && d.__word("null") {
+		return Ok(false)
+	}
+	return Err(d.__mismatch("bool"))
+}
+
+func __isdigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+func (d __Dec) __at(i int) byte {
+	if i >= d.n {
+		return 0
+	}
+	return ptr_load(ptr_add(d.p, i))
+}
+
+// __scan moves past a number and reports whether it has a fraction or an
+// exponent.
+func (d mut __Dec) __scan() Result[bool] {
+	i := d.i
+	if d.__at(i) == '-' {
+		i++
+	}
+	if d.__at(i) == '0' {
+		i++
+	} else if __isdigit(d.__at(i)) {
+		for __isdigit(d.__at(i)) {
+			i++
+		}
+	} else {
+		return Err(d.__errorAt(i, "invalid number"))
+	}
+	float := false
+	if d.__at(i) == '.' {
+		float = true
+		i++
+		if !__isdigit(d.__at(i)) {
+			return Err(d.__errorAt(i, "invalid number"))
+		}
+		for __isdigit(d.__at(i)) {
+			i++
+		}
+	}
+	if d.__at(i) | 32 == 'e' {
+		float = true
+		i++
+		if d.__at(i) == '+' || d.__at(i) == '-' {
+			i++
+		}
+		if !__isdigit(d.__at(i)) {
+			return Err(d.__errorAt(i, "invalid number"))
+		}
+		for __isdigit(d.__at(i)) {
+			i++
+		}
+	}
+	d.i = i
+	return Ok(float)
+}
+
+// __integer reads a whole number as a sign and a magnitude.
+func (d mut __Dec) __integer(want string) Result[(bool, uint64)] {
+	c := d.__peek()
+	if c == 'n' && d.__word("null") {
+		return Ok((false, uint64(0)))
+	}
+	if c != '-' && !__isdigit(c) {
+		return Err(d.__mismatch(want))
+	}
+	start := d.i
+	float := d.__scan()?
+	if float {
+		return Err(d.__errorAt(start, "cannot decode a number with a fraction or exponent into " + want))
+	}
+	neg := c == '-'
+	i := start
+	if neg {
+		i++
+	}
+	v := uint64(0)
+	for i < d.i {
+		x := uint64(d.__at(i) - '0')
+		if v > 1844674407370955161 || v == 1844674407370955161 && x > 5 {
+			return Err(d.__errorAt(start, "number is too large for " + want))
+		}
+		v = v * 10 + x
+		i++
+	}
+	return Ok((neg, v))
+}
+
+// __int reads a signed number of the given width.
+func (d mut __Dec) __int(bits int, want string) Result[int] {
+	d.__ws()
+	start := d.i
+	neg, v := d.__integer(want)?
+	limit := uint64(1) << uint64(bits - 1)
+	if v > limit || !neg && v == limit {
+		return Err(d.__errorAt(start, "number is too large for " + want))
+	}
+	if neg {
+		return Ok(int(uint64(0) - v))
+	}
+	return Ok(int(v))
+}
+
+func (d mut __Dec) __uint(bits int, want string) Result[uint64] {
+	d.__ws()
+	start := d.i
+	neg, v := d.__integer(want)?
+	if neg && v != 0 || bits < 64 && v >> uint64(bits) != 0 {
+		return Err(d.__errorAt(start, "number is out of range for " + want))
+	}
+	return Ok(v)
+}
+
+func (d mut __Dec) __float(want string) Result[float64] {
+	c := d.__peek()
+	if c == 'n' && d.__word("null") {
+		return Ok(0.0)
+	}
+	if c != '-' && !__isdigit(c) {
+		return Err(d.__mismatch(want))
+	}
+	start := d.i
+	_ = d.__scan()?
+	out := 0.0
+	if !rt_parse_float(ptr_add(d.p, start), d.i - start, out) || out > 1.7976931348623157e308 || out < -1.7976931348623157e308 {
+		return Err(d.__errorAt(start, "number is too large for " + want))
+	}
+	return Ok(out)
+}
+
+// __run is how many bytes from i belong to a string as they are.
+func __run(p rawptr[byte], i int, n int) int {
+	j := i
+	for j + 8 <= n {
+		x := __load8(ptr_add(p, j))
+		m := __hasless(x, 0x20) | __hasbyte(x, '"') | __hasbyte(x, '\\')
+		if m != 0 {
+			return j + ctz(m) / 8 - i
+		}
+		j += 8
+	}
+	for j < n {
+		c := ptr_load(ptr_add(p, j))
+		if c < 0x20 || c == '"' || c == '\\' {
+			break
+		}
+		j++
+	}
+	return j - i
+}
+
+// __string_body reads the rest of a string, after the quote, into out.
+func (d mut __Dec) __string_body(out mut []byte) Result[void] {
+	for {
+		k := __run(d.p, d.i, d.n)
+		if k > 0 {
+			at := len(out)
+			if at + k > list_cap(out) {
+				out.__grow(at + k)
+			}
+			q := list_ptr(out)
+			mem_copy(ptr_add(q, at), ptr_add(d.p, d.i), k)
+			list_set(out, q, at + k, list_cap(out))
+			d.i += k
+		}
+		if d.i >= d.n {
+			return Err(d.__error("unexpected end of input in a string"))
+		}
+		c := ptr_load(ptr_add(d.p, d.i))
+		if c == '"' {
+			d.i++
+			return Ok()
+		}
+		if c != '\\' {
+			return Err(d.__error("control character in a string"))
+		}
+		e := d.__at(d.i + 1)
+		d.i += 2
+		if e == '"' || e == '\\' || e == '/' {
+			out.append(e)
+		} else if e == 'n' {
+			out.append('\n')
+		} else if e == 't' {
+			out.append('\t')
+		} else if e == 'r' {
+			out.append('\r')
+		} else if e == 'b' {
+			out.append(8)
+		} else if e == 'f' {
+			out.append(12)
+		} else if e == 'u' {
+			r := d.__hex4()?
+			if r >= 0xd800 && r < 0xe000 {
+				low := -1
+				if r < 0xdc00 && d.__at(d.i) == '\\' && d.__at(d.i + 1) == 'u' {
+					save := d.i
+					d.i += 2
+					low = d.__hex4()?
+					if low < 0xdc00 || low >= 0xe000 {
+						d.i = save
+						low = -1
+					}
+				}
+				if low < 0 {
+					r = 0xfffd
+				} else {
+					r = 0x10000 + (r - 0xd800) << 10 + (low - 0xdc00)
+				}
+			}
+			__put_rune(out, r)
+		} else {
+			return Err(d.__errorAt(d.i - 2, "invalid escape in a string"))
+		}
+	}
+}
+
+func __put_rune(out mut []byte, r int) {
+	if r < 0x80 {
+		out.append(byte(r))
+	} else if r < 0x800 {
+		out.append(byte(0xc0 | r >> 6))
+		out.append(byte(0x80 | r & 0x3f))
+	} else if r < 0x10000 {
+		out.append(byte(0xe0 | r >> 12))
+		out.append(byte(0x80 | (r >> 6) & 0x3f))
+		out.append(byte(0x80 | r & 0x3f))
+	} else {
+		out.append(byte(0xf0 | r >> 18))
+		out.append(byte(0x80 | (r >> 12) & 0x3f))
+		out.append(byte(0x80 | (r >> 6) & 0x3f))
+		out.append(byte(0x80 | r & 0x3f))
+	}
+}
+
+func (d mut __Dec) __hex4() Result[int] {
+	v := 0
+	for k := 0; k < 4; k++ {
+		c := d.__at(d.i)
+		x := 0
+		if __isdigit(c) {
+			x = int(c - '0')
+		} else if c | 32 >= 'a' && c | 32 <= 'f' {
+			x = int(c | 32) - 'a' + 10
+		} else {
+			return Err(d.__error("invalid \\u escape in a string"))
+		}
+		v = v * 16 + x
+		d.i++
+	}
+	return Ok(v)
+}
+
+func (d mut __Dec) __str() Result[string] {
+	c := d.__peek()
+	if c == 'n' && d.__word("null") {
+		return Ok("")
+	}
+	if c != '"' {
+		return Err(d.__mismatch("string"))
+	}
+	d.i++
+	start := d.i
+	k := __run(d.p, d.i, d.n)
+	end := d.i + k
+	out := []byte{}
+	if end < d.n && ptr_load(ptr_add(d.p, end)) == '"' {
+		if k > 0 {
+			out.reserve(k)
+			q := list_ptr(out)
+			mem_copy(q, ptr_add(d.p, start), k)
+			list_set(out, q, k, list_cap(out))
+		}
+		d.i = end + 1
+	} else {
+		d.__string_body(out)?
+	}
+	s := str_from_raw(list_ptr(out), len(out), list_cap(out))
+	forget(out)
+	return Ok(s)
+}
+
+// ---- objects and arrays ----
+
+// __open consumes the opening bracket c.
+func (d mut __Dec) __open(c byte, want string) Result[void] {
+	if d.__peek() != c {
+		return Err(d.__mismatch(want))
+	}
+	d.i++
+	d.depth++
+	if d.depth > __max_depth {
+		return Err(d.__error("nested too deeply"))
+	}
+	return Ok()
+}
+
+// __empty consumes the closing bracket if the object or array ends here.
+func (d mut __Dec) __empty(close byte) bool {
+	if d.__peek() != close {
+		return false
+	}
+	d.i++
+	d.depth--
+	return true
+}
+
+// __more consumes the separator: true if another element follows.
+func (d mut __Dec) __more(close byte) Result[bool] {
+	c := d.__peek()
+	if c == ',' {
+		d.i++
+		return Ok(true)
+	}
+	if c == close {
+		d.i++
+		d.depth--
+		return Ok(false)
+	}
+	if c == 0 {
+		return Err(d.__error("unexpected end of input"))
+	}
+	if close == '}' {
+		return Err(d.__error("expected , or } after a member"))
+	}
+	return Err(d.__error("expected , or ] after an element"))
+}
+
+// __close consumes exactly the closing bracket.
+func (d mut __Dec) __close(close byte, want string) Result[void] {
+	if !d.__empty(close) {
+		return Err(d.__error("expected the end of " + want))
+	}
+	return Ok()
+}
+
+// __comma consumes the comma between two payloads.
+func (d mut __Dec) __comma(want string) Result[void] {
+	if d.__peek() != ',' {
+		return Err(d.__error("expected another value for " + want))
+	}
+	d.i++
+	return Ok()
+}
+
+// __read_key reads a member's name and the colon. The name stays in kp and kn.
+func (d mut __Dec) __read_key() Result[void] {
+	if d.__peek() != '"' {
+		return Err(d.__error("expected a quoted key"))
+	}
+	d.i++
+	d.__key_body()?
+	if d.__peek() != ':' {
+		return Err(d.__error("expected : after a key"))
+	}
+	d.i++
+	return Ok()
+}
+
+func (d mut __Dec) __key_body() Result[void] {
+	k := __run(d.p, d.i, d.n)
+	end := d.i + k
+	if end < d.n && ptr_load(ptr_add(d.p, end)) == '"' {
+		d.kp = ptr_add(d.p, d.i)
+		d.kn = k
+		d.i = end + 1
+		return Ok()
+	}
+	buf := replace(d.scratch, []byte{})
+	buf.clear()
+	d.__string_body(buf)?
+	d.kp = list_ptr(buf)
+	d.kn = len(buf)
+	d.scratch = buf
+	return Ok()
+}
+
+// __variant reads a string that names a variant into kp and kn.
+func (d mut __Dec) __variant() Result[void] {
+	d.i++
+	return d.__key_body()
+}
+
+func (d __Dec) __is(name string) bool {
+	return d.kn == len(name) && memcmp(d.kp, str_ptr(name), uint(d.kn)) == 0
+}
+
+// __fold is __is ignoring the case of ASCII letters.
+func (d __Dec) __fold(name string) bool {
+	if d.kn != len(name) {
+		return false
+	}
+	for i := 0; i < d.kn; i++ {
+		a := ptr_load(ptr_add(d.kp, i))
+		b := name[i]
+		if a != b {
+			x := a | 32
+			if x != b | 32 || x < 'a' || x > 'z' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (d __Dec) __key_string() string {
+	return __str_copy(d.kp, d.kn)
+}
+
+func (d __Dec) __missing(field string, type_ string) error {
+	return d.__error("missing field " + field + " of " + type_)
+}
+
+func (d __Dec) __unknown_variant(type_ string) error {
+	return d.__error("unknown variant " + d.__key_string() + " of " + type_)
+}
+
+// __skip moves past one value of any kind, checking it. It keeps its own stack,
+// so deep input can't overflow the task's.
+func (d mut __Dec) __skip() Result[void] {
+	stack := []byte{}
+	for {
+		c := d.__peek()
+		if c == '{' || c == '[' {
+			d.i++
+			close := byte(']')
+			if c == '{' {
+				close = '}'
+			}
+			if d.__peek() == close {
+				d.i++
+			} else {
+				if len(stack) + d.depth >= __max_depth {
+					return Err(d.__error("nested too deeply"))
+				}
+				stack.append(close)
+				if close == '}' {
+					d.__read_key()?
+				}
+				continue
+			}
+		} else if c == '"' {
+			d.i++
+			d.__key_body()?
+		} else if c == '-' || __isdigit(c) {
+			_ = d.__scan()?
+		} else if !(c == 't' && d.__word("true") || c == 'f' && d.__word("false") || c == 'n' && d.__word("null")) {
+			if c == 0 {
+				return Err(d.__error("unexpected end of input"))
+			}
+			return Err(d.__error("invalid character"))
+		}
+		// The value is done: close what it completes.
+		for {
+			if len(stack) == 0 {
+				return Ok()
+			}
+			close := stack[len(stack) - 1]
+			x := d.__peek()
+			if x == ',' {
+				d.i++
+				if close == '}' {
+					d.__read_key()?
+				}
+				break
+			}
+			if x != close {
+				if x == 0 {
+					return Err(d.__error("unexpected end of input"))
+				}
+				return Err(d.__error("expected , or the end of the list or object"))
+			}
+			d.i++
+			_ = stack.pop()
+		}
+	}
+}
+
+func __dec_list[T any](d mut __Dec) Result[[]T] {
+	out := []T{}
+	if d.__null() {
+		return Ok(out)
+	}
+	d.__open('[', "a list")?
+	if d.__empty(']') {
+		return Ok(out)
+	}
+	for {
+		v := __json_dec[T](d)?
+		out.append(v)
+		more := d.__more(']')?
+		if !more {
+			return Ok(out)
+		}
+	}
+}
+
+func __dec_map[V any](d mut __Dec) Result[map[string]V] {
+	out := map[string]V{}
+	if d.__null() {
+		return Ok(out)
+	}
+	d.__open('{', "a map")?
+	if d.__empty('}') {
+		return Ok(out)
+	}
+	for {
+		d.__read_key()?
+		k := d.__key_string()
+		v := __json_dec[V](d)?
+		out.insert(k, v)
+		more := d.__more('}')?
+		if !more {
+			return Ok(out)
+		}
+	}
+}
+
+func __dec_intmap[K any, V any](d mut __Dec) Result[map[K]V] {
+	out := map[K]V{}
+	if d.__null() {
+		return Ok(out)
+	}
+	d.__open('{', "a map")?
+	if d.__empty('}') {
+		return Ok(out)
+	}
+	for {
+		at := d.i
+		d.__read_key()?
+		name := d.__key_string()
+		sub := __dec(name)
+		k := match __json_dec[K](sub) {
+			Ok(x) => x
+			Err(_) => return Err(d.__errorAt(at, "invalid map key " + name))
+		}
+		v := __json_dec[V](d)?
+		out.insert(k, v)
+		more := d.__more('}')?
+		if !more {
+			return Ok(out)
+		}
+	}
+}
+
+func __dec_opt[T any](d mut __Dec) Result[Option[T]] {
+	if d.__null() {
+		return Ok(None)
+	}
+	v := __json_dec[T](d)?
+	return Ok(Some(v))
+}
+
+func __dec_box[T any](d mut __Dec) Result[*T] {
+	v := __json_dec[T](d)?
+	return Ok(box(v))
+}

@@ -147,6 +147,9 @@ type Field struct {
 	Pos  Pos
 	Name string
 	Type TypeExpr
+	Tag  string // the decoded struct tag, or ""
+	// TagText is the tag as written, for printing.
+	TagText string
 }
 
 type Variant struct {
