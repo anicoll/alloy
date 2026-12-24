@@ -232,3 +232,51 @@ func TestNilAfterStorageOfUnknownOwner(t *testing.T) {
 		})
 	}
 }
+
+// A call may return one of its arguments, or storage its callee can reach.
+func TestCallReturnsExistingStorage(t *testing.T) {
+	const helpers = `func id(b []byte) []byte { return b }
+func longer(a, b []byte) []byte { if len(a) > len(b) { return a }; return b }
+func two(b []byte) ([]byte, int) { return b, 1 }
+func same(p *T) *T { return p }
+func (t *T) self() *T { return t }
+func extend(b []byte) []byte { if len(b) > 4 { return b }; c := make([]byte, 8); copy(c, b); return c }
+func hold(b []byte) *T { return &T{p: b} }
+func stored() []byte { return g }
+var g []byte
+`
+	for name, c := range map[string]struct{ body, want string }{
+		"kept_over_loop":    {"best := []byte{1}\nfor n := range 5 {\nb := make([]byte, 5-n)\nbest = longer(b, best)\n}\nsink = best[0]", ""},
+		"kept_nested_call":  {"best := make([]byte, 1)\nfor range 3 {\nb := make([]byte, 8)\nbest = id(longer(b, id(best)))\n}\nsink = best[0]", ""},
+		"kept_through_copy": {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nc := id(b)\nbest = c\n}\nsink = best[0]", ""},
+		"kept_reslice":      {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nbest = id(b)[1:]\n}\nsink = best[0]", ""},
+		"kept_tuple":        {"var best []byte\nn := 0\nfor range 3 {\nb := make([]byte, 8)\nbest, n = two(b)\n}\nsink = best[n]", ""},
+		"kept_on_break":     {"best := make([]byte, 1)\nfor {\nb := make([]byte, 8)\nbest = longer(b, best)\nif zero == 0 {\nbreak\n}\nb[0] = 1\n}\nsink = best[0]", ""},
+		"kept_pointer":      {"var best *T\nfor range 3 {\np := &T{n: 1}\nbest = same(p)\n}\nsink = byte(best.n)", ""},
+		"kept_method":       {"var best *T\nfor range 3 {\np := &T{n: 1}\nbest = p.self()\n}\nsink = byte(best.n)", ""},
+		"extended":          {"b := make([]byte, 1)\nfor range 3 {\nb = extend(b)\n}\nsink = b[0]", ""},
+		"same_scope":        {"a := make([]byte, 8)\nb := make([]byte, 8)\nb = nil\nb = id(a)\nsink = a[0] + b[0]", ""},
+		"dropped_result":    {"a := make([]byte, 8)\nb := make([]byte, 8)\nb = nil\nb = id(a)\nb = nil\nsink = a[0]", ""},
+		"package_storage":   {"if zero == 0 {\ng = make([]byte, 8)\n}\nb := make([]byte, 8)\nb = nil\nb = stored()\nsink = b[0]\nb = nil\nsink = g[0]", ""},
+		"kept_in_result":    {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nbest = hold(b).p\n}\nsink = best[0]", ""},
+		"kept_from_header":  {"var best []byte\nfor range 3 {\nb := make([]byte, 8)\nif h := id(b); len(h) > 1 {\nbest = h\n}\n}\nsink = best[0]", ""},
+		"in_same_block":     {"for range 3 {\nb := make([]byte, 8)\nc := id(b)\nsink = c[0]\n}", ""},
+		"other_returned":    {"best := make([]byte, 8)\nfor range 3 {\nb := make([]byte, 1)\nbest = longer(b, best)\nsink = b[0]\n}\nsink = best[0]", ""},
+
+		"owner_dropped":       {"var best []byte\nif zero == 0 {\nb := make([]byte, 8)\nbest = id(b)\nb = nil\n}\ndrop(best)", "use_after_free"},
+		"fresh_after_call":    {"a := make([]byte, 8)\nb := id(a)\nb = make([]byte, 8)\nc := b\nb = nil\nsink = c[0] + a[0]", "use_after_free"},
+		"not_the_returned":    {"best := make([]byte, 8)\nvar p []byte\nfor range 2 {\nb := make([]byte, 1)\nbest = longer(b, best)\np = b\nb = nil\n}\nsink = p[0] + best[0]", "use_after_free"},
+		"argument_released":   {"b := make([]byte, 8)\nx := b\nb = nil\ny := make([]byte, 1)\ny = longer(x, y)\nsink = y[0]", "use_after_free"},
+		"never_released_call": {"b := make([]byte, 8)\nb = make([]byte, 8)\nb = id(b)\nsink = b[0]", "outstanding_release"},
+	} {
+		for form, src := range exitForms(helpers + "func main() {\n" + c.body + "\n}") {
+			t.Run(name+form, func(t *testing.T) {
+				t.Parallel()
+				violations, gaps, report := runShadow(t, src)
+				if c.want == "" && len(violations) > 0 || c.want != "" && !slices.Contains(violations, c.want) && !strings.Contains(gaps, unplaced) {
+					t.Errorf("violations %v, want %q; gaps %q\n%s", violations, c.want, gaps, report)
+				}
+			})
+		}
+	}
+}

@@ -428,6 +428,10 @@ type transformer struct {
 	unscoped  map[int]string
 	waived    map[string]bool
 	unchecked int
+	// returned names, per variable, those whose storage a call may have
+	// returned to it, and borrows the variables assigned such results.
+	returned map[string]map[string]bool
+	borrows  map[string]bool
 	// drops holds the releases placed at each `v = nil`: see guardDrops.
 	drops map[string][]*ast.BlockStmt
 	// ends is where the nodes of the scoped functions end in the source:
@@ -630,6 +634,8 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.blocks = nil
 	t.funcType, t.isMethod = fn.Type, fn.Recv != nil
 	t.sources = map[string]map[string]bool{}
+	t.returned = map[string]map[string]bool{}
+	t.borrows = t.borrowers(fn.Body)
 	t.owns = map[string]bool{}
 	t.deferUsed = deferredUses(fn.Body)
 	t.grown = t.grownBy(fn.Body)
@@ -788,12 +794,16 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 				slotPre, slotPost = t.slotStore(s, ps)
 				newStmts = append(newStmts, slotPre...)
 			}
+			oldPre, oldPost := t.replaced(s)
+			newStmts = append(newStmts, oldPre...)
 			newStmts = append(newStmts, t.transformStmt(s))
+			newStmts = append(newStmts, oldPost...)
 			newStmts = append(newStmts, appendPost...)
 			newStmts = append(newStmts, slotPost...)
 			newStmts = append(newStmts, t.slotRead(s)...)
 			t.noteAliases(s)
 			t.noteSources(s)
+			t.noteReturned(s)
 
 			// For assignments, only inspect the RHS for reads (not the LHS,
 			// which is a write target). Emit tracking for reads and writes.
@@ -892,6 +902,10 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// statement itself. Instead, recurse into the body and instrument
 			// each statement. This ensures that tracking calls are only emitted
 			// for accesses that actually execute.
+			if init, ok := headerInit(s).(*ast.AssignStmt); ok {
+				t.noteSources(init)
+				t.noteReturned(init)
+			}
 			if rs, ok := s.(*ast.RangeStmt); ok {
 				// Ranging over a tracked slice reads its storage.
 				x := rs.X

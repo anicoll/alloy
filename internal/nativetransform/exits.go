@@ -2,9 +2,11 @@ package nativetransform
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strconv"
 )
@@ -146,7 +148,7 @@ func (t *transformer) exitReleases(stmt ast.Stmt) []ast.Stmt {
 		default:
 			var holders []string
 			for _, r := range results {
-				if t.sources[r][v] {
+				if t.mayHold(r, v) {
 					holders = append(holders, r)
 				}
 			}
@@ -250,15 +252,19 @@ func (t *transformer) scopeRelease(v string, declaredIn *ast.BlockStmt, pos toke
 	if method == "ReleaseValue" {
 		args = append(args, t.ident("true"))
 	}
-	return &ast.ExprStmt{X: t.trackerCall(method, args)}
+	return &ast.ExprStmt{X: t.ifAssigned(v, t.trackerCall(method, args))}
 }
 
 // holdersOutside lists the variables declared outside block that v's storage
 // was assigned to.
 func (t *transformer) holdersOutside(v string, block *blockScope) []string {
 	var out []string
-	for _, h := range t.sortedTracked() {
-		if h != v && t.sources[h][v] && t.declaredOutside(h, block) {
+	names := maps.Clone(t.tracked)
+	for h := range t.returned {
+		names[h] = true // not tracked, but it can keep v's storage in use
+	}
+	for _, h := range sortedNames(names) {
+		if h != v && t.mayHold(h, v) && t.declaredOutside(h, block) {
 			out = append(out, h)
 		}
 	}
@@ -280,7 +286,7 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 	}
 	switch {
 	case len(args) > 2:
-		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseUnlessHeld", args)}}
+		return []ast.Stmt{&ast.ExprStmt{X: t.ifAssigned(v, t.trackerCall("ReleaseUnlessHeld", args))}}
 	case t.alias[v] && !t.owns[v]:
 		// A parameter, or a view of storage owned elsewhere. An append that
 		// grew it gave it storage of its own.
@@ -289,7 +295,141 @@ func (t *transformer) nilRelease(v string, s ast.Stmt) []ast.Stmt {
 		}
 		return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseGrown", append(args, t.grown[v]...))}}
 	}
-	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("ReleaseValue", append(args, t.ident("true")))}}
+	return []ast.Stmt{&ast.ExprStmt{X: t.ifAssigned(v, t.trackerCall("ReleaseValue", append(args, t.ident("true"))))}}
+}
+
+// mayHold reports whether h was assigned v's reference, or the result of a call
+// that may have returned it.
+func (t *transformer) mayHold(h, v string) bool {
+	return t.sources[h][v] || t.returned[h][v]
+}
+
+// opaqueCall returns the call whose result e is, is part of or was loaded
+// through, if that may be storage that existed before: one of its arguments, or
+// anything the callee can reach.
+func opaqueCall(e ast.Expr) *ast.CallExpr {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SliceExpr:
+			e = x.X
+		case *ast.TypeAssertExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.CallExpr:
+			if id, ok := x.Fun.(*ast.Ident); ok && types.Universe.Lookup(id.Name) != nil {
+				return nil
+			}
+			return x
+		default:
+			return nil
+		}
+	}
+}
+
+// eachResult calls f for every variable s assigns the result of an opaque call.
+func eachResult(s *ast.AssignStmt, f func(name string, call *ast.CallExpr)) {
+	for i, l := range s.Lhs {
+		r := s.Rhs[0]
+		if len(s.Lhs) == len(s.Rhs) {
+			r = s.Rhs[i]
+		}
+		id, ok := l.(*ast.Ident)
+		if call := opaqueCall(r); ok && id.Name != "_" && call != nil {
+			f(id.Name, call)
+		}
+	}
+}
+
+// borrowers names the variables of body that are assigned the result of an
+// opaque call somewhere. Releases of such a variable must check that it holds
+// storage it was itself assigned.
+func (t *transformer) borrowers(body *ast.BlockStmt) map[string]bool {
+	out := map[string]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.AssignStmt); ok && !t.stmtContainsAllocation(s) {
+			eachResult(s, func(name string, _ *ast.CallExpr) { out[name] = true })
+		}
+		return true
+	})
+	return out
+}
+
+// ifAssigned makes a release of v that call performs apply only to storage v
+// was assigned, if v may also hold the result of an opaque call.
+func (t *transformer) ifAssigned(v string, call ast.Expr) ast.Expr {
+	if t.borrows[v] && !t.packageLevel(v, t.at) {
+		c := call.(*ast.CallExpr)
+		c.Args[0] = t.trackerCall("IfAssigned", append([]ast.Expr{c.Args[0], t.variableKey(v)}, t.grown[v]...))
+	}
+	return call
+}
+
+// noteReturned records which variables a call may have returned the storage of.
+// The names are compared by the storage they hold when the program runs, so one
+// too many is harmless.
+func (t *transformer) noteReturned(s *ast.AssignStmt) {
+	eachResult(s, func(name string, call *ast.CallExpr) {
+		if t.returned[name] == nil {
+			t.returned[name] = map[string]bool{}
+		}
+		for from := range t.mentioned(call) {
+			t.returned[name][from] = true
+			maps.Copy(t.returned[name], t.sources[from])
+			maps.Copy(t.returned[name], t.returned[from])
+		}
+	})
+}
+
+// headerInit returns the statement that runs first in the header of s, or nil.
+func headerInit(s ast.Stmt) ast.Stmt {
+	switch s := s.(type) {
+	case *ast.IfStmt:
+		return s.Init
+	case *ast.ForStmt:
+		return s.Init
+	case *ast.SwitchStmt:
+		return s.Init
+	case *ast.TypeSwitchStmt:
+		return s.Init
+	}
+	return nil
+}
+
+// mentioned names the variables in n that hold, or may hold, tracked storage.
+func (t *transformer) mentioned(n ast.Node) map[string]bool {
+	out := map[string]bool{}
+	ast.Inspect(n, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && (t.observes(id.Name) || t.returned[id.Name] != nil) {
+			out[id.Name] = true
+		}
+		return true
+	})
+	return out
+}
+
+// replaced handles `x = f(…, x, …)`. When the result is other storage, the
+// callee decided what becomes of the storage x held: no release point is known.
+func (t *transformer) replaced(s *ast.AssignStmt) (pre, post []ast.Stmt) {
+	if s.Tok != token.ASSIGN {
+		return nil, nil
+	}
+	eachResult(s, func(name string, call *ast.CallExpr) {
+		if !t.mentioned(call)[name] || !t.tracked[name] || t.alias[name] || t.planOwned[name] || t.packageLevel(name, s.Pos()) {
+			return
+		}
+		t.appendSeq++
+		old := fmt.Sprintf("__alloy_app%d", t.appendSeq)
+		pre = append(pre, &ast.AssignStmt{Lhs: []ast.Expr{t.ident(old)}, Tok: token.DEFINE, Rhs: []ast.Expr{t.ident(name)}})
+		post = append(post, &ast.ExprStmt{X: t.trackerCall("Replaced", []ast.Expr{t.ident(old), t.ident(name), t.stringLiteral(t.positionString(s.Pos()))})})
+	})
+	return pre, post
 }
 
 // noteSources records which variables `x := y`, `x = y[a:b]` and `x = &y[i]`
@@ -304,7 +444,7 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 			continue
 		}
 		from := referenceRoot(s.Rhs[i])
-		if from == "" || from == id.Name || !t.observes(from) {
+		if from == "" || from == id.Name || !t.observes(from) && t.returned[from] == nil {
 			continue
 		}
 		if t.sources[id.Name] == nil {
@@ -313,6 +453,12 @@ func (t *transformer) noteSources(s *ast.AssignStmt) {
 		t.sources[id.Name][from] = true
 		for name := range t.sources[from] {
 			t.sources[id.Name][name] = true
+		}
+		if held := t.returned[from]; held != nil {
+			if t.returned[id.Name] == nil {
+				t.returned[id.Name] = map[string]bool{}
+			}
+			maps.Copy(t.returned[id.Name], held)
 		}
 	}
 }

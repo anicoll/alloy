@@ -284,6 +284,35 @@ func (tr *Tracker) WasAssigned(value any, variable string, grown ...string) bool
 	return slices.Contains(a.assigned, variable) || slices.ContainsFunc(grown, func(at string) bool { return a.SiteID == "append@"+at })
 }
 
+// IfAssigned returns the value to release for variable: nil if it holds known
+// storage that was assigned to other variables only, as after a call that
+// returned one of its arguments. That storage is released with its owner.
+func (tr *Tracker) IfAssigned(value any, variable string, grown ...string) any {
+	tr.mu.Lock()
+	known := tr.lookupHeld(value) != nil
+	tr.mu.Unlock()
+	if known && !tr.WasAssigned(value, variable, grown...) {
+		return nil
+	}
+	return value
+}
+
+// Replaced gives up the release obligation for the storage a variable held
+// before it was assigned the result of a call that received it, unless the call
+// returned the same storage. The callee may have kept, copied or dropped it.
+func (tr *Tracker) Replaced(before, after any, pos string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	old, now := tr.lookupHeld(before), tr.lookupHeld(after)
+	if old == nil || now != nil && now.ID == old.ID {
+		return
+	}
+	if a := tr.objs[old.ID]; a != nil && a.State == StateLive {
+		a.State = StateSuperseded
+		tr.hb.noteGap("storage allocated at " + a.AllocPos + " was replaced at " + pos + " by the result of a call that received it: no release point is checked for it")
+	}
+}
+
 // release is the internal release implementation.
 func (tr *Tracker) release(id int, pos string) { tr.releaseAs(id, pos, "release") }
 
