@@ -299,12 +299,44 @@ func (c *fn) assignStmt(s *hir.Assign) {
 			return
 		}
 	}
+	dst := s.Place
+	if !pure(s.Place) && !pure(s.Value) {
+		// Go evaluates the indices on the left before the value on the right.
+		dst = c.hoistIndex(dst)
+	}
 	op := c.operand(s.Value)
-	if t.NeedsDrop() || !pure(s.Place) {
+	if t.NeedsDrop() || !pure(dst) {
 		op = c.stable(op)
 	}
-	p := c.place(s.Place)
+	p := c.place(dst)
 	c.drop(p)
 	c.assign(p, &mir.Use{X: op})
 	c.consume(op)
+}
+
+// hoistIndex evaluates the impure indices of a place into locals of their own.
+func (c *fn) hoistIndex(e hir.Expr) hir.Expr {
+	switch e := e.(type) {
+	case *hir.Field:
+		x := *e
+		x.X = c.hoistIndex(e.X)
+		return &x
+	case *hir.Deref:
+		x := *e
+		x.X = c.hoistIndex(e.X)
+		return &x
+	case *hir.Index:
+		x := *e
+		x.X = c.hoistIndex(e.X)
+		if !pure(e.I) {
+			l := &hir.Local{Type: e.I.Type(), Pos: c.pos}
+			id := c.variable(l)
+			c.into(e.I, mir.L(id))
+			c.declareVar(l, id)
+			t := hir.T{Ty: l.Type, Pos: l.Pos}
+			x.I = &hir.Copy{T: t, Place: &hir.Var{T: t, Local: l}}
+		}
+		return &x
+	}
+	return e
 }

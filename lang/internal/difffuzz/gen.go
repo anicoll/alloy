@@ -264,7 +264,7 @@ func (g *Gen) intValue(t *Type) string {
 	if v > max && !neg {
 		v = max
 	}
-	if neg {
+	if neg && v != 0 {
 		return fmt.Sprintf("-%d", v)
 	}
 	return fmt.Sprintf("%d", v)

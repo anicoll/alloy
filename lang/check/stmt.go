@@ -627,6 +627,11 @@ func (f *fn) opAssign(lhs ast.Expr, op string, rhs ast.Expr, pos ast.Pos) {
 			return
 		}
 		b := f.block(func() {
+			// The key comes first, as in Go.
+			if ko := f.expr(k, m.t.Named.Args[0]); !ko.isBad(c) && ko.cv == nil && !ko.place {
+				k = &ast.Ident{Pos: pos, Name: "$key"}
+				f.bindHidden("$key", f.hidden("k", ko))
+			}
 			if o.cv == nil && !(vt.Kind == types.String && o.place) {
 				o = f.hidden("v", o)
 			}
@@ -673,8 +678,10 @@ func (f *fn) opAssign(lhs ast.Expr, op string, rhs ast.Expr, pos ast.Pos) {
 		f.update(p, op, o, e)
 		return
 	}
-	// Work the place out once, after the value.
+	// Work the place out once. As in Go its indices are evaluated before the
+	// value, but it is borrowed after it, so the value may read the container.
 	b := f.block(func() {
+		p.x = f.hoistIndex(p.x, pos)
 		if o.cv == nil && !(p.t.Kind == types.String && o.place) {
 			o = f.hidden("v", o)
 		}
@@ -1484,4 +1491,26 @@ func (f *fn) selectStmt(s *ast.SelectStmt) bool {
 	})
 	f.emit(&hir.BlockStmt{Block: b})
 	return term
+}
+
+// hoistIndex binds the impure indices of a place to hidden locals.
+func (f *fn) hoistIndex(e hir.Expr, pos ast.Pos) hir.Expr {
+	switch e := e.(type) {
+	case *hir.Field:
+		x := *e
+		x.X = f.hoistIndex(e.X, pos)
+		return &x
+	case *hir.Deref:
+		x := *e
+		x.X = f.hoistIndex(e.X, pos)
+		return &x
+	case *hir.Index:
+		x := *e
+		x.X = f.hoistIndex(e.X, pos)
+		if !pure(e.I) {
+			x.I = f.toValue(f.hidden("i", val(e.I, e.I.Type(), pos)))
+		}
+		return &x
+	}
+	return e
 }
