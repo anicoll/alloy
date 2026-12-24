@@ -368,6 +368,8 @@ func (e *fn) cast(x string, from, to *types.Type) string {
 			op = "fptrunc"
 		}
 		return e.val("%s %s %s to %s", op, a, x, b)
+	case isPair(from) && isPair(to): // &[]byte as &string and back
+		return x
 	case isPair(from) && b == "ptr":
 		return e.val("extractvalue %s %s, 0", pairTy, x)
 	case a == "ptr" && b == "ptr":

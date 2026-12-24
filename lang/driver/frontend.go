@@ -236,6 +236,9 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	if upTo == stageCheck {
 		return nil, nil
 	}
+	if !o.NoMIROpt && o.Opt > 0 {
+		own.Improve(p)
+	}
 	own.Elaborate(p)
 	if !o.NoMIROpt {
 		opt.Run(p, opt.Options{NoBoundsElim: o.Opt == 0, NoDropElide: o.Opt == 0, NoForward: o.Opt == 0, NoHoist: o.Opt == 0})

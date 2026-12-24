@@ -48,7 +48,7 @@ func f(g mut G) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "p.alloy")
-			main := "\n\nfunc main() {}\n"
+			main := "\n\nfunc main() { g := f; _ = g }\n"
 			if err := os.WriteFile(file, []byte(head+c.src+main), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func f(g mut G) {
 			text := out.String()
 			_, body, ok := strings.Cut(text, "fn main.f(")
 			if !ok {
-				t.Skip("f was not kept")
+				t.Fatal("f was not kept")
 			}
 			body, _, _ = strings.Cut(body, "\n}")
 			if n := len(regexp.MustCompile(`= &\(\*_\d+\)[.\[]`).FindAllString(body, -1)); n != c.views {

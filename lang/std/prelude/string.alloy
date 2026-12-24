@@ -14,6 +14,68 @@ func __str_concat(a string, b string) string {
 	return str_from_raw(p, n, n)
 }
 
+// __put_str copies s to p and returns the address after it.
+func __put_str(p rawptr[byte], s string) rawptr[byte] {
+	n := len(s)
+	mem_copy(p, str_ptr(s), n)
+	return ptr_add(p, n)
+}
+
+// a + b + c and longer chains (check: concats).
+func __str_concat3(a string, b string, c string) string {
+	n := len(a) + len(b) + len(c)
+	if n == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](n)
+	q := __put_str(p, a)
+	q = __put_str(q, b)
+	_ = __put_str(q, c)
+	return str_from_raw(p, n, n)
+}
+
+func __str_concat4(a string, b string, c string, d string) string {
+	n := len(a) + len(b) + len(c) + len(d)
+	if n == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](n)
+	q := __put_str(p, a)
+	q = __put_str(q, b)
+	q = __put_str(q, c)
+	_ = __put_str(q, d)
+	return str_from_raw(p, n, n)
+}
+
+func __str_concat5(a string, b string, c string, d string, e string) string {
+	n := len(a) + len(b) + len(c) + len(d) + len(e)
+	if n == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](n)
+	q := __put_str(p, a)
+	q = __put_str(q, b)
+	q = __put_str(q, c)
+	q = __put_str(q, d)
+	_ = __put_str(q, e)
+	return str_from_raw(p, n, n)
+}
+
+func __str_concat6(a string, b string, c string, d string, e string, f string) string {
+	n := len(a) + len(b) + len(c) + len(d) + len(e) + len(f)
+	if n == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](n)
+	q := __put_str(p, a)
+	q = __put_str(q, b)
+	q = __put_str(q, c)
+	q = __put_str(q, d)
+	q = __put_str(q, e)
+	_ = __put_str(q, f)
+	return str_from_raw(p, n, n)
+}
+
 // __str_eq compares short strings with two overlapping loads, without a call.
 func __str_eq(a string, b string) bool {
 	n := len(a)
