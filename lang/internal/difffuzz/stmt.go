@@ -132,7 +132,7 @@ func (g *Gen) stmt(b *Node) {
 				y = lit(`"z"`, `"z"`)
 			}
 		case Float:
-			op, y = pick(g, []string{"+=", "-=", "*=", "/="}), g.expr(t)
+			op, y = pick(g, []string{"+=", "-=", "*=", "/="}), typed(g.expr(t), t)
 		default:
 			op = pick(g, []string{"+=", "-=", "*=", "&=", "|=", "^=", "<<=", ">>=", "/=", "%=", "++", "--"})
 			switch op {

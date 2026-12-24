@@ -312,6 +312,14 @@ func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, fl
 	f.__pad(pre, ptr_add(p, at), n - at, n - at, width, fl)
 }
 
+// unicode writes %U: U+0041, padded with spaces only.
+func (f mut __Fmt) unicode(v uint, width int, flags int) {
+	q := __Fmt{buf: make([]byte, 0, 24)}
+	q.raw("U+")
+	q.__number(false, v, 16, 0, 4, 16)
+	f.__pad("", list_ptr(q.buf), len(q.buf), len(q.buf), width, flags & 1)
+}
+
 func (f mut __Fmt) boolean(v bool, width int, flags int) {
 	s := "false"
 	if v {

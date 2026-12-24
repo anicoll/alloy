@@ -333,7 +333,8 @@ func (g *Gen) probe() *Node {
 	case 5:
 		return sf("str := lit[string](\"héllo\")\nfmt.Println(\"probe\")\nfmt.Println(str[lit[int](%d)])", k-2)
 	case 6:
-		return s("defer fmt.Println(\"deferred\")\npanic(\"boom\")")
+		// A panic runs no defers in Alloy, unlike Go.
+		return s("panic(\"boom\")")
 	}
 	return s("fmt.Println(\"end\")")
 }

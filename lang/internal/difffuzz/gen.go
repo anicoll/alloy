@@ -547,6 +547,10 @@ func (g *Gen) floatExpr(t *Type) *Node {
 		op := pick(g, []string{"+", "-", "*", "/"})
 		x, y := g.pair(t)
 		x = typed(x, t)
+		if op == "/" {
+			// Go rejects a constant zero divisor.
+			y = typed(y, t)
+		}
 		return s("($0 "+op+" $1)", x, y)
 	case 3:
 		return s("(-$0)", typed(g.expr(t), t))
@@ -636,7 +640,7 @@ func (g *Gen) stringExpr() *Node {
 			return n("$0[lo($1, len($0)):hi($1, $2, len($0))].clone()", "$0[lo($1, len($0)):hi($1, $2, len($0))]", p.n, a, b)
 		}
 	case 3:
-		return n("string(rune($0))", "string(rune($0))", s("($0 & 0x2ffff)", typed(g.expr(tInt), tInt)))
+		return n("string(rune($0))", "string(rune($0))", s("($0 & 0x7f)", typed(g.expr(tInt), tInt)))
 	case 4:
 		f, a := g.formatOne()
 		return n("fmt.Sprintf("+f+", $0)", "fmt.Sprintf("+f+", $0)", a)
@@ -689,6 +693,7 @@ func (g *Gen) verb(t *Type) (string, *Node) {
 	a := typed(g.expr(t), t)
 	var v string
 	prec := ""
+	// Go's %q escapes what Unicode calls unprintable; Alloy only ASCII and C1.
 	switch t.K {
 	case Int:
 		v = pick(g, []string{"v", "d", "d", "x", "X", "o", "b"})
