@@ -69,13 +69,15 @@ func run(ctx context.Context, args []string, stdout, stderr *os.File) int {
 		return runSuggestExplain(ctx, "suggest", args[1:], stdout, stderr)
 	case "explain":
 		return runSuggestExplain(ctx, "explain", args[1:], stdout, stderr)
+	case "reuse-check":
+		return runReuseCheck(ctx, args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "alloy: unknown command %q\n", args[0])
 		return 2
 	}
 }
 
-const usage = `usage: alloy <analyse|diff|build|test|suggest|explain|version> [options] [args...]
+const usage = `usage: alloy <analyse|diff|build|test|suggest|explain|reuse-check|version> [options] [args...]
 
   analyse [-format=json|text] [-tags=a,b] [-dir=d] [strategy flags] [patterns...]
           Preview proposed rewrites (unified diffs, site IDs, assumptions,
@@ -97,6 +99,11 @@ const usage = `usage: alloy <analyse|diff|build|test|suggest|explain|version> [o
           [alloy flags] [patterns...]
           Explain one site in detail. The selector may also be the last
           argument after the patterns. Ambiguous selectors fail closed.
+  reuse-check [-format=json|text] [-tags=a,b] [-dir=d] [-possible] [patterns...]
+          Report memory that is still used after it went back to a sync.Pool
+          or its buffer was truncated for reuse. Read-only, needs no profile.
+          Exits with 1 if a finding is definite. -possible also shows the
+          uncertain ones, most of which are false (docs/alloy-reuse-check.md).
 
 Strategy flags (opt-in, off by default; byte-buffer reuse is the base):
   -typed            typed record/slice reuse (plan engine only)

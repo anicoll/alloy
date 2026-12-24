@@ -145,3 +145,93 @@ func main() { f(); g(); h(); sink = t{}.get() }
 		}
 	}
 }
+
+// The methods that only BuildDeclared has bring calls with them. Such a call
+// must not make a function look as if it had no other callers.
+func TestDeclaredCallersAreNotAllCallers(t *testing.T) {
+	prog := loadRunnable(t, `
+type maker interface{ make() []byte }
+type t struct{ n int }
+func (t) make() []byte { return make([]byte, 1) }
+func (x t) hidden() int {
+	in := func() []byte { return make([]byte, 5) }
+	out := func() []byte { return make([]byte, 6) }
+	f = out
+	return len(x.make()) + len(value()) + len(Exported()) + len(both()) + len(spawned()) + len(in()) + len(out())
+}
+func value() []byte { return make([]byte, 2) }
+func Exported() []byte { return make([]byte, 3) }
+func both() []byte { return make([]byte, 4) }
+func spawned() []byte { return make([]byte, 7) }
+func unused[P any](p P) func() []byte { g := value; return g }
+var f func() []byte
+var m maker = t{}
+func main() { _ = len(both()); go spawned(); m.make() }
+`)
+	unknown := func(g *Graph) map[string]bool {
+		out := map[string]bool{}
+		for _, s := range g.AllocSites() {
+			tr := g.TraceFrom(s, map[ssa.Value][]string{s.Value: nil}, DeepMode)
+			if fn := s.Function.Name(); strings.Contains(s.Object, "byte") {
+				out[fn] = tr.HasBlockerCode("returned_to_unknown_caller")
+			}
+		}
+		return out
+	}
+	before, after := unknown(Build(prog)), unknown(BuildDeclared(prog))
+	if _, ok := before["make"]; ok {
+		t.Error("Build lists the method, so this test shows nothing")
+	}
+	for fn, want := range map[string]bool{"make": true, "value": true, "Exported": true, "spawned": true, "both": false, "hidden$1": false, "hidden$2": true} {
+		if got, ok := after[fn]; !ok || got != want {
+			t.Errorf("%s: unknown caller = %v (listed %v), want %v", fn, got, ok, want)
+		}
+	}
+	for fn, was := range before {
+		if was && !after[fn] {
+			t.Errorf("%s: the larger graph lost the unknown caller", fn)
+		}
+	}
+}
+
+func TestDeclaredCallersAreNotAllChannels(t *testing.T) {
+	prog := loadRunnable(t, `
+type t struct{}
+func (t) hidden() { ch := make(chan []byte); go Send(ch); <-ch }
+func Send(ch chan []byte) { ch <- make([]byte, 1) }
+func known() { ch := make(chan []byte); go Direct(ch); <-ch }
+func Direct(ch chan []byte) { ch <- make([]byte, 1) }
+func main() { known() }
+`)
+	g := BuildDeclared(prog)
+	for fn, want := range map[string]int{"Send": 2, "Direct": 1} {
+		p := prog.Roots[0].Func(fn).Params[0]
+		if got := g.ChannelRoots(p); len(got) != want {
+			t.Errorf("%s: %d channel roots, want %d: %v", fn, len(got), want, got)
+		}
+	}
+}
+
+// Dependencies are loaded with their bodies for some scopes. That does not put
+// them in scope.
+func TestDeclaredKeepsToTheScope(t *testing.T) {
+	prog := loadRunnable(t, `
+import "strings"
+type t struct{}
+func (t) hidden() string { return strings.ToUpper("x") }
+func main() {}
+`)
+	prog, err := load.Load(load.Options{Dir: prog.Options.Dir, Dependencies: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := BuildDeclared(prog)
+	if !slices.ContainsFunc(Runnable(prog).Functions, func(fn *ssa.Function) bool { return pkgOf(fn) != "example.com/m" }) {
+		t.Error("Runnable lists no dependency, so this test shows nothing")
+	}
+	for _, fn := range g.Functions {
+		if pkgOf(fn) != "example.com/m" {
+			t.Errorf("%s is in the graph", fn)
+		}
+	}
+}

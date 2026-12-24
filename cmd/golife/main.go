@@ -20,6 +20,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
@@ -108,7 +109,7 @@ func runAnalyse(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintf(stderr, "golife analyse: %v\n", err)
 		return 2
 	}
-	rep := lifetime.Analyse(prog, toolVersion)
+	rep := lifetime.AnalyseWith(analysis.BuildForReport(prog), toolVersion)
 	if *format == "json" {
 		var out any = rep
 		if sf.active() {

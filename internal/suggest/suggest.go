@@ -144,6 +144,7 @@ type Suggestion struct {
 	Rank              int             `json:"rank"`
 	SiteID            string          `json:"site_id"`
 	Position          string          `json:"position,omitempty"`
+	ProfileLine       int             `json:"profile_line,omitempty"` // where a profile shows the cost, if not at Position
 	Function          string          `json:"function"`
 	Object            string          `json:"object,omitempty"`
 	Kind              string          `json:"kind,omitempty"`
@@ -270,13 +271,25 @@ type ExplainReport struct {
 // the compiler/stack classification (see coverage.isHeapSite semantics);
 // Reuse is nil when the site is not a reuse-transform candidate.
 type SiteInput struct {
-	Site  lifetime.SiteReport
-	Plan  *reclaim.Plan
-	Heap  bool
-	Reuse *reuse.Site
+	Site lifetime.SiteReport
+	// Plan comes from the graph that the report covers, and Rewrite from the
+	// smaller one that rewrites are limited to. Rewrite is nil for a site in a
+	// function that only the report covers. A site is eligible only if both
+	// plans are.
+	Plan    *reclaim.Plan
+	Rewrite *reclaim.Plan
+	Heap    bool
+	Reuse   *reuse.Site
 	// NoCost marks a site that is never allocated at run time (see
 	// flow.AppendScratch), so no profile sample is joined to it.
 	NoCost bool
+	// ProfileLine is the line whose samples belong to the site, or 0 for the
+	// line of its position (see flow.AllocSite).
+	ProfileLine int
+}
+
+func (si SiteInput) eligible(assumptions bool) bool {
+	return si.Plan != nil && si.Rewrite != nil && si.Plan.Eligible(assumptions) && si.Rewrite.Eligible(assumptions)
 }
 
 // Input controls Build.
@@ -369,9 +382,6 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 	}
 	var heaps []*heapSite
 	index := map[string][]int{}
-	byKey := func(fn, position string) (string, bool) {
-		return siteKey(fn, position)
-	}
 	for _, si := range in.Sites {
 		rep.Totals.StaticSites++
 		if !si.Heap {
@@ -386,7 +396,7 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 		}
 		// Index under the SSA name and the profile's "main" name.
 		for _, name := range []string{si.Site.Function, profileNameOf(si.Site.Function)} {
-			if key, ok := byKey(name, si.Site.Position); ok {
+			if key, ok := siteKey(name, si.Site.Position, si.ProfileLine); ok {
 				if lst := index[key]; len(lst) == 0 || lst[len(lst)-1] != idx {
 					index[key] = append(index[key], idx)
 				}
@@ -409,7 +419,7 @@ func build(in Input, prof *profile.Profile, profileName string, profMod time.Tim
 			names = append(names, profileNameOf(im.Function))
 		}
 		for _, name := range names {
-			if key, ok := byKey(name, im.Position); ok {
+			if key, ok := siteKey(name, im.Position, 0); ok {
 				if lst := index[key]; len(lst) == 0 || lst[len(lst)-1] != n {
 					index[key] = append(index[key], n)
 				}
@@ -645,13 +655,13 @@ func Explain(rep *Report, selector string) (*ExplainReport, error) {
 		}
 	}
 	// A column-less "file:line" selector matches every site on that
-	// line: exactly one is an exact explanation, several are ambiguous
+	// line, also one that a profile shows there: exactly one is an exact explanation, several are ambiguous
 	// (fail closed, naming the exact IDs to retry with).
 	if len(found) == 0 {
 		if want, ok := allocid.ParsePositionString(relative); ok && want.Column == 0 {
 			for _, s := range rep.Suggestions {
 				pos, pok := allocid.ParsePositionString(publish.Relative(s.Position, rep.ModuleRoot))
-				if pok && pos.File == want.File && pos.Line == want.Line {
+				if pok && pos.File == want.File && (pos.Line == want.Line || s.ProfileLine == want.Line) {
 					found = append(found, s)
 				}
 			}
@@ -723,7 +733,7 @@ func sortSuggestions(suggs []Suggestion, rankBy string) {
 
 func suggestionFor(si SiteInput, diffByFile map[string]string) *Suggestion {
 	s := &Suggestion{
-		SiteID: si.Site.ID, Position: si.Site.Position, Function: si.Site.Function,
+		SiteID: si.Site.ID, Position: si.Site.Position, ProfileLine: si.ProfileLine, Function: si.Site.Function,
 		Object: si.Site.Object, Kind: si.Site.Kind,
 		AnalyserDecision: si.Site.Decision, Strategy: si.Site.Strategy,
 		RetentionRoot: si.Site.RetentionRoot,
@@ -834,13 +844,13 @@ func suggestionFor(si SiteInput, diffByFile map[string]string) *Suggestion {
 		s.Assumptions = append(s.Assumptions, AssumptionOut{Code: si.Reuse.Assumption, Source: "reuse transform"})
 		s.Preview = Preview{Applies: true, File: file, Diff: diffByFile[file]}
 		s.Category = "transformed"
-	case si.Plan != nil && si.Plan.Eligible(false):
+	case si.eligible(false):
 		s.Eligibility = Eligible
 		s.EligibilityReason = "reclamation plan is transformation-eligible without assumptions"
 		if si.Reuse != nil {
 			s.Preview = Preview{Applies: false, Reason: si.Reuse.Reason, File: file}
 		}
-	case si.Plan != nil && si.Plan.Eligible(true):
+	case si.eligible(true):
 		s.Eligibility = EligibleConditional
 		s.Conditional = true
 		s.EligibilityReason = "transformation-eligible only under the plan's listed assumptions"
@@ -852,6 +862,8 @@ func suggestionFor(si SiteInput, diffByFile map[string]string) *Suggestion {
 			s.Preview = Preview{Applies: false, Reason: si.Reuse.Reason, File: file}
 		case len(s.Declines) > 0:
 			s.EligibilityReason = s.Declines[0]
+		case si.Rewrite == nil && si.Plan != nil && si.Plan.Eligible(true):
+			s.EligibilityReason = "no static call in the analysed packages reaches this function, and rewrites are limited to functions that one does"
 		default:
 			s.EligibilityReason = "no transformation proposed by the plan engine"
 		}
@@ -1033,7 +1045,9 @@ func fileOf(position string) string {
 	return m[1]
 }
 
-func siteKey(function, position string) (string, bool) {
+// siteKey is the join key of a site at position whose samples are charged to
+// profileLine, or to the line of position if that is 0.
+func siteKey(function, position string, profileLine int) (string, bool) {
 	m := positionRe.FindStringSubmatch(position)
 	if m == nil || m[1] == "" || function == "" {
 		return "", false
@@ -1041,6 +1055,9 @@ func siteKey(function, position string) (string, bool) {
 	line, err := strconv.Atoi(m[2])
 	if err != nil {
 		return "", false
+	}
+	if profileLine != 0 {
+		line = profileLine
 	}
 	return keyOf(function, filepath.Base(m[1]), int64(line)), true
 }

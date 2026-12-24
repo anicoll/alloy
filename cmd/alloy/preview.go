@@ -187,18 +187,6 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		verdict[s.Position] = s
 	}
 
-	heapByID := map[string]bool{}
-	for _, s := range ctx.AllocSites() {
-		switch v := s.Value.(type) {
-		case *ssa.Alloc:
-			heapByID[s.ID] = v.Heap
-		case *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan:
-			heapByID[s.ID] = true
-		default:
-			heapByID[s.ID] = false
-		}
-	}
-
 	prev := &preview{
 		Fingerprint: prog.Fingerprint,
 		Build:       prog.Build,
@@ -207,7 +195,7 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		Ctx:         ctx,
 		Lifetime:    lifetimeRep,
 		Plans:       plans,
-		HeapByID:    heapByID,
+		HeapByID:    heapSites(ctx),
 		Slots:       base.Slots,
 		Escape:      diags,
 	}
@@ -278,4 +266,21 @@ func buildPreview(f *optFlags, patterns []string) (*preview, error) {
 		prev.Files = []previewFile{}
 	}
 	return prev, nil
+}
+
+// heapSites says for each allocation site whether it is one that can be on the
+// heap (see coverage.isHeapSite).
+func heapSites(ctx *analysis.Context) map[string]bool {
+	heapByID := map[string]bool{}
+	for _, s := range ctx.AllocSites() {
+		switch v := s.Value.(type) {
+		case *ssa.Alloc:
+			heapByID[s.ID] = v.Heap
+		case *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan:
+			heapByID[s.ID] = true
+		default:
+			heapByID[s.ID] = false
+		}
+	}
+	return heapByID
 }

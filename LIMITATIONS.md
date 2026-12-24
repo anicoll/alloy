@@ -707,6 +707,9 @@ above and the differential tests in `internal/reuse`, not a mechanised proof.
   a matching Go version, stale detection is mtime-based, and measured
   savings are always reported as zero (a baseline profile is not an
   A/B measurement; #119 owns that).
+- `alloy reuse-check` (#193) can miss faults, and most of its possible findings
+  are false, so it hides them by default. Rates and limits:
+  `docs/alloy-reuse-check.md`.
 - Packages that use cgo are not rewritten
   (`cgo_package_overlay_unsupported`, TR-006, #122). The overlay cannot
   replace the cgo-processed source.
@@ -810,6 +813,18 @@ the same tags and target; an overlay from `golife reuse -out` does not check.
 
 ## 10. Allocation-weighted coverage classes (`golife coverage`, issue #20 §2)
 
+The report commands (`golife analyse`, `coverage` and `depreport`, `alloy
+suggest` and `explain`) cover every function and method that the root packages
+can run, also a method that is only called through an interface (#187). Those
+methods call other functions. If no function in the smaller graph calls such a
+function, the report still assumes that it has unknown callers, and what it
+returns stays `returned_to_unknown_caller`, except for a function literal that
+is only ever called and never used as a value. The commands that rewrite, and the ones that plan or run a
+check, keep to the functions that a static call reaches: the wider graph does
+not widen what is rewritten. In a dependency added with `-scope` or `-include`,
+methods without a static caller are still missing. Name the package as a
+pattern to include them.
+
 Heap sites are classified as `stack` (compiler escape diagnostics say the
 allocation does not escape and never say it escapes), `candidate`, `checked`,
 `region_candidate`, `transformed` (`-transform`: rewritten by `golife reuse`,
@@ -825,6 +840,15 @@ frame is the site but carries caller frames records those callers
 bounds `[matched, matched + ambiguous + unmatched]`, and `-runtime-metrics`
 relates the sampled profile to `runtime/metrics` totals
 (`profile_byte_ratio` far from 1 means the sampled estimate is unreliable).
+
+The compiler charges the slice behind variadic arguments to the line of the
+call's opening parenthesis, while its site is at the closing one. If the two
+lines differ, the site has a `profile_line`, and its samples are looked up
+there (#188). Two kinds of calls have no `profile_line`. The slice of a
+deferred variadic call is charged to the line where the function returns or
+panics: those bytes are unmatched, or they go to a site on that line. So no
+call in a function with such a deferred call has a `profile_line`. The slice of a `go`
+statement is allocated in the new goroutine, and its samples name no function.
 
 Not distinguishable from the available evidence: a `compiler_eliminated`
 allocation (removed entirely by the stock compiler) leaves no profile sample

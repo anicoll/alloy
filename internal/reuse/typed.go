@@ -574,7 +574,7 @@ func isStruct(t types.Type) bool {
 func (a *analyzer) typedEligible(fset *token.FileSet, anchor token.Pos, shape string) (string, string) {
 	plans := a.plansAt(a.opts.Typed, fset, anchor)
 	if len(plans) == 0 {
-		return "no reclamation plan covers this allocation", ""
+		return NoPlan, ""
 	}
 	var assumed []string
 	for _, plan := range plans {

@@ -80,11 +80,14 @@ type SiteAttribution struct {
 	ID       string `json:"id"`
 	Function string `json:"function"`
 	Position string `json:"position,omitempty"`
-	Decision string `json:"decision"`
-	Category string `json:"category"`
-	Heap     bool   `json:"heap"`
-	Objects  int64  `json:"objects"`
-	Bytes    int64  `json:"bytes"`
+	// ProfileLine is the line whose samples belong to the site, if it is not
+	// the line of Position (see flow.AllocSite).
+	ProfileLine int    `json:"profile_line,omitempty"`
+	Decision    string `json:"decision"`
+	Category    string `json:"category"`
+	Heap        bool   `json:"heap"`
+	Objects     int64  `json:"objects"`
+	Bytes       int64  `json:"bytes"`
 	// InlineCallers are the functions the site's code was inlined into
 	// (from pprof inline frames), and InlinedBytes the bytes whose sample
 	// carried such a chain.
@@ -250,7 +253,7 @@ func Build(prog *load.Program, version, profilePath string) (*Report, error) {
 // It builds a shared analysis context; callers running several
 // analyses over one load should use BuildWithOptionsCtx.
 func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report, error) {
-	return BuildWithOptionsCtx(analysis.Build(prog), version, opts)
+	return BuildWithOptionsCtx(analysis.BuildForReport(prog), version, opts)
 }
 
 // BuildWithOptionsCtx is BuildWithOptions over an existing shared
@@ -290,6 +293,9 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 			ID: site.ID, Function: site.Function, Position: site.Position,
 			Decision: site.Decision, Category: categoryOf(site), Heap: heap,
 		})
+		if a := allocByID[site.ID]; a != nil {
+			attributions[i].ProfileLine = a.ProfileLine
+		}
 		if !heap {
 			rep.ExcludedNonHeapSites++
 		}
@@ -326,7 +332,7 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 	}
 	rep.Implicit = newImplicitInventory(implicit, excluded)
 	if opts.Transform {
-		transformed, err := transformedPositionsWith(ctx, analysis, version, opts.TrustIOContract)
+		transformed, err := transformedPositions(prog, version, opts.TrustIOContract)
 		if err != nil {
 			return nil, err
 		}
@@ -482,15 +488,16 @@ func compilerKeepsOnStack(attr *SiteAttribution) bool {
 	return noEscape && !heap
 }
 
-// transformedPositionsWith runs the same engine as the default `golife reuse`
+// transformedPositions runs the same engine as the default `golife reuse`
 // (analyser reclamation plans) and accepts an assumption only when the caller
 // passed its flag. The value says whether the rewrite relies on an
 // assumption (RPT-011); the legacy engine is not used, because it rewrote
-// sites the default engine declines. It derives its plans from the
-// caller's lifetime report over the shared context, so no second
-// model check runs.
-func transformedPositionsWith(ctx *analysis.Context, rep *lifetime.Report, version string, trustIO bool) (map[string]bool, error) {
-	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.BuildFrom(rep, ctx, version)}
+// sites the default engine declines. It has a context of its own: the
+// report's covers functions that `golife reuse` does not look at.
+func transformedPositions(prog *load.Program, version string, trustIO bool) (map[string]bool, error) {
+	own := *prog
+	ctx := analysis.Build(&own)
+	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.BuildFrom(lifetime.AnalyseWith(ctx, version), ctx, version)}
 	if trustIO {
 		opts.AcceptAssumptions = []string{"io_no_retain"}
 	}
@@ -621,7 +628,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		// Index under the profile's name and the SSA name (synthetic
 		// profiles and non-main packages use the import path).
 		for _, name := range []string{siteFuncs[i], attributions[i].Function} {
-			key, ok := siteKey(name, attributions[i].Position)
+			key, ok := siteKey(name, attributions[i].Position, attributions[i].ProfileLine)
 			if !ok {
 				continue
 			}
@@ -640,7 +647,7 @@ func (rep *Report) attributeProfile(profilePath string, siteFuncs []string, attr
 		}
 		n := len(attributions) + i
 		for _, name := range []string{implicitFuncs[i], implicit[i].Function} {
-			key, ok := siteKey(name, implicit[i].Position)
+			key, ok := siteKey(name, implicit[i].Position, 0)
 			if !ok {
 				continue
 			}
@@ -743,7 +750,9 @@ func sampleIndex(prof *profile.Profile, typeName string) (int, error) {
 
 var positionRe = regexp.MustCompile(`^(.*):([0-9]+):([0-9]+)$`)
 
-func siteKey(function, position string) (string, bool) {
+// siteKey is the join key of a site at position whose samples are charged to
+// profileLine, or to the line of position if that is 0.
+func siteKey(function, position string, profileLine int) (string, bool) {
 	m := positionRe.FindStringSubmatch(position)
 	if m == nil || function == "" {
 		return "", false
@@ -751,6 +760,9 @@ func siteKey(function, position string) (string, bool) {
 	line, err := strconv.Atoi(m[2])
 	if err != nil {
 		return "", false
+	}
+	if profileLine != 0 {
+		line = profileLine
 	}
 	return keyOf(function, filepath.Base(m[1]), line), true
 }

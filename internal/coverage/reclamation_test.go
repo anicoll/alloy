@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	analysispkg "github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/contract"
 	"github.com/anicoll/alloy/internal/coverage"
 	"github.com/anicoll/alloy/internal/lifetime"
@@ -825,8 +826,25 @@ func TestReclamationObeysTheSharedOwnershipDecision(t *testing.T) {
 		if site.Decision != lifetime.DecisionIterationCandidate {
 			t.Fatalf("%s: the older analysis does not accept the site (%s), so this tests nothing", c.program, site.Decision)
 		}
-		rep, err := coverage.BuildWithOptions(prog, "test", coverage.Options{Reclamation: true, Transform: true,
-			ProfilePath: writeProfile(t, []sampleSpec{sampleForSite(t, site, 4, 400), {function: "runtime.malg", file: "proc.go", line: 1, objects: 1, bytes: 10}})})
+		opts := coverage.Options{Reclamation: true, Transform: true,
+			ProfilePath: writeProfile(t, []sampleSpec{sampleForSite(t, site, 4, 400), {function: "runtime.malg", file: "proc.go", line: 1, objects: 1, bytes: 10}})}
+		// The command's report also lists the instances that run only through an
+		// interface. The line's bytes may then be any instance's, but the answer
+		// for this one is the same.
+		wide, err := coverage.BuildWithOptions(prog, "test", opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(wide.Reclamation.Sites, func(s coverage.ReclamationSite) bool {
+			return s.AllocationID == site.ID && s.Primary == coverage.ReclaimUnresolved && s.Evidence == coverage.EvidenceNone &&
+				len(s.Blockers) == 1 && s.Blockers[0].Code == c.blocker && s.Blockers[0].Source == c.source
+		}) {
+			t.Errorf("%s: the command's report has no unresolved site with blocker %s", c.program, c.blocker)
+		}
+		if rc := wide.Reclamation; rc.CandidateRetirement.Bytes+rc.CandidateRetirementConditional.Bytes+rc.CandidateRetirementIncomplete.Bytes != 0 {
+			t.Errorf("%s: the command's report claims a lifetime", c.program)
+		}
+		rep, err := coverage.BuildWithOptionsCtx(analysispkg.Build(prog), "test", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
