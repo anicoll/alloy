@@ -11,12 +11,13 @@ type Result[T any] enum {
 	Err(error)
 }
 
+// An error is one pointer, so that a Result is as small as its value allows.
 type error struct {
-	msg string
+	msg *string
 }
 
 func (e error) message() &string {
-	return e.msg
+	return *e.msg
 }
 
 // ---- Option ----
@@ -115,14 +116,14 @@ func (r Result[T]) is_err() bool {
 func (r own Result[T]) unwrap() T {
 	return match move(r) {
 		Ok(v) => v
-		Err(e) => panic(e.msg)
+		Err(e) => panic(e.message())
 	}
 }
 
 func (r own Result[T]) expect(msg string) T {
 	return match move(r) {
 		Ok(v) => v
-		Err(e) => panic(msg + ": " + e.msg)
+		Err(e) => panic(msg + ": " + e.message())
 	}
 }
 
@@ -171,7 +172,7 @@ func (r own Result[T]) recover(f func(error) T) Result[T] {
 func (r own Result[T]) context(msg string) Result[T] {
 	return match move(r) {
 		Ok(v) => Ok(v)
-		Err(e) => Err(errorf("%s: %s", msg, e.msg))
+		Err(e) => Err(errorf("%s: %s", msg, e.message()))
 	}
 }
 

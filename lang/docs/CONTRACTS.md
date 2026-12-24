@@ -44,7 +44,7 @@ std sources are embedded with `embed` from `lang/std`.
 | other Ref, Box, RawPtr | `ptr` |
 | Struct, Tuple | LLVM struct in declaration order |
 | Array | `[N x T]` |
-| Enum | `{tag, payload}`; tag is the smallest of i8/i16/i32; the payload is an aligned byte area big enough for every variant. Niche: an enum with one empty variant and one variant whose only payload is a Box, or a Ref that is a single pointer, is one `ptr`, null = empty |
+| Enum | `{tag, payload}`; tag is the smallest of i8/i16/i32; the payload is an aligned byte area big enough for every variant. Niche: an enum with one empty variant and one variant whose only payload is a Box, a Ref that is a single pointer, or a struct of just that (`error`), is one `ptr`, null = empty |
 | Func | `{ptr code, ptr env, ptr envdrop}`; Ref to it is a pointer. Code takes the params, then `ptr env` |
 | Void | void; no storage. Void-typed locals, fields and arguments vanish |
 

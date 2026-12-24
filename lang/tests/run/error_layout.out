@@ -1,0 +1,11 @@
+false Err(bad 0) Err(name: bad 0) Err(zero) Err(bad 0)
+true Ok(2) Ok(n2) Ok(false) Ok((2, 0.5))
+true Ok(4) Ok(n4) Ok(true) Ok((4, 0.5))
+false Err(bad 3) Err(name: bad 3) Ok(true) Err(bad 3)
+0 Some(bad 0);1 None;2 None;3 Some(bad 3);4 None;
+one none
+out: in out: in true
+[1 3] [x]
+Err(<zero>)
+Ok
+Err(bad 6)

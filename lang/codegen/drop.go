@@ -192,8 +192,12 @@ func (g *gen) mainWrapper() {
 			e.store(e.val("call fastcc %s %s()", g.regTy(res), sym(m.Sym)), slot, res)
 		}
 		l := g.layoutOf(res)
-		tag := e.val("load %s, ptr %s, align %d", l.tag, slot, l.tagSize)
-		bad := e.val("icmp ne %s %s, 0", l.tag, tag)
+		var bad string
+		if l.niche {
+			bad = e.val("icmp ne ptr %s, null", e.val("load ptr, ptr %s, align 8", slot))
+		} else {
+			bad = e.val("icmp ne %s %s, 0", l.tag, e.val("load %s, ptr %s, align %d", l.tag, slot, l.tagSize))
+		}
 		errBlock, ok := e.label("err"), e.label("ok")
 		e.ins("br i1 %s, label %%%s, label %%%s", bad, errBlock, ok)
 		e.begin(errBlock)
@@ -203,7 +207,10 @@ func (g *gen) mainWrapper() {
 		ts := res.Named.Variants[1].Types
 		if len(ts) == 1 {
 			body, _, _ := g.fieldsOf(ts)
-			pay := e.gep(body, e.gep(l.ll, slot, 1), 0)
+			pay := slot
+			if !l.niche {
+				pay = e.gep(body, e.gep(l.ll, slot, 1), 0)
+			}
 			if s := e.findString(ts[0], pay); s != "" {
 				data := e.val("load ptr, ptr %s, align 8", s)
 				write(data, e.loadLen(s))
@@ -224,11 +231,13 @@ func (e *fn) findString(t *types.Type, p string) string {
 	switch t.Kind {
 	case types.String:
 		return p
+	case types.Box:
+		return e.findString(t.Elem, e.loadPtr(p, t))
 	case types.Struct, types.Tuple:
 		ts := memberTypes(t)
 		for i, m := range ts {
 			switch m.Kind {
-			case types.String, types.Struct, types.Tuple:
+			case types.String, types.Struct, types.Tuple, types.Box:
 				if s := e.findString(m, e.gep(e.g.ty(t), p, fieldIndex(ts, i))); s != "" {
 					return s
 				}

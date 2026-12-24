@@ -366,5 +366,5 @@ func __fmt_string(f own __Fmt) string {
 }
 
 func __fmt_error(f own __Fmt) error {
-	return error{msg: __fmt_string(f)}
+	return error{msg: box(__fmt_string(f))}
 }

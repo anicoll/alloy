@@ -155,15 +155,16 @@ func (e *fn) aggregate(s *mir.Assign, r *mir.Aggregate, t *types.Type) {
 	g := e.g
 	l := g.layoutOf(t)
 	if l.niche {
-		v := "null"
-		if r.V == l.full {
-			for _, o := range r.Elems {
-				if !isVoid(o.Type) {
-					v = e.operand(o)
-				}
+		if r.V != l.full {
+			e.ins("store ptr null, ptr %s, align 8%s", e.place(s.Dst), g.mark(outside))
+			return
+		}
+		for _, o := range r.Elems {
+			if !isVoid(o.Type) {
+				p := e.val("load ptr, ptr %s, align 8%s", e.operandAddr(o), g.mark(outside))
+				e.ins("store ptr %s, ptr %s, align 8%s", p, e.place(s.Dst), g.mark(outside))
 			}
 		}
-		e.ins("store ptr %s, ptr %s, align 8%s", v, e.place(s.Dst), g.mark(outside))
 		return
 	}
 	final := e.place(s.Dst)

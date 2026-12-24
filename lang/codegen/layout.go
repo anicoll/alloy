@@ -183,13 +183,28 @@ func (g *gen) layoutOf(t *types.Type) *layout {
 	return l
 }
 
+// neverNull reports a type that is one pointer other than null: a Box, a borrow
+// that is a single pointer, or a struct of just that.
+func neverNull(t *types.Type) bool {
+	switch t.Kind {
+	case types.Box:
+		return true
+	case types.Ref:
+		return !isPair(t)
+	case types.Struct:
+		ts := nonVoid(memberTypes(t))
+		return len(ts) == 1 && neverNull(ts[0])
+	}
+	return false
+}
+
 func (g *gen) enumLayout(t *types.Type, l *layout) {
 	vs := t.Named.Variants
 	if len(vs) == 2 {
 		for i, v := range vs {
 			o := nonVoid(vs[1-i].Types)
 			p := nonVoid(v.Types)
-			if len(p) == 0 && len(o) == 1 && (o[0].Kind == types.Box || o[0].Kind == types.Ref && !isPair(o[0])) {
+			if len(p) == 0 && len(o) == 1 && neverNull(o[0]) {
 				l.ll, l.size, l.align = "ptr", 8, 8
 				l.niche, l.empty, l.full = true, i, 1-i
 				return
