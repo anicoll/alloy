@@ -210,7 +210,19 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
-- Packages: `fmt strings strconv os bufio math time sort errors sync`.
+- Packages: `fmt strings strconv os bufio math time sort errors sync args path
+  rand unicode testing`.
+- Spellings kept from Go: `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` used
+  as values call the function of that name. `m[k].append(v)` and
+  `m[k] = append(m[k], v)` on a map of lists start from an empty list. The
+  `Result` of `fmt.Fprint*` may be discarded. `os.Exit` never returns, like
+  `panic`. `fmt.Fprintf(&b, ..)` writes to the builder `b`.
+- `bufio.NewScanner`, `NewReader` and `NewWriter` borrow the file and keep a
+  handle of their own (`File.Share`), so `defer f.Close()` still works.
+- Tests: `func TestX(t mut testing.T)` in `_test.alloy` files, run by
+  `alloyc test`, each in its own process with the package directory as the
+  working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
+  `fmt` functions.
 
 `fmt.Println`, `Print`, `Printf`, `Sprintf`, `Eprintln`, `Eprintf` and `errorf` are
 expanded at compile time from the static argument types. The format string
