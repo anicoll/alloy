@@ -228,12 +228,13 @@ func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
 		in.Sites = append(in.Sites, si)
 	}
 	implicit, _ := ctx.Graph.ImplicitSites()
-	scratch := map[string]bool{}
+	scratch, profileLine := map[string]bool{}, map[string]int{}
 	for _, s := range ctx.AllocSites() {
-		scratch[s.ID] = flow.AppendScratch(s)
+		scratch[s.ID], profileLine[s.ID] = flow.AppendScratch(s), s.ProfileLine
 	}
 	var explicit []string
 	for i, s := range in.Sites {
+		in.Sites[i].ProfileLine = profileLine[s.Site.ID]
 		if scratch[s.Site.ID] {
 			in.Sites[i].NoCost = true
 			continue

@@ -1166,7 +1166,11 @@ func buildReclamation(in reclamationInput) *Reclamation {
 			position = implicit[n-len(sites)].Position
 		}
 		if m := positionRe.FindStringSubmatch(position); m != nil {
-			if line, err := strconv.Atoi(m[2]); err == nil && in.lines.foreign(filepath.Clean(m[1]), line) {
+			line, err := strconv.Atoi(m[2])
+			if n < len(sites) && attrs[n].ProfileLine != 0 {
+				line = attrs[n].ProfileLine
+			}
+			if err == nil && in.lines.foreign(filepath.Clean(m[1]), line) {
 				return []string{"a heap variable that is no site"}
 			}
 		}

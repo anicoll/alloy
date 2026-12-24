@@ -56,6 +56,9 @@ func WriteText(w io.Writer, rep *Report) {
 		fmt.Fprintf(w, "\n#%d %s\n", s.Rank, s.SiteID)
 		fmt.Fprintf(w, "  cost        %d objects, %d bytes attribution=%s\n", s.Cost.Objects, s.Cost.Bytes, s.Attribution)
 		fmt.Fprintf(w, "  position    %s in %s (%s, %s)\n", s.Position, s.Function, s.Object, s.Kind)
+		if s.ProfileLine != 0 {
+			fmt.Fprintf(w, "  profiled at line %d\n", s.ProfileLine)
+		}
 		fmt.Fprintf(w, "  eligibility %s: %s\n", s.Eligibility, s.EligibilityReason)
 		fmt.Fprintf(w, "  preview     %s\n", preview)
 		if s.RetentionRoot != "" {
@@ -109,6 +112,9 @@ func WriteExplainText(w io.Writer, rep *ExplainReport) {
 	fmt.Fprintf(w, "alloy explain  fingerprint %s\n", rep.Fingerprint)
 	fmt.Fprintf(w, "site          %s\n", s.SiteID)
 	fmt.Fprintf(w, "position      %s in %s (%s, %s)\n", s.Position, s.Function, s.Object, s.Kind)
+	if s.ProfileLine != 0 {
+		fmt.Fprintf(w, "profile line  %d (where a profile shows the cost)\n", s.ProfileLine)
+	}
 	fmt.Fprintf(w, "cost          %d objects, %d bytes attribution=%s\n", s.Cost.Objects, s.Cost.Bytes, s.Attribution)
 	if s.Inlined {
 		fmt.Fprintf(w, "inlined       %d bytes via %s\n", s.InlinedBytes, strings.Join(s.InlineCallers, ", "))
