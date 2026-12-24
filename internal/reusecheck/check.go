@@ -419,21 +419,59 @@ func (f *frame) covers(rel release, s *state, r refs) bool {
 		if k, called := x.obj.site.(resultKey); called && position(k.call) == have.step.pos {
 			return false // the same call made it and gave it back, so it may stand for two things
 		}
-		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (len(have.group) != len(objs) || !have.content && !same) {
+		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (len(have.group) != len(objs) || !same && (!have.content || s.separate(have.group))) {
 			return false
 		}
 	}
 	return true
 }
 
+// separate reports whether two variables or fields can hold different objects of
+// group, as after a swap of two buffers. What a buffer holds before and after it
+// grew is also two objects, but only the later one is in use.
+func (s *state) separate(group map[*object]bool) bool {
+	var one *object
+	several := map[place]bool{}
+	split := false
+	look := func(r refs) int {
+		objs := r.objects()
+		n := 0
+		var last *object
+		for o := range objs {
+			if group[o] {
+				n++
+				last = o
+			}
+		}
+		if n == 1 {
+			split = split || one != nil && one != last
+			one = last
+		}
+		return n
+	}
+	for _, r := range s.regs {
+		look(r)
+	}
+	for p, c := range s.mem {
+		_, back := s.released[p.obj]
+		if n := look(c.refs); n > 1 && !back {
+			several[p] = true
+		}
+	}
+	return split || len(several) > 1
+}
+
 // sole returns the value that the instruction at hand works on, if only one of
 // its operands can be the objects.
 func (f *frame) sole(s *state, objs map[*object]bool) ssa.Value {
-	if f.at == nil {
-		return nil
-	}
 	var found ssa.Value
-	for _, op := range f.at.Operands(nil) {
+	var operands []*ssa.Value
+	if f.inCall {
+		operands = []*ssa.Value{&f.arg}
+	} else if f.at != nil {
+		operands = f.at.Operands(nil)
+	}
+	for _, op := range operands {
 		if *op == nil || !maps.Equal(f.get(s, *op).objects(), objs) {
 			continue
 		}

@@ -102,9 +102,11 @@ finding. A default run therefore shows 13.
 - **Other pools.** Only `sync.Pool` counts, and functions that wrap it. A free
   list made from a channel or a slice does not.
 - **Pointer fields.** After `Put(x)`, buffers held by `x` count as given back.
-  Other values that `x` points to do not.
-- **Elements.** All elements of a slice or map are one object, so what is found
-  for an element is always possible. A loop that puts back each element of a
+  Other values that `x` points to do not, and neither does a slice that a caller
+  owns and `x` only refers to.
+- **Elements.** All elements of a slice or map are one object, and so are the
+  fields of a struct that is copied or returned as a whole. What is found for
+  one of them is always possible. A loop that puts back each element of a
   slice gives a false `double_put`.
 - **Errors.** An `error` that holds pooled memory is not followed.
 - **Panics.** The way through `recover` is not checked.

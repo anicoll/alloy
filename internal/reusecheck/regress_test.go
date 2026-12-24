@@ -455,6 +455,53 @@ func turned(turn bool) int {
 	return n
 }
 
+/* Two buffers that change places are never the same one. */
+func swapped(n int) byte {
+	front, back := make([]byte, 8), make([]byte, 8)
+	for range n {
+		front, back = back, front
+	}
+	w := pool.Get().(*buf)
+	w.b = back
+	pool.Put(w)
+	return front[0] // maybe use_after_put
+}
+
+type double struct{ cur, spare []byte }
+
+func (d *double) turn() { d.cur, d.spare = d.spare, d.cur }
+
+func swappedFields(d *double, n int) byte {
+	for range n {
+		d.turn()
+	}
+	w := pool.Get().(*buf)
+	w.b = d.spare
+	pool.Put(w)
+	return d.cur[0]
+}
+
+func putHeld(h *holder, b *buf) { pool.Put(h.b) }
+
+func otherArgument(turn bool) {
+	x, y := getBuf(), getBuf()
+	if turn {
+		x, y = y, x
+	}
+	h := &holder{b: x}
+	putHeld(h, y)
+	y.b = nil // maybe use_after_put
+}
+
+func grown() []byte {
+	b := buffers.Get().(*bytes.Buffer)
+	b.Reset()
+	b.WriteString("alice")
+	x := b.Bytes()
+	buffers.Put(b)
+	return x // want returned_after_put
+}
+
 func putInGoroutine() int {
 	b := pool.Get().(*buf)
 	go func() { pool.Put(b); quit <- 1 }() // gap

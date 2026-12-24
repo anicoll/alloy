@@ -396,6 +396,7 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 
 	// Name everything on the state before the call.
 	type put struct {
+		of   *object
 		r    refs
 		must bool
 		step step
@@ -414,10 +415,11 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 		released[o] = true
 		if !inside {
 			inner := r.step
-			puts = append(puts, put{name(o), r.must, step{"put back by " + f.short(fn), position(at), &inner}})
+			puts = append(puts, put{o, name(o), r.must, step{"put back by " + f.short(fn), position(at), &inner}})
 		}
 	}
 	type use struct {
+		of   *object
 		r    refs
 		step step
 	}
@@ -425,7 +427,7 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 	for _, o := range sortedObjects(sum.used) {
 		if !released[o] {
 			inner := sum.used[o]
-			uses = append(uses, use{name(o), step{inner.what + " by " + f.short(fn), position(at), &inner}})
+			uses = append(uses, use{o, name(o), step{inner.what + " by " + f.short(fn), position(at), &inner}})
 		}
 	}
 	var writes []refs
@@ -490,10 +492,22 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 		results[i] = translate(r)
 	}
 
+	argument := func(o *object) ssa.Value {
+		if v, ok := o.site.(*ssa.Parameter); ok && o.kind == param {
+			if i := slices.Index(fn.Params, v); i >= 0 && i < len(c.Args) {
+				return c.Args[i]
+			}
+		}
+		return nil
+	}
+	f.inCall = true
+	defer func() { f.inCall = false }()
 	for _, p := range puts {
+		f.arg = argument(p.of)
 		f.release(s, p.r, p.must, p.step, at)
 	}
 	for _, u := range uses {
+		f.arg = argument(u.of)
 		if len(puts) == 0 || !releasedHere(s, u.r, puts[0].step) {
 			f.useStep(s, u.r, u.step, true)
 		}

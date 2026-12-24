@@ -73,6 +73,8 @@ type frame struct {
 	loops  map[*ssa.BasicBlock]bool
 	work   int                 // a measure of the time spent, the same in each run
 	at     ssa.Instruction     // the one at hand
+	inCall bool                // an effect of a callee is applied
+	arg    ssa.Value           // the argument that it is on, if it is on one directly
 	report bool                // the last pass, over states that no longer change
 	hits   map[*rawFinding]int // for the block at hand, on how many of its paths
 }
