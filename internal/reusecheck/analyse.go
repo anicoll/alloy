@@ -751,7 +751,11 @@ func (f *frame) setIf(s *state, v ssa.Value, r refs) {
 func (f *frame) storeTo(s *state, i *ssa.Store) {
 	to := f.get(s, i.Addr)
 	f.use(s, to, i, "written")
-	_, whole := i.Val.Type().Underlying().(*types.Struct)
+	whole := false
+	switch i.Val.Type().Underlying().(type) {
+	case *types.Struct, *types.Array:
+		whole = true
+	}
 	for x := range to {
 		f.touch(s, x, false)
 		f.store(s, place{x.obj, x.path}, content{f.get(s, i.Val), i, isBuffer(i.Val.Type())}, len(to) == 1, whole)

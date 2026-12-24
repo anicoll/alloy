@@ -136,7 +136,7 @@ func Check(prog *load.Program) *Report {
 	rep := &Report{Findings: []Finding{}, Gaps: []Gap{}}
 	var fns []*ssa.Function
 	for fn := range ssautil.AllFunctions(prog.SSA) {
-		if len(fn.Blocks) == 0 || fn.Synthetic != "" && fn.Origin() == nil || !roots[packageOf(fn)] {
+		if len(fn.Blocks) == 0 || fn.Synthetic != "" && fn.Origin() == nil && fn.Parent() == nil || !roots[packageOf(fn)] {
 			continue
 		}
 		if fn.TypeParams().Len() > len(fn.TypeArgs()) {
@@ -280,10 +280,15 @@ func position(i ssa.Instruction) token.Pos {
 	if i.Pos().IsValid() {
 		return i.Pos()
 	}
-	for _, v := range i.Operands(nil) {
-		if c, ok := (*v).(*ssa.MakeClosure); ok { // for x := range f
+	for _, v := range i.Operands(nil) { // for x := range f
+		if c, ok := (*v).(*ssa.MakeClosure); ok {
 			return c.Fn.Pos()
 		}
+		if fn, ok := (*v).(*ssa.Function); ok && fn.Parent() == i.Parent() {
+			return fn.Pos()
+		}
+	}
+	for _, v := range i.Operands(nil) {
 		if *v != nil && (*v).Pos().IsValid() && (*v).Parent() == i.Parent() {
 			return (*v).Pos()
 		}
@@ -600,7 +605,7 @@ func loads(site any) bool {
 	switch i := site.(type) {
 	case *ssa.UnOp:
 		return i.Op == token.MUL
-	case *ssa.Lookup, *ssa.Next:
+	case *ssa.Lookup, *ssa.Next, resultKey: // a call like b.At() can give the same one again
 		return true
 	}
 	return false
@@ -741,7 +746,7 @@ func (f *frame) gap(o *object, g rawGap) {
 	}
 	puts := false
 	if fn := functionOf(o); fn != nil {
-		sum := f.summaries[fn]
+		sum := f.summarise(fn)
 		puts = sum != nil && len(sum.puts) > 0
 	}
 	if puts || o.root().kind == acquired {

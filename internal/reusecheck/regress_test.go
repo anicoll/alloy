@@ -295,7 +295,7 @@ func readChunks(c *chunks, in io.Reader) error {
 	if err := c.until(in, 1); err != nil {
 		return err
 	}
-	return c.until(in, 2)
+	return c.until(in, 2) // gap
 }
 
 func take(n int) *[]byte {
@@ -432,7 +432,7 @@ func holderKept(h *holder, k interface{ Keep(*holder) }) {
 func filledHolderKept(h *holder, keep func(*holder)) {
 	h.b = pool.Get().(*buf)
 	keep(h) // gap
-	pool.Put(h.b)
+	pool.Put(h.b) // gap
 }
 
 func getOrMake() int {
@@ -546,6 +546,27 @@ func putAllOfMap(m map[string]*buf) {
 		pool.Put(b) // maybe double_put // gap
 		b.b = nil // maybe use_after_put
 	}
+}
+
+func inRangeBody(all func(func(*buf) bool)) {
+	for b := range all { // gap
+		pool.Put(b)
+		b.b = nil // want use_after_put
+	}
+}
+
+func putFromArray(a [2]*buf) {
+	pool.Put(a[0])
+	a[0].b = nil // maybe use_after_put
+}
+
+func (h *holders) at() *buf { return h.all[0] }
+
+type holders struct{ all []*buf }
+
+func putFromAccessor(h *holders) {
+	pool.Put(h.at()) // gap
+	h.at().b = nil
 }
 
 func putInGoroutine() int {

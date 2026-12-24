@@ -119,8 +119,9 @@ finding. A default run therefore shows 13.
   fields of a struct that is copied or returned as a whole. What is found for
   one of them is always possible. A loop that puts back each element of a
   slice or a map gives a false `double_put`.
-- **Results of unknown calls.** Two such calls can return the same value. They
-  count as two values.
+- **The same value from two calls.** If the code of a call is not known, or it
+  returns an element, two calls can return the same value. They count as two
+  values, and a `Put` of the result is a gap.
 - **Errors.** An `error` that holds pooled memory is not followed.
 - **Panics.** The way through `recover` is not checked.
 - **Goroutines.** Memory that a goroutine still uses at `Put` is found. The order
