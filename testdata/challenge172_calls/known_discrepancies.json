@@ -70,7 +70,7 @@
     "runtime: storage used at main.go:22 was not seen allocated: its lifetime is not checked",
     "runtime: storage used at main.go:34 was not seen allocated: its lifetime is not checked"
    ],
-   "allocations_observed": 14,
+   "allocations_observed": 18,
    "logical_releases": 14
   },
   "report": "docs/research/172/discrepancies/B172-27"

@@ -12,6 +12,8 @@ The native run of a correct plan ends `incomplete` for each of these programs, f
 | `yx_n_slicekept_safe` | `held = append([]byte{}, b[1:3]...)` |
 | `yx_n_slicekept_retain` | none. The buffer really outlives its variable, and the run says that it checks no release for it |
 
+Since #180 the run of `yx_b_reentered_safe` observes 18 allocations instead of 14: the four slices that `*out = append(*out, []byte{b[0]})` puts straight into the list, with the four reads of them in `main`. The gaps and the 14 releases are the same, so it stays incomplete.
+
 Incomplete is not clean, so nothing is hidden. The seeded plans on these programs are still caught. The first three have partners without the shape, `yx_n_twice_safe`, `yx_n_pair_safe` and `yx_n_reentered_safe`, whose runs are complete.
 
 ```sh

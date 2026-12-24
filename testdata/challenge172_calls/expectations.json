@@ -20,7 +20,7 @@
   "may_reuse": "no use can observe reuse that keeps zeroing, length, capacity, nil-ness and panics; declining is always acceptable unless positive_control is set",
   "positive_control": "a simple shape that must be transformed, predicted from LIMITATIONS.md before any run",
   "also": "other allocations in the same program with their own semantics",
-  "native_checks": "written before the seeded plans they name existed: the wanted answers follow from the program and from what the seed is meant to do"
+  "native_checks": "the wanted answers follow from the program and from what the seed is meant to do. Those of the first 36 programs were committed before the seeds were, except the run without a seed of yx_b_argsswapped_retain, which corrections explains. Those of the six programs tagged batch2 were written when the seeds existed, before a tool ran on the programs. Those of batch3 were written after the seeds had been tried on its programs"
  },
  "families": [
   "calls_bytes",
@@ -1503,6 +1503,7 @@
   "The six yx_n programs (batch2) and their checks were committed before a tool ran on them, but written after the first run and chosen to suit the native run.",
   "After the second run: yx_b_firstcall, yx_b_twoimplementers and yx_n_slicekept, each with its partner, use the sizes 5, 6, 3, 4 instead of 5, 3, 6, 4, and their outputs follow from stock Go. With the old sizes a wrong reuse of the kept buffer did not change the output, because the next buffer did not fit into it and got storage of its own.",
   "The three programs of batch3 were tried with the seeds before they were written down here, so they are not blind.",
-  "After the first wide run: main of yx_t_secondlist_retain and yx_t_secondlist_safe prints at most nine records. A wrong reuse links a record to itself, and the program then printed without end. The output of the stock program is the same."
+  "After the first wide run: main of yx_t_secondlist_retain and yx_t_secondlist_safe prints at most nine records. A wrong reuse links a record to itself, and the program then printed without end. The output of the stock program is the same.",
+  "After #180: the entry on record for the native run of yx_b_reentered_safe says 18 allocations instead of 14. #180 also tracks storage that is allocated straight into an element, here the four slices of *out = append(*out, []byte{b[0]}), and sees the four reads of them in main. The run has the same five gaps, the same 14 releases and no violation, so it is still incomplete (B172-27). No expectation changed."
  ]
 }
