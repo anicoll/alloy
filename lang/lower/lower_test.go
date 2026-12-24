@@ -168,7 +168,7 @@ func TestDrops(tt *testing.T) {
 		ret(call(mk)),
 	)
 	out := golden(tt, b, f, mk, use, take)
-	count(tt, out, "use(_", 4) // the declaration, the body, once per exit
+	count(tt, out, "use(_", 4)     // the declaration, the body, once per exit
 	count(tt, out, "forget _4", 2) // the untaken side of the flag, per exit
 }
 

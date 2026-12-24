@@ -26,6 +26,9 @@ type Options struct {
 	Debug bool
 	Emit  string // "", ast, hir, mir, mir-opt, llvm, asm
 	Time  bool
+	// Sanitize builds the program and runtime with "address" or "thread"
+	// sanitizer; "" is off.
+	Sanitize string
 
 	Stdout, Stderr io.Writer
 }
@@ -97,6 +100,7 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 	} else if o.Emit != "llvm" {
 		return tcErr
 	}
+	target.Sanitize = o.Sanitize
 	var ir bytes.Buffer
 	if err := codegen.Emit(p, target, &ir); err != nil {
 		return err

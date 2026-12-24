@@ -253,7 +253,10 @@ func (g *gen) function(f *mir.Func) {
 		}
 	}
 	attrs := "#0"
-	if f.Inline {
+	switch {
+	case g.o.Sanitize != "":
+		attrs += " noinline" // an address into a frame that is gone must show
+	case f.Inline:
 		attrs += " alwaysinline"
 	}
 	if f.Cold {

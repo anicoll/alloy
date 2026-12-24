@@ -36,11 +36,21 @@ void __tsan_destroy_fiber(void *fiber);
 void __tsan_switch_to_fiber(void *fiber, unsigned flags);
 #endif
 
+#ifdef RT_ASAN
+void __sanitizer_start_switch_fiber(void **fake_stack_save, const void *bottom, size_t size);
+void __sanitizer_finish_switch_fiber(void *fake_stack_save, const void **bottom_old, size_t *size_old);
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+#endif
+
 #ifndef MADV_GUARD_INSTALL
 #define MADV_GUARD_INSTALL 102
 #endif
 
+#ifdef RT_ASAN
+#define STACK_SIZE (2 * 1024 * 1024)  // redzones and unoptimised frames
+#else
 #define STACK_SIZE (256 * 1024)
+#endif
 #define ROOT_STACK_SIZE (256 * 1024 * 1024)
 #define GUARD_SIZE (64 * 1024)  // wide, so a large frame can't step over it
 #define RING 256
@@ -92,6 +102,10 @@ struct rt_task {
 #ifdef RT_TSAN
   void *fiber;
 #endif
+#ifdef RT_ASAN
+  void *fake_stack;
+  bool started;
+#endif
 };
 #define HDR (((int64_t)sizeof(rt_task) + 15) & ~(int64_t)15)
 
@@ -113,6 +127,11 @@ typedef struct rt_worker {
   pthread_t thread;
 #ifdef RT_TSAN
   void *fiber;
+#endif
+#ifdef RT_ASAN
+  void *fake_stack;
+  const void *stack_lo;  // of the thread itself, learned at the first switch
+  size_t stack_len;
 #endif
 } __attribute__((aligned(64))) rt_worker;
 
@@ -249,10 +268,22 @@ static inline void switch_out(rt_task *t) {
 #ifdef RT_TSAN
   __tsan_switch_to_fiber(w->fiber, 0);
 #endif
+#ifdef RT_ASAN
+  // A finished task gives up its fake stack.
+  __sanitizer_start_switch_fiber(t->state == T_DONE ? NULL : &t->fake_stack, w->stack_lo, w->stack_len);
+#endif
   rt_ctx_switch(&t->sp, w->sched_sp);
+#ifdef RT_ASAN
+  w = self_w();  // may be another thread now
+  __sanitizer_finish_switch_fiber(t->fake_stack, &w->stack_lo, &w->stack_len);
+#endif
 }
 
 __attribute__((used)) RT_HIDDEN void rt_task_main(rt_task *t) {
+#ifdef RT_ASAN
+  rt_worker *w = self_w();
+  __sanitizer_finish_switch_fiber(NULL, &w->stack_lo, &w->stack_len);
+#endif
   t->entry((char *)t + HDR, (char *)t + t->result_off);
   t->state = T_DONE;
   switch_out(t);
@@ -378,6 +409,10 @@ static void stack_put(rt_worker *w, uint8_t *s) {
 
 // ---- stack overflow ----
 
+#ifdef RT_ASAN
+static struct sigaction asan_segv;
+#endif
+
 static void on_segv(int sig, siginfo_t *si, void *uc) {
   (void)uc;
   rt_worker *w = self_w();
@@ -388,7 +423,11 @@ static void on_segv(int sig, siginfo_t *si, void *uc) {
     rt_write(2, (const uint8_t *)m, sizeof m - 1);
     _exit(2);
   }
+#ifdef RT_ASAN
+  sigaction(sig, &asan_segv, NULL);  // fault again and let ASan report it
+#else
   signal(sig, SIG_DFL);  // a real crash: fault again and die as usual
+#endif
 }
 
 static void install_altstack(void) {
@@ -786,7 +825,18 @@ static _Noreturn void schedule(rt_worker *w) {
     if (!t->fiber) t->fiber = __tsan_create_fiber(0);
     __tsan_switch_to_fiber(t->fiber, 0);
 #endif
+#ifdef RT_ASAN
+    size_t stack_len = t->scope ? STACK_SIZE : ROOT_STACK_SIZE;
+    if (!t->started) {  // the last user of this stack left its redzones behind
+      t->started = true;
+      __asan_unpoison_memory_region(t->stack - stack_len, stack_len);
+    }
+    __sanitizer_start_switch_fiber(&w->fake_stack, t->stack - stack_len, stack_len);
+#endif
     rt_ctx_switch(&w->sched_sp, t->sp);
+#ifdef RT_ASAN
+    __sanitizer_finish_switch_fiber(w->fake_stack, NULL, NULL);
+#endif
     w->cur = NULL;
     w->guard_lo = NULL;
     uint8_t state = t->state;
@@ -1072,7 +1122,11 @@ int main(int argc, char **argv) {
 #endif
   install_altstack();
   struct sigaction sa = {.sa_sigaction = on_segv, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+#ifdef RT_ASAN
+  sigaction(SIGSEGV, &sa, &asan_segv);
+#else
   sigaction(SIGSEGV, &sa, NULL);
+#endif
   init_limits();
 
   rt_task *root = task_alloc(root_entry, 0, 0, NULL);

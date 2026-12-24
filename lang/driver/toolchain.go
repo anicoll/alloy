@@ -25,6 +25,7 @@ type toolchain struct {
 	debug       bool
 	flags       []string // shared by the runtime, the program and the link
 	lld         bool
+	sanitize    string
 }
 
 func newToolchain(o Options) (*toolchain, error) {
@@ -40,7 +41,7 @@ func newToolchain(o Options) (*toolchain, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s --version: %w", cc, err)
 	}
-	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug}
+	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize}
 	_, err = exec.LookPath("ld.lld")
 	t.lld = err == nil && runtime.GOOS == "linux"
 	t.flags = []string{fmt.Sprintf("-O%d", o.Opt), "-fno-pie", "-pthread", "-fomit-frame-pointer"}
@@ -54,11 +55,16 @@ func newToolchain(o Options) (*toolchain, error) {
 	if o.Debug {
 		t.flags = append(t.flags, "-g")
 	}
+	if o.Sanitize != "" {
+		t.flags = append(t.flags, "-fsanitize="+o.Sanitize, "-fno-omit-frame-pointer")
+	}
 	return t, nil
 }
 
 // lto reports whether the runtime is linked as bitcode so that it inlines.
-func (t *toolchain) lto() bool { return t.opt > 0 && (t.lld || runtime.GOOS == "darwin") }
+func (t *toolchain) lto() bool {
+	return t.sanitize == "" && t.opt > 0 && (t.lld || runtime.GOOS == "darwin")
+}
 
 func (t *toolchain) run(args ...string) error {
 	out, err := exec.Command(t.cc, args...).CombinedOutput()
@@ -203,6 +209,9 @@ func (t *toolchain) link(ll string, objs []string, out string) error {
 			args = append(args, "-fuse-ld=lld", "-Wl,--lto-O"+fmt.Sprint(min(t.opt, 3)))
 		}
 	}
+	if t.sanitize != "" {
+		return t.linkSanitized(ll, objs, out)
+	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "-no-pie")
 		if !t.debug {
@@ -213,6 +222,29 @@ func (t *toolchain) link(ll string, objs []string, out string) error {
 	args = append(args, objs...)
 	args = append(args, "-lm", "-o", out)
 	return t.run(args...)
+}
+
+// linkSanitized compiles the program and links it with the sanitizer's runtime:
+// clang's if it is installed, otherwise gcc's, which has the same interface.
+func (t *toolchain) linkSanitized(ll string, objs []string, out string) error {
+	obj := ll + ".o"
+	if err := t.run(append(append([]string{}, t.flags...), "-Wno-override-module", "-c", ll, "-o", obj)...); err != nil {
+		return err
+	}
+	args := append([]string{"-fsanitize=" + t.sanitize, "-pthread", "-no-pie", obj}, objs...)
+	args = append(args, "-lm", "-o", out)
+	err := t.run(args...)
+	if err == nil {
+		return nil
+	}
+	gcc, e := exec.LookPath("gcc")
+	if e != nil {
+		return err
+	}
+	if msg, e := exec.Command(gcc, args...).CombinedOutput(); e != nil {
+		return fmt.Errorf("no sanitizer runtime: %w\ngcc: %s", err, msg)
+	}
+	return nil
 }
 
 // asm writes the assembly of the program without the runtime.

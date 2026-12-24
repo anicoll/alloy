@@ -21,6 +21,8 @@ flags:
   -cpu name     native (default), baseline, or a CPU name
   -g            keep debug symbols
   --emit=kind   ast, hir, mir, mir-opt, llvm or asm
+  --sanitize    find memory errors and leaks at run time (slow);
+                --sanitize=thread finds data races
   --time        print how long each phase takes
 `
 
@@ -44,6 +46,7 @@ func run(args []string) int {
 	}
 	o := driver.Options{Opt: 3, CPU: "native", Stdout: os.Stdout, Stderr: os.Stderr}
 	var rest []string
+	optSet := false
 	for i := 1; i < len(args); i++ {
 		a := args[i]
 		// The flags of run end at the file: what follows belongs to the program.
@@ -62,7 +65,7 @@ func run(args []string) int {
 		case a == "-o" || a == "--o":
 			o.Out = value()
 		case len(a) == 3 && strings.HasPrefix(a, "-O") && a[2] >= '0' && a[2] <= '3':
-			o.Opt = int(a[2] - '0')
+			o.Opt, optSet = int(a[2]-'0'), true
 		case a == "-cpu" || a == "--cpu":
 			o.CPU = value()
 		case strings.HasPrefix(a, "-cpu=") || strings.HasPrefix(a, "--cpu="):
@@ -71,6 +74,10 @@ func run(args []string) int {
 			o.Debug = true
 		case strings.HasPrefix(a, "--emit=") || strings.HasPrefix(a, "-emit="):
 			o.Emit = a[strings.IndexByte(a, '=')+1:]
+		case a == "--sanitize" || a == "--sanitize=address":
+			o.Sanitize = "address"
+		case a == "--sanitize=thread":
+			o.Sanitize = "thread"
 		case a == "--time" || a == "-time":
 			o.Time = true
 		case strings.HasPrefix(a, "-"):
@@ -83,6 +90,9 @@ func run(args []string) int {
 	}
 	if o.Input == "" {
 		return fail("no input file")
+	}
+	if o.Sanitize != "" && !optSet {
+		o.Opt = 0
 	}
 	switch o.Emit {
 	case "", "ast", "hir", "mir", "mir-opt", "llvm", "asm":

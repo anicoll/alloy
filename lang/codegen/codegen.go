@@ -16,6 +16,7 @@ import (
 type Options struct {
 	Triple, DataLayout string
 	CPU, Features      string
+	Sanitize           string // "", "address" or "thread"
 }
 
 type gen struct {
@@ -87,6 +88,9 @@ func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 		b.WriteString(d + "\n")
 	}
 	attrs := "nounwind"
+	if o.Sanitize != "" {
+		attrs += " sanitize_" + o.Sanitize
+	}
 	if o.CPU != "" {
 		attrs += fmt.Sprintf(" \"target-cpu\"=\"%s\"", o.CPU)
 	}

@@ -5,6 +5,9 @@
 // Small memory is never returned to the OS. Large blocks go to malloc, whose
 // realloc uses mremap.
 #include "rt_internal.h"
+#ifdef RT_ASAN
+#include "alloc_asan.h"
+#else
 #include <stdlib.h>
 #include <sys/mman.h>
 
@@ -182,3 +185,4 @@ void *rt_realloc(void *p, int64_t old_size, int64_t new_size) {
   rt_free(p, old_size);
   return q;
 }
+#endif  // !RT_ASAN

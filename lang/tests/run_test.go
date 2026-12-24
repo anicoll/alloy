@@ -11,6 +11,9 @@
 // ALLOY_MEMCHECK=valgrind runs programs under valgrind and fails on bad
 // accesses and leaks. Programs that start tasks are run without it, because
 // valgrind doesn't know the runtime's coroutine stacks.
+// ALLOY_SANITIZE=1 builds with alloyc --sanitize: every program, with tasks or
+// not, must be free of bad accesses, double frees and leaks.
+// ALLOY_SANITIZE=thread looks for data races instead.
 package tests
 
 import (
@@ -117,6 +120,13 @@ func runCase(t *testing.T, alloyc, src string) {
 		memcheck := os.Getenv("ALLOY_MEMCHECK") == "valgrind" && !usesTasks.Match(text)
 		if memcheck {
 			args = append(args, "-cpu", "baseline", "-g")
+		}
+		switch v := os.Getenv("ALLOY_SANITIZE"); v {
+		case "", "0":
+		case "1":
+			args = append(args, "--sanitize", "-g", "-cpu", "baseline")
+		default:
+			args = append(args, "--sanitize="+v, "-g", "-cpu", "baseline")
 		}
 		if out, errOut, code := command(dir, "", 2*time.Minute, alloyc, append(args, abs)...); code != 0 {
 			t.Fatalf("compile failed (%d):\n%s%s", code, out, errOut)
