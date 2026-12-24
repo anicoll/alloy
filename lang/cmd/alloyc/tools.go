@@ -1,0 +1,259 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/anicoll/alloy/lang/diag"
+	"github.com/anicoll/alloy/lang/driver"
+	"github.com/anicoll/alloy/lang/parser"
+)
+
+const version = "0.1.0"
+
+func versionLine() string {
+	rev := ""
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" && len(s.Value) >= 12 {
+				rev = " (" + s.Value[:12] + ")"
+			}
+		}
+	}
+	return "alloyc version " + version + rev
+}
+
+// flags makes the flag set of one command; it prints help on -h.
+func flags(name, help string) *flag.FlagSet {
+	f := flag.NewFlagSet(name, flag.ContinueOnError)
+	f.Usage = func() {
+		fmt.Fprintf(f.Output(), "usage: %s\n", help)
+		f.PrintDefaults()
+	}
+	return f
+}
+
+// parseArgs lets flags come before and after the paths.
+func parseArgs(f *flag.FlagSet, args []string) ([]string, int) {
+	var paths []string
+	for {
+		if err := f.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil, 0
+			}
+			return nil, 2
+		}
+		args = f.Args()
+		if len(args) == 0 {
+			return paths, -1
+		}
+		paths, args = append(paths, args[0]), args[1:]
+	}
+}
+
+func fmtCmd(args []string) int {
+	f := flags("fmt", "alloyc fmt [-w] [-check] [file.alloy | dir ...]\nWith no flag the formatted source is printed.")
+	write := f.Bool("w", false, "rewrite the files")
+	check := f.Bool("check", false, "list files that aren't formatted and exit with status 1 if there are any")
+	paths, code := parseArgs(f, args)
+	if code >= 0 {
+		return code
+	}
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	status := 0
+	one := func(path string) {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "alloyc:", err)
+			status = 1
+			return
+		}
+		var d diag.List
+		d.Source = func(string) ([]byte, bool) { return src, true }
+		out, err := parser.Format(path, src, &d)
+		if err != nil {
+			if d.HasErrors() {
+				d.Print(os.Stderr)
+			} else {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			status = 1
+			return
+		}
+		changed := !bytes.Equal(src, out)
+		switch {
+		case *check:
+			if changed {
+				fmt.Println(path)
+				status = 1
+			}
+		case *write:
+			if changed {
+				if err := os.WriteFile(path, out, 0o644); err != nil {
+					fmt.Fprintln(os.Stderr, "alloyc:", err)
+					status = 1
+				}
+			}
+		default:
+			os.Stdout.Write(out)
+		}
+	}
+	for _, p := range paths {
+		p = strings.TrimSuffix(p, "/...")
+		err := filepath.WalkDir(p, func(path string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if e.IsDir() && path != p && strings.HasPrefix(e.Name(), ".") {
+				return filepath.SkipDir
+			}
+			if !e.IsDir() && (path == p || strings.HasSuffix(path, ".alloy")) {
+				one(path)
+			}
+			return nil
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "alloyc:", err)
+			status = 1
+		}
+	}
+	return status
+}
+
+func testCmd(args []string, stdout, stderr io.Writer) int {
+	f := flags("test", "alloyc test [-v] [-run name] [dir | dir/...]")
+	verbose := f.Bool("v", false, "print every test and what it logs")
+	only := f.String("run", "", "only tests whose name contains this")
+	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
+	opt := f.Int("O", 1, "optimisation level, 0 to 3")
+	paths, code := parseArgs(f, args)
+	if code >= 0 {
+		return code
+	}
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	var dirs []string
+	for _, p := range paths {
+		if root, ok := strings.CutSuffix(p, "/..."); ok {
+			found, err := driver.TestDirs(root)
+			if err != nil {
+				fmt.Fprintln(stderr, "alloyc:", err)
+				return 1
+			}
+			dirs = append(dirs, found...)
+			continue
+		}
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			fmt.Fprintf(stderr, "alloyc: test takes a directory, and %s isn't one\n", p)
+			return 1
+		}
+		if found, _ := filepath.Glob(filepath.Join(p, "*_test.alloy")); len(found) == 0 {
+			fmt.Fprintf(stdout, "?   \t%s\t[no test files]\n", p)
+			continue
+		}
+		dirs = append(dirs, p)
+	}
+	status := 0
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			abs = d
+		}
+		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
+		ok, err := driver.Test(o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout})
+		if err != nil {
+			if !errors.Is(err, driver.ErrDiagnostics) {
+				fmt.Fprintln(stderr, "alloyc:", err)
+			}
+			fmt.Fprintf(stdout, "FAIL\t%s [build failed]\n", abs)
+		}
+		if !ok {
+			status = 1
+		}
+	}
+	return status
+}
+
+const helloMain = `package main
+
+import (
+	"args"
+	"fmt"
+)
+
+func greeting(name string, loud bool) string {
+	if loud {
+		return "HELLO, " + name + "!"
+	}
+	return "Hello, " + name + "!"
+}
+
+func main() {
+	p := args.New("%s", "Say hello.")
+	p.Usage("[name]")
+	p.Bool("loud", false, "shout")
+	cl := p.MustParse()
+
+	name := "world"
+	rest := cl.Args()
+	if len(rest) > 0 {
+		name = rest[0].clone()
+	}
+	fmt.Println(greeting(name, cl.BoolValue("loud")))
+}
+`
+
+const helloTest = `package main
+
+import "testing"
+
+func TestGreeting(t mut testing.T) {
+	got := greeting("Ann", false)
+	if got != "Hello, Ann!" {
+		t.Errorf("greeting = %q", got)
+	}
+}
+`
+
+func newCmd(args []string) int {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintln(os.Stderr, "usage: alloyc new NAME\nCreates the directory NAME with a program and a test.")
+		return 2
+	}
+	dir := args[0]
+	name := filepath.Base(dir)
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+		fmt.Fprintf(os.Stderr, "alloyc: %s exists and is not empty\n", dir)
+		return 1
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, "alloyc:", err)
+		return 1
+	}
+	quoted := fmt.Sprintf("%q", name)
+	files := map[string]string{
+		"main.alloy":      strings.Replace(helloMain, `"%s"`, quoted, 1),
+		"main_test.alloy": helloTest,
+		".gitignore":      "/" + name + "\n",
+	}
+	for file, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "alloyc:", err)
+			return 1
+		}
+	}
+	fmt.Printf("created %s\n\n  cd %s\n  alloyc run .\n  alloyc test\n", dir, dir)
+	return 0
+}

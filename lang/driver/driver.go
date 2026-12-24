@@ -27,6 +27,9 @@ type Options struct {
 	Emit  string // "", ast, hir, mir, mir-opt, llvm, asm
 	Time  bool
 
+	tests     bool     // include _test.alloy files and replace main
+	testNames []string // filled in by the frontend when tests is set
+
 	Stdout, Stderr io.Writer
 }
 

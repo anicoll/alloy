@@ -29,8 +29,9 @@ const (
 )
 
 type loader struct {
-	d  diag.List
-	in check.Input
+	d     diag.List
+	in    check.Input
+	tests bool // the main package includes its _test.alloy files
 }
 
 func (l *loader) parse(name string, src []byte) *ast.File { return parser.ParseFile(name, src, &l.d) }
@@ -38,6 +39,8 @@ func (l *loader) parse(name string, src []byte) *ast.File { return parser.ParseF
 func source(name string) bool {
 	return strings.HasSuffix(name, ".alloy") && !strings.HasSuffix(name, "_test.alloy")
 }
+
+func testSource(name string) bool { return strings.HasSuffix(name, "_test.alloy") }
 
 // embedded parses every std package; the checker picks what is imported.
 func (l *loader) embedded() error {
@@ -60,14 +63,14 @@ func (l *loader) embedded() error {
 }
 
 // dirFiles parses the package in a directory.
-func (l *loader) dirFiles(dir string) ([]*ast.File, error) {
+func (l *loader) dirFiles(dir string, withTests bool) ([]*ast.File, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	var files []*ast.File
 	for _, e := range entries {
-		if e.IsDir() || !source(e.Name()) {
+		if e.IsDir() || !source(e.Name()) && !(withTests && testSource(e.Name())) {
 			continue
 		}
 		name := filepath.Join(dir, e.Name())
@@ -90,7 +93,7 @@ func (l *loader) user(input string) error {
 	root := input
 	var main []*ast.File
 	if fi.IsDir() {
-		if main, err = l.dirFiles(input); err != nil {
+		if main, err = l.dirFiles(input, l.tests); err != nil {
 			return err
 		}
 		if len(main) == 0 {
@@ -126,7 +129,7 @@ func (l *loader) user(input string) error {
 				if _, ok := l.in.User[key]; ok {
 					continue
 				}
-				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)))
+				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)), false)
 				if err != nil || len(files) == 0 {
 					continue // the checker reports the import
 				}
@@ -136,6 +139,17 @@ func (l *loader) user(input string) error {
 		}
 	}
 	return nil
+}
+
+// stdSource gives the diagnostics printer the text of a source file.
+func stdSource(name string) ([]byte, bool) {
+	if p, ok := strings.CutPrefix(name, "std/"); ok {
+		if b, err := fs.ReadFile(std.FS, p); err == nil {
+			return b, true
+		}
+	}
+	b, err := os.ReadFile(name)
+	return b, err == nil
 }
 
 // failed prints the errors collected so far.
@@ -150,9 +164,17 @@ func (l *loader) failed(o *Options) bool {
 // frontend runs everything before code generation. A nil program with a nil
 // error means there is nothing left to do.
 func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
-	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}}}
+	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}}, tests: o.tests}
+	l.d.Source = stdSource
 	if err := l.user(o.Input); err != nil {
 		return nil, err
+	}
+	if o.tests {
+		names, err := l.testMain(o.Input)
+		if err != nil {
+			return nil, err
+		}
+		o.testNames = names
 	}
 	if o.Emit == "ast" {
 		var keys []string
