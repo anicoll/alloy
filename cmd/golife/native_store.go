@@ -379,6 +379,14 @@ func (c *storeChecker) call(call *ast.CallExpr) {
 	default:
 		return
 	}
+	if sel, ok := unparen(call.Fun).(*ast.SelectorExpr); ok {
+		if b, ok := c.info.Uses[sel.Sel].(*types.Builtin); ok {
+			switch b.Name() {
+			case "Alignof", "Offsetof", "Sizeof":
+				return // package unsafe: the operand is not evaluated
+			}
+		}
+	}
 	if _, lit := unparen(call.Fun).(*ast.FuncLit); !lit {
 		f := c.callee(call)
 		if f == nil || f.Pkg() != c.pkg.Types {

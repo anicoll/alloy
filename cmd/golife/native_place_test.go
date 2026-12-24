@@ -128,6 +128,13 @@ var placePrograms = map[string]struct{ body, violation, gap string }{
 	"clause_leaving":    {"u := &T{}; switch {; default:; longer := &T{d: make([]byte, 4)}; u.d = longer.d; longer.d = nil; }; u.d[0] = 1", "", storedRefGap},
 	"label":             {"s := &T{}; s.d = make([]byte, 4); d := s.d; L:; for {; s.d = nil; break L; }; d[0] = 1", "use_after_free", ""},
 
+	// A variable of a group does not exist before the declaration.
+	"var_group":        {"var (; b = []int{1, 2}; n = b[0]; ); _ = n", "", "in the declaration that also declares it"},
+	"var_group_shadow": {"s := &T{d: make([]byte, 2)}; x := s.d; s.d = nil; {; var (; x = []byte{1}; n = x[0]; ); _ = n; }; _ = len(x)", "", "in the declaration that also declares it"},
+	"var_group_outer":  {"s := &T{d: make([]byte, 2)}; x := s.d; s.d = nil; var (; m = 1; n = x[0]; ); _, _ = m, n", "use_after_free", ""},
+	// Operands that are not evaluated.
+	"unsafe_sizes": {"const o = unsafe.Offsetof(T{}.d); s := &T{d: make([]byte, 2)}; x := s.d; s.d = nil; _ = unsafe.Offsetof(s.next.d) + unsafe.Sizeof(x[0]) + unsafe.Alignof(s.next.next)", "", "package imports unsafe"},
+
 	// The right operand of && and || is recorded just before it is evaluated.
 	"cond_named_bool": {"type B bool; b := B(true); s := &T{}; s.d = make([]byte, 4); d := s.d; b = b && d[0] == 0; b = b || d[1] == 0", "", ""},
 	"cond_guard":      {"var s *T; r := s != nil && s.d[0] == 0; _ = r", "", ""},
@@ -165,7 +172,7 @@ func TestPlacedStorage(t *testing.T) {
 			if strings.Contains(c.body, "lockedMap") {
 				src += lockedMapHelpers
 			}
-			for _, pkg := range []string{"maps", "net", "slices", "sync"} {
+			for _, pkg := range []string{"maps", "net", "slices", "sync", "unsafe"} {
 				if strings.Contains(src+c.body, pkg+".") {
 					src = strings.Replace(src, "package main\n", "package main\n\nimport \""+pkg+"\"\n", 1)
 				}

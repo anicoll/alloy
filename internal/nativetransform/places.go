@@ -64,6 +64,9 @@ func (t *transformer) collectLeaving() {
 	t.leaving = map[ast.Expr]string{}
 	t.growing = map[*ast.CallExpr]ast.Expr{}
 	ast.Inspect(t.file, func(n ast.Node) bool {
+		if t.names.unevaluated(n) {
+			return false
+		}
 		if e, ok := n.(ast.Expr); ok && t.leaves(e) {
 			t.leaving[e] = "Moved"
 			return true
@@ -180,6 +183,9 @@ func (t *transformer) foreignResult(rhs ast.Expr, name string, pos token.Pos) []
 // place, by wrapping the allocating expression.
 func (t *transformer) registerPlaced() {
 	ast.Inspect(t.file, func(n ast.Node) bool {
+		if t.names.unevaluated(n) {
+			return false
+		}
 		switch n := n.(type) {
 		case *ast.AssignStmt:
 			if len(n.Lhs) != len(n.Rhs) || t.plannedSlot(n) != nil {
@@ -260,6 +266,11 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 		if v == nil {
 			return // a package, a type or a function
 		}
+		if _, decl := s.(*ast.DeclStmt); decl && s.Pos() <= v.Pos() && v.Pos() < t.end(s) {
+			// `var ( s = …; n = s[0] )`: s does not exist before the statement.
+			t.noteUnsupported(root, "access through "+root.Name+" in the declaration that also declares it: not observed")
+			return
+		}
 		operand := t.names.typeOf(e)
 		if root == e {
 			operand = v.Type().Underlying()
@@ -316,6 +327,9 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 	var visit func(n ast.Node, to *[]ast.Stmt, seen map[string]bool)
 	visit = func(n ast.Node, to *[]ast.Stmt, seen map[string]bool) {
 		ast.Inspect(n, func(n ast.Node) bool {
+			if t.names.unevaluated(n) {
+				return false
+			}
 			switch n := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -511,6 +525,33 @@ func (n nameScopes) typeOf(e ast.Expr) types.Type {
 }
 
 func (n nameScopes) isType(e ast.Expr) bool { return n.info.Types[unparen(e)].IsType() }
+
+// unevaluated reports a constant expression, or a call of unsafe.Sizeof and the
+// like: its operands are not evaluated, and it may not be rewritten.
+func (n nameScopes) unevaluated(node ast.Node) bool {
+	e, ok := node.(ast.Expr)
+	if !ok {
+		return false
+	}
+	if n.info.Types[e].Value != nil {
+		return true
+	}
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	var name *ast.Ident
+	switch f := unparen(call.Fun).(type) {
+	case *ast.Ident:
+		name = f
+	case *ast.SelectorExpr:
+		name = f.Sel
+	default:
+		return false
+	}
+	b, ok := n.info.Uses[name].(*types.Builtin)
+	return ok && (b.Name() == "Alignof" || b.Name() == "Offsetof" || b.Name() == "Sizeof")
+}
 
 // isFunc reports a generic function or method, whose index is a type argument.
 func (n nameScopes) isFunc(e ast.Expr) bool {
