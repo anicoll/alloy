@@ -94,7 +94,7 @@ Source of truth: [LIMITATIONS.md](../../../LIMITATIONS.md) and [decision.md §4]
 
 ## 7. Hypotheses
 
-Fixtures: `testdata/research120/`. Tests: `internal/audit/research120/`. Tests of confirmed defects assert correct behaviour and skip unless `ALLOY_KNOWN_DEFECTS=1`.
+Fixtures: `testdata/research120/`. Tests: `internal/audit/research120/`. Tests of confirmed defects assert correct behaviour. They were skipped until the defect was fixed, and none is skipped now.
 
 | Hypothesis | Verdict | Findings |
 |---|---|---|

@@ -160,7 +160,7 @@ Go's test cache does not see the golife binary, so use `-count=1` locally.
 |---|---|
 | 1 to 999,999 | development |
 | 1,001,000 to 1,999,999 and 3,000,000 to 9,999,999 | the scheduled job, 1,000 apart, at most 250 seeds per family (`.github/scripts/scheduled-seeds.sh`) |
-| 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below; not used for any fix |
+| 2,000,000 to 2,001,499 | the #120 fresh-seed evaluation below, run once; not used for any fix. No longer fresh |
 | 10,000,000 and up | reserved for the #129 independent validation; never used here |
 
 ## 3. Defects found on `main` at 8c13d33
@@ -222,22 +222,54 @@ harness error. That is a development result, not the evaluation of section 4.
 
 ## 4. Fresh-seed evaluation
 
-Not run yet. It runs once, with `scripts/campaign.sh DIR 2000000 1500`, on the
-integrated revision that is pinned for it. That is 1,500 seeds for each of the 11
-families, 16,500 programs, in two campaigns that are judged apart:
+It ran once, with `scripts/campaign.sh DIR 2000000 1500`, on
+`5bd658e52d23eb384b3ebfbd7f631ab41df1ba18`, the merge of #176. That is 1,500 seeds
+(2,000,000 to 2,001,499), used for nothing before, for each of the 11 families, in
+two campaigns that are judged apart. **No program changed its output, and there
+was no harness error and no timeout.**
 
-| Directory | Families | Programs | Says something about |
+| Campaign | Says something about | Programs | Rewritten | Declined | Output differences | Harness errors |
+|---|---|---|---|---|---|---|
+| nine families of the enabled strategies | what golife does | 13,500 | 8,358 (62%) | 5,142 | 0 | 0 |
+| `slots`, `combinedslots` | slot reuse, which is switched off | 3,000 | 1,824 (61%) | 1,176 | 0 | 0 |
+
+Per family, for the enabled strategies:
+
+| Family | Rewritten, of 1,500 | By the family's own strategy | Rewrote storage that a retaining statement is about |
 |---|---|---|---|
-| `DIR/enabled` | the nine of the enabled strategies | 13,500 | what golife does |
-| `DIR/slots` | `slots`, `combinedslots` | 3,000 | slot reuse, which is switched off |
+| `bytes` | 757 | 757 | 167 |
+| `typed` | 1,311 | 1,311 | 157 |
+| `typedslices` | 797 | 797 | 124 |
+| `growth` | 1,102 | 1,102 | 0 |
+| `regions` | 1,216 | 842 | 14 |
+| `generics` | 978 | 978 | 0 |
+| `methodvalues` | 433 | 433 | 0 |
+| `reflection` | 433 | 433 | 0 |
+| `combined` | 1,331 | 1,331 | 101 |
 
-Each has its own exit status, `summary.md` and retries, so a divergence in slot
-reuse neither fails the first campaign nor stops a retry in it. The script fails
-if either does. `PROFILES` runs a subset as one campaign instead. On the idle
-development machine (4 CPUs) the whole should take about 3 hours, half an hour of
-it for slot reuse, and add about 5 GB to the Go build cache. That is extrapolated
-from 0.65 s per program over 220 programs. With other work running it was 1.14 s
-over 1,100.
+Full tables and configurations: [`results/seeds/`](results/seeds).
+
+How to read it:
+
+- A declined program ran only as stock Go. It says that golife was careful, not
+  that a rewrite is right. The evidence about rewriting is the 8,358 programs.
+- The last column is where a wrong rewrite would show most directly. Its 563
+  programs are not missed retention. In 310 a statement is about storage that may be
+  reused if it is zeroed. In the other 253, all with `-typed`, a record is reused.
+  Where they have only one retaining statement, it keeps the array of one of the
+  record's fields and not the record, and that array is not reused.
+- The column is 0 for four families. golife declined every such storage there, so the
+  evidence for them is about declining it and about the rewrites beside it.
+- 0 of 8,358 is bounded evidence about the shapes of section 2, not a proof. Section
+  8 lists shapes that are never generated.
+- The slot figures say nothing about the default, and do not make slot reuse safe to
+  switch on.
+
+The machine stopped once during the first campaign and the run stood still for
+2 hours 23 minutes. The same command then went on. The interrupted chunk had 303
+finished programs without a difference and was run again whole. No other chunk ran
+twice, and no attempt was set aside for harness errors. Without the pause the run
+took about 2 hours 15 minutes on 4 CPUs with nothing else heavy running.
 
 A pass means more than no divergence. Every chunk's exit status must be
 explained by its rows. Revision, toolchain, range and families are fixed when
