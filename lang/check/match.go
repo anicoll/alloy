@@ -144,6 +144,11 @@ func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
 func (f *fn) armBody(e ast.Expr, hint *types.Type, stmt bool) *opd {
 	switch b := e.(type) {
 	case *ast.BlockExpr:
+		if hint != nil && hint.Kind == types.Ref {
+			// Borrowing inside the block would borrow a temporary that dies with
+			// it; the match's result is borrowed instead.
+			hint = nil
+		}
 		o, _ := f.valueBlock(b.Block, hint, stmt)
 		if o.x == nil && o.cv == nil {
 			o.x = f.never(b.Pos)

@@ -157,7 +157,7 @@ func (g *Gen) tryStmt(b *Node) {
 	if g.ret.K == Result {
 		fail = "Res[" + g.ret.Elem.g() + "]{E: " + t + ".E}"
 	}
-	b.add(n(x.A+" := $0?", t+" := $0\nif !"+t+".Ok {\nreturn "+fail+"\n}\n"+x.G+" := "+t+".V\n_ = "+x.G, src))
+	b.add(n(x.A+" := $0?\n_ = "+x.A, t+" := $0\nif !"+t+".Ok {\nreturn "+fail+"\n}\n"+x.G+" := "+t+".V\n_ = "+x.G, src))
 }
 
 // retValue is what a return statement of the current function gives.
