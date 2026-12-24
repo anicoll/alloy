@@ -213,7 +213,7 @@ func TestNamedGoDeclineReasons(t *testing.T) {
 	cases := map[string]struct{ body, reason string }{
 		"method":   {"var w worker\n\tgo w.run(c)", "not a plain function name"},
 		"computed": {"go work(id(c))", "computed argument"},
-		"value":    {"f := work\n\tgo f(c)", "not a top-level function of this file"},
+		"value":    {"f := work\n\tgo f(c)", "not a top-level function of this package"},
 		"plain":    {"go work(c)", ""},
 	}
 	for name, tc := range cases {

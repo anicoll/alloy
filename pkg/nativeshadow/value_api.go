@@ -137,6 +137,30 @@ func (tr *Tracker) ReleaseValue(value any, pos string) {
 	}
 }
 
+// ReleaseKnown releases like ReleaseValue but ignores storage the registry
+// never allocated, as ObserveValue does for accesses.
+func (tr *Tracker) ReleaseKnown(value any, pos string) {
+	tr.mu.Lock()
+	known := tr.registry.Lookup(value) != nil
+	tr.mu.Unlock()
+	if known {
+		tr.ReleaseValue(value, pos)
+	}
+}
+
+// Waive gives up the release obligation of a value whose release the
+// instrumentation could not place safely: the allocation stays observed, and
+// Finish does not report it. The caller reports the coverage gap.
+func (tr *Tracker) Waive(value any) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if id := tr.registry.Lookup(value); id != nil {
+		if a := tr.objs[id.ID]; a != nil {
+			a.waived = true
+		}
+	}
+}
+
 // release is the internal release implementation.
 func (tr *Tracker) release(id int, pos string) { tr.releaseAs(id, pos, "release") }
 
@@ -201,7 +225,7 @@ func (tr *Tracker) Finish() {
 	sort.Ints(ids)
 	for _, id := range ids {
 		a := tr.objs[id]
-		if a != nil && a.State == StateLive {
+		if a != nil && a.State == StateLive && !a.waived {
 			tr.recordViolation("outstanding_release",
 				fmt.Sprintf("allocation %s from %s was never released", a.NameRef(), a.AllocPos),
 				a.NameRef(), a.AllocPos, "no release point was reached before normal termination")

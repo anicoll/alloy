@@ -95,7 +95,7 @@ func TestUnsupportedGoShapesFailClosed(t *testing.T) {
 	cases := map[string]string{
 		"go_method":       "not a plain function name",
 		"go_computed_arg": "computed argument",
-		"go_func_value":   "not a top-level function of this file",
+		"go_func_value":   "not a top-level function of this package",
 		"select_gap":      "select: channel synchronization not tracked",
 	}
 	for name, reason := range cases {
