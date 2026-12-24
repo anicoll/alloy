@@ -1,6 +1,8 @@
 # B172-3: the native run reports a use after free where nothing was released
 
-**Severity:** false alarm, on the safe side. No program changes its behaviour. **State:** open at `8c13d33` and at `da876fd` (#174).
+**Severity:** false alarm, on the safe side. No program changes its behaviour. **State:** the false alarm is gone since #179. The run is now `incomplete`, which is not a pass either, so the entry stays with the new result.
+
+The tracker no longer treats the end of the scope as a release when a variable outside it still holds the storage. It names the gap `storage allocated at main.go:25 outlives its variable's scope at main.go:29`. The forced plan still reports the use after its release at line 28, and the run without the seed no longer names that use. What follows describes `8c13d33` and `da876fd` (#174).
 
 `calls_carried_retain` with the unmodified `-plan=reclaim` reports `use_after_free`. The tool declined the site, so nothing planned a release. The tracker falls back to a release at the end of the scope, and the alias `prev` outlives it. `testdata/native_reclaim_carried` does the same.
 

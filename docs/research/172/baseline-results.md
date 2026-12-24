@@ -57,6 +57,8 @@ Wide mode on this branch, whose tools are those of `da876fd`: 1013 programs, 316
 | B172-1, -2, -5 to -7, -11 to -13 (slots) | contained: `-slots` is off. With `ALLOY_UNSAFE_SLOTS=1` all 22 programs on record are declined too. Their entries stay while slots are disabled, and reviews of #171 kept finding other shapes, so this is no evidence that slots are safe |
 | B172-3, B172-4, B172-8, B172-18, B172-22 | open, none a P0 |
 
+Since #179 the native runs of B172-3 and B172-4 no longer report a violation. They are `incomplete`, and stay on record as that.
+
 The fixes were made against these programs, so this shows that the reported defects are gone, not that others are. A recheck with fresh programs is still [missing](#what-issue-172-still-needs).
 
 ## What is checked

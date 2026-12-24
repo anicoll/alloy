@@ -24,20 +24,20 @@ import (
 type local struct {
 	name string      // its unique name
 	obj  *ast.Object // its declaration; nil for a callee's parameter
+	pos  token.Pos   // of its declaration; obj.Pos works only before renaming
 	// top is a variable declared directly in the function body. header is
 	// one declared by a parameter list, a statement header or a type switch
 	// guard: no statement list ends its scope.
 	top, header bool
 	list        []ast.Stmt // the statement list that declares it
 	index       int        // its declaration in list
-	// exits: the list can be left early after the declaration, past any
-	// release placed later in it.
-	exits bool
+	// ends: a call after the declaration may end the program or goroutine,
+	// and no release can be placed before it.
+	ends bool
 	// borrowed is why releasing the variable at the end of its scope could
 	// release storage it does not own or that is still in use; empty when it
 	// is safe.
 	borrowed string
-	cleared  bool // it is assigned nil somewhere, which releases its storage
 }
 
 // localSuffix marks the unique names; gap messages show the original.
@@ -486,7 +486,7 @@ func newUses(fn *ast.FuncDecl, names map[*ast.Object]string, fields map[*ast.Ide
 
 // local finds where obj is declared and how it is used.
 func (u *uses) local(obj *ast.Object, name string) *local {
-	l := &local{name: name, obj: obj, header: true}
+	l := &local{name: name, obj: obj, pos: obj.Pos(), header: true}
 	var decl ast.Node
 	for _, id := range u.idents[obj] {
 		if id.Pos() == obj.Pos() {
@@ -518,15 +518,7 @@ func (u *uses) local(obj *ast.Object, name string) *local {
 		l.borrowed = "declared by a parameter or statement header"
 		return l
 	}
-	l.exits = u.leaves(l.list, l.index)
-	for _, id := range u.idents[obj] {
-		if as, ok := u.parent[id].(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
-			for i, target := range as.Lhs {
-				value, isID := as.Rhs[i].(*ast.Ident)
-				l.cleared = l.cleared || target == ast.Expr(id) && isID && value.Name == "nil"
-			}
-		}
-	}
+	l.ends = u.mayEnd(l.list[l.index:])
 	switch {
 	case !u.onlyAllocations(obj):
 		l.borrowed = "may hold storage it did not allocate"
@@ -549,54 +541,21 @@ func stmtList(n ast.Node) []ast.Stmt {
 	return nil
 }
 
-// leaves reports whether control can leave list after statement index other
-// than through its end. A trailing return or branch does not count: releases
-// are placed before it. A call that panics or ends the program always does.
-func (c *callees) leaves(list []ast.Stmt, index int) bool {
+// mayEnd reports whether a call in list may end the program or the goroutine,
+// or panic in a callee. Statements that leave the list have releases placed
+// before them (see exitReleases).
+func (c *callees) mayEnd(list []ast.Stmt) bool {
 	found := false
-	inside := map[string]bool{} // labels within list
-	var walk func(s ast.Node, inLoop, inBreakable bool)
-	walk = func(n ast.Node, inLoop, inBreakable bool) {
-		ast.Inspect(n, func(m ast.Node) bool {
-			if m == n {
-				return true
-			}
-			switch m := m.(type) {
+	for _, s := range list {
+		ast.Inspect(s, func(n ast.Node) bool {
+			switch n := n.(type) {
 			case *ast.FuncLit:
 				return false
-			case *ast.ReturnStmt:
-				found = true
-			case *ast.BranchStmt:
-				switch {
-				case m.Tok == token.FALLTHROUGH:
-				case m.Label != nil:
-					found = found || !inside[m.Label.Name]
-				case m.Tok == token.BREAK:
-					found = found || !inBreakable
-				default:
-					found = found || !inLoop
-				}
-			case *ast.LabeledStmt:
-				inside[m.Label.Name] = true
-			case *ast.ForStmt, *ast.RangeStmt:
-				walk(m, true, true)
-				return false
-			case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-				walk(m, inLoop, true)
-				return false
 			case *ast.CallExpr:
-				found = found || isPanic(m) || c.ends(m)
+				found = found || c.ends(n)
 			}
-			return true
+			return !found
 		})
-	}
-	for i := index; i < len(list); i++ {
-		switch list[i].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-			// The last statement of the list, or dead code follows it.
-			continue
-		}
-		walk(&ast.BlockStmt{List: list[i : i+1]}, false, false)
 	}
 	return found
 }
@@ -787,7 +746,7 @@ func (u *uses) flows(e ast.Expr, l *local, seen map[*ast.Object]bool) bool {
 		}
 		return false
 	case *ast.ReturnStmt:
-		// `return b` hands ownership over (see returned), but only b's: an
+		// `return b` hands ownership over (see exitReleases), but only b's: an
 		// alias takes the storage along while b is released here.
 		id, bare := e.(*ast.Ident)
 		return !bare || l.obj != nil && id.Obj != l.obj
@@ -961,11 +920,13 @@ func (t *transformer) transformClauses(body *ast.BlockStmt) {
 			for _, e := range c.List {
 				t.instrumentFuncLits(e, false, nil)
 			}
+			t.enterSwitch = true
 			c.Body = t.transformClause(c.Body)
 		case *ast.CommClause:
 			if c.Comm != nil {
 				t.instrumentFuncLits(c.Comm, false, nil)
 			}
+			t.enterSwitch = true
 			c.Body = t.transformClause(c.Body)
 		}
 	}
@@ -974,6 +935,7 @@ func (t *transformer) transformClauses(body *ast.BlockStmt) {
 // transformClause instruments a statement list that has no braces.
 func (t *transformer) transformClause(list []ast.Stmt) []ast.Stmt {
 	if len(list) == 0 {
+		t.enterSwitch = false
 		return list
 	}
 	block := &ast.BlockStmt{List: list, Rbrace: t.end(list[len(list)-1])}
@@ -1019,6 +981,7 @@ func (t *transformer) instrumentFuncLits(n ast.Node, whole bool, done func(*ast.
 					}
 				}
 			}
+			t.enterLit = n
 			t.transformBlockStmt(n.Body)
 			if done != nil {
 				done(n)
@@ -1031,7 +994,7 @@ func (t *transformer) instrumentFuncLits(n ast.Node, whole bool, done func(*ast.
 
 // nested reports whether the statement being instrumented lies in a nested
 // statement list of a scoped function. Only there do the rules below apply.
-func (t *transformer) nested() bool { return t.scope != nil && len(t.declStack) > 1 }
+func (t *transformer) nested() bool { return t.scope != nil && len(t.blocks) > 1 }
 
 // registers reports whether the value assigned to name is registered here. In
 // a nested list only what is certainly new storage is, or what has a planned
@@ -1083,19 +1046,23 @@ func (t *transformer) gapRelease(at ast.Node, name, why string) {
 // list; owned says name already had a scope-exit release. It returns the
 // statement that waives the obligation when no release can be placed safely:
 // accesses stay observed, but nothing checks the end of the lifetime, so that
-// is a gap. A returned variable is the caller's to release, which is none.
+// is a gap. A package variable keeps its obligation: see exits.go.
 func (t *transformer) adopt(at ast.Node, name string, owned bool) []ast.Stmt {
 	if !t.nested() || owned {
 		return nil
 	}
 	l, why := t.scope[name], ""
-	switch {
-	case l == nil:
-		why = "a package variable"
-	case l.exits:
+	if l == nil {
+		if t.inPackage(name, at.Pos()) {
+			t.unchecked++
+			t.noteUnsupported(at, "release of "+name+" not checked at the end of a function: a package variable")
+		}
+		return nil
+	}
+	if l.ends {
 		why = "its scope can be left early"
 	}
-	if l != nil && len(t.planVars[name]) > 0 {
+	if len(t.planVars[name]) > 0 {
 		for _, p := range t.planVars[name] {
 			if l.header || !l.top && p.ReleaseLine > t.fset.Position(t.end(l.list[len(l.list)-1])).Line {
 				t.planDone[p] = true
@@ -1106,13 +1073,11 @@ func (t *transformer) adopt(at ast.Node, name string, owned bool) []ast.Stmt {
 	} else if why == "" && !t.planOwned[name] {
 		why = l.borrowed
 	}
-	if why == "" && !t.returned[name] {
+	if why == "" {
 		return nil
 	}
 	t.alias[name] = true
-	if !(t.returned[name] && l != nil && !l.cleared) {
-		t.gapRelease(at, name, why)
-	}
+	t.gapRelease(at, name, why)
 	return []ast.Stmt{t.waive(name)}
 }
 
@@ -1120,17 +1085,63 @@ func (t *transformer) waive(name string) ast.Stmt {
 	return &ast.ExprStmt{X: t.trackerCall("Waive", []ast.Expr{t.ident(name)})}
 }
 
-// closeList ends the scope of the variables list declares: it completes decls,
-// the variables to release, and reports planned releases never placed.
-func (t *transformer) closeList(list, stmts []ast.Stmt, decls []string) ([]ast.Stmt, []string) {
-	names := make([]string, 0, len(t.scope))
+// A waived name may hold storage the variable does not own, so `v = nil` must
+// release only an allocation that was assigned to v itself. Which names are
+// waived is known at the end of the function: a loop may run a later clause
+// first.
+
+// variableKey identifies a local of a scoped function in the whole package.
+func (t *transformer) variableKey(name string) ast.Expr {
+	return t.stringLiteral(name + "@" + t.positionString(t.scope[name].pos))
+}
+
+// assigned records that name was assigned the allocation it now holds.
+func (t *transformer) assigned(name string) []ast.Stmt {
+	if t.scope[name] == nil {
+		return nil
+	}
+	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("Assigned", []ast.Expr{t.ident(name), t.variableKey(name)})}}
+}
+
+// recordDrop keeps the releases of `name = nil` in a block for guardDrops.
+func (t *transformer) recordDrop(name string, pos token.Pos, rel []ast.Stmt) []ast.Stmt {
+	if t.scope[name] == nil || len(rel) == 0 || t.inPackage(name, pos) {
+		return rel
+	}
+	block := &ast.BlockStmt{List: rel}
+	t.drops[name] = append(t.drops[name], block)
+	return []ast.Stmt{block}
+}
+
+// guardDrops makes the recorded releases of waived names conditional.
+func (t *transformer) guardDrops() {
+	for name, blocks := range t.drops {
+		if !t.waived[name] {
+			continue
+		}
+		for _, b := range blocks {
+			args := append([]ast.Expr{t.ident(name), t.variableKey(name)}, t.grown[name]...)
+			b.List = []ast.Stmt{&ast.IfStmt{Cond: t.trackerCall("WasAssigned", args), Body: &ast.BlockStmt{List: b.List}}}
+		}
+	}
+}
+
+// listLocals returns the variables of a scoped function that list declares.
+func (t *transformer) listLocals(list []ast.Stmt) []string {
+	var names []string
 	for name, l := range t.scope {
 		if !l.header && len(list) > 0 && &l.list[0] == &list[0] {
 			names = append(names, name)
 		}
 	}
 	sort.Strings(names)
-	for _, name := range names {
+	return names
+}
+
+// closeList ends the scope of the variables list declares: it reports planned
+// releases never placed.
+func (t *transformer) closeList(list, stmts []ast.Stmt) []ast.Stmt {
+	for _, name := range t.listLocals(list) {
 		for _, p := range t.planVars[name] {
 			if t.planDone[p] {
 				continue
@@ -1144,11 +1155,8 @@ func (t *transformer) closeList(list, stmts []ast.Stmt, decls []string) ([]ast.S
 			}
 		}
 		delete(t.planVars, name)
-		if t.tracked[name] && !slices.Contains(decls, name) {
-			decls = append(decls, name)
-		}
 	}
-	return stmts, decls
+	return stmts
 }
 
 // placeReleases puts releases at the end of a statement list: before a

@@ -9,6 +9,7 @@ package nativeshadow
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 )
 
@@ -58,20 +59,24 @@ func (tr *Tracker) Allocate(site, pos string, value any) *Allocation {
 }
 
 // LoadValue records a load through a value's storage.
-func (tr *Tracker) LoadValue(value any, pos string) {
+func (tr *Tracker) LoadValue(value any, pos string) { tr.access(value, pos, "load", false) }
+
+// access records a load or store. inPackage says that the storage was reached
+// through a package variable, which therefore still holds it.
+func (tr *Tracker) access(value any, pos, kind string, inPackage bool) {
 	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	tr.steps++
-	if noStorage(value) {
-		return // a nil or empty value has no storage to access
+	if inPackage {
+		tr.stillHeld(value, pos)
 	}
 	id := tr.registry.Lookup(value)
 	if id == nil {
-		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object"), "?", pos, "")
+		tr.noteUnknown(value, pos)
 		return
 	}
-	tr.recordAccess(id.ID, pos, "load")
+	tr.recordAccess(id.ID, pos, kind)
 	// Update coverage tracking.
 	if alloc, ok := tr.objs[id.ID]; ok {
 		tr.accCount[alloc.SiteID]++
@@ -95,40 +100,26 @@ func (tr *Tracker) ObserveValue(value any, pos string) {
 }
 
 // StoreValue records a store through a value's storage.
-func (tr *Tracker) StoreValue(value any, pos string) {
-	defer tr.perturb()
-	tr.mu.Lock()
-	defer tr.mu.Unlock()
-	tr.steps++
-	if noStorage(value) {
-		return
-	}
-	id := tr.registry.Lookup(value)
-	if id == nil {
-		tr.recordViolation("unknown_access", fmt.Sprintf("access to untracked object"), "?", pos, "")
-		return
-	}
-	tr.recordAccess(id.ID, pos, "store")
-	// Update coverage tracking.
-	if alloc, ok := tr.objs[id.ID]; ok {
-		tr.accCount[alloc.SiteID]++
-	}
-}
+func (tr *Tracker) StoreValue(value any, pos string) { tr.access(value, pos, "store", false) }
 
 // ReleaseValue marks the allocation for a value's storage as logically released.
-func (tr *Tracker) ReleaseValue(value any, pos string) {
+// assumed says that the point follows from the end of a scope or a variable set
+// to nil. Otherwise the analyser's plan proposed it.
+func (tr *Tracker) ReleaseValue(value any, pos string, assumed ...bool) {
 	defer tr.perturb()
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	id := tr.registry.Lookup(value)
+	tr.releaseValue(value, pos, assumed...)
+}
+
+func (tr *Tracker) releaseValue(value any, pos string, assumed ...bool) {
+	id := tr.lookupHeld(value)
 	if id == nil {
-		// A nil value owns no storage: the variable was already released
-		// (set to nil) or never held an allocation.
-		if v := reflect.ValueOf(value); !v.IsValid() || ((v.Kind() == reflect.Slice || v.Kind() == reflect.Ptr || v.Kind() == reflect.Map) && v.IsNil()) {
-			return
-		}
-		tr.recordViolation("unknown_release", "release of untracked object", "?", pos, "")
+		tr.noteUnknown(value, pos)
 		return
+	}
+	if a := tr.objs[id.ID]; a != nil && a.State != StateReleased {
+		a.assumed = len(assumed) > 0 && assumed[0]
 	}
 	tr.release(id.ID, pos)
 	// Update coverage tracking.
@@ -137,14 +128,118 @@ func (tr *Tracker) ReleaseValue(value any, pos string) {
 	}
 }
 
+// lookupHeld resolves the storage a header keeps alive. Unlike an access, a
+// release also concerns a slice whose length is zero but whose capacity is not.
+func (tr *Tracker) lookupHeld(value any) *identity {
+	if id := tr.registry.Lookup(value); id != nil {
+		return id
+	}
+	return tr.registry.lookupBase(dataPointer(value))
+}
+
+// noteUnknown records that the instrumentation met storage whose allocation
+// it did not see: a parameter from untracked code, a conversion, a call
+// result. Nothing is known about its lifetime, so this is a coverage gap and
+// never a violation. A string, a scalar, and a struct or array of those are
+// plain values, and nil or empty headers reach nothing: neither has a lifetime.
+func (tr *Tracker) noteUnknown(value any, pos string) {
+	if holdsReferences(reflect.ValueOf(value)) {
+		tr.hb.noteGap("the variable used at " + pos + " holds references in its fields or elements: their storage is not tracked")
+		return
+	}
+	if noStorage(value) || storageRangeOf(value).len == 0 {
+		return
+	}
+	tr.hb.noteGap("storage used at " + pos + " was not seen allocated: its lifetime is not checked")
+}
+
+// ReleaseUnlessHeld is ReleaseValue for a variable that is set to nil but may
+// only have borrowed its storage: while one of the variables it was copied
+// from still holds the same storage, dropping the copy releases nothing.
+func (tr *Tracker) ReleaseUnlessHeld(value any, pos string, holders ...any) {
+	if !tr.held(value, holders) {
+		tr.ReleaseValue(value, pos, true)
+	}
+}
+
+// ReleaseGrown is ReleaseValue for a variable that borrowed its storage and is
+// set to nil. It owns that storage only if one of its appends, at grown,
+// allocated it.
+func (tr *Tracker) ReleaseGrown(value any, pos string, grown ...string) {
+	tr.mu.Lock()
+	id := tr.lookupHeld(value)
+	owned := false
+	for _, at := range grown {
+		owned = owned || id != nil && tr.objs[id.ID] != nil && tr.objs[id.ID].SiteID == "append@"+at
+	}
+	tr.mu.Unlock()
+	if owned {
+		tr.ReleaseValue(value, pos, true)
+	}
+}
+
+// ReleaseUnlessOutlived is ReleaseValue at the end of a variable's scope. When
+// a variable that outlives the scope holds the same storage, the end of the
+// scope is not a release point and none is known: see Unplaced.
+func (tr *Tracker) ReleaseUnlessOutlived(value any, pos string, holders ...any) {
+	if tr.held(value, holders) {
+		tr.Unplaced(value, pos)
+		return
+	}
+	tr.ReleaseValue(value, pos, true)
+}
+
+// ReleaseIfLive releases storage whose planned release point this path does
+// not reach.
+func (tr *Tracker) ReleaseIfLive(value any, pos string) {
+	tr.mu.Lock()
+	id := tr.lookupHeld(value)
+	live := id != nil && tr.objs[id.ID] != nil && tr.objs[id.ID].State == StateLive
+	tr.mu.Unlock()
+	if live {
+		tr.ReleaseValue(value, pos, true)
+	}
+}
+
+// Unplaced gives up the release obligation for storage that stays reachable
+// after the variable that owned it. Accesses are still recorded, but no release
+// point is checked against them, which is a coverage gap.
+func (tr *Tracker) Unplaced(value any, pos string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.lookupHeld(value)
+	if id == nil {
+		return
+	}
+	if a := tr.objs[id.ID]; a != nil && a.State == StateLive {
+		a.State = StateSuperseded
+		tr.hb.noteGap("storage allocated at " + a.AllocPos + " outlives its variable's scope at " + pos + ": no release point is checked for it")
+	}
+}
+
+func (tr *Tracker) held(value any, holders []any) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.lookupHeld(value)
+	if id == nil {
+		return false
+	}
+	for _, h := range holders {
+		if other := tr.lookupHeld(h); other != nil && other.ID == id.ID {
+			return true
+		}
+	}
+	return false
+}
+
 // ReleaseKnown releases like ReleaseValue but ignores storage the registry
 // never allocated, as ObserveValue does for accesses.
-func (tr *Tracker) ReleaseKnown(value any, pos string) {
+func (tr *Tracker) ReleaseKnown(value any, pos string, assumed ...bool) {
 	tr.mu.Lock()
-	known := tr.registry.Lookup(value) != nil
+	known := tr.lookupHeld(value) != nil
 	tr.mu.Unlock()
 	if known {
-		tr.ReleaseValue(value, pos)
+		tr.ReleaseValue(value, pos, assumed...)
 	}
 }
 
@@ -159,6 +254,34 @@ func (tr *Tracker) Waive(value any) {
 			a.waived = true
 		}
 	}
+}
+
+// Assigned records that variable was assigned the allocation value refers to.
+func (tr *Tracker) Assigned(value any, variable string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if id := tr.lookupHeld(value); id != nil {
+		if a := tr.objs[id.ID]; a != nil && !slices.Contains(a.assigned, variable) {
+			a.assigned = append(a.assigned, variable)
+		}
+	}
+}
+
+// WasAssigned reports whether value is storage that variable was assigned as a
+// new allocation, or that one of its appends, at grown, allocated. Storage
+// whose release obligation was given up does not count.
+func (tr *Tracker) WasAssigned(value any, variable string, grown ...string) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.lookupHeld(value)
+	if id == nil {
+		return false
+	}
+	a := tr.objs[id.ID]
+	if a == nil || a.waived {
+		return false
+	}
+	return slices.Contains(a.assigned, variable) || slices.ContainsFunc(grown, func(at string) bool { return a.SiteID == "append@"+at })
 }
 
 // release is the internal release implementation.
@@ -252,8 +375,41 @@ func (tr *Tracker) ruleSuffix(a *Allocation) string {
 	return "; candidate rule: " + a.Rule
 }
 
-// noStorage reports whether value is a nil or zero-capacity slice, map,
-// pointer, channel or function: nothing can be accessed through it.
+// holdsReferences reports whether v is a struct or array with a part that
+// refers to other storage.
+func holdsReferences(v reflect.Value) bool {
+	refers := func(part reflect.Value) bool {
+		switch part.Kind() {
+		case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface, reflect.UnsafePointer:
+			return !part.IsNil()
+		}
+		return holdsReferences(part)
+	}
+	switch v.Kind() {
+	case reflect.Array:
+		switch v.Type().Elem().Kind() {
+		case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface, reflect.UnsafePointer, reflect.Struct, reflect.Array:
+		default:
+			return false // plain elements, perhaps many
+		}
+		for i := range v.Len() {
+			if refers(v.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if refers(v.Field(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// noStorage reports whether nothing with a lifetime can be accessed through
+// value: a nil or zero-capacity slice, a nil map, pointer, channel or function,
+// or a struct, array, string or scalar, which is copied rather than referenced.
 func noStorage(value any) bool {
 	if value == nil {
 		return true
@@ -265,5 +421,5 @@ func noStorage(value any) bool {
 	case reflect.Map, reflect.Pointer, reflect.Chan, reflect.Func, reflect.Interface:
 		return v.IsNil()
 	}
-	return false
+	return true
 }
