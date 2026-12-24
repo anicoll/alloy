@@ -610,7 +610,12 @@ func (t *transformer) replaced(s *ast.AssignStmt) ast.Stmt {
 	if pre == nil {
 		return s
 	}
-	return &ast.BlockStmt{List: append(append(pre, s), post...)}
+	b := &ast.BlockStmt{List: append(append(pre, s), post...)}
+	if t.replacing == nil {
+		t.replacing = map[ast.Stmt]bool{}
+	}
+	t.replacing[b] = true
+	return b
 }
 
 // follows reports whether name may hold storage the tracker knows. A variable

@@ -450,6 +450,8 @@ type transformer struct {
 	// are assigned call results.
 	returned map[string]map[string]bool
 	borrows  map[string]bool
+	// replacing holds the blocks that stand for one statement: see replaced.
+	replacing map[ast.Stmt]bool
 	// declared counts the variables of each name in the function.
 	declared map[string]int
 	// drops holds the releases placed at each `v = nil`: see guardDrops.
