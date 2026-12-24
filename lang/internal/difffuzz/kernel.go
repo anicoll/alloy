@@ -362,7 +362,8 @@ func (k *kern) loop() *Node {
 	body := k.body(1 + k.r(4))
 	if falling {
 		k.idx = append(k.idx, i)
-		x := k.access(k.list(), i, func(e string) *Node { return sf("acc = acc*5 + a[%s]", e) })
+		xs := k.list()
+		x := k.access(xs, i, func(e string) *Node { return sf("acc = acc*5 + %s[%s]", xs, e) })
 		body.add(x)
 		k.idx = k.idx[:len(k.idx)-1]
 	}
