@@ -1,0 +1,20 @@
+// A function nobody calls that makes interface values crashed the compiler.
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type R struct {
+	X int
+}
+
+func (r R) Area() int { return r.X }
+
+func unused() Shape { return R{1} }
+
+func main() {
+	fmt.Println(R{2}.Area())
+}

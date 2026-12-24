@@ -236,7 +236,20 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	if len(d.Diags) > before || start == nil {
 		return nil
 	}
-	prog := &hir.Program{U: c.U, Main: start, Funcs: c.reachable(start), VTables: c.vtables, Tables: c.tables}
+	funcs := c.reachable(start)
+	used := map[*hir.Func]bool{}
+	for _, h := range funcs {
+		used[h] = true
+	}
+	for _, v := range c.vtables { // only unused functions mention the others
+		for _, m := range v.Methods {
+			if !used[m] {
+				v.Methods = nil
+				break
+			}
+		}
+	}
+	prog := &hir.Program{U: c.U, Main: start, Funcs: funcs, VTables: c.vtables, Tables: c.tables}
 	c.erase(prog)
 	return prog
 }

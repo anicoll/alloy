@@ -185,6 +185,8 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 	switch {
 	case ct == m.t:
 		a.any = true
+	case c.isIface(ct) && c.narrows(m.t, ct) == "": // every value has it
+		a.any = true
 	case c.isIface(ct):
 		a.test = func() hir.Expr {
 			vt := f.callHIR(m.ref.Pos, c.convTable(m.t, ct), m.reborrow(false))
