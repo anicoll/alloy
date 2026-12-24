@@ -317,7 +317,7 @@ func (c *checker) link(p *pkg) {
 			if q == nil {
 				h := c.errf(im.Pos, "package %q not found", im.Path)
 				if !strings.HasPrefix(im.Path, ".") {
-					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync; a package of yours is imported by a path starting with ./"
+					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode; a package of yours is imported by a path starting with ./"
 				}
 				q = &pkg{path: im.Path, name: path.Base(im.Path), objs: nil}
 			}

@@ -10,12 +10,19 @@ import (
 	"github.com/anicoll/alloy/lang/driver"
 )
 
-const usage = `usage:
-  alloyc build [flags] <file.alloy | dir>
-  alloyc run   [flags] <file.alloy | dir> [args...]
-  alloyc check <file.alloy | dir>
+const usage = `alloyc compiles Alloy programs.
 
-flags:
+usage:
+  alloyc new NAME                                 start a program in ./NAME
+  alloyc run   [flags] <file.alloy | dir> [args...]
+  alloyc build [flags] [file.alloy | dir]
+  alloyc check [file.alloy | dir]                 report errors only
+  alloyc test  [-v] [-run name] [dir | dir/...]   run the tests in _test.alloy files
+  alloyc fmt   [-w] [-check] [paths...]           format source
+  alloyc version
+  alloyc help
+
+flags of run and build:
   -o out        output file
   -O0 .. -O3    optimisation level (default -O3)
   -cpu name     native (default), baseline, or a CPU name
@@ -41,8 +48,22 @@ func run(args []string) int {
 		return 2
 	}
 	cmd := args[0]
-	if cmd != "build" && cmd != "run" && cmd != "check" {
-		fmt.Fprint(os.Stderr, usage)
+	switch cmd {
+	case "build", "run", "check":
+	case "fmt":
+		return fmtCmd(args[1:])
+	case "test":
+		return testCmd(args[1:], os.Stdout, os.Stderr)
+	case "new":
+		return newCmd(args[1:])
+	case "version", "--version", "-version":
+		fmt.Println(versionLine())
+		return 0
+	case "help", "-h", "--help", "-help":
+		fmt.Print(usage)
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "alloyc: unknown command %q\n\n%s", cmd, usage)
 		return 2
 	}
 	o := driver.Options{Opt: 3, CPU: "native", Stdout: os.Stdout, Stderr: os.Stderr}
@@ -63,6 +84,9 @@ func run(args []string) int {
 			return ""
 		}
 		switch {
+		case a == "-h" || a == "--help":
+			fmt.Print(usage)
+			return 0
 		case a == "-o" || a == "--o":
 			o.Out = value()
 		case len(a) == 3 && strings.HasPrefix(a, "-O") && a[2] >= '0' && a[2] <= '3':
@@ -91,8 +115,11 @@ func run(args []string) int {
 			o.Input = a
 		}
 	}
+	if o.Input == "" && cmd != "run" {
+		o.Input = "."
+	}
 	if o.Input == "" {
-		return fail("no input file")
+		return fail("no input file: alloyc run <file.alloy | dir> [args...]")
 	}
 	if o.Sanitize != "" && !optSet {
 		o.Opt = 0

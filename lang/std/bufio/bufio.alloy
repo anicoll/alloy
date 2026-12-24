@@ -17,8 +17,8 @@ type Scanner struct {
 	msg string
 }
 
-func NewScanner(f own os.File) Scanner {
-	return Scanner{f: f, buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
+func NewScanner(f os.File) Scanner {
+	return Scanner{f: f.Share(), buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
 }
 
 func (s mut Scanner) SplitWords() {
@@ -141,7 +141,7 @@ type Reader struct {
 	sc Scanner
 }
 
-func NewReader(f own os.File) Reader {
+func NewReader(f os.File) Reader {
 	return Reader{sc: NewScanner(f)}
 }
 
@@ -163,8 +163,8 @@ type Writer struct {
 	buf []byte
 }
 
-func NewWriter(f own os.File) Writer {
-	return Writer{f: f, buf: make([]byte, 0, 65536)}
+func NewWriter(f os.File) Writer {
+	return Writer{f: f.Share(), buf: make([]byte, 0, 65536)}
 }
 
 func (w mut Writer) Flush() Result[void] {

@@ -1,0 +1,13 @@
+$ kv -f $TMP/data.kv
+2
+Ann Smith
+error: n is not set
+name=Ann Smith
+keys=1 records=4 damaged=0
+keys=1 records=1 damaged=0
+error: unknown command "bogus"
+$ kv -f $TMP/data.kv stats
+keys=1 records=1 damaged=0
+$ kv -f $TMP/data.kv get nothing
+kv: nothing is not set
+exit status 1

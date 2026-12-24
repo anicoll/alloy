@@ -4,7 +4,9 @@ package diag
 import (
 	"fmt"
 	"io"
+	"os"
 	"sort"
+	"strings"
 
 	"github.com/anicoll/alloy/lang/ast"
 )
@@ -15,7 +17,11 @@ type Diag struct {
 	Help string
 }
 
-type List struct{ Diags []Diag }
+type List struct {
+	Diags []Diag
+	// Source gives the text of a file, so that the line in error can be shown.
+	Source func(file string) ([]byte, bool)
+}
 
 func (l *List) Errorf(pos ast.Pos, format string, args ...any) *Diag {
 	l.Diags = append(l.Diags, Diag{Pos: pos, Msg: fmt.Sprintf(format, args...)})
@@ -38,14 +44,55 @@ func (l *List) Print(w io.Writer) {
 		return a.Col < b.Col
 	})
 	var last string
+	c := colours(w)
 	for _, d := range ds {
-		s := fmt.Sprintf("%s: error: %s\n", d.Pos, d.Msg)
+		s := fmt.Sprintf("%s%s:%s %serror:%s %s\n", c.bold, d.Pos, c.off, c.red, c.off, d.Msg)
+		s += l.excerpt(d.Pos, c)
 		if d.Help != "" {
-			s += "    help: " + d.Help + "\n"
+			s += "    " + c.cyan + "help:" + c.off + " " + d.Help + "\n"
 		}
 		if s != last {
 			io.WriteString(w, s)
 		}
 		last = s
 	}
+}
+
+type palette struct{ bold, red, cyan, off string }
+
+// colours is empty unless w is a terminal and NO_COLOR is unset.
+func colours(w io.Writer) palette {
+	f, ok := w.(*os.File)
+	if !ok || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
+		return palette{}
+	}
+	if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return palette{}
+	}
+	return palette{"\x1b[1m", "\x1b[1;31m", "\x1b[36m", "\x1b[0m"}
+}
+
+// excerpt is the source line of pos with a caret under its column.
+func (l *List) excerpt(pos ast.Pos, c palette) string {
+	if l.Source == nil {
+		return ""
+	}
+	src, ok := l.Source(pos.File)
+	if !ok {
+		return ""
+	}
+	lines := strings.Split(string(src), "\n")
+	if pos.Line < 1 || pos.Line > len(lines) {
+		return ""
+	}
+	line := strings.TrimRight(lines[pos.Line-1], "\r")
+	at := min(max(pos.Col-1, 0), len(line))
+	// The padding keeps the tabs, so that the caret lines up.
+	pad := strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return r
+		}
+		return ' '
+	}, line[:at])
+	return fmt.Sprintf("    %s\n    %s%s^%s\n", line, pad, c.red, c.off)
 }

@@ -229,6 +229,10 @@ func (p *parser) file() *ast.File {
 }
 
 func (p *parser) endDecl() {
+	// Recovery from a bad declaration may already stand on the next one.
+	if p.i > 0 && p.toks[p.i-1].is(";") && startsDecl(p.tok()) {
+		return
+	}
 	if !p.got(";") && !p.eof() {
 		p.expected("newline")
 		p.syncDecl()
@@ -670,6 +674,13 @@ func (p *parser) structType(pos ast.Pos) *ast.StructType {
 			if !p.got(",") {
 				break
 			}
+		}
+		if len(fs) == 1 && (p.at(";") || p.at("}") || p.at(".")) {
+			p.errorf(fs[0].Pos, "embedded fields are not supported; give the field a name, as in name Type")
+			if p.got(".") {
+				p.ident("type name")
+			}
+			return
 		}
 		t := p.typ()
 		for _, f := range fs {

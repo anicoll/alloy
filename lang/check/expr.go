@@ -225,7 +225,7 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 	h := f.errf(e.Pos, "undefined: %s", e.Name)
 	switch {
 	case e.Name == "nil":
-		h.Help = "there is no nil; use Option[T] with None and Some(x)"
+		h.Help = "there is no nil: use Option[T] with None and Some(x); in place of return v, nil write return Ok(v)"
 	case c.enumWith(f.pkg, e.Name) != nil:
 		h.Help = "write " + c.enumWith(f.pkg, e.Name).d.Name + "." + e.Name
 	case c.in.Std[e.Name] != nil || e.Name == "fmt":
@@ -588,6 +588,9 @@ func (f *fn) pkgMember(im *importRef, e *ast.Selector, want *types.Type) *opd {
 	if !exported(e.Name) {
 		return f.bad(e.Pos, "%s is not exported by package %s", e.Name, name)
 	}
+	if r, ok := f.osValue(im, e, o, want); ok {
+		return r
+	}
 	return f.object(o, want, e.Pos)
 }
 
@@ -706,7 +709,7 @@ func (f *fn) indexValue(e ast.Expr, n int64) (hir.Expr, *opd) {
 
 func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	c := f.c
-	if fo, _ := f.funcRef(e.X); fo != nil {
+	if fo, _ := f.funcRef(e.X); fo != nil && !f.isOsValue(e.X) {
 		targs, ok := f.typeArgs(e.Args)
 		if !ok {
 			return c.badOpd(e.Pos)

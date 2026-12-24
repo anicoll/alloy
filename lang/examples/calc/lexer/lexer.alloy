@@ -1,0 +1,53 @@
+// Package lexer cuts an expression into tokens.
+package lexer
+
+import (
+	"strconv"
+	"unicode"
+)
+
+type Token enum {
+	Number(float64)
+	Name(string)
+	Op(byte)
+}
+
+// Lex gives the tokens of one line.
+func Lex(line string) Result[[]Token] {
+	tokens := []Token{}
+	i := 0
+	for i < len(line) {
+		c := line[i]
+		switch {
+		case c == ' ' || c == '\t':
+			i++
+		case isDigit(c) || c == '.':
+			start := i
+			for i < len(line) && (isDigit(line[i]) || line[i] == '.') {
+				i++
+			}
+			text := line[start:i]
+			v := match strconv.ParseFloat(text, 64) {
+				Ok(v) => v
+				Err(_) => return Err(errorf("bad number %q", text))
+			}
+			tokens.append(Token.Number(v))
+		case unicode.IsLetter(rune(c)):
+			start := i
+			for i < len(line) && (unicode.IsLetter(rune(line[i])) || isDigit(line[i])) {
+				i++
+			}
+			tokens.append(Token.Name(line[start:i].clone()))
+		case c == '+' || c == '-' || c == '*' || c == '/' || c == '^' || c == '(' || c == ')' || c == '=':
+			tokens.append(Token.Op(c))
+			i++
+		default:
+			return Err(errorf("unexpected character %q", string(rune(c))))
+		}
+	}
+	return Ok(tokens)
+}
+
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}

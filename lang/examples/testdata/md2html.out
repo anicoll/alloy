@@ -1,0 +1,19 @@
+$ md2html -title Test doc.md
+<!doctype html>
+<title>Test</title>
+<h1 id="hello-world">Hello <em>World</em></h1>
+<p>A paragraph with <strong>bold</strong>, <code>a &lt; b</code> and a <a href="http://x.y?a=1&amp;b=2">link</a>. Second line.</p>
+<h2 id="lists">Lists</h2>
+<ul>
+  <li>one</li>
+  <li>two <strong>bold</strong></li>
+</ul>
+<ol>
+  <li>first</li>
+  <li>second</li>
+</ol>
+<pre><code class="language-go">
+if a &lt; b {}
+</code></pre>
+<blockquote>quoted more</blockquote>
+<hr>
