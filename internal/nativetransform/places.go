@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strconv"
 
 	"golang.org/x/tools/go/ast/astutil"
 )
@@ -30,17 +31,7 @@ func (t *transformer) span(n ast.Node) Span {
 
 // leaves reports whether n is a node the caller listed as leaving.
 func (t *transformer) leaves(n ast.Node) bool {
-	return n.Pos().IsValid() && t.opts.Leaving[t.span(n)]
-}
-
-func unparen(e ast.Expr) ast.Expr {
-	for {
-		p, ok := e.(*ast.ParenExpr)
-		if !ok {
-			return e
-		}
-		e = p.X
-	}
+	return n.Pos().IsValid() && t.opts.Leaving[t.opts.Filename][t.span(n)]
 }
 
 // isPlace reports whether an assignment target is a field, an element or a
@@ -59,6 +50,7 @@ func isBuiltinCall(c *ast.CallExpr, name string) bool {
 // runtimeCall is a call of a generic function of the runtime that returns its
 // last argument unchanged.
 func (t *transformer) runtimeCall(fn string, args ...ast.Expr) ast.Expr {
+	t.runtime = true
 	return &ast.CallExpr{
 		Fun:  &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident(fn)},
 		Args: append([]ast.Expr{t.ident(t.opts.TrackerVar)}, args...),
@@ -66,15 +58,20 @@ func (t *transformer) runtimeCall(fn string, args ...ast.Expr) ast.Expr {
 }
 
 // collectLeaving finds the expressions that leave the tracked variables and
-// the slices whose elements are copied, before the tree changes.
+// the slices whose elements are copied, before the tree changes and before any
+// local gets a unique name: spans end where the source text does.
 func (t *transformer) collectLeaving() {
 	t.leaving = map[ast.Expr]string{}
+	t.growing = map[*ast.CallExpr]ast.Expr{}
 	ast.Inspect(t.file, func(n ast.Node) bool {
 		if e, ok := n.(ast.Expr); ok && t.leaves(e) {
 			t.leaving[e] = "Moved"
 			return true
 		}
 		c, ok := n.(*ast.CallExpr)
+		if ok && isBuiltinCall(c, "append") && len(c.Args) > 1 {
+			t.noteGrowing(c)
+		}
 		if !ok || len(c.Args) != 2 {
 			return true
 		}
@@ -88,17 +85,50 @@ func (t *transformer) collectLeaving() {
 	})
 }
 
+// noteGrowing records how many elements an append adds. If they do not fit, it
+// copies the ones it has to a new array, and an older slice still holds them.
+func (t *transformer) noteGrowing(c *ast.CallExpr) {
+	if s, ok := t.names.typeOf(c.Args[0]).(*types.Slice); ok && !refers(s.Elem()) {
+		return
+	}
+	added := strconv.Itoa(len(c.Args) - 1)
+	if c.Ellipsis.IsValid() {
+		added = "-1" // not known
+		if t.isNil(c.Args[1]) {
+			added = "0"
+		} else if root, pure := pathRoot(c.Args[1]); root != nil && pure && !containsCall(c.Args[0]) {
+			t.growing[c] = &ast.CallExpr{Fun: &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident("Len")}, Args: []ast.Expr{c.Args[1]}}
+			return
+		}
+	}
+	t.growing[c] = &ast.BasicLit{Kind: token.INT, Value: added}
+}
+
 // wrapLeaving routes them through the runtime. It runs last: the walker
 // recognises statements by the form of their operands.
 func (t *transformer) wrapLeaving() {
 	astutil.Apply(t.file, nil, func(c *astutil.Cursor) bool {
-		if b, ok := c.Node().(*ast.BinaryExpr); ok && len(t.conditional[b]) > 0 {
-			b.Y = &ast.CallExpr{
-				Fun: &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident("Evaluated")},
-				Args: []ast.Expr{b.Y, &ast.FuncLit{
-					Type: &ast.FuncType{Params: &ast.FieldList{}},
-					Body: &ast.BlockStmt{List: t.conditional[b]},
-				}},
+		switch n := c.Node().(type) {
+		case *ast.BinaryExpr:
+			if record := t.conditional[n]; len(record) > 0 {
+				// A comparison is an untyped boolean, as the operand may be of
+				// a named type.
+				t.runtime = true
+				first := &ast.CallExpr{
+					Fun: &ast.SelectorExpr{X: t.ident("nativeshadow"), Sel: t.ident("Before")},
+					Args: []ast.Expr{&ast.FuncLit{
+						Type: &ast.FuncType{Params: &ast.FieldList{}},
+						Body: &ast.BlockStmt{List: record},
+					}},
+				}
+				n.Y = &ast.ParenExpr{X: &ast.BinaryExpr{
+					X:  &ast.BinaryExpr{X: first, Op: token.EQL, Y: t.ident("nil")},
+					Op: token.LAND, Y: &ast.ParenExpr{X: n.Y},
+				}}
+			}
+		case *ast.CallExpr:
+			if added := t.growing[n]; added != nil {
+				n.Args[0] = t.runtimeCall("Growing", added, n.Args[0])
 			}
 		}
 		e, ok := c.Node().(ast.Expr)
@@ -131,6 +161,19 @@ func (t *transformer) leaveNamed(s ast.Stmt) []ast.Stmt {
 		}
 	}
 	return out
+}
+
+// foreignResult marks the slice or map that a function of another package, or a
+// method, returned: its elements may be those of an argument.
+func (t *transformer) foreignResult(rhs ast.Expr, name string, pos token.Pos) []ast.Stmt {
+	call, ok := unparen(rhs).(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	if _, ok := unparen(call.Fun).(*ast.SelectorExpr); !ok {
+		return nil
+	}
+	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("Leave", []ast.Expr{t.ident(name), t.stringLiteral(t.positionString(pos))})}}
 }
 
 // registerPlaced registers every allocation that is stored straight into a
@@ -213,7 +256,7 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 		if root == nil {
 			return
 		}
-		v := t.names.lookup(root.Name, root.Pos())
+		v := t.names.lookup(originalName(root.Name), root.Pos())
 		if v == nil {
 			return // a package, a type or a function
 		}
@@ -279,7 +322,7 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 			case *ast.BinaryExpr:
 				if n.Op == token.LAND || n.Op == token.LOR {
 					// The right operand may not be evaluated, so what it
-					// accesses is recorded only once it was.
+					// accesses is recorded only just before it is.
 					visit(n.X, to, seen)
 					var right []ast.Stmt
 					visit(n.Y, &right, map[string]bool{})
@@ -330,17 +373,40 @@ func (t *transformer) placeEvents(s ast.Stmt) []ast.Stmt {
 			t.noteUnsupported(s, "place set to nil through a computed operand: the release of its storage is not tracked")
 			continue
 		}
-		if ix, ok := unparen(l).(*ast.IndexExpr); ok {
-			container := copyPath(ix.X)
-			if _, array := t.names.typeOf(ix.X).(*types.Array); array {
-				container = &ast.SliceExpr{X: container}
-			}
+		if container := t.containerOf(l); container != nil {
 			call(&out, "ReleaseElement", container, copyPath(l), pos)
 			continue
 		}
 		call(&out, "ReleasePlaced", copyPath(l), pos)
 	}
 	return out
+}
+
+// containerOf returns the slice, map or array that place is stored in: `a` for
+// `a[i]`, and for `a[i].f` where the elements are structs. It returns nil for a
+// field of a variable or of what a pointer refers to.
+func (t *transformer) containerOf(place ast.Expr) ast.Expr {
+	var array ast.Expr
+	for {
+		switch x := place.(type) {
+		case *ast.ParenExpr:
+			place = x.X
+			continue
+		case *ast.SelectorExpr:
+			if _, pointer := t.names.typeOf(x.X).(*types.Pointer); !pointer { // or not known
+				place = x.X
+				continue
+			}
+		case *ast.IndexExpr:
+			if _, value := t.names.typeOf(x.X).(*types.Array); !value {
+				return copyPath(x.X)
+			}
+			array = &ast.SliceExpr{X: copyPath(x.X)}
+			place = x.X
+			continue
+		}
+		return array
+	}
 }
 
 // isNil reports `nil` or a conversion of it.
@@ -436,7 +502,7 @@ func copyPath(e ast.Expr) ast.Expr {
 }
 
 // typeOf returns the underlying type of e, or nil when it depends on another
-// package or file.
+// package.
 func (n nameScopes) typeOf(e ast.Expr) types.Type {
 	if t := n.info.TypeOf(e); t != nil {
 		return t.Underlying()
@@ -463,17 +529,10 @@ func refers(t types.Type) bool {
 	return true
 }
 
-// isFieldKey reports whether id is a field name used as the key of a struct
-// literal, rather than a variable of that name.
-func (n nameScopes) isFieldKey(id *ast.Ident) bool {
-	v, ok := n.info.Uses[id].(*types.Var)
-	return ok && v.IsField()
-}
-
 // rangesStorage reports whether id is a variable whose range reads storage it
 // refers to. An array is a value.
 func (n nameScopes) rangesStorage(id *ast.Ident) bool {
-	v := n.lookup(id.Name, id.Pos())
+	v := n.lookup(originalName(id.Name), id.Pos())
 	if v == nil {
 		return false
 	}

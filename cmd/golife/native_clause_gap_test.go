@@ -14,11 +14,8 @@ func TestUnobservedStatementsAreNotClean(t *testing.T) {
 	bin := buildGolife(t)
 	// The gap each fixture must name; other gaps do not count.
 	for name, want := range map[string]string{
-		"switch":        "switch clause: not observed",
-		"labeled":       "labeled statement: not observed",
-		"typeswitch":    "type switch clause: not observed",
+		"plain":         "switch clause: not observed (the function uses goto)",
 		"header":        "if init statement: not observed",
-		"s_double":      "function literal instrumented twice",
 		"s_range_kv":    "range assignment target: not observed",
 		"s_range_bound": "range slice bound: not observed",
 	} {

@@ -7,6 +7,7 @@ package nativeshadow
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -39,6 +40,8 @@ func (s State) String() string {
 // runtime: an identity (ID), the generation of the site that created it,
 // its lifecycle state, and the positions that explain it.
 type Allocation struct {
+	waived     bool   // see Tracker.Waive
+	regrown    bool   // see Growing
 	ID         int    // allocation identity, unique per dynamic instance
 	Generation int    // creating site generation; reused addresses must not validate stale IDs
 	SiteID     string // static allocation site identity
@@ -57,6 +60,9 @@ type Allocation struct {
 	// variable set to nil, not on a plan.
 	owner   string
 	assumed bool
+	// assigned holds the variables the allocation was assigned to when it
+	// was registered: see Tracker.Assigned.
+	assigned []string
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").
@@ -147,6 +153,8 @@ type Tracker struct {
 	// handedOn holds the containers whose elements may have been copied by
 	// code that is not instrumented (see place_api.go).
 	handedOn map[uintptr]bool
+	// handedOnElem holds the element types of those containers.
+	handedOnElem map[reflect.Type]bool
 }
 
 // NewTracker creates a ready-to-use tracker.

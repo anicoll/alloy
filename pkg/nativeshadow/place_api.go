@@ -56,6 +56,9 @@ func (tr *Tracker) ReleasePlaced(value any, pos string) {
 	switch {
 	case a == nil || !a.Placed:
 		tr.hb.noteGap("storage dropped from a field or element at " + pos + " belongs to a variable or was handed on: its later use is not checked")
+	case a.State == StateLive && a.regrown:
+		a.State = StateSuperseded
+		tr.hb.noteGap("the storage dropped at " + pos + " was in a slice that an append moved to a new array, and the old one may hold it: no release is checked there")
 	case a.State == StateLive:
 		tr.release(id.ID, pos)
 	}
@@ -120,9 +123,30 @@ func (tr *Tracker) ObservePathArgument(path func() any, pos string) {
 	}
 }
 
-// Evaluated records the accesses of an operand that was evaluated.
-func Evaluated[T any](v T, record func()) T {
+// Before records the accesses of an operand that is about to be evaluated. It
+// returns nil: the transformer needs a comparison.
+func Before(record func()) error {
 	record()
+	return nil
+}
+
+// Len is the built-in len, which the program may have redefined.
+func Len[T any](v T) int { return reflect.ValueOf(v).Len() }
+
+// Growing is called with the slice an append extends by added elements, or by an
+// unknown number if added is negative. If they do not fit, the elements move to
+// a new array while an older slice may still hold them, so setting an element
+// of one of the two to nil does not end their use.
+func Growing[T any](tr *Tracker, added int, v T) T {
+	s := reflect.ValueOf(v)
+	if s.Kind() != reflect.Slice || s.Len() == 0 || added >= 0 && s.Len()+added <= s.Cap() || !mayRefer(s.Type().Elem()) {
+		return v
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for i := range s.Len() {
+		tr.eachReference(s.Index(i), func(a *Allocation) { a.regrown = true })
+	}
 	return v
 }
 
@@ -152,9 +176,9 @@ func (tr *Tracker) Leave(value any, pos string) {
 		// program may be changing them under a lock it does not hold now.
 		if key := containerKey(ref); key != 0 {
 			if tr.handedOn == nil {
-				tr.handedOn = map[uintptr]bool{}
+				tr.handedOn, tr.handedOnElem = map[uintptr]bool{}, map[reflect.Type]bool{}
 			}
-			tr.handedOn[key] = true
+			tr.handedOn[key], tr.handedOnElem[ref.Type().Elem()] = true, true
 		}
 	})
 }
@@ -173,10 +197,11 @@ func containerKey(v reflect.Value) uintptr {
 	return 0
 }
 
-// ReleaseElement is ReleasePlaced for an element of container.
+// ReleaseElement is ReleasePlaced for an element of container, or for a field
+// of an element that is a struct.
 func (tr *Tracker) ReleaseElement(container, value any, pos string) {
 	tr.mu.Lock()
-	if key := containerKey(reflect.ValueOf(container)); key != 0 && tr.handedOn[key] {
+	if tr.mayBeShared(container) {
 		if a := tr.placedBy(reflect.ValueOf(value)); a != nil && a.State == StateLive {
 			a.State = StateSuperseded
 			tr.hb.noteGap("the container of the element set to nil at " + pos + " was handed on, and its elements may have been copied: no release is checked there")
@@ -184,6 +209,18 @@ func (tr *Tracker) ReleaseElement(container, value any, pos string) {
 	}
 	tr.mu.Unlock()
 	tr.ReleasePlaced(value, pos)
+}
+
+// mayBeShared reports whether code that is not instrumented may have copied the
+// elements of container, or created it with elements of another one, as
+// slices.Clone does. Caller holds tr.mu.
+func (tr *Tracker) mayBeShared(container any) bool {
+	v := reflect.ValueOf(container)
+	key := containerKey(v)
+	if key == 0 {
+		return false
+	}
+	return tr.handedOn[key] || tr.handedOnElem[v.Type().Elem()] && tr.registry.lookupBase(v.Pointer()) == nil
 }
 
 // Copied handles the source of a copy or of an append of a whole slice: each
@@ -254,8 +291,14 @@ func eachHeader(v reflect.Value, visit func(reflect.Value)) {
 // mayRefer reports whether a value of type t can refer to placed storage.
 func mayRefer(t reflect.Type) bool {
 	switch t.Kind() {
-	case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface, reflect.Struct:
+	case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface:
 		return true
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if mayRefer(t.Field(i).Type) {
+				return true
+			}
+		}
 	case reflect.Array:
 		return mayRefer(t.Elem())
 	}
