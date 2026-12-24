@@ -180,7 +180,9 @@ result, channel element and `own` parameter:
    is an error that suggests `.clone()`.
    A func value that is owned or stored (in a struct, list, map or `own`
    parameter) never borrows, whatever way it got there, so a function may keep
-   what it takes with `own` anywhere.
+   what it takes with `own` anywhere. Inside a closure, a func value taken out
+   of a captured variable or a `mut` parameter (`replace`, `swap`) counts as one
+   that borrows, unless it was in a list, box or struct.
 7. A function may return a borrow (`-> &T` in the signature, written
    `func first(xs []User) &User`). The result borrows from every borrowed
    parameter. Returning a borrow of a local is an error.
@@ -242,7 +244,7 @@ Go's operators and precedence, with these differences:
   captures in and may be returned or stored; a borrowing closure may not.
   A closure that changes what it borrowed is itself exclusive: it can't be
   copied into two tasks, or passed to itself. An `own` closure that changes its
-  captures can be reached from several places, so it is checked at run time:
+  captures (also through a name bound by a pattern) can be reached from several places, so it is checked at run time:
   calling it while it is already running, in this task or another, panics. It
   can't return a borrow.
 - `len(x)`, `cap(x)`, `make([]T, n)` (zeroed), `make([]T, 0, cap)`,
