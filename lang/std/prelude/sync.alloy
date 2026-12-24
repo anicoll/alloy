@@ -35,6 +35,15 @@ func (c Chan[T]) send(v own T) {
 	}
 }
 
+// __offer is send for code that must know whether the value went in.
+func (c Chan[T]) __offer(v own T) bool {
+	sent := rt_chan_send(c.h, ptr_cast[byte](ptr_of(v)))
+	if sent {
+		forget(v)
+	}
+	return sent
+}
+
 // recv yields None once the channel is closed and empty.
 func (c Chan[T]) recv() Option[T] {
 	var buf [8]uint64

@@ -55,3 +55,5 @@ extern func rt_coro_resume(co rawptr[byte]) bool
 extern func rt_coro_yield(co rawptr[byte])
 extern func rt_coro_suspended(co rawptr[byte]) bool
 extern func rt_coro_free(co rawptr[byte])
+extern func rt_rw_lock(m rawptr[byte], write bool)
+extern func rt_rw_unlock(m rawptr[byte], write bool)

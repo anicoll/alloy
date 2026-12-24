@@ -49,3 +49,76 @@ func __try_one[T any, U any](items []T, i int, f func(T) Result[U], dst rawptr[O
 		}
 	}
 }
+
+// Semaphore bounds how many tasks are inside With or between Acquire and
+// Release.
+type Semaphore struct {
+	held chan bool
+}
+
+func NewSemaphore(n int) Semaphore {
+	if n < 1 {
+		panic("NewSemaphore: the limit must be at least 1")
+	}
+	return Semaphore{held: make(chan bool, n)}
+}
+
+// Acquire waits for a permit. False means the task was cancelled while waiting
+// and holds none.
+func (s Semaphore) Acquire() bool {
+	return s.held.__offer(true)
+}
+
+func (s Semaphore) Release() {
+	if len(s.held) == 0 {
+		panic("Release of a Semaphore that isn't held")
+	}
+	_ = <-s.held
+}
+
+// With runs f holding a permit. False means f did not run: see Acquire.
+func (s Semaphore) With(f func()) bool {
+	if !s.Acquire() {
+		return false
+	}
+	f()
+	s.Release()
+	return true
+}
+
+type __RWBox[T any] struct {
+	lock [4]int
+	val T
+}
+
+// RWMutex guards a value that many may read at once or one may write. Like
+// Mutex, don't lock it again from inside Read or Write.
+type RWMutex[T any] struct {
+	p rawptr[__RWBox[T]]
+}
+
+func NewRWMutex[T any](v own T) RWMutex[T] {
+	p := mem_alloc[__RWBox[T]](1)
+	var lock [4]int
+	ptr_store(p, __RWBox[T]{lock: lock, val: v})
+	return RWMutex[T]{p: p}
+}
+
+func (m RWMutex[T]) Read(f func(T)) {
+	lock := ptr_cast[byte](m.p)
+	rt_rw_lock(lock, false)
+	f(ptr_ref(m.p).val)
+	rt_rw_unlock(lock, false)
+}
+
+func (m RWMutex[T]) Write(f func(mut T)) {
+	lock := ptr_cast[byte](m.p)
+	rt_rw_lock(lock, true)
+	f(ptr_mut(m.p).val)
+	rt_rw_unlock(lock, true)
+}
+
+func (m mut RWMutex[T]) drop() {
+	drop_at(m.p)
+	mem_free(m.p, 1)
+}

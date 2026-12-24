@@ -463,3 +463,58 @@ __attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
   unlock_slow(w);
   rt_sched_point();
 }
+
+// ---- readers-writer lock ----
+// Four words, zero is unlocked. Waiters are served in arrival order, so writers
+// aren't starved; unlock hands the lock over before waking.
+
+typedef struct rwaiter {
+  struct rwaiter *next;
+  rt_task *task;
+  bool write;
+} rwaiter;
+
+typedef struct {
+  rt_spin lock;
+  int32_t readers;  // -1: a writer
+  rwaiter *head, *tail;
+} rt_rwlock;
+_Static_assert(sizeof(rt_rwlock) <= 32, "RWMutex keeps 4 words");
+
+void rt_rw_lock(void *m, bool write) {
+  rt_rwlock *l = m;
+  rt_sched_point();
+  rt_spin_lock(&l->lock);
+  if (!l->head && (write ? l->readers == 0 : l->readers >= 0)) {
+    l->readers = write ? -1 : l->readers + 1;
+    rt_spin_unlock(&l->lock);
+    return;
+  }
+  rwaiter me = {.task = rt_current(), .write = write};
+  if (l->head) l->tail->next = &me;
+  else l->head = &me;
+  l->tail = &me;
+  rt_spin_unlock(&l->lock);
+  rt_park(me.task);
+}
+
+void rt_rw_unlock(void *m, bool write) {
+  rt_rwlock *l = m;
+  rt_spin_lock(&l->lock);
+  l->readers = write ? 0 : l->readers - 1;
+  rwaiter *first = l->head, *last = NULL;
+  while (l->head && (l->head->write ? l->readers == 0 : l->readers >= 0)) {
+    last = l->head;
+    l->readers = last->write ? -1 : l->readers + 1;
+    l->head = last->next;
+  }
+  if (last) last->next = NULL;
+  rt_spin_unlock(&l->lock);
+  if (!last) first = NULL;
+  while (first) {
+    rt_task *t = first->task;
+    first = first->next;  // gone once its task runs
+    rt_ready(t);
+  }
+  rt_sched_point();
+}

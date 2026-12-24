@@ -107,4 +107,6 @@ int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default);
 // ---- locks: one word, zero is unlocked; blocks the task, not the thread ----
 void rt_mutex_lock(void *m);
 void rt_mutex_unlock(void *m);
+void rt_rw_lock(void *m, bool write);         // 4 words, zero is unlocked
+void rt_rw_unlock(void *m, bool write);
 #endif
