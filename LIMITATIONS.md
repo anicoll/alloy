@@ -1478,6 +1478,11 @@ restricted supported subset, not a compiler backend. The analyser's
 `candidate` release points have no consumer and are not independently
 validated for cross-function plans. They must not be used to free memory.
 
+The performance gate failed on 2026-12-24: 0 of 4 holdout workloads pass
+([result](docs/research/119/README.md)). The decision is now **Reconsider**: no
+further investment in transformations, and Alloy is treated as an analysis
+tool.
+
 - [Audit index](docs/audit/README.md)
 - [Findings register](docs/audit/findings.md)
 - [Remediation record](docs/audit/remediation.md)

@@ -118,8 +118,10 @@ build tags and module versions so results are reproducible.
 
 ## Research status
 
-An independent audit (issue #92) decided **Proceed with restrictions**. Start
-with the [consolidated audit](docs/audit/README.md), the
+An independent audit (issue #92) decided **Proceed with restrictions**. Its
+performance gate then failed on 2026-12-24 (#119), which moves the decision to
+**Reconsider**: no further investment in transformations, and Alloy is treated
+as an analysis tool. Start with the [consolidated audit](docs/audit/README.md), the
 [findings register](docs/audit/findings.md), the
 [remediation record](docs/audit/remediation.md), the
 [decision](docs/audit/decision.md) and the [closeout](docs/audit/closeout/README.md).
@@ -167,7 +169,9 @@ with the [consolidated audit](docs/audit/README.md), the
 
   Earlier results in `bench/RESULTS-*.md` carry audit notes that mark what was
   superseded or did not reproduce. Real-world applicability has not been shown.
-  The continuation test is a frozen holdout v2 against an A/A control (#119).
+  The continuation test, a frozen holdout v2 against an A/A control (#119), is
+  done: 0 of 4 workloads pass, because `golife reuse` rewrote nothing in any of
+  them ([result](docs/research/119/README.md)).
 - **No backend investment.** Compiler backend work and garbage-collector
   removal are deferred. Follow-up research is tracked in #117 to #121.
 
