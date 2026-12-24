@@ -1,0 +1,409 @@
+// Channels, select and the task-blocking mutex.
+#include "rt_internal.h"
+#include <alloca.h>
+#include <stdlib.h>
+
+// A blocked operation, on the blocked task's stack. Queue links are guarded by
+// the channel lock; whoever dequeues it must claim the task before using it.
+typedef struct waiter {
+  struct waiter *next, *prev;
+  rt_task *task;
+  void *elem;
+  int32_t ok;  // 1 done, 0 woken by close
+  bool queued;
+} waiter;
+
+typedef struct {
+  waiter *head, *tail;
+} waitq;
+
+typedef struct rt_chan {
+  rt_spin lock;
+  bool closed;
+  _Atomic int64_t refs;
+  int64_t elem_size, cap, count, head;
+  rt_drop_fn drop_elem;
+  waitq recvq, sendq;
+  _Alignas(16) uint8_t buf[];
+} rt_chan;
+
+static inline void enqueue(waitq *q, waiter *w) {
+  w->next = NULL;
+  w->prev = q->tail;
+  if (q->tail) q->tail->next = w;
+  else q->head = w;
+  q->tail = w;
+  w->queued = true;
+}
+static inline void unlink_waiter(waitq *q, waiter *w) {
+  if (w->prev) w->prev->next = w->next;
+  else q->head = w->next;
+  if (w->next) w->next->prev = w->prev;
+  else q->tail = w->prev;
+  w->queued = false;
+}
+// The first waiter still waiting. Ones already woken by a cancel or another
+// select case are dropped.
+static inline waiter *dequeue(waitq *q) {
+  waiter *w;
+  while ((w = q->head)) {
+    unlink_waiter(q, w);
+    if (rt_claim(w->task)) return w;
+  }
+  return NULL;
+}
+static inline void wake(waiter *w, int32_t ok) {
+  w->ok = ok;
+  rt_task *t = w->task;
+  rt_set_fired(t, w);
+  rt_ready(t);
+}
+
+static inline void copy_elem(void *dst, const void *src, int64_t n) {
+  if (n == 8) memcpy(dst, src, 8);
+  else if (n == 16) memcpy(dst, src, 16);
+  else if (n) memcpy(dst, src, (size_t)n);
+}
+static inline uint8_t *slot(rt_chan *c, int64_t i) {
+  int64_t j = c->head + i;
+  if (j >= c->cap) j -= c->cap;
+  return c->buf + j * c->elem_size;
+}
+
+void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem) {
+  int64_t bytes;
+  if (cap < 0 || __builtin_mul_overflow(cap, elem_size, &bytes) || bytes > (int64_t)1 << 46)
+    rt_panic_msg("makechan: size out of range");
+  rt_chan *c = rt_alloc((int64_t)sizeof *c + bytes);
+  memset(c, 0, sizeof *c);
+  atomic_store_explicit(&c->refs, 1, memory_order_relaxed);
+  c->elem_size = elem_size;
+  c->cap = cap;
+  c->drop_elem = drop_elem;
+  return c;
+}
+
+void rt_chan_retain(void *ch) {
+  atomic_fetch_add_explicit(&((rt_chan *)ch)->refs, 1, memory_order_relaxed);
+}
+
+void rt_chan_release(void *ch) {
+  rt_chan *c = ch;
+  if (atomic_fetch_sub_explicit(&c->refs, 1, memory_order_acq_rel) != 1) return;
+  if (c->drop_elem)
+    for (int64_t i = 0; i < c->count; i++) c->drop_elem(slot(c, i));
+  rt_free(c, (int64_t)sizeof *c + c->cap * c->elem_size);
+}
+
+
+// The non-blocking halves: called with the channels locked, they unlock on success.
+static RT_COLD void send_closed(void) { rt_panic_msg("send on closed channel"); }
+
+static inline void unlock_all(rt_chan **chs, int64_t n) {
+  for (int64_t i = n - 1; i >= 0; i--) rt_spin_unlock(&chs[i]->lock);
+}
+
+static inline bool try_send(rt_chan *c, const void *elem, rt_chan **locked, int64_t nlocked) {
+  if (RT_UNLIKELY(c->closed)) {
+    unlock_all(locked, nlocked);
+    send_closed();
+  }
+  waiter *r = dequeue(&c->recvq);
+  if (r) {
+    copy_elem(r->elem, elem, c->elem_size);
+    unlock_all(locked, nlocked);
+    wake(r, 1);
+    return true;
+  }
+  if (c->count < c->cap) {
+    copy_elem(slot(c, c->count), elem, c->elem_size);
+    c->count++;
+    unlock_all(locked, nlocked);
+    return true;
+  }
+  return false;
+}
+
+// 1 got a value, 0 closed, -1 would block.
+static inline int try_recv(rt_chan *c, void *out, rt_chan **locked, int64_t nlocked) {
+  waiter *s;
+  if (c->count > 0) {
+    copy_elem(out, slot(c, 0), c->elem_size);
+    if (++c->head == c->cap) c->head = 0;
+    c->count--;
+    s = dequeue(&c->sendq);
+    if (s) {
+      copy_elem(slot(c, c->count), s->elem, c->elem_size);
+      c->count++;
+    }
+    unlock_all(locked, nlocked);
+    if (s) wake(s, 1);
+    return 1;
+  }
+  s = dequeue(&c->sendq);
+  if (s) {
+    copy_elem(out, s->elem, c->elem_size);
+    unlock_all(locked, nlocked);
+    wake(s, 1);
+    return 1;
+  }
+  if (c->closed) {
+    unlock_all(locked, nlocked);
+    return 0;
+  }
+  return -1;
+}
+
+// Queues w and parks. Called with c locked; returns unlocked. False if
+// cancelled, in which case nothing was transferred.
+static RT_NOINLINE bool block(rt_chan *c, waitq *q, waiter *w) {
+  rt_task *t = rt_current();
+  w->task = t;
+  enqueue(q, w);
+  if (!rt_prepare_cancellable(t)) {
+    unlink_waiter(q, w);
+    rt_spin_unlock(&c->lock);
+    return false;
+  }
+  rt_spin_unlock(&c->lock);
+  rt_park(t);
+  bool cancelled = atomic_load(rt_wake_word(t)) == RT_CANCELLED;
+  if (cancelled) {
+    rt_spin_lock(&c->lock);
+    if (w->queued) unlink_waiter(q, w);
+    rt_spin_unlock(&c->lock);
+  }
+  atomic_store_explicit(rt_wake_word(t), RT_RUNNING, memory_order_relaxed);
+  return !cancelled;
+}
+
+bool rt_chan_send(void *ch, const void *elem) {
+  rt_chan *c = ch;
+  rt_spin_lock(&c->lock);
+  if (try_send(c, elem, &c, 1)) return true;
+  waiter w = {.elem = (void *)elem};
+  if (!block(c, &c->sendq, &w)) return false;
+  if (RT_UNLIKELY(!w.ok)) send_closed();
+  return true;
+}
+
+bool rt_chan_recv(void *ch, void *out) {
+  rt_chan *c = ch;
+  rt_spin_lock(&c->lock);
+  int r = try_recv(c, out, &c, 1);
+  if (r >= 0) return r;
+  waiter w = {.elem = out};
+  if (!block(c, &c->recvq, &w)) return false;
+  return w.ok;
+}
+
+void rt_chan_close(void *ch) {
+  rt_chan *c = ch;
+  rt_spin_lock(&c->lock);
+  if (c->closed) {
+    rt_spin_unlock(&c->lock);
+    rt_panic_msg("close of closed channel");
+  }
+  c->closed = true;
+  waiter *woken = NULL, *w;
+  while ((w = dequeue(&c->recvq))) w->next = woken, woken = w;
+  while ((w = dequeue(&c->sendq))) w->next = woken, woken = w;
+  rt_spin_unlock(&c->lock);
+  while (woken) {
+    w = woken;
+    woken = w->next;  // w is gone once its task runs
+    wake(w, 0);
+  }
+}
+
+int64_t rt_chan_len(void *ch) {
+  rt_chan *c = ch;
+  rt_spin_lock(&c->lock);
+  int64_t n = c->count;
+  rt_spin_unlock(&c->lock);
+  return n;
+}
+
+// Locks the channels of all cases once each, in address order. Returns how many.
+static int64_t lock_cases(rt_select_case *cases, int64_t n, rt_chan **locked) {
+  int64_t m = 0;
+  for (int64_t i = 0; i < n; i++) {
+    rt_chan *c = cases[i].ch;
+    int64_t j = m;
+    while (j > 0 && (uintptr_t)locked[j - 1] > (uintptr_t)c) j--;
+    if (j > 0 && locked[j - 1] == c) continue;
+    memmove(locked + j + 1, locked + j, (size_t)(m - j) * sizeof *locked);
+    locked[j] = c;
+    m++;
+  }
+  for (int64_t i = 0; i < m; i++) rt_spin_lock(&locked[i]->lock);
+  return m;
+}
+
+int64_t rt_select(rt_select_case *cases, int64_t n, bool has_default) {
+  rt_chan **locked = alloca((size_t)n * sizeof *locked);
+  uint32_t *order = alloca((size_t)n * sizeof *order);
+  for (int64_t i = 0; i < n; i++) {  // inside-out shuffle
+    int64_t j = (int64_t)(((uint64_t)rt_rand() * (uint64_t)(i + 1)) >> 32);
+    order[i] = order[j];
+    order[j] = (uint32_t)i;
+  }
+  int64_t m = lock_cases(cases, n, locked);
+  for (int64_t k = 0; k < n; k++) {
+    rt_select_case *sc = &cases[order[k]];
+    if (sc->is_send) {
+      if (try_send(sc->ch, sc->elem, locked, m)) {
+        sc->ok = 1;
+        return order[k];
+      }
+    } else {
+      int r = try_recv(sc->ch, sc->elem, locked, m);
+      if (r >= 0) {
+        sc->ok = r;
+        return order[k];
+      }
+    }
+  }
+  if (has_default) {
+    unlock_all(locked, m);
+    return -1;
+  }
+  rt_task *t = rt_current();
+  waiter *ws = alloca((size_t)n * sizeof *ws);
+  for (int64_t i = 0; i < n; i++) {
+    rt_chan *c = cases[i].ch;
+    ws[i] = (waiter){.task = t, .elem = cases[i].elem};
+    enqueue(cases[i].is_send ? &c->sendq : &c->recvq, &ws[i]);
+  }
+  bool park = rt_prepare_cancellable(t);
+  if (park) {
+    // The lock list is read again after waking; nothing else changes it.
+    unlock_all(locked, m);
+    rt_park(t);
+    for (int64_t i = 0; i < m; i++) rt_spin_lock(&locked[i]->lock);
+  }
+  for (int64_t i = 0; i < n; i++) {
+    rt_chan *c = cases[i].ch;
+    if (ws[i].queued) unlink_waiter(cases[i].is_send ? &c->sendq : &c->recvq, &ws[i]);
+  }
+  unlock_all(locked, m);
+  bool cancelled = !park || atomic_load(rt_wake_word(t)) == RT_CANCELLED;
+  atomic_store_explicit(rt_wake_word(t), RT_RUNNING, memory_order_relaxed);
+  if (cancelled) return -1;
+  waiter *w = rt_get_fired(t);
+  int64_t i = w - ws;
+  if (cases[i].is_send && !w->ok) send_closed();
+  cases[i].ok = w->ok;
+  return i;
+}
+
+// ---- mutex ----
+// The word: bit 0 held, bit 1 someone is queued. Waiters live in a table keyed
+// by the word's address. Unlock wakes the first, which competes again.
+
+#define LOCKED 1u
+#define QUEUED 2u
+#define NBUCKET 251
+
+typedef struct mwaiter {
+  struct mwaiter *next;
+  void *key;
+  rt_task *task;
+} mwaiter;
+
+static struct {
+  _Alignas(64) rt_spin lock;
+  mwaiter *head, *tail;
+} buckets[NBUCKET];
+
+static inline unsigned bucket_of(void *m) { return (unsigned)(((uintptr_t)m >> 3) % NBUCKET); }
+
+static RT_NOINLINE void lock_slow(_Atomic uint64_t *w) {
+  bool woken = false;
+  for (;;) {
+    for (int i = 0; i < 40; i++) {
+      uint64_t v = atomic_load_explicit(w, memory_order_relaxed);
+      if (!(v & LOCKED) &&
+          atomic_compare_exchange_weak_explicit(w, &v, v | LOCKED, memory_order_acquire,
+                                                memory_order_relaxed))
+        return;
+      for (int k = 0; k < 4; k++) rt_relax();
+    }
+    unsigned b = bucket_of(w);
+    rt_spin_lock(&buckets[b].lock);
+    // Unlock takes the bucket lock before clearing a queued word, so once
+    // QUEUED is set on a held word the wake can't be missed.
+    uint64_t v = atomic_load(w);
+    bool queued = false;
+    while (v & LOCKED) {
+      if (atomic_compare_exchange_weak(w, &v, v | QUEUED)) {
+        queued = true;
+        break;
+      }
+    }
+    if (!queued) {
+      rt_spin_unlock(&buckets[b].lock);
+      continue;
+    }
+    mwaiter me = {.key = w, .task = rt_current()};
+    if (woken) {  // keep our place
+      me.next = buckets[b].head;
+      buckets[b].head = &me;
+      if (!buckets[b].tail) buckets[b].tail = &me;
+    } else {
+      if (buckets[b].tail) buckets[b].tail->next = &me;
+      else buckets[b].head = &me;
+      buckets[b].tail = &me;
+    }
+    rt_spin_unlock(&buckets[b].lock);
+    rt_park(me.task);
+    woken = true;
+  }
+}
+
+static RT_NOINLINE void unlock_slow(_Atomic uint64_t *w) {
+  unsigned b = bucket_of(w);
+  rt_spin_lock(&buckets[b].lock);
+  mwaiter **p = &buckets[b].head, *prev = NULL, *found = NULL;
+  while (*p && (*p)->key != (void *)w) prev = *p, p = &(*p)->next;
+  bool more = false;
+  if (*p) {
+    found = *p;
+    *p = found->next;
+    if (buckets[b].tail == found) buckets[b].tail = prev;
+    for (mwaiter *q = *p; q; q = q->next)
+      if (q->key == (void *)w) {
+        more = true;
+        break;
+      }
+  }
+  atomic_store_explicit(w, more ? QUEUED : 0, memory_order_release);
+  rt_spin_unlock(&buckets[b].lock);
+  if (found) rt_ready(found->task);
+}
+
+__attribute__((always_inline)) inline void rt_mutex_lock(void *m) {
+  _Atomic uint64_t *w = m;
+  if (RT_LIKELY(!rt_mt)) {
+    // One thread: tasks only switch when they block, so no race here.
+    if (RT_LIKELY(atomic_load_explicit(w, memory_order_relaxed) == 0)) {
+      atomic_store_explicit(w, LOCKED, memory_order_relaxed);
+      return;
+    }
+  } else {
+    uint64_t e = 0;
+    if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, LOCKED, memory_order_acquire,
+                                                          memory_order_relaxed)))
+      return;
+  }
+  lock_slow(w);
+}
+
+__attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
+  _Atomic uint64_t *w = m;
+  uint64_t e = LOCKED;
+  if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
+                                                        memory_order_relaxed)))
+    return;
+  unlock_slow(w);
+}

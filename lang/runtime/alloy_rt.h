@@ -10,6 +10,8 @@
 typedef void (*rt_drop_fn)(void *);              // NULL: nothing to drop
 typedef void (*rt_entry_fn)(void *env, void *result);
 
+// Environment: ALLOY_THREADS sets the worker count, ALLOY_MAX_STACKS caps task stacks.
+
 // The compiled program's entry point. The runtime's main() runs it as the root
 // task, flushes stdout and exits with its return value.
 int32_t alloy_main(void);
@@ -40,6 +42,7 @@ int32_t rt_remove(const uint8_t *path, int64_t path_len);
 int32_t rt_mkdir(const uint8_t *path, int64_t path_len);
 int32_t rt_stat(const uint8_t *path, int64_t path_len, int64_t *size, int32_t *is_dir);
 // Directory listing: names separated by NUL into *out (rt_alloc'ed, *cap bytes); returns bytes used.
+// Each name is followed by a NUL; sorted; "." and ".." left out. *out and *cap are set only on success.
 int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **out, int64_t *cap);
 int32_t rt_isatty(int32_t fd);
 int64_t rt_argc(void);

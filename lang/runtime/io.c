@@ -1,0 +1,261 @@
+// Files, buffered stdout, process environment and clocks.
+// Everything that reads errno is noinline: glibc declares __errno_location
+// const, so inlined code could reuse another thread's address after a switch.
+#include "rt_internal.h"
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#define OUT_CAP (64 * 1024)
+static uint8_t out_buf[OUT_CAP];
+static int64_t out_len;
+static uint64_t out_lock;  // an rt_mutex word
+
+RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
+  int64_t done = 0;
+  while (done < n) {
+    ssize_t r = write(fd, p + done, (size_t)(n - done));
+    if (r < 0) {
+      if (errno == EINTR) continue;
+      if (errno == EAGAIN) {
+        sched_yield();
+        continue;
+      }
+      return -(int64_t)errno;
+    }
+    done += r;
+  }
+  return done;
+}
+
+static void flush_locked(void) {
+  if (out_len) {
+    rt_write(1, out_buf, out_len);
+    out_len = 0;
+  }
+}
+
+static RT_NOINLINE void out_slow(const uint8_t *p, int64_t n) {
+  flush_locked();
+  if (n >= OUT_CAP / 2) {
+    rt_write(1, p, n);
+  } else {
+    memcpy(out_buf, p, (size_t)n);
+    out_len = n;
+  }
+}
+
+static inline void out_put(const uint8_t *p, int64_t n) {
+  if (RT_LIKELY(n <= OUT_CAP - out_len)) {
+    memcpy(out_buf + out_len, p, (size_t)n);
+    out_len += n;
+  } else {
+    out_slow(p, n);
+  }
+}
+
+void rt_out_write(const uint8_t *p, int64_t n) {
+  if (RT_LIKELY(!rt_mt)) {
+    out_put(p, n);
+    return;
+  }
+  rt_mutex_lock(&out_lock);
+  out_put(p, n);
+  rt_mutex_unlock(&out_lock);
+}
+
+void rt_out_flush(void) {
+  if (!rt_mt) {
+    flush_locked();
+    return;
+  }
+  rt_mutex_lock(&out_lock);
+  flush_locked();
+  rt_mutex_unlock(&out_lock);
+}
+
+// From a panic or the overflow handler: take the lock if it is free soon,
+// flush either way. Never parks.
+void rt_out_flush_panic(void) {
+  _Atomic uint64_t *w = (_Atomic uint64_t *)&out_lock;
+  for (int i = 0; i < 1000; i++) {
+    uint64_t e = 0;
+    if (atomic_compare_exchange_strong(w, &e, 1)) {
+      flush_locked();
+      atomic_store(w, 0);
+      return;
+    }
+    sched_yield();
+  }
+}
+
+RT_NOINLINE int64_t rt_read(int32_t fd, uint8_t *p, int64_t n) {
+  if (fd == 0 && isatty(0)) rt_out_flush();
+  rt_before_block();
+  for (;;) {
+    ssize_t r = read(fd, p, (size_t)n);
+    if (r >= 0) return r;
+    if (errno != EINTR) return -(int64_t)errno;
+  }
+}
+
+// NUL-terminates a path into buf, or a heap copy when long.
+static char *cpath(const uint8_t *p, int64_t n, char *buf, size_t cap) {
+  if (memchr(p, 0, (size_t)n)) return NULL;
+  char *s = (size_t)n < cap ? buf : malloc((size_t)n + 1);
+  if (!s) rt_panic_msg("out of memory");
+  memcpy(s, p, (size_t)n);
+  s[n] = 0;
+  return s;
+}
+#define WITH_PATH(var, path, len, expr)                  \
+  char buf_[512];                                        \
+  char *var = cpath(path, len, buf_, sizeof buf_);       \
+  if (!var) return -EINVAL;                              \
+  int32_t rc_ = (expr) < 0 ? -errno : 0;                 \
+  if (var != buf_) free(var)
+
+RT_NOINLINE int32_t rt_open(const uint8_t *path, int64_t path_len, int32_t flags) {
+  int f = flags == 0 ? O_RDONLY : flags == 1 ? O_WRONLY | O_CREAT | O_TRUNC : O_WRONLY | O_CREAT | O_APPEND;
+  char buf[512];
+  char *s = cpath(path, path_len, buf, sizeof buf);
+  if (!s) return -EINVAL;
+  rt_before_block();
+  int fd;
+  do fd = open(s, f | O_CLOEXEC, 0666);
+  while (fd < 0 && errno == EINTR);
+  int32_t r = fd < 0 ? -errno : fd;
+  if (s != buf) free(s);
+  return r;
+}
+
+RT_NOINLINE int32_t rt_close(int32_t fd) { return close(fd) < 0 ? -errno : 0; }
+
+int64_t rt_file_size(int32_t fd) {
+  struct stat st;
+  if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) return -1;
+  return st.st_size;
+}
+
+RT_NOINLINE int32_t rt_remove(const uint8_t *path, int64_t path_len) {
+  WITH_PATH(s, path, path_len, remove(s));
+  return rc_;
+}
+
+RT_NOINLINE int32_t rt_mkdir(const uint8_t *path, int64_t path_len) {
+  WITH_PATH(s, path, path_len, mkdir(s, 0777));
+  return rc_;
+}
+
+RT_NOINLINE int32_t rt_stat(const uint8_t *path, int64_t path_len, int64_t *size, int32_t *is_dir) {
+  struct stat st;
+  WITH_PATH(s, path, path_len, stat(s, &st));
+  if (rc_ == 0) {
+    *size = st.st_size;
+    *is_dir = S_ISDIR(st.st_mode);
+  }
+  return rc_;
+}
+
+static int name_cmp(const void *a, const void *b) {
+  return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **out, int64_t *cap) {
+  char buf[512];
+  char *s = cpath(path, path_len, buf, sizeof buf);
+  if (!s) return -EINVAL;
+  rt_before_block();
+  DIR *d = opendir(s);
+  int err = errno;
+  if (s != buf) free(s);
+  if (!d) return -(int64_t)err;
+  char **names = NULL;
+  size_t n = 0, ncap = 0, total = 0;
+  for (;;) {
+    errno = 0;
+    struct dirent *e = readdir(d);
+    if (!e) break;
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    if (n == ncap) {
+      ncap = ncap ? ncap * 2 : 16;
+      names = realloc(names, ncap * sizeof *names);
+      if (!names) rt_panic_msg("out of memory");
+    }
+    if (!(names[n] = strdup(e->d_name))) rt_panic_msg("out of memory");
+    total += strlen(names[n]) + 1;
+    n++;
+  }
+  err = errno;
+  closedir(d);
+  if (n) qsort(names, n, sizeof *names, name_cmp);
+  uint8_t *o = rt_alloc((int64_t)total);
+  size_t at = 0;
+  for (size_t i = 0; i < n; i++) {
+    size_t l = strlen(names[i]) + 1;
+    memcpy(o + at, names[i], l);
+    at += l;
+    free(names[i]);
+  }
+  free(names);
+  if (err) {
+    rt_free(o, (int64_t)total);
+    return -(int64_t)err;
+  }
+  *out = o;
+  *cap = (int64_t)total;
+  return (int64_t)total;
+}
+
+int32_t rt_isatty(int32_t fd) { return isatty(fd); }
+
+static int g_argc;
+static char **g_argv;
+void rt_set_args(int argc, char **argv) {
+  g_argc = argc;
+  g_argv = argv;
+}
+int64_t rt_argc(void) { return g_argc; }
+const uint8_t *rt_argv(int64_t i, int64_t *len) {
+  if (i < 0 || i >= g_argc) {
+    *len = 0;
+    return (const uint8_t *)"";
+  }
+  *len = (int64_t)strlen(g_argv[i]);
+  return (const uint8_t *)g_argv[i];
+}
+
+const uint8_t *rt_getenv(const uint8_t *name, int64_t name_len, int64_t *len) {
+  char buf[256];
+  char *s = cpath(name, name_len, buf, sizeof buf);
+  const char *v = s ? getenv(s) : NULL;
+  if (s && s != buf) free(s);
+  *len = v ? (int64_t)strlen(v) : 0;
+  return (const uint8_t *)v;
+}
+
+RT_NOINLINE int64_t rt_strerror(int32_t err, uint8_t *buf, int64_t cap) {
+  if (err < 0) err = -err;
+  char tmp[256];
+  const char *s = strerror_r(err, tmp, sizeof tmp);
+  int64_t n = (int64_t)strlen(s);
+  if (n > cap) n = cap;
+  memcpy(buf, s, (size_t)n);
+  return n;
+}
+
+int64_t rt_now_ns(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+int64_t rt_mono_ns(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
