@@ -702,7 +702,14 @@ func __serve_conn(c own net.Conn, s Server, idle __Idle) {
 	fd := int(c.Fd())
 	w := __new_writer(c)
 	in := __new_input()
+	served := 0
 	for {
+		// A client that always has the next request ready must not keep the
+		// worker to itself: scheduling is cooperative.
+		served++
+		if served % 16 == 0 {
+			rt_yield()
+		}
 		if in.pos == in.end {
 			// Between requests: a shutdown may end this wait.
 			if !idle.enter(fd) {
