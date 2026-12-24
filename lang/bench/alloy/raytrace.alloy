@@ -1,0 +1,102 @@
+// A small ray tracer: shapes behind an interface, structs for vectors.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Vec struct { x float64; y float64; z float64 }
+
+func (a Vec) add(b Vec) Vec { return Vec{a.x + b.x, a.y + b.y, a.z + b.z} }
+func (a Vec) sub(b Vec) Vec { return Vec{a.x - b.x, a.y - b.y, a.z - b.z} }
+func (a Vec) scale(k float64) Vec { return Vec{a.x * k, a.y * k, a.z * k} }
+func (a Vec) dot(b Vec) float64 { return a.x * b.x + a.y * b.y + a.z * b.z }
+func (a Vec) unit() Vec { return a.scale(1.0 / math.Sqrt(a.dot(a))) }
+
+type Ray struct { from Vec; dir Vec }
+
+type Hit struct { t float64; normal Vec; shine float64; colour Vec }
+
+type Shape interface {
+	Hit(r Ray) Option[Hit]
+}
+
+type Sphere struct { centre Vec; radius float64; colour Vec; shine float64 }
+
+func (s Sphere) Hit(r Ray) Option[Hit] {
+	oc := r.from.sub(s.centre)
+	b := oc.dot(r.dir)
+	d := b * b - oc.dot(oc) + s.radius * s.radius
+	if d < 0.0 { return None }
+	root := math.Sqrt(d)
+	t := -b - root
+	if t < 0.0001 { t = -b + root }
+	if t < 0.0001 { return None }
+	p := r.from.add(r.dir.scale(t))
+	return Some(Hit{t: t, normal: p.sub(s.centre).scale(1.0 / s.radius), shine: s.shine, colour: s.colour})
+}
+
+type Floor struct { height float64 }
+
+func (f Floor) Hit(r Ray) Option[Hit] {
+	if r.dir.y > -0.0001 { return None }
+	t := (f.height - r.from.y) / r.dir.y
+	if t < 0.0001 { return None }
+	p := r.from.add(r.dir.scale(t))
+	dark := (int(math.Floor(p.x)) + int(math.Floor(p.z))) & 1 == 0
+	k := 0.9
+	if dark { k = 0.2 }
+	return Some(Hit{t: t, normal: Vec{0.0, 1.0, 0.0}, shine: 0.1, colour: Vec{k, k, k}})
+}
+
+func nearest(scene []Shape, r Ray) Option[Hit] {
+	var best Option[Hit] = None
+	limit := 1e30
+	for _, s := range scene {
+		if Some(h) := s.Hit(r) {
+			if h.t < limit {
+				limit = h.t
+				best = Some(h)
+			}
+		}
+	}
+	return best
+}
+
+func trace(scene []Shape, r Ray, depth int) Vec {
+	light := Vec{0.5, 0.8, -0.6}.unit()
+	if Some(h) := nearest(scene, r) {
+		p := r.from.add(r.dir.scale(h.t))
+		bright := 0.1
+		if nearest(scene, Ray{p, light}).is_none() {
+			bright += max(0.0, h.normal.dot(light)) * 0.9
+		}
+		c := h.colour.scale(bright)
+		if depth > 0 && h.shine > 0.0 {
+			mirror := r.dir.sub(h.normal.scale(2.0 * r.dir.dot(h.normal)))
+			c = c.scale(1.0 - h.shine).add(trace(scene, Ray{p, mirror}, depth - 1).scale(h.shine))
+		}
+		return c
+	}
+	return Vec{0.4, 0.6, 0.9}.scale(0.5 + 0.5 * r.dir.y)
+}
+
+func main() {
+	scene := []Shape{Floor{height: -1.0}}
+	for i := 0; i < 8; i++ {
+		a := float64(i)
+		scene.append(Sphere{centre: Vec{a * 0.9 - 3.0, math.Sin(a) * 0.5, 3.0 + math.Cos(a)}, radius: 0.5, colour: Vec{0.2 + a * 0.1, 0.9 - a * 0.1, 0.5}, shine: 0.3})
+	}
+	w := 480
+	h := 320
+	total := Vec{0.0, 0.0, 0.0}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			dir := Vec{(float64(x) - float64(w) / 2.0) / float64(h), (float64(h) / 2.0 - float64(y)) / float64(h), 1.0}.unit()
+			total = total.add(trace(scene, Ray{Vec{0.0, 0.0, -1.0}, dir}, 4))
+		}
+	}
+	// Fused multiply-adds change the last digits, and so a few grazing rays.
+	fmt.Printf("%.1f %.1f %.1f\n", total.x / 1000.0, total.y / 1000.0, total.z / 1000.0)
+}

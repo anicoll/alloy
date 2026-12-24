@@ -1,0 +1,160 @@
+// Tokenizer, recursive-descent parser and tree-walking evaluator.
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Kind enum { Num; Name; Op; End }
+
+type Token struct {
+	kind Kind
+	text string
+	value int
+}
+
+type Expr enum {
+	Lit(int)
+	Var(string)
+	Bin(byte, *Expr, *Expr)
+	Neg(*Expr)
+}
+
+func tokenize(src string) Result[[]Token] {
+	toks := []Token{}
+	i := 0
+	for i < len(src) {
+		c := src[i]
+		if c == ' ' {
+			i++
+		} else if c >= '0' && c <= '9' {
+			start := i
+			v := 0
+			for i < len(src) && src[i] >= '0' && src[i] <= '9' {
+				v = v * 10 + int(src[i] - '0')
+				i++
+			}
+			toks.append(Token{Kind.Num, src[start:i].clone(), v})
+		} else if c >= 'a' && c <= 'z' {
+			start := i
+			for i < len(src) && src[i] >= 'a' && src[i] <= 'z' {
+				i++
+			}
+			toks.append(Token{Kind.Name, src[start:i].clone(), 0})
+		} else if c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')' {
+			toks.append(Token{Kind.Op, src[i:i + 1].clone(), 0})
+			i++
+		} else {
+			return Err(errorf("bad character %q at %d", string(rune(c)), i))
+		}
+	}
+	toks.append(Token{Kind.End, "", 0})
+	return Ok(toks)
+}
+
+type Parser struct {
+	toks []Token
+	pos int
+}
+
+func (p Parser) isOp(op byte) bool {
+	t := p.toks[p.pos]
+	return t.kind == Kind.Op && t.text[0] == op
+}
+
+func (p mut Parser) sum() Result[Expr] {
+	left := p.product()?
+	for p.isOp('+') || p.isOp('-') {
+		op := p.toks[p.pos].text[0]
+		p.pos++
+		right := p.product()?
+		left = Bin(op, box(left), box(right))
+	}
+	return Ok(left)
+}
+
+func (p mut Parser) product() Result[Expr] {
+	left := p.unary()?
+	for p.isOp('*') || p.isOp('/') {
+		op := p.toks[p.pos].text[0]
+		p.pos++
+		right := p.unary()?
+		left = Bin(op, box(left), box(right))
+	}
+	return Ok(left)
+}
+
+func (p mut Parser) unary() Result[Expr] {
+	if p.isOp('-') {
+		p.pos++
+		return Ok(Neg(box(p.unary()?)))
+	}
+	if p.isOp('(') {
+		p.pos++
+		e := p.sum()?
+		if !p.isOp(')') {
+			return Err(errorf("missing )"))
+		}
+		p.pos++
+		return Ok(e)
+	}
+	at := p.pos
+	p.pos++
+	return match p.toks[at].kind {
+		Num => Ok(Lit(p.toks[at].value))
+		Name => Ok(Var(p.toks[at].text.clone()))
+		_ => Err(errorf("unexpected token at %d", at))
+	}
+}
+
+func eval(e Expr, vars map[string]int) Result[int] {
+	return match e {
+		Lit(v) => Ok(v)
+		Var(name) => match vars.get(name) {
+			Some(v) => Ok(*v)
+			None => Err(errorf("unknown variable %s", name))
+		}
+		Neg(x) => Ok(-eval(*x, vars)?)
+		Bin(op, a, b) => {
+			x := eval(*a, vars)?
+			y := eval(*b, vars)?
+			switch op {
+			case '+':
+				return Ok(x + y)
+			case '-':
+				return Ok(x - y)
+			case '*':
+				return Ok(x * y)
+			}
+			if y == 0 {
+				return Err(errorf("division by zero"))
+			}
+			Ok(x / y)
+		}
+	}
+}
+
+func run(src string, vars map[string]int) Result[int] {
+	p := Parser{toks: tokenize(src)?, pos: 0}
+	e := p.sum()?
+	return eval(e, vars)
+}
+
+func main() {
+	vars := map[string]int{"width": 12, "height": 7, "x": 3, "count": 1000}
+	total := 0
+	errors := 0
+	for i := 0; i < 200000; i++ {
+		n := strconv.Itoa(i % 1000)
+		src := "(" + n + " + width) * height - x * (count - " + n + ") / (x + " + n + " % 7)"
+		if i % 100 != 0 {
+			src = "(" + n + " + width) * height - x * (count - " + n + ") / (x + " + n + ") + -(x * x - 5)"
+		}
+		match run(src, vars) {
+			Ok(v) => total += v
+			Err(_) => errors++
+		}
+	}
+	fmt.Println(total, errors)
+}

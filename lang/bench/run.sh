@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and runs the benchmarks in Alloy, C and Go, checks that the outputs
-# agree and prints the best wall time of N runs. A benchmark without a Go
+# agree and prints the best wall time of N runs. X.cc instead of X.c is C++. A benchmark without a Go
 # version shows "-". A version using the C++ standard library, X_std.cc, is shown on a line of
 # its own.
 #
@@ -45,7 +45,9 @@ for name in "$@"; do
     if "$out/alloyc" build -O3 -o "$out/$name.a" "$here/alloy/$name.alloy"; then
         a=$(best "$out/$name.a" "$out/$name.a.out")
     fi
-    if clang -O3 -march=native -o "$out/$name.c" "$here/c/$name.c" -lm -lpthread; then
+    cc="clang -O3 -march=native" src=$here/c/$name.c
+    if [ ! -f "$src" ]; then cc="clang++ -std=c++20 -O3 -march=native" src=$here/c/$name.cc note="$note (C++)"; fi
+    if $cc -o "$out/$name.c" "$src" -lm -lpthread; then
         c=$(best "$out/$name.c" "$out/$name.c.out")
     fi
     if [ ! -d "$here/go/$name" ]; then
