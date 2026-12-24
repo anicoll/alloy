@@ -79,6 +79,7 @@ struct rt_task {
   _Atomic uint8_t waited;
   uint8_t taken;
   uint8_t linked;  // in scope->tasks
+  _Atomic uint8_t handoff;  // counts "task done" and "handle gone"; see below
   rt_task *qnext;
   rt_scope *scope;      // the one it belongs to
   rt_scope *cur_scope;  // innermost open
@@ -252,8 +253,18 @@ static inline void switch_out(rt_task *t) {
   rt_ctx_switch(&t->sp, w->sched_sp);
 }
 
+// A result nobody took is dropped by whichever comes second: the task finishing
+// or its handle going. Either way that is on a task's stack, so a drop method
+// may block, which the scheduler can't.
+static inline void drop_if_second(rt_task *t) {
+  if (t->drop_result && !t->taken &&
+      atomic_fetch_add_explicit(&t->handoff, 1, memory_order_acq_rel) == 1)
+    t->drop_result((char *)t + t->result_off);
+}
+
 __attribute__((used)) RT_HIDDEN void rt_task_main(rt_task *t) {
   t->entry((char *)t + HDR, (char *)t + t->result_off);
+  drop_if_second(t);
   t->state = T_DONE;
   switch_out(t);
   __builtin_trap();
@@ -879,18 +890,17 @@ static rt_task *task_alloc(rt_entry_fn entry, int64_t env_size, int64_t result_s
   return t;
 }
 
-void rt_task_retain(void *task) {
-  atomic_fetch_add_explicit(&((rt_task *)task)->refs, 1, memory_order_relaxed);
-}
-
-void rt_task_release(void *task) {
-  rt_task *t = task;
+static void task_unref(rt_task *t) {
   if (atomic_fetch_sub_explicit(&t->refs, 1, memory_order_acq_rel) != 1) return;
-  if (t->state == T_DONE && !t->taken && t->drop_result) t->drop_result((char *)t + t->result_off);
 #ifdef RT_TSAN
   if (t->fiber) __tsan_destroy_fiber(t->fiber);
 #endif
   rt_free(t, t->size);
+}
+
+void rt_task_release(void *task) {
+  drop_if_second(task);
+  task_unref(task);
 }
 
 void rt_scope_init(void *scope) {
@@ -1017,7 +1027,7 @@ static void finish(rt_worker *w, rt_task *t) {
   // gone after the decrement.
   if (atomic_fetch_sub_explicit(&s->pending, 1, memory_order_acq_rel) == (OWNER_WAITS | 1))
     ready_on(w, s->owner);
-  rt_task_release(t);
+  task_unref(t);
 }
 
 void *rt_task_wait(void *task) {

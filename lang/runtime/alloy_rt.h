@@ -70,8 +70,7 @@ void *rt_task_new(void *scope, rt_entry_fn entry, int64_t env_size, int64_t resu
 void *rt_task_env(void *task);                   // fill this in, then start
 void rt_task_start(void *task);
 void *rt_task_wait(void *task);                  // blocks; returns the result storage. Panics the second time.
-void rt_task_retain(void *task);
-void rt_task_release(void *task);                // last reference drops an untaken result
+void rt_task_release(void *task);                // the one handle goes; an untaken result is dropped
 bool rt_cancelled(void);                         // is the current task's scope, or one around it, cancelled
 void rt_yield(void);
 int64_t rt_num_cpus(void);
