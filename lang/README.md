@@ -108,7 +108,8 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- Interfaces are only constraints and parameter types.
+- No type switches on interface values, struct patterns, local types, type
+  aliases, struct embedding or self-calling closures yet.
 - The standard library is small: `args bufio errors fmt math os path rand
   sort strconv strings sync testing time unicode`.
 - No networking, no running of other programs, no C library bindings beyond
