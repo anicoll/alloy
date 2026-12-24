@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 func show(a float64, b float64) {
 	fmt.Println(min(a, b), max(a, b), min(b, a), max(b, a))
@@ -14,4 +17,12 @@ func main() {
 	show(2, -3)
 	x := float32(zero)
 	fmt.Println(min(x, -x, 1), max(-x, x), max(x, float32(2.5), -1))
+	stdlib()
+}
+
+func stdlib() {
+	zero := 0.0
+	nan := zero / zero
+	inf := 1.0 / zero
+	fmt.Println(math.Max(-zero, zero), math.Min(zero, -zero), math.Max(nan, inf), math.Min(-inf, nan), math.Max(nan, 1))
 }
