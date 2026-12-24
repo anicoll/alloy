@@ -1,0 +1,99 @@
+name: Lang fuzz
+
+# The checks of the Alloy compiler in lang/ that are too slow, or too random,
+# for every pull request (lang.yml). Each job prints its seed; run the workflow
+# by hand with that seed to repeat a failure, on the same commit. A failing
+# program is kept in the job's artifact.
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: First seed, a number (empty for a random one)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [compare, ownership, sources, schedules, mutation]
+    defaults:
+      run:
+        working-directory: lang
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lang/go.mod
+          cache: false
+      - name: Install clang 18
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: Choose the seed
+        env:
+          GIVEN: ${{ github.event.inputs.seed }}
+        run: |
+          set -euo pipefail
+          seed=${GIVEN:-$((RANDOM * 32768 + RANDOM + 1))}
+          case $seed in
+            *[!0-9]*) echo "the seed must be a number" >&2; exit 1 ;;
+          esac
+          echo "seed $seed on $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "SEED=$seed" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/out"
+      # Random programs, compared with the same programs in Go.
+      - name: Compare with Go
+        if: matrix.suite == 'compare'
+        run: |
+          set -euo pipefail
+          timeout 25m go run ./internal/difffuzz -seed "$SEED" -n 100000 -j 2 -time 18m \
+            -keep "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/log.txt"
+      # Random programs that move, borrow and share, some of them invalid:
+      # what the compiler accepts must run clean under the sanitizers.
+      - name: Ownership
+        if: matrix.suite == 'ownership'
+        run: |
+          set -euo pipefail
+          timeout 35m go run ./internal/ownfuzz -seed "$SEED" -n 100000 -j 2 -tsan -sched 4 -time 25m \
+            -keep "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/log.txt"
+      # Broken source gets a diagnostic, never a crash.
+      - name: Broken sources
+        if: matrix.suite == 'sources'
+        run: |
+          set -euo pipefail
+          go test -count=1 -timeout 15m -run '^$' -fuzz '^FuzzParse$' -fuzztime 5m ./parser
+          ALLOY_FUZZ=$SEED go test -count=1 -timeout 15m -run '^TestBroken$' ./check
+          DIFFFUZZ_SEED=$SEED DIFFFUZZ_MUTANTS=5000 \
+            go test -count=1 -timeout 15m -run '^TestMutatedSources$' ./internal/difffuzz
+      # Programs with tasks under many schedules, and every program under the
+      # address and leak sanitizers. The schedules are the same every night.
+      - name: Schedules and sanitizers
+        if: matrix.suite == 'schedules'
+        run: |
+          set -euo pipefail
+          ALLOY_SEEDS=25 go test -count=1 -timeout 25m -run '^TestSchedules$' ./tests
+          ALLOY_SANITIZE=1 go test -count=1 -timeout 15m -run '^TestCorpus$' ./tests
+      # Every rule of the ownership checker, turned off in turn, is noticed by
+      # some test. Not random.
+      - name: Mutations of the ownership checker
+        if: matrix.suite == 'mutation'
+        run: |
+          set -euo pipefail
+          ALLOY_MUTATE=all go test -count=1 -timeout 40m -v -run '^TestMutations$' ./own
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: lang-fuzz-${{ matrix.suite }}-${{ github.run_number }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
