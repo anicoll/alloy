@@ -111,14 +111,15 @@ type methodHit struct {
 }
 
 type checker struct {
-	U       *types.Universe
-	d       *diag.List
-	in      *Input
-	prelude *pkg
-	pkgs    map[string]*pkg
-	pkgList []*pkg
-	methods map[string][]*funcObj
-	hits    map[methodKey]*methodHit
+	deferred int // hidden locals made for deferred arguments
+	U        *types.Universe
+	d        *diag.List
+	in       *Input
+	prelude  *pkg
+	pkgs     map[string]*pkg
+	pkgList  []*pkg
+	methods  map[string][]*funcObj
+	hits     map[methodKey]*methodHit
 
 	fnDiags []int // indexes of the errors found inside function bodies
 

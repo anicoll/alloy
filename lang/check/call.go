@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"go/constant"
 	"strings"
 
@@ -1026,7 +1027,11 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		}
 	}
 	if !isLit || len(s.Call.Args) > 0 && home.defers != nil {
-		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{s.Call}}}}
+		call := s.Call
+		if !isLit {
+			call = f.deferArgs(call)
+		}
+		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{call}}}}
 	}
 	if home.defers != nil {
 		o := f.closure(lit)
@@ -1049,6 +1054,25 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		return
 	}
 	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos})
+}
+
+// deferArgs evaluates a deferred call's arguments now, as Go does, for calls
+// that are wrapped in a closure to run later. Constants stay, and so do places
+// that own storage, which the closure borrows.
+func (f *fn) deferArgs(call *ast.Call) *ast.Call {
+	out := *call
+	out.Args = append([]ast.Expr(nil), call.Args...)
+	for i, e := range out.Args {
+		o := f.argOpd(&arg{e: e}, nil)
+		if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) {
+			continue
+		}
+		f.c.deferred++
+		name := fmt.Sprintf("$d%d", f.c.deferred)
+		f.bindHidden(name, f.hidden("d", o))
+		out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name}
+	}
+	return &out
 }
 
 // deferList opens a function that has a defer in a loop: every deferred call

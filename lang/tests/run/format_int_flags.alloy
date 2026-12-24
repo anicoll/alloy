@@ -1,0 +1,13 @@
+package main
+
+import "fmt"
+
+func p(x int) {
+	fmt.Printf("[%#02X] [%+#x] [%#06x] [%+06d] [%+.0d] [%4.0d] [%#o] [%#.5o] [%-#8b] [% 05d]\n", x, x, x, x, x, x, x, x, x, x)
+}
+
+func main() {
+	p(0)
+	p(2)
+	p(-12)
+}

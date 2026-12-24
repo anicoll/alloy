@@ -1,0 +1,16 @@
+evaluated 1
+body 100
+deferred 2 s1
+evaluated 10
+evaluated 0
+evaluated 20
+evaluated 1
+evaluated 30
+evaluated 2
+body 999
+evaluated 2
+loop 2 30
+evaluated 1
+loop 1 20
+evaluated 0
+loop 0 10
