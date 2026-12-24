@@ -9,6 +9,7 @@ package nativeshadow
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 )
 
@@ -253,6 +254,34 @@ func (tr *Tracker) Waive(value any) {
 			a.waived = true
 		}
 	}
+}
+
+// Assigned records that variable was assigned the allocation value refers to.
+func (tr *Tracker) Assigned(value any, variable string) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if id := tr.lookupHeld(value); id != nil {
+		if a := tr.objs[id.ID]; a != nil && !slices.Contains(a.assigned, variable) {
+			a.assigned = append(a.assigned, variable)
+		}
+	}
+}
+
+// WasAssigned reports whether value is storage that variable was assigned as a
+// new allocation, or that one of its appends, at grown, allocated. Storage
+// whose release obligation was given up does not count.
+func (tr *Tracker) WasAssigned(value any, variable string, grown ...string) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	id := tr.lookupHeld(value)
+	if id == nil {
+		return false
+	}
+	a := tr.objs[id.ID]
+	if a == nil || a.waived {
+		return false
+	}
+	return slices.Contains(a.assigned, variable) || slices.ContainsFunc(grown, func(at string) bool { return a.SiteID == "append@"+at })
 }
 
 // release is the internal release implementation.

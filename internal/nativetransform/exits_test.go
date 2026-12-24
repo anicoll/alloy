@@ -204,3 +204,31 @@ func TestViolationsNextToCorrectShapesAreCaught(t *testing.T) {
 		}
 	}
 }
+
+// A clause that gives a variable storage it may not own gives up the checks of
+// that storage only: `b = nil` still releases what was allocated for b.
+func TestNilAfterStorageOfUnknownOwner(t *testing.T) {
+	const helpers = "func id(b []byte) []byte { return b }\nfunc fresh() []byte { b := make([]byte, 4); return b }\n"
+	const unknown = "var b, c []byte\nswitch {\ndefault:\nb = id([]byte{1, 2})\n}\nsink = b[0]\n"
+	for name, c := range map[string]struct {
+		body string
+		want string
+	}{
+		"make":        {unknown + "b = make([]byte, 4)\nb[0] = 1\nb = nil", ""},
+		"make_used":   {unknown + "b = make([]byte, 4)\nc = b\nb = nil\nsink = c[0]", "use_after_free"},
+		"call":        {unknown + "b = fresh()\nb[0] = 1\nb = nil", ""},
+		"call_used":   {unknown + "b = fresh()\nc = b\nb = nil\nsink = c[0]", "use_after_free"},
+		"append_used": {unknown + "b = append(b, 1, 2, 3, 4, 5, 6, 7, 8, 9)\nc = b\nb = nil\nsink = c[0]", "use_after_free"},
+		"loop":        {"var b []byte\nfor i := range 3 {\nswitch i {\ncase 0:\nb = id([]byte{1})\ndefault:\nb = make([]byte, 3)\nb[0] = 2\nb = nil\n}\n}\n_ = b", ""},
+		// The clause that drops the borrowed storage comes first in the source.
+		"borrowed": {"a := make([]byte, 4)\nvar b []byte\nfor i := range 3 {\nswitch i {\ncase 1:\nb = nil\ncase 0:\nb = id(append(a[:0:4], 1))\ncase 2:\nb = id([]byte{1})\n}\n}\nsink = a[0] + b[0]", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			violations, _, report := runShadow(t, exitHelpers+helpers+"func main() {\n"+c.body+"\n}\n")
+			if c.want == "" && len(violations) > 0 || c.want != "" && !slices.Contains(violations, c.want) {
+				t.Errorf("violations %v, want %q\n%s", violations, c.want, report)
+			}
+		})
+	}
+}

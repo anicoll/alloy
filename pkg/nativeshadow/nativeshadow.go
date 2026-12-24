@@ -56,6 +56,9 @@ type Allocation struct {
 	// variable set to nil, not on a plan.
 	owner   string
 	assumed bool
+	// assigned holds the variables the allocation was assigned to when it
+	// was registered: see Tracker.Assigned.
+	assigned []string
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").

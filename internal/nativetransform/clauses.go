@@ -1085,6 +1085,47 @@ func (t *transformer) waive(name string) ast.Stmt {
 	return &ast.ExprStmt{X: t.trackerCall("Waive", []ast.Expr{t.ident(name)})}
 }
 
+// A waived name may hold storage the variable does not own, so `v = nil` must
+// release only an allocation that was assigned to v itself. Which names are
+// waived is known at the end of the function: a loop may run a later clause
+// first.
+
+// variableKey identifies a local of a scoped function in the whole package.
+func (t *transformer) variableKey(name string) ast.Expr {
+	return t.stringLiteral(name + "@" + t.positionString(t.scope[name].pos))
+}
+
+// assigned records that name was assigned the allocation it now holds.
+func (t *transformer) assigned(name string) []ast.Stmt {
+	if t.scope[name] == nil {
+		return nil
+	}
+	return []ast.Stmt{&ast.ExprStmt{X: t.trackerCall("Assigned", []ast.Expr{t.ident(name), t.variableKey(name)})}}
+}
+
+// recordDrop keeps the releases of `name = nil` in a block for guardDrops.
+func (t *transformer) recordDrop(name string, pos token.Pos, rel []ast.Stmt) []ast.Stmt {
+	if t.scope[name] == nil || len(rel) == 0 || t.inPackage(name, pos) {
+		return rel
+	}
+	block := &ast.BlockStmt{List: rel}
+	t.drops[name] = append(t.drops[name], block)
+	return []ast.Stmt{block}
+}
+
+// guardDrops makes the recorded releases of waived names conditional.
+func (t *transformer) guardDrops() {
+	for name, blocks := range t.drops {
+		if !t.waived[name] {
+			continue
+		}
+		for _, b := range blocks {
+			args := append([]ast.Expr{t.ident(name), t.variableKey(name)}, t.grown[name]...)
+			b.List = []ast.Stmt{&ast.IfStmt{Cond: t.trackerCall("WasAssigned", args), Body: &ast.BlockStmt{List: b.List}}}
+		}
+	}
+}
+
 // listLocals returns the variables of a scoped function that list declares.
 func (t *transformer) listLocals(list []ast.Stmt) []string {
 	var names []string

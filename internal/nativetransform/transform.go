@@ -428,6 +428,8 @@ type transformer struct {
 	unscoped  map[int]string
 	waived    map[string]bool
 	unchecked int
+	// drops holds the releases placed at each `v = nil`: see guardDrops.
+	drops map[string][]*ast.BlockStmt
 	// ends is where the nodes of the scoped functions end in the source:
 	// ast.Node.End is computed from names, and unique names are longer.
 	ends map[ast.Node]token.Pos
@@ -619,6 +621,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	t.planFunc = fn.Name.Name
 	t.scope = t.locals[fn]
 	t.waived = map[string]bool{}
+	t.drops = map[string][]*ast.BlockStmt{}
 	if t.scope != nil {
 		defer func(all, scoped map[string]bool) { t.globalTracked, t.scopedGlobals = all, scoped }(t.globalTracked, t.scopedGlobals)
 		t.globalTracked, t.scopedGlobals = t.packageTracked, t.scopedPackage
@@ -647,6 +650,7 @@ func (t *transformer) transformFuncDecl(fn *ast.FuncDecl) {
 	}
 	t.prescanCarriedAliases(fn.Body)
 	t.transformBlockStmt(fn.Body)
+	t.guardDrops()
 	t.finishPlan(fn)
 	t.emitScopeRelease(fn.Body)
 
@@ -769,7 +773,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 			// reference: a logical release point, emitted before the
 			// assignment while the old value is still observable.
 			for _, v := range t.nilAssigned(s) {
-				newStmts = append(newStmts, t.nilRelease(v, s)...)
+				newStmts = append(newStmts, t.recordDrop(v, s.Pos(), t.nilRelease(v, s))...)
 			}
 			// For assignments, transform the statement first, then emit tracking
 			// after the assignment so it records the actual access.
@@ -868,6 +872,7 @@ func (t *transformer) transformBlockStmt(block *ast.BlockStmt) *ast.BlockStmt {
 						}
 						waive := t.adopt(s, ident.Name, owned)
 						newStmts = append(newStmts, &ast.ExprStmt{X: call})
+						newStmts = append(newStmts, t.assigned(ident.Name)...)
 						if t.inPackage(ident.Name, s.Pos()) {
 							newStmts = append(newStmts, &ast.ExprStmt{X: t.trackerCall("OwnPackage", []ast.Expr{t.ident(ident.Name), t.stringLiteral(ident.Name), t.stringLiteral("")})})
 						}
@@ -1606,9 +1611,6 @@ func (t *transformer) nilAssigned(s *ast.AssignStmt) []string {
 	for i, lhs := range s.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		rhs, ok2 := s.Rhs[i].(*ast.Ident)
-		if ok && t.waived[id.Name] {
-			continue // nothing checks the release of its storage
-		}
 		if ok && ok2 && rhs.Name == "nil" && t.observes(id.Name) {
 			out = append(out, id.Name)
 		}
@@ -2176,6 +2178,7 @@ func (t *transformer) declAllocations(d *ast.DeclStmt) []ast.Stmt {
 			}
 			waive := t.adopt(vs, name.Name, false)
 			out = append(out, &ast.ExprStmt{X: t.trackerCall("Allocate", []ast.Expr{site, pos, t.ident(name.Name)})})
+			out = append(out, t.assigned(name.Name)...)
 			out = append(out, t.ruleStmts(name.Name)...)
 			out = append(out, waive...)
 		}
