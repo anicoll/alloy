@@ -466,6 +466,9 @@ func (f *fn) bindPattern(b *ast.BindPat, t *types.Type, src matchSrc) hir.Pat {
 			src.up()
 		}
 	}
+	if need && !src.move && src.ro == "" && src.up != nil {
+		src.up() // on every pass: a closure notes afresh what it changes
+	}
 	switch {
 	case src.move:
 		if !c.isCopy(t) {

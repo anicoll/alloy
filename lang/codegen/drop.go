@@ -167,8 +167,8 @@ func (e *fn) dropBody(t *types.Type, p string) {
 			}
 			if need {
 				e.when(e.val("icmp eq %s %s, %d", l.tag, tag, wrapTag(l.tag, i)), func() {
-					body, _, _ := g.fieldsOf(v.Types)
-					e.dropMembers(body, v.Types, e.gep(l.ll, p, 1))
+					body, size, _ := g.fieldsOf(v.Types)
+					e.dropMembers(body, v.Types, e.payload(l, p, size))
 				})
 			}
 		}

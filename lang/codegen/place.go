@@ -57,6 +57,15 @@ func (e *fn) loadPtr(p string, t *types.Type) string {
 	return e.val("load ptr, ptr %s, align 8%s%s", p, md, e.g.mark(outside))
 }
 
+// payload is the address of an enum's payload. A payload of size 0 may not be
+// part of the enum's LLVM type at all, and any address will do.
+func (e *fn) payload(l *layout, p string, size int64) string {
+	if size == 0 {
+		return p
+	}
+	return e.gep(l.ll, p, 1)
+}
+
 // view loads a {ptr, len} pair stored at p.
 func (e *fn) view(p string) addr {
 	d := e.val("load ptr, ptr %s, align 8%s", p, e.g.mark(outside))
@@ -93,8 +102,8 @@ func (e *fn) address(p mir.Place) addr {
 			l := e.g.layoutOf(t)
 			if !l.niche && !isVoid(j.Type) {
 				ts := t.Named.Variants[j.V].Types
-				body, _, _ := e.g.fieldsOf(ts)
-				pay := e.gep(l.ll, a.p, 1)
+				body, size, _ := e.g.fieldsOf(ts)
+				pay := e.payload(l, a.p, size)
 				a.p = e.gep(body, pay, fieldIndex(ts, j.N))
 			}
 		case mir.ProjIndex:
