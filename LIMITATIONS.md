@@ -304,12 +304,12 @@ is reused or shadowed is not confused with another. Limits, each a named gap:
   `not observed (<reason>)`.
 - A variable allocated in a nested statement list of such a function is
   released at the end of that list only if that is safe. Otherwise the run
-  reports `release of x not checked: <reason>`: the list can be left early
-  (`return`, `break`, `continue`, `panic`, or a call that ends the program or
-  goroutine), the storage may still be in use afterwards (stored, deferred,
-  captured, used by a goroutine, returned through another variable, or passed
-  to a callee that may keep it), the variable may hold storage it did not
-  allocate, or a planned release lies outside its scope. A goroutine counts
+  reports `release of x not checked: <reason>`: a call may end the program or the
+  goroutine, or panic, before the end of the list, the storage may still be in
+  use afterwards (stored, deferred, captured, used by a goroutine, returned
+  through another variable, or passed to a callee that may keep it), the
+  variable may hold storage it did not allocate, or a planned release lies
+  outside its scope. A goroutine counts
   even when the list waits for it. Accesses are still observed, and a release
   elsewhere is still checked.
 - `select` itself is still a gap: its channel operations are not modelled.
@@ -319,7 +319,7 @@ function, one whose elements allocate is the gap `release of x not checked: an a
 an allocation`.
 
 In those nested lists an access to storage the tracker never registered is
-ignored rather than reported as `unknown_access`.
+ignored; elsewhere it is a gap.
 
 **Statements not observed (#121, conservatively contained).** The statement
 walker does not instrument `if`/`for`/`switch` headers, case expressions,
@@ -336,12 +336,23 @@ read `observed_clean` reads `unvalidated`.
 
 Remaining, without a gap or a fix:
 
-- `x := b; x = nil` reports a release of `b`, except in a nested statement list
-  of a function with clauses or labels.
 - A `//go:embed` program does not build instrumented.
-- With `-plan=scope`, or wherever a plan falls back to scope exit, a `return`
-  or `break` that leaves a scope early skips its release, so a correct program
-  reports `outstanding_release`.
+- With `-plan=scope`, or wherever a plan falls back to scope exit, a correct
+  program can still report a violation when it
+  - ends through `os.Exit` or by a panic raised in a called function, or leaves
+    a scope from inside a clause of a function that uses `goto`
+    (`outstanding_release`);
+  - assigns new storage over a variable that still owns some
+    (`outstanding_release`);
+  - declares a second variable with the name of a tracked one in a nested scope
+    of a function without clauses or labels;
+  - keeps storage in a package variable that some function of the package
+    allocates at its top level: the policy releases it at the end of that
+    function (`use_after_free`);
+  - defers a use of a variable that a nested block declares, as in a loop: the
+    policy releases it at the end of the block (`use_after_free`);
+  - discards the storage a function returns, or passes it straight on, as in
+    `_ = f()` or `g(f())`: nothing releases it (`outstanding_release`).
 - Only unobserved statements, unchecked releases and misplaced `//line` code
   turn an `observed_clean` plan site into `unvalidated`; other coverage gaps
   mark the run incomplete but leave the site status.
@@ -365,6 +376,37 @@ the analysis and the instrumented build alike. Two things are gaps:
 its own loop-variable rule: all iterations share one variable. Its other
 version defaults, the `GODEBUG` settings, are not applied: the instrumented
 program runs with those of the installed toolchain.
+
+**Release points under the scope-exit policy.** A scope's owned variables are
+released at its closing brace and before each `return`, `break`, `continue`,
+`goto` or `panic` that leaves it. Before a `return` or `panic` the release is
+deferred, so the statement's own operands are read first. `x = nil` releases
+nothing while the variable `x` was copied from still holds the storage, or when
+`x` is a parameter. Where the end of the scope is not a release point and no
+other is known, the run reports a gap instead of guessing:
+
+- `storage allocated at … outlives its variable's scope`: a variable
+  outside the scope holds it, a deferred call can reach the variable, a package
+  variable was allocated in a nested block, or the storage leaves as a named
+  result of a bare return, as a reslice, or from a method or function literal.
+  Accesses are still recorded; no release at that point is checked against them.
+- `storage … is held by a package variable` or `… may have other holders when a
+  package variable drops it`: setting a package variable to nil releases the
+  storage it was itself assigned, from any function. It is no release point if
+  the storage was assigned to another variable first, or if the package copies
+  the variable into another package variable, a field, an element, a literal or a
+  channel. When a package variable turns out to hold storage after its assumed
+  release, that release is withdrawn. A release the plan proposed is not.
+- `storage used at … was not seen allocated`: a parameter from untracked code,
+  a conversion such as `[]byte(s)`, the initial value of a package variable, a
+  call result. This used to be reported as an `unknown_access` or
+  `unknown_release` violation. The run is incomplete, never clean. Strings,
+  scalars, and structs and arrays of them have no lifetime and are not reported.
+- `the variable used at … holds references in its fields or elements`: the
+  storage behind the fields of a struct or array variable is not tracked. This
+  is noticed only where that variable itself is tracked. Storage allocated
+  straight into a field (`s.d = make(…)` on another variable, or through a
+  pointer) is not observed and gives no gap.
 
 **References that leave tracked variables (#121, conservatively contained).**
 The tracker follows a reference only through a variable (`x := y`, `y[a:b]`,

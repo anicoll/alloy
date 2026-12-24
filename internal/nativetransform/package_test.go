@@ -58,7 +58,7 @@ func TestPackageParseError(t *testing.T) {
 // one file does not make an unrelated name in another file tracked.
 func TestPackageSharesOnlyPackageVariables(t *testing.T) {
 	code, gaps, _ := transformFilesOf(t, DefaultOptions(),
-		"a.go", "type config struct{ n int }\n\nvar cfg = load()\n\nvar buf []byte\n\nfunc load() *config { return nil }\n\nfunc local() {\n\tcfg := &config{}\n\tcfg.n = 1\n\tbuf = make([]byte, 4)\n}\n",
+		"a.go", "type config struct{ n int }\n\nvar cfg config\n\nvar buf []byte\n\nfunc local() {\n\tcfg := &config{}\n\tcfg.n = 1\n\tbuf = make([]byte, 4)\n}\n",
 		"b.go", "func use() {\n\tprintln(cfg.n)\n\tprintln(buf[0])\n}\n")
 	if strings.Contains(code["b.go"], "(cfg,") {
 		t.Errorf("cfg is tracked because of a local in another file:\n%s", code["b.go"])

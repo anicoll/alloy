@@ -18,8 +18,8 @@ type State int
 const (
 	StateLive     State = iota // allocated, not yet logically released
 	StateReleased              // logically released at a release point
-	// StateSuperseded: the storage was replaced by a growing append and no
-	// release was claimed for it. It stays accessible through surviving
+	// StateSuperseded: the storage was replaced by a growing append, or
+	// outlived the variable that owned it, and no release was claimed for it. It stays accessible through surviving
 	// headers and is left to the collector; it is not an outstanding release.
 	StateSuperseded
 )
@@ -51,6 +51,14 @@ type Allocation struct {
 	// RegionGen the region generation it was allocated in.
 	RegionID  int
 	RegionGen int
+	// owner is the package variable the allocation was assigned to, and
+	// assumed marks a release that rests on the end of a scope or on a
+	// variable set to nil, not on a plan.
+	owner   string
+	assumed bool
+	// assigned holds the variables the allocation was assigned to when it
+	// was registered: see Tracker.Assigned.
+	assigned []string
 }
 
 // NameRef renders the allocation identity for diagnostics ("#17").

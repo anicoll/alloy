@@ -155,22 +155,17 @@
   "flags": [
    "-plan=reclaim"
   ],
-  "status": "violation",
-  "verdict": "discrepant",
-  "detail": "want no_violation, the run says violation: a declined site has no release, so nothing can be used after it; this is a safe decline, not evidence of a safe rewrite",
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
   "observed": {
-   "result": "violation",
-   "caught_use": true,
-   "violations": [
-    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:29; accessed at main.go:15; generation 1)",
-    "use_after_free: access to freed object #1 (allocated at main.go:25; released at main.go:29; accessed at main.go:27; generation 1)",
-    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:29; accessed at main.go:15; generation 2)",
-    "use_after_free: access to freed object #2 (allocated at main.go:25; released at main.go:29; accessed at main.go:27; generation 2)",
-    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:29; accessed at main.go:15; generation 3)",
-    "use_after_free: access to freed object #3 (allocated at main.go:25; released at main.go:29; accessed at main.go:27; generation 3)"
+   "result": "incomplete",
+   "caught_use": false,
+   "gaps": [
+    "runtime: storage allocated at main.go:25 outlives its variable's scope at main.go:29: no release point is checked for it"
    ],
    "allocations_observed": 4,
-   "logical_releases": 4
+   "logical_releases": 0
   },
   "report": "docs/research/172/discrepancies/B172-3"
  },
@@ -183,21 +178,20 @@
   "flags": [
    "-plan=slots"
   ],
-  "status": "violation",
-  "verdict": "discrepant",
-  "detail": "want no_violation, the run says violation: no reader outlives a replacement",
+  "status": "incomplete",
+  "verdict": "no_evidence",
+  "detail": "no violation is named, but the run did not see everything",
   "observed": {
-   "result": "violation",
+   "result": "incomplete",
    "caught_use": false,
-   "violations": [
-    "unknown_access: access to untracked object"
-   ],
    "gaps": [
     "reference leaves tracked variables at main.go:14 (stored in a field, element or package variable): later use is not observed",
     "reference leaves tracked variables at main.go:28 (method receiver of c.Put): later use is not observed",
     "reference leaves tracked variables at main.go:29 (method receiver of c.Sum): later use is not observed",
     "main.go:19: range operand: not observed",
-    "main.go:27: range operand: not observed"
+    "main.go:27: range operand: not observed",
+    "runtime: storage used at main.go:12 was not seen allocated: its lifetime is not checked",
+    "runtime: storage used at main.go:13 was not seen allocated: its lifetime is not checked"
    ],
    "allocations_observed": 6,
    "logical_releases": 1

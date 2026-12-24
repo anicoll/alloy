@@ -97,6 +97,11 @@ func misplacedLines(files []*transformer) []string {
 // transformFiles instruments the files of one package. Everything that reads
 // other files' declarations runs before the first file is rewritten.
 func transformFiles(files []*transformer) {
+	asts := make([]*ast.File, len(files))
+	for i, t := range files {
+		asts[i] = t.file
+	}
+	names := resolveNames(files[0].fset, asts)
 	scopeFunctions(files)
 	for _, t := range files {
 		t.countStaticSites()
@@ -112,6 +117,14 @@ func transformFiles(files []*transformer) {
 		t.collectGlobalTracked()
 	}
 	sharePackageVars(files)
+	references := names.packageReferences(asts)
+	for _, t := range files {
+		t.names = names
+		t.scopedGlobals, t.scopedPackage = maps.Clone(t.globalTracked), maps.Clone(t.packageTracked)
+		for _, name := range references {
+			t.globalTracked[name], t.packageTracked[name] = true, true
+		}
+	}
 
 	for i, t := range files {
 		t.noteUnmodelledSync()
