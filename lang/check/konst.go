@@ -337,6 +337,10 @@ func (f *fn) constDecl(d *ast.ConstDecl) *opd {
 			return r
 		}
 		h := f.errf(d.Pos, "%s is not constant", d.Name)
+		if o.t != nil && !f.c.tableType(o.t) {
+			h.Help = "a const can hold numbers, bools, strings, and arrays, lists, structs and tuples of them, not a " + f.c.ts(o.t)
+			return f.c.badOpd(d.Pos)
+		}
 		h.Help = "a const is worked out by the compiler; make this a local variable, or a function that returns it"
 		return f.c.badOpd(d.Pos)
 	}

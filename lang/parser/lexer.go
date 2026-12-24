@@ -282,7 +282,11 @@ done:
 		_, err = strconv.ParseUint(s, 0, 64)
 	}
 	if errors.Is(err, strconv.ErrSyntax) {
-		l.errf(l.line, col, "malformed number %q", s)
+		if _, err := strconv.ParseFloat(strings.TrimSuffix(s, "i"), 64); err == nil && strings.HasSuffix(s, "i") {
+			l.errf(l.line, col, "there are no complex numbers, so %q has no meaning", s)
+		} else {
+			l.errf(l.line, col, "malformed number %q", s)
+		}
 	}
 	l.emit(token{kind: k, text: s, line: l.line, col: col})
 }

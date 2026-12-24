@@ -26,7 +26,7 @@ var rawBuiltins map[string]builtinFn
 func init() {
 	builtins = map[string]builtinFn{"len": biLen, "cap": biCap, "make": biMake, "append": biAppend, "min": biMinMax, "max": biMinMax,
 		"panic": biPanic, "move": biMove, "box": biBox, "replace": biReplace, "swap": biSwap, "close": biMethod1("close"),
-		"delete": biDelete, "copy": biCopy, "new": biNew, "print": biNew, "println": biNew,
+		"delete": biDelete, "clear": biClear, "copy": biCopy, "new": biNew, "recover": biNew, "complex": biNew, "real": biNew, "imag": biNew, "print": biNew, "println": biNew,
 		"errorf": func(f *fn, b *bcall) *opd { return f.fmtCall("Errorf", b.args, b.pos) }}
 	// SPEC 9, only in std.
 	p, v, n := "p", "v", "n" // argument kinds: rawptr, a value of the pointer's type, int
@@ -827,6 +827,19 @@ func biDelete(f *fn, b *bcall) *opd {
 	})
 }
 
+// clear(m) empties a map. For a list Go's clear sets every element to zero, but
+// s.clear() removes them, so clear(s) would be easy to get wrong.
+func biClear(f *fn, b *bcall) *opd {
+	if !f.count(b, 1) {
+		return f.c.badOpd(b.pos)
+	}
+	o := f.argOpd(&b.args[0], nil)
+	if !o.isBad(f.c) && f.noRef0(f.typeOf(o)).Kind == types.List {
+		return f.bad(b.pos, "clear only works on maps").help(f, "write xs.clear() to remove the elements, or a loop to set them")
+	}
+	return f.callMethod(o, "clear", nil, nil, b.pos)
+}
+
 // copy(dst, src) for lists of copy types.
 func biCopy(f *fn, b *bcall) *opd {
 	c := f.c
@@ -866,8 +879,13 @@ func biCopy(f *fn, b *bcall) *opd {
 
 func biNew(f *fn, b *bcall) *opd {
 	r := f.bad(b.pos, "undefined: %s", b.name)
-	if b.name == "new" {
+	switch b.name {
+	case "new":
 		return r.help(f, "write &T{..} or box(v)")
+	case "recover":
+		return r.help(f, "a panic ends the program; return a Result for errors that can be handled")
+	case "complex", "real", "imag":
+		return r.help(f, "there are no complex numbers")
 	}
 	return r.help(f, "use fmt.Println")
 }

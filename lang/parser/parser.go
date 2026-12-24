@@ -198,6 +198,10 @@ func (p *parser) file() *ast.File {
 		p.next()
 		p.group(func(int) {
 			im := &ast.Import{Pos: p.pos()}
+			if p.at(".") {
+				p.errorf(p.pos(), "there are no dot imports; write strings.ToUpper(..) with the package's name")
+				p.next()
+			}
 			if p.tok().kind == tIdent {
 				im.Name = p.next().text
 			}

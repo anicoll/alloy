@@ -13,11 +13,15 @@ import (
 	"github.com/anicoll/alloy/lang/types"
 )
 
-// Table is a constant array; Values are as in Const.
+// Table is a constant array, list, struct or tuple. Value is as in Const, with a
+// []any for each array, list, struct and tuple, a TableTag for an enum without data,
+// and nil for the zero value.
 type Table struct {
-	Type   *types.Type
-	Values []any
+	Type  *types.Type
+	Value any
 }
+
+type TableTag int
 
 // VTable is the method table of one concrete type used as one interface.
 type VTable struct {
@@ -55,9 +59,9 @@ type Func struct {
 	// Detached: the result carries what the first argument's referent borrows,
 	// but doesn't borrow the referent itself (next of chunks_mut).
 	Detached bool
-	HasGo   bool // contains a task scope of its own (SPEC 8)
-	Inline  bool // small prelude function: always inline
-	Cold    bool
+	HasGo    bool // contains a task scope of its own (SPEC 8)
+	Inline   bool // small prelude function: always inline
+	Cold     bool
 }
 
 type Local struct {
@@ -347,7 +351,7 @@ const (
 	AtomicCAS    // (p, old, new) bool
 	ScopeCurrent // () RawPtr[byte]: the innermost scope's handle
 	FnPtr        // (FuncRef) RawPtr[byte]: C function pointer of a non-closure
-	StaticRef    // (table int) Ref(Array): the data of Program.Tables[table]
+	StaticRef    // (table int) Ref(T): the data of Program.Tables[table]
 	IfaceMake    // (v own C, vtable int) Iface: moves v to the heap
 	IfaceRef     // (Borrow C, vtable int) Ref(Iface): no allocation
 	IfaceMethod  // (Borrow Iface, k int) Ref(Func): method k bound to the value

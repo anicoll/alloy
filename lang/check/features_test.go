@@ -170,3 +170,29 @@ func main() { g(1) }`, `can't assign to p: a parameter can't be assigned to`)
 	t := go cb()
 	t.wait()`, `cb changes a variable it captured, so a task can't use it`)
 }
+
+// Constants that are data.
+func init() {
+	reject(`type D struct { s string }
+func (d mut D) drop() {}
+const a = D{"x"}
+func main() { _ = a }`, `a is not constant`)
+	reject(`func f() int { return 1 }
+const a = [2]int{f(), 1}
+func main() { _ = a }`, `a is not constant`)
+	reject(`const a = []int{1}
+func main() { a[0] = 2 }`, `can't assign to a[0]: it is a constant`)
+	reject(`const a = []int{1}
+func main() { a.append(2) }`, `can't call a.append: it changes a, but it is a constant`)
+	reject(`const a = []int{1}
+func main() { b := move(a); fmt.Println(b) }`, `a only borrows its []int here, but move needs to own it`)
+}
+
+// Things Go has.
+func init() {
+	reject(`	f := func(n int) int { return f(n) }
+	fmt.Println(f(1))`, `undefined: f`)
+	reject(`	xs := []int{1}
+	clear(xs)`, `clear only works on maps`)
+	reject(`	recover()`, `undefined: recover`)
+}

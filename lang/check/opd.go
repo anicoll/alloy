@@ -41,6 +41,7 @@ type fn struct {
 	nclo    int  // closures so far, on the outermost function
 	iota    *int
 	named   *localFunc // f is the body of a local function
+	defines []string   // the names on the left of the declaration being checked
 	infers  bool       // the first return decides the result type
 }
 

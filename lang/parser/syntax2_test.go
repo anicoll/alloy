@@ -50,6 +50,10 @@ func TestErrors2(t *testing.T) {
 		{"type T interface { int | string }", "an interface can't list types"},
 		{"func f() { x := s.(T) }", "there are no type assertions"},
 		{"func f() { P{.., x} := p }", "must come last"},
+		{"func f() { switch v := x.(type) { } }", "there is no switch on x.(type)"},
+		{"import . \"strings\"", "there are no dot imports"},
+		{"func f() { x := a[0:1:2] }", "there are no slices with a capacity"},
+		{"func f() { x := 2.5i }", "there are no complex numbers"},
 	} {
 		_, d := parse("package p\n" + c.src)
 		if got := errText(d); !strings.Contains(got, c.want) {

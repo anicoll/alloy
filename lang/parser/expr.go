@@ -294,8 +294,12 @@ func (p *parser) postfix(x ast.Expr) ast.Expr {
 			if p.tok().kind == tInt {
 				x = &ast.Selector{Pos: pos, X: x, Name: p.next().text}
 			} else if p.at("(") {
-				p.errorf(pos, "there are no type assertions; write if v T := x { .. } or match x { v T => .. }")
 				p.next()
+				if p.at("type") {
+					p.errorf(pos, "there is no switch on x.(type); write match x { v T => .. _ => .. }")
+				} else {
+					p.errorf(pos, "there are no type assertions; write if v T := x { .. } or match x { v T => .. }")
+				}
 				p.skipPast(")")
 			} else {
 				x = &ast.Selector{Pos: pos, X: x, Name: p.member("name after \".\"")}
@@ -353,6 +357,11 @@ func (p *parser) index(x ast.Expr, pos ast.Pos) ast.Expr {
 		s := &ast.Slice{Pos: pos, X: x, Lo: lo}
 		if !p.at("]") {
 			s.Hi = p.expr()
+		}
+		if p.at(":") {
+			p.errorf(p.pos(), "there are no slices with a capacity, xs[a:b:c]; a window can't grow anyway")
+			p.next()
+			p.expr()
 		}
 		if !p.expect("]") {
 			p.skipPast("]")

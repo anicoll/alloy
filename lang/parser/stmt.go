@@ -385,7 +385,9 @@ func (p *parser) cond(s ast.Stmt) ast.Expr {
 	if es, ok := s.(*ast.ExprStmt); ok {
 		return es.X
 	}
-	p.errorf(s.Position(), "expected a condition, found a statement")
+	if p.nerr == 0 { // else it may come from that error
+		p.errorf(s.Position(), "expected a condition, found a statement")
+	}
 	return p.bad(s.Position())
 }
 

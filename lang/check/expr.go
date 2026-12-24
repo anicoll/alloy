@@ -2,6 +2,7 @@ package check
 
 import (
 	"go/constant"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -223,7 +224,13 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 		return f.bad(e.Pos, "%s is a package; name something in it: %s.X", e.Name, e.Name)
 	}
 	h := f.errf(e.Pos, "undefined: %s", e.Name)
+	defined := false
+	for g := f.parent; g != nil; g = g.parent {
+		defined = defined || slices.Contains(g.defines, e.Name)
+	}
 	switch {
+	case defined:
+		h.Help = "a func literal can't use the variable it is assigned to; to call itself it needs a name: func " + e.Name + "(..) { .. }"
 	case e.Name == "nil":
 		h.Help = "there is no nil: use Option[T] with None and Some(x); in place of return v, nil write return Ok(v)"
 	case c.enumWith(f.pkg, e.Name) != nil:

@@ -213,6 +213,9 @@ func (f *fn) let(name string, x hir.Expr, o *opd, pos ast.Pos) {
 }
 
 func (f *fn) varStmt(s *ast.VarStmt) {
+	old := f.defines
+	f.defines = s.Names
+	defer func() { f.defines = old }()
 	c := f.c
 	var t *types.Type
 	if s.Type != nil {

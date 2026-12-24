@@ -75,8 +75,11 @@ extern func getpid() int32          // C function, no body
 ```
 
 - There are no mutable package variables. `const` only.
-- A `const` can also be an array of numbers, bools or strings written out,
-  `const primes = [5]int{2, 3, 5}`: it is read-only data in the executable.
+- A `const` can also be an array, list, struct or tuple written out, of numbers,
+  bools, strings, enum variants without data, and more of these:
+  `const primes = []int{2, 3, 5}`, `const keys = [...]Key{{"enter", 13}, ..}`.
+  It is read-only data in the executable, and nothing runs to build it. Types
+  with a `drop` method, maps, boxes and calls are not allowed in it.
 - `type A = B` gives a type a second name. `type A B` makes a new type when `B`
   is a number, bool, string, list, array or func type; for any other `B` it is
   an alias too. An alias can't have type parameters.
@@ -331,6 +334,30 @@ exits with code 2.** It doesn't unwind or run defers.
 
 Discarding a `Result` from a call in statement position is an error; write
 `_ = f()`. `_ = x` evaluates `x`: calls run and indexes are checked.
+
+### 6.1 What Go has and Alloy leaves out
+
+These are left out on purpose.
+
+| Go | instead |
+|---|---|
+| `nil`, zero pointers | `Option[T]` |
+| package variables, `init` | pass values from `main` |
+| `(T, error)`, `v, ok :=` | `Result[T]` with `?`, `Option[T]` with `if Some(v) := ..` |
+| named results, bare `return` | plain result types |
+| `x.(T)`, `switch x.(type)` | `if v T := x`, `match x { v T => .. }` |
+| method values and expressions `x.F`, `T.F` | `func(a) => x.F(a)` |
+| `goto`, `fallthrough` | labelled blocks, `case a, b:`, local functions |
+| `recover` | a panic ends the program; return a `Result` |
+| `new(T)` | `&T{..}`, `box(v)` |
+| channel directions | `chan T` |
+| slices with a capacity `xs[a:b:c]` | windows never grow |
+| `for i = range` with old variables | `for i := range` |
+| range over a function | `gen(..)` |
+| complex numbers, struct tags | nothing |
+| `int \| float64` and `~T` in interfaces | `number`, `ordered`, `comparable` |
+| dot and blank imports | the package's name |
+| aliases with type parameters, methods on local types | a declared type |
 
 ## 7. Standard surface in draft 0
 
