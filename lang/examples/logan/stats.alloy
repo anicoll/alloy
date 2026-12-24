@@ -1,0 +1,136 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Entry struct {
+	IP string
+	Method string
+	Path string
+	Status int
+	Bytes int
+	Millis int
+}
+
+type Report struct {
+	File string
+	Outcome Result[Stats]
+}
+
+type Counter struct {
+	Name string
+	N int
+}
+
+type Stats struct {
+	Lines int
+	Bad int
+	Bytes int
+	Errors int
+	Status map[int]int
+	Paths map[string]int
+	Clients map[string]int
+	Millis []int
+}
+
+func newStats() Stats {
+	return Stats{}
+}
+
+func parseEntry(line string) Option[Entry] {
+	f := strings.Fields(line)
+	if len(f) != 6 {
+		return None
+	}
+	status := strconv.Atoi(f[3]).ok()?
+	bytes := strconv.Atoi(f[4]).ok()?
+	millis := strconv.Atoi(f[5]).ok()?
+	return Some(Entry{IP: f[0].clone(), Method: f[1].clone(), Path: f[2].clone(), Status: status, Bytes: bytes, Millis: millis})
+}
+
+func (s mut Stats) add(e Entry) {
+	s.Bytes += e.Bytes
+	if e.Status >= 500 {
+		s.Errors++
+	}
+	s.Status[e.Status] += 1
+	s.Paths[e.Path.clone()] += 1
+	s.Clients[e.IP.clone()] += 1
+	s.Millis.append(e.Millis)
+}
+
+func (s mut Stats) addText(text string) {
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		s.Lines++
+		match parseEntry(line) {
+			Some(e) => s.add(e)
+			None => s.Bad++
+		}
+	}
+}
+
+func (s mut Stats) merge(o Stats) {
+	s.Lines += o.Lines
+	s.Bad += o.Bad
+	s.Bytes += o.Bytes
+	s.Errors += o.Errors
+	for k, v := range o.Status {
+		s.Status[k] += v
+	}
+	for k, v := range o.Paths {
+		s.Paths[k.clone()] += v
+	}
+	for k, v := range o.Clients {
+		s.Clients[k.clone()] += v
+	}
+	s.Millis.extend(o.Millis)
+}
+
+func top(m map[string]int, n int) []Counter {
+	all := []Counter{}
+	for k, v := range m {
+		all.append(Counter{Name: k.clone(), N: v})
+	}
+	all.sort_by(func(a Counter, b Counter) bool {
+		if a.N != b.N {
+			return a.N > b.N
+		}
+		return a.Name < b.Name
+	})
+	all.truncate(n)
+	return all
+}
+
+func percentile(sorted []int, p int) int {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[(len(sorted) - 1) * p / 100]
+}
+
+func printTop(title string, m map[string]int, n int) {
+	fmt.Printf("\n%s\n", title)
+	for _, c := range top(m, n) {
+		fmt.Printf("  %6d  %s\n", c.N, c.Name)
+	}
+}
+
+func (s mut Stats) print(n int) {
+	fmt.Printf("lines %d, unreadable %d, bytes %d, server errors %d\n", s.Lines, s.Bad, s.Bytes, s.Errors)
+	codes := s.Status.keys()
+	codes.sort()
+	fmt.Println("\nstatus")
+	for _, c := range codes {
+		fmt.Printf("  %d  %d\n", c, s.Status.get_or(c, 0))
+	}
+	s.Millis.sort()
+	fmt.Printf("\nlatency ms: p50=%d p90=%d p99=%d max=%d\n", percentile(s.Millis, 50), percentile(s.Millis, 90), percentile(s.Millis, 99), percentile(s.Millis, 100))
+	printTop("top paths", s.Paths, n)
+	printTop("top clients", s.Clients, n)
+}

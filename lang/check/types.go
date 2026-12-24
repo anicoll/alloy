@@ -251,6 +251,9 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		c.errf(te.Pos, "undefined: %s", te.Pkg).Help = fmt.Sprintf("add import %q", te.Pkg)
 	} else {
 		h := c.errf(te.Pos, "undefined type: %s", name)
+		if te.Pkg == "sync" && te.Name == "WaitGroup" {
+			h.Help = "there is no WaitGroup: put the go statements in scope { }, which waits for them"
+		}
 		if name == "error" {
 			h.Help = "the prelude has no type error"
 		}

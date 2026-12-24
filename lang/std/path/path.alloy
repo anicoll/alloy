@@ -1,0 +1,90 @@
+// Package path handles slash separated file paths. Functions that only cut a
+// path return a borrowed window and allocate nothing.
+package path
+
+import "strings"
+
+// Join puts a slash between two paths and cleans the result. An empty part is
+// left out.
+func Join(a string, b string) string {
+	if len(a) == 0 {
+		if len(b) == 0 {
+			return ""
+		}
+		return Clean(b)
+	}
+	if len(b) == 0 {
+		return Clean(a)
+	}
+	return Clean(a + "/" + b)
+}
+
+// Base is the last element: "c" for "a/b/c". It is "." for an empty path.
+func Base(p string) &string {
+	end := len(p)
+	for end > 1 && p[end - 1] == '/' {
+		end--
+	}
+	if end == 0 {
+		return "."
+	}
+	start := end
+	for start > 0 && p[start - 1] != '/' {
+		start--
+	}
+	if start == end {
+		return "/"
+	}
+	return p[start:end]
+}
+
+// Dir is all but the last element, cleaned: "a/b" for "a/b/c", "." for "c".
+func Dir(p string) string {
+	i := len(p) - 1
+	for i >= 0 && p[i] != '/' {
+		i--
+	}
+	return Clean(p[:i + 1])
+}
+
+// Ext is the suffix from the last dot of the last element, or "".
+func Ext(p string) &string {
+	for i := len(p) - 1; i >= 0 && p[i] != '/'; i-- {
+		if p[i] == '.' {
+			return p[i:]
+		}
+	}
+	return p[len(p):]
+}
+
+// Clean removes repeated slashes, "." and resolvable "..".
+func Clean(p string) string {
+	if len(p) == 0 {
+		return "."
+	}
+	rooted := p[0] == '/'
+	parts := []string{}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			if len(parts) > 0 && parts[len(parts) - 1] != ".." {
+				_ = parts.pop()
+				continue
+			}
+			if rooted {
+				continue
+			}
+		}
+		parts.append(part.clone())
+	}
+	out := parts.join("/")
+	if rooted {
+		return "/" + out
+	}
+	if len(out) == 0 {
+		return "."
+	}
+	return out
+}

@@ -1,6 +1,6 @@
-// error: var
+// error: package variables are not allowed
 package main
 
-var counter = 0
+var count = 0
 
 func main() {}

@@ -1,0 +1,25 @@
+3 false out []
+5 true out [a b]
+7 false x [-v]
+3 false out [-5 -]
+error: flag -n needs a value
+error: flag -n: "five" is not a whole number
+error: flag -v: "maybe" is not true or false
+error: unknown flag -zz (try --help)
+usage: t [flags]
+
+about
+
+flags:
+  -n int      count (default 3)
+  -v          verbose
+  -o string   output (default "out")
+  -h, --help  show this help
+"" clean="." base="." dir="." ext=""
+"a//b/./c" clean="a/b/c" base="c" dir="a/b" ext=""
+"/../a/.." clean="/" base=".." dir="/a" ext="."
+"../x/../.." clean="../.." base=".." dir=".." ext="."
+"a/b/" clean="a/b" base="b" dir="a/b" ext=""
+a/b.txt  .gz
+true true true
+true

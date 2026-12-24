@@ -1,0 +1,6 @@
+name,dept,salary,city
+Ann,eng,120000,Leeds
+Bob,ops,90000,"York, UK"
+Cy,eng,105000,Hull
+Dee,sales,80000,Leeds
+"Eve ""E""",ops,95000,Bath

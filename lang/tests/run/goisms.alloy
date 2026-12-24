@@ -1,0 +1,49 @@
+// Spellings a Go programmer writes.
+package main
+
+import (
+	"fmt"
+	"os"
+	"bufio"
+	"strings"
+	"unicode"
+)
+
+func pick(n int) int {
+	if n > 0 {
+		return n
+	}
+	os.Exit(3)
+}
+
+func readSelf() Result[void] {
+	w := bufio.NewWriter(os.Stdout)
+	w.WriteString("buffered\n")
+	f := os.Open(os.Args[0])?
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	if sc.Scan() {
+		w.WriteString("read\n")
+	}
+	return w.Flush()
+}
+
+func main() {
+	groups := map[string][]int{}
+	groups["a"].append(1)
+	groups["a"] = append(groups["a"], 2)
+	groups["b"] = append(groups["b"], 3)
+	more := []int{4, 5}
+	groups["b"] = append(groups["b"], more...)
+	groups["c"].extend(more)
+	fmt.Println(groups)
+
+	fmt.Println(len(os.Args), len(os.Args[1:]))
+	fmt.Fprintf(os.Stdout, "to %s\n", "stdout")
+	sb := strings.Builder{}
+	fmt.Fprint(&sb, "built ", 1)
+	fmt.Println(sb.String(), unicode.IsDigit('7'), string(unicode.ToUpper('é')))
+	_ = readSelf()
+	fmt.Println(pick(2))
+	fmt.Println(pick(0))
+}

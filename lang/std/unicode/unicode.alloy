@@ -1,0 +1,82 @@
+// Package unicode classifies runes. Draft 0 knows ASCII fully; of the rest it
+// knows the Latin-1, Greek and Cyrillic letters.
+package unicode
+
+func ToUpper(r rune) rune {
+	if r >= 'a' && r <= 'z' {
+		return r - 32
+	}
+	if r < 128 {
+		return r
+	}
+	if r >= 224 && r <= 254 && r != 247 {
+		return r - 32
+	}
+	if r >= 945 && r <= 971 && r != 962 {
+		return r - 32
+	}
+	if r >= 1072 && r <= 1103 {
+		return r - 32
+	}
+	if r >= 1104 && r <= 1119 {
+		return r - 80
+	}
+	return r
+}
+
+func ToLower(r rune) rune {
+	if r >= 'A' && r <= 'Z' {
+		return r + 32
+	}
+	if r < 128 {
+		return r
+	}
+	if r >= 192 && r <= 222 && r != 215 {
+		return r + 32
+	}
+	if r >= 913 && r <= 939 && r != 930 {
+		return r + 32
+	}
+	if r >= 1040 && r <= 1071 {
+		return r + 32
+	}
+	if r >= 1024 && r <= 1039 {
+		return r + 80
+	}
+	return r
+}
+
+func IsUpper(r rune) bool {
+	return ToLower(r) != r
+}
+
+func IsLower(r rune) bool {
+	return ToUpper(r) != r
+}
+
+func IsLetter(r rune) bool {
+	if r < 128 {
+		c := r | 32
+		return c >= 'a' && c <= 'z'
+	}
+	return IsUpper(r) || IsLower(r)
+}
+
+func IsDigit(r rune) bool {
+	return r >= '0' && r <= '9'
+}
+
+func IsSpace(r rune) bool {
+	return r == ' ' || (r >= 9 && r <= 13) || r == 133 || r == 160
+}
+
+func IsPunct(r rune) bool {
+	if r >= 128 {
+		return false
+	}
+	return r > 32 && r < 127 && !IsLetter(r) && !IsDigit(r) && !__symbol(r)
+}
+
+func __symbol(r rune) bool {
+	return r == '$' || r == '+' || r == '<' || r == '=' || r == '>' || r == '^' || r == '`' || r == '|' || r == '~'
+}

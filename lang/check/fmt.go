@@ -88,6 +88,9 @@ func (f *fn) fmtCall(name string, args []arg, pos ast.Pos) *opd {
 		if len(args) == 0 {
 			return f.bad(pos, "fmt.%s needs a writer", name)
 		}
+		if u, ok := args[0].e.(*ast.Unary); ok && u.Op == "&" {
+			args[0].e = u.X // Go passes &b for a strings.Builder
+		}
 		w = f.argOpd(&args[0], nil)
 		args = args[1:]
 		if w.isBad(c) {

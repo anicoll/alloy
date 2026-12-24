@@ -885,6 +885,8 @@ func (f *fn) mismatch(o *opd, want *types.Type, what string) {
 		t = t.Elem
 	}
 	switch {
+	case c.isPrelude(w, "Result") && c.isPrelude(t, "error"):
+		h.Help = "wrap it: Err(..)"
 	case t.IsNumber() && w.IsNumber():
 		h.Help = "convert it: " + c.ts(w) + "(" + orDefault(o.name, "x") + ")"
 	case c.isPrelude(w, "Result") && w.Named.Args[0] == t:
@@ -897,6 +899,9 @@ func (f *fn) mismatch(o *opd, want *types.Type, what string) {
 		h.Help = "borrow it as a list: " + orDefault(o.name, "x") + "[:]"
 	case w.Kind == types.Box && w.Elem == t:
 		h.Help = "put it in a box: box(..)"
+		if o.t.Kind == types.Ref {
+			h.Help = "parameters already borrow: write x T to read or x mut T to change, and pass the value without &; to return a borrow write the result type &T"
+		}
 	case t.Kind == types.String && c.isPrelude(w, "error"):
 		h.Help = "make an error: errorf(\"..\")"
 	case t.Kind == types.List && w.Kind == types.String && t.Elem == c.tByte:

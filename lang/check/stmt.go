@@ -147,7 +147,7 @@ func (f *fn) exprStmt(s *ast.ExprStmt) bool {
 				"keep the task and wait for it, t := go " + shorten(exprString(g.Call)) + " and t.wait(), or write _ = go .."
 			return false
 		}
-	} else if c.isPrelude(o.t, "Result") {
+	} else if c.isPrelude(o.t, "Result") && !f.isFmtWrite(s.X) {
 		f.errf(pos, "the Result of %s is not used, so an error would go unnoticed", shorten(exprString(s.X))).Help =
 			"add ? to pass the error on, use match, or write _ = " + shorten(exprString(s.X))
 		return false
@@ -294,7 +294,13 @@ func (f *fn) tupleParts(o *opd, names []string, pos ast.Pos) []*opd {
 	}
 	if o.t == nil || o.t.Kind != types.Tuple {
 		if o.t != nil && (c.isPrelude(o.t, "Result") || c.isPrelude(o.t, "Option")) {
-			f.errf(pos, "%s is one value of type %s, not %d", o.text(), c.ts(o.t), len(names)).Help = "errors aren't a second result here: write x := " + orDefault(o.name, "f()") + "? or use match"
+			h := f.errf(pos, "%s is one value of type %s, not %d", o.text(), c.ts(o.t), len(names))
+			x := orDefault(o.name, "f()")
+			if c.isPrelude(o.t, "Option") {
+				h.Help = "there is no second ok result: write if Some(v) := " + x + " { .. }, or for a map m.get_or(k, default)"
+			} else {
+				h.Help = "errors aren't a second result here: write v := " + x + "? to pass the error on, or match " + x + " { Ok(v) => .. Err(e) => .. }"
+			}
 		} else {
 			f.errf(pos, "%s on the left, but %s is one value", plural(len(names), "name"), f.describe(o))
 		}
@@ -512,6 +518,9 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 			return
 		}
 		f.emit(&hir.ExprStmt{X: o.x, Pos: pos})
+		return
+	}
+	if f.mapListAssign(lhs, rhs, pos) {
 		return
 	}
 	if m, k := f.mapIndex(lhs); m != nil {

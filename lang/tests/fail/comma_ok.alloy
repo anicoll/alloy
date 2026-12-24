@@ -1,0 +1,9 @@
+// error: there is no second ok result
+package main
+
+func main() {
+	m := map[string]int{}
+	v, ok := m["a"]
+	_ = v
+	_ = ok
+}

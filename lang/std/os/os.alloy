@@ -35,6 +35,8 @@ func __os_error(op string, path string, code int) error {
 
 // ---- files ----
 
+extern func dup(fd int32) int32
+
 type File struct {
 	fd int32
 	owned bool
@@ -80,6 +82,15 @@ func Create(path string) Result[File] {
 // OpenAppend opens for writing at the end, creating the file if needed.
 func OpenAppend(path string) Result[File] {
 	return __open(path, 2)
+}
+
+// Share gives a second handle on the same open file, which stays open until
+// both are closed. bufio takes one, so the file you opened stays yours.
+func (f File) Share() File {
+	if !f.owned {
+		return File{fd: f.fd, owned: false}
+	}
+	return File{fd: dup(f.fd), owned: true}
 }
 
 // __read is a raw read for bufio. Below 0 is -errno.
@@ -213,6 +224,34 @@ func Stat(path string) Result[FileInfo] {
 		return Err(__os_error("stat", path, int(r)))
 	}
 	return Ok(FileInfo{Size: size, IsDir: dir != 0})
+}
+
+extern func rename(oldPath rawptr[byte], newPath rawptr[byte]) int32
+extern func __errno_location() rawptr[int32]
+
+// Rename moves a file, replacing newPath if it exists.
+func Rename(oldPath string, newPath string) Result[void] {
+	a := []byte(oldPath)
+	a.append(0)
+	b := []byte(newPath)
+	b.append(0)
+	if rename(list_ptr(a), list_ptr(b)) != 0 {
+		return Err(__os_error("rename", oldPath, -int(ptr_load(__errno_location()))))
+	}
+	return Ok()
+}
+
+// MkdirAll makes a directory and any parents it needs.
+func MkdirAll(path string) Result[void] {
+	for i := 1; i <= len(path); i++ {
+		if i == len(path) || path[i] == '/' {
+			part := path[:i]
+			if !Exists(part) {
+				Mkdir(part)?
+			}
+		}
+	}
+	return Ok()
 }
 
 func Exists(path string) bool {

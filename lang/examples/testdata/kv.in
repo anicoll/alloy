@@ -1,0 +1,12 @@
+set name Ann Smith
+set n 1
+set n 2
+get n
+get name
+del n
+get n
+list
+stats
+compact
+stats
+bogus

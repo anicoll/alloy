@@ -1,0 +1,50 @@
+// Package testing is what "alloyc test" runs. A test is a function
+// func TestX(t mut testing.T) in a file whose name ends in _test.alloy.
+//
+// Error and Errorf record a failure and go on. Fatal and Fatalf record it and
+// end that test at once: each test runs in a process of its own, and deferred
+// calls are not run.
+package testing
+
+import "os"
+
+type T struct {
+	failed bool
+}
+
+func (t mut T) __line(msg string) {
+	_ = os.Stdout().WriteString("    " + msg + "\n")
+}
+
+func (t mut T) Log(msg string) {
+	t.__line(msg)
+}
+
+func (t mut T) Error(msg string) {
+	t.__line(msg)
+	t.failed = true
+}
+
+func (t mut T) Fail() {
+	t.failed = true
+}
+
+func (t mut T) Fatal(msg string) {
+	t.__line(msg)
+	os.Exit(1)
+}
+
+func (t mut T) FailNow() {
+	os.Exit(1)
+}
+
+func (t T) Failed() bool {
+	return t.failed
+}
+
+// __done ends a test's process with its result.
+func __done(t T) {
+	if t.failed {
+		os.Exit(1)
+	}
+}

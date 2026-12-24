@@ -1,0 +1,313 @@
+// csvq queries a CSV file.
+//
+//	alloyc run csvq.alloy -select name,salary -where 'dept=eng' -sort salary -desc people.csv
+//	alloyc run csvq.alloy -sum salary -group dept people.csv
+//
+// Without a file it reads standard input.
+package main
+
+import (
+	"fmt"
+	"os"
+	"args"
+	"strings"
+	"strconv"
+)
+
+type Table struct {
+	Header []string
+	Rows [][]string
+}
+
+type Cond struct {
+	Column int
+	Op string
+	Value string
+}
+
+type Group struct {
+	Key string
+	Count int
+	Sum float64
+}
+
+// splitLine splits one CSV line, with "quoted, fields" and "" for a quote.
+func splitLine(line string) []string {
+	fields := []string{}
+	cur := strings.Builder{}
+	quoted := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quoted {
+			if c != '"' {
+				cur.WriteByte(c)
+			} else if i + 1 < len(line) && line[i + 1] == '"' {
+				cur.WriteByte('"')
+				i++
+			} else {
+				quoted = false
+			}
+		} else if c == '"' {
+			quoted = true
+		} else if c == ',' {
+			fields.append(cur.String())
+			cur.Reset()
+		} else {
+			cur.WriteByte(c)
+		}
+	}
+	fields.append(cur.String())
+	return fields
+}
+
+func readTable(text string) Result[Table] {
+	t := Table{}
+	for n, line := range strings.Split(text, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" {
+			continue
+		}
+		row := splitLine(line)
+		if len(t.Header) == 0 {
+			t.Header = row
+			continue
+		}
+		if len(row) != len(t.Header) {
+			return Err(errorf("line %d: %d fields, want %d", n + 1, len(row), len(t.Header)))
+		}
+		t.Rows.append(row)
+	}
+	if len(t.Header) == 0 {
+		return Err(errorf("empty input"))
+	}
+	return Ok(t)
+}
+
+func column(t Table, name string) Result[int] {
+	for i, h := range t.Header {
+		if h == name {
+			return Ok(i)
+		}
+	}
+	return Err(errorf("no column %q (have %s)", name, strings.Join(t.Header, ", ")))
+}
+
+func parseCond(t Table, expr string) Result[Cond] {
+	ops := []string{"!=", ">=", "<=", "=", ">", "<", "~"}
+	for _, op := range ops {
+		at := strings.Index(expr, op)
+		if at > 0 {
+			col := column(t, expr[:at])?
+			return Ok(Cond{Column: col, Op: op.clone(), Value: expr[at + len(op):].clone()})
+		}
+	}
+	return Err(errorf("bad condition %q", expr))
+}
+
+// compare orders numbers numerically and everything else as text.
+func compare(a string, b string) int {
+	x := strconv.ParseFloat(a, 64)
+	y := strconv.ParseFloat(b, 64)
+	if x.is_ok() && y.is_ok() {
+		p := x.unwrap()
+		q := y.unwrap()
+		if p < q {
+			return -1
+		}
+		if p > q {
+			return 1
+		}
+		return 0
+	}
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+func matches(row []string, c Cond) bool {
+	v := row[c.Column]
+	switch c.Op {
+	case "=":
+		return v == c.Value
+	case "!=":
+		return v != c.Value
+	case "~":
+		return strings.Contains(v, c.Value)
+	case ">":
+		return compare(v, c.Value) > 0
+	case "<":
+		return compare(v, c.Value) < 0
+	case ">=":
+		return compare(v, c.Value) >= 0
+	default:
+		return compare(v, c.Value) <= 0
+	}
+}
+
+func printRows(header []string, rows [][]string) {
+	widths := []int{}
+	for _, h := range header {
+		widths.append(len(h))
+	}
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], len(cell))
+		}
+	}
+	printRow(header, widths)
+	rule := []string{}
+	for _, w := range widths {
+		rule.append(strings.Repeat("-", w))
+	}
+	printRow(rule, widths)
+	for _, row := range rows {
+		printRow(row, widths)
+	}
+}
+
+func printRow(row []string, widths []int) {
+	line := strings.Builder{}
+	for i, cell := range row {
+		if i > 0 {
+			line.WriteString("  ")
+		}
+		line.WriteString(cell)
+		line.WriteString(strings.Repeat(" ", widths[i] - len(cell)))
+	}
+	fmt.Println(strings.TrimRight(line.View(), " "))
+}
+
+func aggregate(t Table, rows [][]string, sumName string, groupName string) Result[void] {
+	sumAt := -1
+	if sumName != "" {
+		sumAt = column(t, sumName)?
+	}
+	groupAt := -1
+	if groupName != "" {
+		groupAt = column(t, groupName)?
+	}
+	groups := []Group{}
+	index := map[string]int{}
+	for _, row := range rows {
+		key := ""
+		if groupAt >= 0 {
+			key = row[groupAt].clone()
+		}
+		at := match index[key] {
+			Some(i) => i
+			None => {
+				groups.append(Group{Key: key.clone(), Count: 0, Sum: 0.0})
+				index[key.clone()] = len(groups) - 1
+				len(groups) - 1
+			}
+		}
+		groups[at].Count++
+		if sumAt >= 0 {
+			v := match strconv.ParseFloat(row[sumAt], 64) {
+				Ok(f) => f
+				Err(e) => return Err(errorf("column %s: %q is not a number", sumName, row[sumAt]))
+			}
+			groups[at].Sum += v
+		}
+	}
+	groups.sort_by(func(a Group, b Group) bool { return a.Key < b.Key })
+	for _, g := range groups {
+		label := "all"
+		if groupAt >= 0 {
+			label = g.Key.clone()
+		}
+		if sumAt >= 0 {
+			fmt.Printf("%-12s count=%d sum=%.2f avg=%.2f\n", label, g.Count, g.Sum, g.Sum / float64(g.Count))
+		} else {
+			fmt.Printf("%-12s count=%d\n", label, g.Count)
+		}
+	}
+	return Ok()
+}
+
+func run(cl args.CommandLine) Result[void] {
+	rest := cl.Args()
+	text := ""
+	if len(rest) > 0 {
+		text = os.ReadTextFile(rest[0])?
+	} else {
+		data := os.Stdin().ReadAll()?
+		text = string(data)
+	}
+	table := readTable(text)?
+
+	rows := [][]string{}
+	where := cl.StringValue("where")
+	if where != "" {
+		cond := parseCond(table, where)?
+		for _, row := range table.Rows {
+			if matches(row, cond) {
+				rows.append(row.clone())
+			}
+		}
+	} else {
+		rows = table.Rows.clone()
+	}
+
+	sortName := cl.StringValue("sort")
+	if sortName != "" {
+		at := column(table, sortName)?
+		desc := cl.BoolValue("desc")
+		rows.sort_by(func(a []string, b []string) bool {
+			c := compare(a[at], b[at])
+			if desc {
+				return c > 0
+			}
+			return c < 0
+		})
+	}
+
+	sum := cl.StringValue("sum")
+	group := cl.StringValue("group")
+	if sum != "" || group != "" {
+		return aggregate(table, rows, sum, group)
+	}
+
+	limit := cl.IntValue("n")
+	if limit > 0 && limit < len(rows) {
+		rows.truncate(limit)
+	}
+
+	picks := cl.StringValue("select")
+	if picks == "" {
+		printRows(table.Header, rows)
+		return Ok()
+	}
+	cols := []int{}
+	for _, name := range strings.Split(picks, ",") {
+		cols.append(column(table, name)?)
+	}
+	header := cols.map(func(c int) string { return table.Header[c].clone() })
+	out := [][]string{}
+	for _, row := range rows {
+		out.append(cols.map(func(c int) string { return row[c].clone() }))
+	}
+	printRows(header, out)
+	return Ok()
+}
+
+func main() {
+	p := args.New("csvq", "Query a CSV file.")
+	p.Usage("[file.csv]")
+	p.String("select", "", "columns to show, comma separated")
+	p.String("where", "", "filter: col=v, col!=v, col>v, col<v, col~substring")
+	p.String("sort", "", "column to sort by")
+	p.Bool("desc", false, "sort descending")
+	p.Int("n", 0, "show at most this many rows")
+	p.String("group", "", "count rows per value of this column")
+	p.String("sum", "", "sum this numeric column")
+	cl := p.MustParse()
+	if Err(e) := run(cl) {
+		fmt.Eprintln("csvq:", e.message())
+		os.Exit(1)
+	}
+}

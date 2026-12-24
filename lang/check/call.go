@@ -158,6 +158,9 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 		if o, ok := f.enumRef(fun.X, fun.Name, e.Args, want, fun.X.Position()); ok {
 			return o
 		}
+		if r, ok := f.mapListCall(fun.X, fun.Name, args, fun.Pos); ok {
+			return r
+		}
 		o := f.expr(fun.X, nil)
 		if o.isBad(c) {
 			f.quietly(func() {
@@ -166,6 +169,9 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 				}
 			})
 			return o
+		}
+		if r, ok := f.testingCall(o, fun.Name, args, fun.Pos); ok {
+			return r
 		}
 		return f.callMethod(o, fun.Name, args, want, fun.Pos)
 	}
@@ -392,6 +398,9 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	if !f.pkgStd() && listOfBorrows(in.result) {
 		return f.bad(pos, "%s would return %s, and a list can't hold borrows", name, c.ts(in.result)).
 			help(f, "return owned values from the function you pass, for example with .clone()")
+	}
+	if fo.pkg.path == "os" && fo.pkg.kind == pkgStd && name == "Exit" && !f.pkgStd() {
+		return f.neverReturns(val(call, in.result, pos), pos)
 	}
 	return val(call, in.result, pos)
 }
