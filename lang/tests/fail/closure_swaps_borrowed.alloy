@@ -1,0 +1,16 @@
+// error: a closure that borrows
+package main
+
+import "fmt"
+
+// Inside k nothing shows that h borrows xs, so k may not hand it to g.
+func main() {
+	g := own func() int { return 1 }
+	{
+		xs := []int{1}
+		h := func() int { return xs[0] }
+		k := func() { swap(g, h) }
+		k()
+	}
+	fmt.Println(g())
+}

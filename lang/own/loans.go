@@ -306,7 +306,7 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 			}
 			// A pointer to func values that stays raw: it matters what they
 			// borrow, not where they are.
-			if r.Op == hir.ListPtr && b.holds[a.Dst.Local] && !b.env[a.Dst.Local] {
+			if (r.Op == hir.ListPtr || r.Op == hir.PtrOfPlace) && b.holds[a.Dst.Local] && !b.env[a.Dst.Local] {
 				or(out, b.contents(s, o))
 				continue
 			}
@@ -432,7 +432,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			len(g.Elems) == 1 && b.opType(&g.Elems[0]).Kind == types.RawPtr {
 			b.report(st.Pos, "a task cannot return a borrowed value", "return a copy made with .clone()")
 		}
-		if g, ok := st.X.(*mir.Aggregate); ok && dropsLoans(g.Type) {
+		if g, ok := st.X.(*mir.Aggregate); ok && storage(g.Type) {
 			for i := range g.Elems {
 				b.keeps(s, &g.Elems[i], st.Pos)
 			}
@@ -456,6 +456,9 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			t := b.opType(o)
 			if t == nil || t.Kind != types.Ref || !t.Elem.HoldsBorrow() || !(t.Mut || t.Elem.Kind == types.Struct) {
 				continue
+			}
+			if ownsFuncs(t.Elem) && storage(t.Elem) {
+				continue // never holds a func value that borrows
 			}
 			others := b.set()
 			for j, q := range ops {

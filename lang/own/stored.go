@@ -23,8 +23,13 @@ func dropsLoans(t *types.Type) bool {
 	return (t.Kind == types.Struct || t.Kind == types.Enum) && !t.HoldsBorrow()
 }
 
-// intoStorage reports whether writing to p puts the value where its loans
-// would be lost.
+// storage reports a type whose parts never hold a func value that borrows. The
+// loans of an Option, a tuple or an array of func values are followed instead.
+func storage(t *types.Type) bool {
+	return t.Kind == types.List || t.Kind == types.Box || t.Kind == types.Struct || dropsLoans(t)
+}
+
+// intoStorage reports whether writing to p puts the value into storage.
 func (b *borrows) intoStorage(p mir.Place) bool {
 	t := b.f.Locals[p.Local].Type
 	for _, j := range p.Proj {
@@ -35,7 +40,7 @@ func (b *borrows) intoStorage(p mir.Place) bool {
 			t = j.Type
 			continue
 		}
-		if dropsLoans(t) {
+		if storage(t) {
 			return true
 		}
 		t = j.Type
@@ -55,7 +60,10 @@ func (b *borrows) keeps(s *lstate, o *mir.Operand, pos ast.Pos) {
 
 // contents returns the loans of the func values an argument gives access to,
 // as opposed to the borrow of the argument itself: stored funcs never borrow,
-// so only a local variable or tuple can hand one on.
+// so only a local variable or tuple can hand one on. What a closure reaches
+// through its captures and parameters may be such a variable of the function
+// around it, whose analysis doesn't see what the closure does with it: there
+// the loan of the parameter itself stands for whatever the variable borrows.
 func (b *borrows) contents(s *lstate, o *mir.Operand) flow.Bits {
 	set := b.operand(s, o)
 	if set == nil {
@@ -65,12 +73,29 @@ func (b *borrows) contents(s *lstate, o *mir.Operand) flow.Bits {
 		return set
 	}
 	out := b.set()
+	if t := b.opType(o); storage(t.Elem) {
+		return out
+	}
 	seen := map[int]bool{}
 	var walk func(set flow.Bits)
 	walk = func(set flow.Bits) {
+		// A borrow of part of what a parameter points to carries the parameter's
+		// loan as well; the part decides, not the whole.
+		covered := b.set()
+		set.Each(func(i int) {
+			if l := &b.loans[i]; l.param < 0 {
+				or(covered, s.of[l.place.Local])
+			}
+		})
 		set.Each(func(i int) {
 			l := &b.loans[i]
-			if seen[i] || l.param >= 0 {
+			if l.param >= 0 {
+				if b.f.IsClosure && !covered.Has(i) {
+					out.Set(i)
+				}
+				return
+			}
+			if seen[i] || b.stored(l.place) {
 				return
 			}
 			seen[i] = true
@@ -86,4 +111,17 @@ func (b *borrows) contents(s *lstate, o *mir.Operand) flow.Bits {
 	}
 	walk(set)
 	return out
+}
+
+// stored reports a place inside a list, box or struct, where a func value never
+// borrows.
+func (b *borrows) stored(p mir.Place) bool {
+	t := b.f.Locals[p.Local].Type
+	for _, j := range p.Proj {
+		if storage(t) {
+			return true
+		}
+		t = j.Type
+	}
+	return false
 }

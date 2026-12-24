@@ -465,10 +465,33 @@ func (h *hoister) operand(o mir.Operand) mir.Operand {
 	return o
 }
 
+// origin is the place p is part of, followed through borrows of places that
+// vary too, as far as the borrows are known.
+func (h *hoister) origin(p mir.Place) mir.Place {
+	q := h.resolve(p)
+	for n := 0; n < 8; n++ {
+		r, ok := h.src[q.Local].(*mir.Ref)
+		if !ok || len(q.Proj) == 0 {
+			break
+		}
+		q = h.resolve(mir.Place{Local: r.Place.Local, Proj: append(append([]mir.Proj(nil), r.Place.Proj...), q.Proj[1:]...)})
+	}
+	return q
+}
+
 // tainted reports that p may hold what a left out store wrote.
 func (h *hoister) tainted(p mir.Place) bool {
-	r := h.resolve(p)
+	if len(h.stores) == 0 {
+		return false
+	}
+	r := h.origin(p)
 	t := h.f.PlaceType(p)
+	// A borrow of unknown origin made in the loop could reach any store. One
+	// from before the loop can't: it would still be in use at the store.
+	if rt := h.f.Locals[r.Local].Type; len(r.Proj) > 0 && rt.Kind == types.Ref && int(r.Local) > h.f.NParams &&
+		(rt.Mut || h.assigned[r.Local]) {
+		return true
+	}
 	for _, q := range h.stores {
 		if meet(q, r) && !(len(q.Proj) > len(r.Proj) && (isList(t) || t.Kind == types.Ref || t.Kind == types.Box)) {
 			return true
@@ -541,14 +564,7 @@ func (h *hoister) leaveOut(s *mir.Assign) bool {
 	default:
 		return false
 	}
-	q := h.resolve(s.Dst)
-	for n := 0; n < 8; n++ { // on through borrows of places that vary
-		r, ok := h.src[q.Local].(*mir.Ref)
-		if !ok || len(q.Proj) == 0 {
-			break
-		}
-		q = h.resolve(mir.Place{Local: r.Place.Local, Proj: append(append([]mir.Proj(nil), r.Place.Proj...), q.Proj[1:]...)})
-	}
+	q := h.origin(s.Dst)
 	// An unknown borrow could reach anything.
 	if h.f.Locals[q.Local].Type.Kind == types.Ref && int(q.Local) > h.f.NParams {
 		return false
