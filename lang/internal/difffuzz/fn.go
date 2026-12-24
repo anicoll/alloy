@@ -327,9 +327,9 @@ func (g *Gen) probe() *Node {
 		lo, hi := g.r.Intn(9)-2, g.r.Intn(9)-2
 		return sf("str := lit[string](\"hello\")\nfmt.Println(\"probe\")\nfmt.Println(len(str[lit[int](%d):lit[int](%d)]))", lo, hi)
 	case 4:
-		t := pick(g, intTypes)
-		return n(fmt.Sprintf("fmt.Println(\"probe\")\nfmt.Println(lit[%s](7) %s lit[%s](%d))", t.a(), pick(g, []string{"/", "%"}), t.a(), k%3),
-			fmt.Sprintf("fmt.Println(\"probe\")\nfmt.Println(lit[%s](7) %s lit[%s](%d))", t.g(), "/", t.g(), k%3))
+		t, op := pick(g, intTypes), pick(g, []string{"/", "%"})
+		return n(fmt.Sprintf("fmt.Println(\"probe\")\nfmt.Println(lit[%s](7) %s lit[%s](%d))", t.a(), op, t.a(), k%3),
+			fmt.Sprintf("fmt.Println(\"probe\")\nfmt.Println(lit[%s](7) %s lit[%s](%d))", t.g(), op, t.g(), k%3))
 	case 5:
 		return sf("str := lit[string](\"héllo\")\nfmt.Println(\"probe\")\nfmt.Println(str[lit[int](%d)])", k-2)
 	case 6:
