@@ -160,6 +160,14 @@ func read_shared(s own shared[Rec]) int {
 	return show2(s)
 }
 
+func drain(g own Gen[[]int]) int {
+	n := 0
+	for v := range g {
+		n = n * 7 + show0(v)
+	}
+	return n
+}
+
 func gen_nest(v own [][]int) Gen[[]int] {
 	return gen(own func(yield func(own []int) bool) {
 		for _, x := range v {

@@ -18,6 +18,7 @@ func main() {
 		jobs    = flag.Int("j", 2, "programs at a time")
 		limit   = flag.Duration("time", 9*time.Minute, "stop starting programs after this long")
 		keep    = flag.String("keep", "", "directory for failures (default a new temporary one)")
+		seeds   = flag.Int("sched", 0, "also run each program under this many ALLOY_SCHED_SEED schedules")
 		tsan    = flag.Bool("tsan", false, "also run under the thread sanitizer")
 	)
 	flag.Parse()
@@ -48,7 +49,7 @@ func main() {
 				}
 				seed := *start + int64(i)
 				dir := filepath.Join(*keep, fmt.Sprintf("s%d", seed))
-				st, fails := Try(seed, *funcs, *mutants, dir, *tsan)
+				st, fails := Try(seed, *funcs, *mutants, dir, *tsan, *seeds)
 				mu.Lock()
 				total.add(st)
 				for _, f := range fails {

@@ -31,7 +31,7 @@ var mutations = []mutation{
 	{"move out of a capture", "moves.go", "if capturedIn(c.f, p) && ", "if false && "},
 	{"move out of a borrow", "moves.go", "j.Kind == mir.ProjDeref && t.Kind == types.Ref:", "false:"},
 	{"move of an element", "moves.go", "j.Kind == mir.ProjIndex && t.Kind != types.Array:", "false:"},
-	{"loans meet at a join", "loans.go", "if b != nil && s.of[i].Or(b) {", "if b != nil && false {"},
+	{"loans meet at a join", "loans.go", "if b != nil && s.of[i].Or(b) {", "if b != nil && false && s.of[i].Or(b) {"},
 	{"loan of a Ref", "loans.go", "case *mir.Ref:\n\t\tout.Set(b.site[a])", "case *mir.Ref:"},
 	{"loan of a window", "loans.go", "case *mir.Window:\n\t\tout.Set(b.site[a])", "case *mir.Window:"},
 	{"loans of parameters", "loans.go", "s.of[l.param].Set(i)", "_ = i"},
@@ -60,7 +60,7 @@ var mutations = []mutation{
 	{"drop methods see borrows", "live.go", "if t.Named.DropFn != \"\" {\n\t\t\treturn true\n\t\t}\n\t\tfor _, f", "for _, f"},
 	{"a closure's drop sees borrows", "live.go", "case types.Func:\n\t\treturn true", "case types.Func:\n\t\treturn false"},
 	{"replaced through a mutable borrow", "live.go", "ok && r.Mut {\n\t\t\t\t\t\tnot(r.Place.Local)", "ok && false {\n\t\t\t\t\t\tnot(r.Place.Local)"},
-	{"changers in tasks", "funcs.go", "task = task || has(&s.Args[i])", "task = false"},
+	{"changers in tasks", "funcs.go", "task = task || has(&s.Args[i])", "task = task || false && has(&s.Args[i])"},
 	{"changers as arguments", "funcs.go", "c.mark(g, mir.LocalID(i+1))", "_ = i"},
 	{"exclusive captures", "funcs.go", "from = has(&r.Env) || changesEnv(r.Env.Type)", "from = has(&r.Env)"},
 }

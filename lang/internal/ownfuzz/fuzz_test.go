@@ -13,7 +13,7 @@ func TestPrograms(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang is not installed")
 	}
-	st, fails := Try(1, 4, 3, t.TempDir(), false)
+	st, fails := Try(1, 4, 3, t.TempDir(), false, 0)
 	for _, f := range fails {
 		t.Error(f)
 	}
@@ -29,7 +29,7 @@ func TestInterpreted(t *testing.T) {
 	}
 	for seed := range seeds {
 		p := Generate(int64(1000+seed), 5)
-		Check(p, t.TempDir(), false, false, func(name, src, what string) {
+		Check(p, t.TempDir(), false, false, 0, func(name, src, what string) {
 			t.Errorf("seed %d: %s", 1000+seed, what)
 		})
 	}

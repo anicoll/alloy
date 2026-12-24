@@ -128,7 +128,7 @@ func clip(s string) string {
 
 // Try runs one generated program and its mutants in dir, which stays when
 // something fails.
-func Try(seed int64, funcs, mutants int, dir string, tsan bool) (st Stats, fails []string) {
+func Try(seed int64, funcs, mutants int, dir string, tsan bool, seeds int) (st Stats, fails []string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return st, []string{err.Error()}
 	}
@@ -140,7 +140,7 @@ func Try(seed int64, funcs, mutants int, dir string, tsan bool) (st Stats, fails
 	}
 	p := Generate(seed, funcs)
 	st.Programs = 1
-	Check(p, dir, tsan, true, bad)
+	Check(p, dir, tsan, true, seeds, bad)
 	r := rand.New(rand.NewSource(seed * 7919))
 	for i := range mutants {
 		src := Mutate(r, p.Src)
@@ -161,7 +161,7 @@ func Try(seed int64, funcs, mutants int, dir string, tsan bool) (st Stats, fails
 }
 
 // Check compares a valid program with its model.
-func Check(p *Program, dir string, tsan, native bool, bad func(name, src, what string)) {
+func Check(p *Program, dir string, tsan, native bool, seeds int, bad func(name, src, what string)) {
 	src := filepath.Join(dir, "main.alloy")
 	os.WriteFile(src, []byte(p.Src), 0o644)
 	type variant struct {
@@ -197,23 +197,31 @@ func Check(p *Program, dir string, tsan, native bool, bad func(name, src, what s
 			bad("main", p.Src, "valid program not compiled: "+err.Error())
 			return
 		}
-		r := execute(bin)
-		if f := memoryFault(r); f != "" || r.code != 0 {
-			bad("main", p.Src, fmt.Sprintf("%s: %s, status %d\n%s", v.name, f, r.code, r.err))
-			return
+		// Once as users run it, then under chosen schedules.
+		envs := [][]string{nil}
+		for i := range seeds {
+			envs = append(envs, []string{fmt.Sprintf("ALLOY_SCHED_SEED=%d", i+1)})
 		}
-		lines, drops := split(r.out)
-		if !slices.Equal(lines, p.Want) {
-			i := 0
-			for i < len(lines) && i < len(p.Want) && lines[i] == p.Want[i] {
-				i++
+		for _, env := range envs {
+			name := strings.Join(append([]string{v.name}, env...), " ")
+			r := execute(bin, env...)
+			if f := memoryFault(r); f != "" || r.code != 0 {
+				bad("main", p.Src, fmt.Sprintf("%s: %s, status %d\n%s", name, f, r.code, r.err))
+				return
 			}
-			bad("main", p.Src, fmt.Sprintf("%s: output differs at line %d: got %q want %q", v.name, i, at(lines, i), at(p.Want, i)))
-			return
-		}
-		if !slices.Equal(drops, p.Drops) {
-			bad("main", p.Src, fmt.Sprintf("%s: dropped %v, want %v", v.name, drops, p.Drops))
-			return
+			lines, drops := split(r.out)
+			if !slices.Equal(lines, p.Want) {
+				i := 0
+				for i < len(lines) && i < len(p.Want) && lines[i] == p.Want[i] {
+					i++
+				}
+				bad("main", p.Src, fmt.Sprintf("%s: output differs at line %d: got %q want %q", name, i, at(lines, i), at(p.Want, i)))
+				return
+			}
+			if !slices.Equal(drops, p.Drops) {
+				bad("main", p.Src, fmt.Sprintf("%s: dropped %v, want %v", name, drops, p.Drops))
+				return
+			}
 		}
 	}
 }

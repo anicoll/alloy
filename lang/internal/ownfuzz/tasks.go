@@ -173,4 +173,50 @@ func tasks() {
 			}
 		}
 	})
+	// A generator handed to another task.
+	flat(func(g *G) action {
+		v := g.pick(kNest, move)
+		if v == nil {
+			return nil
+		}
+		gn, t := g.name("g"), g.name("t")
+		g.emit("%s := gen_nest(%s)\n%s := go drain(%s)\nfmt.Println(\"%s\", %s.wait())", gn, v.name, t, gn, t, t)
+		v.moved = true
+		return func(m *machine) {
+			n := 0
+			for _, y := range m.take(v).([][]int) {
+				n = n*7 + show(y)
+			}
+			m.println(t, n)
+		}
+	})
+	// One closure called by several tasks at once: borrowing or owning, it
+	// only reads.
+	nesting(func(g *G) action {
+		a := g.anyVar(read, func(v *Var) bool { return v.k != kNoisy && v.k != kBag })
+		if a == nil {
+			return nil
+		}
+		own := a.allows(move, g.loopBase) && g.pct(50)
+		return g.within("if always() {", func() []action {
+			f := g.name("f")
+			if own {
+				g.emit("%s := own func() int {\nreturn show%d(%s)\n}", f, a.k, a.name)
+				a.moved = true
+			} else {
+				g.emit("%s := func() int {\nreturn show%d(%s)\n}", f, a.k, a.name)
+				defer freeze(a)()
+			}
+			t, u := g.name("t"), g.name("t")
+			g.emit("scope {\n%s := go apply(%s)\n%s := go apply(%s)\nfmt.Println(\"%s\", %s.wait(), %s.wait(), %s())\n}", t, f, u, f, f, t, u, f)
+			// The model looks before the value is taken.
+			return []action{func(m *machine) {
+				x := show(m.env[a])
+				m.println(f, x, x, x)
+				if own {
+					m.take(a)
+				}
+			}}
+		})
+	})
 }
