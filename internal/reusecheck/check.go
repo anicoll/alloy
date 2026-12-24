@@ -559,18 +559,19 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 		if depth == 0 {
 			return
 		}
+		held := map[place]content{}
 		for p, c := range s.mem {
-			if p.obj != o {
-				continue
+			if p.obj == o && c.buffer {
+				held[p] = c
 			}
-			if !c.buffer {
-				continue
-			}
+		}
+		for _, p := range sortedPlaces(held) {
+			c := held[p]
 			kids, kgens := c.refs.objects(), map[generation]bool{}
 			for x := range c.refs {
 				kgens[x.gen] = true
 			}
-			for x := range kids {
+			for _, x := range sortedObjects(kids) {
 				// A slice of the caller can be in the value for the length of a
 				// call. In a Put of &b it is the value.
 				if _, many := x.site.(anywhere); !many && x != o && (!x.symbolic() || x.within(o) || o.kind == fresh && p.path == "") {
@@ -767,7 +768,16 @@ func compareObjects(x, y *object) int {
 	if x == y {
 		return 0
 	}
-	return cmp.Or(cmp.Compare(x.kind, y.kind), cmp.Compare(x.depth, y.depth), cmp.Compare(sitePos(x), sitePos(y)), cmp.Compare(x.path, y.path))
+	if c := cmp.Or(cmp.Compare(x.kind, y.kind), cmp.Compare(x.depth, y.depth), cmp.Compare(sitePos(x), sitePos(y)), cmp.Compare(x.path, y.path)); c != 0 {
+		return c
+	}
+	// What one call made at several places.
+	p, _ := x.root().site.(resultKey)
+	q, _ := y.root().site.(resultKey)
+	if p.callee == nil || q.callee == nil {
+		return cmp.Compare(p.stored.path, q.stored.path)
+	}
+	return compareObjects(p.callee, q.callee)
 }
 
 func sortedObjects[V any](m map[*object]V) []*object {

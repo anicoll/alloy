@@ -1,6 +1,8 @@
 package reusecheck
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -67,6 +69,25 @@ func TestCases(t *testing.T) {
 		slices.Sort(want)
 		if !slices.Equal(got[name], want) {
 			t.Errorf("%s: found %q, want %q", name, got[name], want)
+		}
+	}
+}
+
+func TestSameReport(t *testing.T) {
+	var first []byte
+	for range 5 {
+		prog, err := load.Load(load.Options{Dir: "testdata/cases", Patterns: []string{"./..."}, Dependencies: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.MarshalIndent(Check(prog), "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			first = got
+		} else if !bytes.Equal(got, first) {
+			t.Fatalf("two runs differ:\n%s\n%s", first, got)
 		}
 	}
 }
