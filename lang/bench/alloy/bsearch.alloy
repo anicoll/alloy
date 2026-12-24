@@ -1,0 +1,32 @@
+package main
+
+import "fmt"
+
+func find(xs []int, want int) int {
+	lo := 0
+	hi := len(xs)
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if xs[mid] < want {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func main() {
+	n := 100000
+	xs := make([]int, n)
+	for i := 0; i < n; i++ {
+		xs[i] = i * 3
+	}
+	x := 12345
+	sum := 0
+	for i := 0; i < 5000000; i++ {
+		x = (x * 1103515245 + 12345) % 2147483648
+		sum += find(xs, (x >> 8) % 300000)
+	}
+	fmt.Println(sum)
+}

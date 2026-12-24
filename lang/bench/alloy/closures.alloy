@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+func main() {
+	n := 10000
+	xs := make([]int, n)
+	for i := 0; i < n; i++ {
+		xs[i] = i * 7919 % 10007
+	}
+	total := 0
+	for r := 0; r < 5000; r++ {
+		k := r % 13
+		total += xs.map(func(x int) int { return x * k + 1 }).
+			filter(func(x int) bool { return x & 1 == 0 }).
+			fold(0, func(a int, b int) int { return a + b })
+		total += xs.fold(0, func(a int, b int) int { return a + (b ^ k) })
+		if xs.any(func(x int) bool { return x == -k - 1 }) {
+			total++
+		}
+	}
+	fmt.Println(total)
+}
