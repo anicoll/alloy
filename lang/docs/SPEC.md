@@ -77,6 +77,12 @@ extern func getpid() int32          // C function, no body
 - There are no mutable package variables. `const` only.
 - A `const` can also be an array of numbers, bools or strings written out,
   `const primes = [5]int{2, 3, 5}`: it is read-only data in the executable.
+- `type A = B` gives a type a second name. `type A B` makes a new type when `B`
+  is a number, bool, string, list, array or func type; for any other `B` it is
+  an alias too. An alias can't have type parameters.
+- A function body can declare types too, visible from there to the end of the
+  block. They can use the function's type parameters, and can't have methods.
+- In a `const` group a line without a value repeats the previous line's values.
 - Names starting with a capital are exported from a package, as in Go.
 - A program is `package main` with `func main()`, `func main() Result[void]`
   (an `Err` prints `error: msg` on stderr and exits 1).
@@ -237,6 +243,10 @@ Go's operators and precedence, with these differences:
   `swap(xs, i, j)` for lists.
 - Enum variants are written `Shape.Circle(1.0)`; inside patterns, or when the
   expected type is known, `Circle(1.0)` is enough.
+- `name: { .. }` is a block that `break name` leaves.
+- `[...]T{..}` counts its elements. A constant key in a list or array literal
+  sets the index, `[...]string{Red: "red", Blue: "blue"}`; the elements left out
+  are zero.
 - `Point{X: 1, Y: 2}`, `Point{1, 2}`, `[]int{1, 2}`, `[3]int{1, 2, 3}`,
   `map[string]int{"a": 1}`, `[]T{}`.
 - Closures `func(x int) int { return x * k }` capture by borrow (copy types

@@ -1,0 +1,120 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Shape enum {
+	Circle(int)
+	Empty
+}
+
+type (
+	S       = Shape
+	Names   = map[string][]string
+	Str     = strings.Builder
+	Fn      = func(int) int
+	IntList = List[int]
+	Num     = int
+)
+
+type List[T any] struct {
+	xs []T
+}
+
+func (l List[T]) Len() int { return len(l.xs) }
+
+type Color int
+
+const (
+	Red Color = iota
+	Green
+	Blue
+)
+
+const (
+	a, b = iota, iota * 10
+	c, d
+	e, f
+)
+
+// Each instantiation has its own Pair.
+func pair[T any](x own T, y int) string {
+	type Pair struct {
+		x T
+		y int
+	}
+	type (
+		L    = []Pair
+		Kind enum {
+			One(Pair)
+			Two
+		}
+	)
+	var l L = []Pair{Pair{x: x, y: y}}
+	k := Kind.One(l.pop().unwrap())
+	return match k {
+		Kind.One(q) => fmt.Sprintf("%v", q)
+		Two => "two"
+	}
+}
+
+type Loud struct {
+	s string
+}
+
+func (l mut Loud) drop() { fmt.Println("drop", l.s) }
+
+func main() {
+	s := S.Circle(3)
+	var n Num = match s {
+		S.Circle(x) => x
+		Shape.Empty => 0
+	}
+	fmt.Println(n, s)
+	fmt.Println(Names{"a": []string{"x"}})
+	var fn Fn = func(x int) int { return x + n }
+	fmt.Println(fn(4))
+	fmt.Println(IntList{xs: []int{1, 2}}.Len())
+	fmt.Println(pair("x", 1), pair(2.5, 2))
+
+	type Point struct {
+		X int
+		Y int
+	}
+	for _, p := range []Point{{1, 2}, Point{3, 4}} {
+		type Point struct {
+			s string
+			l Loud
+		}
+		q := Point{s: fmt.Sprint(p.X), l: Loud{fmt.Sprint(p.Y)}}
+		fmt.Println(q.s, p)
+	}
+	type Node struct {
+		v    int
+		next Option[*Node]
+	}
+	fmt.Println(Node{v: 1, next: Some(box(Node{v: 2, next: None}))})
+
+	days := [...]string{"mon", "tue", "wed"}
+	fmt.Println(len(days), days)
+	names := [...]string{Blue: "blue", Red: "red"}
+	fmt.Println(len(names), names)
+	fmt.Println([]int{3: 1, 2, 0: 9}, [6]bool{4: true})
+	fmt.Println(a, b, c, d, e, f)
+out:
+	{
+		for i := range 10 {
+			if i == 3 {
+				break out
+			}
+			if i == 1 {
+				continue
+			}
+			fmt.Println(i)
+		}
+		fmt.Println("not reached")
+	}
+	fmt.Println("done")
+}

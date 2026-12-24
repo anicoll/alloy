@@ -41,7 +41,7 @@ func init() {
 }
 
 // operators, longest first
-var operators = strings.Fields(`&^= <<= >>= ... && || <- ++ -- == != <= >= := => += -= *= /= %= &= |= ^= << >> &^
+var operators = strings.Fields(`&^= <<= >>= ... && || <- ++ -- == != <= >= := => .. += -= *= /= %= &= |= ^= << >> &^
 + - * / % & | ^ < > = ! ( ) [ ] { } , ; . : ?`)
 
 type lexer struct {

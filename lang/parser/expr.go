@@ -182,6 +182,24 @@ func (p *parser) funcLit(pos ast.Pos, own bool) ast.Expr {
 	p.next() // func
 	ft := &ast.FuncType{Pos: tpos, Params: p.params()}
 	ft.Result = p.result()
+	if p.got("=>") {
+		if ft.Result != nil {
+			p.errorf(ft.Result.Position(), "func(..) => expr has no result type")
+		}
+		for i := range ft.Params { // bare names, not types
+			a := &ft.Params[i]
+			if n, ok := a.Type.(*ast.NamedType); ok && a.Name == "" && n.Pkg == "" && n.Args == nil && a.Mode == ast.ModeBorrow && !a.Variadic {
+				a.Name, a.Type = n.Name, nil
+			} else if a.Name == "" {
+				p.errorf(a.Pos, "this parameter needs a name")
+			}
+		}
+		old := p.inArm
+		p.inArm = false
+		x := p.expr()
+		p.inArm = old
+		return &ast.FuncLit{Pos: pos, Own: own, Type: ft, Expr: x}
+	}
 	if !p.at("{") {
 		if own {
 			p.expected("function body")
@@ -276,7 +294,7 @@ func (p *parser) postfix(x ast.Expr) ast.Expr {
 			if p.tok().kind == tInt {
 				x = &ast.Selector{Pos: pos, X: x, Name: p.next().text}
 			} else if p.at("(") {
-				p.errorf(pos, "type assertions are not supported")
+				p.errorf(pos, "there are no type assertions; write if v T := x { .. } or match x { v T => .. }")
 				p.next()
 				p.skipPast(")")
 			} else {
@@ -472,6 +490,15 @@ func (p *parser) onePattern() ast.Pattern {
 	case tInt, tFloat, tString, tRune:
 		return &ast.LitPat{Pos: pos, X: p.operand()}
 	case tIdent:
+		if u := p.peek(1); u.kind == tIdent || u.is("*") || u.is("map") || u.is("chan") || u.is("[") && p.namedParam() {
+			p.next()
+			x := &ast.TypePat{Pos: pos, Bind: bad}
+			if t.text != "_" {
+				x.Bind = &ast.BindPat{Pos: pos, Name: t.text}
+			}
+			x.Type = p.typ()
+			return x
+		}
 		if t.text == "_" {
 			p.next()
 			return bad
@@ -513,7 +540,7 @@ func (p *parser) namePattern() ast.Pattern {
 	if p.at("[") {
 		p.next()
 		p.list("]", func() { args = append(args, p.typ()) })
-		if !p.at(".") {
+		if !p.at(".") && !p.at("{") {
 			p.expected("\".\" after type arguments")
 		}
 	}
@@ -533,6 +560,16 @@ func (p *parser) namePattern() ast.Pattern {
 			p.list("]", func() { args = append(args, p.typ()) })
 		}
 	}
+	if p.at("{") {
+		t := &ast.NamedType{Pos: pos, Name: name, Args: args}
+		if enum != nil {
+			t.Pkg = enum.Name
+			if enum.Pkg != "" || enum.Args != nil {
+				p.errorf(pos, "too many names in pattern")
+			}
+		}
+		return p.structPattern(pos, t)
+	}
 	v := &ast.VariantPat{Pos: pos, Name: name}
 	if enum != nil {
 		v.Enum = enum
@@ -548,4 +585,31 @@ func (p *parser) namePattern() ast.Pattern {
 		return &ast.LitPat{Pos: pos, X: &ast.Ident{Pos: pos, Name: name}}
 	}
 	return &ast.BindPat{Pos: pos, Name: name}
+}
+
+// structPattern parses {Name: pattern, ..} or {pattern, pattern}.
+func (p *parser) structPattern(pos ast.Pos, t ast.TypeExpr) ast.Pattern {
+	x := &ast.StructPat{Pos: pos, Type: t}
+	p.next() // {
+	p.list("}", func() {
+		if p.at("..") {
+			if x.Rest {
+				p.errorf(p.pos(), "\"..\" can be written only once")
+			}
+			p.next()
+			x.Rest = true
+			return
+		}
+		f := ast.FieldPat{Pos: p.pos()}
+		if x.Rest {
+			p.errorf(f.Pos, "\"..\" must come last")
+		}
+		if p.tok().kind == tIdent && p.peek(1).is(":") {
+			f.Name = p.next().text
+			p.next()
+		}
+		f.Pat = p.pattern()
+		x.Fields = append(x.Fields, f)
+	})
+	return x
 }

@@ -467,6 +467,6 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 
 - Interface values work (lists, fields, results), but there is no type switch on
   them; use an `enum` with `match` when you need to know which type it is.
-- No struct embedding, struct patterns, local types, type aliases or `recover`.
+- No struct embedding, struct patterns or `recover`.
 - A closure cannot call itself. Write a named function.
 - No `log`, no time formatting, no running of other programs, no networking.

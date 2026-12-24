@@ -96,9 +96,28 @@ func (p *parser) stmt() []ast.Stmt {
 			return one(p.switchStmt(t.text))
 		case p.at("select"):
 			return one(p.selectStmt(t.text))
+		case p.at("{"):
+			return one(&ast.LabeledBlock{Pos: pos, Label: t.text, Body: p.block()})
 		}
-		p.errorf(pos, "a label must be on a for, switch or select")
+		p.errorf(pos, "a label must be on a for, switch, select or block")
 		return nil
+	}
+	if t.kind == tIdent && (t.text == "goto" && p.peek(1).kind == tIdent || t.text == "fallthrough" && p.peek(1).is(";")) {
+		p.errorf(pos, "there is no %s", t.text)
+		p.next()
+		p.syncStmt()
+		return nil
+	}
+	if p.atDestructuring() {
+		s := &ast.LetStmt{Pos: pos, Pat: p.pattern()}
+		switch s.Pat.(type) {
+		case *ast.StructPat, *ast.TuplePat:
+		default:
+			p.errorf(pos, "the left side of \":=\" is names, a struct pattern or a tuple pattern")
+		}
+		p.expect(":=")
+		s.X = p.expr()
+		return one(s)
 	}
 	if t.kind != tOp {
 		return one(p.simple(false))
@@ -112,10 +131,14 @@ func (p *parser) stmt() []ast.Stmt {
 	case "const":
 		return one(&ast.ConstStmt{Pos: pos, Decls: p.constDecls()})
 	case "type":
-		p.errorf(pos, "types must be declared at the top level")
 		p.next()
-		p.typeSpec()
-		return nil
+		s := &ast.TypeStmt{Pos: pos}
+		p.group(func(int) { s.Decls = append(s.Decls, p.typeSpec()) })
+		return one(s)
+	case "func":
+		if p.peek(1).kind == tIdent {
+			return one(p.funcStmt())
+		}
 	case "{":
 		return one(p.block())
 	case "if":
@@ -231,6 +254,57 @@ func (p *parser) simple(rangeOK bool) ast.Stmt {
 	return &ast.ExprStmt{X: lhs[0]}
 }
 
+// funcStmt parses func name(params) result {..} inside a function.
+func (p *parser) funcStmt() ast.Stmt {
+	s := &ast.FuncStmt{Pos: p.pos()}
+	p.next() // func
+	s.Name = p.ident("function name")
+	if p.at("[") {
+		p.errorf(p.pos(), "a function inside a function can't have type parameters")
+		p.typeParams()
+	}
+	ft := &ast.FuncType{Pos: s.Pos, Params: p.params()}
+	ft.Result = p.result()
+	s.Lit = &ast.FuncLit{Pos: s.Pos, Type: ft, Body: p.block()}
+	return s
+}
+
+// atDestructuring reports whether a statement is "User{..} := x" or "(..) := x".
+func (p *parser) atDestructuring() bool {
+	j := 0
+	if p.tok().kind == tIdent {
+		j = 1
+		if p.peek(j).is(".") && p.peek(j+1).kind == tIdent {
+			j += 2
+		}
+		if p.peek(j).is("[") {
+			j = p.past(p.i+j) - p.i
+		}
+		if !p.peek(j).is("{") {
+			return false
+		}
+	} else if !p.at("(") {
+		return false
+	}
+	return p.peek(p.past(p.i+j) - p.i).is(":=")
+}
+
+// past is the index of the token after the bracket that closes the one at j.
+func (p *parser) past(j int) int {
+	n := 0
+	for ; j < len(p.toks); j++ {
+		switch t := p.toks[j]; {
+		case t.is("(") || t.is("[") || t.is("{"):
+			n++
+		case t.is(")") || t.is("]") || t.is("}"):
+			if n--; n == 0 {
+				return j + 1
+			}
+		}
+	}
+	return j
+}
+
 // atPattern reports whether an if or for header continues with "pattern := x".
 // A plain list of names before ":=" is an ordinary declaration.
 func (p *parser) atPattern() bool {
@@ -258,7 +332,19 @@ func (p *parser) atPattern() bool {
 				}
 			}
 			return false
-		case "{", "}", "=":
+		case "{":
+			// "P{..} := x" is a struct pattern; anything else is the body.
+			k := p.past(j)
+			if j == p.i || !p.structName(j) || k >= len(p.toks) {
+				return false
+			}
+			switch u := p.toks[k]; {
+			case u.is(":=") || u.is(")") || u.is(",") || u.is("|"):
+			default:
+				return false
+			}
+			j = k - 1
+		case "}", "=":
 			return false
 		case ";":
 			if n <= 0 {
@@ -267,6 +353,12 @@ func (p *parser) atPattern() bool {
 		}
 	}
 	return false
+}
+
+// structName reports whether the "{" at j follows a type name.
+func (p *parser) structName(j int) bool {
+	t := p.toks[j-1]
+	return t.kind == tIdent || t.is("]")
 }
 
 // patternHeader parses "pattern := x".

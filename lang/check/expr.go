@@ -348,7 +348,7 @@ func (f *fn) inferVariant(en *typeObj, name string, args []ast.Expr, want *types
 		if v.Name != name {
 			continue
 		}
-		s := &tscope{pkg: en.pkg, file: en.file}
+		s := en.scope(nil)
 		tps, env := map[string]bool{}, map[string]*types.Type{}
 		for _, tp := range en.d.TypeParams {
 			tps[tp.Name] = true
@@ -370,7 +370,7 @@ func (f *fn) inferVariant(en *typeObj, name string, args []ast.Expr, want *types
 				f.use(o, x.Type(), name+"(..)")
 			}
 			if !c.unify(s, v.Types[j], x.Type(), tps, env) {
-				f.use(o, c.resolve(&tscope{pkg: en.pkg, file: en.file, env: env}, v.Types[j]), name+"(..)")
+				f.use(o, c.resolve(en.scope(env), v.Types[j]), name+"(..)")
 				return c.badOpd(pos)
 			}
 			lit.Args = append(lit.Args, x)
@@ -1246,7 +1246,11 @@ func (f *fn) composite(e *ast.CompositeLit, want *types.Type) *opd {
 			if et == c.bad {
 				return c.badOpd(e.Pos)
 			}
-			t = c.U.Array(int64(len(e.Elems)), et)
+			_, n, ok := f.elemIndexes(e.Elems)
+			if !ok {
+				return c.badOpd(e.Pos)
+			}
+			t = c.U.Array(n, et)
 		} else {
 			t = c.resolve(&f.tscope, te)
 		}
@@ -1271,12 +1275,28 @@ func (f *fn) composite(e *ast.CompositeLit, want *types.Type) *opd {
 	case t.Kind == types.Struct:
 		return f.structLit(e, t)
 	case t.Kind == types.List, t.Kind == types.Array:
-		var xs []hir.Expr
-		for _, el := range e.Elems {
-			if el.Key != nil {
-				return f.bad(el.Key.Position(), "list literals take no keys")
+		at, n, ok := f.elemIndexes(e.Elems)
+		if !ok {
+			return c.badOpd(e.Pos)
+		}
+		xs := make([]hir.Expr, n)
+		for i, el := range e.Elems {
+			xs[at[i]] = f.value(el.Value, t.Elem, "a list element")
+			if xs[at[i]].Type() == c.bad {
+				ok = false
 			}
-			xs = append(xs, f.value(el.Value, t.Elem, "a list element"))
+		}
+		for i, x := range xs {
+			if x == nil {
+				z := f.zero(t.Elem, e.Pos, "element "+itoa(i))
+				if z.isBad(c) {
+					return z
+				}
+				xs[i] = f.toValue(z)
+			}
+		}
+		if !ok {
+			return c.badOpd(e.Pos)
 		}
 		if t.Kind == types.List {
 			return val(&hir.ListLit{T: ht(t, e.Pos), Elems: xs}, t, e.Pos)
@@ -1300,6 +1320,51 @@ func (f *fn) composite(e *ast.CompositeLit, want *types.Type) *opd {
 		return f.bad(e.Pos, "%s is an enum; write %s.Variant(..)", c.ts(t), c.ts(t))
 	}
 	return f.bad(e.Pos, "%s can't be written with { }", c.ts(t))
+}
+
+// elemIndexes gives the index of each element of a list or array literal, where
+// a constant key sets the index as in Go, and the length they need.
+func (f *fn) elemIndexes(es []ast.KeyedElem) (at []int64, n int64, ok bool) {
+	next := int64(0)
+	var seen map[int64]bool
+	for _, el := range es {
+		if el.Key != nil {
+			o := f.expr(el.Key, f.c.tInt)
+			if o.isBad(f.c) {
+				return nil, 0, false
+			}
+			if o.cv == nil || constant.ToInt(o.cv).Kind() != constant.Int {
+				f.errf(el.Key.Position(), "the key of a list element is a constant index, not %s", f.describe(o))
+				return nil, 0, false
+			}
+			k, exact := constant.Int64Val(constant.ToInt(o.cv))
+			if !exact {
+				k = -1
+			}
+			if k < 0 || k >= 1<<16 {
+				f.errf(el.Key.Position(), "index %d is out of range", k)
+				return nil, 0, false
+			}
+			next = k
+			if seen == nil {
+				seen = map[int64]bool{}
+				for _, i := range at {
+					seen[i] = true
+				}
+			}
+		}
+		if seen[next] {
+			f.errf(el.Value.Position(), "element %d is given twice", next)
+			return nil, 0, false
+		}
+		if seen != nil {
+			seen[next] = true
+		}
+		at = append(at, next)
+		next++
+		n = max(n, next)
+	}
+	return at, n, true
 }
 
 // quietly runs a check only for its side effects on names.
@@ -1457,7 +1522,7 @@ func (f *fn) inferLiteral(to *typeObj, e *ast.CompositeLit, want *types.Type) *t
 					if t.Kind == types.Ref {
 						t = t.Elem
 					}
-					c.unify(&tscope{pkg: to.pkg, file: to.file}, ft, t, tps, env)
+					c.unify(to.scope(nil), ft, t, tps, env)
 				})
 			}
 		}

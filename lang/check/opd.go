@@ -63,6 +63,7 @@ type scope struct {
 	vars  map[string]*variable
 	order []*variable
 	konst map[string]*opd
+	types *localType // tscope.local outside this scope
 }
 
 type variable struct {
@@ -97,6 +98,7 @@ type jump struct {
 	hl     *hir.Label
 	loop   bool
 	broken bool
+	plain  bool // a labelled block: only break with its label leaves it
 }
 
 // opd is the result of checking an expression: a value, a place or a constant.
@@ -222,7 +224,7 @@ func (f *fn) never(pos ast.Pos, stmts ...hir.Stmt) hir.Expr {
 
 // ---- scopes and variables ----
 
-func (f *fn) push() { f.scope = &scope{up: f.scope, vars: map[string]*variable{}} }
+func (f *fn) push() { f.scope = &scope{up: f.scope, vars: map[string]*variable{}, types: f.local} }
 
 func (f *fn) pop() {
 	for _, v := range f.scope.order {
@@ -230,6 +232,7 @@ func (f *fn) pop() {
 			f.errf(v.pos, "declared and not used: %s", v.name)
 		}
 	}
+	f.local = f.scope.types
 	f.scope = f.scope.up
 }
 

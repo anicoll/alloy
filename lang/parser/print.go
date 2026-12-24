@@ -25,10 +25,8 @@ func Print(f *ast.File) string {
 		case *ast.FuncDecl:
 			p.funcDecl(d)
 		case *ast.TypeDecl:
-			p.ws("type ", d.Name)
-			p.typeParams(d.TypeParams)
-			p.ws(" ")
-			p.typ(d.Type)
+			p.ws("type ")
+			p.typeDecl(d)
 		case *ast.ConstDecl:
 			group := []*ast.ConstDecl{d}
 			for i+1 < len(f.Decls) {
@@ -44,6 +42,16 @@ func Print(f *ast.File) string {
 		p.ws("\n")
 	}
 	return p.b.String()
+}
+
+func (p *printer) typeDecl(d *ast.TypeDecl) {
+	p.ws(d.Name)
+	p.typeParams(d.TypeParams)
+	p.ws(" ")
+	if d.Alias {
+		p.ws("= ")
+	}
+	p.typ(d.Type)
 }
 
 type printer struct {
@@ -202,7 +210,11 @@ func (p *printer) typ(t ast.TypeExpr) {
 		p.typ(t.Elem)
 	case *ast.ArrayType:
 		p.ws("[")
-		p.expr(t.Len, 0, false)
+		if t.Len == nil {
+			p.ws("...")
+		} else {
+			p.expr(t.Len, 0, false)
+		}
 		p.ws("]")
 		p.typ(t.Elem)
 	case *ast.MapType:
@@ -237,7 +249,9 @@ func (p *printer) typ(t ast.TypeExpr) {
 	case *ast.StructType:
 		p.ws("struct ")
 		members(p, t.Fields, func(f ast.Field) {
-			p.ws(f.Name, " ")
+			if !f.Embedded {
+				p.ws(f.Name, " ")
+			}
 			p.typ(f.Type)
 		})
 	case *ast.EnumType:
@@ -252,6 +266,26 @@ func (p *printer) typ(t ast.TypeExpr) {
 		})
 	case *ast.InterfaceType:
 		p.ws("interface ")
+		if len(t.Embeds) > 0 {
+			p.ws("{")
+			p.indent++
+			for _, e := range t.Embeds {
+				p.nl()
+				p.typ(e)
+			}
+			for _, m := range t.Methods {
+				p.nl()
+				if m.Recv != nil {
+					p.ws("mut ")
+				}
+				p.ws(m.Name)
+				p.signature(m.Params, m.Result)
+			}
+			p.indent--
+			p.nl()
+			p.ws("}")
+			return
+		}
 		members(p, t.Methods, func(m *ast.FuncDecl) {
 			if m.Recv != nil {
 				p.ws("mut ")
@@ -331,6 +365,33 @@ func (p *printer) stmt(s ast.Stmt, hdr bool) {
 			return
 		}
 		p.consts(s.Decls)
+	case *ast.LetStmt:
+		p.pattern(s.Pat)
+		p.ws(" := ")
+		p.expr(s.X, 0, hdr)
+	case *ast.TypeStmt:
+		p.ws("type ")
+		if len(s.Decls) == 1 {
+			p.typeDecl(s.Decls[0])
+			return
+		}
+		p.ws("(")
+		p.indent++
+		for _, d := range s.Decls {
+			p.nl()
+			p.typeDecl(d)
+		}
+		p.indent--
+		p.nl()
+		p.ws(")")
+	case *ast.FuncStmt:
+		p.ws("func ", s.Name)
+		p.signature(s.Lit.Type.Params, s.Lit.Type.Result)
+		p.ws(" ")
+		p.block(s.Lit.Body)
+	case *ast.LabeledBlock:
+		p.label(s.Label)
+		p.block(s.Body)
 	case *ast.AssignStmt:
 		p.exprs(s.Lhs, hdr)
 		p.ws(" ", s.Op, " ")
@@ -493,6 +554,10 @@ func exprPrec(e ast.Expr) int {
 		return precedence(token{kind: tOp, text: e.Op})
 	case *ast.Unary, *ast.Go:
 		return precUnary
+	case *ast.FuncLit:
+		if e.Expr != nil { // it takes everything that follows
+			return 0
+		}
 	}
 	return precPostfix + 1
 }
@@ -573,6 +638,19 @@ func (p *printer) expr(e ast.Expr, min int, hdr bool) {
 	case *ast.FuncLit:
 		if e.Own {
 			p.ws("own ")
+		}
+		if e.Expr != nil {
+			p.ws("func(")
+			sep(p, e.Type.Params, func(a ast.Param) {
+				if a.Type == nil {
+					p.ws(a.Name)
+				} else {
+					p.param(a)
+				}
+			})
+			p.ws(") => ")
+			p.expr(e.Expr, 0, hdr)
+			return
 		}
 		p.typ(e.Type)
 		p.ws(" ")
@@ -675,6 +753,26 @@ func (p *printer) pattern(x ast.Pattern) {
 			sep(p, x.Args, p.pattern)
 			p.ws(")")
 		}
+	case *ast.TypePat:
+		p.pattern(x.Bind)
+		p.ws(" ")
+		p.typ(x.Type)
+	case *ast.StructPat:
+		p.typ(x.Type)
+		p.ws("{")
+		sep(p, x.Fields, func(f ast.FieldPat) {
+			if f.Name != "" {
+				p.ws(f.Name, ": ")
+			}
+			p.pattern(f.Pat)
+		})
+		if x.Rest {
+			if len(x.Fields) > 0 {
+				p.ws(", ")
+			}
+			p.ws("..")
+		}
+		p.ws("}")
 	case *ast.TuplePat:
 		p.ws("(")
 		sep(p, x.Elems, p.pattern)

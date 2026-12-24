@@ -310,7 +310,8 @@ func (p *parser) decl(f *ast.File) {
 func (p *parser) constDecls() []*ast.ConstDecl {
 	p.next() // const
 	var out []*ast.ConstDecl
-	var prev *ast.ConstDecl
+	var prevType ast.TypeExpr
+	var prev []ast.Expr
 	p.group(func(i int) {
 		var names []*ast.ConstDecl
 		for {
@@ -331,16 +332,16 @@ func (p *parser) constDecls() []*ast.ConstDecl {
 			if len(vals) != len(names) {
 				p.errorf(names[0].Pos, "%d constant names but %d values", len(names), len(vals))
 			}
-		} else if prev != nil && typ == nil && len(names) == 1 {
-			typ, vals = prev.Type, []ast.Expr{prev.Value}
+		} else if typ == nil && len(names) == len(prev) {
+			typ, vals = prevType, prev
 		} else {
 			p.errorf(names[0].Pos, "constant %s needs a value", names[0].Name)
 		}
+		prevType, prev = typ, vals
 		for j, c := range names {
 			if j < len(vals) {
 				c.Type, c.Value = typ, vals[j]
 				out = append(out, c)
-				prev = c
 			}
 		}
 	})
@@ -356,8 +357,11 @@ func (p *parser) typeSpec() *ast.TypeDecl {
 		}
 	}
 	if p.at("=") {
-		p.errorf(p.pos(), "type aliases are not supported")
+		if d.TypeParams != nil {
+			p.errorf(p.pos(), "a type alias can't have type parameters")
+		}
 		p.next()
+		d.Alias = true
 	}
 	d.Type = p.typ()
 	return d
@@ -455,7 +459,7 @@ func startsType(t token) bool {
 		return false
 	}
 	switch t.text {
-	case "*", "[", "(", "&", "&&", "map", "chan", "func", "struct", "enum", "interface":
+	case "*", "[", "(", "&", "&&", "<-", "map", "chan", "func", "struct", "enum", "interface":
 		return true
 	}
 	return false
@@ -609,6 +613,10 @@ func (p *parser) typ() ast.TypeExpr {
 		if p.got("]") {
 			return &ast.ListType{Pos: pos, Elem: p.typ()}
 		}
+		if p.got("...") {
+			p.expect("]")
+			return &ast.ArrayType{Pos: pos, Elem: p.typ()}
+		}
 		old := p.noLit
 		p.noLit = false
 		n := p.expr()
@@ -621,13 +629,27 @@ func (p *parser) typ() ast.TypeExpr {
 		k := p.typ()
 		p.expect("]")
 		return &ast.MapType{Pos: pos, Key: k, Value: p.typ()}
+	case "<-":
+		p.errorf(pos, "a channel type has no direction; write chan T")
+		p.next()
+		return p.typ()
 	case "chan":
 		p.next()
+		if p.at("<-") {
+			p.errorf(p.pos(), "a channel type has no direction; write chan T")
+			p.next()
+		}
 		return &ast.ChanType{Pos: pos, Elem: p.typ()}
 	case "(":
 		p.next()
 		var elems []ast.TypeExpr
-		p.list(")", func() { elems = append(elems, p.typ()) })
+		p.list(")", func() {
+			if p.namedParam() {
+				p.errorf(p.pos(), "results have no names; write only the types")
+				p.next()
+			}
+			elems = append(elems, p.typ())
+		})
 		if len(elems) == 1 {
 			return elems[0]
 		}
@@ -679,6 +701,18 @@ func (p *parser) body(commas bool, item func()) {
 func (p *parser) structType(pos ast.Pos) *ast.StructType {
 	s := &ast.StructType{Pos: pos}
 	p.body(false, func() {
+		if p.at("*") || p.tok().kind == tIdent && !p.namedParam() && !p.peek(1).is(",") {
+			f := ast.Field{Pos: p.pos(), Embedded: true}
+			f.Type = p.typ()
+			f.Name = embeddedName(f.Type)
+			if f.Name == "" {
+				p.errorf(f.Pos, "an embedded field is a named type T or *T")
+				return
+			}
+			p.noTag()
+			s.Fields = append(s.Fields, f)
+			return
+		}
 		var fs []ast.Field
 		for {
 			f := ast.Field{Pos: p.pos()}
@@ -688,20 +722,31 @@ func (p *parser) structType(pos ast.Pos) *ast.StructType {
 				break
 			}
 		}
-		if len(fs) == 1 && (p.at(";") || p.at("}") || p.at(".")) {
-			p.errorf(fs[0].Pos, "embedded fields are not supported; give the field a name, as in name Type")
-			if p.got(".") {
-				p.ident("type name")
-			}
-			return
-		}
 		t := p.typ()
+		p.noTag()
 		for _, f := range fs {
 			f.Type = t
 			s.Fields = append(s.Fields, f)
 		}
 	})
 	return s
+}
+
+func embeddedName(t ast.TypeExpr) string {
+	if b, ok := t.(*ast.BoxType); ok {
+		t = b.Elem
+	}
+	if n, ok := t.(*ast.NamedType); ok && n.Name != "_" {
+		return n.Name
+	}
+	return ""
+}
+
+func (p *parser) noTag() {
+	if p.tok().kind == tString {
+		p.errorf(p.pos(), "struct tags are not supported")
+		p.next()
+	}
 }
 
 func (p *parser) enumType(pos ast.Pos) *ast.EnumType {
@@ -721,6 +766,13 @@ func (p *parser) interfaceType(pos ast.Pos) *ast.InterfaceType {
 	it := &ast.InterfaceType{Pos: pos}
 	p.body(false, func() {
 		m := &ast.FuncDecl{Pos: p.pos()}
+		if p.tok().kind == tIdent && !p.peek(1).is("(") {
+			it.Embeds = append(it.Embeds, p.typ())
+			if p.at("|") {
+				p.errorf(p.pos(), "an interface can't list types; use the constraint ordered, number or comparable")
+			}
+			return
+		}
 		if p.got("mut") {
 			m.Recv = &ast.Param{Pos: m.Pos, Mode: ast.ModeMut}
 		}

@@ -62,6 +62,12 @@ type typeObj struct {
 	file  *file
 	d     *ast.TypeDecl
 	order int
+	busy  bool // an alias being followed
+	// Of a type declared in a function: its unique name, and what the function
+	// makes visible to it.
+	sym   string
+	env   map[string]*types.Type
+	local *localType
 }
 
 type constObj struct {
@@ -142,6 +148,8 @@ type checker struct {
 
 	gen map[string]*hir.Func // clone$T, eq$T, ...
 
+	localTypes map[localKey]*typeObj
+
 	ifaces    map[*types.Type]*ifaceInfo
 	vtables   []*hir.VTable
 	tables    []*hir.Table
@@ -174,7 +182,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	c := &checker{U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, deps: map[*hir.Func][]*hir.Func{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
-		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}}
+		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}}
 	c.bad, _ = c.U.NamedType(types.Struct, "<error>")
 	b := c.U.Basic
 	c.tBool, c.tInt, c.tUint, c.tByte, c.tRune = b(types.Bool), b(types.Int64), b(types.Uint64), b(types.Uint8), b(types.Int32)
@@ -289,6 +297,9 @@ func (c *checker) collect(key, name string, kind pkgKind, files []*ast.File) *pk
 			order++
 			switch d := d.(type) {
 			case *ast.FuncDecl:
+				if d.Name == "init" && d.Recv == nil && kind == pkgUser {
+					c.errf(d.Pos, "there are no init functions; call what is needed from main")
+				}
 				fo := &funcObj{pkg: p, file: f, d: d, insts: map[string]*inst{}}
 				p.funcs = append(p.funcs, fo)
 				if d.Recv == nil {

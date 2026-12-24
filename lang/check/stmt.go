@@ -56,6 +56,12 @@ func (f *fn) stmt(s ast.Stmt) bool {
 				f.scope.konst[d.Name] = o
 			}
 		}
+	case *ast.TypeStmt:
+		for _, d := range s.Decls {
+			f.localType(d)
+		}
+	case *ast.LabeledBlock:
+		return f.labeledBlock(s)
 	case *ast.AssignStmt:
 		f.assign(s)
 	case *ast.IncDecStmt:
@@ -835,7 +841,7 @@ func (f *fn) returnStmt(s *ast.ReturnStmt) {
 func (f *fn) branch(s *ast.BranchStmt) bool {
 	for i := len(f.jumps) - 1; i >= 0; i-- {
 		j := f.jumps[i]
-		if s.Label != "" && j.label != s.Label || s.Tok == "continue" && !j.loop {
+		if s.Label != "" && j.label != s.Label || s.Label == "" && j.plain || s.Tok == "continue" && !j.loop {
 			if s.Label != "" && j.label == s.Label {
 				f.errf(s.Pos, "continue needs the label of a loop")
 				return true

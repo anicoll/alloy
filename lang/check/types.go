@@ -12,9 +12,10 @@ import (
 
 // tscope is where a written type is looked up.
 type tscope struct {
-	pkg  *pkg
-	file *file
-	env  map[string]*types.Type // type parameters
+	pkg   *pkg
+	file  *file
+	env   map[string]*types.Type // type parameters
+	local *localType             // types declared in the function so far
 }
 
 var basicKinds = map[string]types.Kind{"bool": types.Bool, "int": types.Int64, "int8": types.Int8, "int16": types.Int16,
@@ -39,16 +40,21 @@ func (c *checker) lookupType(s *tscope, nt *ast.NamedType, use bool) any {
 			im.used = true
 		}
 		if o, ok := im.pkg.objs[nt.Name].(*typeObj); ok {
-			return o
+			return c.unalias(o, use)
 		}
 		return nil
+	}
+	for l := s.local; l != nil; l = l.up {
+		if l.obj.d.Name == nt.Name {
+			return c.unalias(l.obj, use)
+		}
 	}
 	if t, ok := s.env[nt.Name]; ok {
 		return t
 	}
 	if s.pkg != nil {
 		if o, ok := s.pkg.objs[nt.Name].(*typeObj); ok {
-			return o
+			return c.unalias(o, use)
 		}
 	}
 	name := nt.Name
@@ -243,6 +249,10 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 				return c.bad
 			}
 		}
+		if o.d.Alias && o.busy {
+			c.errf(o.d.Pos, "type %s refers to itself", o.d.Name)
+			return c.bad
+		}
 		return c.typeInst(o, args, te.Pos)
 	}
 	if te.Pkg != "" && s.file.imports[te.Pkg] == nil {
@@ -354,8 +364,17 @@ func origin(t *types.Type) *typeObj {
 
 // typeInst instantiates a declared type.
 func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.Type {
-	s := &tscope{pkg: o.pkg, file: o.file, env: map[string]*types.Type{}}
+	s := o.scope(map[string]*types.Type{})
 	name := o.pkg.prefix + o.d.Name
+	if o.sym != "" {
+		name = o.sym
+	}
+	if o.d.Alias {
+		o.busy = true
+		t := c.resolve(s, o.d.Type)
+		o.busy = false
+		return t
+	}
 	for i, tp := range o.d.TypeParams {
 		s.env[tp.Name] = args[i]
 	}
@@ -608,7 +627,7 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 		if len(nt.Args) != len(o.d.TypeParams) {
 			return fmt.Sprintf("interface %s needs %s", nt.Name, plural(len(o.d.TypeParams), "type argument"))
 		}
-		is := &tscope{pkg: o.pkg, file: o.file, env: map[string]*types.Type{}}
+		is := o.scope(map[string]*types.Type{})
 		for i, tp := range o.d.TypeParams {
 			is.env[tp.Name] = c.resolve(s, nt.Args[i])
 		}
@@ -776,6 +795,9 @@ func (c *checker) unify(s *tscope, te ast.TypeExpr, t *types.Type, tps map[strin
 		return t.Kind == types.Box && rec(te.Elem, t.Elem)
 	case *ast.ArrayType:
 		if t.Kind != types.Array {
+			return false
+		}
+		if te.Len == nil {
 			return false
 		}
 		n, ok := c.constInt(s, te.Len)
@@ -1162,6 +1184,9 @@ func typeString(te ast.TypeExpr) string {
 	case *ast.ListType:
 		return "[]" + typeString(te.Elem)
 	case *ast.ArrayType:
+		if te.Len == nil {
+			return "[...]" + typeString(te.Elem)
+		}
 		return "[" + exprString(te.Len) + "]" + typeString(te.Elem)
 	case *ast.MapType:
 		return "map[" + typeString(te.Key) + "]" + typeString(te.Value)
@@ -1188,6 +1213,10 @@ func typeString(te ast.TypeExpr) string {
 		return s
 	case *ast.StructType:
 		return "struct{..}"
+	case *ast.EnumType:
+		return "enum{..}"
+	case *ast.InterfaceType:
+		return "interface{..}"
 	}
 	return "?"
 }

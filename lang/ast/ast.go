@@ -66,6 +66,7 @@ type TypeDecl struct {
 	Name       string
 	TypeParams []TypeParam
 	Type       TypeExpr // *StructType, *EnumType, *InterfaceType or any other type
+	Alias      bool     // type A = B
 }
 
 // ConstDecl is one name of a const declaration. In a group, an omitted value
@@ -99,7 +100,7 @@ type (
 	}
 	ArrayType struct {
 		Pos  Pos
-		Len  Expr
+		Len  Expr // nil for [...]T
 		Elem TypeExpr
 	}
 	MapType struct {
@@ -140,13 +141,15 @@ type (
 	InterfaceType struct {
 		Pos     Pos
 		Methods []*FuncDecl
+		Embeds  []TypeExpr // interfaces whose methods it has too
 	} // no Body; Recv is nil, or has only Mode mut
 )
 
 type Field struct {
-	Pos  Pos
-	Name string
-	Type TypeExpr
+	Pos      Pos
+	Name     string
+	Type     TypeExpr
+	Embedded bool // written as a type only; Name is the type's name
 }
 
 type Variant struct {
@@ -201,11 +204,14 @@ type (
 		Type  TypeExpr
 		Elems []KeyedElem
 	}
+	// FuncLit: with Expr set it is the short form func(x) => expr, Body is nil and
+	// a parameter without a written type has Type nil.
 	FuncLit struct {
 		Pos  Pos
 		Own  bool
 		Type *FuncType
 		Body *Block
+		Expr Expr
 	}
 	Selector struct {
 		Pos  Pos
@@ -335,7 +341,31 @@ type (
 		Pos  Pos
 		Alts []Pattern
 	}
+	// TypePat is "c Circle": the type an interface value holds. Bind is a WildPat
+	// or a BindPat.
+	TypePat struct {
+		Pos  Pos
+		Bind Pattern
+		Type TypeExpr
+	}
+	// StructPat is User{Name: n, ..} or User{n, a}. Rest: written with "..".
+	StructPat struct {
+		Pos    Pos
+		Type   TypeExpr
+		Fields []FieldPat
+		Rest   bool
+	}
 )
+
+// FieldPat is one field of a StructPat; Name is "" if positional.
+type FieldPat struct {
+	Pos  Pos
+	Name string
+	Pat  Pattern
+}
+
+func (p *TypePat) Position() Pos   { return p.Pos }
+func (p *StructPat) Position() Pos { return p.Pos }
 
 func (p *WildPat) Position() Pos    { return p.Pos }
 func (p *BindPat) Position() Pos    { return p.Pos }
@@ -368,6 +398,28 @@ type (
 	ConstStmt struct {
 		Pos   Pos
 		Decls []*ConstDecl
+	}
+	// LetStmt: Pat := X with a struct or tuple pattern.
+	LetStmt struct {
+		Pos Pos
+		Pat Pattern
+		X   Expr
+	}
+	TypeStmt struct {
+		Pos   Pos
+		Decls []*TypeDecl
+	}
+	// FuncStmt is func name(..) {..} inside a function.
+	FuncStmt struct {
+		Pos  Pos
+		Name string
+		Lit  *FuncLit
+	}
+	// LabeledBlock: name: { .. }, which break name leaves.
+	LabeledBlock struct {
+		Pos   Pos
+		Label string
+		Body  *Block
 	}
 	// AssignStmt: Op "=" or "+=", "-=", ... Lhs may contain an Ident "_".
 	AssignStmt struct {
@@ -463,10 +515,16 @@ type SelectCase struct {
 	Body    *Block
 }
 
-func (s *Block) Position() Pos      { return s.Pos }
-func (s *ExprStmt) Position() Pos   { return s.X.Position() }
-func (s *VarStmt) Position() Pos    { return s.Pos }
-func (s *ConstStmt) Position() Pos  { return s.Pos }
+func (s *Block) Position() Pos     { return s.Pos }
+func (s *ExprStmt) Position() Pos  { return s.X.Position() }
+func (s *VarStmt) Position() Pos   { return s.Pos }
+func (s *ConstStmt) Position() Pos { return s.Pos }
+func (s *LetStmt) Position() Pos   { return s.Pos }
+func (s *TypeStmt) Position() Pos  { return s.Pos }
+func (s *FuncStmt) Position() Pos  { return s.Pos }
+func (s *LabeledBlock) Position() Pos {
+	return s.Pos
+}
 func (s *AssignStmt) Position() Pos { return s.Pos }
 func (s *IncDecStmt) Position() Pos { return s.Pos }
 func (s *SendStmt) Position() Pos   { return s.Pos }
