@@ -32,3 +32,5 @@ The harness runs this case with `go test`, first stock and then rewritten.
 B172-10 has the same omission for byte reuse in a generic type.
 
 **Event evidence.** Not collected.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site: eligible, and no reader that stops it. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

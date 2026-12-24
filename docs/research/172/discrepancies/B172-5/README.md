@@ -32,3 +32,5 @@ D=docs/research/172/discrepancies/B172-5; go run ./cmd/golife reuse -slots -out 
 Related to [B172-2](../B172-2/README.md), where the copy is an expression in the source. A fix for one need not cover the other, so they are listed apart.
 
 **Event evidence.** Not collected. The output comparison catches this.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site: eligible, and no reader that stops it. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

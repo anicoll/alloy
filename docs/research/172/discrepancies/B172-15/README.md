@@ -22,4 +22,6 @@ The emitted source is in [`generated.diff`](generated.diff), and the command com
 
 **Cases.** `nx_copy_self_shadow`, `nx_copy_param_shadow`, `nx_dot_import_shadow` (bytes) and `nx_r_copy_self_shadow` (regions). In each the length and the copy source have one spelling and are two variables. The storage may be reused; only the contents are wrong.
 
-The cause is described from outside: the analyser was not read. No event evidence was collected.
+The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The new buffer reads as 1 and not as 0 from round 1 on, in the storage of the round before.

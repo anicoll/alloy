@@ -32,3 +32,5 @@ sh docs/research/172/discrepancies/replay.sh B172-19
 The helper is generic in four programs and ordinary in four, so that is not the cause. The same arithmetic in the loop body is declined, and so is a helper that uses `unsafe.Add` or `unsafe.SliceData`. Every growth program of this kind is declined.
 
 The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

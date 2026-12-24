@@ -37,3 +37,5 @@ The two programs across packages fail with `alloy test -optimise ./...`. When on
 The directories and files of six `ux_` programs have unusual names. That is not the cause: `promoted_plain` has ordinary ones. The programs themselves print the right thing, and with the method in an ordinary file the site is declined. B172-7 and B172-10 are the same omission for slots and for generic instances, B172-25 for predeclared names.
 
 The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

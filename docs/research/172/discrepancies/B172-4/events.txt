@@ -1,0 +1,70 @@
+# cd testdata/challenge172 && golife run -shadow=native -plan=slots ./slots_generations_safe, at 8c13d33
+native shadow gap: reference leaves tracked variables at main.go:14 (stored in a field, element or package variable): later use is not observed
+native shadow gap: reference leaves tracked variables at main.go:28 (method receiver of c.Put): later use is not observed
+native shadow gap: reference leaves tracked variables at main.go:29 (method receiver of c.Sum): later use is not observed
+native shadow gap: main.go:19: range operand: not observed
+native shadow gap: main.go:27: range operand: not observed
+ALLOY NATIVE SHADOW
+14 1422
+3 346
+6 569
+0 0
+24 2334
+3 340
+1 0 alloc 1 main.go:26
+2 0 access 1 main.go:28
+3 0 alloc 2 main.go:12
+4 0 access 2 main.go:13
+5 0 entry_create 2 main.go:14
+6 0 access 2 main.go:14
+7 0 access 1 main.go:14
+8-9 0 access 1 main.go:29
+10 0 access 1 main.go:28
+11 0 alloc 3 main.go:12
+12 0 access 3 main.go:13
+13 0 entry_replace 3 main.go:14
+14 0 entry_retire 2 main.go:14
+15 0 access 3 main.go:14
+16 0 access 1 main.go:14
+17-18 0 access 1 main.go:29
+19 0 access 1 main.go:28
+20 0 alloc 4 main.go:12
+21 0 access 4 main.go:13
+22 0 entry_replace 4 main.go:14
+23 0 entry_retire 3 main.go:14
+24 0 access 4 main.go:14
+25 0 access 1 main.go:14
+26-27 0 access 1 main.go:29
+28 0 access 1 main.go:28
+29 0 entry_evict 4 main.go:14
+30 0 entry_retire 4 main.go:14
+31 0 access 1 main.go:14
+32-33 0 access 1 main.go:29
+34 0 access 1 main.go:28
+35 0 alloc 5 main.go:12
+36 0 access 5 main.go:13
+37 0 entry_create 5 main.go:14
+38 0 access 5 main.go:14
+39 0 access 1 main.go:14
+40-41 0 access 1 main.go:29
+42 0 access 1 main.go:28
+43 0 alloc 6 main.go:12
+44 0 access 6 main.go:13
+45 0 entry_replace 6 main.go:14
+46 0 entry_retire 5 main.go:14
+47 0 access 6 main.go:14
+48 0 access 1 main.go:14
+49-50 0 access 1 main.go:29
+51 0 release 1 main.go:31
+ALLOY LIFETIME VIOLATION: unknown_access - access to untracked object
+ALLOY LIFETIME VIOLATION: unknown_access - access to untracked object
+ALLOY SHADOW RECLAMATION
+sound=false complete=false steps=0
+
+ALLOY LIFETIME VIOLATION
+code: unknown_access
+access to untracked object
+
+ALLOY LIFETIME VIOLATION
+code: unknown_access
+access to untracked object

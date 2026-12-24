@@ -21,3 +21,5 @@ The emitted source is in [`generated.diff`](generated.diff), and the command com
 Since Go 1.26 the argument of `new` may be an expression; the record then starts as a copy of that value. The rewritten source uses the argument as a type. A repair of the spelling alone would reset the record to zero, which `if_reused` of these cases would show.
 
 The three programs run alone, because each would end its whole batch.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. The rewritten program does not build, so there are no events.

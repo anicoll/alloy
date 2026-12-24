@@ -36,3 +36,5 @@ Generic functions, as opposed to methods, are declined in the same positions. Th
 The cause is described from outside: the analyser was not read. The reproducers are the challenge programs themselves; none was reduced further.
 
 **Event evidence.** Not collected. The output comparison catches all 15.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

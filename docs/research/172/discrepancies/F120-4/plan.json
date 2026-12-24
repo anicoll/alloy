@@ -1,0 +1,78 @@
+{
+ "revision": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "command": "golife analyse -format=json ./cf_release_branch",
+ "directory": "testdata/challenge172",
+ "sites": [
+  {
+   "id": "example.com/challenge172/cf_release_branch.main#alloc2@cf_release_branch/main.go:16:11",
+   "position": "cf_release_branch/main.go:16:11",
+   "decision": "candidate",
+   "strategy": "deterministic_reclamation_candidate",
+   "releases": [
+    {
+     "function": "example.com/challenge172/cf_release_branch.finish",
+     "after": "*t2",
+     "kind": "load_scalar",
+     "position": "cf_release_branch/main.go:9:12"
+    },
+    {
+     "function": "example.com/challenge172/cf_release_branch.finish",
+     "after": "return",
+     "kind": "exit"
+    }
+   ],
+   "conditions": [
+    {
+     "code": "supported_site_kind",
+     "ok": true,
+     "detail": "site kind alloc (heap object (*[24]byte))"
+    },
+    {
+     "code": "not_in_loop",
+     "ok": true,
+     "detail": "allocation site is not inside a loop; a loop site may denote many live objects and needs a per-iteration proof"
+    },
+    {
+     "code": "no_blockers",
+     "ok": true,
+     "detail": "provenance walk found no escapes or unmodelled uses"
+    },
+    {
+     "code": "single_result_transfer",
+     "ok": true,
+     "detail": "producing function returns the tracked storage as 0 distinct result(s)"
+    },
+    {
+     "code": "unique_spawn_transfer",
+     "ok": true,
+     "detail": "each tracked value is transferred at most once"
+    },
+    {
+     "code": "spawn_not_in_loop",
+     "ok": true,
+     "detail": "no spawn occurs inside a loop"
+    },
+    {
+     "code": "no_parent_alias_after_spawn",
+     "ok": true,
+     "detail": "no surviving parent alias after any spawn/capture transfer"
+    },
+    {
+     "code": "no_deferred_or_panic_use",
+     "ok": true,
+     "detail": "no deferred or panic-path use of the tracked storage"
+    },
+    {
+     "code": "terminal_release_point",
+     "ok": true,
+     "detail": "1 terminal function(s) example.com/challenge172/cf_release_branch.finish; 2 release point(s) cover every path"
+    },
+    {
+     "code": "channel_transfer_proof",
+     "ok": true,
+     "detail": "no reference value is sent on a channel"
+    }
+   ]
+  }
+ ]
+}

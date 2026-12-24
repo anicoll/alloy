@@ -1,0 +1,13 @@
+stock
+ 1 new  r at main.go:31: storage #1, n 0
+ 2 keep o.first at main.go:33: storage #1, n 1
+ 3 new  r at main.go:31: storage #2, n 0
+ 4 new  r at main.go:31: storage #3, n 0
+ 5 read o.first at main.go:35: storage #1, n 1
+
+rewritten
+ 1 new  r at main.go:31: storage #1, n 0
+ 2 keep o.first at main.go:33: storage #1, n 1
+ 3 new  r at main.go:31: storage #1, n 0, which event 1 made
+ 4 new  r at main.go:31: storage #1, n 0, which event 3 made
+ 5 read o.first at main.go:35: storage #1, n 0, MADE AGAIN WHILE KEPT by event 3

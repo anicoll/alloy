@@ -1,0 +1,23 @@
+stock
+ 1 new  b at main.go:24: storage #1, len 6, bytes "\x00\x00\x00\x00\x00\x00"
+ 2 keep out[0] at main.go:25: storage #2, string "aaaaaa"
+ 3 new  b at main.go:24: storage #3, len 4, bytes "\x00\x00\x00\x00"
+ 4 new  b at main.go:24: storage #4, len 5, bytes "\x00\x00\x00\x00\x00"
+ 5 read out[0] at main.go:27: storage #2, string "aaaaaa"
+ 6 new  b at main.go:24: storage #5, len 6, bytes "\x00\x00\x00\x00\x00\x00"
+ 7 keep out[0] at main.go:25: storage #5, len 6, bytes "aaaaaa"
+ 8 new  b at main.go:24: storage #6, len 4, bytes "\x00\x00\x00\x00"
+ 9 new  b at main.go:24: storage #7, len 5, bytes "\x00\x00\x00\x00\x00"
+10 read out[0] at main.go:27: storage #5, len 6, bytes "aaaaaa"
+
+rewritten
+ 1 new  b at main.go:24: storage #1, len 6, bytes "\x00\x00\x00\x00\x00\x00"
+ 2 keep out[0] at main.go:25: storage #2, string "aaaaaa"
+ 3 new  b at main.go:24: storage #1, len 4, bytes "\x00\x00\x00\x00", which event 1 made
+ 4 new  b at main.go:24: storage #1, len 5, bytes "\x00\x00\x00\x00\x00", which event 3 made
+ 5 read out[0] at main.go:27: storage #2, string "aaaaaa"
+ 6 new  b at main.go:24: storage #3, len 6, bytes "\x00\x00\x00\x00\x00\x00"
+ 7 keep out[0] at main.go:25: storage #3, len 6, bytes "aaaaaa"
+ 8 new  b at main.go:24: storage #3, len 4, bytes "\x00\x00\x00\x00", which event 6 made
+ 9 new  b at main.go:24: storage #3, len 5, bytes "\x00\x00\x00\x00\x00", which event 8 made
+10 read out[0] at main.go:27: storage #3, len 6, bytes "ccccca", MADE AGAIN WHILE KEPT by event 8

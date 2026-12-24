@@ -39,3 +39,5 @@ LIMITATIONS.md §14 says a container "copied by value (the copy holds the same h
 **Event evidence.** As for B172-1: `unknown_access` and stored-reference gaps, no `use_after_free`. Only the output comparison catches this.
 
 The builtins `append` and `copy` move the struct without such an expression: [B172-5](../B172-5/README.md).
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site: eligible, and no reader that stops it. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

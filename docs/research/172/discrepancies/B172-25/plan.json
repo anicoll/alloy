@@ -1,0 +1,120 @@
+{
+ "revision": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "command": "golife reclaim -format=json ./...",
+ "directory": "testdata/challenge172_cells/cx_tf_string_retain",
+ "plans": [
+  {
+   "allocation_id": "example.com/cx_tf_string_retain.run#alloc1@lib.go:23:12",
+   "allocation": {
+    "position": "lib.go:23:12",
+    "function": "example.com/cx_tf_string_retain.run",
+    "kind": "make_slice",
+    "object": "slice backing store",
+    "elem": "byte"
+   },
+   "ownership": "iteration_local",
+   "lifetime": {
+    "scope": "iteration",
+    "loop": {
+     "header": "lib.go:20:2",
+     "blocks": 4,
+     "latches": [
+      "lib.go:21:6"
+     ]
+    }
+   },
+   "strategy": "buffer_reuse",
+   "aliases": [
+    {
+     "kind": "allocation",
+     "position": "lib.go:23:12",
+     "value": "make []byte t7 t7"
+    }
+   ],
+   "releases": [
+    {
+     "kind": "iteration_end",
+     "position": "lib.go:21:6",
+     "function": "example.com/cx_tf_string_retain.run"
+    }
+   ],
+   "obligations": [
+    {
+     "code": "fresh_allocation_per_iteration",
+     "status": "satisfied",
+     "detail": "the make executes anew in every iteration"
+    },
+    {
+     "code": "no_loop_carried_alias",
+     "status": "satisfied",
+     "detail": "no derived reference reaches the loop header or leaves the loop"
+    },
+    {
+     "code": "no_closure_or_goroutine_alias",
+     "status": "satisfied",
+     "detail": "no derived reference is captured, sent or spawned"
+    },
+    {
+     "code": "no_retention_in_longer_lived_object",
+     "status": "satisfied",
+     "detail": "no derived reference is stored, boxed, returned or appended"
+    },
+    {
+     "code": "no_retention_by_callee",
+     "status": "satisfied",
+     "detail": "every callee receiving the buffer is summarised as non-retaining"
+    },
+    {
+     "code": "access_completes_before_reuse",
+     "status": "satisfied",
+     "detail": "follows from confinement to the iteration: no derived reference survives the back edge"
+    },
+    {
+     "code": "panic_and_defer_paths",
+     "status": "satisfied",
+     "detail": "reuse frees nothing, so a panic or early exit only abandons the buffer to the garbage collector; deferred uses of the buffer are rejected"
+    }
+   ],
+   "calls": [
+    {
+     "callee": "example.com/cx_tf_string_retain.tally",
+     "arg_index": 0,
+     "position": "lib.go:24:21",
+     "evidence": "inferred_static",
+     "note": "parameter is neither retained, spawned, captured nor sent"
+    },
+    {
+     "callee": "example.com/cx_tf_string_retain.fill",
+     "arg_index": 0,
+     "position": "lib.go:25:7",
+     "evidence": "inferred_static",
+     "note": "parameter is neither retained, spawned, captured nor sent"
+    },
+    {
+     "callee": "example.com/cx_tf_string_retain.tally",
+     "arg_index": 0,
+     "position": "lib.go:29:17",
+     "evidence": "inferred_static",
+     "note": "parameter is neither retained, spawned, captured nor sent"
+    }
+   ],
+   "verification": {
+    "static": "satisfied",
+    "native": "not_run",
+    "bounded": "not_run"
+   },
+   "transformation_requirements": [
+    "zero_initialisation",
+    "length_and_capacity",
+    "nil_versus_non_nil",
+    "single_evaluation_of_length",
+    "negative_length_panic",
+    "integer_conversion_and_overflow",
+    "bounded_retained_capacity",
+    "allocation_fallback",
+    "observable_identity"
+   ],
+   "analyser_decision": "iteration_candidate"
+  }
+ ]
+}

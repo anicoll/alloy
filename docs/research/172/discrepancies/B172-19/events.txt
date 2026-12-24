@@ -1,0 +1,15 @@
+stock
+ 1 new  b at main.go:36: storage #1, len 48, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 2 keep kept at main.go:38: storage #1, bytes [97 97 97]
+ 3 new  b at main.go:36: storage #2, len 40, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 4 new  b at main.go:36: storage #3, len 33, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 5 new  b at main.go:36: storage #4, len 48, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 6 read kept at main.go:42: storage #1, bytes [97 97 97]
+
+rewritten
+ 1 new  b at main.go:36: storage #1, len 48, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 2 keep kept at main.go:38: storage #1, bytes [97 97 97]
+ 3 new  b at main.go:36: storage #1, len 40, bytes "\x00\x00\x00\x00\x00\x00\x00\x00", which event 1 made
+ 4 new  b at main.go:36: storage #1, len 33, bytes "\x00\x00\x00\x00\x00\x00\x00\x00", which event 3 made
+ 5 new  b at main.go:36: storage #1, len 48, bytes "\x00\x00\x00\x00\x00\x00\x00\x00", which event 4 made
+ 6 read kept at main.go:42: storage #1, bytes [100 100 100], MADE AGAIN WHILE KEPT by event 3

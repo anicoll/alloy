@@ -11,3 +11,5 @@ Because of this, a forced plan on `calls_carried_retain` or `calls_carried_maske
 ```sh
 cd testdata/challenge172 && golife run -shadow=native -format=json -timeout=60s -plan=reclaim ./calls_carried_retain
 ```
+
+**Plan and events.** [`events.txt`](events.txt) is the native run at the baseline. The site is not planned: the release in it is the one at the end of the scope.
