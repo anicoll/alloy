@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -127,7 +128,10 @@ func notEmpty(s string) error {
 }
 
 // profiled gives the overlay that makes the main package of a case write a heap
-// profile when main ends, also with a panic. No line moves.
+// profile when main ends, also with a panic. No line moves. A
+// relative line directive would name a file beside the replacement, which may even
+// be that of an earlier run in the build cache, so it gets the directory of the
+// source.
 func (r *Runner) profiled(c Case, work string) (map[string]string, error) {
 	dir, pkg := r.program(c)
 	dir = filepath.Join(dir, pkg)
@@ -156,6 +160,7 @@ func (r *Runner) profiled(c Case, work string) (map[string]string, error) {
 			}
 			at := fset.PositionFor(fn.Body.Lbrace, false).Offset + 1
 			text := string(src[:at]) + " defer alloyWriteProfile(); " + string(src[at:])
+			text = lineDirective.ReplaceAllString(text, "${1}"+strings.ReplaceAll(dir, "$", "$$")+"/${2}")
 			main, helper := filepath.Join(work, c.ID+".main.txt"), filepath.Join(work, c.ID+".profile.txt")
 			return map[string]string{name: main, filepath.Join(dir, profileFile): helper},
 				errors.Join(os.WriteFile(main, []byte(text), 0o600), os.WriteFile(helper, []byte(profileSource), 0o600))
@@ -164,6 +169,9 @@ func (r *Runner) profiled(c Case, work string) (map[string]string, error) {
 	return nil, fmt.Errorf("no func main in %s", dir)
 }
 
+// lineDirective matches a directive with a relative file name.
+var lineDirective = regexp.MustCompile(`(?m)(^//line |/\*line )([^/:\n][^\n]*:[0-9])`)
+
 // attribute shares the bytes of a profile out.
 func (r *Runner) attribute(c Case, data []byte) (SiteBytes, error) {
 	var out SiteBytes
@@ -171,7 +179,7 @@ func (r *Runner) attribute(c Case, data []byte) (SiteBytes, error) {
 	if err != nil {
 		return out, err
 	}
-	lines, ambiguous, err := r.siteLines(c)
+	site, err := r.siteCode(c)
 	if err != nil {
 		return out, err
 	}
@@ -200,14 +208,12 @@ func (r *Runner) attribute(c Case, data []byte) (SiteBytes, error) {
 		if leaf != nil {
 			file = leaf.Function.Filename
 		}
-		in := strings.HasPrefix(file, r.Module+"/") || strings.HasPrefix(file, r.ModPath+"/")
-		at := fmt.Sprintf("%s:%d", filepath.Base(file), lineOf(leaf))
 		switch {
-		case slices.Contains(lines, at) && (in || c.ReportedSite != "") && ambiguous:
+		case leaf != nil && site.has(leaf) && site.ambiguous:
 			out.Ambiguous += n
-		case slices.Contains(lines, at) && (in || c.ReportedSite != ""):
+		case leaf != nil && site.has(leaf):
 			out.Site += n
-		case in:
+		case strings.HasPrefix(file, r.Module+"/"), strings.HasPrefix(file, r.ModPath+"/"):
 			out.Program += n
 		default:
 			out.Unmatched += n
@@ -216,45 +222,116 @@ func (r *Runner) attribute(c Case, data []byte) (SiteBytes, error) {
 	return out, nil
 }
 
-func lineOf(l *profile.Line) int64 {
-	if l == nil {
-		return 0
-	}
-	return l.Line
+// siteCode is where the site allocates, as a profile names it. The base name
+// and the line are not enough: two packages may have the same ones, and line
+// directives give them to two functions.
+type siteCode struct {
+	at        map[string]bool // FILE:LINE with the whole path
+	function  string          // as in the profile, without its package; empty outside of one
+	ambiguous bool            // something else there may allocate too
 }
 
-// siteLines gives the lines, as FILE:LINE, on which the site allocates, and
-// whether something else on them may allocate too. The storage of a growth site
-// comes from the appends to its variable.
-func (r *Runner) siteLines(c Case) (lines []string, ambiguous bool, err error) {
+func (a siteCode) has(l *profile.Line) bool {
+	if !a.at[fmt.Sprintf("%s:%d", l.Function.Filename, l.Line)] {
+		return false
+	}
+	if a.function == "" {
+		return true
+	}
+	// path/to/pkg.(*T[...]).M.func1. A closure of a function that was inlined has
+	// the name of the caller in front.
+	name := brackets.ReplaceAllString(l.Function.Name, "")
+	for brackets.MatchString(name) {
+		name = brackets.ReplaceAllString(name, "")
+	}
+	_, name, _ = strings.Cut(name[strings.LastIndex(name, "/")+1:], ".")
+	name = "." + strings.ReplaceAll(name, "-", ".") + "."
+	return strings.Contains(name, "."+a.function+".")
+}
+
+// brackets are innermost type arguments.
+var brackets = regexp.MustCompile(`\[[^\[\]]*\]`)
+
+// siteCode finds the allocations of the site. The storage of a growth site comes
+// from the appends to its variable.
+func (r *Runner) siteCode(c Case) (siteCode, error) {
+	out := siteCode{at: map[string]bool{}}
 	file, line, _, err := splitSite(c.Site)
 	if err != nil {
-		return nil, false, err
+		return out, err
 	}
+	path := filepath.Join(r.Module, file)
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, filepath.Join(r.Module, file), nil, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 	if err != nil {
-		return nil, false, err
+		return out, err
 	}
 	here := map[int]bool{line: true}
 	if c.Strategy == "growth" {
 		here = appendLines(fset, f, line)
 	}
-	for l, n := range allocationsByLine(fset, f) {
-		ambiguous = ambiguous || here[l] && n > 1
-	}
-	for l := range here {
-		at := fmt.Sprintf("%s:%d", filepath.Base(file), l)
-		if c.ReportedSite != "" {
-			name, moved, _, err := splitSite(c.ReportedSite)
-			if err != nil {
-				return nil, false, err
-			}
-			at = fmt.Sprintf("%s:%d", filepath.Base(name), moved+l-line)
+	var in ast.Node = f
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
 		}
-		lines = append(lines, at)
+		if fset.PositionFor(d.Pos(), false).Line <= line && line <= fset.PositionFor(d.End(), false).Line {
+			in, out.function = fn, functionName(fn)
+		}
 	}
-	return lines, ambiguous, nil
+	count := map[string]int{}
+	ast.Inspect(in, func(n ast.Node) bool {
+		if n == nil || !allocation(n) {
+			return true
+		}
+		at := fset.Position(n.Pos())
+		key := fmt.Sprintf("%s:%d", at.Filename, at.Line)
+		count[key]++
+		if here[fset.PositionFor(n.Pos(), false).Line] {
+			out.at[key] = true
+		}
+		return true
+	})
+	if len(out.at) == 0 && c.Strategy != "growth" { // a variable that is moved to the heap
+		at := fset.Position(fset.File(f.Pos()).LineStart(line))
+		out.at[fmt.Sprintf("%s:%d", at.Filename, at.Line)] = true
+	}
+	for key := range out.at {
+		out.ambiguous = out.ambiguous || count[key] > 1
+		if rel, ok := strings.CutPrefix(key, r.Module+"/"); ok {
+			out.at[r.ModPath+"/"+rel] = true // built with -trimpath
+		}
+	}
+	return out, nil
+}
+
+// functionName is the name of a function without its package, as the runtime
+// writes it, without type arguments.
+func functionName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return fn.Name.Name
+	}
+	t, star := fn.Recv.List[0].Type, false
+	for {
+		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+		case *ast.StarExpr:
+			t, star = x.X, true
+		case *ast.IndexExpr:
+			t = x.X
+		case *ast.IndexListExpr:
+			t = x.X
+		case *ast.Ident:
+			if star {
+				return "(*" + x.Name + ")." + fn.Name.Name
+			}
+			return x.Name + "." + fn.Name.Name
+		default:
+			return fn.Name.Name
+		}
+	}
 }
 
 // appendLines gives the lines of the appends whose result goes to the variable
@@ -290,17 +367,6 @@ func appendLines(fset *token.FileSet, f *ast.File, line int) map[int]bool {
 			return true
 		})
 	}
-	return out
-}
-
-func allocationsByLine(fset *token.FileSet, f *ast.File) map[int]int {
-	out := map[int]int{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		if n != nil && allocation(n) {
-			out[fset.PositionFor(n.Pos(), false).Line]++
-		}
-		return true
-	})
 	return out
 }
 

@@ -2,6 +2,7 @@ package challenge172
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,10 +75,14 @@ func TestAMissingProfileIsNoticed(t *testing.T) {
 	}
 }
 
-func bytesOf(t *testing.T, id, src string, c Case) SiteBytes {
+// bytesOf measures the program prog, whose files are given by their path in it.
+func bytesOf(t *testing.T, files map[string]string, c Case) SiteBytes {
 	t.Helper()
 	dir := t.TempDir()
-	for name, text := range map[string]string{"go.mod": "module x\n\ngo 1.24\n", id + "/main.go": src} {
+	files = maps.Clone(files)
+	files["../go.mod"] = "module x\n\ngo 1.24\n"
+	for name, text := range files {
+		name = filepath.Join("prog", name)
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +90,7 @@ func bytesOf(t *testing.T, id, src string, c Case) SiteBytes {
 			t.Fatal(err)
 		}
 	}
-	c.ID = id
+	c.ID = "prog"
 	r := &Runner{Module: dir, ModPath: "x", Work: t.TempDir(), Workers: 1, ToolTimeout: toolTimeout, RunTimeout: toolTimeout}
 	rec := r.Bytes([]Case{c})[0]
 	got, ok := rec.Observed.(SiteBytes)
@@ -124,7 +129,7 @@ func main() {
 }
 `
 	site := func(strategy, at string) SiteBytes {
-		return bytesOf(t, "prog", src, Case{Strategy: strategy, Site: "prog/main.go:" + at})
+		return bytesOf(t, map[string]string{"main.go": src}, Case{Strategy: strategy, Site: "prog/main.go:" + at})
 	}
 	b := site("bytes", "9:8")
 	if b.Site != 8<<16 || b.Ambiguous != 0 || b.Program < 1<<14+1<<15+1<<17 || b.Unmatched < 1<<17 {
@@ -140,6 +145,89 @@ func main() {
 	}
 	if g := site("growth", "14:6"); g.Site != 0 || g.Ambiguous < 1<<13 {
 		t.Errorf("a buffer that grows beside another allocation: %+v", g)
+	}
+}
+
+// The base name and the line of a site do not name it: another package may have an
+// allocation at the same ones, and line directives give them to another function
+// or to another allocation of the same function.
+func TestBytesOfANamesakeAreNotTheSites(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs programs")
+	}
+	work := func(pkg, size string) string {
+		return "package " + pkg + "\n\nvar Sink []byte\n\nfunc Work() {\n\tSink = make([]byte, " + size + ")\n}\n"
+	}
+	packages := map[string]string{
+		"main.go":        "package main\n\nimport (\n\t\"x/prog/a/work\"\n\tother \"x/prog/b/work\"\n)\n\nfunc main() { work.Work(); other.Work() }\n",
+		"a/work/work.go": work("work", "1<<14"),
+		"b/work/work.go": work("work", "1<<16"),
+	}
+	moved := map[string]string{}
+	for name, text := range packages {
+		moved[name] = strings.Replace(text, "\tSink =", "//line work.go:40:1\n\tSink =", 1)
+	}
+	directives := map[string]string{
+		"main.go": `package main
+
+var sink []byte
+
+type list[T any] struct{ all [][]T }
+
+func one() {
+//line gen.y:9:1
+	sink = make([]byte, 1<<14)
+}
+
+func (l *list[T]) two() {
+	func() {
+//line gen.y:9:1
+		l.all = append(l.all, make([]T, 1<<16))
+	}()
+}
+
+func three() {
+	for range 2 {
+//line gen.y:9:1
+		sink = make([]byte, 1<<17)
+	}
+//line gen.y:9:1
+	sink = make([]byte, 1<<18)
+}
+
+func main() {
+	one()
+	(&list[byte]{}).two()
+	three()
+	four()
+}
+`,
+		"other.go": "package main\n\nfunc four() {\n//line gen.y:9:1\n\tsink = make([]byte, 1<<19)\n}\n",
+	}
+	for _, tc := range []struct {
+		name      string
+		files     map[string]string
+		site      string
+		at        int64
+		ambiguous bool
+	}{
+		{"the first package", packages, "a/work/work.go:6:9", 1 << 14, false},
+		{"the second package", packages, "b/work/work.go:6:9", 1 << 16, false},
+		{"the first package, moved", moved, "a/work/work.go:7:9", 1 << 14, false},
+		{"the second package, moved", moved, "b/work/work.go:7:9", 1 << 16, false},
+		{"a function", directives, "main.go:9:9", 1 << 14, false},
+		{"a closure in a generic method, beside an append", directives, "main.go:15:25", 1<<16 + 24, true},
+		{"two of one function", directives, "main.go:22:10", 1<<18 + 1<<18, true},
+		{"a function of another file", directives, "other.go:5:9", 1 << 19, false},
+	} {
+		b := bytesOf(t, tc.files, Case{Strategy: "bytes", Site: "prog/" + tc.site})
+		got, other := b.Site, b.Ambiguous
+		if tc.ambiguous {
+			got, other = other, got
+		}
+		if got != tc.at || other != 0 || b.Program < 1<<14 {
+			t.Errorf("%s: want %d bytes, ambiguous: %v, got %+v", tc.name, tc.at, tc.ambiguous, b)
+		}
 	}
 }
 
