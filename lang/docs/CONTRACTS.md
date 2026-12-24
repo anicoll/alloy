@@ -77,3 +77,60 @@ std sources are embedded with `embed` from `lang/std`.
 5. Index projections are unchecked; a BoundsCheck precedes them unless the
    checker marked the access Unchecked.
 6. Calls don't unwind. `Never` calls are followed by Unreachable.
+
+## Names the checker expects in the prelude (`std/prelude/*.alloy`, package prelude)
+
+Everything in the prelude is visible in every file without an import. Names
+starting with `__` can be called only by the checker's desugaring and by std.
+
+| Source | Becomes |
+|---|---|
+| `map[K]V`, `chan T`, `Task[T]`, `shared[T]`, `Mutex[T]`, `Atomic` | structs `Map[K, V]`, `Chan[T]`, `Task[T]`, `Shared[T]`, `Mutex[T]`, `Atomic` |
+| `Option[T]`, `Result[T]`, `error` | `enum Option[T] { None; Some(T) }`, `enum Result[T] { Ok(T); Err(error) }` (`Result[void]` has an empty `Ok`), `struct error { ... }` with `message() &string` |
+| `make(chan T, n)`, `make(map[K]V)`, `shared(v)`, `mutex(v)`, `atomic(n)`, `errorf` | `__chan_new[T](n)`, `__map_new[K, V]()`, functions `shared`, `mutex`, `atomic` |
+| `a + b`, `a == b`, `a < b` on strings | `__str_concat(a, b)`, `__str_eq(a, b)`, `__str_cmp(a, b) int` |
+| `s += t` | `s.append(t)`: method on `mut string` |
+| `string(bytes)`, `[]byte(s)`, `string(r)` | `__str_from_bytes(b []byte)`, `__bytes_from_str(s string)`, `__str_from_rune(r)` |
+| `for i, r := range s` | `__rune_at(s, i) (rune, int)`: rune and its width in bytes |
+| `m[k]`, `m[k] = v`, `m[k] += x` | `m.get(k)`, `m.insert(k, v)`, `m.__entry(k, zero) &mut V` |
+| `for k, v := range m` | `i = m.__next(i)` (next used slot at or after `i`, or -1), `m.__key(i) &K`, `m.__value(i) &V` |
+| `<-ch`, `ch <- v`, `close(ch)`, `ch` in range | `ch.recv() Option[T]`, `ch.send(v)`, `ch.close()`, repeated `recv` |
+| `t.wait()`, `cancelled()`, `parallel(xs, f)` | ordinary prelude code |
+| `xs.append(v)`, `append(xs, v)` | method; the function form is `{ t := move(xs); t.append(v); t }` |
+
+A type that std implements over a `rawptr` (Map, Chan, Task, Shared, Mutex)
+defines `drop`, and `clone` where cloning makes sense. For all other types the
+checker generates `clone`, `==`, ordering of tuples and structs used with
+`ordered`, `hash_of` and formatting from the parts.
+
+### Formatting
+
+`fmt.Printf("%5d %s\n", n, s)` becomes a block that makes a sink, calls one
+method per piece and finishes:
+
+```go
+type __Fmt struct { buf []byte }
+func __fmt_new() __Fmt
+func (f mut __Fmt) raw(s string)                          // literal text, %s without width
+func (f mut __Fmt) str(s string, width int, prec int, flags int)   // %s %q; prec -1 = none
+func (f mut __Fmt) int(v int, base int, width int, prec int, flags int)
+func (f mut __Fmt) uint(v uint, base int, width int, prec int, flags int)
+func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, flags int)
+func (f mut __Fmt) boolean(v bool, width int, flags int)
+func (f mut __Fmt) rune(r rune, width int, flags int)
+func __fmt_stdout(f own __Fmt)      // Print, Println, Printf
+func __fmt_stderr(f own __Fmt)
+func __fmt_string(f own __Fmt) string
+func __fmt_error(f own __Fmt) error
+```
+
+flags: 1 `-`, 2 `0`, 4 `+`, 8 `#`, 16 upper case (`%X`), 32 quote (`%q`), 64 space. Width 0 = none.
+Lists, maps, structs, enums, tuples and Options get a generated function
+`fmt$T(f mut __Fmt, v T, flags int)` that prints as Go's `%v` (`[1 2 3]`,
+`map[a:1]`, `{Ann 30}`, `Some(3)`, `Circle(1.5)`, `None`). A type with a method
+`String() string` uses it for `%v` and `%s`.
+
+### std packages
+
+`std/<name>/*.alloy`, package `<name>`. `fmt` has no functions of its own beyond the
+compile-time ones and `fmt.Fprint*` later.
