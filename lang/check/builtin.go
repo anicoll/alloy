@@ -716,6 +716,7 @@ func biReplace(f *fn, b *bcall) *opd {
 		nv := f.hidden("new", val(v, o.t, b.pos))
 		pt := c.U.RawPtr(o.t)
 		p := f.hidden("p", val(intr(pt, b.pos, hir.PtrOfPlace, f.borrow(o, true)), pt, b.pos))
+		f.notWindow(o, p, b.pos)
 		old := f.hidden("old", val(intr(o.t, b.pos, hir.PtrLoad, f.take(p, "")), o.t, b.pos))
 		f.emit(&hir.ExprStmt{Pos: b.pos, X: intr(c.tVoid, b.pos, hir.PtrStore, f.take(p, ""), f.take(nv, ""))})
 		return val(f.take(old, ""), o.t, b.pos)
@@ -761,6 +762,21 @@ func biSwap(f *fn, b *bcall) *opd {
 	})
 }
 
+// notWindow emits a check that the list o, which p points to, isn't a window
+// xs[a:b]. Taking the list out of a mut parameter would make an owned list of
+// elements that belong to xs. Fields and elements always own their list, and
+// only lists of copy types have mutable windows.
+func (f *fn) notWindow(o, p *opd, pos ast.Pos) {
+	if o.t.Kind != types.List || !f.c.isCopy(o.t.Elem) {
+		return
+	}
+	switch o.x.(type) {
+	case *hir.Field, *hir.Index:
+		return
+	}
+	f.emitCall(pos, f.preludeCall(pos, "__not_window", p))
+}
+
 // swapPlaces exchanges two places of the same type, which may be the same one.
 func (f *fn) swapPlaces(x, y *opd, pos ast.Pos) *opd {
 	c := f.c
@@ -771,6 +787,8 @@ func (f *fn) swapPlaces(x, y *opd, pos ast.Pos) *opd {
 		}
 		p := f.hidden("p", val(intr(pt, pos, hir.PtrOfPlace, f.borrow(x, true)), pt, pos))
 		q := f.hidden("q", val(intr(pt, pos, hir.PtrOfPlace, f.borrow(y, true)), pt, pos))
+		f.notWindow(x, p, pos)
+		f.notWindow(y, q, pos)
 		a, b := load("a", p), load("b", q)
 		f.emit(&hir.ExprStmt{Pos: pos, X: intr(c.tVoid, pos, hir.PtrStore, f.take(p, ""), f.take(b, ""))})
 		f.emit(&hir.ExprStmt{Pos: pos, X: intr(c.tVoid, pos, hir.PtrStore, f.take(q, ""), f.take(a, ""))})

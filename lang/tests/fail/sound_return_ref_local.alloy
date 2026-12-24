@@ -1,0 +1,11 @@
+// error: cannot return a reference to local variable "t"
+package main
+import "fmt"
+func f(a string, b string) Result[&string] { if len(a) > 1 { return Ok(a) }
+ return Ok(b) }
+func g(a string) Result[&string] { t := hp("qr")
+ r := f(a, t)?
+ return Ok(r) }
+func main() { fmt.Println(g("z")) }
+
+func hp(s string) string { return s + "-" }

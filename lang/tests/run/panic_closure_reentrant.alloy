@@ -1,0 +1,18 @@
+package main
+import "fmt"
+func mk() func(func()) {
+	xs := []string{hp("ab")}
+	return own func(h func()) {
+		n := len(xs[0])
+		w := xs[0]
+		h()
+		fmt.Println(w)
+		xs = []string{fmt.Sprintf("%d", n)}
+	}
+}
+func main() {
+	f := mk()
+	f(func() { f(func() {}) })
+}
+
+func hp(s string) string { return s + "-" }

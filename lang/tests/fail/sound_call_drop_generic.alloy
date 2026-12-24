@@ -1,0 +1,11 @@
+// error: drop can't be called: it runs by itself when x dies (in g[D])
+package main
+import "fmt"
+type D struct { n string }
+func (d mut D) drop() { fmt.Println(d.n) }
+type X interface { drop() }
+func g(x mut X) { x.drop() }
+func main() { a := D{n: hp("ab")}
+ g(a) }
+
+func hp(s string) string { return s + "-" }

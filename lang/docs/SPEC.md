@@ -27,6 +27,13 @@ MIR exists because LLVM can't see ownership. The MIR passes prove what a value
 owns, delete drops and bounds checks that aren't needed, and pass the facts on
 to LLVM as `noalias`, `readonly`, `nonnull`, `dereferenceable`, `range`.
 
+`alloyc build|run --sanitize` compiles the program and the runtime with
+AddressSanitizer: out-of-bounds access, use after free, double free and leaks
+stop the program with a report. `--sanitize=thread` finds data races. Without an
+`-O` flag they use `-O0`. The compiler is meant to make every report impossible,
+so one is a compiler or library bug. `ALLOY_SANITIZE=1 go test ./tests` runs the
+corpus this way.
+
 ## 2. Lexical structure
 
 Go's rules, including automatic semicolon insertion, comments, number, rune,
@@ -138,10 +145,16 @@ value dies, before its fields are dropped. Such a type is never copy.
 8. While a borrow is still going to be used, its source can't be moved,
    written or dropped, and can't be read either if the borrow is mutable.
    A borrow ends at its last use, not at the end of its block.
-9. `xs[a:b]` and `s[a:b]` are borrowed windows. A window can't `append`.
+9. `xs[a:b]` and `s[a:b]` are borrowed windows. A window passed to a `mut []T`
+   parameter is exclusive, whatever its bounds: two windows of one list can't be
+   changed at the same time, even if they don't overlap. A window can't grow:
+   `append`, `insert` or `reserve` on one through a `mut` parameter panics, and
+   so do `replace(w, v)` and `swap(w, v)`, which would take the list away.
 10. Every local is assignable. Taking `mut` of a local needs no marker.
 11. `move(x)` moves a local explicitly. `clone()` exists on every type whose
     parts can be cloned; it is generated.
+12. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
+    statement, or a narrower block, ends a value early.
 
 ## 6. Expressions and statements
 
@@ -165,7 +178,8 @@ Go's operators and precedence, with these differences:
   }
   ```
   Patterns: variants (nested), literals, `a | b`, names, `_`, tuples `(p, q)`,
-  and guards `P if cond =>`. Must be exhaustive. Matching a place borrows from
+  and guards `P if cond =>`. A guard can't change what is being matched. Must be
+  exhaustive. Matching a place borrows from
   it; matching a temporary or `move(x)` gives owned bindings. Arms are
   separated by newlines or commas. A `match` arm of type "never returns"
   (`return`, `break`, `continue`, `panic`) fits any type.
@@ -182,9 +196,17 @@ Go's operators and precedence, with these differences:
 - Closures `func(x int) int { return x * k }` capture by borrow (copy types
   that the closure doesn't assign are copied). `own func(...) {...}` moves its
   captures in and may be returned or stored; a borrowing closure may not.
+  A closure that changes what it borrowed is itself exclusive: it can't be
+  copied into two tasks, or passed to itself. An `own` closure that changes its
+  captures can be reached from several places, so it is checked at run time:
+  calling it while it is already running, in this task or another, panics. It
+  can't return a borrow.
 - `len(x)`, `cap(x)`, `make([]T, n)` (zeroed), `make([]T, 0, cap)`,
   `make(chan T, cap)`, `make(map[K]V)`, `append(xs, a, b)` (takes and returns
   the list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
+
+In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
+so `xs[f(xs)]` sees the list as `f` left it.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and
@@ -264,6 +286,8 @@ optimise the library like user code.
   `list_set(xs, p, len, cap)`, `window_from_raw(p, len) &[]T`;
   `str_ptr(s)`, `str_from_raw(p, len, cap) string`, `str_window(p, len) &string`.
 - `unchecked_get(xs, i) &T`, `likely(b)`, `unlikely(b)`.
-- `extern func rt_...` calls the C runtime.
+- `extern func rt_...` calls the C runtime. A program can't declare an `rt_`
+  name. It can declare other C functions; the compiler trusts their signatures,
+  so this is the one place where a program can break memory safety.
 - `func [T any] (s mut []T) append(v own T)`: type parameters before the
   receiver let the prelude add methods to built-in types.

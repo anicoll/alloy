@@ -1,0 +1,8 @@
+package main
+import "fmt"
+func shr(xs mut [][]string) int { xs.clear()
+ return 0 }
+func main() { xs := [][]string{[]string{hp("ab")}}
+ fmt.Println(xs[0][shr(xs):]) }
+
+func hp(s string) string { return s + "-" }

@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func main() { 
+	xs := []int{1}
+	xs.reserve(9223372036854775807)
+	for i := range 100 { xs.append(i) } 
+	fmt.Println(len(xs)) }

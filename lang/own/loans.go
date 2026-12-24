@@ -25,8 +25,8 @@ type borrows struct {
 	loans  []loan
 	site   map[*mir.Assign]int
 	relent map[*mir.Operand]int // loans made by copying a &func of a changer
-	holds  []bool // locals that can carry loans
-	sticky []bool // Hold holders: assignment never clears them
+	holds  []bool               // locals that can carry loans
+	sticky []bool               // Hold holders: assignment never clears them
 	in     map[*mir.Block]*lstate
 }
 

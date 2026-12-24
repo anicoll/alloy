@@ -38,6 +38,12 @@ func [T any] (s mut []T) __grow(need int) {
 	}
 }
 
+func __not_window[T any](p rawptr[[]T]) {
+	if list_cap(ptr_ref(p)) == 0 && len(ptr_ref(p)) > 0 {
+		panic("replace or swap of a window xs[a:b]: it only borrows its elements")
+	}
+}
+
 // reserve makes room for extra more elements.
 func [T any] (s mut []T) reserve(extra int) {
 	need := len(s) + extra

@@ -1,0 +1,38 @@
+l02
+ok
+l03
+400
+3409
+3 1.5e+00
+l04
+-1000000000000000000000000000000000000000000000000000000000000000 1111111111111111111111111111111111111111111111111111111111111111
+-1y2p0ij32e8e8 3w5e11264sgsf
+l08
+Err(strconv.ParseInt: parsing "zz": invalid syntax) Err(strconv.ParseInt: parsing "": invalid syntax) Err(strconv.ParseInt: parsing "-": invalid syntax) Err(strconv.ParseInt: parsing "0x": invalid syntax) Err(strconv.ParseInt: parsing "_": invalid syntax) Ok(9) Ok(9) Err(strconv.ParseFloat: parsing "": invalid syntax) Err(strconv.ParseFloat: parsing "1e999999999999999999999": invalid syntax) Err(strconv.ParseFloat: parsing ".": invalid syntax) Err(strconv.ParseBool: parsing "": invalid syntax)
+l09
+[] [a é] [] [a b c] [a b] 0 -1 2 -1
+    a -a-b-c- - 1 1 [] ÉA� false
+l10
+0 65533
+1 65533
+65533
+65533
+65533
+[65533 65533 65533] 􏿿��a
+"\xf0\x9f\x98" �     😀|'x'  |"\x00\n\""
+l11
+500
+500
+0 99
+l12
+20 None
+map[1:ab- 0:qb-]
+483 true 82 82
+l16
+-9223372036854775808 0 3 -128
+0 -1
+9223372036854775807 255 -9223372036854775808
+l17
+3 true
+1 true {}
+5 {} {}

@@ -1,0 +1,13 @@
+// error: cannot change "e" while an earlier borrow still refers to it
+package main
+import "fmt"
+type E enum { A(int)
+ B(string) }
+func flip(e mut E) bool { e = E.A(0x4141414141)
+ return false }
+func main() { e := E.B(hp("kk"))
+ match e { B(s) if flip(e) => fmt.Println(s)
+  B(v) => fmt.Println(v)
+  A(n) => fmt.Println(n) } }
+
+func hp(s string) string { return s + "-" }

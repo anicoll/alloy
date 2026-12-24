@@ -1,0 +1,7 @@
+package main
+import "fmt"
+func r(w mut []int) []int { return replace(w, []int{5}) }
+func main() { xs := []int{1,2,3}
+ a := r(xs[0:2])
+ xs = []int{9,9,9,9}
+ fmt.Println(a, xs) }

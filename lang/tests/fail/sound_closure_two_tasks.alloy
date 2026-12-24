@@ -1,0 +1,11 @@
+// error: cannot use "f" while a running task has exclusive access to it
+package main
+import "fmt"
+func run(g func()) { f := g
+ go f()
+ go f() }
+func main() {
+	n := 0
+	run(func() { n++ })
+	fmt.Println(n)
+}

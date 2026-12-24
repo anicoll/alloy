@@ -52,6 +52,10 @@ in CONTRACTS.md. own, opt and codegen rely on these.
   `ptr_of(&mut scope)`. It is a `[8]uint` named "scope"; align it to 16.
 - Match arms that move parts out of the scrutinee temporary drop the rest
   (projection Drops) and then Forget it.
+- A match on a place holds a borrow of it until all guards that can still run are
+  done (`Keep` after each guard), so a guard can't change the tag under a binding.
+- A `Window` with Mut writes a list header with cap 0 into a temporary: the
+  library must take cap 0 with elements as "can't grow" and never free it.
 - Moves out of projections also happen for tuple destructuring and in task
   trampolines (followed by Forget of the tuple).
 

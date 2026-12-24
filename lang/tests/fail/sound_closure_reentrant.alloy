@@ -1,0 +1,17 @@
+// error: cannot pass "f" twice to one call when the call may change it
+package main
+import "fmt"
+func ap(f func(func()), h func()) { f(h) }
+func main() {
+	xs := []string{hp("ab")}
+	f := func(h func()) {
+		if len(xs) > 3 { return }
+		w := xs[0]
+		h()
+		xs = []string{"z"+w}
+	}
+	ap(f, func() { f(func() {}) })
+	fmt.Println(xs)
+}
+
+func hp(s string) string { return s + "-" }

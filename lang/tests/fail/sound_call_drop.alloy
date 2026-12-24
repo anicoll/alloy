@@ -1,0 +1,8 @@
+// error: drop can't be called: it runs by itself when m dies
+package main
+import "fmt"
+func main() { m := map[string]string{"a": hp("xy")}
+ m.drop()
+ fmt.Println(len(m)) }
+
+func hp(s string) string { return s + "-" }

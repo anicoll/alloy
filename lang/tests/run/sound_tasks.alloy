@@ -1,0 +1,123 @@
+// Tasks, channels and locks that own heap values.
+package main
+
+import "fmt"
+
+func j12() { xs := []string{j12Hp("ab"), j12Hp("cd")}
+ match xs.pop() { Some(s) if len(s) > 1 => { xs.append(s) }
+  Some(_) => {}
+  None => {} }
+ match (xs[0], len(xs)) { (a, 2) => fmt.Println(a)
+  _ => {} }
+ t := (xs.pop(), xs.pop())
+ match t { (Some(a), Some(b)) => fmt.Println(a, b)
+  _ => {} }
+ match move(t) { (Some(a), _) if len(a) > 50 => fmt.Println(a)
+  (_, Some(b)) => fmt.Println(b)
+  _ => {} } }
+
+func j12Hp(s string) string { return s + "-" }
+
+func j13() { m := map[string][]string{"a": []string{j13Hp("xy")}}
+ match m.get_mut("a") { Some(l) if len(l) > 5 => l.append("n")
+  Some(l) if len(l) > 0 => l.append(j13Hp("mm"))
+  _ => {} }
+ fmt.Println(m) }
+
+func j13Hp(s string) string { return s + "-" }
+
+func j14() { o := Some([]string{j14Hp("ab")})
+ match o { Some(l) if len(l) > 3 => l.clear()
+  Some(l) => l.append(j14Hp("zz"))
+  None => {} }
+ fmt.Println(o)
+ match o { Some(l) if len(l) == 2 => l.clear()
+  _ => {} }
+ fmt.Println(o) }
+
+func j14Hp(s string) string { return s + "-" }
+
+type J16D struct { n string }
+func (d mut J16D) drop() { fmt.Println("drop", d.n) }
+func j16F(i int) Option[J16D] { if i == 2 { return None }
+ return Some(J16D{n: fmt.Sprintf("d%d", i)}) }
+func j16Pair(a own J16D, b own J16D) J16D { return b }
+func j16G() Option[int] { for i := range 5 { x := j16Pair(j16F(i)?, j16F(i+1)?)
+  if i == 7 { break }
+  fmt.Println(x.n) } 
+ return Some(1) }
+func j16() { fmt.Println(j16G())
+ a := [2]Option[J16D]{j16F(5), j16F(2)}
+ b := a[0].take()
+ fmt.Println("z", b.is_some(), a[0].is_some()) }
+
+func j17F(a own Option[string], b bool) string { if b { return "early" }
+ if Some(s) := a { return s.clone() }
+ return a.or("none") }
+func j17() { fmt.Println(j17F(Some(j17Hp("ab")), true), j17F(Some(j17Hp("cd")), false), j17F(None, false))
+ r := Some(j17Hp("pq")).map(func(s string) int { return len(s) })
+ q := Some(j17Hp("pq")).and_then(func(s string) Option[string] { return Some(s.clone()) })
+ fmt.Println(r, q, Some(j17Hp("kk")).ok_or("x").context("c").map_err(func(e error) error { return errorf("w") }).ok()) }
+
+func j17Hp(s string) string { return s + "-" }
+
+type K21S struct { items []string; idx map[string]int }
+func (s mut K21S) get(k string) &mut string { if Some(i) := s.idx[k] { return s.items[i] }
+ s.items.append(k.clone())
+ s.idx[k.clone()] = len(s.items) - 1
+ return s.items[len(s.items)-1] }
+func k21() { s := K21S{items: []string{}, idx: map[string]int{}}
+ s.get("a").append("1")
+ r := s.get("a")
+ r += "2"
+ r = r + "3"
+ fmt.Println(s) }
+
+type K27T struct { l Option[*K27T]; v string }
+func k27App(t mut K27T, v string) { match t.l { Some(n) => k27App(n, v)
+ None => { t.l = Some(&K27T{l: None, v: v.clone()}) } } }
+func k27() { t := K27T{l: None, v: k27Hp("rr")}
+ k27App(t, "a")
+ k27App(t, "b")
+ fmt.Println(t)
+ cur := t.l
+ n := 0
+ for Some(x) := cur { n++
+  cur = x.l }
+ fmt.Println(n) }
+
+func k27Hp(s string) string { return s + "-" }
+
+type L18Big struct { a [40]int; s string }
+func l18Mk(i int) L18Big { b := L18Big{s: fmt.Sprintf("%d", i)}
+ b.a[3] = i
+ return b }
+func l18() { ch := make(chan L18Big, 2)
+ go func() { for i := range 5 { ch <- l18Mk(i) }
+  close(ch) }()
+ for b := range ch { fmt.Println(b.a[3], b.s) }
+ t := go l18Mk(7)
+ fmt.Println(t.wait().s)
+ fmt.Println(parallel([]int{1,2,3}, l18Mk).map(func(b L18Big) string { return b.s.clone() }))
+ m := map[int]L18Big{}
+ for i := range 20 { m[i] = l18Mk(i) }
+ fmt.Println(m.remove(3).unwrap().s, len(m)) }
+
+func main() {
+	fmt.Println("j12")
+	j12()
+	fmt.Println("j13")
+	j13()
+	fmt.Println("j14")
+	j14()
+	fmt.Println("j16")
+	j16()
+	fmt.Println("j17")
+	j17()
+	fmt.Println("k21")
+	k21()
+	fmt.Println("k27")
+	k27()
+	fmt.Println("l18")
+	l18()
+}

@@ -1,0 +1,10 @@
+// error: cannot store a borrowed value through "m", which outlives this function
+package main
+import "fmt"
+func put[T any](m mut Option[T], v own T) { m = Some(v) }
+func main() { var o Option[&string] = None
+ { s := hp("ab")
+  put(o, &s) }
+ fmt.Println(o) }
+
+func hp(s string) string { return s + "-" }

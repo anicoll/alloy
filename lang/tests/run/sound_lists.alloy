@@ -1,0 +1,76 @@
+// Lists swapped, replaced and changed through windows and mut parameters.
+package main
+
+import "fmt"
+
+func n08R(w mut []int) []int { return replace(w, []int{}) }
+type N08S struct { v []int; m [][]int }
+func n08() { xs := []int{1,2,3}
+ a := n08R(xs)
+ s := N08S{v: []int{1}, m: [][]int{[]int{2}, []int{3}}}
+ swap(s.v, xs)
+ swap(s.m, 0, 1)
+ swap(s.v, s.m[1])
+ fmt.Println(a, xs, n08R(s.v), n08R(s.m[0]), s) }
+
+func n09() { xs := []int{1,2,3}
+ a := []int{}
+ b := replace(a, xs.clone())
+ swap(a, b)
+ swap(a, b)
+ fmt.Println(a, b) }
+
+func n10R(w mut []int) { swap(w, 0, 1) }
+func n10() { xs := []int{1,2,3}
+ n10R(xs[1:])
+ fmt.Println(xs) }
+
+func n16R(w mut []int) { a, b := 1, w
+ b.clear()
+ fmt.Println(a) }
+func n16() { xs := []int{1,2,3}
+ n16R(xs[1:])
+ fmt.Println(xs) }
+
+func m03R(w mut []int) { w.clear()
+ _ = w.pop()
+ w.append(1)
+ w.append(2) }
+func m03() { xs := []int{1,2,3}
+ m03R(xs[0:2])
+ fmt.Println(xs) }
+
+func m04R(w mut []int) { w = []int{7,8,9}
+ w.append(1) }
+func m04() { xs := []int{1,2,3}
+ m04R(xs[0:2])
+ fmt.Println(xs) }
+
+func m09F(o own Option[(string, []string)], n int) Result[string] { match move(o) { Some((a, b)) if n > 5 => return Ok(a)
+  Some((a, b)) if len(b) > 1 => { c := b
+   return Ok(c[0].clone()) }
+  Some((_, b)) => return Err(errorf("%s", b[0]))
+  None => return Ok(m09Hp("no")) } }
+func m09() { for n := range 8 { l := []string{m09Hp("abcd")}
+  if n % 2 == 0 { l.append(m09Hp("ef")) }
+  fmt.Println(m09F(Some((m09Hp("qr"), l)), n)) }
+ fmt.Println(m09F(None, 1)) }
+
+func m09Hp(s string) string { return s + "-" }
+
+func main() {
+	fmt.Println("n08")
+	n08()
+	fmt.Println("n09")
+	n09()
+	fmt.Println("n10")
+	n10()
+	fmt.Println("n16")
+	n16()
+	fmt.Println("m03")
+	m03()
+	fmt.Println("m04")
+	m04()
+	fmt.Println("m09")
+	m09()
+}

@@ -1,0 +1,4 @@
+package main
+import "fmt"
+import "strconv"
+func main() { fmt.Println(strconv.FormatInt(255, 37)) }

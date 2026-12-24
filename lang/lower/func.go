@@ -21,7 +21,7 @@ type fn struct {
 	conds  int // depth of conditionally executed code
 	pos    ast.Pos
 	early  map[*hir.Index]mir.Operand // indexes evaluated before their place
-	cold   map[*mir.Block]bool // rarely entered
+	cold   map[*mir.Block]bool        // rarely entered
 }
 
 // frame is a lexical scope: what to do when control leaves it.

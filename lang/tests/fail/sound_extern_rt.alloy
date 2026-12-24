@@ -1,0 +1,4 @@
+// error: rt_free belongs to the runtime and can't be declared here
+package main
+extern func rt_free(p int, n int)
+func main() { rt_free(1234, 16) }

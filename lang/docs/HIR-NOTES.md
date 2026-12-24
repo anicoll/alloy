@@ -20,6 +20,8 @@ relies on these. Kept current by the checker's author.
   (Rust calls it a two-phase borrow.) The same holds for intrinsic arguments.
 - `Assign`: Value first, then Place (its index operands, bounds check), then drop
   of the old value, then the store.
+- Index operands that can change something (calls) are evaluated before the place
+  they index, for reads and writes.
 - `Defer{Call}`: arguments are evaluated at the `defer` statement, **except
   `Borrow` nodes** (also those in `Closure.Captured`), which are taken when the
   deferred call runs. Otherwise `defer f.close()` would lock `f` for the whole
@@ -83,6 +85,8 @@ relies on these. Kept current by the checker's author.
 - Deferred func literals capture the function's top-level variables by borrow,
   copy types too, so they see the last value.
 - Closure bodies are in `Program.Funcs` like any other function.
+- `Func.Guarded`: an own closure that changes a capture. Its environment ends with
+  a busy word, and the body is wrapped in `rt_closure_enter`/`rt_closure_leave`.
 - A Func value passed to an `own` parameter, stored or returned never holds a
   borrow; the checker rejects those that would.
 

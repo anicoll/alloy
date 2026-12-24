@@ -1,0 +1,8 @@
+package main
+import "fmt"
+func grow(w mut []int) { w.append(5) }
+func main() {
+	xs := []int{1,2,3}
+	grow(xs[1:3])
+	fmt.Println(xs)
+}
