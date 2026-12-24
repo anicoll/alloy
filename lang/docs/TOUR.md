@@ -317,6 +317,43 @@ the kitchen 12
 kitchen
 ```
 
+## Functions in functions
+
+A func literal can leave out what the place it is used in tells already, and
+`=> expr` stands for a body that returns `expr`. A function that calls itself
+gets a name.
+
+```go
+package main
+
+import "fmt"
+
+func main() {
+	xs := []int{1, 2, 3, 4}
+	even := xs.filter(func(x) => x%2 == 0)
+	fmt.Println(even.map(func(x) => fmt.Sprint(x, "!")))
+	fmt.Println(xs.fold(0.5, func(sum, x) => sum + float64(x)))
+
+	calls := 0
+	func fib(n int) int {
+		calls++
+		if n < 2 {
+			return n
+		}
+		return fib(n-1) + fib(n-2)
+	}
+	fmt.Println(fib(10), calls)
+}
+```
+
+```text
+[2! 4!]
+10.5
+55 177
+```
+
+## Embedding
+
 Structs and interfaces embed as in Go: the fields and methods of an embedded
 struct count as the outer one's, and so it satisfies the same interfaces.
 
@@ -599,5 +636,4 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 ## Not there yet
 
 - No `recover`.
-- A closure cannot call itself. Write a named function.
 - No `log`, no time formatting, no running of other programs, no networking.

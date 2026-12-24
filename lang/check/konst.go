@@ -316,7 +316,9 @@ func (c *checker) constValue(o *constObj, pos ast.Pos) *opd {
 	return o.val
 }
 
-func newInfo() *info { return &info{mutBind: map[*ast.BindPat]bool{}, capMut: map[capKey]bool{}} }
+func newInfo() *info {
+	return &info{mutBind: map[*ast.BindPat]bool{}, capMut: map[capKey]bool{}, localCaps: map[*ast.FuncLit][]capKey{}, wraps: map[capKey]*ast.FuncLit{}}
+}
 
 func (f *fn) constDecl(d *ast.ConstDecl) *opd {
 	if d.Value == nil {

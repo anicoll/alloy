@@ -40,7 +40,8 @@ type fn struct {
 	defers  *opd // the hidden list, when there are defers in loops
 	nclo    int  // closures so far, on the outermost function
 	iota    *int
-	infers  bool // the first return decides the result type
+	named   *localFunc // f is the body of a local function
+	infers  bool       // the first return decides the result type
 }
 
 // info is what one pass over a function learns for the next one. The first pass
@@ -49,6 +50,8 @@ type fn struct {
 type info struct {
 	mutBind   map[*ast.BindPat]bool // pattern bindings that need a mutable borrow
 	capMut    map[capKey]bool       // captures that need one
+	localCaps map[*ast.FuncLit][]capKey
+	wraps     map[capKey]*ast.FuncLit
 	loopDefer bool
 	again     bool
 }
@@ -73,11 +76,12 @@ type variable struct {
 	local *hir.Local
 	t     *types.Type
 	fn    *fn
-	byRef bool   // the local holds a borrow of the variable the source names
-	ro    string // why it can't be changed; "" if it can
-	up    func() // asks for the mutable version of a binding or capture
-	owned bool   // may be moved out of
-	param int    // index of the parameter of the outermost function, or -1
+	lf    *localFunc // the name of a local function
+	byRef bool       // the local holds a borrow of the variable the source names
+	ro    string     // why it can't be changed; "" if it can
+	up    func()     // asks for the mutable version of a binding or capture
+	owned bool       // may be moved out of
+	param int        // index of the parameter of the outermost function, or -1
 	used  bool
 	noUse bool // no complaint when unused
 	// For func values: what is known about the closure.
@@ -316,6 +320,9 @@ func (f *fn) moveOf(o *opd) *opd {
 }
 
 func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
+	if v.lf != nil {
+		return f.localValue(v, pos)
+	}
 	o := &opd{x: &hir.Var{T: ht(v.local.Type, pos), Local: v.local}, t: v.t, pos: pos, name: v.name, place: true,
 		ro: v.ro, up: v.up, v: v, clo: v.clo, borrows: v.borrows, window: v.window, recast: v.recast, fparam: v.param, bindUp: v.up}
 	if v.byRef {
@@ -339,7 +346,7 @@ func (f *fn) lookupVar(name string, pos ast.Pos) *variable {
 		return nil
 	}
 	v := f.parent.lookupVar(name, pos)
-	if v == nil || v.t == f.c.bad || v.t.Kind == types.Void {
+	if v == nil || v.lf != nil || v.t == f.c.bad || v.t.Kind == types.Void {
 		return v
 	}
 	return f.capture(v, pos)
@@ -428,6 +435,9 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 	f.hf.Captures = append(f.hf.Captures, v.local)
 	f.capVals = append(f.capVals, x)
 	f.caps[outer] = v
+	if f.named != nil {
+		f.named.outer = append(f.named.outer, outer)
+	}
 	return v
 }
 

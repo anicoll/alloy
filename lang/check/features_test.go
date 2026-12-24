@@ -148,3 +148,25 @@ func init() {
 	reject(`	var f func(int) = func(x) => x + 1; f(1)`, `x + 1 is worked out but not used`)
 	reject(`	var f func(int) int = func(x) => "a"; f(1)`, `cannot use "a" (a constant string) as int`)
 }
+
+// Functions inside functions.
+func init() {
+	reject(`	func f(n int) { f(n) }`, `declared and not used: f`)
+	reject(`	func f(n int) { }
+	f = f`, `can't assign to f: it is not a variable`)
+	reject(`	func f(n int) { }
+	f(1, 2)`, `f takes 1 argument, got 2`)
+	reject(`	func f() { }
+	func f() { }
+	f()`, `f is already declared in this block`)
+	reject(`	ys := []int{1}
+	func f() []int { return move(ys) }
+	fmt.Println(f())`, `ys was captured by this closure, which only borrows it; it can't be moved out move`)
+	reject(`func g(p int) { func f() { p = 1 }; f() }
+func main() { g(1) }`, `can't assign to p: a parameter can't be assigned to`)
+	reject(`	n := 0
+	func inc() { n++ }
+	cb := inc
+	t := go cb()
+	t.wait()`, `cb changes a variable it captured, so a task can't use it`)
+}

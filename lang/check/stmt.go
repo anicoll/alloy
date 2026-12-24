@@ -45,6 +45,8 @@ func (f *fn) stmt(s ast.Stmt) bool {
 			return true
 		}
 		return f.exprStmt(&ast.ExprStmt{X: s.x})
+	case *ast.FuncStmt:
+		f.funcStmt(s)
 	case *discard:
 		o := f.call(s.call, nil)
 		if !o.isBad(c) && o.x != nil {
@@ -507,7 +509,7 @@ func (f *fn) place(e ast.Expr) *opd {
 	c := f.c
 	if id, ok := e.(*ast.Ident); ok {
 		v := f.lookupVar(id.Name, id.Pos)
-		if v == nil || f.lookupConst(id.Name) != nil {
+		if v == nil || v.lf != nil || f.lookupConst(id.Name) != nil {
 			o := f.expr(e, nil)
 			if !o.isBad(c) {
 				f.errf(id.Pos, "can't assign to %s: it is not a variable", id.Name)

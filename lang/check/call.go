@@ -140,6 +140,11 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 			return f.variant(t, i, e.Args, e.Fun.Position())
 		}
 	}
+	if id, ok := fun.(*ast.Ident); ok {
+		if v := f.localFunc(id.Name); v != nil {
+			return f.callLocal(v, args, id.Pos)
+		}
+	}
 	if fo, _ := f.funcRef(fun); fo != nil {
 		return f.callFunc(fo, nil, nil, args, nil, want, fun.Position())
 	}

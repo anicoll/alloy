@@ -290,6 +290,12 @@ Go's operators and precedence, with these differences:
   result type isn't known either, the first `return` decides it. The names are
   those that aren't types: `func(int) { .. }` has a parameter without a name.
   There is no `?` in a literal whose result type isn't known.
+- `func name(n int) int { .. }` inside a function declares a **local function**.
+  It can call itself, but is only known below its declaration. It uses the
+  variables around it as they are at each call, and a borrow of them lasts only
+  as long as the call (or the task or `defer`): it is compiled to a function that
+  gets them as extra parameters, called directly. Used as a value it becomes a
+  borrowing closure. It can't have type parameters.
 - Closures `func(x int) int { return x * k }` capture by borrow (copy types
   that the closure doesn't assign are copied). `own func(...) {...}` moves its
   captures in and may be returned or stored; a borrowing closure may not.

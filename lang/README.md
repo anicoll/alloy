@@ -108,7 +108,6 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- No self-calling closures yet.
 - The standard library is small: `args bufio errors fmt math os path rand
   sort strconv strings sync testing time unicode`.
 - No networking, no running of other programs, no C library bindings beyond
