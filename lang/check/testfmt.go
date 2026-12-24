@@ -2,7 +2,8 @@ package check
 
 import "github.com/anicoll/alloy/lang/ast"
 
-// testingFormat maps the formatting methods of testing.T to the plain ones.
+// testingFormat maps the formatting methods of testing.T and testing.B to the
+// plain ones.
 // Like the fmt functions they are expanded here, because the language has no
 // way to write them.
 var testingFormat = map[string]string{"Errorf": "Error", "Fatalf": "Fatal", "Logf": "Log"}
@@ -18,7 +19,7 @@ func (f *fn) testingCall(o *opd, name string, args []arg, pos ast.Pos) (*opd, bo
 	for f.canDeref(t) {
 		t = t.Elem
 	}
-	if f.c.ts(t) != "testing.T" {
+	if s := f.c.ts(t); s != "testing.T" && s != "testing.B" {
 		return nil, false
 	}
 	msg := f.fmtCall("Sprintf", args, pos)

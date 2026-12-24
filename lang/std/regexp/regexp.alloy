@@ -6,9 +6,9 @@
 package regexp
 
 type Regexp struct {
-	expr string
-	prog __Prog
-	ncap int
+	expr  string
+	prog  __Prog
+	ncap  int
 	names []string
 	// The literal every match begins with.
 	prefix string
@@ -17,9 +17,9 @@ type Regexp struct {
 	// Matches start only at the start of the text.
 	anchored bool
 	// The bytes a match can start with, if that is not all of them.
-	first __Set
+	first     __Set
 	has_first bool
-	dfa __DFA
+	dfa       __DFA
 }
 
 // Compile reads an expression.

@@ -3,22 +3,22 @@
 package list
 
 type Element struct {
-	at int
+	at  int
 	gen int
 }
 
 type __Node[T any] struct {
 	value Option[T]
-	prev int
-	next int
-	gen int
+	prev  int
+	next  int
+	gen   int
 }
 
 // Node 0 is the ring's head, so nothing needs a special case at the ends.
 type List[T any] struct {
 	nodes []__Node[T]
-	free []int
-	n int
+	free  []int
+	n     int
 }
 
 func New[T any]() List[T] {

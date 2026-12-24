@@ -3,8 +3,8 @@ package deque
 
 type Deque[T any] struct {
 	slots []Option[T]
-	head int
-	n int
+	head  int
+	n     int
 }
 
 func New[T any]() Deque[T] {

@@ -3,7 +3,7 @@ package main
 import "fmt"
 
 type Node struct {
-	val int
+	val  int
 	next Option[*Node]
 }
 

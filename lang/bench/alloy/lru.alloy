@@ -7,18 +7,18 @@ import (
 )
 
 type Slot struct {
-	key string
+	key   string
 	value int
-	prev int
-	next int
+	prev  int
+	next  int
 }
 
 type Cache struct {
 	slots []Slot
 	index map[string]int
-	room int
-	head int
-	tail int
+	room  int
+	head  int
+	tail  int
 }
 
 func newCache(room int) Cache {

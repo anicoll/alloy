@@ -246,6 +246,9 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 	}
 	help := fmt.Sprintf("%s borrows %q on line %d%s; finish using it before this, or copy with .clone()",
 		ref, src, l.pos.Line, later)
+	if ref == "a running task" {
+		help = fmt.Sprintf("a running task borrows %q until its scope ends; give the task a copy, share it through an Atomic, Mutex or channel, or use it after a scope { } around the go statement", src)
+	}
 	b.report(where.pos, msg, help)
 }
 

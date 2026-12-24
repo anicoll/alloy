@@ -16,7 +16,7 @@ import (
 
 type P struct {
 	name string
-	age int
+	age  int
 }
 
 func main() {

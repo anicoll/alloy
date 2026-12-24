@@ -4,11 +4,11 @@ package main
 import "fmt"
 
 func d10Fib() func() int { a := 0
- b := 1
- return own func() int { r := a
-  a = b
-  b = r + b
-  return r } }
+	b := 1
+	return own func() int { r := a
+		a = b
+		b = r + b
+		return r } }
 func d10() {
 	f := d10Fib()
 	g := d10Fib()
@@ -23,7 +23,7 @@ func d10() {
 func d11Each(xs []string, f func(string)) { for _, x := range xs { f(x) } }
 func d11() {
 	m := map[string]int{}
-	d11Each([]string{"a","b","a"}, func(s string) { m[s] += 1 })
+	d11Each([]string{"a", "b", "a"}, func(s string) { m[s] += 1 })
 	fmt.Println(m)
 	best := ""
 	d11Each(m.keys(), func(s string) { if s > best { best = s.clone() } })
@@ -31,11 +31,11 @@ func d11() {
 }
 
 func d12Visit(t []int, pre func(int), post func(int)) { for _, x := range t { pre(x)
- post(x) } }
+	post(x) } }
 func d12() {
 	a := 0
 	b := 0
-	d12Visit([]int{1,2}, func(x int) { a += x }, func(x int) { b -= x })
+	d12Visit([]int{1, 2}, func(x int) { a += x }, func(x int) { b -= x })
 	fmt.Println(a, b)
 }
 
@@ -46,11 +46,11 @@ func d13() {
 	k := o.take()
 	fmt.Println(o.is_none())
 	if Some(f) := k { fmt.Println(f(3)) }
-	r := []int{1,2,3}.map(func(x int) int { return x * 2 }).filter(func(x int) bool { return x > 2 }).fold(0, func(a int, b int) int { return a + b })
+	r := []int{1, 2, 3}.map(func(x int) int { return x * 2 }).filter(func(x int) bool { return x > 2 }).fold(0, func(a int, b int) int { return a + b })
 	fmt.Println(r)
 }
 
-type D14Srv struct { handlers map[string]func(string) string }
+type D14Srv struct{ handlers map[string]func(string) string }
 func d14() {
 	s := D14Srv{handlers: map[string]func(string) string{}}
 	pre := d14Hp("hiyo")
@@ -62,11 +62,11 @@ func d14() {
 
 func d14Hp(s string) string { return s + "-" }
 
-type A30D struct { n string }
+type A30D struct{ n string }
 func (d mut A30D) drop() { fmt.Println("drop", d.n) }
 func a30Mk(s string, f bool) Result[A30D] { if f { return Err(errorf("bad %s", s)) }
- return Ok(A30D{n: s+"!"}) }
-type A30P struct { a A30D; b A30D; c string }
+	return Ok(A30D{n: s+"!"}) }
+type A30P struct{ a A30D; b A30D; c string }
 func a30Build() Result[A30P] {
 	return Ok(A30P{a: a30Mk("a", false)?, c: a30Hp("qr"), b: a30Mk("b", true)?})
 }
@@ -77,7 +77,7 @@ func a30Bx() Result[*A30P] { return Ok(&A30P{a: a30Mk("a", false)?, c: a30Hp("qr
 func a30Call(a own A30D, b own A30D) int { return 1 }
 func a30Cl() Result[int] { return Ok(a30Call(a30Mk("a", false)?, a30Mk("b", true)?)) }
 func a30Mp() Result[map[string]A30D] { return Ok(map[string]A30D{a30Hp("ax"): a30Mk("a", false)?, a30Hp("bx"): a30Mk("b", true)?}) }
-func a30() { 
+func a30() {
 	if Err(e) := a30Build() { fmt.Println(e.message()) }
 	if Err(e) := a30L() { fmt.Println(e.message()) }
 	if Err(e) := a30T() { fmt.Println(e.message()) }
@@ -89,93 +89,93 @@ func a30() {
 
 func a30Hp(s string) string { return s + "-" }
 
-type F34E enum { A(string, []string)
- B
- C(*F34E) }
+type F34E enum{ A(string, []string)
+	B
+	C(*F34E) }
 func f34F(e own F34E) string { return match move(e) { A(s, _) => s
- B => "b"
- C(x) => f34F(*x) } }
-func f34() { fmt.Println(f34F(C(&F34E.C(&F34E.A(f34Hp("ab"), []string{f34Hp("qr")}))))) 
- fmt.Println(f34F(C(&F34E.B))) }
+	B => "b"
+	C(x) => f34F(*x) } }
+func f34() { fmt.Println(f34F(C(&F34E.C(&F34E.A(f34Hp("ab"), []string{f34Hp("qr")})))))
+	fmt.Println(f34F(C(&F34E.B))) }
 
 func f34Hp(s string) string { return s + "-" }
 
-type F35E enum { A(string, (string, int))
- B(Option[string]) }
+type F35E enum{ A(string, (string, int))
+	B(Option[string]) }
 func f35() { for i := range 3 { e := F35E.B(Some(f35Hp("ab")))
- if i == 1 { e = F35E.A(f35Hp("xy"), (f35Hp("pq"), 2)) }
- match move(e) { A(_, (s, _)) if i > 5 => fmt.Println(s)
-  A(s, _) => fmt.Println(s)
-  B(Some(s)) if len(s) > 100 => fmt.Println("no", s)
-  B(Some(_)) => fmt.Println("some")
-  B(None) => {} } } }
+	if i == 1 { e = F35E.A(f35Hp("xy"), (f35Hp("pq"), 2)) }
+	match move(e) { A(_, (s, _)) if i > 5 => fmt.Println(s)
+		A(s, _) => fmt.Println(s)
+		B(Some(s)) if len(s) > 100 => fmt.Println("no", s)
+		B(Some(_)) => fmt.Println("some")
+		B(None) => {} } } }
 
 func f35Hp(s string) string { return s + "-" }
 
 func f36G(i int) Result[string] { if i == 2 { return Err(errorf("e%d", i)) }
- return Ok(fmt.Sprintf("v%d", i)) }
+	return Ok(fmt.Sprintf("v%d", i)) }
 func f36F() Result[[]string] { out := []string{}
- for i := range 4 { s := f36G(i)?
-  if i == 0 { continue }
-  out.append(s + f36G(i+1)?) }
- return Ok(out) }
+	for i := range 4 { s := f36G(i)?
+		if i == 0 { continue }
+		out.append(s + f36G(i+1)?) }
+	return Ok(out) }
 func f36() { fmt.Println(f36F().is_err())
- xs := []Result[string]{f36G(1), f36G(2), f36G(3), f36G(2)}
- a, b := xs.partition()
- fmt.Println(a, len(b))
- ys := []Result[string]{f36G(1), f36G(2), f36G(3), f36G(2)}
- fmt.Println(ys.all_ok().is_err())
- zs := []Result[string]{f36G(1), f36G(3)}
- fmt.Println(zs.all_ok().unwrap()) }
+	xs := []Result[string]{f36G(1), f36G(2), f36G(3), f36G(2)}
+	a, b := xs.partition()
+	fmt.Println(a, len(b))
+	ys := []Result[string]{f36G(1), f36G(2), f36G(3), f36G(2)}
+	fmt.Println(ys.all_ok().is_err())
+	zs := []Result[string]{f36G(1), f36G(3)}
+	fmt.Println(zs.all_ok().unwrap()) }
 
 func f37F(n int) (string, string) { return fmt.Sprintf("%d", n), f37Hp("zz") }
 func f37() { a, _ := f37F(1)
- _, b := f37F(2)
- x, y := f37F(3)
- x = y
- fmt.Println(a, b, x)
- a, b = f37F(4)
- a, _ = f37F(5)
- fmt.Println(a, b) }
+	_, b := f37F(2)
+	x, y := f37F(3)
+	x = y
+	fmt.Println(a, b, x)
+	a, b = f37F(4)
+	a, _ = f37F(5)
+	fmt.Println(a, b) }
 
 func f37Hp(s string) string { return s + "-" }
 
-type F38T struct { v int; l Option[*F38T]; r Option[*F38T] }
+type F38T struct{ v int; l Option[*F38T]; r Option[*F38T] }
 func f38Ins(t mut Option[*F38T], v int) { match t { Some(n) => { if v < n.v { f38Ins(n.l, v) } else { f38Ins(n.r, v) } }
- None => { t = Some(&F38T{v: v, l: None, r: None}) } } }
+	None => { t = Some(&F38T{v: v, l: None, r: None}) } } }
 func f38Sum(t Option[*F38T]) int { return match t { Some(n) => n.v + f38Sum(n.l) + f38Sum(n.r)
- None => 0 } }
+	None => 0 } }
 func f38() { var r Option[*F38T] = None
- for _, x := range []int{5,3,8,1} { f38Ins(r, x) }
- fmt.Println(f38Sum(r)) }
+	for _, x := range []int{5, 3, 8, 1} { f38Ins(r, x) }
+	fmt.Println(f38Sum(r)) }
 
-type F39N struct { v string; next Option[*F39N] }
+type F39N struct{ v string; next Option[*F39N] }
 func f39Push(h mut Option[*F39N], v string) { old := h.take()
- h = Some(&F39N{v: v.clone(), next: old}) }
+	h = Some(&F39N{v: v.clone(), next: old}) }
 func f39Rev(h own Option[*F39N]) Option[*F39N] { var out Option[*F39N] = None
- cur := h
- for Some(n) := move(cur) { node := n
-  cur = node.next.take()
-  node.next = out
-  out = Some(node) }
- return out }
+	cur := h
+	for Some(n) := move(cur) { node := n
+		cur = node.next.take()
+		node.next = out
+		out = Some(node) }
+	return out }
 func f39() { var h Option[*F39N] = None
- for i := range 4 { f39Push(h, fmt.Sprintf("%d", i)) }
- r := f39Rev(h)
- if Some(n) := r { fmt.Println(n.v) } }
+	for i := range 4 { f39Push(h, fmt.Sprintf("%d", i)) }
+	r := f39Rev(h)
+	if Some(n) := r { fmt.Println(n.v) } }
 
 func f40() { a := [3]string{f40Hp("ab"), f40Hp("cd"), f40Hp("ef")}
- b := replace(a[1], f40Hp("qq"))
- fmt.Println(a, b)
- o := Some(f40Hp("mn"))
- p := o.take()
- q := replace(o, Some(f40Hp("kk")))
- fmt.Println(o, p, q)
- xs := []string{f40Hp("ab"), f40Hp("cd")}
- xs[0] = xs[1].clone()
- xs[1] = replace(xs[0], f40Hp("zz"))
- c := xs.remove(0)
- fmt.Println(xs, c) }
+	b := replace(a[1], f40Hp("qq"))
+	fmt.Println(a, b)
+	o := Some(f40Hp("mn"))
+	p := o.take()
+	q := replace(o, Some(f40Hp("kk")))
+	fmt.Println(o, p, q)
+	xs := []string{f40Hp("ab"), f40Hp("cd")}
+	xs[0] = xs[1].clone()
+	xs[1] = replace(xs[0], f40Hp("zz"))
+	c := xs.remove(0)
+	fmt.Println(xs, c) }
 
 func f40Hp(s string) string { return s + "-" }
 

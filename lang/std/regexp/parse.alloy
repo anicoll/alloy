@@ -29,19 +29,19 @@ const (
 )
 
 type __Node struct {
-	kind int
+	kind   int
 	ranges []__Range
-	sub []__Node
-	min int
-	max int
+	sub    []__Node
+	min    int
+	max    int
 	greedy bool
-	cap int // capture number, or the kind of an assertion
+	cap    int // capture number, or the kind of an assertion
 }
 
 const (
-	__fold = 1     // (?i)
-	__multi = 2    // (?m)
-	__dot_nl = 4   // (?s)
+	__fold     = 1 // (?i)
+	__multi    = 2 // (?m)
+	__dot_nl   = 4 // (?s)
 	__ungreedy = 8 // (?U)
 )
 
@@ -49,10 +49,10 @@ const __max_rune = 0x10ffff
 const __max_repeat = 1000
 
 type __Parse struct {
-	p string
-	i int
+	p     string
+	i     int
 	flags int
-	ncap int
+	ncap  int
 	names []string
 	depth int
 }

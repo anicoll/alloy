@@ -2,13 +2,25 @@
 // the location it is shown in.
 package time
 
+// Duration is a length of time in nanoseconds.
 type Duration int
 
+// Nanosecond is the unit of Duration.
 const Nanosecond Duration = 1
+
+// Microsecond is a thousand nanoseconds.
 const Microsecond Duration = 1000
+
+// Millisecond is a thousand microseconds.
 const Millisecond Duration = 1000000
+
+// Second is a thousand milliseconds.
 const Second Duration = 1000000000
+
+// Minute is sixty seconds.
 const Minute Duration = 60000000000
+
+// Hour is sixty minutes.
 const Hour Duration = 3600000000000
 
 // Seconds from 1 January of year 1 to 1970. The zero Time is year 1, as in Go.
@@ -30,14 +42,16 @@ func FixedZone(name string, offset int) Location {
 	return Location(100000 + offset)
 }
 
+// Time is a moment, as read by Now.
 type Time struct {
-	sec int
+	sec  int
 	nsec int
 	// The monotonic clock in nanoseconds, or 0 if this time has no reading.
 	mono int
-	loc int
+	loc  int
 }
 
+// Now is the current time.
 func Now() Time {
 	w := rt_now_ns()
 	return Time{sec: w / 1000000000 + __unix_abs, nsec: w % 1000000000, mono: rt_mono_ns(), loc: 1}
@@ -310,14 +324,17 @@ func (t Time) YearDay() int {
 	return days - __days_from_civil(y, 1, 1) + 1
 }
 
+// Unix is t in seconds since 1970 UTC.
 func (t Time) Unix() int {
 	return t.sec - __unix_abs
 }
 
+// UnixNano is t in nanoseconds since 1970 UTC.
 func (t Time) UnixNano() int {
 	return (t.sec - __unix_abs) * 1000000000 + t.nsec
 }
 
+// UnixMilli is t in milliseconds since 1970 UTC.
 func (t Time) UnixMilli() int {
 	return (t.sec - __unix_abs) * 1000 + t.nsec / 1000000
 }

@@ -3,8 +3,8 @@ package main
 import "fmt"
 
 type Grid struct {
-	w int
-	h int
+	w     int
+	h     int
 	cells []float64
 }
 

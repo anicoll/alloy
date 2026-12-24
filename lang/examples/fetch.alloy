@@ -17,9 +17,9 @@ import (
 )
 
 type options struct {
-	method string
-	data string
-	header string
+	method  string
+	data    string
+	header  string
 	include bool
 }
 

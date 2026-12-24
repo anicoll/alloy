@@ -6,7 +6,7 @@ import (
 	"math"
 )
 
-type Vec struct { x float64; y float64; z float64 }
+type Vec struct{ x float64; y float64; z float64 }
 
 func (a Vec) add(b Vec) Vec { return Vec{a.x + b.x, a.y + b.y, a.z + b.z} }
 func (a Vec) sub(b Vec) Vec { return Vec{a.x - b.x, a.y - b.y, a.z - b.z} }
@@ -14,15 +14,15 @@ func (a Vec) scale(k float64) Vec { return Vec{a.x * k, a.y * k, a.z * k} }
 func (a Vec) dot(b Vec) float64 { return a.x * b.x + a.y * b.y + a.z * b.z }
 func (a Vec) unit() Vec { return a.scale(1.0 / math.Sqrt(a.dot(a))) }
 
-type Ray struct { from Vec; dir Vec }
+type Ray struct{ from Vec; dir Vec }
 
-type Hit struct { t float64; normal Vec; shine float64; colour Vec }
+type Hit struct{ t float64; normal Vec; shine float64; colour Vec }
 
 type Shape interface {
 	Hit(r Ray) Option[Hit]
 }
 
-type Sphere struct { centre Vec; radius float64; colour Vec; shine float64 }
+type Sphere struct{ centre Vec; radius float64; colour Vec; shine float64 }
 
 func (s Sphere) Hit(r Ray) Option[Hit] {
 	oc := r.from.sub(s.centre)
@@ -37,7 +37,7 @@ func (s Sphere) Hit(r Ray) Option[Hit] {
 	return Some(Hit{t: t, normal: p.sub(s.centre).scale(1.0 / s.radius), shine: s.shine, colour: s.colour})
 }
 
-type Floor struct { height float64 }
+type Floor struct{ height float64 }
 
 func (f Floor) Hit(r Ray) Option[Hit] {
 	if r.dir.y > -0.0001 { return None }

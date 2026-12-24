@@ -6,13 +6,13 @@ package json
 const __max_depth = 256
 
 type __Dec struct {
-	p rawptr[byte]
-	n int
-	i int
+	p     rawptr[byte]
+	n     int
+	i     int
 	depth int
 	// The last key: a range of the input, or of scratch if it had escapes.
-	kp rawptr[byte]
-	kn int
+	kp      rawptr[byte]
+	kn      int
 	scratch []byte
 }
 

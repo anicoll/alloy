@@ -17,6 +17,9 @@ type Options struct {
 	Triple, DataLayout string
 	CPU, Features      string
 	Sanitize           string // "", "address" or "thread"
+	// Lines adds line tables and unwind tables, for stack traces and profilers.
+	// It doesn't change the code. Debug adds variables and types too.
+	Lines, Debug bool
 }
 
 type gen struct {
@@ -40,6 +43,7 @@ type gen struct {
 	envDrop map[string]*types.Type
 	plains  map[*types.Type]bool
 	scopeMD string // the !alias.scope list of plain blocks
+	di      *debugInfo
 }
 
 // Emit writes the whole program as one LLVM module.
@@ -51,6 +55,7 @@ func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 			err = fmt.Errorf("codegen: internal error: %v", r)
 		}
 	}()
+	g.debugStart()
 	hasMain := false
 	for _, f := range p.Funcs {
 		if f.Sym == "alloy_main" {
@@ -73,6 +78,7 @@ func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 	if len(g.errs) > 0 {
 		return fmt.Errorf("codegen: %s", strings.Join(g.errs, "\n"))
 	}
+	named := g.debugEnd()
 	b := bufio.NewWriter(w)
 	if o.DataLayout != "" {
 		fmt.Fprintf(b, "target datalayout = \"%s\"\n", o.DataLayout)
@@ -95,6 +101,9 @@ func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 	if o.Sanitize != "" {
 		attrs += " sanitize_" + o.Sanitize
 	}
+	if g.di != nil {
+		attrs += " uwtable"
+	}
 	if o.CPU != "" {
 		attrs += fmt.Sprintf(" \"target-cpu\"=\"%s\"", o.CPU)
 	}
@@ -102,6 +111,9 @@ func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 		attrs += fmt.Sprintf(" \"target-features\"=\"%s\"", o.Features)
 	}
 	fmt.Fprintf(b, "attributes #0 = { %s }\n", attrs)
+	for _, l := range named {
+		b.WriteString(l + "\n")
+	}
 	for i, m := range g.meta {
 		fmt.Fprintf(b, "!%d = %s\n", i, m)
 	}

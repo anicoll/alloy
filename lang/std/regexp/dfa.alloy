@@ -19,7 +19,7 @@ const __eof = -1
 
 type __DFA struct {
 	classes [256]byte
-	nclass int
+	nclass  int
 	// state * nclass + class: the next state times nclass, or -1 for a match, or
 	// -2 when no match can follow.
 	next []int32
@@ -27,7 +27,7 @@ type __DFA struct {
 	accept []bool
 	// The states that wait for a match to start, by what came before.
 	restart [4]int32
-	ok bool
+	ok      bool
 }
 
 func __no_dfa() __DFA {
@@ -69,12 +69,12 @@ func __holds_between(kind int, before int, after int) bool {
 
 type __Builder struct {
 	// The states as sorted program counters and a context.
-	states [][]int
+	states   [][]int
 	contexts []int
-	ids map[string]int
-	seen []int
-	mark int
-	budget int
+	ids      map[string]int
+	seen     []int
+	mark     int
+	budget   int
 }
 
 func (b mut __Builder) __state(pcs own []int, context int) int {

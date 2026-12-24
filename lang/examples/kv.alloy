@@ -23,8 +23,8 @@ type Op enum {
 }
 
 type Store struct {
-	path string
-	data map[string]string
+	path    string
+	data    map[string]string
 	records int
 	damaged int
 }

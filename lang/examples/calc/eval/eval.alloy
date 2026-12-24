@@ -16,7 +16,7 @@ type Expr enum {
 
 type Parser struct {
 	tokens []lexer.Token
-	pos int
+	pos    int
 }
 
 type Env struct {

@@ -17,7 +17,7 @@ func key(n int, salt int) string {
 
 type Tag struct {
 	name string
-	n int
+	n    int
 }
 
 func main() {

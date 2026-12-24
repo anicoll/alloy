@@ -48,18 +48,18 @@ const (
 	__PM
 	__pm
 	__TZ
-	__iso_tz        // Z0700
-	__iso_colon_tz  // Z07:00
-	__iso_short_tz  // Z07
-	__iso_sec_tz    // Z070000
-	__iso_csec_tz   // Z07:00:00
-	__num_tz        // -0700
-	__num_colon_tz  // -07:00
-	__num_short_tz  // -07
-	__num_sec_tz    // -070000
-	__num_csec_tz   // -07:00:00
-	__frac_zeros    // .000
-	__frac_nines    // .999
+	__iso_tz       // Z0700
+	__iso_colon_tz // Z07:00
+	__iso_short_tz // Z07
+	__iso_sec_tz   // Z070000
+	__iso_csec_tz  // Z07:00:00
+	__num_tz       // -0700
+	__num_colon_tz // -07:00
+	__num_short_tz // -07
+	__num_sec_tz   // -070000
+	__num_csec_tz  // -07:00:00
+	__frac_zeros   // .000
+	__frac_nines   // .999
 )
 
 func __has(s string, i int, w string) bool {
@@ -463,7 +463,7 @@ func (t mut Time) UnmarshalJSON(data string) Result[void] {
 // ---- parsing ----
 
 type __Parser struct {
-	p int
+	p   int
 	bad bool
 }
 

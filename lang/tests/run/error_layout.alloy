@@ -6,7 +6,7 @@ import (
 )
 
 // An error is a single pointer, so Result[void] and Option[error] are too.
-type Job struct { id int; last Option[error] }
+type Job struct{ id int; last Option[error] }
 
 func check(n int) Result[void] {
 	if n % 3 == 0 { return Err(errorf("bad %d", n)) }

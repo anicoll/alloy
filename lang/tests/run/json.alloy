@@ -12,21 +12,21 @@ type Shape enum {
 }
 
 type Item struct {
-	Name  string `json:"name"`
-	Count int    `json:"count,omitempty"`
-	Tags  []string
-	Price float64
-	Shape Shape
-	Extra Option[int]
-	Kids  []Item
-	M     map[string]int
-	N     map[int]bool
-	Small int8
-	U     uint16
-	Flag  bool
-	Pos   (int, string)
-	Arr   [3]int
-	Next  Option[*Item]
+	Name   string `json:"name"`
+	Count  int `json:"count,omitempty"`
+	Tags   []string
+	Price  float64
+	Shape  Shape
+	Extra  Option[int]
+	Kids   []Item
+	M      map[string]int
+	N      map[int]bool
+	Small  int8
+	U      uint16
+	Flag   bool
+	Pos    (int, string)
+	Arr    [3]int
+	Next   Option[*Item]
 	secret int
 }
 

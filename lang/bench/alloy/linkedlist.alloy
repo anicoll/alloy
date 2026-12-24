@@ -4,7 +4,7 @@ import "fmt"
 
 type Node struct {
 	value int
-	next Option[*Node]
+	next  Option[*Node]
 }
 
 func sum(head Option[*Node]) int {

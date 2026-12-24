@@ -10,17 +10,19 @@ import (
 // Scanner reads lines, or words after SplitWords. Text borrows from the
 // scanner's buffer, so it is gone at the next Scan; clone it to keep it.
 type Scanner struct {
-	f io.Reader
-	buf []byte
-	pos int
-	end int
-	at int
-	n int
-	eof bool
+	f     io.Reader
+	buf   []byte
+	pos   int
+	end   int
+	at    int
+	n     int
+	eof   bool
 	words bool
-	msg string
+	msg   string
 }
 
+// NewScanner returns a Scanner that reads lines from f. The caller's f stays
+// open and usable.
 func NewScanner(f os.File) Scanner {
 	return NewScannerFrom(f.Share())
 }
@@ -30,6 +32,8 @@ func NewScannerFrom(f own io.Reader) Scanner {
 	return Scanner{f: f, buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
 }
 
+// SplitWords makes Scan return words separated by white space instead of
+// lines.
 func (s mut Scanner) SplitWords() {
 	s.words = true
 }
@@ -133,14 +137,19 @@ func (s mut Scanner) Scan() bool {
 	}
 }
 
+// Text is the last line or word, borrowed from the buffer until the next Scan.
+// Clone it to keep it.
 func (s Scanner) Text() &string {
 	return str_window(ptr_add(list_ptr(s.buf), s.at), s.n)
 }
 
+// Bytes is the last line or word as bytes, borrowed from the buffer until the
+// next Scan.
 func (s Scanner) Bytes() &[]byte {
 	return window_from_raw(ptr_add(list_ptr(s.buf), s.at), s.n)
 }
 
+// Err is the read error that stopped Scan, or None at a normal end of input.
 func (s Scanner) Err() Option[error] {
 	if len(s.msg) == 0 {
 		return None
@@ -153,6 +162,8 @@ type Reader struct {
 	sc Scanner
 }
 
+// NewReader returns a Reader that reads from f. The caller's f stays open and
+// usable.
 func NewReader(f os.File) Reader {
 	return Reader{sc: NewScanner(f)}
 }
@@ -176,10 +187,12 @@ func (r mut Reader) ReadLine() Result[Option[string]] {
 // Writer collects output and writes it in large pieces. It flushes when
 // dropped; call Flush to see errors.
 type Writer struct {
-	f io.Writer
+	f   io.Writer
 	buf []byte
 }
 
+// NewWriter returns a buffered Writer on f. The caller's f stays open and
+// usable.
 func NewWriter(f os.File) Writer {
 	return NewWriterTo(f.Share())
 }
@@ -189,6 +202,7 @@ func NewWriterTo(f own io.Writer) Writer {
 	return Writer{f: f, buf: make([]byte, 0, 65536)}
 }
 
+// Flush writes out what is buffered.
 func (w mut Writer) Flush() Result[void] {
 	if len(w.buf) == 0 {
 		return Ok()
@@ -213,14 +227,17 @@ func (w mut Writer) __put(p rawptr[byte], n int) {
 	list_set(w.buf, d, at + n, list_cap(w.buf))
 }
 
+// WriteString appends s.
 func (w mut Writer) WriteString(s string) {
 	w.__put(str_ptr(s), len(s))
 }
 
+// Write appends data to the buffer, writing it out when full.
 func (w mut Writer) Write(data []byte) {
 	w.__put(list_ptr(data), len(data))
 }
 
+// WriteByte appends one byte.
 func (w mut Writer) WriteByte(c byte) {
 	if len(w.buf) == list_cap(w.buf) {
 		_ = w.Flush()

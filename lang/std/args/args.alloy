@@ -26,15 +26,17 @@ type kind enum {
 }
 
 type flag struct {
-	name string
-	help string
+	name  string
+	help  string
 	value string
-	def string
-	k kind
+	def   string
+	k     kind
 }
 
+// Parser describes the command line a program accepts: declare the flags, then
+// call Parse or MustParse.
 type Parser struct {
-	name string
+	name  string
 	about string
 	usage string
 	flags []flag
@@ -43,9 +45,11 @@ type Parser struct {
 // CommandLine is the result of parsing.
 type CommandLine struct {
 	flags []flag
-	rest []string
+	rest  []string
 }
 
+// New returns a parser for the program called name; about is one line saying
+// what it does.
 func New(name string, about string) Parser {
 	return Parser{name: name.clone(), about: about.clone(), usage: "", flags: []flag{}}
 }
@@ -59,14 +63,17 @@ func (p mut Parser) __add(name string, help string, def own string, k own kind) 
 	p.flags.append(flag{name: name.clone(), help: help.clone(), value: def.clone(), def: def, k: k})
 }
 
+// Bool declares a flag that is on or off.
 func (p mut Parser) Bool(name string, def bool, help string) {
 	p.__add(name, help, strconv.FormatBool(def), kind.boolFlag)
 }
 
+// Int declares a flag that takes a whole number.
 func (p mut Parser) Int(name string, def int, help string) {
 	p.__add(name, help, strconv.Itoa(def), kind.intFlag)
 }
 
+// String declares a flag that takes text.
 func (p mut Parser) String(name string, def string, help string) {
 	p.__add(name, help, def.clone(), kind.stringFlag)
 }
@@ -243,14 +250,20 @@ func (c CommandLine) __value(name string) &string {
 	panic("args: no flag named " + name)
 }
 
+// BoolValue is the value of the bool flag called name. It panics if no flag
+// has that name.
 func (c CommandLine) BoolValue(name string) bool {
 	return c.__value(name) == "true"
 }
 
+// IntValue is the value of the int flag called name. It panics if no flag has
+// that name.
 func (c CommandLine) IntValue(name string) int {
 	return strconv.Atoi(c.__value(name)).unwrap()
 }
 
+// StringValue is the value of the string flag called name. It panics if no
+// flag has that name.
 func (c CommandLine) StringValue(name string) &string {
 	return c.__value(name)
 }

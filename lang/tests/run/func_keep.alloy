@@ -2,7 +2,7 @@ package main
 
 import "fmt"
 
-type S struct { f func() int; l []func() int }
+type S struct{ f func() int; l []func() int }
 func (s mut S) set(g own func() int) { s.f = g }
 func (s mut S) add(g own func() int) { s.l.append(g) }
 func id[T any](v own T) T { return v }

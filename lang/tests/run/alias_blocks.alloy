@@ -13,7 +13,7 @@ type Slot enum {
 
 type Grid struct {
 	small [4]int
-	rows [][]int
+	rows  [][]int
 }
 
 func sum(xs []int) int {

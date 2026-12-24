@@ -10,12 +10,13 @@ type __Entry[K any, V any] struct {
 	val V
 }
 
+// Map is a hash map, written map[K]V.
 type Map[K comparable, V any] struct {
 	table rawptr[uint64]
-	ents rawptr[__Entry[K, V]]
-	mask uint64
-	n int
-	cap int
+	ents  rawptr[__Entry[K, V]]
+	mask  uint64
+	n     int
+	cap   int
 }
 
 // An all-zero Map is the empty map. (A composite literal of a Map type means a
@@ -25,6 +26,7 @@ func __map_new[K comparable, V any]() Map[K, V] {
 	return ptr_load(ptr_cast[Map[K, V]](ptr_of(zeroes)))
 }
 
+// len is the number of entries.
 func (m Map[K, V]) len() int {
 	return m.n
 }
@@ -136,6 +138,7 @@ func (m mut Map[K, V]) __add(h uint64, v own V) int {
 	return i
 }
 
+// insert sets the value of k, replacing and dropping any old one.
 func (m mut Map[K, V]) insert(k own K, v own V) {
 	h := hash_of(k)
 	i := m.__find(k, h)
@@ -165,6 +168,7 @@ func (m mut Map[K, V]) __entry(k K, zero own V) &mut V {
 	return ptr_mut(ptr_add(m.ents, i)).val
 }
 
+// get borrows the value of k, or returns None.
 func (m Map[K, V]) get(k K) Option[&V] {
 	i := m.__find(k, hash_of(k))
 	if i < 0 {
@@ -173,6 +177,7 @@ func (m Map[K, V]) get(k K) Option[&V] {
 	return Some(ptr_ref(ptr_add(m.ents, i)).val)
 }
 
+// get_mut borrows the value of k for changing it, or returns None.
 func (m mut Map[K, V]) get_mut(k K) Option[&mut V] {
 	i := m.__find(k, hash_of(k))
 	if i < 0 {
@@ -190,6 +195,7 @@ func (m Map[K, V]) get_or(k K, d own V) V {
 	return ptr_ref(ptr_add(m.ents, i)).val.clone()
 }
 
+// has reports whether k is in the map.
 func (m Map[K, V]) has(k K) bool {
 	return m.__find(k, hash_of(k)) >= 0
 }
@@ -251,6 +257,8 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 	return Some(v)
 }
 
+// keys returns a copy of the keys, in the order a loop over the map visits
+// them.
 func (m Map[K, V]) keys() []K {
 	out := make([]K, 0, m.n)
 	for i := 0; i < m.n; i++ {
@@ -259,6 +267,7 @@ func (m Map[K, V]) keys() []K {
 	return out
 }
 
+// values returns a copy of the values, in the same order as keys.
 func (m Map[K, V]) values() []V {
 	out := make([]V, 0, m.n)
 	for i := 0; i < m.n; i++ {
@@ -277,6 +286,7 @@ func (m mut Map[K, V]) __drop_key(i int) {
 	drop_at(p)
 }
 
+// clear removes every entry.
 func (m mut Map[K, V]) clear() {
 	if m.n == 0 {
 		return
@@ -311,6 +321,7 @@ func (m Map[K, V]) __value(i int) &V {
 	return ptr_ref(ptr_add(m.ents, i)).val
 }
 
+// clone returns a copy with its own keys and values.
 func (m Map[K, V]) clone() Map[K, V] {
 	out := __map_new[K, V]()
 	if m.n == 0 {

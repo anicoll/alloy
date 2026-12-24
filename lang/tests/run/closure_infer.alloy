@@ -70,7 +70,7 @@ func main() {
 		return a + float64(x)
 	}))
 
-	users := []User{{"Ann", 30}, {"Bob", 20}}
+	users := []User{{"Ann", 30},{"Bob", 20}}
 	fmt.Println(apply(users, func(u) => u.Name.clone()))
 	fmt.Println(keep(users, func(u) => u.Age > 25))
 	users.sort_by(func(a, b) => a.Age < b.Age)
@@ -85,7 +85,7 @@ func main() {
 	fmt.Println(k, total, generic(xs), generic([]float64{1.5}))
 
 	var f func(int) int = func(x) => x * x
-	ops := []Op{{"add", func(a, b) => a + b}, {"mul", func(a, b) => a * b}}
+	ops := []Op{{"add", func(a, b) => a + b},{"mul", func(a, b) => a * b}}
 	for _, op := range ops {
 		fmt.Println(op.Name, op.F(3, 4))
 	}

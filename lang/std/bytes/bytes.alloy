@@ -162,7 +162,7 @@ func Repeat(b []byte, count int) []byte {
 // A Buffer grows as it is written to and is read from the front.
 type Buffer struct {
 	data []byte
-	off int
+	off  int
 }
 
 func NewBuffer(data own []byte) Buffer {

@@ -3,9 +3,9 @@ package main
 import "fmt"
 func f(a string, b mut Option[&string]) { b = Some(a) }
 func main() { var o Option[&string] = None
- k := []string{hp("zz")}
- f(k[0], o)
- k.clear()
- fmt.Println(o) }
+	k := []string{hp("zz")}
+	f(k[0], o)
+	k.clear()
+	fmt.Println(o) }
 
 func hp(s string) string { return s + "-" }

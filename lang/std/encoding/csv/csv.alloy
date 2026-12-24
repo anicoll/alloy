@@ -11,7 +11,7 @@ import "os"
 
 type Reader struct {
 	data string
-	at int
+	at   int
 	line int
 	// The field separator.
 	Comma rune
@@ -19,9 +19,9 @@ type Reader struct {
 	Comment rune
 	// The fields every record must have; 0 takes it from the first record, and
 	// a negative number allows any.
-	FieldsPerRecord int
+	FieldsPerRecord  int
 	TrimLeadingSpace bool
-	LazyQuotes bool
+	LazyQuotes       bool
 }
 
 func NewReader(data string) Reader {
@@ -183,9 +183,9 @@ func (r mut Reader) ReadAll() Result[[][]string] {
 // A Writer collects records; Flush writes them to its file, and String returns
 // them.
 type Writer struct {
-	out os.File
-	buf []byte
-	Comma rune
+	out     os.File
+	buf     []byte
+	Comma   rune
 	UseCRLF bool
 }
 

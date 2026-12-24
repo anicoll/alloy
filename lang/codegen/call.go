@@ -314,7 +314,8 @@ func (g *gen) forward(name, cc string, f *mir.Func, extra string) {
 	if ret != "void" {
 		body = fmt.Sprintf("  %%r = %s\n  ret %s %%r\n", call, ret)
 	}
-	fmt.Fprintf(&g.out, "\ndefine internal %s%s %s(%s) #0 {\n%s}\n", cc, ret, name, strings.Join(params, ", "), body)
+	attr, body := g.glueDebug(body)
+	fmt.Fprintf(&g.out, "\ndefine internal %s%s %s(%s) #0%s {\n%s}\n", cc, ret, name, strings.Join(params, ", "), attr, body)
 }
 
 // shim makes a plain function callable as a func value.

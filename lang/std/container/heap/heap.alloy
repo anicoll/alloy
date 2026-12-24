@@ -7,7 +7,7 @@ package heap
 
 type Heap[T any] struct {
 	items []T
-	less func(T, T) bool
+	less  func(T, T) bool
 }
 
 func New[T any](less own func(T, T) bool) Heap[T] {

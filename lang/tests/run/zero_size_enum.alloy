@@ -1,10 +1,10 @@
 package main
 import "fmt"
-type Z struct {}
+type Z struct{}
 func (z mut Z) drop() { fmt.Println("drop Z") }
-type I interface { N() int }
+type I interface{ N() int }
 func (z Z) N() int { return 7 }
-type E enum { A(Z)
+type E enum{ A(Z)
 	B(Z, Z)
 	C }
 func mk() E { return A(Z{}) }

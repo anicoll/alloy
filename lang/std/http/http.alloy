@@ -175,7 +175,7 @@ func __number(s string) int {
 // __Head is a request or status line's header block, kept as received, with
 // the place of each name and value in it.
 type __Head struct {
-	text string
+	text  string
 	marks []int // name start, name end, value start, value end
 }
 

@@ -296,6 +296,7 @@ func (f *fn) declare(name string, t *types.Type, pos ast.Pos) *variable {
 	if name != "_" && name != "" {
 		f.scope.vars[name] = v
 		f.scope.order = append(f.scope.order, v)
+		f.c.noteVar(v, pos, true)
 	}
 	return v
 }
@@ -341,6 +342,7 @@ func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
 func (f *fn) lookupVar(name string, pos ast.Pos) *variable {
 	for s := f.scope; s != nil; s = s.up {
 		if v, ok := s.vars[name]; ok {
+			f.c.noteVar(v, pos, false)
 			return v
 		}
 	}
@@ -609,6 +611,22 @@ func (f *fn) canMutate(o *opd, verb string) bool {
 		h := f.errf(o.pos, "can't %s %s: %s", verb, o.text(), o.ro)
 		if o.v != nil && o.v.param >= 0 || strings.Contains(o.ro, "parameter") {
 			h.Help = "declare the parameter with mut to change the caller's value, or copy it first: y := " + rootName(o.name)
+			if t := o.t; o.v != nil && o.v.t != nil && !f.c.isCopy(o.v.t) || t != nil && !f.c.isCopy(t) {
+				h.Help += ".clone()"
+			}
+			if v := o.v; v == nil {
+				if p := f.lookupVar(rootName(o.name), o.pos); p != nil && p.t != nil {
+					t := p.t
+					for t.Kind == types.Ref {
+						t = t.Elem
+					}
+					if t.Kind == types.Box {
+						h.Help = "a parameter is a reference already: declare " + p.name + " mut " + f.c.ts(t.Elem) + " (no *) to change the caller's value"
+					} else if !f.c.isCopy(t) {
+						h.Help = "declare the parameter with mut to change the caller's value, or copy it first: y := " + p.name + ".clone()"
+					}
+				}
+			}
 		}
 		return false
 	}
@@ -942,6 +960,8 @@ func (f *fn) mismatch(o *opd, want *types.Type, what string) {
 	switch {
 	case c.isPrelude(w, "Result") && c.isPrelude(t, "error"):
 		h.Help = "wrap it: Err(..)"
+	case c.mismatchHelp(t, w) != "":
+		h.Help = c.mismatchHelp(t, w)
 	case t.IsNumber() && w.IsNumber():
 		h.Help = "convert it: " + c.ts(w) + "(" + orDefault(o.name, "x") + ")"
 	case c.isPrelude(w, "Result") && w.Named.Args[0] == t:

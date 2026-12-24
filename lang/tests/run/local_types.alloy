@@ -11,12 +11,12 @@ type Shape enum {
 }
 
 type (
-	S       = Shape
-	Names   = map[string][]string
-	Str     = strings.Builder
-	Fn      = func(int) int
+	S = Shape
+	Names = map[string][]string
+	Str = strings.Builder
+	Fn = func(int) int
 	IntList = List[int]
-	Num     = int
+	Num = int
 )
 
 type List[T any] struct {
@@ -46,7 +46,7 @@ func pair[T any](x own T, y int) string {
 		y int
 	}
 	type (
-		L    = []Pair
+		L = []Pair
 		Kind enum {
 			One(Pair)
 			Two
@@ -97,9 +97,9 @@ func main() {
 	}
 	fmt.Println(Node{v: 1, next: Some(box(Node{v: 2, next: None}))})
 
-	days := [...]string{"mon", "tue", "wed"}
+	days := [...] string{"mon", "tue", "wed"}
 	fmt.Println(len(days), days)
-	names := [...]string{Blue: "blue", Red: "red"}
+	names := [...] string{Blue: "blue", Red: "red"}
 	fmt.Println(len(names), names)
 	fmt.Println([]int{3: 1, 2, 0: 9}, [6]bool{4: true})
 	fmt.Println(a, b, c, d, e, f)

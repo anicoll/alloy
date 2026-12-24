@@ -46,6 +46,7 @@ static _Noreturn void finish(struct msg *m, const char *file, int64_t file_len, 
     puts_(m, "\n");
   }
   rt_write(2, (const uint8_t *)m->b, (int64_t)m->n);
+  rt_print_trace();
   _exit(2);
 }
 

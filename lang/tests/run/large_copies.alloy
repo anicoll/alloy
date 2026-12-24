@@ -6,7 +6,7 @@ import "fmt"
 // when nobody can write to it. Wherever somebody can, the callee must see the
 // value as it was at the call.
 
-type Big struct { a int; b int; c int; d [4]int }
+type Big struct{ a int; b int; c int; d [4]int }
 
 func mk(n int) Big { return Big{n, n + 1, n + 2, [4]int{n, n, n, n}} }
 
@@ -39,7 +39,7 @@ func keep(x Big, n int) int {
 
 func viaField(p mut Pair) int { return both(p.x, p.y) + both(p.x, p.x) }
 
-type Pair struct { x Big; y Big }
+type Pair struct{ x Big; y Big }
 
 func pick(xs []Big, i int) Big { return xs[i] }
 

@@ -78,7 +78,7 @@ func main() {
 	root := Node{Val: 2, Left: leaf(1), Right: Some(&Node{Val: 4, Left: leaf(3), Right: None})}
 	fmt.Println(inorder(root))
 	fmt.Println(permutations([]string{"a", "b", "c"}))
-	fmt.Println(components([][]int{{1}, {0}, {3}, {2}, {}}))
+	fmt.Println(components([][]int{{1},{0},{3},{2},{}}))
 
 	// The variables are seen as they are at the call.
 	k := 1

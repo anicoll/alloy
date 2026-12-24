@@ -12,12 +12,12 @@ extern func rt_net_alive(fd int32) bool
 
 // ClientRequest is a request to send. Make one with NewRequest.
 type ClientRequest struct {
-	Method string
-	URL string
-	Body []byte
+	Method  string
+	URL     string
+	Body    []byte
 	headers []byte
-	agent bool // a User-Agent was set
-	auth string
+	agent   bool // a User-Agent was set
+	auth    string
 	problem string
 }
 
@@ -50,10 +50,10 @@ func (r mut ClientRequest) SetHeader(name string, value string) {
 
 type Response struct {
 	Status int
-	Proto string
-	URL string // after redirects
-	Body []byte
-	head __Head
+	Proto  string
+	URL    string // after redirects
+	Body   []byte
+	head   __Head
 }
 
 // Header gives the first value of a header, "" if it isn't there.
@@ -70,8 +70,8 @@ func (r Response) Text() string {
 
 type __URL struct {
 	address string // host:port to dial
-	host string    // the Host header
-	target string  // path and query
+	host    string // the Host header
+	target  string // path and query
 }
 
 func __parse_url(url string) Result[__URL] {
@@ -123,11 +123,11 @@ func __parse_url(url string) Result[__URL] {
 
 // Client keeps connections for reuse. Share one between tasks.
 type Client struct {
-	Timeout time.Duration // for a whole exchange, redirects included; 0: none
-	MaxRedirects int
-	MaxBodyBytes int
+	Timeout        time.Duration // for a whole exchange, redirects included; 0: none
+	MaxRedirects   int
+	MaxBodyBytes   int
 	MaxIdlePerHost int
-	pool Mutex[map[string][]net.Conn]
+	pool           Mutex[map[string][]net.Conn]
 }
 
 func NewClient() Client {
@@ -176,7 +176,7 @@ func (c Client) CloseIdle() {
 }
 
 type __Exchange struct {
-	res Response
+	res   Response
 	reuse bool
 }
 
@@ -351,7 +351,7 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 	with_body := true
 	first_host := ""
 	started := time.Now()
-	for hop := 0;; hop++ {
+	for hop := 0; ; hop++ {
 		u := __parse_url(url)?
 		if hop == 0 {
 			first_host = u.host.clone()

@@ -68,7 +68,7 @@ func early(n int) {
 }
 
 type Pair struct {
-	left Noisy
+	left  Noisy
 	right Noisy
 }
 

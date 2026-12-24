@@ -413,6 +413,14 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `alloyc test`, each in its own process with the package directory as the
   working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
   `fmt` functions.
+- `alloyc test -run name` picks tests; `-parallel n` runs up to n at once
+  (they are separate processes, reported in order).
+- Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
+  timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
+  `-O3` unless `-O` is given), one at a time, after the tests pass.
+  `testing.Keep(v)` counts v as used and `testing.Opaque(n)` hides a constant
+  from the optimiser. `b.StartTimer`, `StopTimer`, `ResetTimer`, `SetBytes`,
+  `Errorf` and `Fatalf` work as in Go. There is no coverage report.
 
 `fmt.Println`, `Print`, `Printf`, `Sprintf`, `Eprintln`, `Eprintf` and `errorf` are
 expanded at compile time from the static argument types. The format string
@@ -477,3 +485,20 @@ optimise the library like user code.
   so this is the one place where a program can break memory safety.
 - `func [T any] (s mut []T) append(v own T)`: type parameters before the
   receiver let the prelude add methods to built-in types.
+
+## Source layout (`alloyc fmt`)
+
+One style, applied from the tokens: it never changes them, keeps comments and
+the author's line breaks, and is stable after one run. Indentation is tabs;
+runs of blank lines become one; struct field types, `const` and composite
+literal values and trailing comments are aligned in neighbouring lines. The
+space around an arithmetic operator or a slice colon may be left out on both
+sides to show what binds tighter (`a*b + c`, `x[i+1 : n]`).
+
+## Stack traces
+
+After the message and the line of a panic comes `stack trace:` with the Alloy
+functions it happened in, innermost first, inlined ones included, each with
+`file:line` (Linux, unless built with `--sanitize`). `ALLOY_BACKTRACE=0` in the
+environment leaves it out. A tail call may leave its caller out. `-g` also
+describes variables and types for a debugger.

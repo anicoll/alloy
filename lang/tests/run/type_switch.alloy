@@ -32,16 +32,16 @@ type Rect struct {
 
 type Celsius float64
 
-func (c Circle) Area() float64      { return c.R * c.R * 3 }
+func (c Circle) Area() float64 { return c.R * c.R * 3 }
 func (c mut Circle) Grow(k float64) { c.R *= k }
-func (q Square) Area() float64      { return q.Side * q.Side }
+func (q Square) Area() float64 { return q.Side * q.Side }
 func (q mut Square) Grow(k float64) { q.Side *= k }
-func (q Square) Name() string       { return "square " + q.Label }
-func (q mut Square) drop()          { fmt.Println("drop", q.Label) }
-func (r Rect) Area() float64        { return r.W * r.H }
-func (r mut Rect) Grow(k float64)   { r.W *= k }
-func (r Rect) Name() string         { return "rect" }
-func (c Celsius) Area() float64     { return 1.0 }
+func (q Square) Name() string { return "square " + q.Label }
+func (q mut Square) drop() { fmt.Println("drop", q.Label) }
+func (r Rect) Area() float64 { return r.W * r.H }
+func (r mut Rect) Grow(k float64) { r.W *= k }
+func (r Rect) Name() string { return "rect" }
+func (c Celsius) Area() float64 { return 1.0 }
 func (c mut Celsius) Grow(k float64) { c = Celsius(float64(c) * k) }
 
 func describe(s Shape) string {

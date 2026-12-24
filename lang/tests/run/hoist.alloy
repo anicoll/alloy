@@ -6,9 +6,9 @@ import "fmt"
 // does, in particular when a loop runs zero times.
 
 type Grid struct {
-	w int
+	w     int
 	cells []int
-	rows [][]string
+	rows  [][]string
 }
 
 func add(b [][]int, c mut [][]int, i int, k int, n int) {

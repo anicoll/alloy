@@ -232,11 +232,19 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 	case defined:
 		h.Help = "a func literal can't use the variable it is assigned to; to call itself it needs a name: func " + e.Name + "(..) { .. }"
 	case e.Name == "nil":
-		h.Help = "there is no nil: use Option[T] with None and Some(x); in place of return v, nil write return Ok(v)"
+		h.Help = "there is no nil: a value that may be absent is an Option[T] (Some(x) or None); a call that may fail returns a Result[T] (Ok(v), or errorf(..))"
 	case c.enumWith(f.pkg, e.Name) != nil:
 		h.Help = "write " + c.enumWith(f.pkg, e.Name).d.Name + "." + e.Name
 	case c.in.Std[e.Name] != nil || e.Name == "fmt":
 		h.Help = "add import \"" + e.Name + "\""
+	case e.Name == "recover":
+		h.Help = "there is no recover: a panic ends the program; return a Result for failures you expect"
+	case e.Name == "fallthrough":
+		h.Help = "there is no fallthrough: list the values in one case, as in case 1, 2:"
+	default:
+		if s := f.suggestName(e.Name); s != "" {
+			h.Help = "did you mean " + s + "?"
+		}
 	}
 	return c.badOpd(e.Pos)
 }
@@ -246,6 +254,9 @@ func (f *fn) object(o any, want *types.Type, pos ast.Pos) *opd {
 	switch o := o.(type) {
 	case *constObj:
 		r := *f.c.constValue(o, pos)
+		if f.c.ix != nil {
+			f.c.note(Ref{Pos: pos, Name: o.d.Name, Def: o.d.Pos, Kind: RefConst, Detail: "const " + o.d.Name + " " + f.c.ts(r.t)})
+		}
 		r.pos = pos
 		return &r
 	case *funcObj:
@@ -316,6 +327,7 @@ func (f *fn) variantIn(want *types.Type, name string) (*types.Type, int) {
 // variant builds variant i of t.
 func (f *fn) variant(t *types.Type, i int, args []ast.Expr, pos ast.Pos) *opd {
 	v := t.Named.Variants[i]
+	f.c.noteVariant(t, i, pos)
 	if len(args) == 1 && len(v.Types) == 0 && f.voidPayload(t, i) { // Ok(f()) of Result[void]
 		return f.blockExpr(pos, func() *opd {
 			f.emit(&hir.ExprStmt{X: f.value(args[0], f.c.tVoid, v.Name+"(..)"), Pos: pos})
@@ -520,6 +532,7 @@ func (f *fn) selector(e *ast.Selector, want *types.Type) *opd {
 	if o.isBad(c) {
 		return o
 	}
+	c.noteDot(e.Pos, o.t)
 	if r := f.findField(o, e.Name, e.Pos); r != nil {
 		return r
 	}
@@ -545,18 +558,14 @@ func (f *fn) noMember(o *opd, name string, pos ast.Pos) *opd {
 	switch {
 	case (c.isPrelude(t, "Option") || c.isPrelude(t, "Result")) && f.hasMember(t.Named.Args[0], name):
 		r.help(f, "the value inside has it; take it out with ?, match, if Some(x) := .. or .unwrap()")
-	case t.Kind == types.Struct:
-		for _, fd := range t.Named.Fields {
-			if strings.EqualFold(fd.Name, name) {
-				r.help(f, "did you mean "+fd.Name+"?")
-			}
-		}
-	}
-	if len(c.methods[name]) == 0 {
-		for n := range c.methods {
-			if strings.EqualFold(n, name) && f.hasMember(t, n) {
-				r.help(f, "did you mean "+n+"?")
-			}
+	case strings.EqualFold(name, "len") || strings.EqualFold(name, "length") || strings.EqualFold(name, "size"):
+		r.help(f, "the length is len("+o.text()+")")
+	default:
+		members := f.memberNames(t)
+		if s := closest(name, members); s != "" {
+			r.help(f, "did you mean "+s+"?")
+		} else if i := slices.IndexFunc(members, func(m string) bool { return strings.EqualFold(m, name) }); i >= 0 {
+			r.help(f, "did you mean "+members[i]+"?")
 		}
 	}
 	return r
@@ -590,7 +599,11 @@ func (f *fn) pkgMember(im *importRef, e *ast.Selector, want *types.Type) *opd {
 				return f.bad(e.Pos, "fmt.%s must be called", e.Name)
 			}
 		}
-		return f.bad(e.Pos, "undefined: %s.%s", name, e.Name)
+		r := f.bad(e.Pos, "undefined: %s.%s", name, e.Name)
+		if s := closest(e.Name, packageMembers(im.pkg)); s != "" {
+			r.help(f, "did you mean "+name+"."+s+"?")
+		}
+		return r
 	}
 	if !exported(e.Name) {
 		return f.bad(e.Pos, "%s is not exported by package %s", e.Name, name)
@@ -620,6 +633,7 @@ func (f *fn) findField(o *opd, name string, pos ast.Pos) *opd {
 				if fd.Type == c.bad {
 					return c.badOpd(pos)
 				}
+				c.noteField(o.t, i, pos)
 				r := f.field(o, i)
 				r.pos = pos
 				return r
@@ -904,6 +918,9 @@ func (f *fn) isVariantName(e ast.Expr) bool {
 }
 
 func (f *fn) binary(e *ast.Binary) *opd {
+	if r := f.nilComparison(e); r != nil {
+		return r
+	}
 	c := f.c
 	if e.Op == "&&" || e.Op == "||" {
 		return f.logic(e)
@@ -951,7 +968,18 @@ func (f *fn) binaryOp(e *ast.Binary, x, y *opd) *opd {
 	mismatch := func() *opd {
 		r := f.bad(pos, "mismatched types in %s: %s and %s", shorten(exprString(e)), f.describe(x), f.describe(y))
 		tx, ty := f.typeOf(x), f.typeOf(y)
-		if tx.IsNumber() && ty.IsNumber() {
+		if tx.Kind == types.Uint8 && ty.Kind == types.String || ty.Kind == types.Uint8 && tx.Kind == types.String {
+			r.help(f, "indexing a string gives a byte: compare it with 'a', or take a one-byte string with s[i:i+1]")
+		} else if h := c.mismatchHelp(tx, ty); h != "" && (tx.Kind == types.String || ty.Kind == types.String) {
+			n, txt := x, y
+			if ty.IsNumber() {
+				n, txt = y, x
+			}
+			if op == "+" && txt.t != nil || op == "+" && txt.cv != nil {
+				h = "join text with fmt.Sprintf(\"%v%v\", a, b), or turn the number into text with strconv.Itoa(" + orDefault(n.name, "n") + ")"
+			}
+			r.help(f, h)
+		} else if tx.IsNumber() && ty.IsNumber() {
 			r.help(f, "convert one of them, for example "+c.ts(tx)+"("+orDefault(y.name, "y")+")")
 		} else if tx.Kind == types.Box && tx.Elem == ty {
 			r.help(f, "write *"+orDefault(x.name, "x")+" for the value in the box")
@@ -1479,6 +1507,9 @@ func (f *fn) structLit(e *ast.CompositeLit, t *types.Type) *opd {
 			}
 		}
 		fd := t.Named.Fields[at]
+		if keyed {
+			c.noteField(t, at, el.Key.Position())
+		}
 		if !f.visible(t.Named.Pkg, fd.Name) {
 			f.errf(el.Value.Position(), "field %s of %s is not exported", fd.Name, c.ts(t))
 			ok = false

@@ -13,13 +13,13 @@ const AlignRight uint = 4
 const Debug uint = 32
 
 type Writer struct {
-	out os.File
-	text []byte
+	out      os.File
+	text     []byte
 	minwidth int
 	tabwidth int
-	padding int
-	padchar byte
-	flags uint
+	padding  int
+	padchar  byte
+	flags    uint
 }
 
 func NewWriter(out os.File, minwidth int, tabwidth int, padding int, padchar byte, flags uint) Writer {
@@ -43,7 +43,7 @@ func (w mut Writer) WriteString(s string) Result[int] {
 
 type __Cell struct {
 	start int
-	end int
+	end   int
 	width int // in runes
 }
 

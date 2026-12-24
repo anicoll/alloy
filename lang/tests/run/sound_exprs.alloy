@@ -7,187 +7,187 @@ import "strings"
 func h01Work(n int) { fmt.Println(n) }
 func h01Id[T any](x own T) T { return x }
 func h01() { t := go h01Work(3)
- t.wait()
- u := go func() { fmt.Println("x") }()
- u.wait()
- ts := []Task[int]{}
- for i := range 3 { ts.append(go h01Id(i+10)) }
- for _, t := range ts { fmt.Println(t.wait()) } }
+	t.wait()
+	u := go func() { fmt.Println("x") }()
+	u.wait()
+	ts := []Task[int]{}
+	for i := range 3 { ts.append(go h01Id(i+10)) }
+	for _, t := range ts { fmt.Println(t.wait()) } }
 
-type H03W struct { words map[string]int; order []string }
+type H03W struct{ words map[string]int; order []string }
 func (w mut H03W) add(s string) { if !w.words.has(s) { w.order.append(s.clone()) }
- w.words[s.clone()] += 1 }
+	w.words[s.clone()] += 1 }
 func (w H03W) top() Option[&string] { var best Option[&string] = None
- n := 0
- for _, k := range w.order { c := w.words.get_or(k, 0)
-  if c > n { n = c
-   best = Some(k) } }
- return best }
+	n := 0
+	for _, k := range w.order { c := w.words.get_or(k, 0)
+		if c > n { n = c
+			best = Some(k) } }
+	return best }
 func h03() { w := H03W{words: map[string]int{}, order: []string{}}
- for _, x := range strings.Fields("a b a c b a") { w.add(x) }
- if Some(t) := w.top() { fmt.Println(t) }
- w.add("z")
- fmt.Println(w) }
+	for _, x := range strings.Fields("a b a c b a") { w.add(x) }
+	if Some(t) := w.top() { fmt.Println(t) }
+	w.add("z")
+	fmt.Println(w) }
 
 func h05() { xs := []string{h05Hp("bb"), h05Hp("aa")}
- i := 0
- for i < len(xs) { if xs[i] == "aa-" { xs.remove(i) } else { i++ } }
- xs[0] += "k"
- xs[0] = xs[0] + xs[0]
- a := xs[0]
- fmt.Println(a)
- xs.append(a.clone())
- xs.append(xs[0].clone())
- xs.sort()
- xs.sort_by(func(a string, b string) bool { return a > b })
- fmt.Println(xs) }
+	i := 0
+	for i < len(xs) { if xs[i] == "aa-" { xs.remove(i) } else { i++ } }
+	xs[0] += "k"
+	xs[0] = xs[0] + xs[0]
+	a := xs[0]
+	fmt.Println(a)
+	xs.append(a.clone())
+	xs.append(xs[0].clone())
+	xs.sort()
+	xs.sort_by(func(a string, b string) bool { return a > b })
+	fmt.Println(xs) }
 
 func h05Hp(s string) string { return s + "-" }
 
-type H06St struct { pos int; toks []string }
+type H06St struct{ pos int; toks []string }
 func (p mut H06St) next() Option[string] { if p.pos >= len(p.toks) { return None }
- t := p.toks[p.pos].clone()
- p.pos++
- return Some(t) }
+	t := p.toks[p.pos].clone()
+	p.pos++
+	return Some(t) }
 func (p H06St) peek() Option[&string] { return p.toks.get(p.pos) }
 func (p mut H06St) expr() Result[int] { n := p.term()?
- for Some(t) := p.peek() { if t != "+" { break }
-  _ = p.next()
-  n += p.term()? }
- return Ok(n) }
+	for Some(t) := p.peek() { if t != "+" { break }
+		_ = p.next()
+		n += p.term()? }
+	return Ok(n) }
 func (p mut H06St) term() Result[int] { t := p.next().ok_or("eof")?
- if t == "(" { v := p.expr()?
-  _ = p.next()
-  return Ok(v) }
- return Ok(len(t)) }
-func h06() { p := H06St{pos: 0, toks: []string{"aa","+","(","b","+","ccc",")","+"}}
- match p.expr() { Ok(v) => fmt.Println(v)
-  Err(e) => fmt.Println(e.message()) } }
+	if t == "(" { v := p.expr()?
+		_ = p.next()
+		return Ok(v) }
+	return Ok(len(t)) }
+func h06() { p := H06St{pos: 0, toks: []string{"aa", "+", "(", "b", "+", "ccc", ")", "+"}}
+	match p.expr() { Ok(v) => fmt.Println(v)
+		Err(e) => fmt.Println(e.message()) } }
 
 func h08Longest(xs []string) &string { best := xs[0]
- for _, x := range xs { if len(x) > len(best) { best = x } }
- return best }
+	for _, x := range xs { if len(x) > len(best) { best = x } }
+	return best }
 func h08() { xs := []string{"a", "ccc", "bb"}
- fmt.Println(h08Longest(xs))
- l := h08Longest(xs).clone()
- xs.clear()
- fmt.Println(l, xs) }
+	fmt.Println(h08Longest(xs))
+	l := h08Longest(xs).clone()
+	xs.clear()
+	fmt.Println(l, xs) }
 
-type H09Q struct { items []Option[string]; h int }
+type H09Q struct{ items []Option[string]; h int }
 func (q mut H09Q) push(s own string) { q.items.append(Some(s)) }
 func (q mut H09Q) pop() Option[string] { if q.h >= len(q.items) { return None }
- q.h++
- return q.items[q.h-1].take() }
+	q.h++
+	return q.items[q.h-1].take() }
 func h09() { q := H09Q{items: []Option[string]{}, h: 0}
- for i := range 3 { q.push(fmt.Sprintf("%d", i)) }
- for Some(s) := q.pop() { fmt.Println(s)
-  if s == "1" { break } } }
+	for i := range 3 { q.push(fmt.Sprintf("%d", i)) }
+	for Some(s) := q.pop() { fmt.Println(s)
+		if s == "1" { break } } }
 
-func h10F(m mut map[string][]string, k string, v string) { if Some(l) := m.get_mut(k) { l.append(v.clone()) 
- return }
- m.insert(k.clone(), []string{v.clone()}) }
+func h10F(m mut map[string][]string, k string, v string) { if Some(l) := m.get_mut(k) { l.append(v.clone())
+	return }
+	m.insert(k.clone(), []string{v.clone()}) }
 func h10() { m := map[string][]string{}
- h10F(m, "a", "1")
- h10F(m, "a", "2")
- h10F(m, "b", "3")
- for k, v := range m { fmt.Println(k, len(v), v[0]) }
- x := m.remove("a")
- fmt.Println(x, m) }
+	h10F(m, "a", "1")
+	h10F(m, "a", "2")
+	h10F(m, "b", "3")
+	for k, v := range m { fmt.Println(k, len(v), v[0]) }
+	x := m.remove("a")
+	fmt.Println(x, m) }
 
-type H11D struct { n string }
+type H11D struct{ n string }
 func (d mut H11D) drop() { fmt.Println("drop", d.n) }
 func h11() { a := H11D{n: h11Hp("ab")}
- { _ = move(a) }
- xs := []H11D{H11D{n: "1"}, H11D{n: "2"}, H11D{n: "3"}}
- xs[1] = H11D{n: "4"}
- x := xs.pop()
- xs.truncate(1)
- fmt.Println("e")
- m := map[int]H11D{1: H11D{n: "m1"}}
- m[1] = H11D{n: "m2"}
- m[2] = H11D{n: "m3"}
- m.remove(1)
- y := x
- fmt.Println("end", len(m), len(xs), y.is_some()) }
+	{ _ = move(a) }
+	xs := []H11D{H11D{n: "1"}, H11D{n: "2"}, H11D{n: "3"}}
+	xs[1] = H11D{n: "4"}
+	x := xs.pop()
+	xs.truncate(1)
+	fmt.Println("e")
+	m := map[int]H11D{1: H11D{n: "m1"}}
+	m[1] = H11D{n: "m2"}
+	m[2] = H11D{n: "m3"}
+	m.remove(1)
+	y := x
+	fmt.Println("end", len(m), len(xs), y.is_some()) }
 
 func h11Hp(s string) string { return s + "-" }
 
-type H12Grid struct { w int; c [][]int }
+type H12Grid struct{ w int; c [][]int }
 func (g mut H12Grid) set(x int, y int, v int) { g.c[y][x] = v }
 func (g H12Grid) row(y int) &[]int { return g.c[y] }
-func h12() { g := H12Grid{w: 2, c: [][]int{[]int{1,2},[]int{3,4}}}
- g.set(1, 1, g.row(0)[0] + 5)
- r := g.row(1)
- fmt.Println(r, r[0:1])
- for _, r := range g.c { for _, v := range r { fmt.Print(v, " ") } }
- for i := range g.c { g.c[i][0]++ }
- fmt.Println(g.c)
- a := [2][2]string{[2]string{h12Hp("ab"), "c"}, [2]string{"d", h12Hp("ef")}}
- a[1][0] = a[0][0].clone()
- fmt.Println(a) }
+func h12() { g := H12Grid{w: 2, c: [][]int{[]int{1, 2}, []int{3, 4}}}
+	g.set(1, 1, g.row(0)[0] + 5)
+	r := g.row(1)
+	fmt.Println(r, r[0:1])
+	for _, r := range g.c { for _, v := range r { fmt.Print(v, " ") } }
+	for i := range g.c { g.c[i][0]++ }
+	fmt.Println(g.c)
+	a := [2][2]string{[2]string{h12Hp("ab"), "c"}, [2]string{"d", h12Hp("ef")}}
+	a[1][0] = a[0][0].clone()
+	fmt.Println(a) }
 
 func h12Hp(s string) string { return s + "-" }
 
-func i13() { xs := []int{1,2,3}
- xs[0], xs[2] = xs[2], xs[0]
- i := 0
- i, xs[i] = 2, 9
- fmt.Println(xs, i)
- xs.append(xs[0])
- xs.append(xs.pop().unwrap() + len(xs))
- xs.insert(0, xs[len(xs)-1])
- fmt.Println(xs) }
+func i13() { xs := []int{1, 2, 3}
+	xs[0], xs[2] = xs[2], xs[0]
+	i := 0
+	i, xs[i] = 2, 9
+	fmt.Println(xs, i)
+	xs.append(xs[0])
+	xs.append(xs.pop().unwrap() + len(xs))
+	xs.insert(0, xs[len(xs)-1])
+	fmt.Println(xs) }
 
 func i16Cl(m mut map[string]string) string { m.clear()
- return i16Hp("zz") }
+	return i16Hp("zz") }
 func i16() { m := map[string]string{"a": i16Hp("xy")}
- m["a"] += i16Cl(m)
- fmt.Println(m) }
+	m["a"] += i16Cl(m)
+	fmt.Println(m) }
 
 func i16Hp(s string) string { return s + "-" }
 
 func i25Mk() []string { return []string{i25Hp("ab"), i25Hp("cd")} }
 func i25() { for i, x := range i25Mk() { fmt.Println(i, x)
-  if i == 0 { continue }
-  break }
- for _, x := range i25Mk()[1:] { fmt.Println(x) }
- if Some(s) := i25Mk().last() { fmt.Println(s) }
- match i25Mk().first() { Some(s) => fmt.Println(s)
-  None => {} }
- for Some(s) := i25Mk().first() { fmt.Println(s)
-  break }
- switch i25Mk()[0] { case "ab-": fmt.Println("hit")
-  default: } }
+	if i == 0 { continue }
+	break }
+	for _, x := range i25Mk()[1:] { fmt.Println(x) }
+	if Some(s) := i25Mk().last() { fmt.Println(s) }
+	match i25Mk().first() { Some(s) => fmt.Println(s)
+		None => {} }
+	for Some(s) := i25Mk().first() { fmt.Println(s)
+		break }
+	switch i25Mk()[0] { case "ab-": fmt.Println("hit")
+	default: } }
 
 func i25Hp(s string) string { return s + "-" }
 
-type I31E enum { Neg(*I31E)
- Num(string) }
+type I31E enum{ Neg(*I31E)
+	Num(string) }
 func i31Simp(e own I31E) I31E { return match move(e) { Neg(x) => { y := *x
-  match move(y) { Neg(z) => i31Simp(*z)
-   o => I31E.Neg(&i31Simp(o)) } }
-  n => n } }
+	match move(y) { Neg(z) => i31Simp(*z)
+		o => I31E.Neg(&i31Simp(o)) } }
+	n => n } }
 func i31() { fmt.Println(i31Simp(I31E.Neg(&I31E.Neg(&I31E.Neg(&I31E.Num(i31Hp("ab")))))))
- b := box(i31Hp("qq"))
- c := *b
- fmt.Println(c)
- d := box((i31Hp("ab"), i31Hp("cd")))
- e, _ := *d
- fmt.Println(e) }
+	b := box(i31Hp("qq"))
+	c := *b
+	fmt.Println(c)
+	d := box((i31Hp("ab"), i31Hp("cd")))
+	e, _ := *d
+	fmt.Println(e) }
 
 func i31Hp(s string) string { return s + "-" }
 
 func i32F(b bool) { x := box(i32Hp("qq"))
- if b { y := *x
-  fmt.Println(y) }
- fmt.Println("e") }
+	if b { y := *x
+		fmt.Println(y) }
+	fmt.Println("e") }
 func i32() { i32F(true)
- i32F(false)
- a := box("1"+"q")
- for i := range 3 { if i == 1 { a = box(i32Hp("aq")) }
-  if i == 2 { z := *a
-   fmt.Println(z)
-   break } } }
+	i32F(false)
+	a := box("1"+"q")
+	for i := range 3 { if i == 1 { a = box(i32Hp("aq")) }
+		if i == 2 { z := *a
+			fmt.Println(z)
+			break } } }
 
 func i32Hp(s string) string { return s + "-" }
 

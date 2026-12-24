@@ -8,8 +8,8 @@ type Point struct {
 }
 
 type Rect struct {
-	min Point
-	max Point
+	min   Point
+	max   Point
 	label string
 }
 

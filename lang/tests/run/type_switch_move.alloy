@@ -17,7 +17,7 @@ type Q struct {
 	T string
 }
 
-func (q Q) Len() int  { return len(q.L) }
+func (q Q) Len() int { return len(q.L) }
 func (q mut Q) Grow() { q.L.append(1) }
 func (q mut Q) drop() { fmt.Println("drop", q.T) }
 
@@ -25,7 +25,7 @@ type R struct {
 	X int
 }
 
-func (r R) Len() int  { return r.X }
+func (r R) Len() int { return r.X }
 func (r mut R) Grow() { r.X++ }
 
 type Wrap struct {

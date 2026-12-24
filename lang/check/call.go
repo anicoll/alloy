@@ -181,6 +181,7 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 			return r
 		}
 		o := f.expr(fun.X, nil)
+		c.noteDot(fun.Pos, o.t)
 		if o.isBad(c) {
 			f.quietly(func() {
 				for i := range args {
@@ -296,6 +297,9 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 		return o
 	}
 	h, recv, fail := f.findMethod(o, name)
+	if h != nil {
+		c.noteFunc(h.obj, pos)
+	}
 	if h == nil {
 		if o.t == nil {
 			x := f.toValue(o)
@@ -370,6 +374,7 @@ func (f *fn) preludeCall(pos ast.Pos, name string, args ...*opd) *opd {
 func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args []arg, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	c := f.c
 	name := fo.d.Name
+	c.noteFunc(fo, pos)
 	spread := len(args) > 0 && args[len(args)-1].spread
 	if n := len(fo.params) - 1; n >= 0 && fo.params[n].Variadic {
 		if spread && len(args) != n+1 {
@@ -617,6 +622,7 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 
 // funcValue uses a declared function as a value.
 func (f *fn) funcValue(fo *funcObj, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
+	f.c.noteFunc(fo, pos)
 	c := f.c
 	if fo.d.Extern {
 		return f.bad(pos, "%s is a C function; wrap it in a func to use it as a value", fo.d.Name)

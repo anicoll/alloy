@@ -10,15 +10,15 @@ import (
 // ---- requests ----
 
 type Request struct {
-	Method string
-	Path string  // as sent, without the query
-	Query string // as sent, without "?"
-	Proto string // "HTTP/1.1" or "HTTP/1.0"
-	Body []byte
+	Method     string
+	Path       string // as sent, without the query
+	Query      string // as sent, without "?"
+	Proto      string // "HTTP/1.1" or "HTTP/1.0"
+	Body       []byte
 	RemoteAddr string
-	head __Head
-	names []string
-	values []string
+	head       __Head
+	names      []string
+	values     []string
 }
 
 // Header gives the first value of a header, "" if it isn't there. The name's
@@ -64,17 +64,17 @@ func (r Request) QueryParam(name string) Option[string] {
 // handler returns, or in chunks once more than 64 KiB has been written or
 // Flush is called.
 type ResponseWriter struct {
-	c net.Conn
+	c      net.Conn
 	status int
-	extra []byte // header lines the handler added
-	body []byte
-	out []byte
-	typed bool  // a Content-Type was set
-	sent bool   // the head has gone, chunked
+	extra  []byte // header lines the handler added
+	body   []byte
+	out    []byte
+	typed  bool // a Content-Type was set
+	sent   bool // the head has gone, chunked
 	broken bool // writing failed
-	head bool   // answering HEAD: no body
+	head   bool // answering HEAD: no body
 	http10 bool
-	close bool
+	close  bool
 }
 
 func __new_writer(c own net.Conn) ResponseWriter {
@@ -286,35 +286,35 @@ func (w mut ResponseWriter) __finish() Result[void] {
 // ---- routes ----
 
 type __Route struct {
-	method string // "" is any
-	parts []string
-	rest bool // the last part is {name...}
+	method  string // "" is any
+	parts   []string
+	rest    bool // the last part is {name...}
 	handler func(Request, mut ResponseWriter) Result[void]
 }
 
 type Server struct {
-	routes []__Route
-	MaxHeaderBytes int
-	MaxBodyBytes int
-	MaxConns int                     // 0: no limit
-	ReadHeaderTimeout time.Duration  // from the first byte of a request
-	ReadTimeout time.Duration        // for the whole request
-	WriteTimeout time.Duration       // for the response
-	IdleTimeout time.Duration        // between requests
-	ShutdownTimeout time.Duration    // for requests in progress at shutdown
+	routes            []__Route
+	MaxHeaderBytes    int
+	MaxBodyBytes      int
+	MaxConns          int           // 0: no limit
+	ReadHeaderTimeout time.Duration // from the first byte of a request
+	ReadTimeout       time.Duration // for the whole request
+	WriteTimeout      time.Duration // for the response
+	IdleTimeout       time.Duration // between requests
+	ShutdownTimeout   time.Duration // for requests in progress at shutdown
 }
 
 func NewServer() Server {
 	return Server{
-		routes: []__Route{},
-		MaxHeaderBytes: 65536,
-		MaxBodyBytes: 10 << 20,
-		MaxConns: 0,
+		routes:            []__Route{},
+		MaxHeaderBytes:    65536,
+		MaxBodyBytes:      10 << 20,
+		MaxConns:          0,
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout: 30 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout: 60 * time.Second,
-		ShutdownTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		ShutdownTimeout:   10 * time.Second,
 	}
 }
 
@@ -478,7 +478,7 @@ func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
 // shutdown can end their reads. Sharded to keep its locks cheap.
 type __Idle struct {
 	stopping Atomic
-	shards []Mutex[map[int]bool]
+	shards   []Mutex[map[int]bool]
 }
 
 func __new_idle() __Idle {
@@ -523,10 +523,10 @@ func (t __Idle) stop() {
 extern func rt_net_shutdown(fd int32, how int32) int32
 
 type __Parsed struct {
-	req Request
+	req    Request
 	status int // 0, or why the request is refused
 	length int // Content-Length; -1 chunked
-	close bool
+	close  bool
 	expect bool
 }
 

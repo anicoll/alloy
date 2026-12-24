@@ -82,8 +82,10 @@ Hello, world!
 | `alloyc run <file or dir> [args]` | builds and runs |
 | `alloyc build [-o out] [file or dir]` | builds an executable |
 | `alloyc check [file or dir]` | reports errors only |
-| `alloyc test [-v] [-run name] [dir/...]` | runs `_test.alloy` tests |
-| `alloyc fmt [-w] [-check] [paths]` | formats source, keeping comments |
+| `alloyc test [-v] [-run name] [-bench name] [dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
+| `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
+| `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
+| `alloyc doc [pkg[.Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |
 | `alloyc version`, `alloyc help` | |
 
 `-O0` and `-O1` build faster. An unchanged program isn't built twice.
@@ -93,8 +95,24 @@ Hello, world!
 A directory is one package. A package of your own in a subdirectory is imported
 as `import "./name"`.
 
-`fmt` fixes indentation, common spacing and blank lines. It does not move line
-breaks or align columns, so it changes less than `gofmt`.
+`fmt` fixes indentation, spacing, alignment and blank lines. It does not move
+line breaks.
+
+## When a program panics, and debugging
+
+A panic prints the message and a stack trace with function names, files and
+lines, also at `-O3`; inlined functions are listed. The running program pays
+nothing for it: the table is at the end of the executable and only read when
+it panics. `ALLOY_BACKTRACE=0` turns the trace off.
+
+`alloyc build -g` keeps DWARF line tables, variables and types for `gdb` or
+`lldb` (`-O0 -g` to see every variable):
+
+```sh
+alloyc build -O0 -g -o app app.alloy
+gdb -x lang/editors/gdb/alloy.py ./app    # strings and lists print as values
+(gdb) break app.alloy:12
+```
 
 ## Learn
 

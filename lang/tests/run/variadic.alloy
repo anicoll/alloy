@@ -2,11 +2,11 @@ package main
 
 import "fmt"
 
-type Shape interface { Area() int }
+type Shape interface{ Area() int }
 type Sq int
 func (s Sq) Area() int { return int(s) * int(s) }
 
-type Acc struct { total int }
+type Acc struct{ total int }
 func (a mut Acc) add(xs ...int) {
 	for _, x := range xs {
 		a.total += x

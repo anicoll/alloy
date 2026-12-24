@@ -70,7 +70,7 @@ func main() {
 	for _, f := range move(fns) {
 		fmt.Println(f())
 	}
-	for _, m := range move([][]int{{1}, {2, 3}}) {
+	for _, m := range move([][]int{{1},{2, 3}}) {
 		m.append(9)
 		fmt.Println(m)
 	}

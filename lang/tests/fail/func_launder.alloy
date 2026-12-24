@@ -3,7 +3,7 @@ package main
 
 import "fmt"
 
-type S struct { f func() int }
+type S struct{ f func() int }
 
 func main() {
 	s := S{own func() int { return 0 }}
@@ -13,6 +13,6 @@ func main() {
 		a := replace(f, own func() int { return 0 })
 		s = S{a}
 	}
-	junk := []int{100,2,3}
+	junk := []int{100, 2, 3}
 	fmt.Println(s.f(), junk)
 }

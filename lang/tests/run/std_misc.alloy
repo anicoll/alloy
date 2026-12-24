@@ -13,7 +13,7 @@ import (
 )
 
 type Big struct {
-	a [16]int
+	a    [16]int
 	name string
 }
 

@@ -8,10 +8,10 @@ type Base struct {
 	Tags []string
 }
 
-func (b Base) Describe() string        { return fmt.Sprintf("base %d %v", b.ID, b.Tags) }
-func (b mut Base) Tag(t string)        { b.Tags = append(b.Tags, t.clone()) }
-func (b Base) Kind() string            { return "base" }
-func (b mut Base) drop()               { fmt.Println("drop base", b.ID) }
+func (b Base) Describe() string { return fmt.Sprintf("base %d %v", b.ID, b.Tags) }
+func (b mut Base) Tag(t string) { b.Tags = append(b.Tags, t.clone()) }
+func (b Base) Kind() string { return "base" }
+func (b mut Base) drop() { fmt.Println("drop base", b.ID) }
 
 type Meta struct {
 	Note string
@@ -54,7 +54,7 @@ type Pair[T any] struct {
 func (p Pair[T]) Swap() Pair[T] { return Pair[T]{p.Right, p.Left} }
 
 type Scored struct {
-	Pair[int]
+	Pair [int]
 	Meta
 }
 

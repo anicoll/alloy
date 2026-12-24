@@ -7,33 +7,33 @@ import (
 )
 
 type Entry struct {
-	IP string
+	IP     string
 	Method string
-	Path string
+	Path   string
 	Status int
-	Bytes int
+	Bytes  int
 	Millis int
 }
 
 type Report struct {
-	File string
+	File    string
 	Outcome Result[Stats]
 }
 
 type Counter struct {
 	Name string
-	N int
+	N    int
 }
 
 type Stats struct {
-	Lines int
-	Bad int
-	Bytes int
-	Errors int
-	Status map[int]int
-	Paths map[string]int
+	Lines   int
+	Bad     int
+	Bytes   int
+	Errors  int
+	Status  map[int]int
+	Paths   map[string]int
 	Clients map[string]int
-	Millis []int
+	Millis  []int
 }
 
 func newStats() Stats {

@@ -8,10 +8,10 @@ import (
 )
 
 type Row struct {
-	name string
-	city string
+	name     string
+	city     string
 	category string
-	amount float64
+	amount   float64
 }
 
 func fields(line string) []string {

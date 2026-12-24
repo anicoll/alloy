@@ -17,7 +17,7 @@ import (
 )
 
 type Item struct {
-	done bool
+	done  bool
 	title string
 }
 

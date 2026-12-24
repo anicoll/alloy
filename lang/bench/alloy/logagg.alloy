@@ -8,9 +8,9 @@ import (
 )
 
 type Stat struct {
-	key string
-	count int
-	bytes int
+	key     string
+	count   int
+	bytes   int
 	slowest int
 }
 

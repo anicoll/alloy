@@ -5,6 +5,7 @@ package rand
 
 extern func getentropy(p rawptr[byte], n uint) int32
 
+// Rand is the state of a random number generator.
 type Rand struct {
 	s0 uint64
 	s1 uint64
@@ -52,6 +53,7 @@ func __os_word() uint64 {
 	return w[0]
 }
 
+// Uint64 returns 64 random bits.
 func (r mut Rand) Uint64() uint64 {
 	result := rotl(r.s0 + r.s3, 23) + r.s0
 	t := r.s1 << 17
@@ -93,6 +95,7 @@ func (r mut Rand) Float64() float64 {
 	return float64(r.Uint64() >> 11) / 9007199254740992.0
 }
 
+// Bool returns true or false with equal chance.
 func (r mut Rand) Bool() bool {
 	return r.Uint64() >> 63 == 1
 }

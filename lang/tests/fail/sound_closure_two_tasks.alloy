@@ -2,8 +2,8 @@
 package main
 import "fmt"
 func run(g func()) { f := g
- go f()
- go f() }
+	go f()
+	go f() }
 func main() {
 	n := 0
 	run(func() { n++ })

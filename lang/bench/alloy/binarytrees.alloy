@@ -3,7 +3,7 @@ package main
 import "fmt"
 
 type Node struct {
-	left Option[*Node]
+	left  Option[*Node]
 	right Option[*Node]
 }
 

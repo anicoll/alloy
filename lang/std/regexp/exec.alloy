@@ -35,7 +35,7 @@ func __holds(kind int, s string, i int) bool {
 // A job for the backtracker: run from pc at pos, or, with pc < 0, restore the
 // capture slot -pc-1 to pos.
 type __Job struct {
-	pc int
+	pc  int
 	pos int
 }
 
@@ -159,7 +159,7 @@ func __index_from(s string, sub string, from int) int {
 // for each the positions noted on its way.
 type __Threads struct {
 	seen []int // step at which a pc was added
-	pcs []int
+	pcs  []int
 	caps []int
 }
 

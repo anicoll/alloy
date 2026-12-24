@@ -302,3 +302,8 @@ int64_t rt_mono_ns(void) {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
+
+// rt_keep is testing.Keep: what p points to counts as read, so that a
+// benchmark's work is not optimised away. After link time inlining only the
+// barrier is left.
+void rt_keep(const void *p) { __asm__ volatile("" : : "r"(p) : "memory"); }

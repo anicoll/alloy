@@ -19,6 +19,8 @@ usage:
   alloyc check [file.alloy | dir]                 report errors only
   alloyc test  [-v] [-run name] [dir | dir/...]   run the tests in _test.alloy files
   alloyc fmt   [-w] [-check] [paths...]           format source
+  alloyc lsp                                      language server for editors
+  alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
   alloyc version
   alloyc help
 
@@ -26,7 +28,7 @@ flags of run and build:
   -o out        output file
   -O0 .. -O3    optimisation level (default -O3)
   -cpu name     native (default), baseline, or a CPU name
-  -g            keep debug symbols
+  -g            keep debug information for gdb or lldb
   --emit=kind   ast, hir, mir, mir-opt, llvm or asm
   --sanitize    find memory errors and leaks at run time (slow);
                 --sanitize=thread finds data races
@@ -58,6 +60,10 @@ func run(args []string) int {
 		return fmtCmd(args[1:])
 	case "test":
 		return testCmd(args[1:], os.Stdout, os.Stderr)
+	case "doc":
+		return docCommand(args[1:])
+	case "lsp":
+		return lspCmd(args[1:])
 	case "new":
 		return newCmd(args[1:])
 	case "version", "--version", "-version":

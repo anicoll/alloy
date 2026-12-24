@@ -35,10 +35,12 @@ func __sub(s string, lo int, hi int) string {
 	return __str_copy(ptr_add(str_ptr(s), lo), hi - lo)
 }
 
+// Index is the byte position of the first sub in s, or -1.
 func Index(s string, sub string) int {
 	return __find(s, sub, 0)
 }
 
+// IndexByte is the position of the first byte c in s, or -1.
 func IndexByte(s string, c byte) int {
 	if len(s) == 0 {
 		return -1
@@ -50,6 +52,7 @@ func IndexByte(s string, c byte) int {
 	return ptr_sub(q, str_ptr(s))
 }
 
+// IndexRune is the byte position of the first r in s, or -1.
 func IndexRune(s string, r rune) int {
 	for i, c := range s {
 		if c == r {
@@ -59,6 +62,8 @@ func IndexRune(s string, r rune) int {
 	return -1
 }
 
+// IndexAny is the byte position of the first rune of s that is in chars, or
+// -1.
 func IndexAny(s string, chars string) int {
 	for i, c := range s {
 		if IndexRune(chars, c) >= 0 {
@@ -68,6 +73,7 @@ func IndexAny(s string, chars string) int {
 	return -1
 }
 
+// LastIndex is the byte position of the last sub in s, or -1.
 func LastIndex(s string, sub string) int {
 	n := len(s)
 	m := len(sub)
@@ -79,23 +85,28 @@ func LastIndex(s string, sub string) int {
 	return -1
 }
 
+// Contains reports whether sub occurs in s.
 func Contains(s string, sub string) bool {
 	return __find(s, sub, 0) >= 0
 }
 
+// ContainsRune reports whether r occurs in s.
 func ContainsRune(s string, r rune) bool {
 	return IndexRune(s, r) >= 0
 }
 
+// ContainsAny reports whether any rune of chars occurs in s.
 func ContainsAny(s string, chars string) bool {
 	return IndexAny(s, chars) >= 0
 }
 
+// HasPrefix reports whether s starts with prefix.
 func HasPrefix(s string, prefix string) bool {
 	m := len(prefix)
 	return len(s) >= m && (m == 0 || memcmp(str_ptr(s), str_ptr(prefix), uint(m)) == 0)
 }
 
+// HasSuffix reports whether s ends with suffix.
 func HasSuffix(s string, suffix string) bool {
 	m := len(suffix)
 	n := len(s)
@@ -153,6 +164,7 @@ func SplitN(s string, sep string, n int) []string {
 	return out
 }
 
+// Split cuts s at every sep.
 func Split(s string, sep string) []string {
 	return SplitN(s, sep, -1)
 }
@@ -181,6 +193,7 @@ func Fields(s string) []string {
 	return out
 }
 
+// TrimSpace cuts white space off both ends.
 func TrimSpace(s string) &string {
 	i := 0
 	j := len(s)
@@ -221,22 +234,27 @@ func __cut_right(s string, cutset string, lo int) int {
 	return j
 }
 
+// Trim cuts the runes in cutset off both ends.
 func Trim(s string, cutset string) &string {
 	i := __cut_left(s, cutset)
 	j := __cut_right(s, cutset, i)
 	return s[i:j]
 }
 
+// TrimLeft cuts the runes in cutset off the start.
 func TrimLeft(s string, cutset string) &string {
 	i := __cut_left(s, cutset)
 	return s[i:]
 }
 
+// TrimRight cuts the runes in cutset off the end.
 func TrimRight(s string, cutset string) &string {
 	j := __cut_right(s, cutset, 0)
 	return s[:j]
 }
 
+// TrimPrefix returns s without prefix, or all of s if it does not start with
+// it.
 func TrimPrefix(s string, prefix string) &string {
 	i := 0
 	if HasPrefix(s, prefix) {
@@ -245,6 +263,7 @@ func TrimPrefix(s string, prefix string) &string {
 	return s[i:]
 }
 
+// TrimSuffix returns s without suffix, or all of s if it does not end with it.
 func TrimSuffix(s string, suffix string) &string {
 	j := len(s)
 	if HasSuffix(s, suffix) {
@@ -282,10 +301,12 @@ func Replace(s string, old string, new string, n int) string {
 	return out.Build()
 }
 
+// ReplaceAll returns s with every old replaced by new.
 func ReplaceAll(s string, old string, new string) string {
 	return Replace(s, old, new, -1)
 }
 
+// Repeat returns s written count times. It panics if count is negative.
 func Repeat(s string, count int) string {
 	if count < 0 {
 		panic("strings: negative Repeat count")
@@ -308,6 +329,7 @@ func Repeat(s string, count int) string {
 	return str_from_raw(p, n, n)
 }
 
+// Join concatenates elems with sep between them.
 func Join(elems []string, sep string) string {
 	return elems.join(sep)
 }
@@ -353,14 +375,17 @@ func __map_case(s string, up bool) string {
 	return str_from_raw(p, n, n)
 }
 
+// ToUpper returns s in upper case.
 func ToUpper(s string) string {
 	return __map_case(s, true)
 }
 
+// ToLower returns s in lower case.
 func ToLower(s string) string {
 	return __map_case(s, false)
 }
 
+// EqualFold reports whether a and b are equal when case is ignored.
 func EqualFold(a string, b string) bool {
 	i := 0
 	j := 0
@@ -378,6 +403,7 @@ func EqualFold(a string, b string) bool {
 
 // ---- Builder ----
 
+// Builder builds a string piece by piece. Its zero value is ready to use.
 type Builder struct {
 	buf []byte
 }
@@ -396,18 +422,22 @@ func (b mut Builder) __add(s string, lo int, hi int) {
 	b.__bytes(ptr_add(str_ptr(s), lo), hi - lo)
 }
 
+// WriteString appends s.
 func (b mut Builder) WriteString(s string) {
 	b.__bytes(str_ptr(s), len(s))
 }
 
+// Write appends bytes.
 func (b mut Builder) Write(p []byte) {
 	b.__bytes(list_ptr(p), len(p))
 }
 
+// WriteByte appends one byte.
 func (b mut Builder) WriteByte(c byte) {
 	b.buf.append(c)
 }
 
+// WriteRune appends r encoded as UTF-8.
 func (b mut Builder) WriteRune(r rune) {
 	var tmp [4]byte
 	p := ptr_cast[byte](ptr_of(tmp))
@@ -415,14 +445,17 @@ func (b mut Builder) WriteRune(r rune) {
 	b.__bytes(p, n)
 }
 
+// Grow makes room for n more bytes.
 func (b mut Builder) Grow(n int) {
 	b.buf.reserve(n)
 }
 
+// Reset empties the builder and keeps its space.
 func (b mut Builder) Reset() {
 	b.buf.clear()
 }
 
+// Len is the number of bytes written.
 func (b Builder) Len() int {
 	return len(b.buf)
 }

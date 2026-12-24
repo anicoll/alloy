@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"github.com/anicoll/alloy/lang/ast"
 	"github.com/anicoll/alloy/lang/hir"
 	"github.com/anicoll/alloy/lang/mir"
 	"github.com/anicoll/alloy/lang/types"
@@ -46,6 +47,7 @@ func (c *fn) stmt(s hir.Stmt) {
 		c.pop()
 	case *hir.IfStmt:
 		yes, no, join := c.f.NewBlock(), c.f.NewBlock(), c.f.NewBlock()
+		c.sourcePos(s.Cond)
 		c.branch(s.Cond, yes, no, 0)
 		c.conds++
 		c.b = yes
@@ -155,6 +157,7 @@ func (c *fn) loop(s *hir.Loop) {
 	c.conds++
 	c.start(header)
 	if s.Cond != nil {
+		c.sourcePos(s.Cond)
 		c.branch(s.Cond, body, exit, 0)
 	} else {
 		c.goTo(body)
@@ -339,4 +342,11 @@ func (c *fn) hoistIndex(e hir.Expr) hir.Expr {
 		return &x
 	}
 	return e
+}
+
+// sourcePos moves to the position of e, for the statements that have none.
+func (c *fn) sourcePos(e hir.Expr) {
+	if p, ok := e.(interface{ Position() ast.Pos }); ok && p.Position().Line > 0 {
+		c.pos = p.Position()
+	}
 }

@@ -2,6 +2,6 @@
 package main
 import "fmt"
 func main() { n := 0
- go func() { n = 1 }()
- go func() { n = 2 }()
- fmt.Println("x") }
+	go func() { n = 1 }()
+	go func() { n = 2 }()
+	fmt.Println("x") }

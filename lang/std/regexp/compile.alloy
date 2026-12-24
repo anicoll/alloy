@@ -3,12 +3,12 @@
 package regexp
 
 const (
-	__op_byte = iota // a byte in lo..hi
-	__op_set         // a byte in sets[x]
-	__op_split       // try x, then y
-	__op_jmp         // go to x
-	__op_save        // note the position in slot x
-	__op_assert      // the assertion lo holds here
+	__op_byte   = iota // a byte in lo..hi
+	__op_set    // a byte in sets[x]
+	__op_split  // try x, then y
+	__op_jmp    // go to x
+	__op_save   // note the position in slot x
+	__op_assert // the assertion lo holds here
 	__op_match
 )
 
@@ -16,8 +16,8 @@ type __Inst struct {
 	op byte
 	lo byte
 	hi byte
-	x int32
-	y int32
+	x  int32
+	y  int32
 }
 
 // A set of bytes.
@@ -76,7 +76,7 @@ func (p mut __Prog) __range(lo int, hi int) {
 
 // A sequence of byte ranges that matches a block of runes.
 type __Seq struct {
-	n int
+	n  int
 	lo [4]byte
 	hi [4]byte
 }

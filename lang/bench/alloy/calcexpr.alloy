@@ -6,11 +6,11 @@ import (
 	"strconv"
 )
 
-type Kind enum { Num; Name; Op; End }
+type Kind enum{ Num; Name; Op; End }
 
 type Token struct {
-	kind Kind
-	text string
+	kind  Kind
+	text  string
 	value int
 }
 
@@ -55,7 +55,7 @@ func tokenize(src string) Result[[]Token] {
 
 type Parser struct {
 	toks []Token
-	pos int
+	pos  int
 }
 
 func (p Parser) isOp(op byte) bool {

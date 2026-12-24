@@ -45,7 +45,7 @@ type Output struct {
 	Stdout string
 	Stderr string
 	// The exit status; 128 + the signal number if a signal ended it.
-	Code int
+	Code   int
 	Signal int
 }
 
@@ -180,12 +180,12 @@ func Run(name string, args ...string) Result[Output] {
 // A Process is a started program. Stdin and Stdout are pipes to it; its
 // standard error is this program's unless PipeStderr asked for it.
 type Process struct {
-	Pid int
-	Stdin os.File
+	Pid    int
+	Stdin  os.File
 	Stdout os.File
 	Stderr os.File
 	waited bool
-	code int
+	code   int
 }
 
 func (c Cmd) __start(flags int) Result[Process] {

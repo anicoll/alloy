@@ -64,10 +64,10 @@ func (m FileMode) String() string {
 
 type FileInfo struct {
 	// The last element of the path asked about.
-	Name string
-	Size int
+	Name  string
+	Size  int
 	IsDir bool
-	Mode FileMode
+	Mode  FileMode
 	mtime int
 }
 

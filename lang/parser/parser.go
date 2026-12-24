@@ -23,6 +23,32 @@ type parser struct {
 	depth int
 	noLit bool // in an if/for/switch/match header, where "T{" is not a literal
 	inArm bool // in a match arm body, where "," may separate arms
+	// roles records, for the formatter, what each token is used as. It is nil
+	// unless Format is parsing.
+	roles []role
+}
+
+// role tells apart the uses of one token that are spaced differently.
+type role uint8
+
+const (
+	roleNone      role = iota
+	roleUnary          // a prefix operator: -x, *T, &T, ...T
+	rolePostfix        // the "..." of a spread argument
+	roleAttach         // "(" or "[" that belongs to what is before it
+	roleDetach         // the "(" of a receiver
+	roleTypeOpen       // the "[" that starts []T or [n]T
+	roleTypeClose      // the "]" of []T, [n]T and map[K]
+	roleLit            // the braces of a composite literal
+	roleSlice          // the ":" of x[lo:hi]
+	rolePattern        // the "|" of an or-pattern
+)
+
+// mark gives the token at i a role.
+func (p *parser) mark(i int, r role) {
+	if p.roles != nil && i >= 0 && i < len(p.roles) {
+		p.roles[i] = r
+	}
 }
 
 // ParseFile parses one source file. It always returns a File; errors go to d.
@@ -92,6 +118,13 @@ func (p *parser) errorf(pos ast.Pos, format string, args ...any) {
 	}
 }
 
+// help adds advice to the error just reported at pos.
+func (p *parser) help(pos ast.Pos, format string, args ...any) {
+	if n := len(p.d.Diags); n > 0 && p.d.Diags[n-1].Pos == pos {
+		p.d.Diags[n-1].Help = fmt.Sprintf(format, args...)
+	}
+}
+
 func (p *parser) expected(what string) {
 	p.errorf(p.pos(), "expected %s, found %s", what, describe(p.tok()))
 }
@@ -143,6 +176,13 @@ func (p *parser) list(close string, item func()) {
 		start := p.i
 		item()
 		if !p.got(",") {
+			// The line ended without the comma Go wants there too: say so once
+			// and go on as if it were there.
+			if t := p.tok(); t.auto && close == "}" && p.peek(1).kind != tEOF && !startsDecl(p.peek(1)) && p.peek(1).col > 1 {
+				p.errorf(p.pos(), "expected \",\" or %q before the end of the line", close)
+				p.next()
+				continue
+			}
 			break
 		}
 		if p.i == start {
@@ -372,6 +412,7 @@ func (p *parser) typeSpec() *ast.TypeDecl {
 }
 
 func (p *parser) typeParams() []ast.TypeParam {
+	p.mark(p.i, roleAttach)
 	p.expect("[")
 	var out []ast.TypeParam
 	pending := 0
@@ -416,8 +457,9 @@ func (p *parser) funcDecl(pos ast.Pos, extern bool) *ast.FuncDecl {
 		f.TypeParams = p.typeParams()
 	}
 	if p.at("(") {
-		rpos := p.pos()
+		rpos, ri := p.pos(), p.i
 		ps := p.params()
+		p.mark(ri, roleDetach)
 		if len(ps) == 1 {
 			f.Recv = &ps[0]
 		} else {
@@ -446,7 +488,9 @@ func (p *parser) funcDecl(pos ast.Pos, extern bool) *ast.FuncDecl {
 		f.Body = p.block()
 	default:
 		if p.nerr == nerr {
+			at := p.pos()
 			p.expected("\"{\" to start the function body")
+			p.help(at, "the \"{\" goes on the same line as func")
 		}
 		f.Body = &ast.Block{Pos: p.pos(), End: p.pos()}
 	}
@@ -510,6 +554,7 @@ func (p *parser) namedParam() bool {
 }
 
 func (p *parser) params() []ast.Param {
+	p.mark(p.i, roleAttach)
 	if !p.expect("(") {
 		return nil
 	}
@@ -526,8 +571,9 @@ func (p *parser) params() []ast.Param {
 		} else if p.got("own") {
 			a.Mode = ast.ModeOwn
 		}
-		at := p.pos()
+		at, ai := p.pos(), p.i
 		if p.got("...") {
+			p.mark(ai, roleUnary)
 			if a.Mode == ast.ModeMut {
 				p.errorf(at, "a variadic parameter can't be mut")
 			}
@@ -586,6 +632,7 @@ func (p *parser) typ() ast.TypeExpr {
 			n.Pkg, n.Name = n.Name, p.ident("type name")
 		}
 		if p.at("[") {
+			p.mark(p.i, roleAttach)
 			p.next()
 			p.list("]", func() { n.Args = append(n.Args, p.typ()) })
 			if n.Args == nil {
@@ -598,22 +645,34 @@ func (p *parser) typ() ast.TypeExpr {
 		p.expected("type")
 		return bad
 	}
+	const direction = "channels have no direction: write chan T"
 	switch t.text {
+	case "<-":
+		p.errorf(pos, direction)
+		p.next()
+		return p.typ()
 	case "*":
+		p.mark(p.i, roleUnary)
 		p.next()
 		return &ast.BoxType{Pos: pos, Elem: p.typ()}
 	case "&":
+		p.mark(p.i, roleUnary)
 		p.next()
 		mut := p.got("mut")
 		return &ast.RefType{Pos: pos, Mut: mut, Elem: p.typ()}
 	case "&&":
+		p.mark(p.i, roleUnary)
 		p.next()
 		mut := p.got("mut")
 		inner := pos
 		inner.Col++
 		return &ast.RefType{Pos: pos, Elem: &ast.RefType{Pos: inner, Mut: mut, Elem: p.typ()}}
 	case "[":
+		p.mark(p.i, roleTypeOpen)
 		p.next()
+		if p.at("]") {
+			p.mark(p.i, roleTypeClose)
+		}
 		if p.got("]") {
 			return &ast.ListType{Pos: pos, Elem: p.typ()}
 		}
@@ -625,23 +684,21 @@ func (p *parser) typ() ast.TypeExpr {
 		p.noLit = false
 		n := p.expr()
 		p.noLit = old
+		p.mark(p.i, roleTypeClose)
 		p.expect("]")
 		return &ast.ArrayType{Pos: pos, Len: n, Elem: p.typ()}
 	case "map":
 		p.next()
+		p.mark(p.i, roleAttach)
 		p.expect("[")
 		k := p.typ()
+		p.mark(p.i, roleTypeClose)
 		p.expect("]")
 		return &ast.MapType{Pos: pos, Key: k, Value: p.typ()}
-	case "<-":
-		p.errorf(pos, "a channel type has no direction; write chan T")
-		p.next()
-		return p.typ()
 	case "chan":
 		p.next()
-		if p.at("<-") {
-			p.errorf(p.pos(), "a channel type has no direction; write chan T")
-			p.next()
+		if at := p.pos(); p.got("<-") {
+			p.errorf(at, direction)
 		}
 		return &ast.ChanType{Pos: pos, Elem: p.typ()}
 	case "(":
@@ -685,8 +742,17 @@ func (p *parser) body(commas bool, item func()) {
 		if p.got(";") || commas && p.got(",") {
 			continue
 		}
+		if at := p.pos(); p.got(",") {
+			p.errorf(at, "fields and methods go one per line, without commas")
+			continue
+		}
 		start := p.i
 		item()
+		if at := p.pos(); !commas && p.at(",") {
+			p.errorf(at, "fields and methods go one per line, without commas")
+			p.next()
+			continue
+		}
 		if !p.at("}") && !p.got(";") && !(commas && p.got(",")) {
 			p.expected("newline or \"}\"")
 			p.skipPast("}")
@@ -760,6 +826,7 @@ func (p *parser) enumType(pos ast.Pos) *ast.EnumType {
 	p.body(true, func() {
 		v := ast.Variant{Pos: p.pos()}
 		v.Name = p.ident("variant name")
+		p.mark(p.i, roleAttach)
 		if p.got("(") {
 			p.list(")", func() { v.Types = append(v.Types, p.typ()) })
 		}

@@ -79,7 +79,7 @@ func __addr(fd int32, peer int32) string {
 // Conn is a connected stream. Its methods only borrow it, so one task may
 // read while another writes. An io.Reader and io.Writer.
 type Conn struct {
-	fd int32
+	fd  int32
 	rdl int
 	wdl int
 }
@@ -215,8 +215,8 @@ func DialTimeout(network string, address string, d time.Duration) Result[Conn] {
 // ---- listeners ----
 
 type Listener struct {
-	fd int32
-	dl int
+	fd   int32
+	dl   int
 	path string
 }
 
@@ -293,7 +293,7 @@ func (l mut Listener) drop_now() {
 // ---- datagrams ----
 
 type PacketConn struct {
-	fd int32
+	fd  int32
 	rdl int
 }
 

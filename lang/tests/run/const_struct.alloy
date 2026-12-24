@@ -29,12 +29,12 @@ type Menu struct {
 
 const origin = Point{0, 0}
 const unit = Point{X: 1, Y: 2 * 3}
-const keys = [...]Key{
+const keys = [...] Key{
 	{Name: "enter", Code: 13, Heavy: true, Pos: (1, 2.5), Color: Color.Red},
 	{Name: "space", Code: 32, Pos: (3, -1.0), Color: Color.Blue},
 	{Color: Color.Green},
 }
-const board = [3][3]int{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}
+const board = [3][3]int{{1, 2, 3},{4, 5, 6},{7, 8, 9}}
 const corners = [2]Point{origin, Point{8, 8}}
 const steps = []int{2, 4, 8}
 const menus = []Menu{

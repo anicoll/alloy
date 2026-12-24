@@ -440,7 +440,7 @@ func biMake(f *fn, b *bcall) *opd {
 		return f.bad(b.pos, "make works on lists, maps and channels, not %s", c.ts(t))
 	}
 	if len(b.args) < 2 || len(b.args) > 3 {
-		return f.bad(b.pos, "make([]T, n) needs a length")
+		return f.bad(b.pos, "make([]T, n) needs a length").help(f, "an empty list is []T{}; make([]T, 0, n) has room for n")
 	}
 	n := size(1)
 	if n.isBad(c) {

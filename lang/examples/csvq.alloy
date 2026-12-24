@@ -16,19 +16,19 @@ import (
 
 type Table struct {
 	Header []string
-	Rows [][]string
+	Rows   [][]string
 }
 
 type Cond struct {
 	Column int
-	Op string
-	Value string
+	Op     string
+	Value  string
 }
 
 type Group struct {
-	Key string
+	Key   string
 	Count int
-	Sum float64
+	Sum   float64
 }
 
 // splitLine splits one CSV line, with "quoted, fields" and "" for a quote.

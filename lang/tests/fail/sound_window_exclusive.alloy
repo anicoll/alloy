@@ -2,10 +2,10 @@
 package main
 import "fmt"
 func f(xs mut []string) { ys := xs
- w := xs[0]
- ys.clear()
- fmt.Println(w) }
+	w := xs[0]
+	ys.clear()
+	fmt.Println(w) }
 func main() { a := []string{hp("xy")}
- f(a) }
+	f(a) }
 
 func hp(s string) string { return s + "-" }

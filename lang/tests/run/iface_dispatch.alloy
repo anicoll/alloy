@@ -6,34 +6,34 @@ type Expr interface {
 	Eval(env Env) int
 	String() string
 }
-type Env interface { Get(name string) int }
-type M struct { v map[string]int }
+type Env interface{ Get(name string) int }
+type M struct{ v map[string]int }
 func (m M) Get(n string) int { return m.v.get_or(n, 0) }
-type Lit struct { n int }
+type Lit struct{ n int }
 func (l Lit) Eval(env Env) int { return l.n }
 func (l Lit) String() string { return fmt.Sprintf("%d", l.n) }
-type Ref struct { name string }
+type Ref struct{ name string }
 func (r Ref) Eval(env Env) int { return env.Get(r.name) }
 func (r Ref) String() string { return r.name.clone() }
-type Add struct { a Expr; b Expr }
+type Add struct{ a Expr; b Expr }
 func (x Add) Eval(env Env) int { return x.a.Eval(env) + x.b.Eval(env) }
 func (x Add) String() string { return fmt.Sprintf("(%v+%v)", x.a, x.b) }
 
-type Namer interface { First() &string }
+type Namer interface{ First() &string }
 type Stack []string
 func (s Stack) First() &string { return s[0] }
 
-type Box[T any] interface { Get() &T; mut Set(v own T) }
-type Cell struct { v string }
+type Box[T any] interface{ Get() &T; mut Set(v own T) }
+type Cell struct{ v string }
 func (c Cell) Get() &string { return c.v }
 func (c mut Cell) Set(v own string) { c.v = v }
 
-type Sink interface { mut Put(s string) int; Len() int }
-type Buf struct { parts []string }
+type Sink interface{ mut Put(s string) int; Len() int }
+type Buf struct{ parts []string }
 func (b mut Buf) Put(s string) int { b.parts.append(s.clone()); return len(b.parts) }
 func (b Buf) Len() int { return len(b.parts) }
-type Big struct { a int; b int; c int; d string }
-type Mk interface { Make(i int) Big }
+type Big struct{ a int; b int; c int; d string }
+type Mk interface{ Make(i int) Big }
 type Mk1 struct{}
 func (m Mk1) Make(i int) Big { return Big{i, i*2, i*3, "x"} }
 

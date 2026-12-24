@@ -6,9 +6,9 @@ const BlockSize = 64
 
 // A Digest is a MD5 computation in progress.
 type Digest struct {
-	h [4]uint32
+	h     [4]uint32
 	block [64]byte
-	n int // bytes in block
+	n     int // bytes in block
 	total uint64
 }
 

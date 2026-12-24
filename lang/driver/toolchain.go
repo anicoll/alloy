@@ -213,7 +213,13 @@ func (t *toolchain) link(ll string, objs []string, out string, extra []string) e
 	args := append(append(t.linkArgs(), extra...), ll)
 	args = append(args, objs...)
 	args = append(args, "-lm", "-o", out)
-	return t.run(args...)
+	if err := t.run(args...); err != nil {
+		return err
+	}
+	if runtime.GOOS == "linux" {
+		return addTrace(out, !t.debug)
+	}
+	return nil
 }
 
 func (t *toolchain) linkArgs() []string {
@@ -232,9 +238,6 @@ func (t *toolchain) linkArgs() []string {
 	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "-no-pie")
-		if !t.debug {
-			args = append(args, "-s")
-		}
 	}
 	return args
 }

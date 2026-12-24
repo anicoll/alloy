@@ -87,7 +87,7 @@ func main() {
 	text = b.String()
 	fmt.Println(len(text), digitSum(text))
 	p := f.mul(b)
-	for i := 0; i < 15; i++ { p = f.mul(b.add(p)) ; p.limbs.truncate(3000) }
+	for i := 0; i < 15; i++ { p = f.mul(b.add(p)); p.limbs.truncate(3000) }
 	text = p.String()
 	fmt.Println(len(text), digitSum(text))
 }

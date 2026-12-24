@@ -190,7 +190,10 @@ func (c *checker) resolve(s *tscope, te ast.TypeExpr) *types.Type {
 	case *ast.EnumType:
 		c.errf(te.Pos, "an enum needs a name: declare it with type")
 	case *ast.InterfaceType:
-		c.errf(te.Pos, "an interface needs a name: declare it with type")
+		h := c.errf(te.Pos, "an interface needs a name: declare it with type")
+		if len(te.Methods) == 0 {
+			h.Help = "there is no empty interface: take any type with a type parameter [T any], or list the kinds in an enum"
+		}
 	}
 	return c.bad
 }
@@ -231,6 +234,7 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		c.errf(te.Pos, "%s can only be a constraint or the type of a parameter", name)
 		return c.bad
 	case *typeObj:
+		c.note(Ref{Pos: te.Pos, Name: te.Name, Def: o.d.Pos, Kind: RefType})
 		if te.Pkg != "" && !exported(te.Name) {
 			c.errf(te.Pos, "%s is not exported by package %s", te.Name, te.Pkg)
 			return c.bad
@@ -262,8 +266,10 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		if te.Pkg == "sync" && te.Name == "WaitGroup" {
 			h.Help = "there is no WaitGroup: put the go statements in scope { }, which waits for them"
 		}
-		if name == "error" {
-			h.Help = "the prelude has no type error"
+		if h.Help == "" {
+			if n := c.suggestType(s, te.Pkg, te.Name); n != "" {
+				h.Help = "did you mean " + n + "?"
+			}
 		}
 	}
 	return c.bad
@@ -652,6 +658,9 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 			}
 		}
 		return ""
+	}
+	if nt, ok := con.(*ast.NamedType); ok && (nt.Pkg == "constraints" || nt.Pkg == "cmp") {
+		return fmt.Sprintf("%s is not a constraint; write ordered, comparable, number or any", typeString(con))
 	}
 	return fmt.Sprintf("%s is not a constraint", typeString(con))
 }

@@ -16,7 +16,6 @@ func run(c exec.Cmd) {
 	}
 }
 
-
 func main() {
 	fmt.Println("before")
 	run(exec.Command("echo", "hi", "a b"))

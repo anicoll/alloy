@@ -95,12 +95,14 @@ func (p *parser) unary() ast.Expr {
 	}
 	switch t.text {
 	case "-", "+", "!", "^", "<-", "*":
+		p.mark(p.i, roleUnary)
 		p.next()
 		return &ast.Unary{Pos: pos, Op: t.text, X: p.unary()}
 	case "&":
 		if p.peek(1).is("mut") {
 			return p.postfix(&ast.TypeExprE{Pos: pos, Type: p.typ()})
 		}
+		p.mark(p.i, roleUnary)
 		p.next()
 		return &ast.Unary{Pos: pos, Op: "&", X: p.unary()}
 	case "go":
@@ -308,6 +310,7 @@ func (p *parser) postfix(x ast.Expr) ast.Expr {
 			p.next()
 			x = &ast.Try{Pos: pos, X: x}
 		case "(":
+			p.mark(p.i, roleAttach)
 			p.next()
 			c := &ast.Call{Pos: pos, Fun: x}
 			p.list(")", func() {
@@ -315,6 +318,9 @@ func (p *parser) postfix(x ast.Expr) ast.Expr {
 					p.errorf(p.pos(), "\"...\" must follow the last argument")
 				}
 				c.Args = append(c.Args, p.expr())
+				if p.at("...") {
+					p.mark(p.i, rolePostfix)
+				}
 				if p.got("...") {
 					c.Spread = true
 				}
@@ -340,6 +346,7 @@ func (p *parser) postfix(x ast.Expr) ast.Expr {
 }
 
 func (p *parser) index(x ast.Expr, pos ast.Pos) ast.Expr {
+	p.mark(p.i, roleAttach)
 	p.next() // [
 	old := p.noLit
 	p.noLit = false
@@ -352,6 +359,9 @@ func (p *parser) index(x ast.Expr, pos ast.Pos) ast.Expr {
 			return x
 		}
 		lo = p.expr()
+	}
+	if p.at(":") {
+		p.mark(p.i, roleSlice)
 	}
 	if p.got(":") {
 		s := &ast.Slice{Pos: pos, X: x, Lo: lo}
@@ -383,6 +393,7 @@ func (p *parser) compositeLit(pos ast.Pos, typ ast.TypeExpr) ast.Expr {
 		return c
 	}
 	defer p.leave()
+	p.mark(p.i, roleLit)
 	p.expect("{")
 	elem := func() ast.Expr {
 		if p.at("{") {
@@ -397,6 +408,9 @@ func (p *parser) compositeLit(pos ast.Pos, typ ast.TypeExpr) ast.Expr {
 		}
 		c.Elems = append(c.Elems, kv)
 	})
+	if p.i > 0 && p.toks[p.i-1].is("}") {
+		p.mark(p.i-1, roleLit)
+	}
 	return c
 }
 
@@ -481,7 +495,9 @@ func (p *parser) pattern() ast.Pattern {
 		}
 	}
 	add(first)
-	for p.got("|") {
+	for p.at("|") {
+		p.mark(p.i, rolePattern)
+		p.next()
 		add(p.onePattern())
 	}
 	return or
@@ -516,6 +532,7 @@ func (p *parser) onePattern() ast.Pattern {
 	}
 	switch {
 	case t.is("-"):
+		p.mark(p.i, roleUnary)
 		p.next()
 		if k := p.tok().kind; k != tInt && k != tFloat && k != tIdent {
 			p.expected("number after \"-\"")
@@ -547,6 +564,7 @@ func (p *parser) namePattern() ast.Pattern {
 	var enum *ast.NamedType
 	var args []ast.TypeExpr
 	if p.at("[") {
+		p.mark(p.i, roleAttach)
 		p.next()
 		p.list("]", func() { args = append(args, p.typ()) })
 		if !p.at(".") && !p.at("{") {
@@ -565,6 +583,7 @@ func (p *parser) namePattern() ast.Pattern {
 		args = nil
 		name = p.ident("variant name")
 		if p.at("[") && enum.Pkg == "" {
+			p.mark(p.i, roleAttach)
 			p.next()
 			p.list("]", func() { args = append(args, p.typ()) })
 		}
@@ -583,6 +602,7 @@ func (p *parser) namePattern() ast.Pattern {
 	if enum != nil {
 		v.Enum = enum
 	}
+	p.mark(p.i, roleAttach)
 	if p.got("(") {
 		p.list(")", func() { v.Args = append(v.Args, p.pattern()) })
 		return v

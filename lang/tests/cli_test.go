@@ -52,6 +52,12 @@ func TestCLI(t *testing.T) {
 	run(proj, 0, "", "fmt", "-w")
 	run(proj, 0, "", "fmt", "-check")
 
+	write("bad_test.alloy", "package main\n\nimport \"testing\"\n\nfunc BenchCount(b mut testing.B) {\n\tb.SetBytes(8)\n\tfor i := 0; i < b.N; i++ {\n\t\ttesting.Keep(testing.Opaque(i) * 3)\n\t}\n}\n")
+	run(proj, 0, "ns/op", "test", "-bench", ".", "-benchtime", "5ms")
+	run(proj, 0, "--- PASS: TestGreeting", "test", "-v", "-parallel", "4")
+	write("bad_test.alloy", "package main\n\nimport \"testing\"\n\nfunc BenchBad(b mut testing.B) {\n\tb.Fatalf(\"no %d\", 7)\n}\n")
+	run(proj, 1, "no 7", "test", "-bench", "Bad")
+
 	// The line in error is shown with a caret under it.
 	write("e.alloy", "package main\n\nfunc f() {\n\t_ = 1 + \"a\"\n}\n")
 	run(proj, 1, "\t_ = 1 + \"a\"\n    \t      ^\n", "check")
