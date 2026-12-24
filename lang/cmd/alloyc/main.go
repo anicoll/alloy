@@ -32,6 +32,8 @@ flags of run and build:
                 --sanitize=thread finds data races
   --time        print how long each phase takes
   --no-mir-opt  skip Alloy's own optimiser (for finding compiler bugs)
+
+An unchanged program isn't built twice; ALLOYC_CACHE=off turns that off.
 `
 
 func main() {
