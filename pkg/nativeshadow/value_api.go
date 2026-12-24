@@ -318,7 +318,8 @@ func (a *Allocation) owners() []string { return slices.Concat(a.assigned, a.move
 // arguments. others are pairs of a variable and its value. The storage is
 // borrowed while one of them that owned it earlier still holds it. If variable
 // never owned it, ownership passed to it only if the last owner is one of
-// others and holds something else by now.
+// others and holds something else by now. If the last owner is not one of them,
+// the release is not known, unless another variable still holds the storage.
 func (tr *Tracker) IfAssigned(value any, variable string, others ...any) any {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
@@ -333,12 +334,16 @@ func (tr *Tracker) IfAssigned(value any, variable string, others ...any) any {
 	if !passed {
 		at = len(owners)
 	}
+	held := false
 	for i := 0; i+1 < len(others); i += 2 {
 		n := slices.Index(owners, others[i].(string))
+		other := tr.lookupHeld(others[i+1])
+		same := other != nil && other.ID == id.ID
+		held = held || same
 		if n < 0 || n >= at {
 			continue
 		}
-		if other := tr.lookupHeld(others[i+1]); other != nil && other.ID == id.ID {
+		if same {
 			a.borrowed = true
 			return nil
 		}
@@ -347,7 +352,7 @@ func (tr *Tracker) IfAssigned(value any, variable string, others ...any) any {
 	if slices.Contains(a.assigned, variable) || passed && a.State != StateReleased {
 		return value
 	}
-	a.borrowed, a.unowned = true, true
+	a.borrowed, a.unowned = true, a.unowned || !held
 	return nil
 }
 

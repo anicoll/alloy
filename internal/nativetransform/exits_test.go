@@ -103,6 +103,8 @@ func TestCorrectProgramsHaveNoViolation(t *testing.T) {
 		"inner_break":          {"func main() {\nfor i := range 2 {\nb := make([]byte, 8)\nfor {\nc := make([]byte, 8)\nc[0] = b[0]\nif i >= 0 {\nbreak\n}\n}\nb[0] = 1\n}\n}", ""},
 		"break_then_outer_use": {"func main() {\nb := make([]byte, 8)\nfor {\nif zero == 0 {\nbreak\n}\n}\nb[0] = 1\n}", ""},
 		"recovered_panic":      {"func f() {\ndefer func() { recover() }()\nb := make([]byte, 8)\nb[0] = 1\npanic(\"x\")\n}\nfunc main() { f() }", ""},
+		// x = nil releases nothing while the variable x was copied from holds the storage.
+		"parameter_copy": {"func f(p []byte, n int) int {\nc := p\nif n > 0 {\nc = fresh(n)\n}\nn = len(c)\nc = nil\nreturn n\n}\nfunc fresh(n int) []byte { return make([]byte, n) }\nfunc main() {\na := make([]byte, 8)\nf(a, 0)\na[0] = 1\n}", ""},
 		// The operands of a return are evaluated before its release.
 		"return_operand":        {"func f() int {\nb := make([]byte, 8)\nreturn use(b)\n}\nfunc main() { f() }", ""},
 		"nested_return_operand": {"func f() int {\nif zero == 0 {\nb := make([]byte, 8)\nreturn use(b)\n}\nreturn 0\n}\nfunc main() { f() }", ""},
