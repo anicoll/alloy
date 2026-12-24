@@ -34,7 +34,7 @@ func (e *fn) pairParts(o mir.Operand) (p, n string) {
 	} else {
 		h = e.place(o.Place)
 	}
-	p = e.val("load ptr, ptr %s, align 8", h)
+	p = e.val("load ptr, ptr %s, align 8%s", h, e.g.mark(outside))
 	return p, e.loadLen(h)
 }
 

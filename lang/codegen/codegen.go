@@ -37,12 +37,14 @@ type gen struct {
 	meta    []string        // metadata nodes, !N
 	weights map[string]string
 	envDrop map[string]*types.Type
+	plains  map[*types.Type]bool
+	scopeMD string // the !alias.scope list of plain blocks
 }
 
 // Emit writes the whole program as one LLVM module.
 func Emit(p *mir.Program, o Options, w io.Writer) (err error) {
 	g := &gen{p: p, o: o, layouts: map[*types.Type]*layout{}, strs: map[string]string{},
-		decls: map[string]bool{}, helpers: map[string]bool{}, weights: map[string]string{}}
+		decls: map[string]bool{}, helpers: map[string]bool{}, weights: map[string]string{}, plains: map[*types.Type]bool{}}
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("codegen: internal error: %v", r)

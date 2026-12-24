@@ -135,6 +135,10 @@ static inline void *small_alloc(unsigned c) {
 }
 
 static inline void small_free(void *p, unsigned c) {
+  // The compiler tells LLVM that number storage and header storage never
+  // overlap (codegen/alias.go). That is true of blocks, not of addresses: keep
+  // every access to the old block before any to its successor.
+  __asm__ volatile("" : : : "memory");
   struct rt_bin *b = &tcache()->bin[c];
   block *x = p;
   x->next = b->head;

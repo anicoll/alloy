@@ -1,0 +1,94 @@
+package main
+
+import "fmt"
+
+// Memory whose use changes between numbers and list headers: what
+// codegen/alias.go says about blocks must not reorder any of this.
+
+type Slot enum {
+	Num(int, int, int)
+	Items([]int)
+	Free
+}
+
+type Grid struct {
+	small [4]int
+	rows [][]int
+}
+
+func sum(xs []int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+func bump(x mut int, by int) {
+	x += by
+}
+
+func main() {
+	// An enum payload holds numbers, then a header.
+	total := 0
+	for i := 0; i < 1000; i++ {
+		s := Slot.Num(i, i + 1, i + 2)
+		match s {
+			Num(a, _, c) => {
+				bump(a, 5)
+				bump(c, 7)
+			}
+			_ => {}
+		}
+		match s {
+			Num(a, b, c) => total += a + b + c
+			_ => {}
+		}
+		s = Slot.Items([]int{i, 2, 3})
+		match s {
+			Items(xs) => {
+				xs[1] += 40
+				total += sum(xs)
+			}
+			_ => {}
+		}
+	}
+	fmt.Println(total)
+
+	// A block of numbers is freed and comes back as a block of headers.
+	total = 0
+	for i := 0; i < 1000; i++ {
+		{
+			nums := make([]int, 9)
+			for k := 0; k < 9; k++ {
+				nums[k] = i * k
+			}
+			total += nums[8]
+		}
+		lists := make([][]int, 0, 3)
+		for k := 0; k < 3; k++ {
+			lists.append([]int{k, i})
+		}
+		lists[1][0] += 100
+		total += lists[0][1] + lists[1][0] + len(lists[2])
+	}
+	fmt.Println(total)
+
+	// Windows over an array that lives beside headers.
+	g := Grid{rows: [][]int{[]int{1, 2}, []int{3, 4}}}
+	for i := 0; i < 4; i++ {
+		g.small[i] = i
+		total += sum(g.small[0:i + 1])
+		g.rows[i & 1][0] += g.small[i]
+	}
+	fmt.Println(total, g.small, g.rows)
+
+	// The row written to is also the row whose length bounds the loop.
+	m := [][]int{[]int{1}, []int{2, 2}, []int{3, 3, 3}}
+	for i := 0; i < len(m); i++ {
+		for j := 0; j < len(m[i]); j++ {
+			m[i][j] += len(m[i]) * 10 + j
+		}
+	}
+	fmt.Println(m)
+}

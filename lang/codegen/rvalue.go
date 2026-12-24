@@ -46,7 +46,7 @@ func (e *fn) assign(s *mir.Assign) {
 		case isPair(t):
 			d, n := a.p, a.n
 			if !a.view {
-				d = e.val("load ptr, ptr %s, align 8", a.p)
+				d = e.val("load ptr, ptr %s, align 8%s", a.p, e.g.mark(outside))
 				n = e.loadLen(a.p)
 			}
 			e.storePair(dst(), d, n)
@@ -64,7 +64,7 @@ func (e *fn) assign(s *mir.Assign) {
 		p := e.place(r.Place)
 		var v string
 		if l.niche {
-			q := e.val("load ptr, ptr %s, align 8", p)
+			q := e.val("load ptr, ptr %s, align 8%s", p, g.mark(outside))
 			c := e.val("icmp eq ptr %s, null", q)
 			v = e.val("select i1 %s, i64 %d, i64 %d", c, l.empty, l.full)
 		} else {
@@ -85,17 +85,17 @@ func (e *fn) assign(s *mir.Assign) {
 }
 
 func (e *fn) storePair(dst, p, n string) {
-	e.ins("store ptr %s, ptr %s, align 8", p, dst)
+	e.ins("store ptr %s, ptr %s, align 8%s", p, dst, e.g.mark(outside))
 	q := e.gep(pairTy, dst, 1)
-	e.ins("store i64 %s, ptr %s, align 8", n, q)
+	e.ins("store i64 %s, ptr %s, align 8%s", n, q, e.g.mark(outside))
 }
 
 func (e *fn) storeHeader(dst, p, n, c string) {
-	e.ins("store ptr %s, ptr %s, align 8", p, dst)
+	e.ins("store ptr %s, ptr %s, align 8%s", p, dst, e.g.mark(outside))
 	q := e.gep(headerTy, dst, 1)
-	e.ins("store i64 %s, ptr %s, align 8", n, q)
+	e.ins("store i64 %s, ptr %s, align 8%s", n, q, e.g.mark(outside))
 	q = e.gep(headerTy, dst, 2)
-	e.ins("store i64 %s, ptr %s, align 8", c, q)
+	e.ins("store i64 %s, ptr %s, align 8%s", c, q, e.g.mark(outside))
 }
 
 func (e *fn) length(p mir.Place) string {
@@ -120,7 +120,7 @@ func (e *fn) window(s *mir.Assign, r *mir.Window, t *types.Type) {
 	a := e.address(r.Place)
 	data := a.p
 	if src.Kind != types.Array && !a.view {
-		data = e.val("load ptr, ptr %s, align 8", a.p)
+		data = e.val("load ptr, ptr %s, align 8%s", a.p, e.g.mark(outside))
 	}
 	elem := src.Elem
 	if src.Kind == types.String {
@@ -163,7 +163,7 @@ func (e *fn) aggregate(s *mir.Assign, r *mir.Aggregate, t *types.Type) {
 				}
 			}
 		}
-		e.ins("store ptr %s, ptr %s, align 8", v, e.place(s.Dst))
+		e.ins("store ptr %s, ptr %s, align 8%s", v, e.place(s.Dst), g.mark(outside))
 		return
 	}
 	final := e.place(s.Dst)
