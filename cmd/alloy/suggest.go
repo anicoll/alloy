@@ -222,8 +222,8 @@ func suggestInput(f *optFlags, prev *preview, patterns []string) suggest.Input {
 	}
 	for _, s := range life.Sites {
 		si := suggest.SiteInput{Site: s, Plan: plans.of(s), Rewrite: rewrites.of(s), Heap: heap[s.ID], Reuse: reuseByPos[s.Position]}
-		if !rewritable[s.ID] && si.Reuse != nil && !si.Reuse.Transformed {
-			si.Reuse = nil // it only says that there is no plan
+		if !rewritable[s.ID] && si.Reuse != nil && si.Reuse.Reason == reuse.NoPlan {
+			si.Reuse = nil // true of the rewrites, and no news about the site
 		}
 		in.Sites = append(in.Sites, si)
 	}

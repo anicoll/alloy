@@ -515,7 +515,7 @@ func (g *Graph) expandReturn(tr *Trace, fn *ssa.Function, idx int, path []string
 	switch {
 	case !found:
 		tr.addBlocker(Blocker{Code: "returned_to_unknown_caller", Detail: fmt.Sprintf("tracked value returned from %s but no modelled caller call site exists", fn.String()), Func: fn, Instr: ret, Path: path})
-	case g.open[fn]:
+	case g.moreCallers(fn, func(cs CallSiteRef) bool { return cs.Kind == "call" }):
 		tr.addBlocker(Blocker{Code: "returned_to_unknown_caller", Detail: fmt.Sprintf("tracked value returned from %s, which may have callers that are not modelled", fn.String()), Func: fn, Instr: ret, Path: path})
 	}
 }

@@ -203,6 +203,9 @@ const (
 	SeedReuseEmpty = "reuse_empty"
 )
 
+// NoPlan is the reason at a site that the plans say nothing about.
+const NoPlan = "no reclamation plan covers this allocation"
+
 // Site is one candidate allocation and what happened to it.
 type Site struct {
 	Position    string `json:"position"` // file:line:col of the make
@@ -1254,7 +1257,7 @@ func (a *analyzer) paramSafe(fn *types.Func, idx, depth int) bool {
 func (a *analyzer) planEligible(fset *token.FileSet, call *ast.CallExpr) (string, *reclaim.Plan, string) {
 	plans := a.plansAt(a.opts.Plans, fset, call.Lparen)
 	if len(plans) == 0 {
-		return "no reclamation plan covers this allocation", nil, ""
+		return NoPlan, nil, ""
 	}
 	var assumed []string
 	for _, plan := range plans {

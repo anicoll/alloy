@@ -53,7 +53,7 @@ func (g *Graph) channelAncestors(v ssa.Value, seen map[ssa.Value]bool, out map[s
 				}
 			}
 		}
-		if !found || g.open[fn] {
+		if !found || g.moreCallers(fn, func(cs CallSiteRef) bool { return idx < len(cs.Common.Args) }) {
 			out[v] = true
 		}
 	case *ssa.FreeVar:
