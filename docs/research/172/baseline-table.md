@@ -10,7 +10,7 @@ ALLOY_CHALLENGE_TREE=/tmp/base ALLOY_CHALLENGE_RUN=. ALLOY_CHALLENGE_DEADLINE=80
   go test -count=1 -timeout 95m ./internal/audit/challenge172
 ```
 
-[baseline-results.md](baseline-results.md) explains the harness, its limits and the findings.
+[baseline-results.md](baseline-results.md) explains the harness, its limits and the findings. Everything here is about that baseline. The counts for main, with an eighth directory, are [there](baseline-results.md#fresh-programs-and-bytes-on-main).
 
 slots: enabled
 

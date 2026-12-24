@@ -21,3 +21,5 @@ The tool panics before it writes any source, so there is no diff.
 `gx_typed_genericrec_retain` has a like loop and is declined without a panic.
 
 The harness records the crash as an infrastructure failure without evidence. It keeps the message and the innermost function of the tool from the trace, without addresses, so that the entry on record matches in every run. The program runs alone, because otherwise it ends its whole batch.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. The panic comes before a rewrite, so no program runs and there are no events.

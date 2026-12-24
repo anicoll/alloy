@@ -1,0 +1,10 @@
+stock
+ 1 new  b at main.go:26: storage #1, len 97, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 2 new  b at main.go:26: storage #2, len 97, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 3 new  b at main.go:26: storage #3, len 97, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 4 new  b at main.go:26: storage #4, len 97, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+
+rewritten
+ 1 new  b at main.go:26: storage #1, len 97, bytes "\x00\x00\x00\x00\x00\x00\x00\x00"
+ 2 new  b at main.go:26: storage #1, len 1, bytes "\x00", which event 1 made
+ 3 new  b at main.go:26: storage #1, len 0, bytes "", which event 2 made

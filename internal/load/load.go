@@ -27,6 +27,9 @@ type Options struct {
 	// root packages. Without it imported functions have no bodies and are
 	// opaque to the analysis. It makes loading slower.
 	Dependencies bool
+	// Fault names a wrong fact for the analysis to believe (flow.ParseFault).
+	// It is for verification only: results under it are wrong on purpose.
+	Fault string
 }
 
 // Program is a loaded, SSA-built world ready for flow analysis.

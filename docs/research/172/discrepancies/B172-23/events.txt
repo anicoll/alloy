@@ -1,0 +1,15 @@
+stock
+ 1 new  r at main.go:43: storage #1, n 5
+ 2 keep root.kid at main.go:34: storage #1, n 5
+ 3 new  r at main.go:43: storage #2, n 4
+ 4 new  r at main.go:43: storage #3, n 9
+ 5 new  r at main.go:43: storage #4, n 9
+ 6 read root.kid at main.go:48: storage #1, n 5
+
+rewritten
+ 1 new  r at main.go:43: storage #1, n 5
+ 2 keep root.kid at main.go:34: storage #1, n 5
+ 3 new  r at main.go:43: storage #1, n 4, which event 1 made
+ 4 new  r at main.go:43: storage #1, n 9, which event 3 made
+ 5 new  r at main.go:43: storage #1, n 9, which event 4 made
+ 6 read root.kid at main.go:48: storage #1, n 0, MADE AGAIN WHILE KEPT by event 3

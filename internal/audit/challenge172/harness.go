@@ -275,7 +275,7 @@ type AllocationID struct {
 type Record struct {
 	Schema          int          `json:"schema"`
 	Corpus          string       `json:"corpus"`
-	Kind            string       `json:"kind"` // rewrite, batch, native, plan or fault
+	Kind            string       `json:"kind"` // rewrite, batch, native, plan, fault or bytes
 	Revision        string       `json:"revision"`
 	Case            string       `json:"case"`
 	Family          string       `json:"family"`
@@ -304,6 +304,8 @@ type Record struct {
 	// AsRecorded is true when a fault shows exactly the if_reused of its case.
 	AsRecorded bool   `json:"as_recorded,omitempty"`
 	Detail     string `json:"detail,omitempty"`
+	// Seeded is what the tool says about a fault in its analysis.
+	Seeded *Seeded `json:"seeded_fault,omitempty"`
 	// Accepted is why the case tolerates that its site is not mentioned. The
 	// record stays incomplete, without evidence.
 	Accepted string `json:"accepted_gap,omitempty"`
@@ -1147,6 +1149,7 @@ type outcome struct {
 	bins   string            // directory with the rewritten programs
 	shown  string            // alloy: programs built here from the source analyse showed
 
+	seeded  *Seeded
 	overlay string // go build -overlay file with after, if there is one
 	noVet   bool   // see compareTest
 }
@@ -1198,6 +1201,7 @@ func (r *Runner) invoke(b batch, key string) outcome {
 		if err != nil {
 			return fail(InfraFail, "golife reuse gave no usable report: %v; %s", err, res.explain())
 		}
+		o.seeded = rep.Seeded
 		if o.sites, err = r.ownSites(sites, b); err != nil {
 			return fail(InfraFail, "golife reuse: %v", err)
 		}
@@ -1765,7 +1769,7 @@ func (r *Runner) judge(c Case, b batch, o outcome, mode string) Record {
 		rec.ExecutionStatus, rec.Verdict, rec.Detail = status, verdict, detail
 		return rec
 	}
-	rec.toolFailed = o.err != ""
+	rec.toolFailed, rec.Seeded = o.err != "", o.seeded
 	target, stores, err := r.statements(c.Site)
 	if err != nil {
 		if o.err != "" { // the program does not parse for the tool either

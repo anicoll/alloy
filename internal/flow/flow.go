@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -35,6 +36,10 @@ type Graph struct {
 	// member holds Functions as a set. A function in scope is missing only
 	// when Scope.MaxFunctions cut the graph off.
 	member map[*ssa.Function]bool
+	fault  Fault // see ParseFault
+
+	hiddenMu sync.Mutex
+	hidden   map[ssa.Value]bool // see FaultHidden
 }
 
 // Use is one instruction operand occurrence.
@@ -94,6 +99,7 @@ func build(p *load.Program, extra []*ssa.Function) *Graph {
 		closures:   map[*ssa.Function][]*ssa.MakeClosure{},
 		ModulePath: p.ModulePath,
 	}
+	g.fault, _ = ParseFault(p.Options.Fault) // the command that set it has checked it
 	inScope := map[*ssa.Function]bool{}
 	g.member = inScope
 	excluded := map[*ssa.Function]bool{}

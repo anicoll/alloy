@@ -15,7 +15,17 @@ type reuseReport struct {
 	Sites                 *json.RawMessage
 	Overlay               string
 	Compiled              *string
-	CompileError          string `json:"compile_error"`
+	CompileError          string  `json:"compile_error"`
+	Seeded                *Seeded `json:"seeded_fault"`
+}
+
+// Seeded is what golife reuse says about a fault that it was asked to put into
+// its analysis, compared with its own run without the fault.
+type Seeded struct {
+	Fault     string   `json:"fault"`
+	Functions []string `json:"functions,omitempty"`
+	Hidden    int      `json:"hidden_values,omitempty"`
+	Changed   string   `json:"changed"` // sites, records or nothing
 }
 
 type analyseReport struct {

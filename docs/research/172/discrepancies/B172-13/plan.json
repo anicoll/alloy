@@ -1,0 +1,56 @@
+{
+ "revision": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "command": "golife slots -format=json ./gx_slots_broadcast_retain",
+ "directory": "testdata/challenge172_generic",
+ "roots": [
+  {
+   "id": "example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast.slots",
+   "kind": "fixed_array",
+   "slots": 4,
+   "element_type": "[]byte",
+   "readers": [
+    {
+     "function": "(*example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast).Sum",
+     "position": "gx_slots_broadcast_retain/main.go:22:63",
+     "kind": "read_only_non_retaining"
+    },
+    {
+     "function": "example.com/challenge172generic/gx_slots_broadcast_retain.main",
+     "position": "gx_slots_broadcast_retain/main.go:36:38",
+     "kind": "read_only_non_retaining"
+    }
+   ],
+   "stores": 2
+  }
+ ],
+ "sites": [
+  {
+   "id": "(*example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast).Fill@gx_slots_broadcast_retain/main.go:28:10",
+   "root": "example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast.slots",
+   "function": "(*example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast).Fill",
+   "position": "gx_slots_broadcast_retain/main.go:28:10",
+   "op": "replace",
+   "stored_value": "owned_fresh",
+   "facts": [
+    "fully_overwritten_by_copy"
+   ],
+   "eligible_strategies": [
+    "per_slot_reuse"
+   ]
+  },
+  {
+   "id": "(*example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast).Put@gx_slots_broadcast_retain/main.go:19:9",
+   "root": "example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast.slots",
+   "function": "(*example.com/challenge172generic/gx_slots_broadcast_retain.cacheBroadcast).Put",
+   "position": "gx_slots_broadcast_retain/main.go:19:9",
+   "op": "replace",
+   "stored_value": "owned_fresh",
+   "facts": [
+    "fully_overwritten_by_copy"
+   ],
+   "eligible_strategies": [
+    "per_slot_reuse"
+   ]
+  }
+ ]
+}

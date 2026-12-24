@@ -1,0 +1,11 @@
+stock
+ 1 new  d at main.go:27: storage #1, len 11, bytes "first va"
+ 2 keep c.slots[1] at main.go:34: storage #1, len 11, bytes "first va"
+ 3 new  d at main.go:19: storage #2, len 6, bytes "second"
+ 4 read c.slots[1] at main.go:36: storage #1, len 11, bytes "first va"
+
+rewritten
+ 1 new  d at main.go:27: storage #1, len 11, bytes "first va"
+ 2 keep c.slots[1] at main.go:34: storage #1, len 11, bytes "first va"
+ 3 new  d at main.go:19: storage #1, len 6, bytes "second", which event 1 made
+ 4 read c.slots[1] at main.go:36: storage #1, len 11, bytes "secondva", MADE AGAIN WHILE KEPT by event 3

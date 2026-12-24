@@ -53,7 +53,7 @@ func runShadow(args []string, stdout, stderr *os.File) int {
 	timeout := fs.Duration("timeout", 30*time.Second, "timeout for the executed target (-exec) or the instrumented run (-shadow=native); expiry kills the whole process group and the result is incomplete")
 	progArgs := fs.String("program-args", "", "native mode: space-separated arguments for the instrumented program (e.g. a smaller workload size)")
 	planMode := fs.String("plan", "analyser", "native mode: release plan, analyser (validate the analyser's proposed releases), reclaim (validate iteration-scoped buffer-reuse plans), regions (validate iteration cohort region plans, emitting region events), generations (validate append storage-generation plans), slots (validate container-slot replacement plans) or scope (scope exit / nil assignment only)")
-	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim), 'retire' claims every replaced generation dead and 'retire-always' retires the old header's storage after every append (generations); 'retire' claims every replaced slot value dead (slots)")
+	planMutate := fs.String("plan-mutate", "", "native mode: seed an incorrect plan; 'before' moves each proposed release before its statement (analyser), 'early' releases each reuse buffer after the statement following its allocation, 'force' also plans declined loop buffers (reclaim), 'retire' claims every replaced generation dead and 'retire-always' retires the old header's storage after every append (generations); 'retire' claims every replaced slot value dead (slots); "+planMutations)
 	overhead := fs.Bool("overhead", false, "native mode: also measure instrumentation overhead against the uninstrumented program")
 	race := fs.Bool("race", false, "native mode: build the instrumented program with the Go race detector (reported as a coverage gap: it cannot find races in the original program)")
 	if err := fs.Parse(args); err != nil {
@@ -159,7 +159,7 @@ func builtWithRace(binary string) bool {
 }
 
 func runShadowNative(progArgs []string, dir string, patterns []string, timeout time.Duration, tags string, execute, race, overhead bool, plan nativePlan, format string, stdout, stderr *os.File) int {
-	opts := load.Options{Patterns: patterns, Dir: dir}
+	opts := load.Options{Patterns: patterns, Dir: dir, Fault: plan.analysisFault()}
 	if tags != "" {
 		opts.BuildFlags = []string{"-tags=" + tags}
 	}
@@ -185,39 +185,33 @@ func runShadowNative(progArgs []string, dir string, patterns []string, timeout t
 
 	// Transform each file with instrumentation.
 	transformOpts := nativetransform.DefaultOptions()
-	var releasePlan []nativetransform.PlannedRelease
-	var appendPlan []nativetransform.PlannedAppend
-	var slotPlan []nativetransform.PlannedSlot
-	var slotReads []nativetransform.PlannedSlotRead
-	var slotGetters []string
-	var planSites []planSiteStatus
 	// One shared context for whichever plan builder this run needs.
 	ctx := analysis.Build(prog)
-	switch plan.mode {
-	case "analyser":
-		releasePlan = buildReleasePlanWith(ctx, toolVersion)
-	case "reclaim":
-		releasePlan, planSites, _ = buildReclaimReleasePlanWith(ctx, plan.mutate)
-	case "regions":
-		releasePlan, planSites = buildRegionReleasePlanWith(ctx, plan.mutate)
-	case "generations":
-		appendPlan = buildAppendPlanWith(ctx, plan.mutate)
-	case "slots":
-		slotPlan, slotReads, slotGetters = buildSlotPlanWith(ctx, plan.mutate)
+	if err := ctx.Graph.FaultApplies(); err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: -plan-mutate=%s: %v\n", plan.mutate, err)
+		return 2
+	}
+	built := plan.build(ctx)
+	seedGap, err := plan.seedGap(prog, ctx, built)
+	if err != nil {
+		fmt.Fprintf(stderr, "golife run -shadow=native: -plan-mutate=%s: %v\n", plan.mutate, err)
+		return 1
 	}
 	var instrumentedFiles []string
 	nativeGaps := opaqueChannelGaps(pkg, stderr) // NATIVE-OPAQUE-001: fail closed on channels crossing uninstrumented boundaries
+	if seedGap != "" {
+		nativeGaps = append(nativeGaps, seedGap)
+		fmt.Fprintf(stderr, "native shadow gap: %s\n", seedGap)
+	}
 	var planMapped, planAmbiguous, unobserved int
 	stored, leaving := storedReferenceGaps(pkg, stderr) // #121: fail closed on references the tracker loses
 	nativeGaps = append(nativeGaps, stored...)
 	unobserved += len(stored)
-	transformOpts.Plan = releasePlan
+	transformOpts.Plan = built.releases
 	transformOpts.Leaving = leaving
-	transformOpts.Appends = appendPlan
-	transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = slotPlan, slotReads, slotGetters
-	if plan.mode != "reclaim" && plan.mode != "regions" && plan.mode != "generations" && plan.mode != "slots" {
-		transformOpts.PlanMutate = plan.mutate
-	}
+	transformOpts.Appends = built.appends
+	transformOpts.Slots, transformOpts.SlotReads, transformOpts.SlotGetters = built.slots, built.reads, built.getters
+	transformOpts.PlanMutate = plan.mutate
 	for i, result := range nativetransform.TransformPackage(files, transformOpts) {
 		if len(result.Errors) > 0 {
 			fmt.Fprintf(stderr, "golife run -shadow=native: transform %s: %v\n", files[i].Name, result.Errors[0])
@@ -343,11 +337,11 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 
 	if format == "json" {
 		rep := nativeJSON{
-			Mode: "native", AllocationsObserved: allocs, LogicalReleases: releases, AccessesObserved: accesses,
+			Mode: "native", Seeded: plan.mutate, SeededFunctions: ctx.Graph.FaultFunctions(), AllocationsObserved: allocs, LogicalReleases: releases, AccessesObserved: accesses,
 			Violations: len(violations), ViolationDetails: violations,
 			CoverageGaps: len(nativeGaps), Gaps: nativeGaps,
 			PlanValidated: planMapped, PlanAmbiguous: planAmbiguous,
-			PlanSites:     stampSources(ctx, resolvePlanSites(planSites, events, violations, unobserved > 0)),
+			PlanSites:     stampSources(ctx, resolvePlanSites(built.sites, events, violations, unobserved > 0)),
 			Regions:       summariseRegions(events),
 			Generations:   summariseGenerations(events),
 			Complete:      reported && run.Completed() && runErr == nil && len(nativeGaps) == 0,
@@ -367,6 +361,9 @@ replace github.com/anicoll/alloy => ` + alloyRoot
 	// Display the instrumented program's output.
 	fmt.Fprintln(stdout, "ALLOY NATIVE SHADOW")
 	fmt.Fprintln(stdout, "mode: logical shadow only; physical deallocation disabled (stock Go GC retained)")
+	if seed := plan.seedText(ctx.Graph); seed != "" {
+		fmt.Fprintln(stdout, seed)
+	}
 	fmt.Fprintln(stdout, strings.TrimSpace(strings.ReplaceAll(output, nativetransform.ReportSentinel+"\n", "")))
 	if ovh != nil {
 		fmt.Fprintf(stdout, "\nInstrumentation overhead (measured separately, median of %d runs):\n  baseline %.1f ms, instrumented %.1f ms, ratio %.2fx\n  includes process start and the event report printed at exit\n",

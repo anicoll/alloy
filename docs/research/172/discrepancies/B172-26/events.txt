@@ -1,0 +1,80 @@
+# cd testdata/challenge172_calls && golife run -shadow=native -plan=reclaim ./yx_b_argsswapped_retain, at d04e095
+native shadow gap: reference leaves tracked variables at main.go:14 (returned): later use is not observed
+native shadow gap: reference leaves tracked variables at main.go:16 (returned): later use is not observed
+ALLOY NATIVE SHADOW
+22111
+1 0 alloc 1 main.go:21
+2 0 alloc 2 main.go:23
+3 0 access 2 main.go:24
+4 0 access 2 main.go:7
+5-9 0 access 2 main.go:8
+10 0 access 1 main.go:25
+11 0 access 2 main.go:25
+12-13 0 access 2 main.go:26
+14 0 release 2 main.go:27
+15 0 alloc 3 main.go:23
+16 0 access 3 main.go:24
+17 0 access 3 main.go:7
+18-20 0 access 3 main.go:8
+21 0 access_after_release 2 main.go:25
+22 0 access 3 main.go:25
+23 0 access 3 main.go:26
+24 0 access_after_release 2 main.go:26
+25 0 release 3 main.go:27
+26 0 alloc 4 main.go:23
+27 0 access 4 main.go:24
+28 0 access 4 main.go:7
+29-34 0 access 4 main.go:8
+35 0 access_after_release 2 main.go:25
+36 0 access 4 main.go:25
+37-38 0 access 4 main.go:26
+39 0 release 4 main.go:27
+40 0 alloc 5 main.go:23
+41 0 access 5 main.go:24
+42 0 access 5 main.go:7
+43-46 0 access 5 main.go:8
+47 0 access_after_release 4 main.go:25
+48 0 access 5 main.go:25
+49 0 access 5 main.go:26
+50 0 access_after_release 4 main.go:26
+51 0 release 5 main.go:27
+52 0 access_after_release 4 main.go:28
+53 0 access_after_release 4 main.go:28
+54 0 duplicate_release 4 main.go:28
+ALLOY LIFETIME VIOLATION: use_after_free - access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 2)
+ALLOY LIFETIME VIOLATION: use_after_free - access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 2)
+ALLOY LIFETIME VIOLATION: use_after_free - access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 4)
+ALLOY LIFETIME VIOLATION: use_after_free - access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 4)
+ALLOY LIFETIME VIOLATION: use_after_free - access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:28; generation 4)
+ALLOY LIFETIME VIOLATION: double_release - duplicate release of object #4 (allocated at main.go:23; first released at main.go:27; released again at main.go:28)
+ALLOY LIFETIME VIOLATION: outstanding_release - allocation #1 from main.go:21 was never released
+ALLOY SHADOW RECLAMATION
+sound=false complete=false steps=0
+
+ALLOY LIFETIME VIOLATION
+code: use_after_free
+access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 2)
+
+ALLOY LIFETIME VIOLATION
+code: use_after_free
+access to freed object #2 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 2)
+
+ALLOY LIFETIME VIOLATION
+code: use_after_free
+access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:25; generation 4)
+
+ALLOY LIFETIME VIOLATION
+code: use_after_free
+access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:26; generation 4)
+
+ALLOY LIFETIME VIOLATION
+code: use_after_free
+access to freed object #4 (allocated at main.go:23; released at main.go:27; accessed at main.go:28; generation 4)
+
+ALLOY LIFETIME VIOLATION
+code: double_release
+duplicate release of object #4 (allocated at main.go:23; first released at main.go:27; released again at main.go:28)
+
+ALLOY LIFETIME VIOLATION
+code: outstanding_release
+allocation #1 from main.go:21 was never released

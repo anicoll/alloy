@@ -5368,6 +5368,34 @@
    "mutate": "force",
    "want": "not_clean",
    "why": "a buffer released at the end of its iteration is read later through a place that is not a variable: the run must report the use or say it is incomplete"
+  },
+  {
+   "case": "id_calls_retain",
+   "plan": "reclaim",
+   "mutate": "after-call-1",
+   "want": "violation",
+   "why": "the release stands after the first of the two calls to one callee: the second call reads the buffer, and so does the kept reference"
+  },
+  {
+   "case": "id_calls_retain",
+   "plan": "reclaim",
+   "mutate": "after-call-2",
+   "want": "violation",
+   "why": "the release stands after the second call: only the kept reference is read later. Written after a run"
+  },
+  {
+   "case": "id_calls_safe",
+   "plan": "reclaim",
+   "mutate": "after-call-1",
+   "want": "violation",
+   "why": "the release stands before the second call, which reads the buffer"
+  },
+  {
+   "case": "calls_direct_safe",
+   "plan": "reclaim",
+   "mutate": "stale-generation",
+   "want": "violation",
+   "why": "same source: from round 1 on the release names the buffer of round 0"
   }
  ],
  "plan_checks": [

@@ -32,4 +32,6 @@ The emitted source is in [`generated.diff`](generated.diff), and the command com
 
 The rewrite also clears the record at the end of a round, so a kept record reads as zero and not as the last one.
 
-The cause is described from outside: the analyser was not read. No event evidence was collected.
+The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

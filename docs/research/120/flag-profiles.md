@@ -284,7 +284,8 @@ every family must hold programs rewritten by its own strategy.
 
 Each seed is a wrong decision or a wrong rewrite, reachable only through a
 verification flag. A seeded run must rewrite the site and change the
-output; the unseeded run must not.
+output; the unseeded run must not. The two `drop_` faults are an exception, see
+below the table.
 
 | Seed | Where | Fault | Caught by |
 |---|---|---|---|
@@ -296,6 +297,8 @@ output; the unseeded run must not.
 | `force_growth` | `-growth -fault-seed` | a growth buffer reused although the growth analysis declined it | same |
 | `force_region` | `-regions -fault-seed` | every byte buffer of a loop put in one cohort although the plan declined it | same |
 | `force_fields` | `-typed -fault-seed` | a record's field array kept although the field rule or the shared ownership decision declined it, shown together with `force_lifetime` | same, and `TestSeededFieldFaultIsDetected` with a real decoder |
+| `drop_alias=FILE.go:LINE` | `-fault-seed` | the analysis misses the values that one line derives from tracked storage | `TestAnalysisSeeds` in `internal/audit/challenge172` |
+| `drop_summary=FUNCTION` | `-fault-seed` | the analysis takes a function, or every function of that short name, for one that keeps and returns none of its arguments | same |
 | `force_lifetime` | `-typed -typed-seed` (existing) | a typed record reused although its lifetime verdict declined it | same; the other six typed seeds in `internal/reuse` |
 | `trust_io_implementers` | `reuse.Options.FaultSeed` | `-trust-io-contract` assumed although a `Write` in the program keeps the buffer | `TestSeededTrustFaultsAreDetected` |
 | `trust_custom_decoder` | `reuse.Options.FaultSeed` | `-trust-decoders` extended to a type whose `UnmarshalJSON` keeps the destination | same |
@@ -307,8 +310,11 @@ run sets that proof aside the same way the existing io-contract tests do.
 
 No seed bypasses the checks for a whole file (section 2, fixed shapes).
 
-All of them are detected by comparing outputs. None relies on the
-analyser, the model checker or the native shadow.
+All of them but the two `drop_` faults are detected by comparing outputs. None
+relies on the analyser, the model checker or the native shadow. Of the 18
+`drop_` seeds of `TestAnalysisSeeds`, 12 change the output. The other six sites
+stay declined: two for a new reason, and four with the report of the run without
+the seed ([details](../172/baseline-results.md#does-the-harness-catch-faults)).
 
 ## 6. Mutation testing of the areas the #92 study left out
 

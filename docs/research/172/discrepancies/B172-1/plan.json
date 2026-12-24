@@ -1,0 +1,30 @@
+{
+ "revision": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "command": "golife slots -format=json .",
+ "directory": "docs/research/172/discrepancies/B172-1",
+ "roots": [
+  {
+   "id": "example.com/b172_1.cache.slots",
+   "kind": "fixed_array",
+   "slots": 1,
+   "element_type": "[1][]byte",
+   "stores": 1
+  }
+ ],
+ "sites": [
+  {
+   "id": "(*example.com/b172_1.cache).put@main.go:10:9",
+   "root": "example.com/b172_1.cache.slots",
+   "function": "(*example.com/b172_1.cache).put",
+   "position": "main.go:10:9",
+   "op": "replace",
+   "stored_value": "owned_fresh",
+   "facts": [
+    "fully_overwritten_by_copy"
+   ],
+   "eligible_strategies": [
+    "per_slot_reuse"
+   ]
+  }
+ ]
+}

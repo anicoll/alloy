@@ -33,3 +33,5 @@ D=docs/research/172/discrepancies/B172-1; go run ./cmd/golife reuse -slots -out 
 | slice of the array | `slots_arrayslice_retain` | declined, `container_escapes` |
 
 **Event evidence.** `golife run -shadow=native -plan=slots` does not name the use. It reports two `unknown_access` events, which it also reports for a correct program (B172-4), and stored-reference gaps. Only the output comparison catches this.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site: eligible, and no reader that stops it. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.
