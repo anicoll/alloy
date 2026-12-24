@@ -1,0 +1,18 @@
+// error: cannot move "u" while "n" still refers to it
+package main
+
+import "fmt"
+
+type U struct {
+	Name string
+	Age  int
+}
+
+func eat(u own U) {}
+
+func main() {
+	u := U{Name: "a", Age: 1}
+	U{Name: n, ..} := u
+	eat(u)
+	fmt.Println(n)
+}

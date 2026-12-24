@@ -224,6 +224,41 @@ func main() {
 A `match` must cover every case. Arms are on separate lines. `switch` works as
 in Go, without `fallthrough`.
 
+Structs can be taken apart too, in a `match` or a declaration. `..` stands for
+the fields you don't name.
+
+```go
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+	Age  int
+	Tags []string
+}
+
+func kind(u User) string {
+	return match u {
+		User{Name: "root", ..} => "admin"
+		User{Age: a, ..} if a < 18 => "minor"
+		_ => "user"
+	}
+}
+
+func main() {
+	u := User{Name: "Ann", Age: 12, Tags: []string{"new"}}
+	fmt.Println(kind(u))
+	User{Name: name, Tags: tags, ..} := move(u)
+	fmt.Println(name, tags)
+}
+```
+
+```text
+minor
+Ann [new]
+```
+
 ## Concurrency
 
 `go f()` starts a task. Unlike Go, tasks cannot outlive the function that
@@ -467,6 +502,6 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 
 - Interface values work (lists, fields, results), but there is no type switch on
   them; use an `enum` with `match` when you need to know which type it is.
-- No struct embedding, struct patterns or `recover`.
+- No struct embedding or `recover`.
 - A closure cannot call itself. Write a named function.
 - No `log`, no time formatting, no running of other programs, no networking.

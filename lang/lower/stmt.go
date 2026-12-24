@@ -112,8 +112,8 @@ func (c *fn) letTuple(s *hir.LetTuple) {
 	c.initial(s.Init, mir.L(tuple), s.Extend)
 	moved := false
 	for i, v := range s.Locals {
-		et := t.Elems[i]
-		part := mir.L(tuple).With(mir.Proj{Kind: mir.ProjField, N: i, Type: et})
+		part := c.part(mir.L(tuple), t, 0, i)
+		et := c.f.PlaceType(part)
 		if v == nil {
 			c.drop(part)
 			continue

@@ -272,7 +272,7 @@ type (
 		Variant int
 		Args    []Pat
 	}
-	TuplePat struct{ Args []Pat }
+	TuplePat struct{ Args []Pat } // of a tuple or struct, all parts present
 	OrPat    struct{ Alts []Pat } // no bindings inside
 	DerefPat struct{ X Pat }      // the part is a Ref or Box; match what it points to
 )
@@ -364,7 +364,7 @@ type (
 		// enclosing block), because Local may borrow from them.
 		Extend bool
 	} // Init nil: declared, not yet set
-	// LetTuple evaluates Init, a Tuple value, and moves its parts into Locals.
+	// LetTuple evaluates Init, a Tuple or Struct value, and moves its parts into Locals.
 	// A nil local means that part is dropped at once.
 	LetTuple struct {
 		Locals []*Local

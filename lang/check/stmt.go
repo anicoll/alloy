@@ -56,6 +56,8 @@ func (f *fn) stmt(s ast.Stmt) bool {
 				f.scope.konst[d.Name] = o
 			}
 		}
+	case *ast.LetStmt:
+		f.destructure(s.Pat, f.expr(s.X, nil), s.Pos)
 	case *ast.TypeStmt:
 		for _, d := range s.Decls {
 			f.localType(d)

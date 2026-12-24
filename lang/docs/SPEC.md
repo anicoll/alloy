@@ -230,11 +230,16 @@ Go's operators and precedence, with these differences:
   }
   ```
   Patterns: variants (nested), literals, `a | b`, names, `_`, tuples `(p, q)`,
+  structs `User{Name: n, ..}` or `Point{x, y}` (all fields, or `..` at the end
+  for the rest; a type with a `drop` method can't have fields moved out),
   and guards `P if cond =>`. A guard can't change what is being matched. Must be
   exhaustive. Matching a place borrows from
   it; matching a temporary or `move(x)` gives owned bindings. Arms are
   separated by newlines or commas. A `match` arm of type "never returns"
   (`return`, `break`, `continue`, `panic`) fits any type.
+- `User{Name: n, Age: a} := u` and `(a, (b, _)) := f()` declare the names of a
+  struct or tuple pattern that always matches. As with `match`, the parts of a
+  place are borrowed, the parts of a temporary or `move(u)` are moved out.
 - `if Some(v) := expr { } else { }` and `for Some(v) := expr { }` test one pattern.
 - `if`, `for` (all Go forms, `range` over lists, arrays, strings, maps,
   channels and integers), labelled `break`/`continue`, `switch` (expression and

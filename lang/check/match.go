@@ -276,6 +276,12 @@ func (f *fn) bindAll(p ast.Pattern) {
 		for _, a := range p.Alts {
 			f.bindAll(a)
 		}
+	case *ast.TypePat:
+		f.bindAll(p.Bind)
+	case *ast.StructPat:
+		for _, a := range p.Fields {
+			f.bindAll(a.Pat)
+		}
 	}
 }
 
@@ -397,6 +403,29 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 			h.Args = append(h.Args, x)
 		}
 		return h
+	case *ast.StructPat:
+		parts, why := f.structParts(p, t)
+		if why != "" {
+			return fail("%s", why)
+		}
+		h := &hir.TuplePat{}
+		for i, e := range parts {
+			if e == nil {
+				h.Args = append(h.Args, &hir.WildPat{})
+				continue
+			}
+			x := f.pattern(e, t.Named.Fields[i].Type, src)
+			if x == nil {
+				return nil
+			}
+			h.Args = append(h.Args, x)
+		}
+		if t.Named.DropFn != "" && movesOut(h) {
+			return fail("%s has a drop method, so a pattern can't take its fields out", c.ts(t))
+		}
+		return h
+	case *ast.TypePat:
+		return fail("%s", f.notIface(t))
 	case *ast.VariantPat:
 		if t.Kind != types.Enum {
 			r := fail("pattern %s can't match a %s", p.Name, c.ts(t))
@@ -586,8 +615,10 @@ func (c *checker) witness(rows [][]hir.Pat, ts []*types.Type) []string {
 			return nil
 		}
 		s := name
-		if len(sub) > 0 {
-			s += "(" + strings.Join(w[:len(sub)], ", ") + ")"
+		if args := strings.Join(w[:len(sub)], ", "); t.Kind == types.Struct {
+			s += "{" + args + "}"
+		} else if len(sub) > 0 {
+			s += "(" + args + ")"
 		}
 		return append([]string{s}, w[len(sub):]...)
 	}
@@ -605,6 +636,12 @@ func (c *checker) witness(rows [][]hir.Pat, ts []*types.Type) []string {
 			}
 		}
 		return nil
+	case types.Struct:
+		var fts []*types.Type
+		for _, fd := range t.Named.Fields {
+			fts = append(fts, fd.Type)
+		}
+		return try(c.ts(t), fts, func(p hir.Pat) ([]hir.Pat, bool) { tp, ok := p.(*hir.TuplePat); return tp.Args, ok })
 	case types.Tuple:
 		return try("", t.Elems, func(p hir.Pat) ([]hir.Pat, bool) { tp, ok := p.(*hir.TuplePat); return tp.Args, ok })
 	}
