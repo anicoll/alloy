@@ -315,9 +315,18 @@ func Generate(seed int64, units int) *Program {
 		g.decls = append(g.decls, g.kernel(name, false))
 		main.add(sf("%s()", name))
 	}
+	for u := 0; u < units; u++ {
+		name := fmt.Sprintf("t%d", u)
+		g.decls = append(g.decls, g.tight(name, false))
+		main.add(sf("%s()", name))
+	}
 	probe := g.probe()
-	if g.pct(60) {
+	switch q := g.r.Intn(10); {
+	case q < 3:
 		g.decls = append(g.decls, g.kernel("risky", true))
+		probe = s("risky()")
+	case q < 8:
+		g.decls = append(g.decls, g.tight("risky", true))
 		probe = s("risky()")
 	}
 	return &Program{decls: &Node{Block: true, Stmts: g.decls}, main: main, probe: probe, g: g}
