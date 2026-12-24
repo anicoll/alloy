@@ -388,7 +388,7 @@ func (b mut Builder) __bytes(p rawptr[byte], n int) {
 		b.buf.__grow(at + n)
 	}
 	d := list_ptr(b.buf)
-	mem_copy(ptr_add(d, at), p, n)
+	__copy(ptr_add(d, at), p, n)
 	list_set(b.buf, d, at + n, list_cap(b.buf))
 }
 

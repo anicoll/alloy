@@ -9,15 +9,15 @@ func __str_concat(a string, b string) string {
 		return ""
 	}
 	p := mem_alloc[byte](n)
-	mem_copy(p, str_ptr(a), la)
-	mem_copy(ptr_add(p, la), str_ptr(b), lb)
+	__copy(p, str_ptr(a), la)
+	__copy(ptr_add(p, la), str_ptr(b), lb)
 	return str_from_raw(p, n, n)
 }
 
 // __put_str copies s to p and returns the address after it.
 func __put_str(p rawptr[byte], s string) rawptr[byte] {
 	n := len(s)
-	mem_copy(p, str_ptr(s), n)
+	__copy(p, str_ptr(s), n)
 	return ptr_add(p, n)
 }
 
@@ -134,7 +134,7 @@ func (s mut string) append(t string) {
 		s.__grow(n + m)
 	}
 	p := str_ptr(s)
-	mem_copy(ptr_add(p, n), str_ptr(t), m)
+	__copy(ptr_add(p, n), str_ptr(t), m)
 	str_set(s, p, n + m, str_cap(s))
 }
 
@@ -162,7 +162,7 @@ func __str_copy(src rawptr[byte], n int) string {
 		return ""
 	}
 	p := mem_alloc[byte](n)
-	mem_copy(p, src, n)
+	__copy(p, src, n)
 	return str_from_raw(p, n, n)
 }
 

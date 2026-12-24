@@ -1,0 +1,25 @@
+package prelude
+
+// __copy copies n bytes that don't overlap. Text is mostly short, and calling
+// memcpy costs more than moving up to 32 bytes: two copies of a fixed size that
+// overlap in the middle cover every length between that size and its double.
+func __copy(d rawptr[byte], p rawptr[byte], n int) {
+	if n > 32 {
+		mem_copy(d, p, n)
+	} else if n >= 16 {
+		mem_copy(d, p, 16)
+		mem_copy(ptr_add(d, n - 16), ptr_add(p, n - 16), 16)
+	} else if n >= 8 {
+		mem_copy(d, p, 8)
+		mem_copy(ptr_add(d, n - 8), ptr_add(p, n - 8), 8)
+	} else if n >= 4 {
+		mem_copy(d, p, 4)
+		mem_copy(ptr_add(d, n - 4), ptr_add(p, n - 4), 4)
+	} else if n > 0 {
+		b := ptr_load(ptr_add(p, n >> 1))
+		c := ptr_load(ptr_add(p, n - 1))
+		ptr_store(d, ptr_load(p))
+		ptr_store(ptr_add(d, n >> 1), b)
+		ptr_store(ptr_add(d, n - 1), c)
+	}
+}

@@ -2,9 +2,14 @@
 package strconv
 
 func Itoa(i int) string {
-	f := __fmt_new()
-	f.int(i, 10, 0, -1, 0)
-	return __fmt_string(f)
+	var tmp [24]byte
+	p := ptr_cast[byte](ptr_of(tmp))
+	at := __dec(p, 24, __mag(i))
+	if i < 0 {
+		at--
+		ptr_store(ptr_add(p, at), byte('-'))
+	}
+	return __str_copy(ptr_add(p, at), 24 - at)
 }
 
 // __base checks a base. The formatter's digit table and its buffer only have
