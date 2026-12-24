@@ -257,6 +257,31 @@ func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
 	return out
 }
 
+// directLoan returns the loan taken by the one statement that made the
+// reference in o, when it borrows a local's own storage.
+func (b *borrows) directLoan(o *mir.Operand) (int, bool) {
+	if o.Kind == mir.OpConst || len(o.Place.Proj) > 0 {
+		return 0, false
+	}
+	var def *mir.Assign
+	n := 0
+	for _, bl := range b.f.Blocks {
+		for _, st := range bl.Stmts {
+			if a, ok := st.(*mir.Assign); ok && len(a.Dst.Proj) == 0 && a.Dst.Local == o.Place.Local {
+				def, n = a, n+1
+			}
+		}
+	}
+	if n != 1 {
+		return 0, false
+	}
+	if r, ok := def.X.(*mir.Ref); !ok || b.throughRef(r.Place, 0) {
+		return 0, false
+	}
+	i, ok := b.site[def]
+	return i, ok
+}
+
 // windowHeader reports list_from_raw(p, n, 0) with constant cap 0.
 func windowHeader(in *mir.Intrinsic) bool {
 	if in.Op != hir.ListFromRaw || len(in.Args) != 3 || in.Args[2].Kind != mir.OpConst {
@@ -329,7 +354,13 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 				continue
 			}
 			if r.Op == hir.PtrOfPlace && a.Dst.Local != 0 && refPointee(b.f.Locals[a.Dst.Local].Type) {
-				or(out, b.operand(s, o))
+				// Only the place itself, not what it holds: a store
+				// through the pointer changes nothing else.
+				if i, ok := b.directLoan(o); ok {
+					out.Set(i)
+				} else {
+					or(out, b.operand(s, o))
+				}
 				continue
 			}
 			// A func value read through a pointer: what it borrowed where it
