@@ -3,7 +3,7 @@ Allocation sites                 21
 Heap allocation sites             20
 Excluded non-heap sites           1
 Build                             go1.27.5 linux/amd64 patterns .
-Profile                           /tmp/tmp.JjISsi7mpL/pprofparse.prof (190 samples, 9316770 alloc objects, 949813432 alloc bytes)
+Profile                           pprofparse.prof (180 samples, 9316775 alloc objects, 949805488 alloc bytes)
 Escape diagnostics              auto (go build -gcflags=-m) (39 total, 20 escapes to heap, 1 leaking, 7 no-escape, 11 inline; 6 matched sites, 0 ambiguous, 33 unmatched)
 
 Classification
@@ -13,10 +13,10 @@ checked                  sites=0 objects=0 bytes=0
 region_candidate         sites=0 objects=0 bytes=0
 transformed              sites=0 objects=0 bytes=0
 unknown                  sites=14 objects=0 bytes=0
-ambiguous                objects=1 bytes=96
-unmatched                objects=9316769 bytes=949813336
-  runtime                objects=102 bytes=25360
-  other                  objects=9316667 bytes=949787976
+ambiguous                objects=2 bytes=192
+unmatched                objects=9316773 bytes=949805296
+  runtime                objects=72 bytes=17352
+  other                  objects=9316701 bytes=949787944
 
 Implicit allocations (never eligible; in no category above)
 closure                  sites=1 heap=0 stack=1 unverified=0 objects=0 bytes=0
@@ -31,50 +31,75 @@ Allocated-byte coverage         0.0% (bytes)
 Checked-byte coverage           0.0% (bytes)
 Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
 Allocated-byte bounds           [0.0%, 100.0%] (unattributed samples could move it)
-Runtime totals                  949659176 bytes, 9318939 objects; profile/runtime bytes 1.00, objects 1.00
+Runtime totals                  949633248 bytes, 9318950 objects; profile/runtime bytes 1.00, objects 1.00
 
 Deterministic reclamation feasibility (weighted by bytes)
 analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
-Baseline heap allocation                 sites=24 objects=9316770 bytes=949813432
-Outside the heap baseline (compiler)     sites=1
+Baseline heap allocation                 sites=16 objects=9316775 bytes=949805488
+  of which only guessed to be on stack   sites=1 (stack_eligible: no compiler verdict)
+Not accounted for                        5 implicit operations may allocate: no compiler verdict and no profiled bytes of their own
+Outside the heap baseline                sites=9
+  allocation_eliminated                  sites=6
+  compiler_stack_placed                  sites=3
 Primary class (mutually exclusive)
-  stack_eligible                           0.0% sites=0 bytes=0
+  stack_eligible                           0.0% sites=1 bytes=0
   reusable_storage                         0.0% sites=0 bytes=0
-  unique_owner_lifetime                    0.0% sites=6 bytes=0
+  unique_owner_lifetime                    0.0% sites=0 bytes=0
   transferred_ownership                    0.0% sites=0 bytes=0
   bounded_borrow_lifetime                  0.0% sites=0 bytes=0
   region_lifetime                          0.0% sites=0 bytes=0
   conditional_lifetime                     0.0% sites=0 bytes=0
   runtime_bookkeeping_required             0.0% sites=1 bytes=0
-  unresolved_lifetime                      0.0% sites=13 bytes=0
+  unresolved_lifetime                      0.0% sites=10 bytes=64
   implicit_allocation                      0.0% sites=4 bytes=0
-  unmatched_allocation                   100.0% sites=0 bytes=949813432
+  unmatched_allocation                   100.0% sites=0 bytes=949805424
 Evidence
-  none                                   100.0% sites=18 bytes=949813432
-  static_unconditional                     0.0% sites=6 bytes=0
+  none                                   100.0% sites=15 bytes=949805488
+  ssa_placement_guess                      0.0% sites=1 bytes=0
 Independently evaluated (model checker)  sites=0 bytes=0
-Candidate retirement, unconditional        0.0% sites=6 bytes=0
+Candidate retirement, unconditional        0.0% sites=0 bytes=0
 Candidate retirement, contract-dependent   0.0% sites=0 bytes=0
+Candidate boundary, bound not shown        0.0% sites=0 bytes=0 (regions; in neither total above)
 Candidates are inferred boundaries; none authorises reclamation
+Outstanding obligations (a site can carry several, so rows overlap)
+  no_blockers                              0.0% sites=11 bytes=64
+  terminal_release_point                   0.0% sites=6 bytes=64
+  access_completes_before_reuse            0.0% sites=5 bytes=64
+  no_retention_in_longer_lived_object      0.0% sites=5 bytes=64
+  not_in_loop                              0.0% sites=5 bytes=64
+  compiler_stack_placement                 0.0% sites=1 bytes=0
+Lines with several allocations           2
+  one candidate left by the compiler       0.0% bytes=0 (counted at that site)
+  same class whichever site it was         0.0% bytes=64 (counted in that class; the site stays ambiguous)
+  beside something that is no site         0.0% bytes=0 (left unmatched)
+  a lifetime withheld for that             0.0% bytes=0 (in the figures above)
 Unmatched allocation, by cause
-  outside_analysis_scope                 100.0% sites=0 bytes=949787976 [missing_dependency_information]
-  runtime_internal_allocation              0.0% sites=0 bytes=25360 [missing_compiler_implementation]
-  ambiguous_allocation_identity            0.0% sites=0 bytes=96 [missing_compiler_implementation]
+  outside_analysis_scope                 100.0% sites=0 bytes=949787944 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=17352 [missing_compiler_implementation]
+  ambiguous_allocation_identity            0.0% sites=0 bytes=128 [missing_compiler_implementation]
 No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
-  outside_analysis_scope                 100.0% sites=0 bytes=949787976 [missing_dependency_information]
-  runtime_internal_allocation              0.0% sites=0 bytes=25360 [missing_compiler_implementation]
-  ambiguous_allocation_identity            0.0% sites=0 bytes=96 [missing_compiler_implementation]
-  shared_mutable_state                     0.0% sites=9 bytes=0 [semantic_limitation_of_ownership_strategy]
+  outside_analysis_scope                 100.0% sites=0 bytes=949787944 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=17352 [missing_compiler_implementation]
+  ambiguous_allocation_identity            0.0% sites=0 bytes=128 [missing_compiler_implementation]
+  shared_mutable_state                     0.0% sites=9 bytes=64 [semantic_limitation_of_ownership_strategy]
   model_unsupported                        0.0% sites=4 bytes=0 [missing_compiler_implementation]
-  unknown_call_effect                      0.0% sites=4 bytes=0 [missing_dependency_information]
+  unknown_call_effect                      0.0% sites=1 bytes=0 [missing_dependency_information]
   unresolved_pointer_alias                 0.0% sites=1 bytes=0 [missing_analysis_precision]
+All contributing blockers (rows overlap)
+  outside_analysis_scope                 100.0% sites=0 bytes=949787944 [missing_dependency_information]
+  runtime_internal_allocation              0.0% sites=0 bytes=17352 [missing_compiler_implementation]
+  ambiguous_allocation_identity            0.0% sites=0 bytes=128 [missing_compiler_implementation]
+  shared_mutable_state                     0.0% sites=9 bytes=64 [semantic_limitation_of_ownership_strategy]
+  model_unsupported                        0.0% sites=4 bytes=0 [missing_compiler_implementation]
+  unresolved_pointer_alias                 0.0% sites=3 bytes=0 [missing_analysis_precision]
+  unknown_call_effect                      0.0% sites=2 bytes=0 [missing_dependency_information]
 Hypothetical strategies (not implemented or proven)
   A   static lifetime inference only                         0.0%
   B   static inference plus inferred regions                 0.0%
   C   static inference plus runtime-assisted ownership       0.0%
   C+  C plus accepted contract assumptions                   0.0%
   D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)   0.0%
-  E   strict GC-free compilation                             0.0% program qualifies: false
+  E   strict GC-free compilation                             0.0% program qualifies: false; not established: dependencies are outside the analysis scope (use -scope=all); not established: implicit operations without a compiler verdict (the diagnostics given do not settle them; the compiler reports only on the packages named on the command line); not established: allocations only guessed to be on the stack: 1; not established: allocations that would need runtime bookkeeping, which does not exist: 1; not established: baseline allocations with outstanding obligations: 11
 
 Unsupported patterns by allocated bytes
 store_escape                        0.0% bytes=0 sites=9
@@ -82,9 +107,9 @@ unmodelled_callee                   0.0% bytes=0 sites=4
 interface_box                       0.0% bytes=0 sites=1
 
 Compiler escape diagnostics by site
-/home/claude/wt/w120/bench/pprofparse/main.go:32:101 unknown: []profile.Line{...} escapes to heap
-/home/claude/wt/w120/bench/pprofparse/main.go:37:38 unknown: []int64{...} escapes to heap
-/home/claude/wt/w120/bench/pprofparse/main.go:43:6 unknown: moved to heap: buf
-/home/claude/wt/w120/bench/pprofparse/main.go:21:35 unknown: []*profile.ValueType{...} escapes to heap
-/home/claude/wt/w120/bench/pprofparse/main.go:21:36 unknown: &profile.ValueType{...} escapes to heap
-/home/claude/wt/w120/bench/pprofparse/main.go:21:76 unknown: &profile.ValueType{...} escapes to heap
+bench/pprofparse/main.go:32:101 unknown: []profile.Line{...} escapes to heap
+bench/pprofparse/main.go:37:38 unknown: []int64{...} escapes to heap
+bench/pprofparse/main.go:43:6 unknown: moved to heap: buf
+bench/pprofparse/main.go:21:35 unknown: []*profile.ValueType{...} escapes to heap
+bench/pprofparse/main.go:21:36 unknown: &profile.ValueType{...} escapes to heap
+bench/pprofparse/main.go:21:76 unknown: &profile.ValueType{...} escapes to heap

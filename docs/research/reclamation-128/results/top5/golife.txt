@@ -1,0 +1,1739 @@
+Alloy — Ownership Coverage
+Allocation sites                 8172
+Heap allocation sites             5985
+Excluded non-heap sites           2187
+Build                             go1.27.5 linux/amd64 patterns ./cmd/golife ./internal/...
+Profile                           golife.prof (242823 samples, 5073875 alloc objects, 535986472 alloc bytes)
+Escape diagnostics              auto (go build -gcflags=-m) (19288 total, 5088 escapes to heap, 2088 leaking, 3125 no-escape, 8987 inline; 1507 matched sites, 2 ambiguous, 17771 unmatched)
+
+Classification
+stack                    sites=448 objects=13 bytes=3808
+candidate                sites=13 objects=0 bytes=0
+checked                  sites=0 objects=0 bytes=0
+region_candidate         sites=1 objects=0 bytes=0
+transformed              sites=0 objects=0 bytes=0
+unknown                  sites=4820 objects=2590933 bytes=139296136
+ambiguous                objects=338479 bytes=19200608
+unmatched                objects=668505 bytes=74472824
+  runtime                objects=329 bytes=169616
+  other                  objects=668176 bytes=74303208
+
+Implicit allocations (never eligible; in no category above)
+closure                  sites=615 heap=89 stack=167 unverified=359 objects=129825 bytes=5068240
+boxing                   sites=2259 heap=0 stack=0 unverified=2259 objects=69638 bytes=1721608
+append_growth            sites=1215 heap=724 stack=0 unverified=491 objects=815694 bytes=31475008
+string_concat            sites=582 heap=295 stack=0 unverified=287 objects=20314 bytes=473896
+string_conversion        sites=76 heap=13 stack=0 unverified=63 objects=360738 bytes=10672704
+map_growth               sites=1208 heap=0 stack=0 unverified=1208 objects=79736 bytes=253601640
+  excluded boxing: constant_value (206)
+  excluded boxing: pointer_shaped_value (2190)
+  excluded boxing: single_byte_value (17)
+  excluded boxing: zero_size_value (2)
+  excluded defer_record: defer_not_in_loop (136)
+  excluded map_growth: counted_with_make_map (102)
+  excluded string_conversion: zero_copy_conversion (7)
+inlined                  bytes=70332776 (matched samples carrying inline frames)
+
+Candidate coverage              12.9% (static sites; includes 1 assumption-dependent)
+Dynamic allocation coverage     0.0% (objects)
+Allocated-byte coverage         0.0% (bytes)
+Checked-byte coverage           0.0% (bytes)
+Transformed-byte coverage       0.0% (bytes at rewritten sites, not bytes eliminated)
+Allocated-byte bounds           [0.0%, 17.5%] (unattributed samples could move it)
+
+Deterministic reclamation feasibility (weighted by bytes)
+analysis only: lifetime classes and hypothetical strategies; nothing here is implemented, proven or authorises reclamation
+Baseline heap allocation                 sites=6677 objects=5073875 bytes=535986472
+  of which only guessed to be on stack   sites=2247 (stack_eligible: no compiler verdict)
+Not accounted for                        4479 implicit operations may allocate: no compiler verdict and no profiled bytes of their own
+Outside the heap baseline                sites=2804
+  allocation_eliminated                  sites=1034
+  compiler_stack_placed                  sites=1770
+Primary class (mutually exclusive)
+  stack_eligible                           0.0% sites=2247 bytes=0
+  reusable_storage                         0.0% sites=3 bytes=0
+  unique_owner_lifetime                    0.0% sites=5 bytes=0
+  transferred_ownership                    0.0% sites=0 bytes=0
+  bounded_borrow_lifetime                  0.0% sites=0 bytes=0
+  region_lifetime                          0.0% sites=1 bytes=0
+  conditional_lifetime                     0.0% sites=1 bytes=0
+  runtime_bookkeeping_required             0.0% sites=70 bytes=400
+  unresolved_lifetime                     27.3% sites=3041 bytes=146193520
+  implicit_allocation                     56.7% sites=1309 bytes=303878392
+  unmatched_allocation                    16.0% sites=0 bytes=85914160
+Evidence
+  none                                   100.0% sites=4420 bytes=535986472
+  ssa_placement_guess                      0.0% sites=2247 bytes=0
+  static_unconditional                     0.0% sites=8 bytes=0
+  static_conditional                       0.0% sites=1 bytes=0
+  static_incomplete                        0.0% sites=1 bytes=0
+Independently evaluated (model checker)  sites=0 bytes=0
+Candidate retirement, unconditional        0.0% sites=8 bytes=0
+Candidate retirement, contract-dependent   0.0% sites=1 bytes=0
+Candidate boundary, bound not shown        0.0% sites=1 bytes=0 (regions; in neither total above)
+Candidates are inferred boundaries; none authorises reclamation
+Outstanding obligations (a site can carry several, so rows overlap)
+  no_blockers                             27.1% sites=2974 bytes=145325920
+  terminal_release_point                  25.9% sites=2168 bytes=139052824
+  no_parent_alias_after_spawn             20.6% sites=988 bytes=110162104
+  no_deferred_or_panic_use                11.3% sites=548 bytes=60358504
+  supported_site_kind                      1.8% sites=760 bytes=9722272
+  not_in_loop                              1.8% sites=450 bytes=9562488
+  access_completes_before_reuse            1.8% sites=335 bytes=9547992
+  no_retention_in_longer_lived_object      1.3% sites=117 bytes=6974328
+  no_retention_by_callee                   1.1% sites=214 bytes=5861520
+  no_loop_carried_alias                    0.0% sites=9 bytes=54832
+  single_result_transfer                   0.0% sites=5 bytes=7104
+  compiler_stack_placement                 0.0% sites=2247 bytes=0
+  no_closure_or_goroutine_alias            0.0% sites=10 bytes=0
+  lowered_pointer_liveness                 0.0% sites=5 bytes=0
+  panic_cleanup                            0.0% sites=5 bytes=0
+  transformation_backend_checks            0.0% sites=5 bytes=0
+  bounded_lifetime                         0.0% sites=1 bytes=0
+  region_or_per_iteration_lifetime         0.0% sites=1 bytes=0
+  traversal_termination                    0.0% sites=1 bytes=0
+Lines with several allocations           109
+  one candidate left by the compiler       0.0% bytes=3120 (counted at that site)
+  same class whichever site it was         1.4% bytes=7756216 (counted in that class; the site stays ambiguous)
+  beside something that is no site         0.0% bytes=64 (left unmatched)
+  a lifetime withheld for that             0.0% bytes=0 (in the figures above)
+Unmatched allocation, by cause
+  no_static_site                           8.0% sites=0 bytes=43024528 [missing_compiler_implementation]
+  outside_analysis_scope                   5.8% sites=0 bytes=30991112 [missing_dependency_information]
+  ambiguous_allocation_identity            2.1% sites=0 bytes=11441336 [missing_compiler_implementation]
+  reflection_created_storage               0.1% sites=0 bytes=287568 [dynamic_information_unavailable_statically]
+  runtime_internal_allocation              0.0% sites=0 bytes=169616 [missing_compiler_implementation]
+No established lifetime, by primary blocker (unresolved, runtime-assisted, implicit and unmatched)
+  model_unsupported                       56.7% sites=1309 bytes=303878392 [missing_compiler_implementation]
+  unresolved_pointer_alias                12.6% sites=876 bytes=67397800 [missing_analysis_precision]
+  shared_mutable_state                    11.6% sites=1187 bytes=62266752 [semantic_limitation_of_ownership_strategy]
+  no_static_site                           8.0% sites=0 bytes=43024528 [missing_compiler_implementation]
+  outside_analysis_scope                   5.8% sites=0 bytes=30991112 [missing_dependency_information]
+  unknown_call_effect                      2.8% sites=822 bytes=14905760 [missing_dependency_information]
+  ambiguous_allocation_identity            2.2% sites=0 bytes=11913560 [missing_compiler_implementation]
+  incomplete_frontend                      0.2% sites=170 bytes=1151272 [missing_compiler_implementation]
+  reflection_created_storage               0.1% sites=0 bytes=287568 [dynamic_information_unavailable_statically]
+  runtime_internal_allocation              0.0% sites=0 bytes=169616 [missing_compiler_implementation]
+  no_release_point_found                   0.0% sites=18 bytes=112 [missing_analysis_precision]
+  cross_package_retention                  0.0% sites=34 bytes=0 [missing_dependency_information]
+  unresolved_panic_cleanup                 0.0% sites=4 bytes=0 [missing_compiler_implementation]
+All contributing blockers (rows overlap)
+  model_unsupported                       56.7% sites=1323 bytes=303878392 [missing_compiler_implementation]
+  shared_mutable_state                    26.7% sites=2085 bytes=143084520 [semantic_limitation_of_ownership_strategy]
+  unresolved_pointer_alias                23.5% sites=1552 bytes=126210024 [missing_analysis_precision]
+  unknown_call_effect                     21.1% sites=1301 bytes=112867464 [missing_dependency_information]
+  unjoined_goroutine                      20.5% sites=689 bytes=109917592 [missing_analysis_precision]
+  incomplete_frontend                     18.3% sites=806 bytes=98149120 [missing_compiler_implementation]
+  cross_package_retention                 13.5% sites=631 bytes=72137664 [missing_dependency_information]
+  unresolved_panic_cleanup                11.3% sites=549 bytes=60376920 [missing_compiler_implementation]
+  unknown_interface_target                11.2% sites=556 bytes=59962440 [missing_analysis_precision]
+  no_static_site                           8.0% sites=0 bytes=43024528 [missing_compiler_implementation]
+  outside_analysis_scope                   5.8% sites=0 bytes=30991112 [missing_dependency_information]
+  ambiguous_allocation_identity            2.1% sites=0 bytes=11441336 [missing_compiler_implementation]
+  no_release_point_found                   0.2% sites=127 bytes=849584 [missing_analysis_precision]
+  reflection_created_storage               0.1% sites=0 bytes=287568 [dynamic_information_unavailable_statically]
+  runtime_internal_allocation              0.0% sites=0 bytes=169616 [missing_compiler_implementation]
+Hypothetical strategies (not implemented or proven)
+  A   static lifetime inference only                         0.0%
+  B   static inference plus inferred regions                 0.0%
+  C   static inference plus runtime-assisted ownership       0.0%
+  C+  C plus accepted contract assumptions                   0.0%
+  D   hybrid compiler and tracing collector (weight covered by the compiler side; the collector keeps the rest)   0.0%
+  E   strict GC-free compilation                             0.0% program qualifies: false; not established: dependencies are outside the analysis scope (use -scope=all); not established: implicit operations without a compiler verdict (the diagnostics given do not settle them; the compiler reports only on the packages named on the command line); not established: allocations only guessed to be on the stack: 2247; not established: region allocations without an established bound: 1; not established: allocations that would need runtime bookkeeping, which does not exist: 70; not established: baseline allocations with outstanding obligations: 3120
+
+Unsupported patterns by allocated bytes
+interface_box                      12.1% bytes=65107272 sites=463
+store_escape                       10.6% bytes=56872360 sites=1092
+unmodelled_callee                   2.8% bytes=14905696 sites=1752
+append_may_replace                  0.2% bytes=1286384 sites=608
+terminal_release_point              0.2% bytes=845776 sites=45
+unmodelled_use                      0.0% bytes=238336 sites=59
+store_to_map                        0.0% bytes=17104 sites=229
+closure_capture_escape              0.0% bytes=14480 sites=493
+unmodelled_builtin                  0.0% bytes=8728 sites=13
+returned_to_unknown_caller          0.0% bytes=0 sites=46
+deferred_use                        0.0% bytes=0 sites=12
+release_not_unique_on_path          0.0% bytes=0 sites=4
+dynamic_call                        0.0% bytes=0 sites=3
+unknown                             0.0% bytes=0 sites=1
+
+Compiler escape diagnostics by site
+cmd/golife/native_opaque.go:375:36 unknown: e does not escape
+cmd/golife/native_opaque.go:404:31 unknown: []ast.Expr{...} does not escape
+cmd/golife/native_opaque.go:119:7 unknown: leaking param: c
+cmd/golife/native_opaque.go:500:22 unknown: []types.Type{...} does not escape
+cmd/golife/native_opaque.go:589:23 unknown: []ast.Expr{...} does not escape
+cmd/golife/native_opaque.go:598:30 unknown: []dest{...} does not escape
+cmd/golife/native_opaque.go:720:29 unknown: []dest{...} does not escape
+cmd/golife/scope.go:65:96 unknown: []string{...} does not escape
+cmd/golife/native_store.go:225:7 unknown: leaking param: c
+cmd/golife/native_store.go:226:33 unknown: map[ast.Stmt]bool{} escapes to heap
+cmd/golife/native_store.go:77:30 unknown: map[types.Type]bool{} does not escape
+cmd/golife/native_store.go:396:7 unknown: leaking param: c
+cmd/golife/native_store.go:412:2 unknown: moved to heap: declared
+cmd/golife/native_store.go:412:12 unknown: moved to heap: assigned
+cmd/golife/native_store.go:492:7 unknown: leaking param: c
+cmd/golife/native_store.go:492:55 unknown: leaking param: v
+cmd/golife/native_store.go:493:2 unknown: moved to heap: fresh
+internal/analysis/analysis.go:93:13 unknown: make([]*flow.AllocSite, len(c.sites)) escapes to heap
+internal/analysis/analysis.go:48:24 unknown: map[any]any{} escapes to heap
+internal/appendgen/decision.go:28:51 unknown: map[ssa.Instruction]*flow.ImplicitSite{} escapes to heap
+internal/appendgen/decision.go:40:29 unknown: []ownership.Blocker{...} does not escape
+internal/appendgen/uses.go:250:58 unknown: leaking param: u
+internal/appendgen/uses.go:131:44 unknown: map[ssa.Value]string{...} escapes to heap
+internal/appendgen/uses.go:131:93 unknown: map[ssa.Value]ssa.Value{} escapes to heap
+internal/appendgen/uses.go:132:21 unknown: []ssa.Value{...} does not escape
+internal/appendgen/uses.go:258:31 unknown: leaking param content: site
+internal/appendgen/uses.go:421:29 unknown: []Strategy{} escapes to heap
+internal/appendgen/uses.go:424:24 unknown: []string{} escapes to heap
+internal/appendgen/analyse.go:142:35 unknown: map[*gen]bool{...} escapes to heap
+internal/appendgen/analyse.go:165:38 unknown: map[*gen]bool{...} escapes to heap
+internal/appendgen/analyse.go:119:7 unknown: leaking param content: f
+internal/appendgen/analyse.go:193:36 unknown: map[*gen]bool{} escapes to heap
+internal/appendgen/analyse.go:119:29 unknown: leaking param: v
+internal/appendgen/analyse.go:135:36 unknown: map[*gen]bool{...} escapes to heap
+internal/appendgen/analyse.go:260:35 unknown: map[*gen]bool{...} escapes to heap
+internal/appendgen/analyse.go:264:23 unknown: map[*gen]bool{...} escapes to heap
+internal/appendgen/analyse.go:387:25 unknown: map[*gen]string{} does not escape
+internal/appendgen/analyse.go:363:16 unknown: leaking param: from
+internal/appendgen/analyse.go:364:24 unknown: map[*gen]bool{} does not escape
+internal/appendgen/analyse.go:83:121 unknown: map[*gen]bool{} escapes to heap
+internal/appendgen/analyse.go:272:31 unknown: map[*ssa.Call]Class{} escapes to heap
+internal/appendgen/analyse.go:273:32 unknown: map[*ssa.Call]*gen{} escapes to heap
+internal/check/releasecount.go:182:34 unknown: map[*ssa.Function]int{} does not escape
+internal/check/releasecount.go:258:25 unknown: cs does not escape
+internal/coverage/pipeline.go:161:7 unknown: p does not escape
+internal/coverage/pipeline.go:162:14 unknown: make([]string, 0, len(p.Rejections)) escapes to heap
+internal/coverage/coverage.go:515:6 unknown: moved to heap: m
+internal/coverage/coverage.go:529:3 unknown: moved to heap: a
+internal/coverage/coverage.go:530:3 unknown: moved to heap: t
+internal/coverage/escape.go:306:27 unknown: map[string][]int{} does not escape
+internal/coverage/escape.go:312:30 unknown: map[int]bool{} does not escape
+internal/coverage/coverage.go:656:38 unknown: map[string]*ambiguousGroup{} does not escape
+internal/coverage/coverage.go:642:32 iteration_candidate: []string{...} does not escape
+internal/coverage/coverage.go:616:27 unknown: map[string][]int{} does not escape
+internal/coverage/coverage.go:623:32 iteration_candidate: []string{...} does not escape
+internal/coverage/coverage.go:653:39 unknown: map[string]Cost{} escapes to heap
+internal/coverage/coverage.go:654:39 unknown: map[string]Cost{} escapes to heap
+internal/coverage/coverage.go:655:25 unknown: map[int]bool{} escapes to heap
+internal/coverage/pipeline.go:19:22 candidate: a does not escape
+internal/coverage/placement.go:144:7 unknown: leaking param: v
+internal/coverage/placement.go:198:7 unknown: v does not escape
+internal/coverage/placement.go:215:17 unknown: leaking param: p
+internal/coverage/lines.go:171:23 unknown: []string{...} escapes to heap
+internal/coverage/lines.go:511:7 unknown: leaking param content: v
+internal/coverage/lines.go:511:33 unknown: leaking param content: fn
+internal/coverage/lines.go:583:7 unknown: leaking param content: v
+internal/coverage/lines.go:583:7 unknown: leaking param: v to result ~r0 level=2
+internal/coverage/lines.go:587:2 unknown: moved to heap: why
+internal/coverage/lines.go:569:34 unknown: []*types.Tuple{...} does not escape
+internal/coverage/lines.go:235:82 candidate: d does not escape
+internal/coverage/lines.go:776:97 unknown: map[int]*lineFacts{} escapes to heap
+internal/coverage/lines.go:555:7 unknown: leaking param content: v
+internal/coverage/lines.go:258:6 unknown: moved to heap: lits
+internal/coverage/lines.go:279:32 unknown: map[*ast.Ident]bool{} escapes to heap
+internal/coverage/lines.go:249:28 unknown: leaking param: p
+internal/coverage/lines.go:256:62 unknown: map[*types.Func]*ast.FuncDecl{} escapes to heap
+internal/coverage/lines.go:256:92 unknown: map[*types.Var]bool{} escapes to heap
+internal/coverage/lines.go:256:122 unknown: map[*types.Var]bool{} escapes to heap
+internal/coverage/lines.go:256:168 unknown: map[*types.Func][]*types.Signature{} escapes to heap
+internal/coverage/lines.go:256:196 unknown: map[string]bool{} escapes to heap
+internal/coverage/lines.go:644:35 unknown: []string{...} does not escape
+internal/coverage/lines.go:856:46 unknown: leaking param content: recv
+internal/coverage/lines.go:856:67 unknown: leaking param content: t
+internal/coverage/lines.go:860:2 unknown: moved to heap: sc
+internal/coverage/lines.go:869:37 unknown: []*ast.FieldList{...} does not escape
+internal/coverage/lines.go:913:7 unknown: leaking param: w
+internal/coverage/lines.go:913:25 unknown: leaking param: s
+internal/coverage/lines.go:913:37 unknown: leaking param: sc
+internal/coverage/lines.go:927:14 unknown: leaking param content: u
+internal/coverage/lines.go:959:32 unknown: []ast.Expr{...} does not escape
+internal/coverage/lines.go:825:7 unknown: leaking param: w
+internal/coverage/lines.go:825:25 unknown: leaking param: sc
+internal/coverage/lines.go:1273:31 unknown: []ast.Expr{...} does not escape
+internal/coverage/lines.go:1320:7 unknown: leaking param content: u
+internal/flow/channel.go:16:27 unknown: map[ssa.Value]bool{} escapes to heap
+internal/flow/channel.go:17:42 unknown: map[ssa.Value]bool{} does not escape
+internal/flow/trace.go:186:69 unknown: map[ssa.Value][]string{} escapes to heap
+internal/flow/trace.go:186:99 unknown: map[ssa.Value]bool{} escapes to heap
+internal/flow/trace.go:186:134 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/flow/trace.go:198:30 unknown: []string{} escapes to heap
+internal/flow/trace.go:257:28 unknown: map[ssa.Value]bool{} does not escape
+internal/flow/implicit.go:96:27 unknown: map[string]int{} does not escape
+internal/flow/inside.go:52:90 unknown: map[ssa.Value]bool{} escapes to heap
+internal/flow/trace.go:323:61 unknown: leaking param: u
+internal/flow/trace.go:798:45 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/flow/trace.go:759:36 unknown: leaking param: v
+internal/flow/trace.go:759:82 unknown: leaking param: instr
+internal/flow/trace.go:750:18 unknown: []int{...} does not escape
+internal/flow/trace.go:517:27 unknown: leaking param content: tr
+internal/flow/trace.go:517:38 unknown: leaking param: v
+internal/flow/trace.go:517:51 unknown: leaking param: path
+internal/flow/trace.go:517:66 unknown: leaking param: fn
+internal/flow/trace.go:517:84 unknown: leaking param: ins
+internal/flow/trace.go:242:29 unknown: leaking param: b
+internal/flow/loads.go:86:30 unknown: map[ssa.Value]int{} escapes to heap
+internal/flow/trace.go:579:7 unknown: tr does not escape
+internal/flow/trace.go:580:28 unknown: map[ssa.Value]bool{} does not escape
+internal/flow/inside.go:262:7 unknown: leaking param content: d
+internal/flow/inside.go:262:48 unknown: seen does not escape
+internal/flow/inside.go:262:69 unknown: ok does not escape
+internal/flow/inside.go:86:7 unknown: leaking param content: d
+internal/flow/inside.go:115:79 unknown: map[place]bool{} does not escape
+internal/flow/inside.go:207:33 unknown: cs does not escape
+internal/flow/inside.go:246:89 unknown: map[ssa.Value]bool{} escapes to heap
+internal/flow/inside.go:310:30 unknown: []ssa.Value{...} does not escape
+internal/flow/inside.go:310:53 unknown: map[ssa.Value]bool{...} does not escape
+internal/flow/runnable.go:220:7 unknown: leaking param content: r
+internal/flow/runnable.go:220:28 unknown: leaking param: n
+internal/flow/runnable.go:224:32 unknown: []types.Type{...} does not escape
+internal/flow/runnable.go:162:7 unknown: leaking param content: r
+internal/iterlife/iterlife.go:248:27 unknown: leaking param: as
+internal/iterlife/iterlife.go:430:7 unknown: leaking param content: a
+internal/iterlife/iterlife.go:430:39 unknown: leaking param: mi
+internal/iterlife/iterlife.go:638:56 candidate: leaking param: eff
+internal/iterlife/iterlife.go:685:30 unknown: []Obligation{...} escapes to heap
+internal/load/sourcehash.go:18:25 unknown: map[string]bool{} does not escape
+internal/load/sourcehash.go:19:19 unknown: []string{...} does not escape
+internal/load/module.go:40:32 unknown: leaking param: path
+internal/load/module.go:54:55 unknown: path does not escape
+internal/load/module.go:55:26 unknown: map[string]bool{} does not escape
+internal/load/module.go:60:42 unknown: map[*packages.Package]bool{} does not escape
+internal/load/module.go:60:72 unknown: map[*packages.Package]bool{} does not escape
+internal/load/scope.go:121:31 unknown: leaking param: o
+internal/load/scope.go:147:42 unknown: [][]ExcludedPackage{...} does not escape
+internal/load/module.go:20:23 unknown: leaking param: opts
+internal/loopown/loopown.go:80:48 unknown: leaking param: op
+internal/loopown/loopown.go:84:123 unknown: []ownership.Blocker{...} escapes to heap
+internal/loopown/loopown.go:92:33 unknown: []ownership.Blocker{...} escapes to heap
+internal/loopown/testbuild.go:388:56 unknown: leaking param: op
+internal/loopown/testbuild.go:397:99 unknown: []ownership.Blocker{...} escapes to heap
+internal/loopown/instances.go:210:36 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/loopown/testbuild.go:141:7 unknown: b does not escape
+internal/loopown/testbuild.go:141:30 unknown: leaking param: t
+internal/loopown/testbuild.go:82:32 unknown: map[*ssa.Function]bool{...} does not escape
+internal/loopown/testbuild.go:83:30 unknown: []*ssa.Function{...} does not escape
+internal/loopown/testbuild.go:179:7 unknown: b does not escape
+internal/loopown/testbuild.go:181:29 unknown: map[types.Type]bool{} does not escape
+internal/loopown/testbuild.go:223:29 unknown: map[types.Type]bool{} does not escape
+internal/loopown/testbuild.go:224:33 unknown: []types.Type{...} does not escape
+internal/loopown/testbuild.go:106:7 unknown: leaking param: b
+internal/loopown/testbuild.go:125:2 unknown: moved to heap: why
+internal/loopown/testbuild.go:163:7 unknown: b does not escape
+internal/loopown/testbuild.go:163:53 unknown: id does not escape
+internal/loopown/testbuild.go:277:55 unknown: map[string]map[string]string{} escapes to heap
+internal/loopown/testbuild.go:277:83 unknown: map[string]string{} escapes to heap
+internal/loopown/testbuild.go:277:108 unknown: map[string]bool{} escapes to heap
+internal/loopown/testbuild.go:317:35 unknown: map[string]*ast.TypeSpec{} does not escape
+internal/loopown/testbuild.go:345:36 unknown: map[string]string{} escapes to heap
+internal/model/machine.go:46:66 unknown: map[string]*ident{} escapes to heap
+internal/model/machine.go:609:39 unknown: leaking param: in
+internal/model/machine_ops.go:133:42 unknown: leaking param: in
+internal/model/machine_ops.go:366:39 unknown: leaking param: in
+internal/model/machine_ops.go:90:41 unknown: leaking param: in
+internal/model/machine_ops.go:63:41 unknown: leaking param: in
+internal/model/machine_ops.go:123:42 unknown: leaking param: in
+internal/model/machine_ops.go:384:40 unknown: leaking param: in
+internal/model/machine_ops.go:392:14 unknown: make([]*ident, len(in.Args)) does not escape
+internal/model/machine_ops.go:402:49 unknown: map[string]*ident{} escapes to heap
+internal/model/machine_ops.go:106:40 unknown: leaking param: in
+internal/model/machine_ops.go:251:43 unknown: leaking param: in
+internal/model/machine_ops.go:283:43 unknown: leaking param: in
+internal/model/machine_ops.go:217:46 unknown: leaking param: in
+internal/model/machine_ops.go:314:42 unknown: in does not escape
+internal/model/machine_ops.go:187:40 unknown: leaking param: in
+internal/model/machine_ops.go:269:42 unknown: leaking param: in
+internal/model/machine_ops.go:150:41 unknown: leaking param: in
+internal/model/machine.go:397:23 unknown: []transition{...} escapes to heap
+internal/model/machine.go:365:22 unknown: []transition{...} escapes to heap
+internal/model/machine.go:411:21 unknown: []transition{...} escapes to heap
+internal/model/machine.go:370:22 unknown: []transition{...} escapes to heap
+internal/model/machine.go:374:23 unknown: []transition{...} escapes to heap
+internal/model/machine_ops.go:458:6 unknown: moved to heap: b
+internal/model/machine_ops.go:459:25 unknown: map[int]*Object{} does not escape
+internal/model/machine_ops.go:482:13 unknown: make([]int, 0, len(objs)) does not escape
+internal/model/machine_ops.go:498:17 unknown: make([]string, 0, len(f.Env)) does not escape
+internal/model/machine_ops.go:32:25 unknown: []string{} escapes to heap
+internal/model/machine.go:567:26 unknown: leaking param: in
+internal/model/machine.go:428:13 unknown: make([]int, 0, len(m.world.gs)) escapes to heap
+internal/model/machine_ops.go:443:42 candidate: leaking param: in
+internal/model/machine_ops.go:85:44 unknown: leaking param: in
+internal/model/machine_ops.go:447:43 unknown: leaking param: in
+internal/model/machine_ops.go:427:46 candidate: leaking param: in
+internal/model/machine_ops.go:423:43 candidate: leaking param: in
+internal/model/machine_ops.go:419:45 candidate: leaking param: in
+internal/model/machine_ops.go:182:44 unknown: leaking param: in
+internal/model/machine.go:278:35 unknown: map[string]bool{} escapes to heap
+internal/model/machine.go:284:13 unknown: make([]string, 0, len(m.truncReasons)) escapes to heap
+internal/model/machine.go:117:11 unknown: make([]*Channel, 0, len(w.chans)) escapes to heap
+internal/model/machine.go:126:11 unknown: make([]*Group, 0, len(w.groups)) escapes to heap
+internal/model/machine.go:230:25 unknown: leaking param: s
+internal/model/machine.go:191:3 unknown: moved to heap: c
+internal/model/machine.go:195:3 unknown: moved to heap: c2
+internal/model/machine.go:196:16 unknown: make([]*Object, len(c.Buf)) escapes to heap
+internal/model/machine.go:219:27 unknown: map[string]*ident{} escapes to heap
+internal/model/machine.go:167:27 unknown: map[int]*Object{} escapes to heap
+internal/model/machine.go:168:29 unknown: map[string]*Group{} escapes to heap
+internal/model/machine.go:169:31 unknown: map[string]*Channel{} escapes to heap
+internal/model/machine.go:170:30 unknown: map[int]*goroutine{} escapes to heap
+internal/model/machine.go:175:29 unknown: map[*Object]*Object{} does not escape
+internal/model/frontend/frontend.go:874:25 unknown: map[string]bool{} does not escape
+internal/model/frontend/frontend.go:1151:30 unknown: leaking param: in
+internal/model/frontend/frontend.go:1581:24 unknown: []model.Instr{...} escapes to heap
+internal/model/frontend/frontend.go:1585:24 unknown: []model.Instr{...} escapes to heap
+internal/model/frontend/frontend.go:1595:14 unknown: make([]string, 0, len(effArgs)) escapes to heap
+internal/model/frontend/frontend.go:1552:24 unknown: []model.Instr{...} escapes to heap
+internal/model/frontend/frontend.go:1604:22 unknown: []model.Instr{...} escapes to heap
+internal/model/frontend/frontend.go:1562:23 unknown: []model.Instr{...} escapes to heap
+internal/model/frontend/frontend.go:1583:24 unknown: []model.Instr{...} escapes to heap
+internal/model/frontend/frontend.go:1538:14 unknown: make([]string, 0, len(effArgs)) escapes to heap
+internal/model/frontend/frontend.go:1902:29 unknown: map[string]bool{} does not escape
+internal/model/frontend/frontend.go:2015:23 unknown: make([]model.Func, 0, len(t.fnRecords)) escapes to heap
+internal/model/frontend/frontend.go:1971:36 unknown: map[*fnRecord][]insertion{} does not escape
+internal/model/frontend/frontend.go:209:8 unknown: moved to heap: sb
+internal/model/frontend/frontend.go:159:15 unknown: []int{...} does not escape
+internal/model/frontend/frontend.go:177:8 unknown: moved to heap: sb
+internal/model/frontend/frontend.go:946:33 unknown: map[string]bool{} escapes to heap
+internal/model/frontend/frontend.go:947:39 unknown: map[*ssa.Alloc]string{} escapes to heap
+internal/model/frontend/frontend.go:948:37 unknown: map[string][]string{} escapes to heap
+internal/model/frontend/frontend.go:949:39 unknown: map[string]planAnchor{} escapes to heap
+internal/model/frontend/frontend.go:950:35 unknown: map[string]string{} escapes to heap
+internal/model/frontend/frontend.go:951:33 unknown: map[string]bool{} escapes to heap
+internal/model/frontend/frontend.go:952:33 unknown: map[string]bool{} escapes to heap
+internal/model/frontend/frontend.go:623:17 unknown: make([]ssa.Value, 0, len(fn.FreeVars) + len(fn.Params)) does not escape
+internal/model/frontend/frontend.go:225:28 unknown: map[ssa.Value]bool{} does not escape
+internal/model/frontend/frontend.go:395:26 unknown: []model.Func{} escapes to heap
+internal/model/frontend/frontend.go:396:30 unknown: []model.ChanDecl{} escapes to heap
+internal/model/frontend/frontend.go:397:31 unknown: []model.GroupDecl{} escapes to heap
+internal/model/frontend/frontend.go:399:19 unknown: make([]string, 0, len(t.byName)) does not escape
+internal/model/frontend/frontend.go:1022:39 unknown: map[*ssa.BasicBlock]int{} does not escape
+internal/nativetransform/unobserved.go:169:7 unknown: leaking param: f
+internal/nativetransform/unobserved.go:239:7 unknown: leaking param: f
+internal/nativetransform/unobserved.go:243:2 unknown: moved to heap: touches
+internal/nativetransform/unobserved.go:110:32 unknown: []ast.Expr{...} does not escape
+internal/nativetransform/unobserved.go:119:37 iteration_candidate: []ast.Expr{...} does not escape
+internal/nativetransform/transform.go:1511:20 unknown: []ast.Spec{...} escapes to heap
+internal/nativetransform/transform.go:1517:34 unknown: []ast.Decl{...} escapes to heap
+internal/nativetransform/transform.go:579:23 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:576:20 unknown: []ast.Spec{...} escapes to heap
+internal/nativetransform/transform.go:578:25 unknown: []*ast.Ident{...} escapes to heap
+internal/nativetransform/transform.go:664:32 unknown: []ast.Stmt{...} escapes to heap
+internal/nativetransform/transform.go:517:44 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:500:51 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:500:101 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:510:80 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:515:21 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2684:48 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:2130:7 unknown: leaking param: t
+internal/nativetransform/transform.go:2131:32 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:2139:29 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:435:7 unknown: leaking param: t
+internal/nativetransform/transform.go:436:42 unknown: map[*ast.CallExpr]bool{} escapes to heap
+internal/nativetransform/transform.go:2798:7 unknown: leaking param: t
+internal/nativetransform/transform.go:2799:30 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:2044:7 unknown: leaking param: t
+internal/nativetransform/transform.go:2045:2 unknown: moved to heap: inLit
+internal/nativetransform/transform.go:2046:6 unknown: moved to heap: walk
+internal/nativetransform/transform.go:2575:7 unknown: leaking param: t
+internal/nativetransform/transform.go:2575:55 unknown: leaking param: p
+internal/nativetransform/transform.go:2576:6 unknown: moved to heap: candidates
+internal/nativetransform/transform.go:2116:75 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2112:78 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1396:22 unknown: make([]ast.Stmt, 0, len(t.tracked)) does not escape
+internal/nativetransform/transform.go:1402:51 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1414:48 unknown: []ast.Stmt{} escapes to heap
+internal/nativetransform/transform.go:2627:42 unknown: map[int][]PlannedRelease{} escapes to heap
+internal/nativetransform/transform.go:2628:38 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:2629:41 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:2630:44 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:1972:21 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1972:71 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1960:14 unknown: make([]ast.Expr, len(g.Call.Args)) escapes to heap
+internal/nativetransform/transform.go:1986:40 unknown: []ast.Stmt{...} escapes to heap
+internal/nativetransform/transform.go:1774:7 unknown: leaking param: t
+internal/nativetransform/transform.go:1776:29 unknown: map[string]bool{...} escapes to heap
+internal/nativetransform/transform.go:1777:30 unknown: map[string]bool{...} escapes to heap
+internal/nativetransform/transform.go:1778:25 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:905:15 unknown: make([]string, 0, len(t.planVars)) does not escape
+internal/nativetransform/transform.go:918:79 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:929:42 unknown: []ast.Stmt{} escapes to heap
+internal/nativetransform/transform.go:2716:31 unknown: leaking param: p
+internal/nativetransform/transform.go:2718:42 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:2740:15 unknown: make([]string, 0, len(t.planVars)) does not escape
+internal/nativetransform/transform.go:2752:68 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1557:7 unknown: leaking param: t
+internal/nativetransform/transform.go:1558:30 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:1571:28 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:2291:36 unknown: map[declKey][]string{} does not escape
+internal/nativetransform/transform.go:2307:37 unknown: map[declKey][]callSite{} escapes to heap
+internal/nativetransform/transform.go:2354:50 unknown: map[declKey]map[string][]assignRecord{} escapes to heap
+internal/nativetransform/transform.go:2255:7 unknown: leaking param: t
+internal/nativetransform/transform.go:2355:35 unknown: map[declKey][]ast.Expr{} escapes to heap
+internal/nativetransform/transform.go:2395:43 unknown: map[declKey]map[int]bool{} does not escape
+internal/nativetransform/transform.go:2421:35 unknown: map[int]bool{...} escapes to heap
+internal/nativetransform/transform.go:2459:41 unknown: map[declKey]map[string]bool{} does not escape
+internal/nativetransform/transform.go:2460:32 unknown: map[declKey]bool{} does not escape
+internal/nativetransform/transform.go:2256:57 unknown: map[declKey]map[string][]PlannedRelease{} escapes to heap
+internal/nativetransform/transform.go:2537:24 unknown: map[int]bool{} does not escape
+internal/nativetransform/transform.go:2502:48 unknown: map[declKey]bool{} does not escape
+internal/nativetransform/transform.go:2509:36 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:2522:40 unknown: map[declKey]bool{} does not escape
+internal/nativetransform/transform.go:2257:42 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:2560:41 unknown: map[string][]PlannedRelease{} escapes to heap
+internal/nativetransform/transform.go:2258:40 unknown: map[PlannedRelease]bool{} escapes to heap
+internal/nativetransform/transform.go:2259:38 unknown: map[declKey]bool{} escapes to heap
+internal/nativetransform/transform.go:2263:36 unknown: map[declKey]*ast.FuncDecl{} escapes to heap
+internal/nativetransform/transform.go:2264:31 unknown: map[string]int{} escapes to heap
+internal/nativetransform/transform.go:2366:46 unknown: map[string][]assignRecord{} escapes to heap
+internal/nativetransform/transform.go:2380:48 unknown: map[string][]assignRecord{} escapes to heap
+internal/nativetransform/transform.go:953:79 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:966:42 unknown: []ast.Stmt{} escapes to heap
+internal/nativetransform/transform.go:227:7 unknown: leaking param content: t
+internal/nativetransform/transform.go:228:36 unknown: map[*ast.CommentGroup]bool{...} escapes to heap
+internal/nativetransform/transform.go:244:6 unknown: moved to heap: head
+internal/nativetransform/transform.go:244:12 unknown: moved to heap: tail
+internal/nativetransform/transform.go:670:7 unknown: leaking param: t
+internal/nativetransform/transform.go:683:2 unknown: moved to heap: used
+internal/nativetransform/transform.go:1827:7 unknown: leaking param: t
+internal/nativetransform/transform.go:1828:33 unknown: map[*ast.UnaryExpr]bool{} escapes to heap
+internal/nativetransform/transform.go:1829:36 unknown: map[*ast.UnaryExpr]bool{} escapes to heap
+internal/nativetransform/transform.go:1882:21 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:974:7 unknown: leaking param: t
+internal/nativetransform/transform.go:981:6 unknown: moved to heap: vars
+internal/nativetransform/transform.go:2792:19 unknown: []ast.Stmt{...} escapes to heap
+internal/nativetransform/transform.go:2792:72 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1898:64 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1899:29 unknown: []ast.Stmt{...} escapes to heap
+internal/nativetransform/transform.go:2945:19 unknown: []ast.Stmt{...} escapes to heap
+internal/nativetransform/transform.go:2945:73 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2943:60 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2874:78 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2876:54 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2866:34 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2866:84 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2867:34 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:2867:84 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1214:7 unknown: leaking param: t
+internal/nativetransform/transform.go:1215:6 unknown: moved to heap: allocFound
+internal/nativetransform/transform.go:1277:7 unknown: leaking param: t
+internal/nativetransform/transform.go:1278:6 unknown: moved to heap: vars
+internal/nativetransform/transform.go:1691:20 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1647:7 unknown: leaking param: t
+internal/nativetransform/transform.go:1763:74 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1647:34 unknown: leaking param: stmt
+internal/nativetransform/transform.go:1690:20 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1714:37 unknown: []ast.Stmt{...} escapes to heap
+internal/nativetransform/transform.go:1729:19 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1729:69 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:404:29 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:405:35 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:805:51 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:815:91 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:848:91 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:860:51 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:870:52 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:730:90 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:758:51 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:768:52 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:593:29 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:594:27 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:596:42 unknown: map[string][]PlannedRelease{} escapes to heap
+internal/nativetransform/transform.go:597:31 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/transform.go:1102:54 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1102:104 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1108:63 unknown: []ast.Expr{...} escapes to heap
+internal/nativetransform/transform.go:1111:37 unknown: []ast.Stmt{...} escapes to heap
+internal/ownership/decide.go:130:28 unknown: leaking param: o
+internal/ownership/decide.go:395:13 unknown: make([]string, len(o.Evidence)) escapes to heap
+internal/ownership/decide.go:373:27 unknown: leaking param: root
+internal/ownership/decide.go:384:18 unknown: []string{} escapes to heap
+internal/ownership/decide.go:384:43 unknown: []string{} escapes to heap
+internal/ownership/decide.go:384:66 unknown: []Blocker{} escapes to heap
+internal/ownership/decide.go:307:27 unknown: leaking param: o
+internal/ownership/ownership.go:135:2 unknown: moved to heap: u
+internal/ownership/world.go:174:53 unknown: map[types.Type]bool{} does not escape
+internal/ownership/decide.go:234:77 unknown: []Blocker{...} escapes to heap
+internal/ownership/decide.go:238:27 unknown: []Blocker{...} does not escape
+internal/ownership/decide.go:223:7 unknown: leaking param: s
+internal/ownership/decide.go:240:115 unknown: []Blocker{...} escapes to heap
+internal/ownership/decide.go:244:44 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:279:31 unknown: []string{...} does not escape
+internal/ownership/decide.go:223:32 unknown: leaking param: op
+internal/ownership/decide.go:275:112 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:281:18 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:283:18 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:226:73 unknown: []Blocker{...} escapes to heap
+internal/ownership/decide.go:272:90 candidate: o does not escape
+internal/ownership/decide.go:290:44 unknown: a does not escape
+internal/ownership/decide.go:290:47 unknown: b does not escape
+internal/ownership/loaded.go:264:36 unknown: []string{...} escapes to heap
+internal/ownership/loaded.go:275:27 unknown: []Blocker{...} escapes to heap
+internal/ownership/loaded.go:219:7 unknown: leaking param: s
+internal/ownership/loaded.go:231:16 unknown: make([]map[ssa.Value][]string, ~r0) does not escape
+internal/ownership/loaded.go:232:15 unknown: make([][]Fact, ~r0) does not escape
+internal/ownership/loaded.go:262:48 unknown: map[ssa.Value][]string{} escapes to heap
+internal/ownership/holder.go:46:53 unknown: map[types.Type]bool{} escapes to heap
+internal/ownership/holder.go:46:87 unknown: map[ssa.Value][]string{} escapes to heap
+internal/ownership/holder.go:46:139 unknown: map[ssa.Value]bool{} escapes to heap
+internal/ownership/holder.go:70:45 unknown: map[ssa.Value][]string{} does not escape
+internal/ownership/holder.go:70:67 unknown: map[ssa.Value]bool{} does not escape
+internal/ownership/holder.go:72:37 unknown: []string{...} escapes to heap
+internal/ownership/holder.go:79:31 unknown: map[ssa.Value]bool{} escapes to heap
+internal/ownership/holder.go:75:41 unknown: []string{...} escapes to heap
+internal/ownership/holder.go:85:23 unknown: []string{...} escapes to heap
+internal/ownership/ownership.go:240:29 unknown: map[ssa.Value]bool{} escapes to heap
+internal/ownership/ownership.go:258:43 unknown: map[ssa.Instruction]*Facts{} escapes to heap
+internal/ownership/ownership.go:197:7 unknown: leaking param: s
+internal/ownership/ownership.go:197:36 unknown: leaking param: site
+internal/ownership/ownership.go:197:58 unknown: leaking param: ins
+internal/ownership/ownership.go:197:79 unknown: leaking param: v
+internal/ownership/ownership.go:202:86 unknown: map[ssa.Value]bool{} escapes to heap
+internal/ownership/ownership.go:213:42 candidate: x does not escape
+internal/ownership/ownership.go:213:42 candidate: x does not escape
+internal/ownership/ownership.go:213:42 candidate: x does not escape
+internal/ownership/ownership.go:213:42 candidate: x does not escape
+internal/ownership/ownership.go:213:42 candidate: x does not escape
+internal/ownership/ownership.go:216:24 unknown: map[Fact]bool{} does not escape
+internal/ownership/ownership.go:230:58 unknown: map[ssa.Value]bool{} does not escape
+internal/ownership/ownership.go:378:26 unknown: e does not escape
+internal/ownership/ownership.go:313:34 unknown: map[ssa.Value][]string{...} does not escape
+internal/ownership/ownership.go:313:38 unknown: []string{...} escapes to heap
+internal/ownership/ownership.go:328:34 unknown: []string{...} escapes to heap
+internal/ownership/ownership.go:282:7 unknown: leaking param content: s
+internal/ownership/ownership.go:282:58 unknown: leaking param: alloc
+internal/ownership/ownership.go:291:51 unknown: map[ssa.Value][]string{...} does not escape
+internal/ownership/ownership.go:291:55 unknown: []string{...} escapes to heap
+internal/ownership/ownership.go:360:34 candidate: a does not escape
+internal/ownership/ownership.go:360:37 candidate: b does not escape
+internal/ownership/ownership.go:436:7 unknown: leaking param content: s
+internal/ownership/ownership.go:436:24 unknown: id does not escape
+internal/ownership/ownership.go:441:48 unknown: map[allocid.PositionKey][]allocated{} escapes to heap
+internal/ownership/loaded.go:303:7 unknown: leaking param content: s
+internal/ownership/decide.go:153:25 unknown: f does not escape
+internal/ownership/decide.go:153:35 unknown: leaking param: op
+internal/ownership/decide.go:157:30 unknown: []string{...} does not escape
+internal/ownership/decide.go:155:19 unknown: []Blocker{...} escapes to heap
+internal/ownership/proofs.go:53:34 unknown: leaking param: fact
+internal/ownership/proofs.go:53:45 unknown: leaking param: op
+internal/ownership/ownership.go:409:7 unknown: leaking param content: s
+internal/ownership/ownership.go:411:41 unknown: map[string]*effects.Summary{} escapes to heap
+internal/ownership/ownership.go:416:35 unknown: map[*effects.Summary]bool{} does not escape
+internal/ownership/loaded.go:110:32 unknown: map[ssa.Instruction]bool{} does not escape
+internal/ownership/loaded.go:160:50 unknown: map[ssa.Value]bool{} does not escape
+internal/ownership/world.go:40:46 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/ownership/world.go:40:75 unknown: map[string]string{} escapes to heap
+internal/ownership/world.go:41:32 unknown: map[*ssa.Function]bool{} does not escape
+internal/ownership/holder.go:446:38 unknown: map[types.Type]bool{} does not escape
+internal/ownership/holder.go:450:52 unknown: map[types.Type]bool{} does not escape
+internal/ownership/holder.go:450:146 unknown: map[types.Type]bool{} does not escape
+internal/ownership/holder.go:340:28 unknown: []string{...} escapes to heap
+internal/ownership/holder.go:369:41 unknown: map[ssa.Value]bool{} does not escape
+internal/ownership/holder.go:577:57 unknown: map[types.Type]bool{} does not escape
+internal/ownership/holder.go:584:54 unknown: map[types.Type]bool{} does not escape
+internal/ownership/world.go:243:7 unknown: leaking param content: h
+internal/ownership/world.go:247:29 unknown: map[types.Type]bool{} does not escape
+internal/ownership/holder.go:408:7 unknown: leaking param content: h
+internal/ownership/world.go:205:7 unknown: leaking param content: h
+internal/ownership/world.go:207:27 unknown: map[string]bool{} does not escape
+internal/ownership/world.go:216:36 unknown: map[*packages.Package]bool{} does not escape
+internal/ownership/world.go:217:36 unknown: map[*packages.Package]bool{} does not escape
+internal/ownership/holder.go:453:7 unknown: leaking param content: h
+internal/ownership/holder.go:453:45 unknown: seen does not escape
+internal/ownership/holder.go:262:7 unknown: leaking param content: h
+internal/ownership/holder.go:297:49 unknown: map[types.Type]bool{} does not escape
+internal/ownership/holder.go:329:104 unknown: map[ssa.Value]bool{} does not escape
+internal/ownership/holder.go:195:35 unknown: map[*ssa.Function]bool{} does not escape
+internal/ownership/holder.go:207:68 unknown: map[*ssa.Function]bool{} does not escape
+internal/ownership/decisions/decisions.go:382:22 unknown: s does not escape
+internal/ownership/decisions/decisions.go:130:41 unknown: leaking param: entries
+internal/ownership/decisions/decisions.go:136:28 unknown: map[string]string{} does not escape
+internal/ownership/decisions/decisions.go:145:31 unknown: map[string][]reuse.Site{} does not escape
+internal/reclaim/reclaim.go:416:33 unknown: []ownership.Blocker{...} does not escape
+internal/region/summaries.go:224:54 unknown: []struct { to map[int][]int; from map[int][]int }{...} does not escape
+internal/region/summaries.go:217:53 unknown: []struct { to map[int]bool; from map[int]bool }{...} does not escape
+internal/region/regions.go:275:39 unknown: map[field][]ssa.Instruction{} does not escape
+internal/region/regions.go:276:35 unknown: map[ssa.Instruction]*node{} does not escape
+internal/region/regions.go:300:29 unknown: map[*node][]*node{} escapes to heap
+internal/region/pointsto.go:1002:131 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1002:160 unknown: map[*node]string{} escapes to heap
+internal/region/regions.go:535:29 unknown: map[*node]bool{} does not escape
+internal/region/regions.go:553:31 unknown: map[*node]bool{} does not escape
+internal/region/regions.go:553:51 unknown: map[holding]bool{} does not escape
+internal/region/regions.go:510:7 unknown: leaking param content: fa
+internal/region/regions.go:621:42 unknown: []escape{} does not escape
+internal/region/regions.go:512:27 unknown: map[*node]bool{} does not escape
+internal/region/pointsto.go:545:7 unknown: leaking param content: fa
+internal/region/pointsto.go:545:28 unknown: leaking param: call
+internal/region/pointsto.go:553:45 unknown: nset{} escapes to heap
+internal/region/pointsto.go:553:60 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1758:14 unknown: nset{} does not escape
+internal/region/pointsto.go:1480:27 unknown: nset{} does not escape
+internal/region/pointsto.go:1552:70 unknown: nset{...} does not escape
+internal/region/pointsto.go:1557:55 unknown: nset{...} does not escape
+internal/region/pointsto.go:1374:144 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1374:173 unknown: map[*node]string{} escapes to heap
+internal/region/pointsto.go:1389:13 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1412:25 unknown: nset{...} does not escape
+internal/region/pointsto.go:1416:20 unknown: nset{...} does not escape
+internal/region/pointsto.go:1426:20 unknown: nset{...} does not escape
+internal/region/pointsto.go:1441:28 unknown: nset{...} does not escape
+internal/region/pointsto.go:1726:182 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1726:211 unknown: map[*node]string{} escapes to heap
+internal/region/types.go:135:7 unknown: fa does not escape
+internal/region/types.go:135:36 unknown: leaking param content: v
+internal/region/pointsto.go:986:144 unknown: nset{} escapes to heap
+internal/region/pointsto.go:986:173 unknown: map[*node]string{} escapes to heap
+internal/region/regions.go:721:48 unknown: members does not escape
+internal/region/derive.go:36:32 unknown: leaking param content: p
+internal/region/pointsto.go:1617:47 unknown: holders does not escape
+internal/region/pointsto.go:1617:56 unknown: vals does not escape
+internal/region/pointsto.go:1640:33 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1640:47 unknown: nset{} escapes to heap
+internal/region/pointsto.go:357:101 unknown: nset{} escapes to heap
+internal/region/pointsto.go:357:130 unknown: map[*node]string{} escapes to heap
+internal/region/pointsto.go:743:45 unknown: map[*ssa.BasicBlock]bool{} escapes to heap
+internal/region/pointsto.go:743:72 unknown: map[ssa.Instruction]int{} escapes to heap
+internal/region/summaries.go:390:15 unknown: make([]nset, len(results)) does not escape
+internal/region/summaries.go:392:21 unknown: nset{} does not escape
+internal/region/summaries.go:357:42 unknown: map[int][]escape{...} does not escape
+internal/region/summaries.go:375:17 unknown: make([]nset, ~r0) does not escape
+internal/region/summaries.go:377:22 unknown: nset{} escapes to heap
+internal/region/summaries.go:389:23 unknown: map[*node]int{} does not escape
+internal/region/pointsto.go:420:12 unknown: nset{...} escapes to heap
+internal/region/pointsto.go:424:12 unknown: nset{...} escapes to heap
+internal/region/pointsto.go:427:11 unknown: nset{...} escapes to heap
+internal/region/pointsto.go:430:11 unknown: nset{} escapes to heap
+internal/region/pointsto.go:588:14 unknown: nset{} does not escape
+internal/region/pointsto.go:647:130 unknown: nset{} escapes to heap
+internal/region/pointsto.go:647:159 unknown: map[*node]string{} escapes to heap
+internal/region/pointsto.go:652:21 unknown: nset{...} does not escape
+internal/region/pointsto.go:654:22 unknown: nset{...} does not escape
+internal/region/pointsto.go:918:14 unknown: make([]byte, len(fa.exits)) does not escape
+internal/region/pointsto.go:919:27 unknown: map[*exit]bool{} does not escape
+internal/region/pointsto.go:503:33 unknown: is does not escape
+internal/region/pointsto.go:504:27 unknown: map[*node][]*node{} does not escape
+internal/region/pointsto.go:505:13 unknown: nset{} escapes to heap
+internal/region/regions.go:253:14 unknown: nset{} does not escape
+internal/region/regions.go:254:20 unknown: []*node{...} does not escape
+internal/region/pointsto.go:699:34 unknown: nset{} escapes to heap
+internal/region/pointsto.go:699:50 unknown: nset{} escapes to heap
+internal/region/pointsto.go:935:13 unknown: nset{} escapes to heap
+internal/region/pointsto.go:631:13 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1736:13 unknown: nset{...} escapes to heap
+internal/region/pointsto.go:1106:7 unknown: leaking param content: fa
+internal/region/pointsto.go:1107:15 unknown: nset{} does not escape
+internal/region/regions.go:138:25 unknown: map[*node]bool{} does not escape
+internal/region/regions.go:185:3 unknown: moved to heap: p
+internal/region/regions.go:111:7 unknown: leaking param content: fa
+internal/region/regions.go:189:42 unknown: map[*ssa.BasicBlock][]assessed{} does not escape
+internal/region/regions.go:198:29 unknown: map[*reg]string{} does not escape
+internal/region/regions.go:123:22 unknown: map[int]int{} does not escape
+internal/region/regions.go:132:27 unknown: map[*node][]*reg{} does not escape
+internal/region/regions.go:159:28 unknown: map[*node][]*node{} does not escape
+internal/region/pointsto.go:859:54 unknown: map[ssa.Instruction]nset{} escapes to heap
+internal/region/pointsto.go:859:73 unknown: map[string]nset{} escapes to heap
+internal/region/regions.go:826:24 unknown: map[*node]int{} does not escape
+internal/region/pointsto.go:1033:31 unknown: map[*node]nset{} escapes to heap
+internal/region/pointsto.go:1037:30 unknown: nset{} escapes to heap
+internal/region/pointsto.go:865:13 unknown: nset{} does not escape
+internal/region/pointsto.go:1192:39 unknown: map[*node]ssa.Value{} does not escape
+internal/region/pointsto.go:1192:47 unknown: nset{} does not escape
+internal/region/pointsto.go:1201:18 unknown: []start{...} does not escape
+internal/region/pointsto.go:1163:7 unknown: leaking param content: fa
+internal/region/pointsto.go:1233:21 unknown: nset{} escapes to heap
+internal/region/pointsto.go:1174:33 unknown: map[escapeClass][]start{} does not escape
+internal/region/pointsto.go:1191:43 candidate: leaking param: a
+internal/region/pointsto.go:1191:46 candidate: leaking param: b
+internal/region/pointsto.go:1245:33 unknown: nset{...} does not escape
+internal/region/pointsto.go:1253:21 unknown: nset{...} does not escape
+internal/region/pointsto.go:1287:21 unknown: nset{...} does not escape
+internal/region/pointsto.go:1345:20 unknown: nset{...} does not escape
+internal/region/pointsto.go:1662:39 unknown: leaking param: key
+internal/region/pointsto.go:1664:16 unknown: nset{} does not escape
+internal/region/pointsto.go:1680:15 unknown: nset{} does not escape
+internal/region/pointsto.go:1690:25 unknown: map[fit][]*node{} does not escape
+internal/region/pointsto.go:836:20 unknown: nset{} escapes to heap
+internal/region/pointsto.go:876:7 unknown: leaking param content: fa
+internal/region/pointsto.go:887:20 unknown: nset{} does not escape
+internal/region/pointsto.go:887:28 unknown: nset{} escapes to heap
+internal/reuse/reuse.go:898:7 unknown: leaking param: a
+internal/reuse/reuse.go:898:30 unknown: leaking param: pkg
+internal/reuse/reuse.go:898:68 unknown: leaking param: obj
+internal/reuse/reuse.go:900:6 unknown: moved to heap: stack
+internal/reuse/reuse.go:901:2 unknown: moved to heap: reason
+internal/reuse/typed.go:698:7 unknown: leaking param: a
+internal/reuse/typed.go:698:30 unknown: leaking param: pkg
+internal/reuse/typed.go:698:71 unknown: leaking param: obj
+internal/reuse/typed.go:698:89 unknown: leaking param: bad
+internal/reuse/typed.go:698:122 unknown: moved to heap: opaque
+internal/reuse/typed.go:701:7 unknown: moved to heap: stack
+internal/reuse/typed.go:815:42 unknown: []ast.Node{...} does not escape
+internal/reuse/growth.go:203:42 unknown: map[allocid.PositionKey]bool{} does not escape
+internal/reuse/growth.go:81:3 unknown: moved to heap: ga
+internal/reuse/growth.go:82:61 unknown: map[paramKey]int{} escapes to heap
+internal/reuse/growth.go:82:82 unknown: map[paramKey]bool{} escapes to heap
+internal/reuse/growth.go:45:2 unknown: leaking param: edits
+internal/reuse/growth.go:138:72 unknown: leaking param: obj
+internal/reuse/growth.go:140:6 unknown: moved to heap: appends
+internal/reuse/growth.go:141:27 unknown: map[ast.Node]bool{} escapes to heap
+internal/reuse/growth.go:142:2 unknown: moved to heap: reason
+internal/reuse/reuse.go:357:7 unknown: leaking param content: a
+internal/reuse/reuse.go:358:36 unknown: map[*packages.Package]bool{} does not escape
+internal/reuse/slots.go:321:7 unknown: leaking param: a
+internal/reuse/slots.go:321:53 unknown: leaking param: container
+internal/reuse/slots.go:321:71 unknown: leaking param: seen
+internal/reuse/slots.go:334:2 unknown: moved to heap: found
+internal/reuse/reuse.go:1334:48 unknown: map[allocid.PositionKey][]*reclaim.Plan{} escapes to heap
+internal/reuse/reuse.go:1343:74 unknown: map[*reclaim.Set]map[allocid.PositionKey][]*reclaim.Plan{} escapes to heap
+internal/reuse/reuse.go:1416:58 unknown: map[*types.Func]bool{} escapes to heap
+internal/reuse/typed.go:651:24 unknown: map[string]bool{} escapes to heap
+internal/reuse/reuse.go:1711:22 unknown: map[string]bool{} escapes to heap
+internal/reuse/slots.go:307:107 unknown: map[*types.Func]bool{} escapes to heap
+internal/reuse/slots.go:51:6 unknown: moved to heap: out
+internal/reuse/slots.go:48:7 unknown: leaking param: a
+internal/reuse/slots.go:48:30 unknown: leaking param: pkg
+internal/reuse/slots.go:48:53 unknown: leaking param: fd
+internal/reuse/slots.go:48:71 unknown: leaking param: fresh
+internal/reuse/slots.go:48:98 unknown: leaking param: constName
+internal/reuse/slots.go:49:2 unknown: leaking param: text
+internal/reuse/slots.go:49:30 unknown: leaking param: edits
+internal/reuse/slots.go:49:45 unknown: leaking param: needConst
+internal/reuse/slots.go:167:8 unknown: moved to heap: b
+internal/reuse/reuse.go:425:2 unknown: moved to heap: needConst
+internal/reuse/reuse.go:429:2 unknown: moved to heap: constName
+internal/reuse/reuse.go:454:3 unknown: moved to heap: reentry
+internal/reuse/reuse.go:649:7 unknown: moved to heap: stack
+internal/reuse/reuse.go:389:7 unknown: leaking param: a
+internal/reuse/reuse.go:709:22 unknown: []byte{} escapes to heap
+internal/reuse/reuse.go:389:34 unknown: leaking param: pkg
+internal/reuse/reuse.go:389:86 unknown: leaking param: src
+internal/reuse/reuse.go:392:6 unknown: moved to heap: sites
+internal/reuse/reuse.go:393:6 unknown: moved to heap: edits
+internal/reuse/reuse.go:394:25 unknown: map[string]bool{} escapes to heap
+internal/reuse/reuse.go:415:3 unknown: moved to heap: found
+internal/reuse/reuse.go:577:33 unknown: map[string]int{} does not escape
+internal/reuse/reuse.go:583:8 unknown: moved to heap: insert
+internal/reuse/reuse.go:584:29 unknown: map[string]string{} does not escape
+internal/reuse/reuse.go:585:29 unknown: map[string]string{} does not escape
+internal/reuse/reuse.go:586:8 unknown: moved to heap: bodyInsert
+internal/reuse/reuse.go:591:9 unknown: moved to heap: b
+internal/reuse/typed.go:62:97 unknown: leaking param: edits
+internal/reuse/typed.go:266:8 unknown: moved to heap: b
+internal/reuse/typed.go:316:7 unknown: moved to heap: b
+internal/reuse/typed.go:316:10 unknown: moved to heap: drop
+internal/reuse/typed.go:65:6 unknown: moved to heap: hoist
+internal/reuse/typed.go:65:13 unknown: moved to heap: post
+internal/reuse/typed.go:117:30 unknown: map[string]bool{} does not escape
+internal/reuse/typed.go:304:49 unknown: f does not escape
+internal/reuse/reuse.go:1490:7 unknown: leaking param: p
+internal/reuse/reuse.go:1490:22 unknown: leaking param: pkg
+internal/reuse/reuse.go:1492:2 unknown: moved to heap: why
+internal/reuse/reuse.go:1624:66 unknown: map[*packages.Package]bool{} does not escape
+internal/slotgen/decision.go:207:31 unknown: []ownership.Obligation{...} escapes to heap
+internal/slotgen/analyse.go:545:35 unknown: map[string][]*rootInfo{} does not escape
+internal/slotgen/analyse.go:651:7 unknown: a does not escape
+internal/slotgen/analyse.go:651:34 unknown: target does not escape
+internal/slotgen/analyse.go:652:32 unknown: map[*ssa.Function]bool{} does not escape
+internal/slotgen/analyse.go:845:24 unknown: map[string]int{...} does not escape
+internal/slotgen/analyse.go:608:113 unknown: map[types.Type]bool{} does not escape
+internal/slotgen/analyse.go:608:63 unknown: map[types.Type]bool{} does not escape
+internal/slotgen/analyse.go:978:28 unknown: map[string]bool{} does not escape
+internal/slotgen/analyse.go:1032:30 unknown: map[string]string{...} does not escape
+internal/slotgen/analyse.go:1063:31 unknown: []Strategy{...} escapes to heap
+internal/slotgen/analyse.go:947:14 unknown: make([]string, 0, len(a.roots)) does not escape
+internal/slotgen/analyse.go:388:102 unknown: map[string]bool{...} escapes to heap
+internal/slotgen/analyse.go:96:7 unknown: leaking param content: a
+internal/slotgen/analyse.go:97:39 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/slotgen/analyse.go:98:35 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/slotgen/analyse.go:99:46 unknown: map[*ssa.Function][]*ssa.Function{} escapes to heap
+internal/slotgen/analyse.go:102:35 unknown: map[*ssa.Function]bool{} does not escape
+internal/slotgen/analyse.go:875:82 unknown: map[string]bool{} escapes to heap
+internal/slotgen/analyse.go:890:34 unknown: map[ssa.Instruction]bool{...} does not escape
+internal/slotgen/analyse.go:807:7 unknown: a does not escape
+internal/slotgen/analyse.go:807:41 unknown: skip does not escape
+internal/slotgen/analyse.go:809:28 unknown: map[ssa.Value]bool{} does not escape
+internal/slotgen/calls.go:227:7 unknown: leaking param content: g
+internal/slotgen/calls.go:227:43 unknown: seen does not escape
+internal/slotgen/calls.go:227:63 unknown: leaking param content: exported
+internal/slotgen/calls.go:315:7 unknown: g does not escape
+internal/slotgen/calls.go:315:30 unknown: leaking param: fn
+internal/slotgen/calls.go:333:7 unknown: leaking param content: g
+internal/slotgen/calls.go:333:7 unknown: leaking param: g to result ~r0 level=1
+internal/slotgen/calls.go:337:36 unknown: map[*ssa.Function]string{} escapes to heap
+internal/slotgen/calls.go:338:22 unknown: map[any]bool{} does not escape
+internal/slotgen/order.go:108:27 unknown: leaking param: r
+internal/slotgen/order.go:149:7 unknown: leaking param content: o
+internal/slotgen/order.go:149:45 unknown: may does not escape
+internal/slotgen/order.go:164:38 unknown: map[ssa.Instruction]bool{} does not escape
+internal/slotgen/order.go:118:46 unknown: leaking param: v
+cmd/golife/plan.go:29:7 unknown: p does not escape
+cmd/golife/subproc.go:33:7 unknown: leaking param: r
+cmd/golife/subproc.go:37:6 unknown: moved to heap: ee
+internal/allocid/allocid.go:145:7 unknown: id does not escape
+internal/allocid/allocid.go:154:7 unknown: leaking param: id
+internal/allocid/allocid.go:181:7 candidate: leaking param: id to result ~r0 level=0
+internal/allocid/allocid.go:253:7 unknown: leaking param: id
+internal/allocid/allocid.go:194:7 unknown: id does not escape
+internal/allocid/allocid.go:194:29 unknown: other does not escape
+internal/allocid/allocid.go:173:7 unknown: leaking param: id
+internal/allocid/allocid.go:141:7 candidate: id does not escape
+internal/attribution/attribution.go:366:7 unknown: leaking param: f
+internal/contract/contract.go:33:7 unknown: e does not escape
+internal/coverage/lines.go:238:7 unknown: op does not escape
+internal/coverage/lines.go:238:27 unknown: d does not escape
+internal/coverage/reclamation.go:198:7 unknown: l does not escape
+internal/lifetime/assurance.go:77:7 candidate: a does not escape
+internal/lifetime/assurance.go:148:7 unknown: v does not escape
+internal/load/scope.go:64:7 unknown: s does not escape
+internal/load/scope.go:64:23 unknown: o does not escape
+internal/loopown/instances.go:293:7 unknown: o does not escape
+internal/loopown/instances.go:293:25 unknown: leaking param content: prog
+internal/loopown/instances.go:294:6 unknown: moved to heap: key
+internal/loopown/instances.go:302:30 unknown: map[types.Type]bool{} does not escape
+internal/ownership/ownership.go:99:7 unknown: leaking param: f to result ~r0 level=0
+internal/region/pointsto.go:124:7 unknown: leaking param: e to result ~r0 level=0
+internal/region/pointsto.go:106:7 unknown: leaking param: e
+internal/region/pointsto.go:106:24 unknown: leaking param: x
+internal/region/pointsto.go:68:7 unknown: leaking param: e to result ~r0 level=0
+internal/region/pointsto.go:82:7 unknown: leaking param: e to result ~r0 level=0
+internal/region/pointsto.go:855:7 unknown: e does not escape
+internal/region/pointsto.go:132:7 unknown: leaking param: e to result ~r0 level=0
+internal/region/pointsto.go:148:7 unknown: leaking param: e to result ~r0 level=0
+internal/region/pointsto.go:140:7 unknown: leaking param: e to result ~r0 level=0
+internal/region/pointsto.go:1599:7 unknown: k does not escape
+internal/summary/summary.go:51:7 unknown: e does not escape
+cmd/golife/plan.go:86:27 unknown: map[string]int{} does not escape
+cmd/golife/verify.go:501:27 unknown: map[string]*site{} does not escape
+cmd/golife/verify.go:502:30 unknown: map[int]string{} does not escape
+cmd/golife/verify.go:503:29 unknown: map[int]string{} does not escape
+cmd/golife/verify.go:569:28 unknown: map[string]bool{} does not escape
+cmd/golife/verify.go:469:29 unknown: []string{} escapes to heap
+cmd/golife/verify.go:470:29 unknown: []string{} escapes to heap
+cmd/golife/verify.go:471:29 unknown: []string{} escapes to heap
+cmd/golife/verify.go:472:34 unknown: []Discrepancy{} escapes to heap
+cmd/golife/verify.go:473:29 unknown: []string{} escapes to heap
+cmd/golife/verify.go:481:30 unknown: map[string]bool{} does not escape
+cmd/golife/verify.go:482:31 unknown: map[string]bool{} does not escape
+cmd/golife/plan.go:276:31 unknown: map[string]string{} does not escape
+cmd/golife/plan.go:286:29 unknown: map[string]string{} does not escape
+cmd/golife/plan.go:287:28 unknown: map[string]string{} does not escape
+cmd/golife/plan.go:295:25 unknown: map[string]bool{} does not escape
+cmd/golife/plan.go:60:39 iteration_candidate: []lifetime.ReleaseReport{...} does not escape
+cmd/golife/plan.go:62:23 unknown: map[int]bool{} does not escape
+cmd/golife/plan.go:137:27 unknown: map[string]int{} does not escape
+cmd/golife/plan.go:153:28 unknown: map[string]bool{} does not escape
+cmd/golife/reuse.go:455:21 unknown: leaking param: dir
+cmd/golife/reuse.go:455:42 unknown: leaking param content: buildFlags
+cmd/golife/reuse.go:458:3 unknown: []struct { verb []string; pkgs []string }{...} does not escape
+cmd/golife/reuse.go:458:13 unknown: []string{...} does not escape
+cmd/golife/reuse.go:458:45 unknown: []string{...} does not escape
+cmd/golife/reuse.go:460:34 unknown: []string{} does not escape
+cmd/golife/native_opaque.go:150:29 unknown: map[types.Type]bool{} does not escape
+cmd/golife/reuse.go:356:31 unknown: []string{...} does not escape
+cmd/golife/verify.go:698:51 unknown: leaking param: out
+cmd/golife/verify.go:728:3 unknown: struct { Differential *DifferentialResult "json:\"differential\""; NativeEvents []NativeEvent "json:\"native_events\""; NativeViolations []NativeViolation "json:\"native_violations\"" }{...} escapes to heap
+cmd/golife/verify.go:648:11 unknown: make(map[string]int) does not escape
+cmd/golife/shadow.go:456:53 unknown: []string{...} does not escape
+cmd/golife/shadow.go:460:7 unknown: moved to heap: ee
+cmd/golife/plan.go:346:6 unknown: moved to heap: body
+cmd/golife/regions.go:78:20 unknown: p does not escape
+cmd/golife/regions.go:89:30 unknown: []string{...} does not escape
+cmd/golife/scope.go:121:21 unknown: leaking param: prog
+cmd/golife/scope.go:130:29 unknown: map[string]bool{} escapes to heap
+cmd/golife/scope.go:136:21 unknown: []string{...} does not escape
+cmd/golife/native_opaque.go:54:18 unknown: []string{...} escapes to heap
+cmd/golife/native_opaque.go:56:74 unknown: map[string]bool{} escapes to heap
+cmd/golife/native_opaque.go:56:109 unknown: map[types.Object]bool{} escapes to heap
+cmd/golife/native_report.go:80:8 unknown: moved to heap: seq
+cmd/golife/native_report.go:80:13 unknown: moved to heap: g
+cmd/golife/native_report.go:80:16 unknown: moved to heap: id
+cmd/golife/reclamation.go:12:23 unknown: leaking param: w
+cmd/golife/reclamation.go:12:36 unknown: leaking param content: rc
+cmd/golife/provenance.go:107:7 unknown: moved to heap: rf
+cmd/golife/native_opaque.go:557:22 unknown: []types.Type{...} escapes to heap
+cmd/golife/native_opaque.go:559:22 unknown: []types.Type{...} escapes to heap
+cmd/golife/native_opaque.go:561:22 unknown: []types.Type{...} escapes to heap
+cmd/golife/native_opaque.go:564:23 unknown: []types.Type{...} escapes to heap
+cmd/golife/native_opaque.go:567:22 unknown: []types.Type{...} escapes to heap
+cmd/golife/main.go:384:19 unknown: leaking param: s to result ~r0 level=0
+cmd/golife/shadow.go:488:36 unknown: leaking param content: out
+cmd/golife/plan.go:185:13 unknown: leaking param content: s
+cmd/golife/main.go:118:5 unknown: struct { *lifetime.Report; Scope *load.ScopeResult "json:\"scope\"" }{...} escapes to heap
+cmd/golife/main.go:96:22 unknown: []string{...} escapes to heap
+cmd/golife/main.go:100:29 unknown: []string{...} escapes to heap
+cmd/golife/appends.go:71:5 unknown: struct { *appendgen.Report; Weighted *appendgen.Weighted "json:\"weighted\"" }{...} escapes to heap
+cmd/golife/appends.go:34:22 unknown: []string{...} escapes to heap
+cmd/golife/appends.go:38:29 unknown: []string{...} escapes to heap
+cmd/golife/attribute.go:40:20 unknown: []string{...} escapes to heap
+cmd/golife/subproc.go:57:6 unknown: moved to heap: buf
+cmd/golife/main.go:265:5 unknown: struct { *coverage.Report; Scope *scopeReport "json:\"scope\"" }{...} escapes to heap
+cmd/golife/main.go:294:35 unknown: []string{...} does not escape
+cmd/golife/main.go:303:28 unknown: []string{...} does not escape
+cmd/golife/main.go:231:22 unknown: []string{...} escapes to heap
+cmd/golife/main.go:235:29 unknown: []string{...} escapes to heap
+cmd/golife/depreport.go:57:104 unknown: []string{...} does not escape
+cmd/golife/depreport.go:74:4 unknown: struct { *depclass.Report; Scope *load.ScopeResult "json:\"scope\"" }{...} escapes to heap
+cmd/golife/depreport.go:37:22 unknown: []string{...} escapes to heap
+cmd/golife/depreport.go:41:29 unknown: []string{...} escapes to heap
+cmd/golife/verify.go:276:65 unknown: leaking param: plan
+cmd/golife/verify.go:381:69 unknown: []string{...} does not escape
+cmd/golife/verify.go:276:82 unknown: leaking param: stderr
+cmd/golife/verify.go:286:28 unknown: map[string]string{} does not escape
+cmd/golife/verify.go:282:45 unknown: []NativeEvent{} escapes to heap
+cmd/golife/verify.go:282:78 unknown: []NativeViolation{} escapes to heap
+cmd/golife/verify.go:283:12 unknown: []string{...} escapes to heap
+cmd/golife/provenance.go:39:22 unknown: []string{...} escapes to heap
+cmd/golife/provenance.go:43:29 unknown: []string{...} escapes to heap
+cmd/golife/reclaim.go:33:22 unknown: []string{...} escapes to heap
+cmd/golife/reclaim.go:37:29 unknown: []string{...} escapes to heap
+cmd/golife/regions.go:32:22 unknown: []string{...} escapes to heap
+cmd/golife/regions.go:36:29 unknown: []string{...} escapes to heap
+cmd/golife/reuse.go:139:4 unknown: map[string]struct { on bool; flag string }{...} does not escape
+cmd/golife/reuse.go:78:6 unknown: moved to heap: stackFilter
+cmd/golife/reuse.go:225:43 unknown: map[string]lifetime.SiteReport{} does not escape
+cmd/golife/reuse.go:93:22 unknown: []string{...} escapes to heap
+cmd/golife/reuse.go:109:29 unknown: []string{...} escapes to heap
+cmd/golife/reuse.go:181:30 unknown: from does not escape
+cmd/golife/reuse.go:181:36 unknown: to does not escape
+cmd/golife/shadow.go:71:22 unknown: []string{...} escapes to heap
+cmd/golife/shadow.go:86:29 unknown: []string{...} escapes to heap
+cmd/golife/shadow.go:159:125 unknown: leaking param: plan
+cmd/golife/shadow.go:302:23 unknown: []string{...} does not escape
+cmd/golife/shadow.go:388:24 unknown: []string{...} escapes to heap
+cmd/golife/shadow.go:175:28 unknown: map[string]string{} does not escape
+cmd/golife/slots.go:35:22 unknown: []string{...} escapes to heap
+cmd/golife/slots.go:39:29 unknown: []string{...} escapes to heap
+cmd/golife/slots.go:53:2 unknown: moved to heap: sw
+cmd/golife/summaries.go:98:4 unknown: struct { Tool string "json:\"tool\""; Version string "json:\"version\""; Functions []effects.FuncReport "json:\"functions\""; Scope *load.ScopeResult "json:\"scope\""; Cache *effects.CacheStats "json:\"cache,omitempty\"" }{...} escapes to heap
+cmd/golife/summaries.go:39:22 unknown: []string{...} escapes to heap
+cmd/golife/summaries.go:43:29 unknown: []string{...} escapes to heap
+cmd/golife/verify.go:174:21 unknown: make(map[string]int) does not escape
+cmd/golife/verify.go:175:22 unknown: make(map[string]int) does not escape
+cmd/golife/verify.go:106:22 unknown: []string{...} escapes to heap
+cmd/golife/verify.go:117:29 unknown: []string{...} escapes to heap
+cmd/golife/shadow.go:130:51 unknown: []string{...} escapes to heap
+cmd/golife/shadow.go:132:28 unknown: map[string]string{} does not escape
+cmd/golife/verify.go:635:13 unknown: make([]string, 0, len(m)) escapes to heap
+cmd/golife/verify.go:625:13 unknown: make([]string, 0, len(m)) escapes to heap
+cmd/golife/plan.go:398:28 unknown: map[string]string{} does not escape
+cmd/golife/plan.go:402:29 unknown: map[string]string{} does not escape
+cmd/golife/native_store.go:30:73 unknown: map[string]bool{} escapes to heap
+cmd/golife/native_report.go:113:6 unknown: moved to heap: g
+cmd/golife/shadow.go:473:19 candidate: r does not escape
+cmd/golife/report_labels.go:38:36 unknown: leaking param content: s
+cmd/golife/reuse.go:390:41 unknown: map[string]map[string]string{...} escapes to heap
+cmd/golife/reuse.go:390:53 unknown: map[string]string{} escapes to heap
+cmd/golife/reuse.go:391:15 unknown: make([]string, 0, len(files)) does not escape
+internal/allocid/allocid.go:323:24 unknown: leaking param: pos to result ~r0 level=0
+internal/appendgen/analyse.go:34:86 unknown: map[ssa.Value]*info{} escapes to heap
+internal/appendgen/analyse.go:34:108 unknown: map[any]*gen{} escapes to heap
+internal/appendgen/weight.go:95:50 unknown: map[Strategy]int64{} escapes to heap
+internal/appendgen/weight.go:99:29 unknown: map[posKey][]*Site{} does not escape
+internal/appendgen/weight.go:106:30 unknown: map[*Site]int64{} does not escape
+internal/appendgen/weight.go:107:36 unknown: map[posKey]*Unmatched{} does not escape
+internal/appendgen/uses.go:206:3 unknown: []struct { b *ssa.BasicBlock; idx int }{...} does not escape
+internal/appendgen/decision.go:66:26 unknown: []ssa.Instruction{} escapes to heap
+internal/appendgen/decision.go:67:28 unknown: map[ssa.Value]bool{} does not escape
+internal/appendgen/weight.go:52:33 unknown: map[string]bool{...} escapes to heap
+internal/appendgen/weight.go:56:34 unknown: map[string]bool{...} escapes to heap
+internal/appendgen/weight.go:218:20 unknown: []byte{...} escapes to heap
+internal/appendgen/uses.go:169:27 unknown: cut does not escape
+internal/appendgen/uses.go:170:34 unknown: map[*ssa.BasicBlock]bool{} escapes to heap
+internal/appendgen/analyse.go:350:34 unknown: map[*gen]bool{} escapes to heap
+internal/attribution/attribution.go:268:5 unknown: moved to heap: in
+internal/attribution/attribution.go:170:54 unknown: leaking param content: opts
+internal/attribution/attribution.go:287:33 unknown: map[string]int{} escapes to heap
+internal/attribution/attribution.go:193:169 unknown: map[string][]Group{} escapes to heap
+internal/attribution/attribution.go:194:38 unknown: map[string]map[string]*acc{} does not escape
+internal/attribution/attribution.go:196:30 unknown: map[string]*acc{} escapes to heap
+internal/attribution/attribution.go:198:31 unknown: map[string]*acc{} does not escape
+internal/attribution/resolver.go:35:25 unknown: map[string]bool{} does not escape
+internal/attribution/resolver.go:15:22 unknown: []string{...} escapes to heap
+internal/attribution/resolver.go:26:44 unknown: map[string]Module{} escapes to heap
+internal/attribution/resolver.go:26:68 unknown: map[string]bool{} escapes to heap
+internal/attribution/resolver.go:26:100 unknown: map[string]bool{} escapes to heap
+internal/attribution/attribution.go:413:12 unknown: leaking param: fr to result ~r0 level=0
+internal/attribution/attribution.go:313:47 unknown: leaking param: pl
+internal/attribution/attribution.go:313:61 unknown: leaking param: fr
+internal/attribution/attribution.go:316:118 unknown: map[string]int64{} escapes to heap
+internal/attribution/attribution.go:316:146 unknown: map[string]bool{} escapes to heap
+internal/check/check.go:77:25 unknown: map[int]bool{} does not escape
+internal/check/check.go:89:30 unknown: map[ssa.Value]int{} does not escape
+internal/check/check.go:189:19 unknown: []string{} does not escape
+internal/check/check.go:190:25 unknown: map[string]bool{} does not escape
+internal/check/check.go:344:34 unknown: map[*ssa.BasicBlock]bool{} escapes to heap
+internal/check/check.go:348:28 unknown: []*ssa.BasicBlock{...} does not escape
+internal/check/check.go:386:31 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/check/check.go:390:26 unknown: []*ssa.Function{...} does not escape
+internal/check/check.go:229:38 unknown: map[ssa.Instruction]bool{} does not escape
+internal/check/releasecount.go:119:16 unknown: leaking param content: fn
+internal/check/releasecount.go:119:34 unknown: visit does not escape
+internal/check/check.go:207:40 candidate: proof does not escape
+internal/check/check.go:211:13 unknown: make([]flow.Blocker, 0, len(tr.Blockers)) escapes to heap
+internal/check/check.go:1056:15 unknown: make([]string, len(fns)) does not escape
+internal/check/releasecount.go:87:35 unknown: map[string]bool{...} escapes to heap
+internal/check/check.go:429:50 unknown: leaking param: s
+internal/check/releasecount.go:38:33 unknown: map[*ssa.BasicBlock]int{} does not escape
+internal/check/releasecount.go:50:32 unknown: map[*ssa.BasicBlock]span{...} does not escape
+internal/check/releasecount.go:51:27 unknown: []*ssa.BasicBlock{...} does not escape
+internal/check/check.go:832:34 unknown: map[ssa.Instruction]bool{} does not escape
+internal/check/check.go:1184:43 unknown: map[*ssa.BasicBlock]bool{} does not escape
+internal/check/check.go:1147:54 unknown: map[*ssa.BasicBlock][]flow.Access{} does not escape
+internal/check/check.go:1141:25 unknown: []ReleasePoint{...} escapes to heap
+internal/check/releasecount.go:16:64 unknown: map[*ssa.Function]ownerState{} does not escape
+internal/check/check.go:672:43 unknown: isDone does not escape
+internal/check/check.go:681:33 unknown: map[*ssa.BasicBlock]uint8{...} does not escape
+internal/check/check.go:682:27 unknown: []*ssa.BasicBlock{...} does not escape
+internal/check/check.go:1046:57 unknown: map[*ssa.Function]bool{} does not escape
+internal/check/check.go:899:20 unknown: leaking param content: g
+internal/check/check.go:899:57 unknown: leaking param content: tr
+internal/check/check.go:901:48 unknown: map[*ssa.Function]ssa.Instruction{} escapes to heap
+internal/check/check.go:902:36 unknown: map[*ssa.Function]bool{} does not escape
+internal/check/check.go:996:38 unknown: map[*ssa.Function]bool{} does not escape
+internal/check/check.go:1022:40 unknown: map[*ssa.Function]bool{} does not escape
+internal/check/check.go:927:41 unknown: map[ssa.Instruction]bool{} does not escape
+internal/check/check.go:937:34 unknown: map[*ssa.Function]bool{} does not escape
+internal/check/check.go:374:31 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/contract/contract.go:88:8 unknown: moved to heap: idx
+internal/contract/contract.go:69:6 unknown: moved to heap: f
+internal/contract/contract.go:75:60 unknown: map[string]map[int]Effect{} escapes to heap
+internal/contract/contract.go:86:22 unknown: map[int]Effect{} escapes to heap
+internal/contract/contract.go:153:16 candidate: leaking param: pe to result ~r0 level=0
+internal/coverage/coverage.go:309:17 unknown: make([]bool, len(analysis.Sites)) does not escape
+internal/coverage/coverage.go:319:24 unknown: make([]string, len(implicit)) does not escape
+internal/coverage/coverage.go:352:37 unknown: map[string]*PatternRank{} does not escape
+internal/coverage/coverage.go:398:36 unknown: map[string]*reclaim.Plan{} escapes to heap
+internal/coverage/coverage.go:258:65 unknown: leaking param: opts
+internal/coverage/coverage.go:399:10 unknown: moved to heap: p
+internal/coverage/coverage.go:403:17 unknown: make([]*flow.AllocSite, len(analysis.Sites)) escapes to heap
+internal/coverage/coverage.go:419:3 unknown: moved to heap: cand
+internal/coverage/coverage.go:421:3 unknown: moved to heap: uncond
+internal/coverage/coverage.go:427:4 unknown: moved to heap: v
+internal/coverage/coverage.go:262:41 unknown: map[string]*flow.AllocSite{} escapes to heap
+internal/coverage/coverage.go:449:15 unknown: make([]PatternRank, 0, len(patterns)) escapes to heap
+internal/coverage/coverage.go:452:4 unknown: moved to heap: share
+internal/coverage/coverage.go:273:36 unknown: map[string]int{} escapes to heap
+internal/coverage/coverage.go:274:38 unknown: map[string]int64{} escapes to heap
+internal/coverage/coverage.go:275:38 unknown: map[string]int64{} escapes to heap
+internal/coverage/coverage.go:283:22 unknown: make([]SiteAttribution, 0, len(analysis.Sites)) escapes to heap
+internal/coverage/coverage.go:284:21 unknown: make([]string, len(analysis.Sites)) does not escape
+internal/coverage/implicit.go:85:42 unknown: map[lineKey][]EscapeDiagnostic{} does not escape
+internal/coverage/implicit.go:100:31 unknown: map[string]bool{} does not escape
+internal/coverage/implicit.go:104:13 unknown: make([]ImplicitAttribution, 0, len(sites)) escapes to heap
+internal/coverage/escape.go:73:16 unknown: make([]byte, 0, 65536) escapes to heap
+internal/coverage/reclamation.go:584:20 unknown: d does not escape
+internal/coverage/reclamation.go:269:24 unknown: map[string]bool{...} escapes to heap
+internal/coverage/reclamation.go:560:49 unknown: []ownership.Blocker{...} does not escape
+internal/coverage/reclamation.go:621:17 unknown: leaking param content: s
+internal/coverage/reclamation.go:623:25 unknown: map[string]bool{} does not escape
+internal/coverage/escape.go:189:25 unknown: []string{...} does not escape
+internal/coverage/escape.go:212:6 unknown: moved to heap: stderr
+internal/coverage/pipeline.go:68:26 unknown: map[string]Weight{} escapes to heap
+internal/coverage/pipeline.go:53:106 unknown: profile does not escape
+internal/coverage/pipeline.go:142:3 unknown: []struct { name string; detail string; w Weight }{...} does not escape
+internal/coverage/pipeline.go:62:35 unknown: map[string]*reclaim.Plan{} does not escape
+internal/coverage/pipeline.go:64:3 unknown: moved to heap: p
+internal/coverage/reclamation.go:1064:28 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1065:32 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1066:32 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1067:35 unknown: map[string]string{} does not escape
+internal/coverage/reclamation.go:1068:30 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1052:23 unknown: leaking param: in
+internal/coverage/reclamation.go:1069:36 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1070:35 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1071:26 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1072:36 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1075:20 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1129:15 unknown: make([]ReclamationSite, len(in.analysis.Sites)) escapes to heap
+internal/coverage/reclamation.go:1354:48 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1373:39 unknown: []string{} escapes to heap
+internal/coverage/reclamation.go:1374:39 unknown: []string{} escapes to heap
+internal/coverage/reclamation.go:1379:28 unknown: []Strategy{...} escapes to heap
+internal/coverage/reclamation.go:1380:64 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1383:77 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1385:87 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1388:77 unknown: []string{} escapes to heap
+internal/coverage/reclamation.go:1388:127 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1391:80 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1062:31 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1063:31 unknown: map[string]*Weight{} does not escape
+internal/coverage/reclamation.go:1431:2 unknown: moved to heap: ok
+internal/coverage/reclamation.go:1433:24 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:1084:16 unknown: leaking param: r
+internal/coverage/reclamation.go:1156:31 unknown: []ReclamationSite{...} does not escape
+internal/coverage/reclamation.go:1170:20 unknown: []string{...} escapes to heap
+internal/coverage/coverage.go:537:17 unknown: site does not escape
+internal/coverage/reclamation.go:835:24 unknown: map[string]bool{} does not escape
+internal/coverage/reclamation.go:898:27 unknown: []string{...} escapes to heap
+internal/coverage/reclamation.go:917:25 unknown: []Blocker{...} escapes to heap
+internal/coverage/reclamation.go:752:26 unknown: leaking param content: s
+internal/coverage/reclamation.go:752:26 unknown: leaking param: s to result ~r0 level=0
+internal/coverage/reclamation.go:752:66 unknown: a does not escape
+internal/coverage/reclamation.go:767:52 unknown: []lifetime.ReleaseReport{} does not escape
+internal/coverage/reclamation.go:810:41 candidate: r does not escape
+internal/coverage/reclamation.go:811:34 candidate: d does not escape
+internal/coverage/escape.go:176:26 unknown: map[string]string{} escapes to heap
+internal/coverage/reclamation.go:977:33 unknown: []lifetime.ReleaseReport{...} escapes to heap
+internal/coverage/escape.go:298:14 candidate: d does not escape
+internal/coverage/implicit.go:133:48 unknown: d does not escape
+internal/coverage/reclamation.go:997:21 unknown: leaking param: r to result ~r0 level=0
+internal/coverage/reclamation.go:1004:25 unknown: []Blocker{...} escapes to heap
+internal/coverage/coverage.go:570:21 unknown: leaking param: site to result ~r0 level=1
+internal/coverage/coverage.go:571:33 unknown: map[string]bool{...} does not escape
+internal/coverage/reclamation.go:696:23 unknown: s does not escape
+internal/coverage/reclamation.go:1012:20 candidate: leaking param: s
+internal/coverage/reclamation.go:1015:22 unknown: []Blocker{...} escapes to heap
+internal/coverage/lines.go:497:31 unknown: map[string]bool{...} escapes to heap
+internal/coverage/reclamation.go:211:44 unknown: map[string][2]string{...} escapes to heap
+internal/coverage/reclamation.go:112:38 unknown: map[string][2]string{...} escapes to heap
+internal/coverage/reclamation.go:299:42 unknown: map[string][2]string{...} escapes to heap
+internal/coverage/reclamation.go:312:40 unknown: map[string]bool{...} escapes to heap
+internal/coverage/reclamation.go:676:38 unknown: map[string]bool{...} escapes to heap
+internal/coverage/native.go:57:26 unknown: map[string]string{} escapes to heap
+internal/coverage/native.go:58:31 unknown: map[string]string{} does not escape
+internal/coverage/native.go:59:24 unknown: map[string]int{} does not escape
+internal/coverage/native.go:60:28 unknown: map[string]string{} does not escape
+internal/coverage/native.go:61:28 unknown: map[string]string{} does not escape
+internal/coverage/native.go:71:29 unknown: map[string]string{} does not escape
+internal/coverage/lines.go:142:10 candidate: leaking param: p to result ~r0 level=0
+internal/coverage/escape.go:395:25 unknown: []string{...} does not escape
+internal/coverage/escape.go:405:6 unknown: moved to heap: stderr
+internal/coverage/escape.go:414:36 unknown: map[string]string{} escapes to heap
+internal/coverage/reclamation.go:176:45 unknown: map[string]bool{} escapes to heap
+internal/coverage/reclamation.go:181:61 unknown: map[ssa.Value][]string{...} does not escape
+internal/coverage/reclamation.go:187:39 unknown: []string{...} does not escape
+internal/coverage/coverage.go:827:25 unknown: map[string]bool{} does not escape
+internal/coverage/lines.go:359:6 unknown: moved to heap: root
+internal/coverage/lines.go:382:6 unknown: moved to heap: visit
+internal/coverage/lines.go:348:14 unknown: leaking param: info
+internal/coverage/lines.go:348:45 unknown: leaking param: out
+internal/coverage/lines.go:349:35 unknown: map[types.Object]ast.Node{} escapes to heap
+internal/coverage/lines.go:350:43 unknown: map[*types.Var]bool{} escapes to heap
+internal/coverage/lines.go:350:66 unknown: map[*types.Var]bool{} escapes to heap
+internal/coverage/lines.go:383:18 unknown: leaking param: n
+internal/coverage/lines.go:383:30 unknown: leaking param: fn
+internal/coverage/lines.go:420:32 unknown: []ast.Expr{...} does not escape
+internal/coverage/native.go:27:6 unknown: moved to heap: doc
+internal/coverage/native.go:37:30 unknown: map[string]nativeSite{} escapes to heap
+internal/coverage/native.go:38:26 unknown: map[string]int{} does not escape
+internal/coverage/placement.go:85:69 unknown: map[token.Pos]token.Pos{} escapes to heap
+internal/coverage/placement.go:91:24 unknown: map[string]bool{} does not escape
+internal/coverage/placement.go:99:29 unknown: map[string]bool{} does not escape
+internal/coverage/placement.go:83:22 unknown: leaking param content: prog
+internal/coverage/placement.go:84:58 unknown: map[string][]EscapeDiagnostic{} escapes to heap
+internal/coverage/placement.go:84:87 unknown: map[string]bool{} escapes to heap
+internal/coverage/placement.go:84:113 unknown: map[string]bool{} escapes to heap
+internal/coverage/placement.go:84:140 unknown: map[string]bool{} escapes to heap
+internal/coverage/placement.go:85:33 unknown: map[token.Pos]string{} escapes to heap
+internal/coverage/implicit.go:157:68 unknown: []ImplicitSummary{} escapes to heap
+internal/coverage/implicit.go:157:106 unknown: []ImplicitExclusionCount{} escapes to heap
+internal/coverage/implicit.go:158:40 unknown: map[string]*ImplicitSummary{} does not escape
+internal/coverage/implicit.go:182:42 unknown: map[ImplicitExclusionCount]int{} does not escape
+internal/coverage/lines.go:124:110 unknown: map[token.Position][]int{} escapes to heap
+internal/coverage/lines.go:124:149 unknown: map[string]*packages.Package{} escapes to heap
+internal/coverage/lines.go:125:42 unknown: map[*types.Package]*pkgSyntax{} escapes to heap
+internal/coverage/lines.go:126:42 unknown: map[string]map[int]*lineFacts{} escapes to heap
+internal/coverage/lines.go:126:77 unknown: map[*types.Func]*doubt{} escapes to heap
+internal/coverage/reclamation.go:956:20 unknown: leaking param: auth
+internal/coverage/reclamation.go:483:2 unknown: moved to heap: v
+internal/coverage/reclamation.go:483:45 unknown: map[types.Type]bool{} does not escape
+internal/coverage/reclamation.go:478:3 unknown: moved to heap: f
+internal/coverage/reclamation.go:727:23 unknown: map[string]bool{} does not escape
+internal/coverage/reclamation.go:736:49 unknown: map[ssa.Value][]string{...} does not escape
+internal/coverage/reclamation.go:602:43 unknown: d does not escape
+internal/coverage/coverage.go:495:36 unknown: []string{...} escapes to heap
+internal/coverage/coverage.go:501:24 unknown: map[string]bool{} escapes to heap
+internal/depclass/report.go:85:30 unknown: map[string]SiteClass{} does not escape
+internal/depclass/report.go:71:32 unknown: map[string]Cost{} escapes to heap
+internal/depclass/report.go:72:32 unknown: map[string]Cost{} escapes to heap
+internal/depclass/report.go:73:32 unknown: map[string]Cost{} escapes to heap
+internal/depclass/report.go:74:31 unknown: map[string]int{} escapes to heap
+internal/depclass/report.go:142:16 unknown: leaking param: w
+internal/depclass/report.go:142:29 unknown: leaking param content: r
+internal/depclass/depclass.go:118:28 unknown: map[string]bool{...} does not escape
+internal/depclass/depclass.go:141:26 unknown: map[string]bool{} does not escape
+internal/depclass/depclass.go:103:48 unknown: map[ssa.Value][]string{...} does not escape
+internal/depclass/depclass.go:103:61 unknown: []string{...} escapes to heap
+internal/depclass/depclass.go:108:33 unknown: map[string]bool{} does not escape
+internal/depclass/depclass.go:48:32 unknown: map[string]bool{...} escapes to heap
+internal/depclass/depclass.go:54:31 unknown: map[string]bool{...} escapes to heap
+internal/depclass/report.go:124:30 unknown: sc does not escape
+internal/effects/effects.go:129:18 unknown: Summaries{} escapes to heap
+internal/effects/effects.go:131:118 unknown: []string{...} escapes to heap
+internal/effects/effects.go:134:20 unknown: Summaries{} escapes to heap
+internal/effects/cache.go:108:27 unknown: map[string]string{} does not escape
+internal/effects/cache.go:110:29 unknown: map[string]bool{} does not escape
+internal/effects/cache.go:132:18 unknown: Summaries{} escapes to heap
+internal/effects/cache.go:90:20 unknown: leaking param: g
+internal/effects/cache.go:90:35 unknown: leaking param: cfg
+internal/effects/cache.go:93:38 unknown: map[string][]*ssa.Function{} does not escape
+internal/effects/implementer.go:27:27 unknown: leaking param content: g
+internal/effects/implementer.go:50:51 unknown: map[ssa.Value]bool{} does not escape
+internal/effects/cache.go:169:118 unknown: []string{...} escapes to heap
+internal/effects/cache.go:172:20 unknown: Summaries{} does not escape
+internal/effects/effects.go:226:49 unknown: map[ssa.Value][]string{...} does not escape
+internal/effects/effects.go:226:62 unknown: []string{...} escapes to heap
+internal/effects/effects.go:263:19 unknown: make([]ParamSummary, len(fn.Params)) escapes to heap
+internal/effects/effects.go:183:17 unknown: leaking param: g
+internal/effects/effects.go:283:41 unknown: map[int][]int{} escapes to heap
+internal/effects/effects.go:287:46 unknown: map[int]map[int]int{} escapes to heap
+internal/effects/effects.go:290:53 unknown: map[int]int{} escapes to heap
+internal/effects/effects.go:183:50 unknown: prev does not escape
+internal/effects/effects.go:191:28 unknown: map[string]bool{} does not escape
+internal/effects/effects.go:203:25 unknown: map[string]bool{} does not escape
+internal/effects/effects.go:211:95 unknown: make([]ParamSummary, max(len(callee.Params), argIdx + 1)) escapes to heap
+internal/effects/effects.go:213:28 unknown: []string{...} escapes to heap
+internal/effects/report.go:141:12 candidate: p does not escape
+internal/effects/effects.go:164:36 unknown: map[string]bool{...} escapes to heap
+internal/effects/effects.go:170:35 unknown: map[string]bool{...} escapes to heap
+internal/effects/cache.go:276:6 unknown: moved to heap: e
+internal/effects/cache.go:283:31 unknown: map[string]*Summary{} does not escape
+internal/effects/cache.go:290:18 unknown: Summaries{} escapes to heap
+internal/effects/cache.go:230:32 candidate: leaking param: cfg
+internal/effects/cache.go:306:25 unknown: map[string]bool{} does not escape
+internal/effects/cache.go:314:7 unknown: moved to heap: prev
+internal/effects/cache.go:194:16 unknown: g does not escape
+internal/effects/cache.go:194:31 unknown: groups does not escape
+internal/effects/cache.go:201:25 unknown: map[string]int{} does not escape
+internal/effects/effects.go:393:34 unknown: map[ssa.Value][]string{...} does not escape
+internal/effects/effects.go:393:38 unknown: []string{...} escapes to heap
+internal/effects/effects.go:415:28 unknown: []string{...} escapes to heap
+internal/flow/flow.go:84:2 unknown: moved to heap: own
+internal/flow/runnable.go:249:84 unknown: map[types.Type]bool{} does not escape
+internal/flow/runnable.go:47:72 unknown: map[string]bool{} escapes to heap
+internal/flow/runnable.go:47:104 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/flow/runnable.go:47:139 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/flow/runnable.go:47:153 unknown: new(typeutil.Map) escapes to heap
+internal/flow/runnable.go:80:36 unknown: map[*ssa.Function]bool{} does not escape
+internal/flow/flow.go:355:48 unknown: map[types.Type]bool{} does not escape
+internal/flow/flow.go:334:34 unknown: map[*ssa.BasicBlock]bool{} does not escape
+internal/flow/flow.go:335:35 unknown: []*ssa.BasicBlock{} does not escape
+internal/flow/flow.go:99:36 unknown: map[*ssa.Function]bool{} does not escape
+internal/flow/flow.go:198:29 unknown: map[string]bool{} does not escape
+internal/flow/flow.go:88:12 unknown: leaking param: p
+internal/flow/flow.go:91:48 unknown: map[ssa.Instruction]*ssa.Function{} escapes to heap
+internal/flow/flow.go:92:34 unknown: map[ssa.Value][]Use{} escapes to heap
+internal/flow/flow.go:93:46 unknown: map[*ssa.Function][]CallSiteRef{} escapes to heap
+internal/flow/flow.go:94:51 unknown: map[*ssa.Function][]*ssa.MakeClosure{} escapes to heap
+internal/flow/flow.go:97:35 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/flow/loads.go:132:17 unknown: leaking param: elem
+internal/flow/loads.go:134:31 unknown: map[types.Type]bool{} does not escape
+internal/flow/runnable.go:251:34 unknown: seen does not escape
+internal/flow/implicit.go:123:21 unknown: leaking param: p to result ~r0 level=0
+internal/flow/implicit.go:344:22 unknown: []ssa.Value{...} does not escape
+internal/flow/implicit.go:345:28 unknown: map[ssa.Value]bool{...} does not escape
+internal/iterlife/iterlife.go:172:69 unknown: map[ssa.Value]int{} escapes to heap
+internal/iterlife/iterlife.go:172:101 unknown: map[string]bool{} escapes to heap
+internal/iterlife/iterlife.go:172:127 unknown: map[string]bool{} escapes to heap
+internal/iterlife/iterlife.go:817:34 unknown: map[*ssa.BasicBlock]bool{} does not escape
+internal/iterlife/iterlife.go:818:35 unknown: []*ssa.BasicBlock{} does not escape
+internal/iterlife/iterlife.go:734:36 unknown: map[*ssa.BasicBlock]*loop{} does not escape
+internal/iterlife/iterlife.go:742:55 unknown: map[*ssa.BasicBlock]bool{...} escapes to heap
+internal/iterlife/iterlife.go:746:30 unknown: []*ssa.BasicBlock{...} does not escape
+internal/iterlife/iterlife.go:264:34 unknown: map[*ssa.BasicBlock]bool{} escapes to heap
+internal/iterlife/iterlife.go:703:18 unknown: leaking param content: v
+internal/lifetime/lifetime.go:245:30 unknown: []SiteReport{} escapes to heap
+internal/lifetime/lifetime.go:321:37 unknown: []string{} escapes to heap
+internal/lifetime/lifetime.go:331:38 unknown: []string{} escapes to heap
+internal/lifetime/lifetime.go:341:37 unknown: []string{} escapes to heap
+internal/lifetime/lifetime.go:355:25 unknown: map[string]bool{} does not escape
+internal/lifetime/lifetime.go:278:18 unknown: leaking param: g
+internal/lifetime/lifetime.go:279:48 unknown: map[ssa.Value][]string{...} does not escape
+internal/lifetime/lifetime.go:280:15 unknown: []string{...} escapes to heap
+internal/lifetime/lifetime.go:315:3 unknown: moved to heap: primary
+internal/lifetime/lifetime.go:299:14 unknown: leaking param: rp
+internal/lifetime/modelcheck.go:127:45 unknown: map[allocid.PositionKey]bool{} does not escape
+internal/lifetime/modelcheck.go:128:46 unknown: map[allocid.PositionKey]string{} does not escape
+internal/lifetime/modelcheck.go:77:42 unknown: leaking param content: sites
+internal/lifetime/modelcheck.go:137:33 unknown: []string{} escapes to heap
+internal/lifetime/modelcheck.go:140:35 unknown: []string{} escapes to heap
+internal/lifetime/modelcheck.go:150:44 unknown: map[allocid.PositionKey]int{} does not escape
+internal/lifetime/modelcheck.go:161:33 unknown: map[int]string{} does not escape
+internal/lifetime/modelcheck.go:168:50 unknown: map[allocid.PositionKey]string{} does not escape
+internal/lifetime/modelcheck.go:93:28 unknown: map[string]string{} does not escape
+internal/lifetime/assurance.go:56:41 unknown: []string{} escapes to heap
+internal/lifetime/lifetime.go:480:25 unknown: map[string]bool{} does not escape
+internal/lifetime/lifetime.go:453:46 unknown: verdict does not escape
+internal/lifetime/lifetime.go:500:36 unknown: []check.ReleasePoint{} does not escape
+internal/lifetime/lifetime.go:394:20 unknown: leaking param: verdict to result ~r0 level=1
+internal/lifetime/assurance.go:114:48 unknown: map[string]int{} escapes to heap
+internal/load/load.go:125:107 unknown: map[*packages.Package]*ssa.Package{} escapes to heap
+internal/load/load.go:134:26 unknown: map[string]bool{} does not escape
+internal/load/load.go:140:33 unknown: map[string]PkgFacts{} escapes to heap
+internal/load/load.go:79:11 unknown: leaking param: opts
+internal/load/load.go:81:27 unknown: []string{...} escapes to heap
+internal/load/scope.go:111:21 unknown: leaking param: s
+internal/load/scope.go:116:118 unknown: map[string]*ExcludedPackage{} escapes to heap
+internal/load/load.go:147:16 unknown: leaking param: opts
+internal/load/scope.go:176:48 unknown: mainModules does not escape
+internal/load/scope.go:176:77 unknown: facts does not escape
+internal/load/scope.go:177:26 unknown: map[string]Origin{} escapes to heap
+internal/load/scope.go:178:38 unknown: map[*packages.Package]bool{} does not escape
+internal/load/load.go:167:18 unknown: leaking param: bi
+internal/load/load.go:168:6 unknown: moved to heap: sb
+internal/loopown/loopown.go:114:13 unknown: leaking param: b to result ~r0 level=0
+internal/loopown/loopown.go:35:10 unknown: leaking param: ctx
+internal/loopown/instances.go:226:15 unknown: owners{} escapes to heap
+internal/loopown/instances.go:236:30 unknown: map[types.Type]bool{} does not escape
+internal/loopown/instances.go:56:60 unknown: map[*ssa.Function]map[*ssa.Function]bool{} escapes to heap
+internal/loopown/instances.go:56:98 unknown: map[string]map[string]string{} escapes to heap
+internal/loopown/instances.go:56:137 unknown: map[string]map[string]string{} escapes to heap
+internal/loopown/testbuild.go:60:60 unknown: map[*types.Package]*packages.Package{} escapes to heap
+internal/loopown/testbuild.go:60:100 unknown: map[*types.Package]*testDecls{} escapes to heap
+internal/loopown/testbuild.go:60:137 unknown: map[*ssa.Function]string{} escapes to heap
+internal/loopown/instances.go:61:30 unknown: map[string]string{} escapes to heap
+internal/loopown/testbuild.go:360:3 unknown: moved to heap: name
+internal/loopown/instances.go:341:31 unknown: seen does not escape
+internal/loopown/instances.go:341:57 unknown: f does not escape
+internal/model/shadow.go:74:58 unknown: map[string]bool{} escapes to heap
+internal/model/shadow.go:109:25 unknown: map[int]bool{} does not escape
+internal/model/shadow.go:61:29 unknown: []ShadowEvent{} escapes to heap
+internal/model/shadow.go:62:33 unknown: []ShadowViolation{} escapes to heap
+internal/model/shadow.go:63:31 unknown: []string{} escapes to heap
+internal/model/machine.go:77:27 unknown: map[int]*Object{} escapes to heap
+internal/model/machine.go:78:29 unknown: map[string]*Group{} escapes to heap
+internal/model/machine.go:79:31 unknown: map[string]*Channel{} escapes to heap
+internal/model/machine.go:80:30 unknown: map[int]*goroutine{} escapes to heap
+internal/model/machine.go:307:26 unknown: map[string]bool{} escapes to heap
+internal/model/shadow.go:192:13 unknown: make([]int, 0, len(m.world.gs)) does not escape
+internal/model/frontend/frontend.go:57:24 unknown: []string{...} escapes to heap
+internal/model/frontend/frontend.go:62:15 unknown: make([]string, 0, len(src)) does not escape
+internal/model/frontend/frontend.go:48:29 unknown: []model.Func{} escapes to heap
+internal/model/frontend/frontend.go:49:33 unknown: []model.ChanDecl{} escapes to heap
+internal/model/frontend/frontend.go:50:34 unknown: []model.GroupDecl{} escapes to heap
+internal/model/frontend/frontend.go:785:37 unknown: []ssa.Value{} escapes to heap
+internal/model/frontend/frontend.go:786:18 unknown: make([]ssa.Value, 0, len(cf.FreeVars) + len(cf.Params)) escapes to heap
+internal/model/frontend/frontend.go:801:16 unknown: make([]ssa.Value, 0, len(callee.Params)) escapes to heap
+internal/model/frontend/frontend.go:997:35 unknown: map[*ssa.BasicBlock]bool{} does not escape
+internal/model/frontend/frontend.go:998:36 unknown: []*ssa.BasicBlock{} does not escape
+internal/model/frontend/frontend.go:824:34 unknown: map[*ssa.BasicBlock]bool{} does not escape
+internal/model/frontend/frontend.go:1666:41 unknown: map[ssa.Value]string{} escapes to heap
+internal/model/frontend/frontend.go:1666:65 unknown: map[string]int{} escapes to heap
+internal/model/frontend/frontend.go:272:35 unknown: map[string][]string{} escapes to heap
+internal/model/frontend/frontend.go:300:33 unknown: []*ssa.Function{} does not escape
+internal/model/frontend/frontend.go:265:38 unknown: map[*ssa.Function]bool{} escapes to heap
+internal/model/frontend/frontend.go:266:40 unknown: map[*ssa.Function]*namer{} escapes to heap
+internal/model/frontend/frontend.go:267:39 unknown: map[ssa.Value]*identity{} escapes to heap
+internal/model/frontend/frontend.go:268:38 unknown: map[fieldKey]*identity{} escapes to heap
+internal/model/frontend/frontend.go:269:39 unknown: map[ssa.Value]ssa.Value{} escapes to heap
+internal/model/frontend/frontend.go:270:36 unknown: map[string]*identity{} escapes to heap
+internal/model/frontend/frontend.go:271:31 unknown: map[string]bool{} escapes to heap
+internal/model/frontend/frontend.go:977:34 unknown: map[*ssa.BasicBlock]bool{} escapes to heap
+internal/model/frontend/frontend.go:981:28 unknown: []*ssa.BasicBlock{...} does not escape
+internal/model/frontend/frontend.go:345:15 unknown: make([]string, 0, len(sp.Members)) escapes to heap
+internal/nativetransform/transform.go:185:28 unknown: leaking param: opts
+internal/nativetransform/transform.go:190:19 unknown: []error{...} escapes to heap
+internal/nativetransform/transform.go:205:19 unknown: []error{...} escapes to heap
+internal/nativetransform/transform.go:1927:2 unknown: moved to heap: found
+internal/nativetransform/transform.go:2171:24 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/unobserved.go:209:2 unknown: moved to heap: found
+internal/nativetransform/unobserved.go:21:67 unknown: map[string]bool{} escapes to heap
+internal/nativetransform/unobserved.go:266:2 unknown: moved to heap: found
+internal/ownership/ownership.go:183:110 unknown: map[*ssa.Function]map[ssa.Instruction]*Facts{} escapes to heap
+internal/ownership/ownership.go:183:140 unknown: map[string]*Facts{} escapes to heap
+internal/ownership/ownership.go:183:176 unknown: map[ssa.Instruction]bool{} escapes to heap
+internal/ownership/world.go:121:33 unknown: map[*ssa.Function]bool{} does not escape
+internal/ownership/world.go:122:31 unknown: map[*ssa.Package]bool{} does not escape
+internal/ownership/holder.go:723:33 unknown: map[bool]string{...} does not escape
+internal/ownership/loaded.go:191:41 unknown: leaking param: fact
+internal/ownership/proofs.go:108:39 unknown: leaking param content: fact
+internal/ownership/ownership.go:272:34 unknown: u does not escape
+internal/ownership/ownership.go:265:34 unknown: leaking param content: u
+internal/ownership/proofs.go:143:28 unknown: f does not escape
+internal/ownership/proofs.go:143:38 unknown: leaking param content: fact
+internal/ownership/ownership.go:366:21 unknown: leaking param content: e
+internal/ownership/decide.go:331:17 unknown: []string{...} escapes to heap
+internal/ownership/holder.go:600:29 unknown: seen does not escape
+internal/ownership/proofs.go:33:63 unknown: []string{...} escapes to heap
+internal/ownership/proofs.go:34:20 unknown: []Proof{...} escapes to heap
+internal/ownership/proofs.go:35:49 unknown: []string{...} escapes to heap
+internal/ownership/proofs.go:36:42 unknown: []string{...} escapes to heap
+internal/ownership/proofs.go:37:47 unknown: []string{...} escapes to heap
+internal/ownership/proofs.go:39:16 unknown: []Proof{...} escapes to heap
+internal/ownership/decide.go:45:31 unknown: map[string][]string{...} escapes to heap
+internal/ownership/proofs.go:39:56 unknown: []string{...} escapes to heap
+internal/ownership/proofs.go:40:16 unknown: []Proof{...} escapes to heap
+internal/ownership/proofs.go:40:61 unknown: []string{...} escapes to heap
+internal/ownership/proofs.go:41:16 unknown: []Proof{...} escapes to heap
+internal/ownership/proofs.go:41:71 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:46:11 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:47:11 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:48:11 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:49:11 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:50:11 unknown: []string{...} escapes to heap
+internal/ownership/decide.go:55:34 unknown: map[string]string{...} escapes to heap
+internal/ownership/proofs.go:32:32 unknown: map[string][]Proof{...} escapes to heap
+internal/ownership/proofs.go:33:20 unknown: []Proof{...} escapes to heap
+internal/ownership/proofs.go:119:35 unknown: leaking param content: fact
+internal/ownership/world.go:76:30 unknown: map[string]bool{} does not escape
+internal/ownership/loaded.go:44:32 unknown: u does not escape
+internal/ownership/loaded.go:46:79 unknown: map[ssa.Value]bool{} does not escape
+internal/ownership/ownership.go:471:13 candidate: leaking param: id to result ~r0 level=0
+internal/ownership/proofs.go:76:35 unknown: fact does not escape
+internal/ownership/proofs.go:76:46 unknown: op does not escape
+internal/ownership/proofs.go:84:34 candidate: fact does not escape
+internal/ownership/proofs.go:84:45 candidate: op does not escape
+internal/ownership/proofs.go:86:38 candidate: x does not escape
+internal/ownership/loaded.go:171:16 unknown: tr does not escape
+internal/ownership/loaded.go:171:48 unknown: seen does not escape
+internal/ownership/decisions/decisions.go:93:3 unknown: moved to heap: opts
+internal/ownership/decisions/decisions.go:65:12 unknown: leaking param: in
+internal/ownership/decisions/decisions.go:66:85 unknown: map[string]*flow.AllocSite{} escapes to heap
+internal/ownership/decisions/decisions.go:66:120 unknown: map[string]*reclaim.Plan{} escapes to heap
+internal/ownership/decisions/decisions.go:83:3 unknown: []struct { strategy string; on bool; entries func() []entry; opts func(*reuse.Options) }{...} does not escape
+internal/ownership/decisions/decisions.go:363:45 unknown: map[string][]allocid.ID{} escapes to heap
+internal/ownership/decisions/decisions.go:115:15 unknown: s does not escape
+internal/ownership/decisions/decisions.go:435:28 unknown: map[string][]string{} escapes to heap
+internal/ownership/decisions/decisions.go:464:30 unknown: map[string]*types.Var{} escapes to heap
+internal/ownership/decisions/decisions.go:465:9 unknown: moved to heap: pkg
+internal/ownership/decisions/decisions.go:400:26 unknown: map[string]string{} escapes to heap
+internal/provenance/profile.go:195:31 unknown: leaking param: opts
+internal/provenance/profile.go:200:24 unknown: map[string]bool{} does not escape
+internal/provenance/profile.go:210:22 unknown: map[key]*Row{} does not escape
+internal/provenance/static.go:53:28 unknown: map[string]Entry{} escapes to heap
+internal/provenance/profile.go:358:34 unknown: opts does not escape
+internal/provenance/profile.go:359:25 unknown: map[string]int64{} escapes to heap
+internal/provenance/profile.go:360:30 unknown: map[string]SinkRow{} does not escape
+internal/provenance/profile.go:365:26 unknown: map[string]int64{} does not escape
+internal/provenance/profile.go:308:14 unknown: leaking param content: rep
+internal/provenance/profile.go:308:34 unknown: leaking param content: opts
+internal/provenance/profile.go:310:29 unknown: map[string]float64{} does not escape
+internal/provenance/profile.go:311:28 unknown: map[string]float64{} does not escape
+internal/provenance/profile.go:318:32 unknown: map[string]float64{} does not escape
+internal/provenance/profile.go:333:25 unknown: map[string]bool{} does not escape
+internal/provenance/static.go:134:52 unknown: e does not escape
+internal/provenance/static.go:80:15 unknown: leaking param: pkg
+internal/provenance/static.go:80:54 unknown: leaking param: entries
+internal/provenance/static.go:80:80 unknown: leaking param: rep
+internal/provenance/static.go:312:39 unknown: map[types.Type]bool{} does not escape
+internal/provenance/static.go:229:14 unknown: leaking param: path
+internal/provenance/static.go:229:27 unknown: leaking param: t
+internal/provenance/static.go:229:41 unknown: onPath does not escape
+internal/provenance/static.go:213:31 unknown: []string{...} does not escape
+internal/provenance/static.go:320:31 unknown: map[types.Type]bool{...} escapes to heap
+internal/publish/publish.go:63:6 unknown: moved to heap: buf
+internal/publish/publish.go:69:25 unknown: map[string]bool{} does not escape
+internal/publish/publish.go:91:7 unknown: moved to heap: s
+internal/publish/publish.go:35:30 unknown: []string{...} does not escape
+internal/publish/publish.go:26:31 unknown: map[string]bool{...} escapes to heap
+internal/reclaim/reclaim.go:281:40 unknown: map[string]*flow.AllocSite{} does not escape
+internal/reclaim/reclaim.go:354:35 unknown: []string{} escapes to heap
+internal/reclaim/reclaim.go:316:19 unknown: leaking param: sr
+internal/reclaim/reclaim.go:561:41 unknown: []string{} escapes to heap
+internal/reclaim/reclaim.go:445:18 unknown: leaking param content: sr
+internal/reclaim/reclaim.go:455:25 unknown: map[string]bool{} does not escape
+internal/reclaim/reclaim.go:579:24 unknown: map[string]bool{} escapes to heap
+internal/reclaim/reclaim.go:396:40 unknown: map[Strategy][2]string{...} escapes to heap
+internal/region/regions.go:31:146 unknown: []Plan{} escapes to heap
+internal/region/regions.go:38:31 unknown: map[*ssa.Function]found{} does not escape
+internal/region/pointsto.go:88:29 unknown: leaking param: e
+internal/region/derive.go:231:26 unknown: map[string]bool{} does not escape
+internal/region/summaries.go:205:23 unknown: []escape{...} escapes to heap
+internal/region/decision.go:27:38 unknown: map[string]*flow.AllocSite{} escapes to heap
+internal/region/summaries.go:269:36 unknown: map[*ssa.Function]*state{} does not escape
+internal/region/summaries.go:270:30 unknown: map[*ssa.Function]bool{} does not escape
+internal/region/regions.go:689:23 unknown: map[*node]bool{} does not escape
+internal/region/regions.go:800:25 unknown: map[string]bool{} does not escape
+internal/region/summaries.go:255:18 unknown: other does not escape
+internal/region/derive.go:246:28 unknown: map[string][]*Plan{} does not escape
+internal/region/derive.go:253:26 unknown: map[string]*Plan{} does not escape
+internal/region/summaries.go:458:48 unknown: map[int][]int{} escapes to heap
+internal/region/summaries.go:458:73 unknown: map[int][]escape{} escapes to heap
+internal/region/summaries.go:459:26 unknown: map[[2]int]bool{} escapes to heap
+internal/region/summaries.go:459:57 unknown: map[[2]int]bool{} escapes to heap
+internal/region/summaries.go:459:86 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:459:115 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:460:21 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:460:50 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:22 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:45 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:72 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:96 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:118 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:146 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:457:170 unknown: map[int]bool{} escapes to heap
+internal/region/summaries.go:458:24 unknown: map[int][]int{} escapes to heap
+internal/region/pointsto.go:325:19 unknown: typeCache{} escapes to heap
+internal/region/pointsto.go:325:35 unknown: nset{} escapes to heap
+internal/region/pointsto.go:325:59 unknown: map[int]bool{} escapes to heap
+internal/region/pointsto.go:325:76 unknown: nset{} escapes to heap
+internal/region/pointsto.go:326:36 unknown: map[ssa.Instruction]*exit{} escapes to heap
+internal/region/pointsto.go:326:68 unknown: map[ssa.Value]*argument{} escapes to heap
+internal/region/pointsto.go:326:103 unknown: map[storeKey]*storeDone{} escapes to heap
+internal/region/pointsto.go:326:135 unknown: map[storeKey][2]int{} escapes to heap
+internal/region/pointsto.go:332:113 unknown: nset{} escapes to heap
+internal/region/pointsto.go:332:142 unknown: map[*node]string{} escapes to heap
+internal/region/pointsto.go:321:35 unknown: map[ssa.Instruction]*node{} escapes to heap
+internal/region/pointsto.go:321:57 unknown: map[any]*node{} escapes to heap
+internal/region/pointsto.go:322:26 unknown: map[ssa.Value]nset{} escapes to heap
+internal/region/pointsto.go:322:59 unknown: map[[2]*node]*edgeInfo{} escapes to heap
+internal/region/pointsto.go:323:31 unknown: map[string]bool{} escapes to heap
+internal/region/pointsto.go:323:62 unknown: map[string]*node{} escapes to heap
+internal/region/pointsto.go:324:21 unknown: map[int]nset{} escapes to heap
+internal/region/pointsto.go:324:64 unknown: map[*ssa.BasicBlock]*blockFacts{} escapes to heap
+internal/region/types.go:93:31 unknown: map[types.Type]bool{} does not escape
+internal/region/regions.go:352:23 unknown: map[*node]int{} escapes to heap
+internal/region/regions.go:346:24 unknown: fa does not escape
+internal/region/regions.go:348:22 unknown: map[*node]int{} does not escape
+internal/region/regions.go:349:22 unknown: map[*node]int{} does not escape
+internal/region/regions.go:350:22 unknown: map[*node]bool{} does not escape
+internal/region/summaries.go:121:46 unknown: map[*ssa.Function][]*ssa.Function{} does not escape
+internal/region/summaries.go:135:31 unknown: []bool{...} does not escape
+internal/region/summaries.go:136:32 unknown: map[*ssa.Function]bool{} does not escape
+internal/region/pointsto.go:1800:13 unknown: make([]*node, 0, len(s)) escapes to heap
+internal/region/summaries.go:313:32 unknown: map[*ssa.Function]bool{} does not escape
+internal/region/summaries.go:73:38 unknown: map[*ssa.Function]*freshInfo{} escapes to heap
+internal/region/pointsto.go:493:26 unknown: nset{} escapes to heap
+internal/reuse/reuse.go:240:42 unknown: leaking param: opts
+internal/reuse/reuse.go:244:41 unknown: map[string][]byte{} escapes to heap
+internal/reuse/reuse.go:245:73 unknown: map[*types.Func]*funcDecl{} escapes to heap
+internal/reuse/reuse.go:245:99 unknown: map[paramKey]int{} escapes to heap
+internal/reuse/reuse.go:245:131 unknown: map[paramKey]bool{} escapes to heap
+internal/reuse/reuse.go:245:180 unknown: map[*packages.Package]map[string]bool{} escapes to heap
+internal/reuse/linedir.go:23:24 unknown: map[string]bool{} escapes to heap
+internal/reuse/linedir.go:24:36 unknown: map[*packages.Package]bool{} does not escape
+internal/reuse/typed.go:537:39 unknown: leaking param: label
+internal/reuse/typed.go:538:6 unknown: moved to heap: out
+internal/reuse/typed.go:539:6 unknown: moved to heap: walk
+internal/reuse/typed.go:460:18 unknown: leaking param: info
+internal/reuse/typed.go:461:26 unknown: map[string]bool{} escapes to heap
+internal/reuse/typed.go:468:2 unknown: moved to heap: found
+internal/reuse/reuse.go:1313:25 unknown: map[string]bool{} does not escape
+internal/reuse/typed.go:925:16 unknown: pkg does not escape
+internal/reuse/typed.go:925:36 unknown: leaking param: loop
+internal/reuse/typed.go:925:65 unknown: seen does not escape
+internal/reuse/typed.go:984:37 unknown: []*types.Tuple{...} does not escape
+internal/reuse/typed.go:919:48 unknown: map[types.Type]bool{} does not escape
+internal/reuse/reuse.go:887:35 unknown: map[string]bool{...} escapes to heap
+internal/reuse/reuse.go:1458:33 unknown: map[string]bool{...} escapes to heap
+internal/reuse/reuse.go:1586:31 unknown: map[string]bool{...} escapes to heap
+internal/reuse/slots.go:382:16 unknown: info does not escape
+internal/reuse/slots.go:382:46 unknown: text does not escape
+internal/reuse/reuse.go:1689:25 unknown: []edit{} escapes to heap
+internal/reuse/reuse.go:733:24 unknown: map[string]bool{} does not escape
+internal/reuse/typed.go:427:21 unknown: leaking param: info
+internal/reuse/typed.go:427:39 unknown: leaking param: loop
+internal/reuse/typed.go:427:73 unknown: leaking param: name
+internal/reuse/typed.go:427:79 unknown: leaking param: shape
+internal/reuse/typed.go:428:2 unknown: moved to heap: why
+internal/reuse/typed.go:429:6 unknown: moved to heap: visit
+internal/reuse/length.go:35:17 unknown: info does not escape
+internal/reuse/reuse.go:329:20 unknown: leaking param: fset
+internal/reuse/reuse.go:329:41 unknown: leaking param: info
+internal/reuse/reuse.go:329:59 unknown: leaking param: fd
+internal/reuse/reuse.go:329:77 unknown: leaking param: reason
+internal/reuse/reuse.go:330:25 unknown: map[string]bool{} escapes to heap
+internal/reuse/reuse.go:334:6 unknown: moved to heap: out
+internal/slotgen/switch.go:57:2 unknown: moved to heap: sw
+internal/slotgen/switch.go:66:42 unknown: map[*ownership.Decision]bool{} does not escape
+internal/slotgen/switch.go:73:88 unknown: []string{...} escapes to heap
+internal/slotgen/switch.go:73:128 unknown: []ownership.Blocker{...} escapes to heap
+internal/slotgen/analyse.go:36:79 unknown: map[string]*rootInfo{} does not escape
+internal/slotgen/decision.go:187:2 unknown: moved to heap: tests
+internal/slotgen/decision.go:65:40 unknown: map[string][]ssa.Instruction{} does not escape
+internal/slotgen/decision.go:75:42 unknown: map[string][]ownership.Blocker{} does not escape
+internal/slotgen/decision.go:51:33 unknown: map[*ssa.Function]bool{} does not escape
+internal/slotgen/decision.go:152:15 unknown: leaking param: b to result ~r0 level=0
+internal/slotgen/decision.go:17:37 unknown: map[string]string{...} escapes to heap
+internal/slotgen/analyse.go:1081:24 unknown: map[string]bool{} escapes to heap
+internal/slotgen/calls.go:60:57 unknown: map[any][]any{} escapes to heap
+internal/slotgen/calls.go:60:81 unknown: map[any][]any{} escapes to heap
+internal/slotgen/calls.go:60:108 unknown: map[string][]any{} escapes to heap
+internal/slotgen/calls.go:61:27 unknown: map[string][]any{} escapes to heap
+internal/slotgen/calls.go:61:49 unknown: map[any]bool{} escapes to heap
+internal/slotgen/calls.go:61:74 unknown: map[string]bool{} escapes to heap
+internal/slotgen/calls.go:69:14 unknown: new(typeutil.Map) does not escape
+internal/slotgen/order.go:56:100 unknown: map[ssa.Value][]ssa.Instruction{} escapes to heap
+internal/slotgen/order.go:56:150 unknown: map[string]bool{} escapes to heap
+internal/slotgen/order.go:77:13 unknown: make([]*reach, len(stores)) does not escape
+internal/slotgen/order.go:81:33 unknown: map[*ssa.Function][]run{} does not escape
+internal/slotgen/analyse.go:1155:27 unknown: cut does not escape
+internal/slotgen/analyse.go:1156:34 unknown: map[*ssa.BasicBlock]bool{} escapes to heap
+internal/slotgen/decision.go:99:26 unknown: map[string][]*Site{} does not escape
+internal/slotgen/decision.go:122:30 unknown: []ownership.Blocker{...} escapes to heap
+internal/slotgen/decision.go:124:30 unknown: []ownership.Blocker{...} escapes to heap
+internal/slotgen/order.go:363:6 unknown: moved to heap: found
+internal/slotgen/decision.go:25:18 unknown: leaking param: ctx
+internal/slotgen/decision.go:25:39 unknown: leaking param: set
+internal/slotgen/decision.go:26:6 unknown: moved to heap: byInstr
+internal/slotgen/decision.go:29:57 unknown: map[ssa.Instruction]func() *ownership.Facts{} escapes to heap
+internal/slotgen/decision.go:29:57 unknown: map[ssa.Instruction]func() *ownership.Facts{} escapes to heap
+internal/slotgen/order.go:299:27 unknown: []*ssa.BasicBlock{...} escapes to heap
+internal/summary/summary.go:194:34 unknown: map[string]string{...} does not escape
+internal/summary/summary.go:91:41 unknown: map[string]string{...} escapes to heap
+internal/summary/summary.go:121:35 unknown: map[string]int{...} escapes to heap
+internal/summary/summary.go:147:36 unknown: map[string]int{...} escapes to heap
+internal/textdiff/textdiff.go:59:6 unknown: moved to heap: sb
+internal/textdiff/textdiff.go:68:18 unknown: []int{} does not escape
+internal/textdiff/textdiff.go:186:13 unknown: make([]diffOp, 0, len(raw)) escapes to heap
+internal/textdiff/textdiff.go:149:13 unknown: make([][]int32, la + 1) does not escape
+internal/textdiff/textdiff.go:151:16 unknown: make([]int32, lb + 1) escapes to heap
+internal/textdiff/textdiff.go:213:13 unknown: make([]string, 0, len(lines)) escapes to heap
+internal/typedreset/typedreset.go:266:29 unknown: map[types.Type]bool{} does not escape
+internal/typedreset/typedreset.go:103:31 unknown: map[types.Type]bool{} does not escape
+internal/typedreset/typedreset.go:233:29 candidate: opts does not escape
+internal/typedreset/typedreset.go:115:15 unknown: []string{...} escapes to heap
+
+scope     application + go/types,go/parser,go/ast,os,go/scanner  (3099 function(s) in 42 package(s))
+excluded  stdlib   bufio (6 function(s) reached, not analysed)
+excluded  stdlib   bytes (14 function(s) reached, not analysed)
+excluded  stdlib   cmp (7 function(s) reached, not analysed)
+excluded  stdlib   container/heap (1 function(s) reached, not analysed)
+excluded  stdlib   context (3 function(s) reached, not analysed)
+excluded  stdlib   crypto/sha256 (3 function(s) reached, not analysed)
+excluded  stdlib   debug/buildinfo (2 function(s) reached, not analysed)
+excluded  stdlib   encoding/hex (2 function(s) reached, not analysed)
+excluded  stdlib   encoding/json (14 function(s) reached, not analysed)
+excluded  stdlib   errors (5 function(s) reached, not analysed)
+excluded  stdlib   flag (11 function(s) reached, not analysed)
+excluded  stdlib   fmt (12 function(s) reached, not analysed)
+excluded  third_party github.com/google/pprof/profile (2 function(s) reached, not analysed)
+excluded  stdlib   go/build/constraint (3 function(s) reached, not analysed)
+excluded  stdlib   go/constant (26 function(s) reached, not analysed)
+excluded  stdlib   go/format (3 function(s) reached, not analysed)
+excluded  stdlib   go/printer (2 function(s) reached, not analysed)
+excluded  stdlib   go/token (28 function(s) reached, not analysed)
+excluded  stdlib   go/version (3 function(s) reached, not analysed)
+excluded  third_party golang.org/x/tools/go/ast/astutil (4 function(s) reached, not analysed)
+excluded  third_party golang.org/x/tools/go/packages (4 function(s) reached, not analysed)
+excluded  third_party golang.org/x/tools/go/ssa (55 function(s) reached, not analysed)
+excluded  third_party golang.org/x/tools/go/ssa/ssautil (4 function(s) reached, not analysed)
+excluded  third_party golang.org/x/tools/go/types/typeutil (5 function(s) reached, not analysed)
+excluded  stdlib   hash/maphash (1 function(s) reached, not analysed)
+excluded  stdlib   internal/bytealg (3 function(s) reached, not analysed)
+excluded  stdlib   internal/byteorder (7 function(s) reached, not analysed)
+excluded  stdlib   internal/filepathlite (4 function(s) reached, not analysed)
+excluded  stdlib   internal/goarch (1 function(s) reached, not analysed)
+excluded  stdlib   internal/goversion (1 function(s) reached, not analysed)
+excluded  stdlib   internal/poll (10 function(s) reached, not analysed)
+excluded  stdlib   internal/strconv (2 function(s) reached, not analysed)
+excluded  stdlib   internal/stringslite (1 function(s) reached, not analysed)
+excluded  stdlib   internal/syscall/execenv (1 function(s) reached, not analysed)
+excluded  stdlib   internal/syscall/unix (9 function(s) reached, not analysed)
+excluded  stdlib   internal/testlog (6 function(s) reached, not analysed)
+excluded  stdlib   internal/types/errors (1 function(s) reached, not analysed)
+excluded  stdlib   io (2 function(s) reached, not analysed)
+excluded  stdlib   io/fs (3 function(s) reached, not analysed)
+excluded  stdlib   iter (1 function(s) reached, not analysed)
+excluded  stdlib   maps (13 function(s) reached, not analysed)
+excluded  stdlib   math (2 function(s) reached, not analysed)
+excluded  stdlib   math/rand (5 function(s) reached, not analysed)
+excluded  stdlib   os/exec (7 function(s) reached, not analysed)
+excluded  stdlib   path (5 function(s) reached, not analysed)
+excluded  stdlib   path/filepath (14 function(s) reached, not analysed)
+excluded  stdlib   reflect (3 function(s) reached, not analysed)
+excluded  stdlib   regexp (8 function(s) reached, not analysed)
+excluded  stdlib   runtime (8 function(s) reached, not analysed)
+excluded  stdlib   runtime/debug (2 function(s) reached, not analysed)
+excluded  stdlib   slices (101 function(s) reached, not analysed)
+excluded  stdlib   sort (8 function(s) reached, not analysed)
+excluded  stdlib   strconv (7 function(s) reached, not analysed)
+excluded  stdlib   strings (36 function(s) reached, not analysed)
+excluded  stdlib   sync (8 function(s) reached, not analysed)
+excluded  stdlib   sync/atomic (7 function(s) reached, not analysed)
+excluded  stdlib   syscall (23 function(s) reached, not analysed)
+excluded  stdlib   time (11 function(s) reached, not analysed)
+excluded  stdlib   unicode (4 function(s) reached, not analysed)
+excluded  stdlib   unicode/utf8 (4 function(s) reached, not analysed)
+excluded  stdlib   unsafe (1 function(s) reached, not analysed)
+unanalysed allocation  31278680 bytes (5.8% of profile) outside the scope; analysed 504538176 bytes; runtime/generated/unresolved 169616 bytes

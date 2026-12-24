@@ -1,0 +1,38 @@
+{
+ "id": "M46",
+ "area": "region storage sizing",
+ "file": "internal/reuse/reuse.go",
+ "desc": "region slab: the per-iteration bound that keeps a cohort within -max-retain is doubled",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "45051d12eca7cc85463583c9a26bfa3afacaabc7bedeba26ce64cdee78cdadae",
+ "applied": true,
+ "compiles": true,
+ "verdict": "SURVIVED",
+ "stage1": {
+  "rc": 0,
+  "seconds": 168,
+  "first_failure": ""
+ },
+ "probes": {
+  "rc": 0,
+  "seconds": 30,
+  "first_failure": ""
+ },
+ "difftest": {
+  "rc": 0,
+  "seconds": 60,
+  "first_failure": ""
+ },
+ "stage2": {
+  "rc": 0,
+  "seconds": 365,
+  "first_failure": ""
+ },
+ "stage3": {
+  "rc": 0,
+  "seconds": 455,
+  "first_failure": ""
+ }
+}
