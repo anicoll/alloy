@@ -1,0 +1,38 @@
+// The order of these lines depends on the schedule alone.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func worker(id int, out chan string, m Mutex[int], n Atomic) {
+	for i := 0; i < 4; i++ {
+		m.with(func(v mut int) { v += 1 })
+		if i == id {
+			time.Sleep(time.Duration(10 - id) * time.Millisecond)
+		}
+		out <- fmt.Sprintf("%d.%d#%d", id, i, n.add(1))
+	}
+}
+
+func main() {
+	a := make(chan string, 2)
+	b := make(chan string, 0)
+	m := mutex(0)
+	n := atomic(0)
+	scope {
+		go worker(0, a, m, n)
+		go worker(1, a, m, n)
+		go worker(2, b, m, n)
+		go worker(3, b, m, n)
+		for i := 0; i < 16; i++ {
+			select {
+			case s := <-a:
+				fmt.Println("a", s.unwrap())
+			case s := <-b:
+				fmt.Println("b", s.unwrap())
+			}
+		}
+	}
+}
