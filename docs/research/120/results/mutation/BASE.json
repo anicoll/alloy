@@ -1,0 +1,32 @@
+{
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "id": "BASE",
+ "verdict": "clean",
+ "stage1": {
+  "rc": 0,
+  "seconds": 258,
+  "first_failure": ""
+ },
+ "probes": {
+  "rc": 0,
+  "seconds": 44,
+  "first_failure": ""
+ },
+ "difftest": {
+  "rc": 0,
+  "seconds": 71,
+  "first_failure": ""
+ },
+ "stage2": {
+  "rc": 0,
+  "seconds": 303,
+  "first_failure": ""
+ },
+ "stage3": {
+  "rc": 0,
+  "seconds": 410,
+  "first_failure": ""
+ }
+}

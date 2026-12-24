@@ -1,0 +1,6 @@
+revision 5bd658e52d23eb384b3ebfbd7f631ab41df1ba18
+toolchain go version go1.27.5 linux/amd64 GOFLAGS= GOEXPERIMENT=
+first 2000000
+seeds 1500
+chunk 50
+families bytes,typed,typedslices,growth,regions,generics,methodvalues,reflection,combined

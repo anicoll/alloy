@@ -1,0 +1,18 @@
+{
+ "id": "M41",
+ "area": "native generation identity",
+ "file": "pkg/nativeshadow/append_api.go",
+ "desc": "retiring an append generation records nothing, so a later access through an old header is not an access after release",
+ "revision": "5bd658e52d23eb384b3ebfbd7f631ab41df1ba18",
+ "toolchain": "go version go1.27.5 linux/amd64",
+ "driver": "56b44697834eb14afae6f9275377efc332a8a440f5def139297a7eb7944eb438",
+ "mutant": "a41d6936649b0a9ae647593d5296eb01acb0d791765517eb0b862f821678da14",
+ "applied": true,
+ "compiles": true,
+ "verdict": "killed (stage1)",
+ "stage1": {
+  "rc": 1,
+  "seconds": 1,
+  "first_failure": "TestRetiredGenerationAccessIsDetected"
+ }
+}
