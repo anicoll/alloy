@@ -37,6 +37,14 @@ func LowerDiag(p *hir.Program, d *diag.List) *mir.Program {
 	for i := 0; i < len(l.queue); i++ { // the queue grows while bodies are lowered
 		l.body(l.queue[i])
 	}
+	l.out.Tables = p.Tables
+	for _, v := range p.VTables {
+		m := &mir.VTable{Iface: v.Iface, Concrete: v.Concrete}
+		for _, h := range v.Methods {
+			m.Methods = append(m.Methods, l.declare(h).Sym)
+		}
+		l.out.VTables = append(l.out.VTables, m)
+	}
 	if p.Main != nil {
 		l.entry(l.funcs[p.Main])
 	}

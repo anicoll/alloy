@@ -475,7 +475,7 @@ func (p *parser) namedParam() bool {
 		return false
 	}
 	t := p.peek(1)
-	if t.is("mut") || t.is("own") {
+	if t.is("mut") || t.is("own") || t.is("...") {
 		return true
 	}
 	if !t.is("[") {
@@ -518,13 +518,23 @@ func (p *parser) params() []ast.Param {
 		} else if p.got("own") {
 			a.Mode = ast.ModeOwn
 		}
-		if p.at("...") {
-			p.errorf(p.pos(), "variadic parameters are not supported; take a []T")
-			p.next()
+		at := p.pos()
+		if p.got("...") {
+			if a.Mode == ast.ModeMut {
+				p.errorf(at, "a variadic parameter can't be mut")
+			}
+			a.Variadic = true
+			a.Type = &ast.ListType{Pos: at, Elem: p.typ()}
+		} else {
+			a.Type = p.typ()
 		}
-		a.Type = p.typ()
 		out = append(out, a)
 	})
+	for i, a := range out {
+		if a.Variadic && i != len(out)-1 {
+			p.errorf(a.Pos, "only the last parameter can be variadic")
+		}
+	}
 	if !named {
 		return out
 	}
@@ -533,6 +543,9 @@ func (p *parser) params() []ast.Param {
 	for i := range out {
 		if out[i].Name == "" {
 			continue
+		}
+		if out[i].Variadic && i > start {
+			p.errorf(out[i].Pos, "a variadic parameter needs its own type: write a T, b ...T")
 		}
 		for j := start; j < i; j++ {
 			n, ok := out[j].Type.(*ast.NamedType)
@@ -708,6 +721,9 @@ func (p *parser) interfaceType(pos ast.Pos) *ast.InterfaceType {
 	it := &ast.InterfaceType{Pos: pos}
 	p.body(false, func() {
 		m := &ast.FuncDecl{Pos: p.pos()}
+		if p.got("mut") {
+			m.Recv = &ast.Param{Pos: m.Pos, Mode: ast.ModeMut}
+		}
 		m.Name = p.member("method name")
 		m.Params = p.params()
 		m.Result = p.result()

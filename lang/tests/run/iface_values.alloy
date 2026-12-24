@@ -1,0 +1,64 @@
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() float64
+	Name() string
+	mut Grow(k float64)
+}
+
+type Circle struct { r float64 }
+func (c Circle) Area() float64 { return 3.0 * c.r * c.r }
+func (c Circle) Name() string { return "circle" }
+func (c mut Circle) Grow(k float64) { c.r *= k }
+
+type Square struct { s float64; label string }
+func (s Square) Area() float64 { return s.s * s.s }
+func (s Square) Name() string { return s.label.clone() }
+func (s mut Square) Grow(k float64) { s.s *= k }
+func (s mut Square) drop() { fmt.Println("drop square", s.label) }
+
+type Noisy interface { String() string }
+type N int
+func (n N) String() string { return fmt.Sprintf("N%d", int(n)) }
+
+type Holder struct { s Shape }
+
+func show(s Shape) { fmt.Println(s.Name(), s.Area()) }
+func total(xs []Shape) float64 {
+	t := 0.0
+	for _, s := range xs { t += s.Area() }
+	return t
+}
+func mk(n int) Shape {
+	if n == 0 { return Circle{1.0} }
+	return Square{2.0, "sq"}
+}
+func apply(f func(Shape) float64, s Shape) float64 { return f(s) }
+
+func main() {
+	shapes := []Shape{Circle{1.0}, Square{2.0, "a"}}
+	shapes.append(Square{3.0, "b"})
+	for _, s := range shapes { show(s) }
+	shapes[0].Grow(2.0)
+	fmt.Println(total(shapes))
+	for i := 0; i < len(shapes); i++ { shapes[i].Grow(10.0) }
+	fmt.Println(total(shapes))
+	h := Holder{mk(1)}
+	h.s = mk(0)
+	show(h.s)
+	m := map[string]Shape{"x": mk(1)}
+	if Some(v) := m["x"] { show(v) }
+	f := func(s Shape) float64 { return s.Area() }
+	c := Circle{3.0}
+	fmt.Println(f(c), apply(f, c), apply(f, shapes[1]), f(Circle{4.0}))
+	show(c)
+	var w Noisy = N(4)
+	fmt.Println(w, []Noisy{N(1), N(2)})
+	o := Some(mk(0))
+	if Some(s) := o { show(s) }
+	q := shapes.pop().unwrap()
+	show(q)
+	go show(mk(1))
+}

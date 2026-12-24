@@ -115,3 +115,10 @@ relies on these. Kept current by the checker's author.
 
 - The first field of `Chan[T]` is the runtime handle, a rawptr (`select` reads it).
 - `Shared[T]` has `get() &T`, used for auto-deref.
+
+## Interface values and constant tables
+
+- An interface type is a `Struct` with `Named.Iface`; its stubs (`I.m`) call
+  through the vtable. `Program.VTables` lists the thunks, `Program.Tables` the
+  constant arrays. Intrinsics `IfaceMake`, `IfaceRef`, `IfaceMethod` and
+  `StaticRef` refer to both by index.

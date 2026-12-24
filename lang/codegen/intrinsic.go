@@ -27,6 +27,19 @@ func (e *fn) header(o mir.Operand) string {
 	return ""
 }
 
+// addressOf is the address of the place a borrow refers to.
+func (e *fn) addressOf(o mir.Operand) string {
+	if o.Type.Kind == types.Ref && !isPair(o.Type) {
+		return e.operand(o)
+	}
+	p := e.header(o)
+	if p == "" {
+		d, n := e.pairParts(o)
+		p = e.real(addr{p: d, view: true, n: n})
+	}
+	return p
+}
+
 func (e *fn) dataLen(o mir.Operand) (data, n string) {
 	if isPair(o.Type) {
 		return e.pairParts(o)
@@ -93,6 +106,14 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 	}
 
 	switch r.Op {
+	case hir.StaticRef:
+		set(g.table(int(*e.constInt(a[0]))))
+	case hir.IfaceMake:
+		e.ifaceMake(s, r)
+	case hir.IfaceRef:
+		e.ifaceRef(s, r, t)
+	case hir.IfaceMethod:
+		e.ifaceMethod(s, r, t)
 	case hir.PtrLoad:
 		if isVoid(t) {
 			return
@@ -114,14 +135,7 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 		}
 		set(d)
 	case hir.PtrOfPlace:
-		var p string
-		if a[0].Type.Kind == types.Ref && !isPair(a[0].Type) {
-			p = e.operand(a[0])
-		} else if p = e.header(a[0]); p == "" {
-			d, n := e.pairParts(a[0])
-			p = e.real(addr{p: d, view: true, n: n})
-		}
-		set(p)
+		set(e.addressOf(a[0]))
 	case hir.SizeOf:
 		set(fmt.Sprint(g.size(targ())))
 	case hir.AlignOf:

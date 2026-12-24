@@ -1,0 +1,10 @@
+// error: a list element needs to own it
+package main
+
+import "fmt"
+
+type Shape interface { Area() int }
+type Sq struct { s int; l []int }
+func (s Sq) Area() int { return s.s }
+func keep(s Sq) []Shape { return []Shape{s} }
+func main() { fmt.Println(len(keep(Sq{1, []int{}}))) }

@@ -43,10 +43,11 @@ type TypeParam struct {
 }
 
 type Param struct {
-	Pos  Pos
-	Name string // "" or "_" if unnamed
-	Mode Mode
-	Type TypeExpr
+	Pos      Pos
+	Name     string // "" or "_" if unnamed
+	Mode     Mode
+	Type     TypeExpr
+	Variadic bool // Type is the *ListType of "...T"
 }
 
 type FuncDecl struct {
@@ -139,7 +140,7 @@ type (
 	InterfaceType struct {
 		Pos     Pos
 		Methods []*FuncDecl
-	} // no Recv, no Body
+	} // no Body; Recv is nil, or has only Mode mut
 )
 
 type Field struct {

@@ -1,0 +1,87 @@
+package main
+
+import "fmt"
+
+type Expr interface {
+	Eval(env Env) int
+	String() string
+}
+type Env interface { Get(name string) int }
+type M struct { v map[string]int }
+func (m M) Get(n string) int { return m.v.get_or(n, 0) }
+type Lit struct { n int }
+func (l Lit) Eval(env Env) int { return l.n }
+func (l Lit) String() string { return fmt.Sprintf("%d", l.n) }
+type Ref struct { name string }
+func (r Ref) Eval(env Env) int { return env.Get(r.name) }
+func (r Ref) String() string { return r.name.clone() }
+type Add struct { a Expr; b Expr }
+func (x Add) Eval(env Env) int { return x.a.Eval(env) + x.b.Eval(env) }
+func (x Add) String() string { return fmt.Sprintf("(%v+%v)", x.a, x.b) }
+
+type Namer interface { First() &string }
+type Stack []string
+func (s Stack) First() &string { return s[0] }
+
+type Box[T any] interface { Get() &T; mut Set(v own T) }
+type Cell struct { v string }
+func (c Cell) Get() &string { return c.v }
+func (c mut Cell) Set(v own string) { c.v = v }
+
+type Sink interface { mut Put(s string) int; Len() int }
+type Buf struct { parts []string }
+func (b mut Buf) Put(s string) int { b.parts.append(s.clone()); return len(b.parts) }
+func (b Buf) Len() int { return len(b.parts) }
+type Big struct { a int; b int; c int; d string }
+type Mk interface { Make(i int) Big }
+type Mk1 struct{}
+func (m Mk1) Make(i int) Big { return Big{i, i*2, i*3, "x"} }
+
+func fill(s mut Sink) { s.Put("a"); s.Put("b") }
+func gen[T Sink](s mut T) { s.Put("g") }
+func ident(e own Expr) Expr { return e }
+
+func main() {
+	env := M{map[string]int{"x": 40}}
+	var e Expr = Add{Lit{1}, Add{Ref{"x"}, Lit{1}}}
+	e = ident(e)
+	fmt.Println(e, e.Eval(env))
+	var v Env = M{map[string]int{"x": 1}}
+	fmt.Println(e.Eval(v))
+	var n Namer = Stack([]string{"first", "second"})
+	fmt.Println(n.First())
+	var c Box[string] = Cell{"one"}
+	fmt.Println(c.Get())
+	c.Set("two")
+	fmt.Println(c.Get())
+	var s Sink = Buf{[]string{}}
+	fill(s)
+	gen(s)
+	b := Buf{[]string{}}
+	fill(b)
+	gen(b)
+	fmt.Println(s.Len(), b.Len())
+	ch := make(chan Expr, 3)
+	ch <- Lit{7}
+	ch <- Ref{"x"}
+	close(ch)
+	for x := range ch { fmt.Println(x.Eval(env)) }
+	var mk Mk = Mk1{}
+	fmt.Println(mk.Make(2))
+	var bx Expr = box(Lit{9})
+	fmt.Println(bx)
+	opt := Some(bx)
+	fmt.Println(opt.is_some())
+	exprs := []Expr{}
+	for i := range 100 {
+		exprs.append(Add{Lit{i}, Ref{"x"}})
+	}
+	sum := 0
+	scope {
+		go func() { for _, x := range exprs { _ = x.Eval(env) } }()
+		for _, x := range exprs { sum += x.Eval(env) }
+	}
+	exprs.remove(3)
+	exprs[0] = Lit{1000}
+	fmt.Println(sum, len(exprs), exprs[0])
+}

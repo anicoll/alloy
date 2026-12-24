@@ -650,6 +650,9 @@ func biMove(f *fn, b *bcall) *opd {
 		f.cantMove(f.deref(o), "move")
 		return c.badOpd(b.pos)
 	}
+	if x := f.moveField(b.args[0].e, o); x != nil {
+		return x
+	}
 	r := val(nil, f.typeOf(o), b.pos)
 	if r.x = f.take(o, "move"); o.cv != nil {
 		return o
@@ -867,4 +870,41 @@ func biNew(f *fn, b *bcall) *opd {
 		return r.help(f, "write &T{..} or box(v)")
 	}
 	return r.help(f, "use fmt.Println")
+}
+
+// moveField is move(x.f) of a local struct x without a drop method: it takes
+// the field and gives up x, whose other fields are dropped. It returns nil if
+// e is not that.
+func (f *fn) moveField(e ast.Expr, o *opd) *opd {
+	c := f.c
+	sel, ok := e.(*ast.Selector)
+	if !ok || !o.place || o.t == nil || c.isCopy(o.t) {
+		return nil
+	}
+	fx, ok := o.x.(*hir.Field)
+	if !ok {
+		return nil
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v := f.lookupVar(id.Name, id.Pos)
+	if v == nil || !v.owned || v.byRef || v.t.Kind != types.Struct || v.t.Named.DropFn != "" {
+		return nil
+	}
+	if x, ok := fx.X.(*hir.Var); !ok || x.Local != v.local {
+		return nil
+	}
+	pat := &hir.TuplePat{}
+	for range v.t.Named.Fields {
+		pat.Args = append(pat.Args, &hir.WildPat{})
+	}
+	l := &hir.Local{Name: sel.Name, Type: o.t, Pos: o.pos}
+	pat.Args[fx.Index] = &hir.BindPat{Local: l, Mode: hir.BindMove}
+	whole := &hir.Move{T: ht(v.t, o.pos), Place: fx.X}
+	body := &hir.Move{T: ht(o.t, o.pos), Place: &hir.Var{T: ht(o.t, o.pos), Local: l}}
+	r := val(&hir.Match{T: ht(o.t, o.pos), X: whole, ByMove: true, Exhaustive: true, Arms: []*hir.Arm{{Pat: pat, Body: body}}}, o.t, o.pos)
+	r.clo, r.borrows = o.clo, o.borrows
+	return r
 }

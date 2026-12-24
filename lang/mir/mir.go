@@ -11,11 +11,20 @@ import (
 	"github.com/anicoll/alloy/lang/types"
 )
 
+// VTable is hir.VTable with the thunks by symbol.
+type VTable struct {
+	Iface    *types.Type
+	Concrete *types.Type
+	Methods  []string
+}
+
 type Program struct {
-	U     *types.Universe
-	Funcs []*Func
-	BySym map[string]*Func
-	Main  *Func
+	Tables  []*hir.Table
+	VTables []*VTable
+	U       *types.Universe
+	Funcs   []*Func
+	BySym   map[string]*Func
+	Main    *Func
 }
 
 type Func struct {

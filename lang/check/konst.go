@@ -331,6 +331,9 @@ func (f *fn) constDecl(d *ast.ConstDecl) *opd {
 		return o
 	}
 	if o.cv == nil {
+		if r, ok := f.constTable(d, o); ok {
+			return r
+		}
 		h := f.errf(d.Pos, "%s is not constant", d.Name)
 		h.Help = "a const is worked out by the compiler; make this a local variable, or a function that returns it"
 		return f.c.badOpd(d.Pos)

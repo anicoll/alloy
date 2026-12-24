@@ -1,0 +1,13 @@
+// error: use of moved value "b"
+package main
+
+import "fmt"
+
+type Shape interface { Area() int }
+type Sq struct { s int; l []int }
+func (s Sq) Area() int { return s.s }
+func main() {
+	b := Sq{1, []int{}}
+	var s Shape = b
+	fmt.Println(b.s, s.Area())
+}

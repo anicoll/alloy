@@ -142,6 +142,11 @@ func (p *printer) param(a ast.Param) {
 	case ast.ModeOwn:
 		p.ws("own ")
 	}
+	if a.Variadic {
+		p.ws("...")
+		p.typ(a.Type.(*ast.ListType).Elem)
+		return
+	}
 	p.typ(a.Type)
 }
 
@@ -248,6 +253,9 @@ func (p *printer) typ(t ast.TypeExpr) {
 	case *ast.InterfaceType:
 		p.ws("interface ")
 		members(p, t.Methods, func(m *ast.FuncDecl) {
+			if m.Recv != nil {
+				p.ws("mut ")
+			}
 			p.ws(m.Name)
 			p.signature(m.Params, m.Result)
 		})

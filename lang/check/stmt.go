@@ -685,6 +685,10 @@ func (f *fn) opAssign(lhs ast.Expr, op string, rhs ast.Expr, pos ast.Pos) {
 	if o.isBad(c) {
 		return
 	}
+	// s += s and the like: the right side is read before s changes.
+	if p.t.Kind == types.String && op == "+" && o.cv == nil && rootName(exprString(lhs)) == rootName(exprString(rhs)) {
+		o = f.hidden("v", f.cloneOf(f.noRef(o), pos))
+	}
 	if pure(p.x) {
 		f.update(p, op, o, e)
 		return

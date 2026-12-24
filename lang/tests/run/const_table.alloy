@@ -1,0 +1,34 @@
+package main
+
+import "fmt"
+
+const primes = [5]int{2, 3, 5, 7, 11}
+const names = [3]string{"a", "", "c"}
+const ratios = [2]float64{0.5, 2}
+
+type S struct{ t string }
+
+func sum(xs []int) int {
+	t := 0
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+func main() {
+	p := primes
+	p[0] = 100
+	const flags = [2]bool{true, false}
+	t := 0
+	for i := range len(primes) {
+		t += primes[i]
+	}
+	n := names[2].clone()
+	n += n
+	s := S{"xy"}
+	s.t += s.t
+	l := []string{"q", "r"}
+	l[0] += l[1]
+	fmt.Println(p, primes, t, sum(primes[1:3]), names, ratios, flags, n, s.t, l)
+}

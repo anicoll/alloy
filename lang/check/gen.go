@@ -338,6 +338,9 @@ func (c *checker) whyNoClone(t *types.Type, seen map[*types.Type]bool) string {
 			}
 		}
 	case types.Struct, types.Enum:
+		if c.isIface(t) {
+			return c.ts(t) + " is an interface value; declare clone in the interface to copy it"
+		}
 		if t.Named.DropFn != "" {
 			return c.ts(t) + " has a drop method, so it needs a clone method of its own"
 		}
@@ -485,6 +488,8 @@ func (f *fn) zero(t *types.Type, pos ast.Pos, what string) *opd {
 	switch {
 	case t == c.bad:
 		return c.badOpd(pos)
+	case c.isIface(t):
+		return f.bad(pos, "%s is an interface and has no zero value, so %s needs a value", c.ts(t), what)
 	case t.IsNumber():
 		return konst(constant.MakeInt64(0), utNone, t, pos)
 	case t.Kind == types.Bool:
@@ -558,6 +563,9 @@ func (c *checker) hasZero(t *types.Type) bool {
 	case types.Struct:
 		if c.isPrelude(t, "Map") {
 			return true
+		}
+		if c.isIface(t) {
+			return false
 		}
 		for _, fd := range t.Named.Fields {
 			if !c.hasZero(fd.Type) {

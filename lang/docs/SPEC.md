@@ -75,6 +75,8 @@ extern func getpid() int32          // C function, no body
 ```
 
 - There are no mutable package variables. `const` only.
+- A `const` can also be an array of numbers, bools or strings written out,
+  `const primes = [5]int{2, 3, 5}`: it is read-only data in the executable.
 - Names starting with a capital are exported from a package, as in Go.
 - A program is `package main` with `func main()`, `func main() Result[void]`
   (an `Err` prints `error: msg` on stderr and exits 1).
@@ -113,13 +115,50 @@ arguments, or written `F[int](x)`. Every instantiation is compiled separately
 (no boxing, no dictionaries) and **the body is type-checked per
 instantiation**.
 
-Interfaces: `type Writer interface { Write(p []byte) Result[int] }`. In draft 0
-an interface may be used as a constraint, or as a parameter type, which means
-"generic over any type with these methods" and is dispatched statically. Lists
-or fields of interface type are not supported yet.
+Interfaces: `type Writer interface { mut Write(p []byte) Result[int] }`. An
+interface is both a constraint and a type of its own (§4.1). A method written
+`mut M(..)` may change the value it is called on; `M(..)` only reads it.
 
 A type with a method `func (x mut T) drop()` has it called automatically when a
 value dies, before its fields are dropped. Such a type is never copy.
+
+Variadic parameters: `func f(sep string, xs ...int)`, called `f(",", 1, 2)` or
+`f(",", list...)`. `xs` is a `[]int`. The separate arguments are put into a new
+list, so a value that moves is moved into it. Only declared functions and
+methods can be variadic, not func literals or func types, and not `mut`.
+
+### 4.1 Interface values
+
+An interface type can be the type of a list element, field, map value, local,
+result, channel element and `own` parameter:
+`shapes := []Shape{Circle{1}, Square{2}}`.
+
+- An interface value owns a concrete value on the heap: it is the pair
+  `{data, vtable}`. A concrete value turns into one wherever the interface type
+  is expected, which **moves** the value in (a copy type is copied). It moves,
+  can't be compared, has no zero value, and dropping it drops the concrete value
+  (running its `drop` method).
+- `func f(x I)` (borrowed, `mut` or `own` parameter of a declared function) stays
+  **generic**: called with a concrete type it is compiled for that type and
+  dispatches statically. Called with an interface value it dispatches through
+  the vtable.
+- Parameters of func values, func literals and interface methods really have the
+  interface type. A variable or a part of one is **lent** to them without
+  allocating (`&I` is a pointer to a pair on the caller's stack); it stays
+  borrowed like any other borrow. A temporary is moved to the heap. `go` and
+  `defer` can't lend a variable: store it in a variable of type `I` first. A
+  `mut` parameter of type `I` needs a variable of type `I`.
+- A type can be used as `I` if it has all of I's methods. A method that changes
+  its receiver (`mut`) needs `mut` in the interface; a method that takes its
+  receiver (`own`) can't be called through an interface, so such a type can't be
+  used. A value that holds a borrow can't become an interface value.
+- An interface value can't be converted to another interface, and there is no
+  type switch or downcast yet: use an enum where the set of types is closed.
+- `clone` exists only if the interface declares it. `%v` uses the interface's
+  `String() string`; without one the value can't be printed.
+- An interface can't have methods declared on it.
+- The vtable is a constant `{drop, size, align, type id, methods in interface
+  order}`, so LLVM can call directly where it sees which value it is.
 
 ## 5. Ownership
 
@@ -139,6 +178,9 @@ value dies, before its fields are dropped. Such a type is never copy.
 6. A struct, enum, list, map or channel can't contain a borrow, except
    `Option`, `Result` and tuples used as results and locals. Storing a borrow
    is an error that suggests `.clone()`.
+   A func value that is owned or stored (in a struct, list, map or `own`
+   parameter) never borrows, whatever way it got there, so a function may keep
+   what it takes with `own` anywhere.
 7. A function may return a borrow (`-> &T` in the signature, written
    `func first(xs []User) &User`). The result borrows from every borrowed
    parameter. Returning a borrow of a local is an error.
@@ -151,9 +193,11 @@ value dies, before its fields are dropped. Such a type is never copy.
    `append`, `insert` or `reserve` on one through a `mut` parameter panics, and
    so do `replace(w, v)` and `swap(w, v)`, which would take the list away.
 10. Every local is assignable. Taking `mut` of a local needs no marker.
-11. `move(x)` moves a local explicitly. `clone()` exists on every type whose
-    parts can be cloned; it is generated.
-12. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
+11. `move(x)` moves a local explicitly. `move(x.f)` takes the field `f` out of
+    an owned local struct without a `drop` method and gives up `x`: its other
+    fields are dropped, and `x` can't be used again until assigned.
+12. `clone()` exists on every type whose parts can be cloned; it is generated.
+13. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
     statement, or a narrower block, ends a value early.
 
 ## 6. Expressions and statements

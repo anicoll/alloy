@@ -104,8 +104,12 @@ func (e *fn) dropMembers(body string, ts []*types.Type, base string) {
 
 func (e *fn) dropBody(t *types.Type, p string) {
 	g := e.g
-	if t.Named != nil && t.Named.DropFn != "" {
+	if t.Named != nil && t.Named.DropFn != "" && !t.Named.Iface {
 		e.ins("call fastcc void %s(ptr %s)", sym(t.Named.DropFn), p)
+	}
+	if t.Named != nil && t.Named.Iface {
+		e.dropIface(p)
+		return
 	}
 	free := func(data, bytes string) { e.ins("call void %s(ptr %s, i64 %s)", g.rt("rt_free"), data, bytes) }
 	switch t.Kind {

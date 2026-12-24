@@ -5,7 +5,9 @@ import (
 	"github.com/anicoll/alloy/lang/mir"
 )
 
-func escapingOp(op hir.Op) bool { return op == hir.PtrOfPlace || op == hir.ListPtr || op == hir.StrPtr }
+func escapingOp(op hir.Op) bool {
+	return op == hir.PtrOfPlace || op == hir.ListPtr || op == hir.StrPtr || op == hir.IfaceRef || op == hir.IfaceMethod
+}
 
 // uses calls f for every local a statement or terminator mentions.
 func uses(n any, f func(mir.LocalID)) {
