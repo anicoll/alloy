@@ -54,7 +54,7 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 ## Results
 
 Best of 7 runs in seconds, process start included, from `bench/run.sh -n 7`.
-Intel Xeon 2.1 GHz with AVX-512, 4 virtual CPUs, clang 18.1.3, 2026-12-24.
+A cloud machine with 4 virtual CPUs, clang 18.1.3, 2026-12-24.
 **The machine was shared with other jobs. Differences under 15 % are noise.**
 A rerun of the merged compiler on 2026-12-25, with nothing else running, gave the
 same picture: single results moved by up to 30 % between runs, and only wordmap
