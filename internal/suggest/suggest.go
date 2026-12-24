@@ -270,13 +270,22 @@ type ExplainReport struct {
 // the compiler/stack classification (see coverage.isHeapSite semantics);
 // Reuse is nil when the site is not a reuse-transform candidate.
 type SiteInput struct {
-	Site  lifetime.SiteReport
-	Plan  *reclaim.Plan
-	Heap  bool
-	Reuse *reuse.Site
+	Site lifetime.SiteReport
+	// Plan comes from the graph that the report covers, and Rewrite from the
+	// smaller one that rewrites are limited to. Rewrite is nil for a site in a
+	// function that only the report covers. A site is eligible only if both
+	// plans are.
+	Plan    *reclaim.Plan
+	Rewrite *reclaim.Plan
+	Heap    bool
+	Reuse   *reuse.Site
 	// NoCost marks a site that is never allocated at run time (see
 	// flow.AppendScratch), so no profile sample is joined to it.
 	NoCost bool
+}
+
+func (si SiteInput) eligible(assumptions bool) bool {
+	return si.Plan != nil && si.Rewrite != nil && si.Plan.Eligible(assumptions) && si.Rewrite.Eligible(assumptions)
 }
 
 // Input controls Build.
@@ -834,13 +843,13 @@ func suggestionFor(si SiteInput, diffByFile map[string]string) *Suggestion {
 		s.Assumptions = append(s.Assumptions, AssumptionOut{Code: si.Reuse.Assumption, Source: "reuse transform"})
 		s.Preview = Preview{Applies: true, File: file, Diff: diffByFile[file]}
 		s.Category = "transformed"
-	case si.Plan != nil && si.Plan.Eligible(false):
+	case si.eligible(false):
 		s.Eligibility = Eligible
 		s.EligibilityReason = "reclamation plan is transformation-eligible without assumptions"
 		if si.Reuse != nil {
 			s.Preview = Preview{Applies: false, Reason: si.Reuse.Reason, File: file}
 		}
-	case si.Plan != nil && si.Plan.Eligible(true):
+	case si.eligible(true):
 		s.Eligibility = EligibleConditional
 		s.Conditional = true
 		s.EligibilityReason = "transformation-eligible only under the plan's listed assumptions"
@@ -852,6 +861,8 @@ func suggestionFor(si SiteInput, diffByFile map[string]string) *Suggestion {
 			s.Preview = Preview{Applies: false, Reason: si.Reuse.Reason, File: file}
 		case len(s.Declines) > 0:
 			s.EligibilityReason = s.Declines[0]
+		case si.Rewrite == nil && si.Plan != nil && si.Plan.Eligible(true):
+			s.EligibilityReason = "no static call in the analysed packages reaches this function, and rewrites are limited to functions that one does"
 		default:
 			s.EligibilityReason = "no transformation proposed by the plan engine"
 		}

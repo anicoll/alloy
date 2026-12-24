@@ -250,7 +250,7 @@ func Build(prog *load.Program, version, profilePath string) (*Report, error) {
 // It builds a shared analysis context; callers running several
 // analyses over one load should use BuildWithOptionsCtx.
 func BuildWithOptions(prog *load.Program, version string, opts Options) (*Report, error) {
-	return BuildWithOptionsCtx(analysis.Build(prog), version, opts)
+	return BuildWithOptionsCtx(analysis.BuildForReport(prog), version, opts)
 }
 
 // BuildWithOptionsCtx is BuildWithOptions over an existing shared
@@ -326,7 +326,7 @@ func BuildWithOptionsCtx(ctx *analysis.Context, version string, opts Options) (*
 	}
 	rep.Implicit = newImplicitInventory(implicit, excluded)
 	if opts.Transform {
-		transformed, err := transformedPositionsWith(ctx, analysis, version, opts.TrustIOContract)
+		transformed, err := transformedPositions(prog, version, opts.TrustIOContract)
 		if err != nil {
 			return nil, err
 		}
@@ -482,15 +482,16 @@ func compilerKeepsOnStack(attr *SiteAttribution) bool {
 	return noEscape && !heap
 }
 
-// transformedPositionsWith runs the same engine as the default `golife reuse`
+// transformedPositions runs the same engine as the default `golife reuse`
 // (analyser reclamation plans) and accepts an assumption only when the caller
 // passed its flag. The value says whether the rewrite relies on an
 // assumption (RPT-011); the legacy engine is not used, because it rewrote
-// sites the default engine declines. It derives its plans from the
-// caller's lifetime report over the shared context, so no second
-// model check runs.
-func transformedPositionsWith(ctx *analysis.Context, rep *lifetime.Report, version string, trustIO bool) (map[string]bool, error) {
-	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.BuildFrom(rep, ctx, version)}
+// sites the default engine declines. It has a context of its own: the
+// report's covers functions that `golife reuse` does not look at.
+func transformedPositions(prog *load.Program, version string, trustIO bool) (map[string]bool, error) {
+	own := *prog
+	ctx := analysis.Build(&own)
+	opts := reuse.Options{TrustIOContract: trustIO, Plans: reclaim.BuildFrom(lifetime.AnalyseWith(ctx, version), ctx, version)}
 	if trustIO {
 		opts.AcceptAssumptions = []string{"io_no_retain"}
 	}

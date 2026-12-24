@@ -37,6 +37,11 @@ type Graph struct {
 	// when Scope.MaxFunctions cut the graph off.
 	member map[*ssa.Function]bool
 	fault  Fault // see ParseFault
+	// plain is what Build makes of the same program, and unlisted holds the
+	// closures that only this graph has and that are used other than by calling
+	// them. Both are nil unless BuildDeclared made this graph.
+	plain    *Graph
+	unlisted map[*ssa.Function]bool
 
 	hiddenMu sync.Mutex
 	hidden   map[ssa.Value]bool // see FaultHidden
@@ -86,8 +91,54 @@ func Build(p *load.Program) *Graph { return build(p, nil) }
 // through an interface, and code that is not loaded may call an exported one.
 // It leaves p as it is.
 func BuildDeclared(p *load.Program) *Graph {
-	own := *p
-	return build(&own, Runnable(p).Functions)
+	plain, own := *p, *p
+	g := build(&own, Runnable(p).Functions)
+	g.plain, g.unlisted = build(&plain, nil), map[*ssa.Function]bool{}
+	for _, fn := range g.Functions {
+		if fn.Parent() != nil && g.usedAsValue(fn) {
+			g.unlisted[fn] = true
+		}
+	}
+	return g
+}
+
+// StaticallyReached reports whether Build has fn too, so that the commands
+// which rewrite look at it.
+func (g *Graph) StaticallyReached(fn *ssa.Function) bool {
+	return g.plain == nil || g.plain.member[fn]
+}
+
+// moreCallers reports whether fn may have callers that CallSites does not list,
+// where accept says which kinds of call matter. The functions that BuildDeclared
+// adds bring calls with them. Where Build saw no call of fn, such a call would
+// otherwise turn "called by unknown code" into "called here and nowhere else".
+// That holds only for a closure that nothing but a call uses.
+func (g *Graph) moreCallers(fn *ssa.Function, accept func(CallSiteRef) bool) bool {
+	if g.plain == nil || slices.ContainsFunc(g.plain.CallSites[fn], accept) {
+		return false
+	}
+	return fn.Parent() == nil || g.plain.member[fn] || g.unlisted[fn]
+}
+
+// usedAsValue reports whether v, a function or a closure, is used other than by
+// calling it.
+func (g *Graph) usedAsValue(v ssa.Value) bool {
+	for _, use := range g.Uses[v] {
+		switch ins := use.Instr.(type) {
+		case ssa.CallInstruction:
+			if ins.Common().Value != v || slices.Contains(ins.Common().Args, v) {
+				return true
+			}
+		case *ssa.MakeClosure:
+			if ins.Fn != v || slices.Contains(ins.Bindings, v) || g.usedAsValue(ins) {
+				return true
+			}
+		case *ssa.DebugRef:
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 func build(p *load.Program, extra []*ssa.Function) *Graph {
@@ -157,7 +208,11 @@ func build(p *load.Program, extra []*ssa.Function) *Graph {
 		}
 	}
 	for _, fn := range extra {
-		add(fn)
+		// Runnable also lists the initialisers of loaded dependencies. A bound
+		// method or a thunk has no package.
+		if pkgOf(fn) == "" || g.inScope(fn) {
+			add(fn)
+		}
 	}
 	rootsDone = true
 	for len(queue) > 0 {

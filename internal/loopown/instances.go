@@ -85,7 +85,10 @@ func (x *instances) missing(fn *ssa.Function) *ownership.Blocker {
 		x.analysed = newIndex()
 		x.analysed.local = localTypes(slices.Values(x.ctx.Graph.Functions))
 		for _, f := range x.ctx.Graph.Functions {
-			x.analysed.function(f)
+			// A report also covers the others, but no plan of a rewrite does.
+			if x.ctx.Graph.StaticallyReached(f) {
+				x.analysed.function(f)
+			}
 		}
 		x.program = indexOf(x.ctx.Prog)
 	}
