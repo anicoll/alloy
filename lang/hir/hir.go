@@ -13,10 +13,20 @@ import (
 	"github.com/anicoll/alloy/lang/types"
 )
 
+// VTable is the method table of one concrete type used as one interface.
+type VTable struct {
+	Iface    *types.Type
+	Concrete *types.Type
+	// Methods are thunks, in the interface's order: (args..., self) with self a
+	// borrow of the concrete value.
+	Methods []*Func
+}
+
 type Program struct {
-	U     *types.Universe
-	Funcs []*Func // every instantiation that is reachable, prelude included
-	Main  *Func
+	VTables []*VTable
+	U       *types.Universe
+	Funcs   []*Func // every instantiation that is reachable, prelude included
+	Main    *Func
 }
 
 type Func struct {
@@ -322,6 +332,9 @@ const (
 	AtomicCAS    // (p, old, new) bool
 	ScopeCurrent // () RawPtr[byte]: the innermost scope's handle
 	FnPtr        // (FuncRef) RawPtr[byte]: C function pointer of a non-closure
+	IfaceMake    // (v own C, vtable int) Iface: moves v to the heap
+	IfaceRef     // (Borrow C, vtable int) Ref(Iface): no allocation
+	IfaceMethod  // (Borrow Iface, k int) Ref(Func): method k bound to the value
 )
 
 // ---- statements ----

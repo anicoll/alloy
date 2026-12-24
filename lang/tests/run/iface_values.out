@@ -1,0 +1,18 @@
+circle 3
+a 4
+b 9
+25
+2500
+drop square sq
+circle 3
+sq 4
+27 27 400 48
+circle 27
+N4 [N1 N2]
+circle 3
+b 900
+sq 4
+drop square sq
+drop square b
+drop square sq
+drop square a

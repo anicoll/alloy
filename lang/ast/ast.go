@@ -139,7 +139,7 @@ type (
 	InterfaceType struct {
 		Pos     Pos
 		Methods []*FuncDecl
-	} // no Recv, no Body
+	} // no Body; Recv is nil, or has only Mode mut
 )
 
 type Field struct {

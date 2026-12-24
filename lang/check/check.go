@@ -141,6 +141,10 @@ type checker struct {
 
 	gen map[string]*hir.Func // clone$T, eq$T, ...
 
+	ifaces    map[*types.Type]*ifaceInfo
+	vtables   []*hir.VTable
+	vtableIdx map[vtableKey]int
+
 	// Which func parameters end up being called from several tasks.
 	shareEdges map[paramRef][]paramRef
 	shared     map[paramRef]bool
@@ -168,7 +172,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	c := &checker{U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, deps: map[*hir.Func][]*hir.Func{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
-		anon: map[*ast.StructType]string{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}}
+		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}}
 	c.bad, _ = c.U.NamedType(types.Struct, "<error>")
 	b := c.U.Basic
 	c.tBool, c.tInt, c.tUint, c.tByte, c.tRune = b(types.Bool), b(types.Int64), b(types.Uint64), b(types.Uint8), b(types.Int32)
@@ -219,7 +223,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	if len(d.Diags) > before || start == nil {
 		return nil
 	}
-	prog := &hir.Program{U: c.U, Main: start, Funcs: c.reachable(start)}
+	prog := &hir.Program{U: c.U, Main: start, Funcs: c.reachable(start), VTables: c.vtables}
 	c.erase(prog)
 	return prog
 }
@@ -395,6 +399,15 @@ func (c *checker) prepare(fo *funcObj) {
 		own = append(own, tparam{tp.Name, tp.Constraint})
 	}
 	if r := fo.d.Recv; r != nil {
+		if nt, ok := r.Type.(*ast.NamedType); ok {
+			if to, ok := c.lookupType(s, nt, false).(*typeObj); ok {
+				if _, iface := to.d.Type.(*ast.InterfaceType); iface {
+					c.errf(r.Pos, "%s is an interface, which can't have methods of its own", nt.Name).Help = "write a function that takes it as a parameter"
+					fo.bad = true
+					delete(c.methods, fo.d.Name)
+				}
+			}
+		}
 		fo.recv = r.Type
 		if nt, ok := r.Type.(*ast.NamedType); ok {
 			to, _ := c.lookupType(s, nt, false).(*typeObj)

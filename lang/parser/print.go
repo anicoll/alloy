@@ -248,6 +248,9 @@ func (p *printer) typ(t ast.TypeExpr) {
 	case *ast.InterfaceType:
 		p.ws("interface ")
 		members(p, t.Methods, func(m *ast.FuncDecl) {
+			if m.Recv != nil {
+				p.ws("mut ")
+			}
 			p.ws(m.Name)
 			p.signature(m.Params, m.Result)
 		})

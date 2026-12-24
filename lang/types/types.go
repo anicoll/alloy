@@ -69,6 +69,9 @@ type Named struct {
 	Variants []Variant // Enum
 	// DropFn is the symbol of the type's drop method ("" if none). It takes &mut T.
 	DropFn string
+	// Iface marks an interface value: a Struct of the two rawptr fields data
+	// and vtable. It owns what data points to (DropFn is "$iface").
+	Iface bool
 }
 
 type Field struct {

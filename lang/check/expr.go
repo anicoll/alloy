@@ -1308,6 +1308,9 @@ func (f *fn) quietly(body func()) {
 
 func (f *fn) structLit(e *ast.CompositeLit, t *types.Type) *opd {
 	c := f.c
+	if c.isIface(t) {
+		return f.bad(e.Pos, "%s is an interface: write the value of a type that has its methods", c.ts(t))
+	}
 	lit := &hir.StructLit{T: ht(t, e.Pos), Fields: make([]hir.Expr, len(t.Named.Fields))}
 	keyed := len(e.Elems) > 0 && e.Elems[0].Key != nil
 	if len(e.Elems) > 0 && !keyed && len(e.Elems) != len(lit.Fields) {

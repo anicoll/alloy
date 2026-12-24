@@ -36,6 +36,7 @@ type fn struct {
 	inGo    bool // checking the callee and arguments of a go statement
 	inScope int  // depth of scope { } blocks
 	inLoop  int
+	noLend  int  // inside the arguments of go or defer
 	defers  *opd // the hidden list, when there are defers in loops
 	nclo    int  // closures so far, on the outermost function
 	iota    *int
@@ -771,6 +772,16 @@ func (f *fn) use(o *opd, want *types.Type, what string) hir.Expr {
 	}
 	if o.t != nil && o.t.Kind == types.Never {
 		return o.x
+	}
+	if c.isIface(want) && (o.cv != nil || !f.same(o.t, want)) {
+		if x := f.toIface(o, want, what); x != nil {
+			return x
+		}
+	}
+	if want.Kind == types.Ref && c.isIface(want.Elem) {
+		if x, ok := f.lendIface(o, want, what); ok {
+			return x
+		}
 	}
 	if o.cv != nil {
 		if want.Kind == types.Ref && want.Elem.Kind != types.String || want.Kind == types.Ref && want.Mut {

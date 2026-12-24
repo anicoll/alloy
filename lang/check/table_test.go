@@ -175,8 +175,8 @@ func main() { }`,
 	{`	switch 1 { case "a": }`,
 		`cannot use "a" (a constant string) as int`},
 	{`type I interface { M() }
-func main() { var xs []I; fmt.Println(len(xs)) }`,
-		`interface I can only be a constraint or the type of a parameter for now`},
+func main() { var x I; fmt.Println(x) }`,
+		`I is an interface and has no zero value`},
 	{`	x := 1
 	defer x`,
 		`defer needs a function call`},

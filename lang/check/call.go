@@ -890,6 +890,8 @@ func (f *fn) lifted(e *ast.FuncLit, args []ast.Expr, task, late bool) (*hir.Func
 
 func (f *fn) goExpr(e *ast.Go) *opd {
 	c := f.c
+	f.noLend++
+	defer func() { f.noLend-- }()
 	var h *hir.Func
 	var args []hir.Expr
 	if lit, ok := e.Call.Fun.(*ast.FuncLit); ok {
@@ -979,6 +981,8 @@ func (f *fn) once(call *hir.Call, pos ast.Pos) (*hir.Func, []hir.Expr) {
 }
 
 func (f *fn) deferStmt(s *ast.DeferStmt) {
+	f.noLend++
+	defer func() { f.noLend-- }()
 	c := f.c
 	home := f
 	if f.inLoop > 0 && !f.info.loopDefer {

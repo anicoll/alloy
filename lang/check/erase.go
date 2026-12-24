@@ -101,4 +101,7 @@ func (c *checker) erase(p *hir.Program) {
 	for _, f := range p.Funcs {
 		walk(reflect.ValueOf(f))
 	}
+	for _, v := range p.VTables {
+		v.Iface, v.Concrete = erase(v.Iface), erase(v.Concrete)
+	}
 }

@@ -146,7 +146,7 @@ var opNames = []string{"invalid", "ptr_load", "ptr_store", "ptr_add", "ptr_sub",
 	"mem_zero", "list_ptr", "list_cap", "list_from_raw", "list_set", "window_from_raw", "str_ptr", "str_cap",
 	"str_from_raw", "str_window", "str_set", "len", "likely", "unlikely", "panic", "ref_from_ptr",
 	"ref_mut_from_ptr", "sqrt", "floor", "ceil", "trunc", "fabs", "fma", "popcount", "clz", "ctz", "bswap", "rotl",
-	"mulhi", "atomic_load", "atomic_store", "atomic_add", "atomic_cas", "scope_current", "fn_ptr"}
+	"mulhi", "atomic_load", "atomic_store", "atomic_add", "atomic_cas", "scope_current", "fn_ptr", "iface_make", "iface_ref", "iface_method"}
 
 func opName(o hir.Op) string {
 	if int(o) >= 0 && int(o) < len(opNames) {

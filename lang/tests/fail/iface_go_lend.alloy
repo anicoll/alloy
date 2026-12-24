@@ -1,0 +1,13 @@
+// error: go and defer can't lend b
+package main
+
+import "fmt"
+
+type Shape interface { Area() int }
+type Sq struct { s int; l []int }
+func (s Sq) Area() int { return s.s }
+func main() {
+	g := func(s Shape) { fmt.Println(s.Area()) }
+	b := Sq{1, []int{}}
+	defer g(b)
+}

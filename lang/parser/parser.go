@@ -697,6 +697,9 @@ func (p *parser) interfaceType(pos ast.Pos) *ast.InterfaceType {
 	it := &ast.InterfaceType{Pos: pos}
 	p.body(false, func() {
 		m := &ast.FuncDecl{Pos: p.pos()}
+		if p.got("mut") {
+			m.Recv = &ast.Param{Pos: m.Pos, Mode: ast.ModeMut}
+		}
 		m.Name = p.member("method name")
 		m.Params = p.params()
 		m.Result = p.result()

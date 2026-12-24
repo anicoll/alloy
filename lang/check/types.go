@@ -226,11 +226,6 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 			c.errf(te.Pos, "%s is not exported by package %s", te.Name, te.Pkg)
 			return c.bad
 		}
-		if _, ok := o.d.Type.(*ast.InterfaceType); ok {
-			c.errf(te.Pos, "interface %s can only be a constraint or the type of a parameter for now", name).Help =
-				"lists, fields and results of interface type aren't supported; an enum with one variant per type does the job"
-			return c.bad
-		}
 		if len(te.Args) != len(o.d.TypeParams) {
 			c.errf(te.Pos, "%s needs %s, got %d", name, plural(len(o.d.TypeParams), "type argument"), len(te.Args))
 			return c.bad
@@ -371,6 +366,8 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 		kind = types.Struct
 	case *ast.EnumType:
 		kind = types.Enum
+	case *ast.InterfaceType:
+		kind = types.Struct
 	default:
 		return c.otherType(o, s, name, args, pos)
 	}
@@ -387,6 +384,10 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 		if why := c.satisfies(args[i], tp.Constraint, s); why != "" {
 			c.errf(pos, "%s can't be a type argument of %s: %s", c.ts(args[i]), o.d.Name, why)
 		}
+	}
+	if it, ok := o.d.Type.(*ast.InterfaceType); ok {
+		c.ifaceType(t, o, it, s)
+		return t
 	}
 	c.begin(t)
 	defer c.end(t, o.d.Pos)
@@ -623,7 +624,11 @@ func (c *checker) hasMethod(t *types.Type, m *ast.FuncDecl, is *tscope) string {
 	if hit.obj == nil {
 		return "it has no method " + m.Name
 	}
-	in := c.instantiate(hit.obj, hit.env, m.Pos)
+	env, ok := c.implicitEnv(hit, m, is)
+	if !ok {
+		return "its method " + m.Name + " is generic"
+	}
+	in := c.instantiate(hit.obj, env, m.Pos)
 	want := c.U.Func(c.paramTypes(is, m.Params), c.resolve(is, m.Result))
 	got := c.U.Func(in.params[1:], in.result)
 	if want != got {
@@ -878,6 +883,9 @@ func (c *checker) method(t *types.Type, name string) *methodHit {
 	key := methodKey{t, name}
 	if h, ok := c.hits[key]; ok {
 		return h
+	}
+	if c.isIface(t) {
+		return c.ifaceMethod(t, name)
 	}
 	best, bestScore := &methodHit{}, -1
 	for _, fo := range c.methods[name] {

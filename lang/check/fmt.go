@@ -383,6 +383,10 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 			return
 		}
 	}
+	if c.isIface(t) {
+		f.errf(pos, "%s can't be printed: it has no String method", c.ts(t))
+		return
+	}
 	conv := func(to *types.Type) *opd {
 		if o.cv != nil || o.t == to {
 			if o.cv != nil && o.t != to {
@@ -531,7 +535,7 @@ func (f *fn) fmtFn(t *types.Type, pos ast.Pos) *hir.Func {
 			}
 			t := o.t
 			compound := t.Kind == types.List || t.Kind == types.Array || t.Kind == types.Tuple || t.Kind == types.Struct || t.Kind == types.Enum
-			if compound && g.stringer(o, pos) == nil {
+			if compound && !c.isIface(t) && g.stringer(o, pos) == nil {
 				h := g.fmtFn(t, pos)
 				g.emit(&hir.ExprStmt{Pos: pos, X: g.callHIR(pos, h, g.use(sink, h.Params[0].Type, ""), g.use(o, h.Params[1].Type, ""), g.toValue(flags))})
 				return

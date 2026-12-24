@@ -106,13 +106,45 @@ arguments, or written `F[int](x)`. Every instantiation is compiled separately
 (no boxing, no dictionaries) and **the body is type-checked per
 instantiation**.
 
-Interfaces: `type Writer interface { Write(p []byte) Result[int] }`. In draft 0
-an interface may be used as a constraint, or as a parameter type, which means
-"generic over any type with these methods" and is dispatched statically. Lists
-or fields of interface type are not supported yet.
+Interfaces: `type Writer interface { mut Write(p []byte) Result[int] }`. An
+interface is both a constraint and a type of its own (§4.1). A method written
+`mut M(..)` may change the value it is called on; `M(..)` only reads it.
 
 A type with a method `func (x mut T) drop()` has it called automatically when a
 value dies, before its fields are dropped. Such a type is never copy.
+
+### 4.1 Interface values
+
+An interface type can be the type of a list element, field, map value, local,
+result, channel element and `own` parameter:
+`shapes := []Shape{Circle{1}, Square{2}}`.
+
+- An interface value owns a concrete value on the heap: it is the pair
+  `{data, vtable}`. A concrete value turns into one wherever the interface type
+  is expected, which **moves** the value in (a copy type is copied). It moves,
+  can't be compared, has no zero value, and dropping it drops the concrete value
+  (running its `drop` method).
+- `func f(x I)` (borrowed, `mut` or `own` parameter of a declared function) stays
+  **generic**: called with a concrete type it is compiled for that type and
+  dispatches statically. Called with an interface value it dispatches through
+  the vtable.
+- Parameters of func values, func literals and interface methods really have the
+  interface type. A variable or a part of one is **lent** to them without
+  allocating (`&I` is a pointer to a pair on the caller's stack); it stays
+  borrowed like any other borrow. A temporary is moved to the heap. `go` and
+  `defer` can't lend a variable: store it in a variable of type `I` first. A
+  `mut` parameter of type `I` needs a variable of type `I`.
+- A type can be used as `I` if it has all of I's methods. A method that changes
+  its receiver (`mut`) needs `mut` in the interface; a method that takes its
+  receiver (`own`) can't be called through an interface, so such a type can't be
+  used. A value that holds a borrow can't become an interface value.
+- An interface value can't be converted to another interface, and there is no
+  type switch or downcast yet: use an enum where the set of types is closed.
+- `clone` exists only if the interface declares it. `%v` uses the interface's
+  `String() string`; without one the value can't be printed.
+- An interface can't have methods declared on it.
+- The vtable is a constant `{drop, size, align, type id, methods in interface
+  order}`, so LLVM can call directly where it sees which value it is.
 
 ## 5. Ownership
 
