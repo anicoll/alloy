@@ -41,7 +41,8 @@ type summary struct {
 	used    map[*object]step // read or written by the function
 	written map[*object]bool // appended to, or an element was stored
 	gaps    map[*object]rawGap
-	waits   bool // it waits for a goroutine or channel
+	puts    map[*object]bool // given back somewhere in the function
+	waits   bool             // it waits for a goroutine or channel
 }
 
 // An exit is one way to leave a function. Ways that differ in what they gave
@@ -108,7 +109,7 @@ func (a *analyser) summarise(fn *ssa.Function) *summary {
 		return nil
 	}
 	f := &frame{analyser: a, fn: fn, loops: loopBlocks(fn), sum: &summary{
-		used: map[*object]step{}, written: map[*object]bool{}, gaps: map[*object]rawGap{},
+		used: map[*object]step{}, written: map[*object]bool{}, gaps: map[*object]rawGap{}, puts: map[*object]bool{},
 	}}
 	if !f.run() {
 		return nil
@@ -200,6 +201,16 @@ func (f *frame) run() bool {
 			return false
 		}
 		f.sum.exits = append(f.sum.exits, e)
+	}
+	// Memory of the caller that an unknown call may have kept, and that goes
+	// back here.
+	for _, o := range sortedObjects(f.sum.gaps) {
+		for p := range f.sum.puts {
+			if o == p || o.buffer && o.within(p) {
+				f.note(f.sum.gaps[o])
+				break
+			}
+		}
 	}
 	return true
 }
@@ -428,6 +439,14 @@ func extend(r refs, path string) refs {
 }
 
 func (f *frame) load(s *state, p place, t types.Type, at ssa.Instruction) refs {
+	r := f.loadPlace(s, p, t, at)
+	if strings.Contains(p.path, "[]") {
+		return r.element()
+	}
+	return r
+}
+
+func (f *frame) loadPlace(s *state, p place, t types.Type, at ssa.Instruction) refs {
 	if !holdsPointer(t) {
 		return nil
 	}
@@ -609,7 +628,7 @@ func (f *frame) instr(s *state, instr ssa.Instruction) {
 			}
 		}
 		if holdsPointer(i.Type()) {
-			f.set(s, i, r)
+			f.set(s, i, r.element())
 		}
 	case *ssa.Range:
 		f.use(s, f.get(s, i.X), instr, "read")
@@ -619,7 +638,7 @@ func (f *frame) instr(s *state, instr ssa.Instruction) {
 		for x := range f.get(s, i.Iter) {
 			r = union(r, s.mem[place{x.obj, x.path + "[]"}].refs)
 		}
-		f.set(s, i, r)
+		f.set(s, i, r.element())
 	case *ssa.Extract:
 		if t, ok := i.Tuple.(*ssa.Call); ok {
 			f.setIf(s, i, s.regs[slot{t, i.Index}])
@@ -692,6 +711,12 @@ func (f *frame) instr(s *state, instr ssa.Instruction) {
 		}
 		f.use(s, all, instr, "given to a goroutine")
 		f.share(s, all, step{what: "given to a goroutine", pos: position(instr)})
+		// When it runs is not known, so a Put there is not compared with uses here.
+		if fn, _ := f.callee(s, &i.Call); fn != nil {
+			if sum := f.summarise(fn); sum != nil && len(sum.puts) > 0 {
+				f.note(rawGap{callee: "Put in a goroutine", step: step{what: "started", pos: position(instr)}})
+			}
+		}
 	case *ssa.Defer:
 		s.deferred[i] = true
 	case *ssa.Return:

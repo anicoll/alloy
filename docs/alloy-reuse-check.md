@@ -29,7 +29,9 @@ Each finding has a `confidence`:
 
 - `definite`: on every path to the misuse the memory was given back first, and
   the value can be nothing else.
-- `possible`: one of the two does not hold, or the tool cannot tell.
+- `possible`: one of the two does not hold, or the tool cannot tell. Every
+  `stale_reuse` is possible, because the tool does not compare lengths: code that
+  filters a slice in place reads ahead of what it writes and is correct.
 
 Possible findings are hidden unless you pass `-possible`, because most of them
 are false (see [Measured rates](#measured-rates)). The report always gives their
@@ -49,8 +51,10 @@ The exit code is 2 if the check could not run.
 The report also lists what the tool did not follow:
 
 - `gaps`: calls that got pooled memory and whose code is not known, such as
-  interface methods and function values.
-- `unfollowed`: functions that call themselves or are too large.
+  interface methods, function values and functions that call themselves. A `Put`
+  of a part of a value, or of an element of a slice that the function did not
+  fill, is listed here too.
+- `unfollowed`: functions that are too large to check.
 - `assumed`: functions that were taken to keep none of their arguments, because
   their documentation says so. `(io.Writer).Write` is one.
 
@@ -87,7 +91,8 @@ Both real ones were possible findings. A default run does not show them.
 A planted fault is simpler than most real ones, so expect less on real code.
 
 `internal/reusecheck/testdata/cases` has 23 faulty programs, each with a correct
-twin. All 23 faults are found and the 23 twins have no finding.
+twin. All 23 faults are found, 13 of them as definite, and the 23 twins have no
+finding. A default run therefore shows 13.
 
 ## What it does not see
 
@@ -98,13 +103,15 @@ twin. All 23 faults are found and the 23 twins have no finding.
   list made from a channel or a slice does not.
 - **Pointer fields.** After `Put(x)`, buffers held by `x` count as given back.
   Other values that `x` points to do not.
-- **Elements.** All elements of a slice or map are one object. A loop that puts
-  back each element of a slice gives a false `double_put`, as a possible finding.
+- **Elements.** All elements of a slice or map are one object, so what is found
+  for an element is always possible. A loop that puts back each element of a
+  slice gives a false `double_put`.
 - **Errors.** An `error` that holds pooled memory is not followed.
 - **Panics.** The way through `recover` is not checked.
 - **Goroutines.** Memory that a goroutine still uses at `Put` is found. The order
-  of events between goroutines is not, except for a call to a `Wait` method.
-- **Large or recursive functions.** They are listed under `unfollowed`.
+  of events between goroutines is not, except for a call to a `Wait` method. A
+  function that starts a goroutine with a `Put` in it has a gap.
+- **Large functions.** They are listed under `unfollowed`.
 - **Files left out by build tags.** Use `-tags`.
 - **Test files.**
 

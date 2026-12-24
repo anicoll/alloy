@@ -9,7 +9,7 @@ import (
 type encoder struct{ buf []byte }
 
 func (e *encoder) encode(s string) []byte {
-	e.buf = e.buf[:0] // want stale_reuse
+	e.buf = e.buf[:0] // maybe stale_reuse
 	e.buf = append(e.buf, s...)
 	return e.buf
 }

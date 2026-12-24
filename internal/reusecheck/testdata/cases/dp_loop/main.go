@@ -20,8 +20,8 @@ func main() {
 	debug.SetGCPercent(-1)
 	b := get()
 	for range 2 {
-		b.WriteString("item") // also use_after_put
-		pool.Put(b)           // want double_put
+		b.WriteString("item") // maybe use_after_put
+		pool.Put(b)           // maybe double_put
 	}
 	x := get()
 	y := get()

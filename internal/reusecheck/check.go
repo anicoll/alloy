@@ -279,6 +279,9 @@ func position(i ssa.Instruction) token.Pos {
 		return i.Pos()
 	}
 	for _, v := range i.Operands(nil) {
+		if c, ok := (*v).(*ssa.MakeClosure); ok { // for x := range f
+			return c.Fn.Pos()
+		}
 		if *v != nil && (*v).Pos().IsValid() && (*v).Parent() == i.Parent() {
 			return (*v).Pos()
 		}
@@ -386,7 +389,7 @@ func (f *frame) useAs(s *state, code string, r refs, e step, sure bool) {
 			return
 		}
 		if t, ok := s.truncated[x.obj]; ok && x.gen.stale && t.dirty {
-			f.find(StaleReuse, t.step.pos, rawFinding{pos: t.step.pos, definite: sure && t.must && len(r) == 1 && e.inner == nil && t.step.inner == nil,
+			f.find(StaleReuse, t.step.pos, rawFinding{pos: t.step.pos,
 				path: append(f.origin(x.obj), t.step, e)})
 			return
 		}
@@ -410,7 +413,7 @@ func (rel release) covers(s *state, r refs) bool {
 	objs := r.objects()
 	for x := range r {
 		have, ok := s.released[x.obj]
-		if !ok || !have.must || !have.gens[x.gen] || len(have.group) > 1 && len(have.group) != len(objs) {
+		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && len(have.group) != len(objs) {
 			return false
 		}
 	}
@@ -423,12 +426,17 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 	gens := map[*object]map[generation]bool{}
 	for x := range r {
 		if x.path != "" {
-			f.gap(x.obj, rawGap{callee: "Put of a part of a value", step: e})
+			f.note(rawGap{callee: "Put of a part of a value", step: e})
 			continue
 		}
 		if _, ok := x.obj.site.(anywhere); ok {
+			f.note(rawGap{callee: "Put of an element", step: e})
 			continue
 		}
+		if load, ok := x.obj.site.(*ssa.UnOp); ok && x.elem && load.Op == token.MUL {
+			f.note(rawGap{callee: "Put of an element", step: e})
+		}
+		must = must && !x.elem
 		group[x.obj] = true
 		if gens[x.obj] == nil {
 			gens[x.obj] = map[generation]bool{}
@@ -453,6 +461,9 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 		}
 		if have, ok := s.released[o]; ok && have.must {
 			return
+		}
+		if f.report && o.symbolic() {
+			f.sum.puts[o] = true
 		}
 		s.released[o] = release{step: e, must: must, group: group, gens: gens, as: as[o]}
 		if depth == 0 {
@@ -612,16 +623,26 @@ func (f *frame) gap(o *object, g rawGap) {
 	if !f.report {
 		return
 	}
-	if o.root().kind == acquired {
-		k := gapKey{g.step.pos, g.callee}
-		if _, ok := f.gaps[k]; !ok {
-			f.gaps[k], f.gapIn[k] = g, f.fn
-		}
+	puts := false
+	if fn := functionOf(o); fn != nil {
+		sum := f.summaries[fn]
+		puts = sum != nil && len(sum.puts) > 0
+	}
+	if puts || o.root().kind == acquired {
+		f.note(g)
 	}
 	if o.symbolic() {
 		if _, ok := f.sum.gaps[o]; !ok {
 			f.sum.gaps[o] = g
 		}
+	}
+}
+
+// note lists a call that is not followed, whatever it was given.
+func (f *frame) note(g rawGap) {
+	k := gapKey{g.step.pos, g.callee}
+	if _, ok := f.gaps[k]; !ok && f.report {
+		f.gaps[k], f.gapIn[k] = g, f.fn
 	}
 }
 

@@ -24,7 +24,7 @@ func work(s string) {
 	if b.Len() < 8 {
 		release(b)
 	}
-	release(b) // want double_put
+	release(b) // maybe double_put
 }
 
 func main() {

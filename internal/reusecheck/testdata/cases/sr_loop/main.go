@@ -12,7 +12,7 @@ func main() {
 	buf := make([]byte, 0, 64)
 	var rows [][]byte
 	for _, name := range []string{"alice", "bob"} {
-		buf = buf[:0] // want stale_reuse
+		buf = buf[:0] // maybe stale_reuse
 		buf = append(buf, name...)
 		rows = append(rows, buf)
 	}

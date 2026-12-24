@@ -97,7 +97,7 @@ func reuseCheckText(rep *reusecheck.Report) string {
 		}
 	}
 	if len(rep.Unfollowed) > 0 {
-		fmt.Fprintf(&w, "\nnot checked: these functions call themselves or are too large\n")
+		fmt.Fprintf(&w, "\nnot checked: these functions are too large or could not be read\n")
 		for _, fn := range rep.Unfollowed {
 			fmt.Fprintf(&w, "  %s\n", fn)
 		}

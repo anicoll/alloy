@@ -110,7 +110,7 @@ var streams = sync.Pool{New: func() any { return new(stream) }}
 
 func closeStream(r io.Reader) {
 	if c, ok := r.(io.Closer); ok {
-		c.Close()
+		c.Close() // gap
 	}
 	if s, ok := r.(*stream); ok {
 		s.b = nil
@@ -127,13 +127,13 @@ func (r *response) close() {
 	if r.body == nil {
 		return
 	}
-	closeStream(r.body)
+	closeStream(r.body) // gap
 	r.body = nil
 }
 
 func closeTwice(r *response) {
 	if r.n > 3 {
-		r.close()
+		r.close() // gap
 	}
 	r.close()
 }
@@ -179,7 +179,7 @@ func eachItsOwn(n int) {
 
 func loggerKeeps() *log.Logger {
 	w := buffers.Get().(*bytes.Buffer)
-	l := log.New(w, "", 0)
+	l := log.New(w, "", 0) // gap
 	buffers.Put(w)
 	return l // maybe returned_after_put
 }
@@ -216,6 +216,61 @@ func (n *names) set(s string) []byte {
 func setTwice(n *names) string {
 	x := string(n.set("alice"))
 	return x + string(n.set("bob"))
+}
+
+/* The reads stay ahead of the writes, so this report is false. */
+func inPlace(x []int) []int {
+	orig := x
+	x = x[:0] // maybe stale_reuse
+	for _, v := range orig {
+		if v > 0 {
+			x = append(x, v)
+		}
+	}
+	return x
+}
+
+/* All elements are one place, so this report is false. */
+func otherElement() {
+	m := map[string]*buf{}
+	m["a"] = pool.Get().(*buf)
+	m["b"] = pool.Get().(*buf)
+	pool.Put(m["a"])
+	m["b"].b = nil // maybe use_after_put
+}
+
+func givenAndPut(b *bytes.Buffer, k interface{ Keep([]byte) }) {
+	k.Keep(b.Bytes()) // gap
+	buffers.Put(b)
+}
+
+func givenAndPutByFunc(b *bytes.Buffer, keep func([]byte)) {
+	keep(b.Bytes()) // gap
+	buffers.Put(b)
+}
+
+func putElement(h struct{ all []*buf }) {
+	pool.Put(h.all[0]) // gap
+	h.all[0].b = nil
+}
+
+func twice(yield func(int) bool) {
+	yield(1)
+	yield(2)
+}
+
+func putInGoroutine() int {
+	b := pool.Get().(*buf)
+	go func() { pool.Put(b); quit <- 1 }() // gap
+	<-quit
+	return len(b.b)
+}
+
+func putInRange() {
+	b := pool.Get().(*buf)
+	for range twice { // gap
+		pool.Put(b)
+	}
 }
 `
 

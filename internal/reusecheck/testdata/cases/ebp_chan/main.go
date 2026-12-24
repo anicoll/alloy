@@ -21,7 +21,7 @@ func main() {
 	ch := make(chan []byte, 1)
 	b := get()
 	b.WriteString("alice")
-	ch <- b.Bytes() // want escaped_before_put
+	ch <- b.Bytes() // maybe escaped_before_put
 	pool.Put(b)
 	get().WriteString("bob")
 	fmt.Println(string(<-ch))

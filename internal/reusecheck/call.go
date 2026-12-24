@@ -216,6 +216,11 @@ func (f *frame) outside(s *state, at ssa.CallInstruction, c *ssa.CallCommon, nam
 		args = append([]ssa.Value{c.Value}, args...)
 	}
 	keeps := !documented(name)
+	if !c.IsInvoke() { // a caller may know the function and what it captured
+		for x := range f.get(s, c.Value) {
+			f.gap(x.obj, rawGap{callee: name, step: step{what: "called", pos: position(at)}})
+		}
+	}
 	for _, v := range args {
 		r := f.get(s, v)
 		all := r
@@ -337,7 +342,9 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 			for x := range name(o.parent) {
 				p := place{x.obj, x.path + o.path}
 				if o.isGlobal() || x.obj.kind != fresh && x.obj.kind != closure || s.has(p) {
-					if c, ok := s.mem[p]; ok {
+					if c, ok := s.mem[p]; ok && strings.Contains(p.path, "[]") {
+						r = union(r, c.refs.element())
+					} else if ok {
 						r = union(r, c.refs)
 					} else {
 						r = union(r, f.first(s, p, o.buffer, at))
@@ -369,6 +376,7 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 			}
 			for y := range name(x.obj) {
 				y.path += x.path
+				y.elem = y.elem || x.elem
 				if x.gen != (generation{}) {
 					y.gen = x.gen
 				}
@@ -503,8 +511,11 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 	for _, x := range sets {
 		f.store(s, x.p, x.c, x.only, x.whole)
 	}
-	for o, g := range gaps {
-		f.gap(o, g)
+	for _, o := range sortedObjects(gaps) {
+		f.gap(o, gaps[o])
+		for _, p := range sortedObjects(f.inside(s, refs{ref{obj: o}: true}).objects()) {
+			f.gap(p, gaps[o])
+		}
 	}
 	for i, r := range results {
 		f.result(s, at, i, r)

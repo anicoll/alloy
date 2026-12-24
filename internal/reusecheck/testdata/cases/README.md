@@ -1,6 +1,6 @@
 # Fixtures for a checker of unsafe memory reuse
 
-Each `<case>/main.go` has one `// want CODE` line; `<case>_ok` is its correct twin. Outputs are identical across 20 runs of a `go build` binary, without -race (race mode drops pool items at random).
+Each `<case>/main.go` marks its fault: `// want CODE` (definite) or `// maybe CODE` (possible), and `// also CODE` for a second finding with the same cause. `<case>_ok` is its correct twin. Outputs are identical across 20 runs of a `go build` binary, without -race (race mode drops pool items at random).
 
 Marking choices: stale_reuse marks the reuse line (`buf = buf[:n]`); a goroutine escape marks the `go` line; dp_defer marks the `defer` line (that Put runs second); uap_closure marks the call, not the read inside the closure.
 

@@ -24,7 +24,7 @@ func (s *server) handle(req string) {
 	p := get()
 	defer pool.Put(p)
 	*p = append(*p, req...)
-	s.last = *p // want escaped_before_put
+	s.last = *p // maybe escaped_before_put
 }
 
 func main() {

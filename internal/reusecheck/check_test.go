@@ -12,10 +12,12 @@ import (
 	"github.com/anicoll/alloy/internal/load"
 )
 
-var wantRe = regexp.MustCompile(`// (?:want|also) (\w+)`)
+var wantRe = regexp.MustCompile(`// (want|also|maybe) (\w+)`)
 
-// Each faulty program under testdata/cases changes its output, and the program
-// next to it with _ok is the same with the fault repaired.
+// Each faulty program under testdata/cases has its fault marked: "want" and
+// "also" for a definite finding, "maybe" for a possible one. The program next to
+// it with _ok is the same with the fault repaired. The README there has the
+// outputs that show the faults; this test does not run the programs.
 func TestCases(t *testing.T) {
 	root, err := filepath.Abs("testdata/cases")
 	if err != nil {
@@ -33,7 +35,7 @@ func TestCases(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir, rest, _ := strings.Cut(filepath.ToSlash(rel), "/")
-		got[dir] = append(got[dir], strings.Split(rest, ":")[1]+" "+f.Code)
+		got[dir] = append(got[dir], strings.Split(rest, ":")[1]+" "+f.Confidence+" "+f.Code)
 		if len(f.Path) < 3 {
 			t.Errorf("%s: the path %v does not say where the memory comes from, goes back and is used", f.Position, f.Path)
 		}
@@ -50,7 +52,11 @@ func TestCases(t *testing.T) {
 		var want []string
 		for i, line := range strings.Split(string(src), "\n") {
 			for _, m := range wantRe.FindAllStringSubmatch(line, -1) {
-				want = append(want, fmt.Sprint(i+1, " ", m[1]))
+				confidence := Definite
+				if m[1] == "maybe" {
+					confidence = Possible
+				}
+				want = append(want, fmt.Sprint(i+1, " ", confidence, " ", m[2]))
 			}
 		}
 		name := filepath.Base(filepath.Dir(file))

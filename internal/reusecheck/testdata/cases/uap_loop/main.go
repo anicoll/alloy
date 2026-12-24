@@ -25,9 +25,9 @@ func main() {
 	b := w.get()
 	var other *bytes.Buffer
 	for i, name := range []string{"alice", "bob"} {
-		b.WriteString(name) // want use_after_put
+		b.WriteString(name) // maybe use_after_put
 		if i == 0 {
-			w.pool.Put(b) // also double_put
+			w.pool.Put(b) // maybe double_put
 			other = w.get()
 			other.WriteString("other:")
 		}

@@ -26,7 +26,7 @@ func handle(name string, fail bool) {
 	}
 	q := get()
 	*q = append(*q, "other"...)
-	fmt.Println(string(*p)) // want use_after_put
+	fmt.Println(string(*p)) // maybe use_after_put
 }
 
 func main() {

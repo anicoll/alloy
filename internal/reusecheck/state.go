@@ -83,6 +83,9 @@ type ref struct {
 	// as is the type that a type assertion found, for an object of the caller.
 	// If the caller passes another type, the way behind it is not taken.
 	as *types.TypeName
+	// elem: it was read from a slice, an array or a map. All elements are one
+	// place, so this may be another one than it seems.
+	elem bool
 }
 
 type generation struct {
@@ -96,6 +99,16 @@ func (r refs) objects() map[*object]bool {
 	out := map[*object]bool{}
 	for x := range r {
 		out[x.obj] = true
+	}
+	return out
+}
+
+// element marks r as read from an element of a container.
+func (r refs) element() refs {
+	out := refs{}
+	for x := range r {
+		x.elem = true
+		out[x] = true
 	}
 	return out
 }
