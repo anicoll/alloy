@@ -1,0 +1,50 @@
+name: Lang
+
+# The Alloy language in lang/ is a Go module of its own, so ci.yml's ./...
+# commands do not reach it. This workflow does.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lang/**"
+      - ".github/workflows/lang.yml"
+  pull_request:
+    paths:
+      - "lang/**"
+      - ".github/workflows/lang.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: lang
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lang/go.mod
+          cache: false
+      # alloyc needs clang 18 or later, and lld for link-time optimisation.
+      - name: Install clang 18
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: gofmt
+        run: |
+          set -euo pipefail
+          files=$(gofmt -l .)
+          echo "$files"
+          test -z "$files"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -timeout 15m ./...
+      - name: Runtime tests
+        run: runtime/test/run.sh
