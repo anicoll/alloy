@@ -23,6 +23,7 @@ typedef struct rt_chan {
   bool fired;          // a timer's value has been taken
   int64_t timer_at;    // 0: an ordinary channel
   int64_t period;      // a ticker fires again after this many ns
+  uint64_t signals;    // a signal channel: a timer that looks for these
   _Atomic int64_t refs;
   int64_t elem_size, cap, count, head;
   rt_drop_fn drop_elem;
@@ -114,6 +115,16 @@ void rt_chan_ticker_stop(void *ch) {
   rt_spin_unlock(&c->lock);
 }
 
+// A channel of signals is a timer that looks for a pending one.
+#define SIGNAL_POLL_NS 20000000
+void *rt_chan_signal(uint64_t mask) {
+  rt_signal_watch(mask);
+  rt_chan *c = rt_chan_new(sizeof(int64_t), 0, NULL);
+  c->signals = mask;
+  c->timer_at = rt_deadline(SIGNAL_POLL_NS);
+  return c;
+}
+
 void rt_chan_retain(void *ch) {
   atomic_fetch_add_explicit(&((rt_chan *)ch)->refs, 1, memory_order_relaxed);
 }
@@ -165,6 +176,16 @@ static inline int try_recv(rt_chan *c, void *out, rt_chan **locked, int64_t nloc
   waiter *s;
   if (RT_UNLIKELY(c->timer_at)) {
     if (c->fired || rt_timer_clock() < c->timer_at) return -1;
+    if (RT_UNLIKELY(c->signals)) {
+      int64_t sig = rt_signal_take(c->signals);
+      if (!sig) {
+        c->timer_at = rt_deadline(SIGNAL_POLL_NS);
+        return -1;
+      }
+      memcpy(out, &sig, sizeof sig);
+      unlock_all(locked, nlocked);
+      return 1;
+    }
     int64_t wall = rt_now_ns();
     int64_t v[TIMER_WORDS] = {wall / 1000000000 + UNIX_TO_ABSOLUTE, wall % 1000000000, rt_mono_ns(), 1};
     memcpy(out, v, sizeof v);

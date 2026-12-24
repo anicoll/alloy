@@ -560,7 +560,7 @@ package main
 
 import (
 	"bufio"
-	"exec"
+	"os/exec"
 	"fmt"
 )
 
@@ -591,6 +591,53 @@ b
 read streamed
 Ok(0)
 Err(exec: "no-such-program": executable file not found in $PATH)
+```
+
+## Files, paths and signals
+
+`os` has `Walk`, `CopyFile`, `RemoveAll`, `CreateTemp`, `MkdirTemp`, `Chmod`,
+`Stat` with a `FileMode`, `Getwd`, `UserHomeDir` and `Hostname`; `path` has
+`Match`, `Glob`, `Rel` and `Abs`. `signal.Notify` returns a channel.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"path"
+	"time"
+)
+
+func main() {
+	dir := os.MkdirTemp("", "tour-*").unwrap()
+	defer os.RemoveAll(dir)
+	os.MkdirAll(path.Join(dir, "src")).unwrap()
+	os.WriteTextFile(path.Join(dir, "src/a.txt"), "a").unwrap()
+	n := len(dir)
+	os.Walk(dir, func(p string, info os.FileInfo) os.WalkAction {
+		fmt.Println("." + p[n:], info.IsDir)
+		return os.WalkAction.Continue
+	}).unwrap()
+	fmt.Println(len(path.Glob(dir + "/*/*.txt").unwrap()), path.Match("*.go", "x.go"))
+
+	stop := signal.Notify(os.Interrupt, os.SIGTERM)
+	select {
+	case <-stop:
+		fmt.Println("interrupted")
+	case <-time.After(time.Millisecond):
+		fmt.Println("finished")
+	}
+}
+```
+
+```text
+. true
+./src true
+./src/a.txt false
+1 Ok(true)
+finished
 ```
 
 ## Not there yet

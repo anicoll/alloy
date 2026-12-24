@@ -284,7 +284,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os bufio math time sort errors sync args path
-  rand unicode testing json log exec`.
+  rand unicode testing json log os/exec os/signal`.
 - `exec.Run` and `Cmd.Run` collect output; a non-zero exit is `Ok` with
   `Code` set (`Check()` makes it an error). `Cmd.Attach` shares the standard
   streams, `Start` gives pipes. Cancelling the scope kills the child of a

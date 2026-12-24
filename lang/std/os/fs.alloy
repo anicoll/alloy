@@ -1,0 +1,376 @@
+package os
+
+import "time"
+
+extern func rt_stat_full(path rawptr[byte], n int, follow bool, out rawptr[int]) int
+extern func rt_chmod(path rawptr[byte], n int, mode int) int
+extern func rt_chdir(path rawptr[byte], n int) int
+extern func rt_symlink(target rawptr[byte], tn int, path rawptr[byte], n int) int
+extern func rt_rename(from rawptr[byte], fn_ int, to rawptr[byte], tn int) int
+extern func rt_readlink(path rawptr[byte], n int, buf rawptr[byte]) int
+extern func rt_getcwd(buf rawptr[byte]) int
+extern func rt_hostname(buf rawptr[byte]) int
+extern func rt_getpid() int
+extern func rt_mktemp(prefix rawptr[byte], pn int, suffix rawptr[byte], sn int, dir bool, buf rawptr[byte], n mut int) int
+extern func rt_copy_fd(from int32, to int32) int
+
+// FileMode is Go's: permission bits and, above them, the kind of file.
+type FileMode uint32
+
+const ModeDir FileMode = 2147483648
+const ModeSymlink FileMode = 134217728
+const ModeDevice FileMode = 67108864
+const ModeNamedPipe FileMode = 33554432
+const ModeSocket FileMode = 16777216
+const ModeSetuid FileMode = 8388608
+const ModeSetgid FileMode = 4194304
+const ModeSticky FileMode = 1048576
+const ModePerm FileMode = 511
+
+func (m FileMode) IsDir() bool {
+	return m & ModeDir != 0
+}
+
+func (m FileMode) IsRegular() bool {
+	return uint32(m) & 2401763328 == 0
+}
+
+func (m FileMode) Perm() FileMode {
+	return m & ModePerm
+}
+
+// String is the form ls prints: "drwxr-xr-x".
+func (m FileMode) String() string {
+	out := []byte{}
+	bits := "dalTLDpSugct"
+	for i := 0; i < len(bits); i++ {
+		if uint32(m) & (uint32(1) << uint32(31 - i)) != 0 {
+			out.append(bits[i])
+		}
+	}
+	if len(out) == 0 {
+		out.append('-')
+	}
+	rwx := "rwxrwxrwx"
+	for i := 0; i < 9; i++ {
+		if uint32(m) & (uint32(1) << uint32(8 - i)) != 0 {
+			out.append(rwx[i])
+		} else {
+			out.append('-')
+		}
+	}
+	return string(out)
+}
+
+type FileInfo struct {
+	// The last element of the path asked about.
+	Name string
+	Size int
+	IsDir bool
+	Mode FileMode
+	mtime int
+}
+
+func (i FileInfo) ModTime() time.Time {
+	return time.Unix(i.mtime / 1000000000, i.mtime % 1000000000)
+}
+
+func __name_of(path string) string {
+	end := len(path)
+	for end > 1 && path[end - 1] == '/' {
+		end--
+	}
+	start := end
+	for start > 0 && path[start - 1] != '/' {
+		start--
+	}
+	if start == end {
+		return path[:end].clone()
+	}
+	return path[start:end].clone()
+}
+
+func __stat(op string, path string, follow bool) Result[FileInfo] {
+	var out [3]int
+	r := rt_stat_full(str_ptr(path), len(path), follow, ptr_cast[int](ptr_of(out)))
+	if r < 0 {
+		return Err(__os_error(op, path, r))
+	}
+	mode := FileMode(uint32(out[1]))
+	return Ok(FileInfo{Name: __name_of(path), Size: out[0], IsDir: mode.IsDir(), Mode: mode, mtime: out[2]})
+}
+
+// Stat describes a file, following symbolic links.
+func Stat(path string) Result[FileInfo] {
+	return __stat("stat", path, true)
+}
+
+// Lstat describes a symbolic link itself.
+func Lstat(path string) Result[FileInfo] {
+	return __stat("lstat", path, false)
+}
+
+func Exists(path string) bool {
+	return Stat(path).is_ok()
+}
+
+func __done(op string, path string, r int) Result[void] {
+	if r < 0 {
+		return Err(__os_error(op, path, r))
+	}
+	return Ok()
+}
+
+func Chmod(path string, mode FileMode) Result[void] {
+	bits := int(uint32(mode) & 511)
+	if mode & ModeSetuid != 0 {
+		bits |= 0o4000
+	}
+	if mode & ModeSetgid != 0 {
+		bits |= 0o2000
+	}
+	if mode & ModeSticky != 0 {
+		bits |= 0o1000
+	}
+	return __done("chmod", path, rt_chmod(str_ptr(path), len(path), bits))
+}
+
+func Chdir(path string) Result[void] {
+	return __done("chdir", path, rt_chdir(str_ptr(path), len(path)))
+}
+
+func Symlink(target string, path string) Result[void] {
+	return __done("symlink", path, rt_symlink(str_ptr(target), len(target), str_ptr(path), len(path)))
+}
+
+// Rename moves a file, replacing newPath if it exists.
+func Rename(oldPath string, newPath string) Result[void] {
+	return __done("rename", oldPath, rt_rename(str_ptr(oldPath), len(oldPath), str_ptr(newPath), len(newPath)))
+}
+
+func __filled(op string, what string, buf rawptr[byte], n int) Result[string] {
+	if n < 0 {
+		return Err(__os_error(op, what, n))
+	}
+	return Ok(__str_copy(buf, n))
+}
+
+func Readlink(path string) Result[string] {
+	var buf [512]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_readlink(str_ptr(path), len(path), p)
+	return __filled("readlink", path, p, n)
+}
+
+// Getwd is the working directory.
+func Getwd() Result[string] {
+	var buf [512]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_getcwd(p)
+	return __filled("getwd", ".", p, n)
+}
+
+func Hostname() Result[string] {
+	var buf [512]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_hostname(p)
+	return __filled("hostname", "", p, n)
+}
+
+func Getpid() int {
+	return rt_getpid()
+}
+
+func UserHomeDir() Result[string] {
+	home := Getenv("HOME").or("")
+	if len(home) == 0 {
+		return Err(errorf("$HOME is not defined"))
+	}
+	return Ok(home)
+}
+
+// TempDir is $TMPDIR, or /tmp.
+func TempDir() string {
+	dir := Getenv("TMPDIR").or("")
+	if len(dir) == 0 {
+		return "/tmp"
+	}
+	return dir
+}
+
+// __temp splits a pattern at its last "*", where the random part goes.
+func __temp(dir string, pattern string, is_dir bool) Result[(int, string)] {
+	where := dir.clone()
+	if len(where) == 0 {
+		where = TempDir()
+	}
+	at := len(pattern)
+	after := at
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] == '/' {
+			return Err(errorf("temporary file pattern %q contains a path separator", pattern))
+		}
+		if pattern[i] == '*' {
+			at = i
+			after = i + 1
+		}
+	}
+	where += "/"
+	where += pattern[:at]
+	suffix := pattern[after:].clone()
+	var buf [512]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := 0
+	r := rt_mktemp(str_ptr(where), len(where), str_ptr(suffix), len(suffix), is_dir, p, n)
+	if r < 0 {
+		return Err(__os_error("create temporary file in", dir, r))
+	}
+	name := __str_copy(p, n)
+	return Ok((r, name))
+}
+
+// CreateTemp makes and opens a new file in dir ("" is TempDir) and returns it
+// with its path. The random part replaces the last "*" of pattern.
+func CreateTemp(dir string, pattern string) Result[(File, string)] {
+	fd, name := __temp(dir, pattern, false)?
+	return Ok((NewFile(fd), name))
+}
+
+// MkdirTemp makes a new directory and returns its path.
+func MkdirTemp(dir string, pattern string) Result[string] {
+	_, name := __temp(dir, pattern, true)?
+	return Ok(name)
+}
+
+// CopyFile copies src over dst, keeping the permissions of a new dst.
+func CopyFile(src string, dst string) Result[void] {
+	info := Stat(src)?
+	from := Open(src)?
+	created := !Exists(dst)
+	to := Create(dst)?
+	r := rt_copy_fd(from.fd, to.fd)
+	if r < 0 {
+		return Err(__os_error("copy", src, r))
+	}
+	to.Close()?
+	if created {
+		Chmod(dst, info.Mode)?
+	}
+	return Ok()
+}
+
+// RemoveAll removes a path and everything under it. A missing path is fine.
+func RemoveAll(path string) Result[void] {
+	info := match Lstat(path) {
+		Ok(i) => i
+		Err(_) => return Ok()
+	}
+	if info.IsDir {
+		names := ReadDir(path)?
+		for _, name := range names {
+			child := path.clone()
+			child += "/"
+			child += name
+			RemoveAll(child)?
+		}
+	}
+	return Remove(path)
+}
+
+// What Walk's function says to do next.
+type WalkAction enum {
+	Continue
+	// Don't enter this directory, or skip the rest of the file's directory.
+	SkipDir
+	Stop
+}
+
+func __walk(path string, info FileInfo, visit func(string, FileInfo) WalkAction) Result[WalkAction] {
+	act := visit(path, info)
+	match act {
+		Stop => return Ok(WalkAction.Stop)
+		SkipDir => {
+			if info.IsDir {
+				return Ok(WalkAction.Continue)
+			}
+			return Ok(WalkAction.SkipDir)
+		}
+		Continue => {}
+	}
+	if !info.IsDir {
+		return Ok(WalkAction.Continue)
+	}
+	names := ReadDir(path)?
+	for _, name := range names {
+		child := path.clone()
+		if len(child) == 0 || child[len(child) - 1] != '/' {
+			child += "/"
+		}
+		child += name
+		sub := Lstat(child)?
+		next := __walk(child, sub, visit)?
+		match next {
+			Stop => return Ok(WalkAction.Stop)
+			SkipDir => return Ok(WalkAction.Continue)
+			Continue => {}
+		}
+	}
+	return Ok(WalkAction.Continue)
+}
+
+// Walk calls visit for root and everything under it, names in order, without
+// following symbolic links. The first error reading a directory ends the walk.
+func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void] {
+	info := Lstat(root)?
+	_ = __walk(root, info, visit)?
+	return Ok()
+}
+
+// ---- signals ----
+
+// A Signal is received from a channel made by os/signal.
+type Signal int
+
+const Interrupt Signal = 2
+const Kill Signal = 9
+const SIGHUP Signal = 1
+const SIGINT Signal = 2
+const SIGQUIT Signal = 3
+const SIGUSR1 Signal = 10
+const SIGUSR2 Signal = 12
+const SIGPIPE Signal = 13
+const SIGTERM Signal = 15
+
+func (s Signal) String() string {
+	if s == SIGHUP {
+		return "hangup"
+	}
+	if s == SIGINT {
+		return "interrupt"
+	}
+	if s == SIGQUIT {
+		return "quit"
+	}
+	if s == Kill {
+		return "killed"
+	}
+	if s == SIGUSR1 {
+		return "user defined signal 1"
+	}
+	if s == SIGUSR2 {
+		return "user defined signal 2"
+	}
+	if s == SIGPIPE {
+		return "broken pipe"
+	}
+	if s == SIGTERM {
+		return "terminated"
+	}
+	return "signal " + string(__digit_text(int(s)))
+}
+
+func __digit_text(n int) []byte {
+	f := __fmt_new()
+	f.int(n, 10, 0, -1, 0)
+	return []byte(__fmt_string(f))
+}

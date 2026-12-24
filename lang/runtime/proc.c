@@ -223,3 +223,32 @@ RT_NOINLINE int64_t rt_wait(int64_t pid, int64_t *sig) {
 }
 
 int64_t rt_kill(int64_t pid, int64_t sig) { return kill((pid_t)pid, (int)sig) < 0 ? -(int64_t)errno : 0; }
+
+// ---- signals ----
+
+static _Atomic uint64_t pending;
+
+static void on_signal(int sig) { atomic_fetch_or(&pending, (uint64_t)1 << sig); }
+
+static void set_handlers(uint64_t mask, void (*h)(int)) {
+  for (int sig = 1; sig < 64; sig++) {
+    if (!(mask >> sig & 1) || sig == SIGKILL || sig == SIGSTOP || sig == SIGSEGV) continue;
+    struct sigaction sa = {0};
+    sa.sa_handler = h;
+    sa.sa_flags = SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, NULL);
+  }
+}
+
+void rt_signal_watch(uint64_t mask) { set_handlers(mask, on_signal); }
+void rt_signal_ignore(uint64_t mask) { set_handlers(mask, SIG_IGN); }
+void rt_signal_reset(uint64_t mask) { set_handlers(mask, SIG_DFL); }
+
+int64_t rt_signal_take(uint64_t mask) {
+  uint64_t got = atomic_load(&pending) & mask;
+  if (!got) return 0;
+  int sig = __builtin_ctzll(got);
+  atomic_fetch_and(&pending, ~((uint64_t)1 << sig));
+  return sig;
+}

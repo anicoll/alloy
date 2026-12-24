@@ -221,36 +221,6 @@ func (f File) Fd() int {
 
 // ---- directories ----
 
-type FileInfo struct {
-	Size int
-	IsDir bool
-}
-
-func Stat(path string) Result[FileInfo] {
-	size := 0
-	dir := int32(0)
-	r := rt_stat(str_ptr(path), len(path), size, dir)
-	if r < 0 {
-		return Err(__os_error("stat", path, int(r)))
-	}
-	return Ok(FileInfo{Size: size, IsDir: dir != 0})
-}
-
-extern func rename(oldPath rawptr[byte], newPath rawptr[byte]) int32
-extern func __errno_location() rawptr[int32]
-
-// Rename moves a file, replacing newPath if it exists.
-func Rename(oldPath string, newPath string) Result[void] {
-	a := []byte(oldPath)
-	a.append(0)
-	b := []byte(newPath)
-	b.append(0)
-	if rename(list_ptr(a), list_ptr(b)) != 0 {
-		return Err(__os_error("rename", oldPath, -int(ptr_load(__errno_location()))))
-	}
-	return Ok()
-}
-
 // MkdirAll makes a directory and any parents it needs.
 func MkdirAll(path string) Result[void] {
 	for i := 1; i <= len(path); i++ {
@@ -262,10 +232,6 @@ func MkdirAll(path string) Result[void] {
 		}
 	}
 	return Ok()
-}
-
-func Exists(path string) bool {
-	return Stat(path).is_ok()
 }
 
 func Remove(path string) Result[void] {

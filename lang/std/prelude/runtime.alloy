@@ -38,6 +38,7 @@ extern func rt_task_release(task rawptr[byte])
 extern func rt_chan_new(elemSize int, cap int, dropElem rawptr[byte]) rawptr[byte]
 extern func rt_chan_timer(ns int) rawptr[byte]
 extern func rt_chan_ticker(ns int) rawptr[byte]
+extern func rt_chan_signal(mask uint64) rawptr[byte]
 extern func rt_chan_ticker_stop(ch rawptr[byte])
 extern func rt_zone(unix int, abbrev rawptr[byte], n mut int) int
 extern func rt_chan_retain(ch rawptr[byte])

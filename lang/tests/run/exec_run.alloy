@@ -2,7 +2,7 @@ package main
 
 import (
 	"bufio"
-	"exec"
+	"os/exec"
 	"fmt"
 	"os"
 	"strings"
