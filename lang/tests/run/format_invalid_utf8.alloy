@@ -1,0 +1,8 @@
+package main
+
+import "fmt"
+
+func main() {
+	s := "\x97\xffa\xe6\x97"
+	fmt.Printf("[%8s] [%-8s] [%.2s|]\n", s, "é日", "é日x")
+}
