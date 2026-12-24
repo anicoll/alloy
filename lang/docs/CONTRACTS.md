@@ -49,7 +49,9 @@ std sources are embedded with `embed` from `lang/std`.
 | Void | void; no storage. Void-typed locals, fields and arguments vanish |
 
 - Aggregates over 16 bytes are returned through a hidden first `sret` pointer
-  and passed by pointer to a caller-owned temporary (callee owns the contents).
+  and passed by pointer. A value that moves is the callee's to change; a copy
+  type is read-only for the callee, which copies it if it assigns to it, so the
+  caller can pass a place it knows nobody writes to (codegen: `frozen`).
   Smaller ones travel as LLVM values.
 - Internal functions use `fastcc` and `internal` linkage. `extern func` uses the
   C convention: numbers and pointers only, a `&string`/`&[]T` parameter becomes

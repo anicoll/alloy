@@ -22,6 +22,8 @@ type fn struct {
 	// a String or List drops the header's address and cap; this finds them again.
 	refSrc  map[mir.LocalID]mir.Place
 	taken   map[mir.LocalID]bool // borrowed somewhere: others may reach it
+	mutable map[mir.LocalID]bool // borrowed mutably somewhere, or escaped
+	written map[mir.LocalID]bool // assigned, whole or in part
 	starts  map[any][]mir.LocalID
 	marked  map[mir.LocalID]bool // has lifetime markers
 	escaped map[mir.LocalID]bool // address held as a raw pointer
@@ -81,7 +83,7 @@ const (
 	passNone  passKind = iota // void
 	passValue                 // one LLVM value
 	passPair                  // shared &string / &[]T: ptr, len
-	passPtr                   // pointer to a temporary the callee owns
+	passPtr                   // pointer to memory of the caller (see frozen)
 )
 
 func (g *gen) pass(t *types.Type) passKind {
@@ -198,8 +200,17 @@ func (g *gen) function(f *mir.Func) {
 			c := e.tmp()
 			fmt.Fprintf(&entry, "  %s = icmp sge i64 %s.n, 0\n  call void %s(i1 %s)\n", c, a, g.intrinsic("llvm.assume", "void", "i1 noundef"), c)
 		case passPtr:
-			params = append(params, fmt.Sprintf("ptr noalias nocapture noundef nonnull align %d dereferenceable(%d) %s", g.alignOf(t), g.size(t), a))
+			attrs := ""
 			e.locals[i] = a
+			if t.IsCopy() {
+				if e.written[mir.LocalID(i)] || e.mutable[mir.LocalID(i)] {
+					e.locals[i] = e.slot(t)
+					f := g.intrinsic("llvm.memcpy.p0.p0.i64", "void", "ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg")
+					fmt.Fprintf(&entry, "  call void %s(ptr align %d %s, ptr align %d %s, i64 %d, i1 false)\n", f, g.alignOf(t), e.locals[i], g.alignOf(t), a, g.size(t))
+				}
+				attrs = " readonly"
+			}
+			params = append(params, fmt.Sprintf("ptr noalias nocapture%s noundef nonnull align %d dereferenceable(%d) %s", attrs, g.alignOf(t), g.size(t), a))
 		case passValue:
 			attrs := ""
 			switch {

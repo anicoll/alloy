@@ -206,7 +206,12 @@ func (t *toolchain) link(ll string, objs []string, out string) error {
 	if t.lto() {
 		args = append(args, "-flto=full")
 		if t.lld {
-			args = append(args, "-fuse-ld=lld", "-Wl,--lto-O"+fmt.Sprint(min(t.opt, 3)))
+			// The program has been through clang's pipeline once before it is
+			// linked. LLVM's LTO pipeline unrolls loops before it looks for
+			// straight-line code to vectorise, and then packs neighbouring
+			// passes of loops that carry values from one pass to the next
+			// (SHA-256 lost a quarter); the first time round it does so after.
+			args = append(args, "-fuse-ld=lld", "-Wl,--lto-O"+fmt.Sprint(min(t.opt, 3)), "-Wl,-mllvm,-vectorize-slp=false")
 		}
 	}
 	if t.sanitize != "" {
