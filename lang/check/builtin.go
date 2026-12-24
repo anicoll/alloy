@@ -410,11 +410,8 @@ func biMake(f *fn, b *bcall) *opd {
 	}
 	switch {
 	case c.isPrelude(t, "Map"):
-		if len(b.args) == 2 {
-			return f.blockExpr(b.pos, func() *opd {
-				f.emitCall(b.pos, size(1))
-				return f.zero(t, b.pos, "")
-			})
+		if fo, ok := c.prelude.objs["__map_sized"].(*funcObj); ok && len(b.args) == 2 {
+			return f.callFunc(fo, nil, nil, []arg{{o: size(1)}}, t.Named.Args, nil, b.pos)
 		}
 		if !f.count(b, 1) {
 			return c.badOpd(b.pos)

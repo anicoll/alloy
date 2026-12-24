@@ -29,6 +29,16 @@ func (m Map[K, V]) len() int {
 	return m.n
 }
 
+// __is reports whether entry i has key k.
+func (m Map[K, V]) __is(i int, k K) bool {
+	e := ptr_add(m.ents, i)
+	if type_is[K, string]() {
+		return __key_is(ptr_cast[byte](e), k)
+	} else {
+		return ptr_ref(e).key == k
+	}
+}
+
 // __find returns the entry number of k, or -1.
 func (m Map[K, V]) __find(k K, h uint64) int {
 	if m.n == 0 {
@@ -44,7 +54,7 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 		}
 		if s >> 32 == tag {
 			i := int(s & 0xffffffff) - 1
-			if ptr_ref(ptr_add(m.ents, i)).key == k {
+			if m.__is(i, k) {
 				return i
 			}
 		}
@@ -62,8 +72,34 @@ func (m mut Map[K, V]) __place(tag uint64, i int) {
 	ptr_store(ptr_add(m.table, int(pos)), tag << 32 | uint64(i + 1))
 }
 
+// __map_sized is make(map[K]V, n): room for n entries, none for n <= 0.
+func __map_sized[K comparable, V any](n int) Map[K, V] {
+	m := __map_new[K, V]()
+	if n > 0 {
+		m.reserve(n)
+	}
+	return m
+}
+
+// reserve makes room for n entries in all, so that adding them moves nothing.
+func (m mut Map[K, V]) reserve(n int) {
+	if n > m.cap {
+		c := 8
+		for c < n && c <= 1 << 31 {
+			c *= 2
+		}
+		m.__resize(c)
+	}
+}
+
 func (m mut Map[K, V]) __grow() {
-	nc := max(8, m.cap * 2)
+	m.__resize(max(8, m.cap * 2))
+}
+
+func (m mut Map[K, V]) __resize(nc int) {
+	if nc > 1 << 31 {
+		panic("map too large") // an index slot has 32 bits for the entry number
+	}
 	slots := nc * 2
 	old := m.table
 	oldSlots := int(m.mask) + 1
@@ -87,13 +123,14 @@ func (m mut Map[K, V]) __grow() {
 	m.cap = nc
 }
 
-// __add appends a new entry; k must not be present.
-func (m mut Map[K, V]) __add(h uint64, k own K, v own V) int {
+// __add appends an entry whose key the caller then stores; h is the hash of a
+// key that must not be present.
+func (m mut Map[K, V]) __add(h uint64, v own V) int {
 	if unlikely(m.n == m.cap) {
 		m.__grow()
 	}
 	i := m.n
-	ptr_store(ptr_add(m.ents, i), __Entry[K, V]{key: k, val: v})
+	ptr_store(ptr_of(ptr_mut(ptr_add(m.ents, i)).val), v)
 	m.n = i + 1
 	m.__place(h >> 32, i)
 	return i
@@ -105,7 +142,15 @@ func (m mut Map[K, V]) insert(k own K, v own V) {
 	if i >= 0 {
 		ptr_mut(ptr_add(m.ents, i)).val = v
 	} else {
-		_ = m.__add(h, k, v)
+		i = m.__add(h, v)
+		e := ptr_add(m.ents, i)
+		if type_is[K, string]() {
+			if len(k) <= 23 {
+				__key_put(ptr_cast[byte](e), k)
+				return
+			}
+		}
+		ptr_store(ptr_cast[K](e), k)
 	}
 }
 
@@ -114,7 +159,8 @@ func (m mut Map[K, V]) __entry(k K, zero own V) &mut V {
 	h := hash_of(k)
 	i := m.__find(k, h)
 	if i < 0 {
-		i = m.__add(h, k.clone(), zero)
+		i = m.__add(h, zero)
+		__key_copy(ptr_cast[K](ptr_add(m.ents, i)), k)
 	}
 	return ptr_mut(ptr_add(m.ents, i)).val
 }
@@ -146,6 +192,15 @@ func (m Map[K, V]) get_or(k K, d own V) V {
 
 func (m Map[K, V]) has(k K) bool {
 	return m.__find(k, hash_of(k)) >= 0
+}
+
+// __key_copy stores a copy of k in the entry at p.
+func __key_copy[K comparable](p rawptr[K], k K) {
+	if type_is[K, string]() {
+		__key_put(ptr_cast[byte](p), k)
+	} else {
+		ptr_store(p, k.clone())
+	}
 }
 
 // __slot_of returns the index position that refers to entry i.
@@ -184,10 +239,10 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 	// Move the value out and drop the key where they are.
 	e := ptr_add(m.ents, i)
 	v := ptr_load(ptr_of(ptr_mut(e).val))
-	drop_at(ptr_of(ptr_mut(e).key))
+	m.__drop_key(i)
 	last := m.n - 1
 	if i != last {
-		tag := hash_of(ptr_ref(ptr_add(m.ents, last)).key) >> 32
+		tag := hash_of(m.__key(last)) >> 32
 		at := m.__slot_of(tag, last)
 		ptr_store(ptr_add(m.table, int(at)), tag << 32 | uint64(i + 1))
 		mem_copy(e, ptr_add(m.ents, last), 1)
@@ -199,7 +254,7 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 func (m Map[K, V]) keys() []K {
 	out := make([]K, 0, m.n)
 	for i := 0; i < m.n; i++ {
-		out.append(ptr_ref(ptr_add(m.ents, i)).key.clone())
+		out.append(m.__key(i).clone())
 	}
 	return out
 }
@@ -212,6 +267,16 @@ func (m Map[K, V]) values() []V {
 	return out
 }
 
+func (m mut Map[K, V]) __drop_key(i int) {
+	p := ptr_cast[K](ptr_add(m.ents, i))
+	if type_is[K, string]() {
+		if __key_inline(ptr_cast[byte](p)) {
+			return
+		}
+	}
+	drop_at(p)
+}
+
 func (m mut Map[K, V]) clear() {
 	if m.n == 0 {
 		return
@@ -221,7 +286,8 @@ func (m mut Map[K, V]) clear() {
 	mem_zero(m.table, int(m.mask) + 1)
 	if needs_drop[__Entry[K, V]]() {
 		for i := 0; i < n; i++ {
-			drop_at(ptr_add(m.ents, i))
+			m.__drop_key(i)
+			drop_at(ptr_of(ptr_mut(ptr_add(m.ents, i)).val))
 		}
 	}
 }
@@ -234,7 +300,11 @@ func (m Map[K, V]) __next(i int) int {
 }
 
 func (m Map[K, V]) __key(i int) &K {
-	return ptr_ref(ptr_add(m.ents, i)).key
+	if type_is[K, string]() {
+		return __key_view(ptr_cast[byte](ptr_add(m.ents, i)))
+	} else {
+		return ptr_ref(ptr_add(m.ents, i)).key
+	}
 }
 
 func (m Map[K, V]) __value(i int) &V {
@@ -254,7 +324,9 @@ func (m Map[K, V]) clone() Map[K, V] {
 	out.cap = m.cap
 	for i := 0; i < m.n; i++ {
 		e := ptr_ref(ptr_add(m.ents, i))
-		ptr_store(ptr_add(out.ents, i), __Entry[K, V]{key: e.key.clone(), val: e.val.clone()})
+		o := ptr_add(out.ents, i)
+		__key_copy(ptr_cast[K](o), m.__key(i))
+		ptr_store(ptr_of(ptr_mut(o).val), e.val.clone())
 		out.n = i + 1
 	}
 	return out
