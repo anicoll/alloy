@@ -1,0 +1,43 @@
+{
+ "revision": "3c856a153a5e56951bd81e56174b404c3fecfc65",
+ "command": "golife reclaim -format=json ./yx_b_argsswapped_retain",
+ "directory": "testdata/challenge172_calls",
+ "plans": [
+  {
+   "allocation_id": "example.com/challenge172calls/yx_b_argsswapped_retain.run#alloc2@yx_b_argsswapped_retain/main.go:23:12",
+   "allocation": {
+    "position": "yx_b_argsswapped_retain/main.go:23:12",
+    "function": "example.com/challenge172calls/yx_b_argsswapped_retain.run",
+    "kind": "make_slice",
+    "object": "slice backing store",
+    "elem": "byte"
+   },
+   "ownership": "escaping_or_shared",
+   "lifetime": {
+    "scope": "unbounded",
+    "loop": {
+     "header": "yx_b_argsswapped_retain/main.go:20:2",
+     "blocks": 2,
+     "latches": [
+      "yx_b_argsswapped_retain/main.go:22:20"
+     ]
+    }
+   },
+   "strategy": "retain_gc",
+   "verification": {
+    "static": "failed",
+    "native": "not_run",
+    "bounded": "not_run"
+   },
+   "declines": [
+    {
+     "category": "loop_carried_alias",
+     "code": "back_edge_alias",
+     "detail": "a reference derived from this iteration's allocation reaches the next iteration through a loop-header merge",
+     "position": "yx_b_argsswapped_retain/main.go:21:2"
+    }
+   ],
+   "analyser_decision": "region_candidate"
+  }
+ ]
+}

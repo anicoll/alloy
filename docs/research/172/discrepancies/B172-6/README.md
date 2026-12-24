@@ -33,3 +33,5 @@ D=docs/research/172/discrepancies/B172-6; go run ./cmd/golife reuse -slots -out 
 | `c.put(...)` or a static helper | reduced here only | declined, `surviving_reader` |
 
 **Event evidence.** Not collected. The output comparison catches this.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site: eligible, and no reader that stops it. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

@@ -18,3 +18,5 @@ sh docs/research/172/discrepancies/replay.sh B172-8
 The emitted source is in [`generated.diff`](generated.diff), and the command compares with it.
 
 The case cannot use `accept_unmentioned`: its neighbour is rewritten, so the program is not the stock program. It is an entry of `known_discrepancies.json` instead, incomplete and without evidence.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. Both programs have the same events for the buffer that the report leaves out: each round gets storage of its own.

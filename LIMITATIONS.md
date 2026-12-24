@@ -237,6 +237,14 @@ allocation, release and access locations in the diagnostic.
   releases to immediately before their statement. The acceptance test
   (`native_plan_test.go`) asserts the inferred plan is clean and the mutated
   plan is reported.
+- Further seeds for verification, all off by default, act in the modes
+  `analyser`, `reclaim` and `regions`: `duplicate`, `wrong-instance`,
+  `stale-generation`, and `after-call-N`, which releases right after the Nth of
+  several calls that pass the variable to one function. `drop-alias=FILE.go:LINE`
+  and `drop-summary=FUNCTION` put a wrong fact into the analysis behind the plan;
+  `golife reuse -fault-seed` takes the same two with underscores. A seed that
+  changes no release is a gap. What catches each, and what does not, is in
+  `docs/research/172/baseline-results.md`.
 - `-plan=scope` keeps the older scope-exit / nil-assignment policy, which does
   not validate the plan.
 - Access instrumentation is syntactic and never reads the plan or the

@@ -60,6 +60,9 @@ func TransformPackage(files []SourceFile, opts TransformOptions) []*TransformRes
 	}
 	misplaced := misplacedLines(pkg)
 	transformFiles(pkg)
+	if opts.PlanMutate == "before" && !slices.ContainsFunc(pkg, func(t *transformer) bool { return t.planMoved > 0 }) {
+		pkg[0].unsupported = append(pkg[0].unsupported, "the seeded plan before moved no release")
+	}
 	for i, t := range pkg {
 		results[i] = t.result(files[i].Src)
 		if misplaced[i] != "" {
@@ -130,6 +133,7 @@ func transformFiles(files []*transformer) {
 		}
 	}
 
+	seeds := releasesAfterCalls(files)
 	for i, t := range files {
 		t.noteUnmodelledSync()
 		t.registerPlaced()
@@ -146,6 +150,9 @@ func transformFiles(files []*transformer) {
 				t.transformFuncDecl(d)
 			}
 		}
+	}
+	for _, s := range seeds {
+		s.place()
 	}
 	for _, t := range files {
 		t.reportUntrackedAppends()

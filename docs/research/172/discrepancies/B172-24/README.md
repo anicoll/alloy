@@ -33,3 +33,5 @@ sh docs/research/172/discrepancies/replay.sh B172-24
 A plain `return &tmp` is declined. So is a caller that keeps the pointer itself (`cx_bytes_retptr_retain`), or a load in another callee (`cx_bytes_pickstore_retain`). For growth nothing is shown: the baseline declines every callee that assigns the buffer, in the safe programs too.
 
 The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

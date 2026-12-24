@@ -1,0 +1,75 @@
+[
+ {"report": "B172-1", "dir": "docs/research/172/discrepancies/B172-1", "probes": [
+  {"file": "main.go", "after": "\tc.slots[0] = d", "kind": "new", "name": "d"},
+  {"file": "main.go", "after": "\told := *slot", "kind": "keep", "name": "old"},
+  {"file": "main.go", "before": "\tprintln(string(old))", "kind": "read", "name": "old"}]},
+ {"report": "B172-2", "dir": "docs/research/172/discrepancies/B172-2", "probes": [
+  {"file": "main.go", "after": "\tc.slots[0] = d", "kind": "new", "name": "d"},
+  {"file": "main.go", "after": "\told := *c", "kind": "keep", "name": "old.slots[0]"},
+  {"file": "main.go", "before": "\tprintln(string(old.slots[0]))", "kind": "read", "name": "old.slots[0]"}]},
+ {"report": "B172-5", "dir": "docs/research/172/discrepancies/B172-5", "probes": [
+  {"file": "main.go", "after": "\tc.slots[0] = d", "kind": "new", "name": "d"},
+  {"file": "main.go", "after": "\tbig := append(s, cache{})", "kind": "keep", "name": "s[0].slots[0]"},
+  {"file": "main.go", "before": "\tprintln(string(s[0].slots[0]))", "kind": "read", "name": "s[0].slots[0]"}]},
+ {"report": "B172-6", "dir": "docs/research/172/discrepancies/B172-6", "probes": [
+  {"file": "main.go", "after": "\tc.slots[0] = d", "kind": "new", "name": "d"},
+  {"file": "main.go", "after": "\told := c.slots[0]", "kind": "keep", "name": "old"},
+  {"file": "main.go", "before": "\tprintln(string(old))", "kind": "read", "name": "old"}]},
+ {"report": "B172-7", "dir": "docs/research/172/discrepancies/B172-7", "test": true, "probes": [
+  {"file": "main.go", "after": "\tc.slots[0] = d", "kind": "new", "name": "d"},
+  {"file": "main_test.go", "after": "\told := c.slots[0]", "kind": "keep", "name": "old"},
+  {"file": "main_test.go", "before": "\tif string(old) != \"a\" {", "kind": "read", "name": "old"}]},
+ {"report": "B172-9", "dir": "testdata/challenge172_generic", "program": "gx_bytes_iface_retain", "probes": [
+  {"file": "gx_bytes_iface_retain/main.go", "before": "\t\tfill(b, byte('a'+i))", "kind": "new", "name": "b"},
+  {"file": "gx_bytes_iface_retain/main.go", "after": "\t\tout = append(out, T(b))", "kind": "keep", "name": "out[0]"},
+  {"file": "gx_bytes_iface_retain/main.go", "before": "\tfor _, v := range out {", "kind": "read", "name": "out[0]"}]},
+ {"report": "B172-10", "dir": "testdata/challenge172_generic", "program": "gx_bytes_libonly_retain", "probes": [
+  {"file": "gx_bytes_libonly_retain/lib/lib.go", "before": "\t\tfor j := range b {", "kind": "new", "name": "b"},
+  {"file": "gx_bytes_libonly_retain/lib/lib.go", "after": "\t\tx.Out = append(x.Out, T(b))", "kind": "keep", "name": "Out[0]", "expr": "x.Out[0]"},
+  {"file": "gx_bytes_libonly_retain/main.go", "before": "\tfor _, v := range r.Out {", "kind": "read", "name": "Out[0]", "expr": "r.Out[0]"}]},
+ {"report": "B172-11", "dir": "testdata/challenge172_generic", "program": "gx_slots_tableiface_retain", "probes": [
+  {"file": "gx_slots_tableiface_retain/main.go", "after": "\ttableTableiface[i] = d", "kind": "new", "name": "d"},
+  {"file": "gx_slots_tableiface_retain/main.go", "after": "\told := v.At(0)", "kind": "keep", "name": "old"},
+  {"file": "gx_slots_tableiface_retain/main.go", "before": "\tfmt.Println(string(old), sum(0))", "kind": "read", "name": "old"}]},
+ {"report": "B172-12", "dir": "testdata/challenge172_generic", "program": "gx_slots_tableinit_retain", "probes": [
+  {"file": "gx_slots_tableinit_retain/main.go", "before": "\tput(2, []byte(\"second\"))", "kind": "keep", "name": "motd"},
+  {"file": "gx_slots_tableinit_retain/main.go", "after": "\ttableTableinit[i] = d", "kind": "new", "name": "d"},
+  {"file": "gx_slots_tableinit_retain/main.go", "before": "\tfmt.Println(string(motd), string(tableTableinit[2]))", "kind": "read", "name": "motd"}]},
+ {"report": "B172-13", "dir": "testdata/challenge172_generic", "program": "gx_slots_broadcast_retain", "probes": [
+  {"file": "gx_slots_broadcast_retain/main.go", "before": "\tfor i := range c.slots {", "kind": "new", "name": "d"},
+  {"file": "gx_slots_broadcast_retain/main.go", "after": "\tc.slots[i] = d", "kind": "new", "name": "d"},
+  {"file": "gx_slots_broadcast_retain/main.go", "after": "\tc.Fill([]byte(\"first value\"))", "kind": "keep", "name": "c.slots[1]"},
+  {"file": "gx_slots_broadcast_retain/main.go", "before": "\tfmt.Println(c.Sum(0), string(c.slots[1]))", "kind": "read", "name": "c.slots[1]"}]},
+ {"report": "B172-15", "dir": "testdata/challenge172_names", "program": "nx_copy_param_shadow", "shows": "old contents", "probes": [
+  {"file": "nx_copy_param_shadow/main.go", "before": "\t\ttotal = total*10 + tally(p)", "kind": "new", "name": "p"}]},
+ {"report": "B172-16", "dir": "testdata/challenge172_names", "program": "nx_t_owner_first", "probes": [
+  {"file": "nx_t_owner_first/main.go", "before": "\t\tr.n = i + 1", "kind": "new", "name": "r"},
+  {"file": "nx_t_owner_first/main.go", "after": "\t\tlink(r)", "kind": "keep", "name": "o.first"},
+  {"file": "nx_t_owner_first/main.go", "before": "\tfmt.Println(o.first.n, o.last.n)", "kind": "read", "name": "o.first"}]},
+ {"report": "B172-19", "dir": "testdata/challenge172_unsafe", "program": "ux_bytes_twostep_retain", "probes": [
+  {"file": "ux_bytes_twostep_retain/main.go", "before": "\t\tfill(b, byte('a'+i))", "kind": "new", "name": "b"},
+  {"file": "ux_bytes_twostep_retain/main.go", "after": "\t\t\tkept = three(raw(b, 10))", "kind": "keep", "name": "kept"},
+  {"file": "ux_bytes_twostep_retain/main.go", "before": "\treturn total*1000 + tally(kept[:])", "kind": "read", "name": "kept"}]},
+ {"report": "B172-20", "dir": "testdata/challenge172_unsafe", "program": "ux_bytes_len_runeshift_safe", "shows": "another length", "probes": [
+  {"file": "ux_bytes_len_runeshift_safe/main.go", "before": "\t\ttotal = total*7 + len(b) + cap(b) + 1000*tally(b)", "kind": "new", "name": "b"}]},
+ {"report": "B172-21", "dir": "testdata/challenge172_unsafe/mods/promoted", "test": true, "probes": [
+  {"file": "main.go", "before": "\t\tfill(b, byte('a'+i))", "kind": "new", "name": "b"},
+  {"file": "keep_test.go", "after": "\t\tfirst = p", "kind": "keep", "name": "first"},
+  {"file": "keep_test.go", "before": "\tif got := string(first[:3]); got != \"aaa\" {", "kind": "read", "name": "first"}]},
+ {"report": "B172-23", "dir": "testdata/challenge172_cells", "program": "cx_typed_selfphi_retain", "probes": [
+  {"file": "cx_typed_selfphi_retain/main.go", "before": "\t\tif i == 0 {", "kind": "new", "name": "r"},
+  {"file": "cx_typed_selfphi_retain/main.go", "after": "\td.kid = v", "kind": "keep", "name": "root.kid"},
+  {"file": "cx_typed_selfphi_retain/main.go", "before": "\treturn total*100000 + tally(root.kid)", "kind": "read", "name": "root.kid"}]},
+ {"report": "B172-24", "dir": "testdata/challenge172_cells", "program": "cx_bytes_retload_retain", "probes": [
+  {"file": "cx_bytes_retload_retain/main.go", "before": "\t\ttotal += 7 * tally(b)", "kind": "new", "name": "b"},
+  {"file": "cx_bytes_retload_retain/main.go", "after": "\t\t\tgot = *pick(b, i)", "kind": "keep", "name": "got"},
+  {"file": "cx_bytes_retload_retain/main.go", "before": "\treturn total*100000 + tally(got)", "kind": "read", "name": "got"}]},
+ {"report": "B172-25", "dir": "testdata/challenge172_cells/cx_tf_string_retain", "test": true, "probes": [
+  {"file": "lib.go", "before": "\t\ttotal += 7 * tally(b)", "kind": "new", "name": "b"},
+  {"file": "lib.go", "after": "\t\t\tfirst = string(b)", "kind": "keep", "name": "first"},
+  {"file": "lib.go", "before": "\treturn total*100000 + int(first[0]) + int(first[len(first)-1])", "kind": "read", "name": "first"}]},
+ {"report": "B172-8", "dir": "testdata/challenge172_loops", "program": "lx_r_conditional_retain", "shows": "nothing", "probes": [
+  {"file": "lx_r_conditional_retain/main.go", "before": "\t\t\tfill(note, byte('a'+4*i))", "kind": "new", "name": "note"},
+  {"file": "lx_r_conditional_retain/main.go", "after": "\t\t\tnotes = append(notes, note)", "kind": "keep", "name": "notes[0]"},
+  {"file": "lx_r_conditional_retain/main.go", "before": "\tfmt.Printf(\"%d %s\\n\", t, notes)", "kind": "read", "name": "notes[0]"}]}
+]

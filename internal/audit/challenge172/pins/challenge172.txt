@@ -360,9 +360,13 @@ native calls_carried_retain plan=reclaim mutate= want=no_violation
 native calls_carried_retain plan=reclaim mutate=force want=violation
 native calls_direct_safe plan=reclaim mutate= want=no_violation
 native calls_direct_safe plan=reclaim mutate=early want=violation
+native calls_direct_safe plan=reclaim mutate=stale-generation want=violation
 native growth_oldsub_retain plan=generations mutate=retire want=violation
 native growth_plain_safe plan=generations mutate= want=no_violation
+native id_calls_retain plan=reclaim mutate=after-call-1 want=violation
+native id_calls_retain plan=reclaim mutate=after-call-2 want=violation
 native id_calls_retain plan=reclaim mutate=force want=not_clean
+native id_calls_safe plan=reclaim mutate=after-call-1 want=violation
 native refs_chan_retain plan=reclaim mutate=force want=not_clean
 native refs_field_retain plan=reclaim mutate=force want=not_clean
 native refs_iface_retain plan=reclaim mutate=force want=not_clean

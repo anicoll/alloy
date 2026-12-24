@@ -27,3 +27,5 @@ sh docs/research/172/discrepancies/replay.sh B172-23
 In B172-16 the record names its holder in one of its own fields. Here no field does. A pointer that is a local variable or the package-level record, and never the new record, is declined.
 
 The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

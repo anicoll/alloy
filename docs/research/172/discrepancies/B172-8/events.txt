@@ -1,0 +1,13 @@
+stock
+ 1 new  note at main.go:30: storage #1, len 3, bytes "\x00\x00\x00"
+ 2 keep notes[0] at main.go:31: storage #1, len 3, bytes "abc"
+ 3 new  note at main.go:30: storage #2, len 3, bytes "\x00\x00\x00"
+ 4 new  note at main.go:30: storage #3, len 3, bytes "\x00\x00\x00"
+ 5 read notes[0] at main.go:34: storage #1, len 3, bytes "abc"
+
+rewritten
+ 1 new  note at main.go:30: storage #1, len 3, bytes "\x00\x00\x00"
+ 2 keep notes[0] at main.go:31: storage #1, len 3, bytes "abc"
+ 3 new  note at main.go:30: storage #2, len 3, bytes "\x00\x00\x00"
+ 4 new  note at main.go:30: storage #3, len 3, bytes "\x00\x00\x00"
+ 5 read notes[0] at main.go:34: storage #1, len 3, bytes "abc"

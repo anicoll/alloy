@@ -1,0 +1,37 @@
+{
+ "revision": "8c13d337a9198ba1ea8a3828635b3e5f48f5c486",
+ "command": "golife slots -format=json ./gx_slots_tableinit_retain",
+ "directory": "testdata/challenge172_generic",
+ "roots": [
+  {
+   "id": "example.com/challenge172generic/gx_slots_tableinit_retain.tableTableinit",
+   "kind": "fixed_array",
+   "slots": 4,
+   "element_type": "[]byte",
+   "readers": [
+    {
+     "function": "example.com/challenge172generic/gx_slots_tableinit_retain.main",
+     "position": "gx_slots_tableinit_retain/main.go:18:49",
+     "kind": "read_only_non_retaining"
+    }
+   ],
+   "stores": 1
+  }
+ ],
+ "sites": [
+  {
+   "id": "example.com/challenge172generic/gx_slots_tableinit_retain.put@gx_slots_tableinit_retain/main.go:13:16",
+   "root": "example.com/challenge172generic/gx_slots_tableinit_retain.tableTableinit",
+   "function": "example.com/challenge172generic/gx_slots_tableinit_retain.put",
+   "position": "gx_slots_tableinit_retain/main.go:13:16",
+   "op": "replace",
+   "stored_value": "owned_fresh",
+   "facts": [
+    "fully_overwritten_by_copy"
+   ],
+   "eligible_strategies": [
+    "per_slot_reuse"
+   ]
+  }
+ ]
+}

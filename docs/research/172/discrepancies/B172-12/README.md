@@ -28,3 +28,5 @@ The emitted source is in [`generated.diff`](generated.diff), and the command com
 The cause is described from outside: the analyser was not read. The reproducers are the challenge programs themselves; none was reduced further.
 
 **Event evidence.** Not collected.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site: eligible, and no reader that stops it. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

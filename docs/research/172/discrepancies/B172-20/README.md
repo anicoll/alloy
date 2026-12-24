@@ -32,3 +32,5 @@ Use `B172-20-loud` for a program that no longer builds.
 | `ux_region_len_constants_safe` | `-regions` | complex and other constants | does not build |
 
 The storage may be reused in all eight; only the inserted length is wrong. The cause is visible in the emitted source; the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program gets the lengths 97, 1 and 0 and then panics. Stock Go gives 97 every time.

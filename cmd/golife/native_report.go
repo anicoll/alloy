@@ -18,7 +18,11 @@ import (
 // complete is true only when the run finished and the instrumentation
 // reported no coverage gaps; it is not a soundness claim.
 type nativeJSON struct {
-	Mode                string            `json:"mode"`
+	Mode string `json:"mode"`
+	// Seeded is the -plan-mutate fault of this run, and SeededFunctions what a
+	// drop-summary fault names.
+	Seeded              string            `json:"seeded_mutation,omitempty"`
+	SeededFunctions     []string          `json:"seeded_functions,omitempty"`
 	AllocationsObserved int               `json:"allocations_observed"`
 	LogicalReleases     int               `json:"logical_releases"`
 	AccessesObserved    int               `json:"accesses_observed"`

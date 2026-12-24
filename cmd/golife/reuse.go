@@ -11,13 +11,16 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/anicoll/alloy/internal/analysis"
 	"github.com/anicoll/alloy/internal/coverage"
+	"github.com/anicoll/alloy/internal/flow"
 	"github.com/anicoll/alloy/internal/lifetime"
 	"github.com/anicoll/alloy/internal/load"
+	"github.com/anicoll/alloy/internal/ownership"
 	"github.com/anicoll/alloy/internal/ownership/decisions"
 	"github.com/anicoll/alloy/internal/publish"
 	"github.com/anicoll/alloy/internal/reclaim"
@@ -57,6 +60,9 @@ type reuseOutput struct {
 	// Slots says that slot reuse is switched off or, for verification, on.
 	// Present with -slots only.
 	Slots *slotgen.Switch `json:"slots,omitempty"`
+	// Seeded says what a fault in the analysis (flow.AnalysisFaults) met and
+	// changed. Present with such a -fault-seed only.
+	Seeded *seededFault `json:"seeded_fault,omitempty"`
 }
 
 // runReuse implements `golife reuse`: the restricted automatic
@@ -74,7 +80,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	slots := fs.Bool("slots", false, "SWITCHED OFF, declines every site as strategy_disabled (docs/research/171): reuse the previous storage of a container slot when a fresh make([]byte, n) replaces it")
 	typed := fs.Bool("typed", false, "also reuse typed allocations: a struct (&T{}, new(T), var x T) or make([]T, n) of a pointer-containing T in a loop body is reset by assignment instead of reallocated (golife reclaim's typed plans decide eligibility; plan engine only)")
 	typedSeed := fs.String("typed-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the typed rewrite so differential execution can show it is detected ("+strings.Join(typedSeeds, ", ")+"); implies -typed")
-	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth, slot or typed rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(reuse.FaultSeeds, ", ")+")")
+	faultSeed := fs.String("fault-seed", "", "VERIFICATION ONLY: inject one deliberate fault into the byte-buffer, region, growth, slot or typed rewrite, or into a trusted assumption, so differential execution can show it is detected ("+strings.Join(slices.Concat(reuse.FaultSeeds, flow.AnalysisFaults), ", ")+")")
 	var stackFilter bool
 	fs.BoolVar(&stackFilter, "stack-filter", true, "skip allocations the stock compiler already keeps off the heap, in every pass (runs go build -gcflags=-m); false transforms them too")
 	fs.BoolVar(&stackFilter, "typed-escape", true, "deprecated alias for -stack-filter")
@@ -105,6 +111,13 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		return 1
 	}
 	opts := load.Options{Patterns: patterns, Dir: root}
+	if strings.Contains(*faultSeed, "=") {
+		if _, err := flow.ParseFault(*faultSeed); err != nil {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed: %v\n", err)
+			return 2
+		}
+		opts.Fault = *faultSeed
+	}
 	if *tags != "" {
 		opts.BuildFlags = []string{"-tags=" + *tags}
 	}
@@ -129,8 +142,8 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		for _, sd := range reuse.FaultSeeds {
 			ok = ok || sd == *faultSeed
 		}
-		if !ok {
-			fmt.Fprintf(stderr, "golife reuse: -fault-seed must be one of %s, got %q\n", strings.Join(reuse.FaultSeeds, ", "), *faultSeed)
+		if !ok && opts.Fault == "" {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed must be one of %s, got %q\n", strings.Join(slices.Concat(reuse.FaultSeeds, flow.AnalysisFaults), ", "), *faultSeed)
 			return 2
 		}
 		need := map[string]struct {
@@ -164,12 +177,11 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	// verdict map all derive from them, so the model checker runs
 	// once, not once per consumer (#118 B6).
 	ctx := analysis.Build(prog)
-	lifetimeRep := lifetime.AnalyseWith(ctx, toolVersion)
-	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept}
-	if *regions {
-		base.Regions = region.AnalyseWith(ctx, toolVersion)
+	if err := ctx.Graph.FaultApplies(); err != nil {
+		fmt.Fprintf(stderr, "golife reuse: -fault-seed=%s: %v\n", *faultSeed, err)
+		return 2
 	}
-	base.Growth = *growth
+	base := reuse.Options{MaxRetain: *maxRetain, TrustIOContract: *trustIO, AcceptAssumptions: accept, Growth: *growth}
 	if stackFilter {
 		// RT-003: every pass declines an allocation the stock compiler keeps
 		// off the heap, not only -typed.
@@ -193,25 +205,60 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	}
 	// The plan engine is the only eligibility authority (#118: the
 	// legacy built-in escape rules were compared on the corpus and
-	// removed). Plans derive from the one lifetime report below.
-	planOpts := base
-	planOpts.Plans = reclaim.BuildFrom(lifetimeRep, ctx, toolVersion)
-	planOpts.FaultSeed = *faultSeed
-	if *growth {
-		planOpts.Appends = appendgen.AnalyseWith(ctx, toolVersion)
+	// removed). Plans derive from the one lifetime report of ctx.
+	optionsFor := func(ctx *analysis.Context, rep *lifetime.Report) reuse.Options {
+		o := base
+		if *regions {
+			o.Regions = region.AnalyseWith(ctx, toolVersion)
+		}
+		o.Plans = reclaim.BuildFrom(rep, ctx, toolVersion)
+		o.FaultSeed = *faultSeed
+		if *growth {
+			o.Appends = appendgen.AnalyseWith(ctx, toolVersion)
+		}
+		if *slots {
+			o.Slots = slotgen.ForCommand(ctx, toolVersion)
+		}
+		if *typed {
+			o.Typed = o.Plans
+			o.TypedSeed = *typedSeed
+		}
+		return o
 	}
+	lifetimeRep := lifetime.AnalyseWith(ctx, toolVersion)
+	planOpts := optionsFor(ctx, lifetimeRep)
 	if *slots {
-		planOpts.Slots = slotgen.ForCommand(ctx, toolVersion)
 		fmt.Fprintf(stderr, "golife reuse: %s\n", planOpts.Slots.Switch)
-	}
-	if *typed {
-		planOpts.Typed = planOpts.Plans
-		planOpts.TypedSeed = *typedSeed
 	}
 	res, err := reuse.Transform(prog.Packages, planOpts)
 	if err != nil {
 		fmt.Fprintf(stderr, "golife reuse: %v\n", err)
 		return 1
+	}
+	var seeded *seededFault
+	if opts.Fault != "" {
+		// The same options, with the label of the seed, over an analysis without it.
+		plain, err := unseeded(prog)
+		if err != nil {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed=%s: %v\n", *faultSeed, err)
+			return 1
+		}
+		plainOpts := optionsFor(plain, lifetime.AnalyseWith(plain, toolVersion))
+		without, err := reuse.Transform(plain.Prog.Packages, plainOpts)
+		var changed string
+		if err == nil {
+			changed, err = changedBy(res, without, func() (x, y []ownership.Record, err error) {
+				if x, err = decisions.Build(decisions.Input{Ctx: ctx, Options: planOpts}); err == nil {
+					y, err = decisions.Build(decisions.Input{Ctx: plain, Options: plainOpts})
+				}
+				return x, y, err
+			})
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "golife reuse: -fault-seed=%s: the run without the seed: %v\n", *faultSeed, err)
+			return 1
+		}
+		seeded = &seededFault{Fault: *faultSeed, Functions: ctx.Graph.FaultFunctions(), HiddenValues: ctx.Graph.FaultHidden(), Changed: changed}
 	}
 	if *decisionsOut != "" {
 		if err := writeDecisions(*decisionsOut, ctx, planOpts, decisionFlags(fs)); err != nil {
@@ -226,7 +273,7 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 	for _, s := range lifetimeRep.Sites {
 		verdict[s.Position] = s
 	}
-	rep := reuseOutput{Engine: "plan", Compiled: "not_run"}
+	rep := reuseOutput{Engine: "plan", Compiled: "not_run", Seeded: seeded}
 	if *slots {
 		rep.Slots = planOpts.Slots.Switch
 	}
@@ -291,6 +338,9 @@ func runReuse(args []string, stdout, stderr *os.File) int {
 		return code
 	}
 	fmt.Fprintf(stdout, "golife reuse: %d transformed (%d conditional on trusted assumptions), %d rejected (stock garbage collector retained; no memory is freed)\n", rep.Transformed, rep.Conditional, rep.Rejected)
+	if seeded != nil {
+		fmt.Fprintf(stdout, "SEEDED FAULT, for verification only: %s; %s\n", faultText(seeded.Fault, ctx.Graph), changedText[seeded.Changed])
+	}
 	for _, s := range rep.Sites {
 		state := "REJECTED   "
 		note := s.Reason
@@ -353,7 +403,7 @@ func writeDecisions(path string, ctx *analysis.Context, opts reuse.Options, flag
 // decisionFlags lists the flags that can change a decision.
 func decisionFlags(fs *flag.FlagSet) []string {
 	var out []string
-	for _, name := range []string{"growth", "regions", "slots", "typed", "typed-seed", "trust-decoders", "trust-io-contract", "stack-filter", "max-retain", "tags"} {
+	for _, name := range []string{"growth", "regions", "slots", "typed", "typed-seed", "fault-seed", "trust-decoders", "trust-io-contract", "stack-filter", "max-retain", "tags"} {
 		if f := fs.Lookup(name); f.Value.String() != f.DefValue || name == "stack-filter" {
 			out = append(out, "-"+name+"="+f.Value.String())
 		}

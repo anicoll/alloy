@@ -196,6 +196,10 @@ func Evidence(revision string, programs []string, recs []Record, open []string) 
 		b.WriteString("\n## All strategies at once\n\nA positive control may be declined here, because passes that touch one file together decline it.\n\n" + StrategyTable(all))
 	}
 	b.WriteString("\n## Would the comparison notice a wrong reuse?\n\n" + FaultTable(recs))
+	if t := BytesTable(recs); t != "" {
+		b.WriteString("\n## Coverage by bytes\n\nWhat the stock programs allocate in one run, from a heap profile of every allocation. All of it is counted. Unmatched is allocated in the standard library or without a frame of the program. " +
+			"The programs are small and written to test decisions, so the shares say nothing about real programs.\n\n" + t)
+	}
 	b.WriteString("\n## Results that are not a pass\n\n")
 	for _, p := range programs {
 		if name, rest, _ := strings.Cut(p, " "); strings.HasPrefix(rest, "0 of ") {
@@ -233,7 +237,7 @@ func WriteEvidence(path, revision string, programs []string, recs []Record, open
 // are, byte for byte; only the table is made anew. sizes gives the number of
 // programs in each directory.
 func MergeEvidence(out string, parts []string, sizes map[string]int, open func([]Record) []string) error {
-	order := map[string]int{"rewrite": 1, "batch": 1, "native": 2, "plan": 3, "fault": 4} // as TestMain writes them
+	order := map[string]int{"rewrite": 1, "batch": 1, "native": 2, "plan": 3, "fault": 4, "bytes": 5} // as TestMain writes them
 	type entry struct {
 		line []byte
 		rec  Record

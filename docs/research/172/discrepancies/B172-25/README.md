@@ -27,3 +27,5 @@ sh docs/research/172/discrepancies/replay.sh B172-25
 B172-21 is the same omission for a promoted method. `cx_tf_false_retain` redeclares `false` and is declined, and so is its safe partner, so it shows nothing.
 
 The cause is described from outside: the analyser was not read.
+
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the site. [`events.txt`](events.txt) has the storage that the site gets, who keeps it and what is read later, in the stock program and in the rewritten one. The rewritten program makes the storage again while it is kept.

@@ -13,3 +13,5 @@ sh docs/research/172/discrepancies/replay.sh B172-22
 ```
 
 The emitted source is in [`generated.diff`](generated.diff).
+
+**Plan and events.** There are none: the tools are never asked about the package. That is the finding.
