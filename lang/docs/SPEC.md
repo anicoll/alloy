@@ -184,8 +184,8 @@ result, channel element and `own` parameter:
 10. Every local is assignable. Taking `mut` of a local needs no marker.
 11. `move(x)` moves a local explicitly. `move(x.f)` takes the field `f` out of
     an owned local struct without a `drop` method and gives up `x`: its other
-    fields are dropped, and `x` can't be used again until assigned. `clone()` exists on every type whose
-    parts can be cloned; it is generated.
+    fields are dropped, and `x` can't be used again until assigned.
+12. `clone()` exists on every type whose parts can be cloned; it is generated.
 
 ## 6. Expressions and statements
 

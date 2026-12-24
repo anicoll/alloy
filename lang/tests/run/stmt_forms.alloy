@@ -1,0 +1,43 @@
+package main
+
+import "fmt"
+
+func two() int { return 2 }
+
+func main() {
+	x := 1
+	if x := two(); x > 1 {
+		fmt.Println("if", x)
+	} else if y := x + 1; y > 0 {
+		fmt.Println("else", y)
+	}
+	switch y := two(); y {
+	case 2:
+		x := "shadow"
+		fmt.Println(x)
+	default:
+		fmt.Println(y)
+	}
+	switch z := two(); {
+	case z > 1:
+		fmt.Println("cond", z)
+	}
+outer:
+	for i := range 3 {
+		for j := range 3 {
+			if j == 2 {
+				continue outer
+			}
+			if i == 2 {
+				break outer
+			}
+			fmt.Print(i, j, ";")
+		}
+	}
+	fmt.Println()
+	{
+		x := x + 10
+		fmt.Println(x)
+	}
+	fmt.Println(x)
+}
