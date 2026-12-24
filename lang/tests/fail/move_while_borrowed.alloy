@@ -1,0 +1,13 @@
+// error: borrow
+package main
+
+import "fmt"
+
+func take(s own []string) {}
+
+func main() {
+	xs := []string{"a"}
+	first := xs[0]
+	take(xs)
+	fmt.Println(first)
+}

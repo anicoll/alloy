@@ -1,0 +1,12 @@
+// error: moved
+package main
+
+import "fmt"
+
+func take(s own string) {}
+
+func main() {
+	s := "a" + "b"
+	take(s)
+	fmt.Println(s)
+}

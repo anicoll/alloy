@@ -1,0 +1,56 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+)
+
+type P struct {
+	name string
+	age int
+}
+
+func check(n int, mod int) {
+	xs := []int{}
+	x := 12345
+	sum := 0
+	for i := 0; i < n; i++ {
+		x = (x * 1103515245 + 12345) % 2147483648
+		v := (x >> 7) % mod
+		xs.append(v)
+		sum += v
+	}
+	xs.sort()
+	got := 0
+	for _, v := range xs {
+		got += v
+	}
+	fmt.Println(n, len(xs), sort.IsSorted(xs), got == sum)
+}
+
+func main() {
+	check(0, 10)
+	check(1, 10)
+	check(100, 1000000)
+	check(100000, 1000000)
+	check(100000, 3)
+	check(50000, 1)
+	asc := []int{}
+	for i := 0; i < 100000; i++ {
+		asc.append(i)
+	}
+	asc.sort()
+	desc := asc.clone()
+	desc.reverse()
+	desc.sort()
+	fmt.Println(sort.IsSorted(asc), sort.IsSorted(desc), desc[0], desc[99999], sort.Search(desc, 500))
+	ws := []string{"pear", "Apple", "fig", "apple", "", "figs"}
+	sort.Strings(ws)
+	fmt.Println(ws)
+	ps := []P{P{"bo", 30}, P{"al", 25}, P{"cy", 41}}
+	sort.By(ps, func(a P, b P) bool { return a.age < b.age })
+	fmt.Println(ps)
+	fs := []float64{2.5, -1.0, 0.0}
+	fs.sort()
+	fmt.Println(fs)
+}

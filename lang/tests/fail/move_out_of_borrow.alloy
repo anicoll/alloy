@@ -1,0 +1,12 @@
+// error: borrow
+package main
+
+func take(s own string) {}
+
+func f(xs []string) {
+	take(xs[0])
+}
+
+func main() {
+	f([]string{"a"})
+}

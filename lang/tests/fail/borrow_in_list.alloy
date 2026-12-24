@@ -1,0 +1,9 @@
+// error: borrow
+package main
+
+func main() {
+	a := "x" + "y"
+	xs := []string{"b"}
+	names := []&string{}
+	names.append(a)
+}

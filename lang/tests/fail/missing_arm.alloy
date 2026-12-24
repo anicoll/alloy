@@ -1,0 +1,16 @@
+// error: exhaustive
+package main
+
+type Color enum {
+	Red
+	Green
+	Blue
+}
+
+func main() {
+	c := Color.Red
+	match c {
+		Red => {}
+		Green => {}
+	}
+}

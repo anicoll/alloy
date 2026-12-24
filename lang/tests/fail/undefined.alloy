@@ -1,0 +1,7 @@
+// error: undefined
+package main
+
+func main() {
+	x := missing + 1
+	_ = x
+}

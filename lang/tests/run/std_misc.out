@@ -1,0 +1,14 @@
+Some(xy) None
+else
+Some(4) true 2 2
+outer: strconv.Atoi: parsing "z": invalid syntax false
+6 9 true false
+"Hello, World  " "  Hello, World" true
+abc abc
+def 3
+direct
+writer
+[one two three four] true
+true 1 3 -2 5
+big 7
+[a b c] 1.500 true 111

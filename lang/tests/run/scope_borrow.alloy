@@ -1,0 +1,50 @@
+package main
+
+import "fmt"
+
+func count(xs []string, prefix byte) int {
+	n := 0
+	for _, x := range xs {
+		if x[0] == prefix {
+			n++
+		}
+	}
+	return n
+}
+
+func half(xs mut []int, add int) {
+	for i := 0; i < len(xs); i++ {
+		xs[i] += add
+	}
+}
+
+func main() {
+	words := []string{"apple", "banana", "avocado", "cherry"}
+	a := 0
+	b := 0
+	scope {
+		x := go count(words, 'a')
+		y := go count(words, 'b')
+		a = x.wait()
+		b = y.wait()
+	}
+	words.append("apricot")
+	fmt.Println(a, b, len(words))
+
+	nums := []int{1, 2, 3}
+	scope {
+		go half(nums, 10)
+	}
+	scope {
+		go half(nums, 100)
+	}
+	fmt.Println(nums)
+
+	left := []int{1}
+	right := []int{2}
+	scope {
+		go half(left, 1)
+		go half(right, 2)
+	}
+	fmt.Println(left, right)
+}

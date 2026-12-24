@@ -1,0 +1,64 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Key struct {
+	a int
+	b string
+}
+
+func main() {
+	words := "the cat the dog the end cat"
+	counts := map[string]int{}
+	for _, w := range strings.Fields(words) {
+		counts[w] += 1
+	}
+	fmt.Println(counts)
+	fmt.Println(len(counts), counts["the"], counts["cow"], counts.has("dog"))
+	fmt.Println(counts.get_or("cat", 0), counts.get_or("cow", -1))
+	for k, v := range counts {
+		fmt.Print(k, "=", v, ";")
+	}
+	fmt.Println()
+	fmt.Println(counts.keys(), counts.values())
+	counts["dog"] = 10
+	match counts.get_mut("end") {
+		Some(v) => v += 100
+		None => fmt.Println("missing")
+	}
+	fmt.Println(counts)
+
+	m := make(map[int]int)
+	for i := 0; i < 100000; i++ {
+		m[i * 7] = i
+	}
+	hits := 0
+	for i := 0; i < 700000; i++ {
+		if Some(_) := m[i] {
+			hits++
+		}
+	}
+	fmt.Println(len(m), hits, m[700], m.get_or(701, -1))
+
+	s := map[Key]bool{}
+	s.insert(Key{1, "x"}, true)
+	s.insert(Key{1, "y"}, false)
+	s.insert(Key{1, "x"}, false)
+	fmt.Println(len(s), s[Key{1, "x"}], s[Key{2, "x"}])
+
+	lists := map[string][]int{}
+	lists["a"] = []int{}
+	match lists.get_mut("a") {
+		Some(l) => {
+			l.append(1)
+			l.append(2)
+		}
+		None => {}
+	}
+	c := lists.clone()
+	lists.clear()
+	fmt.Println(len(lists), c)
+}

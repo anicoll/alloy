@@ -1,0 +1,16 @@
+0 -12345 9223372036854775807
+-9223372036854775808 -9223372036854775808
+42
+-9223372036854775808
+strconv.Atoi: parsing "9223372036854775808": value out of range
+strconv.Atoi: parsing "": invalid syntax
+7
+strconv.Atoi: parsing "1a": invalid syntax
+255
+31
+strconv.ParseInt: parsing "200": value out of range
+11111111 -ff
+5 true
+true false true
+"hi\n\"there\""
+0 1 9 10 99 100 999 1000 9999 10000 99999 100000 999999 1000000 9999999 10000000 

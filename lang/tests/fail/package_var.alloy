@@ -1,0 +1,6 @@
+// error: var
+package main
+
+var counter = 0
+
+func main() {}

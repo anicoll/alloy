@@ -1,0 +1,139 @@
+// todo keeps a task list in a text file, one task per line.
+//
+//	alloyc run todo.alloy add buy milk
+//	alloyc run todo.alloy list
+//	alloyc run todo.alloy done 1
+//
+// The file is $TODO_FILE, or todo.txt. With no arguments, commands are read
+// from standard input, one per line.
+package main
+
+import (
+	"fmt"
+	"os"
+	"bufio"
+	"strings"
+	"strconv"
+)
+
+type Item struct {
+	done bool
+	title string
+}
+
+type Command enum {
+	Add(string)
+	Done(int)
+	Remove(int)
+	List
+}
+
+func load(path string) []Item {
+	items := []Item{}
+	text := match os.ReadTextFile(path) {
+		Ok(t) => t
+		Err(_) => return items
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if len(line) < 2 {
+			continue
+		}
+		items.append(Item{done: line[0] == 'x', title: string(line[2:])})
+	}
+	return items
+}
+
+func save(path string, items []Item) Result[void] {
+	out := strings.Builder{}
+	for _, it := range items {
+		if it.done {
+			out.WriteString("x ")
+		} else {
+			out.WriteString("- ")
+		}
+		out.WriteString(it.title)
+		out.WriteByte('\n')
+	}
+	return os.WriteTextFile(path, out.String())
+}
+
+func parse(words []string) Result[Command] {
+	if len(words) == 0 {
+		return Err(errorf("no command"))
+	}
+	if words[0] == "list" {
+		return Ok(Command.List)
+	}
+	if words[0] == "add" && len(words) > 1 {
+		return Ok(Command.Add(words[1:].join(" ")))
+	}
+	if (words[0] == "done" || words[0] == "rm") && len(words) == 2 {
+		n := strconv.Atoi(words[1])?
+		if words[0] == "done" {
+			return Ok(Command.Done(n))
+		}
+		return Ok(Command.Remove(n))
+	}
+	return Err(errorf("unknown command: %s", words.join(" ")))
+}
+
+func find(items []Item, n int) Result[int] {
+	if n < 1 || n > len(items) {
+		return Err(errorf("no task %d", n))
+	}
+	return Ok(n - 1)
+}
+
+func apply(path string, cmd own Command) Result[void] {
+	items := load(path)
+	match move(cmd) {
+		Add(title) => {
+			items.append(Item{done: false, title: title})
+			fmt.Println("added", len(items))
+		}
+		Done(n) => {
+			i := find(items, n)?
+			items[i].done = true
+		}
+		Remove(n) => {
+			i := find(items, n)?
+			gone := items.remove(i)
+			fmt.Println("removed", gone.title)
+		}
+		List => {
+			for i, it := range items {
+				mark := " "
+				if it.done {
+					mark = "x"
+				}
+				fmt.Printf("%2d [%s] %s\n", i + 1, mark, it.title)
+			}
+			return Ok()
+		}
+	}
+	return save(path, items)
+}
+
+func run(path string, words []string) {
+	match parse(words) {
+		Ok(cmd) => {
+			if Err(e) := apply(path, cmd) {
+				fmt.Println("todo:", e.message())
+			}
+		}
+		Err(e) => fmt.Println("todo:", e.message())
+	}
+}
+
+func main() {
+	path := os.Getenv("TODO_FILE").or("todo.txt")
+	args := os.Args()
+	if len(args) > 1 {
+		run(path, args[1:])
+		return
+	}
+	sc := bufio.NewScanner(os.Stdin())
+	for sc.Scan() {
+		run(path, strings.Fields(sc.Text()))
+	}
+}

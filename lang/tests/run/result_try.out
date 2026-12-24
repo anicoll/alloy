@@ -1,0 +1,17 @@
+ok 5
+err: strconv.Atoi: parsing "x": invalid syntax
+err: negative: -4
+Some(195) None
+checked 0
+checked 1
+checked 2
+too big
+7 -1 true true
+ok 50
+err: reading count: strconv.Atoi: parsing "x": invalid syntax
+ok 99
+err: negative: -1
+Some(3) None
+Some(5) true 4
+[1 2] 1 strconv.Atoi: parsing "q": invalid syntax
+[1 2]

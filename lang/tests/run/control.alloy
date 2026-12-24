@@ -1,0 +1,81 @@
+package main
+
+import "fmt"
+
+const (
+	Red = iota
+	Green
+	Blue
+)
+
+const limit = 10
+
+func classify(n int) string {
+	switch {
+	case n < 0:
+		return "neg"
+	case n == 0:
+		return "zero"
+	default:
+		return "pos"
+	}
+}
+
+func color(c int) string {
+	switch c {
+	case Red:
+		return "red"
+	case Green, Blue:
+		return "green or blue"
+	}
+	return "?"
+}
+
+func main() {
+	sum := 0
+	for i := 0; i < limit; i++ {
+		if i % 2 == 0 {
+			continue
+		}
+		sum += i
+	}
+	fmt.Println(sum)
+	n := 0
+	for n < 5 {
+		n++
+	}
+	for {
+		n--
+		if n == 2 {
+			break
+		}
+	}
+	fmt.Println(n)
+	for i := range 3 {
+		fmt.Print(i)
+	}
+	fmt.Println()
+outer:
+	for i := 0; i < 5; i++ {
+		for j := 0; j < 5; j++ {
+			if j > i {
+				continue outer
+			}
+			if i == 3 {
+				break outer
+			}
+			fmt.Print(i, j, ";")
+		}
+	}
+	fmt.Println()
+	fmt.Println(classify(-1), classify(0), classify(5))
+	fmt.Println(color(Red), color(Blue), color(9))
+	a, b := 1, 2
+	a, b = b, a
+	fmt.Println(a, b, min(a, b, 7), max(a, b))
+	if x := a * 10; x > 15 {
+		fmt.Println("big", x)
+	} else {
+		fmt.Println("small", x)
+	}
+}

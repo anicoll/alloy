@@ -1,0 +1,13 @@
+// error: borrow
+package main
+
+func main() {
+	n := 0
+	scope {
+		for i := 0; i < 4; i++ {
+			go func() {
+				n++
+			}()
+		}
+	}
+}

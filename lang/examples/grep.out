@@ -1,0 +1,6 @@
+demo0.txt:3:Gamma ray
+demo2.txt:1:gamma and beta
+matches: 2
+demo0.txt:beta
+demo2.txt:gamma and beta
+matches: 2

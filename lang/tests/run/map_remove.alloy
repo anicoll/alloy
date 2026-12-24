@@ -1,0 +1,45 @@
+package main
+
+import "fmt"
+
+func main() {
+	m := map[int]string{}
+	for i := 0; i < 2000; i++ {
+		m[i] = fmt.Sprintf("v%d", i)
+	}
+	for i := 0; i < 2000; i += 2 {
+		_ = m.remove(i)
+	}
+	fmt.Println(len(m), m.remove(4), m.remove(5))
+	bad := 0
+	for i := 0; i < 2000; i++ {
+		match m[i] {
+			Some(v) => {
+				if i % 2 == 0 || v != fmt.Sprintf("v%d", i) {
+					bad++
+				}
+			}
+			None => {
+				if i % 2 == 1 && i != 5 {
+					bad++
+				}
+			}
+		}
+	}
+	fmt.Println(len(m), bad)
+	for i := 0; i < 2000; i++ {
+		m[i] = "new"
+	}
+	sum := 0
+	for k, v := range m {
+		if v == "new" {
+			sum += k
+		}
+	}
+	fmt.Println(len(m), sum)
+	words := map[string]int{}
+	words["alpha"] = 1
+	words["beta"] = 2
+	words["gamma"] = 3
+	fmt.Println(words.remove("alpha"), len(words), words.has("gamma"), words.has("alpha"))
+}

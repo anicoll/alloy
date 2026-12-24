@@ -1,0 +1,25 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	s := "aé€𝄞z"
+	fmt.Println(len(s))
+	for i, r := range s {
+		fmt.Printf("%d:%c:%d ", i, r, r)
+	}
+	fmt.Println()
+	fmt.Println(s[1], s[2])
+	fmt.Println(string('é') + string('€'))
+	fmt.Println(strings.ToUpper("straße éàç"), strings.ToLower("ÀÉÎ ΑΒΓ"))
+	b := []byte(s)
+	fmt.Println(len(b), string(b) == s)
+	bad := []byte{65, 255, 66}
+	for i, r := range string(bad) {
+		fmt.Print(i, ":", int(r), ";")
+	}
+	fmt.Println()
+}

@@ -1,0 +1,11 @@
+// error: moved
+package main
+
+func take(s own []int) {}
+
+func main() {
+	xs := []int{1}
+	for i := 0; i < 3; i++ {
+		take(xs)
+	}
+}

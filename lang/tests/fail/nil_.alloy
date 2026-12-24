@@ -1,0 +1,6 @@
+// error: undefined
+package main
+
+func main() {
+	var x Option[int] = nil
+}

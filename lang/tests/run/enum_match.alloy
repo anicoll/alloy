@@ -1,0 +1,99 @@
+package main
+
+import "fmt"
+
+type Shape enum {
+	Circle(float64)
+	Rect(float64, float64)
+	Empty
+}
+
+type Expr enum {
+	Num(int)
+	Neg(*Expr)
+	Add(*Expr, *Expr)
+	Mul(*Expr, *Expr)
+	Var(string)
+}
+
+func area(s Shape) float64 {
+	return match s {
+		Circle(r) => 3.0 * r * r
+		Rect(w, h) => {
+			x := w * h
+			x
+		}
+		Empty => 0.0
+	}
+}
+
+func eval(e Expr, env map[string]int) int {
+	return match e {
+		Num(n) => n
+		Neg(x) => -eval(x, env)
+		Add(a, b) => eval(a, env) + eval(b, env)
+		Mul(a, b) => eval(a, env) * eval(b, env)
+		Var(name) => env.get_or(name, 0)
+	}
+}
+
+func show(e Expr) string {
+	return match e {
+		Num(n) => fmt.Sprintf("%d", n)
+		Neg(x) => "-" + show(x)
+		Add(a, b) => "(" + show(a) + "+" + show(b) + ")"
+		Mul(a, b) => show(a) + "*" + show(b)
+		Var(name) => name.clone()
+	}
+}
+
+func describe(n int, flag bool) string {
+	return match (n, flag) {
+		(0, _) => "zero"
+		(1 | 2 | 3, true) => "small-true"
+		(x, false) if x > 100 => "huge-false"
+		(x, _) if x < 0 => "negative"
+		_ => "other"
+	}
+}
+
+func word(s string) int {
+	return match s {
+		"one" => 1
+		"two" => 2
+		_ => -1
+	}
+}
+
+func nested(o Option[Option[int]]) int {
+	return match o {
+		Some(Some(x)) => x
+		Some(None) => -1
+		None => -2
+	}
+}
+
+func main() {
+	shapes := []Shape{Shape.Circle(1.0), Shape.Rect(2.0, 3.0), Shape.Empty}
+	for _, s := range shapes {
+		fmt.Println(s, area(s))
+	}
+	env := map[string]int{"x": 5}
+	e := Expr.Add(box(Expr.Mul(box(Expr.Num(3)), box(Expr.Var("x")))), box(Expr.Neg(box(Expr.Num(4)))))
+	fmt.Println(show(e), eval(e, env))
+	fmt.Println(describe(0, true), describe(2, true), describe(500, false), describe(-1, true), describe(2, false))
+	fmt.Println(word("one"), word("two"), word("three"))
+	fmt.Println(nested(Some(Some(7))), nested(Some(None)), nested(None))
+	total := 0
+	for _, s := range shapes {
+		if Rect(w, _) := s {
+			total += int(w)
+		}
+	}
+	fmt.Println(total)
+	stack := []int{1, 2, 3}
+	for Some(v) := stack.pop() {
+		fmt.Print(v)
+	}
+	fmt.Println()
+}

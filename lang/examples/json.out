@@ -1,0 +1,18 @@
+{
+  "name": "alloy",
+  "tags": [
+    "fast",
+    "no gc"
+  ],
+  "v": 0.1,
+  "ok": true,
+  "none": null,
+  "empty": {},
+  "list": [],
+  "n": [
+    1,
+    -2,
+    300
+  ],
+  "s": "a\nb \"q\" é"
+}

@@ -1,0 +1,62 @@
+package main
+
+import "fmt"
+
+func produce(out chan int, n int) {
+	for i := 1; i <= n; i++ {
+		out <- i
+	}
+	close(out)
+}
+
+func stage(in chan int, out chan string) {
+	for v := range in {
+		out <- fmt.Sprintf("<%d>", v * v)
+	}
+	close(out)
+}
+
+func main() {
+	nums := make(chan int, 1)
+	strs := make(chan string, 0)
+	go produce(nums, 5)
+	go stage(nums, strs)
+	for s := range strs {
+		fmt.Print(s)
+	}
+	fmt.Println()
+	fmt.Println(<-nums, <-strs)
+
+	buf := make(chan []int, 3)
+	xs := []int{1, 2}
+	buf <- xs
+	buf <- []int{3}
+	close(buf)
+	fmt.Println(len(buf), <-buf, <-buf, <-buf)
+
+	jobs := make(chan int, 100)
+	results := make(chan int, 100)
+	scope {
+		for w := 0; w < 4; w++ {
+			go func() {
+				for j := range jobs {
+					results <- j * 2
+				}
+			}()
+		}
+		for i := 0; i < 1000; i++ {
+			jobs <- i
+			if i >= 50 {
+				_ = <-results
+			}
+		}
+		close(jobs)
+	}
+	rest := 0
+	for i := 0; i < 50; i++ {
+		if Some(_) := <-results {
+			rest++
+		}
+	}
+	fmt.Println("rest", rest)
+}

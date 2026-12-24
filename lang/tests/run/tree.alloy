@@ -1,0 +1,54 @@
+package main
+
+import "fmt"
+
+type Tree struct {
+	key int
+	left Option[*Tree]
+	right Option[*Tree]
+}
+
+func insert(t mut Option[*Tree], k int) {
+	match t {
+		Some(n) => {
+			if k < n.key {
+				insert(n.left, k)
+			} else if k > n.key {
+				insert(n.right, k)
+			}
+		}
+		None => t = Some(&Tree{key: k})
+	}
+}
+
+func walk(t Option[*Tree], out mut []int) {
+	if Some(n) := t {
+		walk(n.left, out)
+		out.append(n.key)
+		walk(n.right, out)
+	}
+}
+
+func height(t Option[*Tree]) int {
+	return match t {
+		Some(n) => 1 + max(height(n.left), height(n.right))
+		None => 0
+	}
+}
+
+func contains(t Option[*Tree], k int) bool {
+	return match t {
+		Some(n) => n.key == k || contains(n.left, k) || contains(n.right, k)
+		None => false
+	}
+}
+
+func main() {
+	var root Option[*Tree] = None
+	for _, k := range []int{50, 30, 70, 20, 40, 60, 80, 30} {
+		insert(root, k)
+	}
+	out := []int{}
+	walk(root, out)
+	fmt.Println(out, height(root), contains(root, 60), contains(root, 65))
+}

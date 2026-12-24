@@ -1,0 +1,15 @@
+// error: borrow
+package main
+
+import "fmt"
+
+func bump(xs mut []int) {
+	xs.append(1)
+}
+
+func main() {
+	xs := []int{}
+	go bump(xs)
+	go bump(xs)
+	fmt.Println(len(xs))
+}

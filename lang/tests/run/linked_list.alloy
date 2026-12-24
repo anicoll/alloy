@@ -1,0 +1,88 @@
+package main
+
+import "fmt"
+
+type Node struct {
+	val int
+	next Option[*Node]
+}
+
+type List struct {
+	head Option[*Node]
+	size int
+}
+
+type Tag struct {
+	id int
+}
+
+func (t mut Tag) drop() {
+	fmt.Println("tag", t.id)
+}
+
+type Link enum {
+	Nil
+	Cons(Tag, *Link)
+}
+
+func (l mut List) push(v int) {
+	old := l.head.take()
+	l.head = Some(&Node{val: v, next: old})
+	l.size++
+}
+
+func (l mut List) pop() Option[int] {
+	match l.head.take() {
+		Some(n) => {
+			l.head = n.next.take()
+			l.size--
+			return Some(n.val)
+		}
+		None => return None
+	}
+}
+
+func sum(l List) int {
+	total := 0
+	cur := &l.head
+	for Some(n) := cur {
+		total += n.val
+		cur = &n.next
+	}
+	return total
+}
+
+func (l mut List) reverse() {
+	var prev Option[*Node] = None
+	cur := l.head.take()
+	for Some(n) := move(cur) {
+		cur = n.next.take()
+		n.next = move(prev)
+		prev = Some(n)
+	}
+	l.head = prev
+}
+
+func length(l Link) int {
+	return match l {
+		Nil => 0
+		Cons(_, rest) => 1 + length(rest)
+	}
+}
+
+func main() {
+	l := List{}
+	for i := 1; i <= 5; i++ {
+		l.push(i)
+	}
+	fmt.Println(l.size, sum(l), l.pop(), l.pop())
+	l.reverse()
+	fmt.Println(l.pop(), l.pop(), l.pop(), l.pop(), l.size)
+	long := List{}
+	for i := 0; i < 10000; i++ {
+		long.push(1)
+	}
+	fmt.Println(sum(long))
+	c := Link.Cons(Tag{1}, box(Link.Cons(Tag{2}, box(Link.Nil))))
+	fmt.Println("length", length(c))
+}

@@ -1,0 +1,13 @@
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() Result[void] {
+	fmt.Println("start")
+	data := os.ReadFile("/nonexistent/alloy")?
+	fmt.Println(len(data))
+	return Ok()
+}

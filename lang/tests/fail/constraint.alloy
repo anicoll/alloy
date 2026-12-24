@@ -1,0 +1,12 @@
+// error: comparable
+package main
+
+func eq[T comparable](a T, b T) bool {
+	return a == b
+}
+
+func main() {
+	f := func() {}
+	g := func() {}
+	_ = eq(f, g)
+}

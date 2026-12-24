@@ -1,0 +1,83 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"errors"
+)
+
+func parse(s string) Result[int] {
+	n := strconv.Atoi(s)?
+	if n < 0 {
+		return Err(errorf("negative: %d", n))
+	}
+	return Ok(n)
+}
+
+func sum(a string, b string) Result[int] {
+	x := parse(a)?
+	y := parse(b)?
+	return Ok(x + y)
+}
+
+func firstChar(s string) Option[byte] {
+	if len(s) == 0 {
+		return None
+	}
+	return Some(s[0])
+}
+
+func both(a string, b string) Option[int] {
+	x := firstChar(a)?
+	y := firstChar(b)?
+	return Some(int(x) + int(y))
+}
+
+func check(n int) Result[void] {
+	if n > 2 {
+		return Err(errors.New("too big"))
+	}
+	fmt.Println("checked", n)
+	return Ok()
+}
+
+func run() Result[void] {
+	for i := 0; i < 10; i++ {
+		check(i)?
+	}
+	return Ok()
+}
+
+func report(r Result[int]) {
+	match r {
+		Ok(v) => fmt.Println("ok", v)
+		Err(e) => fmt.Println("err:", e.message())
+	}
+}
+
+func main() {
+	report(sum("2", "3"))
+	report(sum("2", "x"))
+	report(sum("-4", "x"))
+	fmt.Println(both("a", "b"), both("a", ""))
+	match run() {
+		Ok(_) => fmt.Println("unexpected")
+		Err(e) => fmt.Println(e.message())
+	}
+	fmt.Println(parse("7").unwrap(), parse("x").or(-1), parse("x").is_err(), parse("1").is_ok())
+	report(parse("5").map(func(v int) int { return v * 10 }))
+	report(parse("x").context("reading count"))
+	report(parse("x").recover(func(e error) int { return 99 }))
+	report(parse("5").and_then(func(v int) Result[int] { return parse("-1") }))
+	fmt.Println(parse("3").ok(), parse("").ok())
+	o := Some(4)
+	fmt.Println(o.map(func(v int) int { return v + 1 }), o.is_some(), o.or(0))
+	rs := []Result[int]{parse("1"), parse("q"), parse("2")}
+	good, bad := rs.partition()
+	fmt.Println(good, len(bad), bad[0].message())
+	all := []Result[int]{parse("1"), parse("2")}
+	match all.all_ok() {
+		Ok(vs) => fmt.Println(vs)
+		Err(e) => fmt.Println(e.message())
+	}
+}

@@ -1,0 +1,25 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	xs := []int{}
+	for i := 0; i < 10000; i++ {
+		xs.append(i)
+	}
+	k := 3
+	ys := parallel(xs, func(x int) int { return x * k })
+	sum := 0
+	for _, y := range ys {
+		sum += y
+	}
+	fmt.Println(len(ys), sum, ys[0], ys[9999])
+	words := []string{"a", "bb", "ccc"}
+	up := parallel(words, func(w string) string { return strings.ToUpper(w) + w })
+	fmt.Println(up)
+	none := []int{}
+	fmt.Println(parallel(none, func(x int) int { return x }))
+}

@@ -1,0 +1,32 @@
+package main
+
+import "fmt"
+
+func say(s string) {
+	fmt.Println(s)
+}
+
+func f(n int) int {
+	defer say("first deferred")
+	x := n
+	defer fmt.Println("x was", x)
+	x = 100
+	if n > 0 {
+		defer say("conditional")
+		return x + n
+	}
+	return 0
+}
+
+func g() {
+	for i := 0; i < 3; i++ {
+		defer fmt.Println("loop", i)
+	}
+	fmt.Println("end of g body")
+}
+
+func main() {
+	fmt.Println(f(1))
+	fmt.Println(f(0))
+	g()
+}

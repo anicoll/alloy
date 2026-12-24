@@ -1,0 +1,254 @@
+// json parses JSON and prints it indented.
+//
+//	alloyc run json.alloy [file]     reads standard input without a file
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"strconv"
+)
+
+type Value enum {
+	Null
+	Bool(bool)
+	Number(float64)
+	Text(string)
+	Array([]Value)
+	Object([]Member)
+}
+
+type Member struct {
+	key string
+	value Value
+}
+
+func fail(pos int, what string) error {
+	return errorf("offset %d: %s", pos, what)
+}
+
+func skip(src []byte, pos mut int) {
+	for pos < len(src) {
+		c := src[pos]
+		if c != ' ' && c != '\n' && c != '\t' && c != '\r' {
+			break
+		}
+		pos++
+	}
+}
+
+func expect(src []byte, pos mut int, word string) Result[void] {
+	for i := 0; i < len(word); i++ {
+		if pos >= len(src) || src[pos] != word[i] {
+			return Err(fail(pos, "bad literal"))
+		}
+		pos++
+	}
+	return Ok()
+}
+
+func parseString(src []byte, pos mut int) Result[string] {
+	pos++
+	out := strings.Builder{}
+	for pos < len(src) {
+		c := src[pos]
+		pos++
+		if c == '"' {
+			return Ok(out.String())
+		}
+		if c != '\\' {
+			out.WriteByte(c)
+			continue
+		}
+		if pos >= len(src) {
+			break
+		}
+		e := src[pos]
+		pos++
+		switch e {
+		case 'n':
+			out.WriteByte('\n')
+		case 't':
+			out.WriteByte('\t')
+		case 'r':
+			out.WriteByte('\r')
+		case 'b':
+			out.WriteByte(8)
+		case 'f':
+			out.WriteByte(12)
+		case 'u':
+			if pos + 4 > len(src) {
+				return Err(fail(pos, "short \\u escape"))
+			}
+			code := strconv.ParseInt(string(src[pos:pos + 4]), 16, 32)?
+			out.WriteRune(rune(code))
+			pos += 4
+		default:
+			out.WriteByte(e)
+		}
+	}
+	return Err(fail(pos, "unterminated string"))
+}
+
+func parseNumber(src []byte, pos mut int) Result[Value] {
+	start := pos
+	for pos < len(src) {
+		c := src[pos]
+		if (c < '0' || c > '9') && c != '-' && c != '+' && c != '.' && c != 'e' && c != 'E' {
+			break
+		}
+		pos++
+	}
+	if pos == start {
+		return Err(fail(pos, "unexpected character"))
+	}
+	x := strconv.ParseFloat(string(src[start:pos]), 64)?
+	return Ok(Value.Number(x))
+}
+
+func parseValue(src []byte, pos mut int, depth int) Result[Value] {
+	if depth > 500 {
+		return Err(fail(pos, "nested too deeply"))
+	}
+	skip(src, pos)
+	if pos >= len(src) {
+		return Err(fail(pos, "unexpected end"))
+	}
+	c := src[pos]
+	if c == 'n' {
+		expect(src, pos, "null")?
+		return Ok(Value.Null)
+	}
+	if c == 't' {
+		expect(src, pos, "true")?
+		return Ok(Value.Bool(true))
+	}
+	if c == 'f' {
+		expect(src, pos, "false")?
+		return Ok(Value.Bool(false))
+	}
+	if c == '"' {
+		s := parseString(src, pos)?
+		return Ok(Value.Text(s))
+	}
+	if c == '[' {
+		pos++
+		items := []Value{}
+		skip(src, pos)
+		if pos < len(src) && src[pos] == ']' {
+			pos++
+			return Ok(Value.Array(items))
+		}
+		for {
+			v := parseValue(src, pos, depth + 1)?
+			items.append(v)
+			skip(src, pos)
+			if pos < len(src) && src[pos] == ',' {
+				pos++
+				continue
+			}
+			expect(src, pos, "]")?
+			return Ok(Value.Array(items))
+		}
+	}
+	if c == '{' {
+		pos++
+		members := []Member{}
+		skip(src, pos)
+		if pos < len(src) && src[pos] == '}' {
+			pos++
+			return Ok(Value.Object(members))
+		}
+		for {
+			skip(src, pos)
+			if pos >= len(src) || src[pos] != '"' {
+				return Err(fail(pos, "expected a key"))
+			}
+			key := parseString(src, pos)?
+			skip(src, pos)
+			expect(src, pos, ":")?
+			v := parseValue(src, pos, depth + 1)?
+			members.append(Member{key: key, value: v})
+			skip(src, pos)
+			if pos < len(src) && src[pos] == ',' {
+				pos++
+				continue
+			}
+			expect(src, pos, "}")?
+			return Ok(Value.Object(members))
+		}
+	}
+	return parseNumber(src, pos)
+}
+
+func parse(src []byte) Result[Value] {
+	pos := 0
+	v := parseValue(src, pos, 0)?
+	skip(src, pos)
+	if pos != len(src) {
+		return Err(fail(pos, "trailing data"))
+	}
+	return Ok(v)
+}
+
+func newline(out mut strings.Builder, indent int) {
+	out.WriteByte('\n')
+	for i := 0; i < indent; i++ {
+		out.WriteString("  ")
+	}
+}
+
+func write(v Value, out mut strings.Builder, indent int) {
+	match v {
+		Null => out.WriteString("null")
+		Bool(b) => out.WriteString(fmt.Sprint(b))
+		Number(n) => out.WriteString(fmt.Sprint(n))
+		Text(s) => out.WriteString(strconv.Quote(s))
+		Array(items) => {
+			out.WriteByte('[')
+			for i, item := range items {
+				if i > 0 {
+					out.WriteByte(',')
+				}
+				newline(out, indent + 1)
+				write(item, out, indent + 1)
+			}
+			if len(items) > 0 {
+				newline(out, indent)
+			}
+			out.WriteByte(']')
+		}
+		Object(members) => {
+			out.WriteByte('{')
+			for i, m := range members {
+				if i > 0 {
+					out.WriteByte(',')
+				}
+				newline(out, indent + 1)
+				out.WriteString(strconv.Quote(m.key))
+				out.WriteString(": ")
+				write(m.value, out, indent + 1)
+			}
+			if len(members) > 0 {
+				newline(out, indent)
+			}
+			out.WriteByte('}')
+		}
+	}
+}
+
+func main() Result[void] {
+	args := os.Args()
+	data := []byte{}
+	if len(args) > 1 {
+		data = os.ReadFile(args[1])?
+	} else {
+		data = os.Stdin().ReadAll()?
+	}
+	v := parse(data)?
+	out := strings.Builder{}
+	write(v, out, 0)
+	fmt.Println(out.String())
+	return Ok()
+}

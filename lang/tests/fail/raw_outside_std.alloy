@@ -1,0 +1,6 @@
+// error: std
+package main
+
+func main() {
+	p := mem_alloc[int](1)
+}

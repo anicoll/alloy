@@ -1,0 +1,43 @@
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+	Age int
+}
+
+type Shape enum {
+	Circle(float64)
+	Rect(float64, float64)
+	Empty
+}
+
+type Id struct {
+	n int
+}
+
+func (i Id) String() string {
+	return fmt.Sprintf("id-%d", i.n)
+}
+
+func main() {
+	fmt.Printf("[%d] [%5d] [%-5d] [%05d] [%+d]\n", 42, 42, 42, -42, 7)
+	fmt.Printf("[%x] [%X] [%o] [%b] [%#x]\n", 255, 255, 8, 5, 255)
+	fmt.Printf("[%s] [%6s] [%-6s] [%.2s] [%q]\n", "abc", "abc", "abc", "abc", "a\tb\"c")
+	fmt.Printf("[%.3f] [%8.2f] [%-8.2f] [%e] [%g]\n", 3.14159, -2.5, 2.5, 12345.678, 0.000001)
+	fmt.Printf("[%f] [%v] [%v] [%v] [%g]\n", 1.5, 2.0, 1e21, 100000000.0, 1e-7)
+	fmt.Printf("[%t] [%c%c] [%%]\n", true, 'G', 'é')
+	fmt.Println([]int{1, 2, 3}, []string{"a", "b"})
+	fmt.Println(User{Name: "Ann", Age: 30})
+	m := map[string]int{"a": 1, "b": 2}
+	fmt.Println(m)
+	s := Shape.Circle(1.5)
+	fmt.Println(s, Shape.Rect(1.0, 2.0), Shape.Empty)
+	var o Option[int] = Some(3)
+	var n Option[int] = None
+	fmt.Println(o, n)
+	fmt.Println(Id{n: 4}, []Id{Id{n: 5}})
+	out := fmt.Sprintf("%v|%3v|%-3v|", []int{}, 1, 2)
+	fmt.Println(out, len(out))
+}

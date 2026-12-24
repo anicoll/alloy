@@ -1,0 +1,11 @@
+conditional
+x was 1
+first deferred
+101
+x was 0
+first deferred
+0
+end of g body
+loop 2
+loop 1
+loop 0

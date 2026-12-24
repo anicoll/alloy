@@ -1,0 +1,40 @@
+inner c
+drop c
+outer a b
+drop b
+drop a
+--
+consume d
+drop d
+after if true
+--
+after if false
+drop d
+--
+borrow x0
+drop x0
+consume x1
+drop x1
+--
+drop old
+has new
+drop new
+--
+drop early-a
+borrow early-b
+borrow early-a
+drop early-b
+drop early-a
+--
+borrow left
+drop pair
+drop left
+drop right
+--
+popped
+drop l3
+drop l1
+drop l2
+--
+drop temp
+after temp
