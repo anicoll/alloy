@@ -256,6 +256,9 @@ func (b *borrows) checkView(s *lstate, held flow.Bits, i int, where at) {
 			if n := b.f.Locals[h].Name; n != "" {
 				ref = fmt.Sprintf("%q", n)
 			}
+			if b.sticky[h] {
+				ref = "a task or deferred call"
+			}
 			b.report(where.pos, fmt.Sprintf("cannot lend another value as an interface here while %s still refers to the one from the round of the loop before", ref),
 				"store owned interface values instead of borrows")
 		}

@@ -1,0 +1,32 @@
+// error: cannot lend another value as an interface here while a task or deferred call still refers to
+package main
+
+import "fmt"
+
+type S interface {
+	A() int
+}
+
+type N interface {
+	Name() string
+}
+
+type R struct {
+	X int
+}
+
+func (r R) A() int       { return r.X }
+func (r R) Name() string { return fmt.Sprint("r", r.X) }
+
+func show(n N) { fmt.Println(n.Name()) }
+
+func main() {
+	xs := []S{R{1}, R{2}}
+	scope {
+		for i := range xs {
+			if n N := xs[i] {
+				go show(n)
+			}
+		}
+	}
+}
