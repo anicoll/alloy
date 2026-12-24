@@ -239,7 +239,7 @@ func (f *frame) outside(s *state, at ssa.CallInstruction, c *ssa.CallCommon, nam
 			f.assume(name)
 			continue
 		}
-		for x := range union(all, f.inside(s, all)) {
+		for x := range union(all, s.held(all, anything)) {
 			f.gap(x.obj, rawGap{callee: name, step: step{what: "passed to " + name, pos: position(at)}})
 		}
 		if _, ok := v.Type().Underlying().(*types.Pointer); !ok {
@@ -273,6 +273,8 @@ func (f *frame) outside(s *state, at ssa.CallInstruction, c *ssa.CallCommon, nam
 	}
 }
 
+func anything(*object) bool { return true }
+
 // apply replays on s what the summary says that fn does.
 func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *ssa.Function, sum *summary, exit *exit, bound *object) {
 	names := map[*object]refs{}
@@ -302,6 +304,8 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 		for o := range r.objects() {
 			if exit.slot[o] && names[o] == nil {
 				names[o] = one
+			} else if exit.slot[o] { // in two results, or in either of them
+				names[o] = names[o].element()
 			}
 		}
 	}
@@ -513,7 +517,7 @@ func (f *frame) apply(s *state, at ssa.CallInstruction, c *ssa.CallCommon, fn *s
 	}
 	for _, o := range sortedObjects(gaps) {
 		f.gap(o, gaps[o])
-		for _, p := range sortedObjects(f.inside(s, refs{ref{obj: o}: true}).objects()) {
+		for _, p := range sortedObjects(s.held(refs{ref{obj: o}: true}, anything).objects()) {
 			f.gap(p, gaps[o])
 		}
 	}

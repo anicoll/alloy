@@ -83,8 +83,8 @@ type ref struct {
 	// as is the type that a type assertion found, for an object of the caller.
 	// If the caller passes another type, the way behind it is not taken.
 	as *types.TypeName
-	// elem: it was read from a slice, an array or a map. All elements are one
-	// place, so this may be another one than it seems.
+	// elem: it was read from a slice, an array, a map or a struct that is not
+	// followed field by field, so this may be another part than it seems.
 	elem bool
 }
 
@@ -103,7 +103,7 @@ func (r refs) objects() map[*object]bool {
 	return out
 }
 
-// element marks r as read from an element of a container.
+// element marks r as a part of something that is not followed part by part.
 func (r refs) element() refs {
 	out := refs{}
 	for x := range r {
@@ -166,6 +166,8 @@ type release struct {
 	group map[*object]bool // what the released value could be
 	gens  map[generation]bool
 	as    *types.TypeName // see ref
+	// content: it was in the value that was put back.
+	content bool
 }
 
 type truncation struct {

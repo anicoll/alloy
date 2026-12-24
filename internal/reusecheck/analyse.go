@@ -206,7 +206,7 @@ func (f *frame) run() bool {
 	// back here.
 	for _, o := range sortedObjects(f.sum.gaps) {
 		for p := range f.sum.puts {
-			if o == p || o.buffer && o.within(p) {
+			if o == p || o.buffer && o.within(p) || p.within(o) {
 				f.note(f.sum.gaps[o])
 				break
 			}
@@ -466,7 +466,7 @@ func (f *frame) loadPlace(s *state, p place, t types.Type, at ssa.Instruction) r
 	for i := len(p.path) - 1; i >= 0; i-- { // stored as part of a whole struct
 		if p.path[i] == '.' || p.path[i] == '[' {
 			if c, ok := s.mem[place{p.obj, p.path[:i] + "*"}]; ok {
-				return c.refs
+				return c.refs.element()
 			}
 		}
 	}
@@ -589,9 +589,9 @@ func (f *frame) instr(s *state, instr ssa.Instruction) {
 	case *ssa.IndexAddr:
 		f.set(s, i, extend(f.get(s, i.X), "[]"))
 	case *ssa.Field:
-		f.setIf(s, i, f.get(s, i.X))
+		f.setIf(s, i, f.get(s, i.X).element())
 	case *ssa.Index:
-		f.setIf(s, i, f.get(s, i.X))
+		f.setIf(s, i, f.get(s, i.X).element())
 	case *ssa.UnOp:
 		switch i.Op {
 		case token.MUL:

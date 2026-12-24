@@ -410,13 +410,15 @@ func allReleased(s *state, r refs) bool {
 
 // covers reports whether r is certainly the memory that was released.
 func (rel release) covers(s *state, r refs) bool {
+	// More than one object can be the parts of a struct, or what one buffer
+	// holds after different appends.
 	objs := r.objects()
 	for x := range r {
 		have, ok := s.released[x.obj]
 		if k, called := x.obj.site.(resultKey); called && position(k.call) == have.step.pos {
 			return false // the same call made it and gave it back, so it may stand for two things
 		}
-		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && len(have.group) != len(objs) {
+		if !ok || x.elem || !have.must || !have.gens[x.gen] || len(have.group) > 1 && (!have.content || len(have.group) != len(objs)) {
 			return false
 		}
 	}
@@ -468,7 +470,7 @@ func (f *frame) release(s *state, r refs, must bool, e step, at ssa.Instruction)
 		if f.report && o.symbolic() {
 			f.sum.puts[o] = true
 		}
-		s.released[o] = release{step: e, must: must, group: group, gens: gens, as: as[o]}
+		s.released[o] = release{step: e, must: must, group: group, gens: gens, as: as[o], content: depth < 3}
 		if depth == 0 {
 			return
 		}
@@ -542,13 +544,18 @@ func back(s *state, o *object) bool {
 
 // inside returns what the values made here that r points to hold.
 func (f *frame) inside(s *state, r refs) refs {
+	return s.held(r, func(o *object) bool { return o.kind == fresh || o.kind == made || o.kind == closure })
+}
+
+// held returns what the objects of r for which open holds have in them.
+func (s *state) held(r refs, open func(*object) bool) refs {
 	var out refs
 	seen := map[*object]bool{}
 	next := r.objects()
 	for range 3 {
 		var more refs
 		for o := range next {
-			if seen[o] || o.kind != fresh && o.kind != made && o.kind != closure {
+			if seen[o] || !open(o) {
 				continue
 			}
 			seen[o] = true

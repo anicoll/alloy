@@ -362,6 +362,79 @@ func refillTwice(w *window, in io.Reader) error {
 
 var slices = sync.Pool{New: func() any { b := make([]byte, 64); return &b }}
 
+/* In the functions with both, b is not the one that goes back. */
+type both struct{ a, b *buf }
+
+func getBuf() *buf  { return pool.Get().(*buf) }
+func putBuf(b *buf) { pool.Put(b) }
+
+func copyOfBoth() {
+	s := both{a: getBuf(), b: getBuf()}
+	u := s
+	putBuf(u.a)
+	u.b.b = nil // maybe use_after_put
+}
+
+func makeBoth() both { return both{a: getBuf(), b: getBuf()} }
+
+func resultBoth() {
+	s := makeBoth()
+	putBuf(s.a)
+	s.b.b = nil // maybe use_after_put
+}
+
+func paramBoth(s both) {
+	putBuf(s.a)
+	s.b.b = nil // maybe use_after_put
+}
+
+func eitherWay(turn bool) (*buf, *buf) {
+	x, y := getBuf(), getBuf()
+	if turn {
+		return y, x
+	}
+	return x, y
+}
+
+func twoResults(turn bool) {
+	a, b := eitherWay(turn)
+	putBuf(a)
+	b.b = nil // maybe use_after_put
+}
+
+func arrayOfBoth() {
+	var x, y *buf
+	for i, v := range [2]*buf{getBuf(), getBuf()} {
+		if i == 0 {
+			x = v
+		} else {
+			y = v
+		}
+	}
+	putBuf(x)
+	y.b = nil // maybe use_after_put
+}
+
+type owner struct{ s both }
+
+func fieldOfBoth(h *owner) {
+	h.s = both{a: getBuf(), b: getBuf()} // maybe escaped_before_put
+	putBuf(h.s.a)
+	h.s.a = nil
+	h.s.b.b = nil // maybe use_after_put
+}
+
+func holderKept(h *holder, k interface{ Keep(*holder) }) {
+	k.Keep(h) // gap
+	pool.Put(h.b)
+}
+
+func filledHolderKept(h *holder, keep func(*holder)) {
+	h.b = pool.Get().(*buf)
+	keep(h) // gap
+	pool.Put(h.b)
+}
+
 func putInGoroutine() int {
 	b := pool.Get().(*buf)
 	go func() { pool.Put(b); quit <- 1 }() // gap
