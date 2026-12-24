@@ -21,8 +21,8 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   `range` and a second use of the same index need none. In the usual counted
   loops the remaining checks don't stop vectorisation: LLVM runs the vector loop
   up to the first index that would fail. There is no switch to turn checks off.
-- **List headers leave loops** (`opt/hoist.go`). In `c[i][j] += x * b[k][j]` the
-  rows `c[i]` and `b[k]` and the checks of `i` and `k` are done once before the
+- **List headers leave loops** (`opt/hoist.go`). In `c[i][j] += x * b[k-1][j]` the
+  rows `c[i]` and `b[k-1]` and the checks of `i` and `k-1` are done once before the
   loop, if nothing in the loop can replace the row or change the index. The
   program still panics at the same check with the same message. This works for
   what the loop does before its first branch or call.
@@ -31,7 +31,23 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   list's address or length. Borrowed parameters are `noalias`.
 - **`?` costs a compare and a branch**, and disappears with inlining. Arms that
   make an `Err` are laid out away from the main path (`opt/likely.go`).
-- **Small list literals that are only read live in the frame.**
+- **Copies nobody can tell from a borrow or a move are not made** (`own/improve.go`).
+  `total[string(b)] += 1`, `f(x.clone())` where `f` only reads, and `x.clone()` at
+  the last use of `x` copy nothing. The compiler makes the change and runs the
+  borrow checker on the result: it stays only if the program would also have been
+  accepted written that way. Types with a `clone` or `drop` method are left alone.
+- **`a + b + c` allocates once**, and `s += a + b` appends twice.
+- **Large values are passed by address**, without a copy if the caller's can't
+  change during the call. A callee that writes to its parameter makes the copy.
+- **Small lists live in the frame** (`opt/stack.go`): literals, and `make([]T, n)`
+  with a constant `n` up to 256 bytes, if they are never appended to, moved or
+  lent mutably as a whole.
+- **Loops that append every round reserve first** (`check/room.go`): `for _, x := range
+  xs { out = append(out, f(x)) }` allocates `out` once. Not if the loop has a
+  `break`, `continue`, `return` or `?`: then give `out` its room yourself.
+- **`error` is one pointer**, so `Result[void]` and `Option[error]` are too.
+- **Maps keep string keys of up to 23 bytes in the entry.** `m[k] += 1` allocates
+  only for a new key that is longer.
 - `a * b + c` on floats may become one fused multiply-add, as with clang.
   Floats are otherwise never reordered, so a sum over `[]float64` is not
   vectorised, just as in C without `-ffast-math`.
@@ -45,69 +61,75 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   that isn't inlined ends the part that can be hoisted.
 - Clone late. `s[a:b]`, `strings.TrimSpace`, `Scanner.Text` and borrows of
   elements allocate nothing; `.clone()`, `string(..)` and `strings.Split` do.
-- A map with string keys owns copies of its keys. A lookup reads the index, the
-  entry and the key's bytes. An integer key saves the last step and the copy:
-  in the benchmarks below such a lookup takes about a third of the time.
+- Give a map its size too, if you know it: `make(map[string]int, n)`, `m.reserve(n)`.
+  Keys over 23 bytes cost an allocation and one more cache miss per lookup.
+  Integer keys are the cheapest.
 - `parallel(items, f)` or a task for each large piece. A task costs well under a
   microsecond, so a piece of work should take several.
 
 ## Results
 
 Best of 7 runs in seconds, process start included, from `bench/run.sh -n 7`.
-A cloud machine with 4 virtual CPUs, clang 18.1.3, 2026-12-24.
+A cloud machine with 4 virtual CPUs, clang 18.1.3, Rust 1.97, 2026-12-24.
 **The machine was shared with other jobs. Differences under 15 % are noise.**
-A rerun of the merged compiler on 2026-12-25, with nothing else running, gave the
-same picture: single results moved by up to 30 % between runs, and only wordmap
-and tryresult were clearly behind C each time. Go is shown where a version exists.
+Go and Rust are shown where a version exists. calcexpr, lz, logagg, dijkstra, lru,
+bigint, sha256, csvagg, raytrace and editdist are the larger programs.
 
 | Benchmark | Alloy | C | Go | Note |
 |---|---|---|---|---|
-| binarytrees | 0.716 | 1.277 | 1.703 | |
-| bsearch | 0.526 | 0.622 | - | |
-| closures | 0.075 | 0.065 | - | |
-| fannkuch | 1.680 | 2.293 | 2.672 | |
-| histogram | 0.078 | 0.083 | - | |
-| interp | 0.223 | 0.259 | - | |
-| intmap | 0.128 | 0.158 | - | |
-| jsonparse | 0.058 | 0.071 | 0.175 | |
-| linkedlist | 0.096 | 0.164 | - | |
-| mandelbrot | 0.139 | 0.145 | 0.151 | |
-| matmul | 0.196 | 0.201 | 0.359 | |
-| matrix2d | 0.125 | 0.137 | - | |
-| nbody | 0.231 | 0.226 | 0.418 | |
-| parsum | 0.154 | 0.145 | - | |
-| prefixsum | 0.095 | 0.094 | - | |
-| printints | 0.123 | 0.293 | - | |
-| readlines | 0.171 | 0.334 | - | |
-| runes | 0.115 | 0.085 | - | |
-| sieve | 0.342 | 0.369 | 0.380 | |
-| spectralnorm | 0.094 | 0.122 | 0.122 | |
-| stencil | 0.204 | 0.207 | - | |
-| strbuild | 0.112 | 0.102 | 0.216 | |
-| structlist | 0.081 | 0.093 | - | |
-| tryresult | 0.025 | 0.019 | - | |
-| vecmath | 0.059 | 0.087 | - | |
-| sortints | 0.790 | 1.590 | 1.021 | C is `qsort`, which can't inline the comparison. C++ `std::sort`: 0.890 |
-| spawn | 0.028 | 3.584 | 0.083 | C starts OS threads: not like for like, compare with Go |
-| pingpong | 0.038 | 4.900 | 0.096 | the same |
-| wordmap | 0.218 | 0.129 | 0.250 | see below. C++ `std::unordered_map`: 0.293 |
+| bigint | 0.219 | 0.200 | 0.245 | C++ |
+| binarytrees | 0.653 | 1.338 | 3.625 |  |
+| bsearch | 0.580 | 0.620 | - |  |
+| calcexpr | 0.140 | 0.218 | 0.468 |  |
+| closures | 0.065 | 0.065 | - |  |
+| csvagg | 0.068 | 0.106 | 0.230 | C++ |
+| dijkstra | 0.159 | 0.176 | 0.207 | C++, Rust: 0.148 |
+| editdist | 0.284 | 0.399 | 0.448 | C++, Rust: 0.449 |
+| fannkuch | 1.769 | 2.113 | 2.218 |  |
+| histogram | 0.059 | 0.068 | - |  |
+| interp | 0.258 | 0.281 | - |  |
+| intmap | 0.099 | 0.130 | - |  |
+| jsonparse | 0.063 | 0.062 | 0.152 |  |
+| linkedlist | 0.087 | 0.150 | - |  |
+| logagg | 0.110 | 0.106 | 0.205 | C++ |
+| lru | 0.168 | 0.249 | 0.352 | C++ |
+| lz | 0.170 | 0.144 | 0.223 |  |
+| mandelbrot | 0.159 | 0.163 | 0.141 |  |
+| matmul | 0.171 | 0.171 | 0.313 |  |
+| matrix2d | 0.120 | 0.110 | - |  |
+| nbody | 0.200 | 0.176 | 0.405 |  |
+| parsum | 0.186 | 0.196 | - |  |
+| pingpong | 0.035 | 5.112 | 0.093 | the same |
+| prefixsum | 0.091 | 0.088 | - |  |
+| printints | 0.109 | 0.236 | - |  |
+| raytrace | 0.020 | 0.016 | 0.106 | C++ |
+| readlines | 0.147 | 0.237 | - |  |
+| runes | 0.073 | 0.099 | - |  |
+| sha256 | 0.089 | 0.100 | 0.134 | Rust: 0.097 |
+| sieve | 0.341 | 0.329 | 0.367 |  |
+| sortints | 0.766 | 1.454 | 1.106 | C is `qsort`, which can't inline the comparison. C++ `std::sort`: 0.719 |
+| spawn | 0.057 | 3.360 | 0.092 | C starts OS threads: not like for like, compare with Go |
+| spectralnorm | 0.105 | 0.119 | 0.100 |  |
+| stencil | 0.220 | 0.205 | - |  |
+| strbuild | 0.109 | 0.094 | 0.207 |  |
+| structlist | 0.080 | 0.086 | - |  |
+| tryresult | 0.015 | 0.020 | - |  |
+| vecmath | 0.089 | 0.089 | - |  |
+| wordmap | 0.203 | 0.126 | 0.201 | see below. C++ `std::unordered_map`: 0.288, Rust `HashMap`: 0.402 |
 
 Where Alloy is behind:
 
-- **wordmap**: the C version is a fixed-size table written for this program that
-  points at keys stored inline elsewhere. The Alloy map owns its keys and grows.
-  It executes fewer instructions than the C (567 against 712 million) but misses
-  the cache far more often: about 5.6 against 0.13 million misses in a simulated
-  2 MB cache.
-- **runes** (0.115 against 0.085), **tryresult**, **closures** and **strbuild**
-  were behind by 10 to 35 % in this run. Alloy executes fewer instructions in
-  runes and strbuild; the cause of the time difference isn't known. tryresult
-  executes 19 % more, mostly because `c - '0'` on bytes must wrap at 8 bits. In
-  closures, `filter` grows its result while the C allocates the full size.
-
-The allocator probably explains the lead in binarytrees and linkedlist: `malloc` is
-general, ours knows the size when freeing. In readlines and printints it is
-probably stdio's locking and format parsing that cost C its time.
+- **wordmap** (1.6 times the C): the C version is a fixed-size table written for this
+  program, and its words are rows of 16 bytes. In Alloy the words are strings in a
+  list, so each lookup first follows a pointer to the word. The same C program with
+  its words behind pointers takes as long as Alloy. Go's map was even in this
+  run, and slower in others. Rust's default hash is made to resist attacks.
+- **lz**, **strbuild**, **nbody** and **raytrace** were 14 to 25 % behind in this run.
+  Built for `x86-64-v3` instead of the machine's own CPU, lz and nbody are ahead of
+  C, so there the choice of vector width decides. In strbuild `strconv.Itoa`
+  allocates a string that the C writes to a buffer.
+- **bigint** has the same inner loop as the C++, instruction for instruction. The
+  rest is unexplained.
 
 ### How to measure
 
@@ -116,3 +138,46 @@ print the same and shows the best time. On a busy machine compare instruction
 counts instead: build with `-cpu x86-64-v3` (valgrind doesn't know AVX-512) and
 run `valgrind --tool=callgrind`. `alloyc build --emit=mir-opt`, `--emit=llvm` and
 `--emit=asm` show what became of a loop.
+
+### Profiles
+
+```sh
+alloyc build --pgo=collect -o app   # needs clang's compiler-rt
+./app typical input                 # adds to app.profile/
+alloyc build --pgo=app.profile -o app
+```
+
+The counts steer inlining and the order of the code. On `interp` this saved about
+a fifth; on calcexpr, jsonparse and lru nothing beyond the noise.
+
+## Memory
+
+Peak resident memory in MB:
+
+| | Alloy | C or C++ | Go |
+|---|---|---|---|
+| binarytrees | 18 | 34 | 49 |
+| csvagg | 52 | 46 | 64 |
+| editdist | 119 | 72 | 145 |
+| jsonparse | 11 | 13 | 54 |
+| logagg | 53 | 37 | 61 |
+| lru | 3.4 | 4.5 | 7.5 |
+| sieve | 21 | 21 | 41 |
+| wordmap | 5.4 | 4.8 | 7.5 |
+
+Blocks up to 32 KiB come from lists of each thread, by size class. Spans of 64 KiB
+belong to one class while any of their blocks is in use. When the program would
+grow although a quarter or more of its memory lies free, spans that are free as a
+whole are taken back for any class. A program that fills 32 MB with blocks of
+one size, frees them and goes on to the next, for 32 sizes, stays at 55 MB (C 70,
+Go 110; it was 529 before). One live block still keeps its span, and memory of
+small blocks is never handed back to the system.
+
+## Compile time
+
+A program of a hundred lines, on the machine above: about 0.25 s with `-O0`, 0.2 to
+0.4 s with `-O1` and 0.4 to 0.7 s with `-O3`, of which clang and the linker take
+nine tenths. Our own phases take 30 to 60 ms, half of it reading the standard
+library. `-O0` and `-O1` link without inlining the runtime. A program that hasn't
+changed is taken from the user cache directory, so a second `alloyc run` takes about
+0.05 s. The cache keeps the last 100 programs; `ALLOYC_CACHE=off` turns it off.
