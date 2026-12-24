@@ -1,7 +1,7 @@
 // Files, buffered stdout, process environment and clocks.
 // Everything that reads errno is noinline: glibc declares __errno_location
 // const, so inlined code could reuse another thread's address after a switch.
-#include "rt_internal.h"
+#include "netpoll.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -103,6 +103,11 @@ void rt_out_flush_panic(void) {
 
 RT_NOINLINE int64_t rt_read(int32_t fd, uint8_t *p, int64_t n) {
   if (fd == 0 && isatty(0)) rt_out_flush();
+  // Pipes, sockets and terminals park the task, where cancel can reach it.
+  if (rt_mt) {
+    int w = rt_io_read_ready(fd);
+    if (w < 0) return w;
+  }
   rt_before_block();
   ssize_t r;
   do r = read(fd, p, (size_t)n);
@@ -143,7 +148,10 @@ RT_NOINLINE int32_t rt_open(const uint8_t *path, int64_t path_len, int32_t flags
   return r;
 }
 
-RT_NOINLINE int32_t rt_close(int32_t fd) { return close(fd) < 0 ? -errno : 0; }
+RT_NOINLINE int32_t rt_close(int32_t fd) {
+  rt_io_forget(fd);
+  return close(fd) < 0 ? -errno : 0;
+}
 
 int64_t rt_file_size(int32_t fd) {
   struct stat st;

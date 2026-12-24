@@ -18,7 +18,7 @@
 //
 // A task may be readied before it has finished switching out. on_cpu covers
 // that: whoever resumes it first waits for the old switch to complete.
-#include "rt_internal.h"
+#include "netpoll.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/futex.h>
@@ -190,6 +190,9 @@ static struct {
   int64_t len, cap;
   _Atomic int64_t next;  // earliest deadline
 } timers = {.next = NEVER};
+
+static _Atomic(rt_worker *) poller;  // the idle worker sleeping in epoll_wait
+static _Atomic int64_t polled_at;    // the last look at epoll
 
 static _Atomic int64_t live_stacks;
 static int64_t max_stacks = INT64_MAX;
@@ -817,6 +820,7 @@ static RT_NOINLINE void wake_one(void) {
   }
   atomic_store(&w->park, 1);
   futex_wake(&w->park);
+  if (atomic_load(&poller) == w) rt_poll_break();
   monitor_kick();
 }
 
@@ -883,11 +887,49 @@ static RT_NOINLINE void retire(rt_worker *w) {
     while (!atomic_load(&w->park)) futex_wait(&w->park, 0, NEVER);
 }
 
+static void ready_ring(rt_task *t, void *w) { ring_push(w, t); }
+
+// A look at epoll without waiting, when nobody is sleeping in it. True if it
+// queued something.
+static RT_NOINLINE bool poll_now(rt_worker *w) {
+  if (atomic_load_explicit(&poller, memory_order_relaxed)) return false;
+  struct epoll_event ev[RT_POLL_EVENTS];
+  int n = rt_poll_wait(ev, 0);
+  atomic_store_explicit(&polled_at, rt_mono_ns(), memory_order_relaxed);
+  if (!n) return false;
+  int woken = rt_poll_dispatch(ev, n, ready_ring, w);
+  if (woken > 1 && rt_mt) wake_if_needed();
+  return woken > 0;
+}
+
+static inline bool poll_wanted(void) {
+  return RT_UNLIKELY(atomic_load_explicit(&rt_poll_waiters, memory_order_relaxed) > 0);
+}
+
+// Instead of the futex, if tasks wait for descriptors and no one else is
+// watching them. False: the caller sleeps as usual.
+static bool poll_sleep(rt_worker *w, int64_t deadline) {
+  if (!atomic_load(&rt_poll_waiters)) return false;
+  rt_worker *none = NULL;
+  if (!atomic_compare_exchange_strong(&poller, &none, w)) return false;
+  struct epoll_event ev[RT_POLL_EVENTS];
+  int n = 0;
+  // Pairs with wake_one: it sets park, then looks at poller.
+  if (!atomic_load(&w->park)) n = rt_poll_wait(ev, deadline);
+  atomic_store(&poller, NULL);
+  idle_leave(w);
+  atomic_store_explicit(&polled_at, rt_mono_ns(), memory_order_relaxed);
+  // Someone else should take over watching while we run what woke.
+  if (n && rt_poll_dispatch(ev, n, ready_ring, w) && rt_mt) wake_if_needed();
+  return true;
+}
+
 static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
   for (;;) {
     if (atomic_load_explicit(&timers.next, memory_order_relaxed) != NEVER) run_timers(w);
     rt_task *t = atomic_exchange(&w->next, NULL);
     if (t || (t = ring_pop(w, false)) || (t = global_get(w))) return t;
+    if (poll_wanted() && poll_now(w)) continue;
     if (atomic_load_explicit(&nworkers, memory_order_relaxed) > 1 && can_spin) {
       if (!w->spinning && 2 * atomic_load(&idle.spinning) < atomic_load(&nactive) - atomic_load(&idle.count)) {
         w->spinning = true;
@@ -915,18 +957,20 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
     rt_spin_unlock(&idle.lock);
     if (!has_work(w)) {
       int64_t deadline = atomic_load(&timers.next);
-      if (deadline == NEVER && atomic_load(&idle.count) == atomic_load(&nactive)) {
+      if (deadline == NEVER && atomic_load(&idle.count) == atomic_load(&nactive) &&
+          !atomic_load(&rt_poll_waiters)) {
         // Nothing is running, queued or due, so nothing can ever wake.
         rt_spin_lock(&idle.lock);
         bool dead = atomic_load(&idle.count) == atomic_load(&nactive) &&
                     atomic_load(&timers.next) == NEVER &&
-                    !has_work(w);
+                    !atomic_load(&rt_poll_waiters) && !has_work(w);
         rt_spin_unlock(&idle.lock);
         if (dead) {
           if (atomic_load(&gq.nstarved)) rt_panic_msg("out of memory: cannot allocate a task stack");
           rt_panic_msg("all tasks are asleep - deadlock!");
         }
       }
+      if (poll_sleep(w, deadline)) continue;
       while (!atomic_load(&w->park)) {
         futex_wait(&w->park, 0, deadline);
         if (deadline != NEVER && rt_mono_ns() >= deadline) break;
@@ -959,6 +1003,18 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
     atomic_fetch_sub(&gq.count, 1);
   }
   gq.tail = NULL;
+  if (poll_wanted() && (!sq.len || sq.points % 64 == 0)) {
+    // Real descriptors: give them a moment before a virtual timer fires.
+    struct epoll_event ev[RT_POLL_EVENTS];
+    int n = 0;
+    if (!sq.len)
+      n = rt_poll_wait(ev, atomic_load(&timers.next) == NEVER ? NEVER : rt_mono_ns() + 10000000);
+    else
+      n = rt_poll_wait(ev, 0);
+    rt_poll_dispatch(ev, n, ready_ring, w);
+    while (!sq.len && atomic_load(&timers.next) == NEVER && atomic_load(&rt_poll_waiters))
+      rt_poll_dispatch(ev, rt_poll_wait(ev, NEVER), ready_ring, w);
+  }
   if (!sq.len) seeded_timer();
   if (!sq.len) {
     if (atomic_load(&gq.nstarved)) rt_panic_msg("out of memory: cannot allocate a task stack");
@@ -967,7 +1023,6 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
   size_t i = (size_t)(((uint64_t)rt_rand() * sq.len) >> 32);
   rt_task *t = sq.v[i];
   sq.v[i] = sq.v[--sq.len];
-  (void)w;
   return t;
 }
 
@@ -977,7 +1032,10 @@ static inline rt_task *find_task(rt_worker *w) {
   uint64_t tick = atomic_load_explicit(&w->tick, memory_order_relaxed) + 1;
   atomic_store_explicit(&w->tick, tick, memory_order_relaxed);
   if (RT_UNLIKELY(atomic_load_explicit(&timers.next, memory_order_relaxed) != NEVER)) run_timers(w);
-  if (RT_UNLIKELY(tick % 61 == 0) && (t = global_get(w))) goto found;
+  if (RT_UNLIKELY(tick % 61 == 0)) {
+    if (poll_wanted()) poll_now(w);
+    if ((t = global_get(w))) goto found;
+  }
   // "next" first, but not forever: two tasks readying each other must not
   // starve the ring.
   if (atomic_load_explicit(&w->next, memory_order_relaxed)) {
@@ -1251,6 +1309,13 @@ static bool work_queued(void) {
   return false;
 }
 
+static void ready_global(rt_task *t, void *unused) {
+  (void)unused;
+  rt_spin_lock(&gq.lock);
+  global_push_locked(t);
+  rt_spin_unlock(&gq.lock);
+}
+
 static void *monitor_main(void *arg) {
   (void)arg;
   int64_t trimmed = rt_mono_ns();
@@ -1283,6 +1348,17 @@ static void *monitor_main(void *arg) {
       uint32_t b = atomic_load(&workers[i].blocking);
       if (b & 1 && b == workers[i].seen_blocking) blocked++;  // since the last look
       workers[i].seen_blocking = b;
+    }
+    // Every worker computing: nobody is looking at the descriptors.
+    if (atomic_load(&rt_poll_waiters) && !atomic_load(&poller) &&
+        rt_mono_ns() - atomic_load(&polled_at) >= MONITOR_NS) {
+      struct epoll_event ev[RT_POLL_EVENTS];
+      int n = rt_poll_wait(ev, 0);
+      atomic_store(&polled_at, rt_mono_ns());
+      if (rt_poll_dispatch(ev, n, ready_global, NULL)) {
+        if (atomic_load(&idle.count) > 0) wake_one();
+        else if (atomic_load(&nactive) - blocked < ntarget + MAX_SPARES) activate_spare();
+      }
     }
     due = atomic_load(&timers.next);
     bool late = due != NEVER && due + LATE_NS <= rt_mono_ns();
