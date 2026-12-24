@@ -6,7 +6,7 @@ import (
 )
 
 func escapingOp(op hir.Op) bool {
-	return op == hir.PtrOfPlace || op == hir.ListPtr || op == hir.StrPtr || op == hir.IfaceRef || op == hir.IfaceMethod
+	return op == hir.PtrOfPlace || op == hir.ListPtr || op == hir.StrPtr || op == hir.IfaceRef || op == hir.IfaceMethod || op == hir.IfaceRecast
 }
 
 // uses calls f for every local a statement or terminator mentions.

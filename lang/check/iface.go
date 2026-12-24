@@ -17,7 +17,7 @@ import (
 type ifaceInfo struct {
 	obj     *typeObj
 	decl    *ast.InterfaceType
-	scope   *tscope
+	all     []boundMethod // in vtable order
 	methods map[string]*methodHit
 }
 
@@ -30,7 +30,13 @@ func (c *checker) ifaceType(t *types.Type, o *typeObj, it *ast.InterfaceType, s 
 	raw := c.U.RawPtr(c.tByte)
 	t.Named.Iface, t.Named.DropFn = true, "$iface"
 	t.Named.Fields = []types.Field{{Name: "$data", Type: raw}, {Name: "$vt", Type: raw}}
-	c.ifaces[t] = &ifaceInfo{obj: o, decl: it, scope: s, methods: map[string]*methodHit{}}
+	info := &ifaceInfo{obj: o, decl: it, methods: map[string]*methodHit{}}
+	c.ifaces[t] = info
+	var cons []boundCon
+	info.all, cons = c.ifaceMethods(o, s)
+	for _, b := range cons {
+		c.errf(b.con.Position(), "%s holds the constraint %s, so it can only be a constraint, not the type of a value", o.d.Name, typeString(b.con))
+	}
 	seen := map[string]bool{}
 	for _, m := range it.Methods {
 		switch {
@@ -49,7 +55,8 @@ func (c *checker) ifaceMethod(t *types.Type, name string) *methodHit {
 	if h := info.methods[name]; h != nil {
 		return h
 	}
-	for k, m := range info.decl.Methods {
+	for k, b := range info.all {
+		m := b.d
 		if m.Name != name || name == "drop" {
 			continue
 		}
@@ -61,8 +68,8 @@ func (c *checker) ifaceMethod(t *types.Type, name string) *methodHit {
 		d := &ast.FuncDecl{Pos: m.Pos, Name: name, Params: m.Params, Result: m.Result,
 			Recv: &ast.Param{Pos: m.Pos, Name: "self", Mode: mode, Type: recv}}
 		fo := &funcObj{pkg: info.obj.pkg, file: info.obj.file, d: d, recv: recv, params: m.Params, insts: map[string]*inst{}}
-		args := c.paramTypes(info.scope, m.Params)
-		res := c.resolve(info.scope, m.Result)
+		args := c.paramTypes(b.scope, m.Params)
+		res := c.resolve(b.scope, m.Result)
 		hf := &hir.Func{Sym: t.String() + "." + name, Pos: m.Pos, Result: res, Inline: true}
 		in := &inst{obj: fo, hf: hf, params: append([]*types.Type{c.lowerParam(mode, t)}, args...), result: res}
 		fo.insts[""] = in
@@ -141,17 +148,15 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 		mut  bool
 	}
 	var es []entry
-	for _, m := range info.decl.Methods {
+	for _, b := range info.all {
+		m := b.d
 		if m.Name == "drop" {
 			return 0, "the interface is not valid"
 		}
-		if why := c.hasMethod(t, m, info.scope); why != "" {
+		if why := c.hasMethod(t, m, b.scope); why != "" {
 			return 0, why
 		}
-		hit := c.method(t, m.Name)
-		if hit.obj == nil && t.Kind == types.Box {
-			hit = c.method(t.Elem, m.Name)
-		}
+		hit := c.anyMethod(t, m.Name)
 		mut := m.Recv != nil && m.Recv.Mode == ast.ModeMut
 		switch hit.obj.d.Recv.Mode {
 		case ast.ModeOwn:
@@ -170,7 +175,7 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 		es = append(es, entry{stub.obj.insts[""], hit, mut})
 	}
 	i := len(c.vtables)
-	v := &hir.VTable{Iface: it, Concrete: t}
+	v := &hir.VTable{Iface: it, Concrete: t, ID: int64(t.ID())}
 	c.vtables = append(c.vtables, v)
 	c.vtableIdx[key] = i
 	for _, e := range es {
@@ -225,10 +230,6 @@ func (c *checker) thunk(it, t *types.Type, stub *inst, hit *methodHit, mut bool)
 // there is none.
 func (f *fn) implements(o *opd, t, want *types.Type) (int, bool) {
 	c := f.c
-	if c.isIface(t) {
-		f.errf(o.pos, "can't turn a %s into a %s: an interface value can't be converted to another interface", c.ts(t), c.ts(want))
-		return 0, false
-	}
 	i, why := c.vtable(want, t, o.pos)
 	if why != "" {
 		f.errf(o.pos, "%s can't be used as %s: %s", c.ts(t), c.ts(want), why)
@@ -258,6 +259,9 @@ func (f *fn) toIface(o *opd, want *types.Type, what string) hir.Expr {
 	if o.borrows {
 		f.errf(o.pos, "%s holds a borrow, so it can't become a %s", o.text(), c.ts(want))
 		return c.badOpd(o.pos).x
+	}
+	if c.isIface(t) {
+		return f.convertIface(o, t, want, what)
 	}
 	i, ok := f.implements(o, t, want)
 	if !ok {
@@ -310,6 +314,9 @@ func (f *fn) lendIface(o *opd, want *types.Type, what string) (x hir.Expr, ok bo
 		f.errf(o.pos, "go and defer can't lend %s as a %s", o.text(), c.ts(it)).Help =
 			"store it in a variable first: var v " + c.ts(it) + " = " + o.text()
 		return bad, true
+	}
+	if c.isIface(o.t) {
+		return f.lendConverted(o, it), true
 	}
 	i, found := f.implements(o, o.t, it)
 	if !found {

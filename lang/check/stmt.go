@@ -39,6 +39,12 @@ func (f *fn) stmt(s ast.Stmt) bool {
 		return f.exprStmt(s)
 	case *hook:
 		s.run(f)
+	case *arrow:
+		if f.infers || f.result.Kind != types.Void {
+			f.returnStmt(&ast.ReturnStmt{Pos: s.Position(), Values: []ast.Expr{s.x}})
+			return true
+		}
+		return f.exprStmt(&ast.ExprStmt{X: s.x})
 	case *discard:
 		o := f.call(s.call, nil)
 		if !o.isBad(c) && o.x != nil {
@@ -778,6 +784,10 @@ func (f *fn) send(s *ast.SendStmt) {
 
 func (f *fn) returnStmt(s *ast.ReturnStmt) {
 	c := f.c
+	if f.infers {
+		f.firstReturn(s)
+		return
+	}
 	want := f.result
 	if want == nil {
 		return
@@ -822,21 +832,28 @@ func (f *fn) returnStmt(s *ast.ReturnStmt) {
 		}
 		x = f.tuple(s.Values, want.Elems, s.Pos).x
 	} else {
-		o := f.expr(s.Values[0], want)
-		if o.t == c.tNever {
-			f.emitOK(s.Pos, o)
-			return
-		}
-		if o.borrows && want.Kind == types.Func {
-			if cl, ok := o.x.(*hir.Closure); !ok || !copiesOnly(cl) {
-				f.errf(o.pos, "this closure borrows variables of the function, so it can't be returned").Help = "write own func(..) to move them into the closure"
-				return
-			}
-		}
-		x = f.use(o, want, "the result of the function")
+		f.returnValue(f.expr(s.Values[0], want), s.Pos)
+		return
 	}
 	if x.Type() != c.bad {
 		ret(x)
+	}
+}
+
+func (f *fn) returnValue(o *opd, pos ast.Pos) {
+	want := f.result
+	if o.t == f.c.tNever {
+		f.emitOK(pos, o)
+		return
+	}
+	if o.borrows && want.Kind == types.Func {
+		if cl, ok := o.x.(*hir.Closure); !ok || !copiesOnly(cl) {
+			f.errf(o.pos, "this closure borrows variables of the function, so it can't be returned").Help = "write own func(..) to move them into the closure"
+			return
+		}
+	}
+	if x := f.use(o, want, "the result of the function"); x.Type() != f.c.bad {
+		f.emit(&hir.Return{Value: x, Pos: pos})
 	}
 }
 

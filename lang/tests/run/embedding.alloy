@@ -1,0 +1,128 @@
+// Struct and interface embedding: promoted fields and methods.
+package main
+
+import "fmt"
+
+type Base struct {
+	ID   int
+	Tags []string
+}
+
+func (b Base) Describe() string        { return fmt.Sprintf("base %d %v", b.ID, b.Tags) }
+func (b mut Base) Tag(t string)        { b.Tags = append(b.Tags, t.clone()) }
+func (b Base) Kind() string            { return "base" }
+func (b mut Base) drop()               { fmt.Println("drop base", b.ID) }
+
+type Meta struct {
+	Note string
+	ID   int
+}
+
+func (m Meta) String() string { return "meta " + m.Note }
+
+type User struct {
+	Base
+	Name string
+}
+
+func (u User) Kind() string { return "user/" + u.Base.Kind() }
+
+// Admin has two levels, one of them in a box.
+type Admin struct {
+	*User
+	Level int
+}
+
+type Describer interface {
+	Describe() string
+}
+
+type Tagger interface {
+	mut Tag(t string)
+}
+
+type Entity interface {
+	Describer
+	Tagger
+	Kind() string
+}
+
+type Pair[T any] struct {
+	Left, Right T
+}
+
+func (p Pair[T]) Swap() Pair[T] { return Pair[T]{p.Right, p.Left} }
+
+type Scored struct {
+	Pair[int]
+	Meta
+}
+
+type Wrapped struct {
+	Describer
+	Extra int
+}
+
+type Celsius float64
+
+func (c Celsius) Warm() bool { return c > 20.0 }
+
+type Day struct {
+	Celsius
+	Name string
+}
+
+func tag(e mut Entity) {
+	e.Tag("tagged")
+}
+
+func show(d Describer) { fmt.Println("show", d.Describe()) }
+
+func sum[T interface2](x T) string { return x.Kind() + x.Describe() }
+
+type interface2 interface {
+	Entity
+}
+
+func main() {
+	u := User{Base: Base{ID: 1, Tags: []string{"a"}}, Name: "ann"}
+	fmt.Println(u.ID, u.Tags, u.Name, u.Describe(), u.Kind())
+	u.ID = 7
+	u.Tag("b")
+	u.Tags[0] = "A"
+	tag(u)
+	show(u)
+	fmt.Println(sum(u))
+
+	a := Admin{User: box(u), Level: 3}
+	a.ID++
+	a.Tag("c")
+	fmt.Println(a.ID, a.Name, a.Kind(), a.Describe(), a.Base.ID, a.User.Name)
+
+	list := []Entity{}
+	list = append(list, a)
+	list = append(list, User{Base{2, []string{}}, "bob"})
+	for i := range list {
+		list[i].Tag("x")
+		tag(list[i])
+	}
+	for _, e := range list {
+		fmt.Println(e.Kind(), e.Describe())
+		show(e)
+	}
+
+	s := Scored{Pair[int]{1, 2}, Meta{Note: "n", ID: 4}}
+	fmt.Println(s.Left, s.Right, s.Swap().Left, s.Note, s.ID)
+	fmt.Println(s)
+
+	w := Wrapped{Describer: User{Base{3, []string{}}, "cat"}, Extra: 1}
+	show(w)
+	fmt.Println(w.Describe(), w.Extra)
+
+	d := Day{Celsius(21.5), "mon"}
+	fmt.Println(d.Warm(), d.Celsius)
+	for i := range d.Name {
+		fmt.Print(i, " ")
+	}
+	fmt.Println("end")
+}

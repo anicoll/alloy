@@ -52,3 +52,99 @@ func init() {
 	reject(patTypes+`func main() { P{x, y} := P{1, 2}; fmt.Println(x) }`, `declared and not used: y`)
 	reject(patTypes+`func main() { (a, b, c) := (1, 2); fmt.Println(a, b, c) }`, `3 parts in the pattern, but the tuple has 2`)
 }
+
+const ifaceTypes = `type Shape interface { Area() int; mut Grow() }
+type Named interface { Name() string; mut Grow() }
+type C struct { L []int }
+func (c C) Area() int { return len(c.L) }
+func (c mut C) Grow() { c.L = append(c.L, 1) }
+func (c C) Name() string { return "c" }
+type Z struct {}
+func mk() Shape { return C{[]int{1}} }
+`
+
+// Type patterns and conversions between interfaces.
+func init() {
+	reject(ifaceTypes+`func main() { s := mk(); match s { c C => fmt.Println(c.L) } }`,
+		`match is not exhaustive: a Shape can hold a value of another type`)
+	reject(ifaceTypes+`func main() { s := mk(); match s { c C if len(c.L) > 1 => {}, n Named if n.Name() == "" => {} } }`,
+		`match is not exhaustive: a Shape can hold a value of another type`)
+	reject(ifaceTypes+`func main() { s := mk(); match s { Z => {}, _ => {} } }`, `a Shape never holds a Z: it has no method Area`)
+	reject(ifaceTypes+`func main() { x := 3; match x { c C => fmt.Println(c.L), _ => {} } }`, `a type pattern needs an interface value, not a int`)
+	reject(ifaceTypes+`func main() { s := Some(mk()); match s { Some(c C) => fmt.Println(c.L), _ => {} } }`,
+		`a type pattern can't be inside another pattern; bind the part to a name and match on that`)
+	reject(ifaceTypes+`func main() { s := mk(); match s { C | Named => {}, _ => {} } }`,
+		`an interface can't be an alternative; give it an arm of its own`)
+	reject(ifaceTypes+`func rep(n mut Named) { n = C{[]int{}} }
+func main() { s := mk(); if n Named := s { rep(n) } }`,
+		`can't change n: it is a view of another interface value, which only its own methods can change`)
+	reject(ifaceTypes+`func main() { s := mk(); if n Named := s { n = C{[]int{}} } }`,
+		`can't assign to n: it is a view of another interface value, which only its own methods can change`)
+	reject(ifaceTypes+`func main() { s := mk(); var n Named = s; fmt.Println(n.Name()) }`,
+		`Shape can't be used as Named: it has no method Name`)
+	reject(ifaceTypes+`func main() { s := mk(); if c C := s { t := c.L; fmt.Println(t) }; if c C := s { var l []int = c.L; fmt.Println(l) } }`,
+		`c.L only borrows its []int here, but variable l needs to own it`)
+}
+
+const embedTypes = `type A struct { N int; S string }
+type B struct { N int; T string }
+func (a A) Hello() int { return 1 }
+func (b B) Hello() int { return 2 }
+func (a own A) Eat() string { return "" }
+type AB struct { A; B }
+type Deep struct { AB }
+func mk() AB { return AB{A{1, "s"}, B{2, "t"}} }
+type Hi interface { Hello() int }
+`
+
+// Embedding.
+func init() {
+	reject(embedTypes+`func main() { x := mk(); fmt.Println(x.N) }`, `N is ambiguous: it is in A and in B`)
+	reject(embedTypes+`func main() { x := mk(); fmt.Println(x.Hello()) }`, `Hello is ambiguous: it is in A and in B`)
+	reject(embedTypes+`func main() { x := Deep{mk()}; fmt.Println(x.S, x.Hello()) }`, `Hello is ambiguous: it is in AB.A and in AB.B`)
+	reject(embedTypes+`func f(h Hi) {}
+func main() { f(mk()) }`, `AB can't be used here, f needs a type that is Hi: Hello is ambiguous: it is in A and in B`)
+	reject(embedTypes+`func f(x AB) { x.S = "a" }
+func main() { f(mk()) }`, `can't assign to x.S: the parameter only borrows it`)
+	reject(embedTypes+`func main() { x := AB{S: "a"}; _ = x }`, `AB has no field S`)
+	reject(embedTypes+`type C struct { A; A }
+func main() { }`, `A is declared twice in C`)
+	reject(embedTypes+`type C struct { A int; A }
+func main() { }`, `A is declared twice in C`)
+	reject(`type A struct { A }
+func main() { }`, `type A contains itself, so it would be infinitely large`)
+	reject(`type I interface { J }
+type J interface { I }
+func main() { }`, `interface I embeds itself`)
+	reject(`type I interface { int }
+func main() { }`, `an interface can only embed interfaces, not int`)
+	reject(`type I interface { comparable; F() }
+func main() { var x []I; _ = x }`, `I holds the constraint comparable, so it can only be a constraint, not the type of a value`)
+	reject(`type I interface { F() }
+type J interface { I; F() int }
+func main() { }`, `method F is asked for twice, as func() int and as func()`)
+}
+
+const inferTypes = `func ap[T, U any](xs []T, f func(T) U) []U { var out []U; for _, x := range xs { out = append(out, f(x)) }; return out }
+func pick[T any](f func(T)) { }
+func two(f func(int, int) int) { }
+`
+
+// Func literals without types.
+func init() {
+	reject(`	f := func(x) => x; fmt.Println(f(1))`, `the type of x isn't known here`)
+	reject(`	f := func(x) { }; f(1)`, `the type of x isn't known here`)
+	reject(inferTypes+`func main() { pick(func(x) { }) }`, `the type of x isn't known here`)
+	reject(inferTypes+`func main() { two(func(x) => x) }`, `this func takes 1 argument, but one with 2 is needed here`)
+	reject(inferTypes+`func main() { fmt.Println(ap(1, func(x) => x)) }`, `the type of x isn't known here`)
+	reject(inferTypes+`func main() { fmt.Println(ap([]string{"a"}, func(x) => x)) }`,
+		`x only borrows its string here, but the result of the function needs to own it`)
+	reject(inferTypes+`func main() { fmt.Println(ap([]int{1}, func(x) { if x == 1 { return 1 }; return "a" })) }`,
+		`cannot use "a" (a constant string) as int`)
+	reject(inferTypes+`func main() { fmt.Println(ap([]int{1}, func(x) { if x == 1 { return 1 } })) }`,
+		`missing return: this function must return int on every path`)
+	reject(inferTypes+`func main() { fmt.Println(ap([]int{1}, func(x) => Some(x)? + 1)) }`,
+		`the result type of this func isn't known, so ? can't be used`)
+	reject(`	var f func(int) = func(x) => x + 1; f(1)`, `x + 1 is worked out but not used`)
+	reject(`	var f func(int) int = func(x) => "a"; f(1)`, `cannot use "a" (a constant string) as int`)
+}

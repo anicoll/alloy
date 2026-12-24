@@ -38,7 +38,7 @@ func (g *gen) vtable(i int) string {
 		e.ins("call void %s(ptr %%p, i64 %d)", g.rt("rt_free"), size)
 		e.ins("ret void")
 	})
-	fields := []string{"ptr " + drop, fmt.Sprintf("i64 %d", size), fmt.Sprintf("i64 %d", align), fmt.Sprintf("i64 %d", t.ID())}
+	fields := []string{"ptr " + drop, fmt.Sprintf("i64 %d", size), fmt.Sprintf("i64 %d", align), fmt.Sprintf("i64 %d", v.ID)}
 	tys := []string{"ptr", "i64", "i64", "i64"}
 	for _, m := range v.Methods {
 		fields, tys = append(fields, "ptr "+sym(m)), append(tys, "ptr")

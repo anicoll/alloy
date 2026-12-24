@@ -114,6 +114,16 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 		e.ifaceRef(s, r, t)
 	case hir.IfaceMethod:
 		e.ifaceMethod(s, r, t)
+	case hir.IfaceTypeID:
+		vt := e.val("load ptr, ptr %s, align 8", e.gep(ifaceTy, e.operand(a[0]), 1))
+		p := e.val("getelementptr inbounds i64, ptr %s, i64 3", vt)
+		set(e.val("load i64, ptr %s, align 8, !invariant.load %s", p, g.emptyMD()))
+	case hir.VTablePtr:
+		set(g.vtable(int(*e.constInt(a[0]))))
+	case hir.IfaceRecast:
+		slot := e.alloca(ifaceTy, 8)
+		e.storeIface(slot, e.val("load ptr, ptr %s, align 8", e.operand(a[0])), e.operand(a[1]))
+		e.store(slot, e.place(s.Dst), t)
 	case hir.PtrLoad:
 		if isVoid(t) {
 			return

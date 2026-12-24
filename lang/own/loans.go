@@ -18,6 +18,7 @@ type loan struct {
 	pos   ast.Pos
 	param int         // origin loan of this parameter, else -1
 	temp  mir.LocalID // two-phase: the temp that only feeds one call, else 0
+	view  *types.Type // the interface a value is lent as: a borrow of a hidden slot of this frame, not of place
 }
 
 type borrows struct {
@@ -83,6 +84,13 @@ func newBorrows(c *checker) *borrows {
 					l = loan{place: r.Place, mut: r.Mut}
 				case *mir.Window:
 					l = loan{place: r.Place, mut: r.Mut}
+				case *mir.Intrinsic:
+					if r.Op != hir.IfaceRef && r.Op != hir.IfaceRecast {
+						continue
+					}
+					b.site[s] = len(b.loans)
+					b.loans = append(b.loans, loan{place: mir.L(0), pos: s.Pos, param: -1, view: r.Type.Elem})
+					continue
 				default:
 					continue
 				}
@@ -296,6 +304,9 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 		out.Set(b.site[a])
 		or(out, s.of[r.Place.Local])
 	case *mir.Intrinsic:
+		if i, ok := b.site[a]; ok {
+			out.Set(i)
+		}
 		for i := range r.Args {
 			o := &r.Args[i]
 			// A func value read through a pointer: what it borrowed where it
@@ -390,7 +401,7 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 	s.of[r].Each(func(i int) {
 		if p := b.loans[i].param; p >= 0 {
 			external = p
-		} else {
+		} else if b.loans[i].view == nil {
 			roots = append(roots, b.loans[i].place.Local)
 		}
 	})

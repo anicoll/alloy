@@ -52,7 +52,7 @@ func (f *fn) expr1(e ast.Expr, want *types.Type) *opd {
 	case *ast.CompositeLit:
 		return f.composite(e, want)
 	case *ast.FuncLit:
-		return f.closure(e)
+		return f.closure(e, want)
 	case *ast.Selector:
 		return f.selector(e, want)
 	case *ast.Index:
@@ -617,6 +617,9 @@ func (f *fn) findField(o *opd, name string, pos ast.Pos) *opd {
 				r.pos = pos
 				return r
 			}
+			if r := f.promotedField(o, name, pos); r != nil {
+				return r
+			}
 		case types.Tuple:
 			if i, err := strconv.Atoi(name); err == nil {
 				if i >= len(o.t.Elems) {
@@ -1163,6 +1166,9 @@ func (f *fn) try(e *ast.Try) *opd {
 	if f.result == nil || !c.isPrelude(f.result, want) {
 		if f.result == c.bad {
 			return c.badOpd(e.Pos)
+		}
+		if f.infers {
+			return f.bad(e.Pos, "the result type of this func isn't known, so ? can't be used").help(f, "write it: func(x T) R { .. }")
 		}
 		r := f.bad(e.Pos, "? returns the %s from this function, so the function must return %s[..]", map[bool]string{true: "None", false: "error"}[isOpt], want)
 		if !isOpt && f.result != nil && c.isPrelude(f.result, "Option") {

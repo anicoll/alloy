@@ -149,6 +149,8 @@ type checker struct {
 	gen map[string]*hir.Func // clone$T, eq$T, ...
 
 	localTypes map[localKey]*typeObj
+	convs      []*ifaceConv
+	promos     map[promoKey]*promotion
 
 	ifaces    map[*types.Type]*ifaceInfo
 	vtables   []*hir.VTable
@@ -182,7 +184,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	c := &checker{U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, deps: map[*hir.Func][]*hir.Func{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
-		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}}
+		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	c.bad, _ = c.U.NamedType(types.Struct, "<error>")
 	b := c.U.Basic
 	c.tBool, c.tInt, c.tUint, c.tByte, c.tRune = b(types.Bool), b(types.Int64), b(types.Uint64), b(types.Uint8), b(types.Int32)
@@ -224,6 +226,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 		start = c.entryPoint(entry)
 		c.drain()
 	}
+	c.finishConvs()
 	c.checkSharedClosures()
 	for _, p := range c.pkgList {
 		if p.kind == pkgUser {
@@ -492,6 +495,7 @@ func (c *checker) checkPackage(p *pkg) {
 		case *typeObj:
 			if len(o.d.TypeParams) == 0 {
 				if _, isIface := o.d.Type.(*ast.InterfaceType); isIface {
+					c.ifaceMethods(o, o.scope(nil))
 					continue
 				}
 				c.typeInst(o, nil, o.d.Pos)

@@ -133,6 +133,17 @@ Variadic parameters: `func f(sep string, xs ...int)`, called `f(",", 1, 2)` or
 list, so a value that moves is moved into it. Only declared functions and
 methods can be variadic, not func literals or func types, and not `mut`.
 
+**Embedding.** A struct field written as a type only (`Base`, `*Base`, `pkg.T`,
+`Pair[int]`, an interface) is embedded. Its name is the type's name, and its
+fields and methods are promoted by Go's rules: a name of the struct itself wins,
+then the least deep one, and two at the same depth are ambiguous (an error where
+the name is used). It is resolved at compile time: `x.Name` is `x.Base.Name`, a
+promoted method gets the embedded field as its receiver, and borrow checking
+sees exactly that field. Promoted methods count for interfaces and `%v`. `drop`
+and `clone` are never promoted. An interface embeds others by listing them; a
+method may come from several if its type is the same. An interface that embeds
+`comparable`, `ordered` or `number` can only be a constraint.
+
 ### 4.1 Interface values
 
 An interface type can be the type of a list element, field, map value, local,
@@ -158,8 +169,24 @@ result, channel element and `own` parameter:
   its receiver (`mut`) needs `mut` in the interface; a method that takes its
   receiver (`own`) can't be called through an interface, so such a type can't be
   used. A value that holds a borrow can't become an interface value.
-- An interface value can't be converted to another interface, and there is no
-  type switch or downcast yet: use an enum where the set of types is closed.
+- **Type patterns** look at the type inside. `c Circle` matches a value of that
+  type and binds it, `Circle` (or `Circle | Square`) only tests, and `w Writer`
+  matches a value whose type implements the interface `Writer`. They are the arms
+  of a `match`, or stand alone in `if c Circle := s { .. } else { .. }`. The
+  modes are those of enum patterns: a match on a variable borrows (mutably if
+  the arm changes the binding), a match on a temporary or `move(s)` takes the
+  value out. A `match` needs an arm for everything else, as the set of types is
+  open. The subject can't be replaced while an arm or guard refers to it. A type
+  that the interface can never hold is an error. Type patterns can't be nested
+  in other patterns. There are no type assertions.
+- In a function compiled for a concrete type (`func f(x I)`, `func f[T I](x T)`)
+  the arm is chosen at compile time, at no cost.
+- An interface value is used as another interface `J` like a concrete value is,
+  if `I` has all methods of `J`: moved without allocating, or lent. Otherwise
+  ask with `if j J := x`. A `j` made this way is a view: its `mut` methods can
+  be called, but it can't be replaced as a whole.
+- A function can't return a borrow of a value it lent as an interface itself:
+  the pair lives in its frame.
 - `clone` exists only if the interface declares it. `%v` uses the interface's
   `String() string`; without one the value can't be printed.
 - An interface can't have methods declared on it.
@@ -254,6 +281,15 @@ Go's operators and precedence, with these differences:
   are zero.
 - `Point{X: 1, Y: 2}`, `Point{1, 2}`, `[]int{1, 2}`, `[3]int{1, 2, 3}`,
   `map[string]int{"a": 1}`, `[]T{}`.
+- A func literal can leave types out where the place it is used in tells them:
+  `func(x) => x * 2` has the value of the expression as its result (none if the
+  place wants none), `func(a, b) { .. }` has a body. The parameter types come
+  from the parameter, variable, field or result it is given to. For a generic
+  function they are worked out after the other arguments, so
+  `xs.map(func(x) => x * 2)` and `xs.fold(0.5, func(a, x) => a + x)` work. If the
+  result type isn't known either, the first `return` decides it. The names are
+  those that aren't types: `func(int) { .. }` has a parameter without a name.
+  There is no `?` in a literal whose result type isn't known.
 - Closures `func(x int) int { return x * k }` capture by borrow (copy types
   that the closure doesn't assign are copied). `own func(...) {...}` moves its
   captures in and may be returned or stored; a borrowing closure may not.

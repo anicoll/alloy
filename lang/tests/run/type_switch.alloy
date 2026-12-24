@@ -1,0 +1,162 @@
+// Type patterns on interface values, and conversions between interfaces.
+
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() float64
+	mut Grow(k float64)
+}
+
+type Named interface {
+	Name() string
+}
+
+type Areaer interface {
+	Area() float64
+}
+
+type Circle struct {
+	R float64
+}
+
+type Square struct {
+	Side  float64
+	Label string
+}
+
+type Rect struct {
+	W, H float64
+}
+
+type Celsius float64
+
+func (c Circle) Area() float64      { return c.R * c.R * 3 }
+func (c mut Circle) Grow(k float64) { c.R *= k }
+func (q Square) Area() float64      { return q.Side * q.Side }
+func (q mut Square) Grow(k float64) { q.Side *= k }
+func (q Square) Name() string       { return "square " + q.Label }
+func (q mut Square) drop()          { fmt.Println("drop", q.Label) }
+func (r Rect) Area() float64        { return r.W * r.H }
+func (r mut Rect) Grow(k float64)   { r.W *= k }
+func (r Rect) Name() string         { return "rect" }
+func (c Celsius) Area() float64     { return 1.0 }
+func (c mut Celsius) Grow(k float64) { c = Celsius(float64(c) * k) }
+
+func describe(s Shape) string {
+	return match s {
+		c Circle if c.R > 10.0 => "big circle",
+		c Circle => fmt.Sprintf("circle %v", c.R),
+		q Square => fmt.Sprintf("square %v %v", q.Label, q.Side),
+		Celsius => "warm",
+		_ => fmt.Sprintf("other %v", s.Area()),
+	}
+}
+
+func grow(s mut Shape) {
+	match s {
+		c Circle => c.R += 1.0,
+		q Square => { q.Label += "!" },
+		Rect | Celsius => s.Grow(2.0),
+		_ => {},
+	}
+}
+
+func take(s own Shape) string {
+	return match s {
+		q Square => {
+			fmt.Println("got", q.Label)
+			"owned " + q.Label
+		},
+		n Named => "named " + n.Name(),
+		rest => fmt.Sprintf("rest %v", rest.Area()),
+	}
+}
+
+func total(xs []Areaer) float64 {
+	t := 0.0
+	for _, x := range xs {
+		t += x.Area()
+	}
+	return t
+}
+
+func area(a Areaer) float64 { return a.Area() }
+
+func whatIs(x any2) string {
+	return match x {
+		n Named => "named " + n.Name(),
+		c Circle => fmt.Sprintf("circle %v", c.R),
+		_ => "no name",
+	}
+}
+
+type any2 interface{}
+
+type Namer interface {
+	Name() string
+	mut Grow(k float64)
+}
+
+// Every kind of value can come in here, so arms are chosen per call.
+func gen[T Shape](x T) {
+	match x {
+		c Circle if c.R > 100.0 => fmt.Println("huge"),
+		c Circle => fmt.Println("gen circle", c.R),
+		n Named => fmt.Println("gen named", n.Name()),
+		_ => fmt.Println("gen other"),
+	}
+}
+
+func swap(s mut Shape) {
+	if n Namer := s {
+		n.Grow(3.0)
+		fmt.Println(n.Name())
+	}
+	if q Square := s {
+		q = Square{Side: 7.0, Label: "new"}
+	}
+	s = Circle{R: 9.0}
+}
+
+func main() {
+	var shapes []Shape
+	shapes = append(shapes, Circle{R: 2.0})
+	shapes = append(shapes, Square{Side: 3.0, Label: "a" + "b"})
+	shapes = append(shapes, Rect{W: 1.0, H: 2.0})
+	shapes = append(shapes, Circle{R: 20.0})
+	shapes = append(shapes, Celsius(3.0))
+	for _, s := range shapes {
+		fmt.Println(describe(s))
+	}
+	for i := range shapes {
+		grow(shapes[i])
+	}
+	for _, s := range shapes {
+		fmt.Println(describe(s), area(s))
+		if n Named := s {
+			fmt.Println("  named", n.Name())
+		} else {
+			fmt.Println("  no name")
+		}
+	}
+	fmt.Println(take(Square{Side: 1.0, Label: "x" + "y"}))
+	fmt.Println(take(Square{Side: 1.0, Label: "z" + "y"}))
+	fmt.Println(take(Rect{W: 1.0, H: 1.5}))
+	fmt.Println(take(Circle{R: 1.0}))
+
+	var s Shape = Square{Side: 5.0, Label: "conv"}
+	var a Areaer = s
+	fmt.Println(a.Area())
+	fmt.Println(total([]Areaer{a, Circle{R: 1.0}}))
+
+	fmt.Println(whatIs(Circle{R: 1.0}), whatIs(Rect{W: 1.0, H: 1.0}), whatIs(3))
+	gen(Circle{R: 4.0})
+	gen(Rect{W: 4.0, H: 1.0})
+	var g Shape = Square{Side: 2.0, Label: "g"}
+	gen(g)
+	swap(g)
+	fmt.Println(describe(g))
+	fmt.Println("end")
+}

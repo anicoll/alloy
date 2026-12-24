@@ -48,6 +48,10 @@ func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, mat
 }
 
 func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
+	return f.blockExpr(e.Pos, func() *opd { return f.matchExpr(e, want, stmt) })
+}
+
+func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 	c := f.c
 	var pats []ast.Pattern
 	for _, a := range e.Arms {
@@ -55,6 +59,7 @@ func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
 	}
 	x, t, src := f.subject(e.X, pats)
 	m := &hir.Match{X: x, ByMove: src.move, Exhaustive: true}
+	tm := f.typeMatcher(x, t, src, pats)
 	n := len(e.Arms)
 	vals := make([]*opd, n)
 	bad := t == c.bad
@@ -62,14 +67,24 @@ func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
 	arm := func(i int) {
 		a := e.Arms[i]
 		h := &hir.Arm{}
+		deps := len(f.deps)
+		if tm != nil {
+			tm.arms[i].when = a.Guard != nil
+		}
+		if tm != nil && !tm.static && a.Guard != nil {
+			tm.guard(i, a.Pat, a.Guard)
+		}
 		f.push()
 		if t == c.bad {
 			f.bindAll(a.Pat)
+		} else if tm != nil {
+			h.Pat = tm.pattern(i, a.Pat)
+			bad = bad || tm.bad
 		} else {
 			h.Pat = f.pattern(a.Pat, t, src)
 			bad = bad || h.Pat == nil
 		}
-		if a.Guard != nil {
+		if a.Guard != nil && (tm == nil || tm.static) {
 			if g := f.cond(a.Guard, "a guard"); !g.isBad(c) {
 				h.Guard = f.toValue(g)
 			}
@@ -77,6 +92,9 @@ func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
 		vals[i] = f.armBody(a.Body, hint, stmt)
 		bad = bad || vals[i].isBad(c)
 		f.pop()
+		if tm != nil && tm.arms[i].dead { // what it uses need not exist
+			f.deps = f.deps[:deps]
+		}
 		m.Arms[i] = h
 	}
 	m.Arms = make([]*hir.Arm, n)
@@ -95,7 +113,12 @@ func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
 			arm(i)
 		}
 	}
-	if t != c.bad && !bad {
+	if tm != nil && !bad {
+		if !tm.exhaustive() {
+			f.errf(e.Pos, "match is not exhaustive: a %s can hold a value of another type", c.ts(t)).Help = "add an arm _ => .. for everything else"
+			bad = true
+		}
+	} else if t != c.bad && !bad {
 		if w := c.missing(m.Arms, t); w != "" {
 			f.errf(e.Pos, "match is not exhaustive: %s is not handled", w).Help = "add an arm for it, or _ => .. for everything else"
 			bad = true
@@ -138,6 +161,9 @@ func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
 		m.Arms[i].Body = body
 	}
 	m.T = ht(res, e.Pos)
+	if tm != nil {
+		tm.finish(m)
+	}
 	return r
 }
 
@@ -236,6 +262,10 @@ func (f *fn) ifPattern(s *ast.IfStmt) bool {
 func (f *fn) matchPattern(p ast.Pattern, x ast.Expr, pos ast.Pos, then func() hir.Expr, els hir.Expr) {
 	c := f.c
 	sx, t, src := f.subject(x, []ast.Pattern{p})
+	if tm := f.typeMatcher(sx, t, src, []ast.Pattern{p}); tm != nil {
+		f.emit(&hir.BlockStmt{Block: f.block(func() { tm.single(p, pos, then, els) })})
+		return
+	}
 	f.push()
 	var hp hir.Pat
 	if t == c.bad {

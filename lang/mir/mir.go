@@ -15,6 +15,7 @@ import (
 type VTable struct {
 	Iface    *types.Type
 	Concrete *types.Type
+	ID       int64
 	Methods  []string
 }
 

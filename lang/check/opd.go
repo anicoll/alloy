@@ -40,6 +40,7 @@ type fn struct {
 	defers  *opd // the hidden list, when there are defers in loops
 	nclo    int  // closures so far, on the outermost function
 	iota    *int
+	infers  bool // the first return decides the result type
 }
 
 // info is what one pass over a function learns for the next one. The first pass
@@ -83,6 +84,7 @@ type variable struct {
 	clo     cloKind
 	borrows bool // holds a closure that borrows
 	window  bool // holds xs[a:b]
+	recast  bool // a &mut Iface made from a value of another interface
 }
 
 type cloKind int
@@ -127,6 +129,7 @@ type opd struct {
 	clo     cloKind
 	borrows bool // a closure that captured by borrow
 	fparam  int  // func parameter this value is, or -1
+	recast  bool // see variable.recast
 }
 
 type utKind int
@@ -314,7 +317,7 @@ func (f *fn) moveOf(o *opd) *opd {
 
 func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
 	o := &opd{x: &hir.Var{T: ht(v.local.Type, pos), Local: v.local}, t: v.t, pos: pos, name: v.name, place: true,
-		ro: v.ro, up: v.up, v: v, clo: v.clo, borrows: v.borrows, window: v.window, fparam: v.param, bindUp: v.up}
+		ro: v.ro, up: v.up, v: v, clo: v.clo, borrows: v.borrows, window: v.window, recast: v.recast, fparam: v.param, bindUp: v.up}
 	if v.byRef {
 		o.x = &hir.Deref{T: ht(v.t, pos), X: o.x}
 	}
@@ -365,7 +368,7 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 	outer.used = true
 	key := capKey{f.lit, outer.pos, outer.name}
 	from := p.varOpd(outer, pos)
-	v := &variable{name: outer.name, pos: outer.pos, t: outer.t, fn: f, param: outer.param, used: true, clo: outer.clo}
+	v := &variable{name: outer.name, pos: outer.pos, t: outer.t, fn: f, param: outer.param, used: true, clo: outer.clo, recast: outer.recast}
 	needMut := f.info.capMut[key]
 	up := func() {
 		if from.up != nil {
@@ -597,6 +600,10 @@ func (f *fn) canMutate(o *opd, verb string) bool {
 		}
 		return false
 	}
+	if o.recast {
+		f.errf(o.pos, "can't %s %s: it is a view of another interface value, which only its own methods can change", verb, o.text())
+		return false
+	}
 	if o.up != nil {
 		o.up()
 	}
@@ -664,7 +671,7 @@ func (f *fn) deref(o *opd) *opd {
 	c := f.c
 	switch {
 	case o.t.Kind == types.Ref:
-		r := &opd{x: &hir.Deref{T: ht(o.t.Elem, o.pos), X: o.x}, t: o.t.Elem, pos: o.pos, name: o.name, place: true, fparam: o.fparam, clo: o.clo, window: o.window}
+		r := &opd{x: &hir.Deref{T: ht(o.t.Elem, o.pos), X: o.x}, t: o.t.Elem, pos: o.pos, name: o.name, place: true, fparam: o.fparam, clo: o.clo, window: o.window, recast: o.recast}
 		switch {
 		case o.t.Mut && o.place && o.v == nil:
 			r.ro, r.up = o.ro, o.up

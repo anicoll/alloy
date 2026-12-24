@@ -252,6 +252,12 @@ func (f *fn) findMethod(o *opd, name string) (*methodHit, *opd, string) {
 				}
 				fail = orDefault(fail, h.fail)
 			}
+			if h, r := f.promotedMethod(o, name); h != nil {
+				if h.obj == nil {
+					return nil, nil, h.fail
+				}
+				return h, r, ""
+			}
 		}
 		if !f.canDeref(o.t) {
 			break
@@ -309,6 +315,7 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 	}
 	recv.pos = o.pos
 	recv.tempOK = true
+	recv.recast = false
 	if h.obj.d.Recv.Mode == ast.ModeMut {
 		if resizing[name] && (o.window || recv.window) {
 			return f.bad(pos, "can't %s to %s: a window xs[a:b] borrows its elements and can't change length", name, o.text()).
@@ -501,6 +508,7 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 	}
 	bind := func(i int, o *opd) bool { return bindTo(fo.params[i].Type, o) }
 	hinted := make([]bool, len(args))
+	var open []int // func literals that need to know their types
 	ok := true
 	for i := range args {
 		if !missing() {
@@ -512,6 +520,10 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 		}
 		pt := fo.params[i].Type
 		if !c.unresolved(pt, tps, env) {
+			continue
+		}
+		if lit, isLit := args[i].e.(*ast.FuncLit); isLit && args[i].o == nil && f.openLit(lit) {
+			open = append(open, i)
 			continue
 		}
 		if args[i].pack != nil { // typed arguments first, then constants
@@ -557,6 +569,13 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 		if hinted[i] && missing() && args[i].o != nil {
 			ok = bind(i, args[i].o) && ok
 		}
+	}
+	for _, i := range open {
+		if !missing() {
+			break
+		}
+		args[i].o = f.closureAs(args[i].e.(*ast.FuncLit), c.funcWant(s, fo.params[i].Type, tps, env))
+		ok = bind(i, args[i].o) && ok
 	}
 	if !ok {
 		return false
@@ -757,9 +776,20 @@ func (f *fn) bindHidden(name string, o *opd) {
 
 // ---- closures ----
 
-func (f *fn) closure(e *ast.FuncLit) *opd {
+func (f *fn) closure(e *ast.FuncLit, want *types.Type) *opd {
+	for want != nil && want.Kind == types.Ref {
+		want = want.Elem
+	}
+	var sig *funcWant
+	if want != nil && want.Kind == types.Func {
+		sig = &funcWant{want.Elems, want.Result}
+	}
+	return f.closureAs(e, sig)
+}
+
+func (f *fn) closureAs(e *ast.FuncLit, want *funcWant) *opd {
 	c := f.c
-	g := f.closureBody(e, false, false, false)
+	g := f.closureBody(e, want, false, false, false)
 	if g.result == c.bad {
 		return c.badOpd(e.Pos)
 	}
@@ -807,13 +837,24 @@ func (f *fn) subSym(tag string) string {
 }
 
 // closureBody checks a func literal. A lifted one runs exactly once.
-func (f *fn) closureBody(e *ast.FuncLit, lift, task, late bool) *fn {
+func (f *fn) closureBody(e *ast.FuncLit, want *funcWant, lift, task, late bool) *fn {
 	c := f.c
 	g := &fn{c: c, tscope: f.tscope, info: f.info, note: f.note, parent: f, lit: e, lift: lift, task: task, late: late,
 		caps: map[*variable]*variable{}, hf: &hir.Func{Sym: f.subSym("func"), Pos: e.Pos}}
-	g.result = c.resolve(&f.tscope, e.Type.Result)
-	g.hf.Result = g.result
-	g.runBody(e.Type.Params, nil, e.Body)
+	params, lowered := f.litParams(e, want)
+	body := e.Body
+	if body == nil {
+		body = &ast.Block{Pos: e.Expr.Position(), End: e.Expr.Position(), Stmts: []ast.Stmt{&arrow{e.Expr}}}
+	}
+	switch {
+	case !f.openLit(e) || e.Type.Result != nil:
+		g.result = c.resolve(&f.tscope, e.Type.Result)
+	case want != nil && want.result != nil:
+		g.result = want.result
+	default:
+		g.infers = true
+	}
+	g.runBody(params, lowered, body)
 	return g
 }
 
@@ -823,10 +864,10 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block)
 	f.push()
 	for i, p := range params {
 		var t *types.Type
-		if p.Variadic && lowered == nil {
+		if p.Variadic && f.parent != nil {
 			f.errf(p.Pos, "a func literal can't be variadic; take a []T")
 		}
-		if lowered != nil {
+		if lowered != nil && lowered[i] != nil {
 			t = lowered[i]
 		} else {
 			t = c.lowerParam(p.Mode, c.resolve(&f.tscope, p.Type))
@@ -858,6 +899,10 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block)
 		}
 		term = f.stmts(body.Stmts)
 	})
+	if f.infers {
+		f.result, f.infers = c.tVoid, false
+	}
+	f.hf.Result = f.result
 	if !term && f.result.Kind != types.Void && f.result != c.bad {
 		h := f.errf(body.End, "missing return: this function must return %s on every path", c.ts(f.result))
 		if c.isPrelude(f.result, "Result") && f.result.Named.Args[0].Kind == types.Void {
@@ -950,7 +995,7 @@ func (f *fn) callHIR(pos ast.Pos, h *hir.Func, args ...hir.Expr) hir.Expr {
 // parameters are the captured variables.
 func (f *fn) lifted(e *ast.FuncLit, args []ast.Expr, task, late bool) (*hir.Func, []hir.Expr) {
 	c := f.c
-	g := f.closureBody(e, true, task, late)
+	g := f.closureBody(e, nil, true, task, late)
 	if len(args) != len(g.hf.Params) {
 		f.errf(e.Pos, "this func takes %s, got %d", plural(len(g.hf.Params), "argument"), len(args))
 		return nil, nil
@@ -1093,7 +1138,7 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{call}}}}
 	}
 	if home.defers != nil {
-		o := f.closure(lit)
+		o := f.closure(lit, nil)
 		if o.isBad(c) {
 			return
 		}

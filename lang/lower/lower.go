@@ -39,7 +39,7 @@ func LowerDiag(p *hir.Program, d *diag.List) *mir.Program {
 	}
 	l.out.Tables = p.Tables
 	for _, v := range p.VTables {
-		m := &mir.VTable{Iface: v.Iface, Concrete: v.Concrete}
+		m := &mir.VTable{Iface: v.Iface, Concrete: v.Concrete, ID: v.ID}
 		for _, h := range v.Methods {
 			m.Methods = append(m.Methods, l.declare(h).Sym)
 		}

@@ -23,6 +23,7 @@ type Table struct {
 type VTable struct {
 	Iface    *types.Type
 	Concrete *types.Type
+	ID       int64 // one per concrete type, also for types that differ only in name
 	// Methods are thunks, in the interface's order: (args..., self) with self a
 	// borrow of the concrete value.
 	Methods []*Func
@@ -347,6 +348,9 @@ const (
 	IfaceMake    // (v own C, vtable int) Iface: moves v to the heap
 	IfaceRef     // (Borrow C, vtable int) Ref(Iface): no allocation
 	IfaceMethod  // (Borrow Iface, k int) Ref(Func): method k bound to the value
+	IfaceTypeID  // (Borrow Iface) int: VTable.ID of the value inside
+	VTablePtr    // (vtable int) RawPtr[byte]
+	IfaceRecast  // (Borrow or BorrowMut Iface, vtable RawPtr[byte]) Ref or RefMut of another Iface: no allocation
 )
 
 // ---- statements ----

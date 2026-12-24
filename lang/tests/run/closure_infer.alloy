@@ -1,0 +1,99 @@
+// Func literals whose types come from where they are used.
+package main
+
+import (
+	"fmt"
+)
+
+type User struct {
+	Name string
+	Age  int
+}
+
+func apply[T, U any](xs []T, f func(T) U) []U {
+	var out []U
+	for _, x := range xs {
+		out = append(out, f(x))
+	}
+	return out
+}
+
+func keep[T any](xs []T, ok func(T) bool) []T {
+	var out []T
+	for _, x := range xs {
+		if ok(x) {
+			out = append(out, x.clone())
+		}
+	}
+	return out
+}
+
+func fold[T, A any](xs []T, start own A, f func(own A, T) A) A {
+	acc := move(start)
+	for _, x := range xs {
+		acc = f(move(acc), x)
+	}
+	return acc
+}
+
+func each[T any](xs mut []T, f func(mut T)) {
+	for i := range xs {
+		f(xs[i])
+	}
+}
+
+func change(n mut int, f func(mut int)) { f(n) }
+
+func generic[T number](xs []T) []T { return apply(xs, func(x) => x + x) }
+
+type Op struct {
+	Name string
+	F    func(int, int) int
+}
+
+func adder(n int) func(int) int { return own func(x) => x + n }
+
+func main() {
+	xs := []int{3, 1, 2}
+	fmt.Println(apply(xs, func(x) => x * 2))
+	fmt.Println(apply(xs, func(x) => fmt.Sprint("n", x)))
+	fmt.Println(apply(xs, func(x) => float64(x) / 2.0))
+	fmt.Println(keep(xs, func(x) => x > 1))
+	k := 10
+	fmt.Println(apply(apply(xs, func(x) => x + k), func(y) => (y, y%2 == 0)))
+	fmt.Println(fold(xs, 0, func(a, x) => a + x))
+	fmt.Println(fold(xs, "", func(a, x) => a + fmt.Sprint(x)))
+	fmt.Println(fold(xs, 0.5, func(a, x) {
+		if x == 1 {
+			return a
+		}
+		return a + float64(x)
+	}))
+
+	users := []User{{"Ann", 30}, {"Bob", 20}}
+	fmt.Println(apply(users, func(u) => u.Name.clone()))
+	fmt.Println(keep(users, func(u) => u.Age > 25))
+	users.sort_by(func(a, b) => a.Age < b.Age)
+	fmt.Println(xs.filter(func(x) => x > 1).map(func(x) => x * x).fold(0, func(a, x) => a + x))
+	fmt.Println(users)
+	each(users, func(u) { u.Age++ })
+	each(users, func(u) => u.Name.append("!"))
+	fmt.Println(users)
+	change(k, func(n) { n += 5 })
+	total := 0
+	apply(xs, func(x) { total += x })
+	fmt.Println(k, total, generic(xs), generic([]float64{1.5}))
+
+	var f func(int) int = func(x) => x * x
+	ops := []Op{{"add", func(a, b) => a + b}, {"mul", func(a, b) => a * b}}
+	for _, op := range ops {
+		fmt.Println(op.Name, op.F(3, 4))
+	}
+	f = func(x) => x + 1
+	g := func(x int) => x * 7
+	h := func() => "h"
+	fmt.Println(f(1), g(2), h(), adder(2)(3))
+	fmt.Println(parallel(xs, func(x) => x * 100))
+	best := match xs.first() { Some(x) => apply(xs, func(y) => y - x), None => []int{} }
+	fmt.Println(best)
+}

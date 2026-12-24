@@ -32,7 +32,7 @@ func overlap(a, b mir.Place) bool {
 
 // clash reports whether accessing p this way is illegal while l is live.
 func (b *borrows) clash(l *loan, p mir.Place, a flow.Acc) bool {
-	if l.param >= 0 || !overlap(l.place, p) {
+	if l.param >= 0 || l.view != nil || !overlap(l.place, p) {
 		return false
 	}
 	switch a {
@@ -101,6 +101,9 @@ func (b *borrows) checkStmt(lv *liveness, s *lstate, st mir.Stmt, after flow.Bit
 			}
 			b.access(s, held, others, p, a, where)
 		})
+		if i, ok := b.site[st]; ok && b.loans[i].view != nil {
+			b.checkView(s, held, i, where)
+		}
 	case *mir.Call:
 		b.checkCall(s, st, held, where)
 	case *mir.Hold, *mir.Keep, *mir.Forget:
@@ -143,7 +146,7 @@ func (b *borrows) checkCall(s *lstate, c *mir.Call, held flow.Bits, where at) {
 				}
 				sets[j].Each(func(y int) {
 					m := &b.loans[y]
-					if x != y && l.param < 0 && m.param < 0 && (l.mut || m.mut) && overlap(l.place, m.place) {
+					if x != y && l.param < 0 && m.param < 0 && l.view == m.view && (l.mut || m.mut) && overlap(l.place, m.place) {
 						name := placeName(b.f, l.place)
 						b.report(where.pos, fmt.Sprintf("cannot pass %q twice to one call when the call may change it", name),
 							"pass a copy made with .clone() for one of them")
@@ -244,6 +247,21 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 	b.report(where.pos, msg, help)
 }
 
+// checkView: the slot of loan i is about to be filled again, so nothing may
+// still refer to the view that an earlier round of a loop put there.
+func (b *borrows) checkView(s *lstate, held flow.Bits, i int, where at) {
+	held.Each(func(h int) {
+		if h < len(s.of) && s.of[h] != nil && s.of[h].Has(i) {
+			ref := "an earlier borrow"
+			if n := b.f.Locals[h].Name; n != "" {
+				ref = fmt.Sprintf("%q", n)
+			}
+			b.report(where.pos, fmt.Sprintf("cannot lend another value as an interface here while %s still refers to the one from the round of the loop before", ref),
+				"store owned interface values instead of borrows")
+		}
+	})
+}
+
 // laterUse finds where holder is next used after the statement at w.
 func (b *borrows) laterUse(w at, holder mir.LocalID) ast.Pos {
 	type item struct {
@@ -299,8 +317,17 @@ func (b *borrows) checkReturn(s *lstate, pos ast.Pos) {
 	if b.f.Locals[0].Type.Kind == types.Void || !b.holds[0] {
 		return
 	}
+	view := false
 	s.of[0].Each(func(i int) {
 		l := &b.loans[i]
+		if view {
+			return
+		}
+		if view = l.view != nil; view {
+			b.report(l.pos, "cannot return this borrow: it is an interface view of the value, made in this function",
+				"return the concrete type, or an owned interface value")
+			return
+		}
 		if l.param < 0 && !b.throughRef(l.place, 0) {
 			b.returnsLocal(l, pos)
 		}

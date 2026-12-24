@@ -67,7 +67,7 @@ not in random order.
 | `v, ok := m[k]` | `if Some(v) := m[k] { }` or `m.get_or(k, d)` |
 | `*T` parameters | `x T` reads, `x mut T` changes, `x own T` takes |
 | `sync.WaitGroup` | `scope { }` |
-| sum types by interface | `enum` and `match` |
+| `switch v := x.(type)` | `match x { v T => .. }`; closed sets: `enum` |
 | package variables | none; `const` only |
 
 `m[k]` is an `Option`, so printing a missing key prints `None`. `m[k] += 1` and
@@ -257,6 +257,104 @@ func main() {
 ```text
 minor
 Ann [new]
+```
+
+## Interfaces
+
+A type satisfies an interface by having its methods, as in Go. A function with
+an interface parameter is compiled for each type it is called with, so the call
+costs nothing. A list of interface values holds boxes with a method table. A
+`match` looks at the type inside, and at whether it has another interface.
+
+```go
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Square struct {
+	Side int
+}
+
+type Room struct {
+	Title string
+	Size  int
+}
+
+func (s Square) Area() int { return s.Side * s.Side }
+func (r Room) Area() int { return r.Size }
+func (r Room) Name() string { return "the " + r.Title }
+
+func describe(s Shape) string {
+	return match s {
+		q Square => fmt.Sprint("a square of side ", q.Side)
+		n Named => n.Name()
+		_ => "something"
+	}
+}
+
+func main() {
+	shapes := []Shape{Square{3}, Room{"kitchen", 12}}
+	for _, s := range shapes {
+		fmt.Println(describe(s), s.Area())
+	}
+	if r Room := shapes[1] {
+		fmt.Println(r.Title)
+	}
+}
+```
+
+```text
+a square of side 3 9
+the kitchen 12
+kitchen
+```
+
+Structs and interfaces embed as in Go: the fields and methods of an embedded
+struct count as the outer one's, and so it satisfies the same interfaces.
+
+```go
+package main
+
+import "fmt"
+
+type Counter struct {
+	N int
+}
+
+func (c mut Counter) Add() { c.N++ }
+
+type Adder interface {
+	mut Add()
+}
+
+type Page struct {
+	Counter
+	Title string
+}
+
+func twice(a mut Adder) {
+	a.Add()
+	a.Add()
+}
+
+func main() {
+	p := Page{Counter: Counter{N: 1}, Title: "home"}
+	p.Add()
+	twice(p)
+	fmt.Println(p.N, p.Title)
+}
+```
+
+```text
+4 home
 ```
 
 ## Concurrency
@@ -500,8 +598,6 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 
 ## Not there yet
 
-- Interface values work (lists, fields, results), but there is no type switch on
-  them; use an `enum` with `match` when you need to know which type it is.
-- No struct embedding or `recover`.
+- No `recover`.
 - A closure cannot call itself. Write a named function.
 - No `log`, no time formatting, no running of other programs, no networking.

@@ -502,7 +502,12 @@ func (f *fn) stringer(o *opd, pos ast.Pos) *opd {
 		return f.callMethod(o, "message", nil, nil, pos)
 	}
 	for _, name := range []string{"String", "Error"} {
-		h := c.method(o.t, name)
+		h, recv := c.method(o.t, name), o
+		if h.obj == nil {
+			if h, recv = f.promotedMethod(o, name); h == nil {
+				continue
+			}
+		}
 		if h.obj == nil || len(h.obj.params) > 0 || h.obj.d.Recv.Mode != ast.ModeBorrow {
 			continue
 		}
@@ -510,7 +515,7 @@ func (f *fn) stringer(o *opd, pos ast.Pos) *opd {
 		if f.noRef0(in.result).Kind != types.String {
 			continue
 		}
-		return f.callFunc(h.obj, h.env, o, nil, nil, nil, pos)
+		return f.callFunc(h.obj, h.env, recv, nil, nil, nil, pos)
 	}
 	return nil
 }

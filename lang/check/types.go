@@ -432,7 +432,8 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 			dup(f.Name, f.Pos)
 			ft := c.resolve(s, f.Type)
 			c.noBorrowField(o, f.Type, ft)
-			t.Named.Fields = append(t.Named.Fields, types.Field{Name: f.Name, Type: ft})
+			t.Named.Fields = append(t.Named.Fields, types.Field{Name: f.Name, Type: ft, Embedded: f.Embedded})
+			c.checkEmbedded(f, ft)
 		}
 	case *ast.EnumType:
 		for _, v := range d.Variants {
@@ -578,8 +579,13 @@ func (c *checker) anonStruct(s *tscope, te *ast.StructType) *types.Type {
 		if t == c.bad {
 			return t
 		}
-		fs = append(fs, types.Field{Name: f.Name, Type: t})
-		parts = append(parts, f.Name+" "+t.String())
+		fs = append(fs, types.Field{Name: f.Name, Type: t, Embedded: f.Embedded})
+		if part := f.Name + " " + t.String(); f.Embedded {
+			parts = append(parts, "embedded "+part)
+			c.checkEmbedded(f, t)
+		} else {
+			parts = append(parts, part)
+		}
 	}
 	t, fresh := c.U.NamedType(types.Struct, "struct{"+strings.Join(parts, "; ")+"}")
 	if fresh {
@@ -620,8 +626,7 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 		}
 		return ""
 	case *typeObj:
-		it, ok := o.d.Type.(*ast.InterfaceType)
-		if !ok {
+		if _, ok := o.d.Type.(*ast.InterfaceType); !ok {
 			break
 		}
 		if len(nt.Args) != len(o.d.TypeParams) {
@@ -631,8 +636,14 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 		for i, tp := range o.d.TypeParams {
 			is.env[tp.Name] = c.resolve(s, nt.Args[i])
 		}
-		for _, m := range it.Methods {
-			if why := c.hasMethod(t, m, is); why != "" {
+		ms, cons := c.ifaceMethods(o, is)
+		for _, b := range cons {
+			if why := c.satisfies(t, b.con, b.scope); why != "" {
+				return why
+			}
+		}
+		for _, m := range ms {
+			if why := c.hasMethod(t, m.d, m.scope); why != "" {
 				return why
 			}
 		}
@@ -642,9 +653,9 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 }
 
 func (c *checker) hasMethod(t *types.Type, m *ast.FuncDecl, is *tscope) string {
-	hit := c.method(t, m.Name)
-	if hit.obj == nil && hit.fail == "" && t.Kind == types.Box {
-		hit = c.method(t.Elem, m.Name)
+	hit := c.anyMethod(t, m.Name)
+	if hit.obj == nil && hit.fail != "" {
+		return hit.fail
 	}
 	if hit.obj == nil {
 		return "it has no method " + m.Name

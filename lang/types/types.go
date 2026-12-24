@@ -75,8 +75,9 @@ type Named struct {
 }
 
 type Field struct {
-	Name string
-	Type *Type
+	Name     string
+	Type     *Type
+	Embedded bool // its fields and methods count as the struct's own
 }
 
 type Variant struct {
