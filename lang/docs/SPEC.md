@@ -245,6 +245,12 @@ exit, on panic, and before reading stdin when it is a terminal.
   two may be changed through a read-only borrow.
 - `parallel(items, f)` splits work into chunks over all CPUs and returns
   `[]U` in order.
+- `gen(own func(yield func(own T) bool) { .. })` is a `Gen[T]`, a coroutine that
+  `for v := range g` or `g.next()` runs one value at a time. No `yield` while a
+  task scope is open in its body.
+- `time.After`, `time.WithTimeout`, `sync.TryParallel`, `sync.Semaphore` and
+  `sync.RWMutex`, the seeded scheduler and the cost model are described in
+  [CONCURRENCY.md](CONCURRENCY.md).
 - If every task is blocked, the program panics with `all tasks are asleep - deadlock!`.
 
 ## 9. Low-level layer (std only)

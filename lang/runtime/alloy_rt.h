@@ -10,7 +10,8 @@
 typedef void (*rt_drop_fn)(void *);              // NULL: nothing to drop
 typedef void (*rt_entry_fn)(void *env, void *result);
 
-// Environment: ALLOY_THREADS sets the worker count, ALLOY_MAX_STACKS caps task stacks.
+// Environment: ALLOY_THREADS sets the worker count, ALLOY_MAX_STACKS caps task
+// stacks, ALLOY_SCHED_SEED=n runs a repeatable schedule on one thread.
 
 // The compiled program's entry point. The runtime's main() runs it as the root
 // task, flushes stdout and exits with its return value.
