@@ -175,12 +175,6 @@ func storageRangeOf(value any) storageRange {
 			base: v.Pointer(),
 			len:  v.Len() * int(v.Type().Elem().Size()),
 		}
-	case reflect.Array:
-		// For arrays, the storage is the array itself.
-		return storageRange{
-			base: v.Pointer(),
-			len:  v.Len() * int(v.Type().Elem().Size()),
-		}
 	case reflect.Map:
 		if v.IsNil() {
 			return storageRange{}
@@ -209,7 +203,8 @@ func storageRangeOf(value any) storageRange {
 			len:  v.Len(),
 		}
 	default:
-		// Scalar or unsupported: no storage identity.
+		// Scalar, or a struct or array passed by value (a copy): no storage
+		// identity.
 		return storageRange{}
 	}
 }

@@ -1,13 +1,16 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/anicoll/alloy/internal/nativetransform"
 	"github.com/anicoll/alloy/internal/reclaim"
 )
 
@@ -147,22 +150,23 @@ func countKinds(events []NativeEvent) (allocs, releases, accesses int) {
 const overheadRunTimeout = 2 * time.Minute
 
 // measureOverhead builds the original sources and times them against the
-// instrumented binary. It returns the median of runs executions of each.
-func measureOverhead(tmpDir string, files map[string]string, instrumentedBin string, runs int) (*overheadReport, error) {
+// instrumented binary, in the language version of their module. It returns the
+// median of runs executions of each.
+func measureOverhead(tmpDir, goVersion string, buildFlags []string, files []nativetransform.SourceFile, instrumentedBin string, runs int) (*overheadReport, error) {
 	dir := filepath.Join(tmpDir, "orig")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	for name, src := range files {
-		if err := os.WriteFile(filepath.Join(dir, filepath.Base(name)), []byte(src), 0o644); err != nil {
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(dir, f.Name), f.Src, 0o644); err != nil {
 			return nil, err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module alloy/shadow/orig\n\ngo 1.21\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module alloy/shadow/orig\n\ngo "+strings.TrimPrefix(cmp.Or(goVersion, "go1.21"), "go")+"\n"), 0o644); err != nil {
 		return nil, err
 	}
 	bin := filepath.Join(dir, "baseline")
-	if b := runBounded(dir, buildStepTimeout, "go", "build", "-o", bin, "."); b.Err != nil {
+	if b := runBounded(dir, buildStepTimeout, "go", slices.Concat([]string{"build", "-o", bin}, buildFlags, []string{"."})...); b.Err != nil {
 		return nil, fmt.Errorf("build baseline%s: %v\n%s", timedOutNote(b, buildStepTimeout), b.Err, b.Output)
 	}
 	median := func(path string) float64 {
@@ -195,13 +199,13 @@ func resolvePlanSites(sites []planSiteStatus, events []NativeEvent, violations [
 		}
 		key := fmt.Sprintf("%s:%d", st.file, st.line)
 		for _, e := range events {
-			if e.Kind == "alloc" && strings.HasSuffix(e.Pos, key) {
+			if e.Kind == "alloc" && (e.Pos == key || strings.HasSuffix(e.Pos, "/"+key)) {
 				st.Allocations++
 			}
 		}
 		st.Generations = st.Allocations
 		for _, v := range violations {
-			if strings.Contains(v.Message, "allocated at "+key) || strings.Contains(v.Message, "allocated at "+filepath.Dir(key)+"/"+key) || strings.Contains(v.Message, key+";") {
+			if strings.Contains(v.Message, "allocated at "+key) || strings.Contains(v.Message, "allocated at "+filepath.Dir(key)+"/"+key) || strings.Contains(v.Message, " "+key+";") {
 				st.Violations++
 			}
 		}
