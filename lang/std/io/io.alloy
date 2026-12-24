@@ -1,0 +1,53 @@
+// Package io: the interfaces byte streams share, and helpers over them.
+// os.File, net.Conn and bufio's sources all go through these.
+package io
+
+// Reader fills at most len(buf) bytes of buf. 0 means the end of the stream.
+type Reader interface {
+	mut Read(buf mut []byte) Result[int]
+}
+
+// Writer writes all of data, or returns an error.
+type Writer interface {
+	mut Write(data []byte) Result[int]
+}
+
+// ReadAll reads to the end of the stream.
+func ReadAll(r mut Reader) Result[[]byte] {
+	out := []byte{}
+	chunk := make([]byte, 32768)
+	for {
+		n := r.Read(chunk)?
+		if n == 0 {
+			return Ok(out)
+		}
+		out.extend(chunk[:n])
+	}
+}
+
+// ReadFull fills buf. The result is short only if the stream ended.
+func ReadFull(r mut Reader, buf mut []byte) Result[int] {
+	at := 0
+	for at < len(buf) {
+		n := r.Read(buf[at:])?
+		if n == 0 {
+			break
+		}
+		at += n
+	}
+	return Ok(at)
+}
+
+// Copy moves everything from src to dst and returns the number of bytes.
+func Copy(dst mut Writer, src mut Reader) Result[int] {
+	chunk := make([]byte, 32768)
+	total := 0
+	for {
+		n := src.Read(chunk)?
+		if n == 0 {
+			return Ok(total)
+		}
+		_ = dst.Write(chunk[:n])?
+		total += n
+	}
+}

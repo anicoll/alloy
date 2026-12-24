@@ -1,0 +1,16 @@
+accept: i/o timeout
+udp ping true
+udp timeout true
+ONE
+TWO
+lines 2
+removed true
+large 20000000 true
+cancelled true
+reader true
+writer true
+write: i/o timeout
+cancelled false
+lookup true
+dial tcp 127.0.0.1:1: Connection refused
+true true

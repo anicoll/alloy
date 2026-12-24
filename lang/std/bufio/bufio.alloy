@@ -1,12 +1,16 @@
-// Package bufio: buffered reading and writing of files.
+// Package bufio: buffered reading and writing of files, sockets and anything
+// else that is an io.Reader or io.Writer.
 package bufio
 
-import "os"
+import (
+	"io"
+	"os"
+)
 
 // Scanner reads lines, or words after SplitWords. Text borrows from the
 // scanner's buffer, so it is gone at the next Scan; clone it to keep it.
 type Scanner struct {
-	f os.File
+	f io.Reader
 	buf []byte
 	pos int
 	end int
@@ -18,7 +22,12 @@ type Scanner struct {
 }
 
 func NewScanner(f os.File) Scanner {
-	return Scanner{f: f.Share(), buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
+	return NewScannerFrom(f.Share())
+}
+
+// NewScannerFrom scans any reader, which it keeps.
+func NewScannerFrom(f own io.Reader) Scanner {
+	return Scanner{f: f, buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
 }
 
 func (s mut Scanner) SplitWords() {
@@ -41,7 +50,10 @@ func (s mut Scanner) __fill() {
 		size = len(s.buf)
 		p = list_ptr(s.buf)
 	}
-	got := s.f.ReadInto(ptr_add(p, rest), size - rest)
+	got := match s.f.Read(s.buf[rest:size]) {
+		Ok(n) => n
+		Err(_) => -1
+	}
 	if got <= 0 {
 		s.eof = true
 		if got < 0 {
@@ -145,6 +157,11 @@ func NewReader(f os.File) Reader {
 	return Reader{sc: NewScanner(f)}
 }
 
+// NewReaderFrom reads lines from any reader, which it keeps.
+func NewReaderFrom(f own io.Reader) Reader {
+	return Reader{sc: NewScannerFrom(f)}
+}
+
 // ReadLine gives the next line without its newline, or None at end of input.
 func (r mut Reader) ReadLine() Result[Option[string]] {
 	if r.sc.Scan() {
@@ -159,12 +176,17 @@ func (r mut Reader) ReadLine() Result[Option[string]] {
 // Writer collects output and writes it in large pieces. It flushes when
 // dropped; call Flush to see errors.
 type Writer struct {
-	f os.File
+	f io.Writer
 	buf []byte
 }
 
 func NewWriter(f os.File) Writer {
-	return Writer{f: f.Share(), buf: make([]byte, 0, 65536)}
+	return NewWriterTo(f.Share())
+}
+
+// NewWriterTo buffers writes to any writer, which it keeps.
+func NewWriterTo(f own io.Writer) Writer {
+	return Writer{f: f, buf: make([]byte, 0, 65536)}
 }
 
 func (w mut Writer) Flush() Result[void] {
