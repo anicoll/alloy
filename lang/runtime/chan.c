@@ -22,6 +22,7 @@ typedef struct rt_chan {
   bool closed;
   bool fired;          // a timer's value has been taken
   int64_t timer_at;    // 0: an ordinary channel
+  int64_t period;      // a ticker fires again after this many ns
   _Atomic int64_t refs;
   int64_t elem_size, cap, count, head;
   rt_drop_fn drop_elem;
@@ -85,11 +86,32 @@ void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem) {
   return c;
 }
 
+// The value of a timer is a time.Time: seconds since year 1, nanoseconds, the
+// monotonic clock and the location (1 = local).
+#define TIMER_WORDS 4
+#define UNIX_TO_ABSOLUTE 62135596800LL
+
 void *rt_chan_timer(int64_t ns) {
-  rt_chan *c = rt_chan_new(2 * sizeof(int64_t), 0, NULL);
+  rt_chan *c = rt_chan_new(TIMER_WORDS * sizeof(int64_t), 0, NULL);
   c->timer_at = rt_deadline(ns);
   if (!c->timer_at) c->timer_at = 1;
   return c;
+}
+
+void *rt_chan_ticker(int64_t ns) {
+  if (ns <= 0) rt_panic_msg("non-positive interval for NewTicker");
+  rt_chan *c = rt_chan_timer(ns);
+  c->period = ns;
+  return c;
+}
+
+// A stopped ticker never fires again.
+void rt_chan_ticker_stop(void *ch) {
+  rt_chan *c = ch;
+  rt_spin_lock(&c->lock);
+  c->fired = true;
+  c->period = 0;
+  rt_spin_unlock(&c->lock);
 }
 
 void rt_chan_retain(void *ch) {
@@ -143,9 +165,17 @@ static inline int try_recv(rt_chan *c, void *out, rt_chan **locked, int64_t nloc
   waiter *s;
   if (RT_UNLIKELY(c->timer_at)) {
     if (c->fired || rt_timer_clock() < c->timer_at) return -1;
-    int64_t v[2] = {rt_now_ns(), rt_mono_ns()};
+    int64_t wall = rt_now_ns();
+    int64_t v[TIMER_WORDS] = {wall / 1000000000 + UNIX_TO_ABSOLUTE, wall % 1000000000, rt_mono_ns(), 1};
     memcpy(out, v, sizeof v);
-    c->fired = true;
+    if (c->period) {
+      // Ticks that nobody took are dropped.
+      int64_t now = rt_timer_clock();
+      c->timer_at += c->period;
+      if (c->timer_at <= now) c->timer_at = now + c->period;
+    } else {
+      c->fired = true;
+    }
     unlock_all(locked, nlocked);
     return 1;
   }
