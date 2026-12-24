@@ -230,6 +230,7 @@ type Arm struct {
 	Pat   Pat
 	Guard Expr // may be nil; bindings are borrows while it runs
 	Body  Expr
+	Cold  bool // rarely taken: the error arm of `?`
 }
 
 type Pat interface{}
@@ -334,7 +335,18 @@ type (
 		Local *Local
 		Init  Expr
 		Pos   ast.Pos
+		// Extend: Temps inside Init live as long as Local does (to the end of the
+		// enclosing block), because Local may borrow from them.
+		Extend bool
 	} // Init nil: declared, not yet set
+	// LetTuple evaluates Init, a Tuple value, and moves its parts into Locals.
+	// A nil local means that part is dropped at once.
+	LetTuple struct {
+		Locals []*Local
+		Init   Expr
+		Pos    ast.Pos
+		Extend bool
+	}
 	Assign struct {
 		Place, Value Expr
 		Pos          ast.Pos

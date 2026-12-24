@@ -1,0 +1,76 @@
+package main
+
+import "fmt"
+
+func sum(xs []int) int {
+	n := 0
+	for _, x := range xs {
+		n += x
+	}
+	return n
+}
+
+func half(n int) Result[int] {
+	if n%2 != 0 {
+		return Err(errorf("odd"))
+	}
+	return Ok(n / 2)
+}
+
+func quarter(n int) Result[int] { return Ok(half(half(n)?)?) }
+
+func show(n int, s string) { fmt.Printf("%s=%d!\n", s, n) }
+
+func push(xs mut []int, n int) { xs = append(xs, n) }
+
+func count(m mut map[string]int, k string) { m[k] += 1 }
+
+func pair(a int, b int) (int, int) { return b, a }
+
+func usePair() int {
+	x, y := pair(1, 2)
+	x, y = y, x
+	return x - y
+}
+
+func pick(a chan int, b chan int) int {
+	select {
+	case x := <-a:
+		return x.or(0)
+	case b <- 1:
+		return 1
+	}
+}
+
+func work(n int) { show(n, "w") }
+
+func spawn() {
+	defer work(1)
+	go work(2)
+}
+
+type Shape enum {
+	Dot
+	Circle(int)
+}
+
+func area(s Shape) int {
+	return match s {
+		Dot => 0
+		Circle(r) => 3 * r * r
+	}
+}
+
+func main() {
+	fmt.Println(sum([]int{1}), usePair(), area(Circle(2)))
+	show(1, "a")
+	xs := []int{}
+	push(xs, 1)
+	m := map[string]int{}
+	count(m, "a")
+	_ = quarter(4)
+	c := make(chan int, 1)
+	d := make(chan int, 1)
+	pick(c, d)
+	spawn()
+}
