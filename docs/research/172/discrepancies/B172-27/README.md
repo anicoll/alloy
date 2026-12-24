@@ -18,4 +18,4 @@ Incomplete is not clean, so nothing is hidden. The seeded plans on these program
 cd testdata/challenge172_calls && golife run -shadow=native -format=json -timeout=60s -plan=reclaim ./yx_b_twice_safe
 ```
 
-**Plan and events.** [`events.txt`](events.txt) is the native run of `yx_b_twice_safe`: each buffer has one release, after its last read.
+**Plan and events.** [`plan.json`](plan.json) is the plan for the site, a buffer reuse. [`events.txt`](events.txt) is the native run of `yx_b_twice_safe`: each buffer has one release, after its last read.

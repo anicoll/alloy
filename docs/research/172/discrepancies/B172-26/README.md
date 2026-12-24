@@ -10,4 +10,4 @@ The site is declined, so no plan releases anything. `6e165b9` and `dd54ac5` give
 cd testdata/challenge172_calls && golife run -shadow=native -format=json -timeout=60s -plan=reclaim ./yx_b_argsswapped_retain
 ```
 
-**Plan and events.** [`events.txt`](events.txt) is the native run. The site is declined, so the releases in it are those at the end of the scope.
+**Plan and events.** [`events.txt`](events.txt) is the native run. [`plan.json`](plan.json) is the plan for the site, a decline for `back_edge_alias`, so the releases in the run are those at the end of the scope.

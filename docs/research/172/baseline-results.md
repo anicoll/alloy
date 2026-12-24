@@ -65,7 +65,7 @@ The fixes were made against these programs, so this shows that the reported defe
 
 ## Fresh programs and bytes on main
 
-Wide mode on main with #181 and this harness: 1058 programs, the 1013 of the baseline and 45 new ones in `challenge172_calls`. The new ones pass one buffer to a function several times, or have several live buffers of one site. No rewrite by the tools changed an output or took storage that must be kept. Every result that is not a pass is on record: the reports without a site (B172-8, -18, -22), the incomplete native runs (B172-3, -4, -27) and one false alarm of the native run (B172-26). None is `NEW`.
+Wide mode on main with #181 and this harness: 1058 programs, the 1013 of the baseline and 45 new ones in `challenge172_calls`. The new ones pass one buffer to a function several times, or have several live buffers of one site. No rewrite by the tools changed an output or took storage that must be kept. Every result that is not a pass is on record, disabled or accepted with a reason. On record are the reports without a site (B172-8, -18, -22), the incomplete native runs (B172-3, -4, -27) and one false alarm of the native run (B172-26). None is `NEW`.
 
 | Strategy | Programs | Transformed | Declined | Not listed | Disabled | Positive controls transformed |
 |---|--:|--:|--:|--:|--:|--:|
@@ -151,11 +151,11 @@ ALLOY_CHALLENGE_ROOTS=$PWD/testdata/challenge172_loops ALLOY_CHALLENGE_RUN='^lx_
 
 The top of `challenge_test.go` describes all variables, among them `ALLOY_CHALLENGE_BASE`, which lists every site whose status changed since an earlier evidence file, and `ALLOY_CHALLENGE_MERGE`, which joins runs made one directory at a time.
 
-**Fast mode** has 137 of the 1058 programs and cost 227 CPU seconds, 1 minute 26 seconds, on 4 CPUs. Before `challenge172_calls` it had 123 of 1013 and cost 220 CPU seconds (2 minutes 23 seconds on 4 shared CPUs at a load of about 10); one earlier version cost 1.4 times as much on another machine; the budget is 240, so such a machine is above it. With the tools of `da876fd`, which disable slots, an idle machine with 4 CPUs took 216 CPU seconds, 1 minute 32 seconds. No run in CI has been timed. `fast.txt` gives the reason for each: every positive control that is enabled by default or by a flag other than `-slots`, at least two programs of each finding, strategy and status in a directory, one program that may reuse and one that must retain for each family, and a sample of slots. `golife only` means that alloy is asked in wide mode. Use wide mode for a verdict on a candidate.
+**Fast mode** has 137 of the 1058 programs. Its cost depends much on the machine. It was 227 CPU seconds, 1 minute 26 seconds, on 4 idle CPUs; 309 and 338 for a reviewer on a loaded machine; and 350 and 330 on 4 CPUs of a Xeon at 2.1 GHz, where the revision before the last change to the seeds took 365. So it is above the budget of 240 there. Only five of its programs are no control, no finding and no seed, and have another program of the same family, strategy and expected answer beside them, so leaving programs out cannot bring it down to the budget. Before `challenge172_calls` it had 123 of 1013 and cost 220 CPU seconds (2 minutes 23 seconds on 4 shared CPUs at a load of about 10); one earlier version cost 1.4 times as much on another machine. With the tools of `da876fd`, which disable slots, an idle machine with 4 CPUs took 216 CPU seconds, 1 minute 32 seconds. No run in CI has been timed. `fast.txt` gives the reason for each: every positive control that is enabled by default or by a flag other than `-slots`, at least two programs of each finding, strategy and status in a directory, one program that may reuse and one that must retain for each family, and a sample of slots. `golife only` means that alloy is asked in wide mode. Use wide mode for a verdict on a candidate.
 
 `ALLOY_CHALLENGE_TREE` must name a tree that has the seeds above. With an older one the native checks that use them fail as an infrastructure failure, and so do the analysis seeds.
 
-**Wide mode** now costs about 1760 CPU seconds and took 8 minutes in two parts at the same time, one half of the directories each. At the baseline it cost 1239 CPU seconds against `8c13d33` and took 9 minutes on the same machine: 3160 records, 209 of them on record and none `NEW`. It is the command of the nightly job `challenge` in `.github/workflows/difftest-scheduled.yml`, which has a limit of 110 minutes and keeps the files also when the run fails. Nothing else automatic checks the other 921 programs, or the second tool where the list says `golife only`.
+**Wide mode** cost 1760 CPU seconds and took 8 minutes in two parts at the same time, one half of the directories each. A reviewer measured 2252 on a loaded machine. At the baseline it cost 1239 CPU seconds against `8c13d33` and took 9 minutes on the same machine: 3160 records, 209 of them on record and none `NEW`. It is the command of the nightly job `challenge` in `.github/workflows/difftest-scheduled.yml`, which has a limit of 110 minutes and keeps the files also when the run fails. Nothing else automatic checks the other 921 programs, or the second tool where the list says `golife only`.
 
 **Another tree.** Results on record excuse nothing there, so the run fails on them too. Each failure says `as on record` with its report, or `NEW`. Only `NEW` is about the candidate.
 
@@ -203,27 +203,29 @@ All seeds are off by default. Those of a plan leave the source as it is and chan
 | stale generation | `-plan-mutate=stale-generation`: every release names the first buffer of the site | the native run, as `double_release`, and `outstanding_release` for the others |
 | missing alias in a plan | `-plan-mutate=drop-alias=FILE.go:LINE` | the native run, as a use after the release, in `yx_n_calleepart_retain` and `yx_n_partread_safe` |
 | incomplete summary in a plan | `-plan-mutate=drop-summary=FUNCTION` | the native run, as a use after the release, in `yx_b_firstcall_retain` |
-| missing alias, incomplete summary in a rewrite | `golife reuse -fault-seed=drop_alias=FILE.go:LINE` and `=drop_summary=FUNCTION`, 18 seeds | 12 by changed output. In 6 another guard still declines the site, see below |
+| missing alias, incomplete summary in a rewrite | `golife reuse -fault-seed=drop_alias=FILE.go:LINE` and `=drop_summary=FUNCTION`, 18 seeds | 12 by changed output. The other 6 sites stay declined, 4 of them with the same report as without the seed, see below |
 | the same in two real revisions | tools built at `c401e17` and `5bbc851`, with the first version of this harness, not repeated | changed output of ten programs |
 | missed retention | a wrong rewrite of every program that must retain: by hand in `challenge172` and for two programs of `challenge172_cells`, otherwise from syntax alone (`mechanical.go`) | changed output, every program. Safe programs with the same mechanical edit keep theirs |
 | old contents | the same without clearing, where a program records that output | changed output, except `nx_copy_exact_safe`, whose recorded rewrite is another one |
 | wrong instance, stale generation, wrong length or panic, slab overflow in a rewrite | overlays | changed output |
 | typed faults | `-typed-seed` | three of seven. `keep_nil_checked`, `no_field_clear`, `reuse_empty` and `uncapped` go unnoticed here; `internal/reuse` tests them |
 
-`TestAnalysisSeeds` holds the outcome of each of the 18 seeds. The guards that stop six of them:
+`TestAnalysisSeeds` holds the outcome of each of the 18 seeds, and what `golife reuse` says that the seed changed against its own run without it. A test without that proof would pass for four of them with the seeds switched off. Six sites stay declined:
 
-| Seed | Guard |
-|---|---|
-| an alias made in the loop itself (`yx_n_slicekept_retain`, `yx_b_argsswapped_retain`) | a second analysis of the loop, `back_edge_alias` |
-| a summary in the growth strategy (`yx_g_secondcall_retain`, `yx_g_secondresult_retain`) | its own check of the callee |
-| a summary of a function that calls through an interface (`yx_b_twoimplementers_retain`) | the rule for dynamic calls |
-| a summary that returns an element of a typed slice (`yx_t_secondelement_retain`) | the rule for slices of pointers |
+| Seed | Reason of the decline | What the seed changes |
+|---|---|---|
+| a summary of a function that calls through an interface (`yx_b_twoimplementers_retain`) | a new one: the rule for dynamic calls | the report |
+| a summary that returns an element of a typed slice (`yx_t_secondelement_retain`) | a new one: the rule for slices of pointers | the report |
+| a summary in the growth strategy (`yx_g_secondcall_retain`, `yx_g_secondresult_retain`) | the same: its own check of the callee | only the records of `-decisions`, which now authorise the site |
+| an alias made in the loop itself (`yx_n_slicekept_retain`, `yx_b_argsswapped_retain`) | the same: a second analysis of the loop, `back_edge_alias` | nothing, although the analysis met the line and missed the values |
 
-These two outcomes are different evidence. Changed output shows that the comparison notices the fault. A decline shows only that one wrong fact is not enough there.
+These outcomes are different evidence. Changed output shows that the comparison notices the fault. In the first two programs of the table the seed removes one reason and another one stops the site, so one wrong fact is not enough there. The other four give the same report without the seed: they show only that this decision does not rest on that fact.
 
 **Blind spots of the seeds.**
 
-- A seed that changes no release is reported as a gap, and one that names nothing in the program is an error, so neither can look like a fault that was missed.
+- Every report names its seed. A native run is incomplete, with a gap that says so, when the seeded plan releases, retires or expects nothing that the plan without the seed does not, and when `before`, `after-call-N`, `duplicate`, `wrong-instance` or `stale-generation` changes no release. A seed that names nothing in the program is an error, and so is one for a mode in which `golife verify` plans no release. A seeded run can still end clean when the changed release does no harm, as `after-call-2` in `yx_n_twice_safe`, or is never reached.
+- `golife reuse` says of a fault in the analysis whether it changed the report or the rewrite, only the records of `-decisions`, or nothing. The exit status is 0 in each case, as for the other seeds.
+- `drop_summary=keep` means every function of that name. The report counts and lists them. `path/to/pkg.keep` and `(*path/to/pkg.T).keep` mean one.
 - `-plan-mutate=duplicate`, `wrong-instance` and `stale-generation` act on releases that a plan proposed. They do not act on slots and generations, and not on a plan that the native run leaves out, such as that of `cf_release_branch` and `cf_release_single`.
 - `wrong-instance` needs two live buffers of one site. A loop that has one at a time gives the gap "changed no release".
 - `after-call-N` follows calls that name the variable itself as an argument, in the function that allocates it. It leaves out goroutines, deferred calls and closures.
@@ -269,7 +271,7 @@ Four independent reviews led to stricter checks. The last one accepted the harne
 |---|---|
 | B3, faults through the hooks of #120, multiple calls to one callee | done, see [above](#does-the-harness-catch-faults), with the blind spots |
 | B4, fresh seeds | run by #120 on `5bd658e`: [flag-profiles.md](../120/flag-profiles.md). That generator has no profile for slot containers whose address is stored or that are copied by value, so it cannot reach B172-1 and B172-2. Slots are switched off |
-| B4, each discrepancy with its plan and event evidence | done, `plan.json` and `events.txt` beside each report. B172-14, B172-17 and B172-18 have a plan and no events, because no rewritten program runs. B172-22 has neither, because the tools are never asked. `TestDiscrepancyEvents` makes the events of the 19 rewrites again from the recorded diff |
+| B4, each discrepancy with its plan and event evidence | done, `plan.json` and `events.txt` beside each report, with these exceptions. B172-14, B172-17 and B172-18 have a plan and no events, because no rewritten program runs. B172-22 has neither, because the tools are never asked. The events of B172-3, B172-4, B172-26, B172-27 and F120-4 are a recorded native run. `TestDiscrepancyEvents` makes those of the 19 rewrites again from the recorded diff, and `TestDiscrepancyEvidenceIsRead` reads the plans and the native runs |
 | B4, coverage by attributed bytes | done, see [above](#fresh-programs-and-bytes-on-main). Three programs have no profile |
 | B4, recheck of each fix and of the integrated revision | done at `da876fd` and `5bd658e`, and with 45 further programs [above](#fresh-programs-and-bytes-on-main) |
-| B4, verdict to #129 | given there, not on this page |
+| B4, verdict to #129 | not given yet; it belongs on #129 |

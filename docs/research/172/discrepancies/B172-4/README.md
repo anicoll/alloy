@@ -10,4 +10,4 @@ Storage the tracker did not see allocated is now the gap `storage used at … wa
 cd testdata/challenge172 && golife run -shadow=native -format=json -timeout=60s -plan=slots ./slots_generations_safe
 ```
 
-**Plan and events.** [`events.txt`](events.txt) is the native run at the baseline. The one release that the plan makes (`entry_retire`) is right. The accesses that are reported are of values that the tracker never saw allocated.
+**Plan and events.** [`plan.json`](plan.json) is the plan of the baseline for the slots. [`events.txt`](events.txt) is the native run at the baseline. The one release that the plan makes (`entry_retire`) is right. The accesses that are reported are of values that the tracker never saw allocated.
