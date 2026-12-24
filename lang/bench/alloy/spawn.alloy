@@ -1,0 +1,25 @@
+package main
+
+import "fmt"
+
+func work(seed int) int {
+	s := seed
+	for i := 0; i < 100; i++ {
+		s = (s * 31 + i) % 1000003
+	}
+	return s
+}
+
+func main() {
+	total := 0
+	for round := 0; round < 100; round++ {
+		tasks := make([]Task[int], 0, 1000)
+		for i := 0; i < 1000; i++ {
+			tasks.append(go work(round * 1000 + i))
+		}
+		for i := 0; i < len(tasks); i++ {
+			total += tasks[i].wait()
+		}
+	}
+	fmt.Println(total)
+}

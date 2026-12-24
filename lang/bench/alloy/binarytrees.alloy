@@ -1,0 +1,41 @@
+package main
+
+import "fmt"
+
+type Node struct {
+	left Option[*Node]
+	right Option[*Node]
+}
+
+func build(depth int) *Node {
+	if depth == 0 {
+		return &Node{left: None, right: None}
+	}
+	return &Node{left: Some(build(depth - 1)), right: Some(build(depth - 1))}
+}
+
+func check(n Node) int {
+	total := 1
+	if Some(l) := n.left {
+		total += check(l)
+	}
+	if Some(r) := n.right {
+		total += check(r)
+	}
+	return total
+}
+
+func main() {
+	maxDepth := 18
+	long := build(maxDepth)
+	for d := 4; d <= maxDepth; d += 2 {
+		iters := 1 << (maxDepth - d + 4)
+		sum := 0
+		for i := 0; i < iters; i++ {
+			t := build(d)
+			sum += check(t)
+		}
+		fmt.Printf("%d trees of depth %d check: %d\n", iters, d, sum)
+	}
+	fmt.Printf("long lived tree of depth %d check: %d\n", maxDepth, check(long))
+}

@@ -1,0 +1,27 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"strconv"
+)
+
+func main() {
+	check := 0
+	for round := 0; round < 5; round++ {
+		b := strings.Builder{}
+		for i := 0; i < 500000; i++ {
+			b.WriteString(strconv.Itoa(i + round))
+			b.WriteByte(',')
+		}
+		s := b.String()
+		for i := 0; i < len(s); i++ {
+			check = (check * 31 + int(s[i])) % 1000000007
+		}
+		t := ""
+		for i := 0; i < 100000; i++ {
+			t += "ab"
+		}
+		fmt.Println(len(s), len(t), check)
+	}
+}
