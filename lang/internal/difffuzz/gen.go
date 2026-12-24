@@ -47,10 +47,12 @@ type Gen struct {
 	inFn        bool // building a helper, not a unit
 	inDefer     bool
 	budget      int
+	// unitMin and unitSpan bound the statements of a unit.
+	unitMin, unitSpan int
 }
 
 func NewGen(seed int64) *Gen {
-	return &Gen{r: rand.New(rand.NewSource(seed)), cloned: map[string]*Type{}, dumps: map[string]*Type{}}
+	return &Gen{r: rand.New(rand.NewSource(seed)), unitMin: 6, unitSpan: 14, cloned: map[string]*Type{}, dumps: map[string]*Type{}}
 }
 
 func (g *Gen) name(p string) string { g.n++; return fmt.Sprintf("%s%d", p, g.n) }

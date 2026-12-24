@@ -81,17 +81,19 @@ type Config struct {
 	// NoMIROpt also builds without Alloy's own optimiser.
 	NoMIROpt bool
 	CPU      string
+	// NoLTO skips link-time optimisation of the runtime, for speed.
+	NoLTO bool
 }
 
 // buildAlloy compiles a file in this process; a compiler panic is an error.
-func buildAlloy(src, out string, opt int, noMIR bool, cpu string) (err error) {
+func buildAlloy(src, out string, opt int, noMIR, noLTO bool, cpu string) (err error) {
 	var msg bytes.Buffer
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("compiler panic: %v\n%s", r, debug.Stack())
 		}
 	}()
-	e := driver.Build(driver.Options{Input: src, Out: out, Opt: opt, NoMIROpt: noMIR, CPU: cpu, Stdout: &msg, Stderr: &msg})
+	e := driver.Build(driver.Options{Input: src, Out: out, Opt: opt, NoMIROpt: noMIR, NoLTO: noLTO, CPU: cpu, Stdout: &msg, Stderr: &msg})
 	if e != nil {
 		return fmt.Errorf("%v\n%s", e, msg.String())
 	}
@@ -136,7 +138,7 @@ func Compare(p *Program, dir string, c Config) *Failure {
 	var bad []string
 	for _, v := range vs {
 		bin := filepath.Join(dir, "a"+v.name)
-		if err := buildAlloy(afile, bin, v.opt, v.noMIR, c.CPU); err != nil {
+		if err := buildAlloy(afile, bin, v.opt, v.noMIR, c.NoLTO, c.CPU); err != nil {
 			return &Failure{"alloy-rejects " + errorClass(err.Error()), v.name + ": " + err.Error()}
 		}
 		got := execute(bin)

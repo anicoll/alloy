@@ -31,6 +31,8 @@ type Options struct {
 	Sanitize string
 	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
 	NoMIROpt bool
+	// NoLTO links the runtime as ordinary objects, which builds faster.
+	NoLTO bool
 
 	tests     bool     // include _test.alloy files and replace main
 	testNames []string // filled in by the frontend when tests is set
