@@ -239,6 +239,9 @@ func (f *fn) object(o any, want *types.Type, pos ast.Pos) *opd {
 	switch o := o.(type) {
 	case *constObj:
 		r := *f.c.constValue(o, pos)
+		if f.c.ix != nil {
+			f.c.note(Ref{Pos: pos, Name: o.d.Name, Def: o.d.Pos, Kind: RefConst, Detail: "const " + o.d.Name + " " + f.c.ts(r.t)})
+		}
 		r.pos = pos
 		return &r
 	case *funcObj:
@@ -309,6 +312,7 @@ func (f *fn) variantIn(want *types.Type, name string) (*types.Type, int) {
 // variant builds variant i of t.
 func (f *fn) variant(t *types.Type, i int, args []ast.Expr, pos ast.Pos) *opd {
 	v := t.Named.Variants[i]
+	f.c.noteVariant(t, i, pos)
 	if len(args) == 1 && len(v.Types) == 0 && f.voidPayload(t, i) { // Ok(f()) of Result[void]
 		return f.blockExpr(pos, func() *opd {
 			f.emit(&hir.ExprStmt{X: f.value(args[0], f.c.tVoid, v.Name+"(..)"), Pos: pos})
@@ -513,6 +517,7 @@ func (f *fn) selector(e *ast.Selector, want *types.Type) *opd {
 	if o.isBad(c) {
 		return o
 	}
+	c.noteDot(e.Pos, o.t)
 	if r := f.findField(o, e.Name, e.Pos); r != nil {
 		return r
 	}
@@ -613,6 +618,7 @@ func (f *fn) findField(o *opd, name string, pos ast.Pos) *opd {
 				if fd.Type == c.bad {
 					return c.badOpd(pos)
 				}
+				c.noteField(o.t, i, pos)
 				r := f.field(o, i)
 				r.pos = pos
 				return r
@@ -1347,6 +1353,9 @@ func (f *fn) structLit(e *ast.CompositeLit, t *types.Type) *opd {
 			}
 		}
 		fd := t.Named.Fields[at]
+		if keyed {
+			c.noteField(t, at, el.Key.Position())
+		}
 		if !f.visible(t.Named.Pkg, fd.Name) {
 			f.errf(el.Value.Position(), "field %s of %s is not exported", fd.Name, c.ts(t))
 			ok = false

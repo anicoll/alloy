@@ -19,6 +19,7 @@ usage:
   alloyc check [file.alloy | dir]                 report errors only
   alloyc test  [-v] [-run name] [dir | dir/...]   run the tests in _test.alloy files
   alloyc fmt   [-w] [-check] [paths...]           format source
+  alloyc lsp                                      language server for editors
   alloyc version
   alloyc help
 
@@ -54,6 +55,8 @@ func run(args []string) int {
 		return fmtCmd(args[1:])
 	case "test":
 		return testCmd(args[1:], os.Stdout, os.Stderr)
+	case "lsp":
+		return lspCmd(args[1:])
 	case "new":
 		return newCmd(args[1:])
 	case "version", "--version", "-version":

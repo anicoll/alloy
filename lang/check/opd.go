@@ -284,6 +284,7 @@ func (f *fn) declare(name string, t *types.Type, pos ast.Pos) *variable {
 	if name != "_" && name != "" {
 		f.scope.vars[name] = v
 		f.scope.order = append(f.scope.order, v)
+		f.c.noteVar(v, pos, true)
 	}
 	return v
 }
@@ -326,6 +327,7 @@ func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
 func (f *fn) lookupVar(name string, pos ast.Pos) *variable {
 	for s := f.scope; s != nil; s = s.up {
 		if v, ok := s.vars[name]; ok {
+			f.c.noteVar(v, pos, false)
 			return v
 		}
 	}

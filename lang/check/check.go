@@ -24,6 +24,7 @@ type Input struct {
 	Prelude []*ast.File
 	Std     map[string][]*ast.File
 	User    map[string][]*ast.File
+	Info    *Info // filled in when not nil, for editor tools
 }
 
 type pkgKind int
@@ -111,7 +112,8 @@ type methodHit struct {
 }
 
 type checker struct {
-	deferred int // hidden locals made for deferred arguments
+	ix       *Info // nil when compiling
+	deferred int   // hidden locals made for deferred arguments
 	U        *types.Universe
 	d        *diag.List
 	in       *Input
@@ -175,6 +177,9 @@ func Check(in *Input, d *diag.List) *hir.Program {
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, deps: map[*hir.Func][]*hir.Func{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}}
+	if c.ix = in.Info; c.ix != nil {
+		c.ix.Dots = map[ast.Pos]*types.Type{}
+	}
 	c.bad, _ = c.U.NamedType(types.Struct, "<error>")
 	b := c.U.Basic
 	c.tBool, c.tInt, c.tUint, c.tByte, c.tRune = b(types.Bool), b(types.Int64), b(types.Uint64), b(types.Uint8), b(types.Int32)
@@ -216,6 +221,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 		start = c.entryPoint(entry)
 		c.drain()
 	}
+	c.finishInfo()
 	c.checkSharedClosures()
 	for _, p := range c.pkgList {
 		if p.kind == pkgUser {

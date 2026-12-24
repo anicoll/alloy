@@ -151,7 +151,7 @@ func render(its []item) string {
 	indent := 0
 	var stack []open
 	line := 0
-	keyword := "" // the last switch, select or struct still waiting for its brace
+	keyword := ""  // the last switch, select or struct still waiting for its brace
 	split := false // a cell of this row ends before the next thing
 	plain := true  // nothing on this row spans lines
 	lineStart := 0 // index of the first item of this row

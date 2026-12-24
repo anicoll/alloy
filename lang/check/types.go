@@ -225,6 +225,7 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		c.errf(te.Pos, "%s can only be a constraint or the type of a parameter", name)
 		return c.bad
 	case *typeObj:
+		c.note(Ref{Pos: te.Pos, Name: te.Name, Def: o.d.Pos, Kind: RefType})
 		if te.Pkg != "" && !exported(te.Name) {
 			c.errf(te.Pos, "%s is not exported by package %s", te.Name, te.Pkg)
 			return c.bad

@@ -412,6 +412,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 			}
 		}
 		i := variantIndex(t, p.Name)
+		c.noteVariant(t, i, p.Pos)
 		if i < 0 {
 			return fail("%s has no variant %s", c.ts(t), p.Name)
 		}
