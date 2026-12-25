@@ -124,6 +124,9 @@ gdb -x lang/editors/gdb/alloy.py ./app    # strings and lists print as values
   calculator with its own packages (`calc`), password generation, a key-value
   file, a to-do list, `grep`, `wc` and word counts, a JSON printer, a pipeline
   of tasks, and an HTTP client (`fetch`) and key-value server (`restkv`).
+  Larger ones with packages and tests: a parallel searcher that knows ignore
+  files (`sift`), a script interpreter (`tack`), a site builder (`press`) and a
+  key-value store with a log, crash recovery and a server (`vault`).
 
 ```sh
 alloyc run examples/csvq.alloy -sum salary -group dept examples/testdata/people.csv

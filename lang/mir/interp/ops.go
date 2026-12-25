@@ -553,7 +553,12 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 		}
 		set(p)
 	case hir.PtrSub:
-		set(int64(ptr(0).i - ptr(1).i))
+		p, q := ptr(0), ptr(1)
+		d := int64(p.i - q.i)
+		if len(p.cells) > 0 && len(q.cells) > 0 && &p.cells[0] != &q.cells[0] {
+			d += 1 << 40 // different blocks are apart
+		}
+		set(d)
 	case hir.PtrOfPlace:
 		switch v := args[0].(type) {
 		case pointer:
