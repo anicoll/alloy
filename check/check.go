@@ -25,7 +25,18 @@ type Input struct {
 	Std     map[string][]*ast.File
 	User    map[string][]*ast.File
 	Info    *Info // filled in when not nil, for editor tools
+	// Imports and Prefixes are set for a program with an alloy.mod: what each
+	// import of a package of the program's or of a module means, and what the
+	// symbols of each package of User start with.
+	Imports  map[Import]Imported
+	Prefixes map[string]string
 }
+
+// Import is an import of the path Path in the package with the key From.
+type Import struct{ From, Path string }
+
+// Imported is the key in User of the package imported, or why there is none.
+type Imported struct{ Key, Err, Help string }
 
 type pkgKind int
 
@@ -294,6 +305,9 @@ func (c *checker) collect(key, name string, kind pkgKind, files []*ast.File) *pk
 	case pkgStd:
 		p.prefix = strings.ReplaceAll(key, "/", ".") + "."
 	default:
+		if p.prefix = c.in.Prefixes[key]; p.prefix != "" {
+			break
+		}
 		p.prefix = name + "."
 		for _, q := range c.pkgList {
 			if q.prefix == p.prefix {
@@ -357,8 +371,11 @@ func (c *checker) link(p *pkg) {
 		for _, im := range f.ast.Imports {
 			q := c.findPackage(p, im.Path)
 			if q == nil {
-				h := c.errf(im.Pos, "package %q not found", im.Path)
-				if !strings.HasPrefix(im.Path, ".") {
+				if r := c.in.Imports[Import{p.path, im.Path}]; r.Err != "" {
+					c.errf(im.Pos, "%s", r.Err).Help = r.Help
+				} else if h := c.errf(im.Pos, "package %q not found", im.Path); moduleImport(im.Path) {
+					h.Help = "packages of other repositories need an alloy.mod: run alloyc mod init PATH, then alloyc get " + im.Path
+				} else if !strings.HasPrefix(im.Path, ".") {
 					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode json log regexp os/exec os/signal crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex encoding/base64 encoding/csv bytes slices maps container/heap container/deque container/set container/list text/tabwriter; a package of yours is imported by a path starting with ./"
 				}
 				q = &pkg{path: im.Path, name: path.Base(im.Path), objs: nil}
@@ -376,7 +393,20 @@ func (c *checker) link(p *pkg) {
 	}
 }
 
+// moduleImport reports whether a path is of a package of a module: its first
+// part has a dot, which no std path has.
+func moduleImport(imp string) bool {
+	first, _, _ := strings.Cut(imp, "/")
+	return !strings.HasPrefix(imp, ".") && strings.Contains(first, ".")
+}
+
 func (c *checker) findPackage(from *pkg, imp string) *pkg {
+	if r, ok := c.in.Imports[Import{from.path, imp}]; ok {
+		if r.Err != "" {
+			return nil
+		}
+		return c.userPackage(r.Key, path.Base(r.Key))
+	}
 	key := "std/" + imp
 	if !strings.HasPrefix(imp, ".") {
 		if p := c.pkgs[key]; p != nil {
@@ -389,25 +419,36 @@ func (c *checker) findPackage(from *pkg, imp string) *pkg {
 			return p
 		}
 	}
+	if c.in.Imports != nil {
+		return nil // every other package is in Imports
+	}
 	joined := path.Join(from.path, imp)
 	for _, try := range []string{imp, joined, "./" + joined, path.Clean(imp)} {
 		files, ok := c.in.User[try]
 		if !ok || try == "" {
 			continue
 		}
-		key = "user/" + path.Clean(try)
-		if p := c.pkgs[key]; p != nil {
-			return p
+		if len(files) > 0 {
+			return c.userPackage(try, path.Base(joined))
 		}
-		name := path.Base(joined)
-		if len(files) > 0 && files[0] != nil && files[0].Package != "" {
-			name = files[0].Package
-		}
-		p := c.collect(path.Clean(try), name, pkgUser, files)
-		c.pkgs[key] = p
-		return p
 	}
 	return nil
+}
+
+// userPackage collects the package User[key] on its first use. name is what it
+// is called if its files don't say.
+func (c *checker) userPackage(key, name string) *pkg {
+	clean := path.Clean(key)
+	if p := c.pkgs["user/"+clean]; p != nil {
+		return p
+	}
+	files := c.in.User[key]
+	if len(files) > 0 && files[0] != nil && files[0].Package != "" {
+		name = files[0].Package
+	}
+	p := c.collect(clean, name, pkgUser, files)
+	c.pkgs["user/"+clean] = p
+	return p
 }
 
 func (c *checker) unusedImports(p *pkg) {

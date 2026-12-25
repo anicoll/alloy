@@ -14,6 +14,7 @@ import (
 	"github.com/anicoll/alloy/check"
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/lower"
+	"github.com/anicoll/alloy/mod"
 	"github.com/anicoll/alloy/own"
 	"github.com/anicoll/alloy/parser"
 	"github.com/anicoll/alloy/std"
@@ -31,6 +32,19 @@ type Analysis struct {
 	Files   []*ast.File
 	Sources map[string][]byte
 	Std     map[string][]*ast.File // parsed std packages; "prelude" included
+
+	dirs  map[importSite]string // of packages imported by their full path
+	cache string                // of modules, when the program has an alloy.mod
+}
+
+// PackageDir is the directory of the package that the files of dir import by
+// the full path imp, or "".
+func (a *Analysis) PackageDir(dir, imp string) string { return a.dirs[importSite{dir, imp}] }
+
+// Downloaded reports whether a file is one of a downloaded module, which can't
+// be changed.
+func (a *Analysis) Downloaded(file string) bool {
+	return a.cache != "" && strings.HasPrefix(file, a.cache+string(filepath.Separator))
 }
 
 var stdCache struct {
@@ -188,7 +202,36 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 		}
 	}
 	z.in.User[""] = main
+	read := func(dir string) []*ast.File {
+		var files []*ast.File
+		for _, name := range z.names(dir) {
+			if !testSource(name) {
+				if f := z.parse(name); f != nil {
+					files = append(files, f)
+				}
+			}
+		}
+		return files
+	}
 	queue := []string{""}
+	project, err := mod.Load(dir)
+	if err == nil && project != nil {
+		a.cache, queue = project.Cache, nil
+		a.dirs, err = loadModules(project, &z.in, dir, read)
+	}
+	if err != nil {
+		// The imports that need the project say what is wrong with it. The
+		// others are resolved as far as they can be.
+		z.in.Imports = map[check.Import]check.Imported{}
+		for _, f := range main {
+			for _, im := range f.Imports {
+				if mod.IsModuleImport(im.Path) {
+					z.in.Imports[check.Import{Path: im.Path}] = check.Imported{Err: err.Error()}
+				}
+			}
+		}
+		queue = []string{""}
+	}
 	for i := 0; i < len(queue); i++ {
 		from := queue[i]
 		for _, f := range z.in.User[from] {
@@ -203,15 +246,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 				if _, ok := z.in.User[key]; ok {
 					continue
 				}
-				var files []*ast.File
-				for _, name := range z.names(filepath.Join(dir, filepath.FromSlash(key))) {
-					if !testSource(name) {
-						if f := z.parse(name); f != nil {
-							files = append(files, f)
-						}
-					}
-				}
-				if len(files) > 0 {
+				if files := read(filepath.Join(dir, filepath.FromSlash(key))); len(files) > 0 {
 					z.in.User[key] = files
 					queue = append(queue, key)
 				}

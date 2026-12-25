@@ -1,0 +1,107 @@
+package driver
+
+import (
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/anicoll/alloy/ast"
+	"github.com/anicoll/alloy/check"
+	"github.com/anicoll/alloy/mod"
+)
+
+// loadModules loads the packages of a program that has an alloy.mod: those the
+// main package imports, those they import, and so on. A package's key is its
+// full import path. root is the main package's directory, as file names are to
+// be written, and read parses the package in a directory. It returns the
+// directories of the packages imported by their full path.
+func loadModules(p *mod.Project, in *check.Input, root string, read func(dir string) []*ast.File) (map[importSite]string, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	in.Imports, in.Prefixes = map[check.Import]check.Imported{}, map[string]string{}
+	type pkg struct {
+		dir    string // absolute
+		module *mod.Module
+	}
+	pkgs := map[string]pkg{"": {abs, p.ModuleOf(abs)}}
+	dirs := map[importSite]string{}
+	queue := []string{""}
+	for i := 0; i < len(queue); i++ {
+		from := queue[i]
+		for _, f := range in.User[from] {
+			if f == nil {
+				continue
+			}
+			for _, im := range f.Imports {
+				if !strings.HasPrefix(im.Path, ".") && !mod.IsModuleImport(im.Path) {
+					continue
+				}
+				site := check.Import{From: from, Path: im.Path}
+				if _, done := in.Imports[site]; done {
+					continue
+				}
+				t, why := p.Resolve(pkgs[from].module, pkgs[from].dir, im.Path)
+				if why != nil {
+					in.Imports[site] = check.Imported{Err: why.Msg, Help: why.Help}
+					continue
+				}
+				if t.Dir == abs {
+					in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" is the main package, which can't be imported"}
+					continue
+				}
+				if _, ok := in.User[t.Path]; !ok {
+					name := t.Dir
+					if t.Module == p.Main {
+						if rel, err := filepath.Rel(abs, t.Dir); err == nil {
+							name = filepath.Join(root, rel)
+						}
+					}
+					files := read(name)
+					switch {
+					case len(files) == 0:
+						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" not found: there are no .alloy files in " + name}
+						continue
+					case slices.ContainsFunc(files, func(f *ast.File) bool { return f != nil && f.Package == "main" }):
+						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" is package main, which can't be imported"}
+						continue
+					}
+					in.User[t.Path], pkgs[t.Path] = files, pkg{t.Dir, t.Module}
+					queue = append(queue, t.Path)
+				}
+				in.Imports[site] = check.Imported{Key: t.Path}
+				if mod.IsModuleImport(im.Path) {
+					dirs[importSite{pkgs[from].dir, im.Path}] = pkgs[t.Path].dir
+				}
+			}
+		}
+	}
+	prefixes(in, queue[1:])
+	return dirs, nil
+}
+
+type importSite struct{ dir, path string }
+
+// prefixes names the symbols of each package after it, or after its whole path
+// when another package has the same name.
+func prefixes(in *check.Input, keys []string) {
+	names := map[string]string{}
+	count := map[string]int{}
+	for _, k := range keys {
+		name := path.Base(k)
+		if files := in.User[k]; len(files) > 0 && files[0] != nil && files[0].Package != "" {
+			name = files[0].Package
+		}
+		names[k] = name
+		count[name]++
+	}
+	for _, k := range keys {
+		name := names[k]
+		if _, std := in.Std[name]; std || count[name] > 1 || name == "main" || name == "fmt" {
+			name = k
+		}
+		in.Prefixes[k] = name + "."
+	}
+}

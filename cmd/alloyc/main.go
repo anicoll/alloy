@@ -14,6 +14,8 @@ const usage = `alloyc compiles Alloy programs.
 
 usage:
   alloyc new NAME                                 start a program in ./NAME
+  alloyc get PATH[@VERSION]                       require a module of another repository
+  alloyc mod init PATH | download | tidy | verify  manage alloy.mod and alloy.sum
   alloyc run   [flags] <file.alloy | dir> [args...]
   alloyc build [flags] [file.alloy | dir]
   alloyc check [file.alloy | dir]                 report errors only
@@ -47,6 +49,9 @@ flags of run and build:
   --no-mir-opt  skip Alloy's own optimiser (for finding compiler bugs)
 
 An unchanged program isn't built twice; ALLOYC_CACHE=off turns that off.
+
+Only get, mod download and mod tidy use the network. Modules are kept in
+$ALLOY_MODCACHE, or in alloy/mod in the user's cache directory.
 `
 
 func main() {
@@ -77,6 +82,10 @@ func run(args []string) int {
 		return vscodeCmd(args[1:])
 	case "new":
 		return newCmd(args[1:])
+	case "get":
+		return getCmd(args[1:])
+	case "mod":
+		return modCmd(args[1:])
 	case "version", "--version", "-version":
 		fmt.Println(versionLine())
 		return 0
