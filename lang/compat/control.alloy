@@ -1,0 +1,29 @@
+package main
+
+import "fmt"
+
+func describe(n int) string {
+	word := match n {
+		0 => "zero",
+		1 => "one",
+		2 => "two",
+		_ => "many",
+	}
+	return word
+}
+
+func main() {
+	fmt.Println(describe(0), describe(1), describe(2), describe(9))
+	var x Option[int] = Some(42)
+	fmt.Println(x.unwrap(), x.is_some())
+	var y Option[int] = None
+	fmt.Println(y.is_none())
+	sum := 0
+	for _, v := range []int{1, 2, 3, 4} {
+		if v == 3 {
+			continue
+		}
+		sum += v
+	}
+	fmt.Println(sum)
+}

@@ -1,0 +1,15 @@
+package main
+
+import "fmt"
+
+func greeting(name string, loud bool) string {
+	if loud {
+		return "HELLO, " + name + "!"
+	}
+	return "Hello, " + name + "!"
+}
+
+func main() {
+	fmt.Println(greeting("world", false))
+	fmt.Println(greeting("Ann", true))
+}
