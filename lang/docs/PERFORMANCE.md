@@ -33,6 +33,11 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   change in the loop, the counter only by a constant at the end of a round. An index looked
   up in a list (`x[cols[i]]`) keeps its check. A loop left with such a check can't be
   vectorised, so its copy is made for any number of rounds; other loops need four.
+- **Interpreters jump from each instruction to the next** (`opt/dispatch.go`). In `for { op :=
+  code[pc]; pc++; match op { .. } }` each arm gets its own copy of the check of `pc`, the load of
+  `op` and the jump, up to 16 statements, if at least six arms go back to the switch. The
+  processor then predicts a jump for each instruction instead of one for all. This holds for
+  loops with a condition and a step too.
 - **Small functions with a check are copied into loops first** (`opt/inline.go`), so that the
   checks inside `img.at(x, y)` or `grid.set(x, y, v)` count as the loop's own. This holds for
   functions of up to 40 statements that check a bound or return an `int` (`g.idx(x, y)`), without
@@ -178,15 +183,18 @@ defaults, so with gather instructions, which is why it loses fft: without them i
 | spmv | 108 | 106 | 93 |
 | stencil | 189 | 201 | 187 |
 
-- **spmv** (16 % behind) checks `x[cols[i]]` each time, and its rows of 1 to 16 numbers are too
-  short to pay for looking up the row. With rows of up to 200 it is 3 % behind.
+- **spmv** was 16 % behind: with rows of 1 to 16 numbers what is done once for each row counts, and
+  the first round's checks were done twice, and short rows went through the loop with all checks.
+  Without that it is about 7 % behind. `x[cols[i]]` is still checked each time, which
+  costs nothing measurable: the same C with that check takes as long as without.
 - **blur** lost its 7 % when small functions came to be copied into loops first: its checks were
   inside `img.at(x, y)`. It now takes 25 ms where the compiler before took 46 and the C 43 (best of
   11, taking turns, another machine), and runs 55 % fewer instructions.
 - **fft** lost against the compiler before: its loop is now free of checks, so LLVM vectorises it,
   which doesn't pay here; `clang -fno-vectorize` makes the C faster too.
-- **matrix2d**: the same instructions, but rows lie 6144 bytes apart. The C takes as long if
-  its rows are given that size.
+- **matrix2d**: the same instructions, but its rows of 5600 bytes were given 6144. There are now eight
+  size classes per power of two from 1 KiB on, not four, so they take 5632, and it is 0 to 4 % behind (5 to 11 % before).
+- **interp** isn't in this table: it was 7 to 13 % behind C and now takes about a quarter less time than C.
 
 ### Text and maps since then
 
