@@ -24,6 +24,8 @@
 - **Deadlock**: if every task is blocked, no timer is pending and none waits
   for a descriptor, the program panics with
   `all tasks are asleep - deadlock!`.
+- **A panic** in any task ends the program, except in an `http` handler: see
+  [Panics in handlers](#panics-in-handlers).
 - **Stack overflow** in a task, a generator or `main` panics with
   `stack overflow` (exit 2), whatever the frame size.
 - **Timers and blocking I/O**: a monitor thread adds a spare worker when a timer
@@ -123,6 +125,35 @@ header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
 `MaxConns` is off. There is no HTTP/2 and no way for a handler to take
 over the connection. An idle connection costs about 20 KiB of memory; 10,000 of
 them are in the tests.
+
+### Panics in handlers
+
+A panic in an `http.Server` handler, or in a task or generator it started, ends
+that request and not the program. The panic and its stack trace go to stderr as
+always. The client gets `500 Internal Server Error` and the connection is
+closed; if part of the response had been sent, the connection is broken off so
+that the client can tell. Tasks of the request are cancelled and waited for,
+as when an error leaves their scope.
+
+This keeps one bad request from stopping the others. It is no substitute for
+returning `Err`, because nothing is unwound:
+
+- `defer` and `drop` don't run. Memory, files and sockets that the request owned
+  are leaked, so a server that panics often grows. A permit taken with
+  `Semaphore.Acquire` is not given back; one taken by `With` is.
+- A `Mutex` or `RWMutex` that was locked for changing at that moment stays
+  unusable, because its value may be half changed. Every later use panics with
+  `lock of a mutex that a panic left locked`, which in a handler is again a 500.
+  An `RWMutex` that was only being read is released.
+- A handler that changes what it captured can't be called again after a panic in
+  it: each call panics as if it were still running. Keep such state in a `Mutex`
+  or `Atomic`.
+- A generator that has yielded inside `Mutex.with` when the request ends leaves
+  the lock held.
+- The request ends only once its tasks do. One that never blocks or checks
+  `cancelled()` holds it up.
+
+Running out of memory, a stack overflow and a deadlock still end the program.
 
 ### TLS
 

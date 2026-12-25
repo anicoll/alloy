@@ -261,6 +261,9 @@ Handle adds a route. A pattern is "/path" or "METHOD /path"; a segment
 "{name}" matches any one segment and a final "{name...}" the rest. The most
 literal match wins. A bad pattern panics.
 
+If the handler returns Err or panics, the answer is 500. A panic leaks what the
+request held, and a Mutex it was changing can't be used again.
+
 ```
 func (s Server) ListenAndServe(address string) Result[void]
 ```

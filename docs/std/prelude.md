@@ -353,7 +353,9 @@ set replaces the value. The old one is dropped after the lock is released.
 func [T any, U __owned] (m Mutex[T]) with(f func(mut T) U) U
 ```
 
-with runs f while holding the lock and returns what f does, if anything.
+with runs f while holding the lock and returns what f does, if anything. If
+an http handler panics in here, only the request ends, and any later use of
+the Mutex panics.
 
 ### Option
 
