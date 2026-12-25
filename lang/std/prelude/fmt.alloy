@@ -160,27 +160,6 @@ func (f mut __Fmt) __put(r rune) {
 	f.__bytes(p, n)
 }
 
-// __dec writes v in decimal ending just before p+end and returns the start.
-func __dec(p rawptr[byte], end int, v uint) int {
-	t := str_ptr(__digits2)
-	x := v
-	at := end
-	for x >= 100 {
-		d := int(x % 100) * 2
-		x /= 100
-		at -= 2
-		mem_copy(ptr_add(p, at), ptr_add(t, d), 2)
-	}
-	if x >= 10 {
-		at -= 2
-		mem_copy(ptr_add(p, at), ptr_add(t, int(x) * 2), 2)
-	} else {
-		at--
-		ptr_store(ptr_add(p, at), byte('0') + byte(x))
-	}
-	return at
-}
-
 func __radix(p rawptr[byte], end int, v uint, base uint, upper bool) int {
 	t := str_ptr(__digits_lower)
 	if upper {
@@ -266,6 +245,15 @@ func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, fla
 
 func (f mut __Fmt) int(v int, base int, width int, prec int, flags int) {
 	if base == 10 && width == 0 && prec < 0 && flags == 0 {
+		if likely(__is_short(v)) {
+			n := len(f.buf)
+			if unlikely(list_cap(f.buf) - n < 9) {
+				f.buf.__grow(n + 9)
+			}
+			p := list_ptr(f.buf)
+			list_set(f.buf, p, n + __put_short(ptr_add(p, n), v), list_cap(f.buf))
+			return
+		}
 		var tmp [24]byte
 		p := ptr_cast[byte](ptr_of(tmp))
 		at := __dec(p, 24, __mag(v))

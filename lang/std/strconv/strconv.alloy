@@ -3,6 +3,15 @@ package strconv
 
 // Itoa formats i in decimal.
 func Itoa(i int) string {
+	if likely(__is_short(i)) {
+		// A block of 16 bytes is the smallest there is.
+		p := mem_alloc[byte](16)
+		return str_from_raw(p, __put_short(p, i), 16)
+	}
+	return __itoa_long(i)
+}
+
+func __itoa_long(i int) string {
 	var tmp [24]byte
 	p := ptr_cast[byte](ptr_of(tmp))
 	at := __dec(p, 24, __mag(i))
