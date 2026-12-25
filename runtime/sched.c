@@ -349,6 +349,7 @@ static uint8_t *stack_map(size_t size) {
   uint8_t *m = mmap(NULL, size + GUARD_SIZE, PROT_READ | PROT_WRITE,
                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
   if (m == MAP_FAILED) return NULL;
+  if (size == STACK_SIZE) os_no_hugepage(m, size + GUARD_SIZE);
   if (!guard_advice || madvise(m, GUARD_SIZE, MADV_GUARD_INSTALL) != 0) {
     if (mprotect(m, GUARD_SIZE, PROT_NONE) != 0) {
       munmap(m, size + GUARD_SIZE);
@@ -369,6 +370,7 @@ static uint8_t *stack_new(rt_worker *w) {
     uint8_t *m = mmap(NULL, STACK_BATCH * one, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (m != MAP_FAILED) {
+      os_no_hugepage(m, STACK_BATCH * one);
       int n = 0;
       while (n < STACK_BATCH && madvise(m + n * one, GUARD_SIZE, MADV_GUARD_INSTALL) == 0) n++;
       if (n < STACK_BATCH) munmap(m + n * one, (STACK_BATCH - n) * one);

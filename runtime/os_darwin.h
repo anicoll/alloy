@@ -32,6 +32,9 @@ static inline int os_cpu_count(void) {
 }
 
 static inline void os_discard(void *p, size_t n) { madvise(p, n, MADV_FREE); }
+// There is no MADV_NOHUGEPAGE here; a hardware page is the least a task
+// can hold anyway.
+static inline void os_no_hugepage(void *p, size_t n) { (void)p; (void)n; }
 static inline long os_max_maps(void) { return LONG_MAX; }
 
 RT_HIDDEN int os_sig_native(int sig);

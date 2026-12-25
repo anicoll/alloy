@@ -55,6 +55,16 @@ static inline int os_cpu_count(void) {
 // The pages may be taken back; what was in them is no longer needed.
 static inline void os_discard(void *p, size_t n) { madvise(p, n, MADV_DONTNEED); }
 
+#ifndef MADV_NOHUGEPAGE
+#define MADV_NOHUGEPAGE 42
+#endif
+
+// Ask for small pages on a fresh mapping, before anything touches it: a
+// blocked task holds about 200 bytes, and multi-size THP would otherwise
+// back that with a 16 KiB block. The result is ignored: a kernel without
+// THP answers EINVAL and nothing is lost.
+static inline void os_no_hugepage(void *p, size_t n) { madvise(p, n, MADV_NOHUGEPAGE); }
+
 // How many mappings the process may have.
 static inline long os_max_maps(void) {
   long maps = 65530;
