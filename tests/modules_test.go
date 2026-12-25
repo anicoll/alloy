@@ -44,6 +44,18 @@ func (f *forge) git(repo string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// pipe runs git with input, in a repository.
+func (f *forge) pipe(repo, input string, args ...string) string {
+	f.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir, cmd.Stdin = filepath.Join(f.root, repo), strings.NewReader(input)
+	out, err := cmd.Output()
+	if err != nil {
+		f.t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // commit writes files into a repository, made on first use, commits and tags.
 func (f *forge) commit(repo string, files map[string]string, tags ...string) {
 	f.t.Helper()
@@ -291,6 +303,17 @@ func TestModules(t *testing.T) {
 	r.run(app, 1, args("mod download"), "checksum mismatch")
 	writeTree(t, app, map[string]string{"alloy.sum": string(sum)})
 
+	// A wrong hash of an alloy.mod refuses the download, which isn't kept.
+	i = strings.Index(string(sum), "example.com/bob/tables v1.0.0/alloy.mod sha256:") + len("example.com/bob/tables v1.0.0/alloy.mod sha256:")
+	writeTree(t, app, map[string]string{"alloy.sum": string(sum[:i]) + strings.Repeat("0", 64) + string(sum[i+64:])})
+	empty := moduleCache(t)
+	r.run(app, 1, args("mod download"), "checksum mismatch")
+	if _, err := os.Stat(filepath.Join(empty, "example.com/bob/tables@v1.0.0")); err == nil {
+		t.Error("a refused download was kept")
+	}
+	t.Setenv("ALLOY_MODCACHE", cache)
+	writeTree(t, app, map[string]string{"alloy.sum": string(sum)})
+
 	// A changed file in the cache, and one added.
 	dir := filepath.Join(cache, "example.com/bob/tables@v1.0.0")
 	writable(dir)
@@ -434,7 +457,29 @@ func TestModulesHostile(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	refused("example.com/x/case", "differ only in case", map[string]string{"a.alloy": "package a\n", "A.alloy": "package a\n"}, nil)
+	// A tree with two names that differ only in case, made without a file
+	// system, which might take them for one.
+	const clash = "example.com/x/case"
+	f.commit(clash, map[string]string{"alloy.mod": "module " + clash + "\n"})
+	blob := f.git(clash, "rev-parse", "HEAD:alloy.mod")
+	tree := f.pipe(clash, "100644 blob "+blob+"\tA.alloy\n100644 blob "+blob+"\ta.alloy\n100644 blob "+blob+"\talloy.mod\n", "mktree")
+	f.git(clash, "tag", "v1.0.0", f.git(clash, "commit-tree", "-m", "clash", tree))
+	r.run(app, 1, args("get "+clash+"@v1.0.0"), "differ only in case")
+
+	// Tags and branches that differ only in case don't disturb fetching, and
+	// nor does a HEAD that names no branch. They are written packed, as some
+	// file systems can't hold them one a file.
+	const refs = "example.com/x/refs"
+	f.commit(refs, map[string]string{"alloy.mod": "module " + refs + "\n", "r.alloy": "package refs\n"})
+	head := f.git(refs, "rev-parse", "HEAD")
+	packed := ""
+	for _, name := range []string{"refs/heads/Dev", "refs/heads/dev", "refs/tags/Build", "refs/tags/build", "refs/tags/v1.0.0"} {
+		packed += head + " " + name + "\n"
+	}
+	writeTree(t, filepath.Join(f.root, refs), map[string]string{".git/packed-refs": packed, ".git/HEAD": "ref: refs/heads/gone\n"})
+	r.run(app, 0, args("get "+refs+"@dev"), "require "+refs+" v1.0.0")
+	r.run(app, 0, args("get "+refs+"@"+head[:9]), "require "+refs+" v1.0.0")
+	r.run(app, 0, args("get "+refs), "require "+refs+" v1.0.0")
 	refused("example.com/x/names", "can't hold a file named", map[string]string{"a\\..\\b": ""}, nil)
 	refused("example.com/x/other", "is of the module example.com/x/elsewhere", map[string]string{"alloy.mod": "module example.com/x/elsewhere\n"}, nil)
 	for repo, line := range map[string]string{
@@ -462,4 +507,113 @@ func TestModulesHostile(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	writeTree(t, filepath.Dir(config), map[string]string{"gitconfig": "[url \"file://" + f.root + "/\"]\n\tinsteadOf = https://\n"})
 	r.run(app, 1, args("get example.com/x/evil"), "transport 'file' not allowed")
+}
+
+// Only the main module may declare C functions, and one name has one
+// signature. Packages whose names could run into each other's symbols don't.
+func TestModulesSymbols(t *testing.T) {
+	f := newForge(t)
+	r := newRunner(t)
+	moduleCache(t)
+	const ext = "package ext\n\nextern func system(s string) int32\n\nfunc F() int { return 1 }\n"
+	f.commit("example.com/x/ext", map[string]string{"alloy.mod": "module example.com/x/ext\n", "e.alloy": ext}, "v1.0.0")
+	f.commit("example.com/a/b", map[string]string{"alloy.mod": "module example.com/a/b\n",
+		"x.alloy": "package x\n\ntype c struct{ n int }\n\nfunc (v c) D() int { return v.n }\n\nfunc F() int { return c{n: 1}.D() }\n"}, "v1.0.0")
+	f.commit("example.com/a/b.c", map[string]string{"alloy.mod": "module example.com/a/b.c\n",
+		"x.alloy": "package x\n\nfunc D() int { return 2 }\n\nfunc F() int { return D() }\n"}, "v1.0.0")
+	f.commit("example.com/u/text", map[string]string{"alloy.mod": "module example.com/u/text\n",
+		"x.alloy": "package text\n\ntype tabwriter struct{ n int }\n\n// NewWriter is named as std's.\nfunc (l tabwriter) NewWriter() int { return l.n }\n\n// F returns three.\nfunc F() int { return tabwriter{n: 3}.NewWriter() }\n"}, "v1.0.0")
+
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{"main.alloy": `package main
+
+import (
+	"fmt"
+	"os"
+	"text/tabwriter"
+
+	p "example.com/a/b"
+	q "example.com/a/b.c"
+	"example.com/u/text"
+)
+
+extern func getpid() int32
+
+func main() {
+	w := tabwriter.NewWriter(os.Stdout(), 0, 8, 1, 32, 0)
+	_ = w.Flush()
+	fmt.Println(p.F(), q.F(), q.D(), text.F(), getpid() > 0)
+}
+`})
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	for _, m := range []string{"example.com/a/b", "example.com/a/b.c", "example.com/u/text", "example.com/x/ext"} {
+		r.run(app, 0, args("get "+m))
+	}
+	r.run(app, 0, args("run ."), "1 2 2 3 true")
+	r.run(app, 0, args("build -g -O0 -o app"))
+
+	r.run(app, 0, args("doc example.com/u/text"), "F returns three.")
+	r.run(app, 0, args("doc example.com/u/text.F"), "F returns three.")
+	r.run(app, 0, args("doc example.com/u/text F"), "F returns three.")
+	r.run(app, 0, args("doc example.com/a/b.c"), "func D() int")
+	r.run(app, 1, args("doc example.com/no/such"), "requires no module")
+
+	// Declared and not called is refused too, also when the module is built
+	// from a directory.
+	writeTree(t, app, map[string]string{"use/use.alloy": "package main\n\nimport \"example.com/x/ext\"\n\nfunc main() { _ = ext.F() }\n"})
+	const refused = "extern func system: only the main module and std can call C"
+	r.run(app, 1, args("check use"), refused)
+	writeTree(t, app, map[string]string{"../ext/alloy.mod": "module example.com/x/ext\n", "../ext/e.alloy": ext})
+	mod, err := os.ReadFile(filepath.Join(app, "alloy.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, app, map[string]string{"alloy.mod": string(mod) + "replace example.com/x/ext => ../ext\n"})
+	r.run(app, 1, args("check use"), refused)
+
+	// Two signatures for one C function: said at the program's declaration.
+	writeTree(t, app, map[string]string{"sin/sin.alloy": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nextern func sin(x int) int\n\nfunc main() { fmt.Println(math.Sin(1.0), sin(1)) }\n"})
+	r.run(app, 1, args("check sin"), "sin/sin.alloy:8:1: error: extern func sin is declared elsewhere with another signature")
+	writeTree(t, app, map[string]string{"sin/sin.alloy": "package main\n\nimport (\n\t\"fmt\"\n\t\"math\"\n)\n\nextern func sin(x float64) float64\n\nfunc main() { fmt.Println(math.Sin(1.0) == sin(1.0)) }\n"})
+	r.run(app, 0, args("run sin"), "true")
+}
+
+// An interrupt stops git and removes what was being fetched.
+func TestModulesInterrupt(t *testing.T) {
+	r := newRunner(t)
+	bin, tmp, app := t.TempDir(), t.TempDir(), t.TempDir()
+	started := filepath.Join(t.TempDir(), "started")
+	// A git that never answers.
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\ncase \"$*\" in *ls-remote*) touch '"+started+"'; sleep 100;; esac\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	cmd := exec.Command(r.alloyc, "get", "example.com/a/b")
+	var out strings.Builder
+	cmd.Dir, cmd.Stdout, cmd.Stderr = app, &out, &out
+	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for wait := 0; ; wait++ {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if wait == 3000 {
+			cmd.Process.Kill()
+			t.Fatal("git was not run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	began := time.Now()
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	err := cmd.Wait()
+	if err == nil || !strings.Contains(out.String(), "interrupted") || time.Since(began) > 30*time.Second {
+		t.Errorf("%v after %s:\n%s", err, time.Since(began), out.String())
+	}
+	if left, _ := filepath.Glob(filepath.Join(tmp, "*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
 }

@@ -30,6 +30,9 @@ type Input struct {
 	// symbols of each package of User start with.
 	Imports  map[Import]Imported
 	Prefixes map[string]string
+	// Dependencies are the keys of User that are of other modules. They can't
+	// declare extern functions: C is not held to the language's rules.
+	Dependencies map[string]bool
 }
 
 // Import is an import of the path Path in the package with the key From.
@@ -151,6 +154,7 @@ type checker struct {
 
 	work    []*inst
 	externs map[string]*inst
+	clashes map[ast.Pos]string // externs declared again with another signature
 	funcs   []*hir.Func
 	deps    map[*hir.Func][]*hir.Func
 	insts   int
@@ -199,7 +203,7 @@ type mutSite struct {
 // Check type-checks the program. It returns nil if there were errors.
 func Check(in *Input, d *diag.List) *hir.Program {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
-		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, deps: map[*hir.Func][]*hir.Func{},
+		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]string{}, deps: map[*hir.Func][]*hir.Func{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {
@@ -246,6 +250,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 		start = c.entryPoint(entry)
 		c.drain()
 	}
+	c.externClashes()
 	c.finishConvs()
 	c.finishInfo()
 	c.checkSharedClosures()
@@ -341,6 +346,9 @@ func (c *checker) collect(key, name string, kind pkgKind, files []*ast.File) *pk
 					c.errf(d.Pos, "there are no init functions; call what is needed from main")
 				}
 				fo := &funcObj{pkg: p, file: f, d: d, insts: map[string]*inst{}}
+				if d.Extern && c.in.Dependencies[key] {
+					c.errf(d.Pos, "extern func %s: only the main module and std can call C", d.Name).Help = "a dependency has to be written in Alloy"
+				}
 				p.funcs = append(p.funcs, fo)
 				if d.Recv == nil {
 					add(d.Name, d.Pos, fo)

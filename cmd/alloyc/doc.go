@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/doc"
+	"github.com/anicoll/alloy/mod"
 )
 
 // docCommand is "alloyc doc [package[.Symbol] | dir [Symbol]]".
@@ -22,7 +25,13 @@ func docCommand(args []string) int {
 	}
 	var p *doc.Package
 	var err error
-	if st, statErr := os.Stat(what); statErr == nil && st.IsDir() && !slices.Contains(doc.StdPackages(), what) {
+	if mod.IsModuleImport(what) {
+		if st, statErr := os.Stat(what); statErr != nil || !st.IsDir() {
+			p, symbol, err = modulePackage(what, symbol)
+		} else {
+			p, err = doc.Dir(what)
+		}
+	} else if st, statErr := os.Stat(what); statErr == nil && st.IsDir() && !slices.Contains(doc.StdPackages(), what) {
 		p, err = doc.Dir(what)
 	} else {
 		if name, sym, ok := strings.Cut(what, "."); ok && symbol == "" {
@@ -48,6 +57,37 @@ func docCommand(args []string) int {
 			return 1
 		}
 	}
-	fmt.Print(p.Text(found))
+	// The comments may be of someone else's module.
+	fmt.Print(diag.Escape(p.Text(found)))
 	return 0
+}
+
+// modulePackage documents a package of the module here or of one it requires,
+// named by its import path, with an optional .Symbol after it.
+func modulePackage(what, symbol string) (*doc.Package, string, error) {
+	project, err := mod.Load(".")
+	if err != nil {
+		return nil, "", err
+	}
+	if project == nil {
+		return nil, "", fmt.Errorf("no %s here or above, so %s is not known", mod.FileName, what)
+	}
+	resolve := func(path string) (*doc.Package, error) {
+		t, why := project.Resolve(project.Main, project.Root, path)
+		if why != nil {
+			if why.Help != "" {
+				return nil, fmt.Errorf("%s\n%s", why.Msg, why.Help)
+			}
+			return nil, errors.New(why.Msg)
+		}
+		return doc.Dir(t.Dir)
+	}
+	p, err := resolve(what)
+	// The last dot may be the one before a symbol: a/b.c is also a path.
+	if i := strings.LastIndexByte(what, '.'); err != nil && symbol == "" && i > strings.LastIndexByte(what, '/') {
+		if q, e := resolve(what[:i]); e == nil {
+			return q, what[i+1:], nil
+		}
+	}
+	return p, symbol, err
 }

@@ -29,3 +29,20 @@ func TestWarnfDoesNotFailAndDedupes(t *testing.T) {
 		t.Fatalf("warnings printed as errors:\n%s", b.String())
 	}
 }
+
+func TestNoControlCharactersReachTheTerminal(t *testing.T) {
+	var l List
+	l.Source = func(string) ([]byte, bool) { return []byte("\tx := \"\x1b]0;t\x07\u202e\" + 1\r\n"), true }
+	l.Errorf(ast.Pos{File: "a\x1b.alloy", Line: 1, Col: 14}, "bad \x1b[2K").Help = "see \x9b \u009b"
+	var b strings.Builder
+	l.Print(&b)
+	out := b.String()
+	if strings.ContainsAny(out, "\x1b\x07\r\u202e\u009b") || strings.Contains(out, "\x9b ") {
+		t.Errorf("control characters in %q", out)
+	}
+	// The tab stays, and the caret is under the column of the escaped line.
+	want := "    \tx := \"\\x1b]0;t\\x07\\u202e\" + 1\n    \t" + strings.Repeat(" ", len("x := \"\\x1b]0;t\\x07")) + "^\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("got %q, want %q in it", out, want)
+	}
+}

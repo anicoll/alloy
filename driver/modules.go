@@ -21,7 +21,7 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 	if err != nil {
 		return nil, err
 	}
-	in.Imports, in.Prefixes = map[check.Import]check.Imported{}, map[string]string{}
+	in.Imports, in.Prefixes, in.Dependencies = map[check.Import]check.Imported{}, map[string]string{}, map[string]bool{}
 	type pkg struct {
 		dir    string // absolute
 		module *mod.Module
@@ -69,6 +69,7 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 						continue
 					}
 					in.User[t.Path], pkgs[t.Path] = files, pkg{t.Dir, t.Module}
+					in.Dependencies[t.Path] = t.Module != p.Main
 					queue = append(queue, t.Path)
 				}
 				in.Imports[site] = check.Imported{Key: t.Path}
@@ -84,11 +85,17 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 
 type importSite struct{ dir, path string }
 
-// prefixes names the symbols of each package after it, or after its whole path
-// when another package has the same name.
+// prefixes names the symbols and types of each package after it, or after its
+// whole path in quotes when the name alone could be taken for another's: two
+// packages with one name, or a std package whose path begins with it ("text."
+// and a type tabwriter would be text/tabwriter's). No name or path has a quote.
 func prefixes(in *check.Input, keys []string) {
 	names := map[string]string{}
-	count := map[string]int{}
+	count := map[string]int{"main": 1, "fmt": 1}
+	for std := range in.Std {
+		first, _, _ := strings.Cut(std, "/")
+		count[first]++
+	}
 	for _, k := range keys {
 		name := path.Base(k)
 		if files := in.User[k]; len(files) > 0 && files[0] != nil && files[0].Package != "" {
@@ -99,8 +106,8 @@ func prefixes(in *check.Input, keys []string) {
 	}
 	for _, k := range keys {
 		name := names[k]
-		if _, std := in.Std[name]; std || count[name] > 1 || name == "main" || name == "fmt" {
-			name = k
+		if count[name] > 1 {
+			name = `"` + k + `"`
 		}
 		in.Prefixes[k] = name + "."
 	}

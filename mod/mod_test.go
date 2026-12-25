@@ -2,6 +2,7 @@ package mod
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -206,5 +207,91 @@ func TestBuildList(t *testing.T) {
 	want := []string{"a.com/a v1.0.0", "a.com/b v1.0.0", "a.com/c v1.2.0", "a.com/d v1.0.0", "a.com/main "}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// repo makes a repository that the test forge serves as example.com/a/b.
+func testRepo(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := t.TempDir()
+	t.Setenv("ALLOY_TEST_GIT_ROOT", root)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	dir := filepath.Join(root, "github.com", "bob", "tables")
+	if err := os.MkdirAll(filepath.Join(dir, "csv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"alloy.mod": "module github.com/bob/tables\n", "csv/csv.alloy": "package csv\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, a := range []string{"init -q -b main", "add -A", "commit -q -m x"} {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com"}, strings.Fields(a)...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v\n%s", a, err, out)
+		}
+	}
+}
+
+// A forge's repository is the owner and the name: nothing else is asked for,
+// which could bring up a prompt.
+func TestLocateOnAForge(t *testing.T) {
+	testRepo(t)
+	g, err := newFetcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	_, sub, err := g.locate("github.com/bob/tables/csv")
+	if err != nil || sub != "csv" || len(g.repos) != 1 || len(g.fails) != 0 {
+		t.Errorf("locate: sub %q, %v; asked %d, failed %v", sub, err, len(g.repos), g.fails)
+	}
+}
+
+func TestFetchLimits(t *testing.T) {
+	testRepo(t)
+	for name, set := range map[string]func(){
+		"fetching took longer than": func() { fetchTime = time.Nanosecond },
+		"fetching wrote more than":  func() { maxTemp = 1 },
+	} {
+		oldTime, oldSize := fetchTime, maxTemp
+		set()
+		g, err := newFetcher()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = g.get("github.com/bob/tables", "")
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("error %v, want %q", err, name)
+		}
+		g.close()
+		if _, err := os.Stat(g.tmp); err == nil {
+			t.Errorf("%s is left", g.tmp)
+		}
+		fetchTime, maxTemp = oldTime, oldSize
+	}
+}
+
+// Only the directory of a downloaded version does without alloy.sum, not any
+// project that happens to lie in the cache.
+func TestDownloadedProject(t *testing.T) {
+	cache := t.TempDir()
+	defer removeTree(cache)
+	if err := addToCache(cache, "example.com/a", "v1.0.0-RC.1", []blob{{"alloy.mod", []byte("module example.com/a\n")}}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Project{Cache: cache, Root: moduleDir(cache, "example.com/a", "v1.0.0-RC.1"), Main: &Module{Path: "example.com/a"}}
+	if !p.downloaded() {
+		t.Error("a downloaded module isn't taken for one")
+	}
+	for _, root := range []string{filepath.Join(cache, "mine"), filepath.Join(cache, "example.com", "a@v9.0.0"), filepath.Join(p.Root, "sub"), t.TempDir()} {
+		p.Root = root
+		if p.downloaded() {
+			t.Errorf("%s is taken for a downloaded module", root)
+		}
 	}
 }
