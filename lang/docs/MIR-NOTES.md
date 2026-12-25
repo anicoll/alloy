@@ -37,6 +37,11 @@ in CONTRACTS.md. own, opt and codegen rely on these.
   points into the borrowed local**, but raw pointers aren't tracked.
 - Signed MIN / -1 and over-wide shifts have no check in MIR.
 
+- After opt a box or an own closure's environment may be a frame local
+  (`opt/frame.go`): the owner points at it through `ptr_of`, `drop b` has become
+  `drop *b` (nothing if there is nothing to drop), `EnvDrop` is `envdrop$N$frame`
+  or empty, and StorageDead of the storage stands where the block was freed.
+
 ## For own
 
 - Drop is emitted wherever a value may be initialised, including on locals that

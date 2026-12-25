@@ -53,6 +53,14 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 - **Small lists live in the frame** (`opt/stack.go`): literals, and `make([]T, n)`
   with a constant `n` up to 256 bytes, if they are never appended to, moved or
   lent mutably as a whole.
+- **Boxes and environments live in the frame** (`opt/frame.go`): a `box(v)`,
+  `&T{..}` or the captures of an `own func` of up to 256 bytes that can't outlive
+  the function cost no allocation. Reading, changing and lending one (to tasks
+  too) is fine, and so is moving it to another local. Returning, storing,
+  sending or capturing it, or passing it to an `own` parameter, puts it on the
+  heap; a func value may also go to an `own` parameter of a function that only
+  calls it. A frame takes 1 KiB of them, that of a function that calls itself 64
+  bytes, so that recursion doesn't need much more stack.
 - **Loops that append every round reserve first** (`check/room.go`): `for _, x := range
   xs { out = append(out, f(x)) }` allocates `out` once. Not if the loop has a
   `break`, `continue`, `return` or `?`: then give `out` its room yourself.
