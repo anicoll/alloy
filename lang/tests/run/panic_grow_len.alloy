@@ -7,10 +7,8 @@ import "fmt"
 type E struct{}
 
 func main() {
-	xs := make([]E, 1<<46)
-	ys := xs.clone()
-	xs.extend(ys)
-	fmt.Println(len(xs) == 1<<47)
-	xs.append(E{})
+	xs := []E{E{}}
+	fmt.Println(len(xs))
+	xs.reserve(1 << 47)
 	fmt.Println("unreachable", len(xs))
 }
