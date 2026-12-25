@@ -2,6 +2,7 @@ package opt
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 )
 
 var knob = func() map[string]int {
-	m := map[string]int{"size": 40, "grow": 1500, "outside": 0, "write": 1, "chain": 1, "multi": 1}
+	m := map[string]int{"size": 40, "grow": 1500, "outside": 0, "write": 1, "chain": 1, "multi": 1, "class": 2}
 	for _, kv := range strings.Split(os.Getenv("INL"), ",") {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			m[k], _ = strconv.Atoi(v)
@@ -26,13 +27,16 @@ type inliner struct {
 	p     *mir.Program
 	small map[*mir.Func]*shape // nil: not inlined
 	state map[*mir.Func]int
+	uses  []int // of the locals of the function being worked on
 }
 
 // shape is what inlining needs to know about a callee.
 type shape struct {
 	size    int
-	writes  bool // stores through a borrow
-	changed []bool
+	checks  bool
+	writes  bool   // stores through a borrow
+	changed []bool // locals written, moved or mutably borrowed
+	value   []bool // locals used other than through a deref
 }
 
 func inlineCalls(p *mir.Program) {
@@ -61,13 +65,16 @@ func (in *inliner) visit(f *mir.Func) {
 }
 
 func measure(f *mir.Func) *shape {
-	s := &shape{changed: make([]bool, len(f.Locals))}
+	s := &shape{changed: make([]bool, len(f.Locals)), value: make([]bool, len(f.Locals))}
 	if f.Cold || f.Locals[0].Type.Kind == types.Never {
 		return nil
 	}
 	ok, returns := true, 0
 	visit := func(p mir.Place, a flow.Acc, _ *mir.Operand) {
 		whole := len(p.Proj) == 0
+		if (whole || p.Proj[0].Kind != mir.ProjDeref) && a != flow.Dead {
+			s.value[p.Local] = true
+		}
 		switch a {
 		case flow.Write, flow.BorrowMut:
 			if !ownStorage(f, p) {
@@ -105,7 +112,10 @@ func measure(f *mir.Func) *shape {
 					}
 				}
 				s.size++
-			case *mir.BoundsCheck, *mir.NonZero:
+			case *mir.BoundsCheck:
+				s.checks = true
+				s.size++
+			case *mir.NonZero:
 				s.size++
 			case *mir.StorageDead, *mir.Keep, *mir.Forget:
 			default:
@@ -123,6 +133,16 @@ func measure(f *mir.Func) *shape {
 	}
 	if !ok || returns == 0 || s.size > knob["size"] || knob["multi"] == 0 && len(f.Blocks) > 1 {
 		return nil
+	}
+	switch knob["class"] {
+	case 1:
+		if !s.checks {
+			return nil
+		}
+	case 2:
+		if !s.checks && !isInt64(f.Locals[0].Type) {
+			return nil
+		}
 	}
 	if s.writes {
 		if knob["write"] == 0 {
@@ -153,6 +173,19 @@ func ownStorage(f *mir.Func, p mir.Place) bool {
 	return true
 }
 
+// leafAfter: every call f makes can be replaced, so that f may then be copied
+// into a loop itself.
+func (in *inliner) leafAfter(f *mir.Func) bool {
+	for _, b := range f.Blocks {
+		for _, s := range b.Stmts {
+			if c, ok := s.(*mir.Call); ok && in.small[in.p.BySym[c.Sym]] == nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (in *inliner) into(f *mir.Func) {
 	g := flow.NewGraph(f)
 	hot := map[*mir.Block]bool{}
@@ -169,8 +202,12 @@ func (in *inliner) into(f *mir.Func) {
 			}
 		}
 	}
-	all := knob["outside"] == 1 || !loops && knob["chain"] == 1 && total <= knob["size"]
+	all := knob["outside"] == 1 || !f.IsClosure && !loops && knob["chain"] == 1 && total <= 2*knob["size"] && in.leafAfter(f)
 	budget := knob["grow"]
+	in.uses = make([]int, len(f.Locals))
+	for _, b := range f.Blocks {
+		mentioned(b, func(l mir.LocalID) { in.uses[l]++ })
+	}
 	for _, b := range g.Order {
 		if !all && !hot[b] {
 			continue
@@ -198,7 +235,10 @@ func (in *inliner) block(f *mir.Func, b *mir.Block, budget *int) *mir.Block {
 			continue
 		}
 		*budget -= sh.size
-		k := &inlineCopy{f: f, g: g, call: c, sites: map[*ast.Inlined]*ast.Inlined{}}
+		if knob["v"] == 1 {
+			println(f.Sym, "<-", g.Sym, sh.size)
+		}
+		k := &inlineCopy{in: in, f: f, g: g, call: c, sites: map[*ast.Inlined]*ast.Inlined{}}
 		out = k.bind(out, sh)
 		if len(g.Blocks) == 1 {
 			out = append(k.stmts(out, g.Blocks[0]), k.result()...)
@@ -235,6 +275,7 @@ func (in *inliner) block(f *mir.Func, b *mir.Block, budget *int) *mir.Block {
 
 // inlineCopy is one call being replaced.
 type inlineCopy struct {
+	in    *inliner
 	f, g  *mir.Func
 	call  *mir.Call
 	names []mir.LocalID
@@ -266,9 +307,17 @@ func (k *inlineCopy) site(in *ast.Inlined) *ast.Inlined {
 
 func (k *inlineCopy) bind(out []mir.Stmt, sh *shape) []mir.Stmt {
 	k.names, k.bound = make([]mir.LocalID, len(k.g.Locals)), make([]bool, len(k.g.Locals))
+	k.ren = renamer{local: func(l mir.LocalID) mir.LocalID { return k.names[l] }, behind: map[mir.LocalID]mir.Place{}}
 	for i, l := range k.g.Locals {
 		if i >= 1 && i <= k.g.NParams {
 			a := k.call.Args[i-1]
+			if a.Kind != mir.OpConst && len(a.Place.Proj) == 0 && !sh.value[i] && !sh.changed[i] && l.Type.Kind == types.Ref {
+				if at, p := k.borrowed(out, a.Place.Local); at >= 0 {
+					out = append(out[:at:at], out[at+1:]...)
+					k.ren.behind[mir.LocalID(i)], k.bound[i] = p, true
+					continue
+				}
+			}
 			if a.Kind != mir.OpConst && len(a.Place.Proj) == 0 && !sh.changed[i] && a.Place.Local != 0 &&
 				(l.Type.Kind == types.Ref || l.Type.IsCopy() && !sh.writes) {
 				k.names[i], k.bound[i] = a.Place.Local, true
@@ -280,8 +329,47 @@ func (k *inlineCopy) bind(out []mir.Stmt, sh *shape) []mir.Stmt {
 			out = append(out, &mir.Assign{Dst: mir.L(k.names[i]), X: &mir.Use{X: k.call.Args[i-1]}, Pos: k.call.Pos})
 		}
 	}
-	k.ren = renamer{local: func(l mir.LocalID) mir.LocalID { return k.names[l] }}
 	return out
+}
+
+// borrowed finds the place that t, a temporary made only for this call, is a
+// borrow of, and the statement in out that made it. The place must still be the
+// same one.
+func (k *inlineCopy) borrowed(out []mir.Stmt, t mir.LocalID) (int, mir.Place) {
+	none := mir.Place{}
+	if int(t) >= len(k.in.uses) || k.in.uses[t] != 2 || int(t) <= k.f.NParams {
+		return -1, none
+	}
+	var set []mir.LocalID // since
+	for i := len(out) - 1; i >= 0; i-- {
+		switch s := out[i].(type) {
+		case *mir.BoundsCheck, *mir.NonZero:
+		case *mir.StorageDead:
+			set = append(set, s.Local)
+		case *mir.Assign:
+			if len(s.Dst.Proj) != 0 {
+				return -1, none
+			}
+			if s.Dst.Local != t {
+				set = append(set, s.Dst.Local)
+				continue
+			}
+			r, ok := s.X.(*mir.Ref)
+			if !ok {
+				return -1, none
+			}
+			flow.Stmt(&mir.Drop{Place: r.Place}, func(p mir.Place, _ flow.Acc, _ *mir.Operand) {
+				ok = ok && !slices.Contains(set, p.Local)
+			})
+			if !ok {
+				return -1, none
+			}
+			return i, r.Place
+		default:
+			return -1, none
+		}
+	}
+	return -1, none
 }
 
 func (k *inlineCopy) stmts(out []mir.Stmt, b *mir.Block) []mir.Stmt {
