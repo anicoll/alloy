@@ -393,14 +393,15 @@ func TestTLSTraffic(t *testing.T) {
 	}
 }
 
-// A writer goes on while a reader has only part of a message for OpenSSL itself:
-// here a ticket of several records, which come one at a time.
+// A task writes, or closes, while a reader has only part of a message for OpenSSL
+// itself: here a ticket of several records, which come one at a time.
 func TestTLSWriteDuringTicket(t *testing.T) {
 	ca := newAuthority(t, "tests", nil)
 	bin := tlsPeer(t, ca)
 	cfg := &tls.Config{Certificates: []tls.Certificate{ca.pair(t, nil, nil)}, MinVersion: tls.VersionTLS13}
 	cfg.WrapSession = func(tls.ConnectionState, *tls.SessionState) ([]byte, error) { return make([]byte, 60000), nil }
 	server := goServer(t, echoTLS(cfg))
+	last := make(chan int, 1) // the length of the client's last record
 	addr := goServer(t, func(c net.Conn) {
 		s, err := net.Dial("tcp", server)
 		if err != nil {
@@ -408,7 +409,18 @@ func TestTLSWriteDuringTicket(t *testing.T) {
 		}
 		defer s.Close()
 		go func() {
-			io.Copy(s, c)
+			r, size := bufio.NewReader(c), 0
+			for {
+				head, err := r.Peek(5)
+				if err != nil {
+					break
+				}
+				size = int(head[3])<<8 + int(head[4])
+				if _, err := io.CopyN(s, r, int64(5+size)); err != nil {
+					break
+				}
+			}
+			last <- size
 			s.(*net.TCPConn).CloseWrite()
 		}()
 		r := bufio.NewReader(s)
@@ -425,8 +437,15 @@ func TestTLSWriteDuringTicket(t *testing.T) {
 			}
 		}
 	})
-	if got := peer(t, bin, "chat", addr, ca.file(), "localhost"); got != "back 5000\nok\n" {
-		t.Error(got)
+	for _, writes := range []int{500, 0} {
+		if got, want := peer(t, bin, "chat", addr, ca.file(), "localhost", fmt.Sprint(writes)), fmt.Sprintf("back %d\nok\n", writes*10); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		// An alert: 2 bytes, its kind and 16 for authentication. Go takes the end
+		// of the connection for a goodbye too.
+		if n := <-last; n != 19 {
+			t.Errorf("%d writes: the last record has %d bytes: no goodbye", writes, n)
+		}
 	}
 }
 

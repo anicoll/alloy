@@ -140,6 +140,7 @@ enum { OSSL_CONSTS(C) };
   F(X509_VERIFY_PARAM *, SSL_get0_param, (SSL *))                                              \
   F(int, SSL_use_cert_and_key, (SSL *, X509 *, EVP_PKEY *, struct stack_st_X509 *, int))       \
   F(int, SSL_do_handshake, (SSL *))                                                            \
+  F(int, SSL_is_init_finished, (const SSL *))                                                  \
   F(int, SSL_get_error, (const SSL *, int))                                                    \
   F(int, SSL_read_ex, (SSL *, void *, size_t, size_t *))                                       \
   F(int, SSL_peek_ex, (SSL *, void *, size_t, size_t *))                                       \

@@ -328,6 +328,7 @@ func post(roots string, url string) Result[void] {
 	c := http.NewClient()
 	c.TLS = config(roots, "-")?
 	r := http.NewRequest("POST", url)
+	r.SetHeader("Authorization", "old")
 	r.SetHeader("Authorization", "secret")
 	r.SetHeader("Cookie", "a=1")
 	r.SetHeader("X-Other", "kept")
@@ -349,8 +350,8 @@ func change(roots string, url string) Result[void] {
 	return Ok()
 }
 
-// Writes for a second while another task reads, then expects its bytes back.
-func chat(address string, cfg tls.Config) Result[void] {
+// Writes for a while as another task reads, then expects its bytes back.
+func chat(address string, cfg tls.Config, writes int) Result[void] {
 	c := tls.Dial("tcp", address, cfg)?
 	scope {
 		r := go func() Result[int] {
@@ -364,9 +365,12 @@ func chat(address string, cfg tls.Config) Result[void] {
 				total += n
 			}
 		}()
-		for i := 0; i < 500; i++ {
+		for i := 0; i < writes; i++ {
 			_ = c.WriteString("0123456789")?
 			time.Sleep(2 * time.Millisecond)
+		}
+		if writes == 0 {
+			time.Sleep(100 * time.Millisecond)
 		}
 		c.CloseWrite()?
 		fmt.Println("back", r.wait()?)
@@ -419,7 +423,7 @@ func main() {
 	case "change":
 		fmt.Println(text(change(args[2], args[3])))
 	case "chat":
-		fmt.Println(text(chat(args[2], config(args[3], args[4]).unwrap())))
+		fmt.Println(text(chat(args[2], config(args[3], args[4]).unwrap(), strconv.Atoi(args[5]).unwrap())))
 	case "fetch":
 		fmt.Println(text(fetch(args[2], args[3:])))
 	}

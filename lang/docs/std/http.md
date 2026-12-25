@@ -120,7 +120,7 @@ func (r mut ClientRequest) SetHeader(name string, value string)
 ```
 
 SetHeader adds a header line. Host and the framing headers are the
-client's to set. A bad name or value makes Do fail. Authorization, Cookie and
+client's to set, and a second Authorization replaces the first. A bad name or value makes Do fail. Authorization, Cookie and
 Proxy-Authorization are left out from the first redirect to another host or
 scheme on.
 

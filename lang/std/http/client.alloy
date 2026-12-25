@@ -16,18 +16,19 @@ type ClientRequest struct {
 	Body    []byte
 	headers []byte
 	agent   bool   // a User-Agent was set
-	secret  []byte // header lines for the first host, by the first scheme, only
+	auth    string // this and secret are for the first host, by the first scheme, only
+	secret  []byte // header lines
 	problem string
 }
 
 // NewRequest is a request with a method and an http:// or https:// URL, and no headers or
 // body. A bad URL makes Do return Err.
 func NewRequest(method string, url string) ClientRequest {
-	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, secret: []byte{}, problem: ""}
+	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", secret: []byte{}, problem: ""}
 }
 
 // SetHeader adds a header line. Host and the framing headers are the
-// client's to set. A bad name or value makes Do fail. Authorization, Cookie and
+// client's to set, and a second Authorization replaces the first. A bad name or value makes Do fail. Authorization, Cookie and
 // Proxy-Authorization are left out from the first redirect to another host or
 // scheme on.
 func (r mut ClientRequest) SetHeader(name string, value string) {
@@ -38,7 +39,11 @@ func (r mut ClientRequest) SetHeader(name string, value string) {
 	if __same(name, "Host") || __same(name, "Content-Length") || __same(name, "Transfer-Encoding") || __same(name, "Connection") {
 		return
 	}
-	if __same(name, "Authorization") || __same(name, "Cookie") || __same(name, "Proxy-Authorization") {
+	if __same(name, "Authorization") {
+		r.auth = value.clone() // in place of an earlier one
+		return
+	}
+	if __same(name, "Cookie") || __same(name, "Proxy-Authorization") {
 		__put_line(r.secret, name, value)
 		return
 	}
@@ -444,6 +449,9 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 		}
 		__put_bytes(head, r.headers)
 		if trusted {
+			if len(r.auth) > 0 {
+				__put_line(head, "Authorization", r.auth)
+			}
 			__put_bytes(head, r.secret)
 		}
 		if with_body && (len(r.Body) > 0 || method == "POST" || method == "PUT" || method == "PATCH") {

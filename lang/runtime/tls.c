@@ -703,14 +703,16 @@ static int64_t take(rt_tls *t, uint8_t *p, int64_t n, bool peek) {
 static int64_t seal(rt_tls *t, const uint8_t *p, int64_t n) {
   if (n > CHUNK_OUT) n = CHUNK_OUT;
   o.ERR_clear_error();
-  size_t k = 0;
-  int r = o.SSL_write_ex(t->ssl, p, (size_t)n, &k);
-  if (r != 1) return o.SSL_get_error(t->ssl, r) == SSL_ERROR_WANT_READ ? AGAIN_READ : fail(t);
   t->records += (n + RECORD - 1) / RECORD;
-  if (t->records >= TLS_REKEY_RECORDS && o.SSL_version(t->ssl) == TLS1_3_VERSION) {
+  // The key change goes out with the write after it. Not while a message is
+  // half read, which refuses it: a later write sees to it.
+  if (t->records >= TLS_REKEY_RECORDS && o.SSL_is_init_finished(t->ssl) && o.SSL_version(t->ssl) == TLS1_3_VERSION) {
     t->records = 0;
     if (o.SSL_key_update(t->ssl, SSL_KEY_UPDATE_NOT_REQUESTED) != 1) return fail(t);
   }
+  size_t k = 0;
+  int r = o.SSL_write_ex(t->ssl, p, (size_t)n, &k);
+  if (r != 1) return o.SSL_get_error(t->ssl, r) == SSL_ERROR_WANT_READ ? AGAIN_READ : fail(t);
   return (int64_t)k;
 }
 
@@ -749,6 +751,33 @@ static void unlock_and_wake(rt_tls *t, bool readers, bool writers) {
   rt_mutex_unlock(&t->lock);
   if (readers) rt_io_wake(fd, 0);
   if (writers) rt_io_wake(fd, 1);
+}
+
+// The other end is not to take what it got for all there is.
+void rt_tls_spoil(void *conn) {
+  rt_tls *t = conn;
+  rt_mutex_lock(&t->lock);
+  t->cut = true;
+  rt_mutex_unlock(&t->lock);
+}
+
+// OpenSSL has only part of a message: takes in more, and parks if there is none.
+// rseq must have been read under the lock, which this releases. 0 to try again.
+static int64_t rest(rt_tls *t, uint32_t rseq, int64_t deadline) {
+  flush_out(t);
+  int64_t in = t->rend < 0 ? t->rend : pull(t);
+  if (in == AGAIN_READ) {
+    int64_t r = wait_for(t, 0, rseq, deadline);
+    if (r < 0) rt_tls_spoil(t);
+    return r < 0 ? r : 0;
+  }
+  if (in <= 0) {
+    t->rend = in < 0 ? in : TLS_CUT;
+    t->cut = true;
+  }
+  // A reader may be parked for what has just been taken off the socket.
+  unlock_and_wake(t, true, in <= 0);
+  return in > 0 ? 0 : t->rend;
 }
 
 // ---- called from std ----
@@ -790,21 +819,12 @@ RT_NOINLINE int64_t rt_tls_read(void *conn, uint8_t *p, int64_t n, int64_t deadl
   }
 }
 
-// The other end is not to take what it got for all there is.
-void rt_tls_spoil(void *conn) {
-  rt_tls *t = conn;
-  rt_mutex_lock(&t->lock);
-  t->cut = true;
-  rt_mutex_unlock(&t->lock);
-}
-
 // All of a, then all of b.
 RT_NOINLINE int64_t rt_tls_write(void *conn, const uint8_t *a, int64_t an, const uint8_t *b, int64_t bn,
                                  int64_t deadline) {
   rt_tls *t = conn;
   int64_t r = rt_tls_handshake(t, deadline), total = an + bn, done = 0;
   if (r < 0) return r;
-  bool pulled = false;
   for (;;) {
     rt_mutex_lock(&t->lock);
     uint32_t seq = rt_io_seq(t->fd, 1), rseq = rt_io_seq(t->fd, 0);
@@ -817,19 +837,8 @@ RT_NOINLINE int64_t rt_tls_write(void *conn, const uint8_t *a, int64_t an, const
       else done += k, room -= k;
     }
     if (r == AGAIN_READ) {
-      flush_out(t);
-      int64_t in = t->rend < 0 ? t->rend : pull(t);
-      if (in == AGAIN_READ) {
-        if ((r = wait_for(t, 0, rseq, deadline)) == 0) continue;
-        rt_tls_spoil(t);
-        return r;
-      }
-      if (in > 0) {
-        pulled = true;
-        rt_mutex_unlock(&t->lock);
-        continue;
-      }
-      r = t->rend = in < 0 ? in : TLS_CUT;
+      if ((r = rest(t, rseq, deadline)) < 0) return r;
+      continue;
     }
     if (r == 0) r = flush_out(t);
     if (r == AGAIN_WRITE) {
@@ -837,7 +846,7 @@ RT_NOINLINE int64_t rt_tls_write(void *conn, const uint8_t *a, int64_t an, const
       continue;
     }
     if (r < 0) t->cut = true;
-    unlock_and_wake(t, r < 0 || pulled, true);
+    unlock_and_wake(t, r < 0, true);
     if (r < 0) return r;
     if (done == total) return total;
   }
@@ -850,10 +859,16 @@ RT_NOINLINE int64_t rt_tls_close_write(void *conn, int64_t deadline) {
   if (r < 0) return r;
   for (;;) {
     rt_mutex_lock(&t->lock);
-    uint32_t seq = rt_io_seq(t->fd, 1);
+    uint32_t seq = rt_io_seq(t->fd, 1), rseq = rt_io_seq(t->fd, 0);
     if (!t->broken && !t->cut && !t->closed) {
       o.ERR_clear_error();
-      o.SSL_shutdown(t->ssl);
+      // With a message half read, OpenSSL would refuse to say goodbye.
+      int s = o.SSL_is_init_finished(t->ssl) ? 1 : o.SSL_do_handshake(t->ssl);
+      if (s != 1 && o.SSL_get_error(t->ssl, s) == SSL_ERROR_WANT_READ) {
+        if ((r = rest(t, rseq, deadline)) < 0) return r;
+        continue;
+      }
+      if (s != 1 || o.SSL_shutdown(t->ssl) < 0) fail(t);
       o.ERR_clear_error();
       t->closed = true;
     }
