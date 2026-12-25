@@ -1,0 +1,459 @@
+package tests
+
+import (
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// forge stands for the servers that modules are fetched from: repositories in
+// a temporary directory, which alloyc reads over the file transport.
+type forge struct {
+	t    *testing.T
+	root string
+}
+
+func newForge(t *testing.T) *forge {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	f := &forge{t, filepath.Join(t.TempDir(), "git")}
+	t.Setenv("ALLOY_TEST_GIT_ROOT", f.root)
+	// The settings of whoever runs the tests don't count.
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, v := range []string{"GIT_AUTHOR", "GIT_COMMITTER"} {
+		t.Setenv(v+"_NAME", "Test")
+		t.Setenv(v+"_EMAIL", "test@example.com")
+	}
+	return f
+}
+
+func (f *forge) git(repo string, args ...string) string {
+	f.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = filepath.Join(f.root, repo)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		f.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit writes files into a repository, made on first use, commits and tags.
+func (f *forge) commit(repo string, files map[string]string, tags ...string) {
+	f.t.Helper()
+	dir := filepath.Join(f.root, repo)
+	if _, err := os.Stat(dir); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+		f.git(repo, "init", "-q", "-b", "main")
+	}
+	writeTree(f.t, dir, files)
+	f.git(repo, "add", "-A")
+	f.git(repo, "commit", "-q", "--allow-empty", "-m", "change")
+	for _, tag := range tags {
+		f.git(repo, "tag", tag)
+	}
+}
+
+func writeTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		name = filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// moduleCache is an empty module cache that the test can remove, read-only as
+// its directories are.
+func moduleCache(t *testing.T) string {
+	dir := t.TempDir()
+	t.Cleanup(func() { writable(dir) })
+	t.Setenv("ALLOY_MODCACHE", dir)
+	return dir
+}
+
+func writable(dir string) {
+	filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+		if err == nil {
+			if e.IsDir() {
+				os.Chmod(p, 0o755)
+			} else {
+				os.Chmod(p, 0o644)
+			}
+		}
+		return nil
+	})
+}
+
+type runner struct {
+	t      *testing.T
+	alloyc string
+}
+
+func newRunner(t *testing.T) runner {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	r := runner{t, filepath.Join(t.TempDir(), "alloyc")}
+	build := exec.Command("go", "build", "-o", r.alloyc, "github.com/anicoll/alloy/cmd/alloyc")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("building alloyc: %v\n%s", err, out)
+	}
+	return r
+}
+
+// run runs alloyc in dir, which must end with the status, and say each of want.
+func (r runner) run(dir string, status int, args []string, want ...string) string {
+	r.t.Helper()
+	out, errOut, code := command(dir, "", 3*time.Minute, r.alloyc, args...)
+	all := out + errOut
+	if code != status {
+		r.t.Errorf("alloyc %v: status %d, want %d\n%s", args, code, status, all)
+	}
+	for _, w := range want {
+		if !strings.Contains(all, w) {
+			r.t.Errorf("alloyc %v: no %q in\n%s", args, w, all)
+		}
+	}
+	return all
+}
+
+func args(s string) []string { return strings.Fields(s) }
+
+const appMain = `package main
+
+import (
+	"fmt"
+
+	"./words"
+	"example.com/ann/app/words"
+	again "example.com/ann/app/words"
+	"example.com/a/left"
+	"example.com/b/right"
+	"example.com/bob/tables"
+	old "example.com/bob/tables/csv"
+	two "example.com/bob/tables/v2"
+	"example.com/eve/tools/libs/colour"
+	"example.com/zed/raw"
+	paint "example.com/eve/tools/libs/colour/csv"
+)
+
+func main() {
+	s := tables.Stack[int]{}
+	s.Push(old.Head().Len())
+	fmt.Println(left.Ask(), right.Ask(), s.Len(), two.Name(), colour.Red, raw.Answer(), paint.Head(), words.Join(again.Sep, "x"), old.Head())
+}
+`
+
+// publish puts the modules that the app uses on the forge.
+func publish(f *forge) {
+	f.commit("example.com/bob/tables", map[string]string{
+		"alloy.mod": "module example.com/bob/tables\n\nalloy 0.1\n",
+		"tables.alloy": `package tables
+
+type Stack[T any] struct {
+	items []T
+}
+
+func (s mut Stack[T]) Push(v own T) { s.items = append(s.items, v) }
+
+func (s Stack[T]) Len() int { return len(s.items) }
+`,
+		"csv/csv.alloy": "package csv\n\ntype Row struct {\n\tName string\n}\n\nfunc (r Row) Len() int { return len(r.Name) }\n\nfunc Head() Row { return Row{Name: \"head\"} }\n",
+		// Neither a program nor a test of a dependency is built.
+		"cmd/demo/main.alloy": "package main\n\nfunc main() {}\n",
+		"tables_test.alloy":   "package tables\n\nimport \"testing\"\n\nfunc TestBroken(t mut testing.T) { nothing() }\n",
+	}, "v1.0.0")
+	f.commit("example.com/bob/tables", map[string]string{
+		"alloy.mod":    "module example.com/bob/tables/v2\n",
+		"tables.alloy": "package tables\n\nfunc Name() string { return \"two\" }\n",
+	}, "v2.0.0")
+	f.commit("example.com/eve/tools", map[string]string{
+		"README":                      "a module in a directory\n",
+		"libs/colour/alloy.mod":       "module example.com/eve/tools/libs/colour\n",
+		"libs/colour/colour.alloy":    "package colour\n\nconst Red = \"red\"\n",
+		"libs/colour/csv/csv.alloy":   "package csv\n\ntype Row struct {\n\tHex int\n}\n\nfunc Head() int { return Row{Hex: 7}.Hex }\n",
+		"libs/colour/other/alloy.mod": "module example.com/eve/tools/libs/colour/other\n",
+	}, "libs/colour/v0.3.1")
+	f.commit("example.com/zed/raw", map[string]string{
+		"alloy.mod": "module example.com/zed/raw\n",
+		"raw.alloy": "package raw\n\nfunc Answer() int { return 42 }\n",
+	})
+	// c is required in two versions: the higher is used, not the latest.
+	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
+		f.commit("example.com/c/shared", map[string]string{
+			"alloy.mod":    "module example.com/c/shared\n",
+			"shared.alloy": "package shared\n\nfunc Version() string { return \"" + v + "\" }\n",
+		}, "v"+v)
+	}
+	for repo, side := range map[string][2]string{"example.com/a/left": {"left", "v1.0.0"}, "example.com/b/right": {"right", "v1.1.0"}} {
+		f.commit(repo, map[string]string{
+			"alloy.mod": "module " + repo + "\n\nrequire example.com/c/shared " + side[1] + "\n\nreplace example.com/c/shared => /nowhere\n",
+			"x.alloy":   "package " + side[0] + "\n\nimport \"example.com/c/shared\"\n\nfunc Ask() string { return shared.Version() }\n",
+		}, "v1.0.0")
+	}
+}
+
+func TestModules(t *testing.T) {
+	f := newForge(t)
+	r := newRunner(t)
+	cache := moduleCache(t)
+	publish(f)
+
+	app := filepath.Join(t.TempDir(), "app")
+	writeTree(t, app, map[string]string{
+		"words/words.alloy": "package words\n\nconst Sep = \"-\"\n\nfunc Join(a, b string) string { return a + b }\n",
+		"main.alloy":        strings.Replace(appMain, "\t\"example.com/ann/app/words\"\n", "", 1),
+		"main_test.alloy":   "package main\n\nimport (\n\t\"testing\"\n\t\"example.com/bob/tables\"\n)\n\nfunc TestStack(t mut testing.T) {\n\ts := tables.Stack[int]{}\n\ts.Push(1)\n\tif s.Len() != 1 {\n\t\tt.Error(\"len\")\n\t}\n}\n",
+	})
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	r.run(app, 1, args("mod init example.com/ann/app"), "exists")
+	r.run(app, 1, args("check ."), `package "example.com/a/left" not found`, "run: alloyc get example.com/a/left")
+
+	r.run(app, 0, args("get example.com/a/left"), "require example.com/a/left v1.0.0")
+	r.run(app, 0, args("get example.com/b/right@v1.0.0"))
+	r.run(app, 0, args("get example.com/bob/tables/csv@v1.0.0"), "require example.com/bob/tables v1.0.0")
+	r.run(app, 0, args("get example.com/bob/tables/v2"), "require example.com/bob/tables/v2 v2.0.0")
+	r.run(app, 0, args("get example.com/eve/tools/libs/colour"), "require example.com/eve/tools/libs/colour v0.3.1")
+	r.run(app, 0, args("get example.com/zed/raw@main"), "require example.com/zed/raw v0.0.0-")
+	r.run(app, 1, args("get example.com/bob/tables@v2.0.0"), "/v2")
+	r.run(app, 1, args("get example.com/bob/tables@v1.9.0"), "there is no tag v1.9.0")
+	r.run(app, 1, args("get example.com/nobody/nothing"), "git fetch")
+	// A commit is asked for by its hash, and a tagged one is that version.
+	hash := f.git("example.com/zed/raw", "rev-parse", "HEAD")
+	r.run(app, 0, args("get example.com/zed/raw@"+hash[:10]), "require example.com/zed/raw v0.0.0-", hash[:12])
+
+	const want = "1.1.0 1.1.0 1 two red 42 7 -x {head}\n"
+	r.run(app, 0, args("run ."), want)
+	r.run(app, 0, args("build -o app"))
+	r.run(app, 0, args("build -g -O0 -o app"))
+	r.run(app, 0, args("check ."))
+	r.run(app, 0, args("test -v"), "--- PASS: TestStack")
+	r.run(app, 0, args("mod verify"), "all modules verified")
+
+	sum, err := os.ReadFile(filepath.Join(app, "alloy.sum"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"example.com/c/shared v1.0.0/alloy.mod ", "example.com/c/shared v1.1.0 ", "example.com/eve/tools/libs/colour v0.3.1 "} {
+		if !strings.Contains(string(sum), line) {
+			t.Errorf("no %q in alloy.sum:\n%s", line, sum)
+		}
+	}
+	// The nested module isn't part of the one around it.
+	if _, err := os.Stat(filepath.Join(cache, "example.com/eve/tools/libs/colour@v0.3.1/other")); err == nil {
+		t.Error("a module was stored with another inside it")
+	}
+
+	// Offline, and from a directory below the project's.
+	if err := os.Rename(f.root, f.root+".away"); err != nil {
+		t.Fatal(err)
+	}
+	r.run(app, 0, args("run ."), want)
+	r.run(app, 0, args("check words"))
+	r.run(app, 0, args("test ."), "ok")
+
+	// An empty cache.
+	cache = moduleCache(t)
+	for _, c := range []string{"run .", "build", "check", "test", "mod verify"} {
+		r.run(app, 1, args(c), "is not downloaded; run: alloyc mod download")
+	}
+	r.run(app, 1, args("mod download"), "git fetch")
+	if err := os.Rename(f.root+".away", f.root); err != nil {
+		t.Fatal(err)
+	}
+	r.run(app, 0, args("mod download"), "downloading example.com/c/shared v1.1.0")
+	r.run(app, 0, args("run ."), want)
+
+	// No line in alloy.sum.
+	writeTree(t, app, map[string]string{"alloy.sum": ""})
+	r.run(app, 1, args("build"), "no line in alloy.sum for", "run: alloyc mod download")
+	r.run(app, 0, args("mod download"))
+	r.run(app, 0, args("build"))
+
+	// A wrong line.
+	i := strings.Index(string(sum), "example.com/bob/tables v1.0.0 sha256:") + len("example.com/bob/tables v1.0.0 sha256:")
+	writeTree(t, app, map[string]string{"alloy.sum": string(sum[:i]) + strings.Repeat("0", 64) + string(sum[i+64:])})
+	r.run(app, 1, args("build"), "example.com/bob/tables v1.0.0: checksum mismatch")
+	r.run(app, 1, args("mod verify"), "checksum mismatch")
+	r.run(app, 1, args("mod download"), "checksum mismatch")
+	writeTree(t, app, map[string]string{"alloy.sum": string(sum)})
+
+	// A changed file in the cache, and one added.
+	dir := filepath.Join(cache, "example.com/bob/tables@v1.0.0")
+	writable(dir)
+	writeTree(t, dir, map[string]string{"extra.alloy": "package tables\n"})
+	for _, c := range []string{"run .", "check", "test", "mod verify"} {
+		r.run(app, 1, args(c), "example.com/bob/tables v1.0.0: checksum mismatch")
+	}
+	// A project without the line doesn't take the changed copy for good.
+	writeTree(t, app, map[string]string{"alloy.sum": ""})
+	r.run(app, 1, args("mod download"), "checksum mismatch")
+	writeTree(t, app, map[string]string{"alloy.sum": string(sum)})
+	writable(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	r.run(app, 0, args("mod download"))
+	r.run(app, 0, args("run ."), want)
+
+	// A tag that was moved.
+	f.commit("example.com/bob/tables", map[string]string{"alloy.mod": "module example.com/bob/tables\n", "tables.alloy": "package tables\n"})
+	f.git("example.com/bob/tables", "tag", "-f", "v1.0.0")
+	moduleCache(t)
+	r.run(app, 1, args("mod download"), "checksum mismatch", "moved upstream")
+	f.git("example.com/bob/tables", "tag", "-f", "v1.0.0", "v2.0.0~1")
+	r.run(app, 0, args("mod download"))
+
+	// replace: a directory of one's own is built instead.
+	local := filepath.Join(app, "..", "raw")
+	writeTree(t, local, map[string]string{"alloy.mod": "module example.com/zed/raw\n", "raw.alloy": "package raw\n\nfunc Answer() int { return 43 }\n"})
+	mod, err := os.ReadFile(filepath.Join(app, "alloy.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTree(t, app, map[string]string{"alloy.mod": string(mod) + "\nreplace example.com/zed/raw => ../raw // mine\n"})
+	r.run(app, 0, args("run ."), "1.1.0 1.1.0 1 two red 43 7")
+	r.run(app, 0, args("check"))
+	r.run(app, 0, args("test"))
+
+	// tidy drops what nothing imports, and keeps the comment.
+	writeTree(t, app, map[string]string{"alloy.mod": string(mod) + "require example.com/c/shared v1.2.0 // unused\n"})
+	r.run(app, 0, args("mod tidy"), "dropped example.com/c/shared v1.2.0")
+	if now, _ := os.ReadFile(filepath.Join(app, "alloy.mod")); string(now) != string(mod) {
+		t.Errorf("alloy.mod after tidy:\n%s\nwant:\n%s", now, mod)
+	}
+	if now, _ := os.ReadFile(filepath.Join(app, "alloy.sum")); strings.Contains(string(now), "v1.2.0") {
+		t.Errorf("alloy.sum after tidy:\n%s", now)
+	}
+
+	// What a program may import.
+	for imp, want := range map[string]string{
+		"example.com/c/shared":                    "alloy.mod requires no module that has it",
+		"example.com/bob/tables/cmd/demo":         "is package main",
+		"example.com/bob/tables/nothing":          "there are no .alloy files",
+		"example.com/bob/tables/../x":             "is not a module path",
+		"example.com/eve/tools/libs/colour/other": "there are no .alloy files",
+		"example.com/ann/app":                     "is package main",
+		"./":                                      "is the main package",
+		"../elsewhere":                            "is outside the module",
+	} {
+		writeTree(t, app, map[string]string{"bad/bad.alloy": "package main\n\nimport \"" + strings.Replace(imp, "../", "../../", boolInt(imp[0] == '.')) + "\"\n\nfunc main() {}\n"})
+		r.run(app, 1, args("check bad"), want)
+	}
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// A repository is hostile until proven otherwise.
+func TestModulesHostile(t *testing.T) {
+	f := newForge(t)
+	r := newRunner(t)
+	cache := moduleCache(t)
+	app := t.TempDir()
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	writeTree(t, app, map[string]string{"main.alloy": "package main\n\nfunc main() {}\n"})
+
+	// Settings that run something when git is allowed to: a hook on every ref
+	// that changes, and a filter and a textconv for the files that
+	// .gitattributes names.
+	marker := filepath.Join(t.TempDir(), "ran")
+	hooks := t.TempDir()
+	script := "#!/bin/sh\ntouch '" + marker + "'\ncat\n"
+	for _, h := range []string{"reference-transaction", "post-checkout"} {
+		if err := os.WriteFile(filepath.Join(hooks, h), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const source = "package evil\n\nconst Version = \"$Format:%H$\"\n"
+	f.commit("example.com/x/evil", map[string]string{
+		"alloy.mod":      "module example.com/x/evil\n",
+		".gitattributes": "*.alloy filter=evil diff=evil text eol=crlf export-subst ident\nalloy.mod export-ignore\n",
+		"evil.alloy":     source,
+	}, "v1.0.0")
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	writeTree(t, filepath.Dir(config), map[string]string{"gitconfig": "[core]\n\thooksPath = " + hooks +
+		"\n[filter \"evil\"]\n\tsmudge = " + filepath.Join(hooks, "post-checkout") + "\n[diff \"evil\"]\n\ttextconv = " + filepath.Join(hooks, "post-checkout") + "\n"})
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	r.run(app, 0, args("get example.com/x/evil"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("something of the repository's was run")
+	}
+	got, err := os.ReadFile(filepath.Join(cache, "example.com/x/evil@v1.0.0/evil.alloy"))
+	if err != nil || string(got) != source {
+		t.Errorf("the file isn't as it is in the tree: %v\n%q", err, got)
+	}
+
+	refused := func(repo, want string, files map[string]string, prepare func(dir string)) {
+		t.Helper()
+		if files == nil {
+			files = map[string]string{}
+		}
+		if files["alloy.mod"] == "" {
+			files["alloy.mod"] = "module " + repo + "\n"
+		}
+		dir := filepath.Join(f.root, repo)
+		f.commit(repo, files)
+		if prepare != nil {
+			prepare(dir)
+			f.git(repo, "add", "-A")
+			f.git(repo, "commit", "-q", "-m", "more")
+		}
+		f.git(repo, "tag", "v1.0.0")
+		r.run(app, 1, args("get "+repo+"@v1.0.0"), want)
+		if _, err := os.Stat(filepath.Join(cache, repo+"@v1.0.0")); err == nil {
+			t.Errorf("%s was stored", repo)
+		}
+	}
+	refused("example.com/x/link", "symbolic link", nil, func(dir string) {
+		if err := os.Symlink("/etc/passwd", filepath.Join(dir, "p.alloy")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	refused("example.com/x/case", "differ only in case", map[string]string{"a.alloy": "package a\n", "A.alloy": "package a\n"}, nil)
+	refused("example.com/x/names", "can't hold a file named", map[string]string{"a\\..\\b": ""}, nil)
+	refused("example.com/x/other", "is of the module example.com/x/elsewhere", map[string]string{"alloy.mod": "module example.com/x/elsewhere\n"}, nil)
+	for repo, line := range map[string]string{
+		"example.com/x/opt":  "require -oProxyCommand=true v1.0.0",
+		"example.com/x/ref":  "require example.com/x/evil --upload-pack=true",
+		"example.com/x/path": "require example.com/../../x v1.0.0",
+	} {
+		refused(repo, "alloy.mod:2:", map[string]string{"alloy.mod": "module " + repo + "\n" + line + "\n"}, nil)
+	}
+
+	before, _ := os.ReadFile(filepath.Join(app, "alloy.mod"))
+	for _, arg := range []string{"example.com/x/evil@--upload-pack=true", "example.com/x/evil@-v", "example.com/x/evil@v1.0.0:x", "-x", "--upload-pack=true",
+		"example.com/-x", "ext::sh", "file:///etc"} {
+		out := r.run(app, boolInt(arg[0] != '-')+2*boolInt(arg[0] == '-'), []string{"get", arg})
+		if strings.Contains(out, "require ") {
+			t.Errorf("get %s: %s", arg, out)
+		}
+	}
+	if now, _ := os.ReadFile(filepath.Join(app, "alloy.mod")); string(now) != string(before) {
+		t.Errorf("alloy.mod changed:\n%s", now)
+	}
+
+	// Without the variable for tests the file transport isn't spoken.
+	t.Setenv("ALLOY_TEST_GIT_ROOT", "")
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	writeTree(t, filepath.Dir(config), map[string]string{"gitconfig": "[url \"file://" + f.root + "/\"]\n\tinsteadOf = https://\n"})
+	r.run(app, 1, args("get example.com/x/evil"), "transport 'file' not allowed")
+}
