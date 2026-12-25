@@ -767,6 +767,9 @@ func (m *machine) copyCells(dst, src pointer, n int64, elem *types.Type) {
 			return
 		}
 	}
+	if m.splitWord(dst, src, n) {
+		return
+	}
 	tmp := make([]value, n)
 	for i := range n {
 		tmp[i] = clone(m.elem(src, i).v)
