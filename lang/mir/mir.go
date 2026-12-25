@@ -245,6 +245,8 @@ type Block struct {
 	Term  Term
 	// Loop marks a loop header, for opt.
 	Loop bool
+	// Slow marks the header of a loop that opt made a faster copy of.
+	Slow bool
 }
 
 // ---- helpers ----

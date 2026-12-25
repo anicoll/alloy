@@ -118,6 +118,7 @@ type hoister struct {
 	src      map[mir.LocalID]mir.Rvalue // of locals set once
 	defs     map[mir.LocalID]int
 	touched  []mir.Place // places the loop may change
+	set      []mir.Place // locals it sets as a whole, or ends
 	exposed  map[mir.LocalID]bool
 	views    map[string]*view
 	fresh    map[mir.LocalID]mir.LocalID // the copy's name for a local
@@ -272,6 +273,8 @@ func (h *hoister) survey() bool {
 	for i := range h.touched {
 		h.touched[i] = h.resolve(h.touched[i])
 	}
+	// Setting r in `r = p` doesn't change what p points to.
+	h.touched = append(h.touched, h.set...)
 	return true
 }
 
@@ -294,10 +297,14 @@ func (h *hoister) visit(p mir.Place, a flow.Acc, _ *mir.Operand) {
 			h.touched = append(h.touched, p)
 		}
 	case flow.Move, flow.BorrowMut, flow.Write, flow.Drop, flow.Dead:
-		h.touched = append(h.touched, p)
 		if len(p.Proj) == 0 {
 			h.assigned[p.Local] = true
+			if a == flow.Write || a == flow.Dead {
+				h.set = append(h.set, p)
+				return
+			}
 		}
+		h.touched = append(h.touched, p)
 	}
 }
 

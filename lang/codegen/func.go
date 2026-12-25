@@ -32,6 +32,9 @@ type fn struct {
 	escaped map[mir.LocalID]bool // address held as a raw pointer
 	points  []blockKind          // where each pointer local points
 	kind    map[string]blockKind // of LLVM pointers, where known
+
+	sets     map[mir.LocalID]int // whole assignments of each local
+	products map[mir.LocalID]product
 }
 
 func (e *fn) tmp() string {
@@ -254,6 +257,7 @@ func (g *gen) function(f *mir.Func) {
 	latches := e.latches()
 	for _, b := range f.Blocks {
 		e.begin(fmt.Sprintf("bb%d", b.ID))
+		clear(e.products)
 		for _, s := range b.Stmts {
 			e.source(stmtPos(s))
 			e.lifetimeStart(s)
@@ -359,9 +363,15 @@ func hasExit(head, latch *mir.Block, preds map[*mir.Block][]*mir.Block) bool {
 	return false
 }
 
-func (e *fn) loopMD() string {
+func (e *fn) loopMD(slow bool) string {
 	g := e.g
 	mp := g.cached("mustprogress", `!{!"llvm.loop.mustprogress"}`)
+	if slow {
+		// It runs when the test in front of its copy fails, so mostly on the way
+		// to a panic. Keep it small.
+		mp += ", " + g.cached("novector", `!{!"llvm.loop.vectorize.enable", i1 false}`) +
+			", " + g.cached("nounroll", `!{!"llvm.loop.unroll.disable"}`)
+	}
 	n := fmt.Sprintf("!%d", len(g.meta))
 	g.meta = append(g.meta, fmt.Sprintf("distinct !{%s, %s}", n, mp))
 	return ", !llvm.loop " + n
@@ -370,7 +380,7 @@ func (e *fn) loopMD() string {
 func (e *fn) terminator(b *mir.Block, latches map[*mir.Block]*mir.Block) {
 	loop := ""
 	if latches[b] != nil {
-		loop = e.loopMD()
+		loop = e.loopMD(latches[b].Slow)
 	}
 	switch t := b.Term.(type) {
 	case *mir.Goto:

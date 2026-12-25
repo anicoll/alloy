@@ -323,6 +323,9 @@ Go's operators and precedence, with these differences:
 
 In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
 so `xs[f(xs)]` sees the list as `f` left it.
+`x*y + z` and `x*y - z` on floats may be computed with one rounding (a fused
+multiply-add), also across statements and through a conversion such as
+`float64(x*y)`; which ones are depends on the CPU. Nothing else is reordered.
 As in Go: `min`/`max` of floats give NaN if any argument is NaN and put -0
 below +0; index expressions on the left of an assignment are evaluated before
 the value; `defer` evaluates a call's arguments when it runs (arguments that own

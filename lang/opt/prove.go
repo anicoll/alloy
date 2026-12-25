@@ -232,7 +232,7 @@ func key(p mir.Place) string {
 	for _, j := range p.Proj {
 		s += fmt.Sprintf("/%d.%d.%d", j.Kind, j.V, j.N)
 		if j.Kind == mir.ProjIndex {
-			s += fmt.Sprintf("[%d %v %d]", j.Idx.Kind, j.Idx.Const, j.Idx.Place.Local)
+			s += fmt.Sprintf("[%d %v %s]", j.Idx.Kind, j.Idx.Const, key(j.Idx.Place))
 		}
 	}
 	return s

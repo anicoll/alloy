@@ -35,7 +35,7 @@ func (e *fn) assign(s *mir.Assign) {
 		}
 		e.store(v, dst(), t)
 	case *mir.Binary:
-		v := e.binary(r)
+		v := e.binary(r, s.Dst)
 		e.store(v, dst(), t)
 	case *mir.Cast:
 		v := e.cast(e.operand(r.X), r.X.Type, r.To)
@@ -205,7 +205,7 @@ func (e *fn) aggregate(s *mir.Assign, r *mir.Aggregate, t *types.Type) {
 	}
 }
 
-func (e *fn) binary(r *mir.Binary) string {
+func (e *fn) binary(r *mir.Binary, dst mir.Place) string {
 	t := r.X.Type
 	x, y := e.operand(r.X), e.operand(r.Y)
 	ty := e.g.regTy(t)
@@ -224,6 +224,10 @@ func (e *fn) binary(r *mir.Binary) string {
 		return e.val("icmp %s %s %s, %s", c[1], ty, x, y)
 	}
 	if t.IsFloat() {
+		if v, ok := e.fused(r, x, y); ok {
+			return v
+		}
+		e.noteProduct(dst, r, x, y)
 		op, ok := map[string]string{"+": "fadd", "-": "fsub", "*": "fmul", "/": "fdiv", "%": "frem"}[r.Op]
 		if !ok {
 			e.g.errorf("float %s", r.Op)

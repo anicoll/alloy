@@ -19,13 +19,12 @@ func (a Big) add(b Big) Big {
 		s := carry
 		if i < len(a.limbs) { s += a.limbs[i] }
 		if i < len(b.limbs) { s += b.limbs[i] }
+		carry = 0
 		if s >= 1000000000 {
-			out.append(s - 1000000000)
+			s -= 1000000000
 			carry = 1
-		} else {
-			out.append(s)
-			carry = 0
 		}
+		out.append(s)
 	}
 	if carry > 0 { out.append(carry) }
 	return Big{limbs: out}
