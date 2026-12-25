@@ -1,7 +1,8 @@
 // Hash map. Entries sit densely in insertion order; a separate open-addressing
-// index (linear probing, at most half full) finds them. Only the high 32 bits of
-// a hash are used, here called r. An entry belongs at r & mask in the index, its
-// home, or at the first free slot after that. The r of all entries lie behind the
+// index (linear probing from an even slot, at most half full) finds them. Only the high 32 bits of
+// a hash are used, here called r. An entry belongs at r & mask & ^1, its
+// home, or at the first free slot after that, so that a lookup reads two slots at
+// once and seldom has to go on. The r of all entries lie behind the
 // index in the same block, for growing: so that needn't read the keys.
 //
 // A slot is 32 bits; 0 is empty. The bits of mask hold the entry number plus
@@ -49,27 +50,44 @@ func (m Map[K, V]) __is(i int, k K) bool {
 	}
 }
 
-// __find returns the entry number of k, or -1.
+// __find returns the entry number of k, or ^pos if it is absent, where pos is
+// the index slot that would take it.
 func (m Map[K, V]) __find(k K, h uint64) int {
-	if m.n == 0 {
-		return -1
-	}
 	r := h >> 32
-	mark := __mark(r)
 	mask := m.mask
-	pos := r & mask
+	pos := r & mask & ^uint64(1)
+	if m.n == 0 {
+		return ^int(pos)
+	}
+	mark := __mark(r)
 	for {
-		s := uint64(ptr_load(ptr_add(m.table, int(pos))))
-		if s == 0 {
-			return -1
+		// Two slots at a time, and which of them has the mark is no branch.
+		w := ptr_load(ptr_cast[uint64](ptr_add(m.table, int(pos))))
+		s := w >> 32
+		if uint32(w) ^ mark <= uint32(mask) {
+			s = w & 0xffffffff
 		}
 		if uint32(s) ^ mark <= uint32(mask) {
 			i := int(s & mask) - 1
-			if m.__is(i, k) {
+			if i >= 0 && m.__is(i, k) {
 				return i
 			}
+			// Rarely, the first has the mark of k by chance: then try the other.
+			s = w >> 32
+			if uint32(s) ^ mark <= uint32(mask) {
+				i = int(s & mask) - 1
+				if i >= 0 && m.__is(i, k) {
+					return i
+				}
+			}
 		}
-		pos = (pos + 1) & mask
+		if w >> 32 == 0 {
+			if uint32(w) != 0 {
+				pos++
+			}
+			return ^int(pos)
+		}
+		pos = (pos + 2) & mask
 	}
 }
 
@@ -81,9 +99,9 @@ func __mark(r uint64) uint32 {
 func (m Map[K, V]) __home(s uint64, pos uint64) uint64 {
 	mask := m.mask
 	if unlikely(mask > 0x3ffffff) { // so big, or __FAR
-		return uint64(ptr_load(m.__r(int(s & mask) - 1))) & mask
+		return uint64(ptr_load(m.__r(int(s & mask) - 1))) & mask & ^uint64(1)
 	}
-	return (pos - (pos - s >> 26) & 63) & mask
+	return (pos - (pos - s >> 26 & ^uint64(1)) & 63) & mask
 }
 
 // __r is where the r of entry i is kept.
@@ -91,14 +109,20 @@ func (m Map[K, V]) __r(i int) rawptr[uint32] {
 	return ptr_add(m.table, m.cap * 2 + i)
 }
 
-// __place puts entry i into the first free index slot for r.
-func (m mut Map[K, V]) __place(r uint64, i int) {
+// __free is the first free index slot for r.
+func (m Map[K, V]) __free(r uint64) uint64 {
 	mask := m.mask
-	pos := r & mask
+	pos := r & mask & ^uint64(1)
 	for ptr_load(ptr_add(m.table, int(pos))) != 0 {
 		pos = (pos + 1) & mask
 	}
-	if unlikely((pos - r) & mask & 0xffffffff > 63) {
+	return pos
+}
+
+// __put puts entry i into the index slot pos, the first free one for r.
+func (m mut Map[K, V]) __put(r uint64, i int, pos uint64) {
+	mask := m.mask
+	if unlikely((pos - r & ^uint64(1)) & mask & 0xffffffff > 63) {
 		m.mask = mask | __FAR
 	}
 	ptr_store(ptr_add(m.table, int(pos)), __mark(r) & ^uint32(mask) | uint32(i + 1))
@@ -147,22 +171,26 @@ func (m mut Map[K, V]) __resize(nc int) {
 	rs := ptr_add(old, oldCap * 2)
 	mem_copy(m.__r(0), rs, m.n)
 	for i := 0; i < m.n; i++ {
-		m.__place(uint64(ptr_load(ptr_add(rs, i))), i)
+		r := uint64(ptr_load(ptr_add(rs, i)))
+		m.__put(r, i, m.__free(r))
 	}
 	mem_free(old, oldCap * 3)
 }
 
 // __add appends an entry whose key the caller then stores; h is the hash of a
-// key that must not be present.
-func (m mut Map[K, V]) __add(h uint64, v own V) int {
+// key that must not be present, and free what __find gave for it.
+func (m mut Map[K, V]) __add(h uint64, free int, v own V) int {
+	r := h >> 32
+	pos := uint64(^free)
 	if unlikely(m.n == m.cap) {
 		m.__grow()
+		pos = m.__free(r)
 	}
 	i := m.n
 	ptr_store(ptr_of(ptr_mut(ptr_add(m.ents, i)).val), v)
 	m.n = i + 1
-	ptr_store(m.__r(i), uint32(h >> 32))
-	m.__place(h >> 32, i)
+	ptr_store(m.__r(i), uint32(r))
+	m.__put(r, i, pos)
 	return i
 }
 
@@ -173,7 +201,7 @@ func (m mut Map[K, V]) insert(k own K, v own V) {
 	if i >= 0 {
 		ptr_mut(ptr_add(m.ents, i)).val = v
 	} else {
-		i = m.__add(h, v)
+		i = m.__add(h, i, v)
 		e := ptr_add(m.ents, i)
 		if type_is[K, string]() {
 			if len(k) <= 23 {
@@ -190,7 +218,7 @@ func (m mut Map[K, V]) __entry(k K, zero own V) &mut V {
 	h := hash_of(k)
 	i := m.__find(k, h)
 	if i < 0 {
-		i = m.__add(h, zero)
+		i = m.__add(h, i, zero)
 		__key_copy(ptr_cast[K](ptr_add(m.ents, i)), k)
 	}
 	return ptr_mut(ptr_add(m.ents, i)).val
@@ -239,7 +267,7 @@ func __key_copy[K comparable](p rawptr[K], k K) {
 
 // __slot_of returns the index position that refers to entry i.
 func (m Map[K, V]) __slot_of(r uint64, i int) uint64 {
-	pos := r & m.mask
+	pos := r & m.mask & ^uint64(1)
 	for uint64(ptr_load(ptr_add(m.table, int(pos)))) & m.mask != uint64(i + 1) {
 		pos = (pos + 1) & m.mask
 	}
