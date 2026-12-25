@@ -13,9 +13,16 @@ func [T any] (s mut []T) append(v own T) {
 }
 
 // __grow makes room for at least need elements. Capacity doubles.
+//
+// The work is done on values: a call that got the address of s would keep the
+// header in memory, and every append in the caller would have to go there.
 func [T any] (s mut []T) __grow(need int) {
-	c := list_cap(s)
 	n := len(s)
+	p, c := __regrow(list_ptr(s), list_cap(s), n, need)
+	list_set(s, p, n, c)
+}
+
+func __regrow[T any](p rawptr[T], c int, n int, need int) (rawptr[T], int) {
 	nc := c * 2
 	lowest := 4
 	if size_of[T]() == 1 {
@@ -33,10 +40,9 @@ func [T any] (s mut []T) __grow(need int) {
 			// new elements silently.
 			panic("append to a window xs[a:b]: it borrows its elements and can't grow")
 		}
-		list_set(s, mem_alloc[T](nc), 0, nc)
-	} else {
-		list_set(s, mem_realloc(list_ptr(s), c, nc), n, nc)
+		return mem_alloc[T](nc), nc
 	}
+	return mem_realloc(p, c, nc), nc
 }
 
 func __not_window[T any](p rawptr[[]T]) {

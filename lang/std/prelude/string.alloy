@@ -139,8 +139,12 @@ func (s mut string) append(t string) {
 }
 
 func (s mut string) __grow(need int) {
-	c := str_cap(s)
 	n := len(s)
+	p, c := __str_regrow(str_ptr(s), str_cap(s), n, need)
+	str_set(s, p, n, c)
+}
+
+func __str_regrow(p rawptr[byte], c int, n int, need int) (rawptr[byte], int) {
 	nc := c * 2
 	if nc < 32 {
 		nc = 32
@@ -149,12 +153,11 @@ func (s mut string) __grow(need int) {
 		nc = need
 	}
 	if c == 0 {
-		p := mem_alloc[byte](nc)
-		mem_copy(p, str_ptr(s), n)
-		str_set(s, p, n, nc)
-	} else {
-		str_set(s, mem_realloc(str_ptr(s), c, nc), n, nc)
+		q := mem_alloc[byte](nc)
+		mem_copy(q, p, n)
+		return q, nc
 	}
+	return mem_realloc(p, c, nc), nc
 }
 
 func __str_copy(src rawptr[byte], n int) string {
