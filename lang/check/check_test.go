@@ -61,7 +61,7 @@ func checkSrc(t testing.TB, name, src string) (*hir.Program, string) {
 // benchmarks. Programs in tests/fail may get past the checker: ownership errors
 // are found later.
 func TestCorpus(t *testing.T) {
-	for _, glob := range []string{"../tests/run/*.alloy", "../examples/*.alloy", "../bench/*/*.alloy", "../tests/fail/*.alloy"} {
+	for _, glob := range []string{"../tests/run/*.alloy", "../examples/*.alloy", "../bench/*/*.alloy", "../tests/fail/*.alloy", "../compat/*.alloy"} {
 		files, _ := filepath.Glob(glob)
 		for _, path := range files {
 			if strings.Contains(path, "holdout") {

@@ -14,7 +14,7 @@ import (
 // Every .alloy file in std, the test corpus, the examples and the benchmarks
 // must parse.
 func TestParse(t *testing.T) {
-	for _, root := range []string{".", "../tests", "../examples", "../bench"} {
+	for _, root := range []string{".", "../tests", "../examples", "../bench", "../compat"} {
 		filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
 			if err != nil || e.IsDir() || !strings.HasSuffix(path, ".alloy") {
 				return nil

@@ -13,6 +13,8 @@ type Digest struct {
 }
 
 // New is a Digest with nothing written yet.
+//
+// Deprecated: SHA-1 is broken as a security measure; use crypto/sha256.
 func New() Digest {
 	var block [64]byte
 	return Digest{h: [5]uint32{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}, block: block, n: 0, total: 0}
@@ -84,6 +86,8 @@ func (d Digest) Sum(b []byte) []byte {
 }
 
 // Sum is the digest of data.
+//
+// Deprecated: SHA-1 is broken as a security measure; use crypto/sha256.
 func Sum(data []byte) [20]byte {
 	d := New()
 	d.__write(list_ptr(data), len(data))

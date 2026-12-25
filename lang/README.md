@@ -6,8 +6,10 @@ ahead of time through LLVM. Files end in `.alloy`; the compiler is `alloyc`.
 ## Status
 
 An early draft. It can build real command-line programs, but it is new: expect
-compiler bugs, missing library functions and changes to the language. Nothing is
-stable.
+compiler bugs, missing library functions and changes to the language. What may
+change, how a change is announced, and how to update code is in
+[docs/STABILITY.md](docs/STABILITY.md); releases are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 | System | State |
 | --- | --- |

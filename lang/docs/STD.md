@@ -902,11 +902,15 @@ func New() Digest
 
 New is a Digest with nothing written yet.
 
+Deprecated: SHA-1 is broken as a security measure; use crypto/sha256.
+
 ```
 func Sum(data []byte) [20]byte
 ```
 
 Sum is the digest of data.
+
+Deprecated: SHA-1 is broken as a security measure; use crypto/sha256.
 
 ```
 type Digest struct { /* unexported fields */ }
