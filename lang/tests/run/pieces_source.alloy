@@ -1,0 +1,145 @@
+package main
+
+// The string that strings.Fields cut up changes, moves or dies while the parts
+// are still in use, in every way a view of it could be left dangling.
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Src struct {
+	text string
+	n    int
+}
+
+func (s mut Src) set(t own string) { s.text = t }
+
+func hold(p []string, i int) &string { return p[i] }
+
+func big(i int) string { return "head-of-the-line-with-many-bytes tail-of-the-line-with-many-bytes last" + fmt.Sprint(i) }
+
+func viaStruct(i int) string {
+	s := Src{text: big(i), n: 0}
+	p := strings.Fields(s.text)
+	h := hold(p, 0)
+	a := h.clone()
+	b := hold(p, 2).clone()
+	s.set("gone")
+	return a + b + s.text
+}
+
+func viaStructBad(i int) string {
+	s := Src{text: big(i), n: 0}
+	p := strings.Fields(s.text)
+	s.set("gone gone gone gone gone gone gone gone gone gone gone")
+	return hold(p, 0) + hold(p, 2) + s.text
+}
+
+func swapSrc(i int) string {
+	a := big(i)
+	b := "other text that is long enough to be on the heap"
+	p := strings.Fields(a)
+	swap(a, b)
+	b = ""
+	return p[0] + a + b
+}
+
+func replaceSrc(i int) string {
+	a := big(i)
+	p := strings.Fields(a)
+	old := replace(a, "new")
+	n := len(old)
+	eat(old)
+	return p[1] + a + fmt.Sprint(n)
+}
+
+func eat(s own string) { _ = s }
+
+func matchSrc(i int) string {
+	o := Some(big(i))
+	out := ""
+	if Some(t) := o {
+		p := strings.Fields(t)
+		o = None
+		out += p[0]
+	}
+	return out
+}
+
+func mapSrc(i int) string {
+	m := map[int]string{}
+	m[1] = big(i)
+	p := strings.Fields(m[1].unwrap())
+	for j := 0; j < 100; j++ { m[j] = "x" }
+	return p[0] + p[2]
+}
+
+func condSrc(i int) string {
+	a := big(i)
+	b := big(i + 1)
+	var p []string
+	if i % 2 == 0 { p = strings.Fields(a) } else { p = strings.Fields(b) }
+	a = "zzz"
+	b = "zzz"
+	return p[0] + p[2] + a + b
+}
+
+func closureSrc(i int) string {
+	a := big(i)
+	p := strings.Fields(a)
+	f := func() string { return p[2].clone() }
+	x := f()
+	a = "short"
+	return x + f() + a
+}
+
+func ownClosure(i int) func() string {
+	a := big(i)
+	p := strings.Fields(a)
+	return own func() string { return p[2].clone() }
+}
+
+func iter(i int) string {
+	a := big(i)
+	p := strings.Fields(a)
+	longs := p.filter(func(w) => len(w) > 5)
+	a = "short"
+	q := longs.map(func(w) => w.clone())
+	return q.join("+") + a
+}
+
+func deferred(i int) string {
+	a := big(i)
+	p := strings.Fields(a)
+	defer fmt.Println("deferred", p[0], len(p))
+	a = "short again"
+	return a.clone()
+}
+
+func windowOf(i int) string {
+	a := big(i)
+	p := strings.Fields(a)
+	w := p[1:]
+	r := w.clone()
+	a += "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+	return r[0] + w[1] + fmt.Sprint(len(a))
+}
+
+func swapParts(i int) string {
+	a := big(i)
+	p := strings.Fields(a)
+	q := strings.Fields("k l m")
+	swap(p, q)
+	a = "gone"
+	return p[0] + q[0] + a
+}
+
+func main() {
+	for i := 0; i < 3; i++ {
+		fmt.Println(viaStruct(i), viaStructBad(i))
+		fmt.Println(swapSrc(i), replaceSrc(i), matchSrc(i))
+		fmt.Println(mapSrc(i), condSrc(i), closureSrc(i), ownClosure(i)())
+		fmt.Println(iter(i), deferred(i), windowOf(i), swapParts(i))
+	}
+}
