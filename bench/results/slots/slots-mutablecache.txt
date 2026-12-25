@@ -1,4 +1,0 @@
-golife slots: 1 root(s), 1 store(s): 0 eligible for per-slot reuse, 0 borrowed, 0 aliased, 0 with a surviving reader, 0 eviction(s)
-root github.com/anicoll/alloy/bench/mutablecache.handCache.vals (fixed_array, 1024 slots): 1 store(s), 4 reader(s)
-BLOCKED  bench/mutablecache/main.go:56:9 (*github.com/anicoll/alloy/bench/mutablecache.handCache).put replace (github.com/anicoll/alloy/bench/mutablecache.handCache.vals, value unknown)
-         blocked by: stored_value_unknown

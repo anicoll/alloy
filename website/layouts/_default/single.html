@@ -1,0 +1,8 @@
+{{ define "main" }}
+  {{ .Content }}
+  {{ if strings.Contains .RelPermalink "language/std/" }}
+    {{/* Package pages, including nested ones (container/deque): link
+           back to the whole standard library index. */}}
+    <p class="backlink"><a href="{{ "language/std/" | relURL }}">&larr; All standard library packages</a></p>
+  {{ end }}
+{{ end }}

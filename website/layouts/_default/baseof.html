@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ $t := partial "title.html" . }}{{ if and (not .IsHome) $t }}{{ $t }} · {{ end }}{{ site.Title }}</title>
+  {{ with .Description }}<meta name="description" content="{{ . }}">{{ end }}
+  <link rel="stylesheet" href="{{ "css/site.css" | relURL }}">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="{{ "" | relURL }}">Alloy</a>
+    <form class="search" role="search" action="{{ "" | relURL }}" method="get">
+      <input type="search" name="q" placeholder="Search docs…" aria-label="Search docs" autocomplete="off">
+      <div class="results" hidden></div>
+    </form>
+    <nav class="topnav">
+      <a href="{{ "language/" | relURL }}">Language</a>
+      <a href="https://github.com/anicoll/alloy">GitHub</a>
+    </nav>
+  </header>
+  <div class="layout">
+    <nav class="side" aria-label="Documentation">
+      {{ range site.Menus.main }}
+        {{ if not .Parent }}
+          <p class="side-heading">{{ .Name }}</p>
+          <ul>
+            {{ range .Children }}
+              <li><a href="{{ .URL | relURL }}"{{ if eq $.RelPermalink (.URL | relURL) }} aria-current="page"{{ end }}>{{ .Name }}</a></li>
+            {{ end }}
+          </ul>
+        {{ end }}
+      {{ end }}
+    </nav>
+    <main>
+      <article>
+        {{ block "main" . }}{{ end }}
+      </article>
+    </main>
+  </div>
+  <footer>
+    Alloy language docs. Source in
+    <a href="https://github.com/anicoll/alloy/tree/main/lang/docs">lang/docs</a>.
+  </footer>
+  <script src="{{ "js/search.js" | relURL }}" defer></script>
+</body>
+</html>

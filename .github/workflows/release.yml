@@ -1,0 +1,92 @@
+name: Release
+
+# A push of a lang/vX.Y.Z tag builds alloyc and publishes a GitHub release
+# with a Linux amd64 archive, checksums and notes from lang/CHANGELOG.md.
+# lang/ is a Go module of its own, so the tag needs the lang/ prefix for
+# "go install github.com/anicoll/alloy/lang/cmd/alloyc@vX.Y.Z" to work.
+# arm64 and macOS targets are added once #223 is done; a release still
+# needs clang 18 or later installed to compile programs.
+on:
+  push:
+    tags:
+      - "lang/v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lang tests
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lang.yml
+
+  release:
+    name: Build and publish
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lang/go.mod
+          cache: false
+      - name: Build alloyc
+        working-directory: lang
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            lang/v*.*.*) ;;
+            *) echo "tag $TAG is not lang/vX.Y.Z" >&2; exit 1 ;;
+          esac
+          version="${TAG#lang/v}"
+          mkdir -p dist/stage
+          go build -trimpath -ldflags "-X main.releaseVersion=$version" -o dist/stage/alloyc ./cmd/alloyc
+          cp ../LICENSE dist/stage/LICENSE
+          tar -czf "dist/alloyc-$version-linux-amd64.tar.gz" -C dist/stage alloyc LICENSE
+          rm -rf dist/stage
+          (cd dist && sha256sum *.tar.gz > checksums.txt)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=alloyc-$version-linux-amd64.tar.gz" >> "$GITHUB_OUTPUT"
+        id: build
+      - name: Check the stamped version
+        working-directory: lang
+        run: |
+          set -euo pipefail
+          # Run the archived binary: it must report the release version.
+          mkdir -p /tmp/alloyc-check
+          tar -xzf "dist/${{ steps.build.outputs.archive }}" -C /tmp/alloyc-check alloyc
+          /tmp/alloyc-check/alloyc version | grep -Fx "alloyc version ${{ steps.build.outputs.version }}"
+      - name: Release notes from CHANGELOG.md
+        working-directory: lang
+        run: |
+          set -euo pipefail
+          awk -v v="${{ steps.build.outputs.version }}" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > ../dist/notes.md
+          if ! grep -q . ../dist/notes.md; then
+            echo "no CHANGELOG.md section for ${{ steps.build.outputs.version }}; using generated notes" >&2
+            rm ../dist/notes.md
+          fi
+      - name: Publish the release
+        working-directory: lang
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.build.outputs.version }}
+          ARCHIVE: ${{ steps.build.outputs.archive }}
+        run: |
+          set -euo pipefail
+          if [ -f dist/notes.md ]; then
+            gh release create "$TAG" "dist/$ARCHIVE" dist/checksums.txt \
+              --title "alloyc $VERSION" --notes-file dist/notes.md
+          else
+            gh release create "$TAG" "dist/$ARCHIVE" dist/checksums.txt \
+              --title "alloyc $VERSION" --generate-notes
+          fi

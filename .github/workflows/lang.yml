@@ -1,7 +1,7 @@
 name: Lang
 
-# The Alloy language in lang/ is a Go module of its own, so ci.yml's ./...
-# commands do not reach it. This workflow does.
+# The full tests of the Alloy language in lang/. ci.yml only checks that the
+# compiler builds.
 on:
   push:
     branches: [main]
@@ -12,6 +12,9 @@ on:
     paths:
       - "lang/**"
       - ".github/workflows/lang.yml"
+  # Called by release.yml: a release is published only if these tests pass
+  # on the tagged commit.
+  workflow_call:
 
 permissions:
   contents: read

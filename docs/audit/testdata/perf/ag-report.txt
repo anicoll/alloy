@@ -1,7 +1,0 @@
-golife reuse: 3 transformed, 2 rejected (stock garbage collector retained; no memory is freed)
-TRANSFORMED /home/anicoll/dev/alloy-wt/audit-performance/bench/appendgrow/main.go:41:7 in concat (buf): growth buffer retained across iterations (reset each iteration, dropped above the retention bound)
-TRANSFORMED /home/anicoll/dev/alloy-wt/audit-performance/bench/appendgrow/main.go:58:7 in encoder (buf): growth buffer retained across iterations (reset each iteration, dropped above the retention bound)
-TRANSFORMED /home/anicoll/dev/alloy-wt/audit-performance/bench/appendgrow/main.go:74:7 in logline (buf): growth buffer retained across iterations (reset each iteration, dropped above the retention bound)
-REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/appendgrow/main.go:93:7 in loghelper (buf): reassigned
-REJECTED    /home/anicoll/dev/alloy-wt/audit-performance/bench/appendgrow/main.go:111:7 in retained (buf): assigned to another variable
-overlay: /tmp/claude-1000/s/perf/bin2/aggen/overlay.json  (go build -overlay /tmp/claude-1000/s/perf/bin2/aggen/overlay.json)
