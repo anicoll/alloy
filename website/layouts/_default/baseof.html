@@ -29,6 +29,16 @@
               <li><a href="{{ .URL | relURL }}"{{ if eq $.RelPermalink (.URL | relURL) }} aria-current="page"{{ end }}>{{ .Name }}</a></li>
             {{ end }}
           </ul>
+          {{ if eq .Name "Language" }}{{/* Standard library is a child entry above; list its packages here. */}}
+            {{ with site.GetPage "language/std" }}
+              <p class="side-heading sub">Packages</p>
+              <ul class="std-list">
+                {{ range .Pages.ByTitle }}
+                  <li><a href="{{ .RelPermalink }}"{{ if eq $.RelPermalink .RelPermalink }} aria-current="page"{{ end }}>{{ .Title | strings.TrimPrefix "Package " }}</a></li>
+                {{ end }}
+              </ul>
+            {{ end }}
+          {{ end }}
         {{ end }}
       {{ end }}
     </nav>
