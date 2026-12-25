@@ -9,6 +9,7 @@ import (
 
 // ---- requests ----
 
+// Request is what a client sent, as handed to a handler.
 type Request struct {
 	Method     string
 	Path       string // as sent, without the query
@@ -132,6 +133,8 @@ func (w ResponseWriter) __bodiless() bool {
 	return w.status == 204 || w.status == 304 || w.status < 200
 }
 
+// WriteString adds s to the response body. More than 64 KB is flushed to the
+// client as it goes.
 func (w mut ResponseWriter) WriteString(s string) {
 	if w.head || w.__bodiless() {
 		if !w.sent {
@@ -292,6 +295,7 @@ type __Route struct {
 	handler func(Request, mut ResponseWriter) Result[void]
 }
 
+// Server routes requests to handlers, within the limits in its fields.
 type Server struct {
 	routes            []__Route
 	MaxHeaderBytes    int
@@ -304,6 +308,8 @@ type Server struct {
 	ShutdownTimeout   time.Duration // for requests in progress at shutdown
 }
 
+// NewServer is a Server without routes: headers up to 64 KB, bodies up to
+// 10 MB, and timeouts of 10 to 60 seconds.
 func NewServer() Server {
 	return Server{
 		routes:            []__Route{},
@@ -899,6 +905,8 @@ func (s Server) Serve(l net.Listener) Result[void] {
 	return s.ServeUntil(l, stop)
 }
 
+// ListenAndServe listens on a TCP address and serves. It blocks, and returns
+// Err if it cannot listen or accepting fails.
 func (s Server) ListenAndServe(address string) Result[void] {
 	l := net.Listen("tcp", address)?
 	return s.Serve(l)

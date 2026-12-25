@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,6 +132,17 @@ func fmtCmd(args []string) int {
 	return status
 }
 
+// joinedLevels lets test take -O2 as run and build write it.
+func joinedLevels(args []string) []string {
+	out := slices.Clone(args)
+	for i, a := range out {
+		if len(a) == 3 && strings.HasPrefix(a, "-O") && a[2] >= '0' && a[2] <= '3' {
+			out[i] = "-O=" + a[2:]
+		}
+	}
+	return out
+}
+
 func testCmd(args []string, stdout, stderr io.Writer) int {
 	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-bench name] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
@@ -140,7 +152,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	bench := f.String("bench", "", "also time the benchmarks whose name contains this (. for all)")
 	benchtime := f.Duration("benchtime", time.Second, "how long to time each benchmark")
 	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 1, or 3 with -bench)")
-	paths, code := parseArgs(f, args)
+	paths, code := parseArgs(f, joinedLevels(args))
 	if code >= 0 {
 		return code
 	}

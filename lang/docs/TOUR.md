@@ -222,8 +222,8 @@ func main() {
 0.00 Empty
 ```
 
-A `match` must cover every case. Arms are on separate lines. `switch` works as
-in Go, without `fallthrough`.
+A `match` must cover every case. Arms are separated by newlines or commas.
+`switch` works as in Go, without `fallthrough`.
 
 Structs can be taken apart too, in a `match` or a declaration. `..` stands for
 the fields you don't name.
@@ -488,8 +488,10 @@ func main() {
 
 ## Command-line programs
 
-`args` replaces Go's `flag`. Other packages: `fmt strings strconv os bufio path
-unicode math rand time sort errors sync testing`.
+`args` replaces Go's `flag`. Much of Go's standard library is here under the
+same names: `fmt strings strconv os io bufio path unicode math rand time sort
+errors sync testing log` and those in the sections below. [STD.md](STD.md) lists
+everything, and `alloyc doc strings.Cut` prints one entry.
 
 ```go
 package main
@@ -584,7 +586,17 @@ buffer any of them.
 Tests are functions `func TestX(t mut testing.T)` in files ending
 `_test.alloy`. `alloyc test` runs them, `alloyc test ./...` runs those of every
 directory below. `t` has `Error`, `Errorf`, `Fatal`, `Fatalf`, `Log`, `Logf`,
-`Fail` and `Failed`. Each test runs in its own process.
+`Fail`, `FailNow` and `Failed`. Each test runs in its own process.
+
+`func BenchX(b mut testing.B)` does its work `b.N` times and is timed by
+`alloyc test -bench .`.
+
+## Tools
+
+`alloyc fmt -w` formats source, `alloyc check` only reports errors, `alloyc doc`
+prints the comments of a package (`alloyc doc container/heap`), and
+`alloyc lsp` serves editors. `alloyc build -g` keeps debug information for
+`gdb` and `lldb`. `alloyc help` lists everything.
 
 ## Common compile errors
 

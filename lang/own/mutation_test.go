@@ -65,25 +65,9 @@ var mutations = []mutation{
 	{"exclusive captures", "funcs.go", "from = has(&r.Env) || changesEnv(r.Env.Type)", "from = has(&r.Env)"},
 }
 
-// unnoticed are the rules no test tells apart yet. For several the type
-// checker rejects the same programs first; that is not proven for all of them.
-// A mutation outside this list that nothing notices fails TestMutations.
-var unnoticed = map[string]bool{
-	"two-phase borrow":                  true,
-	"return of a local reference":       true,
-	"moved parts":                       true,
-	"move out of a capture":             true,
-	"move out of a borrow":              true,
-	"move of an element":                true,
-	"callee stores into an argument":    true,
-	"closure handed back by a call":     true,
-	"environment pointers":              true,
-	"stored by assignment":              true,
-	"stored by a call":                  true,
-	"a closure's drop sees borrows":     true,
-	"replaced through a mutable borrow": true,
-	"changers in tasks":                 true,
-}
+// unnoticed are the rules no test tells apart yet. A mutation outside this
+// list that nothing notices fails TestMutations.
+var unnoticed = map[string]bool{}
 
 // TestMutationsApply keeps the list in step with the checker.
 func TestMutationsApply(t *testing.T) {

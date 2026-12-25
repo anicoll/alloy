@@ -5,18 +5,41 @@ The same text is printed by `alloyc doc <package>[.<symbol>]`.
 
 - [args](#package-args)
 - [bufio](#package-bufio)
+- [bytes](#package-bytes)
+- [container/deque](#package-containerdeque)
+- [container/heap](#package-containerheap)
+- [container/list](#package-containerlist)
+- [container/set](#package-containerset)
+- [crypto/md5](#package-cryptomd5)
+- [crypto/sha1](#package-cryptosha1)
+- [crypto/sha256](#package-cryptosha256)
+- [encoding/base64](#package-encodingbase64)
+- [encoding/csv](#package-encodingcsv)
+- [encoding/hex](#package-encodinghex)
 - [errors](#package-errors)
 - [fmt](#package-fmt)
+- [hash/crc32](#package-hashcrc32)
+- [http](#package-http)
+- [io](#package-io)
+- [json](#package-json)
+- [log](#package-log)
+- [maps](#package-maps)
 - [math](#package-math)
+- [net](#package-net)
 - [os](#package-os)
+- [os/exec](#package-osexec)
+- [os/signal](#package-ossignal)
 - [path](#package-path)
 - [prelude](#package-prelude)
 - [rand](#package-rand)
+- [regexp](#package-regexp)
+- [slices](#package-slices)
 - [sort](#package-sort)
 - [strconv](#package-strconv)
 - [strings](#package-strings)
 - [sync](#package-sync)
 - [testing](#package-testing)
+- [text/tabwriter](#package-texttabwriter)
 - [time](#package-time)
 - [unicode](#package-unicode)
 
@@ -129,7 +152,8 @@ Usage describes the positional arguments in the help text.
 
 ## package bufio
 
-Package bufio: buffered reading and writing of files.
+Package bufio: buffered reading and writing of files, sockets and anything
+else that is an io.Reader or io.Writer.
 
 ```
 func NewReader(f os.File) Reader
@@ -139,6 +163,12 @@ NewReader returns a Reader that reads from f. The caller's f stays open and
 usable.
 
 ```
+func NewReaderFrom(f own io.Reader) Reader
+```
+
+NewReaderFrom reads lines from any reader, which it keeps.
+
+```
 func NewScanner(f os.File) Scanner
 ```
 
@@ -146,11 +176,23 @@ NewScanner returns a Scanner that reads lines from f. The caller's f stays
 open and usable.
 
 ```
+func NewScannerFrom(f own io.Reader) Scanner
+```
+
+NewScannerFrom scans any reader, which it keeps.
+
+```
 func NewWriter(f os.File) Writer
 ```
 
 NewWriter returns a buffered Writer on f. The caller's f stays open and
 usable.
+
+```
+func NewWriterTo(f own io.Writer) Writer
+```
+
+NewWriterTo buffers writes to any writer, which it keeps.
 
 ```
 type Reader struct { /* unexported fields */ }
@@ -236,6 +278,858 @@ func (w mut Writer) WriteString(s string)
 
 WriteString appends s.
 
+## package bytes
+
+Package bytes is package strings for []byte. Functions that only cut return a
+borrowed window; ones that build make new lists.
+
+```
+func Compare(a []byte, b []byte) int
+```
+
+Compare is -1, 0 or 1 as a sorts before, the same as, or after b.
+
+```
+func Contains(b []byte, sub []byte) bool
+```
+
+Contains reports whether sub is in b.
+
+```
+func ContainsAny(b []byte, chars string) bool
+```
+
+ContainsAny reports whether any of the characters in chars is in b.
+
+```
+func Count(b []byte, sep []byte) int
+```
+
+Count is how often sep occurs in b without overlapping; for an empty sep,
+one more than the number of UTF-8 characters.
+
+```
+func Equal(a []byte, b []byte) bool
+```
+
+Equal reports whether a and b have the same bytes.
+
+```
+func EqualFold(a []byte, b []byte) bool
+```
+
+EqualFold reports whether a and b are equal when case is ignored.
+
+```
+func Fields(b []byte) [][]byte
+```
+
+Fields splits b around runs of white space. The pieces are new lists.
+
+```
+func HasPrefix(b []byte, prefix []byte) bool
+```
+
+HasPrefix reports whether b starts with prefix.
+
+```
+func HasSuffix(b []byte, suffix []byte) bool
+```
+
+HasSuffix reports whether b ends with suffix.
+
+```
+func Index(b []byte, sep []byte) int
+```
+
+Index is where sep first starts in b, or -1.
+
+```
+func IndexByte(b []byte, c byte) int
+```
+
+IndexByte is where c first is in b, or -1.
+
+```
+func Join(parts [][]byte, sep []byte) []byte
+```
+
+Join makes a new list of the parts with sep between them.
+
+```
+func LastIndex(b []byte, sep []byte) int
+```
+
+LastIndex is where sep last starts in b, or -1.
+
+```
+func NewBuffer(data own []byte) Buffer
+```
+
+NewBuffer is a Buffer that takes over data and reads from its start.
+
+```
+func NewBufferString(s string) Buffer
+```
+
+NewBufferString is a Buffer holding a copy of s.
+
+```
+func Repeat(b []byte, count int) []byte
+```
+
+Repeat is a new list of b count times over. A negative count panics.
+
+```
+func Replace(b []byte, old []byte, new []byte, n int) []byte
+```
+
+Replace is a new list with the first n occurrences of old replaced by new;
+all of them if n < 0.
+
+```
+func ReplaceAll(b []byte, old []byte, new []byte) []byte
+```
+
+ReplaceAll is a new list with every occurrence of old replaced by new.
+
+```
+func Split(b []byte, sep []byte) [][]byte
+```
+
+Split cuts b at every sep. The pieces are new lists, not windows of b.
+
+```
+func SplitN(b []byte, sep []byte, n int) [][]byte
+```
+
+SplitN is Split into at most n pieces, the last with the rest; all of them
+if n < 0, none if n is 0. The pieces are new lists.
+
+```
+func ToLower(b []byte) []byte
+```
+
+ToLower is a new list with the letters in lower case.
+
+```
+func ToUpper(b []byte) []byte
+```
+
+ToUpper is a new list with the letters in upper case.
+
+```
+func Trim(b []byte, cutset string) &[]byte
+```
+
+Trim is b without the characters of cutset at either end, borrowed from b.
+
+```
+func TrimLeft(b []byte, cutset string) &[]byte
+```
+
+TrimLeft is b without leading characters of cutset, borrowed from b.
+
+```
+func TrimPrefix(b []byte, prefix []byte) &[]byte
+```
+
+TrimPrefix is b without the prefix, or all of b if it does not start with
+it, borrowed from b.
+
+```
+func TrimRight(b []byte, cutset string) &[]byte
+```
+
+TrimRight is b without trailing characters of cutset, borrowed from b.
+
+```
+func TrimSpace(b []byte) &[]byte
+```
+
+TrimSpace is b without leading and trailing white space, borrowed from b.
+
+```
+func TrimSuffix(b []byte, suffix []byte) &[]byte
+```
+
+TrimSuffix is b without the suffix, or all of b if it does not end with it,
+borrowed from b.
+
+```
+type Buffer struct { /* unexported fields */ }
+```
+
+A Buffer grows as it is written to and is read from the front.
+
+```
+func (b Buffer) Bytes() &[]byte
+```
+
+Bytes is the unread part.
+
+```
+func (b Buffer) Len() int
+```
+
+Len is the number of unread bytes.
+
+```
+func (b mut Buffer) Read(p mut []byte) int
+```
+
+Read moves bytes into p and returns how many; 0 when nothing is left.
+
+```
+func (b mut Buffer) ReadString(delim byte) Option[string]
+```
+
+ReadString reads up to and including delim; the rest of the buffer if there
+is none, and None when the buffer is empty.
+
+```
+func (b mut Buffer) Reset()
+```
+
+Reset empties the buffer.
+
+```
+func (b Buffer) String() string
+```
+
+String is a copy of the unread part.
+
+```
+func (b mut Buffer) Write(p []byte) Result[int]
+```
+
+Write appends p. It never returns Err.
+
+```
+func (b mut Buffer) WriteByte(c byte)
+```
+
+WriteByte appends c.
+
+```
+func (b mut Buffer) WriteRune(r rune)
+```
+
+WriteRune appends r as UTF-8.
+
+```
+func (b mut Buffer) WriteString(s string) Result[int]
+```
+
+WriteString appends s. It never returns Err.
+
+## package container/deque
+
+Package deque is a queue open at both ends, kept in a ring.
+
+```
+func New[T any]() Deque[T]
+```
+
+New is an empty Deque.
+
+```
+type Deque[T any] struct { /* unexported fields */ }
+```
+
+Deque takes and gives values at both ends in constant time (amortised).
+
+```
+func (d Deque[T]) At(i int) Option[&T]
+```
+
+At borrows the i-th element from the front, or is None if there is none.
+
+```
+func (d Deque[T]) Back() Option[&T]
+```
+
+Back borrows the back element, or is None when empty.
+
+```
+func (d Deque[T]) Front() Option[&T]
+```
+
+Front borrows the front element, or is None when empty.
+
+```
+func (d Deque[T]) Len() int
+```
+
+Len is the number of elements.
+
+```
+func (d mut Deque[T]) PopBack() Option[T]
+```
+
+PopBack takes the back element, or is None when empty.
+
+```
+func (d mut Deque[T]) PopFront() Option[T]
+```
+
+PopFront takes the front element, or is None when empty.
+
+```
+func (d mut Deque[T]) PushBack(v own T)
+```
+
+PushBack adds v at the back.
+
+```
+func (d mut Deque[T]) PushFront(v own T)
+```
+
+PushFront adds v at the front.
+
+## package container/heap
+
+Package heap is a priority queue: Pop returns the element that less puts
+first.
+
+	q := heap.New(func(a Job, b Job) bool { return a.due < b.due })
+	small := heap.Ordered[int]()
+
+```
+func New[T any](less own func(T, T) bool) Heap[T]
+```
+
+New is an empty Heap ordered by less.
+
+```
+func Ordered[T ordered]() Heap[T]
+```
+
+Ordered is a heap whose smallest element comes first.
+
+```
+type Heap[T any] struct { /* unexported fields */ }
+```
+
+Heap is a priority queue, made by New or Ordered.
+
+```
+func (h Heap[T]) Len() int
+```
+
+Len is the number of elements.
+
+```
+func (h Heap[T]) Peek() Option[&T]
+```
+
+Peek borrows the element Pop would return, or is None when empty.
+
+```
+func (h mut Heap[T]) Pop() Option[T]
+```
+
+Pop takes the first element by less, or is None when empty.
+
+```
+func (h mut Heap[T]) Push(v own T)
+```
+
+Push adds v.
+
+## package container/list
+
+Package list is a doubly linked list. An element is named by a handle, which
+stops working once the element is removed.
+
+```
+func New[T any]() List[T]
+```
+
+New is an empty List.
+
+```
+type Element struct { /* unexported fields */ }
+```
+
+Element is the handle of one element of a List. It means nothing to another
+List.
+
+```
+type List[T any] struct { /* unexported fields */ }
+```
+
+Node 0 is the ring's head, so nothing needs a special case at the ends.
+
+```
+func (l List[T]) Back() Option[Element]
+```
+
+Back is the last element, or None when empty.
+
+```
+func (l List[T]) Front() Option[Element]
+```
+
+Front is the first element, or None when empty.
+
+```
+func (l mut List[T]) InsertAfter(v own T, mark Element) Element
+```
+
+InsertAfter adds v after mark. It panics if mark was removed.
+
+```
+func (l mut List[T]) InsertBefore(v own T, mark Element) Element
+```
+
+InsertBefore adds v before mark. It panics if mark was removed.
+
+```
+func (l List[T]) Len() int
+```
+
+Len is the number of elements.
+
+```
+func (l mut List[T]) MoveToBack(e Element)
+```
+
+MoveToBack moves e to the back; nothing if it was removed.
+
+```
+func (l mut List[T]) MoveToFront(e Element)
+```
+
+MoveToFront moves e to the front; nothing if it was removed.
+
+```
+func (l List[T]) Next(e Element) Option[Element]
+```
+
+Next is the element after e: None at the back or if e was removed.
+
+```
+func (l List[T]) Prev(e Element) Option[Element]
+```
+
+Prev is the element before e: None at the front or if e was removed.
+
+```
+func (l mut List[T]) PushBack(v own T) Element
+```
+
+PushBack adds v at the back and returns its handle.
+
+```
+func (l mut List[T]) PushFront(v own T) Element
+```
+
+PushFront adds v at the front and returns its handle.
+
+```
+func (l mut List[T]) Remove(e Element) Option[T]
+```
+
+Remove takes e out and returns its value, or None if it was removed before.
+
+```
+func (l List[T]) Value(e Element) Option[&T]
+```
+
+Value borrows what e holds, or is None if e was removed.
+
+## package container/set
+
+Package set is a set of comparable values, listed in the order added.
+
+```
+func New[T comparable]() Set[T]
+```
+
+New is an empty Set.
+
+```
+func Of[T comparable](items ...T) Set[T]
+```
+
+Of is a Set of clones of the items.
+
+```
+type Set[T comparable] struct { /* unexported fields */ }
+```
+
+Set is a set, made by New or Of.
+
+```
+func (s mut Set[T]) Add(v own T) bool
+```
+
+Add reports whether v was new.
+
+```
+func (s Set[T]) Difference(t Set[T]) Set[T]
+```
+
+Difference is a new set of the values of s that are not in t.
+
+```
+func (s Set[T]) Has(v T) bool
+```
+
+Has reports whether v is in the set.
+
+```
+func (s Set[T]) Intersect(t Set[T]) Set[T]
+```
+
+Intersect is a new set of the values of s that are in t.
+
+```
+func (s Set[T]) Items() []T
+```
+
+Items is a new list of clones of the values, in the order added.
+
+```
+func (s Set[T]) Len() int
+```
+
+Len is the number of values.
+
+```
+func (s mut Set[T]) Remove(v T) bool
+```
+
+Remove reports whether v was there.
+
+```
+func (s Set[T]) SubsetOf(t Set[T]) bool
+```
+
+SubsetOf reports whether every value of s is in t.
+
+```
+func (s Set[T]) Union(t Set[T]) Set[T]
+```
+
+Union is a new set of the values in either.
+
+## package crypto/md5
+
+Package md5 implements MD5. It is broken as a security measure.
+
+```
+const Size = 16
+```
+
+bytes in a digest
+
+```
+const BlockSize = 64
+```
+
+bytes hashed at a time
+
+```
+func New() Digest
+```
+
+New is a Digest with nothing written yet.
+
+```
+func Sum(data []byte) [16]byte
+```
+
+Sum is the digest of data.
+
+```
+type Digest struct { /* unexported fields */ }
+```
+
+A Digest is a MD5 computation in progress.
+
+```
+func (d Digest) Sum(b []byte) []byte
+```
+
+Sum appends the digest of what was written to b.
+
+```
+func (d mut Digest) Write(data []byte) Result[int]
+```
+
+Write adds data to what is hashed. It never returns Err.
+
+```
+func (d mut Digest) WriteString(s string) Result[int]
+```
+
+WriteString adds s to what is hashed. It never returns Err.
+
+## package crypto/sha1
+
+Package sha1 implements SHA-1. It is broken as a security measure.
+
+```
+const Size = 20
+```
+
+bytes in a digest
+
+```
+const BlockSize = 64
+```
+
+bytes hashed at a time
+
+```
+func New() Digest
+```
+
+New is a Digest with nothing written yet.
+
+```
+func Sum(data []byte) [20]byte
+```
+
+Sum is the digest of data.
+
+```
+type Digest struct { /* unexported fields */ }
+```
+
+A Digest is a SHA-1 computation in progress.
+
+```
+func (d Digest) Sum(b []byte) []byte
+```
+
+Sum appends the digest of what was written to b.
+
+```
+func (d mut Digest) Write(data []byte) Result[int]
+```
+
+Write adds data to what is hashed. It never returns Err.
+
+```
+func (d mut Digest) WriteString(s string) Result[int]
+```
+
+WriteString adds s to what is hashed. It never returns Err.
+
+## package crypto/sha256
+
+Package sha256 implements SHA-256.
+
+```
+const Size = 32
+```
+
+bytes in a digest
+
+```
+const BlockSize = 64
+```
+
+bytes hashed at a time
+
+```
+func New() Digest
+```
+
+New is a Digest with nothing written yet.
+
+```
+func Sum256(data []byte) [32]byte
+```
+
+Sum256 is the digest of data.
+
+```
+type Digest struct { /* unexported fields */ }
+```
+
+A Digest is a SHA-256 computation in progress.
+
+```
+func (d Digest) Sum(b []byte) []byte
+```
+
+Sum appends the digest of what was written to b.
+
+```
+func (d mut Digest) Write(data []byte) Result[int]
+```
+
+Write adds data to what is hashed. It never returns Err.
+
+```
+func (d mut Digest) WriteString(s string) Result[int]
+```
+
+WriteString adds s to what is hashed. It never returns Err.
+
+## package encoding/base64
+
+Package base64 is RFC 4648. base64.StdEncoding, URLEncoding, RawStdEncoding
+and RawURLEncoding are written as in Go.
+
+```
+func RawStdEncoding() Encoding
+```
+
+RawStdEncoding is StdEncoding without padding.
+
+```
+func RawURLEncoding() Encoding
+```
+
+RawURLEncoding is URLEncoding without padding.
+
+```
+func StdEncoding() Encoding
+```
+
+StdEncoding uses + and / and pads with =.
+
+```
+func URLEncoding() Encoding
+```
+
+URLEncoding uses - and _, for URLs and file names, and pads with =.
+
+```
+type Encoding struct { /* unexported fields */ }
+```
+
+Encoding is one of the four forms of base64.
+
+```
+func (e Encoding) DecodeString(s string) Result[[]byte]
+```
+
+DecodeString decodes s, skipping newlines as Go does. Anything else that is
+not base64 of this form is Err.
+
+```
+func (e Encoding) EncodeToString(src []byte) string
+```
+
+EncodeToString encodes src.
+
+```
+func (e Encoding) EncodedLen(n int) int
+```
+
+EncodedLen is the length of the encoding of n bytes.
+
+## package encoding/csv
+
+Package csv reads and writes comma separated values, RFC 4180, as Go does.
+
+	r := csv.NewReader(text)
+	for {
+		record := r.Read()?
+		match record { Some(fields) => ... None => break }
+	}
+
+```
+func NewReader(data string) Reader
+```
+
+NewReader reads a copy of data, with commas between fields.
+
+```
+func NewWriter(out os.File) Writer
+```
+
+NewWriter writes records to out, keeping its own handle on the file.
+
+```
+type Reader struct {
+	Comma rune
+	Comment rune
+	FieldsPerRecord int
+	TrimLeadingSpace bool
+	LazyQuotes bool
+	// unexported fields
+}
+```
+
+Reader reads records from a string. Set its fields before the first Read.
+
+```
+func (r mut Reader) Read() Result[Option[[]string]]
+```
+
+Read returns the next record, or None at the end.
+
+```
+func (r mut Reader) ReadAll() Result[[][]string]
+```
+
+ReadAll returns the records left, or the first error.
+
+```
+type Writer struct {
+	Comma rune
+	UseCRLF bool
+	// unexported fields
+}
+```
+
+A Writer collects records; Flush writes them to its file, and String returns
+them.
+
+```
+func (w mut Writer) Flush() Result[void]
+```
+
+Flush writes the collected records to the file; Err if that fails.
+
+```
+func (w Writer) String() string
+```
+
+String is what has been written and not yet flushed.
+
+```
+func (w mut Writer) Write(record []string) Result[void]
+```
+
+Write adds a record to what Flush will write, quoting fields as needed.
+
+```
+func (w mut Writer) WriteAll(records [][]string) Result[void]
+```
+
+WriteAll writes every record and flushes.
+
+## package encoding/hex
+
+Package hex reads and writes hexadecimal.
+
+```
+func DecodeString(s string) Result[[]byte]
+```
+
+DecodeString is the bytes that s spells, two digits each, in either case.
+An odd length or another character is Err.
+
+```
+func Dump(data []byte) string
+```
+
+Dump is the form of hexdump -C.
+
+```
+func EncodeToString(src []byte) string
+```
+
+EncodeToString writes each byte as two digits.
+
 ## package errors
 
 Package errors.
@@ -263,6 +1157,25 @@ Wrap puts context in front of an error's message.
 Package fmt formats text. The calls are expanded by the compiler, which checks
 the verbs against the arguments, so no values are boxed at run time.
 Verbs: %v %d %s %q %f %e %g %x %X %o %b %c %t %T, with width, precision and flags.
+
+```
+func Eprint(args ...any)
+```
+
+Eprint writes its arguments to standard error.
+
+```
+func Eprintf(format string, args ...any)
+```
+
+Eprintf writes formatted text to standard error.
+
+```
+func Eprintln(args ...any)
+```
+
+Eprintln writes its arguments with spaces between them and a newline to
+standard error.
 
 ```
 func Errorf(format string, args ...any) error
@@ -323,6 +1236,619 @@ func Sprintln(args ...any) string
 ```
 
 Sprintln returns what Println would write.
+
+## package hash/crc32
+
+Package crc32 is the CRC-32 checksum with the IEEE polynomial, eight bytes at a
+time.
+
+```
+const Size = 4
+```
+
+bytes in a checksum
+
+```
+func ChecksumIEEE(data []byte) uint32
+```
+
+ChecksumIEEE is the checksum of data.
+
+```
+func Update(crc uint32, data []byte) uint32
+```
+
+Update adds data to a checksum.
+
+## package http
+
+Package http: an HTTP/1.1 server and client on std net. There is no TLS, so
+no https.
+
+```
+func Get(url string) Result[Response]
+```
+
+Get fetches a URL with a client of its own. Use a Client to reuse
+connections.
+
+```
+func NewClient() Client
+```
+
+NewClient is a Client with a 30 second timeout, at most 10 redirects,
+bodies up to 100 MB and 16 idle connections per host.
+
+```
+func NewRequest(method string, url string) ClientRequest
+```
+
+NewRequest is a request with a method and an http:// URL, and no headers or
+body. A bad URL makes Do return Err.
+
+```
+func NewServer() Server
+```
+
+NewServer is a Server without routes: headers up to 64 KB, bodies up to
+10 MB, and timeouts of 10 to 60 seconds.
+
+```
+func Post(url string, content_type string, body []byte) Result[Response]
+```
+
+Post is Client.Post with a client of its own.
+
+```
+func QueryEscape(s string) string
+```
+
+QueryEscape makes a string safe to put in a query or a path segment. A space
+becomes %20, where Go's url.QueryEscape writes +.
+
+```
+func StatusText(code int) string
+```
+
+StatusText is the reason phrase of a status code.
+
+```
+type Client struct {
+	Timeout time.Duration
+	MaxRedirects int
+	MaxBodyBytes int
+	MaxIdlePerHost int
+	// unexported fields
+}
+```
+
+Client keeps connections for reuse. Share one between tasks.
+
+```
+func (c Client) CloseIdle()
+```
+
+CloseIdle drops the connections kept for reuse.
+
+```
+func (c Client) Do(r ClientRequest) Result[Response]
+```
+
+Do sends a request and reads the whole response, following redirects. A
+status such as 404 is not an error.
+
+```
+func (c Client) Get(url string) Result[Response]
+```
+
+Get fetches a URL. It blocks until the body is read, and returns Err if the
+exchange fails; a status such as 404 is not an error.
+
+```
+func (c Client) Post(url string, content_type string, body []byte) Result[Response]
+```
+
+Post sends body to a URL with the given Content-Type. It blocks, and returns
+Err as Get does.
+
+```
+type ClientRequest struct {
+	Method string
+	URL string
+	Body []byte
+	// unexported fields
+}
+```
+
+ClientRequest is a request to send. Make one with NewRequest.
+
+```
+func (r mut ClientRequest) SetHeader(name string, value string)
+```
+
+SetHeader adds a header line. Host and the framing headers are the
+client's to set. A bad name or value makes Do fail.
+
+```
+type Request struct {
+	Method string
+	Path string
+	Query string
+	Proto string
+	Body []byte
+	RemoteAddr string
+	// unexported fields
+}
+```
+
+Request is what a client sent, as handed to a handler.
+
+```
+func (r Request) Header(name string) &string
+```
+
+Header gives the first value of a header, "" if it isn't there. The name's
+case doesn't matter.
+
+```
+func (r Request) Param(name string) &string
+```
+
+Param gives what the route's {name} matched, decoded.
+
+```
+func (r Request) QueryParam(name string) Option[string]
+```
+
+QueryParam gives the first value of name in the query, decoded.
+
+```
+type Response struct {
+	Status int
+	Proto string
+	URL string
+	Body []byte
+	// unexported fields
+}
+```
+
+Response is what a server answered. The body has been read already.
+
+```
+func (r Response) Header(name string) &string
+```
+
+Header gives the first value of a header, "" if it isn't there.
+
+```
+func (r Response) Text() string
+```
+
+Text is the body as a string.
+
+```
+type ResponseWriter struct { /* unexported fields */ }
+```
+
+ResponseWriter collects a response. It is sent with a Content-Length when the
+handler returns, or in chunks once more than 64 KiB has been written or
+Flush is called.
+
+```
+func (w mut ResponseWriter) Error(code int, message string)
+```
+
+Error replaces the response with a plain message.
+
+```
+func (w mut ResponseWriter) Flush() Result[void]
+```
+
+Flush sends what has been written so far.
+
+```
+func (w mut ResponseWriter) SetHeader(name string, value string)
+```
+
+SetHeader adds a header line. Names and values with line breaks or other
+control bytes are refused, as are the framing headers the server sets.
+"Connection: close" ends the connection after this response.
+
+```
+func (w mut ResponseWriter) Write(data []byte) Result[int]
+```
+
+Write adds to the body. With WriteString it makes the writer an io.Writer and
+a target for fmt.Fprintf.
+
+```
+func (w mut ResponseWriter) WriteHeader(code int)
+```
+
+WriteHeader sets the status code, 200 if never called.
+
+```
+func (w mut ResponseWriter) WriteString(s string)
+```
+
+WriteString adds s to the response body. More than 64 KB is flushed to the
+client as it goes.
+
+```
+type Server struct {
+	MaxHeaderBytes int
+	MaxBodyBytes int
+	MaxConns int
+	ReadHeaderTimeout time.Duration
+	ReadTimeout time.Duration
+	WriteTimeout time.Duration
+	IdleTimeout time.Duration
+	ShutdownTimeout time.Duration
+	// unexported fields
+}
+```
+
+Server routes requests to handlers, within the limits in its fields.
+
+```
+func (s mut Server) Handle(pattern string, handler own func(Request, mut ResponseWriter) Result[void])
+```
+
+Handle adds a route. A pattern is "/path" or "METHOD /path"; a segment
+"{name}" matches any one segment and a final "{name...}" the rest. The most
+literal match wins. A bad pattern panics.
+
+```
+func (s Server) ListenAndServe(address string) Result[void]
+```
+
+ListenAndServe listens on a TCP address and serves. It blocks, and returns
+Err if it cannot listen or accepting fails.
+
+```
+func (s Server) Serve(l net.Listener) Result[void]
+```
+
+Serve is ServeUntil with no stop signal.
+
+```
+func (s Server) ServeUntil(l net.Listener, stop chan bool) Result[void]
+```
+
+ServeUntil accepts connections until a value is sent on stop or it is
+closed. Then requests in progress get ShutdownTimeout to finish and idle
+connections are closed. Each connection is a task.
+
+## package io
+
+Package io: the interfaces byte streams share, and helpers over them.
+os.File, net.Conn and bufio's sources all go through these.
+
+```
+func Copy(dst mut Writer, src mut Reader) Result[int]
+```
+
+Copy moves everything from src to dst and returns the number of bytes.
+
+```
+func ReadAll(r mut Reader) Result[[]byte]
+```
+
+ReadAll reads to the end of the stream.
+
+```
+func ReadFull(r mut Reader, buf mut []byte) Result[int]
+```
+
+ReadFull fills buf. The result is short only if the stream ended.
+
+```
+type Reader interface {
+	mut Read(buf mut []byte) Result[int]
+}
+```
+
+Reader fills at most len(buf) bytes of buf. 0 means the end of the stream.
+
+```
+type Writer interface {
+	mut Write(data []byte) Result[int]
+}
+```
+
+Writer writes all of data, or returns an error.
+
+## package json
+
+Package json reads and writes JSON. Encode and Decode are compiled for each
+type they are used with: no reflection. Struct fields map to their names, or
+to `json:"name,omitempty"` tags; only exported fields take part.
+
+Enums have no JSON form of their own. A variant without payload is its name,
+"Empty"; one with a payload is an object, {"Circle":2}; several payloads are
+a list, {"Rect":[1,2]}.
+
+```
+func Decode[T any](text string) Result[T]
+```
+
+Decode reads one JSON value into a T. Unknown object keys are ignored and
+missing ones leave the zero value.
+
+```
+func Encode[T any](v T) string
+```
+
+Encode is the compact JSON of v. It panics on a NaN or infinite float.
+
+```
+func EncodeIndent[T any](v T, prefix string, indent string) string
+```
+
+EncodeIndent is Encode with every element on its own line, as Go's
+MarshalIndent.
+
+```
+func Indent(text string, prefix string, indent string) string
+```
+
+Indent rewrites compact or spaced JSON with one element per line.
+
+```
+func Parse(text string) Result[Value]
+```
+
+Parse reads any JSON value.
+
+```
+func Valid(text string) bool
+```
+
+Valid reports whether text is one JSON value.
+
+```
+type Value enum {
+	Null
+	Bool(bool)
+	Int(int)
+	Float(float64)
+	Str(string)
+	Array([]Value)
+	Object(map[string]Value)
+}
+```
+
+Value is any JSON value: match on it, or use Get, At and the As methods.
+
+```
+func (v Value) AsBool() Option[bool]
+```
+
+AsBool is a boolean, or None.
+
+```
+func (v Value) AsFloat() Option[float64]
+```
+
+AsFloat accepts either kind of number.
+
+```
+func (v Value) AsInt() Option[int]
+```
+
+AsInt is a number held as an int, or None. A number written with a fraction
+or exponent is a Float.
+
+```
+func (v Value) AsString() Option[&string]
+```
+
+AsString borrows the text of a string, or is None.
+
+```
+func (v Value) At(i int) Option[&Value]
+```
+
+At is the element of an array.
+
+```
+func (v Value) Get(key string) Option[&Value]
+```
+
+Get is the member of an object, or None if v isn't an object or has none.
+
+```
+func (v Value) IsNull() bool
+```
+
+IsNull reports whether v is null.
+
+```
+func (v Value) Len() int
+```
+
+Len is the number of elements of an array or members of an object, else 0.
+
+```
+func (v Value) String() string
+```
+
+String is the compact JSON of the value.
+
+## package log
+
+Package log writes timestamped lines to standard error, in the form of Go's
+log and default slog: "2009/11/10 23:00:00 INFO served path=/x ms=3".
+
+log.Debug, Info, Warn and Error take a message and key, value pairs;
+log.Print, Println, Printf, Fatal, Fatalf, Panic and Panicf are Go's log.
+They are expanded at compile time, and arguments of a disabled level are not
+evaluated.
+
+```
+const LevelDebug Level = -4
+```
+
+what log.Debug writes at
+
+```
+const LevelInfo Level = 0
+```
+
+what log.Info writes at
+
+```
+const LevelWarn Level = 4
+```
+
+what log.Warn writes at
+
+```
+const LevelError Level = 8
+```
+
+what log.Error writes at
+
+```
+func Debug(msg string, keyValues ...any)
+```
+
+Debug writes a line at LevelDebug: the message, then key=value pairs. Nothing is
+evaluated if the level is disabled.
+
+```
+func Enabled(l Level) bool
+```
+
+Enabled reports whether messages at l are written.
+
+```
+func Error(msg string, keyValues ...any)
+```
+
+Error writes a line at LevelError: the message, then key=value pairs. Nothing is
+evaluated if the level is disabled.
+
+```
+func Fatal(args ...any)
+```
+
+Fatal is Print followed by exit with status 1; defers don't run.
+
+```
+func Fatalf(format string, args ...any)
+```
+
+Fatalf is Printf followed by exit with status 1.
+
+```
+func Fatalln(args ...any)
+```
+
+Fatalln is Println followed by exit with status 1.
+
+```
+func Info(msg string, keyValues ...any)
+```
+
+Info writes a line at LevelInfo: the message, then key=value pairs. Nothing is
+evaluated if the level is disabled.
+
+```
+func Panic(args ...any)
+```
+
+Panic is Print followed by a panic with the text.
+
+```
+func Panicf(format string, args ...any)
+```
+
+Panicf is Printf followed by a panic with the text.
+
+```
+func Panicln(args ...any)
+```
+
+Panicln is Println followed by a panic with the text.
+
+```
+func Print(args ...any)
+```
+
+Print writes its arguments as one line with the time.
+
+```
+func Printf(format string, args ...any)
+```
+
+Printf writes formatted text as one line with the time.
+
+```
+func Println(args ...any)
+```
+
+Println is Print with spaces between all arguments.
+
+```
+func SetLevel(l Level)
+```
+
+SetLevel drops the levelled messages below l. It starts at LevelInfo.
+
+```
+func Warn(msg string, keyValues ...any)
+```
+
+Warn writes a line at LevelWarn: the message, then key=value pairs. Nothing is
+evaluated if the level is disabled.
+
+```
+type Level int
+```
+
+Level is how severe a message is, with the values of Go's slog.
+
+## package maps
+
+Package maps works on maps of any types. Keys come in the order they were
+added; slices.Sorted(maps.Keys(m)) sorts them.
+
+```
+func Clone[K comparable, V any](m map[K]V) map[K]V
+```
+
+Clone is a copy of m with clones of its keys and values.
+
+```
+func Copy[K comparable, V any](dst mut map[K]V, src map[K]V)
+```
+
+Copy adds every entry of src to dst, replacing what dst had.
+
+```
+func DeleteFunc[K comparable, V any](m mut map[K]V, del func(K, V) bool)
+```
+
+DeleteFunc removes the entries for which del returns true.
+
+```
+func Equal[K comparable, V comparable](a map[K]V, b map[K]V) bool
+```
+
+Equal reports whether a and b have the same keys with equal values.
+
+```
+func Keys[K comparable, V any](m map[K]V) []K
+```
+
+Keys is a new list of clones of the keys, in the order they were added.
+
+```
+func Values[K comparable, V any](m map[K]V) []V
+```
+
+Values is a new list of clones of the values, in the order of their keys.
 
 ## package math
 
@@ -571,9 +2097,329 @@ func Trunc(x float64) float64
 
 Trunc drops the fraction of x, rounding toward zero.
 
+## package net
+
+Package net: TCP, UDP and Unix sockets. A call that would block parks the
+task, not the thread, and returns early with an error if the task's scope is
+cancelled. Sockets close when dropped. There is no TLS.
+
+```
+func Dial(network string, address string) Result[Conn]
+```
+
+Dial connects to "host:port" ("tcp", "udp") or a path ("unix").
+
+```
+func DialTimeout(network string, address string, d time.Duration) Result[Conn]
+```
+
+DialTimeout is Dial with a limit on the lookup and the connect together.
+
+```
+func IsCancelled(e error) bool
+```
+
+IsCancelled reports whether the task's scope was cancelled.
+
+```
+func IsTimeout(e error) bool
+```
+
+IsTimeout reports whether an error came from a deadline passing.
+
+```
+func Listen(network string, address string) Result[Listener]
+```
+
+Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path
+("unix"), which is removed when the listener closes.
+
+```
+func ListenPacket(network string, address string) Result[PacketConn]
+```
+
+ListenPacket opens a UDP socket on "host:port".
+
+```
+func LookupHost(name string) Result[[]string]
+```
+
+LookupHost gives the IP addresses of a name.
+
+```
+type Conn struct { /* unexported fields */ }
+```
+
+Conn is a connected stream. Its methods only borrow it, so one task may
+read while another writes. An io.Reader and io.Writer.
+
+```
+func (c mut Conn) Close()
+```
+
+Close closes the connection now rather than when c is dropped.
+
+```
+func (c Conn) CloseRead() Result[void]
+```
+
+CloseRead makes reads, including one another task is in, return 0.
+
+```
+func (c Conn) CloseWrite() Result[void]
+```
+
+CloseWrite tells the peer no more is coming; reading still works.
+
+```
+func (c Conn) Fd() int32
+```
+
+Fd is the file descriptor, for std/http.
+
+```
+func (c Conn) LocalAddr() string
+```
+
+LocalAddr is the address of this end.
+
+```
+func (c Conn) Read(buf mut []byte) Result[int]
+```
+
+Read gives what has arrived, up to len(buf) bytes. 0 means the peer closed
+its side.
+
+```
+func (c Conn) RemoteAddr() string
+```
+
+RemoteAddr is the address of the other end.
+
+```
+func (c mut Conn) SetReadTimeout(d time.Duration)
+```
+
+SetReadTimeout gives reads d from now to finish. 0 removes the limit.
+
+```
+func (c mut Conn) SetTimeout(d time.Duration)
+```
+
+SetTimeout gives reads and writes d from now to finish. 0 removes the limit.
+
+```
+func (c mut Conn) SetWriteTimeout(d time.Duration)
+```
+
+SetWriteTimeout gives writes d from now to finish. 0 removes the limit.
+
+```
+func (c Conn) Share() Conn
+```
+
+Share gives a second handle on the same connection, which stays open until
+both are closed.
+
+```
+func (c Conn) Write(data []byte) Result[int]
+```
+
+Write sends all of data.
+
+```
+func (c Conn) WriteBoth(a []byte, b []byte) Result[int]
+```
+
+WriteBoth sends a then b with one system call where it can, so that a header
+and a large body need not be joined first.
+
+```
+func (c Conn) WriteString(s string) Result[int]
+```
+
+WriteString sends all of s. It blocks, and returns Err on failure or when
+the write timeout passes.
+
+```
+type Listener struct { /* unexported fields */ }
+```
+
+Listener takes incoming connections. Dropping it closes it.
+
+```
+func (l Listener) Accept() Result[Conn]
+```
+
+Accept blocks until a connection arrives. It returns Err after Shutdown or
+when the time set by SetTimeout passes.
+
+```
+func (l Listener) Addr() string
+```
+
+Addr is the address listened on, with the port that was picked.
+
+```
+func (l mut Listener) Close()
+```
+
+Close closes the listener now, and removes the file of a unix one.
+
+```
+func (l mut Listener) SetTimeout(d time.Duration)
+```
+
+SetTimeout limits how long Accept calls wait, from now.
+
+```
+func (l Listener) Shutdown()
+```
+
+Shutdown makes Accept fail, including one another task is in. The socket is
+closed when the listener is dropped.
+
+```
+type PacketConn struct { /* unexported fields */ }
+```
+
+PacketConn is a UDP socket. Dropping it closes it.
+
+```
+func (c PacketConn) Addr() string
+```
+
+Addr is the address listened on, with the port that was picked.
+
+```
+func (c PacketConn) ReadFrom(buf mut []byte) Result[(int, string)]
+```
+
+ReadFrom takes one datagram: its length (cut to len(buf)) and the sender.
+
+```
+func (c mut PacketConn) SetReadTimeout(d time.Duration)
+```
+
+SetReadTimeout gives ReadFrom d from now to finish. 0 removes the limit.
+
+```
+func (c PacketConn) WriteTo(data []byte, address string) Result[int]
+```
+
+WriteTo sends one datagram to "host:port".
+
 ## package os
 
 Package os: arguments, environment, files and directories.
+
+```
+const ModeDir FileMode = 2147483648
+```
+
+a directory
+
+```
+const ModeSymlink FileMode = 134217728
+```
+
+a symbolic link
+
+```
+const ModeDevice FileMode = 67108864
+```
+
+a device
+
+```
+const ModeNamedPipe FileMode = 33554432
+```
+
+a named pipe
+
+```
+const ModeSocket FileMode = 16777216
+```
+
+a socket
+
+```
+const ModeSetuid FileMode = 8388608
+```
+
+set user id
+
+```
+const ModeSetgid FileMode = 4194304
+```
+
+set group id
+
+```
+const ModeSticky FileMode = 1048576
+```
+
+sticky
+
+```
+const ModePerm FileMode = 511
+```
+
+the permission bits, 0o777
+
+```
+const Interrupt Signal = 2
+```
+
+the same as SIGINT
+
+```
+const Kill Signal = 9
+```
+
+cannot be caught
+
+```
+const SIGHUP Signal = 1
+```
+
+hangup
+
+```
+const SIGINT Signal = 2
+```
+
+interrupt, as from Ctrl-C
+
+```
+const SIGQUIT Signal = 3
+```
+
+quit
+
+```
+const SIGUSR1 Signal = 10
+```
+
+for the program to use
+
+```
+const SIGUSR2 Signal = 12
+```
+
+for the program to use
+
+```
+const SIGPIPE Signal = 13
+```
+
+write to a closed pipe
+
+```
+const SIGTERM Signal = 15
+```
+
+request to stop
 
 ```
 func AppendFile(path string, data string) Result[void]
@@ -588,16 +2434,42 @@ func Args() []string
 Args is the command line, the program's own name first.
 
 ```
+func Chdir(path string) Result[void]
+```
+
+Chdir changes the working directory of the whole process.
+
+```
+func Chmod(path string, mode FileMode) Result[void]
+```
+
+Chmod sets the permission, setuid, setgid and sticky bits of a file.
+
+```
+func CopyFile(src string, dst string) Result[void]
+```
+
+CopyFile copies src over dst, keeping the permissions of a new dst.
+
+```
 func Create(path string) Result[File]
 ```
 
 Create opens for writing, emptying the file.
 
 ```
+func CreateTemp(dir string, pattern string) Result[(File, string)]
+```
+
+CreateTemp makes and opens a new file in dir ("" is TempDir) and returns it
+with its path. The random part replaces the last "*" of pattern.
+
+```
 func Exists(path string) bool
 ```
 
-Exists reports whether there is a file or directory at path.
+Exists reports whether Stat succeeds: false also when the file cannot be
+looked at.
 
 ```
 func Exit(code int)
@@ -612,6 +2484,30 @@ func Getenv(name string) Option[string]
 Getenv is the value of an environment variable, or None if it is not set.
 
 ```
+func Getpid() int
+```
+
+Getpid is the id of this process.
+
+```
+func Getwd() Result[string]
+```
+
+Getwd is the working directory.
+
+```
+func Hostname() Result[string]
+```
+
+Hostname is the name of the machine.
+
+```
+func Lstat(path string) Result[FileInfo]
+```
+
+Lstat describes a symbolic link itself.
+
+```
 func Mkdir(path string) Result[void]
 ```
 
@@ -622,6 +2518,18 @@ func MkdirAll(path string) Result[void]
 ```
 
 MkdirAll makes a directory and any parents it needs.
+
+```
+func MkdirTemp(dir string, pattern string) Result[string]
+```
+
+MkdirTemp makes a new directory and returns its path.
+
+```
+func NewFile(fd int) File
+```
+
+NewFile wraps an open descriptor, which is closed with the File.
 
 ```
 func Open(path string) Result[File]
@@ -654,10 +2562,22 @@ func ReadTextFile(path string) Result[string]
 ReadTextFile reads a whole file as a string, without a second copy.
 
 ```
+func Readlink(path string) Result[string]
+```
+
+Readlink is what a symbolic link points to; Err if path is not one.
+
+```
 func Remove(path string) Result[void]
 ```
 
 Remove deletes a file or an empty directory.
+
+```
+func RemoveAll(path string) Result[void]
+```
+
+RemoveAll removes a path and everything under it. A missing path is fine.
 
 ```
 func Rename(oldPath string, newPath string) Result[void]
@@ -669,7 +2589,7 @@ Rename moves a file, replacing newPath if it exists.
 func Stat(path string) Result[FileInfo]
 ```
 
-Stat tells the size of what is at path and whether it is a directory.
+Stat describes a file, following symbolic links.
 
 ```
 func Stderr() File
@@ -688,6 +2608,31 @@ func Stdout() File
 ```
 
 Stdout is standard output.
+
+```
+func Symlink(target string, path string) Result[void]
+```
+
+Symlink makes path a symbolic link to target.
+
+```
+func TempDir() string
+```
+
+TempDir is $TMPDIR, or /tmp.
+
+```
+func UserHomeDir() Result[string]
+```
+
+UserHomeDir is $HOME, or Err if that is not set.
+
+```
+func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void]
+```
+
+Walk calls visit for root and everything under it, names in order, without
+following symbolic links. The first error reading a directory ends the walk.
 
 ```
 func WriteFile(path string, data []byte) Result[void]
@@ -713,6 +2658,12 @@ func (f mut File) Close() Result[void]
 ```
 
 Close closes the file, reporting an error that dropping it would lose.
+
+```
+func (f File) Fd() int
+```
+
+Fd is the descriptor of an open file, or -1.
 
 ```
 func (f File) Read(buf mut []byte) Result[int]
@@ -753,17 +2704,240 @@ WriteString is Write for a string.
 
 ```
 type FileInfo struct {
+	Name string
 	Size int
 	IsDir bool
+	Mode FileMode
+	// unexported fields
 }
 ```
 
-FileInfo is what Stat reports.
+FileInfo is what Stat and Lstat found out about a file.
+
+```
+func (i FileInfo) ModTime() time.Time
+```
+
+ModTime is when the contents were last changed.
+
+```
+type FileMode uint32
+```
+
+FileMode is Go's: permission bits and, above them, the kind of file.
+
+```
+func (m FileMode) IsDir() bool
+```
+
+IsDir reports whether m is the mode of a directory.
+
+```
+func (m FileMode) IsRegular() bool
+```
+
+IsRegular reports whether m is the mode of an ordinary file.
+
+```
+func (m FileMode) Perm() FileMode
+```
+
+Perm is the permission bits of m.
+
+```
+func (m FileMode) String() string
+```
+
+String is the form ls prints: "drwxr-xr-x".
+
+```
+type Signal int
+```
+
+A Signal is received from a channel made by os/signal.
+
+```
+func (s Signal) String() string
+```
+
+String names the signal, as Go does.
+
+```
+type WalkAction enum {
+	Continue
+	SkipDir
+	Stop
+}
+```
+
+What Walk's function says to do next.
+
+## package os/exec
+
+Package exec runs other programs.
+
+	out := exec.Run("git", "status")?        // captured output and exit code
+
+	cmd := exec.Command("sort", "-r")
+	cmd.Stdin = "a\nb\n"
+	out := cmd.Run()?
+
+	p := exec.Command("tail", "-f", path).Start()?   // streaming
+	sc := bufio.NewScanner(p.Stdout)
+
+```
+func Command(name string, args ...string) Cmd
+```
+
+Command is a Cmd for a program and its arguments. Nothing runs yet.
+
+```
+func LookPath(name string) Result[string]
+```
+
+LookPath finds a program as Run would.
+
+```
+func Run(name string, args ...string) Result[Output]
+```
+
+Run is Command(name, args...).Run().
+
+```
+type Cmd struct {
+	Path string
+	Args []string
+	Dir string
+	Env []string
+	Stdin string
+	MergeStderr bool
+}
+```
+
+Cmd describes a program to run. Make one with Command and set the fields.
+
+```
+func (c Cmd) Attach() Result[int]
+```
+
+Attach runs the program on this program's own standard streams, as for an
+editor or a build step, and returns its exit status.
+
+```
+func (c Cmd) Run() Result[Output]
+```
+
+Run runs the program to completion and collects what it wrote. A non-zero
+exit status is not an error: see Output.Code and Check. In a cancelled scope
+the program is killed.
+
+```
+func (c Cmd) Start() Result[Process]
+```
+
+Start runs the program in the background. Read Stdout to the end before Wait,
+or a program with much to say never finishes.
+
+```
+func (c Cmd) StartAll() Result[Process]
+```
+
+StartAll is Start with standard error on a pipe too.
+
+```
+type Output struct {
+	Stdout string
+	Stderr string
+	Code int
+	Signal int
+}
+```
+
+Output is what a program that Run ran wrote, and how it ended.
+
+```
+func (o own Output) Check() Result[Output]
+```
+
+Check turns a failed exit status into an error carrying standard error.
+
+```
+func (o Output) Success() bool
+```
+
+Success reports whether the exit status was 0.
+
+```
+type Process struct {
+	Pid int
+	Stdin os.File
+	Stdout os.File
+	Stderr os.File
+	// unexported fields
+}
+```
+
+A Process is a started program. Stdin and Stdout are pipes to it; its
+standard error is this program's unless PipeStderr asked for it.
+
+```
+func (p Process) Kill() Result[void]
+```
+
+Kill sends SIGKILL. After Wait it does nothing.
+
+```
+func (p Process) Signal(sig int) Result[void]
+```
+
+Signal sends a signal to the program; Err if that fails. After Wait it does
+nothing.
+
+```
+func (p mut Process) Wait() Result[int]
+```
+
+Wait closes Stdin, waits for the program and returns its exit status.
+
+## package os/signal
+
+Package signal receives operating system signals on channels.
+
+	stop := signal.Notify(os.Interrupt, os.SIGTERM)
+	select {
+	case <-stop:
+		...
+	}
+
+```
+func Ignore(sigs ...os.Signal)
+```
+
+Ignore makes these signals have no effect on the program.
+
+```
+func Notify(sigs ...os.Signal) chan os.Signal
+```
+
+Notify returns a channel that receives these signals, which no longer end the
+program. With several channels for one signal, one of them gets it.
+
+```
+func Reset(sigs ...os.Signal)
+```
+
+Reset gives the signals their usual effect again.
 
 ## package path
 
 Package path handles slash separated file paths. Functions that only cut a
 path return a borrowed window and allocate nothing.
+
+```
+func Abs(p string) Result[string]
+```
+
+Abs is the path from the root, cleaned.
 
 ```
 func Base(p string) &string
@@ -790,11 +2964,44 @@ func Ext(p string) &string
 Ext is the suffix from the last dot of the last element, or "".
 
 ```
+func Glob(pattern string) Result[[]string]
+```
+
+Glob lists the files that match a pattern, in order. Only a bad pattern is an
+error.
+
+```
+func IsAbs(p string) bool
+```
+
+IsAbs reports whether p starts at the root.
+
+```
 func Join(a string, b string) string
 ```
 
 Join puts a slash between two paths and cleans the result. An empty part is
 left out.
+
+```
+func Match(pattern string, name string) Result[bool]
+```
+
+Match reports whether name matches a shell pattern as a whole: *, ?, [a-z],
+[^abc] and \ escapes; neither * nor ? crosses a slash.
+
+```
+func Rel(base string, target string) Result[string]
+```
+
+Rel is the path that leads from base to target: Join(base, Rel) names the
+same file as target.
+
+```
+func Split(p string) (&string, &string)
+```
+
+Split cuts after the last slash: Split("a/b/c") is "a/b/" and "c".
 
 ## package prelude
 
@@ -919,6 +3126,12 @@ func parallel[T any, U any](items []T, f func(T) U) []U
 parallel applies f to every item on all CPUs and returns the results in
 order. Workers take small chunks from a shared counter, so uneven items
 still balance, and write straight into the result's storage.
+
+```
+func parallel_mut[T any](xs mut []T, f func(mut T))
+```
+
+parallel_mut calls f on every element of xs, on all CPUs.
 
 ```
 func shared[T any](v own T) Shared[T]
@@ -1085,6 +3298,12 @@ func (m mut Map[K, V]) remove(k K) Option[V]
 ```
 
 remove takes k out. The last entry moves into its place.
+
+```
+func (m mut Map[K, V]) reserve(n int)
+```
+
+reserve makes room for n entries in all, so that adding them moves nothing.
 
 ```
 func (m Map[K, V]) values() []V
@@ -1301,10 +3520,11 @@ panics.
 
 ```
 type error struct {
-	msg string
+	msg *string
 }
 ```
 
+An error is one pointer, so that a Result is as small as its value allows.
 error is a failure described by a message.
 
 ```
@@ -1342,6 +3562,13 @@ func [T any] (s mut []T) append(v own T)
 ```
 
 append adds v at the end.
+
+```
+func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &T]
+```
+
+chunks_mut lends xs as windows of n elements, the last one maybe shorter,
+that can be changed at the same time.
 
 ```
 func [T any] (s mut []T) clear()
@@ -1445,14 +3672,21 @@ reverse reverses the list in place.
 func [T ordered] (s mut []T) sort()
 ```
 
-sort puts the list in ascending order. The order of equal elements is not
-kept.
+sort puts the list in ascending order, NaNs first as in Go. The order of
+equal elements is not kept.
 
 ```
 func [T any] (s mut []T) sort_by(less func(T, T) bool)
 ```
 
 sort_by orders the list with less. The order of equal elements is not kept.
+
+```
+func [T __copy] (xs mut []T) split_at_mut(i int) (__Window[T, &T], __Window[T, &T])
+```
+
+split_at_mut lends xs as two windows, xs[:i] and xs[i:], that can be changed
+at the same time.
 
 ```
 func [T any] (s mut []T) truncate(keep int)
@@ -1543,6 +3777,277 @@ func (r mut Rand) Uint64() uint64
 ```
 
 Uint64 returns 64 random bits.
+
+## package regexp
+
+Package regexp has Go's syntax (RE2) and leftmost-first matching, in time
+linear in the input. Matching works on UTF-8 bytes. A Regexp is never
+written after Compile, so any number of tasks may use one.
+
+Not supported: \p and \P classes.
+
+```
+func Compile(expr string) Result[Regexp]
+```
+
+Compile reads an expression.
+
+```
+func MatchString(pattern string, s string) Result[bool]
+```
+
+MatchString compiles an expression and matches once.
+
+```
+func MustCompile(expr string) Regexp
+```
+
+MustCompile is Compile for expressions written in the program.
+
+```
+func QuoteMeta(s string) string
+```
+
+QuoteMeta escapes every character that means something in an expression.
+
+```
+type Regexp struct { /* unexported fields */ }
+```
+
+Regexp is a compiled expression, made by Compile or MustCompile.
+
+```
+func (re Regexp) FindAllString(s string, n int) []string
+```
+
+FindAllString copies the text of the matches that don't overlap, at most n
+of them if n >= 0. The list is empty when there is none.
+
+```
+func (re Regexp) FindAllStringIndex(s string, n int) [](int, int)
+```
+
+FindAllStringIndex lists the matches that don't overlap, at most n of them if
+n >= 0.
+
+```
+func (re Regexp) FindAllStringSubmatch(s string, n int) [][]string
+```
+
+FindAllStringSubmatch is FindAllString with the groups: each entry is the
+match followed by the text of every group.
+
+```
+func (re Regexp) FindString(s string) Option[string]
+```
+
+FindString is the leftmost match.
+
+```
+func (re Regexp) FindStringIndex(s string) Option[(int, int)]
+```
+
+FindStringIndex is where the leftmost match starts and ends.
+
+```
+func (re Regexp) FindStringSubmatch(s string) Option[[]string]
+```
+
+FindStringSubmatch is the text of the match and of each group.
+
+```
+func (re Regexp) FindStringSubmatchIndex(s string) Option[[]int]
+```
+
+FindStringSubmatchIndex gives the start and end of the leftmost match and of
+each group; -1 for a group that took no part.
+
+```
+func (re Regexp) MatchString(s string) bool
+```
+
+MatchString reports whether s contains a match.
+
+```
+func (re Regexp) NumSubexp() int
+```
+
+NumSubexp is the number of parenthesised groups that capture.
+
+```
+func (re Regexp) ReplaceAllLiteralString(src string, repl string) string
+```
+
+ReplaceAllLiteralString replaces every match with repl as it stands.
+
+```
+func (re Regexp) ReplaceAllString(src string, repl string) string
+```
+
+ReplaceAllString replaces every match with repl, in which $1 or ${name} is
+the text of a group.
+
+```
+func (re Regexp) ReplaceAllStringFunc(src string, f func(string) string) string
+```
+
+ReplaceAllStringFunc replaces every match with what f returns for it.
+
+```
+func (re Regexp) Split(s string, n int) []string
+```
+
+Split cuts s at the matches, into at most n pieces if n >= 0.
+
+```
+func (re Regexp) String() string
+```
+
+String is the expression the Regexp was compiled from.
+
+```
+func (re Regexp) SubexpIndex(name string) int
+```
+
+SubexpIndex is the number of the first group with this name, or -1.
+
+```
+func (re Regexp) SubexpNames() []string
+```
+
+SubexpNames lists the group names; the entry 0 and unnamed groups are "".
+
+## package slices
+
+Package slices works on lists of any element. Lists also have sort, reverse,
+contains, index, map, filter and fold as methods.
+
+```
+func BinarySearch[T ordered](xs []T, x T) (int, bool)
+```
+
+BinarySearch returns where x is, or would be, and whether it is there.
+
+```
+func BinarySearchFunc[T any, U any](xs []T, target U, cmp func(T, U) int) (int, bool)
+```
+
+BinarySearchFunc is BinarySearch in a list ordered by cmp, which says
+whether an element is before (negative), at (0) or after the target.
+
+```
+func Clone[T any](xs []T) []T
+```
+
+Clone is a new list with clones of the elements.
+
+```
+func Compact[T comparable](xs mut []T)
+```
+
+Compact drops elements equal to the one before them.
+
+```
+func Concat[T any](lists ...[]T) []T
+```
+
+Concat is a new list with clones of the elements of every list in turn.
+
+```
+func Contains[T comparable](xs []T, v T) bool
+```
+
+Contains reports whether v is in xs.
+
+```
+func ContainsFunc[T any](xs []T, f func(T) bool) bool
+```
+
+ContainsFunc reports whether f accepts any element.
+
+```
+func Equal[T comparable](a []T, b []T) bool
+```
+
+Equal reports whether a and b have equal elements in the same order.
+
+```
+func Index[T comparable](xs []T, v T) int
+```
+
+Index is where v first is, or -1.
+
+```
+func IndexFunc[T any](xs []T, f func(T) bool) int
+```
+
+IndexFunc is where the first element that f accepts is, or -1.
+
+```
+func IsSorted[T ordered](xs []T) bool
+```
+
+IsSorted reports whether no element is less than the one before it.
+
+```
+func Max[T ordered](xs []T) T
+```
+
+Max is a clone of the largest element, or a NaN if there is one. It panics on an
+empty list.
+
+```
+func MaxFunc[T any](xs []T, cmp func(T, T) int) Option[&T]
+```
+
+MaxFunc borrows the first of the largest elements, or is None for an empty
+list.
+
+```
+func Min[T ordered](xs []T) T
+```
+
+Min is a clone of the smallest element, or a NaN if there is one. It panics on an
+empty list.
+
+```
+func MinFunc[T any](xs []T, cmp func(T, T) int) Option[&T]
+```
+
+MinFunc borrows the first of the smallest elements, or is None for an empty
+list.
+
+```
+func Reverse[T any](xs mut []T)
+```
+
+Reverse reverses a list in place.
+
+```
+func Sort[T ordered](xs mut []T)
+```
+
+Sort sorts a list in place, NaNs first.
+
+```
+func SortFunc[T any](xs mut []T, cmp func(T, T) int)
+```
+
+SortFunc sorts by cmp, which is negative, zero or positive as a is before,
+with or after b.
+
+```
+func SortStableFunc[T any](xs mut []T, cmp func(T, T) int)
+```
+
+SortStableFunc keeps equal elements in their order.
+
+```
+func Sorted[T ordered](xs own []T) []T
+```
+
+Sorted sorts a list it is given and hands it back, as in
+slices.Sorted(maps.Keys(m)).
 
 ## package sort
 
@@ -2026,16 +4531,34 @@ func (b mut B) Error(msg string)
 Error prints msg and marks the benchmark as failed; it goes on.
 
 ```
+func (t mut B) Errorf(format string, args ...any)
+```
+
+Errorf is Error of the formatted text.
+
+```
 func (b mut B) Fatal(msg string)
 ```
 
 Fatal prints msg and ends the benchmark at once as failed.
 
 ```
+func (t mut B) Fatalf(format string, args ...any)
+```
+
+Fatalf is Fatal of the formatted text.
+
+```
 func (b mut B) Log(msg string)
 ```
 
 Log prints msg.
+
+```
+func (t mut B) Logf(format string, args ...any)
+```
+
+Logf is Log of the formatted text.
 
 ```
 func (b mut B) ResetTimer()
@@ -2074,6 +4597,12 @@ func (t mut T) Error(msg string)
 Error prints msg and marks the test as failed; the test goes on.
 
 ```
+func (t mut T) Errorf(format string, args ...any)
+```
+
+Errorf is Error of the formatted text.
+
+```
 func (t mut T) Fail()
 ```
 
@@ -2098,14 +4627,201 @@ func (t mut T) Fatal(msg string)
 Fatal prints msg and ends the test at once as failed.
 
 ```
+func (t mut T) Fatalf(format string, args ...any)
+```
+
+Fatalf is Fatal of the formatted text.
+
+```
 func (t mut T) Log(msg string)
 ```
 
 Log prints msg.
 
+```
+func (t mut T) Logf(format string, args ...any)
+```
+
+Logf is Log of the formatted text.
+
+## package text/tabwriter
+
+Package tabwriter lines up tab separated columns, by Go's rules: a cell ends
+at a tab, and a column is as wide as the widest cell in a run of lines that
+have it. The text after a line's last tab isn't part of a column.
+
+	w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, ' ', 0)
+	fmt.Fprintf(w, "name\tsize\t\n")
+	w.Flush()
+
+```
+const AlignRight uint = 4
+```
+
+flag: pad cells on the left
+
+```
+const Debug uint = 32
+```
+
+flag: print '|' between columns
+
+```
+func NewWriter(out os.File, minwidth int, tabwidth int, padding int, padchar byte, flags uint) Writer
+```
+
+NewWriter writes to out, as Go's tabwriter.NewWriter does. A negative size
+panics.
+
+```
+type Writer struct { /* unexported fields */ }
+```
+
+Writer collects text; Format or Flush lines its columns up.
+
+```
+func (w mut Writer) Flush() Result[void]
+```
+
+Flush writes the lined up text to the file.
+
+```
+func (w mut Writer) Format() string
+```
+
+Format returns what was written with the columns lined up, and empties the
+writer.
+
+```
+func (w mut Writer) Write(p []byte) Result[int]
+```
+
+Write collects p. It never returns Err.
+
+```
+func (w mut Writer) WriteString(s string) Result[int]
+```
+
+WriteString collects s. It never returns Err.
+
 ## package time
 
-Package time. A Duration is a count of nanoseconds.
+Package time. A Duration is a count of nanoseconds; a Time is an instant and
+the location it is shown in.
+
+```
+const Layout = "01/02 03:04:05PM '06 -0700"
+```
+
+the reference time itself
+
+```
+const ANSIC = "Mon Jan _2 15:04:05 2006"
+```
+
+as C's asctime
+
+```
+const UnixDate = "Mon Jan _2 15:04:05 MST 2006"
+```
+
+as the date command
+
+```
+const RubyDate = "Mon Jan 02 15:04:05 -0700 2006"
+```
+
+as Ruby
+
+```
+const RFC822 = "02 Jan 06 15:04 MST"
+```
+
+RFC 822, zone by name
+
+```
+const RFC822Z = "02 Jan 06 15:04 -0700"
+```
+
+RFC 822, zone as an offset
+
+```
+const RFC850 = "Monday, 02-Jan-06 15:04:05 MST"
+```
+
+RFC 850
+
+```
+const RFC1123 = "Mon, 02 Jan 2006 15:04:05 MST"
+```
+
+RFC 1123, zone by name
+
+```
+const RFC1123Z = "Mon, 02 Jan 2006 15:04:05 -0700"
+```
+
+RFC 1123, zone as an offset
+
+```
+const RFC3339 = "2006-01-02T15:04:05Z07:00"
+```
+
+RFC 3339, to the second
+
+```
+const RFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00"
+```
+
+RFC 3339 with the fraction of a second
+
+```
+const Kitchen = "3:04PM"
+```
+
+a time of day, 12 hour
+
+```
+const Stamp = "Jan _2 15:04:05"
+```
+
+a log stamp
+
+```
+const StampMilli = "Jan _2 15:04:05.000"
+```
+
+a log stamp, milliseconds
+
+```
+const StampMicro = "Jan _2 15:04:05.000000"
+```
+
+a log stamp, microseconds
+
+```
+const StampNano = "Jan _2 15:04:05.000000000"
+```
+
+a log stamp, nanoseconds
+
+```
+const DateTime = "2006-01-02 15:04:05"
+```
+
+date and time
+
+```
+const DateOnly = "2006-01-02"
+```
+
+a date
+
+```
+const TimeOnly = "15:04:05"
+```
+
+a time of day
 
 ```
 const Nanosecond Duration = 1
@@ -2144,11 +4860,191 @@ const Hour Duration = 3600000000000
 Hour is sixty minutes.
 
 ```
+const UTC Location = 0
+```
+
+offset zero
+
+```
+const Local Location = 1
+```
+
+the zone of the machine
+
+```
+const January Month = iota + 1
+```
+
+month 1
+
+```
+const (
+	February Month = iota + 1
+)
+```
+
+month 2
+
+```
+const (
+	March Month = iota + 1
+)
+```
+
+month 3
+
+```
+const (
+	April Month = iota + 1
+)
+```
+
+month 4
+
+```
+const (
+	May Month = iota + 1
+)
+```
+
+month 5
+
+```
+const (
+	June Month = iota + 1
+)
+```
+
+month 6
+
+```
+const (
+	July Month = iota + 1
+)
+```
+
+month 7
+
+```
+const (
+	August Month = iota + 1
+)
+```
+
+month 8
+
+```
+const (
+	September Month = iota + 1
+)
+```
+
+month 9
+
+```
+const (
+	October Month = iota + 1
+)
+```
+
+month 10
+
+```
+const (
+	November Month = iota + 1
+)
+```
+
+month 11
+
+```
+const (
+	December Month = iota + 1
+)
+```
+
+month 12
+
+```
+const Sunday Weekday = iota
+```
+
+day 0 of the week
+
+```
+const (
+	Monday Weekday = iota
+)
+```
+
+day 1 of the week
+
+```
+const (
+	Tuesday Weekday = iota
+)
+```
+
+day 2 of the week
+
+```
+const (
+	Wednesday Weekday = iota
+)
+```
+
+day 3 of the week
+
+```
+const (
+	Thursday Weekday = iota
+)
+```
+
+day 4 of the week
+
+```
+const (
+	Friday Weekday = iota
+)
+```
+
+day 5 of the week
+
+```
+const (
+	Saturday Weekday = iota
+)
+```
+
+day 6 of the week
+
+```
 func After(d Duration) chan Time
 ```
 
 After returns a channel that yields the time once, after d. It costs one
 allocation and no task.
+
+```
+func Date(year int, month Month, day int, hour int, min int, sec int, nsec int, loc Location) Time
+```
+
+Date is the time with these fields in loc. Values out of range carry over, as
+in Go: 32 October is 1 November.
+
+```
+func FixedZone(name string, offset int) Location
+```
+
+FixedZone is a zone offset seconds east of UTC. The name isn't kept: such a
+zone prints as its offset.
+
+```
+func NewTicker(d Duration) Ticker
+```
+
+NewTicker is a Ticker with the period d. It panics if d <= 0.
 
 ```
 func Now() Time
@@ -2157,16 +5053,65 @@ func Now() Time
 Now is the current time.
 
 ```
+func Parse(layout string, value string) Result[Time]
+```
+
+Parse reads a time written in a layout. Without a zone in the layout the
+time is UTC.
+
+```
+func ParseDuration(s string) Result[Duration]
+```
+
+ParseDuration reads "300ms", "-1.5h" or "2h45m".
+
+```
+func ParseInLocation(layout string, value string, loc Location) Result[Time]
+```
+
+ParseInLocation is Parse with loc as the zone of a value that names none.
+
+```
 func Since(t Time) Duration
 ```
 
-Since is the time that has passed since t.
+Since is the time passed since t.
 
 ```
 func Sleep(d Duration)
 ```
 
-Sleep pauses the current task for at least d.
+Sleep blocks the task for d; not at all if d <= 0.
+
+```
+func Tick(d Duration) chan Time
+```
+
+Tick is a ticker's channel, for a loop that never stops it.
+
+```
+func Unix(sec int, nsec int) Time
+```
+
+Unix is the local time sec seconds and nsec nanoseconds after 1970.
+
+```
+func UnixMicro(us int) Time
+```
+
+UnixMicro is the local time us microseconds after 1970.
+
+```
+func UnixMilli(ms int) Time
+```
+
+UnixMilli is the local time ms milliseconds after 1970.
+
+```
+func Until(t Time) Duration
+```
+
+Until is the time left until t.
 
 ```
 func WithTimeout[T any](d Duration, f func() T) Result[T]
@@ -2183,16 +5128,52 @@ type Duration int
 Duration is a length of time in nanoseconds.
 
 ```
+func (d Duration) Abs() Duration
+```
+
+Abs is d without its sign; the most negative Duration gives the largest.
+
+```
+func (d Duration) Hours() float64
+```
+
+Hours is d in hours, with the fraction.
+
+```
+func (d Duration) Microseconds() int
+```
+
+Microseconds is d in whole microseconds, rounded toward zero.
+
+```
 func (d Duration) Milliseconds() int
 ```
 
-Milliseconds is d as a whole number of milliseconds.
+Milliseconds is d in whole milliseconds, rounded toward zero.
+
+```
+func (d Duration) Minutes() float64
+```
+
+Minutes is d in minutes, with the fraction.
+
+```
+func (d Duration) Nanoseconds() int
+```
+
+Nanoseconds is d as a count of nanoseconds.
+
+```
+func (d Duration) Round(m Duration) Duration
+```
+
+Round rounds to the nearest multiple of m, halfway away from zero.
 
 ```
 func (d Duration) Seconds() float64
 ```
 
-Seconds is d as a number of seconds.
+Seconds is d in seconds, with the fraction.
 
 ```
 func (d Duration) String() string
@@ -2201,22 +5182,211 @@ func (d Duration) String() string
 String prints a Duration as Go does: 1.5s, 2m3s, 450ms.
 
 ```
+func (d Duration) Truncate(m Duration) Duration
+```
+
+Truncate rounds d toward zero to a multiple of m; d itself if m <= 0.
+
+```
+type Location int
+```
+
+Location says which clock a Time is read on: UTC, Local or a fixed zone.
+
+```
+type Month int
+```
+
+Month is a month of the year, January being 1.
+
+```
+func (m Month) String() string
+```
+
+String is the English name of the month.
+
+```
+type Ticker struct {
+	C chan Time
+}
+```
+
+A Ticker yields the time on C every period. Ticks nobody takes are dropped.
+
+```
+func (t Ticker) Stop()
+```
+
+Stop ends the ticks. It does not close C.
+
+```
 type Time struct { /* unexported fields */ }
 ```
 
 Time is a moment, as read by Now.
 
 ```
+func (t Time) Add(d Duration) Time
+```
+
+Add is t moved by d.
+
+```
+func (t Time) AddDate(years int, months int, days int) Time
+```
+
+AddDate adds calendar years, months and days.
+
+```
+func (t Time) After(u Time) bool
+```
+
+After reports whether t is later than u.
+
+```
+func (t Time) Before(u Time) bool
+```
+
+Before reports whether t is earlier than u.
+
+```
+func (t Time) Clock() (int, int, int)
+```
+
+Clock is the hour, minute and second.
+
+```
+func (t Time) Compare(u Time) int
+```
+
+Compare is -1, 0 or 1 as t is before, the same instant as, or after u.
+
+```
+func (t Time) Date() (int, Month, int)
+```
+
+Date is the year, month and day.
+
+```
+func (t Time) Day() int
+```
+
+Day is the day of the month.
+
+```
+func (t Time) Equal(u Time) bool
+```
+
+Equal reports whether t and u are the same instant, in whatever zones.
+
+```
+func (t Time) Format(layout string) string
+```
+
+Format writes the time in a layout such as "2006-01-02 15:04:05".
+
+```
+func (t Time) Hour() int
+```
+
+Hour is the hour, 0 to 23.
+
+```
+func (t Time) In(loc Location) Time
+```
+
+In is the same moment read in loc.
+
+```
+func (t Time) IsZero() bool
+```
+
+IsZero reports whether t is the zero Time: 1 January of year 1, 00:00 UTC.
+
+```
+func (t Time) Local() Time
+```
+
+Local is the same moment read in the local zone.
+
+```
+func (t Time) Location() Location
+```
+
+Location is the zone t is read in.
+
+```
+func (t Time) MarshalJSON() string
+```
+
+MarshalJSON and UnmarshalJSON give a Time the RFC 3339 form Go gives it.
+
+```
+func (t Time) Minute() int
+```
+
+Minute is the minute, 0 to 59.
+
+```
+func (t Time) Month() Month
+```
+
+Month is the month of t in its zone.
+
+```
+func (t Time) Nanosecond() int
+```
+
+Nanosecond is the part of the second, in nanoseconds.
+
+```
+func (t Time) Round(d Duration) Time
+```
+
+Round rounds to the nearest multiple of d, halfway values up.
+
+```
+func (t Time) Second() int
+```
+
+Second is the second, 0 to 59.
+
+```
+func (t Time) String() string
+```
+
+String is Go's form: 2006-01-02 15:04:05.999999999 -0700 MST.
+
+```
 func (t Time) Sub(u Time) Duration
 ```
 
-Sub is the time from u to t.
+Sub is t - u, from the monotonic clock when both have a reading of it. It
+stops at the largest and smallest Duration.
+
+```
+func (t Time) Truncate(d Duration) Time
+```
+
+Truncate rounds down to a multiple of d since year 1.
+
+```
+func (t Time) UTC() Time
+```
+
+UTC is the same moment read in UTC.
 
 ```
 func (t Time) Unix() int
 ```
 
 Unix is t in seconds since 1970 UTC.
+
+```
+func (t Time) UnixMicro() int
+```
+
+UnixMicro is t in microseconds since 1970 UTC.
 
 ```
 func (t Time) UnixMilli() int
@@ -2230,10 +5400,55 @@ func (t Time) UnixNano() int
 
 UnixNano is t in nanoseconds since 1970 UTC.
 
+```
+func (t mut Time) UnmarshalJSON(data string) Result[void]
+```
+
+UnmarshalJSON sets t from a quoted RFC 3339 string; null leaves it as it
+is. Anything else is Err.
+
+```
+func (t Time) Weekday() Weekday
+```
+
+Weekday is the day of the week.
+
+```
+func (t Time) Year() int
+```
+
+Year is the year of t in its zone.
+
+```
+func (t Time) YearDay() int
+```
+
+YearDay is the day of the year, from 1.
+
+```
+func (t Time) Zone() (string, int)
+```
+
+Zone is the abbreviation of the zone in effect and its offset in seconds east
+of UTC.
+
+```
+type Weekday int
+```
+
+Weekday is a day of the week, Sunday being 0.
+
+```
+func (d Weekday) String() string
+```
+
+String is the English name of the day.
+
 ## package unicode
 
-Package unicode classifies runes. Draft 0 knows ASCII fully; of the rest it
-knows the Latin-1, Greek and Cyrillic letters.
+Package unicode classifies runes. Draft 0 knows ASCII, Latin-1 and all white
+space as Go does; of other letters only the Greek from U+0386 to U+03CE and
+the Cyrillic from U+0400 to U+045F. Punctuation is ASCII only.
 
 ```
 func IsDigit(r rune) bool

@@ -444,6 +444,27 @@ func (m *machine) extern(f *mir.Func, a []value) value {
 		m.block(func() bool { return s.locks[c] == 0 })
 		s.locks[c] = -1
 		return nil
+	case "rt_rw_lock":
+		c := m.deref(a[0].(pointer))
+		if num(1) != 0 {
+			m.block(func() bool { return s.locks[c] == 0 })
+			s.locks[c] = -1
+			return nil
+		}
+		m.block(func() bool { return s.locks[c] >= 0 })
+		s.locks[c]++
+		return nil
+	case "rt_rw_unlock":
+		c := m.deref(a[0].(pointer))
+		switch n := s.locks[c]; {
+		case num(1) != 0 && n == -1:
+			s.locks[c] = 0
+		case num(1) == 0 && n > 0:
+			s.locks[c]--
+		default:
+			m.fail("unlock of a lock that isn't held")
+		}
+		return nil
 	case "rt_mutex_unlock":
 		delete(s.locks, m.deref(a[0].(pointer)))
 		return nil
