@@ -1,0 +1,166 @@
+package store
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+// inDir runs a test in a directory of its own.
+func inDir(f func(string)) {
+	dir := os.MkdirTemp("", "vault-*").unwrap()
+	defer os.RemoveAll(dir)
+	f(dir)
+}
+
+func small() Options {
+	return Options{SegmentBytes: 1000, NoSync: true}
+}
+
+func get(s Store, key string) string {
+	return s.Get(key).unwrap().or("-")
+}
+
+func TestPutGetDelete(t mut testing.T) {
+	inDir(func(dir) {
+		s := Open(dir, Options{}).unwrap()
+		s.Put("a", "1").unwrap()
+		s.Put("b", "").unwrap()
+		s.Put("a", "2\n\x00").unwrap()
+		s.Put("c", "3").unwrap()
+		s.Delete("c").unwrap()
+		s.Delete("never").unwrap()
+		if got := get(s, "a") + get(s, "b") + get(s, "c"); got != "2\n\x00-" {
+			t.Errorf("got %q", got)
+		}
+		if s.Has("c") || !s.Has("b") || s.Keys("").join(" ") != "a b" {
+			t.Error("the keys are wrong")
+		}
+	})
+}
+
+func TestReopen(t mut testing.T) {
+	inDir(func(dir) {
+		for round := range 5 {
+			s := Open(dir, small()).unwrap()
+			for i := range 100 {
+				want := fmt.Sprint((round - 1) * i)
+				if got := get(s, fmt.Sprint("k", i)); round > 0 && got != want && !(i%7 == 0 && got == "-") {
+					t.Errorf("round %d: k%d is %s, want %s", round, i, got, want)
+				}
+				s.Put(fmt.Sprint("k", i), fmt.Sprint(round * i)).unwrap()
+				if i%7 == 0 {
+					s.Delete(fmt.Sprint("k", i)).unwrap()
+				}
+			}
+			if round == 3 && !s.Compact().unwrap() {
+				t.Error("nothing was compacted")
+			}
+		}
+		st := Open(dir, small()).unwrap().Stats()
+		if st.Keys != 85 || st.Segments < 3 || st.Dead <= 0 {
+			t.Errorf("got %+v", st)
+		}
+	})
+}
+
+// Whatever part of the last record reached the disk, those before it are there.
+func TestTornWrite(t mut testing.T) {
+	inDir(func(dir) {
+		log := segmentPath(dir, 1)
+		{
+			s := Open(dir, small()).unwrap()
+			s.Put("a", "first").unwrap()
+			s.Put("b", "second").unwrap()
+		}
+		whole := os.ReadFile(log).unwrap()
+		first := parseRecord(whole, 0).unwrap().next()
+		for cut := first; cut < len(whole); cut++ {
+			os.WriteFile(log, whole[:cut]).unwrap()
+			s := Open(dir, small()).unwrap()
+			if get(s, "a") != "first" || get(s, "b") != "-" {
+				t.Errorf("cut at %d: wrong contents", cut)
+			}
+			s.Put("c", "third").unwrap()
+			if get(Open(dir, small()).unwrap(), "c") != "third" {
+				t.Errorf("cut at %d: a write after it was lost", cut)
+			}
+		}
+	})
+}
+
+func TestDamage(t mut testing.T) {
+	inDir(func(dir) {
+		{
+			s := Open(dir, small()).unwrap()
+			for i := range 100 {
+				s.Put(fmt.Sprint(i), "some value").unwrap()
+			}
+		}
+		f := os.OpenFile(segmentPath(dir, 1), os.O_WRONLY, 0).unwrap()
+		_ = f.WriteAt([]byte("x"), 40).unwrap()
+		match Open(dir, small()) {
+			Ok(_) => t.Error("a damaged segment was accepted")
+			Err(e) => fmt.Println(e)
+		}
+	})
+}
+
+// A crash in a compaction leaves the new segment outside the manifest, or old
+// ones that are no longer in it.
+func TestStrays(t mut testing.T) {
+	inDir(func(dir) {
+		{
+			s := Open(dir, small()).unwrap()
+			s.Put("a", "1").unwrap()
+		}
+		os.CopyFile(segmentPath(dir, 1), segmentPath(dir, 7)).unwrap()
+		s := Open(dir, small()).unwrap()
+		if get(s, "a") != "1" || os.Exists(segmentPath(dir, 7)) {
+			t.Error("the stray is still there")
+		}
+	})
+}
+
+func TestManyTasks(t mut testing.T) {
+	inDir(func(dir) {
+		{
+			s := Open(dir, small()).unwrap()
+			scope {
+				for w := range 8 {
+					go func() {
+						for i := range 300 {
+							key := fmt.Sprintf("%d/%d", w, i % 50)
+							s.Put(key, fmt.Sprint(i)).unwrap()
+							if get(s, key) != fmt.Sprint(i) {
+								panic("a task doesn't see its own write")
+							}
+						}
+					}()
+				}
+				for _ := range 3 {
+					go func() {
+						for _ := range 5 {
+							_ = s.Compact().unwrap()
+						}
+					}()
+				}
+			}
+			_ = s.Compact().unwrap()
+			if st := s.Stats(); st.Keys != 400 || st.Dead != 0 || st.Segments != 2 {
+				t.Errorf("got %+v", st)
+			}
+		}
+		s := Open(dir, small()).unwrap()
+		for w := range 8 {
+			for i := range 50 {
+				if got := get(s, fmt.Sprintf("%d/%d", w, i)); got != fmt.Sprint(250 + i) {
+					t.Errorf("%d/%d is %s", w, i, got)
+				}
+			}
+		}
+		if len(os.ReadDir(dir).unwrap()) != 3 {
+			t.Errorf("files are left: %v", os.ReadDir(dir))
+		}
+	})
+}

@@ -1,0 +1,330 @@
+// Package store is a key-value store in a directory. The keys are in memory,
+// the values in log files that are only appended to:
+//
+//	000001.log ..  segments, see record.alloy
+//	MANIFEST       the numbers of the segments in use, oldest first
+//
+// A write is in the log, and on the disk, before it is reported as done. Tasks
+// that write at the same time share one trip to the disk. Only one process may
+// have a directory open.
+package store
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Options are the settings of a store. The zero value is safe but small.
+type Options struct {
+	SegmentBytes int  // when to begin a new segment; 0 means 64 MB
+	NoSync       bool // leave it to the system when to write to the disk
+}
+
+// Stats says how much is stored.
+type Stats struct {
+	Keys     int
+	Segments int
+	Bytes    int // of all segments
+	Dead     int // of records that a later one replaced
+}
+
+// Store may be used by many tasks at once.
+type Store struct {
+	dir        string
+	opts       Options
+	state      sync.RWMutex[state]
+	waiting    Mutex[batch]
+	log        Mutex[segmentLog] // held while a batch is written
+	compacting Atomic
+}
+
+// state is what readers need. It has no write that is not in the log yet.
+type state struct {
+	index    map[string]spot
+	live     int // bytes of the records in index
+	segments map[int]segment
+	order    []int // of the segments, oldest first
+	next     int   // the number of the next segment
+}
+
+type segment struct {
+	file os.File
+	size int
+}
+
+// spot is where the record of a key is.
+type spot struct {
+	segment int
+	at      int
+	size    int
+	value   int
+}
+
+// segmentLog is the segment that is written to.
+type segmentLog struct {
+	file    os.File
+	id      int
+	size    int
+	written int // batches so far
+	broken  Option[string]
+}
+
+// batch collects writes until a task takes it to the disk.
+type batch struct {
+	number  int
+	data    []byte
+	records []record // positions are those in data
+}
+
+// Open opens the store in a directory, which is made if there is none. What a
+// crash left unfinished is cleaned up.
+func Open(dir string, opts Options) Result[Store] {
+	os.MkdirAll(dir)?
+	o := opts
+	if o.SegmentBytes == 0 {
+		o.SegmentBytes = 64 << 20
+	}
+	order := match readManifest(dir)? {
+		Some(ids) => ids
+		None => {
+			_ = os.Create(segmentPath(dir, 1))?
+			writeManifest(dir, []int{1})?
+			[]int{1}
+		}
+	}
+	removeStrays(dir, order)?
+	st := state{order: order.clone(), next: order.fold(0, func(a, b) => max(a, b)) + 1}
+	for i, id := range order {
+		st.load(dir, id, i == len(order)-1).context(segmentPath(dir, id))?
+	}
+	active := order[len(order)-1]
+	file := os.OpenAppend(segmentPath(dir, active))?
+	return Ok(Store{
+		dir:        dir.clone(),
+		opts:       o,
+		log:        mutex(segmentLog{id: active, size: file.Size(), file: file}),
+		state:      sync.NewRWMutex(st),
+		waiting:    mutex(batch{}),
+		compacting: atomic(0),
+	})
+}
+
+// load reads a segment and applies its records. The last segment may end in a
+// record that was being written in a crash: it is cut off.
+func (st mut state) load(dir string, id int, last bool) Result[void] {
+	name := segmentPath(dir, id)
+	data := os.ReadFile(name)?
+	at := 0
+	for at < len(data) {
+		match parseRecord(data, at) {
+			Some(r) => {
+				at = r.next()
+				st.apply(r, id, 0)
+			}
+			None if last => {
+				f := os.OpenFile(name, os.O_WRONLY, 0)?
+				f.Truncate(at)?
+				f.Sync()?
+				break
+			}
+			None => return Err(errorf("damaged at byte %d", at))
+		}
+	}
+	st.segments[id] = segment{file: os.Open(name)?, size: at}
+	return Ok()
+}
+
+// apply makes the index show a record whose batch begins at base.
+func (st mut state) apply(r record, segment int, base int) {
+	if Some(old) := st.index.get(r.key) {
+		st.live -= old.size
+	}
+	match r.kind {
+		put => {
+			st.live += r.size
+			st.index[r.key.clone()] = spot{segment: segment, at: base + r.at, size: r.size, value: r.value}
+		}
+		remove => _ = st.index.remove(r.key)
+	}
+}
+
+// Get returns the value of a key.
+func (s Store) Get(key string) Result[Option[string]] {
+	return s.state.Read(func(st) Result[Option[string]] {
+		match st.index.get(key) {
+			Some(at) => {
+				buf := make([]byte, at.value)
+				n := st.segment(at.segment).file.ReadAt(buf, at.at + at.size - at.value)?
+				if n < len(buf) {
+					return Err(errorf("segment %d is shorter than it was", at.segment))
+				}
+				return Ok(Some(string(buf)))
+			}
+			None => return Ok(None)
+		}
+	})
+}
+
+func (st state) segment(id int) &segment {
+	return st.segments.get(id).expect("a key is in a segment that is gone")
+}
+
+// Has reports whether there is a key.
+func (s Store) Has(key string) bool {
+	return s.state.Read(func(st) => st.index.has(key))
+}
+
+// Keys lists all keys that begin with prefix, in order.
+func (s Store) Keys(prefix string) []string {
+	keys := s.state.Read(func(st) => st.index.keys().filter(func(k) => strings.HasPrefix(k, prefix)))
+	keys.sort()
+	return keys
+}
+
+// Stats counts what is stored.
+func (s Store) Stats() Stats {
+	return s.state.Read(func(st) {
+		bytes := 0
+		for _, seg := range st.segments {
+			bytes += seg.size
+		}
+		return Stats{Keys: len(st.index), Segments: len(st.order), Bytes: bytes, Dead: bytes - st.live}
+	})
+}
+
+// Put stores a value and returns when it is safe.
+func (s Store) Put(key string, value string) Result[void] {
+	return s.Commit(s.StagePut(key, value))
+}
+
+// Delete removes a key and returns when that is safe.
+func (s Store) Delete(key string) Result[void] {
+	return s.Commit(s.StageDelete(key))
+}
+
+// StagePut begins a Put. It counts, and Get sees it, after a Commit with the
+// number returned. One Commit is enough for many staged writes: the last.
+func (s Store) StagePut(key string, value string) int {
+	return s.stage(put, key, value)
+}
+
+// StageDelete begins a Delete, see StagePut.
+func (s Store) StageDelete(key string) int {
+	return s.stage(remove, key, "")
+}
+
+func (s Store) stage(k kind, key string, value string) int {
+	return s.waiting.with(func(b) {
+		at := len(b.data)
+		appendRecord(b.data, k, key, value)
+		b.records.append(record{kind: k, key: key.clone(), at: at, size: len(b.data) - at, value: len(value)})
+		return b.number
+	})
+}
+
+// Commit waits until the staged write with this number, and all before it, are
+// in the log. The first task to come writes for all that wait behind it.
+func (s Store) Commit(number int) Result[void] {
+	return s.log.with(func(l) Result[void] {
+		if Some(why) := l.broken {
+			return Err(errorf("the log can't be written: %s", why))
+		}
+		if l.written > number {
+			return Ok()
+		}
+		b := s.waiting.with(func(w) => replace(w, batch{number: w.number + 1}))
+		if Err(e) := s.write(l, b) {
+			// Nobody knows what is in the file now. Reading goes on.
+			l.broken = Some(e.message().clone())
+			return Err(e)
+		}
+		return Ok()
+	})
+}
+
+func (s Store) write(l mut segmentLog, b batch) Result[void] {
+	if l.size >= s.opts.SegmentBytes {
+		s.rotate(l)?
+	}
+	_ = l.file.Write(b.data)?
+	if !s.opts.NoSync {
+		l.file.Sync()?
+	}
+	s.state.Write(func(st) {
+		for _, r := range b.records {
+			st.apply(r, l.id, l.size)
+		}
+		if Some(seg) := st.segments.get_mut(l.id) {
+			seg.size += len(b.data)
+		}
+	})
+	l.size += len(b.data)
+	l.written++
+	return Ok()
+}
+
+// rotate begins a new segment.
+func (s Store) rotate(l mut segmentLog) Result[void] {
+	l.file.Sync()?
+	id := s.newNumber()
+	name := segmentPath(s.dir, id)
+	l.file = os.Create(name)?
+	l.id = id
+	l.size = 0
+	return s.state.Write(func(st) Result[void] {
+		st.order.append(id)
+		st.segments[id] = segment{file: os.Open(name)?, size: 0}
+		return writeManifest(s.dir, st.order)
+	})
+}
+
+func (s Store) newNumber() int {
+	return s.state.Write(func(st) {
+		st.next++
+		return st.next - 1
+	})
+}
+
+// ---- the directory ----
+
+func segmentPath(dir string, id int) string {
+	return path.Join(dir, fmt.Sprintf("%06d.log", id))
+}
+
+func readManifest(dir string) Result[Option[[]int]] {
+	name := path.Join(dir, "MANIFEST")
+	if !os.Exists(name) {
+		return Ok(None)
+	}
+	ids := strings.Fields(os.ReadTextFile(name)?).map(func(w) => strconv.Atoi(w)).all_ok().context(name)?
+	if len(ids) == 0 {
+		return Err(errorf("%s is empty", name))
+	}
+	return Ok(Some(ids))
+}
+
+// writeManifest replaces the manifest in one step, so that a crash leaves the
+// old one or the new one.
+func writeManifest(dir string, order []int) Result[void] {
+	name := path.Join(dir, "MANIFEST")
+	f := os.Create(name + ".new")?
+	_ = f.WriteString(order.map(func(id) => strconv.Itoa(id)).join("\n") + "\n")?
+	f.Sync()?
+	os.Rename(name + ".new", name)?
+	return os.Open(dir)?.Sync()
+}
+
+// removeStrays deletes segments that a crash left outside the manifest.
+func removeStrays(dir string, order []int) Result[void] {
+	used := order.map(func(id) => path.Base(segmentPath(dir, id)).clone())
+	for _, name := range os.ReadDir(dir)? {
+		if strings.HasSuffix(name, ".log") && !used.contains(name) {
+			os.Remove(path.Join(dir, name))?
+		}
+	}
+	return Ok()
+}

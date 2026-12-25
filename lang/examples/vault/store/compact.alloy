@@ -1,0 +1,103 @@
+package store
+
+import "os"
+
+const copyBuffer = 1 << 20
+
+// move is a record to keep and where it stood.
+type move struct {
+	key  string
+	from spot
+}
+
+// Wasteful reports whether a Compact would free at least half of the space.
+func (s Store) Wasteful() bool {
+	st := s.Stats()
+	return st.Bytes > s.opts.SegmentBytes / 16 && st.Dead > st.Bytes / 2
+}
+
+// Compact writes the records that still count into one new segment and removes
+// the old ones. Reads and writes go on meanwhile. It reports false if another
+// task is at it already.
+func (s Store) Compact() Result[bool] {
+	if !s.compacting.cas(0, 1) {
+		return Ok(false)
+	}
+	defer s.compacting.store(0)
+
+	// Nothing is added to the segments before the new one.
+	old := s.log.with(func(l) Result[[]int] {
+		s.rotate(l)?
+		return Ok(s.state.Read(func(st) => st.order[:len(st.order)-1].clone()))
+	})?
+	moves := s.state.Read(func(st) {
+		list := []move{}
+		for key, at := range st.index {
+			if old.contains(at.segment) {
+				list.append(move{key: key.clone(), from: at})
+			}
+		}
+		return list
+	})
+	moves.sort_by(func(a, b) => a.from.segment < b.from.segment || a.from.segment == b.from.segment && a.from.at < b.from.at)
+
+	merged := s.newNumber()
+	name := segmentPath(s.dir, merged)
+	size := s.copyRecords(moves, os.Create(name)?)?
+
+	// The log is held so that no new segment gets into the manifest meanwhile.
+	s.log.with(func(_) => s.state.Write(func(st) Result[void] {
+		order := []int{merged}
+		order.extend(st.order[len(old):])
+		writeManifest(s.dir, order)?
+		st.order = order
+		at := 0
+		for _, m := range moves {
+			if Some(now) := st.index.get_mut(m.key) {
+				// Else it was written again since.
+				if now.segment == m.from.segment && now.at == m.from.at {
+					now.segment = merged
+					now.at = at
+				}
+			}
+			at += m.from.size
+		}
+		st.segments[merged] = segment{file: os.Open(name)?, size: size}
+		for _, id := range old {
+			_ = st.segments.remove(id)
+		}
+		return Ok()
+	}))?
+	for _, id := range old {
+		os.Remove(segmentPath(s.dir, id))?
+	}
+	return Ok(true)
+}
+
+// copyRecords writes the records to out in the order of moves and returns their
+// size.
+func (s Store) copyRecords(moves []move, out os.File) Result[int] {
+	size := 0
+	buf := []byte{}
+	i := 0
+	for i < len(moves) {
+		id := moves[i].from.segment
+		file := os.Open(segmentPath(s.dir, id))?
+		for ; i < len(moves) && moves[i].from.segment == id; i++ {
+			from := moves[i].from
+			at := len(buf)
+			buf.extend(make([]byte, from.size))
+			if file.ReadAt(buf[at:], from.at)? != from.size {
+				return Err(errorf("segment %d is shorter than it was", id))
+			}
+			size += from.size
+			if len(buf) >= copyBuffer {
+				_ = out.Write(buf)?
+				buf.clear()
+			}
+		}
+	}
+	_ = out.Write(buf)?
+	out.Sync()?
+	return Ok(size)
+}

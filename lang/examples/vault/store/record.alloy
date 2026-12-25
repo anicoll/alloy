@@ -1,0 +1,83 @@
+package store
+
+import "hash/crc32"
+
+// A segment is a file of records, each
+//
+//	checksum of the rest (4 bytes), kind (1), length of the key (4),
+//	length of the value (4), key, value
+//
+// with the numbers in little-endian order.
+const headerSize = 13
+
+const maxLen = 1 << 30
+
+type kind enum {
+	put
+	remove
+}
+
+// record is where one stands in a segment.
+type record struct {
+	kind  kind
+	key   string
+	at    int
+	size  int
+	value int // the length of the value, which comes last
+}
+
+func (r record) next() int {
+	return r.at + r.size
+}
+
+func appendRecord(out mut []byte, k kind, key string, value string) {
+	start := len(out)
+	putUint32(out, 0)
+	out.append(match k {
+		put => 1
+		remove => 2
+	})
+	putUint32(out, len(key))
+	putUint32(out, len(value))
+	out.extend([]byte(key))
+	out.extend([]byte(value))
+	sum := crc32.ChecksumIEEE(out[start+4:])
+	for i := range 4 {
+		out[start+i] = byte(sum >> uint32(8 * i))
+	}
+}
+
+func putUint32(out mut []byte, n int) {
+	for i := range 4 {
+		out.append(byte(n >> (8 * i)))
+	}
+}
+
+func uint32At(data []byte, at int) int {
+	n := 0
+	for i := range 4 {
+		n |= int(data[at+i]) << (8 * i)
+	}
+	return n
+}
+
+// parseRecord reads the record at a position. It is None at the end of the data,
+// and for a record that is cut off or damaged.
+func parseRecord(data []byte, at int) Option[record] {
+	if at + headerSize > len(data) {
+		return None
+	}
+	klen := uint32At(data, at+5)
+	vlen := uint32At(data, at+9)
+	end := at + headerSize + klen + vlen
+	if end > len(data) || crc32.ChecksumIEEE(data[at+4:end]) != uint32(uint32At(data, at)) {
+		return None
+	}
+	var k kind = match data[at+4] {
+		1 => put
+		2 => remove
+		_ => return None
+	}
+	key := string(data[at+headerSize:at+headerSize+klen])
+	return Some(record{kind: k, key: key, at: at, size: end - at, value: vlen})
+}
