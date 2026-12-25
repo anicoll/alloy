@@ -22,6 +22,7 @@ import (
 // toolchain is clang plus the flags every object is built with.
 type toolchain struct {
 	cc, version string
+	os, arch    string // of the programs built, in Go's names
 	opt         int
 	debug       bool
 	flags       []string // shared by the runtime, the program and the link
@@ -44,20 +45,37 @@ func newToolchain(o Options) (*toolchain, error) {
 		return nil, fmt.Errorf("%s --version: %w", cc, err)
 	}
 	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize, noLTO: o.NoLTO}
-	_, err = exec.LookPath("ld.lld")
-	t.lld = err == nil && runtime.GOOS == "linux"
+	t.os, t.arch = target(t.version)
+	switch t.os {
+	case "linux":
+		_, err = exec.LookPath("ld.lld")
+		t.lld = err == nil
+	case "darwin":
+		// Apple's linker does LTO with the libLTO beside clang. ld64.lld is only
+		// sure to read the bitcode of the clang it came with.
+		beside := filepath.Join(filepath.Dir(cc), "ld64.lld")
+		if real, err := filepath.EvalSymlinks(cc); err == nil && real != cc {
+			beside = filepath.Join(filepath.Dir(real), "ld64.lld")
+		}
+		_, err = os.Stat(beside)
+		t.lld = err == nil
+	}
 	t.flags = []string{fmt.Sprintf("-O%d", o.Opt), "-fno-pie", "-pthread", "-fomit-frame-pointer"}
+	if t.os == "darwin" { // every program is position independent there
+		t.flags = []string{t.flags[0], "-pthread", "-fomit-frame-pointer"}
+	}
 	cpuFlag := "-march="
-	if runtime.GOARCH == "arm64" {
+	if t.arch == "arm64" {
 		cpuFlag = "-mcpu="
 	}
-	if runtime.GOARCH == "amd64" {
+	if t.arch == "amd64" {
 		// LLVM counts on fast gather instructions. Since the fixes for Downfall they
 		// are slow on many Intel CPUs, and never were fast on AMD's: a loop with
 		// one took twice as long as without vectors.
 		t.flags = append(t.flags, "-mno-gather")
 	}
-	if o.CPU != "" && o.CPU != "baseline" {
+	cross := t.os != runtime.GOOS || t.arch != runtime.GOARCH
+	if o.CPU != "" && o.CPU != "baseline" && !(cross && o.CPU == "native") {
 		t.flags = append(t.flags, cpuFlag+o.CPU)
 	}
 	if o.Debug {
@@ -69,10 +87,35 @@ func newToolchain(o Options) (*toolchain, error) {
 	return t, nil
 }
 
+// target reads what clang builds for from the output of clang --version. It is
+// another system than this one if ALLOYC_CC names a script that runs clang with
+// a --target.
+func target(version string) (goos, goarch string) {
+	goos, goarch = runtime.GOOS, runtime.GOARCH
+	m := reTarget.FindStringSubmatch(version)
+	if m == nil {
+		return goos, goarch
+	}
+	switch cpu, _, _ := strings.Cut(m[1], "-"); cpu {
+	case "aarch64", "arm64":
+		goarch = "arm64"
+	case "x86_64":
+		goarch = "amd64"
+	}
+	switch {
+	case strings.Contains(m[1], "-linux"):
+		goos = "linux"
+	case strings.Contains(m[1], "-apple-"):
+		goos = "darwin"
+	}
+	return goos, goarch
+}
+
 // lto reports whether the runtime is linked as bitcode so that it inlines.
-// -O1 is for quick builds: it goes without, which halves the time.
+// -O1 is for quick builds: it goes without, which halves the time. On macOS
+// debug information stays in the object files, which LTO doesn't leave behind.
 func (t *toolchain) lto() bool {
-	return !t.noLTO && t.sanitize == "" && t.opt > 1 && (t.lld || runtime.GOOS == "darwin")
+	return !t.noLTO && t.sanitize == "" && t.opt > 1 && (t.lld || t.os == "darwin") && !(t.debug && t.os == "darwin")
 }
 
 func (t *toolchain) run(args ...string) error {
@@ -84,6 +127,7 @@ func (t *toolchain) run(args ...string) error {
 }
 
 var (
+	reTarget   = regexp.MustCompile(`(?m)^Target: (\S+)`)
 	reLayout   = regexp.MustCompile(`(?m)^target datalayout = "(.*)"$`)
 	reTriple   = regexp.MustCompile(`(?m)^target triple = "(.*)"$`)
 	reCPU      = regexp.MustCompile(`"target-cpu"="([^"]*)"`)
@@ -99,6 +143,9 @@ func (t *toolchain) sources() (names []string, data map[string][]byte, err error
 	for _, e := range entries {
 		switch path.Ext(e.Name()) {
 		case ".c", ".h", ".S":
+			if t.os != "darwin" && strings.HasSuffix(strings.TrimSuffix(e.Name(), path.Ext(e.Name())), "_darwin") {
+				continue
+			}
 			b, err := fs.ReadFile(lang.Runtime, "runtime/"+e.Name())
 			if err != nil {
 				return nil, nil, err
@@ -121,15 +168,7 @@ func (t *toolchain) prepare() (objs []string, o codegen.Options, err error) {
 	fmt.Fprintln(h, "v1", t.version, t.flags, t.lto())
 	if strings.Contains(strings.Join(t.flags, " "), "=native") {
 		// "native" means something else on another machine sharing the cache.
-		cpu, _ := os.ReadFile("/proc/cpuinfo")
-		for _, l := range strings.Split(string(cpu), "\n") {
-			if strings.HasPrefix(l, "flags") || strings.HasPrefix(l, "model name") {
-				fmt.Fprintln(h, l)
-				if strings.HasPrefix(l, "flags") {
-					break
-				}
-			}
-		}
+		fmt.Fprintln(h, cpuModel())
 	}
 	for _, n := range names {
 		fmt.Fprintf(h, "%s %d\n%s", n, len(data[n]), data[n])
@@ -222,7 +261,7 @@ func (t *toolchain) link(ll string, objs []string, out string, extra []string) e
 	if err := t.run(args...); err != nil {
 		return err
 	}
-	if runtime.GOOS == "linux" {
+	if t.os == "linux" {
 		return addTrace(out, !t.debug)
 	}
 	return nil
@@ -242,8 +281,11 @@ func (t *toolchain) linkArgs() []string {
 			args = append(args, "-fuse-ld=lld", "-Wl,--lto-O"+fmt.Sprint(min(t.opt, 3)), "-Wl,-mllvm,-vectorize-slp=false")
 		}
 	}
-	if runtime.GOOS == "linux" {
+	switch t.os {
+	case "linux":
 		args = append(args, "-no-pie")
+	case "darwin":
+		args = append(args, "-Wl,-dead_strip")
 	}
 	return args
 }
@@ -255,7 +297,11 @@ func (t *toolchain) linkSanitized(ll string, objs []string, out string) error {
 	if err := t.run(append(append([]string{}, t.flags...), "-Wno-override-module", "-c", ll, "-o", obj)...); err != nil {
 		return err
 	}
-	args := append([]string{"-fsanitize=" + t.sanitize, "-pthread", "-no-pie", obj}, objs...)
+	args := append([]string{"-fsanitize=" + t.sanitize, "-pthread"}, obj)
+	if t.os == "linux" {
+		args = append(args, "-no-pie")
+	}
+	args = append(args, objs...)
 	args = append(args, "-lm", "-o", out)
 	err := t.run(args...)
 	if err == nil {

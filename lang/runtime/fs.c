@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/sendfile.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -40,7 +39,7 @@ RT_NOINLINE int64_t rt_stat_full(const uint8_t *path, int64_t len, bool follow, 
   if (st.st_mode & S_ISVTX) mode |= 1 << 20;
   out[0] = st.st_size;
   out[1] = mode;
-  out[2] = (int64_t)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec;
+  out[2] = os_mtime_ns(&st);
   return 0;
 }
 
@@ -119,7 +118,7 @@ RT_NOINLINE int64_t rt_copy_fd(int32_t from, int32_t to) {
   int64_t total = 0;
   rt_before_block();
   for (;;) {
-    ssize_t n = sendfile(to, from, NULL, 1 << 30);
+    ssize_t n = os_copy(to, from);
     if (n < 0 && (errno == EINVAL || errno == ENOSYS) && total == 0) break;  // not for sendfile
     if (n <= 0) {
       int64_t r = n < 0 ? -(int64_t)errno : total;

@@ -117,7 +117,7 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 	// Line tables cost nothing at run time; assembly and IR stay readable
 	// without them.
 	target.Debug = o.Debug
-	target.Lines = o.Debug || o.Emit == ""
+	target.Lines = o.Debug || o.Emit == "" && tc.os == "linux" // for addTrace
 	var ir bytes.Buffer
 	if err := codegen.Emit(p, target, &ir); err != nil {
 		return err
