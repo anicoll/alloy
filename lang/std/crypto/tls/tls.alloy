@@ -1,0 +1,543 @@
+// Package tls: encrypted connections, TLS 1.2 and 1.3. A client checks the
+// server's certificate against the system's roots and the server's name unless
+// told otherwise. As with net, a call that would block parks the task and can be
+// cancelled, and one task may read while another writes.
+//
+// The work is done by the system's OpenSSL 3, which is loaded when a program
+// first uses this package. Without it, every function here returns an error that
+// says what to install.
+package tls
+
+import (
+	"net"
+	"strings"
+	"time"
+)
+
+extern func rt_net_deadline(ns int) int
+extern func rt_net_strerror(err int32, buf rawptr[byte], cap int) int
+extern func rt_tls_pem_check(p rawptr[byte], n int, err rawptr[byte]) int
+extern func rt_tls_cert_retain(c rawptr[byte])
+extern func rt_tls_cert_release(c rawptr[byte])
+extern func rt_tls_cert_parse(cp rawptr[byte], cn int, kp rawptr[byte], kn int, err rawptr[byte]) rawptr[byte]
+extern func rt_tls_cert_load(cp rawptr[byte], cn int, kp rawptr[byte], kn int, err rawptr[byte]) rawptr[byte]
+extern func rt_tls_ctx_new(flags int, min int, alpn rawptr[byte], an int, roots rawptr[byte], rn int, certs rawptr[rawptr[byte]], cn int, err rawptr[byte]) rawptr[byte]
+extern func rt_tls_ctx_retain(c rawptr[byte])
+extern func rt_tls_ctx_release(c rawptr[byte])
+extern func rt_tls_new(ctx rawptr[byte], fd int32, name rawptr[byte], n int, err rawptr[byte]) rawptr[byte]
+extern func rt_tls_free(t rawptr[byte])
+extern func rt_tls_handshake(t rawptr[byte], deadline int) int
+extern func rt_tls_read(t rawptr[byte], p rawptr[byte], n int, deadline int) int
+extern func rt_tls_write(t rawptr[byte], a rawptr[byte], an int, b rawptr[byte], bn int, deadline int) int
+extern func rt_tls_close_write(t rawptr[byte], deadline int) int
+extern func rt_tls_spoil(t rawptr[byte])
+extern func rt_tls_alive(t rawptr[byte]) bool
+extern func rt_tls_text(t rawptr[byte], what int, out rawptr[byte], cap int) int
+extern func rt_tls_version(t rawptr[byte]) int
+
+// Protocol versions, for Config.MinVersion and ConnectionState.
+const (
+	VersionTLS12 = 0x0303
+	VersionTLS13 = 0x0304
+)
+
+// VersionName gives "TLS 1.3" for VersionTLS13.
+func VersionName(version int) string {
+	if version == VersionTLS12 {
+		return "TLS 1.2"
+	}
+	if version == VersionTLS13 {
+		return "TLS 1.3"
+	}
+	return "unknown TLS version"
+}
+
+// __at turns a timeout from now into a deadline; 0 or less is none.
+func __at(d time.Duration) int {
+	if int(d) <= 0 {
+		return 0
+	}
+	return rt_net_deadline(int(d))
+}
+
+func __message(p rawptr[byte]) string {
+	n := 0
+	for n < 512 && ptr_load(ptr_add(p, n)) != 0 {
+		n++
+	}
+	return __str_copy(p, n)
+}
+
+// ---- certificates ----
+
+// Certificate is a certificate, those leading from it to a root, and its private
+// key. Copies made with clone share it.
+type Certificate struct {
+	h rawptr[byte]
+}
+
+func (c mut Certificate) drop() {
+	rt_tls_cert_release(c.h)
+}
+
+// clone gives another handle on the same certificate.
+func (c Certificate) clone() Certificate {
+	rt_tls_cert_retain(c.h)
+	return Certificate{h: c.h}
+}
+
+// LoadX509KeyPair reads a certificate, followed by any intermediate ones, and
+// its private key from PEM files.
+func LoadX509KeyPair(certFile string, keyFile string) Result[Certificate] {
+	var buf [64]uint64
+	err := ptr_cast[byte](ptr_of(buf))
+	h := rt_tls_cert_load(str_ptr(certFile), len(certFile), str_ptr(keyFile), len(keyFile), err)
+	if ptr_is_null(h) {
+		return Err(errorf("tls: load key pair: %s", __message(err)))
+	}
+	return Ok(Certificate{h: h})
+}
+
+// X509KeyPair is LoadX509KeyPair for PEM data in memory.
+func X509KeyPair(certPEM []byte, keyPEM []byte) Result[Certificate] {
+	var buf [64]uint64
+	err := ptr_cast[byte](ptr_of(buf))
+	h := rt_tls_cert_parse(list_ptr(certPEM), len(certPEM), list_ptr(keyPEM), len(keyPEM), err)
+	if ptr_is_null(h) {
+		return Err(errorf("tls: key pair: %s", __message(err)))
+	}
+	return Ok(Certificate{h: h})
+}
+
+// CertPool is a set of certificates to trust.
+type CertPool struct {
+	pem    []byte
+	system bool
+}
+
+// NewCertPool is an empty pool, which trusts nobody.
+func NewCertPool() CertPool {
+	return CertPool{pem: []byte{}, system: false}
+}
+
+// SystemCertPool has the system's roots, to add others to.
+func SystemCertPool() CertPool {
+	return CertPool{pem: []byte{}, system: true}
+}
+
+// AppendCertsFromPEM adds the certificates in PEM data. Err if there are none or
+// one is malformed; the pool is then unchanged.
+func (p mut CertPool) AppendCertsFromPEM(pem []byte) Result[void] {
+	var buf [64]uint64
+	err := ptr_cast[byte](ptr_of(buf))
+	if rt_tls_pem_check(list_ptr(pem), len(pem), err) < 0 {
+		return Err(errorf("tls: cert pool: %s", __message(err)))
+	}
+	p.pem.extend(pem)
+	p.pem.append('\n')
+	return Ok()
+}
+
+// ---- configuration ----
+
+// Config says how to make connections. Config{} is right for a client; a server
+// needs Certificates.
+type Config struct {
+	// RootCAs are the authorities a client trusts; None is the system's.
+	RootCAs Option[CertPool]
+	// ServerName is the host name or IP address that the server's certificate
+	// must be valid for. If empty, Dial takes it from the address.
+	ServerName string
+	// Certificates of a server. With several, the client's choice of name picks
+	// one; the first is for clients that name none. A client shows its first
+	// one to a server that asks.
+	Certificates []Certificate
+	// InsecureSkipVerify makes a client take any certificate for any name, so
+	// that whoever is in between can read and change everything. For tests.
+	InsecureSkipVerify bool
+	// MinVersion is VersionTLS12 (also if 0) or VersionTLS13.
+	MinVersion int
+	// NextProtos are the application protocols to offer or accept by ALPN, the
+	// preferred one first.
+	NextProtos []string
+}
+
+// __Context is a Config made ready for OpenSSL.
+type __Context struct {
+	h rawptr[byte]
+}
+
+func (c mut __Context) drop() {
+	rt_tls_ctx_release(c.h)
+}
+
+func (c __Context) clone() __Context {
+	rt_tls_ctx_retain(c.h)
+	return __Context{h: c.h}
+}
+
+func __context(cfg Config, server bool) Result[__Context] {
+	min := cfg.MinVersion
+	if min == 0 {
+		min = VersionTLS12
+	}
+	if min != VersionTLS12 && min != VersionTLS13 {
+		return Err(errorf("tls: Config.MinVersion must be VersionTLS12 or VersionTLS13"))
+	}
+	if server && len(cfg.Certificates) == 0 {
+		return Err(errorf("tls: a server needs Config.Certificates"))
+	}
+	alpn := []byte{}
+	for _, p := range cfg.NextProtos {
+		if len(p) == 0 || len(p) > 255 {
+			return Err(errorf("tls: bad protocol name in Config.NextProtos"))
+		}
+		alpn.append(byte(len(p)))
+		alpn.extend([]byte(p))
+	}
+	if len(alpn) > 65535 {
+		return Err(errorf("tls: Config.NextProtos is too long"))
+	}
+	flags := 0
+	if server {
+		flags |= 1
+	}
+	if cfg.InsecureSkipVerify {
+		flags |= 2
+	}
+	roots := []byte{}
+	if Some(pool) := cfg.RootCAs {
+		flags |= 4
+		if pool.system {
+			flags |= 8
+		}
+		roots = pool.pem.clone()
+	}
+	certs := []rawptr[byte]{}
+	for _, c := range cfg.Certificates {
+		certs.append(c.h)
+	}
+	var buf [64]uint64
+	err := ptr_cast[byte](ptr_of(buf))
+	h := rt_tls_ctx_new(flags, min, list_ptr(alpn), len(alpn), list_ptr(roots), len(roots), list_ptr(certs), len(certs), err)
+	if ptr_is_null(h) {
+		return Err(errorf("tls: %s", __message(err)))
+	}
+	return Ok(__Context{h: h})
+}
+
+// ---- connections ----
+
+// Conn is an encrypted connection. Its methods only borrow it, so one task may
+// read while another writes. An io.Reader and io.Writer. Dropping it tells the
+// other end that the data is complete, unless a write has failed; that waits at
+// most 5 seconds.
+type Conn struct {
+	h   rawptr[byte] // null once closed
+	c   net.Conn
+	rdl int
+	wdl int
+}
+
+func (c mut Conn) drop() {
+	c.__free()
+}
+
+func (c mut Conn) __free() {
+	if !ptr_is_null(c.h) {
+		rt_tls_free(c.h) // before the socket closes
+		c.h = ptr_null[byte]()
+	}
+}
+
+func (c __Context) __conn(raw own net.Conn, name string) Result[Conn] {
+	var buf [64]uint64
+	err := ptr_cast[byte](ptr_of(buf))
+	h := rt_tls_new(c.h, raw.Fd(), str_ptr(name), len(name), err)
+	if ptr_is_null(h) {
+		return Err(errorf("tls: %s", __message(err)))
+	}
+	return Ok(Conn{h: h, c: raw, rdl: 0, wdl: 0})
+}
+
+// Client makes the client's end of an encrypted connection out of raw.
+// cfg.ServerName must be set, or InsecureSkipVerify. The handshake happens with
+// the first read or write, or in Handshake.
+func Client(raw own net.Conn, cfg Config) Result[Conn] {
+	return __context(cfg, false)?.__conn(raw, cfg.ServerName)
+}
+
+// Server makes the server's end of an encrypted connection out of raw. The
+// handshake happens with the first read or write, or in Handshake.
+func Server(raw own net.Conn, cfg Config) Result[Conn] {
+	return __context(cfg, true)?.__conn(raw, "")
+}
+
+func (c Conn) __text(what int) string {
+	var buf [64]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_tls_text(c.h, what, p, 512)
+	return __str_copy(p, n)
+}
+
+func (c Conn) __error(op string, code int) error {
+	if ptr_is_null(c.h) {
+		return errorf("tls: %s: the connection is closed", op)
+	}
+	if code == -200000 {
+		return errorf("tls: %s: %s", op, c.__text(0))
+	}
+	if code == -200001 {
+		return errorf("tls: %s: the connection was cut off: data may be missing", op)
+	}
+	var buf [64]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_net_strerror(int32(code), p, 512)
+	return errorf("tls: %s: %s", op, __str_copy(p, n))
+}
+
+// Handshake agrees on keys and, for a client, checks the server's certificate.
+// Reads and writes do it by themselves. After a timeout it can go on.
+func (c Conn) Handshake() Result[void] {
+	if ptr_is_null(c.h) {
+		return Err(c.__error("handshake", 0))
+	}
+	n := rt_tls_handshake(c.h, c.rdl)
+	if n < 0 {
+		return Err(c.__error("handshake", n))
+	}
+	return Ok()
+}
+
+// Read gives what has arrived, up to len(buf) bytes. 0 means the peer has said
+// that no more is coming. A connection that ends without that is an error:
+// somebody may have cut it.
+func (c Conn) Read(buf mut []byte) Result[int] {
+	if ptr_is_null(c.h) {
+		return Err(c.__error("read", 0))
+	}
+	if len(buf) == 0 {
+		return Ok(0)
+	}
+	n := rt_tls_read(c.h, list_ptr(buf), len(buf), c.rdl)
+	if n < 0 {
+		return Err(c.__error("read", n))
+	}
+	return Ok(n)
+}
+
+func (c Conn) __write(a rawptr[byte], an int, b rawptr[byte], bn int) Result[int] {
+	if ptr_is_null(c.h) {
+		return Err(c.__error("write", 0))
+	}
+	n := rt_tls_write(c.h, a, an, b, bn, c.wdl)
+	if n < 0 {
+		return Err(c.__error("write", n))
+	}
+	return Ok(n)
+}
+
+// Write sends all of data. Writes of several tasks may mix.
+func (c Conn) Write(data []byte) Result[int] {
+	return c.__write(list_ptr(data), len(data), list_ptr(data), 0)
+}
+
+// WriteString sends all of s. It blocks, and returns Err on failure or when
+// the write timeout passes.
+func (c Conn) WriteString(s string) Result[int] {
+	return c.__write(str_ptr(s), len(s), str_ptr(s), 0)
+}
+
+// WriteBoth sends a then b, together where it can.
+func (c Conn) WriteBoth(a []byte, b []byte) Result[int] {
+	return c.__write(list_ptr(a), len(a), list_ptr(b), len(b))
+}
+
+// SetTimeout gives reads and writes d from now to finish. 0 removes the limit.
+func (c mut Conn) SetTimeout(d time.Duration) {
+	c.rdl = __at(d)
+	c.wdl = c.rdl
+}
+
+// SetReadTimeout gives reads and Handshake d from now to finish. 0 removes the
+// limit.
+func (c mut Conn) SetReadTimeout(d time.Duration) {
+	c.rdl = __at(d)
+}
+
+// SetWriteTimeout gives writes d from now to finish. 0 removes the limit.
+func (c mut Conn) SetWriteTimeout(d time.Duration) {
+	c.wdl = __at(d)
+}
+
+// CloseWrite tells the peer no more is coming; reading still works.
+func (c Conn) CloseWrite() Result[void] {
+	if ptr_is_null(c.h) {
+		return Err(c.__error("shutdown", 0))
+	}
+	n := rt_tls_close_write(c.h, c.wdl)
+	if n < 0 {
+		return Err(c.__error("shutdown", n))
+	}
+	return Ok()
+}
+
+// Close closes the connection now rather than when c is dropped.
+func (c mut Conn) Close() {
+	c.__free()
+	c.c.Close()
+}
+
+// Abort closes the connection without telling the peer that the data is
+// complete, so that what it got counts as cut off.
+func (c mut Conn) Abort() {
+	if !ptr_is_null(c.h) {
+		rt_tls_spoil(c.h)
+	}
+	c.Close()
+}
+
+// Alive reports whether an idle connection can still be used: the peer has not
+// closed it, and there is nothing to read.
+func (c Conn) Alive() bool {
+	return !ptr_is_null(c.h) && rt_tls_alive(c.h)
+}
+
+// ConnectionState describes a connection after its handshake.
+type ConnectionState struct {
+	Version            int    // VersionTLS12 or VersionTLS13; 0 before the handshake
+	CipherSuite        string // as in TLS_AES_128_GCM_SHA256
+	NegotiatedProtocol string // by ALPN, or ""
+	ServerName         string // what the client asked for
+}
+
+// ConnectionState tells what the handshake agreed on.
+func (c Conn) ConnectionState() ConnectionState {
+	if ptr_is_null(c.h) {
+		return ConnectionState{Version: 0, CipherSuite: "", NegotiatedProtocol: "", ServerName: ""}
+	}
+	return ConnectionState{Version: rt_tls_version(c.h), CipherSuite: c.__text(1), NegotiatedProtocol: c.__text(2), ServerName: c.__text(3)}
+}
+
+// LocalAddr is the address of this end.
+func (c Conn) LocalAddr() string {
+	return c.c.LocalAddr()
+}
+
+// RemoteAddr is the address of the other end.
+func (c Conn) RemoteAddr() string {
+	return c.c.RemoteAddr()
+}
+
+// Fd is the file descriptor, for std/http.
+func (c Conn) Fd() int32 {
+	return c.c.Fd()
+}
+
+// __host is the host of "host:port", without brackets or an IPv6 zone.
+func __host(address string) string {
+	colon := strings.LastIndex(address, ":")
+	host := address.clone()
+	if colon >= 0 && colon > strings.LastIndex(address, "]") {
+		host = address[:colon].clone()
+	}
+	if len(host) >= 2 && host[0] == '[' && host[len(host) - 1] == ']' {
+		host = host[1:len(host) - 1].clone()
+		zone := strings.IndexByte(host, '%')
+		if zone >= 0 {
+			host = host[:zone].clone()
+		}
+	}
+	return host
+}
+
+// Dialer makes client connections with one Config, which it reads only once:
+// cheaper than Dial for many. Tasks can share it, and clone gives another
+// handle.
+type Dialer struct {
+	ctx  __Context
+	name string
+}
+
+// NewDialer prepares a Config for connecting.
+func NewDialer(cfg Config) Result[Dialer] {
+	return Ok(Dialer{ctx: __context(cfg, false)?, name: cfg.ServerName.clone()})
+}
+
+// Dial connects and does the handshake, within d if that is above 0.
+func (r Dialer) Dial(network string, address string, d time.Duration) Result[Conn] {
+	if network != "tcp" && network != "unix" {
+		return Err(errorf("tls: unknown network %q", network))
+	}
+	started := time.Now()
+	raw := net.DialTimeout(network, address, d)?
+	name := r.name.clone()
+	if len(name) == 0 && network == "tcp" {
+		name = __host(address)
+	}
+	conn := r.ctx.__conn(raw, name)?
+	if int(d) > 0 {
+		conn.SetTimeout(max(d - time.Since(started), time.Duration(1)))
+	}
+	conn.Handshake()?
+	conn.SetTimeout(time.Duration(0))
+	return Ok(conn)
+}
+
+// Dial connects to "host:port" ("tcp") or a path ("unix") and does the
+// handshake. The certificate must be valid for the host, or cfg.ServerName.
+func Dial(network string, address string, cfg Config) Result[Conn] {
+	return DialTimeout(network, address, cfg, time.Duration(0))
+}
+
+// DialTimeout is Dial with a limit on all of it together.
+func DialTimeout(network string, address string, cfg Config, d time.Duration) Result[Conn] {
+	return NewDialer(cfg)?.Dial(network, address, d)
+}
+
+// ---- listeners ----
+
+// Listener takes incoming encrypted connections. Dropping it closes it.
+type Listener struct {
+	l   net.Listener
+	ctx __Context
+}
+
+// Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path ("unix").
+// cfg needs Certificates.
+func Listen(network string, address string, cfg Config) Result[Listener] {
+	ctx := __context(cfg, true)?
+	return Ok(Listener{l: net.Listen(network, address)?, ctx: ctx})
+}
+
+// NewListener takes encrypted connections from l.
+func NewListener(l own net.Listener, cfg Config) Result[Listener] {
+	return Ok(Listener{l: l, ctx: __context(cfg, true)?})
+}
+
+// Accept blocks until a connection arrives. It doesn't wait for the handshake,
+// which is part of the connection's first read or write, so that a slow client
+// holds up nobody else.
+func (l Listener) Accept() Result[Conn] {
+	return l.ctx.__conn(l.l.Accept()?, "")
+}
+
+// SetTimeout limits how long Accept calls wait, from now.
+func (l mut Listener) SetTimeout(d time.Duration) {
+	l.l.SetTimeout(d)
+}
+
+// Addr is the address listened on, with the port that was picked.
+func (l Listener) Addr() string {
+	return l.l.Addr()
+}
+
+// Shutdown makes Accept fail, including one another task is in.
+func (l Listener) Shutdown() {
+	l.l.Shutdown()
+}
+
+// Close closes the listener now.
+func (l mut Listener) Close() {
+	l.l.Close()
+}
