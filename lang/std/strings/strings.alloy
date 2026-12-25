@@ -31,8 +31,14 @@ func __find(s string, sub string, from int) int {
 	return -1
 }
 
-func __sub(s string, lo int, hi int) string {
-	return __str_copy(ptr_add(str_ptr(s), lo), hi - lo)
+// __sub copies s[lo:hi]. With lend it is a view instead: a string that owns
+// nothing and is good only as long as s is. See __split.
+func __sub(s string, lo int, hi int, lend bool) string {
+	p := ptr_add(str_ptr(s), lo)
+	if lend {
+		return str_from_raw(p, hi - lo, 0)
+	}
+	return __str_copy(p, hi - lo)
 }
 
 // Index is the byte position of the first sub in s, or -1.
@@ -135,6 +141,14 @@ func Count(s string, sub string) int {
 
 // SplitN splits around sep into at most n parts; n < 0 means all.
 func SplitN(s string, sep string, n int) []string {
+	return __split(s, sep, n, false)
+}
+
+// __split does the work of Split and SplitN. Where the program only reads the
+// parts, and no longer than s lives unchanged, the compiler makes it a call
+// with lend (own/pieces.go) and the parts are views of s. Nothing else may
+// pass true.
+func __split(s string, sep string, n int, lend bool) []string {
 	out := []string{}
 	if n == 0 {
 		return out
@@ -144,11 +158,11 @@ func SplitN(s string, sep string, n int) []string {
 		// One part per rune.
 		for start < len(s) && (n < 0 || len(out) < n - 1) {
 			_, w := __rune_at(s, start)
-			out.append(__sub(s, start, start + w))
+			out.append(__sub(s, start, start + w, lend))
 			start += w
 		}
 		if start < len(s) {
-			out.append(__sub(s, start, len(s)))
+			out.append(__sub(s, start, len(s), lend))
 		}
 		return out
 	}
@@ -157,16 +171,16 @@ func SplitN(s string, sep string, n int) []string {
 		if i < 0 {
 			break
 		}
-		out.append(__sub(s, start, i))
+		out.append(__sub(s, start, i, lend))
 		start = i + len(sep)
 	}
-	out.append(__sub(s, start, len(s)))
+	out.append(__sub(s, start, len(s), lend))
 	return out
 }
 
 // Split cuts s at every sep.
 func Split(s string, sep string) []string {
-	return SplitN(s, sep, -1)
+	return __split(s, sep, -1, false)
 }
 
 func __is_space(c byte) bool {
@@ -175,6 +189,10 @@ func __is_space(c byte) bool {
 
 // Fields splits around runs of white space.
 func Fields(s string) []string {
+	return __fields(s, false)
+}
+
+func __fields(s string, lend bool) []string { // lend: see __split
 	out := []string{}
 	n := len(s)
 	i := 0
@@ -187,7 +205,7 @@ func Fields(s string) []string {
 			i++
 		}
 		if i > start {
-			out.append(__sub(s, start, i))
+			out.append(__sub(s, start, i, lend))
 		}
 	}
 	return out

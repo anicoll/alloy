@@ -347,6 +347,7 @@ func (c *checker) checkBorrows() {
 		return
 	}
 	b := newBorrows(c)
+	b.checkLent()
 	b.solve()
 	b.checkAll(solveLiveness(c.f, c.g))
 }

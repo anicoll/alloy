@@ -14,7 +14,9 @@ import (
 //     becomes a borrow of the original;
 //   - take: x.clone() where x isn't used again becomes a move of x;
 //   - spread: s += a + b, with the sum built only for this, becomes an append
-//     of a and one of b.
+//     of a and one of b;
+//   - lend: the parts that strings.Split and Fields return, if they are only
+//     read, become views of the string (pieces.go).
 //
 // Each rewrite is first tried and then handed to the checks every program goes
 // through: it stays only if the changed function passes the move and borrow
@@ -138,7 +140,7 @@ func (im *improver) find() []edit {
 		for i, s := range b.Stmts {
 			switch s := s.(type) {
 			case *mir.Call:
-				interesting = interesting || im.copies(s) || strings.HasPrefix(s.Sym, "__str_concat")
+				interesting = interesting || im.copies(s) || pieces[s.Sym].worker != "" || strings.HasPrefix(s.Sym, "__str_concat")
 			case *mir.Keep:
 				im.pinned[s.Local] = true
 			case *mir.Forget:
@@ -171,6 +173,8 @@ func (im *improver) find() []edit {
 				}
 			} else if strings.HasPrefix(c.Sym, "__str_concat") {
 				e = im.spread(c, site{b, i})
+			} else {
+				e = im.lend(c)
 			}
 			if e != nil {
 				edits = append(edits, e)
@@ -336,7 +340,7 @@ func (im *improver) take(c *mir.Call, at site) edit {
 }
 
 // unowned reports a local that may be the header of somebody else's storage: a
-// mutable window or a list over raw memory.
+// mutable window, a list over raw memory or a list of views.
 func (im *improver) unowned(x mir.LocalID) bool {
 	for _, b := range im.f.Blocks {
 		for _, s := range b.Stmts {
@@ -344,6 +348,9 @@ func (im *improver) unowned(x mir.LocalID) bool {
 				if in, ok := a.X.(*mir.Intrinsic); ok && windowHeader(in) {
 					return true
 				}
+			}
+			if c, ok := s.(*mir.Call); ok && c.Dst.Local == x && lends(c) {
+				return true
 			}
 		}
 	}

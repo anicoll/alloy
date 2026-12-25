@@ -1,0 +1,101 @@
+package main
+
+// The parts of strings.Split and Fields may be views of the string. None of
+// this may show.
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Rec struct {
+	name string
+	tags []string
+}
+
+func parse(line string) Result[Rec] {
+	f := strings.Split(line, ";")
+	if len(f) != 2 {
+		return Err(errorf("%q has %d parts", line, len(f)))
+	}
+	return Ok(Rec{name: f[0].clone(), tags: strings.Split(f[1], ",")})
+}
+
+func longest(s string) string {
+	best := ""
+	for _, w := range strings.Fields(s) {
+		if len(w) > len(best) {
+			best = w.clone()
+		}
+	}
+	return best
+}
+
+func last(parts []string) &string {
+	return parts.last().unwrap()
+}
+
+func reuse(s mut string) string {
+	p := strings.Fields(s)
+	keep := p.clone()
+	n := len(last(p))
+	s += " and more text, so that the string has to move somewhere else"
+	return keep.join("|") + fmt.Sprintf(" %d", n)
+}
+
+func text(n int) string {
+	b := strings.Builder{}
+	for i := 0; i < n; i++ {
+		b.WriteString(fmt.Sprintf("line%d of%d a-rather-long-word-that-is-not-inline%d\n", i, n, i % 3))
+	}
+	return b.Build()
+}
+
+func main() {
+	big := text(200)
+	counts := map[string]int{}
+	for i, line := range strings.Split(big, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			fmt.Println("empty at", i)
+			continue
+		}
+		counts[f[2]] += len(f[0])
+		counts[f[1]] += 1
+	}
+	drop := move(big)
+	fmt.Println(len(drop), counts)
+
+	for _, l := range strings.Split("ann;a,b\nbob\ncyd;,", "\n") {
+		match parse(l) {
+			Ok(r) => fmt.Println(r.name, len(r.tags), r.tags)
+			Err(e) => fmt.Println(e)
+		}
+	}
+	s := "some words " + longest("of very different lengths")
+	fmt.Println(reuse(s), len(s))
+
+	// Shared between tasks, and by closures.
+	src := text(50)
+	words := strings.Fields(src)
+	lens := parallel(words, func(w string) int { return len(w) })
+	total := lens.fold(0, func(a, n) => a + n)
+	scope {
+		a := go longest(words[2])
+		b := go longest(words[3])
+		fmt.Println(a.wait(), b.wait())
+	}
+	count := func(c byte) int { return words.filter(func(w) => w[0] == c).map(func(w) => len(w)).fold(0, func(a, n) => a + n) }
+	fmt.Println(total, count('l'), count('o'))
+
+	// Parts of parts, single runes, and parts of a temporary.
+	for _, kv := range strings.Split("a=1&b=22&c", "&") {
+		p := strings.SplitN(kv, "=", 2)
+		fmt.Print(p[0], ":", p.get(1).or("none"), " ")
+	}
+	for _, r := range strings.Split("héy", "") {
+		fmt.Print("[", r, "]")
+	}
+	up := strings.Fields(strings.ToUpper(src))
+	fmt.Println(up[1], len(up))
+}

@@ -77,6 +77,10 @@ func newBorrows(c *checker) *borrows {
 			case *mir.Hold:
 				b.holds[s.Holder] = true
 				b.sticky[s.Holder] = true
+			case *mir.Call:
+				if lends(s) {
+					b.holds[s.Dst.Local] = true
+				}
 			case *mir.Assign:
 				var l loan
 				switch r := s.X.(type) {
@@ -573,6 +577,10 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			}
 			if st.Detached {
 				all = b.carried(s, ops[0])
+			}
+			if lends(st) {
+				all = b.set()
+				or(all, b.operand(s, ops[0]))
 			}
 			b.store(s, st.Dst, all, st.Pos)
 		}
