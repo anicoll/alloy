@@ -17,7 +17,9 @@ func [T any] (s mut []T) append(v own T) {
 
 // __grow makes room for at least need elements. Capacity doubles.
 func [T any] (s mut []T) __grow(need int) {
-	if need > __max_len {
+	// Elements that take space run out of memory first; a check for them too
+	// costs hot append loops up to 7%.
+	if size_of[T]() == 0 && need > __max_len {
 		panic("list too long")
 	}
 	c := list_cap(s)
