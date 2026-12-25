@@ -466,6 +466,7 @@ typedef struct {
   int64_t broken;       // TLS_FAILED once the SSL object can't be used
   int64_t rend, wend;   // the lasting result of reading and of writing
   int64_t records;      // since the last key change
+  int64_t moved;        // bytes through the BIOs since they were made
   char host[256], err[ERR_CAP];
 } rt_tls;
 
@@ -595,6 +596,7 @@ static RT_NOINLINE int64_t flush_out(rt_tls *t) {
     if (!t->unsent && !(t->unsent = malloc(CHUNK_OUT + 4096))) rt_panic_msg("out of memory");
     t->unsent_len = o.BIO_read(t->out, t->unsent, CHUNK_OUT + 4096);
     if (t->unsent_len < 0) t->unsent_len = 0;
+    t->moved += t->unsent_len;
   }
 }
 
@@ -609,6 +611,7 @@ static RT_NOINLINE int64_t pull(rt_tls *t) {
     out = r >= 0 ? r : errno == EAGAIN ? AGAIN_READ : -errno;
     break;
   }
+  if (out > 0) t->moved += out;
   if (out > 0 && o.BIO_write(t->in, b, (int)out) != (int)out) rt_panic_msg("out of memory");
   free(b);
   return out;
@@ -706,11 +709,24 @@ static int64_t seal(rt_tls *t, const uint8_t *p, int64_t n) {
   return (int64_t)k;
 }
 
+// A memory BIO keeps the room of the most it has ever held. A connection that
+// goes idle starts again with empty ones.
+static void slim(rt_tls *t) {
+  if (t->moved < CHUNK_OUT || t->unsent || o.BIO_ctrl(t->in, BIO_CTRL_PENDING, 0, NULL) > 0 ||
+      o.BIO_ctrl(t->out, BIO_CTRL_PENDING, 0, NULL) > 0)
+    return;
+  BIO *in = o.BIO_new(o.BIO_s_mem()), *out = o.BIO_new(o.BIO_s_mem());
+  if (!in || !out) rt_panic_msg("out of memory");
+  o.SSL_set_bio(t->ssl, t->in = in, t->out = out);  // frees the old ones
+  t->moved = 0;
+}
+
 // Releases the lock and parks until the descriptor is ready. seq must have been
 // read under the lock, before what would have blocked was tried.
 static int64_t wait_for(rt_tls *t, int dir, uint32_t seq, int64_t deadline) {
   int *waiting = dir ? &t->wwait : &t->rwait;
   ++*waiting;
+  if (!dir && t->done) slim(t);
   rt_mutex_unlock(&t->lock);
   rt_out_flush_waiting();
   int w = rt_io_wait(t->fd, dir, seq, deadline);
