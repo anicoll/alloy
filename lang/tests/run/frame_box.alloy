@@ -1,0 +1,202 @@
+package main
+
+import "fmt"
+
+// Boxes that can stay in the frame, next to every way a box can get out of it.
+type Noisy struct {
+	id   int
+	name string
+}
+
+func (n mut Noisy) drop() {
+	fmt.Println("drop", n.id, n.name)
+}
+
+type Node struct {
+	v    int
+	next Option[*Node]
+}
+
+type Holder struct {
+	b *Noisy
+	k int
+}
+
+type Shape enum {
+	Dot
+	Big(*Noisy)
+}
+
+func staysLocal(n int) int {
+	p := &Noisy{id: n, name: "local"}
+	p.id += 1
+	q := box(p.id * 2)
+	*q += p.id
+	return *q
+}
+
+func returned(n int) *Noisy {
+	p := &Noisy{id: n, name: "returned"}
+	p.id += 1
+	return p
+}
+
+func returnedLater(n int) *Noisy {
+	p := &Noisy{id: n, name: "a"}
+	q := p
+	if n > 3 {
+		q.name = "changed"
+	}
+	r := q
+	return r
+}
+
+func contentOut(n int) Noisy {
+	p := &Noisy{id: n, name: "content"}
+	p.id *= 2
+	return *p
+}
+
+func maybeOut(n int, out bool) Option[*Noisy] {
+	p := &Noisy{id: n, name: "maybe"}
+	if out {
+		return Some(p)
+	}
+	fmt.Println("kept", p.id)
+	return None
+}
+
+func keep(xs mut []*Noisy, b own *Noisy) { xs.append(b) }
+
+func eat(b own *Noisy) int { return b.id }
+
+func look(b Noisy) int { return b.id }
+
+func change(b mut *Noisy) { b = &Noisy{id: b.id + 100, name: "other"} }
+
+func pair(n int) (*Noisy, int) {
+	a := &Noisy{id: n, name: "pair"}
+	id := a.id
+	return a, id
+}
+
+func early(n int) Result[int] {
+	a := &Noisy{id: n, name: "early"}
+	if n % 2 == 0 {
+		return Err(errorf("even %d", a.id))
+	}
+	b := &Noisy{id: n + 1, name: "late"}
+	return Ok(a.id + b.id)
+}
+
+func depth(n int) int {
+	b := box(n)
+	if n == 0 {
+		return 0
+	}
+	return depth(n - 1) + *b - n + 1
+}
+
+// The same place in the program makes a box in every round.
+func rounds(n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		b := &Noisy{id: i, name: "round"}
+		if i == 1 {
+			continue
+		}
+		if i == 3 {
+			break
+		}
+		total += b.id
+	}
+	return total
+}
+
+// Two boxes from one place are alive at once here: prev must not see cur.
+func chase(n int) int {
+	prev := &Noisy{id: -1, name: "prev"}
+	total := 0
+	for i := 0; i < n; i++ {
+		cur := &Noisy{id: i, name: "cur"}
+		total = total * 10 + prev.id
+		prev = cur
+	}
+	return total + prev.id
+}
+
+func replaced(n int) int {
+	b := box(1)
+	for i := 0; i < n; i++ {
+		b = box(*b * 2 + i)
+	}
+	return *b
+}
+
+func swapped() {
+	a := &Noisy{id: 1, name: "a"}
+	b := &Noisy{id: 2, name: "b"}
+	{
+		c := &Noisy{id: 3, name: "c"}
+		swap(a, c)
+	}
+	fmt.Println("after swap", a.id, b.id)
+	old := replace(b, &Noisy{id: 4, name: "d"})
+	fmt.Println("replaced", old.id, b.id)
+}
+
+func tasks() int {
+	b := &Noisy{id: 5, name: "shared"}
+	sum := atomic(0)
+	scope {
+		for i := 0; i < 4; i++ {
+			go func() { sum.add(b.id * i) }()
+		}
+	}
+	c := &Noisy{id: 6, name: "sent"}
+	ch := make(chan *Noisy, 1)
+	ch <- c
+	got := (<-ch).unwrap()
+	return sum.load() + got.id
+}
+
+func main() {
+	fmt.Println(staysLocal(3))
+	fmt.Println(returned(10).id, returnedLater(2).id, returnedLater(5).name)
+	c := contentOut(21)
+	fmt.Println(c.id)
+	fmt.Println(maybeOut(1, true).is_some(), maybeOut(2, false).is_some())
+	xs := []*Noisy{}
+	for i := 0; i < 3; i++ {
+		b := &Noisy{id: 200 + i, name: "kept"}
+		keep(xs, b)
+	}
+	d := &Noisy{id: 30, name: "looked"}
+	fmt.Println(look(d), eat(d))
+	e := &Noisy{id: 40, name: "changed"}
+	change(e)
+	fmt.Println(e.id, xs[0].id + xs[1].id + xs[2].id)
+	p, id := pair(50)
+	fmt.Println(p.id == id)
+	h := Holder{b: &Noisy{id: 60, name: "field"}, k: 1}
+	inner := &Noisy{id: 61, name: "variant"}
+	s := Shape.Big(inner)
+	fmt.Println(h.b.id + h.k, match s {
+		Big(x) => x.id
+		Dot => 0
+	})
+	fmt.Println(early(1), early(2))
+	fmt.Println(depth(1000))
+	fmt.Println(rounds(6), chase(4), replaced(5))
+	swapped()
+	fmt.Println(tasks())
+	head := &Node{v: 1, next: None}
+	head.next = Some(&Node{v: 2, next: None})
+	fmt.Println(head.v + match head.next {
+		Some(n) => n.v
+		None => 0
+	})
+	w := &Noisy{id: 70, name: "captured"}
+	f := own func() int { return w.id }
+	fmt.Println(f())
+}

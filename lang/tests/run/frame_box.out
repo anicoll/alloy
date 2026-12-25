@@ -1,0 +1,52 @@
+drop 4 local
+12
+drop 11 returned
+drop 2 a
+drop 5 changed
+11 2 changed
+42
+drop 1 maybe
+kept 2
+drop 2 maybe
+true false
+drop 30 looked
+30 30
+drop 40 changed
+140 603
+true
+61 61
+drop 2 late
+drop 1 early
+drop 2 early
+Ok(3) Err(even 2)
+1000
+drop 0 round
+drop 1 round
+drop 2 round
+drop 3 round
+drop -1 prev
+drop 0 cur
+drop 1 cur
+drop 2 cur
+drop 3 cur
+2 -985 58
+drop 1 a
+after swap 3 2
+replaced 2 4
+drop 2 b
+drop 4 d
+drop 3 c
+drop 6 sent
+drop 5 shared
+36
+3
+70
+drop 70 captured
+drop 61 variant
+drop 60 field
+drop 50 pair
+drop 140 other
+drop 200 kept
+drop 201 kept
+drop 202 kept
+drop 42 content

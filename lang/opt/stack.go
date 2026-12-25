@@ -84,7 +84,10 @@ func stackLists(u *types.Universe, f *mir.Func) {
 			// the array.
 			m.X = &mir.Intrinsic{Op: hir.PtrOfPlace, Type: f.Locals[raw].Type,
 				Args: []mir.Operand{{Kind: mir.OpMove, Place: mir.L(ref), Type: f.Locals[ref].Type}}}
-			pending = append(pending, func() { insertBefore(f, m, store, ref, a) })
+			pending = append(pending, func() {
+				insertBefore(f, m, store, ref, a)
+				endWith(f, l, store)
+			})
 			in.Args[2] = mir.Operand{Kind: mir.OpConst, Type: in.Args[2].Type, Const: int64(0)}
 		}
 	}
@@ -105,6 +108,18 @@ func insertBefore(f *mir.Func, m *mir.Assign, store, ref mir.LocalID, at *mir.As
 				}
 				b.Stmts = append(b.Stmts[:i:i], append(pre, b.Stmts[i:]...)...)
 				return
+			}
+		}
+	}
+}
+
+// endWith ends the life of store where that of the list in it ends, for the
+// checks of mir/interp.
+func endWith(f *mir.Func, list, store mir.LocalID) {
+	for _, b := range f.Blocks {
+		for i := len(b.Stmts) - 1; i >= 0; i-- {
+			if d, ok := b.Stmts[i].(*mir.StorageDead); ok && d.Local == list {
+				b.Stmts = append(b.Stmts[:i+1:i+1], append([]mir.Stmt{&mir.StorageDead{Local: store, Pos: d.Pos}}, b.Stmts[i+1:]...)...)
 			}
 		}
 	}

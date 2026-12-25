@@ -1,0 +1,176 @@
+package main
+
+import "fmt"
+
+// Environments of own closures that can stay in the frame, next to every way
+// one can get out of it.
+type Noisy struct {
+	id int
+}
+
+func (n mut Noisy) drop() { fmt.Println("drop", n.id) }
+
+type Op struct {
+	f func(int) int
+}
+
+func local(k int) int {
+	n := Noisy{id: k}
+	f := own func(x int) int { return x + n.id }
+	s := 0
+	for i := 0; i < 5; i++ {
+		s += f(i)
+	}
+	return s
+}
+
+func counter(k int) int {
+	c := k
+	next := own func() int {
+		c++
+		return c
+	}
+	_ = next()
+	_ = next()
+	return next()
+}
+
+func made(k int) func(int) int {
+	n := Noisy{id: k}
+	f := own func(x int) int { return x * n.id }
+	return f
+}
+
+func call(f func(int) int, x int) int { return f(x) }
+
+func once(f own func(int) int, x int) int { return f(x) }
+
+func passOn(f own func(int) int, x int) int { return once(f, x) + 1 }
+
+func pick(f own func(int) int, g own func(int) int, first bool) int {
+	h := f
+	if !first {
+		h = g
+	}
+	return h(100)
+}
+
+func store(ops mut []Op, f own func(int) int) { ops.append(Op{f: f}) }
+
+func giveBack(f own func(int) int) func(int) int { return f }
+
+func again(f own func(int) int, n int) int {
+	if n == 0 {
+		return f(0)
+	}
+	return again(f, n - 1)
+}
+
+func early(k int) int {
+	n := Noisy{id: k}
+	f := own func() int { return n.id }
+	if k > 2 {
+		return -1
+	}
+	defer fmt.Println("deferred")
+	return f()
+}
+
+func rounds() int {
+	s := 0
+	last := func(x int) int { return x }
+	t := 0
+	for i := 0; i < 4; i++ {
+		n := Noisy{id: 10 + i}
+		f := own func(x int) int { return x + n.id }
+		if i == 2 {
+			continue
+		}
+		s += f(1)
+	}
+	t = last(1)
+	return s + t
+}
+
+func latest() int {
+	z := 7
+	last := own func(x int) int { return x + z }
+	t := 0
+	for i := 0; i < 4; i++ {
+		n := Noisy{id: 20 + i}
+		cur := own func(x int) int { return x * 100 + n.id }
+		t += last(i)
+		last = cur
+	}
+	return t + last(0)
+}
+
+func inTasks() int {
+	n := Noisy{id: 3}
+	f := own func(x int) int { return x * n.id }
+	sum := atomic(0)
+	scope {
+		for i := 0; i < 4; i++ {
+			go func() { sum.add(f(i)) }()
+		}
+	}
+	m := Noisy{id: 4}
+	g := own func(x int) int { return x * m.id }
+	t := go once(g, 5)
+	return sum.load() + t.wait()
+}
+
+func numbers(k int) int {
+	n := Noisy{id: 40 + k}
+	b := &Noisy{id: 50 + k}
+	xs := gen(own func(yield func(own int) bool) {
+		mine := &Noisy{id: 60 + k}
+		for i := 0; i < 5; i++ {
+			if !yield(i * n.id + b.id + mine.id) {
+				return
+			}
+		}
+	})
+	s := 0
+	for x := range xs {
+		s += x
+		if x > 200 {
+			break
+		}
+	}
+	return s
+}
+
+func main() {
+	fmt.Println(local(1), counter(5))
+	f := made(6)
+	fmt.Println(f(7), call(f, 8))
+	a := 2
+	g := own func(x int) int { return x + a }
+	fmt.Println(call(g, 1), once(g, 2))
+	n := Noisy{id: 8}
+	h := own func(x int) int { return x + n.id }
+	fmt.Println(passOn(h, 1))
+	n1, n2 := Noisy{id: 91}, Noisy{id: 92}
+	p := own func(x int) int { return x + n1.id }
+	q := own func(x int) int { return x + n2.id }
+	fmt.Println(pick(p, q, false))
+	ops := []Op{}
+	for i := 0; i < 3; i++ {
+		m := Noisy{id: 70 + i}
+		s := own func(x int) int { return x + m.id }
+		store(ops, s)
+	}
+	fmt.Println(ops[0].f(0) + ops[1].f(0) + ops[2].f(0))
+	r := own func(x int) int { return x - a }
+	back := giveBack(r)
+	fmt.Println(back(10))
+	n3 := Noisy{id: 93}
+	u := own func(x int) int { return x + n3.id }
+	fmt.Println(again(u, 5))
+	fmt.Println(early(1), early(3))
+	fmt.Println(rounds(), latest())
+	fmt.Println(inTasks())
+	fmt.Println(numbers(0))
+	fmt.Println([]int{1, 2, 3}.map(own func(x int) int { return x + a }))
+}
