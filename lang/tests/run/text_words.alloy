@@ -31,6 +31,18 @@ func fields(s string) []string {
 	return out
 }
 
+func same(a []string, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i, x := range a {
+		if x != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func upper(s string) string {
 	b := []byte(s)
 	for i := 0; i < len(b); i++ {
@@ -66,14 +78,14 @@ func main() {
 			}
 		}
 		s := string(b)
-		if strings.Fields(s) != fields(s) || strings.ToUpper(s) != upper(s) || strings.ToLower(s) != lower(s) {
+		if !same(strings.Fields(s), fields(s)) || strings.ToUpper(s) != upper(s) || strings.ToLower(s) != lower(s) {
 			bad++
 		}
 		// Any byte may be next to a word, also those above 127.
 		if round % 41 > 0 {
 			b[x % len(b)] = byte(128 + x >> 20 & 127)
 			t := string(b)
-			if strings.Fields(t) != fields(t) {
+			if !same(strings.Fields(t), fields(t)) {
 				bad++
 			}
 		}

@@ -1,0 +1,4 @@
+differences: 0
+GRÜßE AN ALLE, STRAßEN UND ÄPFEL àé abcdefghij öäü É 
+ABCdefghijklmnopqrstuvwxyz ABC
+0 0 7 -12 999999999999999999 -999999999999999999 1000000000000000000 9223372036854775807 -9223372036854775808 [strconv.Atoi: parsing "9223372036854775808": value out of range] [strconv.Atoi: parsing "": invalid syntax] [strconv.Atoi: parsing "-": invalid syntax] [strconv.Atoi: parsing "+": invalid syntax] [strconv.Atoi: parsing "--1": invalid syntax] [strconv.Atoi: parsing "1-": invalid syntax] [strconv.Atoi: parsing "12a": invalid syntax] [strconv.Atoi: parsing "1 ": invalid syntax] [strconv.Atoi: parsing "/": invalid syntax] [strconv.Atoi: parsing ":": invalid syntax] 12 
