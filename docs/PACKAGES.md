@@ -59,10 +59,9 @@ the path after the host. On other hosts it is the shortest beginning of the path
 from a host and one part, that `git` can reach, trying at most 20; so GitLab's
 subgroups work, as it has no project and group of one path. These tries never ask
 for a password, so a private repository there needs a credential helper or SSH.
-The rest of the path is the module's directory.
-The `/v2` of a major
-version is not a directory: `.../v2` is found where version 1 was, and told apart
-by its tags and its `module` line.
+The rest of the path is the module's directory. The `/v2` of a major version is
+not a directory: `.../v2` is found where version 1 was, and told apart by its
+tags and its `module` line.
 
 A dependency is ordinary Alloy code: `rawptr` and the rest of the low-level layer
 stay limited to std, and it can't declare `extern func`, whether it calls it or
