@@ -34,7 +34,8 @@ func mk_item(a own []int, n own Noisy, box bool) Item {
 	if box {
 		return Box{a}
 	}
-	return Emb{Rec: Rec{name: "nn".clone(), vals: a}, Noisy: n, more: []int{n.id}}
+	id := n.id
+	return Emb{Rec: Rec{name: "nn".clone(), vals: a}, Noisy: n, more: []int{id}}
 }
 
 func look(s Shower) int {
@@ -181,7 +182,7 @@ func newer() {
 				g.depth++
 				at := len(g.vars)
 				nm := g.name("v")
-				g.emit("%s := move(%s)", nm, get)
+				g.emit(get, nm)
 				w := g.declare(kVec, nm)
 				body := g.block(g.count())
 				last := action(func(*machine) {})
@@ -198,12 +199,12 @@ func newer() {
 				before[i] = x.moved
 			}
 			g.emit("match move(%s) {", it)
-			a, abody, alast := arm("b Box => {", "b.v")
+			a, abody, alast := arm("b Box => {", "%s := move(b.v)")
 			after := make([]bool, len(before))
 			for i := range before {
 				after[i], g.vars[i].moved = g.vars[i].moved, before[i]
 			}
-			b, bbody, blast := arm("e Emb => {", "e.Rec.vals")
+			b, bbody, blast := arm("e Emb => {", "Rec { vals: %s, .. } := move(e.Rec)")
 			for i := range before {
 				g.vars[i].moved = g.vars[i].moved || after[i]
 			}
