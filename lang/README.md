@@ -15,22 +15,42 @@ It is separate from the `alloy` tool in the rest of this repository.
 
 ## Install
 
-You need Go 1.27 or later and clang 18 or later. With `ld.lld` on the `PATH`
-programs are also optimised at link time.
+Download a prebuilt `alloyc` from the
+[releases page](https://github.com/anicoll/alloy/releases) (Linux amd64 for
+now). Verify it against `checksums.txt`, then put `alloyc` on your `PATH`:
 
 ```sh
-# Ubuntu 24.04
-sudo apt-get install clang-18 lld-18
-export PATH=/usr/lib/llvm-18/bin:$PATH
-
-git clone https://github.com/anicoll/alloy
-cd alloy/lang
-go install ./cmd/alloyc     # puts alloyc in $(go env GOPATH)/bin
-export PATH="$(go env GOPATH)/bin:$PATH"
-alloyc vscode                # VS Code extension; see editors/ for others
+tar -xzf alloyc-<version>-linux-amd64.tar.gz
+sudo install -m 0755 alloyc /usr/local/bin/
 ```
 
-`ALLOYC_CC` names another C compiler, such as `clang-18`.
+Every way of installing `alloyc` still needs clang 18 or later to compile
+programs; on Ubuntu:
+
+```sh
+sudo apt-get install clang-18 lld-18
+export PATH=/usr/lib/llvm-18/bin:$PATH
+```
+
+With `ld.lld` on the `PATH` programs are also optimised at link time.
+
+Or build it with Go 1.27 or later:
+
+```sh
+go install github.com/anicoll/alloy/lang/cmd/alloyc@latest
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+Or from a clone, to work on the compiler:
+
+```sh
+git clone https://github.com/anicoll/alloy
+cd alloy/lang
+go install ./cmd/alloyc
+```
+
+`alloyc version` names the release, or the exact commit, however it was
+installed. `ALLOYC_CC` names another C compiler, such as `clang-18`.
 
 ## Quick start
 
