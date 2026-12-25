@@ -10,6 +10,7 @@ do not edit `STD.md` by hand — regenerate it with
 
 - [Tour](tour/) — for Go programmers.
 - [Spec](spec/) — the definition.
+- [Stability](stability/) — what may change between versions, and how.
 - [Concurrency](concurrency/) — tasks, scopes, cancellation and deadlock.
 - [Standard library](std/) — every package `alloyc doc` knows.
 - [Performance](performance/) — what the compiler promises not to hide.

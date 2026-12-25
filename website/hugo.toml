@@ -61,22 +61,28 @@ staticDir = "website/static"
   weight = 20
 
 [[menu.main]]
+  name = "Stability"
+  url = "/language/stability/"
+  parent = "Language"
+  weight = 30
+
+[[menu.main]]
   name = "Concurrency"
   url = "/language/concurrency/"
   parent = "Language"
-  weight = 30
+  weight = 40
 
 [[menu.main]]
   name = "Standard library"
   url = "/language/std/"
   parent = "Language"
-  weight = 40
+  weight = 50
 
 [[menu.main]]
   name = "Performance"
   url = "/language/performance/"
   parent = "Language"
-  weight = 50
+  weight = 60
 
 [[menu.main]]
   name = "Compiler internals"

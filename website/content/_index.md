@@ -13,6 +13,8 @@ functions and changes to the language. Nothing is stable.
 - [Tour](language/tour/) — the language for Go programmers.
 - [Spec](language/spec/) — the definition. When code and spec disagree, one
   of them is a bug.
+- [Stability](language/stability/) — what may change between versions, and
+  how a change is announced.
 - [Standard library](language/std/) — generated from the comments in
   `lang/std`, the same text `alloyc doc` prints.
 - [Concurrency](language/concurrency/) and
@@ -49,9 +51,5 @@ alloyc build                # writes ./hello
 `alloyc help` lists every command. The full install notes are in
 [lang/README.md](https://github.com/anicoll/alloy/blob/main/lang/README.md).
 
-## Not the analyser
-
-This site documents the Alloy language. The `golife` / `alloy` analyser in
-the rest of the repository (inferred lifetimes for Go) is documented in
-[`docs/` on GitHub](https://github.com/anicoll/alloy/tree/main/docs) and in
-the [top-level README](https://github.com/anicoll/alloy).
+Releases are listed in
+[`lang/CHANGELOG.md`](https://github.com/anicoll/alloy/blob/main/lang/CHANGELOG.md).
