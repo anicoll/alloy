@@ -39,11 +39,17 @@ func (f mut __Fmt) raw(s string) {
 
 // __pad writes a prefix (sign, 0x) and a body, padded to width runes.
 func (f mut __Fmt) __pad(pre string, p rawptr[byte], n int, runes int, width int, flags int) {
-	pad := width - len(pre) - runes
+	left := flags & 1 != 0
+	pad := width
+	if width < 0 { // from a *
+		left = true
+		pad = -width
+	}
+	pad -= len(pre) + runes
 	if pad <= 0 {
 		f.raw(pre)
 		f.__bytes(p, n)
-	} else if flags & 1 != 0 {
+	} else if left {
 		f.raw(pre)
 		f.__bytes(p, n)
 		f.__fill(' ', pad)
@@ -56,6 +62,21 @@ func (f mut __Fmt) __pad(pre string, p rawptr[byte], n int, runes int, width int
 		f.raw(pre)
 		f.__bytes(p, n)
 	}
+}
+
+// star checks a width or precision given as an argument for a *. As in Go one
+// that is out of range is reported in the output and left out.
+func (f mut __Fmt) star(n int, prec bool) int {
+	if prec {
+		if n < 0 || n > 1000000 {
+			f.raw("%!(BADPREC)")
+			return -1
+		}
+	} else if n < -1000000 || n > 1000000 {
+		f.raw("%!(BADWIDTH)")
+		return 0
+	}
+	return n
 }
 
 func __rune_count(p rawptr[byte], n int) int {
@@ -229,7 +250,11 @@ func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, fla
 			digits--
 		}
 	}
-	for 72 - at < digits && at > 0 {
+	if digits > 70 {
+		f.__long_number(neg, p, at, digits, base, width, flags)
+		return
+	}
+	for 72 - at < digits {
 		at--
 		ptr_store(ptr_add(p, at), byte('0'))
 	}
@@ -262,6 +287,31 @@ func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, fla
 		}
 	}
 	f.__pad(pre, ptr_add(p, at), 72 - at, 72 - at, width, flags & ^2)
+}
+
+// __long_number is the rest of __number for more digits than its buffer holds
+// next to a base prefix. The digits of the value end at p+72.
+func (f mut __Fmt) __long_number(neg bool, p rawptr[byte], at int, digits int, base int, width int, flags int) {
+	q := __Fmt{buf: make([]byte, 0, digits + 3)}
+	if neg {
+		q.raw("-")
+	} else if flags & 4 != 0 {
+		q.raw("+")
+	} else if flags & 64 != 0 {
+		q.raw(" ")
+	}
+	if flags & 8 != 0 {
+		if base == 16 && flags & 16 != 0 {
+			q.raw("0X")
+		} else if base == 16 {
+			q.raw("0x")
+		} else if base == 2 {
+			q.raw("0b")
+		} // the zeros are enough for base 8
+	}
+	q.__fill('0', digits - (72 - at))
+	q.__bytes(ptr_add(p, at), 72 - at)
+	f.__pad("", list_ptr(q.buf), len(q.buf), len(q.buf), width, flags & 1)
 }
 
 func (f mut __Fmt) int(v int, base int, width int, prec int, flags int) {
