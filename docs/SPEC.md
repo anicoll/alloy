@@ -91,6 +91,9 @@ extern func getpid() int32          // C function, no body
 - Names starting with a capital are exported from a package, as in Go.
 - A program is `package main` with `func main()`, `func main() Result[void]`
   (an `Err` prints `error: msg` on stderr and exits 1).
+- An import path whose first part has a dot is a package of a module, found
+  through `alloy.mod` ([PACKAGES.md](PACKAGES.md)); std paths never have one.
+  A path starting with `.` is relative.
 - All `.alloy` files in a directory form one package. Files ending in
   `_test.alloy` are left out of builds.
 

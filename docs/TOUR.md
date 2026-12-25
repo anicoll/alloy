@@ -627,6 +627,40 @@ directory below. `t` has `Error`, `Errorf`, `Fatal`, `Fatalf`, `Log`, `Logf`,
 `func BenchX(b mut testing.B)` does its work `b.N` times and is timed by
 `alloyc test -bench .`.
 
+## Packages from other repositories
+
+`alloy.mod`, `alloy.sum` and `alloyc get` work much as Go's do. A library is a
+git repository with an `alloy.mod` at its top and version tags:
+
+```text
+module github.com/bob/tables
+
+alloy 0.1
+```
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+A program that uses it has its own `alloy.mod`:
+
+```sh
+alloyc mod init github.com/ann/report
+alloyc get github.com/bob/tables@v1.0.0
+```
+
+and imports it by its path, `import "github.com/bob/tables"`. To work on both at
+once, add a line to the program's `alloy.mod`:
+
+```text
+replace github.com/bob/tables => ../tables
+```
+
+The differences from Go: there is no proxy or checksum database, so `alloy.sum`
+records what you first downloaded; only `get`, `mod download` and `mod tidy` use
+the network; and there is no `vendor` directory or workspace file.
+[PACKAGES.md](PACKAGES.md) has the rules.
+
 ## Tools
 
 `alloyc fmt -w` formats source, `alloyc check` only reports errors, `alloyc doc`

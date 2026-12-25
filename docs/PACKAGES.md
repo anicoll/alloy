@@ -27,8 +27,13 @@ One directive a line; `//` starts a comment.
   says so and stops.
 - `require` is the lowest acceptable version of a direct dependency.
 - `replace` builds a dependency from a directory instead, for working on both at
-  once. It only counts in the main module: the replace lines of dependencies are
-  ignored.
+  once. The module still needs its `require` line, with any version, and it has
+  no line in `alloy.sum`. `replace` only counts in the main module: the replace
+  lines of dependencies are ignored.
+
+The module of a program is the one of the nearest `alloy.mod` at or above the
+directory of its `main` package. A directory with its own `alloy.mod` is not part
+of the module around it.
 
 ## Imports
 
@@ -46,6 +51,12 @@ relative one: both are the same package. A relative import can't leave its
 module. A program imports only modules its own `alloy.mod` requires, and a
 dependency only what its own requires, so nothing works by accident.
 
+A dependency needs an `alloy.mod` whose `module` line is the path it is required
+by. The repository is the longest beginning of that path that `git` can fetch,
+and the rest of the path is the module's directory in it. The `/v2` of a major
+version is not a directory: `.../v2` is found where version 1 was, and told apart
+by its tags and its `module` line.
+
 A dependency is ordinary Alloy code: `rawptr` and the rest of the low-level layer
 stay limited to std. Its `package main` directories can't be imported, and its
 tests aren't built.
@@ -55,7 +66,8 @@ tests aren't built.
 A version is a git tag `vMAJOR.MINOR.PATCH`, with an optional `-pre.release`. For
 a module in a directory of a repository the tag is `DIR/vX.Y.Z`. A commit without
 a tag is written `v0.0.0-YYYYMMDDhhmmss-abcdefabcdef`, from its UTC commit time and
-the first twelve digits of its hash.
+the first twelve digits of its hash (`v2.0.0-...` for a `/v2` module). It is
+lower than any release, so a release that another module requires wins over it.
 
 Each module in the build is used in one version: the highest of the versions that
 any `alloy.mod` in the build requires (minimal version selection, as in Go). A new
@@ -70,14 +82,18 @@ From version 2 on, the major version is part of the module path
 `alloy.sum` records the SHA-256 of the contents of each module version used, and
 of its `alloy.mod`. `alloyc get` and `alloyc mod download` write it; commit it next
 to `alloy.mod`. A download that doesn't match is refused, and so is a build that
-uses a module with no line in it.
+uses a module with no line in it, or whose downloaded copy no longer matches:
+every build hashes the modules it uses.
+
+The hash is over a list of the module's files sorted by name, one line each: the
+SHA-256 of the contents, two spaces and the name. Only names and contents count.
 
 ## Commands
 
 | | |
 |---|---|
 | `alloyc mod init PATH` | write an `alloy.mod` here |
-| `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit |
+| `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module |
 | `alloyc mod download` | fetch everything the build needs |
 | `alloyc mod tidy` | drop requirements that nothing imports |
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
@@ -89,4 +105,13 @@ Downloads use the `git` command, so private repositories work with its usual
 credentials. Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the
 user's cache directory, read-only. Nothing from a dependency is ever run while
 downloading or building: git hooks are off, submodules aren't fetched, and there
-are no build scripts. Symbolic links in a module are refused.
+are no build scripts.
+
+A module's files are those of the commit's tree, byte for byte: nothing is
+checked out, so `.gitattributes`, filters and Git LFS change nothing. Symbolic
+links are refused, and so are file names that differ only in case or that some
+system can't hold, and modules of more than 10000 files or 64 MiB. Only `https`
+and `ssh` are spoken. The repository is fetched whole, with its history, and the
+size of that isn't limited.
+
+The downloaded copies are read-only; `chmod -R u+w` makes them removable.
