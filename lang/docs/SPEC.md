@@ -101,7 +101,7 @@ extern func getpid() int32          // C function, no body
 | `[]T` | owned growable list |
 | `[N]T` | inline array |
 | `map[K]V` | hash map, `K` must be `comparable` |
-| `*T` | owned heap box of one `T`. Never nil. Fields auto-dereference. `&T{..}` and `box(v)` create one. |
+| `*T` | owned heap box of one `T`. Never nil. Fields auto-dereference. `&T{..}` and `box(v)` create one. The compiler may keep one that can't outlive its function in the frame. |
 | `struct`, `enum` | |
 | `(A, B)` | tuple, mainly for several results: `a, b := f()` |
 | `func(A, mut B, own C) R` | function value; closures allowed |

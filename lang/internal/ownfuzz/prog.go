@@ -198,6 +198,7 @@ func Generate(seed int64, funcs int) *Program {
 	var b strings.Builder
 	b.WriteString(prelude)
 	b.WriteString(newerPrelude)
+	b.WriteString(boxPrelude)
 	for k := range nKinds {
 		fmt.Fprintf(&b, "\nfunc consume%d(v own %s) int {\n\treturn show%d(v)\n}\n\nfunc through%d(v own %s) %s {\n\treturn v\n}\n",
 			k, typeName[k], k, k, typeName[k], typeName[k])

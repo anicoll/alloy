@@ -43,6 +43,14 @@ func Run(p *mir.Program, o Options) {
 			stackLists(p.U, f)
 		}
 	}
+	if !o.NoStack && p.U != nil {
+		fr := newFramer(p)
+		for _, f := range p.Funcs {
+			if !f.Extern && len(f.Blocks) > 0 {
+				fr.run(f)
+			}
+		}
+	}
 	markCold(p)
 	markNoAlloc(p)
 }
