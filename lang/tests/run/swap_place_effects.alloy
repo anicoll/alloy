@@ -1,0 +1,50 @@
+// The places given to swap may run code that changes the lists they are in.
+package main
+
+import "fmt"
+
+type H struct {
+	xs []string
+	n  string
+}
+
+func grow(xs mut []string) int {
+	for i := 0; i < 50; i++ {
+		xs.append(fmt.Sprintf("a string of the heap, number %d", i))
+	}
+	return 1
+}
+
+func reset(h mut H) int {
+	h.xs = []string{"new list, first of its strings", "new list, second of its strings"}
+	return 1
+}
+
+func pick(h mut H, i int) &mut string {
+	grow(h.xs)
+	return h.xs[i]
+}
+
+func main() {
+	xs := []string{"the first string, on the heap", "the second string, on the heap"}
+	swap(xs[0], xs[grow(xs)])
+	fmt.Println(xs[0], xs[1], len(xs))
+	swap(xs[grow(xs)], xs[0])
+	fmt.Println(xs[0], xs[1], len(xs))
+	swap(xs, 0, grow(xs))
+	fmt.Println(xs[0], xs[1], len(xs))
+	h := H{xs: move(xs), n: "a name long enough for the heap"}
+	swap(h.xs[0], h.xs[reset(h)])
+	fmt.Println(h.xs)
+	swap(h.n, h.xs[reset(h)])
+	fmt.Println(h.xs, h.n)
+	hs := []H{h, H{xs: []string{"x"}, n: "y"}}
+	swap(hs[0].xs[0], hs[1].xs[0])
+	hs[len(hs)-1].n, hs[0].n = hs[0].n, hs[len(hs)-1].n
+	fmt.Println(hs[0].n, hs[1].n)
+	n := "a name of its own, also on the heap"
+	swap(pick(hs[0], 1), n)
+	fmt.Println(n, hs[0].xs[1], len(hs[0].xs))
+	swap(n, pick(hs[0], 1))
+	fmt.Println(n, hs[0].xs[1], len(hs[0].xs))
+}

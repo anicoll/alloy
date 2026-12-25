@@ -428,7 +428,8 @@ func (f *fn) assign(s *ast.AssignStmt) {
 	case len(s.Lhs) != len(s.Rhs):
 		f.errf(s.Pos, "%s on the left, %s on the right", plural(len(s.Lhs), "place"), plural(len(s.Rhs), "value"))
 	default:
-		if len(s.Lhs) == 2 && exprString(s.Lhs[0]) == exprString(s.Rhs[1]) && exprString(s.Lhs[1]) == exprString(s.Rhs[0]) && f.swapStmt(s) {
+		if len(s.Lhs) == 2 && exprString(s.Lhs[0]) == exprString(s.Rhs[1]) && exprString(s.Lhs[1]) == exprString(s.Rhs[0]) &&
+			repeatable(s.Lhs[0]) && repeatable(s.Lhs[1]) && f.swapStmt(s) {
 			return
 		}
 		var vals []arg

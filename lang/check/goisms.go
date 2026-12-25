@@ -122,6 +122,12 @@ func repeatable(e ast.Expr) bool {
 	switch e := e.(type) {
 	case *ast.Index:
 		return repeatable(e.X) && len(e.Args) == 1 && repeatable(e.Args[0])
+	case *ast.Selector:
+		return repeatable(e.X)
+	case *ast.Unary:
+		return repeatable(e.X)
+	case *ast.Binary:
+		return repeatable(e.X) && repeatable(e.Y)
 	case *ast.Call:
 		id, ok := e.Fun.(*ast.Ident)
 		return ok && id.Name == "len" && len(e.Args) == 1 && simplePlace(e.Args[0])

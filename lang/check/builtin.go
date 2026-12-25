@@ -798,8 +798,25 @@ func (f *fn) swapPlaces(x, y *opd, pos ast.Pos) *opd {
 		load := func(n string, p *opd) *opd {
 			return f.hidden(n, val(intr(x.t, pos, hir.PtrLoad, f.take(p, "")), x.t, pos))
 		}
-		p := f.hidden("p", val(intr(pt, pos, hir.PtrOfPlace, f.borrow(x, true)), pt, pos))
-		q := f.hidden("q", val(intr(pt, pos, hir.PtrOfPlace, f.borrow(y, true)), pt, pos))
+		// The borrow checker doesn't follow p and q: whatever the places run to
+		// find themselves must be done before either pointer is taken. A place
+		// found by a call is held by a borrow until then.
+		x, y = f.hoistPlace(x, pos), f.hoistPlace(y, pos)
+		if !direct(x.x) {
+			b := f.borrow(x, true)
+			x = f.deref(f.hidden("x", val(b, b.Type(), pos)))
+		}
+		var p, q *opd
+		ptr := func(n string, o *opd) *opd {
+			return f.hidden(n, val(intr(pt, pos, hir.PtrOfPlace, f.borrow(o, true)), pt, pos))
+		}
+		if direct(y.x) {
+			p = ptr("p", x)
+			q = ptr("q", y)
+		} else {
+			q = ptr("q", y)
+			p = ptr("p", x)
+		}
 		f.notWindow(x, p, pos)
 		f.notWindow(y, q, pos)
 		a, b := load("a", p), load("b", q)
@@ -807,6 +824,26 @@ func (f *fn) swapPlaces(x, y *opd, pos ast.Pos) *opd {
 		f.emit(&hir.ExprStmt{Pos: pos, X: intr(c.tVoid, pos, hir.PtrStore, f.take(q, ""), f.take(a, ""))})
 		return f.void(pos)
 	})
+}
+
+// hoistPlace is o with its impure indices evaluated.
+func (f *fn) hoistPlace(o *opd, pos ast.Pos) *opd {
+	r := *o
+	r.x = f.hoistIndex(o.x, pos)
+	return &r
+}
+
+// direct reports whether finding a place runs no code but bounds checks.
+func direct(x hir.Expr) bool {
+	switch x := x.(type) {
+	case *hir.Index:
+		return direct(x.X) && pure(x.I)
+	case *hir.Field:
+		return direct(x.X)
+	case *hir.Deref:
+		return direct(x.X)
+	}
+	return pure(x)
 }
 
 func biMethod1(name string) builtinFn {
