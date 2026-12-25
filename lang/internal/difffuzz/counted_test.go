@@ -58,7 +58,7 @@ func (g countedGen) stmt(i string) string {
 	case 15:
 		return "acc += twice(" + x() + ")"
 	case 17, 18: // small functions, which opt/inline.go copies into the loop
-		return "acc = acc*3 + " + g.of("at("+g.list()+", ", "g.at(k, ", "g.at(m, ", "g.cell(", "g.cell(", "at(row(c, "+g.of("m", "k", "m+1")+"), ") + g.index(i) + ")"
+		return "acc = acc*3 + " + g.of("at("+strings.Replace(g.list(), "arr", "arr[:]", 1)+", ", "g.at(k, ", "g.at(m, ", "g.cell(", "g.cell(", "at(row(c, "+g.of("m", "k", "m+1")+"), ") + g.index(i) + ")"
 	case 19:
 		return "acc += slot(" + i + ", " + g.of("k", "m", "s") + ") + xs[slot(" + g.index(i) + ", " + g.of("k", "0", "-1") + ")]"
 	case 20:
