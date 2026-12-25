@@ -323,6 +323,57 @@ func fetch(roots string, urls []string) Result[void] {
 	return Ok()
 }
 
+// Posts a body with headers that are secret.
+func post(roots string, url string) Result[void] {
+	c := http.NewClient()
+	c.TLS = config(roots, "-")?
+	r := http.NewRequest("POST", url)
+	r.SetHeader("Authorization", "secret")
+	r.SetHeader("Cookie", "a=1")
+	r.SetHeader("X-Other", "kept")
+	r.Body = []byte("card")
+	fmt.Println(c.Do(r)?.Text())
+	return Ok()
+}
+
+// Changes Client.TLS between requests.
+func change(roots string, url string) Result[void] {
+	c := http.NewClient()
+	c.TLS.InsecureSkipVerify = true
+	fmt.Println(c.Get(url)?.Status)
+	c.TLS.InsecureSkipVerify = false
+	c.TLS.RootCAs = Some(tls.NewCertPool())
+	fmt.Println(c.Get(url).is_err())
+	c.TLS = config(roots, "-")?
+	fmt.Println(c.Get(url)?.Status, c.Get(url)?.Status)
+	return Ok()
+}
+
+// Writes for a second while another task reads, then expects its bytes back.
+func chat(address string, cfg tls.Config) Result[void] {
+	c := tls.Dial("tcp", address, cfg)?
+	scope {
+		r := go func() Result[int] {
+			buf := make([]byte, 1000)
+			total := 0
+			for {
+				n := c.Read(buf)?
+				if n == 0 {
+					return Ok(total)
+				}
+				total += n
+			}
+		}()
+		for i := 0; i < 500; i++ {
+			_ = c.WriteString("0123456789")?
+			time.Sleep(2 * time.Millisecond)
+		}
+		c.CloseWrite()?
+		fmt.Println("back", r.wait()?)
+	}
+	return Ok()
+}
+
 func main() {
 	args := os.Args()
 	switch args[1] {
@@ -363,6 +414,12 @@ func main() {
 		fmt.Println(text(server(args[2:])))
 	case "web":
 		fmt.Println(text(web_server(args[2], args[3])))
+	case "post":
+		fmt.Println(text(post(args[2], args[3])))
+	case "change":
+		fmt.Println(text(change(args[2], args[3])))
+	case "chat":
+		fmt.Println(text(chat(args[2], config(args[3], args[4]).unwrap())))
 	case "fetch":
 		fmt.Println(text(fetch(args[2], args[3:])))
 	}

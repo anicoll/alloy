@@ -10,6 +10,7 @@ package tls
 
 import (
 	"net"
+	"slices"
 	"strings"
 	"time"
 )
@@ -143,7 +144,7 @@ func (p mut CertPool) AppendCertsFromPEM(pem []byte) Result[void] {
 // ---- configuration ----
 
 // Config says how to make connections. Config{} is right for a client; a server
-// needs Certificates.
+// needs Certificates. Whether a certificate has been revoked is not checked.
 type Config struct {
 	// RootCAs are the authorities a client trusts; None is the system's.
 	RootCAs Option[CertPool]
@@ -162,6 +163,28 @@ type Config struct {
 	// NextProtos are the application protocols to offer or accept by ALPN, the
 	// preferred one first.
 	NextProtos []string
+}
+
+// Equal reports whether both make the same connections. A certificate equals only
+// its clones.
+func (c Config) Equal(o Config) bool {
+	if c.InsecureSkipVerify != o.InsecureSkipVerify || c.MinVersion != o.MinVersion || c.ServerName != o.ServerName || !slices.Equal(c.NextProtos, o.NextProtos) || len(c.Certificates) != len(o.Certificates) {
+		return false
+	}
+	for i, x := range c.Certificates {
+		if x.h != o.Certificates[i].h {
+			return false
+		}
+	}
+	match c.RootCAs {
+		Some(a) => {
+			if Some(b) := o.RootCAs {
+				return a.system == b.system && slices.Equal(a.pem, b.pem)
+			}
+			return false
+		}
+		None => return o.RootCAs.is_none()
+	}
 }
 
 // __Context is a Config made ready for OpenSSL.

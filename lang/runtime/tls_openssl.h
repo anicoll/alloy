@@ -150,6 +150,7 @@ enum { OSSL_CONSTS(C) };
   F(long, SSL_get_verify_result, (const SSL *))                                                \
   F(X509 *, SSL_get1_peer_certificate, (const SSL *))                                          \
   F(const char *, SSL_get_servername, (const SSL *, int))                                      \
+  F(X509 *, SSL_get_certificate, (const SSL *))                                                \
   F(int, SSL_version, (const SSL *))                                                           \
   F(const SSL_CIPHER *, SSL_get_current_cipher, (const SSL *))                                 \
   F(const char *, SSL_CIPHER_standard_name, (const SSL_CIPHER *))                              \

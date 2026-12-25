@@ -85,7 +85,8 @@ func (c Client) Do(r ClientRequest) Result[Response]
 ```
 
 Do sends a request and reads the whole response, following redirects. A
-status such as 404 is not an error.
+status such as 404 is not an error. A redirect from https to http that would
+send the body again is an error.
 
 ```
 func (c Client) Get(url string) Result[Response]
@@ -119,7 +120,9 @@ func (r mut ClientRequest) SetHeader(name string, value string)
 ```
 
 SetHeader adds a header line. Host and the framing headers are the
-client's to set. A bad name or value makes Do fail.
+client's to set. A bad name or value makes Do fail. Authorization, Cookie and
+Proxy-Authorization are left out from the first redirect to another host or
+scheme on.
 
 ### Request
 

@@ -150,7 +150,14 @@ type Config struct {
 ```
 
 Config says how to make connections. Config{} is right for a client; a server
-needs Certificates.
+needs Certificates. Whether a certificate has been revoked is not checked.
+
+```
+func (c Config) Equal(o Config) bool
+```
+
+Equal reports whether both make the same connections. A certificate equals only
+its clones.
 
 ### Conn
 

@@ -324,7 +324,7 @@ RT_NOINLINE void rt_tls_ctx_release(void *p) {
 static void add_system_roots(X509_STORE *s) {
   // The library's own places, or what SSL_CERT_FILE and SSL_CERT_DIR name.
   o.X509_STORE_set_default_paths(s);
-  if (getenv(o.X509_get_default_cert_file_env()) || access(o.X509_get_default_cert_file(), R_OK) == 0) return;
+  if (getenv(o.X509_get_default_cert_file_env()) || getenv("SSL_CERT_DIR") || access(o.X509_get_default_cert_file(), R_OK) == 0) return;
   // An OpenSSL built elsewhere looks where nothing is.
   static const char *const files[] = {
       "/etc/ssl/certs/ca-certificates.crt",                 // Debian, Arch, Alpine
@@ -379,6 +379,8 @@ static int choose_alpn(SSL *s, const unsigned char **out, unsigned char *out_len
 // With several certificates: those for the name the client asks for, one of
 // each kind of key, or else the first.
 static int choose_cert(SSL *s, void *arg) {
+  // Asked again when the client had to send another key share: it has chosen.
+  if (o.SSL_get_certificate(s)) return 1;
   tls_ctx *c = arg;
   const char *name = o.SSL_get_servername(s, TLSEXT_NAMETYPE_host_name);
   bool any = false;
@@ -695,17 +697,20 @@ static int64_t take(rt_tls *t, uint8_t *p, int64_t n, bool peek) {
   }
 }
 
-// Encrypts up to CHUNK_OUT bytes and returns how many, or TLS_FAILED.
+// Encrypts up to CHUNK_OUT bytes and returns how many, or TLS_FAILED. AGAIN_READ
+// if a reader has taken in part of a message such as a new ticket: OpenSSL wants
+// the rest of it first.
 static int64_t seal(rt_tls *t, const uint8_t *p, int64_t n) {
   if (n > CHUNK_OUT) n = CHUNK_OUT;
   o.ERR_clear_error();
+  size_t k = 0;
+  int r = o.SSL_write_ex(t->ssl, p, (size_t)n, &k);
+  if (r != 1) return o.SSL_get_error(t->ssl, r) == SSL_ERROR_WANT_READ ? AGAIN_READ : fail(t);
   t->records += (n + RECORD - 1) / RECORD;
   if (t->records >= TLS_REKEY_RECORDS && o.SSL_version(t->ssl) == TLS1_3_VERSION) {
     t->records = 0;
     if (o.SSL_key_update(t->ssl, SSL_KEY_UPDATE_NOT_REQUESTED) != 1) return fail(t);
   }
-  size_t k = 0;
-  if (o.SSL_write_ex(t->ssl, p, (size_t)n, &k) != 1) return fail(t);
   return (int64_t)k;
 }
 
@@ -785,15 +790,24 @@ RT_NOINLINE int64_t rt_tls_read(void *conn, uint8_t *p, int64_t n, int64_t deadl
   }
 }
 
+// The other end is not to take what it got for all there is.
+void rt_tls_spoil(void *conn) {
+  rt_tls *t = conn;
+  rt_mutex_lock(&t->lock);
+  t->cut = true;
+  rt_mutex_unlock(&t->lock);
+}
+
 // All of a, then all of b.
 RT_NOINLINE int64_t rt_tls_write(void *conn, const uint8_t *a, int64_t an, const uint8_t *b, int64_t bn,
                                  int64_t deadline) {
   rt_tls *t = conn;
   int64_t r = rt_tls_handshake(t, deadline), total = an + bn, done = 0;
   if (r < 0) return r;
+  bool pulled = false;
   for (;;) {
     rt_mutex_lock(&t->lock);
-    uint32_t seq = rt_io_seq(t->fd, 1);
+    uint32_t seq = rt_io_seq(t->fd, 1), rseq = rt_io_seq(t->fd, 0);
     r = t->broken ? t->broken : t->closed ? -EPIPE : flush_out(t);
     for (int64_t room = CHUNK_OUT; r == 0 && done < total && room > 0;) {
       bool first = done < an;
@@ -802,13 +816,28 @@ RT_NOINLINE int64_t rt_tls_write(void *conn, const uint8_t *a, int64_t an, const
       if (k < 0) r = k;
       else done += k, room -= k;
     }
+    if (r == AGAIN_READ) {
+      flush_out(t);
+      int64_t in = t->rend < 0 ? t->rend : pull(t);
+      if (in == AGAIN_READ) {
+        if ((r = wait_for(t, 0, rseq, deadline)) == 0) continue;
+        rt_tls_spoil(t);
+        return r;
+      }
+      if (in > 0) {
+        pulled = true;
+        rt_mutex_unlock(&t->lock);
+        continue;
+      }
+      r = t->rend = in < 0 ? in : TLS_CUT;
+    }
     if (r == 0) r = flush_out(t);
     if (r == AGAIN_WRITE) {
       if ((r = wait_for(t, 1, seq, deadline)) < 0) return r;
       continue;
     }
     if (r < 0) t->cut = true;
-    unlock_and_wake(t, r < 0, true);
+    unlock_and_wake(t, r < 0 || pulled, true);
     if (r < 0) return r;
     if (done == total) return total;
   }
@@ -828,6 +857,7 @@ RT_NOINLINE int64_t rt_tls_close_write(void *conn, int64_t deadline) {
       o.ERR_clear_error();
       t->closed = true;
     }
+    bool cut = t->cut;
     r = t->broken ? t->broken : flush_out(t);
     if (r == AGAIN_WRITE) {
       if ((r = wait_for(t, 1, seq, deadline)) < 0) return r;
@@ -836,16 +866,8 @@ RT_NOINLINE int64_t rt_tls_close_write(void *conn, int64_t deadline) {
     unlock_and_wake(t, false, true);
     // Fails if the other end has left already, which is no concern here.
     if (r == 0) shutdown(t->fd, SHUT_WR);
-    return r;
+    return r == 0 && cut ? TLS_CUT : r;  // a write failed before
   }
-}
-
-// The other end is not to take what it got for all there is.
-void rt_tls_spoil(void *conn) {
-  rt_tls *t = conn;
-  rt_mutex_lock(&t->lock);
-  t->cut = true;
-  rt_mutex_unlock(&t->lock);
 }
 
 // No task is using it any more. The descriptor is closed after this.

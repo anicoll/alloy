@@ -393,6 +393,43 @@ func TestTLSTraffic(t *testing.T) {
 	}
 }
 
+// A writer goes on while a reader has only part of a message for OpenSSL itself:
+// here a ticket of several records, which come one at a time.
+func TestTLSWriteDuringTicket(t *testing.T) {
+	ca := newAuthority(t, "tests", nil)
+	bin := tlsPeer(t, ca)
+	cfg := &tls.Config{Certificates: []tls.Certificate{ca.pair(t, nil, nil)}, MinVersion: tls.VersionTLS13}
+	cfg.WrapSession = func(tls.ConnectionState, *tls.SessionState) ([]byte, error) { return make([]byte, 60000), nil }
+	server := goServer(t, echoTLS(cfg))
+	addr := goServer(t, func(c net.Conn) {
+		s, err := net.Dial("tcp", server)
+		if err != nil {
+			return
+		}
+		defer s.Close()
+		go func() {
+			io.Copy(s, c)
+			s.(*net.TCPConn).CloseWrite()
+		}()
+		r := bufio.NewReader(s)
+		for n := 0; ; n++ {
+			head, err := r.Peek(5)
+			if err != nil {
+				return
+			}
+			if n < 12 {
+				time.Sleep(50 * time.Millisecond)
+			}
+			if _, err := io.CopyN(c, r, 5+int64(head[3])<<8+int64(head[4])); err != nil {
+				return
+			}
+		}
+	})
+	if got := peer(t, bin, "chat", addr, ca.file(), "localhost"); got != "back 5000\nok\n" {
+		t.Error(got)
+	}
+}
+
 // running is an Alloy server that stops when its standard input closes.
 type running struct {
 	addr string
@@ -536,6 +573,35 @@ func TestTLSServer(t *testing.T) {
 	}
 }
 
+// The server asks for another key share, and so for its certificate twice.
+func TestTLSCertificateAfterRetry(t *testing.T) {
+	ca := newAuthority(t, "tests", nil)
+	bin := tlsPeer(t, ca)
+	conf := filepath.Join(ca.dir, "openssl.cnf")
+	if err := os.WriteFile(conf, []byte("openssl_conf = a\n[a]\nssl_conf = b\n[b]\nsystem_default = c\n[c]\nGroups = X25519\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENSSL_CONF", conf)
+	var files []string
+	for _, name := range []string{"one.test", "two.test"} {
+		c, k := ca.issue(t, nil, func(c *x509.Certificate) { c.DNSNames = []string{name} })
+		files = append(files, c, k)
+	}
+	s := startPeer(t, bin, append([]string{"server"}, files...)...)
+	c, err := tls.Dial("tcp", s.addr, &tls.Config{RootCAs: ca.pool(), ServerName: "two.test", CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP384}})
+	if err != nil {
+		t.Error(err)
+	} else {
+		if !c.ConnectionState().HelloRetryRequest {
+			t.Error("no second hello")
+		}
+		c.CloseWrite()
+		io.ReadAll(c)
+		c.Close()
+	}
+	s.stop(t)
+}
+
 func TestHTTPSServer(t *testing.T) {
 	ca := newAuthority(t, "tests", nil)
 	bin := tlsPeer(t, ca)
@@ -665,6 +731,27 @@ func TestHTTPSClient(t *testing.T) {
 		t.Errorf("system's roots: %q", got)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
+	local := fmt.Sprintf("https://localhost:%d", port)
+	mux.HandleFunc("/show", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		fmt.Fprintf(w, "auth %q cookie %q other %q body %q", r.Header.Get("Authorization"), r.Header.Get("Cookie"), r.Header.Get("X-Other"), b)
+	})
+	for path, to := range map[string]string{"/same": "/show", "/away": local + "/show", "/round": local + "/back", "/back": base + "/show", "/plain": "http://" + plain + "/"} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, to, 307) })
+	}
+	for path, want := range map[string]string{
+		"/same":  "auth \"secret\" cookie \"a=1\" other \"kept\" body \"card\"\nok\n",
+		"/away":  "auth \"\" cookie \"\" other \"kept\" body \"card\"\nok\n",
+		"/round": "auth \"\" cookie \"\" other \"kept\" body \"card\"\nok\n",
+		"/plain": "error: http: not sending the body on to \"http://" + plain + "/\": the redirect leaves https\n",
+	} {
+		if got := peer(t, bin, "post", ca.file(), base+path); got != want {
+			t.Errorf("%s: got %q, want %q", path, got, want)
+		}
+	}
+	if got := peer(t, bin, "change", ca.file(), base+"/a"); got != "200\ntrue\n200 200\nok\n" {
+		t.Errorf("changing Client.TLS: %q", got)
+	}
 	if got := peer(t, bin, "fetch", ca.file(), fmt.Sprintf("https://127.0.0.2:%d/", port)); strings.HasPrefix(got, "200") {
 		t.Errorf("another host: %q", got)
 	}

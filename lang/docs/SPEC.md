@@ -418,8 +418,9 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `Config.RootCAs`, else the system's roots, and the certificate must name
   `Config.ServerName`, else the host dialled, as a subject alternative name. The
   end of a connection without close_notify is an `Err` of `Read`. `http` follows
-  redirects between http and https; `Authorization` goes only to the first
-  scheme and host.
+  redirects between http and https, but not from https to http with a body.
+  `Authorization`, `Cookie` and `Proxy-Authorization` are left out from the first
+  redirect to another scheme or host on. Revocation is not checked.
 - `time.Time` is a copy value: an instant since year 1, a monotonic reading and
   a location (`time.UTC`, `time.Local`, `time.FixedZone`). The zero value is
   year 1, UTC. `Format` and `Parse` take Go's layouts. A zone abbreviation that
