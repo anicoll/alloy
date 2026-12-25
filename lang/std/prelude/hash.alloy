@@ -27,14 +27,20 @@ func __hash_bytes(p rawptr[byte], n int) uint64 {
 	}
 	a := uint64(0)
 	b := uint64(0)
-	if n >= 4 {
-		q := (n >> 3) << 2
-		a = __load32(p) << 32 | __load32(ptr_add(p, q))
-		b = __load32(ptr_add(p, n - 4)) << 32 | __load32(ptr_add(p, n - 4 - q))
+	if n >= 8 {
+		a = __load64(p)
+		b = __load64(ptr_add(p, n - 8))
+	} else if n >= 4 {
+		a = __load32(p)
+		b = __load32(ptr_add(p, n - 4))
 	} else if n > 0 {
 		a = uint64(ptr_load(p)) << 16 | uint64(ptr_load(ptr_add(p, n >> 1))) << 8 | uint64(ptr_load(ptr_add(p, n - 1)))
 	}
-	return __hash_end(0xa0761d6478bd642f, a, b, n)
+	// Both words of a number of up to 7 digits are alike, and like n in the low
+	// bits only; with b turned round, equal hashes are as rare as by chance.
+	// n is spread out: where it met a byte of b, keys that differ in both would
+	// be equal.
+	return __mix(a ^ 0xe7037ed1a0b428db, (b << 32 | b >> 32) ^ (uint64(n) + 1) * 0xa0761d6478bd642f)
 }
 
 // __hash_long is apart to keep what is inlined for each use of a map small.
