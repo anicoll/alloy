@@ -53,15 +53,18 @@ func (m Map[K, V]) __is(i int, k K) bool {
 	}
 }
 
-// __find returns the entry number of k, or ^at if it is absent, where at is the
-// slot that would take it.
+// __ABSENT makes the number of a slot negative, in a way that lets LLVM see it.
+const __ABSENT uint64 = 1 << 63
+
+// __find returns the entry number of k, or if it is absent __ABSENT plus the slot
+// that would take it.
 func (m Map[K, V]) __find(k K, h uint64) int {
 	r := h >> 32
 	mask := m.mask
-	pair := r & mask
-	if m.n == 0 {
-		return ^int(pair * 2)
+	if mask == 0 {
+		return -1 // no table yet
 	}
+	pair := r & mask
 	marks := uint64(__mark(r)) * 0x100000001 | m.ones
 	for {
 		// This makes a slot with the mark of k the entry number, and any other
@@ -83,7 +86,7 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 		}
 		w ^= marks
 		if w >> 32 == 0 {
-			return ^__free_in(w, pair)
+			return int(uint64(__free_in(w, pair)) | __ABSENT)
 		}
 		pair = (pair + 1) & mask
 	}
@@ -196,7 +199,7 @@ func (m mut Map[K, V]) __resize(nc int) {
 // key that must not be present, free what __find gave for it.
 func (m mut Map[K, V]) __add(h uint64, free int, v own V) int {
 	r := h >> 32
-	at := ^free
+	at := int(uint64(free) & ^__ABSENT)
 	if unlikely(m.n == m.cap) {
 		m.__grow()
 		at = m.__free(r)
