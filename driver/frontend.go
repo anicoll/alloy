@@ -1,0 +1,257 @@
+package driver
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/anicoll/alloy/ast"
+	"github.com/anicoll/alloy/check"
+	"github.com/anicoll/alloy/diag"
+	"github.com/anicoll/alloy/lower"
+	"github.com/anicoll/alloy/mir"
+	"github.com/anicoll/alloy/opt"
+	"github.com/anicoll/alloy/own"
+	"github.com/anicoll/alloy/parser"
+	"github.com/anicoll/alloy/std"
+)
+
+type stage int
+
+const (
+	stageCheck stage = iota // report errors only
+	stageAll                // produce optimised MIR
+)
+
+type loader struct {
+	d     diag.List
+	in    check.Input
+	tests bool // the main package includes its _test.alloy files
+}
+
+func (l *loader) parse(name string, src []byte) *ast.File { return parser.ParseFile(name, src, &l.d) }
+
+func source(name string) bool {
+	return strings.HasSuffix(name, ".alloy") && !strings.HasSuffix(name, "_test.alloy")
+}
+
+func testSource(name string) bool { return strings.HasSuffix(name, "_test.alloy") }
+
+// embedded parses every std package; the checker picks what is imported.
+func (l *loader) embedded() error {
+	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !source(p) {
+			return err
+		}
+		src, err := fs.ReadFile(std.FS, p)
+		if err != nil {
+			return err
+		}
+		switch dir := path.Dir(p); dir {
+		case "prelude":
+			l.in.Prelude = append(l.in.Prelude, l.parse("std/"+p, src))
+		default:
+			l.in.Std[dir] = append(l.in.Std[dir], l.parse("std/"+p, src))
+		}
+		return nil
+	})
+}
+
+// dirFiles parses the package in a directory.
+func (l *loader) dirFiles(dir string, withTests bool) ([]*ast.File, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var files []*ast.File
+	for _, e := range entries {
+		if e.IsDir() || !source(e.Name()) && !(withTests && testSource(e.Name())) {
+			continue
+		}
+		name := filepath.Join(dir, e.Name())
+		src, err := os.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, l.parse(name, src))
+	}
+	return files, nil
+}
+
+// user loads the main package and, breadth first, the directories it imports.
+// A package's key is its path from the main package's directory.
+func (l *loader) user(input string) error {
+	fi, err := os.Stat(input)
+	if err != nil {
+		return err
+	}
+	root := input
+	var main []*ast.File
+	if fi.IsDir() {
+		if main, err = l.dirFiles(input, l.tests); err != nil {
+			return err
+		}
+		if len(main) == 0 {
+			return fmt.Errorf("%s: no .alloy files", input)
+		}
+	} else {
+		if !strings.HasSuffix(input, ".alloy") {
+			return fmt.Errorf("%s: not a .alloy file or a directory", input)
+		}
+		src, err := os.ReadFile(input)
+		if err != nil {
+			return err
+		}
+		root = filepath.Dir(input)
+		main = []*ast.File{l.parse(input, src)}
+	}
+	l.in.User[""] = main
+	queue := []string{""}
+	for i := 0; i < len(queue); i++ {
+		from := queue[i]
+		for _, f := range l.in.User[from] {
+			if f == nil {
+				continue
+			}
+			for _, im := range f.Imports {
+				if !strings.HasPrefix(im.Path, ".") {
+					continue
+				}
+				key := path.Join(from, im.Path)
+				if key == "." {
+					key = ""
+				}
+				if _, ok := l.in.User[key]; ok {
+					continue
+				}
+				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)), false)
+				if err != nil || len(files) == 0 {
+					continue // the checker reports the import
+				}
+				l.in.User[key] = files
+				queue = append(queue, key)
+			}
+		}
+	}
+	return nil
+}
+
+// stdSource gives the diagnostics printer the text of a source file.
+func stdSource(name string) ([]byte, bool) {
+	if p, ok := strings.CutPrefix(name, "std/"); ok {
+		if b, err := fs.ReadFile(std.FS, p); err == nil {
+			return b, true
+		}
+	}
+	b, err := os.ReadFile(name)
+	return b, err == nil
+}
+
+// failed prints the errors collected so far.
+func (l *loader) failed(o *Options) bool {
+	if !l.d.HasErrors() {
+		return false
+	}
+	l.d.Print(o.Stderr)
+	return true
+}
+
+// frontend runs everything before code generation. A nil program with a nil
+// error means there is nothing left to do.
+func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
+	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}}, tests: o.tests}
+	l.d.Source = stdSource
+	if err := l.user(o.Input); err != nil {
+		return nil, err
+	}
+	if o.tests {
+		names, benches, err := l.testMain(o.Input)
+		if err != nil {
+			return nil, err
+		}
+		o.testNames, o.benchNames = names, benches
+	} else if upTo == stageCheck {
+		l.libraryMain(o.Input)
+	}
+	if o.Emit == "ast" {
+		var keys []string
+		for k := range l.in.User {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var b bytes.Buffer
+		for _, k := range keys {
+			for _, f := range l.in.User[k] {
+				if f != nil {
+					b.WriteString(parser.Print(f))
+				}
+			}
+		}
+		if l.failed(o) {
+			return nil, ErrDiagnostics
+		}
+		return nil, o.emitText(b.Bytes())
+	}
+	if err := l.embedded(); err != nil {
+		return nil, err
+	}
+	if l.failed(o) {
+		return nil, ErrDiagnostics
+	}
+	t.phase("parse")
+	hp := check.Check(&l.in, &l.d)
+	l.d.PrintWarnings(o.Stderr)
+	if l.failed(o) || hp == nil {
+		return nil, ErrDiagnostics
+	}
+	t.phase("check")
+	if o.Emit == "hir" {
+		var b bytes.Buffer
+		dumpHIR(&b, hp)
+		return nil, o.emitText(b.Bytes())
+	}
+	p := lower.LowerDiag(hp, &l.d)
+	if l.failed(o) {
+		return nil, ErrDiagnostics
+	}
+	t.phase("lower")
+	if err := mir.Verify(p); err != nil {
+		return nil, fmt.Errorf("internal error after lowering: %w", err)
+	}
+	dump := func() (*mir.Program, error) {
+		var b bytes.Buffer
+		mir.Dump(p, &b)
+		return nil, o.emitText(b.Bytes())
+	}
+	if o.Emit == "mir" {
+		return dump()
+	}
+	own.Check(p, &l.d)
+	if l.failed(o) {
+		return nil, ErrDiagnostics
+	}
+	t.phase("borrow")
+	if upTo == stageCheck {
+		return nil, nil
+	}
+	if !o.NoMIROpt && o.Opt > 0 {
+		own.Improve(p)
+	}
+	own.Elaborate(p)
+	if !o.NoMIROpt {
+		opt.Run(p, opt.Options{NoBoundsElim: o.Opt == 0, NoDropElide: o.Opt == 0, NoForward: o.Opt == 0, NoHoist: o.Opt == 0, NoVersion: o.noVersion, NoInline: o.Opt == 0, NoDispatch: o.Opt == 0})
+	}
+	if err := mir.Verify(p); err != nil {
+		return nil, fmt.Errorf("internal error after optimisation: %w", err)
+	}
+	t.phase("opt")
+	if o.Emit == "mir-opt" {
+		return dump()
+	}
+	return p, nil
+}

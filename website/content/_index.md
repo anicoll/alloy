@@ -16,7 +16,7 @@ functions and changes to the language. Nothing is stable.
 - [Stability](language/stability/) — what may change between versions, and
   how a change is announced.
 - [Standard library](language/std/) — generated from the comments in
-  `lang/std`, the same text `alloyc doc` prints.
+  `std`, the same text `alloyc doc` prints.
 - [Concurrency](language/concurrency/) and
   [Performance](language/performance/).
 
@@ -32,7 +32,7 @@ sudo apt-get install clang-18 lld-18
 export PATH=/usr/lib/llvm-18/bin:$PATH
 
 git clone https://github.com/anicoll/alloy
-cd alloy/lang
+cd alloy
 go install ./cmd/alloyc
 export PATH="$(go env GOPATH)/bin:$PATH"
 alloyc vscode                # VS Code extension; see editors/ for others
@@ -49,7 +49,7 @@ alloyc build                # writes ./hello
 ```
 
 `alloyc help` lists every command. The full install notes are in
-[lang/README.md](https://github.com/anicoll/alloy/blob/main/lang/README.md).
+[README.md](https://github.com/anicoll/alloy/blob/main/README.md).
 
 Releases are listed in
-[`lang/CHANGELOG.md`](https://github.com/anicoll/alloy/blob/main/lang/CHANGELOG.md).
+[`CHANGELOG.md`](https://github.com/anicoll/alloy/blob/main/CHANGELOG.md).

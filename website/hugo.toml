@@ -1,10 +1,10 @@
 # Hugo site for the Alloy language docs. Run from the repository root:
 #   hugo server --config website/hugo.toml
 #   hugo --config website/hugo.toml --destination website/public
-# The Markdown source of truth stays in lang/docs and lang/README.md
-# (lang/tests/docs_test.go and lang/doc/doc_test.go read those paths);
+# The Markdown source of truth stays in docs and README.md
+# (tests/docs_test.go and doc/doc_test.go read those paths);
 # mounts expose it under content/ without copying or front matter.
-# Hand-written pages have no front matter by design: lang/doc
+# Hand-written pages have no front matter by design: doc
 # verifies the generated docs/std/ pages byte for byte, and the
 # hand-written pages keep the test that runs their code blocks
 # simple. Menu order below is the only place hand-written page order
@@ -21,7 +21,7 @@ staticDir = "website/static"
 
 [module]
   [[module.mounts]]
-    source = "lang/docs"
+    source = "docs"
     target = "content/language"
 
 [markup]

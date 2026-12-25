@@ -4,12 +4,12 @@
 {{- $anchor := "" -}}
 {{- if gt (len $parts) 1 -}}{{- $anchor = printf "#%s" (index $parts 1) -}}{{- end -}}
 {{- if hasPrefix $target "../" -}}
-  {{- /* Relative to lang/docs in the repo, e.g. ../examples or
+  {{- /* Relative to docs in the repo, e.g. ../examples or
          ../CHANGELOG.md; the site has no such paths, so point at the
          repository (blob for files, tree for directories). */ -}}
   {{- $rel := index (split $target "/") 1 -}}
   {{- $kind := cond (hasSuffix $rel ".md") "blob" "tree" -}}
-  <a href="https://github.com/anicoll/alloy/{{ $kind }}/main/lang/{{ $rel | safeURL }}">{{ .Text | safeHTML }}</a>
+  <a href="https://github.com/anicoll/alloy/{{ $kind }}/main/{{ $rel | safeURL }}">{{ .Text | safeHTML }}</a>
 {{- else if and $target (hasSuffix $target ".md") -}}
   {{- /* Source docs link to sibling .md files (TOUR.md -> SPEC.md).
          Mounted pages live at /language/<slug>/, so rewrite to that. */ -}}
