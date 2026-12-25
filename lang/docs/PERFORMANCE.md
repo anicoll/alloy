@@ -26,6 +26,15 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   loop, if nothing in the loop can replace the row or change the index. The
   program still panics at the same check with the same message. This works for
   what the loop does before its first branch or call.
+- **Counted loops get a copy without checks** (`opt/version.go`). For `for i := lo; i
+  < hi; i++ { s += xs[i+k] * m[r][i] }` a test in front of the loop asks once whether every
+  index of every round is in range; if so the copy runs, otherwise the loop as
+  written, which panics where it must. The bounds, offsets, factors and lengths must not
+  change in the loop, the counter only by a constant at the end of a round. An index looked
+  up in a list (`x[cols[i]]`) keeps its check, and so do checks inside functions the
+  loop calls, such as `img.at(x, y)`: those are inlined only later, by LLVM.
+- **No gather instructions** on x86. LLVM vectorises lookups such as `t[idx[i]]` and strides
+  with them, and they are slow on many CPUs: such loops took 2 to 5 times as long as without.
 - **Numbers and headers never alias** (`codegen/alias.go`). Storing into a list
   of numbers, or of structs of numbers, doesn't make the program reload any
   list's address or length. Borrowed parameters are `noalias`.
@@ -124,12 +133,40 @@ Where Alloy is behind:
   list, so each lookup first follows a pointer to the word. The same C program with
   its words behind pointers takes as long as Alloy. Go's map was even in this
   run, and slower in others. Rust's default hash is made to resist attacks.
-- **lz**, **strbuild**, **nbody** and **raytrace** were 14 to 25 % behind in this run.
-  Built for `x86-64-v3` instead of the machine's own CPU, lz and nbody are ahead of
-  C, so there the choice of vector width decides. In strbuild `strconv.Itoa`
-  allocates a string that the C writes to a buffer.
-- **bigint** has the same inner loop as the C++, instruction for instruction. The
-  rest is unexplained.
+- **strbuild**: `strconv.Itoa` allocates a string that the C writes to a buffer.
+- **lz**, **nbody**, **raytrace** and **bigint** were 10 to 25 % behind in this run. In the
+  later one below they are within 5 %. bigint lost its time to a branch on the carry that the
+  processor can't predict; the C++ chose without a branch, and now the Alloy does too.
+
+### Numeric programs
+
+Best of 15 runs in milliseconds, 2026-12-25, on another, also shared machine. Alloy, the
+compiler before the last changes and C took turns in random order. clang was used with its
+defaults, so with gather instructions, which is why it loses fft: without them it takes about 56.
+
+| Benchmark | Alloy | Alloy before | C |
+|---|---|---|---|
+| bigint | 229 | 230 | 232 |
+| blur | 47 | 53 | 43 |
+| fft | 70 | 58 | 136 |
+| kmeans | 73 | 75 | 75 |
+| lz | 186 | 192 | 185 |
+| mandelbrot | 365 | 436 | 351 |
+| matmul | 173 | 172 | 173 |
+| matrix2d | 111 | 111 | 102 |
+| nbody | 245 | 249 | 262 |
+| raytrace | 20.4 | 21.0 | 19.4 |
+| sha256 | 118 | 120 | 118 |
+| spmv | 108 | 106 | 93 |
+| stencil | 189 | 201 | 187 |
+
+- **spmv** (16 % behind) checks `x[cols[i]]` each time, and its rows of 1 to 16 numbers are too
+  short to pay for looking up the row. With rows of up to 200 it is 3 % behind.
+- **blur** (7 %): the checks inside `img.at(x, y)`, see above.
+- **fft** lost against the compiler before: its loop is now free of checks, so LLVM vectorises it,
+  which doesn't pay here; `clang -fno-vectorize` makes the C faster too.
+- **matrix2d**: the same instructions, but rows lie 6144 bytes apart. The C takes as long if
+  its rows are given that size.
 
 ### How to measure
 
