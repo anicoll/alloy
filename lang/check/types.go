@@ -23,7 +23,7 @@ var basicKinds = map[string]types.Kind{"bool": types.Bool, "int": types.Int64, "
 	"uint32": types.Uint32, "uint64": types.Uint64, "uintptr": types.Uint64, "byte": types.Uint8, "rune": types.Int32,
 	"float32": types.Float32, "float64": types.Float64, "string": types.String, "void": types.Void, "never": types.Never}
 
-var constraintNames = map[string]bool{"any": true, "comparable": true, "ordered": true, "number": true, "__copy": true}
+var constraintNames = map[string]bool{"any": true, "comparable": true, "ordered": true, "number": true, "__copy": true, "__owned": true}
 
 // sourceNames maps type names of the language to their prelude declarations.
 var sourceNames = map[string]string{"shared": "Shared"}
@@ -610,6 +610,9 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 	}
 	if !ok {
 		return "the constraint must be any, comparable, ordered, number or an interface"
+	}
+	if nt.Name == "__owned" && s.pkg.std() && t.HoldsBorrow() {
+		return "what is behind a lock can't be borrowed longer than the lock is held; return a copy, made with .clone() or .cloned()"
 	}
 	if t.Kind == types.Ref && nt.Name != "any" {
 		t = t.Elem

@@ -98,6 +98,14 @@ func [T any, U any] (o own Option[T]) and_then(f func(T) Option[U]) Option[U] {
 	}
 }
 
+// cloned turns a borrow of a value into a copy of it: xs.last().cloned().
+func [T any] (o own Option[&T]) cloned() Option[T] {
+	match o {
+		Some(v) => return Some(v.clone())
+		None => return None
+	}
+}
+
 // take returns the value and leaves None behind.
 func (o mut Option[T]) take() Option[T] {
 	return replace(o, None)

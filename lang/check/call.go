@@ -423,6 +423,9 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	s := &tscope{pkg: fo.pkg, file: fo.file, env: env}
 	for _, tp := range fo.tparams {
 		if why := c.satisfies(env[tp.name], tp.con, s); why != "" {
+			if typeString(tp.con) == "__owned" {
+				return f.bad(pos, "%s can't return a %s: %s", name, c.ts(env[tp.name]), why)
+			}
 			return f.bad(pos, "%s can't be used here, %s needs a type that is %s: %s", c.ts(env[tp.name]), name, typeString(tp.con), why)
 		}
 	}

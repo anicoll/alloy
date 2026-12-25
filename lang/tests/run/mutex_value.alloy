@@ -1,0 +1,58 @@
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Noisy struct {
+	name string
+}
+
+func (n mut Noisy) drop() {
+	fmt.Println("drop", n.name)
+}
+
+func find(m Mutex[map[string]int], k string) Result[int] {
+	return m.with(func(m) => m.get(k).cloned().ok_or("no " + k))
+}
+
+func main() {
+	m := mutex([]string{"a", "b"})
+	m.with(func(v) { v.append("c") })
+	fmt.Println(m.with(func(v) => len(v)), m.with(func(v) => v.pop()), m.get())
+	m.set([]string{"x"})
+	first := m.with(func(v mut []string) string {
+		if len(v) == 0 {
+			return ""
+		}
+		return v[0].clone()
+	})
+	fmt.Println(first, m.get())
+
+	ages := mutex(map[string]int{"ann": 7})
+	fmt.Println(find(ages, "ann"), find(ages, "bo"))
+
+	n := mutex(Noisy{"one"})
+	n.set(Noisy{"two"})
+	fmt.Println("set")
+
+	rw := sync.NewRWMutex([]int{1, 2, 3})
+	fmt.Println(rw.Read(func(v) => v[1]), rw.Write(func(v) => v.pop()), rw.Read(func(v) => len(v)))
+	rw.Write(func(v) { v.clear() })
+	fmt.Println(rw.Read(func(v) => v.clone()))
+
+	total := mutex(0)
+	scope {
+		for i := range 100 {
+			go func() {
+				total.with(func(t) { t += i })
+			}()
+		}
+	}
+	fmt.Println(total.get())
+
+	a := shared("s")
+	b := a.clone()
+	fmt.Println(a.same(b), a.same(shared("s")))
+}

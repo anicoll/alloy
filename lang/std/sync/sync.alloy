@@ -108,20 +108,22 @@ func NewRWMutex[T any](v own T) RWMutex[T] {
 	return RWMutex[T]{p: p}
 }
 
-// Read runs f while holding the lock for reading; other readers may run too.
-func (m RWMutex[T]) Read(f func(T)) {
+// Read runs f while holding the lock for reading and returns what f does, if
+// anything; other readers may run too.
+func [T any, U __owned] (m RWMutex[T]) Read(f func(T) U) U {
 	lock := ptr_cast[byte](m.p)
 	rt_rw_lock(lock, false)
-	f(ptr_ref(m.p).val)
-	rt_rw_unlock(lock, false)
+	defer rt_rw_unlock(lock, false)
+	return f(ptr_ref(m.p).val)
 }
 
-// Write runs f while holding the lock alone, so f may change the value.
-func (m RWMutex[T]) Write(f func(mut T)) {
+// Write runs f, which may change the value, while holding the lock alone, and
+// returns what f does, if anything.
+func [T any, U __owned] (m RWMutex[T]) Write(f func(mut T) U) U {
 	lock := ptr_cast[byte](m.p)
 	rt_rw_lock(lock, true)
-	f(ptr_mut(m.p).val)
-	rt_rw_unlock(lock, true)
+	defer rt_rw_unlock(lock, true)
+	return f(ptr_mut(m.p).val)
 }
 
 func (m mut RWMutex[T]) drop() {
