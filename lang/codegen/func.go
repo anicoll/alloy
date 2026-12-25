@@ -20,6 +20,8 @@ type fn struct {
 
 	dbg *funcDebug // nil without debug information
 	cur string     // the current !DILocation
+	// curIn is the copy of a function that cur lies in, if any.
+	curIn *ast.Inlined
 
 	// refSrc: locals set exactly once, by borrowing a place. A shared borrow of
 	// a String or List drops the header's address and cap; this finds them again.
@@ -185,7 +187,7 @@ func (g *gen) function(f *mir.Func) {
 	e.scan()
 	e.dbg = g.subprogram(f)
 	if e.dbg != nil {
-		e.cur = g.location(e.dbg, e.dbg.line, e.dbg.col)
+		e.cur = g.location(e.dbg, e.dbg.line, e.dbg.col, nil)
 	}
 	res := f.Locals[0].Type
 	var params []string
@@ -301,7 +303,7 @@ func (g *gen) function(f *mir.Func) {
 	text := e.head.String() + e.body.String() + e.cold.String()
 	if e.dbg != nil {
 		// The cold blocks mark their own places.
-		start := g.location(e.dbg, e.dbg.line, e.dbg.col)
+		start := g.location(e.dbg, e.dbg.line, e.dbg.col, nil)
 		text = withLocations(text, start)
 		attrs += " !dbg " + e.dbg.sp
 	}

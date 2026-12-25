@@ -1,0 +1,87 @@
+// Copies of small functions whose arguments name places by variables that the
+// same statement, or the copy itself, changes.
+package main
+
+import "fmt"
+
+type G struct {
+	cur   int
+	rows  [][]int
+	names []string
+	tail  [4]int
+}
+
+func (g mut G) step(d int) int {
+	old := g.cur
+	g.cur = (g.cur + d + g.tail[old&3]) % 3
+	return old
+}
+
+func pick(row []int, i int, j int) int { return row[i]*10 + row[j] }
+
+func put(row mut []int, i int, v int) int {
+	old := row[i]
+	row[i] = v
+	return old + row[i]
+}
+
+func inc(n mut int, xs []int) int {
+	n = n + 1
+	return xs[n%2]
+}
+
+func next(n mut int) int {
+	n = n + 1
+	return n
+}
+
+func both(xs []int, k int) (int, int) {
+	return xs[k], xs[k+1]
+}
+
+func swap2(p (int, int), xs []int) (int, int) {
+	a := p.1
+	b := p.0
+	return a + xs[0], b
+}
+
+func last(xs []int, n int) int {
+	m := n
+	if m > len(xs) {
+		m = len(xs)
+	}
+	m = m - 1
+	return xs[m]
+}
+
+func main() {
+	g := G{cur: 0, rows: [][]int{[]int{1, 2}, []int{3, 4}, []int{5, 6}}, names: []string{"a", "b", "c"}}
+	s := 0
+	for i := range 9 {
+		s = s*7 + pick(g.rows[g.cur], i%2, (i+1)%2)
+		s %= 1000003
+		c := g.cur
+		s += put(g.rows[c%3], next(c)%2, i)
+		s += g.rows[g.step(1)][g.step(1)%2]
+		g.rows[g.cur][i%2] = g.step(2)
+		s += len(g.names[g.cur])
+		fmt.Println(i, s, g.cur, c)
+	}
+	n := 0
+	xs := []int{4, 9, 2, 8}
+	ys := make([]int, 12)
+	for n < 9 {
+		ys[n] = inc(n, xs)
+		ys[next(n)] += 1
+		xs[inc(n, ys)%4] = n
+	}
+	fmt.Println(n, xs, ys)
+	p := (1, 2)
+	for i := range 5 {
+		p = swap2(p, xs)
+		(a, b) := both(xs, i%3)
+		p = (p.0+a, p.1+b)
+		s += last(xs, i+1)
+	}
+	fmt.Println(p.0, p.1, s)
+}

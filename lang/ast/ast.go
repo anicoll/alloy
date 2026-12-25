@@ -8,6 +8,15 @@ type Pos struct {
 	File string
 	Line int
 	Col  int
+	// In is set by the optimiser on code it copied from another function.
+	In *Inlined
+}
+
+// Inlined is one copy of a function's body inside another function.
+type Inlined struct {
+	Sym  string // the function copied
+	Decl Pos    // and where it is declared
+	Call Pos    // the call the copy replaced
 }
 
 func (p Pos) String() string { return fmt.Sprintf("%s:%d:%d", p.File, p.Line, p.Col) }
