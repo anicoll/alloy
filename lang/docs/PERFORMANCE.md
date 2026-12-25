@@ -170,7 +170,9 @@ defaults, so with gather instructions, which is why it loses fft: without them i
 
 - **spmv** (16 % behind) checks `x[cols[i]]` each time, and its rows of 1 to 16 numbers are too
   short to pay for looking up the row. With rows of up to 200 it is 3 % behind.
-- **blur** (7 %): the checks inside `img.at(x, y)`, see above.
+- **blur** lost its 7 % when small functions came to be copied into loops first: its checks were
+  inside `img.at(x, y)`. It now takes 25 ms where the compiler before took 46 and the C 43 (best of
+  11, taking turns, another machine), and runs 55 % fewer instructions.
 - **fft** lost against the compiler before: its loop is now free of checks, so LLVM vectorises it,
   which doesn't pay here; `clang -fno-vectorize` makes the C faster too.
 - **matrix2d**: the same instructions, but rows lie 6144 bytes apart. The C takes as long if
