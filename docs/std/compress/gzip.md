@@ -16,7 +16,8 @@ back := gzip.Decompress(small, 1 << 20)? // at most 1 MB
 Writer and Reader work in pieces over any io.Writer and io.Reader.
 
 A gzip stream is one or more members, each with its own header and
-checksum; reading gives what they hold one after another, as gzip(1) does.
+checksum; reading gives what they hold one after another. Anything else after
+a member, zero bytes too, is an Err.
 
 ## Functions
 

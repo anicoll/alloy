@@ -57,5 +57,6 @@ func main() Result[void] {
 	fmt.Println(aead.KeyFrom([]byte("short")).is_err())
 	empty := key.Seal([]byte{}, []byte{})?
 	fmt.Println(len(empty), key.Open(empty, []byte{}))
+	fmt.Printf("%v %+v\n", key, []aead.Key{key.clone()})
 	return Ok()
 }

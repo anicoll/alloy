@@ -81,3 +81,10 @@ func (k Key) Seal(plaintext []byte, additional []byte) Result[[]byte]
 
 Seal encrypts plaintext. The result is a random 12 byte nonce, the encrypted
 message and a 16 byte tag, Overhead bytes more than plaintext in all.
+
+```
+func (k Key) String() string
+```
+
+String is what fmt prints for a Key: the same for all of them, and nothing
+of the key.

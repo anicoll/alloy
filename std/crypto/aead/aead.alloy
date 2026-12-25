@@ -59,6 +59,12 @@ func KeyFrom(bytes []byte) Result[Key] {
 	return Ok(k)
 }
 
+// String is what fmt prints for a Key: the same for all of them, and nothing
+// of the key.
+func (k Key) String() string {
+	return "aead.Key(secret)"
+}
+
 // clone gives another copy of the key.
 func (k Key) clone() Key {
 	c := __emptyKey()
