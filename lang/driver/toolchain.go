@@ -51,6 +51,12 @@ func newToolchain(o Options) (*toolchain, error) {
 	if runtime.GOARCH == "arm64" {
 		cpuFlag = "-mcpu="
 	}
+	if runtime.GOARCH == "amd64" {
+		// LLVM counts on fast gather instructions. Since the fixes for Downfall they
+		// are slow on many Intel CPUs, and never were fast on AMD's: a loop with
+		// one took twice as long as without vectors.
+		t.flags = append(t.flags, "-mno-gather")
+	}
 	if o.CPU != "" && o.CPU != "baseline" {
 		t.flags = append(t.flags, cpuFlag+o.CPU)
 	}
