@@ -1,3 +1,8 @@
 *.test
 coverage.out
 /tmp/
+
+# Hugo build output
+website/public/
+website/resources/
+.hugo_build.lock

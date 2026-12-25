@@ -1,0 +1,71 @@
+name: Docs
+
+# Builds the Alloy language docs site (website/, Hugo) and deploys it
+# to GitHub Pages on main. Pull requests build only, so a broken page
+# or a stale STD.md fails before merge. One-time setup: Settings ->
+# Pages -> Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lang/docs/**"
+      - "lang/std/**"
+      - "lang/doc/**"
+      - "website/**"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "lang/docs/**"
+      - "lang/std/**"
+      - "lang/doc/**"
+      - "website/**"
+      - ".github/workflows/docs.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: lang/go.mod
+          cache: false
+      # Comment scraping, automated: STD.md is generated from the
+      # comments in lang/std by lang/doc. Fail if it is out of date
+      # instead of publishing stale API docs.
+      - name: Check STD.md is up to date
+        working-directory: lang
+        run: go test ./doc -run 'TestStdIndex|TestStdDocumented' -count=1
+      - uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: "0.173.1"
+          extended: false
+      - name: Build site
+        run: hugo --minify --gc --config website/hugo.toml --destination website/public
+      - name: Check built site
+        run: bash website/check.sh website/public
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/public
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

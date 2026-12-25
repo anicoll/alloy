@@ -1,0 +1,24 @@
+{{- $dest := .Destination -}}
+{{- $parts := split $dest "#" -}}
+{{- $target := index $parts 0 -}}
+{{- $anchor := "" -}}
+{{- if gt (len $parts) 1 -}}{{- $anchor = printf "#%s" (index $parts 1) -}}{{- end -}}
+{{- if and $target (hasSuffix $target ".md") -}}
+  {{- /* Source docs link to sibling .md files (TOUR.md -> SPEC.md).
+         Mounted pages live at /language/<slug>/, so rewrite to that. */ -}}
+  {{- $parts := split $target "/" -}}
+  {{- $slug := lower (strings.TrimSuffix (index $parts (sub (len $parts) 1)) ".md") -}}
+  {{- $url := printf "%s%s%s/" .Page.CurrentSection.RelPermalink $slug $anchor -}}
+  <a href="{{ $url }}">{{ .Text | safeHTML }}</a>
+{{- else if hasPrefix $target "../" -}}
+  {{- /* Relative to lang/docs in the repo, e.g. ../examples; the site
+         has no such directory, so point at the repository. */ -}}
+  {{- $rel := index (split $target "/") 1 -}}
+  <a href="https://github.com/anicoll/alloy/tree/main/lang/{{ $rel | safeURL }}">{{ .Text | safeHTML }}</a>
+{{- else if hasPrefix $target "http://" -}}
+  <a href="{{ $target | safeURL }}" target="_blank" rel="noopener noreferrer">{{ .Text | safeHTML }}</a>
+{{- else if hasPrefix $target "https://" -}}
+  <a href="{{ $target | safeURL }}" target="_blank" rel="noopener noreferrer">{{ .Text | safeHTML }}</a>
+{{- else -}}
+  <a href="{{ $dest | safeURL }}">{{ .Text | safeHTML }}</a>
+{{- end -}}
