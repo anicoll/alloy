@@ -6,12 +6,12 @@
 // r of all entries lie behind the index in the same block, for growing: so that
 // needn't read the keys.
 //
-// A slot is 32 bits; 0 is empty. The bits of mask hold the entry number. The
-// others hold those of a mark, made from r (__mark), so that nearly every other
-// key is told apart without reading its entry. The top bit of a mark is 1, so no
-// key matches an empty slot. The 5 bits below it are the lowest of r, and from
-// them and the position of a slot follows its home (__home): so removing, which
-// moves slots, reads nothing else for them.
+// A slot is 32 bits; 0 is empty. The bits of mask hold the entry number, each
+// inverted. The others hold those of a mark, made from r (__mark), so that nearly
+// every other key is told apart without reading its entry. The top bit is always
+// 1, so that no key matches an empty slot. The 5 bits below it are the lowest of
+// r, and from them and the position of a slot follows its home (__home): so
+// removing, which moves slots, reads nothing else for them.
 package prelude
 
 type __Entry[K any, V any] struct {
@@ -24,7 +24,7 @@ type Map[K comparable, V any] struct {
 	table rawptr[uint32] // 2 * cap slots, then the r of cap entries
 	ents  rawptr[__Entry[K, V]]
 	mask  uint64 // cap - 1, plus FAR if an entry may be 32 or more pairs from its home
-	tags  uint64 // the bits of a pair of slots that are not in mask
+	ones  uint64 // the bits that are 1 in the marks of a pair of slots: mask and the top one
 	n     int
 	cap   int
 }
@@ -62,9 +62,9 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 	if m.n == 0 {
 		return ^int(pair * 2)
 	}
-	marks := __mark(r) * 0x100000001 & m.tags
+	marks := uint64(__mark(r)) * 0x100000001 | m.ones
 	for {
-		// A slot with the mark of k becomes the entry number, and any other
+		// This makes a slot with the mark of k the entry number, and any other
 		// something above mask. Which of the two it is can't be predicted, so
 		// there is no branch on that.
 		w := ptr_load(ptr_add(ptr_cast[uint64](m.table), int(pair))) ^ marks
@@ -93,16 +93,15 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 	}
 }
 
-// __mark is the mark of r, of 32 bits.
-func __mark(r uint64) uint64 {
-	return uint64(uint32(r) >> 6 | uint32(r) << 26 | 1 << 31)
+func __mark(r uint64) uint32 {
+	return uint32(r) >> 6 | uint32(r) << 26
 }
 
 // __home is the home of the entry whose slot s is in the given pair.
 func (m Map[K, V]) __home(s uint64, pair uint64) uint64 {
 	mask := m.mask
 	if unlikely(mask > 0x3ffffff) { // so big, or __FAR
-		return uint64(ptr_load(m.__r(int(s & mask)))) & mask
+		return uint64(ptr_load(m.__r(int(^s & mask)))) & mask
 	}
 	return (pair - (pair - s >> 26) & 31) & mask
 }
@@ -133,7 +132,7 @@ func (m mut Map[K, V]) __put(r uint64, i int, at int) {
 	if unlikely((uint64(at >> 1) - r) & mask & 0xffffffff > 31) {
 		m.mask = mask | __FAR
 	}
-	ptr_store(ptr_add(m.table, at), uint32(__mark(r)) & ^uint32(mask) | uint32(i))
+	ptr_store(ptr_add(m.table, at), (__mark(r) | uint32(m.ones)) ^ uint32(i))
 }
 
 // __map_sized is make(map[K]V, n): room for n entries, none for n <= 0.
@@ -170,7 +169,7 @@ func (m mut Map[K, V]) __resize(nc int) {
 	m.table = mem_alloc[uint32](slots + nc)
 	mem_zero(m.table, slots)
 	m.mask = uint64(nc - 1)
-	m.tags = ^(m.mask * 0x100000001)
+	m.ones = (m.mask | 1 << 31) * 0x100000001
 	m.cap = nc
 	if oldCap == 0 {
 		m.ents = mem_alloc[__Entry[K, V]](nc)
@@ -280,7 +279,7 @@ func (m Map[K, V]) __slot_of(r uint64, i int) uint64 {
 	at := (r & m.mask) * 2
 	for {
 		s := uint64(ptr_load(ptr_add(m.table, int(at))))
-		if s & m.mask == uint64(i) && s != 0 {
+		if (s ^ uint64(i)) & m.mask == m.mask & ^__FAR && s != 0 {
 			return at
 		}
 		at = (at + 1) & last
@@ -320,7 +319,7 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 		r := ptr_load(m.__r(last))
 		ptr_store(m.__r(i), r)
 		p := ptr_add(m.table, int(m.__slot_of(uint64(r), last)))
-		ptr_store(p, ptr_load(p) & ^uint32(m.mask) | uint32(i))
+		ptr_store(p, ptr_load(p) ^ uint32(last ^ i))
 		mem_copy(e, ptr_add(m.ents, last), 1)
 	}
 	m.n = last
@@ -402,7 +401,7 @@ func (m Map[K, V]) clone() Map[K, V] {
 	mem_copy(out.table, m.table, m.cap * 2 + m.n)
 	out.ents = mem_alloc[__Entry[K, V]](m.cap)
 	out.mask = m.mask
-	out.tags = m.tags
+	out.ones = m.ones
 	out.cap = m.cap
 	for i := 0; i < m.n; i++ {
 		e := ptr_ref(ptr_add(m.ents, i))

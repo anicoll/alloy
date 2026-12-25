@@ -138,7 +138,7 @@ func main() {
 		if i % 4 == 0 {
 			clash.append(fmt.Sprint("other", i))
 		} else {
-			clash.append("\xd1\x7e\x03\xe7" + pad(i, 4) + "\xdb\x28\xb4\xa0" + pad(i, 4))
+			clash.append("\xdb\x28\xb4\xa0\xd1\x7e\x03\xe7" + pad(i, 8))
 		}
 	}
 	try("same hash", clash)
