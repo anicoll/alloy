@@ -19,12 +19,28 @@ func __log2(n int) int {
 	return r
 }
 
-// sort puts the list in ascending order. The order of equal elements is not
-// kept.
+// sort puts the list in ascending order, NaNs first as in Go. The order of
+// equal elements is not kept.
 func [T ordered] (s mut []T) sort() {
 	if len(s) > 1 {
-		__pdq(list_ptr(s), 0, len(s), __log2(len(s)) + 1, true)
+		p := list_ptr(s)
+		// NaN is not less than anything, which quicksort cannot work with.
+		nans := __nans_first(p, len(s))
+		__pdq(p, nans, len(s), __log2(len(s)) + 1, true)
 	}
+}
+
+// __nans_first moves the NaNs to the front and counts them. Only a NaN differs
+// from itself, so for other types the loop is optimised away.
+func [T ordered] __nans_first(p rawptr[T], n int) int {
+	k := 0
+	for i := 0; i < n; i++ {
+		if ptr_ref(ptr_add(p, i)) != ptr_ref(ptr_add(p, i)) {
+			__swap_raw(ptr_add(p, k), ptr_add(p, i))
+			k++
+		}
+	}
+	return k
 }
 
 // sort_by orders the list with less. The order of equal elements is not kept.

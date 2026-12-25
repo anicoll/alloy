@@ -5,6 +5,7 @@
 // Not supported: \p and \P classes.
 package regexp
 
+// Regexp is a compiled expression, made by Compile or MustCompile.
 type Regexp struct {
 	expr  string
 	prog  __Prog
@@ -125,10 +126,12 @@ func (re mut Regexp) __analyse() {
 	re.has_first = true
 }
 
+// String is the expression the Regexp was compiled from.
 func (re Regexp) String() string {
 	return re.expr.clone()
 }
 
+// NumSubexp is the number of parenthesised groups that capture.
 func (re Regexp) NumSubexp() int {
 	return re.ncap
 }
@@ -138,6 +141,7 @@ func (re Regexp) SubexpNames() []string {
 	return re.names.clone()
 }
 
+// SubexpIndex is the number of the first group with this name, or -1.
 func (re Regexp) SubexpIndex(name string) int {
 	if len(name) == 0 {
 		return -1
@@ -258,12 +262,16 @@ func (re Regexp) FindAllStringIndex(s string, n int) [](int, int) {
 	return out
 }
 
+// FindAllString copies the text of the matches that don't overlap, at most n
+// of them if n >= 0. The list is empty when there is none.
 func (re Regexp) FindAllString(s string, n int) []string {
 	out := []string{}
 	re.__all(s, n, 2, func(c []int) { out.append(s[c[0]:c[1]].clone()) })
 	return out
 }
 
+// FindAllStringSubmatch is FindAllString with the groups: each entry is the
+// match followed by the text of every group.
 func (re Regexp) FindAllStringSubmatch(s string, n int) [][]string {
 	out := [][]string{}
 	re.__all(s, n, 2 * (re.ncap + 1), func(c []int) { out.append(__groups(s, c)) })
@@ -341,6 +349,7 @@ func (re Regexp) ReplaceAllString(src string, repl string) string {
 	return out
 }
 
+// ReplaceAllLiteralString replaces every match with repl as it stands.
 func (re Regexp) ReplaceAllLiteralString(src string, repl string) string {
 	out := ""
 	done := 0
@@ -353,6 +362,7 @@ func (re Regexp) ReplaceAllLiteralString(src string, repl string) string {
 	return out
 }
 
+// ReplaceAllStringFunc replaces every match with what f returns for it.
 func (re Regexp) ReplaceAllStringFunc(src string, f func(string) string) string {
 	out := ""
 	done := 0

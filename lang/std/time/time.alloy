@@ -30,8 +30,8 @@ const __day = 86400
 // Location says which clock a Time is read on: UTC, Local or a fixed zone.
 type Location int
 
-const UTC Location = 0
-const Local Location = 1
+const UTC Location = 0   // offset zero
+const Local Location = 1 // the zone of the machine
 
 // FixedZone is a zone offset seconds east of UTC. The name isn't kept: such a
 // zone prints as its offset.
@@ -77,10 +77,12 @@ func Unix(sec int, nsec int) Time {
 	return __at(sec + __unix_abs, nsec, 1)
 }
 
+// UnixMilli is the local time ms milliseconds after 1970.
 func UnixMilli(ms int) Time {
 	return Unix(ms / 1000, (ms % 1000) * 1000000)
 }
 
+// UnixMicro is the local time us microseconds after 1970.
 func UnixMicro(us int) Time {
 	return Unix(us / 1000000, (us % 1000000) * 1000)
 }
@@ -179,18 +181,22 @@ func (t Time) Zone() (string, int) {
 	return (__str_copy(p, n), off)
 }
 
+// UTC is the same moment read in UTC.
 func (t Time) UTC() Time {
 	return Time{sec: t.sec, nsec: t.nsec, mono: t.mono, loc: 0}
 }
 
+// Local is the same moment read in the local zone.
 func (t Time) Local() Time {
 	return Time{sec: t.sec, nsec: t.nsec, mono: t.mono, loc: 1}
 }
 
+// In is the same moment read in loc.
 func (t Time) In(loc Location) Time {
 	return Time{sec: t.sec, nsec: t.nsec, mono: t.mono, loc: int(loc)}
 }
 
+// Location is the zone t is read in.
 func (t Time) Location() Location {
 	return Location(t.loc)
 }
@@ -208,26 +214,28 @@ func __floordiv(a int, b int) int {
 	return q
 }
 
+// Month is a month of the year, January being 1.
 type Month int
 
 const (
-	January Month = iota + 1
-	February
-	March
-	April
-	May
-	June
-	July
-	August
-	September
-	October
-	November
-	December
+	January Month = iota + 1 // month 1
+	February      // month 2
+	March         // month 3
+	April         // month 4
+	May           // month 5
+	June          // month 6
+	July          // month 7
+	August        // month 8
+	September     // month 9
+	October       // month 10
+	November      // month 11
+	December      // month 12
 )
 
 const __months = [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
 const __weekdays = [7]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 
+// String is the English name of the month.
 func (m Month) String() string {
 	if m >= January && m <= December {
 		return __months[int(m) - 1].clone()
@@ -235,18 +243,20 @@ func (m Month) String() string {
 	return "%!Month(" + __itoa(int(m)) + ")"
 }
 
+// Weekday is a day of the week, Sunday being 0.
 type Weekday int
 
 const (
-	Sunday Weekday = iota
-	Monday
-	Tuesday
-	Wednesday
-	Thursday
-	Friday
-	Saturday
+	Sunday Weekday = iota // day 0 of the week
+	Monday         // day 1 of the week
+	Tuesday        // day 2 of the week
+	Wednesday      // day 3 of the week
+	Thursday       // day 4 of the week
+	Friday         // day 5 of the week
+	Saturday       // day 6 of the week
 )
 
+// String is the English name of the day.
 func (d Weekday) String() string {
 	if d >= Sunday && d <= Saturday {
 		return __weekdays[int(d)].clone()
@@ -275,40 +285,48 @@ func (t Time) Clock() (int, int, int) {
 	return (s / 3600, s / 60 % 60, s % 60)
 }
 
+// Year is the year of t in its zone.
 func (t Time) Year() int {
 	y, _, _ := t.Date()
 	return y
 }
 
+// Month is the month of t in its zone.
 func (t Time) Month() Month {
 	_, m, _ := t.Date()
 	return m
 }
 
+// Day is the day of the month.
 func (t Time) Day() int {
 	_, _, d := t.Date()
 	return d
 }
 
+// Hour is the hour, 0 to 23.
 func (t Time) Hour() int {
 	h, _, _ := t.Clock()
 	return h
 }
 
+// Minute is the minute, 0 to 59.
 func (t Time) Minute() int {
 	_, m, _ := t.Clock()
 	return m
 }
 
+// Second is the second, 0 to 59.
 func (t Time) Second() int {
 	_, _, s := t.Clock()
 	return s
 }
 
+// Nanosecond is the part of the second, in nanoseconds.
 func (t Time) Nanosecond() int {
 	return t.nsec
 }
 
+// Weekday is the day of the week.
 func (t Time) Weekday() Weekday {
 	// 1 January of year 1 was a Monday.
 	w := (__floordiv(t.__wall(), __day) + 1) % 7
@@ -318,6 +336,7 @@ func (t Time) Weekday() Weekday {
 	return Weekday(w)
 }
 
+// YearDay is the day of the year, from 1.
 func (t Time) YearDay() int {
 	days := __floordiv(t.__wall(), __day)
 	y, _, _ := __civil(days)
@@ -339,14 +358,17 @@ func (t Time) UnixMilli() int {
 	return (t.sec - __unix_abs) * 1000 + t.nsec / 1000000
 }
 
+// UnixMicro is t in microseconds since 1970 UTC.
 func (t Time) UnixMicro() int {
 	return (t.sec - __unix_abs) * 1000000 + t.nsec / 1000
 }
 
+// IsZero reports whether t is the zero Time: 1 January of year 1, 00:00 UTC.
 func (t Time) IsZero() bool {
 	return t.sec == 0 && t.nsec == 0
 }
 
+// Add is t moved by d.
 func (t Time) Add(d Duration) Time {
 	r := __at(t.sec + int(d) / 1000000000, t.nsec + int(d) % 1000000000, t.loc)
 	if t.mono != 0 {
@@ -378,10 +400,12 @@ func (t Time) Sub(u Time) Duration {
 	return Duration(s * 1000000000 + (t.nsec - u.nsec))
 }
 
+// Since is the time passed since t.
 func Since(t Time) Duration {
 	return Now().Sub(t)
 }
 
+// Until is the time left until t.
 func Until(t Time) Duration {
 	return t.Sub(Now())
 }
@@ -397,14 +421,17 @@ func (t Time) Compare(u Time) int {
 	return 1
 }
 
+// Before reports whether t is earlier than u.
 func (t Time) Before(u Time) bool {
 	return t.Compare(u) < 0
 }
 
+// After reports whether t is later than u.
 func (t Time) After(u Time) bool {
 	return t.Compare(u) > 0
 }
 
+// Equal reports whether t and u are the same instant, in whatever zones.
 func (t Time) Equal(u Time) bool {
 	return t.Compare(u) == 0
 }
@@ -453,6 +480,7 @@ func (t Time) Round(d Duration) Time {
 	return __at(t.sec + up / 1000000000, t.nsec + up % 1000000000, t.loc)
 }
 
+// Sleep blocks the task for d; not at all if d <= 0.
 func Sleep(d Duration) {
 	rt_sleep_ns(int(d))
 }
@@ -468,10 +496,12 @@ type Ticker struct {
 	C chan Time
 }
 
+// NewTicker is a Ticker with the period d. It panics if d <= 0.
 func NewTicker(d Duration) Ticker {
 	return Ticker{C: __chan_ticker[Time](int(d))}
 }
 
+// Stop ends the ticks. It does not close C.
 func (t Ticker) Stop() {
 	t.C.__stop_ticker()
 }

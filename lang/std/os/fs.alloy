@@ -17,24 +17,27 @@ extern func rt_copy_fd(from int32, to int32) int
 // FileMode is Go's: permission bits and, above them, the kind of file.
 type FileMode uint32
 
-const ModeDir FileMode = 2147483648
-const ModeSymlink FileMode = 134217728
-const ModeDevice FileMode = 67108864
-const ModeNamedPipe FileMode = 33554432
-const ModeSocket FileMode = 16777216
-const ModeSetuid FileMode = 8388608
-const ModeSetgid FileMode = 4194304
-const ModeSticky FileMode = 1048576
-const ModePerm FileMode = 511
+const ModeDir FileMode = 2147483648     // a directory
+const ModeSymlink FileMode = 134217728  // a symbolic link
+const ModeDevice FileMode = 67108864    // a device
+const ModeNamedPipe FileMode = 33554432 // a named pipe
+const ModeSocket FileMode = 16777216    // a socket
+const ModeSetuid FileMode = 8388608     // set user id
+const ModeSetgid FileMode = 4194304     // set group id
+const ModeSticky FileMode = 1048576     // sticky
+const ModePerm FileMode = 511           // the permission bits, 0o777
 
+// IsDir reports whether m is the mode of a directory.
 func (m FileMode) IsDir() bool {
 	return m & ModeDir != 0
 }
 
+// IsRegular reports whether m is the mode of an ordinary file.
 func (m FileMode) IsRegular() bool {
 	return uint32(m) & 2401763328 == 0
 }
 
+// Perm is the permission bits of m.
 func (m FileMode) Perm() FileMode {
 	return m & ModePerm
 }
@@ -62,6 +65,7 @@ func (m FileMode) String() string {
 	return string(out)
 }
 
+// FileInfo is what Stat and Lstat found out about a file.
 type FileInfo struct {
 	// The last element of the path asked about.
 	Name  string
@@ -71,6 +75,7 @@ type FileInfo struct {
 	mtime int
 }
 
+// ModTime is when the contents were last changed.
 func (i FileInfo) ModTime() time.Time {
 	return time.Unix(i.mtime / 1000000000, i.mtime % 1000000000)
 }
@@ -110,6 +115,8 @@ func Lstat(path string) Result[FileInfo] {
 	return __stat("lstat", path, false)
 }
 
+// Exists reports whether Stat succeeds: false also when the file cannot be
+// looked at.
 func Exists(path string) bool {
 	return Stat(path).is_ok()
 }
@@ -121,6 +128,7 @@ func __done(op string, path string, r int) Result[void] {
 	return Ok()
 }
 
+// Chmod sets the permission, setuid, setgid and sticky bits of a file.
 func Chmod(path string, mode FileMode) Result[void] {
 	bits := int(uint32(mode) & 511)
 	if mode & ModeSetuid != 0 {
@@ -135,10 +143,12 @@ func Chmod(path string, mode FileMode) Result[void] {
 	return __done("chmod", path, rt_chmod(str_ptr(path), len(path), bits))
 }
 
+// Chdir changes the working directory of the whole process.
 func Chdir(path string) Result[void] {
 	return __done("chdir", path, rt_chdir(str_ptr(path), len(path)))
 }
 
+// Symlink makes path a symbolic link to target.
 func Symlink(target string, path string) Result[void] {
 	return __done("symlink", path, rt_symlink(str_ptr(target), len(target), str_ptr(path), len(path)))
 }
@@ -155,6 +165,7 @@ func __filled(op string, what string, buf rawptr[byte], n int) Result[string] {
 	return Ok(__str_copy(buf, n))
 }
 
+// Readlink is what a symbolic link points to; Err if path is not one.
 func Readlink(path string) Result[string] {
 	var buf [512]uint64
 	p := ptr_cast[byte](ptr_of(buf))
@@ -170,6 +181,7 @@ func Getwd() Result[string] {
 	return __filled("getwd", ".", p, n)
 }
 
+// Hostname is the name of the machine.
 func Hostname() Result[string] {
 	var buf [512]uint64
 	p := ptr_cast[byte](ptr_of(buf))
@@ -177,10 +189,12 @@ func Hostname() Result[string] {
 	return __filled("hostname", "", p, n)
 }
 
+// Getpid is the id of this process.
 func Getpid() int {
 	return rt_getpid()
 }
 
+// UserHomeDir is $HOME, or Err if that is not set.
 func UserHomeDir() Result[string] {
 	home := Getenv("HOME").or("")
 	if len(home) == 0 {
@@ -331,16 +345,17 @@ func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void] {
 // A Signal is received from a channel made by os/signal.
 type Signal int
 
-const Interrupt Signal = 2
-const Kill Signal = 9
-const SIGHUP Signal = 1
-const SIGINT Signal = 2
-const SIGQUIT Signal = 3
-const SIGUSR1 Signal = 10
-const SIGUSR2 Signal = 12
-const SIGPIPE Signal = 13
-const SIGTERM Signal = 15
+const Interrupt Signal = 2 // the same as SIGINT
+const Kill Signal = 9      // cannot be caught
+const SIGHUP Signal = 1    // hangup
+const SIGINT Signal = 2    // interrupt, as from Ctrl-C
+const SIGQUIT Signal = 3   // quit
+const SIGUSR1 Signal = 10  // for the program to use
+const SIGUSR2 Signal = 12  // for the program to use
+const SIGPIPE Signal = 13  // write to a closed pipe
+const SIGTERM Signal = 15  // request to stop
 
+// String names the signal, as Go does.
 func (s Signal) String() string {
 	if s == SIGHUP {
 		return "hangup"

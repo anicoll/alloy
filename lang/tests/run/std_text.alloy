@@ -1,0 +1,81 @@
+// std functions that no other program calls: bytes, strings, unicode, regexp.
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+func show(b []byte) string {
+	return string(b)
+}
+
+func shows(xs [][]byte) string {
+	out := ""
+	for _, x := range xs {
+		out += fmt.Sprintf("%q,", show(x))
+	}
+	return out
+}
+
+func main() {
+	a := []byte("  Hello, héllo, World  ")
+	b := []byte("abc")
+	sep := []byte(",")
+	fmt.Println(bytes.Compare(b, []byte("abd")), bytes.Compare(b, b), bytes.Compare(b, []byte("ab")))
+	fmt.Println(bytes.Contains(a, []byte("llo")), bytes.ContainsAny(a, "xyzé"), bytes.ContainsAny(a, ""))
+	fmt.Println(bytes.Count(a, []byte("l")), bytes.Count(a, []byte("")), bytes.Index(a, sep), bytes.IndexByte(a, 'o'), bytes.LastIndex(a, []byte("o")))
+	fmt.Println(bytes.HasPrefix(b, []byte("ab")), bytes.HasSuffix(b, []byte("ab")), bytes.EqualFold(b, []byte("ABC")), bytes.Equal(b, b))
+	fmt.Println(shows(bytes.Split(a, sep)))
+	fmt.Println(shows(bytes.SplitN(a, sep, 2)))
+	fmt.Println(shows(bytes.SplitN(a, sep, 0)))
+	fmt.Println(shows(bytes.Split(b, []byte(""))))
+	fmt.Println(shows(bytes.Fields(a)))
+	fmt.Printf("%q\n", show(bytes.Join([][]byte{[]byte("x"), []byte("y"), []byte("")}, []byte("--"))))
+	fmt.Printf("%q %q\n", show(bytes.Repeat(b, 3)), show(bytes.Repeat(b, 0)))
+	fmt.Printf("%q %q\n", show(bytes.Replace(a, []byte("l"), []byte("L"), 2)), show(bytes.ReplaceAll(b, []byte(""), []byte("-"))))
+	fmt.Printf("%q %q\n", show(bytes.ToLower(a)), show(bytes.ToUpper(a)))
+	fmt.Printf("%q %q\n", show(bytes.Trim(a, " d")), show(bytes.TrimSpace(a)))
+	fmt.Printf("%q %q\n", show(bytes.TrimLeft(a, " H")), show(bytes.TrimRight(a, " ld")))
+	fmt.Printf("%q %q\n", show(bytes.TrimPrefix(b, []byte("a"))), show(bytes.TrimPrefix(b, []byte("x"))))
+	fmt.Printf("%q %q\n", show(bytes.TrimSuffix(b, []byte("c"))), show(bytes.TrimSuffix(b, []byte("x"))))
+
+	buf := bytes.NewBuffer([]byte("seed "))
+	buf.WriteByte('a')
+	buf.WriteRune('é')
+	buf.WriteRune('世')
+	_ = buf.WriteString("\nrest")
+	fmt.Println(buf.Len(), buf.ReadString('\n'))
+	fmt.Println(buf.Len(), buf.String())
+	buf.Reset()
+	fmt.Println(buf.Len(), buf.ReadString('\n'))
+	bs := bytes.NewBufferString("xy")
+	fmt.Println(bs.String())
+
+	fmt.Println(strings.IndexRune("chicken", 'k'), strings.IndexRune("héllo", 'l'), strings.IndexRune("a", 'z'))
+	for _, r := range "aZ é É 3!\t_€+\u00a0µßÿªάΆέόώςϊ\u2003\u3000\u200b" {
+		fmt.Printf("%q %v %v %v %v %q %q\n", r, unicode.IsLower(r), unicode.IsUpper(r), unicode.IsPunct(r), unicode.IsSpace(r), unicode.ToLower(r), unicode.ToUpper(r))
+	}
+
+	re := regexp.MustCompile(`(?P<k>\w)=(\d*)`)
+	s := "a=1 b=22 c= "
+	fmt.Println(regexp.MatchString("b+", "abc"), regexp.MatchString("x", "abc"))
+	fmt.Println(re.NumSubexp(), len(re.SubexpNames()), re.SubexpNames()[1], re.SubexpIndex("k"), re.SubexpIndex("z"), re.String())
+	i, j := re.FindStringIndex(s).unwrap()
+	fmt.Println(i, j, re.FindStringIndex("none"))
+	fmt.Println(re.FindAllStringSubmatch(s, -1))
+	fmt.Println(re.FindAllString(s, 2), re.FindAllString("none", -1))
+	fmt.Println(re.ReplaceAllLiteralString(s, "$1"))
+	fmt.Println(re.ReplaceAllStringFunc(s, func(m string) string { return strings.ToUpper(m) + "!" }))
+	fmt.Println(regexp.QuoteMeta("a.b*c?(d)[e]{f}^$|\\+-"))
+	x := regexp.MustCompile("a*")
+	fmt.Println(x.FindAllString("baaac", -1), x.ReplaceAllString("baaac", "-"), len(x.FindAllString("baaac", -1)))
+
+	n := copy(a, b)
+	fmt.Println(n, show(a[:5]))
+	fmt.Println(fmt.Sprintln("a", 1, "b", "c"))
+	fmt.Eprint("x", 1, 2, "y", "z\n")
+}

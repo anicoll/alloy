@@ -30,10 +30,12 @@ func __copies(xs []string) [][]byte {
 	return out
 }
 
+// Equal reports whether a and b have the same bytes.
 func Equal(a []byte, b []byte) bool {
 	return __s(a) == __s(b)
 }
 
+// Compare is -1, 0 or 1 as a sorts before, the same as, or after b.
 func Compare(a []byte, b []byte) int {
 	x := __s(a)
 	y := __s(b)
@@ -46,50 +48,64 @@ func Compare(a []byte, b []byte) int {
 	return 1
 }
 
+// Index is where sep first starts in b, or -1.
 func Index(b []byte, sep []byte) int {
 	return strings.Index(__s(b), __s(sep))
 }
 
+// IndexByte is where c first is in b, or -1.
 func IndexByte(b []byte, c byte) int {
 	return strings.IndexByte(__s(b), c)
 }
 
+// LastIndex is where sep last starts in b, or -1.
 func LastIndex(b []byte, sep []byte) int {
 	return strings.LastIndex(__s(b), __s(sep))
 }
 
+// Contains reports whether sub is in b.
 func Contains(b []byte, sub []byte) bool {
 	return strings.Contains(__s(b), __s(sub))
 }
 
+// ContainsAny reports whether any of the characters in chars is in b.
 func ContainsAny(b []byte, chars string) bool {
 	return strings.ContainsAny(__s(b), chars)
 }
 
+// Count is how often sep occurs in b without overlapping; for an empty sep,
+// one more than the number of UTF-8 characters.
 func Count(b []byte, sep []byte) int {
 	return strings.Count(__s(b), __s(sep))
 }
 
+// HasPrefix reports whether b starts with prefix.
 func HasPrefix(b []byte, prefix []byte) bool {
 	return strings.HasPrefix(__s(b), __s(prefix))
 }
 
+// HasSuffix reports whether b ends with suffix.
 func HasSuffix(b []byte, suffix []byte) bool {
 	return strings.HasSuffix(__s(b), __s(suffix))
 }
 
+// Split cuts b at every sep. The pieces are new lists, not windows of b.
 func Split(b []byte, sep []byte) [][]byte {
 	return __copies(strings.Split(__s(b), __s(sep)))
 }
 
+// SplitN is Split into at most n pieces, the last with the rest; all of them
+// if n < 0, none if n is 0. The pieces are new lists.
 func SplitN(b []byte, sep []byte, n int) [][]byte {
 	return __copies(strings.SplitN(__s(b), __s(sep), n))
 }
 
+// Fields splits b around runs of white space. The pieces are new lists.
 func Fields(b []byte) [][]byte {
 	return __copies(strings.Fields(__s(b)))
 }
 
+// Join makes a new list of the parts with sep between them.
 func Join(parts [][]byte, sep []byte) []byte {
 	n := 0
 	for _, p := range parts {
@@ -105,22 +121,28 @@ func Join(parts [][]byte, sep []byte) []byte {
 	return out
 }
 
+// TrimSpace is b without leading and trailing white space, borrowed from b.
 func TrimSpace(b []byte) &[]byte {
 	return __of(b, strings.TrimSpace(__s(b)))
 }
 
+// Trim is b without the characters of cutset at either end, borrowed from b.
 func Trim(b []byte, cutset string) &[]byte {
 	return __of(b, strings.Trim(__s(b), cutset))
 }
 
+// TrimLeft is b without leading characters of cutset, borrowed from b.
 func TrimLeft(b []byte, cutset string) &[]byte {
 	return __of(b, strings.TrimLeft(__s(b), cutset))
 }
 
+// TrimRight is b without trailing characters of cutset, borrowed from b.
 func TrimRight(b []byte, cutset string) &[]byte {
 	return __of(b, strings.TrimRight(__s(b), cutset))
 }
 
+// TrimPrefix is b without the prefix, or all of b if it does not start with
+// it, borrowed from b.
 func TrimPrefix(b []byte, prefix []byte) &[]byte {
 	if HasPrefix(b, prefix) {
 		return __w(b, len(prefix), len(b))
@@ -128,6 +150,8 @@ func TrimPrefix(b []byte, prefix []byte) &[]byte {
 	return __w(b, 0, len(b))
 }
 
+// TrimSuffix is b without the suffix, or all of b if it does not end with it,
+// borrowed from b.
 func TrimSuffix(b []byte, suffix []byte) &[]byte {
 	if HasSuffix(b, suffix) {
 		return __w(b, 0, len(b) - len(suffix))
@@ -135,26 +159,33 @@ func TrimSuffix(b []byte, suffix []byte) &[]byte {
 	return __w(b, 0, len(b))
 }
 
+// ToUpper is a new list with the letters in upper case.
 func ToUpper(b []byte) []byte {
 	return __copy(strings.ToUpper(__s(b)))
 }
 
+// ToLower is a new list with the letters in lower case.
 func ToLower(b []byte) []byte {
 	return __copy(strings.ToLower(__s(b)))
 }
 
+// EqualFold reports whether a and b are equal when case is ignored.
 func EqualFold(a []byte, b []byte) bool {
 	return strings.EqualFold(__s(a), __s(b))
 }
 
+// Replace is a new list with the first n occurrences of old replaced by new;
+// all of them if n < 0.
 func Replace(b []byte, old []byte, new []byte, n int) []byte {
 	return __copy(strings.Replace(__s(b), __s(old), __s(new), n))
 }
 
+// ReplaceAll is a new list with every occurrence of old replaced by new.
 func ReplaceAll(b []byte, old []byte, new []byte) []byte {
 	return Replace(b, old, new, -1)
 }
 
+// Repeat is a new list of b count times over. A negative count panics.
 func Repeat(b []byte, count int) []byte {
 	return __copy(strings.Repeat(__s(b), count))
 }
@@ -165,19 +196,23 @@ type Buffer struct {
 	off  int
 }
 
+// NewBuffer is a Buffer that takes over data and reads from its start.
 func NewBuffer(data own []byte) Buffer {
 	return Buffer{data: move(data), off: 0}
 }
 
+// NewBufferString is a Buffer holding a copy of s.
 func NewBufferString(s string) Buffer {
 	return Buffer{data: []byte(s), off: 0}
 }
 
+// Write appends p. It never returns Err.
 func (b mut Buffer) Write(p []byte) Result[int] {
 	b.data.extend(p)
 	return Ok(len(p))
 }
 
+// WriteString appends s. It never returns Err.
 func (b mut Buffer) WriteString(s string) Result[int] {
 	for i := 0; i < len(s); i++ {
 		b.data.append(s[i])
@@ -185,14 +220,17 @@ func (b mut Buffer) WriteString(s string) Result[int] {
 	return Ok(len(s))
 }
 
+// WriteByte appends c.
 func (b mut Buffer) WriteByte(c byte) {
 	b.data.append(c)
 }
 
+// WriteRune appends r as UTF-8.
 func (b mut Buffer) WriteRune(r rune) {
 	_ = b.WriteString(string(r))
 }
 
+// Len is the number of unread bytes.
 func (b Buffer) Len() int {
 	return len(b.data) - b.off
 }
@@ -202,10 +240,12 @@ func (b Buffer) Bytes() &[]byte {
 	return __w(b.data, b.off, len(b.data))
 }
 
+// String is a copy of the unread part.
 func (b Buffer) String() string {
 	return __s(b.data)[b.off:].clone()
 }
 
+// Reset empties the buffer.
 func (b mut Buffer) Reset() {
 	b.data.clear()
 	b.off = 0

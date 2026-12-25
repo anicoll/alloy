@@ -24,10 +24,11 @@ func (p *parser) block() *ast.Block {
 	return b
 }
 
-// atTopFunc spots a function declaration inside a block: a "}" is missing.
+// atTopFunc spots a function declaration inside a block: a "}" is missing. A
+// type may be declared there, whatever column it starts in.
 func (p *parser) atTopFunc() bool {
 	t := p.tok()
-	return t.col == 1 && (t.is("func") && p.peek(1).kind == tIdent || t.is("type") || t.is("extern"))
+	return t.col == 1 && (t.is("func") && p.peek(1).kind == tIdent || t.is("extern"))
 }
 
 func (p *parser) stmts() []ast.Stmt {

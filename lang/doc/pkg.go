@@ -33,14 +33,19 @@ type Package struct {
 	Symbols []Symbol // types with their methods after them, then the rest by kind
 }
 
-// StdPackages lists the standard packages, "prelude" among them.
+// StdPackages lists the standard packages by import path, "prelude" among them.
+// A directory that only holds other packages, such as "container", is not one.
 func StdPackages() []string {
-	out := []string{"fmt"}
-	entries, _ := fs.ReadDir(std.FS, ".")
-	for _, e := range entries {
-		if e.IsDir() {
-			out = append(out, e.Name())
+	found := map[string]bool{"fmt": true}
+	fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && isSource(e.Name()) && path.Dir(p) != "." {
+			found[path.Dir(p)] = true
 		}
+		return nil
+	})
+	out := make([]string, 0, len(found))
+	for name := range found {
+		out = append(out, name)
 	}
 	sort.Strings(out)
 	return out
@@ -71,9 +76,16 @@ func Std(name string) (*Package, error) {
 			files = append(files, source{"std/" + p, b})
 		}
 	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("there is no standard package %q", name)
+	}
 	p, err := load(files, name == "prelude")
 	if err != nil {
 		return nil, err
+	}
+	if more := expanded(name); more != nil {
+		p.Symbols = append(p.Symbols, more...)
+		p.sort()
 	}
 	if name == "prelude" {
 		p.Name = "prelude"
@@ -237,6 +249,9 @@ func (p *Package) sort() {
 func fmtPackage() *Package {
 	p := &Package{Name: "fmt", Doc: "Package fmt formats text. The calls are expanded by the compiler, which checks\nthe verbs against the arguments, so no values are boxed at run time.\nVerbs: %v %d %s %q %f %e %g %x %X %o %b %c %t %T, with width, precision and flags."}
 	for _, f := range [][2]string{
+		{"func Eprint(args ...any)", "Eprint writes its arguments to standard error."},
+		{"func Eprintf(format string, args ...any)", "Eprintf writes formatted text to standard error."},
+		{"func Eprintln(args ...any)", "Eprintln writes its arguments with spaces between them and a newline to\nstandard error."},
 		{"func Errorf(format string, args ...any) error", "Errorf makes an error with the formatted message."},
 		{"func Fprint(w, args ...any)", "Fprint writes its arguments to a writer."},
 		{"func Fprintf(w, format string, args ...any)", "Fprintf writes formatted text to a writer."},

@@ -25,7 +25,8 @@ func By[T any](xs mut []T, less func(T, T) bool) {
 // IsSorted reports whether xs is in ascending order.
 func IsSorted[T ordered](xs []T) bool {
 	for i := 1; i < len(xs); i++ {
-		if xs[i] < xs[i - 1] {
+		// A NaN goes before every other number.
+		if xs[i] < xs[i - 1] || xs[i] != xs[i] && xs[i - 1] == xs[i - 1] {
 			return false
 		}
 	}

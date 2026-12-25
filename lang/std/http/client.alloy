@@ -21,6 +21,8 @@ type ClientRequest struct {
 	problem string
 }
 
+// NewRequest is a request with a method and an http:// URL, and no headers or
+// body. A bad URL makes Do return Err.
 func NewRequest(method string, url string) ClientRequest {
 	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", problem: ""}
 }
@@ -48,6 +50,7 @@ func (r mut ClientRequest) SetHeader(name string, value string) {
 	__put(r.headers, "\r\n")
 }
 
+// Response is what a server answered. The body has been read already.
 type Response struct {
 	Status int
 	Proto  string
@@ -130,6 +133,8 @@ type Client struct {
 	pool           Mutex[map[string][]net.Conn]
 }
 
+// NewClient is a Client with a 30 second timeout, at most 10 redirects,
+// bodies up to 100 MB and 16 idle connections per host.
 func NewClient() Client {
 	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, pool: mutex(make(map[string][]net.Conn))}
 }
@@ -417,11 +422,15 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 	}
 }
 
+// Get fetches a URL. It blocks until the body is read, and returns Err if the
+// exchange fails; a status such as 404 is not an error.
 func (c Client) Get(url string) Result[Response] {
 	r := NewRequest("GET", url)
 	return c.Do(r)
 }
 
+// Post sends body to a URL with the given Content-Type. It blocks, and returns
+// Err as Get does.
 func (c Client) Post(url string, content_type string, body []byte) Result[Response] {
 	r := NewRequest("POST", url)
 	r.SetHeader("Content-Type", content_type)
@@ -436,6 +445,7 @@ func Get(url string) Result[Response] {
 	return c.Get(url)
 }
 
+// Post is Client.Post with a client of its own.
 func Post(url string, content_type string, body []byte) Result[Response] {
 	c := NewClient()
 	return c.Post(url, content_type, body)
