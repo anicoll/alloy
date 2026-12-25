@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"io"
+	"os"
 	"strings"
 	"testing"
 )
@@ -63,4 +64,15 @@ func TestVSIX(t *testing.T) {
 		}
 	}
 	walk(p)
+
+	// The package carries the licence, the same text as the copies above it.
+	for _, name := range []string{"../LICENSE", "../../LICENSE"} {
+		want, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(files["extension/LICENSE.txt"], want) {
+			t.Errorf("vscode/LICENSE.txt differs from %s", name)
+		}
+	}
 }

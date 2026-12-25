@@ -148,3 +148,11 @@ cd lang
 gofmt -l . && go vet ./... && go test ./...
 runtime/test/run.sh
 ```
+
+## Licence
+
+[Apache License 2.0 with the LLVM exception](LICENSE). The runtime and standard
+library become part of every program you build; the exception means you can ship
+that program without including Alloy's licence or notices. One function in the
+runtime comes from another project, under a licence that allows the same: see
+[THIRD_PARTY.md](../THIRD_PARTY.md).

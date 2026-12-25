@@ -20,6 +20,11 @@ static inline uint64_t round_to_odd(const uint64_t *g, uint64_t cp) {
 }
 
 // The shortest d * 10^k that rounds to c * 2^q. closer: the gap below is half.
+// This function, round_to_odd and log2_pow10 follow Alexander Bolz's C++
+// version (https://github.com/abolz/Drachennest, src/schubfach_64.cc), changed:
+//   Copyright 2020 Alexander Bolz
+//   Distributed under the Boost Software License, Version 1.0.
+//   (See LICENSE-BOOST.txt in this directory.)
 static uint64_t shortest(uint64_t c, int q, bool closer, int *k_out) {
   bool odd = c & 1;
   uint64_t cbl = 4 * c - 2 + closer, cb = 4 * c, cbr = 4 * c + 2;
