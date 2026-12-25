@@ -105,6 +105,21 @@ func (c mut __Chunker) __run(final bool) {
 	c.end = keep
 }
 
+// __reset starts a new stream. What the tables hold is left there: the new
+// positions start beyond it, so none of it is in reach.
+func (c mut __Chunker) __reset() {
+	c.z.offset += uint32(c.end)
+	c.hist = 0
+	c.end = 0
+	c.z.bits = 0
+	c.z.nbits = 0
+	c.z.ntokens = 0
+	c.z.out.clear()
+	if list_cap(c.z.out) > 1 << 20 {
+		c.z.out = []byte{}
+	}
+}
+
 // __add takes as much of data as there is room for, and says how much.
 func (c mut __Chunker) __add(data []byte) int {
 	n := min(len(data), len(c.buf) - c.end)

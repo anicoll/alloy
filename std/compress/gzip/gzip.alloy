@@ -373,6 +373,15 @@ func __newPacker(level int) __Packer {
 	return p
 }
 
+// __reset starts a new member, as __newPacker does, in the same memory. level
+// is the one it was made with.
+func (p mut __Packer) __reset(level int) {
+	p.c.__reset()
+	p.crc = 0
+	p.size = 0
+	p.c.__append(__encodeHeader(Header{OS: 255}, level).unwrap())
+}
+
 func (p mut __Packer) __add(data []byte) {
 	at := 0
 	for at < len(data) {

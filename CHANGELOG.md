@@ -35,8 +35,10 @@ promises.
   instructions where there are any, which is about ten times as fast on x86-64.
 - `http.Client` sends `Accept-Encoding: gzip` and decompresses such responses,
   within `MaxBodyBytes` of decompressed body. To get the body as the server
-  sends it, set the request's `Accept-Encoding` yourself, to `identity` for
-  example.
+  sends it, and to have no gzip asked for, set the request's `Accept-Encoding`
+  yourself, to `identity` for example. A response that says it is gzip and
+  isn't, or is damaged, is now an Err; the body of a redirect that is followed
+  is not looked at.
 - The language is at the top of the repository instead of in `lang/`. To
   update a clone, pull and run `go install ./cmd/alloyc` at its top. Without
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.

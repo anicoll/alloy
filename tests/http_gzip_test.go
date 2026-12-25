@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -78,6 +79,18 @@ func main() Result[void] {
 		}
 		if kind == "echo" {
 			fmt.Fprintf(&w, "%s %d %q", r.Header("Content-Encoding"), len(r.Body), string(r.Body[:2].clone()))
+			return Ok()
+		}
+		if kind == "unchanged" {
+			w.WriteHeader(304)
+			w.SetHeader("Content-Type", r.QueryParam("type").or("text/plain"))
+			return Ok()
+		}
+		if kind == "pieces" {
+			for i := range 3 {
+				fmt.Fprintf(&w, "%s piece %d\n", r.Query, i)
+				w.Flush()?
+			}
 			return Ok()
 		}
 		if kind == "large" {
@@ -262,6 +275,34 @@ func main() Result[void] {
 	if err != nil || old.Header.Get("Content-Encoding") != "gzip" || gunzip(t, body) != large {
 		t.Errorf("HTTP/1.0: %v %v", old.Header, err)
 	}
+	// HEAD after a Flush says what GET would: no length, and the same coding.
+	for _, accept := range []string{"gzip", "identity"} {
+		got, _ := get("GET", on+"/pieces", accept, "")
+		head, _ := get("HEAD", on+"/pieces", accept, "")
+		if head.Header.Get("Content-Length") != "" || head.Header.Get("Content-Encoding") != got.Header.Get("Content-Encoding") || head.Header.Get("Vary") != got.Header.Get("Vary") || got.Header.Get("Vary") != "Accept-Encoding" {
+			t.Errorf("flushed, %s: GET %v, HEAD %v", accept, got.Header, head.Header)
+		}
+	}
+	for path, vary := range map[string]string{"/unchanged": "Accept-Encoding", "/unchanged?type=image/png": ""} {
+		res, out := get("GET", on+path, "gzip", "")
+		if res.StatusCode != 304 || res.Header.Get("Vary") != vary || res.Header.Get("Content-Encoding") != "" || len(out) != 0 {
+			t.Errorf("304 %s: %v", path, res.Header)
+		}
+	}
+	// One connection's responses are compressed with the same memory.
+	for i := range 5 {
+		query := strings.Repeat(string(rune('a'+i)), 3+i)
+		_, out := get("GET", on+"/pieces?"+query, "gzip", "")
+		z, err := gzip.NewReader(bytes.NewReader(out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := io.ReadAll(z)
+		if want := fmt.Sprintf("%[1]s piece 0\n%[1]s piece 1\n%[1]s piece 2\n", query); err != nil || string(plain) != want {
+			t.Errorf("response %d: %q %v", i, plain, err)
+		}
+	}
+
 }
 
 // The client asks for gzip, decompresses it within MaxBodyBytes, and leaves it
@@ -298,6 +339,20 @@ func TestHTTPClientGzip(t *testing.T) {
 			w.Write(b[:len(b)-3])
 		case "/empty":
 			w.Header().Set("Content-Encoding", "gzip")
+		case "/moved":
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Set("Location", "/asked")
+			w.WriteHeader(302)
+			io.WriteString(w, "not gzip")
+		case "/flushed":
+			// A flush after every byte: several times the size of the data.
+			w.Header().Set("Content-Encoding", "gzip")
+			z := gzip.NewWriter(w)
+			for range 4000 {
+				io.WriteString(z, "y")
+				z.Flush()
+			}
+			z.Close()
 		}
 	}))
 	defer server.Close()
@@ -340,6 +395,10 @@ func main() {
 	}
 	c.MaxBodyBytes = 9999
 	show(c, http.NewRequest("GET", base + "/text"))
+	show(c, http.NewRequest("GET", base + "/moved"))
+	show(c, http.NewRequest("GET", base + "/flushed"))
+	c.MaxRedirects = 0
+	show(c, http.NewRequest("GET", base + "/moved"))
 }
 `)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -356,6 +415,9 @@ http: gzip response body: gzip: unexpected end of input
 1 ";" "" "1"
 31 139 GZip
 http: response body too large
+5 "gzip;" "" "5"
+4000 "yyyyyyyyyyyyyyyyyyyy" "" ""
+http: gzip response body: gzip: not a gzip header
 `
 	if err != nil || string(out) != want {
 		t.Fatalf("%v\n%s\nwant\n%s", err, out, want)

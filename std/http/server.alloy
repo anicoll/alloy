@@ -80,12 +80,17 @@ type ResponseWriter struct {
 	close  bool
 	// 0 without Server.Compress, 1 if the client doesn't take gzip, 2 if it does.
 	encoding int
-	packer   Option[gzip.__Packer] // compressing a response that is sent in chunks
-	packed   []byte                // its output
+	// Compresses a response that is sent in chunks, while packing. It is kept
+	// for the connection's next one: making it costs more than using it.
+	packer  Option[gzip.__Packer]
+	packing bool
+	packed  []byte // its output
+	// For HEAD, set once GET would have started sending: whether that varies.
+	flushed Option[bool]
 }
 
 func __new_writer(c own __Stream) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, packer: None, packed: []byte{}}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, packer: None, packing: false, packed: []byte{}, flushed: None}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -98,7 +103,8 @@ func (w mut ResponseWriter) __reset() {
 	w.http10 = false
 	w.close = false
 	w.encoding = 0
-	w.packer = None
+	w.packing = false
+	w.flushed = None
 	if list_cap(w.packed) > 1 << 20 {
 		w.packed = []byte{}
 	}
@@ -185,6 +191,7 @@ func (w mut ResponseWriter) Error(code int, message string) {
 	w.status = code
 	w.extra.clear()
 	w.typed = false
+	w.flushed = None
 	w.body.clear()
 	__put(w.body, message)
 	__put(w.body, "\n")
@@ -198,7 +205,8 @@ const __compressLevel = 4
 // __compressible reports whether Server.Compress applies to this response,
 // for a client that takes gzip.
 func (w ResponseWriter) __compressible() bool {
-	if w.encoding == 0 || w.__bodiless() || w.status == 206 {
+	// A 304 says what the 200 would have said about Vary.
+	if w.encoding == 0 || (w.__bodiless() && w.status != 304) || w.status == 206 {
 		return false
 	}
 	h := __empty_head()
@@ -212,7 +220,7 @@ func (w ResponseWriter) __compressible() bool {
 		return false
 	}
 	if !w.typed {
-		return len(w.body) > 0 // text/plain
+		return w.status == 304 || len(w.body) > 0 // text/plain
 	}
 	return __textual(h.get("Content-Type"))
 }
@@ -311,12 +319,14 @@ func (w mut ResponseWriter) __check(r own Result[int]) Result[void] {
 // __send_chunk sends a part of a response in pieces, compressed if the whole
 // is.
 func (w mut ResponseWriter) __send_chunk(data []byte) Result[void] {
-	if Some(p) := w.packer {
+	if w.packing {
 		if len(data) == 0 {
 			return Ok()
 		}
-		p.__add(data)
-		p.__flush()
+		if Some(p) := w.packer {
+			p.__add(data)
+			p.__flush()
+		}
 		return w.__send_packed()
 	}
 	return w.__send_raw(data)
@@ -353,6 +363,9 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		return Err(errorf("write: the connection has failed"))
 	}
 	if w.head {
+		if w.encoding != 0 && w.flushed.is_none() {
+			w.flushed = Some(w.__compressible())
+		}
 		return Ok()
 	}
 	if !w.sent {
@@ -361,9 +374,14 @@ func (w mut ResponseWriter) Flush() Result[void] {
 			w.close = true
 		}
 		vary := w.__compressible()
-		packed := vary && w.encoding == 2
+		packed := vary && w.encoding == 2 && !w.__bodiless()
 		if packed {
-			w.packer = Some(gzip.__newPacker(__compressLevel))
+			if Some(p) := w.packer {
+				p.__reset(__compressLevel)
+			} else {
+				w.packer = Some(gzip.__newPacker(__compressLevel))
+			}
+			w.packing = true
 		}
 		w.__start(-1, vary, packed)
 		w.sent = true
@@ -382,8 +400,10 @@ func (w mut ResponseWriter) __finish() Result[void] {
 	}
 	if w.sent {
 		w.Flush()?
-		if Some(z) := w.packer {
-			z.__finish()
+		if w.packing {
+			if Some(z) := w.packer {
+				z.__finish()
+			}
 			w.__send_packed()?
 		}
 		if !w.http10 {
@@ -391,17 +411,19 @@ func (w mut ResponseWriter) __finish() Result[void] {
 		}
 		return Ok()
 	}
-	vary := w.__compressible()
-	packed := vary && w.encoding == 2 && len(w.body) >= __compressFrom
+	vary := match w.flushed {
+		Some(v) => v
+		None => w.__compressible()
+	}
+	// GET compresses what it sends in chunks however small it is.
+	packed := vary && w.encoding == 2 && !w.__bodiless() && (w.flushed.is_some() || len(w.body) >= __compressFrom)
 	length := len(w.body)
-	if packed {
-		if w.head {
-			// GET may send it in chunks: its length isn't worth finding out.
-			length = -2
-		} else {
-			w.body = gzip.Compress(w.body, __compressLevel).unwrap()
-			length = len(w.body)
-		}
+	if w.flushed.is_some() || (packed && w.head) {
+		// HEAD after a Flush, or of a compressed body: GET's length is unknown.
+		length = -2
+	} else if packed {
+		w.body = gzip.Compress(w.body, __compressLevel).unwrap()
+		length = len(w.body)
 	}
 	w.__start(length, vary, packed)
 	if w.head || w.__bodiless() {
@@ -438,7 +460,8 @@ type Server struct {
 	// it: text, JSON, XML, JavaScript and WebAssembly of 1 KB or more, and
 	// those sent in pieces. A response with its own Content-Encoding, a strong
 	// ETag, "Cache-Control: no-transform" or a range is left as it is. It is
-	// off unless set. Don't set it where a compressed response holds both a
+	// off unless set. A connection that has had a response compressed in pieces
+	// keeps about half a megabyte for the next one. Don't set it where a compressed response holds both a
 	// secret and text that an attacker chooses: its length can give the secret
 	// away. Request bodies are never decompressed.
 	Compress bool

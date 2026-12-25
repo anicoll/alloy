@@ -299,12 +299,14 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			chunked = true
 		}
 	}
-	packed := asked && __same(res.head.get("Content-Encoding"), "gzip")
-	// MaxBodyBytes is for the body as given out. Compressed, data that doesn't
-	// compress is a little larger.
+	// The body of a redirect that is followed is thrown away: whether it is what
+	// its header says doesn't matter.
+	packed := asked && __same(res.head.get("Content-Encoding"), "gzip") && !c.__follows(status, res.head.get("Location"))
+	// MaxBodyBytes is for the body as given out. Compressed, it can be larger:
+	// a server that flushes often adds to every piece.
 	limit := c.MaxBodyBytes
 	if packed && limit < 1 << 60 {
-		limit += limit >> 10 + 1024
+		limit = 2 * limit + 65536
 	}
 	if method == "HEAD" || status == 204 || status == 304 || status == 101 {
 		// no body
@@ -441,6 +443,12 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, asked b
 	}
 }
 
+// __follows reports whether Do goes on from a response with this status and
+// Location.
+func (c Client) __follows(status int, location string) bool {
+	return (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && len(location) > 0 && c.MaxRedirects > 0
+}
+
 // Do sends a request and reads the whole response, following redirects. A
 // status such as 404 is not an error. A redirect from https to http that would
 // send the body again is an error.
@@ -504,7 +512,7 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 		res := c.__once(u, head, body, method, asked, started)?
 		s := res.Status
 		location := res.head.get("Location").clone()
-		if (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) || len(location) == 0 || c.MaxRedirects <= 0 {
+		if !c.__follows(s, location) {
 			res.URL = url
 			return Ok(res)
 		}
