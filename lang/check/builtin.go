@@ -463,6 +463,9 @@ func biMake(f *fn, b *bcall) *opd {
 		if _, isConst := ln.x.(*hir.Const); !isConst {
 			f.panicIf(&hir.Binary{T: ht(c.tBool, b.pos), Op: "<", X: f.take(ln, ""), Y: f.intConst(0, b.pos)}, "make: negative length", b.pos)
 		}
+		if k, isConst := cp.x.(*hir.Const); !isConst || k.V.(int64) > maxListLen {
+			f.panicIf(&hir.Binary{T: ht(c.tBool, b.pos), Op: ">", X: f.take(cp, ""), Y: f.intConst(maxListLen, b.pos)}, "make: length out of range", b.pos)
+		}
 		p := f.hidden("p", val(&hir.Intrinsic{T: ht(pt, b.pos), Op: hir.MemAlloc, TArgs: []*types.Type{t.Elem}, Args: []hir.Expr{f.take(cp, "")}}, pt, b.pos))
 		if !isZero(n) {
 			if c.zeroBytes(t.Elem) {
@@ -481,6 +484,12 @@ func biMake(f *fn, b *bcall) *opd {
 		return val(intr(t, b.pos, hir.ListFromRaw, f.take(p, ""), f.take(ln, ""), f.take(cp, "")), t, b.pos)
 	})
 }
+
+// maxListLen is the most elements a list can have. The optimiser counts on
+// lengths being far below the largest int (opt/prove.go), and running out of
+// memory doesn't ensure that: elements may take no space, and LLVM removes an
+// allocation nobody uses. __max_len in std/prelude/list.alloy is the same.
+const maxListLen = 1 << 47
 
 // count_ emits a loop from 0 to n.
 func (f *fn) count_(n *opd, pos ast.Pos, body func(i *opd)) {

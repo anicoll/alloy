@@ -314,7 +314,7 @@ func Repeat(s string, count int) string {
 	if len(s) == 0 || count == 0 {
 		return ""
 	}
-	if count > 0x7fffffffffffffff / len(s) {
+	if count > 1 << 47 / len(s) { // as for lists
 		panic("strings: Repeat result is too long")
 	}
 	n := len(s) * count

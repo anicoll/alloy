@@ -1,6 +1,9 @@
 // Methods of []T. append is the hot path: the growth code is kept out of line.
 package prelude
 
+// No list is longer; see maxListLen in check/builtin.go.
+const __max_len = 1 << 47
+
 // append adds v at the end.
 func [T any] (s mut []T) append(v own T) {
 	n := len(s)
@@ -14,6 +17,9 @@ func [T any] (s mut []T) append(v own T) {
 
 // __grow makes room for at least need elements. Capacity doubles.
 func [T any] (s mut []T) __grow(need int) {
+	if need > __max_len {
+		panic("list too long")
+	}
 	c := list_cap(s)
 	n := len(s)
 	nc := c * 2
