@@ -9,6 +9,8 @@ promises.
 
 ### Added
 
+- `http.Server.Compress`, off by default, makes the server gzip text, JSON and
+  similar responses for clients that accept it.
 - `crypto/aead`: authenticated encryption with AES-256-GCM, done by the
   system's OpenSSL 3 as for `crypto/tls`.
 - `compress/flate`, `compress/gzip` and `compress/zlib`: streaming readers and
@@ -29,6 +31,10 @@ promises.
 
 ### Changed
 
+- `http.Client` sends `Accept-Encoding: gzip` and decompresses such responses,
+  within `MaxBodyBytes` of decompressed body. To get the body as the server
+  sends it, set the request's `Accept-Encoding` yourself, to `identity` for
+  example.
 - The language is at the top of the repository instead of in `lang/`. To
   update a clone, pull and run `go install ./cmd/alloyc` at its top. Without
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.

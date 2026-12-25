@@ -1,6 +1,7 @@
 package http
 
 import (
+	"compress/gzip"
 	"crypto/tls"
 	"fmt"
 	"net"
@@ -64,7 +65,7 @@ func (r Request) QueryParam(name string) Option[string] {
 
 // ResponseWriter collects a response. It is sent with a Content-Length when the
 // handler returns, or in chunks once more than 64 KiB has been written or
-// Flush is called.
+// Flush is called. With Server.Compress it may be sent gzipped.
 type ResponseWriter struct {
 	c      __Stream
 	status int
@@ -77,10 +78,14 @@ type ResponseWriter struct {
 	head   bool // answering HEAD: no body
 	http10 bool
 	close  bool
+	// 0 without Server.Compress, 1 if the client doesn't take gzip, 2 if it does.
+	encoding int
+	packer   Option[gzip.__Packer] // compressing a response that is sent in chunks
+	packed   []byte                // its output
 }
 
 func __new_writer(c own __Stream) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, packer: None, packed: []byte{}}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -92,6 +97,11 @@ func (w mut ResponseWriter) __reset() {
 	w.head = false
 	w.http10 = false
 	w.close = false
+	w.encoding = 0
+	w.packer = None
+	if list_cap(w.packed) > 1 << 20 {
+		w.packed = []byte{}
+	}
 	if list_cap(w.body) > 1 << 20 {
 		w.body = []byte{}
 	}
@@ -180,7 +190,72 @@ func (w mut ResponseWriter) Error(code int, message string) {
 	__put(w.body, "\n")
 }
 
-func (w mut ResponseWriter) __start(length int) {
+// The least body worth compressing, and how hard to try: level 4 is about
+// twice as fast as the default for output a few percent larger.
+const __compressFrom = 1024
+const __compressLevel = 4
+
+// __compressible reports whether Server.Compress applies to this response,
+// for a client that takes gzip.
+func (w ResponseWriter) __compressible() bool {
+	if w.encoding == 0 || w.__bodiless() || w.status == 206 {
+		return false
+	}
+	h := __empty_head()
+	h.text = __copy(w.extra, 0, len(w.extra))
+	if !__parse_fields(h, 0) || len(h.get("Content-Encoding")) > 0 || len(h.get("Content-Range")) > 0 || __has_token(h.get("Cache-Control"), "no-transform") {
+		return false
+	}
+	// A strong ETag stands for these exact bytes.
+	tag := h.get("ETag")
+	if len(tag) > 0 && !strings.HasPrefix(tag, "W/") {
+		return false
+	}
+	if !w.typed {
+		return len(w.body) > 0 // text/plain
+	}
+	return __textual(h.get("Content-Type"))
+}
+
+// __textual reports whether data of a Content-Type is likely to compress.
+func __textual(value string) bool {
+	semi := strings.IndexByte(value, ';')
+	kind := value.clone()
+	if semi >= 0 {
+		kind = value[:semi].clone()
+	}
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	return strings.HasPrefix(kind, "text/") || strings.HasSuffix(kind, "+json") || strings.HasSuffix(kind, "+xml") || kind == "application/json" || kind == "application/javascript" || kind == "application/xml" || kind == "application/wasm"
+}
+
+// __takes_gzip reads an Accept-Encoding header: whether gzip, or else any
+// coding, is named with a weight above 0.
+func __takes_gzip(value string) bool {
+	any := false
+	for _, part := range strings.Split(value, ",") {
+		semi := strings.IndexByte(part, ';')
+		name := part.clone()
+		weight := ""
+		if semi >= 0 {
+			name = part[:semi].clone()
+			weight = strings.TrimSpace(part[semi + 1:]).clone()
+		}
+		name = strings.TrimSpace(name).clone()
+		refused := len(weight) > 2 && (weight[0] == 'q' || weight[0] == 'Q') && len(strings.Trim(weight[2:], "0.")) == 0
+		if __same(name, "gzip") || __same(name, "x-gzip") {
+			return !refused
+		}
+		if name == "*" {
+			any = !refused
+		}
+	}
+	return any
+}
+
+// __start makes the head in w.out. length is the Content-Length, -1 for chunks
+// or -2 to say neither, as for HEAD when the length isn't known. vary and
+// packed are Server.Compress's.
+func (w mut ResponseWriter) __start(length int, vary bool, packed bool) {
 	w.out.clear()
 	__put(w.out, "HTTP/1.1 ")
 	__put_int(w.out, w.status)
@@ -196,6 +271,12 @@ func (w mut ResponseWriter) __start(length int) {
 	list_set(w.out, d, at + 29, list_cap(w.out))
 	__put(w.out, "\r\n")
 	__put_bytes(w.out, w.extra)
+	if vary {
+		__put(w.out, "Vary: Accept-Encoding\r\n")
+	}
+	if packed {
+		__put(w.out, "Content-Encoding: gzip\r\n")
+	}
 	if !w.typed && !w.__bodiless() && len(w.body) > 0 {
 		__put(w.out, "Content-Type: text/plain; charset=utf-8\r\n")
 	}
@@ -205,7 +286,7 @@ func (w mut ResponseWriter) __start(length int) {
 			__put_int(w.out, length)
 			__put(w.out, "\r\n")
 		}
-	} else if !w.http10 {
+	} else if length == -1 && !w.http10 {
 		__put(w.out, "Transfer-Encoding: chunked\r\n")
 	}
 	if w.close {
@@ -227,7 +308,32 @@ func (w mut ResponseWriter) __check(r own Result[int]) Result[void] {
 	return Ok()
 }
 
+// __send_chunk sends a part of a response in pieces, compressed if the whole
+// is.
 func (w mut ResponseWriter) __send_chunk(data []byte) Result[void] {
+	if Some(p) := w.packer {
+		if len(data) == 0 {
+			return Ok()
+		}
+		p.__add(data)
+		p.__flush()
+		return w.__send_packed()
+	}
+	return w.__send_raw(data)
+}
+
+func (w mut ResponseWriter) __send_packed() Result[void] {
+	w.packed.clear()
+	if Some(p) := w.packer {
+		p.__drain(w.packed)
+	}
+	data := replace(w.packed, []byte{})
+	r := w.__send_raw(data)
+	w.packed = data
+	return r
+}
+
+func (w mut ResponseWriter) __send_raw(data []byte) Result[void] {
 	if len(data) == 0 {
 		return Ok()
 	}
@@ -254,7 +360,12 @@ func (w mut ResponseWriter) Flush() Result[void] {
 			// No chunks: the end of the connection ends the body.
 			w.close = true
 		}
-		w.__start(-1)
+		vary := w.__compressible()
+		packed := vary && w.encoding == 2
+		if packed {
+			w.packer = Some(gzip.__newPacker(__compressLevel))
+		}
+		w.__start(-1, vary, packed)
 		w.sent = true
 		w.__check(w.c.Write(w.out))?
 	}
@@ -271,12 +382,28 @@ func (w mut ResponseWriter) __finish() Result[void] {
 	}
 	if w.sent {
 		w.Flush()?
+		if Some(z) := w.packer {
+			z.__finish()
+			w.__send_packed()?
+		}
 		if !w.http10 {
 			w.__check(w.c.WriteString("0\r\n\r\n"))?
 		}
 		return Ok()
 	}
-	w.__start(len(w.body))
+	vary := w.__compressible()
+	packed := vary && w.encoding == 2 && len(w.body) >= __compressFrom
+	length := len(w.body)
+	if packed {
+		if w.head {
+			// GET may send it in chunks: its length isn't worth finding out.
+			length = -2
+		} else {
+			w.body = gzip.Compress(w.body, __compressLevel).unwrap()
+			length = len(w.body)
+		}
+	}
+	w.__start(length, vary, packed)
 	if w.head || w.__bodiless() {
 		return w.__check(w.c.Write(w.out))
 	}
@@ -307,6 +434,14 @@ type Server struct {
 	WriteTimeout      time.Duration // for the response
 	IdleTimeout       time.Duration // between requests
 	ShutdownTimeout   time.Duration // for requests in progress at shutdown
+	// Compress makes the server gzip response bodies for clients that accept
+	// it: text, JSON, XML, JavaScript and WebAssembly of 1 KB or more, and
+	// those sent in pieces. A response with its own Content-Encoding, a strong
+	// ETag, "Cache-Control: no-transform" or a range is left as it is. It is
+	// off unless set. Don't set it where a compressed response holds both a
+	// secret and text that an attacker chooses: its length can give the secret
+	// away. Request bodies are never decompressed.
+	Compress bool
 }
 
 // NewServer is a Server without routes: headers up to 64 KB, bodies up to
@@ -322,6 +457,7 @@ func NewServer() Server {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		ShutdownTimeout:   10 * time.Second,
+		Compress:          false,
 	}
 }
 
@@ -836,6 +972,12 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
 		w.head = parsed.req.Method == "HEAD"
 		w.http10 = parsed.req.Proto == "HTTP/1.0"
 		w.close = parsed.close || idle.stopping.load() != 0
+		if s.Compress {
+			w.encoding = 1
+			if __takes_gzip(parsed.req.Header("Accept-Encoding")) {
+				w.encoding = 2
+			}
+		}
 		w.c.SetWriteTimeout(s.WriteTimeout)
 		s.__dispatch(parsed.req, w)
 		if w.__finish().is_err() {

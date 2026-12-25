@@ -81,21 +81,77 @@ func (r mut Reader) Read(buf mut []byte) Result[int] {
 
 const __pendingSize = 131072
 
-// __Encoder collects input for a deflater and writes what comes out, for this
-// package, compress/gzip and compress/zlib.
+// __Chunker compresses what it is given a large piece at a time, into memory:
+// the part of a writer that doesn't write.
+type __Chunker struct {
+	z    __Deflater
+	buf  []byte // the window, then input that is not compressed yet
+	hist int    // bytes of window in front
+	end  int
+}
+
+func __newChunker(level int) Result[__Chunker] {
+	z := __newDeflater(level)?
+	return Ok(__Chunker{z: z, buf: make([]byte, __window + __pendingSize), hist: 0, end: 0})
+}
+
+func (c mut __Chunker) __run(final bool) {
+	p := list_ptr(c.buf)
+	c.z.__compress(p, c.hist, c.end, final)
+	keep := min(c.end, __window)
+	mem_move(p, ptr_add(p, c.end - keep), keep)
+	c.z.offset += uint32(c.end - keep)
+	c.hist = keep
+	c.end = keep
+}
+
+// __add takes as much of data as there is room for, and says how much.
+func (c mut __Chunker) __add(data []byte) int {
+	n := min(len(data), len(c.buf) - c.end)
+	mem_copy(ptr_add(list_ptr(c.buf), c.end), list_ptr(data), n)
+	c.end += n
+	if c.end == len(c.buf) {
+		c.__run(false)
+	}
+	return n
+}
+
+// __flush compresses all that was added and ends on a byte boundary.
+func (c mut __Chunker) __flush() {
+	if c.end > c.hist {
+		c.__run(false)
+	}
+	c.z.__sync()
+}
+
+// __finish ends the stream.
+func (c mut __Chunker) __finish() {
+	c.__run(true)
+	c.z.__align()
+}
+
+// __append adds bytes of a header or trailer to the output.
+func (c mut __Chunker) __append(data []byte) {
+	c.z.out.extend(data)
+}
+
+// __drain moves the output so far to the end of out.
+func (c mut __Chunker) __drain(out mut []byte) {
+	out.extend(c.z.out)
+	c.z.out.clear()
+}
+
+// __Encoder is a chunker that writes to a destination, for this package,
+// compress/gzip and compress/zlib.
 type __Encoder struct {
 	w      io.Writer
-	z      __Deflater
-	buf    []byte // the window, then input that is not compressed yet
-	hist   int    // bytes of window in front
-	end    int
+	c      __Chunker
 	err    string // why it can't be used any more
 	closed bool
 }
 
 func __newEncoder(w own io.Writer, level int) Result[__Encoder] {
-	z := __newDeflater(level)?
-	return Ok(__Encoder{w: w, z: z, buf: make([]byte, __window + __pendingSize), hist: 0, end: 0, err: "", closed: false})
+	return Ok(__Encoder{w: w, c: __newChunker(level)?, err: "", closed: false})
 }
 
 func (e __Encoder) __usable() Result[void] {
@@ -108,9 +164,8 @@ func (e __Encoder) __usable() Result[void] {
 	return Ok()
 }
 
-// __append adds bytes of a header or trailer to the output.
 func (e mut __Encoder) __append(data []byte) {
-	e.z.out.extend(data)
+	e.c.__append(data)
 }
 
 // __closed reports whether the stream has been ended without trouble.
@@ -120,57 +175,37 @@ func (e __Encoder) __closed() bool {
 
 // __emit writes out what has been compressed.
 func (e mut __Encoder) __emit() Result[void] {
-	if len(e.z.out) == 0 {
+	if len(e.c.z.out) == 0 {
 		return Ok()
 	}
-	if Err(x) := e.w.Write(e.z.out) {
+	if Err(x) := e.w.Write(e.c.z.out) {
 		e.err = x.message().clone()
 		return Err(x)
 	}
-	e.z.out.clear()
+	e.c.z.out.clear()
 	return Ok()
-}
-
-func (e mut __Encoder) __run(final bool) Result[void] {
-	p := list_ptr(e.buf)
-	e.z.__compress(p, e.hist, e.end, final)
-	keep := min(e.end, __window)
-	mem_move(p, ptr_add(p, e.end - keep), keep)
-	e.z.offset += uint32(e.end - keep)
-	e.hist = keep
-	e.end = keep
-	return e.__emit()
 }
 
 func (e mut __Encoder) __write(data []byte) Result[void] {
 	e.__usable()?
 	at := 0
 	for at < len(data) {
-		n := min(len(data) - at, len(e.buf) - e.end)
-		mem_copy(ptr_add(list_ptr(e.buf), e.end), ptr_add(list_ptr(data), at), n)
-		e.end += n
-		at += n
-		if e.end == len(e.buf) {
-			e.__run(false)?
-		}
+		at += e.c.__add(data[at:])
+		e.__emit()?
 	}
 	return Ok()
 }
 
 func (e mut __Encoder) __flush() Result[void] {
 	e.__usable()?
-	if e.end > e.hist {
-		e.__run(false)?
-	}
-	e.z.__sync()
+	e.c.__flush()
 	return e.__emit()
 }
 
 // __finish ends the stream. The caller may add a trailer before __emit.
 func (e mut __Encoder) __finish() Result[void] {
 	e.__usable()?
-	e.__run(true)?
-	e.z.__align()
+	e.c.__finish()
 	e.closed = true
 	return Ok()
 }

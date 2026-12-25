@@ -358,3 +358,42 @@ func (z mut Writer) Close() Result[void] {
 	z.e.__append(trailer)
 	return z.e.__emit()
 }
+
+// __Packer compresses one member into memory, for http.
+type __Packer struct {
+	c    flate.__Chunker
+	crc  uint32
+	size uint32
+}
+
+func __newPacker(level int) __Packer {
+	p := __Packer{c: flate.__newChunker(level).unwrap(), crc: 0, size: 0}
+	p.c.__append(__encodeHeader(Header{OS: 255}, level).unwrap())
+	return p
+}
+
+func (p mut __Packer) __add(data []byte) {
+	at := 0
+	for at < len(data) {
+		at += p.c.__add(data[at:])
+	}
+	p.crc = crc32.Update(p.crc, data)
+	p.size += uint32(len(data))
+}
+
+func (p mut __Packer) __flush() {
+	p.c.__flush()
+}
+
+func (p mut __Packer) __finish() {
+	p.c.__finish()
+	trailer := []byte{}
+	__putLE(trailer, p.crc, 4)
+	__putLE(trailer, p.size, 4)
+	p.c.__append(trailer)
+}
+
+// __drain moves the output so far to the end of out.
+func (p mut __Packer) __drain(out mut []byte) {
+	p.c.__drain(out)
+}

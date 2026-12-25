@@ -575,6 +575,11 @@ func main() Result[void] {
 200 hello, gopher
 ```
 
+The client asks for gzip and decompresses what comes, within `MaxBodyBytes` of
+decompressed body; set your own `Accept-Encoding` to get the bytes as sent. A
+server compresses only if `srv.Compress` is set: see the field's comment for
+what it leaves alone, and when not to set it.
+
 A handler that returns `Err` answers 500 and logs the message. A panic in a
 handler ends the program: there is no `recover`.
 

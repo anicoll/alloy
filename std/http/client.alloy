@@ -1,6 +1,7 @@
 package http
 
 import (
+	"compress/gzip"
 	"crypto/tls"
 	"net"
 	"strings"
@@ -19,15 +20,18 @@ type ClientRequest struct {
 	auth    string // this and secret are for the first host, by the first scheme, only
 	secret  []byte // header lines
 	problem string
+	coded   bool // an Accept-Encoding was set
+	ranged  bool // a Range was set
 }
 
 // NewRequest is a request with a method and an http:// or https:// URL, and no headers or
 // body. A bad URL makes Do return Err.
 func NewRequest(method string, url string) ClientRequest {
-	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", secret: []byte{}, problem: ""}
+	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", secret: []byte{}, problem: "", coded: false, ranged: false}
 }
 
-// SetHeader adds a header line. Host and the framing headers are the
+// SetHeader adds a header line. With no Accept-Encoding set, the client asks
+// for gzip and decompresses what comes. Host and the framing headers are the
 // client's to set, and a second Authorization replaces the first. A bad name or value makes Do fail. Authorization, Cookie and
 // Proxy-Authorization are left out from the first redirect to another host or
 // scheme on.
@@ -50,6 +54,12 @@ func (r mut ClientRequest) SetHeader(name string, value string) {
 	if __same(name, "User-Agent") {
 		r.agent = true
 	}
+	if __same(name, "Accept-Encoding") {
+		r.coded = true
+	}
+	if __same(name, "Range") {
+		r.ranged = true
+	}
 	__put_line(r.headers, name, value)
 }
 
@@ -60,7 +70,9 @@ func __put_line(b mut []byte, name string, value string) {
 	__put(b, "\r\n")
 }
 
-// Response is what a server answered. The body has been read already.
+// Response is what a server answered. The body has been read already, and
+// decompressed if the client asked for gzip and got it: the Content-Encoding and
+// Content-Length headers are then gone.
 type Response struct {
 	Status int
 	Proto  string
@@ -224,7 +236,7 @@ func (c Client) __left(started time.Time) Result[time.Duration] {
 
 // __exchange sends one request and reads its response. got_any says whether
 // the server answered at all, for retrying a stale pooled connection.
-func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method string, got_any mut bool) Result[__Exchange] {
+func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method string, asked bool, got_any mut bool) Result[__Exchange] {
 	_ = conn.WriteBoth(head, body)?
 	in := __new_input()
 	status := 0
@@ -287,13 +299,20 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			chunked = true
 		}
 	}
+	packed := asked && __same(res.head.get("Content-Encoding"), "gzip")
+	// MaxBodyBytes is for the body as given out. Compressed, data that doesn't
+	// compress is a little larger.
+	limit := c.MaxBodyBytes
+	if packed && limit < 1 << 60 {
+		limit += limit >> 10 + 1024
+	}
 	if method == "HEAD" || status == 204 || status == 304 || status == 101 {
 		// no body
 	} else if chunked {
 		if length >= 0 {
 			reuse = false // the chunks decide, but trust nothing after them
 		}
-		code := __read_chunked(in, conn, res.Body, c.MaxBodyBytes)?
+		code := __read_chunked(in, conn, res.Body, limit)?
 		if code == 413 {
 			return Err(errorf("http: response body too large"))
 		}
@@ -301,7 +320,7 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			return Err(errorf("http: malformed chunked body"))
 		}
 	} else if length >= 0 {
-		if length > c.MaxBodyBytes {
+		if length > limit {
 			return Err(errorf("http: response body too large"))
 		}
 		if !in.take(conn, res.Body, length)? {
@@ -318,11 +337,24 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			if n == 0 {
 				break
 			}
-			if len(res.Body) + n > c.MaxBodyBytes {
+			if len(res.Body) + n > limit {
 				return Err(errorf("http: response body too large"))
 			}
 			__put_bytes(res.Body, chunk[:n])
 		}
+	}
+	if packed && len(res.Body) > 0 {
+		match gzip.Decompress(res.Body, c.MaxBodyBytes) {
+			Ok(plain) => res.Body = plain
+			Err(e) => {
+				if strings.Contains(e.message(), "larger than the limit") {
+					return Err(errorf("http: response body too large"))
+				}
+				return Err(errorf("http: gzip response body: %s", e.message()))
+			}
+		}
+		res.head.drop_field("Content-Encoding")
+		res.head.drop_field("Content-Length")
 	}
 	return Ok(__Exchange{res: res, reuse: reuse && in.pos == in.end})
 }
@@ -370,7 +402,7 @@ func (c Client) __dial(u __URL, left time.Duration) Result[__Stream] {
 }
 
 // __once does one request over a pooled or a new connection.
-func (c Client) __once(u __URL, head []byte, body []byte, method string, started time.Time) Result[Response] {
+func (c Client) __once(u __URL, head []byte, body []byte, method string, asked bool, started time.Time) Result[Response] {
 	retried := false
 	key := u.scheme + "://" + u.address // never a plain connection for https
 	if u.scheme == "https" {
@@ -388,7 +420,7 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, started
 		}
 		conn.SetTimeout(c.__left(started)?)
 		got_any := false
-		match c.__exchange(conn, head, body, method, got_any) {
+		match c.__exchange(conn, head, body, method, asked, got_any) {
 			Ok(x) => {
 				reuse := x.reuse
 				if reuse {
@@ -448,6 +480,11 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 			__put(head, "User-Agent: alloy-http\r\n")
 		}
 		__put_bytes(head, r.headers)
+		// A part of a compressed body can't be decompressed.
+		asked := !r.coded && !r.ranged && method != "HEAD"
+		if asked {
+			__put(head, "Accept-Encoding: gzip\r\n")
+		}
 		if trusted {
 			if len(r.auth) > 0 {
 				__put_line(head, "Authorization", r.auth)
@@ -464,7 +501,7 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 		if with_body {
 			body = r.Body[:]
 		}
-		res := c.__once(u, head, body, method, started)?
+		res := c.__once(u, head, body, method, asked, started)?
 		s := res.Status
 		location := res.head.get("Location").clone()
 		if (s != 301 && s != 302 && s != 303 && s != 307 && s != 308) || len(location) == 0 || c.MaxRedirects <= 0 {
