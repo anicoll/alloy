@@ -7,6 +7,8 @@ dir=${1:-website/public}
 
 for page in index language/index language/tour/index language/spec/index \
             language/stability/index language/concurrency/index language/std/index \
+            language/std/strings/index language/std/fmt/index \
+            language/std/container/deque/index language/std/os/exec/index \
             language/performance/index language/contracts/index \
             language/hir-notes/index language/mir-notes/index 404; do
   test -f "$dir/$page.html" || { echo "missing $dir/$page.html"; exit 1; }

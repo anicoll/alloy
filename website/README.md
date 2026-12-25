@@ -19,23 +19,29 @@ layout, navigation and the landing page only.
 
 Edit `lang/docs/*.md` as before. Do not move or rename those files:
 `lang/tests/docs_test.go` runs the code blocks in `README.md` and
-`docs/TOUR.md`, and `lang/doc/doc_test.go` compares `docs/STD.md`
-byte for byte with the generated index. Adding a page means adding a
-`[[menu.main]]` entry in `hugo.toml` (pages have no front matter by
-design, so menu order is the only ordering).
+`docs/TOUR.md`, and `lang/doc/doc_test.go` compares the generated
+pages under `docs/std/` byte for byte. Adding a hand-written page
+means adding a `[[menu.main]]` entry in `hugo.toml` (hand-written
+pages have no front matter by design, so menu order is the only
+ordering; generated std pages do carry front matter).
 
 ## Comment scraping
 
 The standard library reference is not hand-written. `lang/doc` reads
 the `//` comments above declarations in `lang/std/**/*.alloy` and
-renders them, the same code behind `alloyc doc`. `docs/STD.md` is its
-generated output:
+renders them, the same code behind `alloyc doc`. One page per package
+is written to `docs/std/<import path>.md`, with `docs/std/_index.md`
+as the package index:
 
 ```sh
 cd lang
-UPDATE=1 go test ./doc   # regenerate docs/STD.md after editing std comments
-go test ./doc            # CI fails if STD.md is stale
+UPDATE=1 go test ./doc   # regenerate docs/std/ after editing std comments
+go test ./doc            # CI fails if any page is stale
 ```
+
+Tab-indented blocks in a package comment become fenced `go` examples
+on that package's page; symbols are grouped as Constants, Functions,
+Types (with their methods) and Methods on other receivers.
 
 Go compiler packages (`lang/ast`, `lang/check`, …) are not scraped
 into this site; their `// Package …` comments are served by

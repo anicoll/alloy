@@ -89,7 +89,7 @@ Hello, world!
 | `alloyc test [-v] [-run name] [-bench name] [dir or dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
-| `alloyc doc [pkg[.Symbol] or dir [Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |
+| `alloyc doc [pkg[.Symbol] or dir [Symbol]]` | documentation from comments; the whole standard library is in [docs/std/](docs/std/) |
 | `alloyc version`, `alloyc help` | |
 
 `-O0` and `-O1` build faster. An unchanged program isn't built twice.
@@ -140,7 +140,7 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- The standard library is a subset of Go's; [docs/STD.md](docs/STD.md) lists
+- The standard library is a subset of Go's; [docs/std/](docs/std/) lists
   all of it.
 - No TLS, no HTTP/2, no C library bindings beyond
   `extern func`.

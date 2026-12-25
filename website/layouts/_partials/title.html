@@ -1,6 +1,6 @@
-{{- /* Page title. Mounted lang/docs pages have no front matter (STD.md
-       must stay byte-identical to the generated index), so fall back to
-       the sidebar menu name for the page's URL. */ -}}
+{{- /* Page title. Hand-written mounted lang/docs pages have no
+       front matter, so fall back to the sidebar menu name for the
+       page's URL. Generated docs/std/ pages carry front matter. */ -}}
 {{- $t := .Title -}}
 {{- if not $t -}}
   {{- range site.Menus.main -}}
