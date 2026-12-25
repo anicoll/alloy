@@ -2,7 +2,7 @@ name: Docs
 
 # Builds the Alloy language docs site (website/, Hugo) and deploys it
 # to GitHub Pages on main. Pull requests build only, so a broken page
-# or a stale STD.md fails before merge. One-time setup: Settings ->
+# or stale generated std pages fail before merge. One-time setup: Settings ->
 # Pages -> Source: GitHub Actions.
 on:
   push:
@@ -40,12 +40,12 @@ jobs:
         with:
           go-version-file: lang/go.mod
           cache: false
-      # Comment scraping, automated: STD.md is generated from the
+      # Comment scraping, automated: docs/std/ is generated from the
       # comments in lang/std by lang/doc. Fail if it is out of date
       # instead of publishing stale API docs.
-      - name: Check STD.md is up to date
+      - name: Check std pages are up to date
         working-directory: lang
-        run: go test ./doc -run 'TestStdIndex|TestStdDocumented' -count=1
+        run: go test ./doc -run 'TestStdPages|TestStdDocumented' -count=1
       - uses: peaceiris/actions-hugo@v3
         with:
           hugo-version: "0.173.1"

@@ -2,6 +2,7 @@ package doc
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -23,20 +24,33 @@ func TestStdDocumented(t *testing.T) {
 	}
 }
 
-func TestStdIndex(t *testing.T) {
-	const file = "../docs/STD.md"
-	want, err := Index()
+func TestStdPages(t *testing.T) {
+	check := func(file, want string) {
+		t.Helper()
+		if os.Getenv("UPDATE") != "" {
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(want), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := os.ReadFile(file)
+		if err != nil || string(got) != want {
+			t.Errorf("%s is out of date: run UPDATE=1 go test ./doc", file)
+		}
+	}
+	want, err := StdIndex()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("UPDATE") != "" {
-		if err := os.WriteFile(file, []byte(want), 0o644); err != nil {
+	check("../docs/std/_index.md", want)
+	for _, name := range StdPackages() {
+		want, err := Page(name)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	got, err := os.ReadFile(file)
-	if err != nil || string(got) != want {
-		t.Errorf("%s is out of date: run UPDATE=1 go test ./doc", file)
+		check(filepath.Join("..", "docs", "std", filepath.FromSlash(name)+".md"), want)
 	}
 }
 

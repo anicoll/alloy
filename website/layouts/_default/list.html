@@ -3,7 +3,10 @@
   {{ if .Pages }}
     <ul class="children">
       {{ range .Pages.ByTitle }}
-        <li><a href="{{ .RelPermalink }}">{{ .Title }}</a></li>
+        <li>
+          <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+          {{ with .Description }}<p>{{ . }}</p>{{ end }}
+        </li>
       {{ end }}
     </ul>
   {{ end }}
