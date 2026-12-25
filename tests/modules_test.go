@@ -230,7 +230,7 @@ func TestModules(t *testing.T) {
 	r.run(app, 0, args("get example.com/zed/raw@main"), "require example.com/zed/raw v0.0.0-")
 	r.run(app, 1, args("get example.com/bob/tables@v2.0.0"), "/v2")
 	r.run(app, 1, args("get example.com/bob/tables@v1.9.0"), "there is no tag v1.9.0")
-	r.run(app, 1, args("get example.com/nobody/nothing"), "git fetch")
+	r.run(app, 1, args("get example.com/nobody/nothing"), "git ls-remote")
 	// A commit is asked for by its hash, and a tagged one is that version.
 	hash := f.git("example.com/zed/raw", "rev-parse", "HEAD")
 	r.run(app, 0, args("get example.com/zed/raw@"+hash[:10]), "require example.com/zed/raw v0.0.0-", hash[:12])
@@ -270,7 +270,7 @@ func TestModules(t *testing.T) {
 	for _, c := range []string{"run .", "build", "check", "test", "mod verify"} {
 		r.run(app, 1, args(c), "is not downloaded; run: alloyc mod download")
 	}
-	r.run(app, 1, args("mod download"), "git fetch")
+	r.run(app, 1, args("mod download"), "git ls-remote")
 	if err := os.Rename(f.root+".away", f.root); err != nil {
 		t.Fatal(err)
 	}
@@ -329,9 +329,15 @@ func TestModules(t *testing.T) {
 	r.run(app, 0, args("check"))
 	r.run(app, 0, args("test"))
 
-	// tidy drops what nothing imports, and keeps the comment.
-	writeTree(t, app, map[string]string{"alloy.mod": string(mod) + "require example.com/c/shared v1.2.0 // unused\n"})
-	r.run(app, 0, args("mod tidy"), "dropped example.com/c/shared v1.2.0")
+	// tidy keeps what nothing imports but decides a version, so that nothing
+	// is taken back to an older one.
+	writeTree(t, app, map[string]string{"alloy.mod": string(mod) + "require example.com/c/shared v1.2.0 // pinned\n"})
+	r.run(app, 0, args("mod tidy"), "kept example.com/c/shared v1.2.0", "would go from v1.2.0 to v1.1.0")
+	r.run(app, 0, args("run ."), "1.2.0 1.2.0")
+
+	// It drops what changes nothing.
+	writeTree(t, app, map[string]string{"alloy.mod": string(mod) + "require example.com/c/shared v1.1.0 // unused\n"})
+	r.run(app, 0, args("mod tidy"), "dropped example.com/c/shared v1.1.0")
 	if now, _ := os.ReadFile(filepath.Join(app, "alloy.mod")); string(now) != string(mod) {
 		t.Errorf("alloy.mod after tidy:\n%s\nwant:\n%s", now, mod)
 	}

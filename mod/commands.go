@@ -46,6 +46,26 @@ func open(dir string) (*Project, Sums, error) {
 	return p, sums, err
 }
 
+// store puts a downloaded module into the cache. It is compared with alloy.sum
+// first: a download that doesn't match is not kept.
+func (p *Project) store(m *found, sums Sums) error {
+	got := map[string]string{m.version: hashFiles(m.files)}
+	for _, f := range m.files {
+		if f.name == FileName {
+			got[m.version+modSuffix] = hashData(f.data)
+		}
+	}
+	for v, sum := range got {
+		if old := sums[sumKey(m.path, v)]; old != "" && old != sum {
+			return fmt.Errorf("%s %s: checksum mismatch: the download is not what %s records; the version was moved upstream", m.path, m.version, SumName)
+		}
+	}
+	if err := os.MkdirAll(p.Cache, 0o755); err != nil {
+		return err
+	}
+	return addToCache(p.Cache, m.path, m.version, m.files)
+}
+
 // download fetches whatever of the build isn't in the cache, checks what is,
 // and records hashes in sums. It returns the lines of alloy.sum in use.
 func (p *Project) download(g *fetcher, sums Sums, log io.Writer) (Sums, error) {
@@ -68,15 +88,7 @@ func (p *Project) download(g *fetcher, sums Sums, log io.Writer) (Sums, error) {
 			if m.version != v {
 				return nil, fmt.Errorf("%s %s: that is written %s", path, v, m.version)
 			}
-			// Compared before it is stored: a download that doesn't match is
-			// not kept.
-			if old := sums[sumKey(path, v)]; old != "" && old != hashFiles(m.files) {
-				return nil, fmt.Errorf("%s %s: checksum mismatch: the download is not what %s records; the version was moved upstream", path, v, SumName)
-			}
-			if err := os.MkdirAll(p.Cache, 0o755); err != nil {
-				return nil, err
-			}
-			if err := addToCache(p.Cache, path, v, m.files); err != nil {
+			if err := p.store(m, sums); err != nil {
 				return nil, err
 			}
 		}
@@ -188,13 +200,7 @@ func Get(dir, arg string, log io.Writer) error {
 	if m == nil {
 		return fmt.Errorf("%s: %w", arg, first)
 	}
-	if err := os.MkdirAll(p.Cache, 0o755); err != nil {
-		return err
-	}
-	if old := sums[sumKey(m.path, m.version)]; old != "" && old != hashFiles(m.files) {
-		return fmt.Errorf("%s %s: checksum mismatch: the download is not what %s records; the version was moved upstream", m.path, m.version, SumName)
-	}
-	if err := addToCache(p.Cache, m.path, m.version, m.files); err != nil {
+	if err := p.store(m, sums); err != nil {
 		return err
 	}
 	p.Main.File.setRequire(m.path, m.version)
@@ -257,6 +263,21 @@ func (p *Project) imports() ([]string, error) {
 	return out, err
 }
 
+// lowered says which module of a build is in a lower version than before.
+func lowered(before, after map[string]*Module) string {
+	var paths []string
+	for path, m := range after {
+		if old := before[path]; old != nil && old.Version != "" && Compare(m.Version, old.Version) < 0 {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	slices.Sort(paths)
+	return paths[0] + " would go from " + before[paths[0]].Version + " to " + after[paths[0]].Version
+}
+
 // Tidy drops the requirements that nothing imports, and the lines of alloy.sum
 // that the build no longer needs.
 func Tidy(dir string, log io.Writer) error {
@@ -278,17 +299,35 @@ func Tidy(dir string, log io.Writer) error {
 		}
 		used[best] = true
 	}
-	for _, r := range slices.Clone(p.Main.File.Require) {
-		if !used[r.Path] {
-			p.Main.File.dropRequire(r.Path)
-			fmt.Fprintf(log, "alloyc: dropped %s %s\n", r.Path, r.Version)
-		}
-	}
 	g, err := newFetcher()
 	if err != nil {
 		return err
 	}
 	defer g.close()
+	if _, err := p.download(g, sums, log); err != nil {
+		return err
+	}
+	// A requirement nothing imports may still be what decides the version of a
+	// module that others need: dropping it would take that one back.
+	for _, r := range slices.Clone(p.Main.File.Require) {
+		if used[r.Path] {
+			continue
+		}
+		before, text := p.Modules, p.Main.File.Format()
+		p.Main.File.dropRequire(r.Path)
+		if _, err := p.download(g, sums, log); err != nil {
+			return err
+		}
+		if lower := lowered(before, p.Modules); lower != "" {
+			if p.Main.File, err = ParseFile(FileName, text); err != nil {
+				return err
+			}
+			p.Main.Path = p.Main.File.Module
+			fmt.Fprintf(log, "alloyc: kept %s %s, which nothing imports: without it %s\n", r.Path, r.Version, lower)
+			continue
+		}
+		fmt.Fprintf(log, "alloyc: dropped %s %s\n", r.Path, r.Version)
+	}
 	needed, err := p.download(g, sums, log)
 	if err != nil {
 		return err

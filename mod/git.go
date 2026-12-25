@@ -7,6 +7,7 @@ package mod
 //   - git's arguments are a URL made from a checked module path, and refs that
 //     git itself listed or that are checked, after --end-of-options;
 //   - only https and ssh are spoken;
+//   - one command has a limited time and disk space for all its fetching;
 //   - nothing is checked out: files are read as the objects they are, so hooks,
 //     filters, LFS, textconv and .gitattributes have no say, and the files are
 //     those of the commit's tree;
@@ -15,18 +16,22 @@ package mod
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
-	"slices"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -40,21 +45,37 @@ const (
 	testRoot = "ALLOY_TEST_GIT_ROOT"
 )
 
+var objectSyntax = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
 type blob struct {
 	name string
 	data []byte
 }
 
-// repository is one fetched with all its branches and tags.
+// Limits of all the fetching of one command. They are variables for tests.
+var (
+	fetchTime       = 10 * time.Minute
+	maxTemp   int64 = 1 << 30
+)
+
+// repository is one that answered: its refs, and what has been fetched of it.
 type repository struct {
-	dir  string // a bare repository
+	url    string
+	prompt bool // git may ask for a password on the terminal
+	// HEAD, branches and tags by full name; an annotated tag as its commit.
 	refs map[string]string
+	// Two bare repositories: one of single commits, and one, made only if
+	// that doesn't do, of all the history.
+	shallow, full string
 }
 
 type fetcher struct {
-	tmp   string
-	repos map[string]*repository // by URL
-	fails map[string]error
+	tmp    string
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	stops  []func()
+	repos  map[string]*repository // by URL
+	fails  map[string]error
 }
 
 func newFetcher() (*fetcher, error) {
@@ -62,12 +83,66 @@ func newFetcher() (*fetcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}}, nil
+	g := &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}}
+	// An interrupt stops git and lets the caller remove what it wrote. A
+	// second one ends alloyc at once.
+	signalled, restore := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(signalled, restore)
+	timed, stop := context.WithTimeoutCause(signalled, fetchTime, fmt.Errorf("fetching took longer than %s", fetchTime))
+	g.ctx, g.cancel = context.WithCancelCause(timed)
+	g.stops = []func(){stop, restore}
+	go g.watch()
+	return g, nil
 }
 
-func (g *fetcher) close() { os.RemoveAll(g.tmp) }
+// watch stops the fetching when it has written too much.
+func (g *fetcher) watch() {
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-g.ctx.Done():
+			return
+		case <-tick.C:
+			g.checkSize()
+		}
+	}
+}
 
-func gitEnv() []string {
+func (g *fetcher) checkSize() {
+	var total int64
+	filepath.WalkDir(g.tmp, func(_ string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			if fi, err := e.Info(); err == nil {
+				total += fi.Size()
+			}
+		}
+		return nil // git removes files of its own as it goes
+	})
+	if total > maxTemp {
+		g.cancel(fmt.Errorf("fetching wrote more than %d MiB", maxTemp>>20))
+	}
+}
+
+// stopped is why the fetching was stopped, or nil.
+func (g *fetcher) stopped() error {
+	switch err := context.Cause(g.ctx); {
+	case errors.Is(err, context.Canceled):
+		return errors.New("interrupted")
+	default:
+		return err
+	}
+}
+
+func (g *fetcher) close() {
+	g.cancel(nil)
+	for _, stop := range g.stops {
+		stop()
+	}
+	os.RemoveAll(g.tmp)
+}
+
+func gitEnv(prompt bool) []string {
 	var env []string
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
@@ -83,8 +158,9 @@ func gitEnv() []string {
 		protocols += ":file"
 	}
 	env = append(env, "GIT_ALLOW_PROTOCOL="+protocols)
-	if !interactive() {
-		env = append(env, "GIT_TERMINAL_PROMPT=0")
+	if !prompt {
+		// Not on the terminal, and not in a window either.
+		env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GCM_INTERACTIVE=never")
 	}
 	return env
 }
@@ -111,34 +187,52 @@ func (l *limited) Write(p []byte) (int, error) {
 	return l.b.Write(p)
 }
 
-func (g *fetcher) command(dir string, args ...string) *exec.Cmd {
+func (g *fetcher) command(dir string, prompt bool, args ...string) *exec.Cmd {
 	all := []string{
 		"-c", "core.hooksPath=" + os.DevNull,
 		"-c", "core.attributesFile=" + os.DevNull,
 		"-c", "core.fsmonitor=false",
 		"-c", "submodule.recurse=false",
 		"-c", "fetch.recurseSubmodules=false",
-		"-c", "transfer.fsckObjects=true",
+		"-c", "gc.auto=0",
+		"-c", "maintenance.auto=false",
+		"-c", "http.lowSpeedLimit=1000",
+		"-c", "http.lowSpeedTime=60",
 	}
 	if dir != "" {
 		all = append(all, "--git-dir="+dir)
 	}
-	cmd := exec.Command("git", append(all, args...)...)
-	cmd.Dir, cmd.Env = g.tmp, gitEnv()
+	cmd := exec.CommandContext(g.ctx, "git", append(all, args...)...)
+	cmd.Dir, cmd.Env = g.tmp, gitEnv(prompt)
+	cmd.WaitDelay = 5 * time.Second
+	// git starts helpers, which have to stop with it. A process group of their
+	// own would keep ssh from reading a terminal, so only without one.
+	if !interactive() {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	}
 	return cmd
 }
 
-func (g *fetcher) git(dir string, args ...string) (string, error) {
-	cmd := g.command(dir, args...)
+func (g *fetcher) run(cmd *exec.Cmd, what string) (string, error) {
 	out, msg := &limited{left: maxListing}, &limited{left: 1 << 16}
 	cmd.Stdout, cmd.Stderr = out, msg
-	if err := cmd.Run(); err != nil {
+	err := cmd.Run()
+	g.checkSize()
+	if stopped := g.stopped(); stopped != nil {
+		return "", stopped
+	}
+	if err != nil {
 		if text := strings.TrimSpace(msg.b.String()); text != "" {
-			return "", fmt.Errorf("git %s: %s", args[0], printable(text))
+			return "", fmt.Errorf("git %s: %s", what, printable(text))
 		}
-		return "", fmt.Errorf("git %s: %w", args[0], err)
+		return "", fmt.Errorf("git %s: %w", what, err)
 	}
 	return out.b.String(), nil
+}
+
+func (g *fetcher) git(dir string, args ...string) (string, error) {
+	return g.run(g.command(dir, false, args...), args[0])
 }
 
 // printable keeps what a server says from writing to the terminal as it likes.
@@ -151,8 +245,20 @@ func printable(s string) string {
 	}, s)
 }
 
-// repository fetches the repository at the host and path name.
-func (g *fetcher) repository(name string) (*repository, error) {
+// bare makes an empty repository.
+func (g *fetcher) bare() (string, error) {
+	dir, err := os.MkdirTemp(g.tmp, "repo-")
+	if err != nil {
+		return "", err
+	}
+	// An empty template: nothing, hooks included, is copied into the repository.
+	_, err = g.git("", "init", "--quiet", "--bare", "--template=", "--end-of-options", dir)
+	return dir, err
+}
+
+// repository asks the repository at the host and path name for its refs.
+// prompt allows git to ask for a password.
+func (g *fetcher) repository(name string, prompt bool) (*repository, error) {
 	url := "https://" + name
 	if root := os.Getenv(testRoot); root != "" {
 		url = "file://" + filepath.ToSlash(filepath.Join(root, filepath.FromSlash(name)))
@@ -163,7 +269,7 @@ func (g *fetcher) repository(name string) (*repository, error) {
 	if err := g.fails[url]; err != nil {
 		return nil, err
 	}
-	r, err := g.fetch(url)
+	r, err := g.list(url, prompt && interactive())
 	if err != nil {
 		g.fails[url] = err
 		return nil, err
@@ -172,44 +278,125 @@ func (g *fetcher) repository(name string) (*repository, error) {
 	return r, nil
 }
 
-func (g *fetcher) fetch(url string) (*repository, error) {
-	dir, err := os.MkdirTemp(g.tmp, "repo-")
+func (g *fetcher) list(url string, prompt bool) (*repository, error) {
+	dir, err := g.bare()
 	if err != nil {
 		return nil, err
 	}
-	// An empty template: nothing, hooks included, is copied into the repository.
-	if _, err := g.git("", "init", "--quiet", "--bare", "--template=", "--end-of-options", dir); err != nil {
-		return nil, err
-	}
-	if _, err := g.git(dir, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--end-of-options", url,
-		"+HEAD:refs/alloy/HEAD", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"); err != nil {
-		return nil, err
-	}
-	out, err := g.git(dir, "for-each-ref", "--format=%(refname) %(objectname) %(*objectname)")
+	out, err := g.run(g.command(dir, prompt, "ls-remote", "--quiet", "--end-of-options", url), "ls-remote")
 	if err != nil {
 		return nil, err
 	}
-	r := &repository{dir: dir, refs: map[string]string{}}
+	r := &repository{url: url, prompt: prompt, shallow: dir, refs: map[string]string{}}
 	for _, line := range strings.Split(out, "\n") {
-		if w := strings.Fields(line); len(w) >= 2 {
-			r.refs[w[0]] = w[len(w)-1] // the commit an annotated tag points at
+		object, name, ok := strings.Cut(line, "\t")
+		if !ok || !objectSyntax.MatchString(object) || strings.ContainsAny(name, " :*") {
+			continue
+		}
+		// "^{}" follows an annotated tag: the commit it points at.
+		name, peeled := strings.CutSuffix(name, "^{}")
+		if name == "HEAD" || strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/tags/") {
+			if _, seen := r.refs[name]; !seen || peeled {
+				r.refs[name] = object
+			}
 		}
 	}
 	return r, nil
 }
 
-// commit is the full hash of the commit that an object name stands for.
-func (g *fetcher) commit(r *repository, object string) (string, error) {
-	out, err := g.git(r.dir, "rev-parse", "--verify", "--quiet", "--end-of-options", object+"^{commit}")
+// fetch brings what names, refs or hashes, into the repository at dir. No ref
+// is written there, so names that differ only in case can't clash.
+func (g *fetcher) fetch(r *repository, dir string, what []string, flags ...string) error {
+	args := append([]string{"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--stdin"}, flags...)
+	cmd := g.command(dir, r.prompt, append(args, "--end-of-options", r.url)...)
+	cmd.Stdin = strings.NewReader(strings.Join(what, "\n") + "\n")
+	_, err := g.run(cmd, "fetch")
+	return err
+}
+
+// source is a commit that has been fetched, and the repository it is in.
+type source struct{ dir, commit string }
+
+func (g *fetcher) lookup(dir, object string) (source, error) {
+	out, err := g.git(dir, "rev-parse", "--verify", "--quiet", "--end-of-options", object+"^{commit}")
 	if err != nil {
-		return "", errors.New("there is no such commit in the repository")
+		if stopped := g.stopped(); stopped != nil {
+			return source{}, stopped
+		}
+		return source{}, errors.New("there is no such commit in the repository")
 	}
-	return strings.TrimSpace(out), nil
+	return source{dir, strings.TrimSpace(out)}, nil
+}
+
+// all fetches the whole history of the branches and tags.
+func (g *fetcher) all(r *repository) (string, error) {
+	if r.full != "" {
+		return r.full, nil
+	}
+	var names []string
+	for name := range r.refs {
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "", errors.New("the repository is empty")
+	}
+	sort.Strings(names)
+	dir, err := g.bare()
+	if err != nil {
+		return "", err
+	}
+	if err := g.fetch(r, dir, names); err != nil {
+		return "", err
+	}
+	r.full = dir
+	return dir, nil
+}
+
+// single fetches one commit without its history, and all of the history if the
+// server won't give it so. what is a ref or a hash, and object the hash.
+func (g *fetcher) single(r *repository, what, object string) (source, error) {
+	if g.fetch(r, r.shallow, []string{what}, "--depth=1") == nil {
+		if s, err := g.lookup(r.shallow, object); err == nil {
+			return s, nil
+		}
+	}
+	dir, err := g.all(r)
+	if err != nil {
+		return source{}, err
+	}
+	return g.lookup(dir, object)
+}
+
+// ref fetches the commit of a ref that the repository listed.
+func (g *fetcher) ref(r *repository, name string) (source, error) {
+	return g.single(r, name, r.refs[name])
+}
+
+// hash fetches a commit by its hash or the beginning of it.
+func (g *fetcher) hash(r *repository, prefix string) (source, error) {
+	var tips []string
+	for name, object := range r.refs {
+		if strings.HasPrefix(object, prefix) {
+			tips = append(tips, name)
+		}
+	}
+	if len(tips) > 0 {
+		sort.Strings(tips)
+		return g.ref(r, tips[0])
+	}
+	if objectSyntax.MatchString(prefix) {
+		return g.single(r, prefix, prefix)
+	}
+	dir, err := g.all(r)
+	if err != nil {
+		return source{}, err
+	}
+	return g.lookup(dir, prefix)
 }
 
 // commitTime is when a commit was made.
-func (g *fetcher) commitTime(r *repository, commit string) (time.Time, error) {
-	out, err := g.git(r.dir, "cat-file", "commit", commit)
+func (g *fetcher) commitTime(s source) (time.Time, error) {
+	out, err := g.git(s.dir, "cat-file", "commit", s.commit)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -232,8 +419,8 @@ func (g *fetcher) commitTime(r *repository, commit string) (time.Time, error) {
 
 // files reads the module in the directory sub of a commit's tree. Directories
 // with an alloy.mod of their own are other modules and are left out.
-func (g *fetcher) files(r *repository, commit, sub string) ([]blob, error) {
-	out, err := g.git(r.dir, "ls-tree", "-r", "-z", "-l", "--full-tree", "--end-of-options", commit)
+func (g *fetcher) files(s source, sub string) ([]blob, error) {
+	out, err := g.git(s.dir, "ls-tree", "-r", "-z", "-l", "--full-tree", "--end-of-options", s.commit)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +429,7 @@ func (g *fetcher) files(r *repository, commit, sub string) ([]blob, error) {
 		size               int64
 	}
 	var all []entry
-	var nested []string
+	nested := map[string]bool{}
 	for _, rec := range strings.Split(out, "\x00") {
 		meta, name, ok := strings.Cut(rec, "\t")
 		w := strings.Fields(meta) // mode type object size
@@ -255,7 +442,7 @@ func (g *fetcher) files(r *repository, commit, sub string) ([]blob, error) {
 			}
 		}
 		if dir, ok := strings.CutSuffix(name, "/"+FileName); ok {
-			nested = append(nested, dir+"/")
+			nested[dir] = true
 		}
 		size, _ := strconv.ParseInt(w[3], 10, 64)
 		all = append(all, entry{w[0], w[2], name, size})
@@ -263,7 +450,7 @@ func (g *fetcher) files(r *repository, commit, sub string) ([]blob, error) {
 	var kept []entry
 	var total int64
 	for _, e := range all {
-		if slices.ContainsFunc(nested, func(d string) bool { return strings.HasPrefix(e.name, d) }) {
+		if below(e.name, nested) {
 			continue
 		}
 		switch e.mode {
@@ -290,7 +477,7 @@ func (g *fetcher) files(r *repository, commit, sub string) ([]blob, error) {
 		return nil, err
 	}
 
-	cmd := g.command(r.dir, "cat-file", "--batch")
+	cmd := g.command(s.dir, false, "cat-file", "--batch")
 	cmd.Stdin = strings.NewReader(want.String())
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -319,20 +506,35 @@ func (g *fetcher) files(r *repository, commit, sub string) ([]blob, error) {
 	return files, nil
 }
 
+// below reports whether a file is in one of the directories.
+func below(name string, dirs map[string]bool) bool {
+	for i := range len(name) {
+		if name[i] == '/' && dirs[name[:i]] {
+			return true
+		}
+	}
+	return false
+}
+
+// deviceName is a name that Windows takes for a device, with any extension.
+var deviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$) *(\..*)?$`)
+
 // checkNames refuses names that could leave the module's directory, that some
-// system can't hold, or that are one file where case doesn't count.
+// system can't hold, or that are one file where case doesn't count. Names are
+// ASCII: some systems take two spellings of a letter outside it for one name,
+// which the standard library can't tell.
 func checkNames(names []string) error {
 	seen := map[string]string{} // lower case -> as written, for files and directories
 	for _, name := range names {
 		parts := strings.Split(name, "/")
 		for i, p := range parts {
-			if p == "" || p == "." || p == ".." || strings.EqualFold(p, ".git") || !utf8.ValidString(p) || len(p) > 255 ||
+			if p == "" || p == "." || p == ".." || strings.EqualFold(p, ".git") || len(p) > 255 || deviceName.MatchString(p) ||
 				strings.ContainsAny(p, "\\:<>\"|?*") || strings.HasSuffix(p, ".") || strings.HasSuffix(p, " ") ||
-				strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsPrint(r) }) {
+				strings.ContainsFunc(p, func(r rune) bool { return r < ' ' || r > '~' }) {
 				return fmt.Errorf("a module can't hold a file named %q", name)
 			}
 			whole := strings.Join(parts[:i+1], "/")
-			fold := strings.ToLower(strings.ToUpper(whole))
+			fold := strings.ToLower(whole)
 			if old, ok := seen[fold]; ok && old != whole {
 				return fmt.Errorf("the names %q and %q differ only in case", old, whole)
 			}

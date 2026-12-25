@@ -158,11 +158,11 @@ func TestHashAndCache(t *testing.T) {
 }
 
 func TestCheckNames(t *testing.T) {
-	if err := checkNames([]string{"a/b.alloy", "a/c.alloy", ".gitignore", "é.txt"}); err != nil {
+	if err := checkNames([]string{"a/b.alloy", "a/c.alloy", ".gitignore", "console.alloy", "com10"}); err != nil {
 		t.Error(err)
 	}
 	for _, names := range [][]string{{"../x"}, {"a/../../x"}, {"/x"}, {"a//b"}, {".git/config"}, {"a/.GIT/x"}, {"a\\b"}, {"c:x"},
-		{"x\ny"}, {"x."}, {"a.alloy", "A.alloy"}, {"Dir/a", "dir/b"}} {
+		{"x\ny"}, {"x."}, {"é.txt"}, {"nul"}, {"a/CON.alloy"}, {"com1.txt"}, {"Lpt9"}, {"a.alloy", "A.alloy"}, {"Dir/a", "dir/b"}} {
 		if checkNames(names) == nil {
 			t.Errorf("%q are accepted", names)
 		}

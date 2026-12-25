@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+	"unicode"
 )
 
 // Module is one module of a build.
@@ -77,10 +79,41 @@ func readSums(root string) (Sums, error) {
 	return ParseSums(name, data)
 }
 
+// downloaded reports whether the main module is one of the cache, opened by
+// itself: its directory is that of the version of it that was fetched.
+func (p *Project) downloaded() bool {
+	rel, err := filepath.Rel(p.Cache, p.Root)
+	if err != nil {
+		return false
+	}
+	_, v, ok := strings.Cut(filepath.ToSlash(rel), "@")
+	if !ok {
+		return false
+	}
+	var b strings.Builder
+	upper := false
+	for _, r := range v { // the capitals of a pre-release are written "!x"
+		if r == '!' {
+			upper = true
+			continue
+		}
+		if upper {
+			r, upper = unicode.ToUpper(r), false
+		}
+		b.WriteRune(r)
+	}
+	v = b.String()
+	if !ValidVersion(v) || moduleDir(p.Cache, p.Main.Path, v) != p.Root {
+		return false
+	}
+	_, err = os.Stat(p.Root + hashSuffix)
+	return err == nil
+}
+
 // replaceDir is the directory that the main module builds path from, or "".
 // The replace lines of a module in the cache, opened by itself, don't count.
 func (p *Project) replaceDir(path string) string {
-	if inDir(p.Cache, p.Root) {
+	if p.downloaded() {
 		return ""
 	}
 	for _, r := range p.Main.File.Replace {
@@ -199,7 +232,7 @@ func Load(dir string) (*Project, error) {
 	}
 	// A downloaded module opened by itself, as an editor does when it goes to
 	// a definition there, has no alloy.sum of its own.
-	own := inDir(p.Cache, p.Root)
+	own := p.downloaded()
 	line := func(path, v string) (string, error) {
 		if s := sums[sumKey(path, v)]; s != "" || own {
 			return s, nil
