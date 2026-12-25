@@ -47,7 +47,8 @@ func Index() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "- [%s](#package-%s)\n", name, name)
+		// A heading's anchor has no slashes.
+		fmt.Fprintf(&b, "- [%s](#package-%s)\n", name, strings.ReplaceAll(name, "/", ""))
 		fmt.Fprintf(&body, "\n## package %s\n", name)
 		if p.Doc != "" {
 			// The examples in a package comment are indented by a tab.

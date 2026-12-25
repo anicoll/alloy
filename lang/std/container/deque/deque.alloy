@@ -1,16 +1,19 @@
 // Package deque is a queue open at both ends, kept in a ring.
 package deque
 
+// Deque takes and gives values at both ends in constant time (amortised).
 type Deque[T any] struct {
 	slots []Option[T]
 	head  int
 	n     int
 }
 
+// New is an empty Deque.
 func New[T any]() Deque[T] {
 	return Deque[T]{slots: []Option[T]{}, head: 0, n: 0}
 }
 
+// Len is the number of elements.
 func (d Deque[T]) Len() int {
 	return d.n
 }
@@ -32,6 +35,7 @@ func (d mut Deque[T]) __grow() {
 	d.head = 0
 }
 
+// PushBack adds v at the back.
 func (d mut Deque[T]) PushBack(v own T) {
 	d.__grow()
 	at := (d.head + d.n) % len(d.slots)
@@ -39,6 +43,7 @@ func (d mut Deque[T]) PushBack(v own T) {
 	d.n++
 }
 
+// PushFront adds v at the front.
 func (d mut Deque[T]) PushFront(v own T) {
 	d.__grow()
 	d.head = (d.head + len(d.slots) - 1) % len(d.slots)
@@ -46,6 +51,7 @@ func (d mut Deque[T]) PushFront(v own T) {
 	d.n++
 }
 
+// PopFront takes the front element, or is None when empty.
 func (d mut Deque[T]) PopFront() Option[T] {
 	if d.n == 0 {
 		return None
@@ -56,6 +62,7 @@ func (d mut Deque[T]) PopFront() Option[T] {
 	return v
 }
 
+// PopBack takes the back element, or is None when empty.
 func (d mut Deque[T]) PopBack() Option[T] {
 	if d.n == 0 {
 		return None
@@ -65,7 +72,7 @@ func (d mut Deque[T]) PopBack() Option[T] {
 	return d.slots[at].take()
 }
 
-// At is the i-th element from the front.
+// At borrows the i-th element from the front, or is None if there is none.
 func (d Deque[T]) At(i int) Option[&T] {
 	if i < 0 || i >= d.n {
 		return None
@@ -77,10 +84,12 @@ func (d Deque[T]) At(i int) Option[&T] {
 	return None
 }
 
+// Front borrows the front element, or is None when empty.
 func (d Deque[T]) Front() Option[&T] {
 	return d.At(0)
 }
 
+// Back borrows the back element, or is None when empty.
 func (d Deque[T]) Back() Option[&T] {
 	return d.At(d.n - 1)
 }

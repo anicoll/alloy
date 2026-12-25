@@ -520,7 +520,8 @@ func __unescape(s string, plus bool) Option[string] {
 	return Some(string(out))
 }
 
-// QueryEscape makes a string safe to put in a query or a path segment.
+// QueryEscape makes a string safe to put in a query or a path segment. A space
+// becomes %20, where Go's url.QueryEscape writes +.
 func QueryEscape(s string) string {
 	out := []byte{}
 	digits := "0123456789ABCDEF"

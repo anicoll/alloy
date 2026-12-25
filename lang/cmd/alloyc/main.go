@@ -17,13 +17,21 @@ usage:
   alloyc run   [flags] <file.alloy | dir> [args...]
   alloyc build [flags] [file.alloy | dir]
   alloyc check [file.alloy | dir]                 report errors only
-  alloyc test  [-v] [-run name] [dir | dir/...]   run the tests in _test.alloy files
+  alloyc test  [flags] [dir | dir/...]            run the tests in _test.alloy files
   alloyc fmt   [-w] [-check] [paths...]           format source
   alloyc lsp                                      language server for editors
   alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
   alloyc vscode                                   install the VS Code extension
   alloyc version
   alloyc help
+
+flags of test (and -O0 .. -O3):
+  -v             print every test and what it logs
+  -run name      only tests whose name contains this
+  -bench name    also time the benchmarks whose name contains this (. for all)
+  -benchtime d   how long to time each benchmark (default 1s)
+  -parallel n    how many tests may run at once
+  -timeout d     time limit of one test (default 1m)
 
 flags of run and build:
   -o out        output file

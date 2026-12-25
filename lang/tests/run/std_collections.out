@@ -1,0 +1,41 @@
+(2, true)
+(2, false)
+[1 3 5 7] [7 5 3 1] true false true
+1 false
+Some(1) None
+map[a:1 b:3 c:4]
+cab
+Some(a) None
+true false true
+"a" "b" 
+"c\nd" "e\"f" 
+x," y","z,","q""",
+"\.","	t"," n","v","a
+b"
+s Some(x) None None None false 0
+i None Some(3) Some(3) None false 0
+f None None Some(1.5) None false 0
+b None None None Some(true) false 0
+n None None None None true 0
+a None None None None false 2
+Some(2) None None None
+true false false false true
+{
+>  "a": [
+>    1,
+>    {},
+>    []
+>  ],
+>  "b": "{,}"
+>}
+[one][two][three]
+Ok(5) one
+t
+Ok(9) wo
+three
+
+Ok(0)
+one
+two
+three
+Ok(14)

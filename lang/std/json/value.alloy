@@ -1,6 +1,7 @@
 // Value holds JSON of any shape.
 package json
 
+// Value is any JSON value: match on it, or use Get, At and the As methods.
 type Value enum {
 	Null
 	Bool(bool)
@@ -116,6 +117,7 @@ func (v Value) At(i int) Option[&Value] {
 	return None
 }
 
+// Len is the number of elements of an array or members of an object, else 0.
 func (v Value) Len() int {
 	match v {
 		Array(xs) => return len(xs)
@@ -124,6 +126,7 @@ func (v Value) Len() int {
 	}
 }
 
+// IsNull reports whether v is null.
 func (v Value) IsNull() bool {
 	match v {
 		Null => return true
@@ -131,6 +134,7 @@ func (v Value) IsNull() bool {
 	}
 }
 
+// AsString borrows the text of a string, or is None.
 func (v Value) AsString() Option[&string] {
 	if Str(s) := v {
 		return Some(s)
@@ -138,6 +142,8 @@ func (v Value) AsString() Option[&string] {
 	return None
 }
 
+// AsInt is a number held as an int, or None. A number written with a fraction
+// or exponent is a Float.
 func (v Value) AsInt() Option[int] {
 	match v {
 		Int(n) => return Some(n)
@@ -154,6 +160,7 @@ func (v Value) AsFloat() Option[float64] {
 	}
 }
 
+// AsBool is a boolean, or None.
 func (v Value) AsBool() Option[bool] {
 	if Bool(b) := v {
 		return Some(b)

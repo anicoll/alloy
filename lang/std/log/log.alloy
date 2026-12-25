@@ -9,12 +9,13 @@ package log
 
 import "time"
 
+// Level is how severe a message is, with the values of Go's slog.
 type Level int
 
-const LevelDebug Level = -4
-const LevelInfo Level = 0
-const LevelWarn Level = 4
-const LevelError Level = 8
+const LevelDebug Level = -4 // what log.Debug writes at
+const LevelInfo Level = 0   // what log.Info writes at
+const LevelWarn Level = 4   // what log.Warn writes at
+const LevelError Level = 8  // what log.Error writes at
 
 // SetLevel drops the levelled messages below l. It starts at LevelInfo.
 func SetLevel(l Level) {
