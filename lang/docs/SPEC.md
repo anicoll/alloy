@@ -2,8 +2,9 @@
 
 Go's look, no garbage collector, no data races, and the fastest machine code we
 can produce. Files end in `.alloy`. The compiler is `alloyc`. Nothing here is
-stable. **This file is the contract between compiler parts: when code and spec
-disagree, one of them is a bug.**
+stable yet; what may change and how removals are announced is in
+[STABILITY.md](STABILITY.md). **This file is the contract between compiler
+parts: when code and spec disagree, one of them is a bug.**
 
 Priority order when a choice has to be made: 1. memory safety, 2. speed of the
 compiled program, 3. looking like Go, 4. everything else.
@@ -391,6 +392,10 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
+- A standard-library function with a `// Deprecated: ...` comment warns at
+  every call from another package; it still works. Removal follows
+  [STABILITY.md](STABILITY.md). `crypto/sha1.New` and `crypto/sha1.Sum` are
+  deprecated in favour of `crypto/sha256`.
 - `sort()` on lists, `package sort` and `slices` order NaNs before every other
   number, as Go does; `slices.Max` and `slices.Min` give a NaN if there is one.
 - Closing standard output, or dropping a `File` made from descriptor 1 with

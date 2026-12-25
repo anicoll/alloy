@@ -1478,8 +1478,10 @@ func (f *fn) elemIndexes(es []ast.KeyedElem) (at []int64, n int64, ok bool) {
 // quietly runs a check only for its side effects on names.
 func (f *fn) quietly(body func()) {
 	n := len(f.c.d.Diags)
+	w := len(f.c.d.Warnings)
 	body()
 	f.c.dropFnDiags(n)
+	f.c.d.Warnings = f.c.d.Warnings[:w]
 }
 
 func (f *fn) structLit(e *ast.CompositeLit, t *types.Type) *opd {
