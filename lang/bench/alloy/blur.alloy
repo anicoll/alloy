@@ -1,0 +1,54 @@
+// Box blur and edge detection on a grey image of bytes, stored by rows.
+package main
+
+import "fmt"
+
+type Image struct {
+	w  int
+	h  int
+	px []byte
+}
+
+func (img Image) at(x int, y int) int { return int(img.px[y*img.w+x]) }
+
+func blur(src Image, dst mut Image) {
+	for y := 1; y < src.h-1; y++ {
+		for x := 1; x < src.w-1; x++ {
+			sum := src.at(x-1, y-1) + src.at(x, y-1) + src.at(x+1, y-1) +
+				src.at(x-1, y) + src.at(x, y) + src.at(x+1, y) +
+				src.at(x-1, y+1) + src.at(x, y+1) + src.at(x+1, y+1)
+			dst.px[y*dst.w+x] = byte(sum / 9)
+		}
+	}
+}
+
+func edges(src Image, dst mut Image) {
+	for y := 1; y < src.h-1; y++ {
+		for x := 1; x < src.w-1; x++ {
+			dx := src.at(x+1, y) - src.at(x-1, y)
+			dy := src.at(x, y+1) - src.at(x, y-1)
+			dst.px[y*dst.w+x] = byte(min(max(dx, -dx)+max(dy, -dy), 255))
+		}
+	}
+}
+
+func main() {
+	w, h := 1280, 720
+	a := Image{w: w, h: h, px: make([]byte, w*h)}
+	b := Image{w: w, h: h, px: make([]byte, w*h)}
+	for y := range h {
+		for x := range w {
+			a.px[y*w+x] = byte((x*x + y*y*3) >> 5)
+		}
+	}
+	for _ := range 60 {
+		blur(a, b)
+		blur(b, a)
+	}
+	edges(a, b)
+	sum := 0
+	for _, p := range b.px {
+		sum += int(p)
+	}
+	fmt.Println(sum, a.at(w/2, h/2))
+}

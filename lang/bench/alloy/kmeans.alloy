@@ -1,0 +1,71 @@
+// k-means clustering of points in three dimensions.
+package main
+
+import "fmt"
+
+type Point struct {
+	x float64
+	y float64
+	z float64
+}
+
+func (a Point) dist(b Point) float64 {
+	dx, dy, dz := a.x-b.x, a.y-b.y, a.z-b.z
+	return dx*dx + dy*dy + dz*dz
+}
+
+func nearest(p Point, centers []Point) int {
+	best := 0
+	low := p.dist(centers[0])
+	for i := 1; i < len(centers); i++ {
+		d := p.dist(centers[i])
+		if d < low {
+			low = d
+			best = i
+		}
+	}
+	return best
+}
+
+func main() {
+	n, k := 50000, 16
+	seed := uint32(7)
+	next := func() float64 {
+		seed = seed*1664525 + 1013904223
+		return float64(seed>>12) / 1048576
+	}
+	points := make([]Point, 0, n)
+	for _ := range n {
+		points = append(points, Point{x: next(), y: next(), z: next()})
+	}
+	centers := points[:k].clone()
+	group := make([]int, n)
+	moved := 0
+	for _ := range 30 {
+		sums := make([]Point, k)
+		counts := make([]int, k)
+		moved = 0
+		for i, p := range points {
+			c := nearest(p, centers)
+			if c != group[i] {
+				group[i] = c
+				moved++
+			}
+			sums[c].x += p.x
+			sums[c].y += p.y
+			sums[c].z += p.z
+			counts[c]++
+		}
+		for c := range k {
+			if counts[c] > 0 {
+				m := float64(counts[c])
+				centers[c] = Point{x: sums[c].x / m, y: sums[c].y / m, z: sums[c].z / m}
+			}
+		}
+	}
+	total := 0.0
+	for i, p := range points {
+		total += p.dist(centers[group[i]])
+	}
+	fmt.Printf("%d %.6f\n", moved, total)
+}
