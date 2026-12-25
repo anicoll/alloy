@@ -1,0 +1,9 @@
+[]
+[0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]
+true
+true
+28 false true
+true true true true true
+Err(aead: the message can't be opened: it was changed, or the key or the additional data is not the one it was sealed with)
+true
+28 Ok([])

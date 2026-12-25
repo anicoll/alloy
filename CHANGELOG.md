@@ -9,6 +9,8 @@ promises.
 
 ### Added
 
+- `crypto/aead`: authenticated encryption with AES-256-GCM, done by the
+  system's OpenSSL 3 as for `crypto/tls`.
 - `compress/flate`, `compress/gzip` and `compress/zlib`: streaming readers and
   writers, and `Compress` and `Decompress` for data in memory. `Decompress`
   takes the largest size that the result may have.

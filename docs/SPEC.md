@@ -395,7 +395,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
   rand unicode testing json log regexp os/exec os/signal crypto/tls
   crypto/hmac crypto/sha256 crypto/sha512
-  crypto/sha1 crypto/md5 compress/flate compress/gzip
+  crypto/sha1 crypto/md5 crypto/aead compress/flate compress/gzip
   compress/zlib hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.

@@ -1,0 +1,121 @@
+// Package aead encrypts messages so that they can't be read and can't be
+// changed unnoticed (authenticated encryption), with AES-256-GCM.
+//
+//	key := aead.NewKey()
+//	sealed := key.Seal(message, []byte("user 7"))?
+//	message := key.Open(sealed, []byte("user 7"))?
+//
+// The second argument is data that is not encrypted and not part of the result,
+// but that Open must be given again, byte for byte: what the message belongs
+// to, so that it can't be passed off as something else. It may be empty.
+//
+// The work is done by the system's OpenSSL 3, loaded at the first Seal or Open,
+// as for crypto/tls. Without it they return an error that says what to install.
+package aead
+
+import "rand"
+
+extern func rt_aead_gcm(seal bool, key rawptr[byte], nonce rawptr[byte], ad rawptr[byte], adLen int, in rawptr[byte], n int, out rawptr[byte], tag rawptr[byte], err rawptr[byte]) int
+extern func rt_cleanse(p rawptr[byte], n int)
+
+const KeySize = 32  // bytes in a key
+const Overhead = 28 // how much longer Seal's result is than the message
+
+const __nonceSize = 12
+const __tagSize = 16
+// The most that GCM allows in one message.
+const __maxMessage = 68719476704
+
+// Key is a secret key. It is cleared from memory when dropped; the bytes it was
+// made from are the caller's to clear.
+//
+// One key may seal at most 2^32 messages (about four billion), counted over
+// every program that uses it: the nonces are random, and after that the chance
+// that two are the same is no longer negligible, which would give away both
+// messages and let an attacker forge others. Use a new key before then.
+type Key struct {
+	p rawptr[byte] // KeySize bytes of its own, so that moves leave no copies
+}
+
+func __emptyKey() Key {
+	return Key{p: mem_alloc[byte](KeySize)}
+}
+
+// NewKey makes a random key.
+func NewKey() Key {
+	k := __emptyKey()
+	rand.__os_fill(k.p, KeySize)
+	return k
+}
+
+// KeyFrom makes a key of exactly KeySize bytes, which must be secret and as
+// good as random: not a password.
+func KeyFrom(bytes []byte) Result[Key] {
+	if len(bytes) != KeySize {
+		return Err(errorf("aead: a key is %d bytes, not %d", KeySize, len(bytes)))
+	}
+	k := __emptyKey()
+	mem_copy(k.p, list_ptr(bytes), KeySize)
+	return Ok(k)
+}
+
+// clone gives another copy of the key.
+func (k Key) clone() Key {
+	c := __emptyKey()
+	mem_copy(c.p, k.p, KeySize)
+	return c
+}
+
+func (k mut Key) drop() {
+	rt_cleanse(k.p, KeySize)
+	mem_free(k.p, KeySize)
+}
+
+func __reason(p rawptr[byte]) string {
+	n := 0
+	for n < 512 && ptr_load(ptr_add(p, n)) != 0 {
+		n++
+	}
+	return __str_copy(p, n)
+}
+
+// Seal encrypts plaintext. The result is a random 12 byte nonce, the encrypted
+// message and a 16 byte tag, Overhead bytes more than plaintext in all.
+func (k Key) Seal(plaintext []byte, additional []byte) Result[[]byte] {
+	n := len(plaintext)
+	if n > __maxMessage {
+		return Err(errorf("aead: the message is too long"))
+	}
+	out := make([]byte, n + Overhead)
+	p := list_ptr(out)
+	rand.__os_fill(p, __nonceSize)
+	var buf [64]uint64
+	err := ptr_cast[byte](ptr_of(buf))
+	if rt_aead_gcm(true, k.p, p, list_ptr(additional), len(additional), list_ptr(plaintext), n, ptr_add(p, __nonceSize), ptr_add(p, __nonceSize + n), err) != 1 {
+		return Err(errorf("aead: %s", __reason(err)))
+	}
+	return Ok(out)
+}
+
+// Open gives back what Seal encrypted with this key and the same additional
+// data. It is an Err if sealed or additional differ in any way from that, and
+// then nothing of the message is given out.
+func (k Key) Open(sealed []byte, additional []byte) Result[[]byte] {
+	n := len(sealed) - Overhead
+	if n >= 0 && n <= __maxMessage {
+		out := make([]byte, n)
+		p := list_ptr(sealed)
+		var tag [16]byte
+		mem_copy(ptr_cast[byte](ptr_of(tag)), ptr_add(p, __nonceSize + n), __tagSize)
+		var buf [64]uint64
+		err := ptr_cast[byte](ptr_of(buf))
+		got := rt_aead_gcm(false, k.p, p, list_ptr(additional), len(additional), ptr_add(p, __nonceSize), n, list_ptr(out), ptr_cast[byte](ptr_of(tag)), err)
+		if got == 1 {
+			return Ok(out)
+		}
+		if got < 0 {
+			return Err(errorf("aead: %s", __reason(err)))
+		}
+	}
+	return Err(errorf("aead: the message can't be opened: it was changed, or the key or the additional data is not the one it was sealed with"))
+}

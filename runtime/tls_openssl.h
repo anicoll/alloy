@@ -1,4 +1,4 @@
-// The part of OpenSSL 3 that tls.c uses, declared here so that building a
+// The part of OpenSSL 3 that tls.c uses (for TLS and for crypto/aead), declared here so that building a
 // program needs no OpenSSL headers. test/tls_abi.c checks all of it against the
 // real ones.
 #ifndef ALLOY_TLS_OPENSSL_H
@@ -17,6 +17,9 @@ typedef struct x509_store_st X509_STORE;
 typedef struct x509_store_ctx_st X509_STORE_CTX;
 typedef struct X509_VERIFY_PARAM_st X509_VERIFY_PARAM;
 typedef struct evp_pkey_st EVP_PKEY;
+typedef struct evp_cipher_st EVP_CIPHER;
+typedef struct evp_cipher_ctx_st EVP_CIPHER_CTX;
+typedef struct engine_st ENGINE;
 typedef struct ossl_init_settings_st OPENSSL_INIT_SETTINGS;
 typedef struct stack_st OPENSSL_STACK;
 struct stack_st_X509;
@@ -63,7 +66,9 @@ struct stack_st_X509;
   C(X509_V_ERR_IP_ADDRESS_MISMATCH, 64)               \
   C(X509_V_FLAG_PARTIAL_CHAIN, 0x80000)               \
   C(X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS, 0x4)        \
-  C(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT, 0x20)
+  C(X509_CHECK_FLAG_NEVER_CHECK_SUBJECT, 0x20)        \
+  C(EVP_CTRL_AEAD_GET_TAG, 0x10)                      \
+  C(EVP_CTRL_AEAD_SET_TAG, 0x11)
 
 #ifndef OSSL_CHECK  // the check has the real ones
 #define C(name, value) name = (int)(value),
@@ -155,5 +160,15 @@ enum { OSSL_CONSTS(C) };
   F(int, SSL_version, (const SSL *))                                                           \
   F(const SSL_CIPHER *, SSL_get_current_cipher, (const SSL *))                                 \
   F(const char *, SSL_CIPHER_standard_name, (const SSL_CIPHER *))                              \
-  F(void, SSL_get0_alpn_selected, (const SSL *, const unsigned char **, unsigned int *))
+  F(void, SSL_get0_alpn_selected, (const SSL *, const unsigned char **, unsigned int *))       \
+  F(EVP_CIPHER_CTX *, EVP_CIPHER_CTX_new, (void))                                              \
+  F(void, EVP_CIPHER_CTX_free, (EVP_CIPHER_CTX *))                                             \
+  F(int, EVP_CIPHER_CTX_ctrl, (EVP_CIPHER_CTX *, int, int, void *))                            \
+  F(const EVP_CIPHER *, EVP_aes_256_gcm, (void))                                               \
+  F(int, EVP_CipherInit_ex,                                                                    \
+    (EVP_CIPHER_CTX *, const EVP_CIPHER *, ENGINE *, const unsigned char *,                    \
+     const unsigned char *, int))                                                              \
+  F(int, EVP_CipherUpdate,                                                                     \
+    (EVP_CIPHER_CTX *, unsigned char *, int *, const unsigned char *, int))                    \
+  F(int, EVP_CipherFinal_ex, (EVP_CIPHER_CTX *, unsigned char *, int *))
 #endif

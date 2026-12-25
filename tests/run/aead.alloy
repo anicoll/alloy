@@ -1,0 +1,61 @@
+// crypto/aead: the AES-256-GCM test cases 13 to 16 of McGrew and Viega, opened
+// as nonce, ciphertext and tag, and what Open refuses.
+package main
+
+import (
+	"crypto/aead"
+	"encoding/hex"
+	"fmt"
+	"slices"
+)
+
+func unhex(s string) []byte {
+	return hex.DecodeString(s).unwrap()
+}
+
+func main() Result[void] {
+	zero := aead.KeyFrom(make([]byte, 32))?
+	nonce := "000000000000000000000000"
+	fmt.Println(zero.Open(unhex(nonce + "530f8afbc74536b9a963b4f1c4cb738b"), []byte{})?)
+	fmt.Println(zero.Open(unhex(nonce + "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"), []byte{})?)
+
+	key := aead.KeyFrom(unhex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308"))?
+	nonce = "cafebabefacedbaddecaf888"
+	plain := "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255"
+	cipher := "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015ad"
+	got := key.Open(unhex(nonce + cipher + "b094dac5d93471bdec1a502270e3cc6c"), []byte{})?
+	fmt.Println(hex.EncodeToString(got) == plain)
+	ad := unhex("feedfacedeadbeeffeedfacedeadbeefabaddad2")
+	got = key.Open(unhex(nonce + cipher[:120] + "76fc6ece0f4e1768cddf8853bb2d551b"), ad)?
+	fmt.Println(hex.EncodeToString(got) == plain[:120])
+
+	message := []byte("attack at dawn")
+	sealed := key.Seal(message, ad)?
+	again := key.clone().Seal(message, ad)?
+	fmt.Println(len(sealed) - len(message), slices.Equal(sealed, again), slices.Equal(key.Open(sealed, ad)?, message))
+
+	refused := 0
+	tried := 0
+	for i := range len(sealed) * 8 {
+		bad := sealed.clone()
+		bad[i / 8] ^= byte(1 << (i % 8))
+		tried++
+		if key.Open(bad, ad).is_err() {
+			refused++
+		}
+	}
+	for n := range len(sealed) {
+		tried++
+		if key.Open(sealed[:n], ad).is_err() {
+			refused++
+		}
+	}
+	long := sealed.clone()
+	long.append(0)
+	fmt.Println(refused == tried, key.Open(long, ad).is_err(), key.Open(sealed, []byte{}).is_err(), zero.Open(sealed, ad).is_err(), aead.NewKey().Open(sealed, ad).is_err())
+	fmt.Println(key.Open([]byte{}, ad))
+	fmt.Println(aead.KeyFrom([]byte("short")).is_err())
+	empty := key.Seal([]byte{}, []byte{})?
+	fmt.Println(len(empty), key.Open(empty, []byte{}))
+	return Ok()
+}

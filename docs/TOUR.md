@@ -986,6 +986,34 @@ func main() {
 aGVsbG8= 907060870
 ```
 
+## Encryption
+
+`crypto/aead` encrypts and authenticates with AES-256-GCM, through the system's
+OpenSSL 3. There is one key type and two calls: `Seal` picks a random nonce and
+puts it in front of the result, and `Open` gives an `Err` if anything was
+changed. Don't seal more than 2^32 messages with one key.
+
+```go
+package main
+
+import (
+	"crypto/aead"
+	"fmt"
+)
+
+func main() {
+	key := aead.NewKey()
+	sealed := key.Seal([]byte("hello"), []byte("to Ann")).unwrap()
+	fmt.Println(len(sealed), string(key.Open(sealed, []byte("to Ann")).unwrap()))
+	fmt.Println(key.Open(sealed, []byte("to Bob")).is_err())
+}
+```
+
+```text
+33 hello
+true
+```
+
 ## Compression
 
 `compress/gzip`, `compress/zlib` and `compress/flate` have Go's level
