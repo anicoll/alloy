@@ -13,6 +13,7 @@ type Options struct {
 	NoForward    bool
 	NoStack      bool
 	NoHoist      bool
+	NoVersion    bool
 }
 
 // Run optimises p in place.
@@ -29,6 +30,9 @@ func Run(p *mir.Program, o Options) {
 		}
 		if !o.NoBoundsElim || !o.NoDropElide {
 			prove(f, o)
+		}
+		if !o.NoVersion && !o.NoBoundsElim && p.U != nil {
+			version(p.U, f)
 		}
 		expectSuccess(f)
 		if !o.NoStack {
