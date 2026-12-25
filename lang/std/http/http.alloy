@@ -1,9 +1,8 @@
-// Package http: an HTTP/1.1 server and client on std net. There is no TLS, so
-// no https.
+// Package http: an HTTP/1.1 server and client on std net, and with crypto/tls
+// for https.
 package http
 
 import (
-	"net"
 	"strings"
 )
 
@@ -259,7 +258,7 @@ func __new_input() __Input {
 }
 
 // fill reads more; false on end of stream or an error.
-func (in mut __Input) fill(c net.Conn) Result[bool] {
+func (in mut __Input) fill(c __Stream) Result[bool] {
 	if in.pos == in.end {
 		in.pos = 0
 		in.end = 0
@@ -322,7 +321,7 @@ func (in __Input) line_end() int {
 }
 
 // take appends up to n bytes of the stream to out; false if it ended first.
-func (in mut __Input) take(c net.Conn, out mut []byte, count int) Result[bool] {
+func (in mut __Input) take(c __Stream, out mut []byte, count int) Result[bool] {
 	n := count
 	have := min(n, in.end - in.pos)
 	if have > 0 {
@@ -359,7 +358,7 @@ func (in mut __Input) take(c net.Conn, out mut []byte, count int) Result[bool] {
 
 // line reads one CRLF line of at most max bytes, without the CRLF. None for a
 // bare line feed, a long line or the end of the stream.
-func (in mut __Input) line(c net.Conn, max int) Result[Option[string]] {
+func (in mut __Input) line(c __Stream, max int) Result[Option[string]] {
 	for {
 		n := in.line_end()
 		if n == -2 || n > max {
@@ -381,7 +380,7 @@ func (in mut __Input) line(c net.Conn, max int) Result[Option[string]] {
 
 // __read_chunked reads a chunked body into out. It gives 0, or the status a
 // server should answer with: 400 malformed, 413 too large.
-func __read_chunked(in mut __Input, c net.Conn, out mut []byte, limit int) Result[int] {
+func __read_chunked(in mut __Input, c __Stream, out mut []byte, limit int) Result[int] {
 	trailer := 0
 	for {
 		line := match in.line(c, 4096)? {

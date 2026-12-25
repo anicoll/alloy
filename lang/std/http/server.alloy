@@ -1,6 +1,7 @@
 package http
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"strings"
@@ -65,7 +66,7 @@ func (r Request) QueryParam(name string) Option[string] {
 // handler returns, or in chunks once more than 64 KiB has been written or
 // Flush is called.
 type ResponseWriter struct {
-	c      net.Conn
+	c      __Stream
 	status int
 	extra  []byte // header lines the handler added
 	body   []byte
@@ -78,7 +79,7 @@ type ResponseWriter struct {
 	close  bool
 }
 
-func __new_writer(c own net.Conn) ResponseWriter {
+func __new_writer(c own __Stream) ResponseWriter {
 	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false}
 }
 
@@ -594,12 +595,18 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	lo := s1 + 1
 	if line[lo] != '/' {
 		target := __window(line, lo, s2)
+		skip := 0
 		if strings.HasPrefix(target, "http://") {
-			slash := strings.IndexByte(__window(line, lo + 7, s2), '/')
+			skip = 7
+		} else if strings.HasPrefix(target, "https://") {
+			skip = 8
+		}
+		if skip > 0 {
+			slash := strings.IndexByte(__window(line, lo + skip, s2), '/')
 			if slash < 0 {
 				return __bad(400)
 			}
-			lo += 7 + slash
+			lo += skip + slash
 		} else if !(target == "*" && m == "OPTIONS") {
 			return __bad(400)
 		}
@@ -703,10 +710,31 @@ func __refuse(w mut ResponseWriter, status int) {
 	}
 }
 
-func __serve_conn(c own net.Conn, s Server, idle __Idle) {
+// __greet does the handshake of an encrypted connection; false if it failed.
+func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
+	fd := int(c.Fd())
+	if !idle.enter(fd) {
+		return false
+	}
+	c.SetTimeout(s.ReadHeaderTimeout)
+	done := c.Handshake()
+	idle.leave(fd)
+	if Err(e) := done {
+		if idle.stopping.load() == 0 && !cancelled() {
+			fmt.Eprintf("http: %s: %s\n", remote, e.message())
+		}
+		return false
+	}
+	return true
+}
+
+func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
 	remote := c.RemoteAddr()
 	fd := int(c.Fd())
 	w := __new_writer(c)
+	if secure && !__greet(w.c, s, idle, remote) {
+		return
+	}
 	in := __new_input()
 	served := 0
 	for {
@@ -810,22 +838,31 @@ func __serve_conn(c own net.Conn, s Server, idle __Idle) {
 		w.close = parsed.close || idle.stopping.load() != 0
 		w.c.SetWriteTimeout(s.WriteTimeout)
 		s.__dispatch(parsed.req, w)
-		if w.__finish().is_err() || w.close {
+		if w.__finish().is_err() {
+			w.c.Abort()
+			return
+		}
+		if w.close {
 			return
 		}
 	}
 }
 
-func __conn_task(c own net.Conn, s Server, idle __Idle, slots chan bool) {
-	__serve_conn(c, s, idle)
+func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool) {
+	__serve_conn(c, secure, s, idle)
 	if s.MaxConns > 0 {
 		_ = <-slots
 	}
 }
 
+// __Door is what the two kinds of listeners share.
+type __Door interface {
+	Shutdown()
+}
+
 // __watch waits for the stop signal, then ends the accept loop and the idle
 // connections, and after a grace period cancels what is left.
-func __watch[T any](s Server, l net.Listener, idle __Idle, stop chan T, finished chan bool, scopes chan rawptr[byte]) {
+func __watch[T any, L __Door](s Server, l L, idle __Idle, stop chan T, finished chan bool, scopes chan rawptr[byte]) {
 	conns := match <-scopes {
 		Some(p) => p
 		None => return
@@ -851,6 +888,15 @@ func __watch[T any](s Server, l net.Listener, idle __Idle, stop chan T, finished
 // ShutdownTimeout to finish and idle connections are closed. Each connection is
 // a task.
 func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void] {
+	return s.__serve(l, stop, false, func(c own net.Conn) __Stream { return __Plain{c} })
+}
+
+// ServeTLSUntil is ServeUntil for https.
+func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void] {
+	return s.__serve(l, stop, true, func(c own tls.Conn) __Stream { return __Secure{c} })
+}
+
+func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, wrap func(own C) __Stream) Result[void] {
 	idle := __new_idle()
 	finished := make(chan bool, 1)
 	scopes := make(chan rawptr[byte], 1)
@@ -868,7 +914,7 @@ func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void] {
 				match l.Accept() {
 					Ok(c) => {
 						delay = 0
-						go __conn_task(c, s, idle, slots)
+						go __conn_task(wrap(c), secure, s, idle, slots)
 					}
 					Err(e) => {
 						if s.MaxConns > 0 {
@@ -911,4 +957,19 @@ func (s Server) Serve(l net.Listener) Result[void] {
 func (s Server) ListenAndServe(address string) Result[void] {
 	l := net.Listen("tcp", address)?
 	return s.Serve(l)
+}
+
+// ServeTLS serves https on l, with a certificate (followed by any intermediate
+// ones) and its key from PEM files.
+func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Result[void] {
+	cfg := tls.Config{NextProtos: []string{"http/1.1"}}
+	cfg.Certificates.append(tls.LoadX509KeyPair(certFile, keyFile)?)
+	stop := make(chan bool)
+	return s.ServeTLSUntil(tls.NewListener(l, cfg)?, stop)
+}
+
+// ListenAndServeTLS is ListenAndServe for https, with a certificate and its key
+// from PEM files.
+func (s Server) ListenAndServeTLS(address string, certFile string, keyFile string) Result[void] {
+	return s.ServeTLS(net.Listen("tcp", address)?, certFile, keyFile)
 }
