@@ -1,0 +1,84 @@
+package site
+
+import (
+	"../markdown"
+	"../tmpl"
+	"os"
+	"path"
+	"strings"
+	"time"
+)
+
+// Page is one Markdown file.
+type Page struct {
+	Title    string
+	Date     string // 2006-01-02, or "" for a page that is not a post
+	Tags     []string
+	Draft    bool
+	Template string
+	URL      string // from the top of the site, without a leading slash
+	Body     string // HTML
+}
+
+// loadPage reads the file at name, a path below dir. It may begin with settings
+// between two lines of "---", one "key: value" on a line.
+func loadPage(dir string, name string) Result[Page] {
+	return parsePage(os.ReadTextFile(path.Join(dir, name))?, name).context(name)
+}
+
+func parsePage(text string, name string) Result[Page] {
+	stem := strings.TrimSuffix(name, ".md")
+	p := Page{Title: path.Base(stem).clone(), Template: "page", URL: stem + ".html"}
+	body := text
+	if strings.HasPrefix(text, "---\n") {
+		(head, rest) := strings.Cut(text[4:], "\n---\n").ok_or("the settings have no end")?
+		for _, line := range strings.Split(head, "\n") {
+			p.set(line)?
+		}
+		body = rest
+	}
+	p.Body = markdown.HTML(body)
+	return Ok(p)
+}
+
+func (p mut Page) set(line string) Result[void] {
+	(key, value) := match strings.Cut(line, ":") {
+		Some(parts) => parts
+		None => return Err(errorf("not a setting: %q", line))
+	}
+	v := strings.TrimSpace(value)
+	switch strings.TrimSpace(key) {
+	case "title":
+		p.Title = v.clone()
+	case "date":
+		_ = time.Parse("2006-01-02", v)?
+		p.Date = v.clone()
+	case "tags":
+		p.Tags = strings.Split(v, ",").map(func(t) => strings.TrimSpace(t).clone())
+	case "draft":
+		p.Draft = v == "true"
+	case "template":
+		p.Template = v.clone()
+	default:
+		return Err(errorf("unknown setting %q", key))
+	}
+	return Ok()
+}
+
+// data is the page for a template. The body is left out of lists.
+func (p Page) data(root string, body bool) map[string]tmpl.Data {
+	m := map[string]tmpl.Data{
+		"title": Text(p.Title.clone()),
+		"date":  Text(p.Date.clone()),
+		"url":   Text(root + p.URL),
+		"tags":  List(p.Tags.map(func(t) => Fields(map[string]tmpl.Data{"tag": Text(t.clone()), "tagurl": Text(root + tagURL(t))}))),
+	}
+	if body {
+		m["body"] = Text(p.Body.clone())
+	}
+	return m
+}
+
+func tagURL(tag string) string {
+	return "tags/" + markdown.Slug(tag) + ".html"
+}

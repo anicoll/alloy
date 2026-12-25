@@ -1,0 +1,154 @@
+// Package search finds the lines of a text that match a pattern.
+package search
+
+import (
+	"regexp"
+	"strings"
+)
+
+// Options say how the pattern is meant.
+type Options struct {
+	Fixed      bool // plain text, not a regular expression
+	IgnoreCase bool
+	Word       bool // only whole words
+	Invert     bool // the lines that do not match
+	All        bool // note every match in a line, not just one
+}
+
+type matcher enum {
+	literal(string)
+	re(regexp.Regexp)
+}
+
+// Searcher is a pattern ready for use by any number of tasks.
+type Searcher struct {
+	m      matcher
+	invert bool
+	all    bool
+}
+
+// Line is one line of a text that was found.
+type Line struct {
+	Number int
+	Start  int
+	End    int
+	Spans  [](int, int) // the matches, from Start; none in an inverted search
+}
+
+// New compiles a pattern.
+func New(pattern string, opts Options) Result[Searcher] {
+	quoted := regexp.QuoteMeta(pattern)
+	if (opts.Fixed || quoted == pattern) && !opts.IgnoreCase && !opts.Word {
+		return Ok(Searcher{m: literal(pattern.clone()), invert: opts.Invert, all: opts.All})
+	}
+	expr := pattern.clone()
+	if opts.Fixed {
+		expr = quoted
+	}
+	if opts.Word {
+		expr = `\b(?:` + expr + `)\b`
+	}
+	flags := "(?m)"
+	if opts.IgnoreCase {
+		flags = "(?mi)"
+	}
+	return Ok(Searcher{m: re(regexp.Compile(flags + expr)?), invert: opts.Invert, all: opts.All})
+}
+
+func (m matcher) find(text string) Option[(int, int)] {
+	return match m {
+		literal(s) => {
+			i := strings.Index(text, s)
+			if i < 0 {
+				return None
+			}
+			Some((i, i + len(s)))
+		}
+		re(r) => r.FindStringIndex(text)
+	}
+}
+
+func (m matcher) spans(line string, all bool) [](int, int) {
+	spans := [](int, int){}
+	match m {
+		re(r) if all => return r.FindAllStringIndex(line, -1)
+		re(_) => {
+			if Some(span) := m.find(line) {
+				spans.append(span)
+			}
+		}
+		literal(s) => {
+			at := 0
+			for Some((from, to)) := m.find(line[at:]) {
+				spans.append((at + from, at + to))
+				at += to
+				if s == "" || !all {
+					break
+				}
+			}
+		}
+	}
+	return spans
+}
+
+// Find returns the lines that were asked for, in order.
+func (s Searcher) Find(text string) []Line {
+	if s.invert {
+		return s.others(text)
+	}
+	found := []Line{}
+	number := 1
+	pos := 0
+	// The pattern looks at the whole rest of the text, so that lines without a
+	// match cost nothing but the search.
+	for pos < len(text) {
+		from := match s.m.find(text[pos:]) {
+			Some((from, _)) => pos + from
+			None => break
+		}
+		start := lineStart(text, from)
+		if start == len(text) {
+			break
+		}
+		end := lineEnd(text, from)
+		number += strings.Count(text[pos:start], "\n")
+		// A match can run over a line's end; only what is inside counts.
+		spans := s.m.spans(text[start:end], s.all)
+		if len(spans) > 0 {
+			found.append(Line{Number: number, Start: start, End: end, Spans: spans})
+		}
+		pos = end + 1
+		number++
+	}
+	return found
+}
+
+func (s Searcher) others(text string) []Line {
+	found := []Line{}
+	number := 1
+	for pos := 0; pos < len(text); number++ {
+		end := lineEnd(text, pos)
+		if s.m.find(text[pos:end]).is_none() {
+			found.append(Line{Number: number, Start: pos, End: end})
+		}
+		pos = end + 1
+	}
+	return found
+}
+
+func lineStart(text string, at int) int {
+	return strings.LastIndexByte(text[:at], '\n') + 1
+}
+
+func lineEnd(text string, at int) int {
+	i := strings.IndexByte(text[at:], '\n')
+	if i < 0 {
+		return len(text)
+	}
+	return at + i
+}
+
+// Binary reports whether a text looks like something that isn't text.
+func Binary(text string) bool {
+	return strings.IndexByte(text[:min(len(text), 1024)], 0) >= 0
+}

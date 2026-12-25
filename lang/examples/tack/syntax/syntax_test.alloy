@@ -1,0 +1,64 @@
+package syntax
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestLex(t mut testing.T) {
+	tokens := lex("let x1 = 2.5 # note\n\n  \"a\\n\\\"b\" <= y").unwrap()
+	got := tokens.map(func(t) => t.String()).join(" ")
+	want := `"let" x1 "=" 2.5 the end of the line a string "<=" y the end of the line the end of the script`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if tokens[5].line != 3 {
+		t.Errorf("the string is on line %d", tokens[5].line)
+	}
+}
+
+func TestErrors(t mut testing.T) {
+	tests := [](string, string){
+		("let 1 = 2", "line 1: expected a name, found 1"),
+		("x = \"abc", "line 1: the string has no end"),
+		("f(1,\n2", "line 2: expected \",\" or \")\", found the end of the script"),
+		("1 + 2 = 3", "line 1: only a variable or an element can be assigned to"),
+		("if x { y", "line 1: expected an expression, found the end of the script"),
+		("a b", "line 1: expected the end of the line, found b"),
+		("x = 1.2.3", "line 1: bad number 1.2.3"),
+		("\n?", "line 2: unexpected '?'"),
+	}
+	for _, (src, want) := range tests {
+		match Parse(src, []string{}) {
+			Ok(_) => t.Errorf("%q: no error", src)
+			Err(e) => {
+				if e.message() != want {
+					t.Errorf("%q: got %v, want %s", src, e, want)
+				}
+			}
+		}
+	}
+}
+
+// Variables live in slots, in what was captured, or are globals.
+func TestNames(t mut testing.T) {
+	s := Parse("fn f(a) {\n let b = a\n return fn() { return fn() { return a + g } }\n}", []string{"g"}).unwrap()
+	if s.Globals.join(" ") != "g f" {
+		t.Errorf("globals: %v", s.Globals)
+	}
+	match s.Main.get().Body[0] {
+		SetGlobal(1, Func(f)) => {
+			if f.get().Slots != 2 || !slices.Equal(f.get().Shared, []bool{true, false}) {
+				t.Errorf("f has %d slots, shared %v", f.get().Slots, f.get().Shared)
+			}
+			match f.get().Body[1] {
+				Return(Func(g)) => match g.get().Captures {
+					c if len(c) == 1 => {}
+					c => t.Errorf("%d captures", len(c))
+				}
+				_ => t.Error("the second statement isn't a return")
+			}
+		}
+		_ => t.Error("the first statement doesn't set f")
+	}
+}

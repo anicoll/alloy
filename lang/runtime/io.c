@@ -205,7 +205,22 @@ RT_NOINLINE int32_t rt_stat(const uint8_t *path, int64_t path_len, int64_t *size
 }
 
 static int name_cmp(const void *a, const void *b) {
-  return strcmp(*(char *const *)a, *(char *const *)b);
+  return strcmp(*(char *const *)a + 1, *(char *const *)b + 1);
+}
+
+// entry_kind is 'd' for a directory, 'f' a regular file, 'l' a symbolic link
+// and '?' anything else.
+static char entry_kind(DIR *d, const struct dirent *e) {
+  switch (e->d_type) {
+    case DT_DIR: return 'd';
+    case DT_REG: return 'f';
+    case DT_LNK: return 'l';
+    case DT_UNKNOWN: break; // some file systems don't tell
+    default: return '?';
+  }
+  struct stat st;
+  if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) < 0) return '?';
+  return S_ISDIR(st.st_mode) ? 'd' : S_ISREG(st.st_mode) ? 'f' : S_ISLNK(st.st_mode) ? 'l' : '?';
 }
 
 RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **out, int64_t *cap) {
@@ -230,8 +245,11 @@ RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **
       names = realloc(names, ncap * sizeof *names);
       if (!names) rt_panic_msg("out of memory");
     }
-    if (!(names[n] = strdup(e->d_name))) rt_panic_msg("out of memory");
-    total += strlen(names[n]) + 1;
+    size_t l = strlen(e->d_name) + 1;
+    if (!(names[n] = malloc(l + 1))) rt_panic_msg("out of memory");
+    names[n][0] = entry_kind(d, e);
+    memcpy(names[n] + 1, e->d_name, l);
+    total += l + 1;
     n++;
   }
   err = errno;

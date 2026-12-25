@@ -1,0 +1,11 @@
+$ tack bank.tack broken.tack
+cy 105
+bo 40
+ann 10
+{to: 2, be: 2, or: 1, not: 1}
+1.5
+error: broken.tack: line 1: Div doesn't work on a string and a number
+exit status 1
+$ tack nowhere.tack
+error: open nowhere.tack: No such file or directory
+exit status 1

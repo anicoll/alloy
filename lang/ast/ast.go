@@ -461,13 +461,15 @@ type (
 		X     Expr
 		Body  *Block
 	}
-	// RangeStmt: for Key, Value := range X. Key/Value "" if absent.
+	// RangeStmt: for Key, Value := range X. Key/Value "" if absent. A struct or
+	// tuple pattern in one's place is in KeyPat or ValuePat.
 	RangeStmt struct {
-		Pos        Pos
-		Label      string
-		Key, Value string
-		X          Expr
-		Body       *Block
+		Pos              Pos
+		Label            string
+		Key, Value       string
+		KeyPat, ValuePat Pattern
+		X                Expr
+		Body             *Block
 	}
 	SwitchStmt struct {
 		Pos   Pos

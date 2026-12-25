@@ -1,0 +1,56 @@
+// vault is a key-value server that keeps its data in a directory and speaks the
+// protocol of Redis. A write that was answered survives a crash.
+//
+//	alloyc run vault -dir data -addr 127.0.0.1:6400
+//	redis-cli -p 6400 set name Ann
+//	alloyc run vault -dir data get name       # without a server
+package main
+
+import (
+	"./store"
+	"args"
+	"fmt"
+	"net"
+	"os"
+	"os/signal"
+)
+
+func main() Result[void] {
+	p := args.New("vault", "A key-value store that survives crashes.")
+	p.Usage("[get key | set key value | del key | keys | compact | info]")
+	p.String("dir", "vault-data", "directory of the data")
+	p.String("addr", "127.0.0.1:6400", "address to serve on if there is no command")
+	p.Bool("no-sync", false, "don't wait for the disk: faster, but a power cut loses writes")
+	cl := p.MustParse()
+	db := store.Open(cl.StringValue("dir"), store.Options{NoSync: cl.BoolValue("no-sync")})?
+
+	command := cl.Args()
+	if len(command) == 0 {
+		l := net.Listen("tcp", cl.StringValue("addr"))?
+		fmt.Println("listening on", l.Addr())
+		if Err(e) := serve(db, l, signal.Notify(os.Interrupt, os.SIGTERM)) {
+			fmt.Println("stopped:", e)
+		}
+		return Ok()
+	}
+	match (command[0], len(command)) {
+		("get", 2) => match db.Get(command[1])? {
+			Some(v) => fmt.Println(v)
+			None => return Err(errorf("there is no %s", command[1]))
+		}
+		("set", 3) => db.Put(command[1], command[2])?
+		("del", 2) => db.Delete(command[1])?
+		("keys", 1) => {
+			for _, key := range db.Keys("") {
+				fmt.Println(key)
+			}
+		}
+		("compact", 1) => _ = db.Compact()?
+		("info", 1) => {
+			st := db.Stats()
+			fmt.Printf("%d keys in %d segments, %d bytes, %d of them dead\n", st.Keys, st.Segments, st.Bytes, st.Dead)
+		}
+		_ => return Err(errorf("unknown command, see -help"))
+	}
+	return Ok()
+}

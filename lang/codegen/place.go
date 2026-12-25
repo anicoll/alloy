@@ -176,6 +176,14 @@ func (e *fn) copyMem(dst, src string, t *types.Type) {
 	case isVoid(t) || g.size(t) == 0 || dst == src:
 	case g.isScalar(t):
 		e.store(e.load(src, t), dst, t)
+	case t.Kind == types.Enum && g.size(t) == 16 && g.alignOf(t) == 8:
+		// Its parts were just stored one by one as a rule, and one wide load
+		// would have to wait for both to reach the cache.
+		l := g.layoutOf(t)
+		tag := e.val("load %s, ptr %s, align 8", l.tag, src)
+		pay := e.val("load i64, ptr %s, align 8", e.payload(l, src, 8))
+		e.ins("store %s %s, ptr %s, align 8", l.tag, tag, dst)
+		e.ins("store i64 %s, ptr %s, align 8", pay, e.payload(l, dst, 8))
 	default:
 		f := g.intrinsic("llvm.memcpy.p0.p0.i64", "void", "ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg")
 		al := g.alignOf(t)

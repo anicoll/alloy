@@ -160,6 +160,11 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 			return f.inferVariant(en, fun.Name, e.Args, want, fun.Pos)
 		}
 		if f.isVariantName(fun) {
+			f.quietly(func() {
+				for i := range args {
+					f.argOpd(&args[i], nil)
+				}
+			})
 			return f.bad(fun.Pos, "undefined: %s", fun.Name).help(f, "write "+c.enumWith(f.pkg, fun.Name).d.Name+"."+fun.Name+"(..)")
 		}
 	case *ast.Selector:
@@ -423,6 +428,9 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	s := &tscope{pkg: fo.pkg, file: fo.file, env: env}
 	for _, tp := range fo.tparams {
 		if why := c.satisfies(env[tp.name], tp.con, s); why != "" {
+			if typeString(tp.con) == "__owned" {
+				return f.bad(pos, "%s can't return a %s: %s", name, c.ts(env[tp.name]), why)
+			}
 			return f.bad(pos, "%s can't be used here, %s needs a type that is %s: %s", c.ts(env[tp.name]), name, typeString(tp.con), why)
 		}
 	}
@@ -679,6 +687,9 @@ func (f *fn) conversion(te ast.TypeExpr, args []arg, pos ast.Pos) *opd {
 	if m, ok := args[0].e.(*ast.Match); args[0].o == nil && ok && (!t.IsNumber() || typedArms(m)) {
 		// Go's conversions don't type their operand: a match keeps its own type.
 		want = nil
+	}
+	if _, ok := args[0].e.(*ast.Call); ok && args[0].o == nil && t.IsNumber() {
+		want = nil // nor does a call: float64(m.with(func(l) => len(l)))
 	}
 	o := f.argOpd(&args[0], want)
 	if o.isBad(c) {

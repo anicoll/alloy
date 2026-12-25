@@ -1,0 +1,22 @@
+# Accounts as closures, sorted by a function.
+fn account(owner, balance) {
+	return {
+		"owner": owner,
+		"add": fn(n) {
+			balance = balance + n
+			return balance
+		},
+		"balance": fn() { return balance }
+	}
+}
+
+let all = [account("ann", 10), account("bo", 40), account("cy", 5)]
+all[2].add(100)
+for a in sort(all, fn(a, b) { return a.balance() > b.balance() }) {
+	print(a.owner, a.balance())
+}
+let words = {}
+for w in split("to be or not to be", " ") {
+	words[w] = (words[w] or 0) + 1
+}
+print(words)

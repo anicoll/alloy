@@ -1,0 +1,78 @@
+package syntax
+
+// Op is an operator between two values.
+type Op enum {
+	Add
+	Sub
+	Mul
+	Div
+	Mod
+	Eq
+	Ne
+	Lt
+	Le
+	Gt
+	Ge
+}
+
+// Expr is an expression. Names are gone: the parser has worked out where each
+// variable lives, a slot of the running function, something the function
+// captured, or a global.
+type Expr enum {
+	Nil
+	Bool(bool)
+	Number(float64)
+	Text(shared[string])
+	List([]Expr)
+	Map([](Expr, Expr))
+	Func(shared[Function])
+	Local(int)
+	Captured(int)
+	Global(int)
+	Binary(Op, *Expr, *Expr, int) // the last part of these is the line
+	Negate(*Expr, int)
+	Not(*Expr)
+	And(*Expr, *Expr)
+	Or(*Expr, *Expr)
+	Index(*Expr, *Expr, int)
+	Call(*Expr, []Expr, int)
+}
+
+// Stmt is a statement.
+type Stmt enum {
+	Eval(Expr)
+	Declare(int, Expr) // into a slot
+	SetLocal(int, Expr)
+	SetCaptured(int, Expr)
+	SetGlobal(int, Expr)
+	SetIndex(Expr, Expr, Expr, int) // object, key, value, line
+	If(Expr, []Stmt, []Stmt)
+	While(Expr, []Stmt)
+	For(int, Expr, []Stmt, int) // slot, what to go through, body, line
+	Return(Expr)
+	Break
+	Continue
+}
+
+// Capture says where a function finds a variable when it is made: in a slot of
+// the function around it, or among what that one has captured itself.
+type Capture enum {
+	FromSlot(int)
+	FromCapture(int)
+}
+
+// Function is the code of one function. Its first slots are its parameters.
+type Function struct {
+	Name     string
+	Params   int
+	Slots    int
+	Shared   []bool // by slot: whether an inner function captures it
+	Captures []Capture
+	Body     []Stmt
+}
+
+// Script is a whole program: Main is run once.
+type Script struct {
+	Main    shared[Function]
+	Globals []string
+}

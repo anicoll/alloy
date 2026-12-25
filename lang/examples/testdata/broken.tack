@@ -1,0 +1,3 @@
+fn half(n) { return n / 2 }
+print(half(3))
+print(half("3"))

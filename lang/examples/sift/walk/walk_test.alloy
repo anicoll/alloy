@@ -1,0 +1,45 @@
+package walk
+
+import (
+	"../glob"
+	"os"
+	"path"
+	"strings"
+	"testing"
+)
+
+func find(root string, opts Options) string {
+	out := make(chan string, 100)
+	errs := make(chan error, 100)
+	Files(root, opts, out, errs)
+	close(out)
+	names := []string{}
+	for p := range out {
+		names.append(strings.TrimPrefix(p, root+"/").clone())
+	}
+	names.sort()
+	return names.join(" ")
+}
+
+func TestFiles(t mut testing.T) {
+	root := os.MkdirTemp("", "walk-*").unwrap()
+	defer os.RemoveAll(root)
+	for _, f := range []string{"a.go", "b.c", ".hidden/x.go", "sub/c.go", "sub/deep/d.go", "sub/out/e.go"} {
+		p := path.Join(root, f)
+		os.MkdirAll(path.Dir(p)).unwrap()
+		os.WriteTextFile(p, "").unwrap()
+	}
+	os.WriteTextFile(root+"/sub/.gitignore", "out/\n").unwrap()
+
+	check := func(opts Options, want string) {
+		if got := find(root, opts); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	goFiles := glob.Compile("*.go").unwrap()
+	check(Options{}, "a.go b.c sub/c.go sub/deep/d.go")
+	check(Options{Include: []glob.Glob{goFiles.clone()}}, "a.go sub/c.go sub/deep/d.go")
+	check(Options{Exclude: []glob.Glob{goFiles}}, "b.c")
+	check(Options{Hidden: true}, ".hidden/x.go a.go b.c sub/.gitignore sub/c.go sub/deep/d.go")
+	check(Options{NoIgnore: true}, "a.go b.c sub/c.go sub/deep/d.go sub/out/e.go")
+}

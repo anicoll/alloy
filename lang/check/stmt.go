@@ -194,7 +194,11 @@ func (f *fn) let(name string, x hir.Expr, o *opd, pos ast.Pos) {
 	c := f.c
 	t := x.Type()
 	if t.Kind == types.Void || t.Kind == types.Never {
-		f.errf(pos, "%s has no value", orDefault(o.name, "this"))
+		if o.noValue != nil {
+			f.errf(*o.noValue, armNoValue)
+		} else {
+			f.errf(pos, "%s has no value", orDefault(o.name, "this"))
+		}
 		t = c.bad
 	}
 	if name == "_" {
@@ -589,7 +593,7 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 		isRef := o.t != nil && o.t.Kind == types.Ref
 		switch {
 		case !v.t.Mut && v.param >= 0:
-			f.errf(p.pos, "can't assign to %s: the parameter only borrows it", v.name).Help = "copy it into a variable first: y := " + v.name + ".clone(), or declare the parameter with mut"
+			f.errf(p.pos, "can't assign to %s: the parameter only borrows it", v.name).Help = "to move on to another part of it, use a variable that borrows it too: y := " + v.name + "; to change the caller's value, declare the parameter with mut"
 			return
 		case !v.t.Mut && v.up != nil && !isRef:
 			v.up() // a binding that writes through once it is mutable
@@ -1012,6 +1016,9 @@ func (f *fn) stmtsExpr(b *hir.Block, term bool, pos ast.Pos) hir.Expr {
 
 func (f *fn) rangeStmt(s *ast.RangeStmt) {
 	c := f.c
+	if s.KeyPat != nil || s.ValuePat != nil {
+		s = rangePatterns(s)
+	}
 	b := f.block(func() {
 		o := f.expr(s.X, nil)
 		if o.isBad(c) {

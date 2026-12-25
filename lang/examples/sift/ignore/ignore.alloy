@@ -1,0 +1,96 @@
+// Package ignore reads .gitignore and .ignore files and says which paths they
+// leave out.
+package ignore
+
+import (
+	"../glob"
+	"os"
+	"path"
+	"strings"
+)
+
+// Files are the names that are read, later ones overruling earlier ones.
+const Files = [...] string{".gitignore", ".ignore"}
+
+type rule struct {
+	pattern glob.Glob
+	negate  bool
+	dirOnly bool
+	// Matched against the path below the rules' directory, not the name alone.
+	anchored bool
+}
+
+// Rules are those of one directory together with those of the directories
+// above it, which many tasks share.
+type Rules struct {
+	dir    string
+	rules  []rule
+	parent Option[shared[Rules]]
+}
+
+// Empty ignores nothing.
+func Empty() shared[Rules] {
+	return shared(Rules{})
+}
+
+// Enter returns the rules for dir, whose entries are names. A directory without
+// ignore files has those of its parent.
+func Enter(dir string, names []string, parent shared[Rules]) Result[shared[Rules]] {
+	rules := []rule{}
+	for _, file := range Files {
+		if !names.contains(file) {
+			continue
+		}
+		text := os.ReadTextFile(path.Join(dir, file))?
+		for i, line := range strings.Split(text, "\n") {
+			match parse(line) {
+				Ok(Some(r)) => rules.append(r)
+				Ok(None) => {}
+				Err(e) => return Err(errorf("%s/%s:%d: %v", dir, file, i+1, e))
+			}
+		}
+	}
+	if len(rules) == 0 {
+		return Ok(parent.clone())
+	}
+	return Ok(shared(Rules{dir: dir.clone(), rules: rules, parent: Some(parent.clone())}))
+}
+
+// parse reads one line; blank lines and comments hold no rule.
+func parse(line string) Result[Option[rule]] {
+	p := strings.TrimRight(line, " \t\r")
+	if p == "" || p[0] == '#' {
+		return Ok(None)
+	}
+	negate := p[0] == '!'
+	p = strings.TrimPrefix(p, "!")
+	dirOnly := strings.HasSuffix(p, "/")
+	p = strings.TrimSuffix(p, "/")
+	anchored := strings.Contains(p, "/")
+	p = strings.TrimPrefix(p, "/")
+	return Ok(Some(rule{pattern: glob.Compile(p)?, negate: negate, dirOnly: dirOnly, anchored: anchored}))
+}
+
+// Ignored reports whether p, a path that begins with the directories Enter was
+// given, is left out. The last rule that matches decides, the nearest
+// directory first.
+func (r Rules) Ignored(p string, isDir bool) bool {
+	below := strings.TrimPrefix(p[len(r.dir):], "/")
+	for i := len(r.rules) - 1; i >= 0; i-- {
+		rule := r.rules[i]
+		if rule.dirOnly && !isDir {
+			continue
+		}
+		subject := path.Base(p)
+		if rule.anchored {
+			subject = below
+		}
+		if rule.pattern.Match(subject) {
+			return !rule.negate
+		}
+	}
+	return match r.parent {
+		Some(up) => up.get().Ignored(p, isDir)
+		None => false
+	}
+}

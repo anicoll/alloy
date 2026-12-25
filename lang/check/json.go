@@ -3,7 +3,6 @@ package check
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strconv"
 	"strings"
 
@@ -41,42 +40,6 @@ func (g *jsonGen) typ(t *types.Type) string {
 func (g *jsonGen) line(format string, args ...any) {
 	fmt.Fprintf(&g.b, format, args...)
 	g.b.WriteByte('\n')
-}
-
-// jsonField is one member of a struct as JSON sees it.
-type jsonField struct {
-	field     string
-	name      string
-	t         *types.Type
-	omitEmpty bool
-}
-
-// jsonFields lists the members of a struct: exported fields, under their names
-// or the names of their `json:"..."` tags.
-func jsonFields(t *types.Type) (out []jsonField, hidden []types.Field) {
-	var decl *ast.StructType
-	if o := origin(t); o != nil {
-		decl, _ = o.d.Type.(*ast.StructType)
-	}
-	for i, fd := range t.Named.Fields {
-		jf := jsonField{field: fd.Name, name: fd.Name, t: fd.Type}
-		tag := ""
-		if decl != nil && i < len(decl.Fields) {
-			tag = decl.Fields[i].Tag
-		}
-		v, ok := reflect.StructTag(tag).Lookup("json")
-		if !exported(fd.Name) || ok && v == "-" {
-			hidden = append(hidden, fd)
-			continue
-		}
-		name, opts, _ := strings.Cut(v, ",")
-		if name != "" {
-			jf.name = name
-		}
-		jf.omitEmpty = strings.Contains(","+opts+",", ",omitempty,")
-		out = append(out, jf)
-	}
-	return out, hidden
 }
 
 func (c *checker) isJSONValue(t *types.Type) bool {
@@ -138,7 +101,7 @@ func (c *checker) jsonWhyNot(t *types.Type, dec bool, seen map[*types.Type]bool)
 			}
 			return sub(t.Named.Args[0])
 		}
-		fields, hidden := jsonFields(t)
+		fields, hidden := c.jsonFields(t)
 		if o := origin(t); o != nil && o.pkg.kind != pkgUser && len(fields) == 0 && len(t.Named.Fields) > 0 {
 			return no("has no exported fields")
 		}
@@ -266,7 +229,7 @@ func (f *fn) jsonFunc(k jsonKey, pos ast.Pos) *inst {
 	if !ok {
 		return nil
 	}
-	fo := &funcObj{pkg: p, file: &file{pkg: p, ast: af, imports: map[string]*importRef{}}, d: d, insts: map[string]*inst{}}
+	fo := &funcObj{pkg: p, file: &file{pkg: p, ast: af, imports: map[string]*importRef{}, generated: true}, d: d, insts: map[string]*inst{}}
 	c.prepare(fo)
 	env := map[string]*types.Type{}
 	for i, t := range g.types {
@@ -344,7 +307,7 @@ func (c *checker) jsonEncodeBody(g *jsonGen, t *types.Type) {
 	case c.isPrelude(t, "Option"):
 		g.line("__enc_opt(e, v)")
 	case t.Kind == types.Struct:
-		fields, _ := jsonFields(t)
+		fields, _ := c.jsonFields(t)
 		g.line("e.__byte('{')")
 		for _, f := range fields {
 			cond := ""
@@ -453,7 +416,7 @@ func (c *checker) jsonDecodeBody(g *jsonGen, t *types.Type, self string) {
 
 func (c *checker) jsonDecodeStruct(g *jsonGen, t *types.Type, self string) {
 	q := lit(c.ts(t))
-	fields, _ := jsonFields(t)
+	fields, _ := c.jsonFields(t)
 	if c.hasZero(t) {
 		g.line("if d.__null() {\nvar z %s\nreturn Ok(z)\n}", self)
 	}
@@ -490,14 +453,14 @@ func (c *checker) jsonDecodeStruct(g *jsonGen, t *types.Type, self string) {
 		g.line("{\nd.__skip()?\n}")
 	}
 	g.line("more := d.__more('}')?\nif !more {\nbreak\n}\n}\n}")
-	var elems []string
+	at := map[string]string{}
 	for i, f := range fields {
 		if !c.hasZero(f.t) {
 			g.line("f%d := match move(s%d) {\nSome(x) => x\nNone => return Err(d.__missing(%s, %s))\n}", i, i, lit(f.name), q)
 		}
-		elems = append(elems, fmt.Sprintf("%s: f%d", f.field, i))
+		at[f.field] = fmt.Sprintf("f%d", i)
 	}
-	g.line("return Ok(%s{%s})", self, strings.Join(elems, ", "))
+	g.line("return Ok(%s)", c.jsonLiteral(g, t, "", at))
 }
 
 func (c *checker) jsonDecodeEnum(g *jsonGen, t *types.Type, self string) {

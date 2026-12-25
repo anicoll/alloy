@@ -1,0 +1,67 @@
+// Package walk finds files below a directory, reading many directories at once.
+package walk
+
+import (
+	"../glob"
+	"../ignore"
+	"os"
+	"path"
+)
+
+// Options say which files are wanted.
+type Options struct {
+	Hidden   bool // names that begin with a dot too
+	NoIgnore bool // pay no attention to ignore files
+	Include  []glob.Glob
+	Exclude  []glob.Glob
+}
+
+// Files sends the path of every wanted file below root to out, in no particular
+// order, and what went wrong to errs. A root that is a file is always wanted.
+func Files(root string, opts Options, out chan string, errs chan error) {
+	match os.Stat(root) {
+		Ok(info) if info.IsDir => dir(root, ignore.Empty(), opts, out, errs)
+		Ok(_) => out <- root.clone()
+		Err(e) => errs <- e
+	}
+}
+
+// dir handles one directory, with a task for each one inside.
+func dir(where string, above shared[ignore.Rules], opts Options, out chan string, errs chan error) {
+	entries := match os.ReadDirEntries(where) {
+		Ok(list) => list
+		Err(e) => {
+			errs <- e
+			return
+		}
+	}
+	rules := above.clone()
+	if !opts.NoIgnore {
+		names := entries.map(func(e) => e.Name.clone())
+		match ignore.Enter(where, names, above) {
+			Ok(r) => rules = r
+			Err(e) => errs <- e
+		}
+	}
+	for _, e := range entries {
+		if e.Name[0] == '.' && !opts.Hidden {
+			continue
+		}
+		p := path.Join(where, e.Name)
+		if rules.get().Ignored(p, e.IsDir()) {
+			continue
+		}
+		if e.IsDir() {
+			go dir(move(p), rules.clone(), opts, out, errs)
+		} else if e.IsRegular() && opts.wants(e.Name) {
+			out <- p
+		}
+	}
+}
+
+func (o Options) wants(name string) bool {
+	if o.Exclude.any(func(g) => g.Match(name)) {
+		return false
+	}
+	return len(o.Include) == 0 || o.Include.any(func(g) => g.Match(name))
+}

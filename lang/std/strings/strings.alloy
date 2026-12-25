@@ -91,6 +91,28 @@ func LastIndex(s string, sub string) int {
 	return -1
 }
 
+// LastIndexByte is the position of the last byte c in s, or -1.
+func LastIndexByte(s string, c byte) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
+}
+
+// Cut splits s around the first sep: the text before it and the text after.
+// It is None if sep is not in s.
+//
+//	if Some((key, value)) := strings.Cut(line, "=") { .. }
+func Cut(s string, sep string) Option[(&string, &string)] {
+	i := __find(s, sep, 0)
+	if i < 0 {
+		return None
+	}
+	return Some((s[:i], s[i + len(sep):]))
+}
+
 // Contains reports whether sub occurs in s.
 func Contains(s string, sub string) bool {
 	return __find(s, sub, 0) >= 0
@@ -127,6 +149,20 @@ func Count(s string, sub string) int {
 			c++
 		}
 		return c + 1
+	}
+	if len(sub) == 1 {
+		// Small counters let one instruction count more bytes.
+		b := sub[0]
+		for start := 0; start < len(s); start += 65535 {
+			part := uint16(0)
+			for _, x := range []byte(s[start:min(start + 65535, len(s))]) {
+				if x == b {
+					part++
+				}
+			}
+			c += int(part)
+		}
+		return c
 	}
 	at := 0
 	for {

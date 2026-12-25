@@ -1,0 +1,32 @@
+package main
+
+// A regular expression rules texts out by the literals it needs, and its table
+// says where the search for the match begins.
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+func show(expr string, s string) {
+	re := regexp.MustCompile(expr)
+	fmt.Printf("%s: %v %v %v\n", expr, re.MatchString(s), re.FindStringIndex(s), re.FindAllStringIndex(s, -1))
+}
+
+func main() {
+	pad := strings.Repeat("some words, 12 of them\n", 3000)
+	show(`[a-z]+@(x|yy)\.com`, "a@x.co bob@yy.com z@x.com")
+	show(`[a-z]+@(x|yy)\.com`, "bob@yy.org")
+	show(`[a-z]+@(x|yy)\.com`, pad+"bob@yy.com, "+pad+"amy@x.com")
+	show(`(?m)^\d*(ab)+$`, "xab\n12abab\nab")
+	show(`(?m)^(\w+) = \w+$`, pad+"key = value\nother = x")
+	show(`\Bend\b|q`, "end bend")
+	show(`(foo)?bar`, "fobar foobar")
+	show(`(foo){0}bar`, "bar")
+	show(`(a|ab)(c|bcd)$`, "xabcd")
+	show(`$`, pad)
+	show(`é+[^a]`, "caféé. é")
+	show(`(?i)ERR(or)?`, "no Error, err")
+	show(`x*`, "axx")
+}

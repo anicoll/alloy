@@ -1,0 +1,145 @@
+package main
+
+import (
+	"./resp"
+	"./store"
+	"bytes"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"time"
+)
+
+// serve answers clients, each in a task of its own, until a value comes from
+// stop. It ends with an error, because leaving with ? is what cancels the tasks.
+func serve(db store.Store, l net.Listener, stop chan os.Signal) Result[void] {
+	go accept(db, l)
+	go compactor(db)
+	return Ok(interrupted(stop)?)
+}
+
+func interrupted(stop chan os.Signal) Result[void] {
+	return Err(errorf("%s", (<-stop).unwrap().String()))
+}
+
+func accept(db store.Store, l net.Listener) {
+	for {
+		match l.Accept() {
+			Ok(conn) => {
+				go own func() {
+					if Err(e) := client(db, conn) {
+						if !cancelled() {
+							fmt.Fprintln(os.Stderr, conn.RemoteAddr() + ":", e)
+						}
+					}
+				}()
+			}
+			Err(_) => return
+		}
+	}
+}
+
+// compactor looks at the store now and then.
+func compactor(db store.Store) {
+	for !cancelled() {
+		_ = <-time.After(time.Second)
+		if db.Wasteful() {
+			if Err(e) := db.Compact() {
+				fmt.Fprintln(os.Stderr, "compaction:", e)
+			}
+		}
+	}
+}
+
+// client answers the commands of one connection. While more of them are waiting
+// the replies are collected, and writes share a commit.
+func client(db store.Store, conn net.Conn) Result[void] {
+	in := resp.NewReader(conn)
+	out := bytes.NewBufferString("")
+	var staged Option[int] = None
+	for {
+		command := match in.Next()? {
+			Some(c) => c
+			None => return Ok()
+		}
+		if len(command) > 0 {
+			reply := match write(db, command) {
+				Some((r, number)) => {
+					staged = Some(number)
+					r
+				}
+				None => {
+					commit(db, staged)?
+					staged = None
+					read(db, command)
+				}
+			}
+			reply.Append(out)
+		}
+		if !in.Waiting() || out.Len() > 1 << 20 {
+			// No client hears of a write that isn't safe.
+			commit(db, staged)?
+			staged = None
+			_ = conn.Write(out.Bytes())?
+			out.Reset()
+		}
+	}
+}
+
+func commit(db store.Store, staged Option[int]) Result[void] {
+	return match staged {
+		Some(number) => db.Commit(number)
+		None => Ok()
+	}
+}
+
+// write begins a command that changes the store. It returns the reply for when
+// that is committed, or None for other commands.
+func write(db store.Store, command []string) Option[(resp.Reply, int)] {
+	return match (strings.ToUpper(command[0]), len(command)) {
+		("SET", 3) => Some((resp.Reply.Simple("OK"), db.StagePut(command[1], command[2])))
+		_ => None
+	}
+}
+
+func read(db store.Store, command []string) resp.Reply {
+	return match (strings.ToUpper(command[0]), len(command)) {
+		("GET", 2) => match db.Get(command[1]) {
+			Ok(Some(v)) => Bulk(v)
+			Ok(None) => Missing
+			Err(e) => Error(e.message().clone())
+		}
+		("DEL", n) if n > 1 => remove(db, command[1:])
+		("EXISTS", 2) => Number(match db.Has(command[1]) {
+			true => 1
+			false => 0
+		})
+		("KEYS", 2) if strings.HasSuffix(command[1], "*") => List(db.Keys(strings.TrimSuffix(command[1], "*")))
+		("DBSIZE", 1) => Number(db.Stats().Keys)
+		("INFO", _) => {
+			st := db.Stats()
+			Bulk(fmt.Sprintf("keys:%d\r\nsegments:%d\r\nbytes:%d\r\ndead:%d\r\n", st.Keys, st.Segments, st.Bytes, st.Dead))
+		}
+		("COMPACT", 1) => match db.Compact() {
+			Ok(_) => Simple("OK")
+			Err(e) => Error(e.message().clone())
+		}
+		("PING", 1) => Simple("PONG")
+		_ => Error("unknown command or wrong number of arguments: " + command[0])
+	}
+}
+
+// remove deletes keys and counts those that were there.
+func remove(db store.Store, keys []string) resp.Reply {
+	n := 0
+	for _, key := range keys {
+		if db.Has(key) {
+			n++
+			if Err(e) := db.Delete(key) {
+				return Error(e.message().clone())
+			}
+		}
+	}
+	return Number(n)
+}

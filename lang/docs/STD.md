@@ -100,6 +100,13 @@ StringValue is the value of the string flag called name. It panics if no
 flag has that name.
 
 ```
+func (c CommandLine) StringsValue(name string) &[]string
+```
+
+StringsValue is every value the flag called name was given, in order. It
+panics if no flag has that name.
+
+```
 type Parser struct { /* unexported fields */ }
 ```
 
@@ -143,6 +150,12 @@ func (p mut Parser) String(name string, def string, help string)
 ```
 
 String declares a flag that takes text.
+
+```
+func (p mut Parser) Strings(name string, help string)
+```
+
+Strings declares a flag that takes text and may be given several times.
 
 ```
 func (p mut Parser) Usage(positional string)
@@ -1512,12 +1525,13 @@ func (s Server) Serve(l net.Listener) Result[void]
 Serve is ServeUntil with no stop signal.
 
 ```
-func (s Server) ServeUntil(l net.Listener, stop chan bool) Result[void]
+func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void]
 ```
 
-ServeUntil accepts connections until a value is sent on stop or it is
-closed. Then requests in progress get ShutdownTimeout to finish and idle
-connections are closed. Each connection is a task.
+ServeUntil accepts connections until a value is sent on stop, which may come
+from signal.Notify, or it is closed. Then requests in progress get
+ShutdownTimeout to finish and idle connections are closed. Each connection is
+a task.
 
 ## package io
 
@@ -1548,7 +1562,8 @@ type Reader interface {
 }
 ```
 
-Reader fills at most len(buf) bytes of buf. 0 means the end of the stream.
+Reader fills at most len(buf) bytes of buf and returns how many. 0 means the
+end of the stream; a count outside 0..len(buf) stops whoever is reading.
 
 ```
 type Writer interface {
@@ -2314,6 +2329,67 @@ WriteTo sends one datagram to "host:port".
 Package os: arguments, environment, files and directories.
 
 ```
+const O_RDONLY = 0
+```
+
+How OpenFile opens: one of O_RDONLY, O_WRONLY and O_RDWR, with any others
+added by |.
+
+```
+const O_WRONLY = 1
+```
+
+O_WRONLY opens for writing only.
+
+```
+const O_RDWR = 2
+```
+
+O_RDWR opens for reading and writing.
+
+```
+const O_CREATE = 64
+```
+
+O_CREATE makes the file if there is none.
+
+```
+const O_EXCL = 128
+```
+
+O_EXCL with O_CREATE fails if the file is there already.
+
+```
+const O_TRUNC = 512
+```
+
+O_TRUNC empties the file.
+
+```
+const O_APPEND = 1024
+```
+
+O_APPEND makes every write go to the end.
+
+```
+const SeekStart = 0
+```
+
+Where Seek counts from: the start of the file.
+
+```
+const SeekCurrent = 1
+```
+
+SeekCurrent counts from the current position.
+
+```
+const SeekEnd = 2
+```
+
+SeekEnd counts from the end of the file.
+
+```
 const ModeDir FileMode = 2147483648
 ```
 
@@ -2517,7 +2593,8 @@ Mkdir makes one directory.
 func MkdirAll(path string) Result[void]
 ```
 
-MkdirAll makes a directory and any parents it needs.
+MkdirAll makes a directory and any parents it needs. One that is there
+already is fine.
 
 ```
 func MkdirTemp(dir string, pattern string) Result[string]
@@ -2544,10 +2621,24 @@ func OpenAppend(path string) Result[File]
 OpenAppend opens for writing at the end, creating the file if needed.
 
 ```
+func OpenFile(path string, flags int, perm FileMode) Result[File]
+```
+
+OpenFile is the general form of Open and Create: flags are O_RDONLY and
+friends, perm the permissions of a file it makes.
+
+```
 func ReadDir(path string) Result[[]string]
 ```
 
 ReadDir lists the names in a directory, sorted.
+
+```
+func ReadDirEntries(path string) Result[[]DirEntry]
+```
+
+ReadDirEntries lists a directory, sorted by name. Unlike a Stat of each
+name, telling directories from files costs no further system call.
 
 ```
 func ReadFile(path string) Result[[]byte]
@@ -2648,6 +2739,34 @@ func WriteTextFile(path string, data string) Result[void]
 WriteTextFile is WriteFile for a string.
 
 ```
+type DirEntry struct {
+	Name string
+	// unexported fields
+}
+```
+
+DirEntry is a name in a directory and what it stands for. A symbolic link is
+itself, not what it points to.
+
+```
+func (e DirEntry) IsDir() bool
+```
+
+IsDir reports whether the entry is a directory.
+
+```
+func (e DirEntry) IsRegular() bool
+```
+
+IsRegular reports whether the entry is an ordinary file.
+
+```
+func (e DirEntry) IsSymlink() bool
+```
+
+IsSymlink reports whether the entry is a symbolic link.
+
+```
 type File struct { /* unexported fields */ }
 ```
 
@@ -2666,6 +2785,12 @@ func (f File) Fd() int
 Fd is the descriptor of an open file, or -1.
 
 ```
+func (f File) IsTerminal() bool
+```
+
+IsTerminal reports whether the file is a terminal: time for colours.
+
+```
 func (f File) Read(buf mut []byte) Result[int]
 ```
 
@@ -2678,10 +2803,24 @@ func (f File) ReadAll() Result[[]byte]
 ReadAll reads from the current position to the end.
 
 ```
+func (f File) ReadAt(buf mut []byte, offset int) Result[int]
+```
+
+ReadAt fills buf from the given offset, whatever the current position. The
+count is less than len(buf) only at the end of the file.
+
+```
 func (f File) ReadInto(p rawptr[byte], n int) int
 ```
 
 ReadInto is __read for other std packages.
+
+```
+func (f File) Seek(offset int, whence int) Result[int]
+```
+
+Seek moves the current position and returns it, counted from the start.
+whence is SeekStart, SeekCurrent or SeekEnd.
 
 ```
 func (f File) Share() File
@@ -2691,10 +2830,35 @@ Share gives a second handle on the same open file, which stays open until
 both are closed. bufio takes one, so the file you opened stays yours.
 
 ```
+func (f File) Size() int
+```
+
+Size is the length of a regular file, 0 for anything else.
+
+```
+func (f File) Sync() Result[void]
+```
+
+Sync returns when what was written has reached the disk.
+
+```
+func (f File) Truncate(size int) Result[void]
+```
+
+Truncate cuts the file, or fills it with zeros, to size bytes.
+
+```
 func (f File) Write(data []byte) Result[int]
 ```
 
 Write writes all of data and returns how many bytes that was.
+
+```
+func (f File) WriteAt(data []byte, offset int) Result[int]
+```
+
+WriteAt writes all of data at the given offset, whatever the current
+position. The file must not have been opened with O_APPEND.
 
 ```
 func (f File) WriteString(s string) Result[int]
@@ -3320,10 +3484,22 @@ type Mutex[T any] struct {
 Mutex is a value behind a lock, which any number of tasks may use.
 
 ```
-func (m Mutex[T]) with(f func(mut T))
+func (m Mutex[T]) get() T
 ```
 
-with runs f while holding the lock.
+get returns a copy of the value.
+
+```
+func (m Mutex[T]) set(v own T)
+```
+
+set replaces the value. The old one is dropped after the lock is released.
+
+```
+func [T any, U __owned] (m Mutex[T]) with(f func(mut T) U) U
+```
+
+with runs f while holding the lock and returns what f does, if anything.
 
 ```
 type Option[T any] enum {
@@ -3339,6 +3515,12 @@ func [T any, U any] (o own Option[T]) and_then(f func(T) Option[U]) Option[U]
 ```
 
 and_then passes the value to f, which may itself return None.
+
+```
+func [T any] (o own Option[&T]) cloned() Option[T]
+```
+
+cloned turns a borrow of a value into a copy of it: xs.last().cloned().
 
 ```
 func (o own Option[T]) expect(msg string) T
@@ -3504,6 +3686,12 @@ func (s Shared[T]) get() &T
 get borrows the value.
 
 ```
+func (s Shared[T]) same(other Shared[T]) bool
+```
+
+same reports whether both are owners of one value.
+
+```
 type Task[T any] struct {
 	h rawptr[byte]
 }
@@ -3564,7 +3752,7 @@ func [T any] (s mut []T) append(v own T)
 append adds v at the end.
 
 ```
-func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &T]
+func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &mut T]
 ```
 
 chunks_mut lends xs as windows of n elements, the last one maybe shorter,
@@ -4188,6 +4376,15 @@ func Count(s string, sub string) int
 Count counts non-overlapping occurrences; an empty sub counts runes + 1.
 
 ```
+func Cut(s string, sep string) Option[(&string, &string)]
+```
+
+Cut splits s around the first sep: the text before it and the text after.
+It is None if sep is not in s.
+
+	if Some((key, value)) := strings.Cut(line, "=") { .. }
+
+```
 func EqualFold(a string, b string) bool
 ```
 
@@ -4247,6 +4444,12 @@ func LastIndex(s string, sub string) int
 ```
 
 LastIndex is the byte position of the last sub in s, or -1.
+
+```
+func LastIndexByte(s string, c byte) int
+```
+
+LastIndexByte is the position of the last byte c in s, or -1.
 
 ```
 func Repeat(s string, count int) string
@@ -4437,16 +4640,18 @@ RWMutex guards a value that many may read at once or one may write. Like
 Mutex, don't lock it again from inside Read or Write.
 
 ```
-func (m RWMutex[T]) Read(f func(T))
+func [T any, U __owned] (m RWMutex[T]) Read(f func(T) U) U
 ```
 
-Read runs f while holding the lock for reading; other readers may run too.
+Read runs f while holding the lock for reading and returns what f does, if
+anything; other readers may run too.
 
 ```
-func (m RWMutex[T]) Write(f func(mut T))
+func [T any, U __owned] (m RWMutex[T]) Write(f func(mut T) U) U
 ```
 
-Write runs f while holding the lock alone, so f may change the value.
+Write runs f, which may change the value, while holding the lock alone, and
+returns what f does, if anything.
 
 ```
 type Semaphore struct { /* unexported fields */ }

@@ -1,0 +1,63 @@
+package main
+
+import (
+	"fmt"
+	"http"
+	"net"
+	"os"
+	"os/signal"
+	"path"
+	"strings"
+)
+
+const types = [](string, string){
+	(".html", "text/html; charset=utf-8"),
+	(".css", "text/css; charset=utf-8"),
+	(".js", "text/javascript; charset=utf-8"),
+	(".json", "application/json"),
+	(".svg", "image/svg+xml"),
+	(".png", "image/png"),
+	(".jpg", "image/jpeg"),
+	(".txt", "text/plain; charset=utf-8"),
+}
+
+func contentType(file string) string {
+	ext := path.Ext(file)
+	for _, (e, t) := range types {
+		if e == ext {
+			return t.clone()
+		}
+	}
+	return "application/octet-stream"
+}
+
+// serve shows the files in out, whose URLs begin with base, until the program is
+// interrupted.
+func serve(out string, base string, addr string) Result[void] {
+	srv := http.NewServer()
+	dir := out.clone()
+	srv.Handle("GET " + base + "{file...}", own func(r, w) {
+		file := r.Param("file")
+		if strings.Split(file, "/").contains("..") {
+			w.Error(400, "bad path")
+			return Ok()
+		}
+		at := path.Join(dir, file)
+		if Ok(info) := os.Stat(at) {
+			if info.IsDir {
+				at = path.Join(at, "index.html")
+			}
+		}
+		match os.ReadFile(at) {
+			Ok(data) => {
+				w.SetHeader("Content-Type", contentType(at))
+				_ = w.Write(data)?
+			}
+			Err(_) => w.Error(404, "no such page")
+		}
+		return Ok()
+	})
+	l := net.Listen("tcp", addr)?
+	fmt.Printf("serving http://%s%s\n", l.Addr(), base)
+	return srv.ServeUntil(l, signal.Notify(os.Interrupt, os.SIGTERM))
+}
