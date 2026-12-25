@@ -81,8 +81,24 @@ static inline struct rt_tcache *tcache(void) {
 
 static RT_COLD void oom(void) { rt_panic_msg("out of memory"); }
 
+// glibc gives free memory at the end of its heap back to the system once it is
+// 128 KiB, so a loop that makes and drops two lists of 80 KB paid for two system
+// calls and fresh pages every round. It raises that limit to twice the largest
+// block it has seen mapped and freed, and maps only larger ones from then on.
+// Showing it one block of a megabyte does that without fixing the limits, which
+// mallopt would. Another malloc doesn't mind.
+static RT_COLD void raise_limits(void) {
+  void *volatile p = malloc((size_t)1 << 20);  // volatile: or the pair is optimised away
+  free(p);
+}
+
 static void *large_alloc(int64_t size, bool zero) {
+  static _Atomic bool raised;
   if (RT_UNLIKELY(size < 0)) oom();
+  if (RT_UNLIKELY(!atomic_load_explicit(&raised, memory_order_relaxed))) {
+    atomic_store_explicit(&raised, true, memory_order_relaxed);
+    raise_limits();
+  }
   void *p = zero ? calloc(1, (size_t)size) : malloc((size_t)size);
   if (RT_UNLIKELY(!p)) oom();
   return p;

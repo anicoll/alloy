@@ -1,0 +1,52 @@
+package main
+
+import "fmt"
+
+type Tiny struct{}
+
+type Pair struct {
+	a int32
+	b int32
+}
+
+// filter makes room for all elements first and gives back what it didn't use.
+func main() {
+	for _, n := range []int{0, 1, 2, 16, 17, 33, 1000, 100000} {
+		xs := make([]int, n)
+		for i := 0; i < n; i++ {
+			xs[i] = i
+		}
+		none := xs.filter(func(x) => x < 0)
+		one := xs.filter(func(x) => x == n - 1)
+		few := xs.filter(func(x) => x % 10 == 3)
+		half := xs.filter(func(x) => x * 2 >= n)
+		all := xs.filter(func(x) => x >= 0)
+		none.append(-1)
+		one.append(-2)
+		few.append(-3)
+		half.append(-4)
+		all.append(-5)
+		fmt.Println(n, len(none), len(one), len(few), len(half), len(all),
+			none.fold(0, func(a, x) => a + x), one.fold(0, func(a, x) => a + x),
+			few.fold(0, func(a, x) => a + x), half.fold(0, func(a, x) => a + x),
+			all.fold(0, func(a, x) => a + x))
+	}
+	ts := []Tiny{}
+	for i := 0; i < 40; i++ {
+		ts.append(Tiny{})
+	}
+	k := 0
+	left := ts.filter(func(t) {
+		k++
+		return k % 5 == 0
+	})
+	left.append(Tiny{})
+	fmt.Println(len(left))
+	ps := []Pair{}
+	for i := 0; i < 50; i++ {
+		ps.append(Pair{a: int32(i), b: int32(-i)})
+	}
+	fmt.Println(ps.filter(func(p) => p.a % 20 == 7))
+	words := []string{"a", "bb", "ccc", "dd"}
+	fmt.Println(words.filter(func(w) => len(w) == 2))
+}
