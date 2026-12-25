@@ -771,13 +771,14 @@ static int64_t rest(rt_tls *t, uint32_t rseq, int64_t deadline) {
     if (r < 0) rt_tls_spoil(t);
     return r < 0 ? r : 0;
   }
-  if (in <= 0) {
-    t->rend = in < 0 ? in : TLS_CUT;
+  if (in == 0) in = TLS_CUT;
+  if (in < 0) {
+    t->rend = in;
     t->cut = true;
   }
   // A reader may be parked for what has just been taken off the socket.
-  unlock_and_wake(t, true, in <= 0);
-  return in > 0 ? 0 : t->rend;
+  unlock_and_wake(t, true, in < 0);
+  return in > 0 ? 0 : in;
 }
 
 // ---- called from std ----
