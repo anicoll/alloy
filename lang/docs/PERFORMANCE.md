@@ -218,6 +218,35 @@ For csvagg, logagg and lru the last column is C++.
 readlines, runes, linkedlist, binarytrees, intmap, structlist, histogram, dijkstra,
 editdist, tryresult and closures did not change beyond the noise.
 
+### Maps
+
+A lookup reads two slots of the index at once and picks the right one without a branch,
+an insert uses the free slot the lookup found, and keys of up to 16 bytes are hashed with
+one multiplication and compared with two loads. Milliseconds, best of 31 runs that took
+turns, 2026-12-25, on a busy shared machine: compare only within a row. For csvagg, logagg
+and lru the last column is C++. The other 37 benchmarks compile to the same bytes as before.
+
+| Benchmark | Before | Now | C |
+|---|---|---|---|
+| calcexpr | 151 | 150 | 329 |
+| csvagg | 70 | 66 | 123 |
+| intmap | 70 | 83 | 132 |
+| logagg | 93 | 89 | 130 |
+| lru | 175 | 165 | 320 |
+| wordmap | 203 | 158 | 162 |
+
+- **wordmap**: before, 78 % of the time was spent waiting for memory, about evenly for the
+  header of a word in the list, its text, the slot of the index and the entry. The first two are the
+  program's; the C has its words in one array and waits only for the word and the slot.
+- **intmap** lost 18 %. Its keys are the numbers from 0 to 99999, which never collide, so the
+  processor predicted every branch of the old lookup, and the new one runs about ten
+  instructions more. That costs under 1 ns for a key that is there. Integers with gaps gain up
+  to 7 ns.
+- Tried and dropped: a branch for each of the two slots (slower whenever the map fits the
+  cache), marks that are not rotated (no gain), homes from the top bits of the hash (runs of
+  integers cluster), and hashing integers without the first XOR (some strides then need
+  hundreds of probes).
+
 ### How to measure
 
 `bench/run.sh [-n runs] [name...]` builds everything, checks that all versions

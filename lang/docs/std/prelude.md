@@ -248,6 +248,7 @@ type Map[K comparable, V any] struct {
 	mask uint64
 	n int
 	cap int
+	ones uint64
 }
 ```
 

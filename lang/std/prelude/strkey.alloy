@@ -66,19 +66,18 @@ func __key_put(e rawptr[byte], s string) {
 }
 
 // __key_is compares the key stored at e with s. For the usual 4 to 16 bytes it
-// reads four overlapping words of each, as the hash does, and doesn't branch on
-// the length.
+// reads two overlapping words of each, as the hash does.
 func __key_is(e rawptr[byte], s string) bool {
 	n := len(s)
 	p := str_ptr(s)
 	if likely(n <= 16) {
 		d := __key_word(e, 2) >> 56 ^ uint64(128 | n)
+		if n >= 8 {
+			d = d | (__load64(e) ^ __load64(p)) | (__load64(ptr_add(e, n - 8)) ^ __load64(ptr_add(p, n - 8)))
+			return d == 0
+		}
 		if likely(n >= 4) {
-			q := (n >> 3) << 2
-			d = d | (__load32(e) ^ __load32(p)) | (__load32(ptr_add(e, q)) ^ __load32(ptr_add(p, q)))
-			at := n - 4
-			d = d | (__load32(ptr_add(e, at)) ^ __load32(ptr_add(p, at)))
-			d = d | (__load32(ptr_add(e, at - q)) ^ __load32(ptr_add(p, at - q)))
+			d = d | (__load32(e) ^ __load32(p)) | (__load32(ptr_add(e, n - 4)) ^ __load32(ptr_add(p, n - 4)))
 			return d == 0
 		}
 		if d != 0 {
