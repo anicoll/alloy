@@ -26,7 +26,7 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 		dir    string // absolute
 		module *mod.Module
 	}
-	pkgs := map[string]pkg{"": {abs, p.ModuleOf(abs)}}
+	pkgs := map[string]pkg{"": {abs, p.Main}} // the nearest alloy.mod is the main one
 	dirs := map[importSite]string{}
 	queue := []string{""}
 	for i := 0; i < len(queue); i++ {

@@ -9,9 +9,12 @@ import (
 )
 
 // The module cache holds each module version in <path>@<version>, read-only,
-// and its hash at download time in <path>@<version>.sha256. A directory is
+// and its hash at download time in <path>@<version>@sha256, a name that no
+// version can have. A directory is
 // written elsewhere and renamed into place, so that it is either complete or
 // absent, also with two alloyc processes at once.
+
+const hashSuffix = "@sha256"
 
 // CacheDir is where downloaded modules are kept.
 func CacheDir() (string, error) {
@@ -44,7 +47,7 @@ func present(dir string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// add puts a module's files, already checked by checkFiles, into the cache.
+// addToCache puts a module's files, their names already checked, into the cache.
 func addToCache(cache, path, version string, files []blob) error {
 	dir := moduleDir(cache, path, version)
 	if present(dir) {
@@ -82,7 +85,7 @@ func addToCache(cache, path, version string, files []blob) error {
 	} else if got != want {
 		return fmt.Errorf("%s %s: what was written is not what was downloaded", path, version)
 	}
-	if err := writeFile(dir+".sha256", []byte(want+"\n")); err != nil {
+	if err := writeFile(dir+hashSuffix, []byte(want+"\n")); err != nil {
 		return err
 	}
 	// The top is made read-only after the rename, which needs to write in it.

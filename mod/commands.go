@@ -90,7 +90,7 @@ func (p *Project) download(g *fetcher, sums Sums, log io.Writer) (Sums, error) {
 		if err != nil {
 			return nil, err
 		}
-		if was, err := os.ReadFile(m.Dir + ".sha256"); err != nil || strings.TrimSpace(string(was)) != sum {
+		if was, err := os.ReadFile(m.Dir + hashSuffix); err != nil || strings.TrimSpace(string(was)) != sum {
 			return nil, mismatch(path, v, m.Dir)
 		}
 		data, err := os.ReadFile(filepath.Join(m.Dir, FileName))
@@ -161,7 +161,9 @@ func Get(dir, arg string, log io.Writer) error {
 	if err := CheckImportPath(path); err != nil {
 		return err
 	}
-	if _, ok := within(path, p.Main.Path); ok {
+	// A repository can hold several modules: only what has no alloy.mod of its
+	// own is part of this one.
+	if sub, ok := within(path, p.Main.Path); ok && (sub == "" || ownPackage(p.Root, sub)) {
 		return fmt.Errorf("%s is part of this module", path)
 	}
 	g, err := newFetcher()
@@ -210,6 +212,12 @@ func Get(dir, arg string, log io.Writer) error {
 		fmt.Fprintf(log, "alloyc: the build uses %s, which another module requires\n", s.Version)
 	}
 	return nil
+}
+
+func ownPackage(root, sub string) bool {
+	dir := filepath.Join(root, filepath.FromSlash(sub))
+	_, err := os.Stat(filepath.Join(dir, FileName))
+	return present(dir) && err != nil
 }
 
 // imports lists what the .alloy files of the main module import, tests

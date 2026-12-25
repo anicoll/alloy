@@ -23,18 +23,6 @@ func inDir(dir, p string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// ModuleOf is the module of the build that holds a directory: the one whose
-// directory is the closest above it.
-func (p *Project) ModuleOf(dir string) *Module {
-	best := p.Main
-	for _, m := range p.sorted() {
-		if inDir(m.Dir, dir) && (!inDir(best.Dir, dir) || len(m.Dir) > len(best.Dir)) {
-			best = m
-		}
-	}
-	return best
-}
-
 // Resolve finds the package that the import imp names in a file of module from,
 // in the directory dir (absolute). imp is relative or the path of a package of
 // a module; std paths aren't asked about.
@@ -88,7 +76,11 @@ func (p *Project) Resolve(from *Module, dir, imp string) (Target, *Unresolved) {
 	to := filepath.Join(m.Dir, filepath.FromSlash(sub))
 	for d := to; d != m.Dir && inDir(m.Dir, d); d = filepath.Dir(d) {
 		if _, err := os.Stat(filepath.Join(d, FileName)); err == nil {
-			return fail("", "package %q is in a module of its own, not in %s", imp, m.Path)
+			help := ""
+			if from == p.Main {
+				help = "run: alloyc get " + imp
+			}
+			return fail(help, "package %q is in a module of its own, not in %s", imp, m.Path)
 		}
 	}
 	return Target{Module: m, Path: path.Join(m.Path, sub), Dir: to}, nil
