@@ -95,11 +95,14 @@ func (g *fetcher) resolve(r *repository, sub, path, query string) (version, comm
 		}
 		return v, commit, err
 	}
+	// A version is a tag of this module and nothing else.
 	if ValidVersion(query) {
-		if object, ok := r.refs[tagRef(query)]; ok {
-			commit, err := g.commit(r, object)
-			return query, commit, err
+		object, ok := r.refs[tagRef(query)]
+		if !ok {
+			return "", "", fmt.Errorf("there is no tag %s", strings.TrimPrefix(tagRef(query), "refs/tags/"))
 		}
+		commit, err := g.commit(r, object)
+		return query, commit, err
 	}
 	// A tag or branch by its name, or a commit by its hash.
 	object, ok := r.refs["refs/tags/"+query]
@@ -108,9 +111,6 @@ func (g *fetcher) resolve(r *repository, sub, path, query string) (version, comm
 	}
 	if !ok {
 		if !hashSyntax.MatchString(query) {
-			if ValidVersion(query) {
-				return "", "", fmt.Errorf("there is no tag %s", strings.TrimPrefix(tagRef(query), "refs/tags/"))
-			}
 			return "", "", fmt.Errorf("there is no tag, branch or commit %q", query)
 		}
 		object = query

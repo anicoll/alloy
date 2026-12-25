@@ -84,6 +84,15 @@ func (p *Project) download(g *fetcher, sums Sums, log io.Writer) (Sums, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A new line in alloy.sum must be of what was downloaded, not of a copy
+		// that has been changed since.
+		sum, err := HashDir(m.Dir)
+		if err != nil {
+			return nil, err
+		}
+		if was, err := os.ReadFile(m.Dir + ".sha256"); err != nil || strings.TrimSpace(string(was)) != sum {
+			return nil, mismatch(path, v, m.Dir)
+		}
 		data, err := os.ReadFile(filepath.Join(m.Dir, FileName))
 		if err != nil {
 			return nil, err
@@ -101,12 +110,6 @@ func (p *Project) download(g *fetcher, sums Sums, log io.Writer) (Sums, error) {
 		sum, err := HashDir(dir)
 		if err != nil {
 			return nil, err
-		}
-		// A new line in alloy.sum must be of what was downloaded, not of a copy
-		// that has been changed since.
-		was, err := os.ReadFile(dir + ".sha256")
-		if err != nil || strings.TrimSpace(string(was)) != sum {
-			return nil, mismatch(v.path, v.version, dir)
 		}
 		if err := record(v.path, v.version, sum); err != nil {
 			return nil, err

@@ -180,7 +180,7 @@ func (p *Project) cached(path, v, sum string) (*Module, error) {
 func mismatch(path, v, dir string) error {
 	return fmt.Errorf("%s %s: checksum mismatch: %s doesn't hold what %s records.\n"+
 		"Either the downloaded copy was changed, or the version was moved upstream.\n"+
-		"Delete the directory and run: alloyc mod download", path, v, dir, SumName)
+		"Remove the directory and run: alloyc mod download (chmod -R u+w makes it removable).", path, v, dir, SumName)
 }
 
 // Load is the project that dir belongs to, or nil when no alloy.mod is at or
@@ -197,8 +197,11 @@ func Load(dir string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A downloaded module opened by itself, as an editor does when it goes to
+	// a definition there, has no alloy.sum of its own.
+	own := inDir(p.Cache, p.Root)
 	line := func(path, v string) (string, error) {
-		if s := sums[sumKey(path, v)]; s != "" {
+		if s := sums[sumKey(path, v)]; s != "" || own {
 			return s, nil
 		}
 		return "", fmt.Errorf("no line in %s for %s %s; run: alloyc mod download", SumName, path, v)
@@ -217,7 +220,7 @@ func Load(dir string) (*Project, error) {
 		return nil, err
 	}
 	for _, m := range p.sorted() {
-		if m == p.Main || m.Replaced {
+		if m == p.Main || m.Replaced || own {
 			continue
 		}
 		want, err := line(m.Path, m.Version)
