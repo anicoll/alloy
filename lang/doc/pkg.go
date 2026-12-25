@@ -83,6 +83,10 @@ func Std(name string) (*Package, error) {
 	if err != nil {
 		return nil, err
 	}
+	if more := expanded(name); more != nil {
+		p.Symbols = append(p.Symbols, more...)
+		p.sort()
+	}
 	if name == "prelude" {
 		p.Name = "prelude"
 		p.Doc = "The prelude is what every file has without an import: the built-in functions\nand the methods of lists, strings, maps, options and results."
@@ -245,6 +249,9 @@ func (p *Package) sort() {
 func fmtPackage() *Package {
 	p := &Package{Name: "fmt", Doc: "Package fmt formats text. The calls are expanded by the compiler, which checks\nthe verbs against the arguments, so no values are boxed at run time.\nVerbs: %v %d %s %q %f %e %g %x %X %o %b %c %t %T, with width, precision and flags."}
 	for _, f := range [][2]string{
+		{"func Eprint(args ...any)", "Eprint writes its arguments to standard error."},
+		{"func Eprintf(format string, args ...any)", "Eprintf writes formatted text to standard error."},
+		{"func Eprintln(args ...any)", "Eprintln writes its arguments with spaces between them and a newline to\nstandard error."},
 		{"func Errorf(format string, args ...any) error", "Errorf makes an error with the formatted message."},
 		{"func Fprint(w, args ...any)", "Fprint writes its arguments to a writer."},
 		{"func Fprintf(w, format string, args ...any)", "Fprintf writes formatted text to a writer."},
