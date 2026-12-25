@@ -1,12 +1,11 @@
 package http
 
 import (
+	"crypto/tls"
 	"net"
 	"strings"
 	"time"
 )
-
-extern func rt_net_alive(fd int32) bool
 
 // ---- requests and responses ----
 
@@ -16,19 +15,22 @@ type ClientRequest struct {
 	URL     string
 	Body    []byte
 	headers []byte
-	agent   bool // a User-Agent was set
-	auth    string
+	agent   bool   // a User-Agent was set
+	auth    string // this and secret are for the first host, by the first scheme, only
+	secret  []byte // header lines
 	problem string
 }
 
-// NewRequest is a request with a method and an http:// URL, and no headers or
+// NewRequest is a request with a method and an http:// or https:// URL, and no headers or
 // body. A bad URL makes Do return Err.
 func NewRequest(method string, url string) ClientRequest {
-	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", problem: ""}
+	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", secret: []byte{}, problem: ""}
 }
 
 // SetHeader adds a header line. Host and the framing headers are the
-// client's to set. A bad name or value makes Do fail.
+// client's to set, and a second Authorization replaces the first. A bad name or value makes Do fail. Authorization, Cookie and
+// Proxy-Authorization are left out from the first redirect to another host or
+// scheme on.
 func (r mut ClientRequest) SetHeader(name string, value string) {
 	if !__token(name) || !__clean(value) {
 		r.problem = "bad header: " + name
@@ -38,16 +40,24 @@ func (r mut ClientRequest) SetHeader(name string, value string) {
 		return
 	}
 	if __same(name, "Authorization") {
-		r.auth = value.clone() // dropped if a redirect leaves the host
+		r.auth = value.clone() // in place of an earlier one
+		return
+	}
+	if __same(name, "Cookie") || __same(name, "Proxy-Authorization") {
+		__put_line(r.secret, name, value)
 		return
 	}
 	if __same(name, "User-Agent") {
 		r.agent = true
 	}
-	__put(r.headers, name)
-	__put(r.headers, ": ")
-	__put(r.headers, value)
-	__put(r.headers, "\r\n")
+	__put_line(r.headers, name, value)
+}
+
+func __put_line(b mut []byte, name string, value string) {
+	__put(b, name)
+	__put(b, ": ")
+	__put(b, value)
+	__put(b, "\r\n")
 }
 
 // Response is what a server answered. The body has been read already.
@@ -72,6 +82,7 @@ func (r Response) Text() string {
 // ---- URLs ----
 
 type __URL struct {
+	scheme  string // "http" or "https"
 	address string // host:port to dial
 	host    string // the Host header
 	target  string // path and query
@@ -83,13 +94,13 @@ func __parse_url(url string) Result[__URL] {
 			return Err(errorf("bad URL %q: space or control byte", url))
 		}
 	}
+	scheme := "http"
 	if strings.HasPrefix(url, "https://") {
-		return Err(errorf("https is not supported yet: std/http has no TLS (%s)", url))
+		scheme = "https"
+	} else if !strings.HasPrefix(url, "http://") {
+		return Err(errorf("bad URL %q: it must start with http:// or https://", url))
 	}
-	if !strings.HasPrefix(url, "http://") {
-		return Err(errorf("bad URL %q: it must start with http://", url))
-	}
-	rest := url[7:].clone()
+	rest := url[len(scheme) + 3:].clone()
 	hash := strings.IndexByte(rest, '#')
 	if hash >= 0 {
 		rest = rest[:hash].clone()
@@ -117,9 +128,13 @@ func __parse_url(url string) Result[__URL] {
 	colon := strings.LastIndex(host, ":")
 	bracket := strings.LastIndex(host, "]")
 	if colon < 0 || colon < bracket {
-		address.append(":80")
+		if scheme == "https" {
+			address.append(":443")
+		} else {
+			address.append(":80")
+		}
 	}
-	return Ok(__URL{address: address, host: host, target: target})
+	return Ok(__URL{scheme: scheme, address: address, host: host, target: target})
 }
 
 // ---- the client ----
@@ -130,33 +145,41 @@ type Client struct {
 	MaxRedirects   int
 	MaxBodyBytes   int
 	MaxIdlePerHost int
-	pool           Mutex[map[string][]net.Conn]
+	TLS            tls.Config // for https; a change also ends idle connections
+	dialer         Mutex[Option[__Dialing]]
+	pool           Mutex[map[string][]__Stream]
 }
 
-// NewClient is a Client with a 30 second timeout, at most 10 redirects,
+// __Dialing is a dialer and the Client.TLS it was made from.
+type __Dialing struct {
+	cfg    tls.Config
+	dialer tls.Dialer
+}
+
+// NewClient is a Client that trusts the system's certificate authorities, with a 30 second timeout, at most 10 redirects,
 // bodies up to 100 MB and 16 idle connections per host.
 func NewClient() Client {
-	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, pool: mutex(make(map[string][]net.Conn))}
+	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, TLS: tls.Config{}, dialer: mutex(None), pool: mutex(make(map[string][]__Stream))}
 }
 
-func (c Client) __take(address string) Option[net.Conn] {
-	var out Option[net.Conn] = None
-	c.pool.with(func(m mut map[string][]net.Conn) {
-		if Some(list) := m.get_mut(address) {
-			for Some(conn) := list.pop() {
-				if rt_net_alive(conn.Fd()) {
-					out = Some(conn)
-					break
-				}
+func (c Client) __take(address string) Option[__Stream] {
+	for {
+		conn := c.pool.with(func(m mut map[string][]__Stream) Option[__Stream] {
+			if Some(list) := m.get_mut(address) {
+				return list.pop()
 			}
+			return None
+		})?
+		if conn.Alive() {
+			return Some(conn)
 		}
-	})
-	return out
+		// Dropped here, not under the lock: that can wait for the other end.
+	}
 }
 
-func (c Client) __keep(address string, conn own net.Conn) {
-	var held Option[net.Conn] = Some(conn)
-	c.pool.with(func(m mut map[string][]net.Conn) {
+func (c Client) __keep(address string, conn own __Stream) {
+	var held Option[__Stream] = Some(conn)
+	c.pool.with(func(m mut map[string][]__Stream) {
 		if Some(list) := m.get_mut(address) {
 			if len(list) < c.MaxIdlePerHost {
 				if Some(x) := held.take() {
@@ -165,7 +188,7 @@ func (c Client) __keep(address string, conn own net.Conn) {
 			}
 		} else {
 			if Some(x) := held.take() {
-				list := []net.Conn{}
+				list := []__Stream{}
 				list.append(x)
 				m[address.clone()] = list
 			}
@@ -175,9 +198,11 @@ func (c Client) __keep(address string, conn own net.Conn) {
 
 // CloseIdle drops the connections kept for reuse.
 func (c Client) CloseIdle() {
-	c.pool.with(func(m mut map[string][]net.Conn) {
-		m.clear()
+	old := make(map[string][]__Stream)
+	c.pool.with(func(m mut map[string][]__Stream) {
+		swap(m, old)
 	})
+	// Dropped here, not under the lock: that can wait for the other end.
 }
 
 type __Exchange struct {
@@ -199,7 +224,7 @@ func (c Client) __left(started time.Time) Result[time.Duration] {
 
 // __exchange sends one request and reads its response. got_any says whether
 // the server answered at all, for retrying a stale pooled connection.
-func (c Client) __exchange(conn mut net.Conn, head []byte, body []byte, method string, got_any mut bool) Result[__Exchange] {
+func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method string, got_any mut bool) Result[__Exchange] {
 	_ = conn.WriteBoth(head, body)?
 	in := __new_input()
 	status := 0
@@ -306,18 +331,60 @@ func __idempotent(method string) bool {
 	return method == "GET" || method == "HEAD" || method == "OPTIONS" || method == "PUT" || method == "DELETE"
 }
 
+// __settle makes the dialer for https fit c.TLS. After a change, connections made
+// by the old one are not used again.
+func (c Client) __settle() Result[void] {
+	fits := c.dialer.with(func(d mut Option[__Dialing]) bool {
+		if Some(x) := d {
+			return x.cfg.Equal(c.TLS)
+		}
+		return false
+	})
+	if fits {
+		return Ok()
+	}
+	c.CloseIdle()
+	cfg := c.TLS.clone()
+	if len(cfg.NextProtos) == 0 {
+		cfg.NextProtos.append("http/1.1")
+	}
+	made := tls.NewDialer(cfg)?
+	c.dialer.with(func(d mut Option[__Dialing]) {
+		d = Some(__Dialing{cfg: c.TLS.clone(), dialer: made.clone()})
+	})
+	return Ok()
+}
+
+// __dial makes a new connection. TLS checks the certificate against the host.
+func (c Client) __dial(u __URL, left time.Duration) Result[__Stream] {
+	if u.scheme != "https" {
+		return Ok(__Plain{net.DialTimeout("tcp", u.address, left)?})
+	}
+	dialer := c.dialer.with(func(d mut Option[__Dialing]) Result[tls.Dialer] {
+		if Some(x) := d {
+			return Ok(x.dialer.clone())
+		}
+		return Err(errorf("http: no TLS configuration"))
+	})?
+	return Ok(__Secure{dialer.Dial("tcp", u.address, left)?})
+}
+
 // __once does one request over a pooled or a new connection.
 func (c Client) __once(u __URL, head []byte, body []byte, method string, started time.Time) Result[Response] {
 	retried := false
+	key := u.scheme + "://" + u.address // never a plain connection for https
+	if u.scheme == "https" {
+		c.__settle()?
+	}
 	for {
 		reused := false
-		var pooled Option[net.Conn] = None
+		var pooled Option[__Stream] = None
 		if !retried {
-			pooled = c.__take(u.address)
+			pooled = c.__take(key)
 		}
 		conn := match move(pooled) {
 			Some(x) => { reused = true; x }
-			None => net.DialTimeout("tcp", u.address, c.__left(started)?)?
+			None => c.__dial(u, c.__left(started)?)?
 		}
 		conn.SetTimeout(c.__left(started)?)
 		got_any := false
@@ -325,7 +392,7 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, started
 			Ok(x) => {
 				reuse := x.reuse
 				if reuse {
-					c.__keep(u.address, conn)
+					c.__keep(key, conn)
 				}
 				return Ok(move(x.res))
 			}
@@ -343,7 +410,8 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, started
 }
 
 // Do sends a request and reads the whole response, following redirects. A
-// status such as 404 is not an error.
+// status such as 404 is not an error. A redirect from https to http that would
+// send the body again is an error.
 func (c Client) Do(r ClientRequest) Result[Response] {
 	if len(r.problem) > 0 {
 		return Err(errorf("http: %s", r.problem))
@@ -354,13 +422,21 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 	method := r.Method.clone()
 	url := r.URL.clone()
 	with_body := true
-	first_host := ""
+	first := ""
+	trusted := true // no redirect has left the first host and scheme yet
+	was_secure := false
 	started := time.Now()
 	for hop := 0; ; hop++ {
 		u := __parse_url(url)?
 		if hop == 0 {
-			first_host = u.host.clone()
+			first = u.scheme + "://" + u.host
+		} else if u.scheme + "://" + u.host != first {
+			trusted = false
 		}
+		if was_secure && u.scheme != "https" && with_body && len(r.Body) > 0 {
+			return Err(errorf("http: not sending the body on to %q: the redirect leaves https", url))
+		}
+		was_secure = u.scheme == "https"
 		head := []byte{}
 		__put(head, method)
 		head.append(' ')
@@ -372,10 +448,11 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 			__put(head, "User-Agent: alloy-http\r\n")
 		}
 		__put_bytes(head, r.headers)
-		if len(r.auth) > 0 && u.host == first_host {
-			__put(head, "Authorization: ")
-			__put(head, r.auth)
-			__put(head, "\r\n")
+		if trusted {
+			if len(r.auth) > 0 {
+				__put_line(head, "Authorization", r.auth)
+			}
+			__put_bytes(head, r.secret)
 		}
 		if with_body && (len(r.Body) > 0 || method == "POST" || method == "PUT" || method == "PATCH") {
 			__put(head, "Content-Length: ")
@@ -406,9 +483,9 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 		if strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://") {
 			url = location
 		} else if strings.HasPrefix(location, "//") {
-			url = "http:" + location
+			url = u.scheme + ":" + location
 		} else if strings.HasPrefix(location, "/") {
-			url = "http://" + u.host + location
+			url = u.scheme + "://" + u.host + location
 		} else {
 			// Relative to the current path's directory.
 			path := u.target.clone()
@@ -417,7 +494,7 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 				path = path[:q].clone()
 			}
 			slash := strings.LastIndex(path, "/")
-			url = "http://" + u.host + path[:slash + 1] + location
+			url = u.scheme + "://" + u.host + path[:slash + 1] + location
 		}
 	}
 }

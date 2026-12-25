@@ -232,7 +232,7 @@ func TestExampleServerAndClient(t *testing.T) {
 	run(0, "Annage\nname\n", base+"/keys/name", base+"/keys")
 	run(0, "", "-X", "DELETE", base+"/keys/age")
 	run(1, "404: no such key", base+"/keys/age")
-	run(1, "no TLS", "https://example.invalid/")
+	run(1, "https://", "https://127.0.0.1:1/")
 	run(0, "stopping", "-X", "POST", base+"/shutdown")
 	rest, _ := io.ReadAll(out)
 	if err := cmd.Wait(); err != nil || string(rest) != "stopped\n" {

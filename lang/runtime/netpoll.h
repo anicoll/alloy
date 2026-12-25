@@ -29,6 +29,9 @@ void rt_poll_break(void);  // ends a blocked rt_poll_wait
 // Returns 0, -ETIMEDOUT, -ECANCELED or another -errno. deadline 0 is none.
 uint32_t rt_io_seq(int fd, int dir);
 int rt_io_wait(int fd, int dir, uint32_t seq, int64_t deadline);
+// Wakes the tasks waiting for one direction, for progress that isn't the
+// kernel's to report.
+void rt_io_wake(int fd, int dir);
 // Before fd is closed, or once it is no longer of interest.
 void rt_io_forget(int fd);
 // After fd has come to mean something else: whoever waits for it tries again.

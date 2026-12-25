@@ -163,6 +163,14 @@ static void ready_now(rt_task *t, void *ctx) {
   rt_ready(t);
 }
 
+void rt_io_wake(int fd, int dir) {
+  io_desc *d = desc_of(fd, false);
+  if (!d) return;
+  rt_spin_lock(&d->lock);
+  wake_dir(d, dir, ready_now, NULL);
+  rt_spin_unlock(&d->lock);
+}
+
 void rt_io_forget(int fd) {
   io_desc *d = desc_of(fd, false);
   if (!d) return;

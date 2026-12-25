@@ -281,7 +281,7 @@ func (t *toolchain) link(ll string, objs []string, out string, extra []string) e
 	}
 	args := append(append(t.linkArgs(), extra...), ll)
 	args = append(args, objs...)
-	args = append(args, "-lm", "-o", out)
+	args = append(append(args, t.libs()...), "-o", out)
 	if err := t.run(args...); err != nil {
 		return err
 	}
@@ -289,6 +289,15 @@ func (t *toolchain) link(ll string, objs []string, out string, extra []string) e
 		return addTrace(out, !t.debug)
 	}
 	return nil
+}
+
+// libs are the libraries a program needs. Before glibc 2.34 dlopen, for TLS, was
+// in one of its own.
+func (t *toolchain) libs() []string {
+	if t.os == "linux" {
+		return []string{"-lm", "-Wl,--as-needed", "-ldl"}
+	}
+	return []string{"-lm"}
 }
 
 func (t *toolchain) linkArgs() []string {
@@ -326,7 +335,7 @@ func (t *toolchain) linkSanitized(ll string, objs []string, out string) error {
 		args = append(args, "-no-pie")
 	}
 	args = append(args, objs...)
-	args = append(args, "-lm", "-o", out)
+	args = append(append(args, t.libs()...), "-o", out)
 	err := t.run(args...)
 	if err == nil {
 		return nil

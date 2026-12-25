@@ -541,7 +541,7 @@ keep it. Programs in [../examples](../examples) show more.
 
 `net` has TCP, UDP and Unix sockets; `http` an HTTP/1.1 server and client. A
 call that waits parks its task, so a connection costs a task and no thread.
-Sockets close when dropped. There is no TLS, so no https.
+Sockets close when dropped.
 
 ```go
 package main
@@ -577,6 +577,41 @@ func main() Result[void] {
 
 A handler that returns `Err` answers 500 and logs the message. A panic in a
 handler ends the program: there is no `recover`.
+
+`http.Get("https://..")` works too, and `srv.ListenAndServeTLS(addr, "cert.pem",
+"key.pem")` serves https. Both use the system's OpenSSL 3, loaded at the first
+use. `crypto/tls` has `Dial`, `Listen` and `Config` for other protocols. A client
+checks the server's certificate and name; to trust an authority of your own:
+
+```go
+package main
+
+import (
+	"crypto/tls"
+	"fmt"
+	"http"
+	"os"
+)
+
+func get(url string, authority string) Result[string] {
+	pool := tls.SystemCertPool()
+	pool.AppendCertsFromPEM(os.ReadFile(authority)?)?
+	c := http.NewClient()
+	c.TLS.RootCAs = Some(pool)
+	return Ok(c.Get(url)?.Text())
+}
+
+func main() {
+	fmt.Println(get("https://localhost:8443/", "no-such-file.pem").is_err())
+}
+```
+
+```text
+true
+```
+
+A `tls.Conn` that ends without the peer's goodbye gives `Err`, not a quiet end:
+somebody may have cut it.
 
 `os.File`, `net.Conn` and the response writer are `io.Writer`s, and the first two
 are `io.Reader`s; `bufio.NewReaderFrom`, `NewScannerFrom` and `NewWriterTo`
@@ -995,4 +1030,4 @@ Ok([[a b,c] [1 2]])
 
 ## Not there yet
 
-- No `recover` and no TLS.
+- No `recover`.

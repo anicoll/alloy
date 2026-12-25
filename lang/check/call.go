@@ -330,7 +330,8 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 		}
 		return f.noMember(o, name, pos)
 	}
-	if !f.visible(h.obj.pkg.prefix, name) && (h.obj.pkg != c.prelude || strings.HasPrefix(name, "__")) {
+	// Every type has a clone, so a type's own is as public as the type.
+	if name != "clone" && !f.visible(h.obj.pkg.prefix, name) && (h.obj.pkg != c.prelude || strings.HasPrefix(name, "__")) {
 		return f.bad(pos, "%s has no method %s that can be used here: it is not exported", c.ts(recv.t), name)
 	}
 	if name == "drop" && len(args) == 0 && recv.t.Named != nil && !f.pkgStd() {

@@ -1,12 +1,12 @@
 ---
 title: "Package http"
-description: "Package http: an HTTP/1.1 server and client on std net. There is no TLS, so"
+description: "Package http: an HTTP/1.1 server and client on std net, and with crypto/tls"
 ---
 
 # Package http
 
-Package http: an HTTP/1.1 server and client on std net. There is no TLS, so
-no https.
+Package http: an HTTP/1.1 server and client on std net, and with crypto/tls
+for https.
 
 ## Functions
 
@@ -21,14 +21,14 @@ connections.
 func NewClient() Client
 ```
 
-NewClient is a Client with a 30 second timeout, at most 10 redirects,
+NewClient is a Client that trusts the system's certificate authorities, with a 30 second timeout, at most 10 redirects,
 bodies up to 100 MB and 16 idle connections per host.
 
 ```
 func NewRequest(method string, url string) ClientRequest
 ```
 
-NewRequest is a request with a method and an http:// URL, and no headers or
+NewRequest is a request with a method and an http:// or https:// URL, and no headers or
 body. A bad URL makes Do return Err.
 
 ```
@@ -67,6 +67,7 @@ type Client struct {
 	MaxRedirects int
 	MaxBodyBytes int
 	MaxIdlePerHost int
+	TLS tls.Config
 	// unexported fields
 }
 ```
@@ -84,7 +85,8 @@ func (c Client) Do(r ClientRequest) Result[Response]
 ```
 
 Do sends a request and reads the whole response, following redirects. A
-status such as 404 is not an error.
+status such as 404 is not an error. A redirect from https to http that would
+send the body again is an error.
 
 ```
 func (c Client) Get(url string) Result[Response]
@@ -118,7 +120,9 @@ func (r mut ClientRequest) SetHeader(name string, value string)
 ```
 
 SetHeader adds a header line. Host and the framing headers are the
-client's to set. A bad name or value makes Do fail.
+client's to set, and a second Authorization replaces the first. A bad name or value makes Do fail. Authorization, Cookie and
+Proxy-Authorization are left out from the first redirect to another host or
+scheme on.
 
 ### Request
 
@@ -265,10 +269,30 @@ ListenAndServe listens on a TCP address and serves. It blocks, and returns
 Err if it cannot listen or accepting fails.
 
 ```
+func (s Server) ListenAndServeTLS(address string, certFile string, keyFile string) Result[void]
+```
+
+ListenAndServeTLS is ListenAndServe for https, with a certificate and its key
+from PEM files.
+
+```
 func (s Server) Serve(l net.Listener) Result[void]
 ```
 
 Serve is ServeUntil with no stop signal.
+
+```
+func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Result[void]
+```
+
+ServeTLS serves https on l, with a certificate (followed by any intermediate
+ones) and its key from PEM files.
+
+```
+func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void]
+```
+
+ServeTLSUntil is ServeUntil for https.
 
 ```
 func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void]

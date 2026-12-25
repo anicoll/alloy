@@ -7,7 +7,7 @@ description: "Package net: TCP, UDP and Unix sockets. A call that would block pa
 
 Package net: TCP, UDP and Unix sockets. A call that would block parks the
 task, not the thread, and returns early with an error if the task's scope is
-cancelled. Sockets close when dropped. There is no TLS.
+cancelled. Sockets close when dropped. Package crypto/tls encrypts connections.
 
 ## Functions
 

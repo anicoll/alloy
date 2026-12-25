@@ -1,0 +1,50 @@
+package http
+
+import (
+	"crypto/tls"
+	"net"
+	"time"
+)
+
+extern func rt_net_alive(fd int32) bool
+
+// __Stream is a connection, encrypted or not. It is an interface value, so a
+// program that serves plain HTTP only has no TLS code in it.
+type __Stream interface {
+	Read(buf mut []byte) Result[int]
+	Write(data []byte) Result[int]
+	WriteString(s string) Result[int]
+	WriteBoth(a []byte, b []byte) Result[int]
+	mut SetTimeout(d time.Duration)
+	mut SetReadTimeout(d time.Duration)
+	mut SetWriteTimeout(d time.Duration)
+	CloseWrite() Result[void]
+	RemoteAddr() string
+	Fd() int32
+	// Handshake is what a new connection starts with.
+	Handshake() Result[void]
+	// Alive: an idle connection can take another request.
+	Alive() bool
+	// Abort closes it such that the peer knows data is missing, if it can.
+	mut Abort()
+}
+
+type __Plain struct {
+	net .Conn
+}
+
+func (c __Plain) Handshake() Result[void] {
+	return Ok()
+}
+
+func (c __Plain) Alive() bool {
+	return rt_net_alive(c.Fd())
+}
+
+func (c mut __Plain) Abort() {
+	c.Close()
+}
+
+type __Secure struct {
+	tls .Conn
+}

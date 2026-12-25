@@ -120,9 +120,30 @@ and chunked bodies. It refuses with 400 a request that has both
 `Content-Length` and `Transfer-Encoding`, unequal lengths, a space before a
 header's colon, folded lines or bare line feeds. Limits and their defaults:
 header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
-`MaxConns` is off. There is no TLS, no HTTP/2 and no way for a handler to take
+`MaxConns` is off. There is no HTTP/2 and no way for a handler to take
 over the connection. An idle connection costs about 20 KiB of memory; 10,000 of
 them are in the tests.
+
+### TLS
+
+`crypto/tls` drives the system's OpenSSL 3 through memory buffers; OpenSSL never
+touches the socket. The rules above hold for `tls.Conn` too:
+
+- One task may read while another writes. A lock per connection covers each call
+  into OpenSSL, and no task parks while holding it. A reader never waits for a
+  writer, so two peers that both send a lot can't block each other.
+- Handshake, read and write each end at their deadline and when cancelled.
+  `Accept` doesn't do the handshake: the connection's own task does.
+- A failed or abandoned write leaves out the message that says the data is
+  complete, so the peer sees a cut connection. Closing otherwise sends it, and
+  waits up to 5 s if the socket is full.
+- The work itself (about 0.3 ms for a handshake) keeps its worker.
+
+Against Go 1.27 clients, with a P-256 certificate and X25519, on loopback and a
+busy machine: a handshake with one byte each way took 0.6 to 0.8 ms of CPU time
+on an Alloy server and 0.8 to 0.9 ms on a Go one; sending took 0.8 s per GB on
+both. Without that choice of X25519 a Go 1.27 client prefers P-384 to it, which
+OpenSSL 3.0 computes ten times slower.
 
 ### HTTP speed
 

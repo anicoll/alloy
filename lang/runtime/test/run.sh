@@ -28,6 +28,11 @@ if [[ ${1:-} == tsan ]]; then  # gcc: ships the TSan runtime
   exit
 fi
 
+if echo '#include <openssl/ssl.h>' | "$CC" -E - >/dev/null 2>&1; then
+  "$CC" -std=gnu11 -fsyntax-only "$dir/tls_abi.c"
+  echo "== the OpenSSL declarations match"
+fi
+
 for t in basic tasks alloc fail float stall; do build "$t"; done
 for n in 1 2 8; do
   for t in basic tasks alloc; do
