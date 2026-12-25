@@ -33,14 +33,19 @@ type Package struct {
 	Symbols []Symbol // types with their methods after them, then the rest by kind
 }
 
-// StdPackages lists the standard packages, "prelude" among them.
+// StdPackages lists the standard packages by import path, "prelude" among them.
+// A directory that only holds other packages, such as "container", is not one.
 func StdPackages() []string {
-	out := []string{"fmt"}
-	entries, _ := fs.ReadDir(std.FS, ".")
-	for _, e := range entries {
-		if e.IsDir() {
-			out = append(out, e.Name())
+	found := map[string]bool{"fmt": true}
+	fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && isSource(e.Name()) && path.Dir(p) != "." {
+			found[path.Dir(p)] = true
 		}
+		return nil
+	})
+	out := make([]string, 0, len(found))
+	for name := range found {
+		out = append(out, name)
 	}
 	sort.Strings(out)
 	return out
@@ -70,6 +75,9 @@ func Std(name string) (*Package, error) {
 			}
 			files = append(files, source{"std/" + p, b})
 		}
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("there is no standard package %q", name)
 	}
 	p, err := load(files, name == "prelude")
 	if err != nil {

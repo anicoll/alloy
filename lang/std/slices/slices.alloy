@@ -2,6 +2,7 @@
 // contains, index, map, filter and fold as methods.
 package slices
 
+// Sort sorts a list in place.
 func Sort[T ordered](xs mut []T) {
 	xs.sort()
 }
@@ -51,6 +52,7 @@ func SortStableFunc[T any](xs mut []T, cmp func(T, T) int) {
 	mem_free(tmp, n)
 }
 
+// IsSorted reports whether no element is less than the one before it.
 func IsSorted[T ordered](xs []T) bool {
 	for i := 1; i < len(xs); i++ {
 		if xs[i] < xs[i - 1] {
@@ -75,6 +77,8 @@ func BinarySearch[T ordered](xs []T, x T) (int, bool) {
 	return (lo, lo < len(xs) && xs[lo] == x)
 }
 
+// BinarySearchFunc is BinarySearch in a list ordered by cmp, which says
+// whether an element is before (negative), at (0) or after the target.
 func BinarySearchFunc[T any, U any](xs []T, target U, cmp func(T, U) int) (int, bool) {
 	lo := 0
 	hi := len(xs)
@@ -99,10 +103,12 @@ func Index[T comparable](xs []T, v T) int {
 	return -1
 }
 
+// Contains reports whether v is in xs.
 func Contains[T comparable](xs []T, v T) bool {
 	return Index(xs, v) >= 0
 }
 
+// IndexFunc is where the first element that f accepts is, or -1.
 func IndexFunc[T any](xs []T, f func(T) bool) int {
 	for i := 0; i < len(xs); i++ {
 		if f(xs[i]) {
@@ -112,14 +118,17 @@ func IndexFunc[T any](xs []T, f func(T) bool) int {
 	return -1
 }
 
+// ContainsFunc reports whether f accepts any element.
 func ContainsFunc[T any](xs []T, f func(T) bool) bool {
 	return IndexFunc(xs, f) >= 0
 }
 
+// Reverse reverses a list in place.
 func Reverse[T any](xs mut []T) {
 	xs.reverse()
 }
 
+// Max is a clone of the largest element. It panics on an empty list.
 func Max[T ordered](xs []T) T {
 	if len(xs) == 0 {
 		panic("slices.Max: empty list")
@@ -133,6 +142,7 @@ func Max[T ordered](xs []T) T {
 	return xs[best].clone()
 }
 
+// Min is a clone of the smallest element. It panics on an empty list.
 func Min[T ordered](xs []T) T {
 	if len(xs) == 0 {
 		panic("slices.Min: empty list")
@@ -146,7 +156,8 @@ func Min[T ordered](xs []T) T {
 	return xs[best].clone()
 }
 
-// MaxFunc is the first of the largest elements, or None for an empty list.
+// MaxFunc borrows the first of the largest elements, or is None for an empty
+// list.
 func MaxFunc[T any](xs []T, cmp func(T, T) int) Option[&T] {
 	if len(xs) == 0 {
 		return None
@@ -160,6 +171,8 @@ func MaxFunc[T any](xs []T, cmp func(T, T) int) Option[&T] {
 	return xs.get(best)
 }
 
+// MinFunc borrows the first of the smallest elements, or is None for an empty
+// list.
 func MinFunc[T any](xs []T, cmp func(T, T) int) Option[&T] {
 	if len(xs) == 0 {
 		return None
@@ -173,6 +186,7 @@ func MinFunc[T any](xs []T, cmp func(T, T) int) Option[&T] {
 	return xs.get(best)
 }
 
+// Equal reports whether a and b have equal elements in the same order.
 func Equal[T comparable](a []T, b []T) bool {
 	if len(a) != len(b) {
 		return false
@@ -207,10 +221,12 @@ func Compact[T comparable](xs mut []T) {
 	xs.truncate(k)
 }
 
+// Clone is a new list with clones of the elements.
 func Clone[T any](xs []T) []T {
 	return xs.clone()
 }
 
+// Concat is a new list with clones of the elements of every list in turn.
 func Concat[T any](lists ...[]T) []T {
 	out := []T{}
 	for _, l := range lists {

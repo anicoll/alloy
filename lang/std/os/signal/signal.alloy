@@ -28,6 +28,7 @@ func Notify(sigs ...os.Signal) chan os.Signal {
 	return __chan_signal[os.Signal](__mask(sigs))
 }
 
+// Ignore makes these signals have no effect on the program.
 func Ignore(sigs ...os.Signal) {
 	rt_signal_ignore(__mask(sigs))
 }

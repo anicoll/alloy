@@ -2,23 +2,28 @@
 // and RawURLEncoding are written as in Go.
 package base64
 
+// Encoding is one of the four forms of base64.
 type Encoding struct {
 	url bool
 	pad bool
 }
 
+// StdEncoding uses + and / and pads with =.
 func StdEncoding() Encoding {
 	return Encoding{url: false, pad: true}
 }
 
+// URLEncoding uses - and _, for URLs and file names, and pads with =.
 func URLEncoding() Encoding {
 	return Encoding{url: true, pad: true}
 }
 
+// RawStdEncoding is StdEncoding without padding.
 func RawStdEncoding() Encoding {
 	return Encoding{url: false, pad: false}
 }
 
+// RawURLEncoding is URLEncoding without padding.
 func RawURLEncoding() Encoding {
 	return Encoding{url: true, pad: false}
 }
@@ -34,6 +39,7 @@ func (e Encoding) __char(v uint32) byte {
 	return __std[i]
 }
 
+// EncodedLen is the length of the encoding of n bytes.
 func (e Encoding) EncodedLen(n int) int {
 	if e.pad {
 		return (n + 2) / 3 * 4
@@ -41,6 +47,7 @@ func (e Encoding) EncodedLen(n int) int {
 	return (n * 8 + 5) / 6
 }
 
+// EncodeToString encodes src.
 func (e Encoding) EncodeToString(src []byte) string {
 	n := len(src)
 	out := make([]byte, 0, e.EncodedLen(n))
@@ -106,7 +113,8 @@ func __newlines(s string, from int) int {
 	return i
 }
 
-// DecodeString skips newlines, as Go does.
+// DecodeString decodes s, skipping newlines as Go does. Anything else that is
+// not base64 of this form is Err.
 func (e Encoding) DecodeString(s string) Result[[]byte] {
 	n := len(s)
 	out := make([]byte, 0, n / 4 * 3 + 3)

@@ -50,14 +50,17 @@ func (d Duration) String() string {
 	return __fmt_string(f)
 }
 
+// Nanoseconds is d as a count of nanoseconds.
 func (d Duration) Nanoseconds() int {
 	return int(d)
 }
 
+// Microseconds is d in whole microseconds, rounded toward zero.
 func (d Duration) Microseconds() int {
 	return int(d) / 1000
 }
 
+// Milliseconds is d in whole milliseconds, rounded toward zero.
 func (d Duration) Milliseconds() int {
 	return int(d) / 1000000
 }
@@ -67,18 +70,22 @@ func (d Duration) __float(unit int) float64 {
 	return float64(int(d) / unit) + float64(int(d) % unit) / float64(unit)
 }
 
+// Seconds is d in seconds, with the fraction.
 func (d Duration) Seconds() float64 {
 	return d.__float(1000000000)
 }
 
+// Minutes is d in minutes, with the fraction.
 func (d Duration) Minutes() float64 {
 	return d.__float(60000000000)
 }
 
+// Hours is d in hours, with the fraction.
 func (d Duration) Hours() float64 {
 	return d.__float(3600000000000)
 }
 
+// Abs is d without its sign; the most negative Duration gives the largest.
 func (d Duration) Abs() Duration {
 	if d >= 0 {
 		return d
@@ -89,6 +96,7 @@ func (d Duration) Abs() Duration {
 	return -d
 }
 
+// Truncate rounds d toward zero to a multiple of m; d itself if m <= 0.
 func (d Duration) Truncate(m Duration) Duration {
 	if m <= 0 {
 		return d
