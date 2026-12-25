@@ -23,6 +23,8 @@ type debugInfo struct {
 	types map[*types.Type]string
 	subT  string
 	dir   string
+	subs  map[string]string       // function -> !DISubprogram
+	calls map[*ast.Inlined]string // the !DILocation of each call opt replaced by a copy
 }
 
 func (g *gen) debugStart() {
@@ -33,7 +35,8 @@ func (g *gen) debugStart() {
 	if err != nil {
 		dir = "."
 	}
-	g.di = &debugInfo{files: map[string]string{}, types: map[*types.Type]string{}, dir: dir}
+	g.di = &debugInfo{files: map[string]string{}, types: map[*types.Type]string{}, dir: dir,
+		subs: map[string]string{}, calls: map[*ast.Inlined]string{}}
 	main := "main.alloy"
 	if g.p.Main != nil && g.p.Main.Pos.File != "" {
 		main = g.p.Main.Pos.File
@@ -72,13 +75,18 @@ func (g *gen) difile(path string) string {
 	return n
 }
 
+type locKey struct {
+	line, col int
+	in        *ast.Inlined
+}
+
 // funcDebug is the debug information of one function being emitted.
 type funcDebug struct {
 	sp    string
 	file  string // source path of the function
 	line  int
 	col   int
-	locs  map[[2]int]string
+	locs  map[locKey]string
 	start string
 }
 
@@ -86,26 +94,52 @@ func (g *gen) subprogram(f *mir.Func) *funcDebug {
 	if g.di == nil || f.Pos.File == "" {
 		return nil
 	}
-	file := g.difile(f.Pos.File)
-	line := max(f.Pos.Line, 1)
-	name := f.Sym
-	linkage := "al." + f.Sym
-	if f.Sym == "alloy_main" {
-		linkage = f.Sym
-	}
-	sp := g.md(fmt.Sprintf("distinct !DISubprogram(name: \"%s\", linkageName: \"%s\", scope: %s, file: %s, line: %d, type: %s, scopeLine: %d, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: %s)",
-		mdString(name), mdString(linkage), file, file, line, g.di.subT, line, g.di.cu))
-	d := &funcDebug{sp: sp, file: f.Pos.File, line: line, col: f.Pos.Col, locs: map[[2]int]string{}}
-	return d
+	return &funcDebug{sp: g.scope(f.Sym, f.Pos), file: f.Pos.File, line: max(f.Pos.Line, 1), col: f.Pos.Col, locs: map[locKey]string{}}
 }
 
-func (g *gen) location(d *funcDebug, line, col int) string {
-	k := [2]int{line, col}
+// scope is the !DISubprogram of the function sym declared at p.
+func (g *gen) scope(sym string, p ast.Pos) string {
+	if sp, ok := g.di.subs[sym]; ok {
+		return sp
+	}
+	file := g.difile(p.File)
+	line := max(p.Line, 1)
+	linkage := "al." + sym
+	if sym == "alloy_main" {
+		linkage = sym
+	}
+	sp := g.md(fmt.Sprintf("distinct !DISubprogram(name: \"%s\", linkageName: \"%s\", scope: %s, file: %s, line: %d, type: %s, scopeLine: %d, spFlags: DISPFlagDefinition | DISPFlagOptimized, unit: %s)",
+		mdString(sym), mdString(linkage), file, file, line, g.di.subT, line, g.di.cu))
+	g.di.subs[sym] = sp
+	return sp
+}
+
+func (g *gen) location(d *funcDebug, line, col int, in *ast.Inlined) string {
+	k := locKey{line, col, in}
 	if n, ok := d.locs[k]; ok {
 		return n
 	}
-	n := g.md(fmt.Sprintf("!DILocation(line: %d, column: %d, scope: %s)", line, col, d.sp))
+	sp, at := d.sp, ""
+	if in != nil {
+		sp, at = g.scope(in.Sym, in.Decl), ", inlinedAt: "+g.callSite(d, in)
+	}
+	n := g.md(fmt.Sprintf("!DILocation(line: %d, column: %d, scope: %s%s)", line, col, sp, at))
 	d.locs[k] = n
+	return n
+}
+
+// callSite is the location of the call that a copy of a function stands for. It
+// is distinct, so that two copies on one line stay two.
+func (g *gen) callSite(d *funcDebug, in *ast.Inlined) string {
+	if n, ok := g.di.calls[in]; ok {
+		return n
+	}
+	sp, at := d.sp, ""
+	if out := in.Call.In; out != nil {
+		sp, at = g.scope(out.Sym, out.Decl), ", inlinedAt: "+g.callSite(d, out)
+	}
+	n := g.md(fmt.Sprintf("distinct !DILocation(line: %d, column: %d, scope: %s%s)", in.Call.Line, in.Call.Col, sp, at))
+	g.di.calls[in] = n
 	return n
 }
 
@@ -115,10 +149,20 @@ const locMark = ";@ "
 
 // source notes the source position of the instructions that follow.
 func (e *fn) source(p ast.Pos) {
-	if e.dbg == nil || p.Line == 0 || p.File != e.dbg.file {
+	if e.dbg == nil {
 		return
 	}
-	e.cur = e.g.location(e.dbg, p.Line, p.Col)
+	file := e.dbg.file
+	if p.In != nil {
+		file = p.In.Decl.File
+	}
+	if p.Line == 0 || p.File != file {
+		if e.curIn == nil {
+			return
+		}
+		p = ast.Pos{Line: e.dbg.line, Col: e.dbg.col} // it isn't part of the copy before it
+	}
+	e.cur, e.curIn = e.g.location(e.dbg, p.Line, p.Col, p.In), p.In
 	e.body.WriteString(locMark + e.cur + "\n")
 }
 
@@ -173,8 +217,11 @@ func (e *fn) declareLocals(entry *strings.Builder) {
 		if i == 0 || !sourceName(l.Name) || e.locals[i] == "" || isVoid(l.Type) {
 			continue
 		}
-		line := l.Pos.Line
-		if line == 0 || l.Pos.File != e.dbg.file {
+		line, sp, file, at := l.Pos.Line, e.dbg.sp, e.dbg.file, ""
+		if in := l.Pos.In; in != nil && l.Pos.File == in.Decl.File {
+			sp, file = g.scope(in.Sym, in.Decl), l.Pos.File
+			at = ", !dbg " + g.location(e.dbg, line, l.Pos.Col, in)
+		} else if line == 0 || l.Pos.File != e.dbg.file {
 			line = e.dbg.line
 		}
 		arg := ""
@@ -182,9 +229,9 @@ func (e *fn) declareLocals(entry *strings.Builder) {
 			arg = fmt.Sprintf(", arg: %d", i)
 		}
 		v := g.md(fmt.Sprintf("!DILocalVariable(name: \"%s\"%s, scope: %s, file: %s, line: %d, type: %s)",
-			mdString(l.Name), arg, e.dbg.sp, g.difile(e.dbg.file), line, g.diType(l.Type)))
+			mdString(l.Name), arg, sp, g.difile(file), line, g.diType(l.Type)))
 		decl := g.intrinsic("llvm.dbg.declare", "void", "metadata, metadata, metadata")
-		fmt.Fprintf(entry, "  call void %s(metadata ptr %s, metadata %s, metadata !DIExpression())\n", decl, e.locals[i], v)
+		fmt.Fprintf(entry, "  call void %s(metadata ptr %s, metadata %s, metadata !DIExpression())%s\n", decl, e.locals[i], v, at)
 	}
 }
 

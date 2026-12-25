@@ -14,10 +14,14 @@ type Options struct {
 	NoStack      bool
 	NoHoist      bool
 	NoVersion    bool
+	NoInline     bool
 }
 
 // Run optimises p in place.
 func Run(p *mir.Program, o Options) {
+	if !o.NoInline {
+		inlineCalls(p)
+	}
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 {
 			continue
