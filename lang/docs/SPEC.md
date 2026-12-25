@@ -355,7 +355,8 @@ These are left out on purpose.
 | slices with a capacity `xs[a:b:c]` | windows never grow |
 | `for i = range` with old variables | `for i := range` |
 | range over a function | `gen(..)` |
-| complex numbers, struct tags | nothing |
+| complex numbers | nothing |
+| struct tags | only `json` tags are read (§7) |
 | `int \| float64` and `~T` in interfaces | `number`, `ordered`, `comparable` |
 | dot and blank imports | the package's name |
 | aliases with type parameters, methods on local types | a declared type |

@@ -82,10 +82,10 @@ Hello, world!
 | `alloyc run <file or dir> [args]` | builds and runs |
 | `alloyc build [-o out] [file or dir]` | builds an executable |
 | `alloyc check [file or dir]` | reports errors only |
-| `alloyc test [-v] [-run name] [-bench name] [dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
+| `alloyc test [-v] [-run name] [-bench name] [dir or dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
-| `alloyc doc [pkg[.Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |
+| `alloyc doc [pkg[.Symbol] or dir [Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |
 | `alloyc version`, `alloyc help` | |
 
 `-O0` and `-O1` build faster. An unchanged program isn't built twice.
@@ -120,8 +120,9 @@ gdb -x lang/editors/gdb/alloy.py ./app    # strings and lists print as values
 - [docs/SPEC.md](docs/SPEC.md): the definition.
 - [examples](examples): command-line tools: a CSV query tool (`csvq`), a
   parallel log summary (`logan`), Markdown to HTML, a disk usage tree (`du`), a
-  calculator with its own packages (`calc`), password generation and a key-value
-  file.
+  calculator with its own packages (`calc`), password generation, a key-value
+  file, a to-do list, `grep`, `wc` and word counts, a JSON printer, a pipeline
+  of tasks, and an HTTP client (`fetch`) and key-value server (`restkv`).
 
 ```sh
 alloyc run examples/csvq.alloy -sum salary -group dept examples/testdata/people.csv
@@ -130,7 +131,8 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- The standard library is a subset of Go's; docs/TOUR.md shows what is there.
+- The standard library is a subset of Go's; [docs/STD.md](docs/STD.md) lists
+  all of it.
 - No TLS, no HTTP/2, no C library bindings beyond
   `extern func`.
 - Build times are clang's: a second or so for a small program.
