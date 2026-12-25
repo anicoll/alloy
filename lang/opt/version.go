@@ -249,7 +249,12 @@ func (v *versioner) run() *mir.Block {
 		t.Term = copyTerm(b.Term, ren, to)
 	}
 	v.out.Term = &mir.Goto{To: twin[l.head]}
-	l.head.Slow = true
+	// When a check that runs every round would fail, the loop is on its way to a
+	// panic. One behind a condition may never run: then the loop as it was is as
+	// likely as the copy.
+	l.head.Slow = !slices.ContainsFunc(l.blocks, func(b *mir.Block) bool {
+		return slices.ContainsFunc(b.Stmts, func(s mir.Stmt) bool { return drop[s] }) && !v.everyRound(b)
+	})
 	for _, p := range l.entries {
 		p.Term = copyTerm(p.Term, renamer{local: func(x mir.LocalID) mir.LocalID { return x }}, func(b *mir.Block) *mir.Block {
 			if b == l.head {
@@ -259,6 +264,31 @@ func (v *versioner) run() *mir.Block {
 		})
 	}
 	return twin[l.head]
+}
+
+// everyRound: no round gets back to the header without going through b.
+func (v *versioner) everyRound(b *mir.Block) bool {
+	l := v.h.l
+	seen := map[*mir.Block]bool{b: true}
+	work := []*mir.Block{}
+	for _, p := range l.g.Preds[l.head] {
+		if l.in[p] {
+			work = append(work, p)
+		}
+	}
+	for len(work) > 0 {
+		p := work[len(work)-1]
+		work = work[:len(work)-1]
+		if seen[p] {
+			continue
+		}
+		if p == l.head {
+			return b == l.head
+		}
+		seen[p] = true
+		work = append(work, l.g.Preds[p]...)
+	}
+	return true
 }
 
 func isOne(o *mir.Operand) bool {
