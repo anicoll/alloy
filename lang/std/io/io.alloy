@@ -2,7 +2,8 @@
 // os.File, net.Conn and bufio's sources all go through these.
 package io
 
-// Reader fills at most len(buf) bytes of buf. 0 means the end of the stream.
+// Reader fills at most len(buf) bytes of buf and returns how many. 0 means the
+// end of the stream; a count outside 0..len(buf) stops whoever is reading.
 type Reader interface {
 	mut Read(buf mut []byte) Result[int]
 }
