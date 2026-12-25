@@ -24,8 +24,8 @@
 - **Deadlock**: if every task is blocked, no timer is pending and none waits
   for a descriptor, the program panics with
   `all tasks are asleep - deadlock!`.
-- **A panic** in any task ends the program, except in an `http` handler: see
-  [Panics in handlers](#panics-in-handlers).
+- **A panic** in any task ends the program. An `http.Server` can limit it to a
+  request: see [Panics in handlers](#panics-in-handlers).
 - **Stack overflow** in a task, a generator or `main` panics with
   `stack overflow` (exit 2), whatever the frame size.
 - **Timers and blocking I/O**: a monitor thread adds a spare worker when a timer
@@ -128,15 +128,24 @@ them are in the tests.
 
 ### Panics in handlers
 
-A panic in an `http.Server` handler, or in a task or generator it started, ends
-that request and not the program. The panic and its stack trace go to stderr as
-always. The client gets `500 Internal Server Error` and the connection is
-closed; if part of the response had been sent, the connection is broken off so
-that the client can tell. Tasks of the request are cancelled and waited for,
-as when an error leaves their scope.
+A panic in an `http.Server` handler ends the program, like any other. A server
+that would rather lose one request than all of them can ask for it:
 
-This keeps one bad request from stopping the others. It is no substitute for
-returning `Err`, because nothing is unwound:
+```go
+srv := http.NewServer()
+srv.ContainPanics = true
+```
+
+Then a panic in a handler, or in a task or generator it started, ends only that
+request. The panic and its stack trace go to stderr as always. The client gets
+`500 Internal Server Error` and the connection is closed; if part of the
+response had been sent, the connection is broken off so that the client can tell
+(an HTTP/1.0 client gets a reset, which may cost it data it hadn't read). Tasks
+of the request are cancelled and waited for, as when an error leaves their
+scope.
+
+It is off by default because nothing is unwound, so it is no substitute for
+returning `Err`:
 
 - `defer` and `drop` don't run. Memory, files and sockets that the request owned
   are leaked, and so is the stack of a generator that was not at its end, so a
@@ -152,7 +161,7 @@ returning `Err`, because nothing is unwound:
 - A generator that has yielded inside `Mutex.with` when the request ends leaves
   the lock held.
 - A `Task` handle that the handler gave away, through a channel say, has no result
-  to give if that task panics. Whoever waits for it panics too, which outside a
+  to give if that task panics. Whoever waits for it panics too, which outside such a
   handler ends the program.
 - The request ends only once its tasks do. One that never blocks or checks
   `cancelled()` holds it up.

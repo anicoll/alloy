@@ -247,6 +247,7 @@ type Server struct {
 	WriteTimeout time.Duration
 	IdleTimeout time.Duration
 	ShutdownTimeout time.Duration
+	ContainPanics bool
 	// unexported fields
 }
 ```
@@ -261,8 +262,7 @@ Handle adds a route. A pattern is "/path" or "METHOD /path"; a segment
 "{name}" matches any one segment and a final "{name...}" the rest. The most
 literal match wins. A bad pattern panics.
 
-If the handler returns Err or panics, the answer is 500. A panic leaks what the
-request held, and a Mutex it was changing can't be used again.
+If the handler returns Err, the answer is 500. For panics see ContainPanics.
 
 ```
 func (s Server) ListenAndServe(address string) Result[void]

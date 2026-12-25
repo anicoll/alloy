@@ -341,8 +341,8 @@ the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and
-exits with code 2.** It doesn't unwind or run defers. The one exception is a
-handler of an `http.Server`, where it ends only the request: see
+exits with code 2.** It doesn't unwind or run defers. An `http.Server` can
+be told to let it end only the request it happened in: see
 [CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 
 Discarding a `Result` from a call in statement position is an error; write
@@ -361,7 +361,7 @@ These are left out on purpose.
 | `x.(T)`, `switch x.(type)` | `if v T := x`, `match x { v T => .. }` |
 | method values and expressions `x.F`, `T.F` | `func(a) => x.F(a)` |
 | `goto`, `fallthrough` | labelled blocks, `case a, b:`, local functions |
-| `recover` | a panic ends the program, or the request in an `http` handler; return a `Result` |
+| `recover` | a panic ends the program; return a `Result` |
 | `new(T)` | `&T{..}`, `box(v)` |
 | channel directions | `chan T` |
 | slices with a capacity `xs[a:b:c]` | windows never grow |

@@ -90,6 +90,7 @@ func main() Result[void] {
 		never: make(chan int),
 	})
 	s := http.NewServer()
+	s.ContainPanics = true
 	s.Handle("GET /ok", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		w.WriteString("fine")
 		return Ok()
@@ -205,7 +206,7 @@ func main() Result[void] {
 }
 `
 
-// A panic in a handler, or in a task or generator it started, answers 500 and
+// With ContainPanics, a panic in a handler, or in what it started, answers 500 and
 // the server goes on. What it held locked is unusable afterwards.
 func TestHandlerPanics(t *testing.T) {
 	bin := buildAlloy(t, panicServer)
@@ -358,6 +359,7 @@ func chatter(stop Atomic) {
 
 func main() Result[void] {
 	s := http.NewServer()
+	s.ContainPanics = true
 	s.Handle("GET /ok", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		w.WriteString("fine")
 		return Ok()
@@ -372,7 +374,7 @@ func main() Result[void] {
 		return Ok()
 	})
 	s.Handle("GET /late", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
-		w.WriteString("some")
+		w.WriteString(strings.Repeat("y", 500000))
 		w.Flush()?
 		panic("late")
 	})
@@ -493,6 +495,54 @@ func TestPanicReportStuck(t *testing.T) {
 	}
 	go io.Copy(io.Discard, r)
 	wg.Wait()
+}
+
+// A panic in a handler ends the program unless the server is told otherwise.
+func TestHandlerPanicEndsProgram(t *testing.T) {
+	bin := buildAlloy(t, `package main
+
+import (
+	"fmt"
+	"http"
+	"net"
+)
+
+func main() Result[void] {
+	s := http.NewServer()
+	s.Handle("GET /bad", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		panic("bad request")
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	addr := l.Addr()
+	scope {
+		_ = go s.Serve(l)
+		_ = http.Get("http://" + addr + "/bad")
+		fmt.Println("still running")
+	}
+	return Ok()
+}
+`)
+	stdout, stderr, code := command(".", "", 30*time.Second, bin)
+	if code != 2 || stdout != "" || !strings.HasPrefix(stderr, "panic: bad request\n") {
+		t.Errorf("status %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// What was sent before a chunked response was cut arrives.
+func TestCutResponseKeepsData(t *testing.T) {
+	addr, _ := startBusy(t, io.Discard, "ALLOY_BACKTRACE=0")
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(20 * time.Second))
+	io.WriteString(c, "GET /late HTTP/1.1\r\nHost: x\r\n\r\n")
+	time.Sleep(300 * time.Millisecond)
+	b, err := io.ReadAll(c)
+	if n := bytes.Count(b, []byte("y")); err != nil || n < 500000 || bytes.HasSuffix(b, []byte("0\r\n\r\n")) {
+		t.Errorf("%d bytes of the body, %v", n, err)
+	}
 }
 
 // The end of the connection ends an HTTP/1.0 response, so a cut one must not

@@ -312,6 +312,10 @@ type Server struct {
 	WriteTimeout      time.Duration // for the response
 	IdleTimeout       time.Duration // between requests
 	ShutdownTimeout   time.Duration // for requests in progress at shutdown
+	// ContainPanics: a panic in a handler answers 500 and ends only that request.
+	// Otherwise it ends the program, as everywhere else. Nothing is unwound: what
+	// the request held is leaked, and a Mutex it was changing can't be used again.
+	ContainPanics bool
 }
 
 // NewServer is a Server without routes: headers up to 64 KB, bodies up to
@@ -327,6 +331,7 @@ func NewServer() Server {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		ShutdownTimeout:   10 * time.Second,
+		ContainPanics:     false,
 	}
 }
 
@@ -334,8 +339,7 @@ func NewServer() Server {
 // "{name}" matches any one segment and a final "{name...}" the rest. The most
 // literal match wins. A bad pattern panics.
 //
-// If the handler returns Err or panics, the answer is 500. A panic leaks what the
-// request held, and a Mutex it was changing can't be used again.
+// If the handler returns Err, the answer is 500. For panics see ContainPanics.
 func (s mut Server) Handle(pattern string, handler own func(Request, mut ResponseWriter) Result[void]) {
 	method := ""
 	path := pattern.clone()
@@ -867,31 +871,42 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
 		w.http10 = parsed.req.Proto == "HTTP/1.0"
 		w.close = parsed.close || idle.stopping.load() != 0
 		w.c.SetWriteTimeout(s.WriteTimeout)
-		// If a handler panics, neither the request nor the writer can be trusted
-		// or dropped, only the connection.
-		head := w.head
-		conn := ptr_load(ptr_of(w.c))
-		x := __Answer{s: ptr_of(s), req: ptr_of(parsed.req), w: ptr_of(w)}
-		if !rt_guard(fn_ptr(__run_answer), ptr_cast[byte](ptr_of(x))) {
-			ptr_store(ptr_of(w), __new_writer(conn, ptr_cast[int](ptr_of(begun))))
-			ptr_store(ptr_of(parsed), __bad(500))
-			if atomic_load(w.begun) != 0 {
-				w.c.Abort() // the client must not take what it got for all
-				return
-			}
-			w.head = head
-			__last(w, 500)
+		if !s.ContainPanics {
+			s.__dispatch(parsed.req, w)
+		} else if !s.__contained(parsed.req, w) {
 			return
 		}
-		forget(conn)
 		if w.__finish().is_err() {
-			w.c.Abort()
+			w.c.Abort(w.http10)
 			return
 		}
 		if w.close {
 			return
 		}
 	}
+}
+// __contained is __dispatch with panics contained. After one it has ended the
+// connection and returns false: neither the request nor the writer can be trusted
+// or dropped then, only the connection.
+func (s Server) __contained(req mut Request, w mut ResponseWriter) bool {
+	head := w.head
+	http10 := w.http10
+	begun := w.begun
+	conn := ptr_load(ptr_of(w.c))
+	x := __Answer{s: ptr_of(s), req: ptr_of(req), w: ptr_of(w)}
+	if rt_guard(fn_ptr(__run_answer), ptr_cast[byte](ptr_of(x))) {
+		forget(conn)
+		return true
+	}
+	ptr_store(ptr_of(w), __new_writer(conn, begun))
+	ptr_store(ptr_of(req), __bad(500).req.clone())
+	if atomic_load(begun) != 0 {
+		w.c.Abort(http10) // the client must not take what it got for all
+		return false
+	}
+	w.head = head
+	__last(w, 500)
+	return false
 }
 
 func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool) {

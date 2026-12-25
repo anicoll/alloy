@@ -18,12 +18,12 @@ promises.
   `alloyc version` now names the release, or the exact commit, however it
   was installed, and building with a clang older than 18 says what to
   install.
+- `http.Server.ContainPanics`, off by default: a panic in a handler answers 500
+  and ends only that request, not the program. It leaks what the request held,
+  and a `Mutex` it was changing can't be used again: see `docs/CONCURRENCY.md`.
 
 ### Changed
 
-- A panic in an `http.Server` handler answers 500 and ends only that request,
-  not the program. It leaks what the request held, and a `Mutex` it was changing
-  can't be used again: see `docs/CONCURRENCY.md`.
 - The language is at the top of the repository instead of in `lang/`. To
   update a clone, pull and run `go install ./cmd/alloyc` at its top. Without
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.
