@@ -62,6 +62,7 @@ func version(u *types.Universe, f *mir.Func) {
 
 const (
 	maxVersionStmts  = 160
+	minRounds        = 3 // less one
 	maxVersionChecks = 16
 	bigCount         = int64(1) << 62 // bound of a counter used as it is
 	bigScaled        = int64(1) << 31 // bound of a counter, and of its factor, in s*i
@@ -69,16 +70,18 @@ const (
 )
 
 type versioner struct {
-	h      *hoister
-	f      *mir.Func
-	u      *types.Universe
-	i      mir.LocalID // the counter
-	step   int64
-	late   map[mir.LocalID]bool // set after i changed, in the same round
-	inHead map[mir.LocalID]bool // set in the header
-	fresh  map[mir.LocalID]mir.LocalID
-	out    *mir.Block
-	slow   *mir.Block
+	h       *hoister
+	f       *mir.Func
+	u       *types.Universe
+	i       mir.LocalID // the counter
+	step    int64
+	late    map[mir.LocalID]bool // set after i changed, in the same round
+	inHead  map[mir.LocalID]bool // set in the header
+	fresh   map[mir.LocalID]mir.LocalID
+	out     *mir.Block
+	slow    *mir.Block
+	rows    map[string]mir.LocalID // borrows made in the range test, by the place they are of
+	checked map[string]bool        // elements the range test has compared with their list
 }
 
 // linear is scale*i + the sum of terms. No scale: i is not part of it.
@@ -117,7 +120,8 @@ func (v *versioner) run() *mir.Block {
 	if !any || size > maxVersionStmts || !v.h.survey() {
 		return nil
 	}
-	v.inHead, v.fresh = map[mir.LocalID]bool{}, map[mir.LocalID]mir.LocalID{}
+	v.inHead, v.fresh, v.rows = map[mir.LocalID]bool{}, map[mir.LocalID]mir.LocalID{}, map[string]mir.LocalID{}
+	v.checked = map[string]bool{}
 	for _, s := range l.head.Stmts {
 		if a, ok := s.(*mir.Assign); ok && len(a.Dst.Proj) == 0 {
 			v.inHead[a.Dst.Local] = true
@@ -222,12 +226,12 @@ func (v *versioner) run() *mir.Block {
 	for _, b := range l.blocks {
 		twin[b] = v.f.NewBlock()
 	}
-	ren := func(x mir.LocalID) mir.LocalID {
+	ren := renamer{row: v.row, local: func(x mir.LocalID) mir.LocalID {
 		if n, ok := mine[x]; ok {
 			return n
 		}
 		return x
-	}
+	}}
 	to := func(b *mir.Block) *mir.Block {
 		if t := twin[b]; t != nil {
 			return t
@@ -247,7 +251,7 @@ func (v *versioner) run() *mir.Block {
 	v.out.Term = &mir.Goto{To: twin[l.head]}
 	l.head.Slow = true
 	for _, p := range l.entries {
-		p.Term = copyTerm(p.Term, func(x mir.LocalID) mir.LocalID { return x }, func(b *mir.Block) *mir.Block {
+		p.Term = copyTerm(p.Term, renamer{local: func(x mir.LocalID) mir.LocalID { return x }}, func(b *mir.Block) *mir.Block {
 			if b == l.head {
 				return first
 			}
@@ -462,17 +466,23 @@ func (v *versioner) stableIn(head bool, o mir.Operand, depth int) bool {
 			return v.stableIn(v.inHead[x], r.X, depth+1) && v.stableIn(v.inHead[x], r.Y, depth+1)
 		}
 	case *mir.Len:
-		q := v.h.resolve(r.Place)
-		for _, p := range []mir.Place{r.Place, q} {
-			for _, j := range p.Proj {
-				if j.Kind == mir.ProjIndex {
-					return false
-				}
-			}
-		}
-		return !v.h.assigned[r.Place.Local] && v.h.invariant(q)
+		return v.steadyList(v.h.resolve(r.Place), depth)
 	}
 	return false
+}
+
+// steadyList: the list at p is the same in every round, and the range test can
+// find it.
+func (v *versioner) steadyList(p mir.Place, depth int) bool {
+	if v.h.assigned[p.Local] || !v.h.invariant(p) {
+		return false
+	}
+	for _, j := range p.Proj {
+		if j.Kind == mir.ProjVariant || j.Kind == mir.ProjIndex && (!isInt64(j.Idx.Type) || !v.stable(j.Idx, depth+1)) {
+			return false
+		}
+	}
+	return true
 }
 
 // unchanged: the number at p, read in the header, is the same in every round.
@@ -518,12 +528,12 @@ func sameCheck(a, b rangeCheck) bool {
 
 // copyHeader puts the header's statements into to, on fresh locals.
 func (v *versioner) copyHeader(to, head *mir.Block) bool {
-	ren := func(x mir.LocalID) mir.LocalID {
+	ren := renamer{local: func(x mir.LocalID) mir.LocalID {
 		if n, ok := v.fresh[x]; ok {
 			return n
 		}
 		return x
-	}
+	}}
 	for _, s := range head.Stmts {
 		ok := true
 		flow.Stmt(s, func(p mir.Place, a flow.Acc, _ *mir.Operand) {
@@ -601,13 +611,66 @@ func (v *versioner) value(o mir.Operand) mir.Operand {
 	case *mir.Binary:
 		r = &mir.Binary{Op: s.Op, X: v.value(s.X), Y: v.value(s.Y)}
 	case *mir.Len:
-		r = &mir.Len{Place: s.Place}
+		r = &mir.Len{Place: v.list(v.h.resolve(s.Place))}
 	default:
 		panic("opt: value of an unstable local")
 	}
 	n := v.emit(r, v.f.Locals[x].Type)
 	v.fresh[x] = n.Place.Local
 	return n
+}
+
+// list names a steady list in the range test. A row, c[i], is only looked at
+// after i was compared with the length of c, and gets a name for the fast loop.
+func (v *versioner) list(p mir.Place) mir.Place {
+	rows := false
+	at := mir.Place{Local: p.Local, Proj: slices.Clone(p.Proj)}
+	t := v.f.Locals[p.Local].Type
+	for i, j := range at.Proj {
+		if j.Kind == mir.ProjIndex {
+			rows = true
+			done := key(mir.Place{Local: p.Local, Proj: p.Proj[:i+1]})
+			if v.checked[done] {
+				at.Proj[i].Idx = v.value(j.Idx)
+				t = j.Type
+				continue
+			}
+			v.checked[done] = true
+			prefix := mir.Place{Local: p.Local, Proj: p.Proj[:i]}
+			n := *v.k(t.Len)
+			if t.Kind != types.Array {
+				n = v.emit(&mir.Len{Place: v.list(prefix)}, v.u.Basic(types.Int64))
+			}
+			idx := v.value(j.Idx)
+			at.Proj[i].Idx = idx
+			v.need("<", v.unsigned(idx), v.unsigned(n))
+		}
+		t = j.Type
+	}
+	if !rows || !isList(t) {
+		return at
+	}
+	k := key(p)
+	r, ok := v.rows[k]
+	if !ok {
+		o := v.emit(&mir.Ref{Place: at}, v.u.Ref(t))
+		r = o.Place.Local
+		v.rows[k] = r
+	}
+	return mir.Place{Local: r, Proj: []mir.Proj{{Kind: mir.ProjDeref, Type: t}}}
+}
+
+// row rewrites a place of the loop to use the name of the row it is in.
+func (v *versioner) row(p mir.Place) (r mir.Place, from int) {
+	for n := len(p.Proj); n > 0; n-- {
+		if !isList(p.Proj[n-1].Type) {
+			continue
+		}
+		if l, ok := v.rows[key(v.h.resolve(mir.Place{Local: p.Local, Proj: p.Proj[:n]}))]; ok {
+			return mir.Place{Local: l, Proj: append([]mir.Proj{{Kind: mir.ProjDeref, Type: p.Proj[n-1].Type}}, p.Proj[n:]...)}, 1
+		}
+	}
+	return p, 0
 }
 
 func (v *versioner) binary(op string, a, b mir.Operand) mir.Operand {
@@ -643,7 +706,9 @@ func (v *versioner) sum(start mir.Operand, terms []linearTerm, neg bool) mir.Ope
 }
 
 // need goes on only if a op b, else to the slow loop.
-func (v *versioner) need(op string, a, b mir.Operand) {
+func (v *versioner) need(op string, a, b mir.Operand) { v.branch(op, a, b, 1) }
+
+func (v *versioner) branch(op string, a, b mir.Operand, likely int) {
 	if a.Kind == mir.OpConst && b.Kind == mir.OpConst {
 		x, ok1 := a.Const.(int64)
 		y, ok2 := b.Const.(int64)
@@ -653,7 +718,7 @@ func (v *versioner) need(op string, a, b mir.Operand) {
 	}
 	c := v.emit(&mir.Binary{Op: op, X: a, Y: b}, v.u.Basic(types.Bool))
 	next := v.f.NewBlock()
-	v.out.Term = &mir.If{Cond: c, Then: next, Else: v.slow, Likely: 1}
+	v.out.Term = &mir.If{Cond: c, Then: next, Else: v.slow, Likely: likely}
 	v.out = next
 }
 
@@ -684,6 +749,8 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 	}
 	v.need(">=", first, *v.k(0))
 	v.need("<=", first, last)
+	// For a few rounds the test costs more than it saves.
+	v.branch(">=", v.binary("-", last, first), *v.k(minRounds * max(v.step, -v.step)), 0)
 	limit := bigCount
 	for _, c := range checks {
 		if c.at.scale != nil && !isOne(c.at.scale) {
@@ -734,10 +801,23 @@ func mentioned(b *mir.Block, f func(mir.LocalID)) {
 	flow.Term(b.Term, visit)
 }
 
-type renamer func(mir.LocalID) mir.LocalID
+// renamer copies MIR with other names for its locals. row, if set, first
+// replaces a place; a result over 0 says that
+// it did, and that the new local keeps its name.
+type renamer struct {
+	local func(mir.LocalID) mir.LocalID
+	row   func(mir.Place) (mir.Place, int)
+}
 
 func (ren renamer) place(p mir.Place) mir.Place {
-	p.Local, p.Proj = ren(p.Local), slices.Clone(p.Proj)
+	from := 0
+	if ren.row != nil {
+		p, from = ren.row(p)
+	}
+	p.Proj = slices.Clone(p.Proj)
+	if from == 0 {
+		p.Local = ren.local(p.Local)
+	}
 	for i := range p.Proj {
 		if p.Proj[i].Kind == mir.ProjIndex {
 			p.Proj[i].Idx = ren.operand(p.Proj[i].Idx)
@@ -807,17 +887,17 @@ func copyStmt(s mir.Stmt, ren renamer) mir.Stmt {
 	case *mir.Drop:
 		return &mir.Drop{Place: ren.place(s.Place), Pos: s.Pos}
 	case *mir.Forget:
-		return &mir.Forget{Local: ren(s.Local)}
+		return &mir.Forget{Local: ren.local(s.Local)}
 	case *mir.StorageDead:
-		return &mir.StorageDead{Local: ren(s.Local), Pos: s.Pos}
+		return &mir.StorageDead{Local: ren.local(s.Local), Pos: s.Pos}
 	case *mir.BoundsCheck:
 		return &mir.BoundsCheck{Idx: ren.operand(s.Idx), Len: ren.operand(s.Len), Slice: s.Slice, Pos: s.Pos}
 	case *mir.NonZero:
 		return &mir.NonZero{X: ren.operand(s.X), Pos: s.Pos}
 	case *mir.Hold:
-		return &mir.Hold{Holder: ren(s.Holder), Args: ren.operands(s.Args), Pos: s.Pos}
+		return &mir.Hold{Holder: ren.local(s.Holder), Args: ren.operands(s.Args), Pos: s.Pos}
 	case *mir.Keep:
-		return &mir.Keep{Local: ren(s.Local)}
+		return &mir.Keep{Local: ren.local(s.Local)}
 	}
 	panic("opt: unknown statement")
 }
