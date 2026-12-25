@@ -12,7 +12,9 @@ type Regexp struct {
 	names []string
 	// The literal every match begins with.
 	prefix string
-	// The expression is that literal and nothing more.
+	// The longest other literal every match contains.
+	need string
+	// The expression is the prefix and nothing more.
 	literal bool
 	// Matches start only at the start of the text.
 	anchored bool
@@ -37,8 +39,11 @@ func Compile(expr string) Result[Regexp] {
 	}
 	ncap := p.ncap
 	names := p.names.clone()
-	re := Regexp{expr: expr.clone(), prog: prog, ncap: ncap, names: names, prefix: "", literal: false, anchored: false, first: __Set{a: 0, b: 0, c: 0, d: 0}, has_first: false, dfa: __no_dfa()}
+	re := Regexp{expr: expr.clone(), prog: prog, ncap: ncap, names: names, prefix: "", need: "", literal: false, anchored: false, first: __Set{a: 0, b: 0, c: 0, d: 0}, has_first: false, dfa: __no_dfa()}
 	re.__analyse()
+	if need := __needed(tree); len(need) > len(re.prefix) {
+		re.need = need
+	}
 	if !re.literal {
 		re.__build_dfa()
 	}
@@ -147,11 +152,8 @@ func (re Regexp) SubexpIndex(name string) int {
 
 // MatchString reports whether s contains a match.
 func (re Regexp) MatchString(s string) bool {
-	if re.literal {
-		return len(re.prefix) == 0 || __index_from(s, re.prefix, 0) >= 0
-	}
-	if re.dfa.ok {
-		return re.__dfa_match(s)
+	if !re.literal && re.dfa.ok {
+		return re.__has_need(s, 0) && re.__dfa_from(s, 0) >= 0
 	}
 	caps := []int{0, 0}
 	return re.__exec(s, 0, caps)
@@ -166,10 +168,6 @@ func MatchString(pattern string, s string) Result[bool] {
 // FindStringSubmatchIndex gives the start and end of the leftmost match and of
 // each group; -1 for a group that took no part.
 func (re Regexp) FindStringSubmatchIndex(s string) Option[[]int] {
-	// Ruling a match out is cheapest with the table.
-	if re.dfa.ok && !re.__dfa_match(s) {
-		return None
-	}
 	caps := make([]int, 2 * (re.ncap + 1))
 	if !re.__exec(s, 0, caps) {
 		return None
@@ -179,9 +177,6 @@ func (re Regexp) FindStringSubmatchIndex(s string) Option[[]int] {
 
 // FindStringIndex is where the leftmost match starts and ends.
 func (re Regexp) FindStringIndex(s string) Option[(int, int)] {
-	if re.dfa.ok && !re.__dfa_match(s) {
-		return None
-	}
 	caps := []int{0, 0}
 	if !re.__exec(s, 0, caps) {
 		return None
@@ -220,7 +215,7 @@ func (re Regexp) FindStringSubmatch(s string) Option[[]string] {
 
 // __all calls f with the positions of each match, at most n times if n >= 0.
 func (re Regexp) __all(s string, n int, slots int, f func([]int)) {
-	if n == 0 || re.dfa.ok && !re.__dfa_match(s) {
+	if n == 0 {
 		return
 	}
 	caps := make([]int, slots)

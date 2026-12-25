@@ -279,6 +279,13 @@ func (re Regexp) __pike(s string, from int, out mut []int) bool {
 	return matched
 }
 
+// __has_need rules out a text without the literal every match contains. When
+// there is a match the search stops inside it, so asking again before each match
+// of a text stays linear.
+func (re Regexp) __has_need(s string, from int) bool {
+	return len(re.need) == 0 || __index_from(s, re.need, from) >= 0
+}
+
 // __exec finds the leftmost match starting at from or later. caps gets the
 // positions of the match and of the first len(caps)/2-1 groups.
 func (re Regexp) __exec(s string, from int, caps mut []int) bool {
@@ -297,8 +304,19 @@ func (re Regexp) __exec(s string, from int, caps mut []int) bool {
 		caps[1] = i + len(re.prefix)
 		return true
 	}
-	if len(re.prog.code) * (len(s) - from + 1) <= __backtrack_bits {
-		return re.__backtrack(s, from, caps)
+	if !re.__has_need(s, from) {
+		return false
 	}
-	return re.__pike(s, from, caps)
+	// The table is much faster than what finds the groups.
+	start := from
+	if re.dfa.ok {
+		start = re.__dfa_from(s, from)
+		if start < 0 {
+			return false
+		}
+	}
+	if len(re.prog.code) * (len(s) - start + 1) <= __backtrack_bits {
+		return re.__backtrack(s, start, caps)
+	}
+	return re.__pike(s, start, caps)
 }

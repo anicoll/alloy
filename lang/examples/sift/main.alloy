@@ -115,6 +115,7 @@ func start() Result[int] {
 		IgnoreCase: cl.BoolValue("i"),
 		Word:       cl.BoolValue("w"),
 		Invert:     cl.BoolValue("v"),
+		All:        color,
 	})?
 	opts := walk.Options{
 		Hidden:   cl.BoolValue("hidden"),

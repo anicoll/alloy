@@ -9,7 +9,9 @@ const poem = "one fish\ntwo fish\nRed fish\n\nblue fish, fishy fish\n"
 
 // numbers writes each line as its number and how many matches it has.
 func numbers(pattern string, opts Options, text string) string {
-	lines := New(pattern, opts).unwrap().Find(text)
+	every := opts.clone()
+	every.All = true
+	lines := New(pattern, every).unwrap().Find(text)
 	return lines.map(func(l) => fmt.Sprintf("%d:%d", l.Number, len(l.Spans))).join(" ")
 }
 
@@ -34,6 +36,9 @@ func TestFind(t mut testing.T) {
 }
 
 func TestNoNewlineAtEnd(t mut testing.T) {
+	if got := New("fish", Options{}).unwrap().Find(poem).last().unwrap().Spans; len(got) != 1 {
+		t.Errorf("one match a line is enough, got %v", got)
+	}
 	if got := numbers("b", Options{}, "a\nb"); got != "2:1" {
 		t.Errorf("got %q", got)
 	}

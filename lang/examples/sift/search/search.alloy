@@ -12,6 +12,7 @@ type Options struct {
 	IgnoreCase bool
 	Word       bool // only whole words
 	Invert     bool // the lines that do not match
+	All        bool // note every match in a line, not just one
 }
 
 type matcher enum {
@@ -23,6 +24,7 @@ type matcher enum {
 type Searcher struct {
 	m      matcher
 	invert bool
+	all    bool
 }
 
 // Line is one line of a text that was found.
@@ -37,7 +39,7 @@ type Line struct {
 func New(pattern string, opts Options) Result[Searcher] {
 	quoted := regexp.QuoteMeta(pattern)
 	if (opts.Fixed || quoted == pattern) && !opts.IgnoreCase && !opts.Word {
-		return Ok(Searcher{m: literal(pattern.clone()), invert: opts.Invert})
+		return Ok(Searcher{m: literal(pattern.clone()), invert: opts.Invert, all: opts.All})
 	}
 	expr := pattern.clone()
 	if opts.Fixed {
@@ -50,7 +52,7 @@ func New(pattern string, opts Options) Result[Searcher] {
 	if opts.IgnoreCase {
 		flags = "(?mi)"
 	}
-	return Ok(Searcher{m: re(regexp.Compile(flags + expr)?), invert: opts.Invert})
+	return Ok(Searcher{m: re(regexp.Compile(flags + expr)?), invert: opts.Invert, all: opts.All})
 }
 
 func (m matcher) find(text string) Option[(int, int)] {
@@ -66,22 +68,27 @@ func (m matcher) find(text string) Option[(int, int)] {
 	}
 }
 
-func (m matcher) spans(line string) [](int, int) {
+func (m matcher) spans(line string, all bool) [](int, int) {
+	spans := [](int, int){}
 	match m {
-		re(r) => return r.FindAllStringIndex(line, -1)
+		re(r) if all => return r.FindAllStringIndex(line, -1)
+		re(_) => {
+			if Some(span) := m.find(line) {
+				spans.append(span)
+			}
+		}
 		literal(s) => {
-			spans := [](int, int){}
 			at := 0
 			for Some((from, to)) := m.find(line[at:]) {
 				spans.append((at + from, at + to))
-				at += max(to, 1)
-				if s == "" {
+				at += to
+				if s == "" || !all {
 					break
 				}
 			}
-			return spans
 		}
 	}
+	return spans
 }
 
 // Find returns the lines that were asked for, in order.
@@ -106,7 +113,7 @@ func (s Searcher) Find(text string) []Line {
 		end := lineEnd(text, from)
 		number += strings.Count(text[pos:start], "\n")
 		// A match can run over a line's end; only what is inside counts.
-		spans := s.m.spans(text[start:end])
+		spans := s.m.spans(text[start:end], s.all)
 		if len(spans) > 0 {
 			found.append(Line{Number: number, Start: start, End: end, Spans: spans})
 		}

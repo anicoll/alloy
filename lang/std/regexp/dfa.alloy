@@ -27,13 +27,16 @@ type __DFA struct {
 	accept []bool
 	// The states that wait for a match to start, by what came before.
 	restart [4]int32
-	ok      bool
+	// The bytes a match can start with, if the expression has_first.
+	first [256]bool
+	ok    bool
 }
 
 func __no_dfa() __DFA {
 	var classes [256]byte
 	var restart [4]int32
-	return __DFA{classes: classes, nclass: 1, next: []int32{}, accept: []bool{}, restart: restart, ok: false}
+	var first [256]bool
+	return __DFA{classes: classes, nclass: 1, next: []int32{}, accept: []bool{}, restart: restart, first: first, ok: false}
 }
 
 func __context(c int) int {
@@ -224,41 +227,64 @@ func (re mut Regexp) __build_dfa() {
 			next.append(int32(id * nc))
 		}
 	}
-	re.dfa = __DFA{classes: classes, nclass: nc, next: next, accept: accept, restart: restart, ok: true}
+	var first [256]bool
+	for c := 0; c < 256; c++ {
+		first[c] = re.first.__has(byte(c))
+	}
+	re.dfa = __DFA{classes: classes, nclass: nc, next: next, accept: accept, restart: restart, first: first, ok: true}
 }
 
-func (re Regexp) __dfa_match(s string) bool {
+// __dfa_from is where, at from or later, the leftmost match can start at the
+// earliest, or -1 if there is no match. No match that starts before it is still
+// possible, so the search for groups can begin there.
+func (re Regexp) __dfa_from(s string, from int) int {
 	n := len(s)
 	nc := re.dfa.nclass
+	// The restart states come first: in them no match has begun.
+	waiting := 4 * nc
 	state := 0
-	i := 0
-	// A literal every match starts with lets the scan jump between its places.
-	skip := len(re.prefix) > 0 && !re.anchored
+	if from > 0 {
+		state = int(re.dfa.restart[__context(int(s[from - 1]))])
+	}
+	start := from
+	i := from
 	for i < n {
-		if skip {
-			context := __after_other
-			if i == 0 {
-				context = __at_start
-			} else {
-				context = __context(int(s[i - 1]))
-			}
-			if state == int(re.dfa.restart[context]) || i == 0 {
-				j := __index_from(s, re.prefix, i)
+		if state < waiting {
+			j := i
+			if len(re.prefix) > 0 {
+				j = __index_from(s, re.prefix, i)
 				if j < 0 {
-					return false
+					return -1
 				}
-				if j > i {
-					i = j
-					state = int(re.dfa.restart[__context(int(s[i - 1]))])
+			} else if re.has_first {
+				for j < n && !re.dfa.first[int(s[j])] {
+					j++
+				}
+				if j == n {
+					return -1
 				}
 			}
+			if j > i {
+				i = j
+				state = int(re.dfa.restart[__context(int(s[i - 1]))])
+			}
+			start = i
 		}
 		t := int(unchecked_get(re.dfa.next, state + int(re.dfa.classes[int(s[i])])))
 		if t < 0 {
-			return t == -1
+			if t == -1 {
+				return start
+			}
+			return -1
 		}
 		state = t
 		i++
 	}
-	return re.dfa.accept[state / nc]
+	if !re.dfa.accept[state / nc] {
+		return -1
+	}
+	if state < waiting {
+		return n
+	}
+	return start
 }
