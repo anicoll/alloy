@@ -12,7 +12,9 @@ promises.
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
-  `alloy.mod` build as before.
+  `alloy.mod` build as before. A dependency can't declare `extern func`.
+- Error messages show control characters as `\x1b` instead of sending them to
+  the terminal.
 - `crypto/tls`, and https in `http` for clients and servers. Both load the
   system's OpenSSL 3 at their first use.
 - `clone` methods that a type declares itself can be called from other packages.
@@ -25,6 +27,9 @@ promises.
 
 ### Changed
 
+- Two `extern func` declarations of one name with different signatures are an
+  error. Before, one of them was silently used for both. Give both the signature
+  of the C function.
 - The language is at the top of the repository instead of in `lang/`. To
   update a clone, pull and run `go install ./cmd/alloyc` at its top. Without
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.

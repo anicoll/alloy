@@ -73,7 +73,7 @@ type Stack[T any] struct { items []T }
 func area(s Shape) float64 { ... }
 func (s mut Stack[T]) Push(v own T) { s.items.append(v) }   // T bound by receiver
 func Max[T ordered](a T, b T) T { ... }
-extern func getpid() int32          // C function, no body
+extern func getpid() int32          // C function, no body; not in dependencies
 ```
 
 - There are no mutable package variables. `const` only.

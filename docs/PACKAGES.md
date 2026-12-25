@@ -32,8 +32,10 @@ One directive a line; `//` starts a comment.
   lines of dependencies are ignored.
 
 The module of a program is the one of the nearest `alloy.mod` at or above the
-directory of its `main` package. A directory with its own `alloy.mod` is not part
-of the module around it.
+directory of its `main` package. So an `alloy.mod` applies to everything below
+its directory, also to a program that was meant to stand alone: a stray one in a
+parent directory changes how its imports are read. A directory with its own
+`alloy.mod` is not part of the module around it.
 
 ## Imports
 
@@ -52,13 +54,19 @@ module. A program imports only modules its own `alloy.mod` requires, and a
 dependency only what its own requires, so nothing works by accident.
 
 A dependency needs an `alloy.mod` whose `module` line is the path it is required
-by. The repository is the longest beginning of that path that `git` can fetch,
-and the rest of the path is the module's directory in it. The `/v2` of a major
+by. On `github.com`, `gitlab.com` and `bitbucket.org` the repository is the first
+two parts of the path after the host, so a project in a GitLab subgroup can't be
+used. On other hosts it is the longest beginning of the path that `git` can
+fetch; `git` may ask for a password only for the shortest, a host and one more
+part, so a longer private repository there needs a credential helper or SSH. The
+rest of the path is the module's directory. The `/v2` of a major
 version is not a directory: `.../v2` is found where version 1 was, and told apart
 by its tags and its `module` line.
 
 A dependency is ordinary Alloy code: `rawptr` and the rest of the low-level layer
-stay limited to std. Its `package main` directories can't be imported, and its
+stay limited to std, and it can't declare `extern func`, whether it calls it or
+not. That holds for a replaced module too. Only the main module and std call C,
+and two `extern` declarations of one name must have one signature. Its `package main` directories can't be imported, and its
 tests aren't built.
 
 ## Versions
@@ -95,10 +103,13 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 | `alloyc mod init PATH` | write an `alloy.mod` here |
 | `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module |
 | `alloyc mod download` | fetch everything the build needs |
-| `alloyc mod tidy` | drop requirements that nothing imports |
+| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module |
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
 
-`build`, `run`, `check`, `test` and `lsp` never use the network. If a module isn't
+`alloyc doc PATH` documents a package of the module or of one it requires, by its
+import path.
+
+`build`, `run`, `check`, `test`, `doc` and `lsp` never use the network. If a module isn't
 there yet they say which command fetches it.
 
 Downloads use the `git` command, so private repositories work with its usual
@@ -108,10 +119,16 @@ downloading or building: git hooks are off, submodules aren't fetched, and there
 are no build scripts.
 
 A module's files are those of the commit's tree, byte for byte: nothing is
-checked out, so `.gitattributes`, filters and Git LFS change nothing. Symbolic
-links are refused, and so are file names that differ only in case or that some
-system can't hold, and modules of more than 10000 files or 64 MiB. Only `https`
-and `ssh` are spoken. The repository is fetched whole, with its history, and the
-size of that isn't limited.
+checked out, so `.gitattributes`, filters and Git LFS change nothing. A module is
+refused if it holds a symbolic link, more than 10000 files or 64 MiB, or a file
+name that some system can't hold: one that isn't printable ASCII (some systems
+take two spellings of other letters for one name), has one of `\ : < > " | ? *`,
+ends in a dot or a space, is a Windows device name such as `CON` or `COM1.txt`,
+or differs from another only in case.
+
+Only `https` and `ssh` are spoken. Only the commit that is wanted is fetched,
+where the server allows it, and else the history. All the fetching of one command
+is stopped after 10 minutes, when it has written 1 GiB, or when a transfer stays
+under 1000 bytes a second for a minute.
 
 The downloaded copies are read-only; `chmod -R u+w` makes them removable.
