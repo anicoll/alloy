@@ -320,8 +320,10 @@ func (c *checker) jsonEncodeBody(g *jsonGen, t *types.Type) {
 		g.line("e.__uint(uint64(v))")
 	case t.IsFloat():
 		g.line("e.__float(float64(v), %d)", t.Bits())
-	case t.Kind == types.String:
+	case t.Kind == types.String && t.Named == nil:
 		g.line("e.__str(v)")
+	case t.Kind == types.String:
+		g.line("e.__str(string(v))")
 	case t.Kind == types.List || t.Kind == types.Array:
 		g.line("__enc_list(e, v[:])")
 	case t.Kind == types.Tuple:

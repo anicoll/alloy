@@ -1,0 +1,15 @@
+// error: it lends its elements exclusively
+package main
+
+import "fmt"
+
+func main() {
+	xs := []int{1, 2, 3, 4}
+	c := xs.chunks_mut(2)
+	d := c.clone()
+	a := c.next().unwrap()
+	b := d.next().unwrap()
+	a[0] = 5
+	b[0] = 6
+	fmt.Println(a[0])
+}

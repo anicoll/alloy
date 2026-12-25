@@ -316,7 +316,7 @@ Go's operators and precedence, with these differences:
   captures (also through a name bound by a pattern) can be reached from several places, so it is checked at run time:
   calling it while it is already running, in this task or another, panics. It
   can't return a borrow.
-- `len(x)`, `cap(x)`, `make([]T, n)` (zeroed), `make([]T, 0, cap)`,
+- `len(x)`, `cap(x)`, `make([]T, n)` (zeroed; a list has at most 1<<47 elements, more is a panic), `make([]T, 0, cap)`,
   `make(chan T, cap)`, `make(map[K]V)`, `make(map[K]V, room)`, `append(xs, a, b)` (takes and returns
   the list; how far it grows is up to the compiler, so don't rely on `cap`, which is the length for a
   window or a borrowed list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
@@ -433,7 +433,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 `fmt.Println`, `Print`, `Printf`, `Sprintf`, `Eprintln`, `Eprintf` and `errorf` are
 expanded at compile time from the static argument types. The format string
 must be a constant. Verbs: `%v %d %s %q %x %X %o %b %c %t %f %e %g %p %%` with width,
-precision, `-`, `0`, `+`. Structs, lists, maps, enums, Options print
+precision, `-`, `0`, `+`. A `*` width or precision beyond a million is written as
+`%!(BADWIDTH)` or `%!(BADPREC)`. Structs, lists, maps, enums, Options print
 automatically with `%v`, in Go's style. Stdout is buffered and is flushed at
 exit, on panic, and before reading stdin when it is a terminal.
 

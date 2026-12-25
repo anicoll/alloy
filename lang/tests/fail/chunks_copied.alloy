@@ -1,0 +1,24 @@
+// error: use of moved value "c"
+// A copy of the iterator would lend the same windows to two tasks.
+package main
+
+import "fmt"
+
+func fill(xs mut []int, v int) {
+	for i := range xs {
+		xs[i] = v
+	}
+}
+
+func main() {
+	xs := []int{1, 2, 3, 4}
+	c := xs.chunks_mut(2)
+	d := c
+	a := c.next().unwrap()
+	b := d.next().unwrap()
+	scope {
+		go fill(a, 1)
+		go fill(b, 2)
+	}
+	fmt.Println(xs)
+}

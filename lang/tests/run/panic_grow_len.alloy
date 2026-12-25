@@ -1,0 +1,14 @@
+// Elements that take no space never run out of memory, so growing a list of
+// them checks the length.
+package main
+
+import "fmt"
+
+type E struct{}
+
+func main() {
+	xs := []E{E{}}
+	fmt.Println(len(xs))
+	xs.reserve(1 << 47)
+	fmt.Println("unreachable", len(xs))
+}

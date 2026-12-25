@@ -326,7 +326,7 @@ func (c *checker) isCopy(t *types.Type) bool {
 			v = v && c.isCopy(e)
 		}
 	case types.Struct, types.Enum:
-		v = t.Named.DropFn == ""
+		v = t.Named.DropFn == "" && !t.Exclusive()
 		for _, f := range t.Named.Fields {
 			v = v && c.isCopy(f.Type)
 		}

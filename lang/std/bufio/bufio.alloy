@@ -50,9 +50,10 @@ func (s mut Scanner) __fill() {
 	size := len(s.buf)
 	if rest == size {
 		s.buf.__grow(size * 2)
-		list_set(s.buf, list_ptr(s.buf), list_cap(s.buf), list_cap(s.buf))
-		size = len(s.buf)
-		p = list_ptr(s.buf)
+		size = list_cap(s.buf)
+		// The reader may be anyone's, and sees these bytes.
+		mem_zero(ptr_add(list_ptr(s.buf), rest), size - rest)
+		list_set(s.buf, list_ptr(s.buf), size, size)
 	}
 	got := match s.f.Read(s.buf[rest:size]) {
 		Ok(n) => n
@@ -63,6 +64,11 @@ func (s mut Scanner) __fill() {
 		if got < 0 {
 			s.msg = "bufio.Scanner: read failed"
 		}
+		return
+	}
+	if got > size - rest {
+		s.eof = true
+		s.msg = "bufio.Scanner: Read returned impossible count"
 		return
 	}
 	s.end = rest + got

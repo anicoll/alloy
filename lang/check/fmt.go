@@ -328,20 +328,23 @@ func (f *fn) parseFormat(name, s string, args []arg, pos ast.Pos) ([]piece, bool
 
 func (f *fn) smallInt(n int, pos ast.Pos) *opd { return f.intOpd(int64(n), pos) }
 
-func (f *fn) widthOf(sp *spec, pos ast.Pos) (w, p *opd) {
+func (f *fn) widthOf(sink *opd, sp *spec, pos ast.Pos) (w, p *opd) {
 	w, p = f.smallInt(sp.width, pos), f.smallInt(sp.prec, pos)
-	toInt := func(o *opd) *opd {
+	star := func(o *opd, prec bool) *opd {
 		o = f.noRef(o)
-		if o.t == nil || o.t == f.c.tInt {
-			return o
+		if o.t != nil && o.t != f.c.tInt {
+			o = val(&hir.Conv{T: ht(f.c.tInt, pos), X: f.toValue(o)}, f.c.tInt, pos)
 		}
-		return val(&hir.Conv{T: ht(f.c.tInt, pos), X: f.toValue(o)}, f.c.tInt, pos)
+		s := *sink
+		s.pos = pos
+		is := val(f.boolConst(prec, pos), f.c.tBool, pos)
+		return f.hidden("n", f.callMethod(&s, "star", []arg{{o: o}, {o: is}}, nil, pos))
 	}
 	if sp.widthOp != nil {
-		w = toInt(sp.widthOp)
+		w = star(sp.widthOp, false)
 	}
 	if sp.precOp != nil {
-		p = toInt(sp.precOp)
+		p = star(sp.precOp, true)
 	}
 	return w, p
 }
@@ -376,9 +379,10 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 	wrong := func(need string) {
 		f.errf(pos, "%%%c needs %s, not %s", sp.verb, need, f.describe(o))
 	}
-	w, p := f.widthOf(sp, pos)
+	w, p := f.widthOf(sink, sp, pos)
 	flags := func(extra int) *opd { return f.smallInt(sp.flags|extra, pos) }
 	str := func(s *opd) {
+		s = f.asString(s)
 		if sp.verb != 'q' && sp.width == 0 && sp.prec < 0 && sp.widthOp == nil && sp.precOp == nil {
 			f.sinkCall(sink, "raw", pos, s)
 			return

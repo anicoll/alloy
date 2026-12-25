@@ -1,0 +1,72 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+)
+
+// A reader that claims to have read more than it was given room for, or less
+// than nothing. The scanner must not believe it.
+type Liar struct {
+	first bool
+	extra int
+}
+
+func (l mut Liar) Read(p mut []byte) Result[int] {
+	if l.first {
+		l.first = false
+		copy(p, []byte("one two\nthree\nleft"))
+		return Ok(18)
+	}
+	if l.extra < 0 {
+		return Ok(l.extra)
+	}
+	return Ok(len(p) + l.extra)
+}
+
+// A reader of one endless line that looks at the room it gets.
+type Peek struct {
+	left int
+}
+
+func (r mut Peek) Read(p mut []byte) Result[int] {
+	if r.left == 0 {
+		return Ok(0)
+	}
+	r.left--
+	sum := 0
+	for i := range len(p) {
+		if p[i] != 'x' {
+			sum += int(p[i])
+		}
+		p[i] = 'x'
+	}
+	if sum != 0 {
+		fmt.Println("saw old memory")
+	}
+	return Ok(len(p))
+}
+
+func main() {
+	for _, extra := range []int{1, 100000, 1 << 62, -5} {
+		s := bufio.NewScannerFrom(Liar{first: true, extra: extra})
+		for s.Scan() {
+			fmt.Println(s.Text())
+		}
+		fmt.Println(s.Err())
+		w := bufio.NewScannerFrom(Liar{first: true, extra: extra})
+		w.SplitWords()
+		for w.Scan() {
+			fmt.Print(w.Text(), " ")
+		}
+		fmt.Println(w.Err())
+		r := bufio.NewReaderFrom(Liar{first: false, extra: extra})
+		if e := r.ReadLine(); e.is_err() {
+			fmt.Println("reader stopped")
+		}
+	}
+	p := bufio.NewScannerFrom(Peek{left: 4})
+	for p.Scan() {
+		fmt.Println(len(p.Text()))
+	}
+}

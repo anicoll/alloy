@@ -503,7 +503,7 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 				break
 			}
 			// The sum must not wrap: a+1 is safe below any int, and no list
-			// is anywhere near 1<<62 long.
+			// is anywhere near 1<<62 long (maxListLen in check).
 			safe := false
 			var above, below []fact
 			for k := range s {

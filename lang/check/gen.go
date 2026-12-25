@@ -149,7 +149,7 @@ func (f *fn) equal(x, y *opd, pos ast.Pos) hir.Expr {
 	case types.Ref:
 		return f.equal(f.deref(x), f.deref(y), pos)
 	case types.String:
-		return f.preludeCall(pos, "__str_eq", x, y).x
+		return f.preludeCall(pos, "__str_eq", f.asString(x), f.asString(y)).x
 	case types.Struct, types.Tuple, types.Enum, types.Array:
 	default:
 		return &hir.Binary{T: ht(c.tBool, pos), Op: "==", X: f.toValue(x), Y: f.toValue(y)}
@@ -206,6 +206,23 @@ func numParts(t *types.Type) int {
 	return len(t.Named.Fields)
 }
 
+// asString lets library functions that take a string read a value of a type
+// declared as `type ID string`.
+func (f *fn) asString(o *opd) *opd {
+	if o.t == nil {
+		return o
+	}
+	if o.cv == nil {
+		o = f.noRef(o)
+	}
+	if o.t.Kind != types.String || o.t == f.c.tString {
+		return o
+	}
+	s := *o
+	s.t = f.c.tString
+	return &s
+}
+
 // order is a negative, zero or positive int.
 func (f *fn) order(x, y *opd, pos ast.Pos) hir.Expr {
 	c := f.c
@@ -214,7 +231,7 @@ func (f *fn) order(x, y *opd, pos ast.Pos) hir.Expr {
 	case types.Ref:
 		return f.order(f.deref(x), f.deref(y), pos)
 	case types.String:
-		return f.preludeCall(pos, "__str_cmp", x, y).x
+		return f.preludeCall(pos, "__str_cmp", f.asString(x), f.asString(y)).x
 	}
 	p := c.readParam(t)
 	h := c.generated("cmp", t, []*types.Type{p, p}, c.tInt, pos, func(g *fn, ps []*opd) hir.Expr {
@@ -268,7 +285,7 @@ func (f *fn) hashOf(o *opd, pos ast.Pos) *opd {
 			return hashInt(intr(c.tUint, pos, hir.PtrLoad, p))
 		})
 	case t.Kind == types.String:
-		return f.preludeCall(pos, "__hash_str", o)
+		return f.preludeCall(pos, "__hash_str", f.asString(o))
 	case t.Kind == types.Ref:
 		return f.hashOf(f.deref(o), pos)
 	case t.Kind == types.RawPtr:
@@ -340,6 +357,9 @@ func (c *checker) whyNoClone(t *types.Type, seen map[*types.Type]bool) string {
 	case types.Struct, types.Enum:
 		if c.isIface(t) {
 			return c.ts(t) + " is an interface value; declare clone in the interface to copy it"
+		}
+		if t.Exclusive() {
+			return "it lends its elements exclusively"
 		}
 		if t.Named.DropFn != "" {
 			return c.ts(t) + " has a drop method, so it needs a clone method of its own"

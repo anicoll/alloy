@@ -1,6 +1,9 @@
 // Methods of []T. append is the hot path: the growth code is kept out of line.
 package prelude
 
+// No list is longer; see maxListLen in check/builtin.go.
+const __max_len = 1 << 47
+
 // append adds v at the end.
 func [T any] (s mut []T) append(v own T) {
 	n := len(s)
@@ -17,6 +20,11 @@ func [T any] (s mut []T) append(v own T) {
 // The work is done on values: a call that got the address of s would keep the
 // header in memory, and every append in the caller would have to go there.
 func [T any] (s mut []T) __grow(need int) {
+	// Elements that take space run out of memory first; a check for them too
+	// costs hot append loops up to 7%.
+	if size_of[T]() == 0 && need > __max_len {
+		panic("list too long")
+	}
 	n := len(s)
 	p, c := __regrow(list_ptr(s), list_cap(s), n, need)
 	list_set(s, p, n, c)
@@ -384,6 +392,8 @@ func [T __copy] (xs mut []T) split_at_mut(i int) (__Window[T, &T], __Window[T, &
 	return (__window(p, i), __window(ptr_add(p, i), n - i))
 }
 
+// __Chunks lends windows of a list one after the other. B is an exclusive
+// borrow, which makes it a type that can't be copied or cloned.
 type __Chunks[T any, B any] struct {
 	p    rawptr[T]
 	left int
@@ -392,14 +402,14 @@ type __Chunks[T any, B any] struct {
 
 // chunks_mut lends xs as windows of n elements, the last one maybe shorter,
 // that can be changed at the same time.
-func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &T] {
+func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &mut T] {
 	if n <= 0 {
 		panic("chunks_mut: the size must be positive")
 	}
-	return __Chunks[T, &T]{p: list_ptr(xs), left: len(xs), size: n}
+	return __Chunks[T, &mut T]{p: list_ptr(xs), left: len(xs), size: n}
 }
 
-func [T any] (c mut __Chunks[T, &T]) next() Option[__Window[T, &T]] {
+func [T any] (c mut __Chunks[T, &mut T]) next() Option[__Window[T, &T]] {
 	if c.left == 0 {
 		return None
 	}
