@@ -120,6 +120,9 @@ int32_t alloy_main(void) {
 #if !defined(__SANITIZE_THREAD__)
   struct rusage u;
   getrusage(RUSAGE_SELF, &u);
+#ifdef __APPLE__
+  u.ru_maxrss >>= 10;  // bytes there, KiB on Linux
+#endif
   // 64 MB are live at once. Without reuse between sizes it is over 400 MB.
   if (u.ru_maxrss > 200 << 10) printf("FAIL: %ld MB resident\n", u.ru_maxrss >> 10), exit(1);
 #endif
