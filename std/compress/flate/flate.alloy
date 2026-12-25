@@ -29,7 +29,7 @@ func Compress(data []byte, level int) Result[[]byte] {
 
 // __compressTo is Compress appending to out.
 func __compressTo(out own []byte, data []byte, level int) Result[[]byte] {
-	z := __newDeflater(level)?
+	z := __newDeflater(level, len(data))?
 	z.out = out
 	z.__compress(list_ptr(data), 0, len(data), true)
 	z.__align()
@@ -91,7 +91,7 @@ type __Chunker struct {
 }
 
 func __newChunker(level int) Result[__Chunker] {
-	z := __newDeflater(level)?
+	z := __newDeflater(level, __pendingSize)?
 	return Ok(__Chunker{z: z, buf: make([]byte, __window + __pendingSize), hist: 0, end: 0})
 }
 

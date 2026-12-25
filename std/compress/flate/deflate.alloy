@@ -4,10 +4,10 @@ package flate
 // the caller: __compress(src, from, to, ..) compresses src[from:to], which may
 // refer to the 32 KB before it.
 
-const __hashBits = 15
+const __hashBits = 15 // at most
 const __maxMatch = 258
 const __maxDist = 32768
-const __maxTokens = 16384 // symbols in a block
+const __maxTokens = 16384 // symbols in a block, at most
 
 // How hard each level looks, as in zlib: a chain that has a match of good
 // bytes is cut to a quarter; a match under lazy bytes is compared with those
@@ -25,6 +25,8 @@ const __isMatch = uint32(0x80000000)
 
 type __Deflater struct {
 	level   int
+	shift   uint32   // what leaves of a hash its index in head
+	mask    int      // what leaves of a position its index in prev
 	head    []uint32 // the last position with each hash
 	prev    []uint32 // and the one before, for each position in the window
 	offset  uint32   // the position of src[0]; 0 in head is out of reach
@@ -52,7 +54,9 @@ type __Deflater struct {
 	parent  []uint16
 }
 
-func __newDeflater(level int) Result[__Deflater] {
+// __newDeflater makes one for input of about expect bytes: small input gets
+// small tables, which cost less to set up.
+func __newDeflater(level int, expect int) Result[__Deflater] {
 	if level < -1 || level > 9 {
 		return Err(errorf("flate: the level must be -1 or 0 to 9, not %d", level))
 	}
@@ -60,7 +64,15 @@ func __newDeflater(level int) Result[__Deflater] {
 		true => 6
 		false => level
 	}
-	z := __Deflater{level: l, head: make([]uint32, 1 << __hashBits), prev: make([]uint32, __maxDist), offset: uint32(0x10000), start: 0, tokens: make([]uint32, __maxTokens), ntokens: 0, out: []byte{}, bits: 0, nbits: 0, lfreq: make([]uint32, 288), llen: make([]byte, 288), lcode: make([]uint32, 288), dfreq: make([]uint32, 30), dlen: make([]byte, 30), dcode: make([]uint32, 30), cfreq: make([]uint32, 19), clen: make([]byte, 19), ccode: make([]uint32, 19), fixedL: make([]uint32, 288), fixedD: make([]uint32, 30), lenSym: make([]byte, 256), distSym: make([]byte, 512), keys: make([]uint64, 0, 288), weight: make([]uint32, 576), parent: make([]uint16, 576)}
+	bits := 8
+	for bits < __hashBits && 1 << bits < expect {
+		bits++
+	}
+	chained := 1
+	if l > 1 {
+		chained = min(1 << bits, __maxDist)
+	}
+	z := __Deflater{level: l, shift: uint32(32 - bits), mask: chained - 1, head: make([]uint32, 1 << bits), prev: make([]uint32, chained), offset: uint32(0x10000), start: 0, tokens: make([]uint32, max(min(expect + 1, __maxTokens), 256)), ntokens: 0, out: []byte{}, bits: 0, nbits: 0, lfreq: make([]uint32, 288), llen: make([]byte, 288), lcode: make([]uint32, 288), dfreq: make([]uint32, 30), dlen: make([]byte, 30), dcode: make([]uint32, 30), cfreq: make([]uint32, 19), clen: make([]byte, 19), ccode: make([]uint32, 19), fixedL: make([]uint32, 288), fixedD: make([]uint32, 30), lenSym: make([]byte, 256), distSym: make([]byte, 512), keys: make([]uint64, 0, 288), weight: make([]uint32, 576), parent: make([]uint16, 576)}
 	for i := 0; i < 288; i++ {
 		z.llen[i] = __fixedLength(i)
 	}
@@ -78,7 +90,13 @@ func __newDeflater(level int) Result[__Deflater] {
 	}
 	for s := 0; s < 30; s++ {
 		first := int(__distBase[s]) - 1
-		for d := first; d < first + 1 << int(__distExtra[s]); d++ {
+		end := first + 1 << int(__distExtra[s])
+		// From 256 on, one entry stands for 128 distances.
+		step := match first < 256 {
+			true => 1
+			false => 128
+		}
+		for d := first; d < end; d += step {
 			z.distSym[__distIndex(d)] = byte(s)
 		}
 	}
@@ -100,8 +118,8 @@ func __load32(p rawptr[byte]) uint32 {
 	return x
 }
 
-func __hash(x uint32) int {
-	return int((x * uint32(0x9e3779b1)) >> uint32(32 - __hashBits))
+func __hash(x uint32, shift uint32) int {
+	return int((x * uint32(0x9e3779b1)) >> shift)
 }
 
 // __extend counts how many of the first most bytes at a and b are the same,
@@ -144,14 +162,14 @@ func (z mut __Deflater) __compress(src rawptr[byte], from int, to int, final boo
 func (z mut __Deflater) __literals(src rawptr[byte], from int, b int) {
 	a := from
 	for a < b {
-		n := min(b - a, __maxTokens - z.ntokens)
+		n := min(b - a, len(z.tokens) - z.ntokens)
 		t := ptr_add(list_ptr(z.tokens), z.ntokens)
 		for i := 0; i < n; i++ {
 			ptr_store(ptr_add(t, i), uint32(ptr_load(ptr_add(src, a + i))))
 		}
 		z.ntokens += n
 		a += n
-		if z.ntokens == __maxTokens {
+		if z.ntokens == len(z.tokens) {
 			z.__block(src, a, false)
 		}
 	}
@@ -161,7 +179,7 @@ func (z mut __Deflater) __literals(src rawptr[byte], from int, b int) {
 func (z mut __Deflater) __match(src rawptr[byte], end int, n int, dist int) {
 	z.tokens[z.ntokens] = __isMatch | uint32(n - 3) << 16 | uint32(dist - 1)
 	z.ntokens++
-	if z.ntokens == __maxTokens {
+	if z.ntokens == len(z.tokens) {
 		z.__block(src, end, false)
 	}
 }
@@ -171,11 +189,12 @@ func (z mut __Deflater) __match(src rawptr[byte], end int, n int, dist int) {
 func (z mut __Deflater) __fast(src rawptr[byte], from int, to int) {
 	head := list_ptr(z.head)
 	offset := z.offset
+	shift := z.shift
 	i := from
 	anchor := from
 	for i + 4 <= to {
 		x := __load32(ptr_add(src, i))
-		h := ptr_add(head, __hash(x))
+		h := ptr_add(head, __hash(x, shift))
 		cur := offset + uint32(i)
 		d := int(cur - ptr_load(h))
 		ptr_store(h, cur)
@@ -186,7 +205,7 @@ func (z mut __Deflater) __fast(src rawptr[byte], from int, to int) {
 			i += n
 			anchor = i
 			if i + 3 <= to {
-				ptr_store(ptr_add(head, __hash(__load32(ptr_add(src, i - 1)))), offset + uint32(i - 1))
+				ptr_store(ptr_add(head, __hash(__load32(ptr_add(src, i - 1)), shift)), offset + uint32(i - 1))
 			}
 		} else {
 			i += 1 + (i - anchor) >> 5
@@ -198,10 +217,10 @@ func (z mut __Deflater) __fast(src rawptr[byte], from int, to int) {
 // __insert notes position i, which has 4 bytes, and gives the last one with
 // the same hash.
 func (z mut __Deflater) __insert(src rawptr[byte], i int) uint32 {
-	h := ptr_add(list_ptr(z.head), __hash(__load32(ptr_add(src, i))))
+	h := ptr_add(list_ptr(z.head), __hash(__load32(ptr_add(src, i)), z.shift))
 	cur := z.offset + uint32(i)
 	last := ptr_load(h)
-	ptr_store(ptr_add(list_ptr(z.prev), int(cur & 32767)), last)
+	ptr_store(ptr_add(list_ptr(z.prev), int(cur) & z.mask), last)
 	ptr_store(h, cur)
 	return last
 }
@@ -241,7 +260,7 @@ func (z mut __Deflater) __longest(src rawptr[byte], i int, first uint32, most in
 				tail = __load32(ptr_add(p, best - 3))
 			}
 		}
-		next := ptr_load(ptr_add(prev, int(cand & 32767)))
+		next := ptr_load(ptr_add(prev, int(cand) & z.mask))
 		// An older position, or the entry is from another time round.
 		if int(cur - next) <= d {
 			break

@@ -275,6 +275,9 @@ On 4 MB of Go source code, in MB of input a second (compression) and of output a
   faster.
 - These are DEFLATE alone. `gzip` adds `hash/crc32`, which takes eight bytes at a time
   without carry-less multiplication, so it is slower than Go's CRC-32.
+- One `gzip.Compress` call at level 4 on a small piece of the source code takes about 10 us
+  for 1 KB, 26 us for 4 KB and 160 us for 16 KB. Go, reusing one Writer, takes 10, 24 and
+  104 us.
 
 ### How to measure
 
