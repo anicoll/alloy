@@ -227,7 +227,14 @@ func (v *versioner) run() *mir.Block {
 	rng := v.f.NewBlock()
 	first.Term = &mir.If{Cond: v.name(test.Cond), Then: rng, Else: l.head, Likely: test.Likely}
 	v.out, v.slow = rng, l.head
-	v.rangeTest(op, left.terms, right, checks)
+	// With a check left the copy isn't vectorised, so it pays from the first round.
+	least := int64(minRounds)
+	if slices.ContainsFunc(l.blocks, func(b *mir.Block) bool {
+		return slices.ContainsFunc(b.Stmts, func(s mir.Stmt) bool { _, c := s.(*mir.BoundsCheck); return c && !drop[s] })
+	}) {
+		least = 0
+	}
+	v.rangeTest(op, left.terms, right, checks, least)
 
 	// The copy.
 	twin := map[*mir.Block]*mir.Block{}
@@ -796,12 +803,21 @@ func (v *versioner) branch(op string, a, b mir.Operand, likely int) {
 	v.out = next
 }
 
+// isLen: n is the length of a list or an array.
+func (v *versioner) isLen(n mir.Operand) bool {
+	if n.Kind == mir.OpConst || len(n.Place.Proj) != 0 {
+		return false
+	}
+	_, ok := v.h.src[n.Place.Local].(*mir.Len)
+	return ok
+}
+
 func (v *versioner) unsigned(o mir.Operand) mir.Operand {
 	t := v.u.Basic(types.Uint64)
 	return v.emit(&mir.Cast{X: o, To: t}, t)
 }
 
-func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []rangeCheck) {
+func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []rangeCheck, least int64) {
 	i := mir.Operand{Kind: mir.OpCopy, Place: mir.L(v.i), Type: v.f.Locals[v.i].Type}
 	r := v.sum(*v.k(0), right.terms, false)
 	edge := v.sum(r, k, true)
@@ -816,22 +832,33 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 	case ">=":
 		first, last = edge, i
 	}
-	if op == "<" || op == "<=" {
+	// Counting up to r or r-1, a check of i itself compares that with a length,
+	// which is at most 1<<47 (maxListLen): then r can't be too big either.
+	short := (op == "<" || op == "<=") && len(k) == 0 && slices.ContainsFunc(checks, func(c rangeCheck) bool {
+		return c.at.scale != nil && isOne(c.at.scale) && len(c.at.terms) == 0 && v.isLen(c.n)
+	})
+	switch {
+	case short:
+	case op == "<" || op == "<=":
 		v.need("<=", r, *v.k(bigCount))
-	} else {
+	default:
 		v.need(">=", r, *v.k(-bigCount))
 	}
 	v.need(">=", first, *v.k(0))
 	v.need("<=", first, last)
 	// For a few rounds the test costs more than it saves.
-	v.branch(">=", v.binary("-", last, first), *v.k(minRounds * max(v.step, -v.step)), 0)
+	if least > 0 {
+		v.branch(">=", v.binary("-", last, first), *v.k(least * max(v.step, -v.step)), 0)
+	}
 	limit := bigCount
 	for _, c := range checks {
 		if c.at.scale != nil && !isOne(c.at.scale) {
 			limit = bigScaled
 		}
 	}
-	v.need("<=", last, *v.k(limit))
+	if !short || limit < bigCount {
+		v.need("<=", last, *v.k(limit))
+	}
 	for _, c := range checks {
 		lo, hi := *v.k(0), *v.k(0)
 		if s := c.at.scale; s != nil {

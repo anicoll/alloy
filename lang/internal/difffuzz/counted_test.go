@@ -33,7 +33,12 @@ func (g countedGen) list() string {
 }
 
 func (g countedGen) stmt(i string) string {
-	x := func() string { return g.list() + "[" + g.index(i) + "]" }
+	x := func() string {
+		if g.pct(12) { // the copy of the loop keeps this check
+			return g.list() + "[" + g.list() + "[" + g.index(i) + "]" + g.of("&7", "&3", "%5", "") + "]"
+		}
+		return g.list() + "[" + g.index(i) + "]"
+	}
 	switch g.r.Intn(26) {
 	case 0, 1, 2, 3:
 		return "acc = acc*3 + " + x()
@@ -282,6 +287,11 @@ func TestCountedLimits(t *testing.T) {
 		{"i := lo; i < h[k]; i++", "acc += xs[i]"},
 		{"i := lo; i < h[k]; i++", "acc += xs[i]\nif i == m {\nh[k] = s\n}"},
 		{"i := lo; i+1 <= c[1][k+1]; i++", "xs[i] += 1\nif i == m {\nc[1][k+1] = s\n}"},
+		// The copy keeps the check of an index that comes from a list.
+		{"i := lo; i < hi; i++", "acc += xs[c[0][i]&7]"},
+		{"i := lo; i <= hi; i++", "acc += xs[ys[i]&7]"},
+		{"i := lo; i < hi; i += 4611686018427387904", "acc += xs[ys[i]&7]"},
+		{"i := lo; i < hi; i++", "acc += g.cells[i] * xs[c[0][i]&7] + c[m][k]"},
 	}
 	calls := []struct{ f, n, w, lo, hi, k, m, s int }{
 		{0, 7, 0, 0, high, high - 6, 0, 0}, // i+k wraps where i passes the last index
@@ -339,6 +349,46 @@ func TestCountedLimits(t *testing.T) {
 		{13, 9, 0, 0, 0, 2, 3, 9},
 		{13, 9, 0, 0, 0, 1, 3, 9},
 		{13, 9, 0, 0, 0, 3, 3, 9},
+		{14, 8, 0, 0, 7, 0, 0, 0},
+		{14, 8, 0, 0, 8, 0, 0, 0},
+		{14, 8, 0, 0, 9, 0, 0, 0},
+		{14, 8, 0, 0, high, 0, 0, 0},
+		{14, 8, 0, 0, high - 1, 0, 0, 0},
+		{14, 8, 0, 0, low, 0, 0, 0},
+		{14, 8, 0, 0, low + 1, 0, 0, 0},
+		{14, 8, 0, low, low + 2, 0, 0, 0},
+		{14, 8, 0, -1, 5, 0, 0, 0},
+		{14, 8, 0, high - 1, high, 0, 0, 0},
+		{14, 8, 0, low, low, 0, 0, 0},
+		{15, 8, 0, 0, 7, 0, 0, 0},
+		{15, 8, 0, 0, 8, 0, 0, 0},
+		{15, 8, 0, 0, 9, 0, 0, 0},
+		{15, 8, 0, 0, high, 0, 0, 0},
+		{15, 8, 0, 0, high - 1, 0, 0, 0},
+		{15, 8, 0, 0, low, 0, 0, 0},
+		{15, 8, 0, 0, low + 1, 0, 0, 0},
+		{15, 8, 0, low, low + 2, 0, 0, 0},
+		{15, 8, 0, -1, 5, 0, 0, 0},
+		{15, 8, 0, high - 1, high, 0, 0, 0},
+		{15, 8, 0, low, low, 0, 0, 0},
+		{16, 8, 0, 0, 7, 0, 0, 0},
+		{16, 8, 0, 0, 8, 0, 0, 0},
+		{16, 8, 0, 0, 9, 0, 0, 0},
+		{16, 8, 0, 0, high, 0, 0, 0},
+		{16, 8, 0, 0, high - 1, 0, 0, 0},
+		{16, 8, 0, 0, low, 0, 0, 0},
+		{16, 8, 0, 0, low + 1, 0, 0, 0},
+		{16, 8, 0, low, low + 2, 0, 0, 0},
+		{16, 8, 0, -1, 5, 0, 0, 0},
+		{16, 8, 0, high - 1, high, 0, 0, 0},
+		{16, 8, 0, low, low, 0, 0, 0},
+		{17, 8, 0, 0, 8, 0, 0, 0},
+		{17, 8, 0, 0, 9, 9, 0, 0},
+		{17, 5, 0, 0, 5, 9, 0, 0},
+		{17, 5, 0, 0, 5, 0, 9, 0},
+		{17, 8, 0, 0, 8, 7, 2, 0},
+		{17, 8, 0, -1, 8, 0, 9, 0},
+		{17, 8, 0, 3, 3, 0, 9, 0},
 	}
 	var fs []string
 	for i, l := range loops {
@@ -351,7 +401,7 @@ func TestCountedLimits(t *testing.T) {
 	plain, fast := buildCounted(t, src)
 	for _, c := range calls {
 		var args []string
-		for _, v := range []int{c.f, c.n, 0, c.w, c.lo, c.hi, c.k, c.m, c.s} {
+		for _, v := range []int{c.f, c.n, c.n, c.w, c.lo, c.hi, c.k, c.m, c.s} {
 			args = append(args, strconv.Itoa(v))
 		}
 		want, ok := runCounted(plain, args)
