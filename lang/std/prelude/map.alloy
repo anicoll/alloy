@@ -83,11 +83,7 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 		}
 		w ^= marks
 		if w >> 32 == 0 {
-			at := int(pair * 2)
-			if w != 0 {
-				at++
-			}
-			return ^at
+			return ^__free_in(w, pair)
 		}
 		pair = (pair + 1) & mask
 	}
@@ -113,12 +109,23 @@ func (m Map[K, V]) __r(i int) rawptr[uint32] {
 
 // __free is the first free slot for r.
 func (m Map[K, V]) __free(r uint64) int {
-	last := m.__last()
-	at := (r & m.mask) * 2
-	for ptr_load(ptr_add(m.table, int(at))) != 0 {
-		at = (at + 1) & last
+	pair := r & m.mask
+	for {
+		w := ptr_load(ptr_add(ptr_cast[uint64](m.table), int(pair)))
+		if w >> 32 == 0 {
+			return __free_in(w, pair)
+		}
+		pair = (pair + 1) & m.mask
 	}
-	return int(at)
+}
+
+// __free_in is the first free slot of a pair that isn't full and holds w.
+func __free_in(w uint64, pair uint64) int {
+	at := int(pair * 2)
+	if w != 0 {
+		at++
+	}
+	return at
 }
 
 // __last is the number of the last slot.
