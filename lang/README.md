@@ -120,6 +120,8 @@ gdb -x lang/editors/gdb/alloy.py ./app    # strings and lists print as values
 
 ## Learn
 
+- [Online docs](https://anicoll.github.io/alloy/): the tour, spec and
+  standard library reference, built from `docs/` by Hugo.
 - [docs/TOUR.md](docs/TOUR.md): the language for Go programmers.
 - [docs/SPEC.md](docs/SPEC.md): the definition.
 - [examples](examples): command-line tools: a CSV query tool (`csvq`), a

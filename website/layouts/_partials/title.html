@@ -1,0 +1,13 @@
+{{- /* Page title. Mounted lang/docs pages have no front matter (STD.md
+       must stay byte-identical to the generated index), so fall back to
+       the sidebar menu name for the page's URL. */ -}}
+{{- $t := .Title -}}
+{{- if not $t -}}
+  {{- range site.Menus.main -}}
+    {{- if eq (.URL | relURL) $.RelPermalink -}}{{- $t = .Name -}}{{- end -}}
+    {{- range .Children -}}
+      {{- if eq (.URL | relURL) $.RelPermalink -}}{{- $t = .Name -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $t -}}
