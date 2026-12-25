@@ -127,6 +127,11 @@ func main() {
 		}
 		try(fmt.Sprint("string ", n), keys)
 	}
+	some := []string{""}
+	for i := 0; i < 40; i++ {
+		some.append(pad(i, i))
+	}
+	try("empty and short", some)
 	// These 8 bytes of a 16-byte key make its hash 0 whatever the others are.
 	clash := []string{}
 	for i := 0; i < 300; i++ {
