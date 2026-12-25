@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -116,6 +117,9 @@ func runCase(t *testing.T, alloyc, src string) {
 		text, err := os.ReadFile(src)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if runtime.GOOS == "darwin" && bytes.Contains(text, []byte("/dev/full")) {
+			t.Skip("macOS has no /dev/full")
 		}
 		memcheck := os.Getenv("ALLOY_MEMCHECK") == "valgrind" && !usesTasks.Match(text)
 		if memcheck {
