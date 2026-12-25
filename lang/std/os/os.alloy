@@ -246,13 +246,26 @@ func (f File) Fd() int {
 
 // ---- directories ----
 
-// MkdirAll makes a directory and any parents it needs.
+func __is_dir(path string) bool {
+	return match Stat(path) {
+		Ok(info) => info.IsDir
+		Err(_) => false
+	}
+}
+
+// MkdirAll makes a directory and any parents it needs. One that is there
+// already is fine.
 func MkdirAll(path string) Result[void] {
 	for i := 1; i <= len(path); i++ {
 		if i == len(path) || path[i] == '/' {
 			part := path[:i]
-			if !Exists(part) {
-				Mkdir(part)?
+			if __is_dir(part) {
+				continue
+			}
+			if Err(e) := Mkdir(part) {
+				if !__is_dir(part) { // else another task was first
+					return Err(e)
+				}
 			}
 		}
 	}

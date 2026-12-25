@@ -17,7 +17,7 @@ func TestProgramTests(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", alloyc, "github.com/anicoll/alloy/lang/cmd/alloyc").CombinedOutput(); err != nil {
 		t.Fatalf("building alloyc: %v\n%s", err, out)
 	}
-	for _, name := range []string{"sift", "tack"} {
+	for _, name := range []string{"sift", "tack", "press"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			out, errOut, code := command(filepath.Join("../examples", name), "", 5*time.Minute, alloyc, "test", "./...")

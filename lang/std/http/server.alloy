@@ -825,7 +825,7 @@ func __conn_task(c own net.Conn, s Server, idle __Idle, slots chan bool) {
 
 // __watch waits for the stop signal, then ends the accept loop and the idle
 // connections, and after a grace period cancels what is left.
-func __watch(s Server, l net.Listener, idle __Idle, stop chan bool, finished chan bool, scopes chan rawptr[byte]) {
+func __watch[T any](s Server, l net.Listener, idle __Idle, stop chan T, finished chan bool, scopes chan rawptr[byte]) {
 	conns := match <-scopes {
 		Some(p) => p
 		None => return
@@ -846,10 +846,11 @@ func __watch(s Server, l net.Listener, idle __Idle, stop chan bool, finished cha
 	}
 }
 
-// ServeUntil accepts connections until a value is sent on stop or it is
-// closed. Then requests in progress get ShutdownTimeout to finish and idle
-// connections are closed. Each connection is a task.
-func (s Server) ServeUntil(l net.Listener, stop chan bool) Result[void] {
+// ServeUntil accepts connections until a value is sent on stop, which may come
+// from signal.Notify, or it is closed. Then requests in progress get
+// ShutdownTimeout to finish and idle connections are closed. Each connection is
+// a task.
+func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void] {
 	idle := __new_idle()
 	finished := make(chan bool, 1)
 	scopes := make(chan rawptr[byte], 1)

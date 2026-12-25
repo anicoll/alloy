@@ -170,6 +170,9 @@ func (p *parser) operand() ast.Expr {
 		}
 	}
 	p.expected("expression")
+	if t.text == "if" {
+		p.help(pos, "if has no value here; write match cond { true => a, false => b }")
+	}
 	// Leave closers and newlines for the caller to resynchronise on.
 	switch t.text {
 	case ";", ")", "]", "}", "{", ",", "":

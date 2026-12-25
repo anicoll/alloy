@@ -1,0 +1,45 @@
+// press builds a web site from Markdown, templates and a config file, and
+// serves it. Package site says what it reads.
+//
+//	alloyc run press build testdata/press
+//	alloyc run press -drafts -addr 127.0.0.1:8080 serve testdata/press
+package main
+
+import (
+	"./site"
+	"args"
+	"fmt"
+	"os"
+)
+
+func build(root string, out string, c site.Config, drafts bool) Result[void] {
+	stats := site.Build(root, out, c, drafts)?
+	fmt.Printf("%d pages, %d lists, %d files copied\n", stats.Pages, stats.Lists, stats.Copied)
+	return Ok()
+}
+
+func main() Result[void] {
+	p := args.New("press", "Build a web site from Markdown.")
+	p.Usage("build|serve [dir]")
+	p.Bool("drafts", false, "build pages marked as drafts too")
+	p.String("out", "", "directory to build in instead of the one in site.json")
+	p.String("addr", "127.0.0.1:8080", "address to serve on")
+	cl := p.MustParse()
+	rest := cl.Args()
+	command := rest.get(0).cloned().or("help")
+	root := rest.get(1).cloned().or(".")
+	if len(rest) > 2 || command != "build" && command != "serve" {
+		fmt.Fprint(os.Stderr, p.Help())
+		os.Exit(2)
+	}
+	c := site.LoadConfig(root)?
+	out := cl.StringValue("out")
+	if out == "" {
+		out = c.Output
+	}
+	build(root, out, c, cl.BoolValue("drafts"))?
+	if command == "serve" {
+		serve(out, c.Base, cl.StringValue("addr"))?
+	}
+	return Ok()
+}

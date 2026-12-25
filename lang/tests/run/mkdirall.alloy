@@ -1,0 +1,27 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path"
+)
+
+func main() {
+	root := os.MkdirTemp("", "mkdirall-*").unwrap()
+	defer os.RemoveAll(root)
+	// Tasks that make the same directories at once.
+	failed := 0
+	for round := range 50 {
+		names := make([]int, 64)
+		for i := range names {
+			names[i] = i
+		}
+		made := parallel(names, func(i) => os.MkdirAll(path.Join(root, fmt.Sprintf("%d/a/b/%d", round, i % 4))))
+		failed += len(made.filter(func(r) => r.is_err()))
+	}
+	fmt.Println(failed, os.MkdirAll(root).is_ok())
+
+	file := path.Join(root, "file")
+	os.WriteTextFile(file, "x").unwrap()
+	fmt.Println(os.MkdirAll(file).is_err(), os.MkdirAll(file + "/x").is_err())
+}

@@ -1,0 +1,62 @@
+package site
+
+import (
+	"os"
+	"path"
+	"testing"
+)
+
+func TestParsePage(t mut testing.T) {
+	p := parsePage("---\ntitle: Hello: you\ndate: 2024-05-01\ntags: go, two words\n---\n# Hi\n", "posts/hello.md").unwrap()
+	if p.Title != "Hello: you" || p.URL != "posts/hello.html" || p.Tags.join("|") != "go|two words" || p.Body != "<h1 id=\"hi\">Hi</h1>\n" {
+		t.Errorf("got %+v", p)
+	}
+	if q := parsePage("text", "a.md").unwrap(); q.Title != "a" || q.Date != "" {
+		t.Errorf("got %+v", q)
+	}
+	for _, bad := range []string{"---\ntitle: x\n", "---\ndate: May\n---\n", "---\ncolour: red\n---\n", "---\nx\n---\n"} {
+		if parsePage(bad, "a.md").is_ok() {
+			t.Errorf("no error for %q", bad)
+		}
+	}
+}
+
+func TestBuild(t mut testing.T) {
+	root := os.MkdirTemp("", "press-*").unwrap()
+	defer os.RemoveAll(root)
+	files := map[string]string{
+		"site.json":               "{\"title\": \"T & Co\"}",
+		"templates/page.html":     "{{>top}}{{!body}}",
+		"templates/list.html":     "{{>top}}{{#pages}}{{date}} {{title}} {{url}}{{#tags}} {{tag}}{{/tags}}\n{{/pages}}",
+		"templates/top.html":      "{{site}}/{{title}}\n",
+		"content/about.md":        "me",
+		"content/posts/old.md":    "---\ntitle: Old\ndate: 2023-01-01\ntags: x\n---\nold",
+		"content/posts/new.md":    "---\ntitle: New\ndate: 2024-01-01\ntags: x, y\n---\nnew",
+		"content/posts/secret.md": "---\ndraft: true\n---\n",
+		"static/css/a.css":        "p {}",
+	}
+	for name, text := range files {
+		write(path.Join(root, name), text).unwrap()
+	}
+	c := LoadConfig(root).unwrap()
+	stats := Build(root, c.Output, c, false).unwrap()
+	if stats != (Stats{Pages: 3, Lists: 3, Copied: 1}) {
+		t.Errorf("got %+v", stats)
+	}
+	want := map[string]string{
+		"about.html":     "T &amp; Co/about\n<p>me</p>\n",
+		"posts/new.html": "T &amp; Co/New\n<p>new</p>\n",
+		"index.html":     "T &amp; Co/T &amp; Co\n2024-01-01 New /posts/new.html x y\n2023-01-01 Old /posts/old.html x\n",
+		"tags/y.html":    "T &amp; Co/y\n2024-01-01 New /posts/new.html x y\n",
+		"css/a.css":      "p {}",
+	}
+	for name, text := range want {
+		got := os.ReadTextFile(path.Join(root, "public/" + name)).or("nothing")
+		if got != text {
+			t.Errorf("%s\ngot  %q\nwant %q", name, got, text)
+		}
+	}
+	if os.Exists(path.Join(root, "public/posts/secret.html")) {
+		t.Error("the draft was written")
+	}
+}

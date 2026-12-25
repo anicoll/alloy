@@ -1,0 +1,44 @@
+package tmpl
+
+import "testing"
+
+func page(title string, tags []string) Data {
+	return Fields(map[string]Data{"title": Text(title.clone()), "tags": List(tags.map(func(t) => Text(t.clone())))})
+}
+
+func TestRun(t mut testing.T) {
+	data := Data.Fields(map[string]Data{
+		"site":  Text("A & B"),
+		"title": Text("home"),
+		"none":  Text(""),
+		"pages": List([]Data{page("one", []string{"x", "y"}), page("two", []string{})}),
+	})
+	tests := [](string, string){
+		("{{site}} {{!site}} {{ nothing }}.", "A &amp; B A & B ."),
+		("{{#pages}}[{{title}} of {{site}}{{#tags}} #{{.}}{{^}} -{{/tags}}]{{/pages}}", "[one of A &amp; B #x #y][two of A &amp; B -]"),
+		("{{#none}}a{{^}}b{{/none}}{{#site}}c{{/site}}{{#zz}}d{{/zz}}", "bc"),
+		("{{>head}}!", "<home>!"),
+		("{{>loop}}", "error: template loop includes itself"),
+		("{{>gone}}", "error: there is no template gone"),
+		("\n{{#a}}{{/b}}", "error: t: line 2: {{/b}} closes nothing"),
+		("{{#a}}", "error: t: line 1: {{#a}} has no end"),
+		("a\n\n{{b", "error: t: line 3: {{ has no }}"),
+		("{{#a}}{{^}}{{^}}{{/a}}", "error: t: line 1: a second {{^}}"),
+		("{{}}", "error: t: line 1: {{}} is empty"),
+	}
+	for _, (src, want) := range tests {
+		s := Set{}
+		s.Add("head", "<{{title}}>").unwrap()
+		s.Add("loop", "{{>loop}}").unwrap()
+		got := match s.Add("t", src) {
+			Ok(_) => match s.Run("t", data) {
+				Ok(text) => text
+				Err(e) => "error: " + e.message()
+			}
+			Err(e) => "error: " + e.message()
+		}
+		if got != want {
+			t.Errorf("%s\ngot  %q\nwant %q", src, got, want)
+		}
+	}
+}

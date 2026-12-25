@@ -61,6 +61,7 @@ func TestTools(t *testing.T) {
 			"x missing",
 		}, ""},
 		{"tack", "tack", []string{"bank.tack broken.tack", "nowhere.tack"}, ""},
+		{"press", "press", []string{"-out $TMP/a build press", "-out $TMP/b -drafts build press", "build nowhere"}, ""},
 		{"kv", "kv.alloy", []string{"-f $TMP/data.kv", "-f $TMP/data.kv stats", "-f $TMP/data.kv get nothing"}, "kv.in"},
 	}
 	for _, tool := range tools {

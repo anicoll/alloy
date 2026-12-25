@@ -1,0 +1,186 @@
+// Package tmpl fills in templates.
+//
+//	{{title}}                      the value, escaped for HTML
+//	{{!body}}                      the value as it is
+//	{{#pages}} .. {{/pages}}       once for each element, whose fields then hide the
+//	                               page's; {{.}} is the element
+//	{{#draft}} .. {{^}} .. {{/draft}}  if there is something, or else
+//	{{>head}}                      another template of the set
+package tmpl
+
+import (
+	"../markdown"
+	"strings"
+)
+
+// Data is what a template can show.
+type Data enum {
+	Text(string)
+	List([]Data)
+	Fields(map[string]Data)
+}
+
+// part is a piece of a parsed template.
+type part enum {
+	text(string)
+	value(string, bool) // the name, and whether to escape
+	section(string, []part, []part)
+	include(string)
+}
+
+// Set holds templates that can include each other.
+type Set struct {
+	templates map[string][]part
+}
+
+// Add parses a template and puts it into the set.
+func (s mut Set) Add(name string, src string) Result[void] {
+	p := parser{src: src.clone()}
+	parts := p.parts("").context(name)?
+	s.templates[name.clone()] = parts
+	return Ok()
+}
+
+type parser struct {
+	src string
+	pos int
+}
+
+// parts reads up to the end of the section inside, or to its {{^}}.
+func (p mut parser) parts(inside string) Result[[]part] {
+	out := []part{}
+	for {
+		rest := p.src[p.pos:]
+		start := strings.Index(rest, "{{")
+		if start < 0 {
+			if inside != "" {
+				return Err(p.fail("{{#" + inside + "}} has no end"))
+			}
+			if rest != "" {
+				out.append(text(rest.clone()))
+			}
+			p.pos = len(p.src)
+			return Ok(out)
+		}
+		if start > 0 {
+			out.append(text(rest[:start].clone()))
+		}
+		end := strings.Index(rest[start:], "}}")
+		if end < 0 {
+			p.pos += start
+			return Err(p.fail("{{ has no }}"))
+		}
+		tag := strings.TrimSpace(rest[start+2:start+end]).clone()
+		if tag == "" {
+			p.pos += start
+			return Err(p.fail("{{}} is empty"))
+		}
+		if tag == "^" || tag[0] == '/' {
+			if inside == "" || tag != "^" && tag[1:] != inside {
+				p.pos += start
+				return Err(p.fail("{{" + tag + "}} closes nothing"))
+			}
+			return Ok(out) // the caller looks at the tag
+		}
+		p.pos += start + end + 2
+		name := strings.TrimSpace(tag[1:]).clone()
+		switch tag[0] {
+		case '!':
+			out.append(value(name, false))
+		case '>':
+			out.append(include(name))
+		case '#':
+			then := p.parts(name)?
+			other := []part{}
+			if p.close() == "^" {
+				other = p.parts(name)?
+				if p.close() == "^" {
+					return Err(p.fail("a second {{^}}"))
+				}
+			}
+			out.append(section(name, then, other))
+		default:
+			out.append(value(tag, true))
+		}
+	}
+}
+
+// close goes past the tag that ended a section and returns it.
+func (p mut parser) close() string {
+	start := p.pos + strings.Index(p.src[p.pos:], "{{") + 2
+	end := start + strings.Index(p.src[start:], "}}")
+	p.pos = end + 2
+	return strings.TrimSpace(p.src[start:end]).clone()
+}
+
+func (p parser) fail(what string) error {
+	return errorf("line %d: %s", strings.Count(p.src[:p.pos], "\n") + 1, what)
+}
+
+const maxDepth = 50
+
+// Run fills in a template.
+func (s Set) Run(name string, data Data) Result[string] {
+	b := strings.Builder{}
+	s.include(b, name, data, data, 0)?
+	return Ok(b.Build())
+}
+
+func (s Set) include(b mut strings.Builder, name string, here Data, page Data, depth int) Result[void] {
+	if depth == maxDepth {
+		return Err(errorf("template %s includes itself", name))
+	}
+	match s.templates.get(name) {
+		Some(parts) => return s.fill(b, parts, here, page, depth)
+		None => return Err(errorf("there is no template %s", name))
+	}
+}
+
+func (s Set) fill(b mut strings.Builder, parts []part, here Data, page Data, depth int) Result[void] {
+	for _, p := range parts {
+		match p {
+			text(t) => b.WriteString(t)
+			value(name, safe) => match find(name, here, page) {
+				Some(Text(t)) if safe => b.WriteString(markdown.Escape(t))
+				Some(Text(t)) => b.WriteString(t)
+				_ => {}
+			}
+			include(name) => s.include(b, name, here, page, depth+1)?
+			section(name, then, other) => match find(name, here, page) {
+				Some(List(items)) if len(items) > 0 => {
+					for _, item := range items {
+						s.fill(b, then, item, page, depth)?
+					}
+				}
+				Some(d) if !d.isEmpty() => s.fill(b, then, here, page, depth)?
+				_ => s.fill(b, other, here, page, depth)?
+			}
+		}
+	}
+	return Ok()
+}
+
+func (d Data) isEmpty() bool {
+	return match d {
+		Text(s) => s == ""
+		List(l) => len(l) == 0
+		Fields(m) => len(m) == 0
+	}
+}
+
+// find looks a name up in the element of the innermost section, then in the
+// data of the page. "." is the element itself.
+func find(name string, here Data, page Data) Option[&Data] {
+	if name == "." {
+		return Some(here)
+	}
+	if Fields(m) := here {
+		if Some(d) := m.get(name) {
+			return Some(d)
+		}
+	}
+	return match page {
+		Fields(m) => m.get(name)
+		_ => None
+	}
+}
