@@ -1,0 +1,369 @@
+// The Alloy end of the connections in tests/tls_test.go.
+package main
+
+import (
+	"crypto/tls"
+	"fmt"
+	"http"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func text(r Result[void]) string {
+	match r {
+		Ok(_) => return "ok"
+		Err(e) => {
+			if net.IsTimeout(e) {
+				return "timeout: " + e.message()
+			}
+			if net.IsCancelled(e) {
+				return "cancelled: " + e.message()
+			}
+			return "error: " + e.message()
+		}
+	}
+}
+
+// config of a client: a file of roots or "system", a name or "-".
+func config(roots string, name string) Result[tls.Config] {
+	cfg := tls.Config{}
+	if roots == "none" {
+		cfg.RootCAs = Some(tls.NewCertPool())
+	} else if roots == "insecure" {
+		cfg.InsecureSkipVerify = true
+	} else if roots != "system" {
+		pool := tls.NewCertPool()
+		pool.AppendCertsFromPEM(os.ReadFile(roots)?)?
+		cfg.RootCAs = Some(pool)
+	}
+	if name != "-" {
+		cfg.ServerName = name.clone()
+	}
+	return Ok(cfg)
+}
+
+// Sends line and reads to the end.
+func hello(address string, cfg tls.Config, line string) Result[void] {
+	c := tls.DialTimeout("tcp", address, cfg, 10 * time.Second)?
+	s := c.ConnectionState()
+	fmt.Println(tls.VersionName(s.Version), s.CipherSuite, "alpn=" + s.NegotiatedProtocol)
+	_ = c.WriteString(line)?
+	if line == "ping\n" {
+		c.CloseWrite()?
+	}
+	buf := make([]byte, 65536)
+	total := 0
+	for {
+		n := match c.Read(buf) {
+			Ok(n) => n
+			Err(e) => {
+				fmt.Println("after", total)
+				return Err(e)
+			}
+		}
+		if n == 0 {
+			break
+		}
+		if total == 0 && n < 100 {
+			fmt.Print(string(buf[:n].clone()))
+		}
+		total += n
+	}
+	fmt.Println("read", total)
+	return Ok()
+}
+
+func pattern(i int) byte {
+	return byte(i * 7 + i >> 11)
+}
+
+func send(c tls.Conn, total int) Result[void] {
+	chunk := make([]byte, 100000)
+	at := 0
+	step := 1
+	for at < total {
+		n := min(step, len(chunk), total - at)
+		for i := 0; i < n; i++ {
+			chunk[i] = pattern(at + i)
+		}
+		_ = c.Write(chunk[:n])?
+		at += n
+		step = step * 3 % 100003
+	}
+	return c.CloseWrite()
+}
+
+func receive(c tls.Conn, total int) Result[void] {
+	buf := make([]byte, 70000)
+	at := 0
+	for {
+		n := c.Read(buf)?
+		if n == 0 {
+			break
+		}
+		for i := 0; i < n; i++ {
+			if buf[i] != pattern(at + i) {
+				return Err(errorf("byte %d is wrong", at + i))
+			}
+		}
+		at += n
+	}
+	if at != total {
+		return Err(errorf("%d bytes instead of %d", at, total))
+	}
+	return Ok()
+}
+
+// Writes and reads at the same time, against an echo.
+func duplex(address string, cfg tls.Config, total int) Result[void] {
+	c := tls.Dial("tcp", address, cfg)?
+	scope {
+		w := go send(c, total)
+		r := go receive(c, total)
+		w.wait()?
+		r.wait()?
+	}
+	return Ok()
+}
+
+func many(address string, cfg tls.Config, conns int, total int) Result[void] {
+	scope {
+		tasks := []Task[Result[void]]{}
+		for i := 0; i < conns; i++ {
+			tasks.append(go duplex(address, cfg, total))
+		}
+		for _, t := range tasks {
+			t.wait()?
+		}
+	}
+	return Ok()
+}
+
+// Two readers and two writers on one connection, which count bytes only.
+func shared_conn(address string, cfg tls.Config, total int) Result[void] {
+	c := tls.Dial("tcp", address, cfg)?
+	seen := atomic(0)
+	scope {
+		readers := []Task[Result[void]]{}
+		for i := 0; i < 2; i++ {
+			readers.append(go func() Result[void] {
+				buf := make([]byte, 777)
+				for seen.load() < total {
+					n := c.Read(buf)?
+					if n == 0 {
+						break
+					}
+					_ = seen.add(n)
+				}
+				if seen.load() == total {
+					c.CloseWrite()? // ends the other reader's wait
+				}
+				return Ok()
+			}())
+		}
+		scope {
+			for i := 0; i < 2; i++ {
+				_ = go func() Result[void] {
+					b := make([]byte, 1000)
+					for j := 0; j < total / 2000; j++ {
+						_ = c.Write(b)?
+					}
+					return Ok()
+				}()
+			}
+		}
+		for _, t := range readers {
+			t.wait()?
+		}
+	}
+	fmt.Println(seen.load())
+	return Ok()
+}
+
+func fill(c tls.Conn) Result[void] {
+	b := make([]byte, 100000)
+	for {
+		_ = c.Write(b)?
+	}
+}
+
+// Blocks at a point of a connection until it is stopped.
+func block(point string, how string, address string, cfg tls.Config) Result[void] {
+	limit := time.Duration(0)
+	if how == "timeout" {
+		limit = 200 * time.Millisecond
+	}
+	if point == "dial" {
+		_ = tls.DialTimeout("tcp", address, cfg, limit)?
+		return Ok()
+	}
+	if point == "accept" {
+		l := net.Listen("tcp", "127.0.0.1:0")?
+		client := net.Dial("tcp", l.Addr())?
+		own_cfg := tls.Config{}
+		own_cfg.Certificates.append(tls.LoadX509KeyPair(address, cfg.ServerName)?)
+		s := tls.NewListener(l, own_cfg)?
+		c := s.Accept()?
+		c.SetTimeout(limit)
+		done := c.Handshake()
+		client.Close()
+		return done
+	}
+	c := tls.Dial("tcp", address, cfg)?
+	c.SetTimeout(limit)
+	if point == "read" {
+		buf := make([]byte, 10)
+		_ = c.Read(buf)?
+		return Ok()
+	}
+	return fill(c)
+}
+
+func handle(c own tls.Conn) {
+	c.SetTimeout(20 * time.Second)
+	if Err(e) := c.Handshake() {
+		fmt.Println("handshake:", e.message())
+		return
+	}
+	s := c.ConnectionState()
+	fmt.Println(tls.VersionName(s.Version), "sni=" + s.ServerName, "alpn=" + s.NegotiatedProtocol)
+	buf := make([]byte, 30000)
+	for {
+		match c.Read(buf) {
+			Ok(n) => {
+				if n == 0 {
+					return
+				}
+				if string(buf[:n].clone()) == "abort" {
+					c.Abort()
+					return
+				}
+				if Err(e) := c.Write(buf[:n]) {
+					fmt.Println("write:", e.message())
+					return
+				}
+			}
+			Err(e) => {
+				fmt.Println("read:", e.message())
+				return
+			}
+		}
+	}
+}
+
+// Echoes until standard input ends. args: cert and key files.
+func server(files []string) Result[void] {
+	cfg := tls.Config{NextProtos: []string{"b", "a"}}
+	for i := 0; i + 1 < len(files); i += 2 {
+		cfg.Certificates.append(tls.LoadX509KeyPair(files[i], files[i + 1])?)
+	}
+	l := tls.Listen("tcp", "127.0.0.1:0", cfg)?
+	fmt.Println(l.Addr())
+	scope {
+		go func() {
+			for Ok(c) := l.Accept() {
+				go handle(c)
+			}
+		}()
+		buf := make([]byte, 1)
+		_ = os.Stdin.Read(buf)?
+		l.Shutdown()
+	}
+	return Ok()
+}
+
+func web_server(cert string, key string) Result[void] {
+	s := http.NewServer()
+	s.ReadHeaderTimeout = 2 * time.Second
+	s.Handle("POST /echo", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		_ = w.Write(r.Body)?
+		return Ok()
+	})
+	s.Handle("GET /big", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		for i := 0; i < 300; i++ {
+			w.WriteString(strings.Repeat("0123456789", 1000))
+		}
+		return Ok()
+	})
+	s.Handle("GET /half", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("half")
+		w.Flush()?
+		return Err(errorf("no more"))
+	})
+	cfg := tls.Config{NextProtos: []string{"http/1.1"}}
+	cfg.Certificates.append(tls.LoadX509KeyPair(cert, key)?)
+	l := tls.Listen("tcp", "127.0.0.1:0", cfg)?
+	fmt.Println(l.Addr())
+	stop := make(chan bool, 1)
+	scope {
+		t := go s.ServeTLSUntil(l, stop)
+		buf := make([]byte, 1)
+		_ = os.Stdin.Read(buf)?
+		stop <- true
+		t.wait()?
+	}
+	fmt.Println("stopped")
+	return Ok()
+}
+
+func fetch(roots string, urls []string) Result[void] {
+	c := http.NewClient()
+	c.TLS = config(roots, "-")?
+	for _, u := range urls {
+		r := http.NewRequest("GET", u)
+		r.SetHeader("Authorization", "secret")
+		match c.Do(r) {
+			Ok(res) => fmt.Println(res.Status, len(res.Body), strings.TrimSpace(res.Text()[:min(100, len(res.Body))]))
+			Err(e) => fmt.Println("error:", e.message())
+		}
+	}
+	return Ok()
+}
+
+func main() {
+	args := os.Args()
+	switch args[1] {
+	case "pair":
+		fmt.Println(text(tls.LoadX509KeyPair(args[2], args[3]).map(func(c) {})))
+	case "pool":
+		p := tls.NewCertPool()
+		fmt.Println(text(p.AppendCertsFromPEM([]byte(args[2]))))
+	case "hello":
+		fmt.Println(text(hello(args[2], config(args[3], args[4]).unwrap(), "ping\n")))
+	case "say":
+		fmt.Println(text(hello(args[2], config(args[3], args[4]).unwrap(), args[5])))
+	case "hello13":
+		cfg := config(args[3], args[4]).unwrap()
+		cfg.MinVersion = tls.VersionTLS13
+		cfg.NextProtos = []string{"a", "z"}
+		fmt.Println(text(hello(args[2], cfg, "ping\n")))
+	case "many":
+		n := strconv.Atoi(args[5]).unwrap()
+		size := strconv.Atoi(args[6]).unwrap()
+		fmt.Println(text(many(args[2], config(args[3], args[4]).unwrap(), n, size)))
+	case "shared":
+		fmt.Println(text(shared_conn(args[2], config(args[3], args[4]).unwrap(), 2000000)))
+	case "block":
+		point := args[2].clone()
+		how := args[3].clone()
+		address := args[4].clone()
+		cfg := config(args[5], args[6]).unwrap()
+		if how == "cancel" {
+			_ = time.WithTimeout(200 * time.Millisecond, func() bool {
+				fmt.Println(text(block(point, how, address, cfg)))
+				return true
+			})
+		} else {
+			fmt.Println(text(block(point, how, address, cfg)))
+		}
+	case "server":
+		fmt.Println(text(server(args[2:])))
+	case "web":
+		fmt.Println(text(web_server(args[2], args[3])))
+	case "fetch":
+		fmt.Println(text(fetch(args[2], args[3:])))
+	}
+}

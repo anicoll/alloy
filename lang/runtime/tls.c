@@ -42,8 +42,6 @@ enum { AGAIN_READ = -300000, AGAIN_WRITE, BUSY };
 
 // ---- the library ----
 
-int32_t rt_net_shutdown(int32_t fd, int32_t how);  // net.c
-
 static struct {
 #define F(ret, name, args) ret(*name) args;
   OSSL_FUNCS(F)
@@ -224,7 +222,11 @@ RT_NOINLINE void *rt_tls_cert_parse(const uint8_t *cp, int64_t cn, const uint8_t
   o.BIO_free(b);
   if (!c->key) {
     if (asked) say(err, "the private key is encrypted, which isn't supported");
-    else ossl_error(err, "no private key in the PEM data");
+    else {
+      char why[ERR_CAP];
+      ossl_error(why, "nothing found");
+      snprintf(err, ERR_CAP, "no usable private key in the PEM data (%.200s)", why);
+    }
     goto fail;
   }
   if (!o.X509_check_private_key(c->leaf, c->key)) {
@@ -816,7 +818,8 @@ RT_NOINLINE int64_t rt_tls_close_write(void *conn, int64_t deadline) {
       continue;
     }
     unlock_and_wake(t, false, true);
-    if (r == 0) r = rt_net_shutdown(t->fd, 1);
+    // Fails if the other end has left already, which is no concern here.
+    if (r == 0) shutdown(t->fd, SHUT_WR);
     return r;
   }
 }
