@@ -79,7 +79,7 @@ func (g countedGen) loop(name string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "func %s(xs mut []int, ys mut []int, c mut [][]int, g mut Grid, h mut []int, lo int, hi0 int, k0 int, m0 int, s0 int) int {\n", name)
-	b.WriteString("hi, k, m, s := hi0, k0, m0, s0\narr := [8]int{1, 2, 3, 4, 5, 6, 7, 8}\nacc := 1\nfuel := 3000\n_, _, _, _, _ = hi, k, m, s, arr[0]\n")
+	b.WriteString("hi, k, m, s := hi0, k0, m0, s0\nvar arr [" + g.of("8", "33") + "]int\narr[k0&7] = 3\nacc := 1\nfuel := 3000\n_, _, _, _, _ = hi, k, m, s, arr[0]\n")
 	fmt.Fprintf(&b, "for %s {\n", head)
 	fuel := "fuel--\nif fuel < 0 {\nbreak\n}\n"
 	last := g.pct(50)

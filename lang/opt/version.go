@@ -64,6 +64,7 @@ const (
 	maxVersionStmts  = 160
 	minRounds        = 3 // less one
 	maxVersionChecks = 16
+	shortArray       = 32
 	bigCount         = int64(1) << 62 // bound of a counter used as it is
 	bigScaled        = int64(1) << 31 // bound of a counter, and of its factor, in s*i
 	bigStep          = int64(1) << 31
@@ -178,6 +179,13 @@ func (v *versioner) run() *mir.Block {
 	}
 	if len(checks) == 0 || len(checks) > maxVersionChecks {
 		return nil
+	}
+	// An array of a few elements bounds the rounds: the copy would be left soon,
+	// and vectors of just written elements stall the processor.
+	for _, c := range checks {
+		if n, ok := c.n.Const.(int64); ok && c.n.Kind == mir.OpConst && c.at.scale != nil && n <= shortArray {
+			return nil
+		}
 	}
 
 	// Locals that live only inside the loop get names of their own in the copy.
