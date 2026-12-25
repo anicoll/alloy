@@ -156,6 +156,29 @@ func __parse(s string, base0 int, bits int) (int, int) {
 
 // Atoi parses a decimal whole number.
 func Atoi(s string) Result[int] {
+	n := len(s)
+	if likely(n > 0 && n <= 18) {
+		// No 18 digits are out of range.
+		neg := s[0] == '-'
+		i := 0
+		if neg || s[0] == '+' {
+			i = 1
+		}
+		v := 0
+		ok := i < n
+		for i < n {
+			d := s[i] - '0'
+			ok = ok && d <= 9
+			v = v * 10 + int(d)
+			i++
+		}
+		if likely(ok) {
+			if neg {
+				v = -v
+			}
+			return Ok(v)
+		}
+	}
 	v, code := __parse(s, 10, 64)
 	if code == 1 {
 		return Err(__syntax("Atoi", s))

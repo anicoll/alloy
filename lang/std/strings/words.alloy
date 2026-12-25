@@ -1,0 +1,82 @@
+package strings
+
+// Eight bytes of text at a time in one register.
+
+const __ones8 = 0x0101010101010101
+const __high8 = 0x8080808080808080
+
+// __load_short reads n bytes, 1 to 8, into the low end of a word. The rest of
+// it is zero.
+func __load_short(p rawptr[byte], n int) uint64 {
+	if n >= 4 {
+		// If they overlap, the bits that meet are the same.
+		return __load32(p) | __load32(ptr_add(p, n - 4)) << uint(8 * (n - 4))
+	}
+	mid := n >> 1
+	return uint64(ptr_load(p)) | uint64(ptr_load(ptr_add(p, mid))) << uint(8 * mid) | uint64(ptr_load(ptr_add(p, n - 1))) << uint(8 * (n - 1))
+}
+
+// __case8 changes the case of the ASCII letters in w, whose bytes are all below
+// 128. Adding 128 - 'a' to a byte sets its top bit if it is 'a' or more, and
+// adding 127 - 'z' if it is more than 'z'. Letters are where only the first
+// does, and their case is the bit two places lower.
+func __case8(w uint64, up bool) uint64 {
+	first := uint64('A')
+	if up {
+		first = 'a'
+	}
+	from := w + __ones8 * (128 - first)
+	past := w + __ones8 * (127 - 25 - first)
+	return w ^ (from & ^past & __high8) >> 2
+}
+
+// __case_ascii writes s to p with the case of its letters changed, up to the
+// first 8 bytes that aren't all ASCII. It returns how far it got.
+func __case_ascii(p rawptr[byte], s string, up bool) int {
+	n := len(s)
+	src := str_ptr(s)
+	i := 0
+	for i + 8 <= n {
+		w := __load64(ptr_add(src, i))
+		if w & __high8 != 0 {
+			return i
+		}
+		__store64(ptr_add(p, i), __case8(w, up))
+		i += 8
+	}
+	if i < n && n > 8 {
+		w := __load64(ptr_add(src, n - 8))
+		if w & __high8 == 0 {
+			__store64(ptr_add(p, n - 8), __case8(w, up))
+			return n
+		}
+	}
+	return i
+}
+
+// __word_end is the position of the first white space at or after i, or the
+// length of s.
+func __word_end(s string, i int) int {
+	n := len(s)
+	p := str_ptr(s)
+	at := i
+	for at + 8 <= n {
+		// The lowest marked byte is the first one up to ' '. Those above it may
+		// be marked by a borrow.
+		w := __load64(ptr_add(p, at))
+		m := (w - __ones8 * 33) & ^w & __high8
+		if m == 0 {
+			at += 8
+			continue
+		}
+		at += int(ctz(m)) >> 3
+		if likely(__is_space(ptr_load(ptr_add(p, at)))) {
+			return at
+		}
+		at++
+	}
+	for at < n && !__is_space(ptr_load(ptr_add(p, at))) {
+		at++
+	}
+	return at
+}

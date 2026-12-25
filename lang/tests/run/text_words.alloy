@@ -1,0 +1,95 @@
+package main
+
+// Fields, ToUpper, ToLower and Atoi work on eight bytes at a time. Compared
+// with the plain way, for all lengths and with bytes on both sides of every
+// limit.
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func space(c byte) bool {
+	return c == ' ' || (c >= 9 && c <= 13)
+}
+
+func fields(s string) []string {
+	out := []string{}
+	cur := []byte{}
+	for i := 0; i < len(s); i++ {
+		if !space(s[i]) {
+			cur.append(s[i])
+		} else if len(cur) > 0 {
+			out.append(string(cur))
+			cur.clear()
+		}
+	}
+	if len(cur) > 0 {
+		out.append(string(cur))
+	}
+	return out
+}
+
+func upper(s string) string {
+	b := []byte(s)
+	for i := 0; i < len(b); i++ {
+		if b[i] >= 'a' && b[i] <= 'z' {
+			b[i] -= 32
+		}
+	}
+	return string(b)
+}
+
+func lower(s string) string {
+	b := []byte(s)
+	for i := 0; i < len(b); i++ {
+		if b[i] >= 'A' && b[i] <= 'Z' {
+			b[i] += 32
+		}
+	}
+	return string(b)
+}
+
+func main() {
+	odd := []byte{0, 1, 8, 9, 10, 13, 14, 31, 32, 32, 33, 34, '0', '@', 'A', 'Z', '[', '`', 'a', 'z', '{', 126, 127}
+	bad := 0
+	x := 1
+	for round := 0; round < 20000; round++ {
+		b := []byte{}
+		for i := 0; i < round % 41; i++ {
+			x = (x * 1103515245 + 12345) % 2147483648
+			if x >> 8 & 3 == 0 {
+				b.append(odd[(x >> 12) % len(odd)])
+			} else {
+				b.append(byte('a' + (x >> 12) % 26))
+			}
+		}
+		s := string(b)
+		if strings.Fields(s) != fields(s) || strings.ToUpper(s) != upper(s) || strings.ToLower(s) != lower(s) {
+			bad++
+		}
+		// Any byte may be next to a word, also those above 127.
+		if round % 41 > 0 {
+			b[x % len(b)] = byte(128 + x >> 20 & 127)
+			t := string(b)
+			if strings.Fields(t) != fields(t) {
+				bad++
+			}
+		}
+	}
+	fmt.Println("differences:", bad)
+	fmt.Println(strings.ToUpper("grüße an alle, straßen und äpfel"), strings.ToLower("ÀÉ ABCDEFGHIJ ÖÄÜ"), strings.ToUpper("é"), strings.ToUpper(""))
+	short := strings.ToUpper("abc")
+	copied := short.clone()
+	short += "defghijklmnopqrstuvwxyz"
+	fmt.Println(short, copied)
+
+	for _, s := range []string{"0", "-0", "+7", "-12", "999999999999999999", "-999999999999999999", "1000000000000000000", "9223372036854775807", "-9223372036854775808", "9223372036854775808", "", "-", "+", "--1", "1-", "12a", "1 ", "/", ":", "00000000000000000000012"} {
+		match strconv.Atoi(s) {
+			Ok(n) => fmt.Print(n, " ")
+			Err(e) => fmt.Print("[", e, "] ")
+		}
+	}
+	fmt.Println()
+}

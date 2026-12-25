@@ -201,9 +201,7 @@ func __fields(s string, lend bool) []string { // lend: see __split
 			i++
 		}
 		start := i
-		for i < n && !__is_space(s[i]) {
-			i++
-		}
+		i = __word_end(s, i)
 		if i > start {
 			out.append(__sub(s, start, i, lend))
 		}
@@ -358,9 +356,18 @@ func __map_case(s string, up bool) string {
 	if n == 0 {
 		return ""
 	}
+	if n <= 8 {
+		w := __load_short(str_ptr(s), n)
+		if w & __high8 == 0 {
+			// A block of 16 bytes is the smallest there is.
+			q := mem_alloc[byte](16)
+			__store64(q, __case8(w, up))
+			return str_from_raw(q, n, 16)
+		}
+	}
 	// The mappings above never change the encoded length.
 	p := mem_alloc[byte](n)
-	i := 0
+	i := __case_ascii(p, s, up)
 	for i < n {
 		c := s[i]
 		if c < 128 {
