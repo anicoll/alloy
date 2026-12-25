@@ -289,6 +289,8 @@ func TestTLSClientEnds(t *testing.T) {
 			c := tls.Server(raw, cfg)
 			bufio.NewReader(c).ReadString('\n')
 			c.Write(make([]byte, 50000))
+			// Closing with something unread would reset the connection.
+			io.Copy(io.Discard, c)
 			if orderly {
 				c.CloseWrite()
 			}

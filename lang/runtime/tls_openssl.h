@@ -48,6 +48,7 @@ struct stack_st_X509;
   C(ERR_LIB_PEM, 9)                     \
   C(PEM_R_NO_START_LINE, 108)           \
   C(SSL_R_HTTP_REQUEST, 156)            \
+  C(SSL_R_PACKET_LENGTH_TOO_LONG, 198)  \
   C(SSL_R_WRONG_VERSION_NUMBER, 267)    \
   C(SSL_AD_REASON_OFFSET, 1000)         \
   C(X509_V_OK, 0)                       \

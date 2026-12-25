@@ -115,7 +115,7 @@ static void ossl_error(char *err, const char *fallback) {
   const char *s = e ? o.ERR_reason_error_string(e) : NULL;
   int reason = (int)(e & 0x7fffff);
   if (!s) s = fallback;
-  if (reason == SSL_R_HTTP_REQUEST || reason == SSL_R_WRONG_VERSION_NUMBER)
+  if (reason == SSL_R_HTTP_REQUEST || reason == SSL_R_WRONG_VERSION_NUMBER || reason == SSL_R_PACKET_LENGTH_TOO_LONG)
     snprintf(err, ERR_CAP, "%s (is the other end speaking TLS?)", s);
   else if (reason >= SSL_AD_REASON_OFFSET && reason < SSL_AD_REASON_OFFSET + 256)
     snprintf(err, ERR_CAP, "the other end refused: %s", s);
