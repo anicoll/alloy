@@ -14,13 +14,13 @@ change, how a change is announced, and how to update code is in
 | System | State |
 | --- | --- |
 | Linux amd64 | Developed and measured here; everything is tested. |
-| Linux arm64 | The test programs and runtime tests pass under emulation (qemu), but for starting a program that doesn't exist, which qemu gets wrong. |
-| macOS arm64 | Written and compiles, but has not been run by its author. |
-| macOS amd64 | As macOS arm64, and no CI job either. |
+| Linux arm64 | The programs, library and runtime tests run in CI. |
+| macOS arm64 | As Linux arm64, with Apple's clang. |
+| macOS amd64 | Written, but nothing has run it. |
 
-On macOS a panic prints its message and line but no stack trace, the scheduler
-sleeps and wakes through pthreads, which is slower than Linux's futex, and
-`--sanitize` and `--pgo` are untried.
+On macOS a panic prints its message and line but no stack trace, and the
+scheduler sleeps and wakes through pthreads, which is slower than Linux's futex.
+`--sanitize=thread` is tested there; `--sanitize=address` and `--pgo` are not.
 
 ## Install
 
