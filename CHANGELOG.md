@@ -21,6 +21,10 @@ promises.
 
 ### Changed
 
+- On Linux, task and generator stacks ask for small pages
+  (`MADV_NOHUGEPAGE`), so a blocked task on a kernel with multi-size THP
+  enabled holds 4 KiB instead of 16 KiB. No change on macOS, and no
+  measured slowdown.
 - The language is at the top of the repository instead of in `lang/`. To
   update a clone, pull and run `go install ./cmd/alloyc` at its top. Without
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.
