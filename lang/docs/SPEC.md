@@ -312,7 +312,9 @@ Go's operators and precedence, with these differences:
   borrowing closure. It can't have type parameters.
 - Closures `func(x int) int { return x * k }` capture by borrow (copy types
   that the closure doesn't assign are copied). `own func(...) {...}` moves its
-  captures in and may be returned or stored; a borrowing closure may not.
+  captures in and may be returned or stored; a borrowing closure may not. So a
+  list, map, field or `Option` of funcs never borrows, and an `own func` can
+  capture it.
   A closure that changes what it borrowed is itself exclusive: it can't be
   copied into two tasks, or passed to itself. An `own` closure that changes its
   captures (also through a name bound by a pattern) can be reached from several places, so it is checked at run time:
@@ -404,6 +406,9 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   of a disabled level are not evaluated. `log.SetLevel` sets the level.
 - `json.Encode`, `EncodeIndent` and `Decode[T]` are generated per type. A
   struct is an object of its exported fields (`json:"name,omitempty"`, `"-"`);
+  the fields of an embedded struct count as its own by Go's rules, unless it has
+  a name in a tag or `MarshalJSON`/`UnmarshalJSON` methods (these are not
+  promoted: the field is a member under the type's name);
   keys match exactly, else ignoring ASCII case; unknown keys are skipped;
   missing ones leave the zero value, and are an error for a field without one.
   Maps are written in key order. `<`, `>`, `&`, U+2028 and U+2029 are escaped as

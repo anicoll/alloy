@@ -50,6 +50,9 @@ type file struct {
 	pkg     *pkg
 	ast     *ast.File
 	imports map[string]*importRef
+
+	// Written by the checker for a type of the program: may use all its parts.
+	generated bool
 }
 
 type importRef struct {

@@ -667,7 +667,7 @@ func (f *fn) findField(o *opd, name string, pos ast.Pos) *opd {
 
 // visible reports whether a name of another package can be used here.
 func (f *fn) visible(owner, name string) bool {
-	if exported(name) || f.pkg == nil || f.pkg.prefix == owner {
+	if exported(name) || f.pkg == nil || f.pkg.prefix == owner || f.file != nil && f.file.generated {
 		return true
 	}
 	if owner == "" {

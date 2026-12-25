@@ -712,7 +712,7 @@ Wrap the `go` in `scope { }` so that the task is finished before `x` is read.
 
 `json.Encode` and `json.Decode[T]` are compiled for each type: no reflection.
 Exported fields are written under their names or `json:"name,omitempty"` tags,
-as in Go. An enum variant is `"Empty"`, `{"Circle":2}` or `{"Rect":[1,2]}`.
+as in Go, and those of an embedded struct among them. An enum variant is `"Empty"`, `{"Circle":2}` or `{"Rect":[1,2]}`.
 
 ```go
 package main

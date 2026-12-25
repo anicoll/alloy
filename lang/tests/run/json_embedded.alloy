@@ -1,0 +1,84 @@
+package main
+
+import (
+	"fmt"
+	"json"
+)
+
+type Base struct {
+	ID    int `json:"id"`
+	Name  string
+	Notes []string `json:"notes,omitempty"`
+	seen  int
+}
+
+type stamp struct {
+	At   int
+	Kind string `json:"kind"`
+}
+
+type Deep struct {
+	*Base
+	Level int
+}
+
+type Money struct {
+	Cents int
+}
+
+func (m Money) MarshalJSON() string { return fmt.Sprintf("\"%d.%02d\"", m.Cents/100, m.Cents%100) }
+
+type Page struct {
+	Base
+	stamp
+	Title string
+	Name  string // hides that of Base
+}
+
+type Named struct {
+	Base `json:"base"`
+	Money
+	N int
+}
+
+type Left struct {
+	Same int
+	X    int
+}
+
+type Right struct {
+	Same int
+	X    int `json:"X"`
+}
+
+// Same is in both and so in neither; X counts where it has a tag.
+type Both struct {
+	Left
+	Right
+}
+
+type Must struct {
+	Inner
+	B int
+}
+
+type Inner struct {
+	Next *int
+}
+
+func main() {
+	p := Page{Base: Base{ID: 7, Name: "in", seen: 3}, stamp: stamp{At: 1, Kind: "k"}, Title: "t", Name: "out"}
+	text := json.Encode(p)
+	fmt.Println(text)
+	q := json.Decode[Page](text).unwrap()
+	fmt.Println(q)
+	fmt.Println(json.Decode[Page](`{"KIND": "z", "Base": {"id": 9}, "notes": ["n"]}`))
+
+	d := json.Decode[Deep](`{"id": 1, "Name": "d", "Level": 2}`).unwrap()
+	fmt.Println(d.ID, d.Name, d.Level, json.Encode(d))
+	fmt.Println(json.Encode(Named{Base: Base{Name: "b"}, Money: Money{Cents: 1250}, N: 1}))
+	fmt.Println(json.Encode(Both{Left: Left{1, 2}, Right: Right{3, 4}}))
+	fmt.Println(json.Decode[Both](`{"Same": 5, "X": 6}`))
+	fmt.Println(json.Decode[Must](`{"Next": 4}`).map(func(m) => *m.Next))
+	fmt.Println(json.Decode[Must](`{"B": 4}`).map(func(m) => *m.Next))
+}

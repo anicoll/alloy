@@ -2,6 +2,7 @@ package check
 
 import (
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/anicoll/alloy/lang/ast"
@@ -402,7 +403,7 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 	}
 	switch {
 	case f.lit.Own:
-		if outer.t.HoldsBorrow() && outer.t.Kind != types.Func && !f.lift || outer.byRef {
+		if holdsRef(outer.t) && !f.lift || outer.byRef {
 			f.errf(pos, "own func can't capture %s, which is borrowed", outer.name).Help = "clone it into a variable first: " + outer.name + "2 := " + outer.name + ".clone()"
 			v.t = c.bad
 			v.local = &hir.Local{Name: v.name, Type: c.bad, Pos: pos}
@@ -447,6 +448,22 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 		f.named.outer = append(f.named.outer, outer)
 	}
 	return v
+}
+
+// holdsRef reports whether t has a borrow in it. Func values in lists and the
+// like don't count: only a closure that owns its captures can be put there.
+func holdsRef(t *types.Type) bool {
+	switch t.Kind {
+	case types.Ref:
+		return true
+	case types.Array, types.List, types.Box:
+		return holdsRef(t.Elem)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, holdsRef)
+	case types.Struct, types.Enum:
+		return slices.ContainsFunc(t.Named.Args, holdsRef)
+	}
+	return false
 }
 
 // topLevel reports whether a variable lives until the function returns.
@@ -578,7 +595,7 @@ func (f *fn) cantMove(o *opd, what string) {
 	case o.v != nil && o.v.fn != nil && o.v.fn.parent != nil && o.v.fn.caps != nil && f.isCapture(o.v):
 		f.errf(o.pos, "%s was captured by this closure, which only borrows it, but%s needs to own it", o.text(), orDefault(what, " this")).Help = help
 	case o.t.Kind == types.Func:
-		f.errf(o.pos, "%s can't be moved out of the place that owns it%s", o.text(), what).Help = "call it there, or pass it to a parameter that borrows"
+		f.errf(o.pos, "%s is only borrowed here, but%s needs to own it", o.text(), orDefault(what, " this")).Help = "call it there, or pass it to a parameter that borrows"
 	default:
 		h := f.errf(o.pos, "%s only borrows its %s here, but%s needs to own it", o.text(), c.ts(o.t), orDefault(what, " this"))
 		h.Help = help
