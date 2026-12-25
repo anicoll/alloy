@@ -1,0 +1,36 @@
+circle 2
+square ab 3
+other 2
+big circle
+warm
+circle 3 27
+  no name
+square ab! 3 9
+  named square ab!
+other 4 4
+  named rect
+big circle 1323
+  no name
+warm 1
+  no name
+got xy
+drop xy
+owned xy
+got zy
+drop zy
+owned zy
+named rect
+rest 3
+25
+drop conv
+28
+circle 1 named rect no name
+gen circle 4
+gen named rect
+gen named square g
+square g
+drop g
+drop new
+circle 9
+end
+drop ab!

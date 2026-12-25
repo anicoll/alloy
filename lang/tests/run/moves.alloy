@@ -1,0 +1,63 @@
+package main
+
+import "fmt"
+
+type Box struct {
+	items []string
+}
+
+func take(b own Box) int {
+	return len(b.items)
+}
+
+func add(b mut Box, s own string) {
+	b.items.append(s)
+}
+
+func pick(flag bool, a own string, b own string) string {
+	if flag {
+		return a
+	}
+	return b
+}
+
+func main() {
+	b := Box{items: []string{}}
+	add(b, "one")
+	add(b, "two")
+	name := "three"
+	add(b, name.clone())
+	add(b, name)
+	c := b
+	fmt.Println(c.items)
+	n := take(c)
+	c = Box{items: []string{"again"}}
+	fmt.Println(n, c.items)
+
+	s := "start"
+	for i := 0; i < 3; i++ {
+		t := s
+		s = t + "."
+	}
+	fmt.Println(s)
+	fmt.Println(pick(true, "a", "b"), pick(false, "a", "b"))
+
+	x := "moved"
+	var y string
+	if len(x) > 0 {
+		y = x
+		x = "fresh"
+	}
+	fmt.Println(x, y)
+
+	d := c.clone()
+	d.items.append("more")
+	fmt.Println(c.items, d.items)
+	first := replace(d.items[0], "swapped")
+	fmt.Println(first, d.items)
+	last := d.items.pop().unwrap()
+	gone := d.items.remove(0)
+	fmt.Println(last, gone, d.items, len(d.items))
+	e := move(d)
+	fmt.Println(len(e.items))
+}

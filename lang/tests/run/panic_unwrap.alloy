@@ -1,0 +1,9 @@
+package main
+
+import "fmt"
+
+func main() {
+	var o Option[int] = None
+	fmt.Println("before")
+	fmt.Println(o.unwrap())
+}

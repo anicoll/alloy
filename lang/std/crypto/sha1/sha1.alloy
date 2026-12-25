@@ -1,0 +1,151 @@
+// Package sha1 implements SHA-1. It is broken as a security measure.
+package sha1
+
+const Size = 20      // bytes in a digest
+const BlockSize = 64 // bytes hashed at a time
+
+// A Digest is a SHA-1 computation in progress.
+type Digest struct {
+	h     [5]uint32
+	block [64]byte
+	n     int // bytes in block
+	total uint64
+}
+
+// New is a Digest with nothing written yet.
+func New() Digest {
+	var block [64]byte
+	return Digest{h: [5]uint32{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}, block: block, n: 0, total: 0}
+}
+
+func (d mut Digest) __write(p rawptr[byte], len_ int) {
+	d.total += uint64(len_)
+	i := 0
+	if d.n > 0 {
+		for d.n < 64 && i < len_ {
+			d.block[d.n] = ptr_load(ptr_add(p, i))
+			d.n++
+			i++
+		}
+		if d.n < 64 {
+			return
+		}
+		__compress(d.h, ptr_cast[byte](ptr_of(d.block)))
+		d.n = 0
+	}
+	for len_ - i >= 64 {
+		__compress(d.h, ptr_add(p, i))
+		i += 64
+	}
+	for i < len_ {
+		d.block[d.n] = ptr_load(ptr_add(p, i))
+		d.n++
+		i++
+	}
+}
+
+// Write adds data to what is hashed. It never returns Err.
+func (d mut Digest) Write(data []byte) Result[int] {
+	d.__write(list_ptr(data), len(data))
+	return Ok(len(data))
+}
+
+// WriteString adds s to what is hashed. It never returns Err.
+func (d mut Digest) WriteString(s string) Result[int] {
+	d.__write(str_ptr(s), len(s))
+	return Ok(len(s))
+}
+
+func (d Digest) __final(out mut [20]byte) {
+	// Work on a copy, so more may be written afterwards.
+	c := Digest{h: d.h, block: d.block, n: d.n, total: d.total}
+	var pad [72]byte
+	pad[0] = 0x80
+	gap := (55 - c.n + 64) % 64 + 1
+	bits := c.total * 8
+	for i := 0; i < 8; i++ {
+		pad[gap + i] = byte(bits >> uint64(56 - 8 * i))
+	}
+	c.__write(ptr_cast[byte](ptr_of(pad)), gap + 8)
+	for i := 0; i < 20; i++ {
+		out[i] = byte(c.h[i / 4] >> uint32(24 - 8 * (i % 4)))
+	}
+}
+
+// Sum appends the digest of what was written to b.
+func (d Digest) Sum(b []byte) []byte {
+	var out [20]byte
+	d.__final(out)
+	r := b.clone()
+	for i := 0; i < 20; i++ {
+		r.append(out[i])
+	}
+	return r
+}
+
+// Sum is the digest of data.
+func Sum(data []byte) [20]byte {
+	d := New()
+	d.__write(list_ptr(data), len(data))
+	var out [20]byte
+	d.__final(out)
+	return out
+}
+
+func __be(p rawptr[byte], i int) uint32 {
+	x := uint32(0)
+	mem_copy(ptr_cast[byte](ptr_of(x)), ptr_add(p, i), 4)
+	return bswap(x)
+}
+
+func __compress(h mut [5]uint32, p rawptr[byte]) {
+	var w [80]uint32
+	for i := 0; i < 16; i++ {
+		w[i] = __be(p, 4 * i)
+	}
+	for i := 16; i < 80; i++ {
+		w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
+	}
+	a := h[0]
+	b := h[1]
+	c := h[2]
+	d := h[3]
+	e := h[4]
+	for i := 0; i < 20; i++ {
+		t := rotl(a, 5) + (d ^ b & (c ^ d)) + e + uint32(0x5a827999) + w[i]
+		e = d
+		d = c
+		c = rotl(b, 30)
+		b = a
+		a = t
+	}
+	for i := 20; i < 40; i++ {
+		t := rotl(a, 5) + (b ^ c ^ d) + e + uint32(0x6ed9eba1) + w[i]
+		e = d
+		d = c
+		c = rotl(b, 30)
+		b = a
+		a = t
+	}
+	for i := 40; i < 60; i++ {
+		t := rotl(a, 5) + (b & c | d & (b | c)) + e + uint32(0x8f1bbcdc) + w[i]
+		e = d
+		d = c
+		c = rotl(b, 30)
+		b = a
+		a = t
+	}
+	for i := 60; i < 80; i++ {
+		t := rotl(a, 5) + (b ^ c ^ d) + e + uint32(0xca62c1d6) + w[i]
+		e = d
+		d = c
+		c = rotl(b, 30)
+		b = a
+		a = t
+	}
+	h[0] += a
+	h[1] += b
+	h[2] += c
+	h[3] += d
+	h[4] += e
+}

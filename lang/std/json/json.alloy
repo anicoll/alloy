@@ -1,0 +1,367 @@
+// Package json reads and writes JSON. Encode and Decode are compiled for each
+// type they are used with: no reflection. Struct fields map to their names, or
+// to `json:"name,omitempty"` tags; only exported fields take part.
+//
+// Enums have no JSON form of their own. A variant without payload is its name,
+// "Empty"; one with a payload is an object, {"Circle":2}; several payloads are
+// a list, {"Rect":[1,2]}.
+package json
+
+// Encode is the compact JSON of v. It panics on a NaN or infinite float.
+func Encode[T any](v T) string {
+	e := __Enc{buf: make([]byte, 0, 128)}
+	__json_enc(e, v)
+	return e.__string()
+}
+
+// EncodeIndent is Encode with every element on its own line, as Go's
+// MarshalIndent.
+func EncodeIndent[T any](v T, prefix string, indent string) string {
+	s := Encode(v)
+	return Indent(s, prefix, indent)
+}
+
+// Decode reads one JSON value into a T. Unknown object keys are ignored and
+// missing ones leave the zero value.
+func Decode[T any](text string) Result[T] {
+	d := __dec(text)
+	v := __json_dec[T](d)?
+	d.__end()?
+	return Ok(v)
+}
+
+// Valid reports whether text is one JSON value.
+func Valid(text string) bool {
+	d := __dec(text)
+	if d.__skip().is_err() {
+		return false
+	}
+	return d.__end().is_ok()
+}
+
+// ---- encoding ----
+
+type __Enc struct {
+	buf []byte
+}
+
+func (e mut __Enc) __string() string {
+	b := replace(e.buf, []byte{})
+	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
+	forget(b)
+	return s
+}
+
+func (e mut __Enc) __put(p rawptr[byte], n int) {
+	at := len(e.buf)
+	if unlikely(at + n > list_cap(e.buf)) {
+		e.buf.__grow(at + n)
+	}
+	d := list_ptr(e.buf)
+	mem_copy(ptr_add(d, at), p, n)
+	list_set(e.buf, d, at + n, list_cap(e.buf))
+}
+
+func (e mut __Enc) __raw(s string) {
+	e.__put(str_ptr(s), len(s))
+}
+
+func (e mut __Enc) __byte(c byte) {
+	e.buf.append(c)
+}
+
+// __key starts a member: a comma unless it is the first, then the quoted name
+// and the colon.
+func (e mut __Enc) __key(quoted string) {
+	n := len(e.buf)
+	if n > 0 && e.buf[n - 1] != '{' {
+		e.buf.append(',')
+	}
+	e.__raw(quoted)
+}
+
+func (e mut __Enc) __bool(v bool) {
+	if v {
+		e.__raw("true")
+	} else {
+		e.__raw("false")
+	}
+}
+
+func (e mut __Enc) __uint(v uint64) {
+	var tmp [3]uint64
+	p := ptr_cast[byte](ptr_of(tmp))
+	i := 20
+	x := v
+	for {
+		i--
+		ptr_store(ptr_add(p, i), byte('0' + x % 10))
+		x /= 10
+		if x == 0 {
+			break
+		}
+	}
+	e.__put(ptr_add(p, i), 20 - i)
+}
+
+func (e mut __Enc) __int(v int) {
+	if v < 0 {
+		e.buf.append('-')
+		e.__uint(uint64(0) - uint64(v))
+	} else {
+		e.__uint(uint64(v))
+	}
+}
+
+func (e mut __Enc) __float(v float64, bits int) {
+	if v != v || v > 1.7976931348623157e308 || v < -1.7976931348623157e308 {
+		panic("json: unsupported value: " + __nonfinite(v))
+	}
+	a := fabs(v)
+	verb := byte('f')
+	if a != 0.0 {
+		if bits == 64 && (a < 1e-6 || a >= 1e21) || bits == 32 && (float32(a) < float32(1e-6) || float32(a) >= float32(1e21)) {
+			verb = 'e'
+		}
+	}
+	var tmp [8]uint64
+	p := ptr_cast[byte](ptr_of(tmp))
+	n := rt_fmt_float(v, verb, int32(-1), int32(bits), p)
+	if verb == 'e' && n >= 4 && ptr_load(ptr_add(p, n - 4)) == 'e' && ptr_load(ptr_add(p, n - 3)) == '-' && ptr_load(ptr_add(p, n - 2)) == '0' {
+		// e-07 -> e-7, as Go.
+		ptr_store(ptr_add(p, n - 2), ptr_load(ptr_add(p, n - 1)))
+		n--
+	}
+	e.__put(p, n)
+}
+
+func __nonfinite(v float64) string {
+	if v != v {
+		return "NaN"
+	}
+	if v > 0.0 {
+		return "+Inf"
+	}
+	return "-Inf"
+}
+
+const __hexdigits = "0123456789abcdef"
+
+func __hasless(x uint64, n uint64) uint64 {
+	return (x - 0x0101010101010101 * n) & ^x & 0x8080808080808080
+}
+
+func __hasbyte(x uint64, c uint64) uint64 {
+	y := x ^ (0x0101010101010101 * c)
+	return (y - 0x0101010101010101) & ^y & 0x8080808080808080
+}
+
+func __load8(p rawptr[byte]) uint64 {
+	x := uint64(0)
+	mem_copy(ptr_cast[byte](ptr_of(x)), p, 8)
+	return x
+}
+
+// __plain is the number of bytes from i that are written as they are.
+func __plain(p rawptr[byte], i int, n int) int {
+	j := i
+	for j + 8 <= n {
+		x := __load8(ptr_add(p, j))
+		m := x & 0x8080808080808080 | __hasless(x, 0x20) | __hasbyte(x, '"') | __hasbyte(x, '\\') | __hasbyte(x, '<') | __hasbyte(x, '>') | __hasbyte(x, '&')
+		if m != 0 {
+			return j + ctz(m) / 8 - i
+		}
+		j += 8
+	}
+	for j < n {
+		c := ptr_load(ptr_add(p, j))
+		if c < 0x20 || c >= 0x80 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' {
+			break
+		}
+		j++
+	}
+	return j - i
+}
+
+func (e mut __Enc) __str(s string) {
+	p := str_ptr(s)
+	n := len(s)
+	e.buf.append('"')
+	i := 0
+	for i < n {
+		k := __plain(p, i, n)
+		if k > 0 {
+			e.__put(ptr_add(p, i), k)
+			i += k
+			if i >= n {
+				break
+			}
+		}
+		i += e.__special(s, i)
+	}
+	e.buf.append('"')
+}
+
+// __special writes the character at i and returns its width. As Go, it also
+// escapes <, > and &, and U+2028 and U+2029, and replaces invalid UTF-8.
+func (e mut __Enc) __special(s string, i int) int {
+	c := s[i]
+	if c >= 0x80 {
+		r, w := __rune_at(s, i)
+		if r == 0xfffd && w == 1 {
+			e.__raw("\\ufffd")
+		} else if r == 0x2028 {
+			e.__raw("\\u2028")
+		} else if r == 0x2029 {
+			e.__raw("\\u2029")
+		} else {
+			e.__put(ptr_add(str_ptr(s), i), w)
+		}
+		return w
+	}
+	if c == '"' {
+		e.__raw("\\\"")
+	} else if c == '\\' {
+		e.__raw("\\\\")
+	} else if c == '\n' {
+		e.__raw("\\n")
+	} else if c == '\r' {
+		e.__raw("\\r")
+	} else if c == '\t' {
+		e.__raw("\\t")
+	} else if c == 8 {
+		e.__raw("\\b")
+	} else if c == 12 {
+		e.__raw("\\f")
+	} else {
+		e.__raw("\\u00")
+		e.buf.append(__hexdigits[int(c >> 4)])
+		e.buf.append(__hexdigits[int(c & 15)])
+	}
+	return 1
+}
+
+func __enc_list[T any](e mut __Enc, xs []T) {
+	e.__byte('[')
+	for i := 0; i < len(xs); i++ {
+		if i > 0 {
+			e.__byte(',')
+		}
+		__json_enc(e, xs[i])
+	}
+	e.__byte(']')
+}
+
+// __enc_map writes the members in the order of their keys, as Go.
+func __enc_map[V any](e mut __Enc, m map[string]V) {
+	order := make([]int, 0, len(m))
+	for i := 0; i < len(m); i++ {
+		order.append(i)
+	}
+	order.sort_by(func(a int, b int) bool { return m.__key(a) < m.__key(b) })
+	e.__byte('{')
+	for k, i := range order {
+		if k > 0 {
+			e.__byte(',')
+		}
+		e.__str(m.__key(i))
+		e.__byte(':')
+		__json_enc(e, m.__value(i))
+	}
+	e.__byte('}')
+}
+
+func __enc_intmap[K any, V any](e mut __Enc, m map[K]V) {
+	names := make([]string, 0, len(m))
+	for i := 0; i < len(m); i++ {
+		t := __Enc{buf: []byte{}}
+		__json_enc(t, m.__key(i))
+		names.append(t.__string())
+	}
+	order := make([]int, 0, len(m))
+	for i := 0; i < len(m); i++ {
+		order.append(i)
+	}
+	order.sort_by(func(a int, b int) bool { return names[a] < names[b] })
+	e.__byte('{')
+	for k, i := range order {
+		if k > 0 {
+			e.__byte(',')
+		}
+		e.__byte('"')
+		e.__raw(names[i])
+		e.__raw("\":")
+		__json_enc(e, m.__value(i))
+	}
+	e.__byte('}')
+}
+
+func __enc_opt[T any](e mut __Enc, v Option[T]) {
+	match v {
+		Some(x) => __json_enc(e, x)
+		None => e.__raw("null")
+	}
+}
+
+// Indent rewrites compact or spaced JSON with one element per line.
+func Indent(text string, prefix string, indent string) string {
+	out := __Enc{buf: make([]byte, 0, len(text) * 2 + 16)}
+	depth := 0
+	instr := false
+	esc := false
+	opened := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if instr {
+			out.__byte(c)
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				instr = false
+			}
+			continue
+		}
+		if c == ' ' || c == '\n' || c == '\t' || c == '\r' {
+			continue
+		}
+		if opened {
+			opened = false
+			if c != '}' && c != ']' {
+				depth++
+				out.__newline(prefix, indent, depth)
+			} else {
+				out.__byte(c)
+				continue
+			}
+		}
+		if c == '"' {
+			instr = true
+			out.__byte(c)
+		} else if c == '{' || c == '[' {
+			out.__byte(c)
+			opened = true
+		} else if c == ',' {
+			out.__byte(c)
+			out.__newline(prefix, indent, depth)
+		} else if c == ':' {
+			out.__raw(": ")
+		} else if c == '}' || c == ']' {
+			depth--
+			out.__newline(prefix, indent, depth)
+			out.__byte(c)
+		} else {
+			out.__byte(c)
+		}
+	}
+	return out.__string()
+}
+
+func (e mut __Enc) __newline(prefix string, indent string, depth int) {
+	e.__byte('\n')
+	e.__raw(prefix)
+	for i := 0; i < depth; i++ {
+		e.__raw(indent)
+	}
+}

@@ -1,0 +1,68 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"strconv"
+	"os"
+	"bufio"
+	"errors"
+	"sync"
+	"math"
+	"sort"
+)
+
+type Big struct {
+	a    [16]int
+	name string
+}
+
+func main() {
+	var o Option[string] = Some("x" + "y")
+	fmt.Println(o.take(), o)
+	fmt.Println(o.or_else(func() string { return "else" }))
+	p := Some(2)
+	fmt.Println(p.and_then(func(v int) Option[int] { return Some(v * 2) }), p.ok_or("none").is_ok(), p.expect("p"), p.getOrElse(0))
+	r := strconv.Atoi("z").map_err(func(e error) error { return errors.Wrap(e, "outer") })
+	match r {
+		Ok(_) => {}
+		Err(e) => fmt.Println(e.message(), errors.Is(e, errors.New("x")))
+	}
+	s := "  Hello, World  "
+	fmt.Println(strings.IndexByte(s, 'o'), strings.IndexAny(s, "Wx"), strings.ContainsRune(s, 'W'), strings.ContainsAny(s, "xyz"))
+	fmt.Printf("%q %q %v\n", strings.TrimLeft(s, " "), strings.TrimRight(s, " "), strings.EqualFold("GoÉ", "goé"))
+	b := strings.Builder{}
+	b.Grow(10)
+	b.WriteString("abc")
+	fmt.Println(b.View(), b)
+	b.Reset()
+	b.Write([]byte("def"))
+	built := b.Build()
+	fmt.Println(built, len(built))
+	_ = os.Stdout().WriteString("direct\n")
+	w := bufio.NewWriter(os.Stdout())
+	w.WriteByte('w')
+	w.Write([]byte("riter\n"))
+	_ = w.Flush()
+	sc := bufio.NewScanner(os.Stdin())
+	sc.SplitWords()
+	words := []string{}
+	for sc.Scan() {
+		words.append(string(sc.Bytes()))
+	}
+	fmt.Println(words, sc.Err().is_none())
+	fmt.Println(sync.NumCPU() > 0, math.Cos(0.0), math.Round(2.5), math.Trunc(-2.5), math.Hypot(3.0, 4.0))
+	ch := make(chan Big, 2)
+	big := Big{name: "big"}
+	big.a[15] = 7
+	ch <- big
+	match <-ch {
+		Some(v) => fmt.Println(v.name, v.a[15])
+		None => {}
+	}
+	xs := []string{"b"}
+	xs.reserve(5)
+	xs.extend([]string{"c", "a"})
+	sort.Strings(xs)
+	fmt.Println(xs, strconv.FormatFloat(1.5, 'f', 3, 64), strconv.FormatBool(true), strconv.FormatUint(uint(7), 2))
+}

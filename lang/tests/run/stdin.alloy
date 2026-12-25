@@ -1,0 +1,22 @@
+package main
+
+import (
+	"fmt"
+	"bufio"
+	"os"
+	"strconv"
+)
+
+func main() {
+	sc := bufio.NewScanner(os.Stdin())
+	sum := 0
+	lines := []string{}
+	for sc.Scan() {
+		line := sc.Text()
+		match strconv.Atoi(line) {
+			Ok(n) => sum += n
+			Err(_) => lines.append(line.clone())
+		}
+	}
+	fmt.Println(sum, lines, len(lines))
+}

@@ -1,0 +1,45 @@
+both framings -> 400 Bad Request
+two lengths -> 400 Bad Request
+signed length -> 400 Bad Request
+list length -> 400 Bad Request
+odd coding -> 501 Not Implemented
+space before colon -> 400 Bad Request
+folded -> 400 Bad Request
+bare newline -> 400 Bad Request
+no host -> 400 Bad Request
+bad version -> 505 HTTP Version Not Supported
+bad line -> 400 Bad Request
+bad escape -> 400 Bad Request
+bad chunk -> 400 Bad Request
+chunk overrun -> 400 Bad Request
+huge chunk -> 413 Content Too Large
+large body -> 413 Content Too Large
+large head -> 431 Request Header Fields Too Large
+expect -> 200 OK
+http10 -> 200 OK
+pipelined -> 200 OK; 200 OK; 200 OK
+truncated -> 
+slow head -> HTTP/1.1 408 Request Timeout
+slow body -> HTTP/1.1 408 Request Timeout
+200 root 
+200 user 42 q=a b! 
+200 me 
+200 a/b c/d 
+404 Not Found
+ 
+500 Internal Server Error
+ 
+200 user 9 q=moved 
+http: stopped after 10 redirects
+200 348893 chunked true
+200 data text/x true true
+200 1000000
+200 0 4
+405 POST
+reused true
+true true true
+concurrent 50
+slow done
+idle closed 0
+server stopped
+cancelled server true

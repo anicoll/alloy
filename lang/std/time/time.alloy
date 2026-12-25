@@ -1,0 +1,536 @@
+// Package time. A Duration is a count of nanoseconds; a Time is an instant and
+// the location it is shown in.
+package time
+
+// Duration is a length of time in nanoseconds.
+type Duration int
+
+// Nanosecond is the unit of Duration.
+const Nanosecond Duration = 1
+
+// Microsecond is a thousand nanoseconds.
+const Microsecond Duration = 1000
+
+// Millisecond is a thousand microseconds.
+const Millisecond Duration = 1000000
+
+// Second is a thousand milliseconds.
+const Second Duration = 1000000000
+
+// Minute is sixty seconds.
+const Minute Duration = 60000000000
+
+// Hour is sixty minutes.
+const Hour Duration = 3600000000000
+
+// Seconds from 1 January of year 1 to 1970. The zero Time is year 1, as in Go.
+const __unix_abs = 62135596800
+const __day = 86400
+
+// Location says which clock a Time is read on: UTC, Local or a fixed zone.
+type Location int
+
+const UTC Location = 0   // offset zero
+const Local Location = 1 // the zone of the machine
+
+// FixedZone is a zone offset seconds east of UTC. The name isn't kept: such a
+// zone prints as its offset.
+func FixedZone(name string, offset int) Location {
+	if offset < -64800 || offset > 64800 {
+		panic("time: zone offset is out of range")
+	}
+	return Location(100000 + offset)
+}
+
+// Time is a moment, as read by Now.
+type Time struct {
+	sec  int
+	nsec int
+	// The monotonic clock in nanoseconds, or 0 if this time has no reading.
+	mono int
+	loc  int
+}
+
+// Now is the current time.
+func Now() Time {
+	w := rt_now_ns()
+	return Time{sec: w / 1000000000 + __unix_abs, nsec: w % 1000000000, mono: rt_mono_ns(), loc: 1}
+}
+
+// __at normalises nanoseconds into the second.
+func __at(sec int, nsec int, loc int) Time {
+	s := sec
+	n := nsec
+	if n < 0 || n >= 1000000000 {
+		s += n / 1000000000
+		n %= 1000000000
+		if n < 0 {
+			n += 1000000000
+			s--
+		}
+	}
+	return Time{sec: s, nsec: n, mono: 0, loc: loc}
+}
+
+// Unix is the local time sec seconds and nsec nanoseconds after 1970.
+func Unix(sec int, nsec int) Time {
+	return __at(sec + __unix_abs, nsec, 1)
+}
+
+// UnixMilli is the local time ms milliseconds after 1970.
+func UnixMilli(ms int) Time {
+	return Unix(ms / 1000, (ms % 1000) * 1000000)
+}
+
+// UnixMicro is the local time us microseconds after 1970.
+func UnixMicro(us int) Time {
+	return Unix(us / 1000000, (us % 1000000) * 1000)
+}
+
+// __days_from_civil counts days since 1 January of year 1. month is 1 to 12.
+func __days_from_civil(year int, month int, day int) int {
+	y := year
+	if month <= 2 {
+		y--
+	}
+	era := y / 400
+	if y < 0 {
+		era = (y - 399) / 400
+	}
+	yoe := y - era * 400
+	mp := (month + 9) % 12
+	doy := (153 * mp + 2) / 5 + day - 1
+	doe := yoe * 365 + yoe / 4 - yoe / 100 + doy
+	// 306 days lie between 1 March of year 0 and 1 January of year 1.
+	return era * 146097 + doe - 306
+}
+
+// __civil is the inverse: year, month and day of a day count.
+func __civil(days int) (int, int, int) {
+	z := days + 306
+	era := z / 146097
+	if z < 0 {
+		era = (z - 146096) / 146097
+	}
+	doe := z - era * 146097
+	yoe := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+	doy := doe - (365 * yoe + yoe / 4 - yoe / 100)
+	mp := (5 * doy + 2) / 153
+	day := doy - (153 * mp + 2) / 5 + 1
+	month := mp + 3
+	if mp >= 10 {
+		month = mp - 9
+	}
+	year := yoe + era * 400
+	if month <= 2 {
+		year++
+	}
+	return (year, month, day)
+}
+
+// Date is the time with these fields in loc. Values out of range carry over, as
+// in Go: 32 October is 1 November.
+func Date(year int, month Month, day int, hour int, min int, sec int, nsec int, loc Location) Time {
+	m := int(month) - 1
+	y := year + m / 12
+	m %= 12
+	if m < 0 {
+		m += 12
+		y--
+	}
+	days := __days_from_civil(y, m + 1, 1) + day - 1
+	wall := days * __day + hour * 3600 + min * 60 + sec
+	t := __at(wall, nsec, int(loc))
+	// wall is the reading on the zone's clock: take its offset away.
+	off := __offset(int(loc), t.sec)
+	utc := t.sec - off
+	off2 := __offset(int(loc), utc)
+	if off2 != off {
+		utc = t.sec - off2
+	}
+	t.sec = utc
+	return t
+}
+
+func __offset(loc int, sec int) int {
+	if loc == 0 {
+		return 0
+	}
+	if loc != 1 {
+		return loc - 100000
+	}
+	var buf [2]uint64
+	n := 0
+	return rt_zone(sec - __unix_abs, ptr_cast[byte](ptr_of(buf)), n)
+}
+
+// Zone is the abbreviation of the zone in effect and its offset in seconds east
+// of UTC.
+func (t Time) Zone() (string, int) {
+	if t.loc == 0 {
+		return ("UTC", 0)
+	}
+	if t.loc != 1 {
+		off := t.loc - 100000
+		return (__offset_name(off), off)
+	}
+	var buf [2]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := 0
+	off := rt_zone(t.sec - __unix_abs, p, n)
+	return (__str_copy(p, n), off)
+}
+
+// UTC is the same moment read in UTC.
+func (t Time) UTC() Time {
+	return Time{sec: t.sec, nsec: t.nsec, mono: t.mono, loc: 0}
+}
+
+// Local is the same moment read in the local zone.
+func (t Time) Local() Time {
+	return Time{sec: t.sec, nsec: t.nsec, mono: t.mono, loc: 1}
+}
+
+// In is the same moment read in loc.
+func (t Time) In(loc Location) Time {
+	return Time{sec: t.sec, nsec: t.nsec, mono: t.mono, loc: int(loc)}
+}
+
+// Location is the zone t is read in.
+func (t Time) Location() Location {
+	return Location(t.loc)
+}
+
+// __wall is the reading on the zone's clock, in seconds since year 1.
+func (t Time) __wall() int {
+	return t.sec + __offset(t.loc, t.sec)
+}
+
+func __floordiv(a int, b int) int {
+	q := a / b
+	if a % b < 0 {
+		q--
+	}
+	return q
+}
+
+// Month is a month of the year, January being 1.
+type Month int
+
+const (
+	January Month = iota + 1 // month 1
+	February      // month 2
+	March         // month 3
+	April         // month 4
+	May           // month 5
+	June          // month 6
+	July          // month 7
+	August        // month 8
+	September     // month 9
+	October       // month 10
+	November      // month 11
+	December      // month 12
+)
+
+const __months = [12]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+const __weekdays = [7]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+
+// String is the English name of the month.
+func (m Month) String() string {
+	if m >= January && m <= December {
+		return __months[int(m) - 1].clone()
+	}
+	return "%!Month(" + __itoa(int(m)) + ")"
+}
+
+// Weekday is a day of the week, Sunday being 0.
+type Weekday int
+
+const (
+	Sunday Weekday = iota // day 0 of the week
+	Monday         // day 1 of the week
+	Tuesday        // day 2 of the week
+	Wednesday      // day 3 of the week
+	Thursday       // day 4 of the week
+	Friday         // day 5 of the week
+	Saturday       // day 6 of the week
+)
+
+// String is the English name of the day.
+func (d Weekday) String() string {
+	if d >= Sunday && d <= Saturday {
+		return __weekdays[int(d)].clone()
+	}
+	return "%!Weekday(" + __itoa(int(d)) + ")"
+}
+
+func __itoa(i int) string {
+	f := __fmt_new()
+	f.int(i, 10, 0, -1, 0)
+	return __fmt_string(f)
+}
+
+// Date is the year, month and day.
+func (t Time) Date() (int, Month, int) {
+	y, m, d := __civil(__floordiv(t.__wall(), __day))
+	return (y, Month(m), d)
+}
+
+// Clock is the hour, minute and second.
+func (t Time) Clock() (int, int, int) {
+	s := t.__wall() % __day
+	if s < 0 {
+		s += __day
+	}
+	return (s / 3600, s / 60 % 60, s % 60)
+}
+
+// Year is the year of t in its zone.
+func (t Time) Year() int {
+	y, _, _ := t.Date()
+	return y
+}
+
+// Month is the month of t in its zone.
+func (t Time) Month() Month {
+	_, m, _ := t.Date()
+	return m
+}
+
+// Day is the day of the month.
+func (t Time) Day() int {
+	_, _, d := t.Date()
+	return d
+}
+
+// Hour is the hour, 0 to 23.
+func (t Time) Hour() int {
+	h, _, _ := t.Clock()
+	return h
+}
+
+// Minute is the minute, 0 to 59.
+func (t Time) Minute() int {
+	_, m, _ := t.Clock()
+	return m
+}
+
+// Second is the second, 0 to 59.
+func (t Time) Second() int {
+	_, _, s := t.Clock()
+	return s
+}
+
+// Nanosecond is the part of the second, in nanoseconds.
+func (t Time) Nanosecond() int {
+	return t.nsec
+}
+
+// Weekday is the day of the week.
+func (t Time) Weekday() Weekday {
+	// 1 January of year 1 was a Monday.
+	w := (__floordiv(t.__wall(), __day) + 1) % 7
+	if w < 0 {
+		w += 7
+	}
+	return Weekday(w)
+}
+
+// YearDay is the day of the year, from 1.
+func (t Time) YearDay() int {
+	days := __floordiv(t.__wall(), __day)
+	y, _, _ := __civil(days)
+	return days - __days_from_civil(y, 1, 1) + 1
+}
+
+// Unix is t in seconds since 1970 UTC.
+func (t Time) Unix() int {
+	return t.sec - __unix_abs
+}
+
+// UnixNano is t in nanoseconds since 1970 UTC.
+func (t Time) UnixNano() int {
+	return (t.sec - __unix_abs) * 1000000000 + t.nsec
+}
+
+// UnixMilli is t in milliseconds since 1970 UTC.
+func (t Time) UnixMilli() int {
+	return (t.sec - __unix_abs) * 1000 + t.nsec / 1000000
+}
+
+// UnixMicro is t in microseconds since 1970 UTC.
+func (t Time) UnixMicro() int {
+	return (t.sec - __unix_abs) * 1000000 + t.nsec / 1000
+}
+
+// IsZero reports whether t is the zero Time: 1 January of year 1, 00:00 UTC.
+func (t Time) IsZero() bool {
+	return t.sec == 0 && t.nsec == 0
+}
+
+// Add is t moved by d.
+func (t Time) Add(d Duration) Time {
+	r := __at(t.sec + int(d) / 1000000000, t.nsec + int(d) % 1000000000, t.loc)
+	if t.mono != 0 {
+		r.mono = t.mono + int(d)
+	}
+	return r
+}
+
+// AddDate adds calendar years, months and days.
+func (t Time) AddDate(years int, months int, days int) Time {
+	y, m, d := t.Date()
+	h, mi, s := t.Clock()
+	return Date(y + years, Month(int(m) + months), d + days, h, mi, s, t.nsec, Location(t.loc))
+}
+
+// Sub is t - u, from the monotonic clock when both have a reading of it. It
+// stops at the largest and smallest Duration.
+func (t Time) Sub(u Time) Duration {
+	if t.mono != 0 && u.mono != 0 {
+		return Duration(t.mono - u.mono)
+	}
+	s := t.sec - u.sec
+	if s > 9223372035 {
+		return Duration(9223372036854775807)
+	}
+	if s < -9223372035 {
+		return Duration(-9223372036854775807 - 1)
+	}
+	return Duration(s * 1000000000 + (t.nsec - u.nsec))
+}
+
+// Since is the time passed since t.
+func Since(t Time) Duration {
+	return Now().Sub(t)
+}
+
+// Until is the time left until t.
+func Until(t Time) Duration {
+	return t.Sub(Now())
+}
+
+// Compare is -1, 0 or 1 as t is before, the same instant as, or after u.
+func (t Time) Compare(u Time) int {
+	if t.sec < u.sec || t.sec == u.sec && t.nsec < u.nsec {
+		return -1
+	}
+	if t.sec == u.sec && t.nsec == u.nsec {
+		return 0
+	}
+	return 1
+}
+
+// Before reports whether t is earlier than u.
+func (t Time) Before(u Time) bool {
+	return t.Compare(u) < 0
+}
+
+// After reports whether t is later than u.
+func (t Time) After(u Time) bool {
+	return t.Compare(u) > 0
+}
+
+// Equal reports whether t and u are the same instant, in whatever zones.
+func (t Time) Equal(u Time) bool {
+	return t.Compare(u) == 0
+}
+
+// __mod is t modulo d, both counted from year 1.
+func (t Time) __mod(d int) int {
+	// (sec * 1e9 + nsec) % d without overflowing.
+	s := uint64(t.sec)
+	um := uint64(d)
+	hi := mul_hi(s, uint64(1000000000))
+	lo := s * 1000000000
+	lo2 := lo + uint64(t.nsec)
+	if lo2 < lo {
+		hi++
+	}
+	// Reduce the high word, then the low word bit by bit.
+	r := hi % um
+	for i := 63; i >= 0; i-- {
+		r = r << 1 | (lo2 >> uint64(i)) & 1
+		if r >= um {
+			r -= um
+		}
+	}
+	return int(r)
+}
+
+// Truncate rounds down to a multiple of d since year 1.
+func (t Time) Truncate(d Duration) Time {
+	if d <= 0 {
+		return Time{sec: t.sec, nsec: t.nsec, mono: 0, loc: t.loc}
+	}
+	r := t.__mod(int(d))
+	return __at(t.sec - r / 1000000000, t.nsec - r % 1000000000, t.loc)
+}
+
+// Round rounds to the nearest multiple of d, halfway values up.
+func (t Time) Round(d Duration) Time {
+	if d <= 0 {
+		return Time{sec: t.sec, nsec: t.nsec, mono: 0, loc: t.loc}
+	}
+	r := t.__mod(int(d))
+	if r < int(d) - r {
+		return __at(t.sec - r / 1000000000, t.nsec - r % 1000000000, t.loc)
+	}
+	up := int(d) - r
+	return __at(t.sec + up / 1000000000, t.nsec + up % 1000000000, t.loc)
+}
+
+// Sleep blocks the task for d; not at all if d <= 0.
+func Sleep(d Duration) {
+	rt_sleep_ns(int(d))
+}
+
+// After returns a channel that yields the time once, after d. It costs one
+// allocation and no task.
+func After(d Duration) chan Time {
+	return __chan_timer[Time](int(d))
+}
+
+// A Ticker yields the time on C every period. Ticks nobody takes are dropped.
+type Ticker struct {
+	C chan Time
+}
+
+// NewTicker is a Ticker with the period d. It panics if d <= 0.
+func NewTicker(d Duration) Ticker {
+	return Ticker{C: __chan_ticker[Time](int(d))}
+}
+
+// Stop ends the ticks. It does not close C.
+func (t Ticker) Stop() {
+	t.C.__stop_ticker()
+}
+
+// Tick is a ticker's channel, for a loop that never stops it.
+func Tick(d Duration) chan Time {
+	return __chan_ticker[Time](int(d))
+}
+
+func __signal[T any](f func() T, done chan bool) T {
+	v := f()
+	done <- true
+	return v
+}
+
+// WithTimeout runs f in a task. If d passes first, f is cancelled (its blocking
+// calls return early and cancelled() is true) and the result is an error, once f
+// has returned.
+func WithTimeout[T any](d Duration, f func() T) Result[T] {
+	done := make(chan bool, 1)
+	timer := After(d)
+	scope {
+		t := go __signal(f, done)
+		select {
+		case <-done:
+			return Ok(t.wait())
+		case <-timer:
+			rt_scope_cancel(scope_current())
+		}
+	}
+	return Err(errorf("timed out after %v", d))
+}

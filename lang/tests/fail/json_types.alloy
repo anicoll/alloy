@@ -1,0 +1,12 @@
+// error: json.Encode: func() has no JSON form
+package main
+
+import "json"
+
+type T struct {
+	F func()
+}
+
+func main() {
+	_ = json.Encode(T{F: func() {}})
+}

@@ -1,0 +1,102 @@
+package main
+
+import "fmt"
+
+type Stack[T any] struct {
+	items []T
+}
+
+func (s mut Stack[T]) Push(v own T) {
+	s.items.append(v)
+}
+
+func (s mut Stack[T]) Pop() Option[T] {
+	return s.items.pop()
+}
+
+func (s Stack[T]) Len() int {
+	return len(s.items)
+}
+
+type Number interface {
+	Area() int
+}
+
+type Sq struct {
+	side int
+}
+
+func (s Sq) Area() int {
+	return s.side * s.side
+}
+
+type Rc struct {
+	w int
+	h int
+}
+
+func (r Rc) Area() int {
+	return r.w * r.h
+}
+
+func Total[T Number](xs []T) int {
+	sum := 0
+	for i := 0; i < len(xs); i++ {
+		sum += xs[i].Area()
+	}
+	return sum
+}
+
+func Describe(n Number) int {
+	return n.Area() + 1
+}
+
+func Max[T ordered](a T, b T) T {
+	if a > b {
+		return a.clone()
+	}
+	return b.clone()
+}
+
+func Sum[T number](xs []T) T {
+	var s T
+	for _, x := range xs {
+		s += x
+	}
+	return s
+}
+
+func Index[T comparable](xs []T, x T) int {
+	for i, v := range xs {
+		if v == x {
+			return i
+		}
+	}
+	return -1
+}
+
+type Pair[K any, V any] struct {
+	k K
+	v V
+}
+
+func MakePair[K any, V any](k own K, v own V) Pair[K, V] {
+	return Pair[K, V]{k: k, v: v}
+}
+
+func main() {
+	s := Stack[string]{}
+	s.Push("a")
+	s.Push("b")
+	fmt.Println(s.Len(), s.Pop(), s.Pop(), s.Pop())
+	n := Stack[int]{items: []int{1}}
+	n.Push(2)
+	fmt.Println(n.Len(), n.items)
+	fmt.Println(Total([]Sq{Sq{2}, Sq{3}}), Total([]Rc{Rc{2, 5}}))
+	fmt.Println(Describe(Sq{4}), Describe(Rc{1, 1}))
+	fmt.Println(Max(3, 9), Max("pear", "apple"), Max[float64](2, 1.5))
+	fmt.Println(Sum([]int{1, 2, 3}), Sum([]float64{0.5, 0.25}))
+	fmt.Println(Index([]string{"a", "b", "c"}, "c"), Index([]int{1}, 7))
+	p := MakePair("x", []int{1})
+	fmt.Println(p)
+}

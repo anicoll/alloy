@@ -1,0 +1,49 @@
+// Package sort. Lists also have sort() and sort_by(less).
+package sort
+
+// Ints sorts xs in ascending order.
+func Ints(xs mut []int) {
+	xs.sort()
+}
+
+// Float64s sorts xs in ascending order.
+func Float64s(xs mut []float64) {
+	xs.sort()
+}
+
+// Strings sorts xs in ascending byte order.
+func Strings(xs mut []string) {
+	xs.sort()
+}
+
+// By sorts xs in the order given by less. The order of equal elements is not
+// kept.
+func By[T any](xs mut []T, less func(T, T) bool) {
+	xs.sort_by(less)
+}
+
+// IsSorted reports whether xs is in ascending order.
+func IsSorted[T ordered](xs []T) bool {
+	for i := 1; i < len(xs); i++ {
+		// A NaN goes before every other number.
+		if xs[i] < xs[i - 1] || xs[i] != xs[i] && xs[i - 1] == xs[i - 1] {
+			return false
+		}
+	}
+	return true
+}
+
+// Search returns where x is or would be inserted in the sorted list.
+func Search[T ordered](xs []T, x T) int {
+	lo := 0
+	hi := len(xs)
+	for lo < hi {
+		mid := int(uint(lo + hi) >> 1)
+		if xs[mid] < x {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}

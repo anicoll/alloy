@@ -1,0 +1,11 @@
+// error: can't be borrowed longer than the lock is held
+package main
+
+import "fmt"
+
+func main() {
+	xs := mutex([]string{"a"})
+	s := xs.with(func(v) => v.first())
+	xs.set([]string{})
+	fmt.Println(s)
+}

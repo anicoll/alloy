@@ -1,0 +1,34 @@
+j12
+ab-
+cd- ab-
+ab-
+j13
+map[a:[xy- mm-]]
+j14
+Some([ab- zz-])
+Some([])
+j16
+drop d0
+d1
+drop d1
+drop d1
+None
+z true false
+drop d5
+j17
+early cd- none
+Some(3) Some(pq-) Some(kk-)
+k21
+{[a123] map[a:0]}
+k27
+{Some({Some({None b}) a}) rr-}
+2
+l18
+0 0
+1 1
+2 2
+3 3
+4 4
+7
+[1 2 3]
+3 19

@@ -1,0 +1,10 @@
+// error: mut
+package main
+
+func f(xs []int) {
+	xs.append(1)
+}
+
+func main() {
+	f([]int{})
+}

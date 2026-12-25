@@ -1,0 +1,322 @@
+// The engines that find where a match is: a backtracker that remembers what it
+// has tried, for short inputs, and a Pike VM for long ones. Both take time
+// linear in the input.
+package regexp
+
+// Most bits the backtracker may use to remember what it tried.
+const __backtrack_bits = 262144
+
+func __holds(kind int, s string, i int) bool {
+	n := len(s)
+	if kind == __begin_text {
+		return i == 0
+	}
+	if kind == __end_text {
+		return i == n
+	}
+	if kind == __begin_line {
+		return i == 0 || s[i - 1] == '\n'
+	}
+	if kind == __end_line {
+		return i == n || s[i] == '\n'
+	}
+	// Positions inside a character are not positions.
+	if kind == __not_word_boundary && i < n && s[i] & 0xc0 == 0x80 {
+		return false
+	}
+	before := i > 0 && __is_word(s[i - 1])
+	after := i < n && __is_word(s[i])
+	if kind == __word_boundary {
+		return before != after
+	}
+	return before == after
+}
+
+// A job for the backtracker: run from pc at pos, or, with pc < 0, restore the
+// capture slot -pc-1 to pos.
+type __Job struct {
+	pc  int
+	pos int
+}
+
+func (re Regexp) __backtrack(s string, from int, caps mut []int) bool {
+	n := len(s)
+	width := n - from + 1
+	visited := make([]uint64, (len(re.prog.code) * width + 63) / 64)
+	stack := make([]__Job, 0, 64)
+	at := from
+	for {
+		at = re.__skip(s, at)
+		if at < 0 {
+			return false
+		}
+		stack.clear()
+		stack.append(__Job{pc: 0, pos: at})
+		for len(stack) > 0 {
+			job := stack[len(stack) - 1]
+			stack.truncate(len(stack) - 1)
+			if job.pc < 0 {
+				caps[-job.pc - 1] = job.pos
+				continue
+			}
+			pc := job.pc
+			pos := job.pos
+			for {
+				bit := pc * width + (pos - from)
+				mask := uint64(1) << uint64(bit & 63)
+				if visited[bit >> 6] & mask != 0 {
+					break
+				}
+				visited[bit >> 6] |= mask
+				in := re.prog.code[pc]
+				op := int(in.op)
+				if op == __op_byte {
+					if pos >= n || s[pos] < in.lo || s[pos] > in.hi {
+						break
+					}
+					pc++
+					pos++
+				} else if op == __op_set {
+					if pos >= n || !re.prog.sets[int(in.x)].__has(s[pos]) {
+						break
+					}
+					pc++
+					pos++
+				} else if op == __op_split {
+					stack.append(__Job{pc: int(in.y), pos: pos})
+					pc = int(in.x)
+				} else if op == __op_jmp {
+					pc = int(in.x)
+				} else if op == __op_save {
+					slot := int(in.x)
+					if slot < len(caps) {
+						stack.append(__Job{pc: -slot - 1, pos: caps[slot]})
+						caps[slot] = pos
+					}
+					pc++
+				} else if op == __op_assert {
+					if !__holds(int(in.lo), s, pos) {
+						break
+					}
+					pc++
+				} else {
+					caps[0] = at
+					caps[1] = pos
+					return true
+				}
+			}
+		}
+		if re.anchored || at >= n {
+			return false
+		}
+		at++
+	}
+}
+
+// __skip is the next position from i where a match could start, or -1.
+func (re Regexp) __skip(s string, i int) int {
+	n := len(s)
+	if re.anchored {
+		if i == 0 {
+			return 0
+		}
+		return -1
+	}
+	if len(re.prefix) > 0 {
+		return __index_from(s, re.prefix, i)
+	}
+	if re.has_first {
+		for j := i; j < n; j++ {
+			if re.first.__has(s[j]) {
+				return j
+			}
+		}
+		return -1
+	}
+	return i
+}
+
+func __index_from(s string, sub string, from int) int {
+	n := len(s)
+	m := len(sub)
+	at := from
+	first := int32(sub[0])
+	for at + m <= n {
+		q := memchr(ptr_add(str_ptr(s), at), first, uint(n - m - at + 1))
+		if ptr_is_null(q) {
+			return -1
+		}
+		i := ptr_sub(q, str_ptr(s))
+		if m == 1 || memcmp(q, str_ptr(sub), uint(m)) == 0 {
+			return i
+		}
+		at = i + 1
+	}
+	return -1
+}
+
+// A list of Pike VM threads in order of preference: the program counters, and
+// for each the positions noted on its way.
+type __Threads struct {
+	seen []int // step at which a pc was added
+	pcs  []int
+	caps []int
+}
+
+func __threads(n int) __Threads {
+	return __Threads{seen: make([]int, n), pcs: make([]int, 0, n), caps: []int{}}
+}
+
+// __add follows the instructions that consume nothing from pc.
+func (re Regexp) __add(l mut __Threads, pc0 int, s string, pos int, caps mut []int, stack mut []__Job) {
+	stack.clear()
+	stack.append(__Job{pc: pc0, pos: 0})
+	for len(stack) > 0 {
+		job := stack[len(stack) - 1]
+		stack.truncate(len(stack) - 1)
+		if job.pc < 0 {
+			caps[-job.pc - 1] = job.pos
+			continue
+		}
+		pc := job.pc
+		for {
+			if l.seen[pc] == pos + 1 {
+				break
+			}
+			l.seen[pc] = pos + 1
+			in := re.prog.code[pc]
+			op := int(in.op)
+			if op == __op_jmp {
+				pc = int(in.x)
+			} else if op == __op_split {
+				stack.append(__Job{pc: int(in.y), pos: 0})
+				pc = int(in.x)
+			} else if op == __op_save {
+				slot := int(in.x)
+				if slot < len(caps) {
+					stack.append(__Job{pc: -slot - 1, pos: caps[slot]})
+					caps[slot] = pos
+				}
+				pc++
+			} else if op == __op_assert {
+				if !__holds(int(in.lo), s, pos) {
+					break
+				}
+				pc++
+			} else {
+				l.pcs.append(pc)
+				for _, c := range caps {
+					l.caps.append(c)
+				}
+				break
+			}
+		}
+	}
+}
+
+func (re Regexp) __pike(s string, from int, out mut []int) bool {
+	n := len(s)
+	size := len(re.prog.code)
+	slots := len(out)
+	clist := __threads(size)
+	nlist := __threads(size)
+	stack := make([]__Job, 0, 64)
+	caps := make([]int, slots)
+	matched := false
+	pos := from
+	for {
+		if len(clist.pcs) == 0 {
+			if matched {
+				break
+			}
+			pos = re.__skip(s, pos)
+			if pos < 0 {
+				return false
+			}
+		}
+		if !matched && (!re.anchored || pos == 0) {
+			for k := 0; k < slots; k++ {
+				caps[k] = -1
+			}
+			caps[0] = pos
+			re.__add(clist, 0, s, pos, caps, stack)
+		}
+		nlist.pcs.clear()
+		nlist.caps.clear()
+		for t := 0; t < len(clist.pcs); t++ {
+			pc := clist.pcs[t]
+			in := re.prog.code[pc]
+			op := int(in.op)
+			ok := false
+			if op == __op_byte {
+				ok = pos < n && s[pos] >= in.lo && s[pos] <= in.hi
+			} else if op == __op_set {
+				ok = pos < n && re.prog.sets[int(in.x)].__has(s[pos])
+			} else {
+				// A match: threads of lower preference are dropped.
+				for k := 0; k < slots; k++ {
+					out[k] = clist.caps[t * slots + k]
+				}
+				out[1] = pos
+				matched = true
+				break
+			}
+			if ok {
+				for k := 0; k < slots; k++ {
+					caps[k] = clist.caps[t * slots + k]
+				}
+				re.__add(nlist, pc + 1, s, pos + 1, caps, stack)
+			}
+		}
+		swap(clist.pcs, nlist.pcs)
+		swap(clist.caps, nlist.caps)
+		swap(clist.seen, nlist.seen)
+		if pos >= n {
+			break
+		}
+		pos++
+	}
+	return matched
+}
+
+// __has_need rules out a text without the literal every match contains. When
+// there is a match the search stops inside it, so asking again before each match
+// of a text stays linear.
+func (re Regexp) __has_need(s string, from int) bool {
+	return len(re.need) == 0 || __index_from(s, re.need, from) >= 0
+}
+
+// __exec finds the leftmost match starting at from or later. caps gets the
+// positions of the match and of the first len(caps)/2-1 groups.
+func (re Regexp) __exec(s string, from int, caps mut []int) bool {
+	for i := 0; i < len(caps); i++ {
+		caps[i] = -1
+	}
+	if re.literal {
+		i := from
+		if len(re.prefix) > 0 {
+			i = __index_from(s, re.prefix, from)
+		}
+		if i < 0 {
+			return false
+		}
+		caps[0] = i
+		caps[1] = i + len(re.prefix)
+		return true
+	}
+	if !re.__has_need(s, from) {
+		return false
+	}
+	// The table is much faster than what finds the groups.
+	start := from
+	if re.dfa.ok {
+		start = re.__dfa_from(s, from)
+		if start < 0 {
+			return false
+		}
+	}
+	if len(re.prog.code) * (len(s) - start + 1) <= __backtrack_bits {
+		return re.__backtrack(s, start, caps)
+	}
+	return re.__pike(s, start, caps)
+}

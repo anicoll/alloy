@@ -1,0 +1,22 @@
+$ sift -sort login.*500 logan.b.log logan.a.log tree
+logan.a.log:23:10.0.0.3 GET /login 500 3486 249
+logan.a.log:34:10.0.0.3 GET /login 500 3636 11
+logan.b.log:24:10.0.0.2 GET /login 500 360 400
+logan.b.log:31:10.0.0.3 GET /login 500 1125 71
+$ sift -sort -c -hidden -no-ignore e tree doc.md
+doc.md:6
+tree/top.txt:1
+$ sift -sort -color always -context 1 -g *.csv -i b[aeiou] .
+[35mpeople.csv[0m-[32m2[0m-Ann,eng,120000,Leeds
+[35mpeople.csv[0m:[32m3[0m:[1;31mBo[0mb,ops,90000,"York, UK"
+[35mpeople.csv[0m-[32m4[0m-Cy,eng,105000,Hull
+[35mpeople.csv[0m-[32m5[0m-Dee,sales,80000,Leeds
+[35mpeople.csv[0m:[32m6[0m:"Eve ""E""",ops,95000,[1;31mBa[0mth
+$ sift nowhere tree
+exit status 1
+$ sift -sort ( tree
+sift: error parsing regexp: missing closing ): `(?m)(`
+exit status 2
+$ sift x missing
+sift: stat missing: No such file or directory
+exit status 2

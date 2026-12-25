@@ -1,0 +1,19 @@
+$ vault -dir $TMP/v set name Ann
+$ vault -dir $TMP/v set name Bo
+$ vault -dir $TMP/v set n 1
+$ vault -dir $TMP/v del n
+$ vault -dir $TMP/v get name
+Bo
+$ vault -dir $TMP/v get n
+error: there is no n
+exit status 1
+$ vault -dir $TMP/v info
+1 keys in 1 segments, 68 bytes, 49 of them dead
+$ vault -dir $TMP/v compact
+$ vault -dir $TMP/v info
+1 keys in 2 segments, 19 bytes, 0 of them dead
+$ vault -dir $TMP/v keys
+name
+$ vault -dir $TMP/v what
+error: unknown command, see -help
+exit status 1

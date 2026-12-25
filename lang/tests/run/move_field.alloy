@@ -1,0 +1,22 @@
+package main
+
+import "fmt"
+
+type U struct{ name string; tags []string; age int }
+
+func name(u own U) string { return move(u.name) }
+
+func main() {
+	for i := range 3 {
+		u := U{fmt.Sprintf("n%d", i), []string{"a"}, i}
+		if i > 0 {
+			n := move(u.name)
+			fmt.Println(n)
+		} else {
+			fmt.Println(u.age)
+		}
+	}
+	u := U{"z".clone(), []string{"b".clone()}, 1}
+	t := move(u.tags)
+	fmt.Println(t, name(U{"q", t, 2}))
+}

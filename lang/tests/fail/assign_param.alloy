@@ -1,0 +1,11 @@
+// error: assign
+package main
+
+func f(x int) int {
+	x = 2
+	return x
+}
+
+func main() {
+	_ = f(1)
+}

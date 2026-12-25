@@ -1,0 +1,29 @@
+{
+  "name": "alloy-lang",
+  "displayName": "Alloy",
+  "description": "Highlighting and language server support for Alloy (.alloy)",
+  "version": "0.1.0",
+  "publisher": "alloy",
+  "license": "MIT",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:alloy"],
+  "contributes": {
+    "languages": [
+      { "id": "alloy", "aliases": ["Alloy"], "extensions": [".alloy"], "configuration": "./language-configuration.json", "icon": { "light": "./icon.svg", "dark": "./icon.svg" } }
+    ],
+    "grammars": [
+      { "language": "alloy", "scopeName": "source.alloy", "path": "./syntaxes/alloy.tmLanguage.json" }
+    ],
+    "configuration": {
+      "title": "Alloy",
+      "properties": {
+        "alloy.serverPath": { "type": "string", "default": "", "scope": "machine-overridable", "description": "The alloyc executable that runs the language server. Empty: the one that installed the extension, else the one on the PATH." }
+      }
+    },
+    "configurationDefaults": {
+      "[alloy]": { "editor.insertSpaces": false, "editor.tabSize": 4 }
+    }
+  }
+}

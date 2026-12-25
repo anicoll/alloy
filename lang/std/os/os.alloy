@@ -1,0 +1,291 @@
+// Package os: arguments, environment, files and directories.
+package os
+
+// Args is the command line, the program's own name first.
+func Args() []string {
+	n := rt_argc()
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		k := 0
+		p := rt_argv(i, k)
+		out.append(__str_copy(p, k))
+	}
+	return out
+}
+
+// Exit ends the program with the status code. Deferred calls are not run.
+func Exit(code int) {
+	rt_exit(int32(code))
+}
+
+// Getenv is the value of an environment variable, or None if it is not set.
+func Getenv(name string) Option[string] {
+	n := 0
+	p := rt_getenv(str_ptr(name), len(name), n)
+	if ptr_is_null(p) {
+		return None
+	}
+	return Some(__str_copy(p, n))
+}
+
+func __os_error(op string, path string, code int) error {
+	var buf [32]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_strerror(int32(-code), p, 256)
+	msg := __str_copy(p, n)
+	return errorf("%s %s: %s", op, path, msg)
+}
+
+// ---- files ----
+
+extern func dup(fd int32) int32
+
+// File is an open file. It is closed when dropped.
+type File struct {
+	fd    int32
+	owned bool
+}
+
+func (f mut File) drop() {
+	if f.owned {
+		__before_close(f.fd)
+		_ = rt_close(f.fd)
+		f.owned = false
+	}
+}
+
+// __before_close writes out what fmt still holds before descriptor 1 goes.
+func __before_close(fd int32) {
+	if fd == 1 {
+		rt_out_flush()
+	}
+}
+
+// Stdin is standard input.
+func Stdin() File {
+	return File{fd: 0, owned: false}
+}
+
+// Stdout is standard output.
+func Stdout() File {
+	return File{fd: 1, owned: false}
+}
+
+// Stderr is standard error.
+func Stderr() File {
+	return File{fd: 2, owned: false}
+}
+
+func __open(path string, flags int32) Result[File] {
+	fd := rt_open(str_ptr(path), len(path), flags)
+	if fd < 0 {
+		return Err(__os_error("open", path, int(fd)))
+	}
+	return Ok(File{fd: fd, owned: true})
+}
+
+// Open opens for reading.
+func Open(path string) Result[File] {
+	return __open(path, 0)
+}
+
+// Create opens for writing, emptying the file.
+func Create(path string) Result[File] {
+	return __open(path, 1)
+}
+
+// OpenAppend opens for writing at the end, creating the file if needed.
+func OpenAppend(path string) Result[File] {
+	return __open(path, 2)
+}
+
+// Share gives a second handle on the same open file, which stays open until
+// both are closed. bufio takes one, so the file you opened stays yours.
+func (f File) Share() File {
+	if !f.owned {
+		return File{fd: f.fd, owned: false}
+	}
+	return File{fd: dup(f.fd), owned: true}
+}
+
+// __read is a raw read for bufio. Below 0 is -errno.
+func (f File) __read(p rawptr[byte], n int) int {
+	if f.fd == 0 && rt_isatty(0) != 0 {
+		rt_out_flush()
+	}
+	return rt_read(f.fd, p, n)
+}
+
+// ReadInto is __read for other std packages.
+func (f File) ReadInto(p rawptr[byte], n int) int {
+	return f.__read(p, n)
+}
+
+// Read fills at most len(buf) bytes of buf; 0 means end of file.
+func (f File) Read(buf mut []byte) Result[int] {
+	n := f.__read(list_ptr(buf), len(buf))
+	if n < 0 {
+		return Err(__os_error("read", "file", n))
+	}
+	return Ok(n)
+}
+
+func (f File) __write(p rawptr[byte], n int) Result[int] {
+	if f.fd == 1 {
+		rt_out_write(p, n)
+		return Ok(n)
+	}
+	if f.fd == 2 {
+		rt_out_flush()
+	}
+	w := rt_write(f.fd, p, n)
+	if w < 0 {
+		return Err(__os_error("write", "file", w))
+	}
+	return Ok(w)
+}
+
+// Write writes all of data and returns how many bytes that was.
+func (f File) Write(data []byte) Result[int] {
+	return f.__write(list_ptr(data), len(data))
+}
+
+// WriteString is Write for a string.
+func (f File) WriteString(s string) Result[int] {
+	return f.__write(str_ptr(s), len(s))
+}
+
+// Close closes the file, reporting an error that dropping it would lose.
+func (f mut File) Close() Result[void] {
+	if !f.owned {
+		return Ok()
+	}
+	f.owned = false
+	__before_close(f.fd)
+	r := rt_close(f.fd)
+	f.fd = -1
+	if r < 0 {
+		return Err(__os_error("close", "file", int(r)))
+	}
+	return Ok()
+}
+
+// ReadAll reads from the current position to the end.
+func (f File) ReadAll() Result[[]byte] {
+	size := rt_file_size(f.fd)
+	want := 4096
+	if size > 0 {
+		want = size + 1
+	}
+	out := make([]byte, 0, want)
+	for {
+		n := len(out)
+		if n == list_cap(out) {
+			out.__grow(n + 1)
+		}
+		p := list_ptr(out)
+		got := f.__read(ptr_add(p, n), list_cap(out) - n)
+		if got < 0 {
+			return Err(__os_error("read", "file", got))
+		}
+		if got == 0 {
+			return Ok(out)
+		}
+		list_set(out, p, n + got, list_cap(out))
+	}
+}
+
+// ReadFile reads a whole file.
+func ReadFile(path string) Result[[]byte] {
+	f := Open(path)?
+	return f.ReadAll()
+}
+
+// ReadTextFile reads a whole file as a string, without a second copy.
+func ReadTextFile(path string) Result[string] {
+	b := ReadFile(path)?
+	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
+	forget(b)
+	return Ok(s)
+}
+
+func __write_file(path string, p rawptr[byte], n int, flags int32) Result[void] {
+	f := __open(path, flags)?
+	w := rt_write(f.fd, p, n)
+	if w < 0 {
+		return Err(__os_error("write", path, w))
+	}
+	return f.Close()
+}
+
+// WriteFile replaces the contents of the file at path with data, creating it
+// if needed.
+func WriteFile(path string, data []byte) Result[void] {
+	return __write_file(path, list_ptr(data), len(data), 1)
+}
+
+// WriteTextFile is WriteFile for a string.
+func WriteTextFile(path string, data string) Result[void] {
+	return __write_file(path, str_ptr(data), len(data), 1)
+}
+
+// AppendFile adds data to the end of the file at path, creating it if needed.
+func AppendFile(path string, data string) Result[void] {
+	return __write_file(path, str_ptr(data), len(data), 2)
+}
+
+// NewFile wraps an open descriptor, which is closed with the File.
+func NewFile(fd int) File {
+	return File{fd: int32(fd), owned: true}
+}
+
+// Fd is the descriptor of an open file, or -1.
+func (f File) Fd() int {
+	return int(f.fd)
+}
+
+// ---- directories ----
+
+func __is_dir(path string) bool {
+	return match Stat(path) {
+		Ok(info) => info.IsDir
+		Err(_) => false
+	}
+}
+
+// MkdirAll makes a directory and any parents it needs. One that is there
+// already is fine.
+func MkdirAll(path string) Result[void] {
+	for i := 1; i <= len(path); i++ {
+		if i == len(path) || path[i] == '/' {
+			part := path[:i]
+			if __is_dir(part) {
+				continue
+			}
+			if Err(e) := Mkdir(part) {
+				if !__is_dir(part) { // else another task was first
+					return Err(e)
+				}
+			}
+		}
+	}
+	return Ok()
+}
+
+// Remove deletes a file or an empty directory.
+func Remove(path string) Result[void] {
+	r := rt_remove(str_ptr(path), len(path))
+	if r < 0 {
+		return Err(__os_error("remove", path, int(r)))
+	}
+	return Ok()
+}
+
+// Mkdir makes one directory.
+func Mkdir(path string) Result[void] {
+	r := rt_mkdir(str_ptr(path), len(path))
+	if r < 0 {
+		return Err(__os_error("mkdir", path, int(r)))
+	}
+	return Ok()
+}

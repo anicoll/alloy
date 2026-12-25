@@ -1,0 +1,58 @@
+package main
+
+import (
+	"fmt"
+	"json"
+	"time"
+)
+
+type E struct {
+	At time.Time `json:"at"`
+}
+
+func main() {
+	t := time.Date(2024, time.March, 5, 14, 7, 9, 123456000, time.UTC)
+	fmt.Println(t)
+	for _, l := range []string{time.Layout, time.ANSIC, time.UnixDate, time.RubyDate, time.RFC822, time.RFC850, time.RFC1123Z, time.RFC3339, time.RFC3339Nano, time.Kitchen, time.StampMicro, "__2 002 Monday January 06 pm 3 4 5 -07:00:00 Z07 .000000000 .999"} {
+		s := t.Format(l)
+		fmt.Printf("%q", s)
+		match time.ParseInLocation(l, s, time.UTC) {
+			Ok(p) => fmt.Println("", p)
+			Err(e) => fmt.Println("", e)
+		}
+	}
+	z := t.In(time.FixedZone("X", -5 * 3600 - 1800))
+	fmt.Println(z, z.Format(time.RFC3339))
+	var zero time.Time
+	fmt.Println(zero, zero.IsZero(), zero.Unix(), zero.Weekday())
+	fmt.Println(t.Weekday(), t.YearDay(), t.Unix(), t.UnixNano(), t.AddDate(0, 1, -5), t.Add(-48 * time.Hour))
+	fmt.Println(t.Truncate(time.Hour), t.Round(time.Second), t.Sub(zero), time.Unix(0, -1).UTC())
+	for _, d := range []string{"1h2m3.5s", "-1.5ms", "300us", "0", "2562047h47m16.854775807s", "3000000h", "1x", "5", ".s", "-2562047h47m16.854775808s"} {
+		match time.ParseDuration(d) {
+			Ok(v) => fmt.Println(v)
+			Err(e) => fmt.Println(e)
+		}
+	}
+	fmt.Println(time.Duration(90) * time.Minute, (time.Duration(1234567) * time.Microsecond).Round(time.Millisecond), time.Hour.Seconds())
+	for _, p := range [](string, string){("2006-01-02", "2023-02-29"), ("2006-01-02", "2023-13-01"), ("15:04", "25:00"), ("Jan 2006", "Foo 2000"), (time.RFC3339, "2024-01-02T03:04:05.5+02:00"), ("2006-01-02 MST", "2024-01-02 EST")} {
+		a, b := p
+		match time.ParseInLocation(a, b, time.UTC) {
+			Ok(v) => fmt.Println(v)
+			Err(e) => fmt.Println(e)
+		}
+	}
+	e := json.Encode(E{At: t})
+	fmt.Println(e, json.Decode[E](e))
+	tk := time.NewTicker(5 * time.Millisecond)
+	start := time.Now()
+	for i := 0; i < 3; i++ {
+		_ = <-tk.C
+	}
+	tk.Stop()
+	d := time.Since(start)
+	fmt.Println(d >= 15 * time.Millisecond && d < 200 * time.Millisecond)
+	after := time.After(time.Millisecond)
+	if Some(at) := <-after {
+		fmt.Println(at.Year() >= 2024)
+	}
+}

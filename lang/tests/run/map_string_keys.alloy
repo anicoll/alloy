@@ -1,0 +1,120 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Keys of up to 23 bytes are stored inside the map's entries, longer ones
+// outside. Every length around the switch must behave the same.
+func key(n int, salt int) string {
+	s := ""
+	for i := 0; i < n; i++ {
+		s += string(rune(97 + (i * 7 + salt) % 26))
+	}
+	return s
+}
+
+type Tag struct {
+	name string
+	n    int
+}
+
+func main() {
+	m := map[string]string{}
+	for n := 0; n <= 40; n++ {
+		for salt := 0; salt < 26; salt++ {
+			k := key(n, salt)
+			m[k.clone()] = strings.ToUpper(k)
+		}
+	}
+	fmt.Println(len(m)) // 1 + 40 * 26
+
+	// Neighbours that differ in one byte only, at every position.
+	bad := 0
+	for n := 1; n <= 40; n++ {
+		k := key(n, 3)
+		for i := 0; i < n; i++ {
+			b := []byte(k)
+			b[i] = '#'
+			if m.has(string(b)) {
+				bad++
+			}
+		}
+		if m.has(k + "#") || m.has("#" + k) {
+			bad++
+		}
+		if Some(v) := m.get(k) {
+			if v != strings.ToUpper(k) {
+				bad++
+			}
+		} else {
+			bad++
+		}
+	}
+	fmt.Println("bad", bad)
+
+	// Remove every second one: later entries move into the holes.
+	for n := 0; n <= 40; n++ {
+		for salt := 0; salt < 26; salt += 2 {
+			if Some(v) := m.remove(key(n, salt)) {
+				if len(v) != n {
+					bad++
+				}
+			} else if n > 0 {
+				bad++
+			}
+		}
+	}
+	c := m.clone()
+	total := 0
+	for k, v := range m {
+		if strings.ToUpper(k) != v || !c.has(k) {
+			bad++
+		}
+		total += len(k)
+	}
+	fmt.Println(len(m), total, "bad", bad)
+	m.clear()
+	fmt.Println(len(m), len(c), len(c.keys()), m.has("a"))
+	m["again"] = "x"
+	fmt.Println(m, c.has(key(23, 1)), c.has(key(24, 1)), c.has(key(24, 2)))
+
+	// Borrowed keys outlive nothing: a borrow from an entry, then growth.
+	counts := map[string]int{}
+	for i := 0; i < 1000; i++ {
+		counts["n" + fmt.Sprint(i % 100)] += i
+	}
+	longest := ""
+	for k := range counts {
+		if len(k) > len(longest) || len(k) == len(longest) && k > longest {
+			longest = k.clone()
+		}
+	}
+	fmt.Println(len(counts), longest, counts[longest])
+
+	// Keys and values that own storage are overwritten and dropped once.
+	lists := map[string][]string{}
+	for i := 0; i < 50; i++ {
+		k := key(18 + i % 10, 0)
+		lists[k].append(key(i, 1))
+	}
+	lists[key(20, 0)] = []string{"new"}
+	fmt.Println(len(lists), lists[key(20, 0)], lists[key(27, 0)].is_none())
+
+	// Keys that merely contain strings use the general path.
+	tags := map[Tag]int{}
+	tags[Tag{name: "a", n: 1}] = 5
+	tags[Tag{name: "a", n: 1}] += 2
+	fmt.Println(tags[Tag{name: "a", n: 1}], tags.has(Tag{name: "a", n: 2}))
+
+	// A size hint changes nothing but speed.
+	sized := make(map[string]int, 1000)
+	none := make(map[int]int, len(m) - 5)
+	for i := 0; i < 1500; i++ {
+		sized[fmt.Sprint(i)] = i
+	}
+	fmt.Println(len(sized), sized["1499"], len(none))
+	empty := map[string]int{"": 7}
+	fmt.Println(empty[""], empty.has("\x00"), empty)
+}

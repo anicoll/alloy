@@ -1,0 +1,29 @@
+package markdown
+
+import "testing"
+
+func TestHTML(t mut testing.T) {
+	tests := [](string, string){
+		("# A *big* day\ntext", "<h1 id=\"a-big-day\">A <em>big</em> day</h1>\n<p>text</p>\n"),
+		("one\ntwo\n\nthree", "<p>one\ntwo</p>\n<p>three</p>\n"),
+		("a < b & `x < y` **c *d* e**", "<p>a &lt; b &amp; <code>x &lt; y</code> <strong>c <em>d</em> e</strong></p>\n"),
+		("[a *b*](/c?d=1&e) ![pic](p.png) [open", "<p><a href=\"/c?d=1&amp;e\">a <em>b</em></a> <img src=\"p.png\" alt=\"pic\"> [open</p>\n"),
+		("2 * 3 * 4 \\*no\\* `open", "<p>2 * 3 * 4 *no* `open</p>\n"),
+		("```go\nif a < b {\n\n}\n```\nafter", "<pre><code class=\"language-go\">if a &lt; b {\n\n}\n</code></pre>\n<p>after</p>\n"),
+		("```\nno end", "<pre><code>no end\n</code></pre>\n"),
+		("- a\n- b\n  - c\n\n  more\n\n1. x\n2. y", "<ul>\n<li>a</li>\n<li>b\n<ul>\n<li>c</li>\n</ul>\n<p>more</p>\n</li>\n</ul>\n<ol>\n<li>x</li>\n<li>y</li>\n</ol>\n"),
+		("> quoted\n> # in\n---\n***", "<blockquote>\n<p>quoted</p>\n<h1 id=\"in\">in</h1>\n</blockquote>\n<hr>\n<hr>\n"),
+		("", ""),
+	}
+	for _, (src, want) := range tests {
+		if got := HTML(src); got != want {
+			t.Errorf("%q\ngot  %q\nwant %q", src, got, want)
+		}
+	}
+}
+
+func TestSlug(t mut testing.T) {
+	if got := Slug("  What's new, in 2.0?"); got != "what-s-new-in-2-0" {
+		t.Error(got)
+	}
+}

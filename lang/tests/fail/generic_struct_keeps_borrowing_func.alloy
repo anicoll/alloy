@@ -1,0 +1,18 @@
+// error: a closure that borrows
+package main
+
+import "fmt"
+
+type Slot[T any] struct{ v T }
+
+func main() {
+	g := own func() int { return 1 }
+	{
+		xs := []int{1}
+		h := func() int { return xs[0] }
+		d := Slot[func() int]{v: replace(h, own func() int { return 2 })}
+		k := func() { g = replace(d.v, own func() int { return 3 }) }
+		k()
+	}
+	fmt.Println(g())
+}

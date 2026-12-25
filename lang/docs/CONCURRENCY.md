@@ -1,0 +1,183 @@
+# Concurrency
+
+## Model
+
+- `t := go f(a)` starts a task: a stackful coroutine with its own 256 KiB stack
+  (only touched pages use memory). `t.wait()` returns its result, once.
+- Tasks are structured. A function that contains `go`, or a `scope { }` block,
+  doesn't finish before its tasks do. There are no detached tasks and no
+  WaitGroup.
+- Workers (one per CPU, at least two; `ALLOY_THREADS=n` overrides) each run a
+  queue of tasks and steal from each other. Scheduling is cooperative: a task
+  gives up its worker when it blocks, sleeps, finishes or calls `sync.Yield()`.
+- Data races are compile errors: tasks borrow under the usual rules.
+
+## Guarantees
+
+- **Cancellation** is cooperative. A `?` that leaves a function cancels its
+  scopes, then waits for them. In a cancelled scope, a channel operation or
+  sleep that would block returns early (`send` drops the value, `recv` gives
+  `None`), and `cancelled()` is true. An operation that can complete at once
+  still does. Socket operations and reads of pipes and terminals are
+  interrupted too and return an error. `wait`, scope exit, `Mutex`, `RWMutex`,
+  file I/O and writes to standard output are not.
+- **Deadlock**: if every task is blocked, no timer is pending and none waits
+  for a descriptor, the program panics with
+  `all tasks are asleep - deadlock!`.
+- **Stack overflow** in a task, a generator or `main` panics with
+  `stack overflow` (exit 2), whatever the frame size.
+- **Timers and blocking I/O**: a monitor thread adds a spare worker when a timer
+  is late because every worker is computing, or when runtime I/O (read, open,
+  directory listing, write) blocks while other work waits. Such a timer is
+  at most about 10 ms late; blocked I/O hands over within about 20 ms.
+- A result nobody waits for is dropped on a task's stack, so `drop` methods may
+  block.
+- Stacks left idle by a burst have their memory released after 200-400 ms.
+
+## Library
+
+| | |
+|---|---|
+| `parallel(items, f)` | `f` on every item over all CPUs, results in order |
+| `parallel_mut(items, f)` | `f` may change its item: `func(x) { x.N++ }` |
+| `a, b := xs.split_at_mut(i)`, `for w := range xs.chunks_mut(n)` | windows that tasks can change at the same time: `go f(w)` |
+| `sync.TryParallel(items, f)` | `f` returns `Result`; one task per item; the first `Err` cancels the rest and is returned |
+| `time.After(d)` | a `chan time.Time` that yields once; one allocation, no task |
+| `time.WithTimeout(d, f)` | `Result` of `f`; on timeout cancels `f`, **waits for it**, returns `Err` |
+| `sync.NewSemaphore(n)` | `With(f) bool`, `Acquire() bool`, `Release()`; false means cancelled, no permit |
+| `sync.NewRWMutex(v)` | `Read(func(v T))`, `Write(func(v mut T))`; served in arrival order |
+| `gen(body)` | a generator, below |
+
+A channel has no automatic close. Close it after a scope that holds the senders:
+
+```go
+func producers(ch chan int, n int) {
+	scope {
+		for i := 0; i < n; i++ {
+			go produce(ch, i)
+		}
+	}
+	close(ch)
+}
+```
+
+Sender handles that close on the last drop were considered and left out: the
+count can reach zero between two spawns and close the channel early.
+
+## Generators
+
+A coroutine with its own stack, resumed by whoever asks for the next value. The
+scheduler is not involved.
+
+```go
+func count() Gen[int] {
+	return gen(own func(yield func(own int) bool) {
+		for i := 0; yield(i); i++ {
+		}
+	})
+}
+
+for v := range count() {
+	if v == 3 {
+		break
+	}
+}
+```
+
+- `yield` returns false when the generator is dropped part way; the body must
+  then return, which drops its locals. Yielding again panics.
+- The body runs as part of the consumer's task: it may block, and the consumer's
+  cancellation reaches it.
+- `yield` while a task scope is open inside the body panics.
+- Each live generator holds a 256 KiB stack mapping from the first `next` to
+  the end.
+
+## Networking
+
+Sockets are non-blocking. An operation that would block parks its task in an
+epoll poller that the scheduler's idle workers sleep in; busy workers look at it
+when their queue runs out, and the monitor thread does when all of them compute.
+A program that starts no task waits in `poll` instead and pays nothing for the
+scheduler. A regular file never parks; a slow disk is handled by the monitor as
+before. Name lookups run `getaddrinfo` on a helper thread.
+
+- **Deadlines** are per connection: `SetTimeout(d)` gives reads and writes `d`
+  from now. An expired one gives an error for which `net.IsTimeout` is true.
+- **Cancellation** ends a blocked accept, connect, read, write or lookup with an
+  error for which `net.IsCancelled` is true.
+- **Sharing**: `net.Conn` methods only borrow the connection, so one task may
+  read while another writes. Closing needs it exclusively, so no task can be
+  inside a call on a closed socket.
+- **Shutdown**: `Listener.Shutdown` ends an `Accept` in another task,
+  `Conn.CloseRead` a read. `Server.ServeUntil` stops accepting on the signal,
+  closes idle connections, gives requests in progress `ShutdownTimeout` and then
+  cancels them.
+- Standard output is flushed before a task waits on a socket, so what a server
+  printed is seen.
+
+`http.Server` answers one request at a time on each connection, with keep-alive
+and chunked bodies. It refuses with 400 a request that has both
+`Content-Length` and `Transfer-Encoding`, unequal lengths, a space before a
+header's colon, folded lines or bare line feeds. Limits and their defaults:
+header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
+`MaxConns` is off. There is no TLS, no HTTP/2 and no way for a handler to take
+over the connection. An idle connection costs about 20 KiB of memory; 10,000 of
+them are in the tests.
+
+### HTTP speed
+
+`bench/http` holds a closed-loop load generator in C, `server.alloy` and the
+same two handlers with Go's `net/http`. Loopback, x86-64, 4 CPUs that were busy
+with other work (load average 10 or more), so throughput and latency move a lot
+between runs; CPU time per request is steadier. Ranges are over five 2 s runs,
+server and generator on the same CPUs, Go 1.27.
+
+| connections | handler | Alloy req/s | Go req/s | Alloy CPU/req | Go CPU/req |
+|---|---|---|---|---|---|
+| 64 | hello | 140-200 k | 47-71 k | 3.4-6.6 us | 15-16 us |
+| 64 | JSON, 10 items | 126-164 k | 39-78 k | 4.2-7.6 us | 17-19 us |
+| 512 | hello | 114-136 k | 49-54 k | 4.5-6.3 us | 14-16 us |
+| 512 | JSON, 10 items | 107-118 k | 34-61 k | 4.9-6.2 us | 18 us |
+
+With a single connection, each request waking an idle process, the two are alike:
+tens of microseconds, mostly the kernel's wake-up. Go's server does more per
+request (contexts, header maps, more checks), so this compares the two as they
+come, not the same work. One request is about one `recv`, one `send` and a
+twentieth of an `epoll_wait`.
+
+## Replaying a schedule
+
+`ALLOY_SCHED_SEED=n` runs all tasks on one thread and picks the next one at
+random from the seed, also switching at random at spawns, waits, channel and
+lock operations. The same seed gives the same schedule. Timers use a virtual
+clock: they fire when nothing else can run (and now and then otherwise), so
+`time.Since` doesn't see the sleep. Limits: `Atomic` operations are not switch
+points, a loop that makes no runtime call never switches, and a blocking read
+that needs another task to run hangs.
+
+## Costs
+
+x86-64, 4 CPUs shared with other load, `-O3`, medians of 5 runs. Go 1.27 running
+the same shape of program.
+
+| operation | Alloy | Go |
+|---|---|---|
+| spawn one task and wait | 109 ns | 540 ns |
+| channel send+receive, unbuffered | 77 ns | 207 ns |
+| channel send+receive, buffered (128) | 23 ns | 51 ns |
+| mutex, 8 tasks contending, per lock | 236 ns | 111 ns |
+| `parallel` over 8 trivial items | 1.7 µs | 1.8 µs |
+
+The Go spawn figure includes the channel its result comes back on.
+
+## Limits
+
+- A heavily contended `Mutex` is about twice as slow as Go's.
+- No preemption: a task that computes without blocking keeps its worker.
+  Other queued tasks wait, except those woken by a late timer.
+- A blocking `extern` C call is not noticed by the monitor: other workers take
+  over its queue, but with `ALLOY_THREADS=1` nothing does unless a timer is due.
+- The floating-point control state (rounding mode) is not saved across a task
+  switch. Only C code could change it.
+- Task switching is tested on x86-64 only. The aarch64 code has not been built
+  or run.

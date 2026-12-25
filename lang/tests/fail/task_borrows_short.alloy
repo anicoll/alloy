@@ -1,0 +1,11 @@
+// error: borrow
+package main
+
+func use(xs []int) {}
+
+func main() {
+	for i := 0; i < 3; i++ {
+		xs := []int{i}
+		go use(xs)
+	}
+}

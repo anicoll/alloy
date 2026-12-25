@@ -1,0 +1,73 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"os/exec"
+	"path"
+	"time"
+)
+
+func main() {
+	dir := os.MkdirTemp("", "al-*-x").unwrap()
+	defer os.RemoveAll(dir)
+	os.MkdirAll(dir + "/a/b").unwrap()
+	os.WriteTextFile(dir + "/a/b/f.txt", "hello").unwrap()
+	os.WriteTextFile(dir + "/a/c.go", "x").unwrap()
+	os.Symlink("c.go", dir + "/a/link").unwrap()
+	fmt.Println(os.Readlink(dir + "/a/link"))
+	os.CopyFile(dir + "/a/b/f.txt", dir + "/a/g.txt").unwrap()
+	os.Chmod(dir + "/a/g.txt", os.FileMode(0o755)).unwrap()
+	info := os.Stat(dir + "/a/g.txt").unwrap()
+	fmt.Println(info.Name, info.Size, info.IsDir, info.Mode, info.Mode.Perm(), info.ModTime().Year() >= 2024)
+	fmt.Println(os.Stat(dir).unwrap().Mode, os.Lstat(dir + "/a/link").unwrap().Mode)
+	n := len(dir)
+	os.Walk(dir, func(p string, i os.FileInfo) os.WalkAction {
+		fmt.Println(p[n:], i.IsDir)
+		if i.Name == "b" {
+			return os.WalkAction.SkipDir
+		}
+		return os.WalkAction.Continue
+	}).unwrap()
+	for _, p := range path.Glob(dir + "/*/*.???").unwrap() {
+		fmt.Println(p[n:])
+	}
+	for _, p := range path.Glob(dir + "/a/*/[e-g].txt").unwrap() {
+		fmt.Println(p[n:])
+	}
+	f, name := os.CreateTemp(dir, "t*.log").unwrap()
+	_ = f.WriteString("abc")
+	f.Close().unwrap()
+	fmt.Println(path.Ext(name), os.ReadTextFile(name))
+	os.Rename(name, dir + "/renamed").unwrap()
+	fmt.Println(os.Exists(name), os.Exists(dir + "/renamed"), os.Stat("/nonexistent"))
+	old := os.Getwd().unwrap()
+	os.Chdir(dir).unwrap()
+	fmt.Println(os.Getwd().unwrap() == dir, path.Abs("a").unwrap() == dir + "/a")
+	os.Chdir(old).unwrap()
+	fmt.Println(os.Hostname().is_ok(), os.UserHomeDir().is_ok(), os.Getpid() > 0)
+	for _, c := range [](string, string){("*", "a"), ("a*b?c*x", "abxbbxcx"), ("a/*/c", "a/b/c"), ("a*c", "a/c"), ("[^a-c]", "d"), ("\\*", "*"), ("[", "a"), ("a[\\]]b", "a]b"), ("*.go", "x.go"), ("ab[", "x")} {
+		p, s := c
+		fmt.Println(p, s, path.Match(p, s))
+	}
+	for _, c := range [](string, string){("a/b", "a/c/d"), ("/a", "/a/b/c"), ("a", "a"), ("/a/b", "/"), ("..", "a"), ("a", "../b"), ("", "x"), ("a", "/a")} {
+		b, t := c
+		fmt.Println(b, t, path.Rel(b, t))
+	}
+	sig := signal.Notify(os.Interrupt, os.SIGUSR1)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = exec.Run("kill", "-USR1", fmt.Sprint(os.Getpid()))
+	}()
+	select {
+	case s := <-sig:
+		fmt.Println(s)
+	case <-time.After(3 * time.Second):
+		fmt.Println("timeout")
+	}
+	_ = exec.Run("sh", "-c", "kill -INT $PPID")
+	if Some(s) := <-sig {
+		fmt.Println("got", s)
+	}
+}

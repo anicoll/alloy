@@ -1,0 +1,17 @@
+3 Circle(3)
+map[a:[x]]
+7
+2
+{x 1} {2.5 2}
+1 {1 2}
+drop 2
+3 {3 4}
+drop 4
+{1 Some({2 None})}
+3 [mon tue wed]
+3 [red  blue]
+[9 0 0 1 2] [false false false false true false]
+0 0 1 10 2 20
+0
+2
+done

@@ -1,0 +1,58 @@
+package ignore
+
+import (
+	"os"
+	"path"
+	"testing"
+)
+
+func load(dir string, text string, parent shared[Rules]) shared[Rules] {
+	os.MkdirAll(dir).unwrap()
+	os.WriteTextFile(path.Join(dir, ".gitignore"), text).unwrap()
+	return Enter(dir, []string{".gitignore"}, parent).unwrap()
+}
+
+func TestIgnored(t mut testing.T) {
+	root := os.MkdirTemp("", "ignore-*").unwrap()
+	defer os.RemoveAll(root)
+	top := load(root, "# build output\n*.o\n/bin/\ndoc/*.html\n!keep.o\n", Empty())
+	sub := load(root+"/src", "!lib.o\nkeep.o\n", top)
+
+	tests := [](bool, string, bool, bool){
+		// in the lower directory, path, is a directory, ignored
+		(false, "a.o", false, true),
+		(false, "x/a.o", false, true),
+		(false, "keep.o", false, false),
+		(false, "bin", true, true),
+		(false, "bin", false, false),
+		(false, "x/bin", true, false),
+		(false, "doc/a.html", false, true),
+		(false, "x/doc/a.html", false, false),
+		(true, "src/a.o", false, true),
+		(true, "src/lib.o", false, false),
+		(true, "src/keep.o", false, true),
+	}
+	for _, (lower, file, isDir, want) := range tests {
+		rules := top.clone()
+		if lower {
+			rules = sub.clone()
+		}
+		if got := rules.get().Ignored(path.Join(root, file), isDir); got != want {
+			t.Errorf("%s: got %v, want %v", file, got, want)
+		}
+	}
+}
+
+func TestBadRule(t mut testing.T) {
+	dir := os.MkdirTemp("", "ignore-*").unwrap()
+	defer os.RemoveAll(dir)
+	os.WriteTextFile(dir+"/.gitignore", "ok\n[a\n").unwrap()
+	match Enter(dir, []string{".gitignore"}, Empty()) {
+		Ok(_) => t.Error("no error")
+		Err(e) => {
+			if e.message() != dir+`/.gitignore:2: glob "[a": missing ]` {
+				t.Errorf("got %v", e)
+			}
+		}
+	}
+}

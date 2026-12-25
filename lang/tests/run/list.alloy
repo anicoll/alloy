@@ -1,0 +1,51 @@
+package main
+
+import "fmt"
+
+func main() {
+	xs := []int{}
+	for i := 0; i < 10; i++ {
+		xs.append(i * i)
+	}
+	fmt.Println(len(xs), xs)
+	xs.insert(0, -1)
+	xs.insert(len(xs), 100)
+	fmt.Println(xs.remove(1), xs)
+	fmt.Println(xs.pop(), len(xs))
+	xs.truncate(3)
+	fmt.Println(xs, xs.first(), xs.last(), xs.get(1), xs.get(3))
+	ys := []int{5, 3, 8, 1}
+	xs.extend(ys)
+	fmt.Println(xs, xs.contains(8), xs.index(8), xs.index(42))
+	xs.sort()
+	fmt.Println(xs)
+	xs.reverse()
+	fmt.Println(xs)
+	xs.sort_by(func(a int, b int) bool { return a % 5 < b % 5 || (a % 5 == b % 5 && a < b) })
+	fmt.Println(xs)
+	sq := xs.map(func(x int) int { return x * 2 })
+	ev := sq.filter(func(x int) bool { return x % 4 == 0 })
+	sum := sq.fold(0, func(acc int, x int) int { return acc + x })
+	fmt.Println(sq, ev, sum)
+	fmt.Println(sq.any(func(x int) bool { return x < 0 }), sq.all(func(x int) bool { return x % 2 == 0 }))
+	xs.clear()
+	fmt.Println(len(xs), xs)
+	zs := make([]int, 3)
+	zs[1] = 5
+	zs[2] += zs[1]
+	swap(zs, 0, 2)
+	fmt.Println(zs)
+	w := make([]string, 0, 100)
+	fmt.Println(len(w), cap(w) >= 100)
+	w = append(w, "a", "b")
+	fmt.Println(w, w.join("-"))
+	grid := [][]int{}
+	for r := 0; r < 3; r++ {
+		row := make([]int, 3)
+		for c := 0; c < 3; c++ {
+			row[c] = r * c
+		}
+		grid.append(row)
+	}
+	fmt.Println(grid)
+}

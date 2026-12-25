@@ -1,0 +1,169 @@
+// Value holds JSON of any shape.
+package json
+
+// Value is any JSON value: match on it, or use Get, At and the As methods.
+type Value enum {
+	Null
+	Bool(bool)
+	// A number without fraction or exponent that fits an int.
+	Int(int)
+	Float(float64)
+	Str(string)
+	Array([]Value)
+	Object(map[string]Value)
+}
+
+// Parse reads any JSON value.
+func Parse(text string) Result[Value] {
+	d := __dec(text)
+	v := d.__value()?
+	d.__end()?
+	return Ok(v)
+}
+
+func (d mut __Dec) __value() Result[Value] {
+	c := d.__peek()
+	if c == '{' {
+		m := map[string]Value{}
+		d.__open('{', "an object")?
+		if !d.__empty('}') {
+			for {
+				d.__read_key()?
+				k := d.__key_string()
+				v := d.__value()?
+				m.insert(k, v)
+				more := d.__more('}')?
+				if !more {
+					break
+				}
+			}
+		}
+		return Ok(Value.Object(m))
+	}
+	if c == '[' {
+		xs := []Value{}
+		d.__open('[', "an array")?
+		if !d.__empty(']') {
+			for {
+				v := d.__value()?
+				xs.append(v)
+				more := d.__more(']')?
+				if !more {
+					break
+				}
+			}
+		}
+		return Ok(Value.Array(xs))
+	}
+	if c == '"' {
+		s := d.__str()?
+		return Ok(Value.Str(s))
+	}
+	if c == 't' || c == 'f' {
+		b := d.__bool()?
+		return Ok(Value.Bool(b))
+	}
+	if c == 'n' && d.__word("null") {
+		return Ok(Value.Null)
+	}
+	if c == '-' || __isdigit(c) {
+		start := d.i
+		float := d.__scan()?
+		if !float {
+			d.i = start
+			if Ok(x) := d.__int(64, "an int") {
+				return Ok(Value.Int(x))
+			}
+		}
+		d.i = start
+		f := d.__float("a number")?
+		return Ok(Value.Float(f))
+	}
+	return Err(d.__mismatch("a value"))
+}
+
+func (v Value) __encode(e mut __Enc) {
+	match v {
+		Null => e.__raw("null")
+		Bool(b) => e.__bool(b)
+		Int(n) => e.__int(n)
+		Float(f) => e.__float(f, 64)
+		Str(s) => e.__str(s)
+		Array(xs) => __enc_list(e, xs)
+		Object(m) => __enc_map(e, m)
+	}
+}
+
+// String is the compact JSON of the value.
+func (v Value) String() string {
+	e := __Enc{buf: []byte{}}
+	v.__encode(e)
+	return e.__string()
+}
+
+// Get is the member of an object, or None if v isn't an object or has none.
+func (v Value) Get(key string) Option[&Value] {
+	if Object(m) := v {
+		return m.get(key)
+	}
+	return None
+}
+
+// At is the element of an array.
+func (v Value) At(i int) Option[&Value] {
+	if Array(xs) := v {
+		return xs.get(i)
+	}
+	return None
+}
+
+// Len is the number of elements of an array or members of an object, else 0.
+func (v Value) Len() int {
+	match v {
+		Array(xs) => return len(xs)
+		Object(m) => return len(m)
+		_ => return 0
+	}
+}
+
+// IsNull reports whether v is null.
+func (v Value) IsNull() bool {
+	match v {
+		Null => return true
+		_ => return false
+	}
+}
+
+// AsString borrows the text of a string, or is None.
+func (v Value) AsString() Option[&string] {
+	if Str(s) := v {
+		return Some(s)
+	}
+	return None
+}
+
+// AsInt is a number held as an int, or None. A number written with a fraction
+// or exponent is a Float.
+func (v Value) AsInt() Option[int] {
+	match v {
+		Int(n) => return Some(n)
+		_ => return None
+	}
+}
+
+// AsFloat accepts either kind of number.
+func (v Value) AsFloat() Option[float64] {
+	match v {
+		Int(n) => return Some(float64(n))
+		Float(f) => return Some(f)
+		_ => return None
+	}
+}
+
+// AsBool is a boolean, or None.
+func (v Value) AsBool() Option[bool] {
+	if Bool(b) := v {
+		return Some(b)
+	}
+	return None
+}

@@ -1,0 +1,822 @@
+// Format and Parse with Go's layouts: the reference time is
+// Mon Jan 2 15:04:05 MST 2006.
+package time
+
+const Layout = "01/02 03:04:05PM '06 -0700"               // the reference time itself
+const ANSIC = "Mon Jan _2 15:04:05 2006"                  // as C's asctime
+const UnixDate = "Mon Jan _2 15:04:05 MST 2006"           // as the date command
+const RubyDate = "Mon Jan 02 15:04:05 -0700 2006"         // as Ruby
+const RFC822 = "02 Jan 06 15:04 MST"                      // RFC 822, zone by name
+const RFC822Z = "02 Jan 06 15:04 -0700"                   // RFC 822, zone as an offset
+const RFC850 = "Monday, 02-Jan-06 15:04:05 MST"           // RFC 850
+const RFC1123 = "Mon, 02 Jan 2006 15:04:05 MST"           // RFC 1123, zone by name
+const RFC1123Z = "Mon, 02 Jan 2006 15:04:05 -0700"        // RFC 1123, zone as an offset
+const RFC3339 = "2006-01-02T15:04:05Z07:00"               // RFC 3339, to the second
+const RFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00" // RFC 3339 with the fraction of a second
+const Kitchen = "3:04PM"                                  // a time of day, 12 hour
+const Stamp = "Jan _2 15:04:05"                           // a log stamp
+const StampMilli = "Jan _2 15:04:05.000"                  // a log stamp, milliseconds
+const StampMicro = "Jan _2 15:04:05.000000"               // a log stamp, microseconds
+const StampNano = "Jan _2 15:04:05.000000000"             // a log stamp, nanoseconds
+const DateTime = "2006-01-02 15:04:05"                    // date and time
+const DateOnly = "2006-01-02"                             // a date
+const TimeOnly = "15:04:05"                               // a time of day
+
+// The pieces of a layout.
+const (
+	__lit = iota
+	__long_month
+	__month
+	__num_month
+	__zero_month
+	__long_weekday
+	__weekday
+	__day_num
+	__under_day
+	__zero_day
+	__under_yday
+	__zero_yday
+	__hour
+	__hour12
+	__zero_hour12
+	__minute
+	__zero_minute
+	__second
+	__zero_second
+	__long_year
+	__year
+	__PM
+	__pm
+	__TZ
+	__iso_tz       // Z0700
+	__iso_colon_tz // Z07:00
+	__iso_short_tz // Z07
+	__iso_sec_tz   // Z070000
+	__iso_csec_tz  // Z07:00:00
+	__num_tz       // -0700
+	__num_colon_tz // -07:00
+	__num_short_tz // -07
+	__num_sec_tz   // -070000
+	__num_csec_tz  // -07:00:00
+	__frac_zeros   // .000
+	__frac_nines   // .999
+)
+
+func __has(s string, i int, w string) bool {
+	m := len(w)
+	return i + m <= len(s) && memcmp(ptr_add(str_ptr(s), i), str_ptr(w), uint(m)) == 0
+}
+
+func __lower_at(s string, i int) bool {
+	return i < len(s) && s[i] >= 'a' && s[i] <= 'z'
+}
+
+func __digit_at(s string, i int) bool {
+	return i < len(s) && s[i] >= '0' && s[i] <= '9'
+}
+
+// __chunk recognises the piece of the layout at i: its kind and length.
+func __chunk(s string, i int) (int, int) {
+	c := s[i]
+	if c == 'J' {
+		if __has(s, i, "Jan") {
+			if __has(s, i, "January") {
+				return (__long_month, 7)
+			}
+			if !__lower_at(s, i + 3) {
+				return (__month, 3)
+			}
+		}
+	} else if c == 'M' {
+		if __has(s, i, "Mon") {
+			if __has(s, i, "Monday") {
+				return (__long_weekday, 6)
+			}
+			if !__lower_at(s, i + 3) {
+				return (__weekday, 3)
+			}
+		}
+		if __has(s, i, "MST") {
+			return (__TZ, 3)
+		}
+	} else if c == '0' {
+		if i + 1 < len(s) {
+			d := s[i + 1]
+			if d >= '1' && d <= '6' {
+				if d == '1' {
+					return (__zero_month, 2)
+				}
+				if d == '2' {
+					return (__zero_day, 2)
+				}
+				if d == '3' {
+					return (__zero_hour12, 2)
+				}
+				if d == '4' {
+					return (__zero_minute, 2)
+				}
+				if d == '5' {
+					return (__zero_second, 2)
+				}
+				return (__year, 2)
+			}
+		}
+		if __has(s, i, "002") {
+			return (__zero_yday, 3)
+		}
+	} else if c == '1' {
+		if __has(s, i, "15") {
+			return (__hour, 2)
+		}
+		return (__num_month, 1)
+	} else if c == '2' {
+		if __has(s, i, "2006") {
+			return (__long_year, 4)
+		}
+		return (__day_num, 1)
+	} else if c == '_' {
+		if __has(s, i, "_2") {
+			if __has(s, i + 1, "2006") {
+				return (__lit, 1)
+			}
+			return (__under_day, 2)
+		}
+		if __has(s, i, "__2") {
+			return (__under_yday, 3)
+		}
+	} else if c == '3' {
+		return (__hour12, 1)
+	} else if c == '4' {
+		return (__minute, 1)
+	} else if c == '5' {
+		return (__second, 1)
+	} else if c == 'P' {
+		if __has(s, i, "PM") {
+			return (__PM, 2)
+		}
+	} else if c == 'p' {
+		if __has(s, i, "pm") {
+			return (__pm, 2)
+		}
+	} else if c == '-' {
+		if __has(s, i, "-070000") {
+			return (__num_sec_tz, 7)
+		}
+		if __has(s, i, "-07:00:00") {
+			return (__num_csec_tz, 9)
+		}
+		if __has(s, i, "-0700") {
+			return (__num_tz, 5)
+		}
+		if __has(s, i, "-07:00") {
+			return (__num_colon_tz, 6)
+		}
+		if __has(s, i, "-07") {
+			return (__num_short_tz, 3)
+		}
+	} else if c == 'Z' {
+		if __has(s, i, "Z070000") {
+			return (__iso_sec_tz, 7)
+		}
+		if __has(s, i, "Z07:00:00") {
+			return (__iso_csec_tz, 9)
+		}
+		if __has(s, i, "Z0700") {
+			return (__iso_tz, 5)
+		}
+		if __has(s, i, "Z07:00") {
+			return (__iso_colon_tz, 6)
+		}
+		if __has(s, i, "Z07") {
+			return (__iso_short_tz, 3)
+		}
+	} else if c == '.' || c == ',' {
+		if i + 1 < len(s) && (s[i + 1] == '0' || s[i + 1] == '9') {
+			d := s[i + 1]
+			j := i + 1
+			for j < len(s) && s[j] == d {
+				j++
+			}
+			if !__digit_at(s, j) {
+				kind := __frac_zeros
+				if d == '9' {
+					kind = __frac_nines
+				}
+				return (kind, j - i)
+			}
+		}
+	}
+	return (__lit, 1)
+}
+
+func __num(out mut []byte, v int, width int) {
+	x := uint64(v)
+	if v < 0 {
+		out.append('-')
+		x = uint64(0) - x
+	}
+	var tmp [3]uint64
+	p := ptr_cast[byte](ptr_of(tmp))
+	i := 24
+	for {
+		i--
+		ptr_store(ptr_add(p, i), byte('0' + x % 10))
+		x /= 10
+		if x == 0 {
+			break
+		}
+	}
+	for k := 24 - i; k < width; k++ {
+		out.append('0')
+	}
+	for i < 24 {
+		out.append(ptr_load(ptr_add(p, i)))
+		i++
+	}
+}
+
+func __text(out mut []byte, s string) {
+	for i := 0; i < len(s); i++ {
+		out.append(s[i])
+	}
+}
+
+func __offset_name(off int) string {
+	out := []byte{}
+	a := off
+	if a < 0 {
+		out.append('-')
+		a = -a
+	} else {
+		out.append('+')
+	}
+	__num(out, a / 3600, 2)
+	if a % 3600 != 0 {
+		__num(out, a / 60 % 60, 2)
+	}
+	return string(out)
+}
+
+// __zone_number writes an offset as the layout piece asks.
+func __zone_number(out mut []byte, kind int, off int) {
+	if off == 0 && kind >= __iso_tz && kind <= __iso_csec_tz {
+		out.append('Z')
+		return
+	}
+	a := off
+	if a < 0 {
+		out.append('-')
+		a = -a
+	} else {
+		out.append('+')
+	}
+	__num(out, a / 3600, 2)
+	colon := kind == __iso_colon_tz || kind == __num_colon_tz || kind == __iso_csec_tz || kind == __num_csec_tz
+	if kind == __iso_short_tz || kind == __num_short_tz {
+		return
+	}
+	if colon {
+		out.append(':')
+	}
+	__num(out, a / 60 % 60, 2)
+	if kind == __iso_sec_tz || kind == __num_sec_tz || kind == __iso_csec_tz || kind == __num_csec_tz {
+		if colon {
+			out.append(':')
+		}
+		__num(out, a % 60, 2)
+	}
+}
+
+// Format writes the time in a layout such as "2006-01-02 15:04:05".
+func (t Time) Format(layout string) string {
+	name, off := t.Zone()
+	wall := t.sec + off
+	days := __floordiv(wall, __day)
+	clock := wall - days * __day
+	year, month, day := __civil(days)
+	hour := clock / 3600
+	min := clock / 60 % 60
+	sec := clock % 60
+	out := make([]byte, 0, len(layout) + 16)
+	i := 0
+	n := len(layout)
+	for i < n {
+		kind, w := __chunk(layout, i)
+		if kind == __lit {
+			out.append(layout[i])
+			i++
+			continue
+		}
+		if kind == __long_month {
+			__text(out, __months[month - 1])
+		} else if kind == __month {
+			__text(out, __months[month - 1][:3])
+		} else if kind == __num_month {
+			__num(out, month, 0)
+		} else if kind == __zero_month {
+			__num(out, month, 2)
+		} else if kind == __long_weekday || kind == __weekday {
+			wd := (days + 1) % 7
+			if wd < 0 {
+				wd += 7
+			}
+			if kind == __weekday {
+				__text(out, __weekdays[wd][:3])
+			} else {
+				__text(out, __weekdays[wd])
+			}
+		} else if kind == __day_num {
+			__num(out, day, 0)
+		} else if kind == __under_day {
+			if day < 10 {
+				out.append(' ')
+			}
+			__num(out, day, 0)
+		} else if kind == __zero_day {
+			__num(out, day, 2)
+		} else if kind == __under_yday || kind == __zero_yday {
+			yd := days - __days_from_civil(year, 1, 1) + 1
+			if kind == __zero_yday {
+				__num(out, yd, 3)
+			} else {
+				if yd < 100 {
+					out.append(' ')
+				}
+				if yd < 10 {
+					out.append(' ')
+				}
+				__num(out, yd, 0)
+			}
+		} else if kind == __hour {
+			__num(out, hour, 2)
+		} else if kind == __hour12 || kind == __zero_hour12 {
+			h := hour % 12
+			if h == 0 {
+				h = 12
+			}
+			width := 0
+			if kind == __zero_hour12 {
+				width = 2
+			}
+			__num(out, h, width)
+		} else if kind == __minute {
+			__num(out, min, 0)
+		} else if kind == __zero_minute {
+			__num(out, min, 2)
+		} else if kind == __second {
+			__num(out, sec, 0)
+		} else if kind == __zero_second {
+			__num(out, sec, 2)
+		} else if kind == __long_year {
+			__num(out, year, 4)
+		} else if kind == __year {
+			y := year
+			if y < 0 {
+				y = -y
+			}
+			__num(out, y % 100, 2)
+		} else if kind == __PM {
+			if hour >= 12 {
+				__text(out, "PM")
+			} else {
+				__text(out, "AM")
+			}
+		} else if kind == __pm {
+			if hour >= 12 {
+				__text(out, "pm")
+			} else {
+				__text(out, "am")
+			}
+		} else if kind == __TZ {
+			if t.loc > 1 {
+				__zone_number(out, __num_tz, off)
+			} else {
+				__text(out, name)
+			}
+		} else if kind == __frac_zeros || kind == __frac_nines {
+			__fraction(out, t.nsec, layout[i], w - 1, kind == __frac_nines)
+		} else {
+			__zone_number(out, kind, off)
+		}
+		i += w
+	}
+	return string(out)
+}
+
+// __fraction writes a point and digits decimals of a second. With trim,
+// trailing zeros go, and the point too if nothing is left.
+func __fraction(out mut []byte, nsec int, point byte, digits int, trim bool) {
+	var tmp [9]byte
+	x := nsec
+	for i := 8; i >= 0; i-- {
+		tmp[i] = byte('0' + x % 10)
+		x /= 10
+	}
+	n := digits
+	if trim {
+		if n > 9 {
+			n = 9
+		}
+		for n > 0 && tmp[n - 1] == '0' {
+			n--
+		}
+		if n == 0 {
+			return
+		}
+	}
+	out.append(point)
+	for i := 0; i < n; i++ {
+		if i < 9 {
+			out.append(tmp[i])
+		} else {
+			out.append('0')
+		}
+	}
+}
+
+// String is Go's form: 2006-01-02 15:04:05.999999999 -0700 MST.
+func (t Time) String() string {
+	return t.Format("2006-01-02 15:04:05.999999999 -0700 MST")
+}
+
+// MarshalJSON and UnmarshalJSON give a Time the RFC 3339 form Go gives it.
+func (t Time) MarshalJSON() string {
+	return "\"" + t.Format(RFC3339Nano) + "\""
+}
+
+// UnmarshalJSON sets t from a quoted RFC 3339 string; null leaves it as it
+// is. Anything else is Err.
+func (t mut Time) UnmarshalJSON(data string) Result[void] {
+	n := len(data)
+	if data == "null" {
+		return Ok()
+	}
+	if n < 2 || data[0] != '"' || data[n - 1] != '"' {
+		return Err(errorf("time: a JSON string is needed, not %s", data))
+	}
+	p := Parse(RFC3339, data[1:n - 1])?
+	t.sec = p.sec
+	t.nsec = p.nsec
+	t.mono = 0
+	t.loc = p.loc
+	return Ok()
+}
+
+// ---- parsing ----
+
+type __Parser struct {
+	p   int
+	bad bool
+}
+
+// __digits reads between lo and hi digits.
+func (s mut __Parser) __digits(v string, lo int, hi int) int {
+	x := 0
+	k := 0
+	for k < hi && __digit_at(v, s.p) {
+		x = x * 10 + int(v[s.p] - '0')
+		s.p++
+		k++
+	}
+	if k < lo {
+		s.bad = true
+	}
+	return x
+}
+
+// __name reads one of the names, or its first three letters when short.
+func (s mut __Parser) __name_of(v string, weekday bool, short bool) int {
+	count := 12
+	if weekday {
+		count = 7
+	}
+	for i := 0; i < count; i++ {
+		m := len(__months[0])
+		if weekday {
+			m = len(__weekdays[i])
+		} else {
+			m = len(__months[i])
+		}
+		if short {
+			m = 3
+		}
+		if s.p + m > len(v) {
+			continue
+		}
+		same := true
+		for k := 0; k < m; k++ {
+			c := 0
+			if weekday {
+				c = int(__weekdays[i][k])
+			} else {
+				c = int(__months[i][k])
+			}
+			if int(v[s.p + k]) | 32 != c | 32 {
+				same = false
+				break
+			}
+		}
+		if same {
+			s.p += m
+			return i
+		}
+	}
+	s.bad = true
+	return 0
+}
+
+// __zone_value reads +07, +0700, +07:00 and the longer forms.
+func (s mut __Parser) __zone_value(v string, kind int) int {
+	iso := kind >= __iso_tz && kind <= __iso_csec_tz
+	if iso && s.p < len(v) && v[s.p] == 'Z' {
+		s.p++
+		return 0
+	}
+	if s.p >= len(v) || v[s.p] != '+' && v[s.p] != '-' {
+		s.bad = true
+		return 0
+	}
+	sign := 1
+	if v[s.p] == '-' {
+		sign = -1
+	}
+	s.p++
+	h := s.__digits(v, 2, 2)
+	m := 0
+	sec := 0
+	colon := kind == __iso_colon_tz || kind == __num_colon_tz || kind == __iso_csec_tz || kind == __num_csec_tz
+	if kind != __iso_short_tz && kind != __num_short_tz {
+		if colon {
+			s.__expect(v, ':')
+		}
+		m = s.__digits(v, 2, 2)
+		if kind == __iso_sec_tz || kind == __num_sec_tz || kind == __iso_csec_tz || kind == __num_csec_tz {
+			if colon {
+				s.__expect(v, ':')
+			}
+			sec = s.__digits(v, 2, 2)
+		}
+	}
+	if h > 24 || m > 60 || sec > 60 {
+		s.bad = true
+	}
+	return sign * (h * 3600 + m * 60 + sec)
+}
+
+func (s mut __Parser) __expect(v string, c byte) {
+	if s.p < len(v) && v[s.p] == c {
+		s.p++
+	} else {
+		s.bad = true
+	}
+}
+
+// __nanos reads digits decimals of a second after a point.
+func (s mut __Parser) __nanos(v string) int {
+	x := 0
+	k := 0
+	for __digit_at(v, s.p) {
+		if k < 9 {
+			x = x * 10 + int(v[s.p] - '0')
+			k++
+		}
+		s.p++
+	}
+	if k == 0 {
+		s.bad = true
+	}
+	for k < 9 {
+		x *= 10
+		k++
+	}
+	return x
+}
+
+func __cannot(layout string, value string, at int, piece string) error {
+	return errorf("parsing time %q as %q: cannot parse %q as %q", value, layout, value[at:], piece)
+}
+
+// Parse reads a time written in a layout. Without a zone in the layout the
+// time is UTC.
+func Parse(layout string, value string) Result[Time] {
+	return __parse_in(layout, value, 0, 1)
+}
+
+// ParseInLocation is Parse with loc as the zone of a value that names none.
+func ParseInLocation(layout string, value string, loc Location) Result[Time] {
+	return __parse_in(layout, value, int(loc), int(loc))
+}
+
+func __parse_in(layout string, value string, def int, local int) Result[Time] {
+	year := 0
+	month := -1
+	day := -1
+	yday := -1
+	hour := 0
+	min := 0
+	sec := 0
+	nsec := 0
+	pm := 0
+	offset := 0
+	has_offset := false
+	zulu := false
+	zone := ""
+	s := __Parser{p: 0, bad: false}
+	i := 0
+	n := len(layout)
+	for i < n {
+		kind, w := __chunk(layout, i)
+		at := s.p
+		if kind == __lit {
+			c := layout[i]
+			if c == ' ' {
+				for s.p < len(value) && value[s.p] == ' ' {
+					s.p++
+				}
+			} else {
+				s.__expect(value, c)
+			}
+		} else if kind == __long_month || kind == __month {
+			month = s.__name_of(value, false, kind == __month) + 1
+		} else if kind == __num_month || kind == __zero_month {
+			month = s.__digits(value, w, 2)
+			if month < 1 || month > 12 {
+				return Err(errorf("parsing time %q: month out of range", value))
+			}
+		} else if kind == __long_weekday || kind == __weekday {
+			_ = s.__name_of(value, true, kind == __weekday)
+		} else if kind == __day_num || kind == __under_day || kind == __zero_day {
+			lo := 1
+			if kind == __zero_day {
+				lo = 2
+			}
+			if kind == __under_day && s.p < len(value) && value[s.p] == ' ' {
+				s.p++
+			}
+			day = s.__digits(value, lo, 2)
+		} else if kind == __under_yday || kind == __zero_yday {
+			lo := 1
+			if kind == __zero_yday {
+				lo = 3
+			}
+			for k := 0; k < 2; k++ {
+				if kind == __under_yday && s.p < len(value) && value[s.p] == ' ' {
+					s.p++
+				}
+			}
+			yday = s.__digits(value, lo, 3)
+		} else if kind == __hour {
+			hour = s.__digits(value, 1, 2)
+			if hour > 23 {
+				return Err(errorf("parsing time %q: hour out of range", value))
+			}
+		} else if kind == __hour12 || kind == __zero_hour12 {
+			hour = s.__digits(value, w, 2)
+			if hour > 12 {
+				return Err(errorf("parsing time %q: hour out of range", value))
+			}
+		} else if kind == __minute || kind == __zero_minute {
+			min = s.__digits(value, w, 2)
+			if min > 59 {
+				return Err(errorf("parsing time %q: minute out of range", value))
+			}
+		} else if kind == __second || kind == __zero_second {
+			sec = s.__digits(value, w, 2)
+			if sec > 59 {
+				return Err(errorf("parsing time %q: second out of range", value))
+			}
+			// A fraction is accepted even when the layout has none.
+			if s.p + 1 < len(value) && value[s.p] == '.' && __digit_at(value, s.p + 1) {
+				next := 0
+				if i + w < n {
+					next, _ = __chunk(layout, i + w)
+				}
+				if next != __frac_zeros && next != __frac_nines {
+					s.p++
+					nsec = s.__nanos(value)
+				}
+			}
+		} else if kind == __long_year {
+			year = s.__digits(value, 4, 4)
+		} else if kind == __year {
+			year = s.__digits(value, 2, 2)
+			if year >= 69 {
+				year += 1900
+			} else {
+				year += 2000
+			}
+		} else if kind == __PM || kind == __pm {
+			am := "AM"
+			p := "PM"
+			if kind == __pm {
+				am = "am"
+				p = "pm"
+			}
+			if __has(value, s.p, p) {
+				pm = 2
+				s.p += 2
+			} else if __has(value, s.p, am) {
+				pm = 1
+				s.p += 2
+			} else {
+				s.bad = true
+			}
+		} else if kind == __TZ {
+			start := s.p
+			for s.p < len(value) && s.p - start < 5 && value[s.p] >= 'A' && value[s.p] <= 'Z' {
+				s.p++
+			}
+			if s.p - start >= 3 {
+				zone = value[start:s.p].clone()
+			} else if s.p == start && s.p < len(value) && (value[s.p] == '+' || value[s.p] == '-') {
+				offset = s.__zone_value(value, __num_short_tz)
+				has_offset = true
+			} else {
+				s.bad = true
+			}
+		} else if kind == __frac_zeros {
+			if s.p < len(value) && (value[s.p] == '.' || value[s.p] == ',') {
+				s.p++
+				from := s.p
+				nsec = s.__nanos(value)
+				if s.p - from != w - 1 {
+					s.bad = true
+				}
+			} else {
+				s.bad = true
+			}
+		} else if kind == __frac_nines {
+			if s.p + 1 < len(value) && (value[s.p] == '.' || value[s.p] == ',') && __digit_at(value, s.p + 1) {
+				s.p++
+				nsec = s.__nanos(value)
+			}
+		} else {
+			zulu = s.p < len(value) && value[s.p] == 'Z' && kind >= __iso_tz && kind <= __iso_csec_tz
+			offset = s.__zone_value(value, kind)
+			has_offset = true
+		}
+		if s.bad {
+			return Err(__cannot(layout, value, at, layout[i:i + w]))
+		}
+		i += w
+	}
+	if s.p < len(value) {
+		return Err(errorf("parsing time %q: extra text: %q", value, value[s.p:]))
+	}
+	if pm == 2 && hour < 12 {
+		hour += 12
+	} else if pm == 1 && hour == 12 {
+		hour = 0
+	}
+	if yday >= 0 {
+		first := __days_from_civil(year, 1, 1)
+		leap := __days_from_civil(year + 1, 1, 1) - first
+		if yday < 1 || yday > leap {
+			return Err(errorf("parsing time %q: day-of-year out of range", value))
+		}
+		y, m, d := __civil(first + yday - 1)
+		if month >= 0 && month != m || day >= 0 && day != d {
+			return Err(errorf("parsing time %q: day-of-year does not match month and day", value))
+		}
+		month = m
+		day = d
+	}
+	if month < 0 {
+		month = 1
+	}
+	if day < 0 {
+		day = 1
+	}
+	next := __days_from_civil(year + month / 12, month % 12 + 1, 1)
+	if day < 1 || day > next - __days_from_civil(year, month, 1) {
+		return Err(errorf("parsing time %q: day out of range", value))
+	}
+	if zulu {
+		return Ok(Date(year, Month(month), day, hour, min, sec, nsec, UTC))
+	}
+	if has_offset {
+		t := Date(year, Month(month), day, hour, min, sec, nsec, UTC)
+		t.sec -= offset
+		// The local zone, when it is the one at that instant, else a fixed one.
+		if __offset(local, t.sec) == offset {
+			t.loc = local
+		} else {
+			t.loc = 100000 + offset
+		}
+		return Ok(t)
+	}
+	if zone == "UTC" || zone == "GMT" {
+		return Ok(Date(year, Month(month), day, hour, min, sec, nsec, UTC))
+	}
+	t := Date(year, Month(month), day, hour, min, sec, nsec, Location(def))
+	if zone != "" {
+		l := Date(year, Month(month), day, hour, min, sec, nsec, Location(local))
+		name, _ := l.Zone()
+		if name == zone {
+			return Ok(l)
+		}
+		// An abbreviation the local zone doesn't use: the offset is unknown.
+		return Ok(Date(year, Month(month), day, hour, min, sec, nsec, UTC))
+	}
+	return Ok(t)
+}

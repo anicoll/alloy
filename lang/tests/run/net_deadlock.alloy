@@ -1,0 +1,28 @@
+// A deadlock is still reported once the sockets are done with.
+package main
+
+import (
+	"fmt"
+	"net"
+	"time"
+)
+
+func peer(l net.Listener) Result[void] {
+	c := l.Accept()?
+	time.Sleep(5 * time.Millisecond)
+	_ = c.WriteString("x")?
+	return Ok()
+}
+
+func main() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	t := go peer(l)
+	c := net.Dial("tcp", l.Addr())?
+	buf := make([]byte, 8)
+	fmt.Println("read", c.Read(buf)?)
+	t.wait()?
+	ch := make(chan int)
+	v := <-ch
+	fmt.Println(v.is_some())
+	return Ok()
+}

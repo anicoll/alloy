@@ -1,0 +1,108 @@
+package main
+
+import "fmt"
+
+type Addr struct {
+	City string
+	Zip  int
+}
+
+type User struct {
+	Name string
+	Age  int
+	Addr Addr
+}
+
+type Pair[A any, B any] struct {
+	a A
+	b B
+}
+
+type Loud struct {
+	s string
+	n int
+}
+
+func (l mut Loud) drop() { fmt.Println("drop", l.s) }
+
+type Msg enum {
+	Move(Point)
+	Text(User)
+}
+
+type Point struct {
+	X int
+	Y int
+}
+
+func mk(n string) User {
+	return User{Name: n.clone(), Age: 40, Addr: Addr{City: "Oslo", Zip: 150}}
+}
+
+func where(p Point) string {
+	return match p {
+		Point { 0, 0 } => "origin"
+		Point { X: 0, .. } => "y axis"
+		Point { Y: 0, X: x } => fmt.Sprintf("x axis at %d", x)
+		Point { x, y } if x == y => "diagonal"
+		Point { .. } => "elsewhere"
+	}
+}
+
+func main() {
+	for _, p := range []Point{{0, 0},{0, 3},{4, 0},{2, 2},{1, 2}} {
+		fmt.Println(where(p))
+	}
+
+	// From a place: parts are borrowed.
+	u := mk("Ann")
+	User { Name: n, Addr: Addr { City: city, .. }, .. } := u
+	fmt.Println(n, city, u.Age)
+
+	// From a value: parts are moved out, the rest is dropped.
+	User { Name: name, Age: age, Addr: _ } := mk("Bo")
+	names := []string{}
+	names.append(name)
+	fmt.Println(names, age)
+	User { Name: moved, Addr: Addr { City: c2, Zip: zip }, .. } := move(u)
+	names.append(moved)
+	names.append(c2)
+	fmt.Println(names, zip)
+
+	(q, (r, _)) := ("one", ("two", "three"))
+	fmt.Println(q, r)
+	Pair { a, b } := Pair[string, int]{"x", 7}
+	fmt.Println(a, b)
+
+	// A type with a drop method stays whole; its fields are borrowed.
+	Loud { s: ls, n: ln } := Loud{s: "loud", n: 1}
+	fmt.Println(ls, ln)
+
+	for _, m := range []Msg{Msg.Move(Point{1, 2}), Msg.Text(mk("Cy")), Msg.Text(mk("Di"))} {
+		match m {
+			Msg.Move(Point { x, y }) => fmt.Println("move", x + y)
+			Text(User { Name: "Cy", .. }) => fmt.Println("cy")
+			Text(User { Name: w, Addr: Addr { Zip: z, .. }, .. }) => fmt.Println(w, z)
+		}
+	}
+
+	if User { Age: 40, Name: x, .. } := mk("Ed") {
+		names.append(x)
+	}
+	v := mk("Flo")
+	match v {
+		User { Name: s, Age: a, .. } => {
+			s.append("!")
+			a++
+		}
+	}
+	fmt.Println(v, names)
+	match move(v) {
+		User { Name: s, .. } if len(s) > 10 => names.append(s)
+		User { Name: s, Addr: Addr { City: c, .. }, .. } => {
+			names.append(s)
+			names.append(c)
+		}
+	}
+	fmt.Println(names)
+}

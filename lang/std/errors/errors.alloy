@@ -1,0 +1,17 @@
+// Package errors.
+package errors
+
+// New returns an error with the given message.
+func New(msg string) error {
+	return errorf("%s", msg)
+}
+
+// Wrap puts context in front of an error's message.
+func Wrap(e error, msg string) error {
+	return errorf("%s: %s", msg, e.message())
+}
+
+// Is reports whether two errors have the same message.
+func Is(e error, target error) bool {
+	return e.message() == target.message()
+}

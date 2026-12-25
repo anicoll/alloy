@@ -1,0 +1,525 @@
+# The Alloy language, draft 0
+
+Go's look, no garbage collector, no data races, and the fastest machine code we
+can produce. Files end in `.alloy`. The compiler is `alloyc`. Nothing here is
+stable. **This file is the contract between compiler parts: when code and spec
+disagree, one of them is a bug.**
+
+Priority order when a choice has to be made: 1. memory safety, 2. speed of the
+compiled program, 3. looking like Go, 4. everything else.
+
+## 1. Pipeline
+
+```
+.alloy source
+  -> ast    (syntax tree)                       package parser
+  -> hir    (typed, monomorphic, desugared)     package check
+  -> mir    (Alloy's own IR: a control-flow
+             graph over typed places, with
+             ownership explicit)                package lower
+  -> mir    (moves + borrows checked, drops
+             placed, optimised)                 packages own, opt
+  -> LLVM IR text -> clang -O3 + LTO with the C runtime -> executable
+                                                package codegen
+```
+
+MIR exists because LLVM can't see ownership. The MIR passes prove what a value
+owns, delete drops and bounds checks that aren't needed, and pass the facts on
+to LLVM as `noalias`, `readonly`, `nonnull`, `dereferenceable`, `range`.
+
+`alloyc build|run --sanitize` compiles the program and the runtime with
+AddressSanitizer: out-of-bounds access, use after free, double free and leaks
+stop the program with a report. `--sanitize=thread` finds data races. Without an
+`-O` flag they use `-O0`. The compiler is meant to make every report impossible,
+so one is a compiler or library bug. `ALLOY_SANITIZE=1 go test ./tests` runs the
+corpus this way.
+
+## 2. Lexical structure
+
+Go's rules, including automatic semicolon insertion, comments, number, rune,
+string and raw string literals. `?` , `)`, `]`, `}` also end a statement at a
+newline. A newline directly followed by `.name` continues the expression, so
+method chains can start lines with `.`.
+
+Keywords: `break case chan const continue default defer else enum extern for
+func go if import interface map match mut own package range return scope select
+struct switch type var`. `Some None Ok Err true false` are predeclared names.
+
+## 3. Declarations
+
+```go
+package main
+
+import "strings"                    // std package
+import "./geometry"                 // directory next to this package
+
+const limit = 100                   // typed or untyped constants, iota works
+
+type User struct {
+    Name string
+    Age  int
+}
+
+type Shape enum {                   // enum with payloads
+    Circle(float64)
+    Rect(float64, float64)
+    Empty
+}
+
+type Stack[T any] struct { items []T }
+
+func area(s Shape) float64 { ... }
+func (s mut Stack[T]) Push(v own T) { s.items.append(v) }   // T bound by receiver
+func Max[T ordered](a T, b T) T { ... }
+extern func getpid() int32          // C function, no body
+```
+
+- There are no mutable package variables. `const` only.
+- A `const` can also be an array, list, struct or tuple written out, of numbers,
+  bools, strings, enum variants without data, and more of these:
+  `const primes = []int{2, 3, 5}`, `const keys = [...]Key{{"enter", 13}, ..}`.
+  It is read-only data in the executable, and nothing runs to build it. Types
+  with a `drop` method, maps, boxes and calls are not allowed in it.
+- `type A = B` gives a type a second name. `type A B` makes a new type when `B`
+  is a number, bool, string, list, array or func type; for any other `B` it is
+  an alias too. An alias can't have type parameters.
+- A function body can declare types too, visible from there to the end of the
+  block. They can use the function's type parameters, and can't have methods.
+- In a `const` group a line without a value repeats the previous line's values.
+- Names starting with a capital are exported from a package, as in Go.
+- A program is `package main` with `func main()`, `func main() Result[void]`
+  (an `Err` prints `error: msg` on stderr and exits 1).
+- All `.alloy` files in a directory form one package. Files ending in
+  `_test.alloy` are left out of builds.
+
+## 4. Types
+
+| Type | Notes |
+|---|---|
+| `bool int int8..int64 uint uint8..uint64 uintptr byte rune float32 float64` | `int` is 64-bit. Overflow wraps. |
+| `string` | UTF-8, immutable contents, owned. Literals cost nothing. |
+| `[]T` | owned growable list |
+| `[N]T` | inline array |
+| `map[K]V` | hash map, `K` must be `comparable` |
+| `*T` | owned heap box of one `T`. Never nil. Fields auto-dereference. `&T{..}` and `box(v)` create one. |
+| `struct`, `enum` | |
+| `(A, B)` | tuple, mainly for several results: `a, b := f()` |
+| `func(A, mut B, own C) R` | function value; closures allowed |
+| `Option[T]` = `None \| Some(T)`, `Result[T]` = `Ok(T) \| Err(error)` | in the prelude |
+| `error` | an owned message. `errorf("..", args)`, `e.message()` |
+| `chan T`, `Task[T]`, `shared[T]`, `Mutex[T]`, `Atomic` | see §8 |
+| `&T`, `&mut T` | **borrow**. Only allowed as a function result, possibly inside `Option`, `Result` or a tuple. Locals get it by inference. |
+
+**Copy types** are numbers, bool, borrows, `rawptr`, and structs, arrays,
+tuples and enums made only of copy types with no `drop` method. All other types
+**move**.
+
+There is no `nil`. `var x T` and a missing struct field need T to have a zero
+value: numbers, bool, `""`, empty list, empty map, `None`, and
+structs/arrays/tuples of those. Anything else is an error asking for a value.
+
+Generics: `func F[T any, U comparable](..)`. Constraints: `any`, `comparable`,
+`ordered`, `number`, or an interface. Type arguments are inferred from
+arguments, or written `F[int](x)`. Every instantiation is compiled separately
+(no boxing, no dictionaries) and **the body is type-checked per
+instantiation**.
+
+Interfaces: `type Writer interface { mut Write(p []byte) Result[int] }`. An
+interface is both a constraint and a type of its own (§4.1). A method written
+`mut M(..)` may change the value it is called on; `M(..)` only reads it.
+
+A type with a method `func (x mut T) drop()` has it called automatically when a
+value dies, before its fields are dropped. Such a type is never copy.
+
+Variadic parameters: `func f(sep string, xs ...int)`, called `f(",", 1, 2)` or
+`f(",", list...)`. `xs` is a `[]int`. The separate arguments are put into a new
+list, so a value that moves is moved into it. Only declared functions and
+methods can be variadic, not func literals or func types, and not `mut`.
+
+**Embedding.** A struct field written as a type only (`Base`, `*Base`, `pkg.T`,
+`Pair[int]`, an interface) is embedded. Its name is the type's name, and its
+fields and methods are promoted by Go's rules: a name of the struct itself wins,
+then the least deep one, and two at the same depth are ambiguous (an error where
+the name is used). It is resolved at compile time: `x.Name` is `x.Base.Name`, a
+promoted method gets the embedded field as its receiver, and borrow checking
+sees exactly that field. Promoted methods count for interfaces and `%v`. `drop`
+and `clone` are never promoted. An interface embeds others by listing them; a
+method may come from several if its type is the same. An interface that embeds
+`comparable`, `ordered` or `number` can only be a constraint.
+
+### 4.1 Interface values
+
+An interface type can be the type of a list element, field, map value, local,
+result, channel element and `own` parameter:
+`shapes := []Shape{Circle{1}, Square{2}}`.
+
+- An interface value owns a concrete value on the heap: it is the pair
+  `{data, vtable}`. A concrete value turns into one wherever the interface type
+  is expected, which **moves** the value in (a copy type is copied). It moves,
+  can't be compared, has no zero value, and dropping it drops the concrete value
+  (running its `drop` method).
+- `func f(x I)` (borrowed, `mut` or `own` parameter of a declared function) stays
+  **generic**: called with a concrete type it is compiled for that type and
+  dispatches statically. Called with an interface value it dispatches through
+  the vtable.
+- Parameters of func values, func literals and interface methods really have the
+  interface type. A variable or a part of one is **lent** to them without
+  allocating (`&I` is a pointer to a pair on the caller's stack); it stays
+  borrowed like any other borrow. A temporary is moved to the heap. `go` and
+  `defer` can't lend a variable: store it in a variable of type `I` first. A
+  `mut` parameter of type `I` needs a variable of type `I`.
+- A type can be used as `I` if it has all of I's methods. A method that changes
+  its receiver (`mut`) needs `mut` in the interface; a method that takes its
+  receiver (`own`) can't be called through an interface, so such a type can't be
+  used. A value that holds a borrow can't become an interface value.
+- **Type patterns** look at the type inside. `c Circle` matches a value of that
+  type and binds it, `Circle` (or `Circle | Square`) only tests, and `w Writer`
+  matches a value whose type implements the interface `Writer`. They are the arms
+  of a `match`, or stand alone in `if c Circle := s { .. } else { .. }`. The
+  modes are those of enum patterns: a match on a variable borrows (mutably if
+  the arm changes the binding), a match on a temporary or `move(s)` takes the
+  value out. A `match` needs an arm for everything else, as the set of types is
+  open. The subject can't be replaced while an arm or guard refers to it. A type
+  that the interface can never hold is an error. Type patterns can't be nested
+  in other patterns. There are no type assertions.
+- In a function compiled for a concrete type (`func f(x I)`, `func f[T I](x T)`)
+  the arm is chosen at compile time, at no cost.
+- An interface value is used as another interface `J` like a concrete value is,
+  if `I` has all methods of `J`: moved without allocating, or lent. Otherwise
+  ask with `if j J := x`. A `j` made this way is a view: its `mut` methods can
+  be called, but it can't be replaced as a whole.
+- A function can't return a borrow of a value it lent as an interface itself:
+  the pair lives in its frame.
+- `clone` exists only if the interface declares it. `%v` uses the interface's
+  `String() string`; without one the value can't be printed.
+- An interface can't have methods declared on it.
+- The vtable is a constant `{drop, size, align, type id, methods in interface
+  order}`, so LLVM can call directly where it sees which value it is.
+
+## 5. Ownership
+
+1. Every value has one owner. When the owner goes out of scope, it is freed.
+2. **Parameters borrow by default** (`x T`, read only). `x mut T` is an
+   exclusive borrow that may write; the caller sees changes. `x own T` takes
+   the value. The same three modes apply to receivers. For copy types all of
+   `x T` and `x own T` just copy; the parameter itself is not assignable.
+   (Rebind with `y := x`.)
+3. Call sites need no markers: the parameter's mode decides. A `mut` argument
+   must be a mutable place. Passing a place to an `own` parameter moves it.
+4. `b := a` for a non-copy local `a` moves. Using `a` afterwards is an error.
+   Assigning to `a` again makes it usable.
+5. `b := a.field`, `b := a[i]`, `for _, b := range xs` **borrow** when the type
+   is not copy. To own it, write `.clone()`. To take it out, use
+   `replace(a.field, newValue)`, `opt.take()`, `xs.pop()`, `xs.remove(i)`.
+6. A struct, enum, list, map or channel can't contain a borrow, except
+   `Option`, `Result` and tuples used as results and locals. Storing a borrow
+   is an error that suggests `.clone()`.
+   A func value that is owned or stored (in a struct, list, map or `own`
+   parameter) never borrows, whatever way it got there, so a function may keep
+   what it takes with `own` anywhere. Inside a closure, a func value taken out
+   of a captured variable or a `mut` parameter (`replace`, `swap`) counts as one
+   that borrows, unless it was in a list, box or struct.
+7. A function may return a borrow (`-> &T` in the signature, written
+   `func first(xs []User) &User`). The result borrows from every borrowed
+   parameter. Returning a borrow of a local is an error.
+8. While a borrow is still going to be used, its source can't be moved,
+   written or dropped, and can't be read either if the borrow is mutable.
+   A borrow ends at its last use, not at the end of its block.
+9. `xs[a:b]` and `s[a:b]` are borrowed windows. A window passed to a `mut []T`
+   parameter is exclusive, whatever its bounds: two windows of one list can't be
+   changed at the same time, even if they don't overlap. A window can't grow:
+   `append`, `insert` or `reserve` on one through a `mut` parameter panics, and
+   so do `replace(w, v)` and `swap(w, v)`, which would take the list away.
+   For windows that don't overlap, `a, b := xs.split_at_mut(i)` gives `xs[:i]`
+   and `xs[i:]`, and `for w := range xs.chunks_mut(n)` pieces of `n` elements.
+   Such a window is a value that borrows `xs` exclusively. It can be indexed,
+   ranged over, sliced, and passed as `[]T` or `mut []T`, but not resized or
+   stored. `go f(w)` moves it into the task. The elements must be copied types.
+   `parallel_mut(xs, f)` calls `f func(mut T)` on every element of any list.
+10. Every local is assignable. Taking `mut` of a local needs no marker.
+11. `move(x)` moves a local explicitly. `move(x.f)` takes the field `f` out of
+    an owned local struct without a `drop` method and gives up `x`: its other
+    fields are dropped, and `x` can't be used again until assigned.
+12. `clone()` exists on every type whose parts can be cloned; it is generated.
+13. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
+    statement, or a narrower block, ends a value early.
+
+## 6. Expressions and statements
+
+Go's operators and precedence, with these differences:
+
+- Conversions `T(x)` between numeric types. `string(bytes)`, `[]byte(s)`,
+  `string(r)` for a rune copy into new storage. Mixed numeric arithmetic is an
+  error; untyped constants adapt.
+- `s1 + s2` allocates a new string. `s += t` appends in place. `==`, `<` compare
+  contents. `==` works on any `comparable` type (structs, enums, tuples, arrays
+  of comparables, strings).
+- `for _, x := range move(xs)` empties a list that isn't needed any more: each
+  `x` owns its element, without a copy. `move(f())` works for a result. After a
+  `break` the rest is dropped. (Any other list lends its elements to the loop.)
+- `s[i]` is a byte, `len(s)` bytes. `for i, r := range s` yields runes.
+- `x?` on `Result[T]` yields the value or returns the error from the function.
+  On `Option[T]` it returns `None`. The function must return `Result`/`Option`.
+- `match`:
+  ```go
+  area := match s {
+      Circle(r)  => 3.14 * r * r
+      Rect(w, h) => { x := w * h; x }      // a block's last expression is its value,
+                                           // also when it ends in if .. else ..
+      _          => 0.0
+  }
+  ```
+  Patterns: variants (nested), literals, `a | b`, names, `_`, tuples `(p, q)`,
+  structs `User{Name: n, ..}` or `Point{x, y}` (all fields, or `..` at the end
+  for the rest; a type with a `drop` method can't have fields moved out),
+  and guards `P if cond =>`. A guard can't change what is being matched. Must be
+  exhaustive. Matching a place borrows from
+  it; matching a temporary or `move(x)` gives owned bindings. Arms are
+  separated by newlines or commas. A `match` arm of type "never returns"
+  (`return`, `break`, `continue`, `panic`) fits any type.
+- `User{Name: n, Age: a} := u` and `(a, (b, _)) := f()` declare the names of a
+  struct or tuple pattern that always matches. As with `match`, the parts of a
+  place are borrowed, the parts of a temporary or `move(u)` are moved out.
+  `for _, (a, b) := range pairs` does the same for each element, or for a key.
+- `if Some(v) := expr { } else { }` and `for Some(v) := expr { }` test one pattern.
+- `if`, `for` (all Go forms, `range` over lists, arrays, strings, maps,
+  channels and integers), labelled `break`/`continue`, `switch` (expression and
+  condition forms, no fallthrough), `defer` (a call, run at function exit in
+  reverse order), `++`, `--`, op-assignment, `a, b = b, a` on copy types,
+  `swap(xs, i, j)` for lists.
+- Enum variants are written `Shape.Circle(1.0)`; inside patterns, or when the
+  expected type is known, `Circle(1.0)` is enough.
+- `name: { .. }` is a block that `break name` leaves.
+- `[...]T{..}` counts its elements. A constant key in a list or array literal
+  sets the index, `[...]string{Red: "red", Blue: "blue"}`; the elements left out
+  are zero.
+- `Point{X: 1, Y: 2}`, `Point{1, 2}`, `[]int{1, 2}`, `[3]int{1, 2, 3}`,
+  `map[string]int{"a": 1}`, `[]T{}`.
+- A func literal can leave types out where the place it is used in tells them:
+  `func(x) => x * 2` has the value of the expression as its result (none if the
+  place wants none), `func(a, b) { .. }` has a body. The parameter types come
+  from the parameter, variable, field or result it is given to. For a generic
+  function they are worked out after the other arguments, so
+  `xs.map(func(x) => x * 2)` and `xs.fold(0.5, func(a, x) => a + x)` work. If the
+  result type isn't known either, the first `return` decides it. The names are
+  those that aren't types: `func(int) { .. }` has a parameter without a name.
+  There is no `?` in a literal whose result type isn't known.
+- `func name(n int) int { .. }` inside a function declares a **local function**.
+  It can call itself, but is only known below its declaration. It uses the
+  variables around it as they are at each call, and a borrow of them lasts only
+  as long as the call (or the task or `defer`): it is compiled to a function that
+  gets them as extra parameters, called directly. Used as a value it becomes a
+  borrowing closure. It can't have type parameters.
+- Closures `func(x int) int { return x * k }` capture by borrow (copy types
+  that the closure doesn't assign are copied). `own func(...) {...}` moves its
+  captures in and may be returned or stored; a borrowing closure may not. So a
+  list, map, field or `Option` of funcs never borrows, and an `own func` can
+  capture it.
+  A closure that changes what it borrowed is itself exclusive: it can't be
+  copied into two tasks, or passed to itself. An `own` closure that changes its
+  captures (also through a name bound by a pattern) can be reached from several places, so it is checked at run time:
+  calling it while it is already running, in this task or another, panics. It
+  can't return a borrow.
+- `len(x)`, `cap(x)`, `make([]T, n)` (zeroed; a list has at most 1<<47 elements, more is a panic), `make([]T, 0, cap)`,
+  `make(chan T, cap)`, `make(map[K]V)`, `make(map[K]V, room)`, `append(xs, a, b)` (takes and returns
+  the list; how far it grows is up to the compiler, so don't rely on `cap`, which is the length for a
+  window or a borrowed list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
+
+In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
+so `xs[f(xs)]` sees the list as `f` left it.
+`x*y + z` and `x*y - z` on floats may be computed with one rounding (a fused
+multiply-add), also across statements and through a conversion such as
+`float64(x*y)`, and when the compiler works out constants; which ones are depends
+on the CPU and the optimiser. Nothing else is reordered.
+As in Go: `min`/`max` of floats give NaN if any argument is NaN and put -0
+below +0; index expressions on the left of an assignment are evaluated before
+the value; `defer` evaluates a call's arguments when it runs (arguments that own
+storage are borrowed until the function returns); a trailing comma may follow
+the last match arm.
+
+Out-of-range index, slice bounds, integer division by zero, and unwrapping
+`None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and
+exits with code 2.** It doesn't unwind or run defers.
+
+Discarding a `Result` from a call in statement position is an error; write
+`_ = f()`. `_ = x` evaluates `x`: calls run and indexes are checked.
+
+### 6.1 What Go has and Alloy leaves out
+
+These are left out on purpose.
+
+| Go | instead |
+|---|---|
+| `nil`, zero pointers | `Option[T]` |
+| package variables, `init` | pass values from `main` |
+| `(T, error)`, `v, ok :=` | `Result[T]` with `?`, `Option[T]` with `if Some(v) := ..` |
+| named results, bare `return` | plain result types |
+| `x.(T)`, `switch x.(type)` | `if v T := x`, `match x { v T => .. }` |
+| method values and expressions `x.F`, `T.F` | `func(a) => x.F(a)` |
+| `goto`, `fallthrough` | labelled blocks, `case a, b:`, local functions |
+| `recover` | a panic ends the program; return a `Result` |
+| `new(T)` | `&T{..}`, `box(v)` |
+| channel directions | `chan T` |
+| slices with a capacity `xs[a:b:c]` | windows never grow |
+| `for i = range` with old variables | `for i := range` |
+| range over a function | `gen(..)` |
+| complex numbers | nothing |
+| struct tags | only `json` tags are read (§7) |
+| `int \| float64` and `~T` in interfaces | `number`, `ordered`, `comparable` |
+| dot and blank imports | the package's name |
+| aliases with type parameters, methods on local types | a declared type |
+
+## 7. Standard surface in draft 0
+
+Prelude methods (written in Alloy, `std/prelude/*.alloy`):
+
+- list: `append(v)`, `extend(xs)` , `pop() Option[T]`, `remove(i) T`,
+  `insert(i, v)`, `clear()`, `truncate(n)`, `reserve(n)`, `first()`/`last()`
+  `Option[&T]`, `get(i) Option[&T]`, `contains(v)`, `index(v) Option[int]`,
+  `reverse()`, `sort()`, `sort_by(less)`, `map(f)`, `filter(pred)` (clones
+  kept items), `fold(init, f)`, `each(f)`, `any(f)`, `all(f)`, `join(sep)`
+  for `[]string`; on `[]Result[T]`: `partition() ([]T, []error)`, `all_ok() Result[[]T]`.
+- map: `m[k]` yields `Option[&V]`; `m[k] = v`; `m[k] += x` starts from zero;
+  `get(k)`, `get_mut(k)`, `get_or(k, d)`, `has(k)`, `insert(k, v)`,
+  `remove(k) Option[V]`, `reserve(n)`, `keys()`, `values()`, `clear()`, `len(m)`.
+  Iteration order is insertion order if nothing was removed.
+- Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
+  take ok_or(msg)`, and `cloned()` on an `Option[&T]`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
+  and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
+- Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
+  rand unicode testing json log regexp os/exec os/signal
+  crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
+  encoding/base64 encoding/csv bytes slices maps container/heap
+  container/deque container/set container/list text/tabwriter`.
+- `sort()` on lists, `package sort` and `slices` order NaNs before every other
+  number, as Go does; `slices.Max` and `slices.Min` give a NaN if there is one.
+- Closing standard output, or dropping a `File` made from descriptor 1 with
+  `os.NewFile`, writes out what `fmt` has buffered first.
+- `regexp` is RE2 syntax without `\p`; bytes that aren't valid UTF-8 are not
+  matched by `.` or by classes.
+- `exec.Run` and `Cmd.Run` collect output; a non-zero exit is `Ok` with
+  `Code` set (`Check()` makes it an error). `Cmd.Attach` shares the standard
+  streams, `Start` gives pipes. Cancelling the scope kills the child of a
+  blocked `Run`, `Attach` or `Wait`.
+- `time.Time` is a copy value: an instant since year 1, a monotonic reading and
+  a location (`time.UTC`, `time.Local`, `time.FixedZone`). The zero value is
+  year 1, UTC. `Format` and `Parse` take Go's layouts. A zone abbreviation that
+  the local zone doesn't use parses as UTC.
+- `log.Debug/Info/Warn/Error(msg, k, v, ..)` and `log.Print*/Fatal*/Panic*` are
+  expanded like the `fmt` functions; lines go to stderr in one write. Arguments
+  of a disabled level are not evaluated. `log.SetLevel` sets the level.
+- `json.Encode`, `EncodeIndent` and `Decode[T]` are generated per type. A
+  struct is an object of its exported fields (`json:"name,omitempty"`, `"-"`);
+  the fields of an embedded struct count as its own by Go's rules, unless it has
+  a name in a tag or `MarshalJSON`/`UnmarshalJSON` methods (these are not
+  promoted: the field is a member under the type's name);
+  keys match exactly, else ignoring ASCII case; unknown keys are skipped;
+  missing ones leave the zero value, and are an error for a field without one.
+  Maps are written in key order. `<`, `>`, `&`, U+2028 and U+2029 are escaped as
+  in Go. A NaN or infinite float panics. `null` leaves a zero value. A
+  struct field may be followed by a tag string; only `json` reads it.
+- Spellings kept from Go: `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` used
+  as values call the function of that name. `m[k].append(v)` and
+  `m[k] = append(m[k], v)` on a map of lists start from an empty list. The
+  `Result` of `fmt.Fprint*` may be discarded. `os.Exit` never returns, like
+  `panic`. `fmt.Fprintf(&b, ..)` writes to the builder `b`.
+- `bufio.NewScanner`, `NewReader` and `NewWriter` borrow the file and keep a
+  handle of their own (`File.Share`), so `defer f.Close()` still works.
+- Tests: `func TestX(t mut testing.T)` in `_test.alloy` files, run by
+  `alloyc test`, each in its own process with the package directory as the
+  working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
+  `fmt` functions.
+- `alloyc test -run name` picks tests; `-parallel n` runs up to n at once
+  (they are separate processes, reported in order).
+- Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
+  timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
+  `-O3` unless `-O` is given), one at a time, after the tests pass.
+  `testing.Keep(v)` counts v as used and `testing.Opaque(n)` hides a constant
+  from the optimiser. `b.StartTimer`, `StopTimer`, `ResetTimer`, `SetBytes`,
+  `Errorf` and `Fatalf` work as in Go. There is no coverage report.
+
+`fmt.Println`, `Print`, `Printf`, `Sprintf`, `Eprintln`, `Eprintf` and `errorf` are
+expanded at compile time from the static argument types. The format string
+must be a constant. Verbs: `%v %d %s %q %x %X %o %b %c %t %f %e %g %p %%` with width,
+precision, `-`, `0`, `+`. A `*` width or precision beyond a million is written as
+`%!(BADWIDTH)` or `%!(BADPREC)`. Structs, lists, maps, enums, Options print
+automatically with `%v`, in Go's style. Stdout is buffered and is flushed at
+exit, on panic, and before reading stdin when it is a terminal.
+
+## 8. Concurrency
+
+- `t := go f(a, b)` starts a task and yields `Task[T]`. `t.wait()` gives the
+  result (once; a second `wait` panics). `go func() { ... }()` works.
+- Tasks are **stackful coroutines** run by a work-stealing scheduler on all
+  CPUs. A blocked task costs its stack pages, not a thread.
+- **Every function that contains `go` is a scope**: it doesn't return until its
+  tasks are finished. `scope { ... }` makes a narrower one. If the function
+  returns because of `?`, the scope is cancelled first, then joined.
+- Tasks may borrow from their surroundings: the loan lasts until the scope
+  ends. So the borrowed value must be declared outside that scope, and the
+  borrow rules (many readers or one writer) make data races impossible.
+- Bare `go f()` is an error if `f` returns `Result`/`Option`. Use the task or write
+  `_ = go f()`. A failed task cancels nothing by itself.
+- Cancellation is cooperative: blocking operations in a cancelled scope return
+  early, and `cancelled()` can be polled.
+- `ch := make(chan T, n)`; `ch <- v` moves `v` in; `<-ch` yields `Option[T]`,
+  `None` once closed and empty; `for v := range ch`; `close(ch)`; Go's
+  `select` with `case v := <-ch:` (v is `Option[T]`), `case ch <- v:`, `default:`.
+  `ch.clone()` makes another handle to the same channel.
+- `shared(v)` makes `shared[T]`, an atomically counted read-only handle;
+  `.clone()` adds a handle, `a.same(b)` tells whether they share a value.
+  `Mutex[T]`: `mutex(v)`, `m.with(func(v mut T) { .. })`, which returns what the
+  func does (never a borrow of `v`), `m.get()` for a copy and `m.set(v)`.
+  `Atomic`: `atomic(0)`, `add(n)`, `load()`, `store(n)`, `cas(old, new)`. These
+  two may be changed through a read-only borrow.
+- `parallel(items, f)` splits work into chunks over all CPUs and returns
+  `[]U` in order.
+- `gen(own func(yield func(own T) bool) { .. })` is a `Gen[T]`, a coroutine that
+  `for v := range g` or `g.next()` runs one value at a time. No `yield` while a
+  task scope is open in its body.
+- `time.After`, `time.WithTimeout`, `sync.TryParallel`, `sync.Semaphore` and
+  `sync.RWMutex`, the seeded scheduler and the cost model are described in
+  [CONCURRENCY.md](CONCURRENCY.md).
+- If every task is blocked, the program panics with `all tasks are asleep - deadlock!`.
+
+## 9. Low-level layer (std only)
+
+Usable only in files under `std/`. This keeps the compiler small and lets LLVM
+optimise the library like user code.
+
+- `rawptr[T]`: copy, unchecked. `ptr_load(p) T` (moves out), `ptr_store(p, v)`
+  (doesn't drop the old value), `ptr_add(p, n)`, `ptr_ref(p) &T`,
+  `ptr_mut(p) &mut T`, `ptr_cast[U](p)`, `ptr_of(place) rawptr[T]`,
+  `ptr_null[T]()`, `ptr_is_null(p)`.
+- `size_of[T]()`, `align_of[T]()`, `needs_drop[T]()`, `drop_at(p)`,
+  `drop_fn[T]() rawptr[byte]`, `forget(v)`, `hash_of(v) uint64`, `type_is[T, U]() bool`.
+- `mem_alloc[T](n) rawptr[T]`, `mem_free(p, n)` (n = the count allocated),
+  `mem_realloc(p, old, new)`, `mem_copy(dst, src, n)`, `mem_move`, `mem_zero(p, n)`.
+- `list_ptr(xs)`, `list_cap(xs)`, `list_from_raw(p, len, cap) []T`,
+  `list_set(xs, p, len, cap)`, `window_from_raw(p, len) &[]T`;
+  `str_ptr(s)`, `str_from_raw(p, len, cap) string`, `str_window(p, len) &string`.
+- `unchecked_get(xs, i) &T`, `likely(b)`, `unlikely(b)`.
+- `extern func rt_...` calls the C runtime. A program can't declare an `rt_`
+  name. It can declare other C functions; the compiler trusts their signatures,
+  so this is the one place where a program can break memory safety. Close a
+  descriptor that `os` or `net` gave out with its `Close`, not with C's `close`:
+  the scheduler must know that the number is free again.
+- `func [T any] (s mut []T) append(v own T)`: type parameters before the
+  receiver let the prelude add methods to built-in types.
+
+## Source layout (`alloyc fmt`)
+
+One style, applied from the tokens: it never changes them, keeps comments and
+the author's line breaks, and is stable after one run. Indentation is tabs;
+runs of blank lines become one; struct field types, `const` and composite
+literal values and trailing comments are aligned in neighbouring lines. The
+space around an arithmetic operator or a slice colon may be left out on both
+sides to show what binds tighter (`a*b + c`, `x[i+1 : n]`).
+
+## Stack traces
+
+After the message and the line of a panic comes `stack trace:` with the Alloy
+functions it happened in, innermost first, inlined ones included, each with
+`file:line` (Linux, unless built with `--sanitize`). `ALLOY_BACKTRACE=0` in the
+environment leaves it out. A tail call may leave its caller out. `-g` also
+describes variables and types for a debugger.

@@ -1,0 +1,300 @@
+// Tasks, channels, shared handles, locks, atomics and parallel.
+package prelude
+
+// Task is a running go call with a result.
+type Task[T any] struct {
+	h rawptr[byte]
+}
+
+// wait blocks until the task is done and returns its result. A second wait
+// panics.
+func (t Task[T]) wait() T {
+	return ptr_load(ptr_cast[T](rt_task_wait(t.h)))
+}
+
+func (t mut Task[T]) drop() {
+	rt_task_release(t.h)
+}
+
+// Chan is a channel, written chan T: tasks pass values through it.
+type Chan[T any] struct {
+	h rawptr[byte]
+}
+
+func __chan_new[T any](cap int) Chan[T] {
+	return Chan[T]{h: rt_chan_new(size_of[T](), cap, drop_fn[T]())}
+}
+
+// __chan_timer is time.After: a channel that yields once after ns nanoseconds.
+func __chan_timer[T any](ns int) Chan[T] {
+	return Chan[T]{h: rt_chan_timer(ns)}
+}
+
+// __chan_ticker is a timer channel that yields again every ns nanoseconds.
+func __chan_ticker[T any](ns int) Chan[T] {
+	return Chan[T]{h: rt_chan_ticker(ns)}
+}
+
+// __chan_signal receives the signals of the mask; T is os.Signal.
+func __chan_signal[T any](mask uint64) Chan[T] {
+	return Chan[T]{h: rt_chan_signal(mask)}
+}
+
+func (c Chan[T]) __stop_ticker() {
+	rt_chan_ticker_stop(c.h)
+}
+
+// send moves v into the channel. In a cancelled scope it gives up and drops v.
+func (c Chan[T]) send(v own T) {
+	if rt_chan_send(c.h, ptr_cast[byte](ptr_of(v))) {
+		forget(v)
+	}
+}
+
+// __offer is send for code that must know whether the value went in.
+func (c Chan[T]) __offer(v own T) bool {
+	sent := rt_chan_send(c.h, ptr_cast[byte](ptr_of(v)))
+	if sent {
+		forget(v)
+	}
+	return sent
+}
+
+// recv yields None once the channel is closed and empty.
+func (c Chan[T]) recv() Option[T] {
+	var buf [8]uint64
+	p := ptr_cast[T](ptr_of(buf))
+	big := size_of[T]() > 64
+	if big {
+		p = mem_alloc[T](1)
+	}
+	var out Option[T] = None
+	if rt_chan_recv(c.h, ptr_cast[byte](p)) {
+		out = Some(ptr_load(p))
+	}
+	if big {
+		mem_free(p, 1)
+	}
+	return out
+}
+
+// close ends the channel: receivers get what is left and then None. Closing
+// twice panics.
+func (c Chan[T]) close() {
+	rt_chan_close(c.h)
+}
+
+// len is the number of values waiting in the channel.
+func (c Chan[T]) len() int {
+	return rt_chan_len(c.h)
+}
+
+// clone gives another handle on the same channel.
+func (c Chan[T]) clone() Chan[T] {
+	rt_chan_retain(c.h)
+	return Chan[T]{h: c.h}
+}
+
+func (c mut Chan[T]) drop() {
+	rt_chan_release(c.h)
+}
+
+type __SharedBox[T any] struct {
+	refs int
+	val  T
+}
+
+// Shared is a read-only value with several owners, freed when the last one is
+// dropped.
+type Shared[T any] struct {
+	p rawptr[__SharedBox[T]]
+}
+
+// shared puts v on the heap with a reference count, so several owners can read
+// it.
+func shared[T any](v own T) Shared[T] {
+	p := mem_alloc[__SharedBox[T]](1)
+	ptr_store(p, __SharedBox[T]{refs: 1, val: v})
+	return Shared[T]{p: p}
+}
+
+// get borrows the value.
+func (s Shared[T]) get() &T {
+	return ptr_ref(s.p).val
+}
+
+// clone gives another owner of the same value.
+func (s Shared[T]) clone() Shared[T] {
+	_ = atomic_add(ptr_cast[int](s.p), 1)
+	return Shared[T]{p: s.p}
+}
+
+// same reports whether both are owners of one value.
+func (s Shared[T]) same(other Shared[T]) bool {
+	return ptr_sub(ptr_cast[byte](s.p), ptr_cast[byte](other.p)) == 0
+}
+
+func (s mut Shared[T]) drop() {
+	if atomic_add(ptr_cast[int](s.p), -1) == 1 {
+		drop_at(s.p)
+		mem_free(s.p, 1)
+	}
+}
+
+type __MutexBox[T any] struct {
+	lock int
+	val  T
+}
+
+// Mutex is a value behind a lock, which any number of tasks may use.
+type Mutex[T any] struct {
+	p rawptr[__MutexBox[T]]
+}
+
+// mutex puts v behind a lock that tasks can share; reach it with with.
+func mutex[T any](v own T) Mutex[T] {
+	p := mem_alloc[__MutexBox[T]](1)
+	ptr_store(p, __MutexBox[T]{lock: 0, val: v})
+	return Mutex[T]{p: p}
+}
+
+// with runs f while holding the lock and returns what f does, if anything.
+func [T any, U __owned] (m Mutex[T]) with(f func(mut T) U) U {
+	lock := ptr_cast[byte](m.p)
+	rt_mutex_lock(lock)
+	defer rt_mutex_unlock(lock)
+	return f(ptr_mut(m.p).val)
+}
+
+// get returns a copy of the value.
+func (m Mutex[T]) get() T {
+	lock := ptr_cast[byte](m.p)
+	rt_mutex_lock(lock)
+	v := ptr_mut(m.p).val.clone()
+	rt_mutex_unlock(lock)
+	return v
+}
+
+// set replaces the value. The old one is dropped after the lock is released.
+func (m Mutex[T]) set(v own T) {
+	lock := ptr_cast[byte](m.p)
+	rt_mutex_lock(lock)
+	old := replace(ptr_mut(m.p).val, v)
+	rt_mutex_unlock(lock)
+	_ = old
+}
+
+func (m mut Mutex[T]) drop() {
+	drop_at(m.p)
+	mem_free(m.p, 1)
+}
+
+// Atomic is an int that tasks may read and change at the same time.
+type Atomic struct {
+	p rawptr[int]
+}
+
+// atomic returns a new counter starting at v that tasks can share.
+func atomic(v int) Atomic {
+	p := mem_alloc[int](1)
+	ptr_store(p, v)
+	return Atomic{p: p}
+}
+
+// add returns the new value.
+func (a Atomic) add(n int) int {
+	return atomic_add(a.p, n) + n
+}
+
+// load reads the value.
+func (a Atomic) load() int {
+	return atomic_load(a.p)
+}
+
+// store sets the value.
+func (a Atomic) store(v int) {
+	atomic_store(a.p, v)
+}
+
+// cas sets the value to new if it is old, and reports whether it did.
+func (a Atomic) cas(old int, new int) bool {
+	return atomic_cas(a.p, old, new)
+}
+
+func (a mut Atomic) drop() {
+	mem_free(a.p, 1)
+}
+
+// cancelled reports whether the current task's scope has been cancelled.
+func cancelled() bool {
+	return rt_cancelled()
+}
+
+// parallel applies f to every item on all CPUs and returns the results in
+// order. Workers take small chunks from a shared counter, so uneven items
+// still balance, and write straight into the result's storage.
+func parallel[T any, U any](items []T, f func(T) U) []U {
+	n := len(items)
+	out := make([]U, 0, n)
+	if n == 0 {
+		return out
+	}
+	dst := list_ptr(out)
+	next := mem_alloc[int](1)
+	ptr_store(next, 0)
+	workers := min(n, rt_num_cpus())
+	chunk := max(1, n / (workers * 8))
+	scope {
+		for w := 0; w < workers; w++ {
+			go __par_worker(items, f, dst, next, chunk)
+		}
+	}
+	mem_free(next, 1)
+	list_set(out, dst, n, n)
+	return out
+}
+
+// parallel_mut calls f on every element of xs, on all CPUs.
+func parallel_mut[T any](xs mut []T, f func(mut T)) {
+	n := len(xs)
+	if n == 0 {
+		return
+	}
+	next := mem_alloc[int](1)
+	ptr_store(next, 0)
+	workers := min(n, rt_num_cpus())
+	chunk := max(1, n / (workers * 8))
+	p := list_ptr(xs)
+	scope {
+		for w := 0; w < workers; w++ {
+			go __par_changer(p, n, f, next, chunk)
+		}
+	}
+	mem_free(next, 1)
+}
+
+func __par_changer[T any](p rawptr[T], n int, f func(mut T), next rawptr[int], chunk int) {
+	for {
+		lo := atomic_add(next, chunk)
+		if lo >= n || cancelled() {
+			return
+		}
+		for i := lo; i < min(n, lo + chunk); i++ {
+			f(ptr_mut(ptr_add(p, i)))
+		}
+	}
+}
+
+func __par_worker[T any, U any](items []T, f func(T) U, dst rawptr[U], next rawptr[int], chunk int) {
+	n := len(items)
+	for {
+		lo := atomic_add(next, chunk)
+		if lo >= n {
+			return
+		}
+		hi := min(lo + chunk, n)
+		for i := lo; i < hi; i++ {
+			ptr_store(ptr_add(dst, i), f(unchecked_get(items, i)))
+		}
+	}
+}

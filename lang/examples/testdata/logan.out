@@ -1,0 +1,21 @@
+$ logan -top 3 -j 3 logan.a.log logan.b.log missing.log
+lines 102, unreadable 2, bytes 243537, server errors 22
+
+status
+  200  61
+  404  17
+  500  22
+
+latency ms: p50=198 p90=338 p99=393 max=400
+
+top paths
+      29  /static/app.js
+      25  /api/users
+      24  /
+
+top clients
+      22  10.0.0.1
+      22  10.0.0.2
+      20  10.0.0.3
+logan: missing.log: open missing.log: No such file or directory
+exit status 1

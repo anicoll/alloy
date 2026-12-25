@@ -1,0 +1,21 @@
+// Numbers and padding wider than the buffer digits are written to, and widths
+// that come from the program. The output is Go's.
+package main
+
+import "fmt"
+
+func main() {
+	x := 255
+	fmt.Printf("%#.100x|%#0100X|%#.80b|%#090o|%.71d\n", 5, 5, 5, 5, 5)
+	fmt.Printf("%0100d|%.90d|%-90.80d|%+.75d|%#.71x|%#.70x|%#.72b|% 080d\n", x, -x, x, x, x, x, x, x)
+	fmt.Printf("%#.69x|%#.70b|%#.70o|%110.90d|%-110.90d|\n", x, x, x, x, x)
+	for _, w := range []int{0, 6, -6, 80, -80} {
+		fmt.Printf("[%*d][%0*d][%*s][%-*q][%*v]\n", w, x, w, -x, w, "ab", w, "ab", w, true)
+	}
+	for _, n := range []int{1 << 40, -1 << 63, 1000001} {
+		fmt.Printf("[%*d][%.*f][%.*s]\n", n, x, n, 1.5, n, "abc")
+	}
+	for _, p := range []int{0, 3, 120} {
+		fmt.Printf("[%.*d][%.*s][%*.*d]\n", p, x, p, "abcdef", 7, p, x)
+	}
+}

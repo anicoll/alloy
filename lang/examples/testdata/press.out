@@ -1,0 +1,7 @@
+$ press -out $TMP/a build press
+3 pages, 3 lists, 1 files copied
+$ press -out $TMP/b -drafts build press
+4 pages, 3 lists, 1 files copied
+$ press build nowhere
+error: open nowhere/site.json: No such file or directory
+exit status 1

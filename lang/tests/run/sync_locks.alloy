@@ -1,0 +1,63 @@
+// sync.Semaphore and sync.RWMutex.
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+)
+
+func reader(m sync.RWMutex[[]string], bad Atomic) {
+	for i := 0; i < 50; i++ {
+		m.Read(func(v []string) {
+			n := len(v)
+			sync.Yield()
+			if len(v) != n || n % 2 != 0 {
+				_ = bad.add(1)
+			}
+		})
+	}
+}
+
+func writer(m sync.RWMutex[[]string]) {
+	for i := 0; i < 10; i++ {
+		m.Write(func(v mut []string) {
+			v.append("a" + "b")
+			time.Sleep(time.Microsecond)
+			v.append("c" + "d")
+		})
+	}
+}
+
+func limited(s sync.Semaphore, inside Atomic, bad Atomic) {
+	_ = s.With(func() {
+		if inside.add(1) > 3 {
+			_ = bad.add(1)
+		}
+		time.Sleep(time.Microsecond)
+		_ = inside.add(-1)
+	})
+}
+
+func main() {
+	m := sync.NewRWMutex([]string{})
+	s := sync.NewSemaphore(3)
+	bad := atomic(0)
+	inside := atomic(0)
+	scope {
+		for i := 0; i < 20; i++ {
+			go reader(m, bad)
+			go limited(s, inside, bad)
+		}
+		for i := 0; i < 4; i++ {
+			go writer(m)
+		}
+	}
+	m.Read(func(v []string) { fmt.Println(len(v)) })
+	fmt.Println("violations", bad.load())
+	full := sync.NewSemaphore(1)
+	_ = full.Acquire()
+	got := time.WithTimeout(time.Millisecond, func() bool { return full.Acquire() })
+	fmt.Println("second acquire timed out", got.is_err())
+	full.Release()
+}

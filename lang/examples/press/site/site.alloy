@@ -1,0 +1,133 @@
+// Package site builds a web site from a directory:
+//
+//	site.json    {"title": "..", "base": "/", "output": "public"}
+//	content/     pages in Markdown, in directories if you like
+//	templates/   page.html, list.html and whatever those include
+//	static/      copied as it is
+package site
+
+import (
+	"../tmpl"
+	"json"
+	"os"
+	"path"
+	"strings"
+)
+
+// Config is what site.json says.
+type Config struct {
+	Title  string `json:"title"`
+	Base   string `json:"base"`   // what the URLs of the site begin with
+	Output string `json:"output"` // the directory to build in, below the site's
+}
+
+// Stats says what a build has done.
+type Stats struct {
+	Pages  int
+	Lists  int
+	Copied int
+}
+
+// LoadConfig reads site.json and fills in what it leaves out. Output becomes a
+// path that works from here.
+func LoadConfig(root string) Result[Config] {
+	c := json.Decode[Config](os.ReadTextFile(path.Join(root, "site.json"))?).context("site.json")?
+	if c.Base == "" {
+		c.Base = "/"
+	}
+	if c.Output == "" {
+		c.Output = "public"
+	}
+	c.Output = path.Join(root, c.Output)
+	return Ok(c)
+}
+
+// Build writes the whole site to the directory out. Drafts are left out unless
+// asked for.
+func Build(root string, out string, c Config, drafts bool) Result[Stats] {
+	templates := loadTemplates(path.Join(root, "templates"))?
+	content := path.Join(root, "content")
+	all := parallel(filesBelow(content, ".md")?, func(name) => loadPage(content, name)).all_ok()?
+	pages := []Page{}
+	for _, p := range move(all) {
+		if drafts || !p.Draft {
+			pages.append(p)
+		}
+	}
+	// The newest first, then pages without a date.
+	pages.sort_by(func(a, b) => a.Date > b.Date || a.Date == b.Date && a.URL < b.URL)
+
+	posts := tmpl.Data.List(pages.filter(func(p) => p.Date != "").map(func(p) => Fields(p.data(c.Base, false))))
+	_ = parallel(pages, func(p) Result[void] {
+		data := p.data(c.Base, true)
+		data["site"] = Text(c.Title.clone())
+		data["base"] = Text(c.Base.clone())
+		return write(path.Join(out, p.URL), templates.Run(p.Template, Fields(data)).context(p.URL)?)
+	}).all_ok()?
+
+	list := func(file string, title string, pages own tmpl.Data) Result[void] {
+		data := map[string]tmpl.Data{
+			"site":  Text(c.Title.clone()),
+			"base":  Text(c.Base.clone()),
+			"title": Text(title.clone()),
+			"pages": pages,
+		}
+		return write(path.Join(out, file), templates.Run("list", Fields(data)).context(file)?)
+	}
+	if !pages.any(func(p) => p.URL == "index.html") {
+		list("index.html", c.Title, posts)?
+	}
+	tags := byTag(pages)
+	for tag, at := range tags {
+		list(tagURL(tag), tag, List(at.map(func(i) => Fields(pages[i].data(c.Base, false)))))?
+	}
+
+	static := path.Join(root, "static")
+	copied := 0
+	if os.Exists(static) {
+		for _, name := range filesBelow(static, "")? {
+			to := path.Join(out, name)
+			os.MkdirAll(path.Dir(to))?
+			os.CopyFile(path.Join(static, name), to)?
+			copied++
+		}
+	}
+	return Ok(Stats{Pages: len(pages), Lists: len(tags) + 1, Copied: copied})
+}
+
+// byTag gives the positions of the pages with each tag.
+func byTag(pages []Page) map[string][]int {
+	tags := map[string][]int{}
+	for i, p := range pages {
+		for _, t := range p.Tags {
+			tags[t] = append(tags[t], i)
+		}
+	}
+	return tags
+}
+
+func loadTemplates(dir string) Result[tmpl.Set] {
+	set := tmpl.Set{}
+	for _, name := range filesBelow(dir, ".html")? {
+		set.Add(strings.TrimSuffix(name, ".html"), os.ReadTextFile(path.Join(dir, name))?)?
+	}
+	return Ok(set)
+}
+
+// filesBelow lists the files whose names end in ext, relative to dir.
+func filesBelow(dir string, ext string) Result[[]string] {
+	names := []string{}
+	os.Walk(dir, func(p, info) {
+		if !info.IsDir && strings.HasSuffix(p, ext) {
+			names.append(strings.TrimPrefix(p, dir + "/").clone())
+		}
+		return os.WalkAction.Continue
+	})?
+	names.sort()
+	return Ok(names)
+}
+
+func write(file string, text string) Result[void] {
+	os.MkdirAll(path.Dir(file))?
+	return os.WriteTextFile(file, text)
+}

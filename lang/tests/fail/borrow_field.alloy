@@ -1,0 +1,8 @@
+// error: borrow
+package main
+
+type Holder struct {
+	name &string
+}
+
+func main() {}

@@ -1,0 +1,27 @@
+package main
+import "fmt"
+type Z struct{}
+func (z mut Z) drop() { fmt.Println("drop Z") }
+type I interface{ N() int }
+func (z Z) N() int { return 7 }
+type E enum{ A(Z)
+	B(Z, Z)
+	C }
+func mk() E { return A(Z{}) }
+func main() {
+	{ o := Some(Z{}); if Some(q) := o { fmt.Println(q.N()) } }
+	{ e := mk(); match e { A(z) => { fmt.Println(z.N()) }, B(_, _) => {}, C => {} }; e = B(Z{}, Z{}); fmt.Println("set") }
+	zs := []Z{Z{}}
+	zs.append(Z{})
+	if Some(z) := zs.pop() { fmt.Println("popped", z.N()) }
+	is := []I{Z{}}
+	is.append(Z{})
+	fmt.Println(is[1].N(), len(is))
+	is.clear()
+	c := make(chan Z, 1)
+	c <- Z{}
+	if Some(z) := <-c { fmt.Println("recv", z.N()) }
+	m := map[string]Z{"a": Z{}}
+	_ = m.remove("a")
+	fmt.Println("end", len(m))
+}

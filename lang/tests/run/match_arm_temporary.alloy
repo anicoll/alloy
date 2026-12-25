@@ -1,0 +1,34 @@
+package main
+
+import "fmt"
+
+type E enum {
+	A
+	B
+	C
+}
+
+func g(a string, b string) string {
+	return a + b
+}
+
+func n(xs []int) int {
+	return len(xs)
+}
+
+func main() {
+	v := "v"
+	for _, e := range []E{E.A, E.B, E.C} {
+		fmt.Println(g(match e {
+			A => { "x" + v },
+			B => { v.clone() },
+			C => { "y" },
+		}, v+"!"), n(match e {
+				A => {
+					k := 2
+					[]int{k, k}
+				}
+				_ => []int{},
+			}))
+	}
+}

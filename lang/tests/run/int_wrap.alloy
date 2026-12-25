@@ -1,0 +1,25 @@
+package main
+
+import "fmt"
+
+func main() {
+	var a int8 = 127
+	a++
+	fmt.Println(a)
+	var b byte = 0
+	b--
+	fmt.Println(b)
+	c := 9223372036854775807
+	c += 1
+	fmt.Println(c)
+	d := uint32(1) << 31
+	fmt.Println(d * 2, d)
+	var e int32 = 100000
+	fmt.Println(e * e)
+	x := 7
+	y := -2
+	fmt.Println(x / y, x % y, -x / y, -x % y)
+	fmt.Println(x >> 1, y >> 1, x << 3, x &^ 2, x ^ 1, ^x)
+	f := 3.9
+	fmt.Println(int(f), int(-f), float64(x) / 2)
+}

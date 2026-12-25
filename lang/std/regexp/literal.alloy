@@ -1,0 +1,40 @@
+package regexp
+
+import "strings"
+
+// __Literals collects the texts every match contains, keeping the longest.
+type __Literals struct {
+	run  strings.Builder
+	best string
+}
+
+func (l mut __Literals) __end() {
+	if l.run.Len() > len(l.best) {
+		l.best = l.run.String()
+	}
+	l.run.Reset()
+}
+
+func (l mut __Literals) __walk(n __Node) {
+	if n.kind == __class_node && len(n.ranges) == 1 && n.ranges[0].lo == n.ranges[0].hi {
+		l.run.WriteRune(rune(n.ranges[0].lo))
+	} else if n.kind == __concat_node || n.kind == __capture_node {
+		for _, sub := range n.sub {
+			l.__walk(sub)
+		}
+	} else if n.kind == __star_node && n.min > 0 {
+		l.__end()
+		l.__walk(n.sub[0])
+		l.__end()
+	} else if n.kind != __assert_node && n.kind != __empty_node {
+		l.__end()
+	}
+}
+
+// __needed is the longest literal that every match contains, "" if none.
+func __needed(tree __Node) string {
+	l := __Literals{}
+	l.__walk(tree)
+	l.__end()
+	return move(l.best)
+}

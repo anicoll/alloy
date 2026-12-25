@@ -1,0 +1,106 @@
+// Package hex reads and writes hexadecimal.
+package hex
+
+const __digits = "0123456789abcdef"
+
+// EncodeToString writes each byte as two digits.
+func EncodeToString(src []byte) string {
+	out := make([]byte, 0, len(src) * 2)
+	for _, c := range src {
+		out.append(__digits[int(c >> 4)])
+		out.append(__digits[int(c & 15)])
+	}
+	s := str_from_raw(list_ptr(out), len(out), list_cap(out))
+	forget(out)
+	return s
+}
+
+func __value(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c - 'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c - 'A') + 10
+	}
+	return -1
+}
+
+// DecodeString is the bytes that s spells, two digits each, in either case.
+// An odd length or another character is Err.
+func DecodeString(s string) Result[[]byte] {
+	n := len(s)
+	out := make([]byte, 0, n / 2)
+	i := 0
+	for i + 1 < n {
+		a := __value(s[i])
+		b := __value(s[i + 1])
+		if a < 0 {
+			return Err(__invalid(s[i]))
+		}
+		if b < 0 {
+			return Err(__invalid(s[i + 1]))
+		}
+		out.append(byte(a * 16 + b))
+		i += 2
+	}
+	if i < n {
+		if __value(s[i]) < 0 {
+			return Err(__invalid(s[i]))
+		}
+		return Err(errorf("encoding/hex: odd length hex string"))
+	}
+	return Ok(out)
+}
+
+func __invalid(c byte) error {
+	if c < 32 || c > 126 {
+		return errorf("encoding/hex: invalid byte: %U", rune(c))
+	}
+	return errorf("encoding/hex: invalid byte: %U '%c'", rune(c), rune(c))
+}
+
+// Dump is the form of hexdump -C.
+func Dump(data []byte) string {
+	out := []byte{}
+	n := len(data)
+	for at := 0; at < n; at += 16 {
+		__hex32(out, uint32(at))
+		out.append(' ')
+		for k := 0; k < 16; k++ {
+			out.append(' ')
+			if at + k < n {
+				c := data[at + k]
+				out.append(__digits[int(c >> 4)])
+				out.append(__digits[int(c & 15)])
+			} else {
+				out.append(' ')
+				out.append(' ')
+			}
+			if k == 7 {
+				out.append(' ')
+			}
+		}
+		out.append(' ')
+		out.append(' ')
+		out.append('|')
+		for k := 0; k < 16 && at + k < n; k++ {
+			c := data[at + k]
+			if c < 32 || c > 126 {
+				c = '.'
+			}
+			out.append(c)
+		}
+		out.append('|')
+		out.append('\n')
+	}
+	return string(out)
+}
+
+func __hex32(out mut []byte, v uint32) {
+	for shift := 28; shift >= 0; shift -= 4 {
+		out.append(__digits[int((v >> uint32(shift)) & 15)])
+	}
+}

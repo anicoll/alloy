@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+type S struct{ f func() int; l []func() int }
+func (s mut S) set(g own func() int) { s.f = g }
+func (s mut S) add(g own func() int) { s.l.append(g) }
+func id[T any](v own T) T { return v }
+func put(out mut []func() int, g own func() int) { out.append(g) }
+
+func main() {
+	k := 1
+	s := S{func() int { return 0 }, []func() int{}}
+	s.set(own func() int { return k })
+	s.add(func() int { return 2 })
+	out := []func() int{}
+	put(out, id(own func() int { return 3 }))
+	fmt.Println(s.f(), s.l[0](), out[0]())
+}

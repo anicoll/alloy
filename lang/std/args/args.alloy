@@ -1,0 +1,294 @@
+// Package args parses a command line: named flags with defaults, positional
+// arguments and a generated --help.
+//
+//	p := args.New("greet", "Say hello")
+//	p.Int("n", 1, "how many times")
+//	p.Bool("loud", false, "shout")
+//	p.Usage("name...")
+//	cl := p.MustParse()
+//	n := cl.IntValue("n")
+//
+// Flags are written -n 3, -n=3, --n 3 or --n=3. A bool flag takes no value
+// (-loud), or one after "=" (-loud=false). Flags and positional arguments may
+// be mixed. "--" ends the flags.
+package args
+
+import (
+	"os"
+	"strings"
+	"strconv"
+)
+
+type kind enum {
+	boolFlag
+	intFlag
+	stringFlag
+	listFlag
+}
+
+type flag struct {
+	name  string
+	help  string
+	value string
+	def   string
+	list  []string
+	k     kind
+}
+
+// Parser describes the command line a program accepts: declare the flags, then
+// call Parse or MustParse.
+type Parser struct {
+	name  string
+	about string
+	usage string
+	flags []flag
+}
+
+// CommandLine is the result of parsing.
+type CommandLine struct {
+	flags []flag
+	rest  []string
+}
+
+// New returns a parser for the program called name; about is one line saying
+// what it does.
+func New(name string, about string) Parser {
+	return Parser{name: name.clone(), about: about.clone(), usage: "", flags: []flag{}}
+}
+
+// Usage describes the positional arguments in the help text.
+func (p mut Parser) Usage(positional string) {
+	p.usage = positional.clone()
+}
+
+func (p mut Parser) __add(name string, help string, def own string, k own kind) {
+	p.flags.append(flag{name: name.clone(), help: help.clone(), value: def.clone(), def: def, k: k})
+}
+
+// Bool declares a flag that is on or off.
+func (p mut Parser) Bool(name string, def bool, help string) {
+	p.__add(name, help, strconv.FormatBool(def), kind.boolFlag)
+}
+
+// Int declares a flag that takes a whole number.
+func (p mut Parser) Int(name string, def int, help string) {
+	p.__add(name, help, strconv.Itoa(def), kind.intFlag)
+}
+
+// String declares a flag that takes text.
+func (p mut Parser) String(name string, def string, help string) {
+	p.__add(name, help, def.clone(), kind.stringFlag)
+}
+
+// Strings declares a flag that takes text and may be given several times.
+func (p mut Parser) Strings(name string, help string) {
+	p.__add(name, help, "", kind.listFlag)
+}
+
+// Help is the text printed for -h and --help.
+func (p Parser) Help() string {
+	b := strings.Builder{}
+	b.WriteString("usage: ")
+	b.WriteString(p.name)
+	if len(p.flags) > 0 {
+		b.WriteString(" [flags]")
+	}
+	if len(p.usage) > 0 {
+		b.WriteByte(' ')
+		b.WriteString(p.usage)
+	}
+	b.WriteByte('\n')
+	if len(p.about) > 0 {
+		b.WriteByte('\n')
+		b.WriteString(p.about)
+		b.WriteByte('\n')
+	}
+	b.WriteString("\nflags:\n")
+	heads := []string{}
+	width := 10
+	for _, f := range p.flags {
+		head := "-" + f.name
+		match f.k {
+			intFlag => head += " int"
+			stringFlag | listFlag => head += " string"
+			boolFlag => {}
+		}
+		width = max(width, len(head))
+		heads.append(head)
+	}
+	for i, f := range p.flags {
+		b.WriteString("  ")
+		b.WriteString(heads[i])
+		b.WriteString(strings.Repeat(" ", width - len(heads[i]) + 2))
+		b.WriteString(f.help)
+		match f.k {
+			listFlag => {}
+			boolFlag => {
+				if f.def == "true" {
+					b.WriteString(" (default true)")
+				}
+			}
+			intFlag => {
+				if f.def != "0" {
+					b.WriteString(" (default " + f.def + ")")
+				}
+			}
+			stringFlag => {
+				if f.def != "" {
+					b.WriteString(" (default " + strconv.Quote(f.def) + ")")
+				}
+			}
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("  -h, --help")
+	b.WriteString(strings.Repeat(" ", width - 10 + 2))
+	b.WriteString("show this help\n")
+	return b.String()
+}
+
+func (p Parser) __find(name string) int {
+	for i, f := range p.flags {
+		if f.name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// Parse reads the arguments that follow the program name. -h and --help print
+// the help and exit with status 0, unless the program declares those flags.
+func (p Parser) Parse(argv []string) Result[CommandLine] {
+	flags := p.flags.clone()
+	rest := []string{}
+	i := 0
+	for i < len(argv) {
+		a := argv[i].clone()
+		i++
+		if a == "--" {
+			for i < len(argv) {
+				rest.append(argv[i].clone())
+				i++
+			}
+			break
+		}
+		if len(a) < 2 || a[0] != '-' {
+			rest.append(a)
+			continue
+		}
+		start := 1
+		if a[1] == '-' {
+			start = 2
+		}
+		name := string(a[start:])
+		value := ""
+		given := false
+		if eq := strings.IndexByte(name, '='); eq >= 0 {
+			value = string(name[eq + 1:])
+			name = string(name[:eq])
+			given = true
+		}
+		at := p.__find(name)
+		if at < 0 {
+			if name == "h" || name == "help" {
+				_ = os.Stdout().WriteString(p.Help())
+				os.Exit(0)
+			}
+			// A negative number is an argument.
+			if a[1] >= '0' && a[1] <= '9' {
+				rest.append(a)
+				continue
+			}
+			return Err(errorf("unknown flag %s (try --help)", a))
+		}
+		match flags[at].k {
+			boolFlag => {
+				if !given {
+					value = "true"
+				} else {
+					match strconv.ParseBool(value) {
+						Ok(v) => value = strconv.FormatBool(v)
+						Err(_) => return Err(errorf("flag -%s: %q is not true or false", name, value))
+					}
+				}
+			}
+			intFlag | stringFlag | listFlag => {
+				if !given {
+					if i >= len(argv) {
+						return Err(errorf("flag -%s needs a value", name))
+					}
+					value = argv[i].clone()
+					i++
+				}
+			}
+		}
+		match flags[at].k {
+			intFlag => {
+				if strconv.Atoi(value).is_err() {
+					return Err(errorf("flag -%s: %q is not a whole number", name, value))
+				}
+			}
+			listFlag => flags[at].list.append(value.clone())
+			_ => {}
+		}
+		flags[at].value = value
+	}
+	return Ok(CommandLine{flags: flags, rest: rest})
+}
+
+// MustParse parses os.Args(). On a mistake it prints the error to standard
+// error and exits with status 2.
+func (p Parser) MustParse() CommandLine {
+	all := os.Args()
+	match p.Parse(all[1:]) {
+		Ok(c) => return c
+		Err(e) => {
+			_ = os.Stderr().WriteString(p.name + ": " + e.message() + "\n")
+			os.Exit(2)
+			panic("unreachable")
+		}
+	}
+}
+
+func (c CommandLine) __value(name string) &string {
+	for _, f := range c.flags {
+		if f.name == name {
+			return f.value
+		}
+	}
+	panic("args: no flag named " + name)
+}
+
+// BoolValue is the value of the bool flag called name. It panics if no flag
+// has that name.
+func (c CommandLine) BoolValue(name string) bool {
+	return c.__value(name) == "true"
+}
+
+// IntValue is the value of the int flag called name. It panics if no flag has
+// that name.
+func (c CommandLine) IntValue(name string) int {
+	return strconv.Atoi(c.__value(name)).unwrap()
+}
+
+// StringValue is the value of the string flag called name. It panics if no
+// flag has that name.
+func (c CommandLine) StringValue(name string) &string {
+	return c.__value(name)
+}
+
+// StringsValue is every value the flag called name was given, in order. It
+// panics if no flag has that name.
+func (c CommandLine) StringsValue(name string) &[]string {
+	for _, f := range c.flags {
+		if f.name == name {
+			return f.list
+		}
+	}
+	panic("args: no flag named " + name)
+}
+
+// Args are the positional arguments.
+func (c CommandLine) Args() &[]string {
+	return c.rest[:]
+}

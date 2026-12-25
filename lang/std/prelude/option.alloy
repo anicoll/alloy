@@ -1,0 +1,260 @@
+// Option, Result and error.
+package prelude
+
+// Option is a value that may be missing: None or Some(v).
+type Option[T any] enum {
+	None
+	Some(T)
+}
+
+// Result is the outcome of something that can fail: Ok(v) or Err(e).
+type Result[T any] enum {
+	Ok(T)
+	Err(error)
+}
+
+// An error is one pointer, so that a Result is as small as its value allows.
+// error is a failure described by a message.
+type error struct {
+	msg *string
+}
+
+// message is the text of the error.
+func (e error) message() &string {
+	return *e.msg
+}
+
+// ---- Option ----
+
+// is_some reports whether there is a value.
+func (o Option[T]) is_some() bool {
+	return match o {
+		Some(_) => true
+		None => false
+	}
+}
+
+// is_none reports whether there is no value.
+func (o Option[T]) is_none() bool {
+	return match o {
+		Some(_) => false
+		None => true
+	}
+}
+
+// unwrap returns the value, and panics on None.
+func (o own Option[T]) unwrap() T {
+	return match move(o) {
+		Some(v) => v
+		None => panic("called unwrap on None")
+	}
+}
+
+// expect returns the value, and panics with msg on None.
+func (o own Option[T]) expect(msg string) T {
+	return match move(o) {
+		Some(v) => v
+		None => panic(msg)
+	}
+}
+
+// or returns the value, or d on None.
+func (o own Option[T]) or(d own T) T {
+	return match move(o) {
+		Some(v) => v
+		None => d
+	}
+}
+
+// getOrElse returns the value, or d on None.
+func (o own Option[T]) getOrElse(d own T) T {
+	return match move(o) {
+		Some(v) => v
+		None => d
+	}
+}
+
+// or_else returns the value, or the result of f on None.
+func (o own Option[T]) or_else(f func() T) T {
+	return match move(o) {
+		Some(v) => v
+		None => f()
+	}
+}
+
+// map applies f to the value, if there is one.
+func [T any, U any] (o own Option[T]) map(f func(T) U) Option[U] {
+	return match move(o) {
+		Some(v) => Some(f(v))
+		None => None
+	}
+}
+
+// and_then passes the value to f, which may itself return None.
+func [T any, U any] (o own Option[T]) and_then(f func(T) Option[U]) Option[U] {
+	return match move(o) {
+		Some(v) => f(v)
+		None => None
+	}
+}
+
+// cloned turns a borrow of a value into a copy of it: xs.last().cloned().
+func [T any] (o own Option[&T]) cloned() Option[T] {
+	match o {
+		Some(v) => return Some(v.clone())
+		None => return None
+	}
+}
+
+// take returns the value and leaves None behind.
+func (o mut Option[T]) take() Option[T] {
+	return replace(o, None)
+}
+
+// ok_or turns Some into Ok and None into an error with the message msg.
+func (o own Option[T]) ok_or(msg string) Result[T] {
+	return match move(o) {
+		Some(v) => Ok(v)
+		None => Err(errorf("%s", msg))
+	}
+}
+
+// ---- Result ----
+
+// is_ok reports whether it succeeded.
+func (r Result[T]) is_ok() bool {
+	return match r {
+		Ok(_) => true
+		Err(_) => false
+	}
+}
+
+// is_err reports whether it failed.
+func (r Result[T]) is_err() bool {
+	return match r {
+		Ok(_) => false
+		Err(_) => true
+	}
+}
+
+// unwrap returns the value, and panics with the error's message on Err.
+func (r own Result[T]) unwrap() T {
+	return match move(r) {
+		Ok(v) => v
+		Err(e) => panic(e.message())
+	}
+}
+
+// expect returns the value, and panics with msg and the error on Err.
+func (r own Result[T]) expect(msg string) T {
+	return match move(r) {
+		Ok(v) => v
+		Err(e) => panic(msg + ": " + e.message())
+	}
+}
+
+// or returns the value, or d on an error.
+func (r own Result[T]) or(d own T) T {
+	return match move(r) {
+		Ok(v) => v
+		Err(_) => d
+	}
+}
+
+// getOrElse returns the value, or d on an error.
+func (r own Result[T]) getOrElse(d own T) T {
+	return match move(r) {
+		Ok(v) => v
+		Err(_) => d
+	}
+}
+
+// map applies f to the value; an error is passed on.
+func [T any, U any] (r own Result[T]) map(f func(T) U) Result[U] {
+	return match move(r) {
+		Ok(v) => Ok(f(v))
+		Err(e) => Err(e)
+	}
+}
+
+// map_err applies f to the error; a value is passed on.
+func (r own Result[T]) map_err(f func(error) error) Result[T] {
+	return match move(r) {
+		Ok(v) => Ok(v)
+		Err(e) => Err(f(e))
+	}
+}
+
+// and_then passes the value to f, which may fail in turn; an error is passed
+// on.
+func [T any, U any] (r own Result[T]) and_then(f func(T) Result[U]) Result[U] {
+	return match move(r) {
+		Ok(v) => f(v)
+		Err(e) => Err(e)
+	}
+}
+
+// recover turns an error into a value using f.
+func (r own Result[T]) recover(f func(error) T) Result[T] {
+	return match move(r) {
+		Ok(v) => Ok(v)
+		Err(e) => Ok(f(e))
+	}
+}
+
+// context puts msg in front of the error's message.
+func (r own Result[T]) context(msg string) Result[T] {
+	return match move(r) {
+		Ok(v) => Ok(v)
+		Err(e) => Err(errorf("%s: %s", msg, e.message()))
+	}
+}
+
+// ok returns the value as an Option, dropping the error.
+func (r own Result[T]) ok() Option[T] {
+	return match move(r) {
+		Ok(v) => Some(v)
+		Err(_) => None
+	}
+}
+
+// ---- lists of results ----
+
+// partition moves the values and the errors out into two lists, keeping order.
+func [T any] (s own []Result[T]) partition() ([]T, []error) {
+	rs := move(s)
+	n := len(rs)
+	p := list_ptr(rs)
+	vals := make([]T, 0, n)
+	errs := []error{}
+	for i := 0; i < n; i++ {
+		r := ptr_load(ptr_add(p, i))
+		match move(r) {
+			Ok(v) => vals.append(v)
+			Err(e) => errs.append(e)
+		}
+	}
+	list_set(rs, p, 0, list_cap(rs))
+	return vals, errs
+}
+
+// all_ok returns every value, or the first error.
+func [T any] (s own []Result[T]) all_ok() Result[[]T] {
+	rs := move(s)
+	n := len(rs)
+	for i := 0; i < n; i++ {
+		if Err(e) := unchecked_get(rs, i) {
+			return Err(e.clone())
+		}
+	}
+	p := list_ptr(rs)
+	vals := make([]T, 0, n)
+	for i := 0; i < n; i++ {
+		match ptr_load(ptr_add(p, i)) {
+			Ok(v) => vals.append(v)
+			Err(_) => {}
+		}
+	}
+	list_set(rs, p, 0, list_cap(rs))
+	return Ok(vals)
+}

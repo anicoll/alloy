@@ -1,0 +1,10 @@
+// error: go
+package main
+
+func f() Result[int] {
+	return Ok(1)
+}
+
+func main() {
+	go f()
+}

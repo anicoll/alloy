@@ -1,0 +1,9 @@
+// error: borrow
+package main
+
+func f(a mut []int, b mut []int) {}
+
+func main() {
+	xs := []int{1}
+	f(xs, xs)
+}

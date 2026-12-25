@@ -1,0 +1,129 @@
+// Package rand: random numbers. Rand is xoshiro256++, fast and good for
+// simulations and games, not for secrets. Use Secure and SecureIntn for keys,
+// tokens and passwords: they ask the operating system every time.
+package rand
+
+extern func getentropy(p rawptr[byte], n uint) int32
+
+// Rand is the state of a random number generator.
+type Rand struct {
+	s0 uint64
+	s1 uint64
+	s2 uint64
+	s3 uint64
+}
+
+func __splitmix(x mut uint64) uint64 {
+	x += 0x9e3779b97f4a7c15
+	z := x
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+// New gives the same sequence for the same seed.
+func New(seed uint64) Rand {
+	x := seed
+	a := __splitmix(x)
+	b := __splitmix(x)
+	c := __splitmix(x)
+	d := __splitmix(x)
+	return Rand{s0: a, s1: b, s2: c, s3: d}
+}
+
+// NewSeeded takes its seed from the operating system.
+func NewSeeded() Rand {
+	return New(__os_word())
+}
+
+func __os_fill(p rawptr[byte], n int) {
+	done := 0
+	for done < n {
+		k := min(n - done, 256)
+		if getentropy(ptr_add(p, done), uint(k)) != 0 {
+			panic("rand: the operating system gave no random bytes")
+		}
+		done += k
+	}
+}
+
+func __os_word() uint64 {
+	var w [1]uint64
+	__os_fill(ptr_cast[byte](ptr_of(w)), 8)
+	return w[0]
+}
+
+// Uint64 returns 64 random bits.
+func (r mut Rand) Uint64() uint64 {
+	result := rotl(r.s0 + r.s3, 23) + r.s0
+	t := r.s1 << 17
+	r.s2 ^= r.s0
+	r.s3 ^= r.s1
+	r.s1 ^= r.s2
+	r.s0 ^= r.s3
+	r.s2 ^= t
+	r.s3 = rotl(r.s3, 45)
+	return result
+}
+
+// Intn gives a number in [0, n), each equally likely. n must be positive.
+func (r mut Rand) Intn(n int) int {
+	if n <= 0 {
+		panic("rand.Intn: n must be positive")
+	}
+	m := uint64(n)
+	// Lemire's method: reject the few low products that would bias the result.
+	x := r.Uint64()
+	low := x * m
+	if low < m {
+		floor := (uint64(0) - m) % m
+		for low < floor {
+			x = r.Uint64()
+			low = x * m
+		}
+	}
+	return int(mul_hi(uint(x), uint(m)))
+}
+
+// Range gives a number in [lo, hi).
+func (r mut Rand) Range(lo int, hi int) int {
+	return lo + r.Intn(hi - lo)
+}
+
+// Float64 is in [0, 1).
+func (r mut Rand) Float64() float64 {
+	return float64(r.Uint64() >> 11) / 9007199254740992.0
+}
+
+// Bool returns true or false with equal chance.
+func (r mut Rand) Bool() bool {
+	return r.Uint64() >> 63 == 1
+}
+
+// Shuffle puts xs in random order.
+func Shuffle[T any](r mut Rand, xs mut []T) {
+	for i := len(xs) - 1; i > 0; i-- {
+		j := r.Intn(i + 1)
+		swap(xs, i, j)
+	}
+}
+
+// Secure fills buf with random bytes from the operating system.
+func Secure(buf mut []byte) {
+	__os_fill(list_ptr(buf), len(buf))
+}
+
+// SecureIntn is Intn with operating system randomness. n must be positive.
+func SecureIntn(n int) int {
+	if n <= 0 {
+		panic("rand.SecureIntn: n must be positive")
+	}
+	m := uint64(n)
+	floor := (uint64(0) - m) % m
+	for {
+		x := __os_word()
+		if x >= floor {
+			return int(x % m)
+		}
+	}
+}

@@ -1,0 +1,23 @@
+// error: calls it from several tasks at once
+package main
+
+import "fmt"
+
+type Shape interface{ Area() int }
+type Sq struct{ s int; l []int }
+func (s Sq) Area() int { return s.s }
+type R interface{ Each(f func(int)) }
+type P struct{}
+func (p P) Each(f func(int)) {
+	go f(1)
+	go f(2)
+}
+func use(r R) {
+	n := 0
+	r.Each(func(i int) { n += i })
+	fmt.Println(n)
+}
+func main() {
+	var r R = P{}
+	use(r)
+}

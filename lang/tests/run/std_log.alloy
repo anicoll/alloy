@@ -1,0 +1,12 @@
+// The log functions that write text of their own.
+package main
+
+import "log"
+
+func main() {
+	log.Print("print ", 1, 2)
+	log.Println("println", 1, 2)
+	log.Printf("printf %03d", 7)
+	log.Warn("careful", "k", "a b")
+	log.Fatalln("done", 3)
+}

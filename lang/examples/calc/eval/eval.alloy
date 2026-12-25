@@ -1,0 +1,193 @@
+// Package eval parses tokens into a tree and works it out.
+package eval
+
+import (
+	"math"
+	"../lexer"
+)
+
+type Expr enum {
+	Num(float64)
+	Var(string)
+	Neg(*Expr)
+	Bin(byte, *Expr, *Expr)
+	Call(string, *Expr)
+}
+
+type Parser struct {
+	tokens []lexer.Token
+	pos    int
+}
+
+type Env struct {
+	vars map[string]float64
+}
+
+func NewEnv() Env {
+	env := Env{}
+	env.vars["pi"] = 3.141592653589793
+	env.vars["e"] = 2.718281828459045
+	return env
+}
+
+func (p Parser) peekOp() byte {
+	if p.pos < len(p.tokens) {
+		match p.tokens[p.pos] {
+			Op(c) => return c
+			_ => {}
+		}
+	}
+	return 0
+}
+
+func (p mut Parser) expr() Result[Expr] {
+	left := p.term()?
+	for p.peekOp() == '+' || p.peekOp() == '-' {
+		op := p.peekOp()
+		p.pos++
+		right := p.term()?
+		left = Expr.Bin(op, box(left), box(right))
+	}
+	return Ok(left)
+}
+
+func (p mut Parser) term() Result[Expr] {
+	left := p.unary()?
+	for p.peekOp() == '*' || p.peekOp() == '/' {
+		op := p.peekOp()
+		p.pos++
+		right := p.unary()?
+		left = Expr.Bin(op, box(left), box(right))
+	}
+	return Ok(left)
+}
+
+func (p mut Parser) unary() Result[Expr] {
+	if p.peekOp() == '-' {
+		p.pos++
+		inner := p.unary()?
+		return Ok(Expr.Neg(box(inner)))
+	}
+	base := p.atom()?
+	if p.peekOp() == '^' {
+		p.pos++
+		exp := p.unary()?
+		return Ok(Expr.Bin('^', box(base), box(exp)))
+	}
+	return Ok(base)
+}
+
+func (p mut Parser) atom() Result[Expr] {
+	if p.pos >= len(p.tokens) {
+		return Err(errorf("unexpected end of input"))
+	}
+	p.pos++
+	match p.tokens[p.pos - 1] {
+		Number(v) => return Ok(Expr.Num(v))
+		Name(n) => {
+			name := n.clone()
+			if p.peekOp() != '(' {
+				return Ok(Expr.Var(name))
+			}
+			p.pos++
+			arg := p.expr()?
+			p.expect(')')?
+			return Ok(Expr.Call(name, box(arg)))
+		}
+		Op(c) => {
+			if c != '(' {
+				return Err(errorf("unexpected %q", string(rune(c))))
+			}
+			inner := p.expr()?
+			p.expect(')')?
+			return Ok(inner)
+		}
+	}
+}
+
+func (p mut Parser) expect(c byte) Result[void] {
+	if p.peekOp() != c {
+		return Err(errorf("expected %q", string(rune(c))))
+	}
+	p.pos++
+	return Ok()
+}
+
+func (env Env) value(e Expr) Result[float64] {
+	match e {
+		Num(v) => return Ok(v)
+		Var(name) => {
+			match env.vars[name] {
+				Some(v) => return Ok(v)
+				None => return Err(errorf("unknown variable %s", name))
+			}
+		}
+		Neg(x) => return Ok(-env.value(x)?)
+		Bin(op, l, r) => {
+			a := env.value(l)?
+			b := env.value(r)?
+			switch op {
+			case '+':
+				return Ok(a + b)
+			case '-':
+				return Ok(a - b)
+			case '*':
+				return Ok(a * b)
+			case '/':
+				if b == 0.0 {
+					return Err(errorf("division by zero"))
+				}
+				return Ok(a / b)
+			default:
+				return Ok(math.Pow(a, b))
+			}
+		}
+		Call(name, arg) => {
+			x := env.value(arg)?
+			switch name {
+			case "sqrt":
+				return Ok(math.Sqrt(x))
+			case "abs":
+				return Ok(math.Abs(x))
+			case "ln":
+				return Ok(math.Log(x))
+			case "sin":
+				return Ok(math.Sin(x))
+			case "cos":
+				return Ok(math.Cos(x))
+			default:
+				return Err(errorf("unknown function %s", name))
+			}
+		}
+	}
+}
+
+// Run evaluates one line: an expression, or name = expression. It returns the
+// value and the name assigned, if any.
+func (env mut Env) Run(tokens own []lexer.Token) Result[(Option[string], float64)] {
+	target := Option[string].None
+	p := Parser{tokens: tokens, pos: 0}
+	if len(p.tokens) > 2 {
+		match p.tokens[0] {
+			Name(n) => {
+				match p.tokens[1] {
+					Op(c) if c == '=' => {
+						target = Some(n.clone())
+						p.pos = 2
+					}
+					_ => {}
+				}
+			}
+			_ => {}
+		}
+	}
+	tree := p.expr()?
+	if p.pos != len(p.tokens) {
+		return Err(errorf("unexpected input after the expression"))
+	}
+	v := env.value(tree)?
+	if Some(name) := target {
+		env.vars[name.clone()] = v
+	}
+	return Ok((target, v))
+}

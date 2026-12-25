@@ -1,0 +1,15 @@
+// error: use of moved value "u"
+package main
+
+import "fmt"
+
+type U struct {
+	Name string
+	Age  int
+}
+
+func main() {
+	u := U{Name: "a", Age: 1}
+	U{Name: n, ..} := move(u)
+	fmt.Println(n, u.Age)
+}

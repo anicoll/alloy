@@ -1,0 +1,231 @@
+// Package strconv converts between strings and numbers.
+package strconv
+
+// Itoa formats i in decimal.
+func Itoa(i int) string {
+	if likely(__is_short(i)) {
+		// A block of 16 bytes is the smallest there is.
+		p := mem_alloc[byte](16)
+		return str_from_raw(p, __put_short(p, i), 16)
+	}
+	return __itoa_long(i)
+}
+
+func __itoa_long(i int) string {
+	var tmp [24]byte
+	p := ptr_cast[byte](ptr_of(tmp))
+	at := __dec(p, 24, __mag(i))
+	if i < 0 {
+		at--
+		ptr_store(ptr_add(p, at), byte('-'))
+	}
+	return __str_copy(ptr_add(p, at), 24 - at)
+}
+
+// __base checks a base. The formatter's digit table and its buffer only have
+// room for these.
+func __base(base int) {
+	if base < 2 || base > 36 {
+		panic("strconv: the base must be from 2 to 36")
+	}
+}
+
+// FormatInt formats i in the given base.
+func FormatInt(i int, base int) string {
+	__base(base)
+	f := __fmt_new()
+	f.int(i, base, 0, -1, 0)
+	return __fmt_string(f)
+}
+
+// FormatUint formats i in the given base.
+func FormatUint(i uint, base int) string {
+	__base(base)
+	f := __fmt_new()
+	f.uint(i, base, 0, -1, 0)
+	return __fmt_string(f)
+}
+
+// FormatFloat formats v as Go does: format is 'f', 'e' or 'g' and friends,
+// prec the number of digits (-1 for the fewest that read back the same), bits
+// 32 or 64.
+func FormatFloat(v float64, format byte, prec int, bits int) string {
+	f := __fmt_new()
+	var tmp [64]uint64
+	p := ptr_cast[byte](ptr_of(tmp))
+	n := rt_fmt_float(v, format, int32(min(prec, 100)), int32(bits), p)
+	f.__bytes(p, n)
+	return __fmt_string(f)
+}
+
+// FormatBool returns "true" or "false".
+func FormatBool(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+// Quote returns s as a double-quoted literal with escapes.
+func Quote(s string) string {
+	f := __fmt_new()
+	f.__quote(s, '"')
+	return __fmt_string(f)
+}
+
+func __syntax(fn string, s string) error {
+	return errorf("strconv.%s: parsing %q: invalid syntax", fn, s)
+}
+
+func __range(fn string, s string) error {
+	return errorf("strconv.%s: parsing %q: value out of range", fn, s)
+}
+
+func __digit(c byte) uint64 {
+	if c >= '0' && c <= '9' {
+		return uint64(c - '0')
+	}
+	if c >= 'a' && c <= 'z' {
+		return uint64(c - 'a') + 10
+	}
+	if c >= 'A' && c <= 'Z' {
+		return uint64(c - 'A') + 10
+	}
+	return 99
+}
+
+// __parse reads a signed number. code: 0 fine, 1 syntax, 2 range.
+func __parse(s string, base0 int, bits int) (int, int) {
+	n := len(s)
+	i := 0
+	neg := false
+	if n > 0 && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		i = 1
+	}
+	base := base0
+	if base == 0 {
+		base = 10
+		if i + 1 < n && s[i] == '0' {
+			c := s[i + 1] | 32
+			if c == 'x' {
+				base = 16
+				i += 2
+			} else if c == 'b' {
+				base = 2
+				i += 2
+			} else if c == 'o' {
+				base = 8
+				i += 2
+			} else {
+				base = 8
+				i++
+			}
+		}
+	}
+	if i >= n || base < 2 || base > 36 {
+		return 0, 1
+	}
+	limit := uint64(1) << uint64(bits - 1)
+	if !neg {
+		limit--
+	}
+	cut := limit / uint64(base)
+	v := uint64(0)
+	over := false
+	for i < n {
+		d := __digit(s[i])
+		if d >= uint64(base) {
+			return 0, 1
+		}
+		if v > cut || v * uint64(base) > limit - d {
+			over = true
+		} else {
+			v = v * uint64(base) + d
+		}
+		i++
+	}
+	if over {
+		return 0, 2
+	}
+	if neg {
+		return int(uint64(0) - v), 0
+	}
+	return int(v), 0
+}
+
+// Atoi parses a decimal whole number.
+func Atoi(s string) Result[int] {
+	n := len(s)
+	if likely(n > 0 && n <= 18) {
+		// No 18 digits are out of range.
+		neg := s[0] == '-'
+		i := 0
+		if neg || s[0] == '+' {
+			i = 1
+		}
+		v := 0
+		ok := i < n
+		for i < n {
+			d := s[i] - '0'
+			ok = ok && d <= 9
+			v = v * 10 + int(d)
+			i++
+		}
+		if likely(ok) {
+			if neg {
+				v = -v
+			}
+			return Ok(v)
+		}
+	}
+	v, code := __parse(s, 10, 64)
+	if code == 1 {
+		return Err(__syntax("Atoi", s))
+	}
+	if code == 2 {
+		return Err(__range("Atoi", s))
+	}
+	return Ok(v)
+}
+
+// ParseInt parses a whole number in the given base (0 takes it from the
+// prefix) that fits in bits bits.
+func ParseInt(s string, base int, bits int) Result[int] {
+	size := bits
+	if size == 0 {
+		size = 64
+	}
+	v, code := __parse(s, base, size)
+	if code == 1 {
+		return Err(__syntax("ParseInt", s))
+	}
+	if code == 2 {
+		return Err(__range("ParseInt", s))
+	}
+	return Ok(v)
+}
+
+// ParseFloat parses a floating point number of 32 or 64 bits.
+func ParseFloat(s string, bits int) Result[float64] {
+	out := 0.0
+	if !rt_parse_float(str_ptr(s), len(s), out) {
+		return Err(__syntax("ParseFloat", s))
+	}
+	if bits == 32 {
+		return Ok(float64(float32(out)))
+	}
+	return Ok(out)
+}
+
+// ParseBool accepts 1, t, T, true, TRUE, True and 0, f, F, false, FALSE,
+// False.
+func ParseBool(s string) Result[bool] {
+	if s == "1" || s == "t" || s == "T" || s == "true" || s == "TRUE" || s == "True" {
+		return Ok(true)
+	}
+	if s == "0" || s == "f" || s == "F" || s == "false" || s == "FALSE" || s == "False" {
+		return Ok(false)
+	}
+	return Err(__syntax("ParseBool", s))
+}

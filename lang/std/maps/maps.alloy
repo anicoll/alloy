@@ -1,0 +1,64 @@
+// Package maps works on maps of any types. Keys come in the order they were
+// added; slices.Sorted(maps.Keys(m)) sorts them.
+package maps
+
+// Keys is a new list of clones of the keys, in the order they were added.
+func Keys[K comparable, V any](m map[K]V) []K {
+	out := []K{}
+	for k, _ := range m {
+		out.append(k.clone())
+	}
+	return out
+}
+
+// Values is a new list of clones of the values, in the order of their keys.
+func Values[K comparable, V any](m map[K]V) []V {
+	out := []V{}
+	for _, v := range m {
+		out.append(v.clone())
+	}
+	return out
+}
+
+// Clone is a copy of m with clones of its keys and values.
+func Clone[K comparable, V any](m map[K]V) map[K]V {
+	return m.clone()
+}
+
+// Copy adds every entry of src to dst, replacing what dst had.
+func Copy[K comparable, V any](dst mut map[K]V, src map[K]V) {
+	for k, v := range src {
+		dst.insert(k.clone(), v.clone())
+	}
+}
+
+// DeleteFunc removes the entries for which del returns true.
+func DeleteFunc[K comparable, V any](m mut map[K]V, del func(K, V) bool) {
+	gone := []K{}
+	for k, v := range m {
+		if del(k, v) {
+			gone.append(k.clone())
+		}
+	}
+	for _, k := range gone {
+		_ = m.remove(k)
+	}
+}
+
+// Equal reports whether a and b have the same keys with equal values.
+func Equal[K comparable, V comparable](a map[K]V, b map[K]V) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		match b.get(k) {
+			Some(w) => {
+				if w != v {
+					return false
+				}
+			}
+			None => return false
+		}
+	}
+	return true
+}

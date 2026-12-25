@@ -1,0 +1,10 @@
+$ calc 
+7
+-18
+r = 2
+12.566370614359172
+error: division by zero
+512
+error: unknown variable foo
+error: unexpected end of input
+error: unexpected character "$"

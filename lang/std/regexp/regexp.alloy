@@ -1,0 +1,424 @@
+// Package regexp has Go's syntax (RE2) and leftmost-first matching, in time
+// linear in the input. Matching works on UTF-8 bytes. A Regexp is never
+// written after Compile, so any number of tasks may use one.
+//
+// Not supported: \p and \P classes.
+package regexp
+
+// Regexp is a compiled expression, made by Compile or MustCompile.
+type Regexp struct {
+	expr  string
+	prog  __Prog
+	ncap  int
+	names []string
+	// The literal every match begins with.
+	prefix string
+	// The longest other literal every match contains.
+	need string
+	// The expression is the prefix and nothing more.
+	literal bool
+	// Matches start only at the start of the text.
+	anchored bool
+	// The bytes a match can start with, if that is not all of them.
+	first     __Set
+	has_first bool
+	dfa       __DFA
+}
+
+// Compile reads an expression.
+func Compile(expr string) Result[Regexp] {
+	p := __Parse{p: expr.clone(), i: 0, flags: 0, ncap: 0, names: []string{""}, depth: 0}
+	tree := p.__alt()?
+	if p.i < len(expr) {
+		return Err(errorf("error parsing regexp: unexpected ): `%s`", expr))
+	}
+	prog := __Prog{code: []__Inst{}, sets: []__Set{}}
+	prog.__node(tree)?
+	_ = prog.__emit(__op_match, 0, 0)
+	if len(prog.code) > __max_program {
+		return Err(errorf("error parsing regexp: expression too large: `%s`", expr))
+	}
+	ncap := p.ncap
+	names := p.names.clone()
+	re := Regexp{expr: expr.clone(), prog: prog, ncap: ncap, names: names, prefix: "", need: "", literal: false, anchored: false, first: __Set{a: 0, b: 0, c: 0, d: 0}, has_first: false, dfa: __no_dfa()}
+	re.__analyse()
+	if need := __needed(tree); len(need) > len(re.prefix) {
+		re.need = need
+	}
+	if !re.literal {
+		re.__build_dfa()
+	}
+	return Ok(re)
+}
+
+// MustCompile is Compile for expressions written in the program.
+func MustCompile(expr string) Regexp {
+	match Compile(expr) {
+		Ok(re) => return re
+		Err(e) => panic(e.message())
+	}
+}
+
+// __analyse finds what lets the search skip ahead.
+func (re mut Regexp) __analyse() {
+	code := re.prog.code.clone()
+	pc := 0
+	for int(code[pc].op) == __op_save {
+		pc++
+	}
+	if int(code[pc].op) == __op_assert && int(code[pc].lo) == __begin_text {
+		re.anchored = true
+		return
+	}
+	prefix := []byte{}
+	for {
+		in := code[pc]
+		if int(in.op) == __op_byte && in.lo == in.hi {
+			prefix.append(in.lo)
+			pc++
+		} else if int(in.op) == __op_save {
+			pc++
+		} else {
+			break
+		}
+	}
+	re.prefix = string(prefix)
+	if int(code[pc].op) == __op_match && re.ncap == 0 {
+		re.literal = true
+		return
+	}
+	if len(prefix) > 0 {
+		return
+	}
+	// Otherwise: the set of first bytes.
+	seen := make([]bool, len(code))
+	stack := []int{0}
+	set := __Set{a: 0, b: 0, c: 0, d: 0}
+	for len(stack) > 0 {
+		at := stack[len(stack) - 1]
+		stack.truncate(len(stack) - 1)
+		if seen[at] {
+			continue
+		}
+		seen[at] = true
+		in := code[at]
+		op := int(in.op)
+		if op == __op_byte {
+			set.__add(int(in.lo), int(in.hi))
+		} else if op == __op_set {
+			s := re.prog.sets[int(in.x)]
+			set.a |= s.a
+			set.b |= s.b
+			set.c |= s.c
+			set.d |= s.d
+		} else if op == __op_jmp {
+			stack.append(int(in.x))
+		} else if op == __op_split {
+			stack.append(int(in.x))
+			stack.append(int(in.y))
+		} else if op == __op_save || op == __op_assert {
+			stack.append(at + 1)
+		} else {
+			return // it can match nothing
+		}
+	}
+	re.first = set
+	re.has_first = true
+}
+
+// String is the expression the Regexp was compiled from.
+func (re Regexp) String() string {
+	return re.expr.clone()
+}
+
+// NumSubexp is the number of parenthesised groups that capture.
+func (re Regexp) NumSubexp() int {
+	return re.ncap
+}
+
+// SubexpNames lists the group names; the entry 0 and unnamed groups are "".
+func (re Regexp) SubexpNames() []string {
+	return re.names.clone()
+}
+
+// SubexpIndex is the number of the first group with this name, or -1.
+func (re Regexp) SubexpIndex(name string) int {
+	if len(name) == 0 {
+		return -1
+	}
+	for i, n := range re.names {
+		if n == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// MatchString reports whether s contains a match.
+func (re Regexp) MatchString(s string) bool {
+	if !re.literal && re.dfa.ok {
+		return re.__has_need(s, 0) && re.__dfa_from(s, 0) >= 0
+	}
+	caps := []int{0, 0}
+	return re.__exec(s, 0, caps)
+}
+
+// MatchString compiles an expression and matches once.
+func MatchString(pattern string, s string) Result[bool] {
+	re := Compile(pattern)?
+	return Ok(re.MatchString(s))
+}
+
+// FindStringSubmatchIndex gives the start and end of the leftmost match and of
+// each group; -1 for a group that took no part.
+func (re Regexp) FindStringSubmatchIndex(s string) Option[[]int] {
+	caps := make([]int, 2 * (re.ncap + 1))
+	if !re.__exec(s, 0, caps) {
+		return None
+	}
+	return Some(caps)
+}
+
+// FindStringIndex is where the leftmost match starts and ends.
+func (re Regexp) FindStringIndex(s string) Option[(int, int)] {
+	caps := []int{0, 0}
+	if !re.__exec(s, 0, caps) {
+		return None
+	}
+	return Some((caps[0], caps[1]))
+}
+
+// FindString is the leftmost match.
+func (re Regexp) FindString(s string) Option[string] {
+	if Some(at) := re.FindStringIndex(s) {
+		a, b := at
+		return Some(s[a:b].clone())
+	}
+	return None
+}
+
+func __groups(s string, caps []int) []string {
+	out := make([]string, 0, len(caps) / 2)
+	for i := 0; i < len(caps); i += 2 {
+		if caps[i] < 0 || caps[i + 1] < 0 {
+			out.append("")
+		} else {
+			out.append(s[caps[i]:caps[i + 1]].clone())
+		}
+	}
+	return out
+}
+
+// FindStringSubmatch is the text of the match and of each group.
+func (re Regexp) FindStringSubmatch(s string) Option[[]string] {
+	if Some(caps) := re.FindStringSubmatchIndex(s) {
+		return Some(__groups(s, caps))
+	}
+	return None
+}
+
+// __all calls f with the positions of each match, at most n times if n >= 0.
+func (re Regexp) __all(s string, n int, slots int, f func([]int)) {
+	if n == 0 {
+		return
+	}
+	caps := make([]int, slots)
+	pos := 0
+	prev := -1
+	count := 0
+	end := len(s)
+	for pos <= end && (n < 0 || count < n) {
+		if !re.__exec(s, pos, caps) {
+			break
+		}
+		accept := true
+		if caps[1] == pos {
+			// An empty match right after another is not counted.
+			if caps[0] == prev {
+				accept = false
+			}
+			if pos < end {
+				_, w := __rune_at(s, pos)
+				pos += w
+			} else {
+				pos = end + 1
+			}
+		} else {
+			pos = caps[1]
+		}
+		prev = caps[1]
+		if accept {
+			f(caps)
+			count++
+		}
+	}
+}
+
+// FindAllStringIndex lists the matches that don't overlap, at most n of them if
+// n >= 0.
+func (re Regexp) FindAllStringIndex(s string, n int) [](int, int) {
+	out := [](int, int){}
+	re.__all(s, n, 2, func(c []int) { out.append((c[0], c[1])) })
+	return out
+}
+
+// FindAllString copies the text of the matches that don't overlap, at most n
+// of them if n >= 0. The list is empty when there is none.
+func (re Regexp) FindAllString(s string, n int) []string {
+	out := []string{}
+	re.__all(s, n, 2, func(c []int) { out.append(s[c[0]:c[1]].clone()) })
+	return out
+}
+
+// FindAllStringSubmatch is FindAllString with the groups: each entry is the
+// match followed by the text of every group.
+func (re Regexp) FindAllStringSubmatch(s string, n int) [][]string {
+	out := [][]string{}
+	re.__all(s, n, 2 * (re.ncap + 1), func(c []int) { out.append(__groups(s, c)) })
+	return out
+}
+
+// __expand writes repl with $1, ${name} and $$ replaced.
+func (re Regexp) __expand(out mut string, repl string, s string, caps []int) {
+	i := 0
+	n := len(repl)
+	for i < n {
+		c := repl[i]
+		if c != '$' || i + 1 >= n {
+			j := i + 1
+			for j < n && repl[j] != '$' {
+				j++
+			}
+			out += repl[i:j]
+			i = j
+			continue
+		}
+		if repl[i + 1] == '$' {
+			out += "$"
+			i += 2
+			continue
+		}
+		brace := repl[i + 1] == '{'
+		j := i + 1
+		if brace {
+			j++
+		}
+		start := j
+		for j < n && __is_word(repl[j]) {
+			j++
+		}
+		if j == start || brace && (j >= n || repl[j] != '}') {
+			out += "$"
+			i++
+			continue
+		}
+		name := repl[start:j]
+		if brace {
+			j++
+		}
+		group := 0
+		for k := 0; k < len(name); k++ {
+			if name[k] >= '0' && name[k] <= '9' && group < 100000 {
+				group = group * 10 + int(name[k] - '0')
+			} else {
+				group = -1
+				break
+			}
+		}
+		if group < 0 {
+			group = re.SubexpIndex(name)
+		}
+		if group >= 0 && 2 * group < len(caps) && caps[2 * group] >= 0 {
+			out += s[caps[2 * group]:caps[2 * group + 1]]
+		}
+		i = j
+	}
+}
+
+// ReplaceAllString replaces every match with repl, in which $1 or ${name} is
+// the text of a group.
+func (re Regexp) ReplaceAllString(src string, repl string) string {
+	out := ""
+	done := 0
+	re.__all(src, -1, 2 * (re.ncap + 1), func(c []int) {
+		out += src[done:c[0]]
+		re.__expand(out, repl, src, c)
+		done = c[1]
+	})
+	out += src[done:]
+	return out
+}
+
+// ReplaceAllLiteralString replaces every match with repl as it stands.
+func (re Regexp) ReplaceAllLiteralString(src string, repl string) string {
+	out := ""
+	done := 0
+	re.__all(src, -1, 2, func(c []int) {
+		out += src[done:c[0]]
+		out += repl
+		done = c[1]
+	})
+	out += src[done:]
+	return out
+}
+
+// ReplaceAllStringFunc replaces every match with what f returns for it.
+func (re Regexp) ReplaceAllStringFunc(src string, f func(string) string) string {
+	out := ""
+	done := 0
+	re.__all(src, -1, 2, func(c []int) {
+		out += src[done:c[0]]
+		m := src[c[0]:c[1]].clone()
+		r := f(m)
+		out += r
+		done = c[1]
+	})
+	out += src[done:]
+	return out
+}
+
+// Split cuts s at the matches, into at most n pieces if n >= 0.
+func (re Regexp) Split(s string, n int) []string {
+	out := []string{}
+	if n == 0 {
+		return out
+	}
+	if len(re.expr) > 0 && len(s) == 0 {
+		out.append("")
+		return out
+	}
+	begin := 0
+	end := 0
+	for _, m := range re.FindAllStringIndex(s, n) {
+		a, b := m
+		if n > 0 && len(out) == n - 1 {
+			break
+		}
+		end = a
+		if b != 0 {
+			out.append(s[begin:end].clone())
+		}
+		begin = b
+	}
+	if end != len(s) {
+		out.append(s[begin:].clone())
+	}
+	return out
+}
+
+// QuoteMeta escapes every character that means something in an expression.
+func QuoteMeta(s string) string {
+	out := []byte{}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		special := "\\.+*?()|[]{}^$"
+		for k := 0; k < len(special); k++ {
+			if special[k] == c {
+				out.append('\\')
+				break
+			}
+		}
+		out.append(c)
+	}
+	return string(out)
+}

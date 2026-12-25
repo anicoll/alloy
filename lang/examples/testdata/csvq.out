@@ -1,0 +1,34 @@
+$ csvq -where dept=eng -sort salary -desc people.csv
+name  dept  salary  city
+----  ----  ------  -----
+Ann   eng   120000  Leeds
+Cy    eng   105000  Hull
+$ csvq -select name,city -n 2 people.csv
+name  city
+----  --------
+Ann   Leeds
+Bob   York, UK
+$ csvq -sum salary -group dept people.csv
+eng          count=2 sum=225000.00 avg=112500.00
+ops          count=2 sum=185000.00 avg=92500.00
+sales        count=1 sum=80000.00 avg=80000.00
+$ csvq -where zz=1 people.csv
+csvq: no column "zz" (have name, dept, salary, city)
+exit status 1
+$ csvq -n x people.csv
+csvq: flag -n: "x" is not a whole number
+exit status 2
+$ csvq --help
+usage: csvq [flags] [file.csv]
+
+Query a CSV file.
+
+flags:
+  -select string  columns to show, comma separated
+  -where string   filter: col=v, col!=v, col>v, col<v, col~substring
+  -sort string    column to sort by
+  -desc           sort descending
+  -n int          show at most this many rows
+  -group string   count rows per value of this column
+  -sum string     sum this numeric column
+  -h, --help      show this help

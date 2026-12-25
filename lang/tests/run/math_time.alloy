@@ -1,0 +1,19 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"time"
+)
+
+func main() {
+	fmt.Println(math.Sqrt(16.0), math.Floor(-1.5), math.Ceil(-1.5), math.Abs(-2.0))
+	fmt.Println(math.Pow(2.0, 10.0), math.Max(1.0, 2.0), math.Min(1.0, 2.0))
+	fmt.Printf("%.6f %.6f %.6f\n", math.Pi, math.Sin(math.Pi / 2.0), math.Log(math.E))
+	fmt.Println(math.MaxInt, math.MinInt, math.Inf(1), math.IsNaN(math.NaN()))
+	start := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	d := time.Since(start)
+	fmt.Println(d >= 20 * time.Millisecond, d < 5 * time.Second)
+	fmt.Println(1500 * time.Millisecond, 123 * time.Second, time.Duration(42).String())
+}

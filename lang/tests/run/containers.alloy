@@ -1,0 +1,115 @@
+package main
+
+import (
+	"bytes"
+	"container/deque"
+	"container/heap"
+	"container/list"
+	"container/set"
+	"encoding/csv"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"text/tabwriter"
+)
+
+type P struct {
+	name string
+	age  int
+}
+
+func main() {
+	b := []byte("  Hello, World  ")
+	t := bytes.TrimSpace(b)
+	fmt.Println(string(t), bytes.Index(t, []byte("World")), string(bytes.ToUpper(t)), len(bytes.Fields(t)), bytes.Equal(t, t))
+	for _, p := range bytes.Split(t, []byte(", ")) {
+		fmt.Println(string(p))
+	}
+	buf := bytes.NewBufferString("a\nb\nc")
+	for {
+		match buf.ReadString('\n') {
+			Some(s) => fmt.Printf("%q\n", s)
+			None => break
+		}
+	}
+	ps := []P{P{"b", 2}, P{"a", 1}, P{"c", 2}, P{"d", 1}}
+	slices.SortStableFunc(ps, func(x P, y P) int { return x.age - y.age })
+	fmt.Println(ps)
+	slices.SortFunc(ps, func(x P, y P) int {
+		if x.name < y.name {
+			return 1
+		}
+		return -1
+	})
+	fmt.Println(ps)
+	xs := []int{1, 1, 2, 3, 3, 3, 1}
+	slices.Compact(xs)
+	fmt.Println(xs, slices.Max(xs), slices.Min(xs), slices.Index(xs, 3), slices.BinarySearch([]int{1, 3, 5}, 3))
+	fmt.Println(slices.Concat([]string{"a"}, []string{"b", "c"}), slices.MaxFunc(ps, func(x P, y P) int { return x.age - y.age }))
+	m := map[string]int{"z": 1, "a": 2, "m": 3}
+	fmt.Println(maps.Keys(m), slices.Sorted(maps.Keys(m)), maps.Values(m))
+	maps.DeleteFunc(m, func(k string, v int) bool { return v > 1 })
+	fmt.Println(m, maps.Equal(m, maps.Clone(m)))
+	q := heap.Ordered[int]()
+	for _, x := range []int{5, 1, 4, 1, 3} {
+		q.Push(x)
+	}
+	for q.Len() > 0 {
+		fmt.Print(q.Pop().unwrap(), " ")
+	}
+	fmt.Println()
+	pq := heap.New(func(a P, b P) bool { return a.age > b.age })
+	pq.Push(P{"x", 1})
+	pq.Push(P{"y", 9})
+	fmt.Println(pq.Peek(), pq.Pop(), pq.Pop(), pq.Pop())
+	d := deque.New[string]()
+	for i := 0; i < 10; i++ {
+		d.PushBack(fmt.Sprint(i))
+		d.PushFront(fmt.Sprint(-i))
+	}
+	_ = d.PopFront()
+	_ = d.PopBack()
+	fmt.Println(d.Len(), d.Front(), d.Back(), d.At(3))
+	s := set.Of(1, 2, 3)
+	u := set.Of(3, 4)
+	fmt.Println(s.Union(u).Items(), s.Intersect(u).Items(), s.Difference(u).Items(), s.Add(1), s.Add(9), s.Remove(2), s.Has(2))
+	l := list.New[string]()
+	a := l.PushBack("a")
+	c := l.PushBack("c")
+	_ = l.InsertBefore("b", c)
+	l.MoveToBack(a)
+	_ = l.PushFront("z")
+	fmt.Println(l.Remove(c), l.Remove(c), l.Len())
+	e := l.Front()
+	for {
+		match e {
+			Some(x) => {
+				fmt.Print(l.Value(x), " ")
+				e = l.Next(x)
+			}
+			None => break
+		}
+	}
+	fmt.Println()
+	w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, ' ', 0)
+	fmt.Fprintf(w, "name\tqty\tprice\t\n")
+	fmt.Fprintf(w, "apple\t%d\t%.2f\t\n", 3, 1.5)
+	fmt.Fprintf(w, "a much longer name\t10\t0.25\tnote\n")
+	fmt.Fprintf(w, "\nx\ty\n")
+	w.Flush().unwrap()
+	r := tabwriter.NewWriter(os.Stdout, 5, 0, 1, '.', tabwriter.AlignRight | tabwriter.Debug)
+	fmt.Fprintf(r, "a\tbb\tccc\t\n1234567\t1\t2\t")
+	r.Flush().unwrap()
+	fmt.Println()
+	cr := csv.NewReader("a,b,c\n# skip\n1,\"two, \"\"quoted\"\"\",\"multi\r\nline\"\n\n4,5,6")
+	cr.Comment = '#'
+	fmt.Println(cr.ReadAll())
+	for _, bad := range []string{"a,b\n1\n", "a\"b\n", "\"abc\n", "\"a\"b,c\n", "x,y\n\"q\n\",\"z"} {
+		br := csv.NewReader(bad)
+		fmt.Println(br.ReadAll())
+	}
+	cw := csv.NewWriter(os.Stdout)
+	cw.Write([]string{"a", "b c", " d", "e\"f", "g,h", "", "i\nj"}).unwrap()
+	cw.Flush().unwrap()
+}

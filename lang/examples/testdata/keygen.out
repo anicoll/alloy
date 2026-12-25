@@ -1,0 +1,11 @@
+$ keygen -kind dice -seed 7 -len 5 -n 2
+1 + 2 + 5 + 3 + 6 = 17
+3 + 5 + 2 + 6 + 1 = 17
+$ keygen -kind words -seed 7 -len 4
+basin-delta-ember-iris
+$ keygen -kind nothing
+keygen: unknown kind "nothing"
+exit status 2
+$ keygen -len 2
+keygen: a password needs at least 4 characters
+exit status 1

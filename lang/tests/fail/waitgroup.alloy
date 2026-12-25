@@ -1,0 +1,8 @@
+// error: there is no WaitGroup
+package main
+
+import "sync"
+
+func main() {
+	var wg sync.WaitGroup
+}

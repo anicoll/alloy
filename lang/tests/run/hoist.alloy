@@ -1,0 +1,75 @@
+package main
+
+import "fmt"
+
+// Checks and list headers moved out of loops must not change what a program
+// does, in particular when a loop runs zero times.
+
+type Grid struct {
+	w     int
+	cells []int
+	rows  [][]string
+}
+
+func add(b [][]int, c mut [][]int, i int, k int, n int) {
+	for j := 0; j < n; j++ {
+		c[i][j] += b[k][j]
+	}
+}
+
+func fill(g mut Grid, from int) {
+	for i := from; i < len(g.cells); i++ {
+		g.cells[i] = g.w * i
+		g.w += g.cells[0]
+	}
+}
+
+func names(g mut Grid, r int) {
+	for i := 0; i < len(g.rows[r]); i++ {
+		g.rows[r][i] = fmt.Sprintf("%s%d", g.rows[r][i], i)
+	}
+}
+
+func chain(next mut [][]int, r int, n int) int {
+	at := 0
+	for i := 0; i < n; i++ {
+		next[r][at] = i % 3
+		at = next[r][at]
+	}
+	return at
+}
+
+func shrink(c mut [][]int, r int) int {
+	seen := 0
+	for i := 0; i < len(c[r]); i++ {
+		seen += c[r][i]
+		if c[r][i] == 2 {
+			_ = c[r].pop()
+		}
+	}
+	return seen
+}
+
+func main() {
+	b := [][]int{[]int{1, 2, 3}, []int{4, 5, 6}}
+	c := [][]int{[]int{0, 0, 0}, []int{0, 0, 0}}
+	add(b, c, 0, 1, 3)
+	add(b, c, 1, 0, 2)
+	add(b, c, 77, 99, 0) // runs zero times: rows 77 and 99 are never looked at
+	fmt.Println(c)
+	g := Grid{w: 2, cells: []int{1, 0, 0, 0}, rows: [][]string{[]string{"a", "b"}, []string{}}}
+	fill(g, 1)
+	fill(g, 9)
+	names(g, 0)
+	names(g, 1)
+	fmt.Println(g)
+	next := [][]int{[]int{0, 0, 0}}
+	fmt.Println(chain(next, 0, 8), next)
+	d := [][]int{[]int{1, 2, 3, 2, 5}}
+	fmt.Println(shrink(d, 0), d)
+	// The second row is too short: the panic comes from the right check, after
+	// what was printed.
+	short := [][]int{[]int{1, 2, 3}, []int{1}}
+	add(short, c, 0, 1, 3)
+	fmt.Println("not reached")
+}

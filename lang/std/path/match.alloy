@@ -1,0 +1,309 @@
+package path
+
+import "os"
+
+// IsAbs reports whether p starts at the root.
+func IsAbs(p string) bool {
+	return len(p) > 0 && p[0] == '/'
+}
+
+// Abs is the path from the root, cleaned.
+func Abs(p string) Result[string] {
+	if IsAbs(p) {
+		return Ok(Clean(p))
+	}
+	wd := os.Getwd()?
+	return Ok(Join(wd, p))
+}
+
+// Split cuts after the last slash: Split("a/b/c") is "a/b/" and "c".
+func Split(p string) (&string, &string) {
+	i := len(p) - 1
+	for i >= 0 && p[i] != '/' {
+		i--
+	}
+	return (p[:i + 1], p[i + 1:])
+}
+
+// Rel is the path that leads from base to target: Join(base, Rel) names the
+// same file as target.
+func Rel(base string, target string) Result[string] {
+	b := Clean(base)
+	t := Clean(target)
+	if b == t {
+		return Ok(".")
+	}
+	if b == "." {
+		b = ""
+	}
+	if t == "." {
+		t = ""
+	}
+	if IsAbs(b) != IsAbs(t) {
+		return Err(errorf("Rel: can't make %s relative to %s", target, base))
+	}
+	// Skip the elements both begin with.
+	bn := len(b)
+	tn := len(t)
+	bi := 0
+	ti := 0
+	i := 0
+	for {
+		x := i
+		for x < bn && b[x] != '/' {
+			x++
+		}
+		y := i
+		for y < tn && t[y] != '/' {
+			y++
+		}
+		if b[i:x] != t[i:y] {
+			bi = i
+			ti = i
+			break
+		}
+		if x >= bn || y >= tn {
+			bi = min(x + 1, bn)
+			ti = min(y + 1, tn)
+			break
+		}
+		i = x + 1
+	}
+	rest := b[bi:].clone()
+	if rest == ".." || len(rest) >= 3 && rest[:3] == "../" {
+		return Err(errorf("Rel: can't make %s relative to %s", target, base))
+	}
+	out := ""
+	if len(rest) > 0 {
+		out = ".."
+		for k := 0; k < len(rest); k++ {
+			if rest[k] == '/' {
+				out += "/.."
+			}
+		}
+	}
+	tail := t[ti:].clone()
+	if len(tail) > 0 {
+		if len(out) > 0 {
+			out += "/"
+		}
+		out += tail
+	}
+	return Ok(out)
+}
+
+func __bad_pattern() error {
+	return errorf("syntax error in pattern")
+}
+
+// __class reads one character of a [..] class, returning it and where it ends.
+func __class_char(p string, i int) Result[(rune, int)] {
+	if i >= len(p) || p[i] == '-' || p[i] == ']' {
+		return Err(__bad_pattern())
+	}
+	at := i
+	if p[at] == '\\' {
+		at++
+		if at >= len(p) {
+			return Err(__bad_pattern())
+		}
+	}
+	r, w := __rune_at(p, at)
+	if at + w >= len(p) {
+		return Err(__bad_pattern())
+	}
+	return Ok((r, at + w))
+}
+
+// __one matches the single pattern element at pi against the character at ni.
+// It returns where each continues, or -1 for no match.
+func __one(p string, pi int, name string, ni int) Result[(int, int)] {
+	c := p[pi]
+	if c == '?' {
+		if ni >= len(name) || name[ni] == '/' {
+			return Ok((-1, 0))
+		}
+		_, w := __rune_at(name, ni)
+		return Ok((pi + 1, ni + w))
+	}
+	if c == '[' {
+		r := rune(-1)
+		w := 0
+		if ni < len(name) {
+			r, w = __rune_at(name, ni)
+		}
+		i := pi + 1
+		negated := i < len(p) && p[i] == '^'
+		if negated {
+			i++
+		}
+		found := false
+		count := 0
+		for {
+			if i < len(p) && p[i] == ']' && count > 0 {
+				i++
+				break
+			}
+			lo, after := __class_char(p, i)?
+			hi := lo
+			i = after
+			if p[i] == '-' {
+				h, past := __class_char(p, i + 1)?
+				hi = h
+				i = past
+			}
+			if lo <= r && r <= hi {
+				found = true
+			}
+			count++
+		}
+		if w == 0 || found == negated || name[ni] == '/' {
+			return Ok((-1, 0))
+		}
+		return Ok((i, ni + w))
+	}
+	at := pi
+	if c == '\\' {
+		at++
+		if at >= len(p) {
+			return Err(__bad_pattern())
+		}
+	}
+	if ni >= len(name) || name[ni] != p[at] {
+		return Ok((-1, 0))
+	}
+	return Ok((at + 1, ni + 1))
+}
+
+// __check finds a malformed pattern, wherever matching would have stopped.
+func __check(p string) Result[void] {
+	i := 0
+	for i < len(p) {
+		if p[i] == '\\' {
+			if i + 1 >= len(p) {
+				return Err(__bad_pattern())
+			}
+			i += 2
+		} else if p[i] == '[' {
+			i++
+			if i < len(p) && p[i] == '^' {
+				i++
+			}
+			count := 0
+			for {
+				if i < len(p) && p[i] == ']' && count > 0 {
+					i++
+					break
+				}
+				_, after := __class_char(p, i)?
+				i = after
+				if p[i] == '-' {
+					_, past := __class_char(p, i + 1)?
+					i = past
+				}
+				count++
+			}
+		} else {
+			i++
+		}
+	}
+	return Ok()
+}
+
+// Match reports whether name matches a shell pattern as a whole: *, ?, [a-z],
+// [^abc] and \ escapes; neither * nor ? crosses a slash.
+func Match(pattern string, name string) Result[bool] {
+	__check(pattern)?
+	pi := 0
+	ni := 0
+	// Where to go back to when what follows the last * doesn't match.
+	star := -1
+	mark := 0
+	for {
+		if pi < len(pattern) && pattern[pi] == '*' {
+			star = pi + 1
+			mark = ni
+			pi++
+			continue
+		}
+		if pi >= len(pattern) && ni >= len(name) {
+			return Ok(true)
+		}
+		if pi < len(pattern) {
+			np, nn := __one(pattern, pi, name, ni)?
+			if np >= 0 {
+				pi = np
+				ni = nn
+				continue
+			}
+		}
+		if star < 0 || mark >= len(name) || name[mark] == '/' {
+			return Ok(false)
+		}
+		mark++
+		ni = mark
+		pi = star
+	}
+}
+
+func __has_meta(p string) bool {
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c == '*' || c == '?' || c == '[' || c == '\\' {
+			return true
+		}
+	}
+	return false
+}
+
+func __glob(pattern string, out mut []string) Result[void] {
+	if !__has_meta(pattern) {
+		if os.Lstat(pattern).is_ok() {
+			out.append(pattern.clone())
+		}
+		return Ok()
+	}
+	dir, file := Split(pattern)
+	d := dir.clone()
+	if len(d) > 1 {
+		d = d[:len(d) - 1].clone()
+	}
+	dirs := []string{}
+	if __has_meta(d) {
+		__glob(d, dirs)?
+	} else {
+		dirs.append(d)
+	}
+	for _, at := range dirs {
+		where := at.clone()
+		if len(where) == 0 {
+			where = "."
+		}
+		// A directory that can't be read has no matches.
+		names := match os.ReadDir(where) {
+			Ok(n) => n
+			Err(_) => continue
+		}
+		for _, n := range names {
+			m := Match(file, n)?
+			if m {
+				full := at.clone()
+				if len(full) > 0 && full[len(full) - 1] != '/' {
+					full += "/"
+				}
+				full += n
+				out.append(full)
+			}
+		}
+	}
+	return Ok()
+}
+
+// Glob lists the files that match a pattern, in order. Only a bad pattern is an
+// error.
+func Glob(pattern string) Result[[]string] {
+	__check(pattern)?
+	out := []string{}
+	__glob(pattern, out)?
+	return Ok(out)
+}

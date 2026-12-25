@@ -1,0 +1,15 @@
+// error: cannot change "xs" while "e" still refers to it
+package main
+
+import "fmt"
+
+type Shape interface{ Area() int }
+type Sq struct{ s int; l []int }
+func (s Sq) Area() int { return s.s }
+func main() {
+	xs := []Sq{Sq{1, []int{}}}
+	first := func(s Shape) &Shape { return s }
+	e := first(xs[0])
+	xs.append(Sq{2, []int{}})
+	fmt.Println(e.Area())
+}

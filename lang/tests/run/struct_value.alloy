@@ -1,0 +1,57 @@
+package main
+
+import "fmt"
+
+type Point struct {
+	x int
+	y int
+}
+
+type Rect struct {
+	min   Point
+	max   Point
+	label string
+}
+
+func (p mut Point) move_(dx int) {
+	p.x += dx
+}
+
+func (r Rect) width() int {
+	return r.max.x - r.min.x
+}
+
+func first(rs []Rect) &Rect {
+	return rs[0]
+}
+
+func divmod(a int, b int) (int, int) {
+	return a / b, a % b
+}
+
+func main() {
+	a := Point{1, 2}
+	b := a
+	b.move_(10)
+	fmt.Println(a, b, a == b, a == Point{x: 1, y: 2})
+	rs := []Rect{Rect{min: a, max: b, label: "r"}}
+	rs[0].max.move_(5)
+	fmt.Println(rs[0].width(), first(rs).label)
+	var zero Rect
+	fmt.Printf("%v|%s|\n", zero, zero.label)
+	q, r := divmod(17, 5)
+	fmt.Println(q, r)
+	t := (3, "three")
+	n, s := t
+	fmt.Println(n, s)
+	arr := [4]int{1, 2, 3, 4}
+	other := arr
+	other[0] = 100
+	fmt.Println(arr, other, len(arr), arr == other)
+	p := &Point{3, 4}
+	p.move_(1)
+	fmt.Println(p.x + p.y)
+	grid := [3][3]int{}
+	grid[1][2] = 7
+	fmt.Println(grid)
+}

@@ -1,0 +1,159 @@
+// keygen makes passwords, identifiers and random picks.
+//
+//	alloyc run keygen.alloy -kind password -len 20 -n 3
+//	alloyc run keygen.alloy -kind uuid
+//	alloyc run keygen.alloy -kind dice -seed 7
+//
+// Passwords, tokens and uuids come from the operating system's random source.
+// Dice and words can be repeated with -seed.
+package main
+
+import (
+	"fmt"
+	"os"
+	"args"
+	"rand"
+	"strings"
+)
+
+const lower = "abcdefghijklmnopqrstuvwxyz"
+const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const digits = "0123456789"
+const symbols = "!@#$%^&*-_=+?"
+const hexDigits = "0123456789abcdef"
+
+type Kind enum {
+	Password
+	Token
+	UUID
+	Dice
+	Words
+}
+
+func parseKind(s string) Option[Kind] {
+	switch s {
+	case "password":
+		return Some(Kind.Password)
+	case "token":
+		return Some(Kind.Token)
+	case "uuid":
+		return Some(Kind.UUID)
+	case "dice":
+		return Some(Kind.Dice)
+	case "words":
+		return Some(Kind.Words)
+	}
+	return None
+}
+
+// pick chooses one byte of set.
+func pick(set string) byte {
+	return set[rand.SecureIntn(len(set))]
+}
+
+// password has at least one character of each class that is in use.
+func password(length int, useSymbols bool) Result[string] {
+	classes := []string{lower, upper, digits}
+	if useSymbols {
+		classes.append(symbols)
+	}
+	if length < len(classes) {
+		return Err(errorf("a password needs at least %d characters", len(classes)))
+	}
+	all := classes.join("")
+	for {
+		out := []byte{}
+		for i := 0; i < length; i++ {
+			out.append(pick(all))
+		}
+		s := string(out)
+		if classes.all(func(set string) bool { return strings.ContainsAny(s, set) }) {
+			return Ok(s)
+		}
+	}
+}
+
+func token(length int) string {
+	b := strings.Builder{}
+	for i := 0; i < length; i++ {
+		b.WriteByte(pick(hexDigits))
+	}
+	return b.String()
+}
+
+func hexString(b []byte) string {
+	out := strings.Builder{}
+	for _, x := range b {
+		out.WriteByte(hexDigits[x >> 4])
+		out.WriteByte(hexDigits[x & 15])
+	}
+	return out.String()
+}
+
+// uuid is a version 4 (random) UUID.
+func uuid() string {
+	raw := make([]byte, 16)
+	rand.Secure(raw)
+	raw[6] = raw[6] & 0x0f | 0x40
+	raw[8] = raw[8] & 0x3f | 0x80
+	return strings.Join([]string{hexString(raw[0:4]), hexString(raw[4:6]), hexString(raw[6:8]), hexString(raw[8:10]), hexString(raw[10:16])}, "-")
+}
+
+func words(r mut rand.Rand, count int) string {
+	list := []string{"amber", "basin", "cedar", "delta", "ember", "fjord", "grove", "harbor", "iris", "juniper", "kettle", "lagoon", "meadow", "nickel", "orchid", "pebble"}
+	rand.Shuffle(r, list)
+	list.truncate(count)
+	return strings.Join(list, "-")
+}
+
+func dice(r mut rand.Rand, count int) string {
+	rolls := []string{}
+	total := 0
+	for i := 0; i < count; i++ {
+		v := r.Intn(6) + 1
+		total += v
+		rolls.append(fmt.Sprint(v))
+	}
+	return fmt.Sprintf("%s = %d", strings.Join(rolls, " + "), total)
+}
+
+func main() {
+	p := args.New("keygen", "Make passwords, ids and dice rolls.")
+	p.String("kind", "password", "password, token, uuid, dice or words")
+	p.Int("len", 16, "characters, dice or words in each")
+	p.Int("n", 1, "how many to make")
+	p.Int("seed", 0, "repeat dice and words (0 picks a new seed)")
+	p.Bool("symbols", true, "use symbols in passwords")
+	cl := p.MustParse()
+
+	kind := match parseKind(cl.StringValue("kind")) {
+		Some(k) => k
+		None => {
+			fmt.Fprintf(os.Stderr, "keygen: unknown kind %q\n", cl.StringValue("kind"))
+			os.Exit(2)
+		}
+	}
+	seed := cl.IntValue("seed")
+	r := rand.New(uint64(seed))
+	if seed == 0 {
+		r = rand.NewSeeded()
+	}
+	length := cl.IntValue("len")
+	for i := 0; i < cl.IntValue("n"); i++ {
+		match kind {
+			Password => {
+				match password(length, cl.BoolValue("symbols")) {
+					Ok(s) => fmt.Println(s)
+					Err(e) => {
+						fmt.Fprintln(os.Stderr, "keygen:", e)
+						os.Exit(1)
+					}
+				}
+			}
+			Token => fmt.Println(token(length))
+			UUID => fmt.Println(uuid())
+			Dice => fmt.Println(dice(r, min(length, 20)))
+			Words => fmt.Println(words(r, min(length, 16)))
+		}
+	}
+}

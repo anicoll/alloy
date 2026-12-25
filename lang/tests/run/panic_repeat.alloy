@@ -1,0 +1,4 @@
+package main
+import "fmt"
+import "strings"
+func main() { fmt.Println(len(strings.Repeat("abcde", 0x3333333333333334))) }

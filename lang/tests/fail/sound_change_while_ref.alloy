@@ -1,0 +1,14 @@
+// error: cannot change "a" while "x" still refers to it
+package main
+import "fmt"
+func main() {
+	a := []string{hp("ab")}
+	b := []string{hp("cd")}
+	x := a[0]
+	a, b = b, a
+	a.clear()
+	b.clear()
+	fmt.Println(x)
+}
+
+func hp(s string) string { return s + "-" }

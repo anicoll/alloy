@@ -1,0 +1,8 @@
+// error: append
+package main
+
+func main() {
+	xs := []int{1, 2, 3}
+	w := xs[0:2]
+	w.append(4)
+}

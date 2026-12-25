@@ -1,0 +1,240 @@
+package time
+
+// __frac formats v/unit with up to digits decimals, trailing zeros removed.
+func __frac(f mut __Fmt, v uint64, unit uint64, digits int) {
+	f.uint(v / unit, 10, 0, -1, 0)
+	rest := v % unit
+	if rest != 0 {
+		d := digits
+		for rest % 10 == 0 {
+			rest /= 10
+			d--
+		}
+		f.raw(".")
+		f.uint(rest, 10, 0, d, 0)
+	}
+}
+
+// String prints a Duration as Go does: 1.5s, 2m3s, 450ms.
+func (d Duration) String() string {
+	f := __fmt_new()
+	if d == 0 {
+		return "0s"
+	}
+	v := uint64(int(d))
+	if d < 0 {
+		f.raw("-")
+		v = uint64(0) - v
+	}
+	if v < 1000 {
+		f.uint(v, 10, 0, -1, 0)
+		f.raw("ns")
+	} else if v < 1000000 {
+		__frac(f, v, uint64(1000), 3)
+		f.raw("µs")
+	} else if v < 1000000000 {
+		__frac(f, v, uint64(1000000), 6)
+		f.raw("ms")
+	} else {
+		if v >= 3600000000000 {
+			f.uint(v / 3600000000000, 10, 0, -1, 0)
+			f.raw("h")
+		}
+		if v >= 60000000000 {
+			f.uint(v / 60000000000 % 60, 10, 0, -1, 0)
+			f.raw("m")
+		}
+		__frac(f, v % 60000000000, uint64(1000000000), 9)
+		f.raw("s")
+	}
+	return __fmt_string(f)
+}
+
+// Nanoseconds is d as a count of nanoseconds.
+func (d Duration) Nanoseconds() int {
+	return int(d)
+}
+
+// Microseconds is d in whole microseconds, rounded toward zero.
+func (d Duration) Microseconds() int {
+	return int(d) / 1000
+}
+
+// Milliseconds is d in whole milliseconds, rounded toward zero.
+func (d Duration) Milliseconds() int {
+	return int(d) / 1000000
+}
+
+// __float is d in units, computed in two parts to stay exact.
+func (d Duration) __float(unit int) float64 {
+	return float64(int(d) / unit) + float64(int(d) % unit) / float64(unit)
+}
+
+// Seconds is d in seconds, with the fraction.
+func (d Duration) Seconds() float64 {
+	return d.__float(1000000000)
+}
+
+// Minutes is d in minutes, with the fraction.
+func (d Duration) Minutes() float64 {
+	return d.__float(60000000000)
+}
+
+// Hours is d in hours, with the fraction.
+func (d Duration) Hours() float64 {
+	return d.__float(3600000000000)
+}
+
+// Abs is d without its sign; the most negative Duration gives the largest.
+func (d Duration) Abs() Duration {
+	if d >= 0 {
+		return d
+	}
+	if int(d) == -9223372036854775807 - 1 {
+		return Duration(9223372036854775807)
+	}
+	return -d
+}
+
+// Truncate rounds d toward zero to a multiple of m; d itself if m <= 0.
+func (d Duration) Truncate(m Duration) Duration {
+	if m <= 0 {
+		return d
+	}
+	return d - d % m
+}
+
+// Round rounds to the nearest multiple of m, halfway away from zero.
+func (d Duration) Round(m Duration) Duration {
+	if m <= 0 {
+		return d
+	}
+	r := d % m
+	if r < 0 {
+		r = -r
+		if uint64(int(r)) * 2 < uint64(int(m)) {
+			return d + r
+		}
+		x := d - m + r
+		if x < d {
+			return x
+		}
+		return Duration(-9223372036854775807 - 1)
+	}
+	if uint64(int(r)) * 2 < uint64(int(m)) {
+		return d - r
+	}
+	x := d + m - r
+	if x > d {
+		return x
+	}
+	return Duration(9223372036854775807)
+}
+
+func __unit(s string) int {
+	if s == "ns" {
+		return 1
+	}
+	if s == "us" || s == "µs" || s == "μs" {
+		return 1000
+	}
+	if s == "ms" {
+		return 1000000
+	}
+	if s == "s" {
+		return 1000000000
+	}
+	if s == "m" {
+		return 60000000000
+	}
+	if s == "h" {
+		return 3600000000000
+	}
+	return 0
+}
+
+func __bad_duration(s string) error {
+	return errorf("time: invalid duration %q", s)
+}
+
+// ParseDuration reads "300ms", "-1.5h" or "2h45m".
+func ParseDuration(s string) Result[Duration] {
+	n := len(s)
+	i := 0
+	neg := false
+	if n > 0 && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		i = 1
+	}
+	if i < n && s[i:] == "0" {
+		return Ok(Duration(0))
+	}
+	if i >= n {
+		return Err(__bad_duration(s))
+	}
+	limit := uint64(1) << 63
+	total := uint64(0)
+	for i < n {
+		v := uint64(0)
+		digits := 0
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			if v > limit / 10 {
+				return Err(__bad_duration(s))
+			}
+			v = v * 10 + uint64(s[i] - '0')
+			if v > limit {
+				return Err(__bad_duration(s))
+			}
+			i++
+			digits++
+		}
+		frac := uint64(0)
+		scale := 1.0
+		if i < n && s[i] == '.' {
+			i++
+			for i < n && s[i] >= '0' && s[i] <= '9' {
+				if frac <= limit / 10 - 1 {
+					frac = frac * 10 + uint64(s[i] - '0')
+					scale *= 10.0
+				}
+				i++
+				digits++
+			}
+		}
+		if digits == 0 {
+			return Err(__bad_duration(s))
+		}
+		start := i
+		for i < n && s[i] != '.' && !(s[i] >= '0' && s[i] <= '9') {
+			i++
+		}
+		if start == i {
+			return Err(errorf("time: missing unit in duration %q", s))
+		}
+		unit := uint64(__unit(s[start:i]))
+		if unit == 0 {
+			return Err(errorf("time: unknown unit %q in duration %q", s[start:i], s))
+		}
+		if v > limit / unit {
+			return Err(__bad_duration(s))
+		}
+		v *= unit
+		if frac > 0 {
+			v += uint64(float64(frac) * (float64(unit) / scale))
+			if v > limit {
+				return Err(__bad_duration(s))
+			}
+		}
+		total += v
+		if total > limit {
+			return Err(__bad_duration(s))
+		}
+	}
+	if neg {
+		return Ok(Duration(int(uint64(0) - total)))
+	}
+	if total > limit - 1 {
+		return Err(__bad_duration(s))
+	}
+	return Ok(Duration(int(total)))
+}

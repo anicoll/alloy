@@ -1,0 +1,9 @@
+{"id":7,"At":1,"kind":"k","Title":"t","Name":"out"}
+{{7  [] 0} {1 k} t out}
+Ok({{0  [n] 0} {0 z}  })
+1 d 2 {"id":1,"Name":"d","Level":2}
+{"base":{"id":0,"Name":"b"},"Money":"12.50","N":1}
+{"X":4}
+Ok({{0 0} {0 6}})
+Ok(4)
+Err(json: line 1, column 9: missing field Next of Must)

@@ -1,0 +1,10 @@
+// error: moved
+package main
+
+import "fmt"
+
+func main() {
+	a := []int{1}
+	b := a
+	fmt.Println(len(a), len(b))
+}

@@ -1,0 +1,107 @@
+// Type patterns that take the value, look into boxes, and choose per instance.
+package main
+
+import "fmt"
+
+type S interface {
+	Len() int
+	mut Grow()
+}
+
+type Lener interface {
+	Len() int
+}
+
+type Q struct {
+	L []int
+	T string
+}
+
+func (q Q) Len() int { return len(q.L) }
+func (q mut Q) Grow() { q.L.append(1) }
+func (q mut Q) drop() { fmt.Println("drop", q.T) }
+
+type R struct {
+	X int
+}
+
+func (r R) Len() int { return r.X }
+func (r mut R) Grow() { r.X++ }
+
+type Wrap struct {
+	S
+	K int
+}
+
+func mk(b bool) S {
+	if b {
+		return Q{[]int{1}, "q" + "1"}
+	}
+	return R{5}
+}
+
+func eat(q own Q) int { return q.Len() + 100 }
+
+func f(s own S) int {
+	return match move(s) {
+		q Q if len(q.L) > 1 => 1
+		q Q if q.T == "q1" => eat(move(q))
+		n Lener => n.Len()
+	}
+}
+
+func name[T any](x T) string {
+	return match x {
+		i int => fmt.Sprint("int ", i+1)
+		s string => "string " + s
+		_ => "something"
+	}
+}
+
+func main() {
+	fmt.Println(f(mk(true)), f(mk(false)))
+	for i := range 3 {
+		if q Q := mk(i%2 == 0) {
+			fmt.Println(q.T)
+			if i == 0 {
+				continue
+			}
+			break
+		} else {
+			fmt.Println("no")
+		}
+	}
+	var s S = box(R{1})
+	match s {
+		r R => fmt.Println("R", r.X)
+		r *R => fmt.Println("box", r.X)
+		_ => fmt.Println("other")
+	}
+	fmt.Println(name(1), name("a"), name(2.5))
+
+	w := Wrap{mk(true), 1}
+	w.Grow()
+	w.S.Grow()
+	if q Q := w.S {
+		q.L.append(9)
+		fmt.Println(q.L)
+	}
+	var t S = w
+	t.Grow()
+	fmt.Println(t.Len())
+	if x Wrap := t {
+		fmt.Println(x.K)
+	}
+	ch := make(chan S, 2)
+	ch <- mk(true)
+	ch <- mk(false)
+	close(ch)
+	for v := range ch {
+		match move(v) {
+			q Q => fmt.Println(q.T)
+			r R => fmt.Println(r.X)
+			_ => {}
+		}
+	}
+	fmt.Println("end")
+}

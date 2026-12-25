@@ -1,0 +1,13 @@
+// error: cannot use "f" while "a" has exclusive access to it
+package main
+import "fmt"
+func main() {
+	xs := []string{hp("ab")}
+	f := func(g bool) &string { if g { xs = []string{hp("nn")} }
+		return xs[0] }
+	a := f(false)
+	b := f(true)
+	fmt.Println(a, b)
+}
+
+func hp(s string) string { return s + "-" }

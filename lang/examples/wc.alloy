@@ -1,0 +1,78 @@
+// wc counts lines, words and bytes of files, or of standard input.
+//
+//	alloyc run wc.alloy file...
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type Counts struct {
+	lines int
+	words int
+	bytes int
+}
+
+func count(data []byte) Counts {
+	c := Counts{bytes: len(data)}
+	inWord := false
+	for _, b := range data {
+		if b == '\n' {
+			c.lines++
+		}
+		space := b == ' ' || (b >= 9 && b <= 13)
+		if !space && !inWord {
+			c.words++
+		}
+		inWord = !space
+	}
+	return c
+}
+
+func countFile(path string) Result[Counts] {
+	data := os.ReadFile(path)?
+	return Ok(count(data))
+}
+
+func countStdin() Result[Counts] {
+	data := os.Stdin().ReadAll()?
+	return Ok(count(data))
+}
+
+func show(c Counts, name string) {
+	fmt.Printf("%7d %7d %7d %s\n", c.lines, c.words, c.bytes, name)
+}
+
+func main() Result[void] {
+	args := os.Args()
+	if len(args) == 1 {
+		show(countStdin()?, "-")
+		return Ok()
+	}
+	files := args[1:]
+	results := parallel(files, func(path string) Result[Counts] { return countFile(path) })
+	total := Counts{}
+	failed := false
+	for i, r := range results {
+		match r {
+			Ok(c) => {
+				show(c, files[i])
+				total.lines += c.lines
+				total.words += c.words
+				total.bytes += c.bytes
+			}
+			Err(e) => {
+				fmt.Eprintf("wc: %s\n", e.message())
+				failed = true
+			}
+		}
+	}
+	if len(files) > 1 {
+		show(total, "total")
+	}
+	if failed {
+		os.Exit(1)
+	}
+	return Ok()
+}

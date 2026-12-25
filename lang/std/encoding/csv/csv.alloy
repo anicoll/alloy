@@ -1,0 +1,283 @@
+// Package csv reads and writes comma separated values, RFC 4180, as Go does.
+//
+//	r := csv.NewReader(text)
+//	for {
+//		record := r.Read()?
+//		match record { Some(fields) => ... None => break }
+//	}
+package csv
+
+import (
+	"os"
+	"unicode"
+)
+
+// Reader reads records from a string. Set its fields before the first Read.
+type Reader struct {
+	data string
+	at   int
+	line int
+	// The field separator.
+	Comma rune
+	// Lines that start with this are skipped; 0 is none.
+	Comment rune
+	// The fields every record must have; 0 takes it from the first record, and
+	// a negative number allows any.
+	FieldsPerRecord  int
+	TrimLeadingSpace bool
+	LazyQuotes       bool
+}
+
+// NewReader reads a copy of data, with commas between fields.
+func NewReader(data string) Reader {
+	return Reader{data: data.clone(), at: 0, line: 1, Comma: ',', Comment: 0, FieldsPerRecord: 0, TrimLeadingSpace: false, LazyQuotes: false}
+}
+
+func (r Reader) __error(start int, at int, column int, msg string) error {
+	if start != at {
+		return errorf("record on line %d; parse error on line %d, column %d: %s", start, at, column, msg)
+	}
+	return errorf("parse error on line %d, column %d: %s", at, column, msg)
+}
+
+func (r Reader) __starts(i int, c rune) bool {
+	if i >= len(r.data) {
+		return false
+	}
+	x, _ := __rune_at(r.data, i)
+	return x == c
+}
+
+// __newline is the length of the line end at i, or 0.
+func (r Reader) __newline(i int) int {
+	if i >= len(r.data) {
+		return 0
+	}
+	if r.data[i] == '\n' {
+		return 1
+	}
+	if r.data[i] == '\r' && (i + 1 >= len(r.data) || r.data[i + 1] == '\n') {
+		return min(2, len(r.data) - i)
+	}
+	return 0
+}
+
+// Read returns the next record, or None at the end.
+func (r mut Reader) Read() Result[Option[[]string]] {
+	n := len(r.data)
+	// Skip empty lines and comments.
+	for r.at < n {
+		if r.Comment != 0 && r.__starts(r.at, r.Comment) {
+			for r.at < n && r.data[r.at] != '\n' {
+				r.at++
+			}
+			r.at++
+			r.line++
+			continue
+		}
+		nl := r.__newline(r.at)
+		if nl == 0 {
+			break
+		}
+		r.at += nl
+		r.line++
+	}
+	if r.at >= n {
+		return Ok(None)
+	}
+	start := r.line
+	line_start := r.at
+	record := []string{}
+	comma_len := len(string(r.Comma))
+	for {
+		if r.TrimLeadingSpace {
+			for r.at < n && (r.data[r.at] == ' ' || r.data[r.at] == '\t') {
+				r.at++
+			}
+		}
+		field := []byte{}
+		if r.at < n && r.data[r.at] == '"' {
+			r.at++
+			for {
+				if r.at >= n {
+					if r.LazyQuotes {
+						break
+					}
+					// As Go: the end of the last line, its newline counted.
+					at := r.line
+					column := r.at - line_start + 1
+					if r.data[r.at - 1] == '\n' {
+						at--
+						from := r.at - 1
+						for from > 0 && r.data[from - 1] != '\n' {
+							from--
+						}
+						column = r.at - from + 1
+					}
+					return Err(r.__error(start, at, column, "extraneous or missing \" in quoted-field"))
+				}
+				c := r.data[r.at]
+				if c == '"' {
+					if r.at + 1 < n && r.data[r.at + 1] == '"' {
+						field.append('"')
+						r.at += 2
+						continue
+					}
+					r.at++
+					if r.at >= n || r.__starts(r.at, r.Comma) || r.__newline(r.at) > 0 {
+						break
+					}
+					if !r.LazyQuotes {
+						return Err(r.__error(start, r.line, r.at - line_start, "extraneous or missing \" in quoted-field"))
+					}
+					field.append('"')
+					continue
+				}
+				// Line ends inside quotes are read as \n.
+				if c == '\r' && r.at + 1 < n && r.data[r.at + 1] == '\n' {
+					r.at++
+					continue
+				}
+				if c == '\n' {
+					r.line++
+					line_start = r.at + 1
+				}
+				field.append(c)
+				r.at++
+			}
+		} else {
+			for r.at < n && !r.__starts(r.at, r.Comma) && r.__newline(r.at) == 0 {
+				c := r.data[r.at]
+				if c == '"' && !r.LazyQuotes {
+					return Err(r.__error(start, r.line, r.at - line_start + 1, "bare \" in non-quoted-field"))
+				}
+				field.append(c)
+				r.at++
+			}
+		}
+		record.append(string(field))
+		if r.__starts(r.at, r.Comma) {
+			r.at += comma_len
+			continue
+		}
+		nl := r.__newline(r.at)
+		r.at += nl
+		r.line++
+		break
+	}
+	if r.FieldsPerRecord > 0 && len(record) != r.FieldsPerRecord {
+		return Err(errorf("record on line %d: wrong number of fields", start))
+	}
+	if r.FieldsPerRecord == 0 {
+		r.FieldsPerRecord = len(record)
+	}
+	return Ok(Some(record))
+}
+
+// ReadAll returns the records left, or the first error.
+func (r mut Reader) ReadAll() Result[[][]string] {
+	out := [][]string{}
+	for {
+		next := r.Read()?
+		match move(next) {
+			Some(record) => out.append(record)
+			None => return Ok(out)
+		}
+	}
+}
+
+// A Writer collects records; Flush writes them to its file, and String returns
+// them.
+type Writer struct {
+	out     os.File
+	buf     []byte
+	Comma   rune
+	UseCRLF bool
+}
+
+// NewWriter writes records to out, keeping its own handle on the file.
+func NewWriter(out os.File) Writer {
+	return Writer{out: out.Share(), buf: []byte{}, Comma: ',', UseCRLF: false}
+}
+
+func __needs_quotes(field string, comma rune) bool {
+	if len(field) == 0 {
+		return false
+	}
+	// As Go: a field that starts with white space is quoted.
+	first, _ := __rune_at(field, 0)
+	if field == "\\." || unicode.IsSpace(first) {
+		return true
+	}
+	for _, c := range field {
+		if c == comma || c == '"' || c == '\r' || c == '\n' {
+			return true
+		}
+	}
+	return false
+}
+
+func (w mut Writer) __text(s string) {
+	for i := 0; i < len(s); i++ {
+		w.buf.append(s[i])
+	}
+}
+
+// Write adds a record to what Flush will write, quoting fields as needed.
+func (w mut Writer) Write(record []string) Result[void] {
+	sep := string(w.Comma)
+	for i, field := range record {
+		if i > 0 {
+			w.__text(sep)
+		}
+		if !__needs_quotes(field, w.Comma) {
+			w.__text(field)
+			continue
+		}
+		w.buf.append('"')
+		for k := 0; k < len(field); k++ {
+			c := field[k]
+			if c == '"' {
+				w.buf.append('"')
+				w.buf.append('"')
+			} else if c == '\r' {
+				if !w.UseCRLF {
+					w.buf.append(c)
+				}
+			} else if c == '\n' {
+				if w.UseCRLF {
+					w.buf.append('\r')
+				}
+				w.buf.append(c)
+			} else {
+				w.buf.append(c)
+			}
+		}
+		w.buf.append('"')
+	}
+	if w.UseCRLF {
+		w.buf.append('\r')
+	}
+	w.buf.append('\n')
+	return Ok()
+}
+
+// WriteAll writes every record and flushes.
+func (w mut Writer) WriteAll(records [][]string) Result[void] {
+	for _, r := range records {
+		w.Write(r)?
+	}
+	return w.Flush()
+}
+
+// String is what has been written and not yet flushed.
+func (w Writer) String() string {
+	return string(w.buf)
+}
+
+// Flush writes the collected records to the file; Err if that fails.
+func (w mut Writer) Flush() Result[void] {
+	_ = w.out.Write(w.buf)?
+	w.buf.clear()
+	return Ok()
+}

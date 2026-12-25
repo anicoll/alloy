@@ -1,0 +1,62 @@
+d10
+0 0
+1 1
+1 2
+2 3
+3 4
+0 5
+8
+1
+0
+d11
+map[a:2 b:1]
+b
+d12
+3 -3
+d13
+3
+true
+4
+10
+d14
+hiyo-z
+zz
+a30
+drop a!
+bad b
+drop c!
+drop a!
+bad b
+drop a!
+bad b
+drop a!
+bad b
+drop a!
+bad b
+drop a!
+bad b
+drop a!
+bad b
+f34
+ab-
+b
+f35
+some
+xy-
+some
+f36
+true
+[v1 v3] 2
+true
+[v1 v3]
+f37
+1 zz- zz-
+5 zz-
+f38
+17
+f39
+0
+f40
+[ab- qq- ef-] cd-
+Some(kk-) Some(mn-) None
+[cd-] zz-

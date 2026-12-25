@@ -1,0 +1,290 @@
+// A DFA built when the expression is compiled, if it stays small. It only says
+// whether there is a match, at one table look-up a byte, and is never written
+// after Compile, so tasks may share it.
+package regexp
+
+const __max_states = 500
+// Most instructions visited while building.
+const __dfa_budget = 3000000
+
+// What came before a position, which the assertions need.
+const (
+	__at_start = iota
+	__after_newline
+	__after_word
+	__after_other
+)
+
+const __eof = -1
+
+type __DFA struct {
+	classes [256]byte
+	nclass  int
+	// state * nclass + class: the next state times nclass, or -1 for a match, or
+	// -2 when no match can follow.
+	next []int32
+	// Whether the text may end in this state with a match.
+	accept []bool
+	// The states that wait for a match to start, by what came before.
+	restart [4]int32
+	// The bytes a match can start with, if the expression has_first.
+	first [256]bool
+	ok    bool
+}
+
+func __no_dfa() __DFA {
+	var classes [256]byte
+	var restart [4]int32
+	var first [256]bool
+	return __DFA{classes: classes, nclass: 1, next: []int32{}, accept: []bool{}, restart: restart, first: first, ok: false}
+}
+
+func __context(c int) int {
+	if c == '\n' {
+		return __after_newline
+	}
+	if __is_word(byte(c)) {
+		return __after_word
+	}
+	return __after_other
+}
+
+// __check is __holds from the two bytes around a position.
+func __holds_between(kind int, before int, after int) bool {
+	if kind == __begin_text {
+		return before == __at_start
+	}
+	if kind == __end_text {
+		return after == __eof
+	}
+	if kind == __begin_line {
+		return before == __at_start || before == __after_newline
+	}
+	if kind == __end_line {
+		return after == __eof || after == '\n'
+	}
+	w := after != __eof && __is_word(byte(after))
+	if kind == __word_boundary {
+		return (before == __after_word) != w
+	}
+	return (before == __after_word) == w && !(after >= 0x80 && after < 0xc0)
+}
+
+type __Builder struct {
+	// The states as sorted program counters and a context.
+	states   [][]int
+	contexts []int
+	ids      map[string]int
+	seen     []int
+	mark     int
+	budget   int
+}
+
+func (b mut __Builder) __state(pcs own []int, context int) int {
+	key := []byte{}
+	key.append(byte(context))
+	for _, pc := range pcs {
+		key.append(byte(pc))
+		key.append(byte(pc >> 8))
+	}
+	k := string(key)
+	if Some(id) := b.ids.get(k) {
+		return id
+	}
+	id := len(b.states)
+	b.ids.insert(k, id)
+	b.states.append(pcs)
+	b.contexts.append(context)
+	return id
+}
+
+// __closure lists the consuming instructions reachable from the state, and
+// reports whether a match is.
+func (b mut __Builder) __closure(re Regexp, state int, after int, out mut []int) bool {
+	b.mark++
+	out.clear()
+	before := b.contexts[state]
+	stack := b.states[state].clone()
+	if !re.anchored || before == __at_start {
+		stack.append(0)
+	}
+	for len(stack) > 0 {
+		pc := stack[len(stack) - 1]
+		stack.truncate(len(stack) - 1)
+		if b.seen[pc] == b.mark {
+			continue
+		}
+		b.seen[pc] = b.mark
+		b.budget--
+		in := re.prog.code[pc]
+		op := int(in.op)
+		if op == __op_jmp {
+			stack.append(int(in.x))
+		} else if op == __op_split {
+			stack.append(int(in.y))
+			stack.append(int(in.x))
+		} else if op == __op_save {
+			stack.append(pc + 1)
+		} else if op == __op_assert {
+			if __holds_between(int(in.lo), before, after) {
+				stack.append(pc + 1)
+			}
+		} else if op == __op_match {
+			return true
+		} else {
+			out.append(pc)
+		}
+	}
+	return false
+}
+
+// __byte_classes groups the bytes that no instruction tells apart.
+func (re Regexp) __byte_classes(classes mut [256]byte, reps mut []int) {
+	var cut [257]bool
+	cut[0] = true
+	for _, in := range re.prog.code {
+		if int(in.op) == __op_byte {
+			cut[int(in.lo)] = true
+			cut[int(in.hi) + 1] = true
+		} else if int(in.op) == __op_set {
+			s := re.prog.sets[int(in.x)]
+			prev := false
+			for c := 0; c < 256; c++ {
+				has := s.__has(byte(c))
+				if has != prev {
+					cut[c] = true
+				}
+				prev = has
+			}
+		}
+	}
+	// The assertions look at newlines and word bytes.
+	bounds := [10]int{'\n', 11, '0', '9' + 1, 'A', 'Z' + 1, '_', '_' + 1, 'a', 'z' + 1}
+	for i := 0; i < 10; i++ {
+		cut[bounds[i]] = true
+	}
+	// \B looks for bytes inside a character.
+	cut[0x80] = true
+	cut[0xc0] = true
+	n := -1
+	for c := 0; c < 256; c++ {
+		if cut[c] {
+			n++
+			reps.append(c)
+		}
+		classes[c] = byte(n)
+	}
+}
+
+func (re mut Regexp) __build_dfa() {
+	if len(re.prog.code) > 2000 {
+		return
+	}
+	reps := []int{}
+	var classes [256]byte
+	re.__byte_classes(classes, reps)
+	nc := len(reps)
+	b := __Builder{states: [][]int{}, contexts: []int{}, ids: map[string]int{}, seen: make([]int, len(re.prog.code)), mark: 0, budget: __dfa_budget}
+	// State 0 is the start of the text; then the restart states.
+	var restart [4]int32
+	for c := 0; c < 4; c++ {
+		restart[c] = int32(b.__state([]int{}, c) * nc)
+	}
+	next := []int32{}
+	accept := []bool{}
+	cons := []int{}
+	for state := 0; state < len(b.states); state++ {
+		if len(b.states) > __max_states || b.budget < 0 {
+			return
+		}
+		dead := re.anchored && b.contexts[state] != __at_start && len(b.states[state]) == 0
+		accept.append(!dead && b.__closure(re, state, __eof, cons))
+		for class := 0; class < nc; class++ {
+			c := reps[class]
+			if dead {
+				next.append(-2)
+				continue
+			}
+			if b.__closure(re, state, c, cons) {
+				next.append(-1)
+				continue
+			}
+			out := []int{}
+			for _, pc := range cons {
+				in := re.prog.code[pc]
+				has := false
+				if int(in.op) == __op_byte {
+					has = c >= int(in.lo) && c <= int(in.hi)
+				} else {
+					has = re.prog.sets[int(in.x)].__has(byte(c))
+				}
+				if has {
+					out.append(pc + 1)
+				}
+			}
+			out.sort()
+			id := b.__state(out, __context(c))
+			next.append(int32(id * nc))
+		}
+	}
+	var first [256]bool
+	for c := 0; c < 256; c++ {
+		first[c] = re.first.__has(byte(c))
+	}
+	re.dfa = __DFA{classes: classes, nclass: nc, next: next, accept: accept, restart: restart, first: first, ok: true}
+}
+
+// __dfa_from is where, at from or later, the leftmost match can start at the
+// earliest, or -1 if there is no match. No match that starts before it is still
+// possible, so the search for groups can begin there.
+func (re Regexp) __dfa_from(s string, from int) int {
+	n := len(s)
+	nc := re.dfa.nclass
+	// The restart states come first: in them no match has begun.
+	waiting := 4 * nc
+	state := 0
+	if from > 0 {
+		state = int(re.dfa.restart[__context(int(s[from - 1]))])
+	}
+	start := from
+	i := from
+	for i < n {
+		if state < waiting {
+			j := i
+			if len(re.prefix) > 0 {
+				j = __index_from(s, re.prefix, i)
+				if j < 0 {
+					return -1
+				}
+			} else if re.has_first {
+				for j < n && !re.dfa.first[int(s[j])] {
+					j++
+				}
+				if j == n {
+					return -1
+				}
+			}
+			if j > i {
+				i = j
+				state = int(re.dfa.restart[__context(int(s[i - 1]))])
+			}
+			start = i
+		}
+		t := int(unchecked_get(re.dfa.next, state + int(re.dfa.classes[int(s[i])])))
+		if t < 0 {
+			if t == -1 {
+				return start
+			}
+			return -1
+		}
+		state = t
+		i++
+	}
+	if !re.dfa.accept[state / nc] {
+		return -1
+	}
+	if state < waiting {
+		return n
+	}
+	return start
+}

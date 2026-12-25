@@ -1,0 +1,41 @@
+// min and max of floats follow Go: a NaN wins, and -0 is below +0.
+package prelude
+
+func [T number] __fmin(x T, y T) T {
+	if x < y {
+		return x
+	}
+	if y < x {
+		return y
+	}
+	if unlikely(x != x) {
+		return x
+	}
+	if y != y {
+		return y
+	}
+	// Equal: only the two zeros can differ, and 1/-0 is -Inf.
+	if x == 0 && T(1)/x < 0 {
+		return x
+	}
+	return y
+}
+
+func [T number] __fmax(x T, y T) T {
+	if x > y {
+		return x
+	}
+	if y > x {
+		return y
+	}
+	if unlikely(x != x) {
+		return x
+	}
+	if y != y {
+		return y
+	}
+	if x == 0 && T(1)/x < 0 {
+		return y
+	}
+	return x
+}

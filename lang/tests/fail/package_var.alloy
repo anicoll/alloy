@@ -1,0 +1,6 @@
+// error: package variables are not allowed
+package main
+
+var count = 0
+
+func main() {}

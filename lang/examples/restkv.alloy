@@ -1,0 +1,119 @@
+// restkv is a key-value store over HTTP, each connection a task.
+//
+//	alloyc build restkv.alloy && ./restkv -addr 127.0.0.1:8080
+//	curl -X PUT -d Ann localhost:8080/keys/name
+//	curl localhost:8080/keys/name
+//	curl localhost:8080/keys
+//	curl -X DELETE localhost:8080/keys/name
+//	curl -X POST localhost:8080/shutdown     # finishes requests, then exits
+package main
+
+import (
+	"args"
+	"fmt"
+	"http"
+	"net"
+)
+
+type Store struct {
+	data Mutex[map[string]string]
+}
+
+func (s Store) get(key string) Option[string] {
+	var out Option[string] = None
+	s.data.with(func(m mut map[string]string) {
+		if Some(v) := m.get(key) {
+			out = Some(v.clone())
+		}
+	})
+	return out
+}
+
+// put reports whether the key is new.
+func (s Store) put(key string, value own string) bool {
+	new := false
+	v := value
+	s.data.with(func(m mut map[string]string) {
+		new = !m.has(key)
+		m[key.clone()] = v.clone()
+	})
+	return new
+}
+
+func (s Store) remove(key string) bool {
+	found := false
+	s.data.with(func(m mut map[string]string) {
+		found = m.remove(key).is_some()
+	})
+	return found
+}
+
+func (s Store) keys() []string {
+	out := []string{}
+	s.data.with(func(m mut map[string]string) {
+		out = m.keys()
+	})
+	out.sort()
+	return out
+}
+
+func routes(store shared[Store], stop chan bool) http.Server {
+	srv := http.NewServer()
+	srv.MaxBodyBytes = 64 * 1024
+	a := store.clone()
+	srv.Handle("GET /keys", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		for _, k := range a.get().keys() {
+			fmt.Fprintln(&w, k)
+		}
+		return Ok()
+	})
+	b := store.clone()
+	srv.Handle("GET /keys/{key}", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		match b.get().get(r.Param("key")) {
+			Some(v) => w.WriteString(v)
+			None => w.Error(404, "no such key")
+		}
+		return Ok()
+	})
+	c := store.clone()
+	srv.Handle("PUT /keys/{key}", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		if c.get().put(r.Param("key"), string(r.Body)) {
+			w.WriteHeader(201)
+		} else {
+			w.WriteHeader(204)
+		}
+		return Ok()
+	})
+	d := store.clone()
+	srv.Handle("DELETE /keys/{key}", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		if d.get().remove(r.Param("key")) {
+			w.WriteHeader(204)
+		} else {
+			w.Error(404, "no such key")
+		}
+		return Ok()
+	})
+	s := stop.clone()
+	srv.Handle("POST /shutdown", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("stopping\n")
+		select {
+		case s <- true:
+		default:
+		}
+		return Ok()
+	})
+	return srv
+}
+
+func main() Result[void] {
+	p := args.New("restkv", "A key-value store over HTTP")
+	p.String("addr", "127.0.0.1:8080", "address to listen on")
+	cl := p.MustParse()
+	l := net.Listen("tcp", cl.StringValue("addr"))?
+	fmt.Println("listening on", l.Addr())
+	stop := make(chan bool, 1)
+	srv := routes(shared(Store{data: mutex(make(map[string]string))}), stop)
+	srv.ServeUntil(l, stop)?
+	fmt.Println("stopped")
+	return Ok()
+}

@@ -1,0 +1,35 @@
+// The forms of literals and operators that Go has.
+package main
+
+import "fmt"
+
+const (
+	KB = 1 << (10 * (iota + 1))
+	MB
+)
+
+const big = 1 << 100
+
+func main() {
+	fmt.Println(1_000_000, 0x_ff, 0b1010_1010, 0o17, 017, 1_0.5, 0xFF_FF)
+	fmt.Println(0x1p-2, 0x1.8p1, 1e3, .5, 1., 0X1P+4)
+	fmt.Println('a', '\n', '\x41', '\u00e9', '\U0001F600', '\'', '\377')
+	fmt.Printf("%q %q %q\n", "\a\b\f\v\\\"\101\x41\u00e9", `raw\n`, "\xff")
+	fmt.Println(KB, MB, big>>98)
+	x := 7
+	x &^= 1
+	x <<= 2
+	x |= 1
+	x ^= 3
+	x %= 20
+	x >>= 1
+	x &= 6
+	fmt.Println(x, ^x, 7&^2, -x, +x)
+	m := map[string]int{"a": 1}
+	clear(m)
+	fmt.Println(len(m))
+	for i, j := 0, 3; i < j; i, j = i+1, j-1 {
+		fmt.Print(i, j, ";")
+	}
+	fmt.Println()
+}

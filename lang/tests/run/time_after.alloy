@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func slow(n int) string {
+	for i := 0; i < n; i++ {
+		time.Sleep(time.Millisecond)
+		if cancelled() {
+			return "stopped"
+		}
+	}
+	return "done"
+}
+
+func main() {
+	a := time.After(5 * time.Millisecond)
+	b := make(chan int, 0)
+	select {
+	case v := <-a:
+		fmt.Println("timer", v.is_some())
+	case v := <-b:
+		fmt.Println(v)
+	}
+	t := time.Now()
+	_ = <-time.After(3 * time.Millisecond)
+	fmt.Println(time.Since(t) >= 3*time.Millisecond)
+	match time.WithTimeout(time.Second, func() string { return slow(2) }) {
+		Ok(s) => fmt.Println("ok", s)
+		Err(e) => fmt.Println(e.message())
+	}
+	match time.WithTimeout(10*time.Millisecond, func() string { return slow(100000) }) {
+		Ok(s) => fmt.Println("ok", s)
+		Err(e) => fmt.Println(e.message())
+	}
+}

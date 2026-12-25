@@ -1,0 +1,113 @@
+package main
+
+import (
+	"./search"
+	"fmt"
+	"strings"
+)
+
+// Style is how results are written.
+type Style struct {
+	color   bool
+	count   bool // how many lines, not which
+	files   bool // only the names of files
+	context int  // lines around each one found
+}
+
+const (
+	purple = "\x1b[35m"
+	green  = "\x1b[32m"
+	red    = "\x1b[1;31m"
+	plain  = "\x1b[0m"
+)
+
+// paint writes s in a colour, if there are to be any.
+func (st Style) paint(b mut strings.Builder, code string, s string) {
+	if st.color {
+		fmt.Fprint(&b, code, s, plain)
+	} else {
+		b.WriteString(s)
+	}
+}
+
+// render writes what was found in one file.
+func (st Style) render(file string, text string, lines []search.Line) string {
+	b := strings.Builder{}
+	if len(lines) == 0 {
+		return ""
+	}
+	if st.files {
+		st.paint(b, purple, file)
+		b.WriteByte('\n')
+		return b.Build()
+	}
+	if st.count {
+		st.paint(b, purple, file)
+		fmt.Fprintf(&b, ":%d\n", len(lines))
+		return b.Build()
+	}
+	if st.context == 0 {
+		for _, l := range lines {
+			st.line(b, file, text, l, ':')
+		}
+		return b.Build()
+	}
+	st.withContext(b, file, text, lines)
+	return b.Build()
+}
+
+// withContext writes the lines around the ones found as well, and "--" where
+// some were left out.
+func (st Style) withContext(b mut strings.Builder, file string, text string, lines []search.Line) {
+	all := strings.Split(text, "\n")
+	if all.last().unwrap() == "" {
+		_ = all.pop()
+	}
+	written := 0
+	for i, l := range lines {
+		first := max(l.Number-st.context, written+1)
+		if written > 0 && first > written+1 {
+			b.WriteString("--\n")
+		}
+		for n := first; n < l.Number; n++ {
+			st.other(b, file, n, all[n-1])
+		}
+		st.line(b, file, text, l, ':')
+		last := min(l.Number+st.context, len(all))
+		if i+1 < len(lines) {
+			last = min(last, lines[i+1].Number-1)
+		}
+		for n := l.Number + 1; n <= last; n++ {
+			st.other(b, file, n, all[n-1])
+		}
+		written = last
+	}
+}
+
+func (st Style) other(b mut strings.Builder, file string, number int, line string) {
+	st.prefix(b, file, number, '-')
+	b.WriteString(line)
+	b.WriteByte('\n')
+}
+
+func (st Style) prefix(b mut strings.Builder, file string, number int, sep byte) {
+	st.paint(b, purple, file)
+	b.WriteByte(sep)
+	st.paint(b, green, fmt.Sprint(number))
+	b.WriteByte(sep)
+}
+
+func (st Style) line(b mut strings.Builder, file string, text string, l search.Line, sep byte) {
+	st.prefix(b, file, l.Number, sep)
+	line := text[l.Start:l.End]
+	at := 0
+	if st.color {
+		for _, (from, to) := range l.Spans {
+			b.WriteString(line[at:from])
+			st.paint(b, red, line[from:to])
+			at = to
+		}
+	}
+	b.WriteString(line[at:])
+	b.WriteByte('\n')
+}

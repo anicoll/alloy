@@ -1,0 +1,17 @@
+{"name":"a\"b\n\u003cé\u003e","Tags":["x","y"],"Price":1.5,"Shape":{"Rect":[1,2.5]},"Extra":null,"Kids":[],"M":{"a":1,"b":2},"N":{"10":true,"2":false},"Small":0,"U":0,"Flag":false,"Pos":[1,"p"],"Arr":[1,2,3],"Next":null}
+true
+{a"b
+<é> 0 [x y] 1.5 Rect(1, 2.5) None [] map[a:1 b:2] map[10:true 2:false] 0 0 false (1, p) [1 2 3] None 0}
+[
+  1,
+  2
+]
+4 "Empty" {"Circle":2}
+Ok(Circle(2))
+Ok(Empty)
+Err(json: line 1, column 7: unknown variant Nope of Shape)
+Ok(12)
+Err(json: line 1, column 1: number is too large for int8)
+Err(json: line 3, column 2: invalid character)
+Err(json: line 1, column 36: missing field Shape of Item)
+{"a":[1,2.5,true,null,"é😀"],"b":{}}

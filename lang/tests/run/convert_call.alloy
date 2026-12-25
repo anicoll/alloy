@@ -1,0 +1,10 @@
+package main
+
+import "fmt"
+
+// A conversion to a number doesn't tell a call inside it what to return.
+func main() {
+	m := mutex([]int{1, 2, 3})
+	fmt.Println(float64(m.with(func(l) => len(l))) / 2)
+	fmt.Println(int32([]int{4, 5}.fold(0, func(sum, x) => sum + x)) + 1)
+}

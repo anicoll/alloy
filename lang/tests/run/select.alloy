@@ -1,0 +1,57 @@
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func later(ch chan int, ms int, v int) {
+	time.Sleep(time.Duration(ms) * time.Millisecond)
+	ch <- v
+}
+
+func main() {
+	a := make(chan int, 1)
+	b := make(chan int, 1)
+	select {
+	case v := <-a:
+		fmt.Println("a", v)
+	default:
+		fmt.Println("empty")
+	}
+	go later(a, 30, 1)
+	go later(b, 5, 2)
+	for i := 0; i < 2; i++ {
+		select {
+		case v := <-a:
+			fmt.Println("a", v)
+		case v := <-b:
+			fmt.Println("b", v)
+		}
+	}
+	full := make(chan int, 1)
+	select {
+	case full <- 1:
+		fmt.Println("sent")
+	default:
+		fmt.Println("blocked")
+	}
+	select {
+	case full <- 2:
+		fmt.Println("sent")
+	default:
+		fmt.Println("blocked")
+	}
+	close(full)
+	for {
+		select {
+		case v := <-full:
+			if Some(x) := v {
+				fmt.Println("got", x)
+				continue
+			}
+			fmt.Println("closed")
+		}
+		break
+	}
+}

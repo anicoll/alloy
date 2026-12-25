@@ -1,0 +1,22 @@
+package main
+
+import "fmt"
+
+// Changing a captured variable through a pattern's binding counts as changing
+// it, so the second call must be refused.
+func main() {
+	o := Some(1)
+	fs := []func(func() int, int) int{}
+	fs.append(own func(again func() int, n int) int {
+		if Some(v) := o {
+			v += 1
+			if n > 0 {
+				return again() + v
+			}
+			return v
+		}
+		return 0
+	})
+	fmt.Println(fs[0](func() int { return 0 }, 0))
+	fmt.Println(fs[0](func() int { return fs[0](func() int { return 0 }, 0) }, 1))
+}

@@ -1,0 +1,122 @@
+// Package log writes timestamped lines to standard error, in the form of Go's
+// log and default slog: "2009/11/10 23:00:00 INFO served path=/x ms=3".
+//
+// log.Debug, Info, Warn and Error take a message and key, value pairs;
+// log.Print, Println, Printf, Fatal, Fatalf, Panic and Panicf are Go's log.
+// They are expanded at compile time, and arguments of a disabled level are not
+// evaluated.
+package log
+
+import "time"
+
+// Level is how severe a message is, with the values of Go's slog.
+type Level int
+
+const LevelDebug Level = -4 // what log.Debug writes at
+const LevelInfo Level = 0   // what log.Info writes at
+const LevelWarn Level = 4   // what log.Warn writes at
+const LevelError Level = 8  // what log.Error writes at
+
+// SetLevel drops the levelled messages below l. It starts at LevelInfo.
+func SetLevel(l Level) {
+	rt_log_set_level(int(l))
+}
+
+// Enabled reports whether messages at l are written.
+func Enabled(l Level) bool {
+	return int(l) >= rt_log_level()
+}
+
+extern func rt_log_level() int
+extern func rt_log_set_level(l int)
+
+func __stamp(f mut __Fmt) {
+	f.raw(time.Now().Format("2006/01/02 15:04:05 "))
+}
+
+func __begin(level int) __Fmt {
+	f := __fmt_new()
+	__stamp(f)
+	if level < 0 {
+		f.raw("DEBUG")
+		__delta(f, level + 4)
+	} else if level < 4 {
+		f.raw("INFO")
+		__delta(f, level)
+	} else if level < 8 {
+		f.raw("WARN")
+		__delta(f, level - 4)
+	} else {
+		f.raw("ERROR")
+		__delta(f, level - 8)
+	}
+	f.raw(" ")
+	return f
+}
+
+func __delta(f mut __Fmt, d int) {
+	if d != 0 {
+		f.int(d, 10, 0, -1, 4)
+	}
+}
+
+// __needs_quote follows slog's text form: spaces, quotes, = and control
+// characters are quoted.
+func __needs_quote(s string) bool {
+	if len(s) == 0 {
+		return true
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= ' ' || c == '=' || c == '"' || c == 127 {
+			return true
+		}
+	}
+	return false
+}
+
+func __attr(f mut __Fmt, key string, val string) {
+	f.raw(" ")
+	__value(f, key)
+	f.raw("=")
+	__value(f, val)
+}
+
+func __value(f mut __Fmt, s string) {
+	if __needs_quote(s) {
+		f.__quote(s, '"')
+	} else {
+		f.raw(s)
+	}
+}
+
+// __emit writes the line in one call, so lines of different tasks don't mix.
+func __emit(f mut __Fmt) {
+	n := len(f.buf)
+	if n == 0 || f.buf[n - 1] != '\n' {
+		f.buf.append('\n')
+	}
+	rt_out_flush()
+	_ = rt_write(2, list_ptr(f.buf), len(f.buf))
+}
+
+func __print(s string) {
+	f := __fmt_new()
+	__stamp(f)
+	f.raw(s)
+	__emit(f)
+}
+
+func __fatal(s string) {
+	__print(s)
+	rt_exit(1)
+}
+
+func __panic(s string) {
+	__print(s)
+	panic(s.clone())
+}
+
+func __enabled(level int) bool {
+	return level >= rt_log_level()
+}

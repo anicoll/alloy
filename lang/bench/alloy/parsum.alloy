@@ -1,0 +1,36 @@
+package main
+
+import "fmt"
+
+func part(xs []int) int {
+	sum := 0
+	for _, x := range xs {
+		sum += x * x
+	}
+	return sum
+}
+
+func main() {
+	n := 20000000
+	xs := make([]int, n)
+	for i := 0; i < n; i++ {
+		xs[i] = i & 1023
+	}
+	total := 0
+	for r := 0; r < 20; r++ {
+		a, b, c, d := 0, 0, 0, 0
+		q := n / 4
+		scope {
+			ta := go part(xs[:q])
+			tb := go part(xs[q:2 * q])
+			tc := go part(xs[2 * q:3 * q])
+			td := go part(xs[3 * q:])
+			a = ta.wait()
+			b = tb.wait()
+			c = tc.wait()
+			d = td.wait()
+		}
+		total += a + b + c + d
+	}
+	fmt.Println(total)
+}

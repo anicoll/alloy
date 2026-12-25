@@ -1,0 +1,122 @@
+// Named functions inside functions: recursion, captures, use as values.
+package main
+
+import "fmt"
+
+type Node struct {
+	Val         int
+	Left, Right Option[*Node]
+}
+
+func leaf(v int) Option[*Node] { return Some(&Node{Val: v, Left: None, Right: None}) }
+
+func inorder(root Node) []int {
+	var out []int
+	func walk(n Node) {
+		if Some(l) := n.Left {
+			walk(l)
+		}
+		out = append(out, n.Val)
+		if Some(r) := n.Right {
+			walk(r)
+		}
+	}
+	walk(root)
+	return out
+}
+
+func permutations(xs []string) [][]string {
+	var all [][]string
+	cur := xs.clone()
+	func rec(k int) {
+		if k == len(cur) {
+			all = append(all, cur.clone())
+			return
+		}
+		for i := k; i < len(cur); i++ {
+			cur[k], cur[i] = cur[i], cur[k]
+			rec(k + 1)
+			cur[k], cur[i] = cur[i], cur[k]
+		}
+	}
+	rec(0)
+	return all
+}
+
+func components(edges [][]int) int {
+	seen := make([]bool, len(edges))
+	func visit(n int) bool {
+		if seen[n] {
+			return false
+		}
+		seen[n] = true
+		for _, m := range edges[n] {
+			visit(m)
+		}
+		return true
+	}
+	count := 0
+	for i := range edges {
+		if visit(i) {
+			count++
+		}
+	}
+	return count
+}
+
+func apply(xs []int, f func(int) int) []int { return xs.map(f) }
+
+func main() {
+	func fib(n int) int {
+		if n < 2 {
+			return n
+		}
+		return fib(n-1) + fib(n-2)
+	}
+	fmt.Println(fib(20))
+
+	root := Node{Val: 2, Left: leaf(1), Right: Some(&Node{Val: 4, Left: leaf(3), Right: None})}
+	fmt.Println(inorder(root))
+	fmt.Println(permutations([]string{"a", "b", "c"}))
+	fmt.Println(components([][]int{{1},{0},{3},{2},{}}))
+
+	// The variables are seen as they are at the call.
+	k := 1
+	func scaled(n int) int { return n * k }
+	k = 10
+	fmt.Println(scaled(3), apply([]int{1, 2}, scaled), apply([]int{5, 6}, fib))
+
+	// One local function calls another, from a closure too.
+	log := []string{}
+	func note(s string) { log = append(log, s.clone()) }
+	func depth(n int) int {
+		note(fmt.Sprint("depth ", n))
+		again := func() int { return depth(n - 1) }
+		if n > 0 {
+			return again() + 1
+		}
+		return 0
+	}
+	fmt.Println(depth(2), log)
+
+	// Tasks, defer and own parameters.
+	func double(n int) int { return n * 2 * k }
+	t := go double(4)
+	u := go fib(15)
+	fmt.Println(t.wait(), u.wait())
+	func eat(s own string) string { return s + "!" }
+	f := eat
+	fmt.Println(eat("x"+"y"), f("z"+"w"))
+	func done() { fmt.Println("done", k) }
+	defer done()
+	for i := range 2 {
+		func inner(j int) int {
+			if j == 0 {
+				return i
+			}
+			return inner(j - 1)
+		}
+		fmt.Println(inner(3))
+	}
+	fmt.Println(len(log))
+}

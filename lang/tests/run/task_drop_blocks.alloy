@@ -1,0 +1,36 @@
+// A result nobody takes is dropped on a task's stack, never the scheduler's, so
+// its drop method may block.
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Noisy struct {
+	done chan int
+}
+
+func (n mut Noisy) drop() {
+	n.done <- 1
+}
+
+func mk(done chan int) Noisy {
+	time.Sleep(time.Millisecond)
+	return Noisy{done: done.clone()}
+}
+
+func main() {
+	done := make(chan int, 0)
+	n := 0
+	scope {
+		for i := 0; i < 20; i++ {
+			_ = go mk(done)
+		}
+		for i := 0; i < 20; i++ {
+			v := <-done
+			n += v.unwrap()
+		}
+	}
+	fmt.Println(n)
+}

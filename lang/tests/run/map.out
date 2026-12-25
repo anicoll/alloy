@@ -1,0 +1,9 @@
+map[the:3 cat:2 dog:1 end:1]
+4 Some(3) None true
+2 -1
+the=3;cat=2;dog=1;end=1;
+[the cat dog end] [3 2 1 1]
+map[the:3 cat:2 dog:10 end:101]
+100000 100000 Some(100) -1
+2 Some(false) None
+0 map[a:[1 2]]

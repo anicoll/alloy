@@ -1,0 +1,83 @@
+// Package heap is a priority queue: Pop returns the element that less puts
+// first.
+//
+//	q := heap.New(func(a Job, b Job) bool { return a.due < b.due })
+//	small := heap.Ordered[int]()
+package heap
+
+// Heap is a priority queue, made by New or Ordered.
+type Heap[T any] struct {
+	items []T
+	less  func(T, T) bool
+}
+
+// New is an empty Heap ordered by less.
+func New[T any](less own func(T, T) bool) Heap[T] {
+	return Heap[T]{items: []T{}, less: less}
+}
+
+// Ordered is a heap whose smallest element comes first.
+func Ordered[T ordered]() Heap[T] {
+	return New(func(a T, b T) bool { return a < b })
+}
+
+// Len is the number of elements.
+func (h Heap[T]) Len() int {
+	return len(h.items)
+}
+
+// Push adds v.
+func (h mut Heap[T]) Push(v own T) {
+	h.items.append(v)
+	i := len(h.items) - 1
+	for i > 0 {
+		parent := (i - 1) / 2
+		if !h.less(h.items[i], h.items[parent]) {
+			break
+		}
+		h.__swap(i, parent)
+		i = parent
+	}
+}
+
+func (h mut Heap[T]) __swap(i int, j int) {
+	p := list_ptr(h.items)
+	a := ptr_load(ptr_add(p, i))
+	b := ptr_load(ptr_add(p, j))
+	ptr_store(ptr_add(p, i), b)
+	ptr_store(ptr_add(p, j), a)
+}
+
+// Peek borrows the element Pop would return, or is None when empty.
+func (h Heap[T]) Peek() Option[&T] {
+	return h.items.first()
+}
+
+// Pop takes the first element by less, or is None when empty.
+func (h mut Heap[T]) Pop() Option[T] {
+	n := len(h.items)
+	if n == 0 {
+		return None
+	}
+	if n > 1 {
+		h.__swap(0, n - 1)
+	}
+	top := h.items.pop()
+	n--
+	i := 0
+	for {
+		c := 2 * i + 1
+		if c >= n {
+			break
+		}
+		if c + 1 < n && h.less(h.items[c + 1], h.items[c]) {
+			c++
+		}
+		if !h.less(h.items[c], h.items[i]) {
+			break
+		}
+		h.__swap(i, c)
+		i = c
+	}
+	return top
+}

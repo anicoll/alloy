@@ -1,0 +1,58 @@
+package main
+
+import "fmt"
+
+type Particle struct {
+	x     float64
+	y     float64
+	z     float64
+	vx    float64
+	vy    float64
+	vz    float64
+	id    int
+	alive bool
+}
+
+func step(ps mut []Particle, dt float64) {
+	for i := 0; i < len(ps); i++ {
+		if ps[i].alive {
+			ps[i].x += ps[i].vx * dt
+			ps[i].y += ps[i].vy * dt
+			ps[i].z += ps[i].vz * dt
+		}
+	}
+}
+
+func energy(ps []Particle) float64 {
+	e := 0.0
+	for _, p := range ps {
+		e += p.vx * p.vx + p.vy * p.vy + p.vz * p.vz
+	}
+	return e
+}
+
+func ids(ps []Particle) int {
+	sum := 0
+	for _, p := range ps {
+		if p.alive {
+			sum += p.id
+		}
+	}
+	return sum
+}
+
+func main() {
+	ps := []Particle{}
+	for i := 0; i < 10000; i++ {
+		f := float64(i % 17)
+		ps.append(Particle{x: f, y: f, z: f, vx: f / 3.0, vy: f / 5.0, vz: f / 7.0, id: i, alive: i % 5 != 0})
+	}
+	e := 0.0
+	n := 0
+	for r := 0; r < 4000; r++ {
+		step(ps, 0.01)
+		e += energy(ps)
+		n += ids(ps)
+	}
+	fmt.Printf("%.6f %.6f %d\n", ps[16].x, e, n)
+}

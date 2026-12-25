@@ -1,0 +1,17 @@
+$ du -d 3 -top 3 tree
+      4706 tree/ (4 files)
+      3500   a/ (2 files)
+       500     b/ (1 files)
+      1200   c/ (1 files)
+
+largest files:
+      3000 tree/a/x.txt
+      1200 tree/c/z.txt
+       500 tree/a/b/y.txt
+$ du -H tree
+      4.6K tree/ (4 files)
+      3.4K   a/ (2 files)
+      1.2K   c/ (1 files)
+$ du missing
+du: readdir missing: No such file or directory
+exit status 1

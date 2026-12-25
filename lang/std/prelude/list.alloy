@@ -1,0 +1,421 @@
+// Methods of []T. append is the hot path: the growth code is kept out of line.
+package prelude
+
+// No list is longer; see maxListLen in check/builtin.go.
+const __max_len = 1 << 47
+
+// append adds v at the end.
+func [T any] (s mut []T) append(v own T) {
+	n := len(s)
+	if unlikely(n >= list_cap(s)) { // cap is 0 in a window over n elements
+		s.__grow(n + 1)
+	}
+	p := list_ptr(s)
+	ptr_store(ptr_add(p, n), v)
+	list_set(s, p, n + 1, list_cap(s))
+}
+
+// __grow makes room for at least need elements. Capacity doubles.
+//
+// The work is done on values: a call that got the address of s would keep the
+// header in memory, and every append in the caller would have to go there.
+func [T any] (s mut []T) __grow(need int) {
+	// Elements that take space run out of memory first; a check for them too
+	// costs hot append loops up to 7%.
+	if size_of[T]() == 0 && need > __max_len {
+		panic("list too long")
+	}
+	n := len(s)
+	p, c := __regrow(list_ptr(s), list_cap(s), n, need)
+	list_set(s, p, n, c)
+}
+
+func __regrow[T any](p rawptr[T], c int, n int, need int) (rawptr[T], int) {
+	nc := c * 2
+	lowest := 4
+	if size_of[T]() == 1 {
+		lowest = 64
+	}
+	if nc < lowest {
+		nc = lowest
+	}
+	if nc < need {
+		nc = need
+	}
+	if c == 0 {
+		if n > 0 {
+			// xs[a:b] passed to a mut parameter. Growing a copy would lose the
+			// new elements silently.
+			panic("append to a window xs[a:b]: it borrows its elements and can't grow")
+		}
+		return mem_alloc[T](nc), nc
+	}
+	return mem_realloc(p, c, nc), nc
+}
+
+func __not_window[T any](p rawptr[[]T]) {
+	if list_cap(ptr_ref(p)) == 0 && len(ptr_ref(p)) > 0 {
+		panic("replace or swap of a window xs[a:b]: it only borrows its elements")
+	}
+}
+
+func __at_least(a int, b int) int {
+	if a < b {
+		return b
+	}
+	return a
+}
+
+// reserve makes room for extra more elements.
+func [T any] (s mut []T) reserve(extra int) {
+	need := len(s) + extra
+	if extra > 0 && need < 0 {
+		panic("reserve: size out of range")
+	}
+	if extra > 0 && need > list_cap(s) {
+		s.__grow(need)
+	}
+}
+
+// __room is what check/room.go calls before a loop of n rounds with each
+// appends to s. Only the first most rounds count.
+func __room[T any](s mut []T, n int, each int, most int) {
+	m := n
+	if m > most {
+		m = most
+	}
+	if m > 0 {
+		s.reserve(m * each)
+	}
+}
+
+// extend appends a copy of every element of xs.
+func [T any] (s mut []T) extend(xs []T) {
+	m := len(xs)
+	if m == 0 {
+		return
+	}
+	s.reserve(m)
+	if needs_drop[T]() {
+		for i := 0; i < m; i++ {
+			s.append(unchecked_get(xs, i).clone())
+		}
+	} else {
+		n := len(s)
+		p := list_ptr(s)
+		mem_copy(ptr_add(p, n), list_ptr(xs), m)
+		list_set(s, p, n + m, list_cap(s))
+	}
+}
+
+// pop removes and returns the last element, or returns None.
+func [T any] (s mut []T) pop() Option[T] {
+	n := len(s)
+	if n == 0 {
+		return None
+	}
+	p := list_ptr(s)
+	v := ptr_load(ptr_add(p, n - 1))
+	list_set(s, p, n - 1, list_cap(s))
+	return Some(v)
+}
+
+// remove takes out element i and moves later elements down. It panics if i is
+// out of range.
+func [T any] (s mut []T) remove(i int) T {
+	n := len(s)
+	if unlikely(uint(i) >= uint(n)) {
+		panic("remove: index out of range")
+	}
+	p := list_ptr(s)
+	v := ptr_load(ptr_add(p, i))
+	mem_move(ptr_add(p, i), ptr_add(p, i + 1), n - i - 1)
+	list_set(s, p, n - 1, list_cap(s))
+	return v
+}
+
+// insert puts v at position i, moving later elements up. It panics if i is out
+// of range.
+func [T any] (s mut []T) insert(i int, v own T) {
+	n := len(s)
+	if unlikely(uint(i) > uint(n)) {
+		panic("insert: index out of range")
+	}
+	if n >= list_cap(s) {
+		s.__grow(n + 1)
+	}
+	p := list_ptr(s)
+	mem_move(ptr_add(p, i + 1), ptr_add(p, i), n - i)
+	ptr_store(ptr_add(p, i), v)
+	list_set(s, p, n + 1, list_cap(s))
+}
+
+// truncate drops the elements after the first keep.
+func [T any] (s mut []T) truncate(keep int) {
+	n := len(s)
+	if keep < 0 {
+		panic("truncate: negative length")
+	}
+	if keep >= n {
+		return
+	}
+	p := list_ptr(s)
+	list_set(s, p, keep, list_cap(s))
+	if needs_drop[T]() {
+		for i := keep; i < n; i++ {
+			drop_at(ptr_add(p, i))
+		}
+	}
+}
+
+// clear drops every element and keeps the capacity.
+func [T any] (s mut []T) clear() {
+	s.truncate(0)
+}
+
+// get borrows element i, or returns None if i is out of range.
+func [T any] (s []T) get(i int) Option[&T] {
+	if uint(i) >= uint(len(s)) {
+		return None
+	}
+	return Some(unchecked_get(s, i))
+}
+
+// first borrows the first element, or returns None.
+func [T any] (s []T) first() Option[&T] {
+	return s.get(0)
+}
+
+// last borrows the last element, or returns None.
+func [T any] (s []T) last() Option[&T] {
+	return s.get(len(s) - 1)
+}
+
+// contains reports whether some element equals v.
+func [T comparable] (s []T) contains(v T) bool {
+	for i := 0; i < len(s); i++ {
+		if unchecked_get(s, i) == v {
+			return true
+		}
+	}
+	return false
+}
+
+// index is the position of the first element equal to v.
+func [T comparable] (s []T) index(v T) Option[int] {
+	for i := 0; i < len(s); i++ {
+		if unchecked_get(s, i) == v {
+			return Some(i)
+		}
+	}
+	return None
+}
+
+// reverse reverses the list in place.
+func [T any] (s mut []T) reverse() {
+	p := list_ptr(s)
+	i := 0
+	j := len(s) - 1
+	for i < j {
+		a := ptr_load(ptr_add(p, i))
+		ptr_store(ptr_add(p, i), ptr_load(ptr_add(p, j)))
+		ptr_store(ptr_add(p, j), a)
+		i++
+		j--
+	}
+}
+
+// map returns a new list of f applied to every element.
+func [T any, U any] (s []T) map(f func(T) U) []U {
+	n := len(s)
+	out := make([]U, 0, n)
+	p := list_ptr(out)
+	// The length is set once, so that this can become vector code. Nobody can
+	// see the list half filled: a panic in f doesn't unwind.
+	for i := 0; i < n; i++ {
+		ptr_store(ptr_add(p, i), f(unchecked_get(s, i)))
+	}
+	list_set(out, p, n, n)
+	return out
+}
+
+// filter returns a new list with copies of the elements for which pred holds.
+func [T any] (s []T) filter(pred func(T) bool) []T {
+	out := []T{}
+	if !needs_drop[T]() && size_of[T]() <= 16 {
+		// Store first and keep by moving on: no branch to mispredict.
+		p := list_ptr(out)
+		c := 0
+		k := 0
+		for i := 0; i < len(s); i++ {
+			if unlikely(k == c) {
+				list_set(out, p, k, c)
+				out.__grow(k + 1)
+				p = list_ptr(out)
+				c = list_cap(out)
+			}
+			x := unchecked_get(s, i).clone()
+			keep := pred(x)
+			ptr_store(ptr_add(p, k), x)
+			if keep {
+				k++
+			}
+		}
+		list_set(out, p, k, c)
+		return out
+	}
+	for i := 0; i < len(s); i++ {
+		if pred(unchecked_get(s, i)) {
+			out.append(unchecked_get(s, i).clone())
+		}
+	}
+	return out
+}
+
+// fold combines the elements into one value, starting from init.
+func [T any, U any] (s []T) fold(init own U, f func(U, T) U) U {
+	acc := init
+	for i := 0; i < len(s); i++ {
+		acc = f(acc, unchecked_get(s, i))
+	}
+	return acc
+}
+
+// each calls f with every element in order.
+func [T any] (s []T) each(f func(T)) {
+	for i := 0; i < len(s); i++ {
+		f(unchecked_get(s, i))
+	}
+}
+
+// any reports whether pred holds for some element.
+func [T any] (s []T) any(f func(T) bool) bool {
+	for i := 0; i < len(s); i++ {
+		if f(unchecked_get(s, i)) {
+			return true
+		}
+	}
+	return false
+}
+
+// all reports whether pred holds for every element.
+func [T any] (s []T) all(f func(T) bool) bool {
+	for i := 0; i < len(s); i++ {
+		if !f(unchecked_get(s, i)) {
+			return false
+		}
+	}
+	return true
+}
+
+// join concatenates with sep between elements, in one allocation.
+func (s []string) join(sep string) string {
+	n := len(s)
+	if n == 0 {
+		return ""
+	}
+	total := len(sep) * (n - 1)
+	for i := 0; i < n; i++ {
+		total += len(unchecked_get(s, i))
+	}
+	if total == 0 {
+		return ""
+	}
+	p := mem_alloc[byte](total)
+	at := 0
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			mem_copy(ptr_add(p, at), str_ptr(sep), len(sep))
+			at += len(sep)
+		}
+		x := unchecked_get(s, i)
+		mem_copy(ptr_add(p, at), str_ptr(x), len(x))
+		at += len(x)
+	}
+	return str_from_raw(p, total, total)
+}
+
+// __Drain is the rest of a list whose elements a range loop moves out.
+type __Drain[T any] struct {
+	p   rawptr[T]
+	i   int
+	n   int
+	cap int
+}
+
+func __drain[T any](xs own []T) __Drain[T] {
+	d := __Drain[T]{p: list_ptr(xs), i: 0, n: len(xs), cap: list_cap(xs)}
+	forget(xs)
+	return d
+}
+
+func __drain_more[T any](d __Drain[T]) bool {
+	return d.i < d.n
+}
+
+func __drain_take[T any](d mut __Drain[T]) T {
+	i := d.i
+	d.i = i + 1
+	return ptr_load(ptr_add(d.p, i))
+}
+
+func (d mut __Drain[T]) drop() {
+	if needs_drop[T]() {
+		for i := d.i; i < d.n; i++ {
+			drop_at(ptr_add(d.p, i))
+		}
+	}
+	if d.cap > 0 {
+		mem_free(d.p, d.cap)
+	}
+}
+
+// __Window is a list header over elements of another list that is lent
+// exclusively. It owns nothing (cap 0). B is a borrow, so that borrow checking
+// follows the loan.
+type __Window[T any, B any] struct {
+	list []T
+}
+
+func __window[T any](p rawptr[T], n int) __Window[T, &T] {
+	return __Window[T, &T]{list: list_from_raw(p, n, 0)}
+}
+
+// split_at_mut lends xs as two windows, xs[:i] and xs[i:], that can be changed
+// at the same time.
+func [T __copy] (xs mut []T) split_at_mut(i int) (__Window[T, &T], __Window[T, &T]) {
+	n := len(xs)
+	if i < 0 || i > n {
+		panic("split_at_mut: index out of range")
+	}
+	p := list_ptr(xs)
+	return (__window(p, i), __window(ptr_add(p, i), n - i))
+}
+
+// __Chunks lends windows of a list one after the other. B is an exclusive
+// borrow, which makes it a type that can't be copied or cloned.
+type __Chunks[T any, B any] struct {
+	p    rawptr[T]
+	left int
+	size int
+}
+
+// chunks_mut lends xs as windows of n elements, the last one maybe shorter,
+// that can be changed at the same time.
+func [T __copy] (xs mut []T) chunks_mut(n int) __Chunks[T, &mut T] {
+	if n <= 0 {
+		panic("chunks_mut: the size must be positive")
+	}
+	return __Chunks[T, &mut T]{p: list_ptr(xs), left: len(xs), size: n}
+}
+
+func [T any] (c mut __Chunks[T, &mut T]) next() Option[__Window[T, &T]] {
+	if c.left == 0 {
+		return None
+	}
+	n := min(c.size, c.left)
+	p := c.p
+	c.p = ptr_add(p, n)
+	c.left -= n
+	return Some(__window(p, n))
+}

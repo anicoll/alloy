@@ -1,0 +1,23 @@
+// A list of elements that take no space can't be so long that an index near
+// its length wraps around: the bounds check of ys[j] was left out below.
+package main
+
+import "fmt"
+
+type E struct{}
+
+func f(zs []E, ys []int, i int) int {
+	if i >= 0 && i <= len(zs) {
+		j := i + 2
+		if j < len(ys) {
+			return ys[j]
+		}
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println(f(make([]E, 5), []int{1, 2, 3}, 0))
+	zs := make([]E, 1<<63 - 1)
+	fmt.Println(f(zs, []int{1, 2, 3}, len(zs)))
+}

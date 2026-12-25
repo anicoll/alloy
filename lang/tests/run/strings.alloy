@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	s := "hello"
+	t := s + ", " + "world"
+	s += "!"
+	u := s.clone()
+	s += u
+	fmt.Println(s, t, len(t))
+	fmt.Println(s == "hello!hello!", s < t, "abc" < "abd", "ab" < "abc", "b" > "abc")
+	fmt.Println(t[0], string(t[0:5]), t[7:])
+	fmt.Println(strings.Contains(t, "wor"), strings.Index(t, "o"), strings.LastIndex(t, "o"), strings.Index(t, "z"))
+	fmt.Println(strings.HasPrefix(t, "hell"), strings.HasSuffix(t, "rld"), strings.Count(t, "l"))
+	parts := strings.Split("a,b,,c", ",")
+	fmt.Println(len(parts), parts)
+	fmt.Println(strings.SplitN("a,b,c", ",", 2))
+	fmt.Println(strings.Fields("  one two\t three\n "))
+	fmt.Printf("%q %q\n", strings.TrimSpace("  pad  "), strings.Trim("xxhixx", "x"))
+	fmt.Println(strings.TrimPrefix("prefix-body", "prefix-"), strings.TrimSuffix("file.txt", ".txt"))
+	fmt.Println(strings.Replace("aaaa", "a", "b", 2), strings.ReplaceAll("a.b.c", ".", "::"))
+	fmt.Println(strings.ToUpper("MiXed 123"), strings.ToLower("MiXed 123"))
+	fmt.Println(strings.Repeat("ab", 5), strings.Join(parts, "|"))
+	var b strings.Builder
+	for i := 0; i < 5; i++ {
+		b.WriteString("x")
+		b.WriteByte('0' + byte(i))
+	}
+	b.WriteRune('é')
+	fmt.Println(b.Len(), b.String())
+	bs := []byte("xyz")
+	bs[0] = 'X'
+	fmt.Println(string(bs), bs)
+}

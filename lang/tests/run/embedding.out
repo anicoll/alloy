@@ -1,0 +1,17 @@
+1 [a] ann base 1 [a] user/base
+show base 7 [A b tagged]
+user/basebase 7 [A b tagged]
+8 ann user/base base 8 [A b tagged c] 8 ann
+user/base base 8 [A b tagged c x tagged]
+show base 8 [A b tagged c x tagged]
+user/base base 2 [x tagged]
+show base 2 [x tagged]
+1 2 2 n 4
+meta n
+show base 3 []
+base 3 [] 1
+true 21.5
+0 1 2 end
+drop base 3
+drop base 8
+drop base 2

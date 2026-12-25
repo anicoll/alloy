@@ -1,0 +1,27 @@
+package main
+
+import "fmt"
+
+type S struct {
+	a [4]int
+}
+
+func t(id int, v int) int {
+	fmt.Println("t", id)
+	return v
+}
+
+func main() {
+	xs := []int{1, 2, 3, 4}
+	s := S{}
+	g := [][]int{[]int{0, 0}}
+	m := map[int]int{}
+	xs[t(1, 0)] = t(2, 9)
+	s.a[t(3, 1)] = t(4, 8)
+	g[t(5, 0)][t(6, 1)] = t(7, 7)
+	xs[t(8, 1)] += t(9, 5)
+	xs[t(10, 2)]++
+	m[t(11, 1)] = t(12, 2)
+	m[t(13, 1)] += t(14, 3)
+	fmt.Println(xs, s.a, g, m)
+}

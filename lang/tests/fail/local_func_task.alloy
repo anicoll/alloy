@@ -1,0 +1,14 @@
+// error: cannot change "xs" while a running task still refers to it
+package main
+
+import "fmt"
+
+func main() {
+	xs := []int{1}
+	func add(n int) { xs = append(xs, n) }
+	scope {
+		go add(1)
+		go add(2)
+	}
+	fmt.Println(xs)
+}

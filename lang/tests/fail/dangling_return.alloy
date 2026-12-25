@@ -1,0 +1,11 @@
+// error: reference to local
+package main
+
+func first() &string {
+	xs := []string{"a"}
+	return xs[0]
+}
+
+func main() {
+	_ = len(first())
+}

@@ -1,0 +1,99 @@
+package os
+
+extern func rt_open_file(path rawptr[byte], n int, flags int, mode int) int
+extern func rt_pread(fd int32, p rawptr[byte], n int, at int) int
+extern func rt_pwrite(fd int32, p rawptr[byte], n int, at int) int
+extern func rt_fsync(fd int32) int
+extern func rt_ftruncate(fd int32, size int) int
+extern func rt_seek(fd int32, offset int, whence int) int
+
+// How OpenFile opens: one of O_RDONLY, O_WRONLY and O_RDWR, with any others
+// added by |.
+const O_RDONLY = 0
+
+// O_WRONLY opens for writing only.
+const O_WRONLY = 1
+
+// O_RDWR opens for reading and writing.
+const O_RDWR = 2
+
+// O_CREATE makes the file if there is none.
+const O_CREATE = 64
+
+// O_EXCL with O_CREATE fails if the file is there already.
+const O_EXCL = 128
+
+// O_TRUNC empties the file.
+const O_TRUNC = 512
+
+// O_APPEND makes every write go to the end.
+const O_APPEND = 1024
+
+// Where Seek counts from: the start of the file.
+const SeekStart = 0
+
+// SeekCurrent counts from the current position.
+const SeekCurrent = 1
+
+// SeekEnd counts from the end of the file.
+const SeekEnd = 2
+
+// OpenFile is the general form of Open and Create: flags are O_RDONLY and
+// friends, perm the permissions of a file it makes.
+func OpenFile(path string, flags int, perm FileMode) Result[File] {
+	fd := rt_open_file(str_ptr(path), len(path), flags, int(perm & ModePerm))
+	if fd < 0 {
+		return Err(__os_error("open", path, fd))
+	}
+	return Ok(File{fd: int32(fd), owned: true})
+}
+
+// ReadAt fills buf from the given offset, whatever the current position. The
+// count is less than len(buf) only at the end of the file.
+func (f File) ReadAt(buf mut []byte, offset int) Result[int] {
+	n := rt_pread(f.fd, list_ptr(buf), len(buf), offset)
+	if n < 0 {
+		return Err(__os_error("read", "file", n))
+	}
+	return Ok(n)
+}
+
+// WriteAt writes all of data at the given offset, whatever the current
+// position. The file must not have been opened with O_APPEND.
+func (f File) WriteAt(data []byte, offset int) Result[int] {
+	n := rt_pwrite(f.fd, list_ptr(data), len(data), offset)
+	if n < 0 {
+		return Err(__os_error("write", "file", n))
+	}
+	return Ok(n)
+}
+
+// Seek moves the current position and returns it, counted from the start.
+// whence is SeekStart, SeekCurrent or SeekEnd.
+func (f File) Seek(offset int, whence int) Result[int] {
+	n := rt_seek(f.fd, offset, whence)
+	if n < 0 {
+		return Err(__os_error("seek", "file", n))
+	}
+	return Ok(n)
+}
+
+// Sync returns when what was written has reached the disk.
+func (f File) Sync() Result[void] {
+	return __done("sync", "file", rt_fsync(f.fd))
+}
+
+// Truncate cuts the file, or fills it with zeros, to size bytes.
+func (f File) Truncate(size int) Result[void] {
+	return __done("truncate", "file", rt_ftruncate(f.fd, size))
+}
+
+// Size is the length of a regular file, 0 for anything else.
+func (f File) Size() int {
+	return max(rt_file_size(f.fd), 0)
+}
+
+// IsTerminal reports whether the file is a terminal: time for colours.
+func (f File) IsTerminal() bool {
+	return rt_isatty(f.fd) != 0
+}

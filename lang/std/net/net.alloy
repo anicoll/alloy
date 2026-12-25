@@ -1,0 +1,378 @@
+// Package net: TCP, UDP and Unix sockets. A call that would block parks the
+// task, not the thread, and returns early with an error if the task's scope is
+// cancelled. Sockets close when dropped. There is no TLS.
+package net
+
+import (
+	"os"
+	"strings"
+	"time"
+)
+
+extern func dup(fd int32) int32
+
+extern func rt_net_close(fd int32) int32
+extern func rt_net_deadline(ns int) int
+extern func rt_net_read(fd int32, p rawptr[byte], n int, deadline int) int
+extern func rt_net_write(fd int32, a rawptr[byte], an int, b rawptr[byte], bn int, deadline int) int
+extern func rt_net_listen(kind int32, addr rawptr[byte], n int) int32
+extern func rt_net_dial(kind int32, addr rawptr[byte], n int, deadline int) int32
+extern func rt_net_accept(fd int32, deadline int) int32
+extern func rt_net_shutdown(fd int32, how int32) int32
+extern func rt_net_addr(fd int32, peer int32, out rawptr[byte], cap int) int
+extern func rt_net_recvfrom(fd int32, p rawptr[byte], n int, addr rawptr[byte], cap int, addrLen mut int, deadline int) int
+extern func rt_net_sendto(fd int32, p rawptr[byte], n int, addr rawptr[byte], an int, deadline int) int
+extern func rt_net_lookup(host rawptr[byte], n int, out rawptr[byte], cap int, deadline int) int
+extern func rt_net_strerror(err int32, buf rawptr[byte], cap int) int
+
+func __error(op string, what string, code int) error {
+	var buf [32]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_net_strerror(int32(code), p, 256)
+	msg := __str_copy(p, n)
+	if len(what) == 0 {
+		return errorf("%s: %s", op, msg)
+	}
+	return errorf("%s %s: %s", op, what, msg)
+}
+
+// IsTimeout reports whether an error came from a deadline passing.
+func IsTimeout(e error) bool {
+	return strings.HasSuffix(e.message(), "i/o timeout")
+}
+
+// IsCancelled reports whether the task's scope was cancelled.
+func IsCancelled(e error) bool {
+	return strings.HasSuffix(e.message(), "operation cancelled")
+}
+
+// __at turns a timeout from now into a deadline; 0 or less is none.
+func __at(d time.Duration) int {
+	if int(d) <= 0 {
+		return 0
+	}
+	return rt_net_deadline(int(d))
+}
+
+func __kind(network string) Result[int32] {
+	if network == "tcp" {
+		return Ok(int32(0))
+	}
+	if network == "unix" {
+		return Ok(int32(1))
+	}
+	if network == "udp" {
+		return Ok(int32(2))
+	}
+	return Err(errorf("unknown network %q", network))
+}
+
+func __addr(fd int32, peer int32) string {
+	var buf [32]uint64
+	p := ptr_cast[byte](ptr_of(buf))
+	n := rt_net_addr(fd, peer, p, 256)
+	return __str_copy(p, n)
+}
+
+// ---- connections ----
+
+// Conn is a connected stream. Its methods only borrow it, so one task may
+// read while another writes. An io.Reader and io.Writer.
+type Conn struct {
+	fd  int32
+	rdl int
+	wdl int
+}
+
+func (c mut Conn) drop() {
+	if c.fd >= 0 {
+		_ = rt_net_close(c.fd)
+		c.fd = -1
+	}
+}
+
+// Read gives what has arrived, up to len(buf) bytes. 0 means the peer closed
+// its side.
+func (c Conn) Read(buf mut []byte) Result[int] {
+	if len(buf) == 0 {
+		return Ok(0)
+	}
+	n := rt_net_read(c.fd, list_ptr(buf), len(buf), c.rdl)
+	if n < 0 {
+		return Err(__error("read", "", n))
+	}
+	return Ok(n)
+}
+
+// Write sends all of data.
+func (c Conn) Write(data []byte) Result[int] {
+	n := rt_net_write(c.fd, list_ptr(data), len(data), list_ptr(data), 0, c.wdl)
+	if n < 0 {
+		return Err(__error("write", "", n))
+	}
+	return Ok(n)
+}
+
+// WriteString sends all of s. It blocks, and returns Err on failure or when
+// the write timeout passes.
+func (c Conn) WriteString(s string) Result[int] {
+	n := rt_net_write(c.fd, str_ptr(s), len(s), str_ptr(s), 0, c.wdl)
+	if n < 0 {
+		return Err(__error("write", "", n))
+	}
+	return Ok(n)
+}
+
+// WriteBoth sends a then b with one system call where it can, so that a header
+// and a large body need not be joined first.
+func (c Conn) WriteBoth(a []byte, b []byte) Result[int] {
+	n := rt_net_write(c.fd, list_ptr(a), len(a), list_ptr(b), len(b), c.wdl)
+	if n < 0 {
+		return Err(__error("write", "", n))
+	}
+	return Ok(n)
+}
+
+// SetTimeout gives reads and writes d from now to finish. 0 removes the limit.
+func (c mut Conn) SetTimeout(d time.Duration) {
+	c.rdl = __at(d)
+	c.wdl = c.rdl
+}
+
+// SetReadTimeout gives reads d from now to finish. 0 removes the limit.
+func (c mut Conn) SetReadTimeout(d time.Duration) {
+	c.rdl = __at(d)
+}
+
+// SetWriteTimeout gives writes d from now to finish. 0 removes the limit.
+func (c mut Conn) SetWriteTimeout(d time.Duration) {
+	c.wdl = __at(d)
+}
+
+// CloseWrite tells the peer no more is coming; reading still works.
+func (c Conn) CloseWrite() Result[void] {
+	r := rt_net_shutdown(c.fd, 1)
+	if r < 0 {
+		return Err(__error("shutdown", "", int(r)))
+	}
+	return Ok()
+}
+
+// CloseRead makes reads, including one another task is in, return 0.
+func (c Conn) CloseRead() Result[void] {
+	r := rt_net_shutdown(c.fd, 0)
+	if r < 0 {
+		return Err(__error("shutdown", "", int(r)))
+	}
+	return Ok()
+}
+
+// Close closes the connection now rather than when c is dropped.
+func (c mut Conn) Close() {
+	c.drop_now()
+}
+
+func (c mut Conn) drop_now() {
+	if c.fd >= 0 {
+		_ = rt_net_close(c.fd)
+		c.fd = -1
+	}
+}
+
+// Share gives a second handle on the same connection, which stays open until
+// both are closed.
+func (c Conn) Share() Conn {
+	return Conn{fd: dup(c.fd), rdl: c.rdl, wdl: c.wdl}
+}
+
+// LocalAddr is the address of this end.
+func (c Conn) LocalAddr() string {
+	return __addr(c.fd, 0)
+}
+
+// RemoteAddr is the address of the other end.
+func (c Conn) RemoteAddr() string {
+	return __addr(c.fd, 1)
+}
+
+// Fd is the file descriptor, for std/http.
+func (c Conn) Fd() int32 {
+	return c.fd
+}
+
+func __dial(network string, address string, deadline int) Result[Conn] {
+	kind := __kind(network)?
+	fd := rt_net_dial(kind, str_ptr(address), len(address), deadline)
+	if fd < 0 {
+		return Err(__error("dial " + network, address, int(fd)))
+	}
+	return Ok(Conn{fd: fd, rdl: 0, wdl: 0})
+}
+
+// Dial connects to "host:port" ("tcp", "udp") or a path ("unix").
+func Dial(network string, address string) Result[Conn] {
+	return __dial(network, address, 0)
+}
+
+// DialTimeout is Dial with a limit on the lookup and the connect together.
+func DialTimeout(network string, address string, d time.Duration) Result[Conn] {
+	return __dial(network, address, __at(d))
+}
+
+// ---- listeners ----
+
+// Listener takes incoming connections. Dropping it closes it.
+type Listener struct {
+	fd   int32
+	dl   int
+	path string
+}
+
+func (l mut Listener) drop() {
+	if l.fd >= 0 {
+		_ = rt_net_close(l.fd)
+		l.fd = -1
+		if len(l.path) > 0 {
+			_ = os.Remove(l.path)
+		}
+	}
+}
+
+// Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path
+// ("unix"), which is removed when the listener closes.
+func Listen(network string, address string) Result[Listener] {
+	kind := __kind(network)?
+	if kind == 2 {
+		return Err(errorf("listen udp: use ListenPacket"))
+	}
+	fd := rt_net_listen(kind, str_ptr(address), len(address))
+	if fd < 0 {
+		return Err(__error("listen " + network, address, int(fd)))
+	}
+	path := ""
+	if kind == 1 {
+		path = address.clone()
+	}
+	return Ok(Listener{fd: fd, dl: 0, path: path})
+}
+
+// Accept blocks until a connection arrives. It returns Err after Shutdown or
+// when the time set by SetTimeout passes.
+func (l Listener) Accept() Result[Conn] {
+	fd := rt_net_accept(l.fd, l.dl)
+	if fd < 0 {
+		// EINVAL: the listener was shut down.
+		if fd == -22 {
+			return Err(errorf("accept: listener closed"))
+		}
+		return Err(__error("accept", "", int(fd)))
+	}
+	return Ok(Conn{fd: fd, rdl: 0, wdl: 0})
+}
+
+// SetTimeout limits how long Accept calls wait, from now.
+func (l mut Listener) SetTimeout(d time.Duration) {
+	l.dl = __at(d)
+}
+
+// Addr is the address listened on, with the port that was picked.
+func (l Listener) Addr() string {
+	return __addr(l.fd, 0)
+}
+
+// Shutdown makes Accept fail, including one another task is in. The socket is
+// closed when the listener is dropped.
+func (l Listener) Shutdown() {
+	_ = rt_net_shutdown(l.fd, 0)
+}
+
+// Close closes the listener now, and removes the file of a unix one.
+func (l mut Listener) Close() {
+	l.drop_now()
+}
+
+func (l mut Listener) drop_now() {
+	if l.fd >= 0 {
+		_ = rt_net_close(l.fd)
+		l.fd = -1
+		if len(l.path) > 0 {
+			_ = os.Remove(l.path)
+		}
+	}
+}
+
+// ---- datagrams ----
+
+// PacketConn is a UDP socket. Dropping it closes it.
+type PacketConn struct {
+	fd  int32
+	rdl int
+}
+
+func (c mut PacketConn) drop() {
+	if c.fd >= 0 {
+		_ = rt_net_close(c.fd)
+		c.fd = -1
+	}
+}
+
+// ListenPacket opens a UDP socket on "host:port".
+func ListenPacket(network string, address string) Result[PacketConn] {
+	if network != "udp" {
+		return Err(errorf("unknown packet network %q", network))
+	}
+	fd := rt_net_listen(2, str_ptr(address), len(address))
+	if fd < 0 {
+		return Err(__error("listen udp", address, int(fd)))
+	}
+	return Ok(PacketConn{fd: fd, rdl: 0})
+}
+
+// ReadFrom takes one datagram: its length (cut to len(buf)) and the sender.
+func (c PacketConn) ReadFrom(buf mut []byte) Result[(int, string)] {
+	var ab [32]uint64
+	a := ptr_cast[byte](ptr_of(ab))
+	an := 0
+	n := rt_net_recvfrom(c.fd, list_ptr(buf), len(buf), a, 256, an, c.rdl)
+	if n < 0 {
+		return Err(__error("read udp", "", n))
+	}
+	return Ok((n, __str_copy(a, an)))
+}
+
+// WriteTo sends one datagram to "host:port".
+func (c PacketConn) WriteTo(data []byte, address string) Result[int] {
+	n := rt_net_sendto(c.fd, list_ptr(data), len(data), str_ptr(address), len(address), 0)
+	if n < 0 {
+		return Err(__error("write udp", address, n))
+	}
+	return Ok(n)
+}
+
+// SetReadTimeout gives ReadFrom d from now to finish. 0 removes the limit.
+func (c mut PacketConn) SetReadTimeout(d time.Duration) {
+	c.rdl = __at(d)
+}
+
+// Addr is the address listened on, with the port that was picked.
+func (c PacketConn) Addr() string {
+	return __addr(c.fd, 0)
+}
+
+// LookupHost gives the IP addresses of a name.
+func LookupHost(name string) Result[[]string] {
+	buf := make([]byte, 4096)
+	n := rt_net_lookup(str_ptr(name), len(name), list_ptr(buf), len(buf), 0)
+	if n < 0 {
+		return Err(__error("lookup", name, n))
+	}
+	out := []string{}
+	start := 0
+	for i := 0; i < n; i++ {
+		if buf[i] == '\n' {
+			out.append(__str_copy(ptr_add(list_ptr(buf), start), i - start))
+			start = i + 1
+		}
+	}
+	return Ok(out)
+}

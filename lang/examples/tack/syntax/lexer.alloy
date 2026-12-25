@@ -1,0 +1,163 @@
+// Package syntax turns the text of a script into a tree.
+package syntax
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type tokenKind enum {
+	name(string)
+	number(float64)
+	text(string)
+	word(string) // a keyword, operator or bracket
+	newline      // the end of a statement
+	end          // the end of the script
+}
+
+type token struct {
+	kind tokenKind
+	line int
+}
+
+const keywords = []string{"let", "fn", "return", "if", "else", "while", "for", "in", "break", "continue", "true", "false", "nil", "and", "or", "not"}
+
+// Longer ones first, so that "<=" isn't read as "<".
+const operators = []string{"==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", ",", ":", "."}
+
+// String is how an error message names the token.
+func (t token) String() string {
+	return match t.kind {
+		name(s) => s.clone()
+		number(n) => fmt.Sprint(n)
+		text(_) => "a string"
+		word(s) => strconv.Quote(s)
+		newline => "the end of the line"
+		end => "the end of the script"
+	}
+}
+
+// endsStatement reports whether a line may end after the token.
+func (t token) endsStatement() bool {
+	return match t.kind {
+		name(_) | number(_) | text(_) => true
+		word(w) => []string{")", "]", "}", "true", "false", "nil", "return", "break", "continue"}.contains(w)
+		_ => false
+	}
+}
+
+type lexer struct {
+	src    string
+	pos    int
+	line   int
+	tokens []token
+}
+
+func lex(src string) Result[[]token] {
+	l := lexer{src: src.clone(), line: 1}
+	for l.pos < len(src) {
+		l.next()?
+	}
+	l.lineEnd()
+	l.add(end)
+	return Ok(move(l.tokens))
+}
+
+func (l mut lexer) add(k own tokenKind) {
+	l.tokens.append(token{kind: k, line: l.line})
+}
+
+func (l mut lexer) lineEnd() {
+	if Some(last) := l.tokens.last() {
+		if last.endsStatement() {
+			l.add(newline)
+		}
+	}
+}
+
+func (l mut lexer) next() Result[void] {
+	c := l.src[l.pos]
+	switch {
+	case c == '\n':
+		l.lineEnd()
+		l.line++
+		l.pos++
+	case c == ' ' || c == '\t' || c == '\r':
+		l.pos++
+	case c == '#':
+		l.take(func(c) => c != '\n')
+	case c == '"':
+		return l.str()
+	case isDigit(c):
+		digits := l.take(func(c) => isDigit(c) || c == '.')
+		n := strconv.ParseFloat(digits, 64).map_err(func(_) => errorf("line %d: bad number %s", l.line, digits))?
+		l.add(number(n))
+	case isLetter(c):
+		s := l.take(func(c) => isLetter(c) || isDigit(c))
+		if keywords.contains(s) {
+			l.add(word(s))
+		} else {
+			l.add(name(s))
+		}
+	default:
+		rest := l.src[l.pos:]
+		for _, op := range operators {
+			if strings.HasPrefix(rest, op) {
+				l.add(word(op.clone()))
+				l.pos += len(op)
+				return Ok()
+			}
+		}
+		return Err(errorf("line %d: unexpected %q", l.line, c))
+	}
+	return Ok()
+}
+
+// take reads the bytes for which want holds.
+func (l mut lexer) take(want func(byte) bool) string {
+	start := l.pos
+	for l.pos < len(l.src) && want(l.src[l.pos]) {
+		l.pos++
+	}
+	return l.src[start:l.pos].clone()
+}
+
+// str reads a string literal with the escapes \n, \t, \" and \\.
+func (l mut lexer) str() Result[void] {
+	b := strings.Builder{}
+	for i := l.pos + 1; i < len(l.src); i++ {
+		switch l.src[i] {
+		case '"':
+			l.pos = i + 1
+			l.add(text(b.Build()))
+			return Ok()
+		case '\n':
+			return Err(errorf("line %d: the string has no end", l.line))
+		case '\\':
+			i++
+			if i == len(l.src) {
+				break
+			}
+			switch l.src[i] {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteByte('\t')
+			default:
+				b.WriteByte(l.src[i])
+			}
+		default:
+			b.WriteByte(l.src[i])
+		}
+	}
+	return Err(errorf("line %d: the string has no end", l.line))
+}
+
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+func isLetter(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_'
+}

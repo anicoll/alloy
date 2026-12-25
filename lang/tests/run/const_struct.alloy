@@ -1,0 +1,81 @@
+// Constants that are structs, arrays of structs, nested arrays and lists.
+package main
+
+import "fmt"
+
+type Color enum {
+	Red
+	Green
+	Blue
+}
+
+type Key struct {
+	Name  string
+	Code  uint8
+	Heavy bool
+	Pos   (int, float64)
+	Color Color
+}
+
+type Point struct {
+	X, Y int
+}
+
+type Menu struct {
+	Title string
+	Items []string
+	At    Point
+}
+
+const origin = Point{0, 0}
+const unit = Point{X: 1, Y: 2 * 3}
+const keys = [...] Key{
+	{Name: "enter", Code: 13, Heavy: true, Pos: (1, 2.5), Color: Color.Red},
+	{Name: "space", Code: 32, Pos: (3, -1.0), Color: Color.Blue},
+	{Color: Color.Green},
+}
+const board = [3][3]int{{1, 2, 3},{4, 5, 6},{7, 8, 9}}
+const corners = [2]Point{origin, Point{8, 8}}
+const steps = []int{2, 4, 8}
+const menus = []Menu{
+	{Title: "File", Items: []string{"Open", "Save"}, At: Point{1, 1}},
+	{Title: "Edit", Items: []string{}, At: origin},
+}
+
+func (k Key) String() string { return fmt.Sprintf("<%s %d>", k.Name, k.Code) }
+
+func total(xs []int) int { return xs.fold(0, func(a, x) => a + x) }
+
+func find(name string) Option[&Key] {
+	for i := range keys {
+		if keys[i].Name == name {
+			return Some(&keys[i])
+		}
+	}
+	return None
+}
+
+func main() {
+	for _, k := range keys {
+		fmt.Println(k, k.Heavy, k.Pos, k.Color)
+	}
+	p := origin
+	p.X = 5
+	fmt.Println(p, origin, unit, corners)
+	t := 0
+	for i := range 3 {
+		t += board[i][i]
+	}
+	fmt.Println(t, board, total(board[1][:]), total(steps), len(steps))
+	const local = [2](string, int){("a", 1), ("b", 2)}
+	for _, x := range local {
+		fmt.Println(x.0, x.1)
+	}
+	for _, m := range menus {
+		fmt.Println(m.Title, m.Items, m.At)
+	}
+	mine := menus[0].clone()
+	mine.Items.append("Quit")
+	fmt.Println(mine, menus[0].Items, steps[1:])
+	fmt.Println(find("space").unwrap().Code, find("x").is_none())
+}

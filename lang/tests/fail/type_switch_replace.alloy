@@ -1,0 +1,27 @@
+// error: cannot change "s" while "subject" still refers to it
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type C struct {
+	L []int
+}
+
+func (c C) Area() int { return len(c.L) }
+
+func reset(s mut Shape) bool {
+	s = C{L: []int{}}
+	return true
+}
+
+func main() {
+	var s Shape = C{L: []int{1}}
+	match s {
+		c C if reset(s) => fmt.Println(c.L),
+		_ => {},
+	}
+}

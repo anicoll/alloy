@@ -1,0 +1,133 @@
+// du shows how much space a directory tree takes.
+//
+//	alloyc run du.alloy [-d depth] [-h] [-top n] [dir]
+package main
+
+import (
+	"fmt"
+	"os"
+	"args"
+	"path"
+	"strings"
+	"sort"
+)
+
+type Node struct {
+	name  string
+	size  int
+	files int
+	dirs  []Node
+}
+
+type Big struct {
+	path string
+	size int
+}
+
+func walk(dir string, big mut []Big) Result[Node] {
+	node := Node{name: path.Base(dir).clone()}
+	entries := os.ReadDir(dir)?
+	for _, name := range entries {
+		full := path.Join(dir, name)
+		info := match os.Stat(full) {
+			Ok(i) => i
+			Err(e) => {
+				fmt.Fprintln(os.Stderr, "du:", e)
+				continue
+			}
+		}
+		if info.IsDir {
+			child := walk(full, big)?
+			node.size += child.size
+			node.files += child.files
+			node.dirs.append(child)
+		} else {
+			node.size += info.Size
+			node.files++
+			big.append(Big{path: full.clone(), size: info.Size})
+		}
+	}
+	return Ok(node)
+}
+
+func human(n int) string {
+	if n < 1024 {
+		return fmt.Sprintf("%dB", n)
+	}
+	units := "KMGTP"
+	v := float64(n) / 1024.0
+	i := 0
+	for v >= 1024.0 && i < len(units) - 1 {
+		v /= 1024.0
+		i++
+	}
+	return fmt.Sprintf("%.1f%c", v, units[i])
+}
+
+func show(n int, readable bool) string {
+	if readable {
+		return human(n)
+	}
+	return fmt.Sprint(n)
+}
+
+func report(node Node, depth int, maxDepth int, readable bool) {
+	indent := strings.Repeat("  ", depth)
+	fmt.Printf("%10s %s%s/ (%d files)\n", show(node.size, readable), indent, node.name, node.files)
+	if depth >= maxDepth {
+		return
+	}
+	order := []int{}
+	for i := range len(node.dirs) {
+		order.append(i)
+	}
+	order.sort_by(func(a int, b int) bool {
+		if node.dirs[a].size != node.dirs[b].size {
+			return node.dirs[a].size > node.dirs[b].size
+		}
+		return node.dirs[a].name < node.dirs[b].name
+	})
+	for _, i := range order {
+		report(node.dirs[i], depth + 1, maxDepth, readable)
+	}
+}
+
+func main() {
+	p := args.New("du", "Summarise disk use of a directory tree.")
+	p.Usage("[dir]")
+	p.Int("d", 1, "how many levels to print")
+	p.Bool("H", false, "sizes like 4.0K instead of bytes")
+	p.Int("top", 0, "also list the largest files")
+	cl := p.MustParse()
+	rest := cl.Args()
+	root := "."
+	if len(rest) > 0 {
+		root = rest[0].clone()
+	}
+	big := []Big{}
+	node := match walk(root, big) {
+		Ok(n) => n
+		Err(e) => {
+			fmt.Fprintln(os.Stderr, "du:", e)
+			os.Exit(1)
+		}
+	}
+	readable := cl.BoolValue("H")
+	report(node, 0, cl.IntValue("d"), readable)
+	top := cl.IntValue("top")
+	if top > 0 {
+		sort.By(big, func(a Big, b Big) bool {
+			if a.size != b.size {
+				return a.size > b.size
+			}
+			return a.path < b.path
+		})
+		fmt.Println("\nlargest files:")
+		for i, f := range big {
+			if i == top {
+				break
+			}
+			fmt.Printf("%10s %s\n", show(f.size, readable), f.path)
+		}
+	}
+}

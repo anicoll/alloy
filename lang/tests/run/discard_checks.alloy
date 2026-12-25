@@ -1,0 +1,32 @@
+package main
+
+import "fmt"
+
+type P struct {
+	name string
+	n    int
+}
+
+func make_p(s string) P {
+	fmt.Println("made", s)
+	return P{name: s.clone(), n: 1}
+}
+
+func at(i int) int {
+	fmt.Println("index", i)
+	return i
+}
+
+func main() {
+	xs := []int{1, 2, 3}
+	ys := []string{"a", "b"}
+	_ = xs[1]
+	_ = make_p("x").name
+	_, b := ys[at(1)], 5
+	fmt.Println(b)
+	_ = ys
+	fmt.Println(ys)
+	i := len(xs)
+	_ = xs[i]
+	fmt.Println("not reached")
+}

@@ -1,0 +1,179 @@
+// Package tabwriter lines up tab separated columns, by Go's rules: a cell ends
+// at a tab, and a column is as wide as the widest cell in a run of lines that
+// have it. The text after a line's last tab isn't part of a column.
+//
+//	w := tabwriter.NewWriter(os.Stdout, 0, 8, 1, ' ', 0)
+//	fmt.Fprintf(w, "name\tsize\t\n")
+//	w.Flush()
+package tabwriter
+
+import "os"
+
+const AlignRight uint = 4 // flag: pad cells on the left
+const Debug uint = 32     // flag: print '|' between columns
+
+// Writer collects text; Format or Flush lines its columns up.
+type Writer struct {
+	out      os.File
+	text     []byte
+	minwidth int
+	tabwidth int
+	padding  int
+	padchar  byte
+	flags    uint
+}
+
+// NewWriter writes to out, as Go's tabwriter.NewWriter does. A negative size
+// panics.
+func NewWriter(out os.File, minwidth int, tabwidth int, padding int, padchar byte, flags uint) Writer {
+	if minwidth < 0 || tabwidth < 0 || padding < 0 {
+		panic("negative minwidth, tabwidth, or padding")
+	}
+	return Writer{out: out.Share(), text: []byte{}, minwidth: minwidth, tabwidth: tabwidth, padding: padding, padchar: padchar, flags: flags}
+}
+
+// Write collects p. It never returns Err.
+func (w mut Writer) Write(p []byte) Result[int] {
+	w.text.extend(p)
+	return Ok(len(p))
+}
+
+// WriteString collects s. It never returns Err.
+func (w mut Writer) WriteString(s string) Result[int] {
+	for i := 0; i < len(s); i++ {
+		w.text.append(s[i])
+	}
+	return Ok(len(s))
+}
+
+type __Cell struct {
+	start int
+	end   int
+	width int // in runes
+}
+
+// __width counts the runes of a cell.
+func __width(t []byte, a int, b int) int {
+	n := 0
+	for i := a; i < b; i++ {
+		if t[i] & 0xc0 != 0x80 {
+			n++
+		}
+	}
+	return n
+}
+
+// Format returns what was written with the columns lined up, and empties the
+// writer.
+func (w mut Writer) Format() string {
+	text := replace(w.text, []byte{})
+	lines := [][]__Cell{}
+	line := []__Cell{}
+	start := 0
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c == '\t' || c == '\n' {
+			line.append(__Cell{start: start, end: i, width: __width(text, start, i)})
+			start = i + 1
+			if c == '\n' {
+				lines.append(move(line))
+				line = []__Cell{}
+			}
+		}
+	}
+	open := len(line) > 0 || start < len(text)
+	if start < len(text) {
+		line.append(__Cell{start: start, end: len(text), width: __width(text, start, len(text))})
+	}
+	if open {
+		lines.append(move(line))
+	}
+	out := []byte{}
+	widths := []int{}
+	w.__block(text, lines, widths, 0, len(lines), out)
+	// Go ends the output as the input ended.
+	if len(text) > 0 && text[len(text) - 1] != '\n' && len(out) > 0 && out[len(out) - 1] == '\n' {
+		_ = out.pop()
+	}
+	return string(out)
+}
+
+// __block formats lines from..to, whose first len(widths) columns are known.
+func (w Writer) __block(text []byte, lines [][]__Cell, widths mut []int, from int, to int, out mut []byte) {
+	column := len(widths)
+	done := from
+	this := from
+	for this < to {
+		if column >= len(lines[this]) - 1 {
+			this++
+			continue
+		}
+		// A column starts here: print the lines before it, then find how far it
+		// goes and how wide it is.
+		w.__lines(text, lines, widths, done, this, out)
+		done = this
+		width := w.minwidth
+		for this < to && column < len(lines[this]) - 1 {
+			width = max(width, lines[this][column].width + w.padding)
+			this++
+		}
+		widths.append(width)
+		w.__block(text, lines, widths, done, this, out)
+		_ = widths.pop()
+		done = this
+	}
+	w.__lines(text, lines, widths, done, to, out)
+}
+
+func (w Writer) __lines(text []byte, lines [][]__Cell, widths []int, from int, to int, out mut []byte) {
+	for i := from; i < to; i++ {
+		for j, c := range lines[i] {
+			if j > 0 && w.flags & Debug != 0 {
+				out.append('|')
+			}
+			if j >= len(widths) {
+				for k := c.start; k < c.end; k++ {
+					out.append(text[k])
+				}
+				continue
+			}
+			right := w.flags & AlignRight != 0
+			if !right {
+				for k := c.start; k < c.end; k++ {
+					out.append(text[k])
+				}
+			}
+			w.__pad(c.width, widths[j], out)
+			if right {
+				for k := c.start; k < c.end; k++ {
+					out.append(text[k])
+				}
+			}
+		}
+		out.append('\n')
+	}
+}
+
+func (w Writer) __pad(width int, cell int, out mut []byte) {
+	if w.padchar == '\t' {
+		if w.tabwidth == 0 {
+			return
+		}
+		full := (cell + w.tabwidth - 1) / w.tabwidth * w.tabwidth
+		n := (full - width + w.tabwidth - 1) / w.tabwidth
+		for i := 0; i < n; i++ {
+			out.append('\t')
+		}
+		return
+	}
+	for i := width; i < cell; i++ {
+		out.append(w.padchar)
+	}
+}
+
+// Flush writes the lined up text to the file.
+func (w mut Writer) Flush() Result[void] {
+	s := w.Format()
+	_ = w.out.WriteString(s)?
+	return Ok()
+}

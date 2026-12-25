@@ -1,0 +1,25 @@
+// error: while "last" still refers to the one from the round of the loop before
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type C struct {
+	N int
+}
+
+func (c C) Area() int { return c.N }
+
+func main() {
+	cs := []C{C{N: 1}, C{N: 2}}
+	var d Shape = C{N: 0}
+	last := &d
+	for i := range cs {
+		var v &Shape = &cs[i]
+		fmt.Println(last.Area(), v.Area())
+		last = v
+	}
+}

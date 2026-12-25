@@ -1,0 +1,140 @@
+// Package unicode classifies runes. Draft 0 knows ASCII, Latin-1 and all white
+// space as Go does; of other letters only the Greek from U+0386 to U+03CE and
+// the Cyrillic from U+0400 to U+045F. Punctuation is ASCII only.
+package unicode
+
+// The accented Greek capitals and the letters whose other case is out of line.
+func __upper_odd(r rune) rune {
+	if r == 181 {
+		return 924
+	}
+	if r == 255 {
+		return 376
+	}
+	if r == 940 {
+		return 902
+	}
+	if r >= 941 && r <= 943 {
+		return r - 37
+	}
+	if r == 962 {
+		return 931
+	}
+	if r == 972 {
+		return 908
+	}
+	if r == 973 || r == 974 {
+		return r - 63
+	}
+	return r
+}
+
+func __lower_odd(r rune) rune {
+	if r == 376 {
+		return 255
+	}
+	if r == 902 {
+		return 940
+	}
+	if r >= 904 && r <= 906 {
+		return r + 37
+	}
+	if r == 908 {
+		return 972
+	}
+	if r == 910 || r == 911 {
+		return r + 63
+	}
+	return r
+}
+
+// ToUpper returns r in upper case.
+func ToUpper(r rune) rune {
+	if r >= 'a' && r <= 'z' {
+		return r - 32
+	}
+	if r < 128 {
+		return r
+	}
+	if r >= 224 && r <= 254 && r != 247 {
+		return r - 32
+	}
+	if r >= 945 && r <= 971 && r != 962 {
+		return r - 32
+	}
+	if r >= 1072 && r <= 1103 {
+		return r - 32
+	}
+	if r >= 1104 && r <= 1119 {
+		return r - 80
+	}
+	return __upper_odd(r)
+}
+
+// ToLower returns r in lower case.
+func ToLower(r rune) rune {
+	if r >= 'A' && r <= 'Z' {
+		return r + 32
+	}
+	if r < 128 {
+		return r
+	}
+	if r >= 192 && r <= 222 && r != 215 {
+		return r + 32
+	}
+	if r >= 913 && r <= 939 && r != 930 {
+		return r + 32
+	}
+	if r >= 1040 && r <= 1071 {
+		return r + 32
+	}
+	if r >= 1024 && r <= 1039 {
+		return r + 80
+	}
+	return __lower_odd(r)
+}
+
+// IsUpper reports whether r is an upper case letter.
+func IsUpper(r rune) bool {
+	return ToLower(r) != r
+}
+
+// IsLower reports whether r is a lower case letter.
+func IsLower(r rune) bool {
+	// These are lower case with no single capital.
+	return ToUpper(r) != r || r == 223 || r == 912 || r == 944
+}
+
+// IsLetter reports whether r is a letter.
+func IsLetter(r rune) bool {
+	if r < 128 {
+		c := r | 32
+		return c >= 'a' && c <= 'z'
+	}
+	return r == 170 || r == 186 || IsUpper(r) || IsLower(r)
+}
+
+// IsDigit reports whether r is a decimal digit.
+func IsDigit(r rune) bool {
+	return r >= '0' && r <= '9'
+}
+
+// IsSpace reports whether r is white space.
+func IsSpace(r rune) bool {
+	if r < 128 {
+		return r == ' ' || (r >= 9 && r <= 13)
+	}
+	return r == 133 || r == 160 || r == 5760 || (r >= 8192 && r <= 8202) || r == 8232 || r == 8233 || r == 8239 || r == 8287 || r == 12288
+}
+
+// IsPunct reports whether r is punctuation.
+func IsPunct(r rune) bool {
+	if r >= 128 {
+		return false
+	}
+	return r > 32 && r < 127 && !IsLetter(r) && !IsDigit(r) && !__symbol(r)
+}
+
+func __symbol(r rune) bool {
+	return r == '$' || r == '+' || r == '<' || r == '=' || r == '>' || r == '^' || r == '`' || r == '|' || r == '~'
+}

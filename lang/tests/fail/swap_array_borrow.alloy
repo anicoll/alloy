@@ -1,0 +1,16 @@
+// error: cannot change "xs" while "b" still refers to it
+// Swapping inside an array moves the borrow to another element.
+package main
+
+import "fmt"
+
+func first(xs []int) &[]int { return xs }
+
+func main() {
+	xs := []int{1}
+	a := [2]Option[&[]int]{Some(first(xs)), None}
+	swap(a, 0, 1)
+	b := a[1]
+	xs.append(2)
+	fmt.Println(b)
+}

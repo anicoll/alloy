@@ -1,0 +1,17 @@
+drop q1
+101 5
+q1
+drop q1
+no
+q1
+drop q1
+box 1
+int 2 string a something
+[1 1 1 9]
+5
+1
+q1
+drop q1
+5
+end
+drop q1

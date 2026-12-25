@@ -1,0 +1,540 @@
+// Package strings. Functions that only cut a string down return a borrowed
+// window (&string) and allocate nothing.
+package strings
+
+import "unicode"
+
+// __find returns the index of the first sub at or after from, or -1.
+func __find(s string, sub string, from int) int {
+	n := len(s)
+	m := len(sub)
+	if m == 0 {
+		if from <= n {
+			return from
+		}
+		return -1
+	}
+	base := str_ptr(s)
+	first := int32(sub[0])
+	at := from
+	for at + m <= n {
+		q := memchr(ptr_add(base, at), first, uint(n - m - at + 1))
+		if ptr_is_null(q) {
+			return -1
+		}
+		i := ptr_sub(q, base)
+		if m == 1 || memcmp(ptr_add(q, 1), ptr_add(str_ptr(sub), 1), uint(m - 1)) == 0 {
+			return i
+		}
+		at = i + 1
+	}
+	return -1
+}
+
+// __sub copies s[lo:hi]. With lend it is a view instead: a string that owns
+// nothing and is good only as long as s is. See __split.
+func __sub(s string, lo int, hi int, lend bool) string {
+	p := ptr_add(str_ptr(s), lo)
+	if lend {
+		return str_from_raw(p, hi - lo, 0)
+	}
+	return __str_copy(p, hi - lo)
+}
+
+// Index is the byte position of the first sub in s, or -1.
+func Index(s string, sub string) int {
+	return __find(s, sub, 0)
+}
+
+// IndexByte is the position of the first byte c in s, or -1.
+func IndexByte(s string, c byte) int {
+	if len(s) == 0 {
+		return -1
+	}
+	q := memchr(str_ptr(s), int32(c), uint(len(s)))
+	if ptr_is_null(q) {
+		return -1
+	}
+	return ptr_sub(q, str_ptr(s))
+}
+
+// IndexRune is the byte position of the first r in s, or -1.
+func IndexRune(s string, r rune) int {
+	for i, c := range s {
+		if c == r {
+			return i
+		}
+	}
+	return -1
+}
+
+// IndexAny is the byte position of the first rune of s that is in chars, or
+// -1.
+func IndexAny(s string, chars string) int {
+	for i, c := range s {
+		if IndexRune(chars, c) >= 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// LastIndex is the byte position of the last sub in s, or -1.
+func LastIndex(s string, sub string) int {
+	n := len(s)
+	m := len(sub)
+	for i := n - m; i >= 0; i-- {
+		if m == 0 || memcmp(ptr_add(str_ptr(s), i), str_ptr(sub), uint(m)) == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// LastIndexByte is the position of the last byte c in s, or -1.
+func LastIndexByte(s string, c byte) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
+}
+
+// Cut splits s around the first sep: the text before it and the text after.
+// It is None if sep is not in s.
+//
+//	if Some((key, value)) := strings.Cut(line, "=") { .. }
+func Cut(s string, sep string) Option[(&string, &string)] {
+	i := __find(s, sep, 0)
+	if i < 0 {
+		return None
+	}
+	return Some((s[:i], s[i + len(sep):]))
+}
+
+// Contains reports whether sub occurs in s.
+func Contains(s string, sub string) bool {
+	return __find(s, sub, 0) >= 0
+}
+
+// ContainsRune reports whether r occurs in s.
+func ContainsRune(s string, r rune) bool {
+	return IndexRune(s, r) >= 0
+}
+
+// ContainsAny reports whether any rune of chars occurs in s.
+func ContainsAny(s string, chars string) bool {
+	return IndexAny(s, chars) >= 0
+}
+
+// HasPrefix reports whether s starts with prefix.
+func HasPrefix(s string, prefix string) bool {
+	m := len(prefix)
+	return len(s) >= m && (m == 0 || memcmp(str_ptr(s), str_ptr(prefix), uint(m)) == 0)
+}
+
+// HasSuffix reports whether s ends with suffix.
+func HasSuffix(s string, suffix string) bool {
+	m := len(suffix)
+	n := len(s)
+	return n >= m && (m == 0 || memcmp(ptr_add(str_ptr(s), n - m), str_ptr(suffix), uint(m)) == 0)
+}
+
+// Count counts non-overlapping occurrences; an empty sub counts runes + 1.
+func Count(s string, sub string) int {
+	c := 0
+	if len(sub) == 0 {
+		for _, _ := range s {
+			c++
+		}
+		return c + 1
+	}
+	if len(sub) == 1 {
+		// Small counters let one instruction count more bytes.
+		b := sub[0]
+		for start := 0; start < len(s); start += 65535 {
+			part := uint16(0)
+			for _, x := range []byte(s[start:min(start + 65535, len(s))]) {
+				if x == b {
+					part++
+				}
+			}
+			c += int(part)
+		}
+		return c
+	}
+	at := 0
+	for {
+		i := __find(s, sub, at)
+		if i < 0 {
+			return c
+		}
+		c++
+		at = i + len(sub)
+	}
+}
+
+// SplitN splits around sep into at most n parts; n < 0 means all.
+func SplitN(s string, sep string, n int) []string {
+	return __split(s, sep, n, false)
+}
+
+// __split does the work of Split and SplitN. Where the program only reads the
+// parts, and no longer than s lives unchanged, the compiler makes it a call
+// with lend (own/pieces.go) and the parts are views of s. Nothing else may
+// pass true.
+func __split(s string, sep string, n int, lend bool) []string {
+	out := []string{}
+	if n == 0 {
+		return out
+	}
+	start := 0
+	if len(sep) == 0 {
+		// One part per rune.
+		for start < len(s) && (n < 0 || len(out) < n - 1) {
+			_, w := __rune_at(s, start)
+			out.append(__sub(s, start, start + w, lend))
+			start += w
+		}
+		if start < len(s) {
+			out.append(__sub(s, start, len(s), lend))
+		}
+		return out
+	}
+	for n < 0 || len(out) < n - 1 {
+		i := __find(s, sep, start)
+		if i < 0 {
+			break
+		}
+		out.append(__sub(s, start, i, lend))
+		start = i + len(sep)
+	}
+	out.append(__sub(s, start, len(s), lend))
+	return out
+}
+
+// Split cuts s at every sep.
+func Split(s string, sep string) []string {
+	return __split(s, sep, -1, false)
+}
+
+func __is_space(c byte) bool {
+	return c == ' ' || (c >= 9 && c <= 13)
+}
+
+// Fields splits around runs of white space.
+func Fields(s string) []string {
+	return __fields(s, false)
+}
+
+func __fields(s string, lend bool) []string { // lend: see __split
+	out := []string{}
+	n := len(s)
+	i := 0
+	for i < n {
+		for i < n && __is_space(s[i]) {
+			i++
+		}
+		start := i
+		i = __word_end(s, i)
+		if i > start {
+			out.append(__sub(s, start, i, lend))
+		}
+	}
+	return out
+}
+
+// TrimSpace cuts white space off both ends.
+func TrimSpace(s string) &string {
+	i := 0
+	j := len(s)
+	for i < j && __is_space(s[i]) {
+		i++
+	}
+	for j > i && __is_space(s[j - 1]) {
+		j--
+	}
+	return s[i:j]
+}
+
+func __cut_left(s string, cutset string) int {
+	i := 0
+	for i < len(s) {
+		r, w := __rune_at(s, i)
+		if IndexRune(cutset, r) < 0 {
+			break
+		}
+		i += w
+	}
+	return i
+}
+
+func __cut_right(s string, cutset string, lo int) int {
+	j := len(s)
+	for j > lo {
+		k := j - 1
+		for k > lo && s[k] & 192 == 128 {
+			k--
+		}
+		r, _ := __rune_at(s, k)
+		if IndexRune(cutset, r) < 0 {
+			break
+		}
+		j = k
+	}
+	return j
+}
+
+// Trim cuts the runes in cutset off both ends.
+func Trim(s string, cutset string) &string {
+	i := __cut_left(s, cutset)
+	j := __cut_right(s, cutset, i)
+	return s[i:j]
+}
+
+// TrimLeft cuts the runes in cutset off the start.
+func TrimLeft(s string, cutset string) &string {
+	i := __cut_left(s, cutset)
+	return s[i:]
+}
+
+// TrimRight cuts the runes in cutset off the end.
+func TrimRight(s string, cutset string) &string {
+	j := __cut_right(s, cutset, 0)
+	return s[:j]
+}
+
+// TrimPrefix returns s without prefix, or all of s if it does not start with
+// it.
+func TrimPrefix(s string, prefix string) &string {
+	i := 0
+	if HasPrefix(s, prefix) {
+		i = len(prefix)
+	}
+	return s[i:]
+}
+
+// TrimSuffix returns s without suffix, or all of s if it does not end with it.
+func TrimSuffix(s string, suffix string) &string {
+	j := len(s)
+	if HasSuffix(s, suffix) {
+		j -= len(suffix)
+	}
+	return s[:j]
+}
+
+// Replace replaces the first n occurrences of old; n < 0 means all.
+func Replace(s string, old string, new string, n int) string {
+	out := Builder{}
+	start := 0
+	done := 0
+	for n < 0 || done < n {
+		i := -1
+		if len(old) == 0 {
+			if done == 0 {
+				i = 0
+			} else if start < len(s) {
+				_, w := __rune_at(s, start)
+				i = start + w
+			}
+		} else {
+			i = __find(s, old, start)
+		}
+		if i < 0 {
+			break
+		}
+		out.__add(s, start, i)
+		out.WriteString(new)
+		start = i + len(old)
+		done++
+	}
+	out.__add(s, start, len(s))
+	return out.Build()
+}
+
+// ReplaceAll returns s with every old replaced by new.
+func ReplaceAll(s string, old string, new string) string {
+	return Replace(s, old, new, -1)
+}
+
+// Repeat returns s written count times. It panics if count is negative.
+func Repeat(s string, count int) string {
+	if count < 0 {
+		panic("strings: negative Repeat count")
+	}
+	if len(s) == 0 || count == 0 {
+		return ""
+	}
+	if count > 1 << 47 / len(s) { // as for lists
+		panic("strings: Repeat result is too long")
+	}
+	n := len(s) * count
+	p := mem_alloc[byte](n)
+	mem_copy(p, str_ptr(s), len(s))
+	done := len(s)
+	for done < n {
+		c := min(done, n - done)
+		mem_copy(ptr_add(p, done), p, c)
+		done += c
+	}
+	return str_from_raw(p, n, n)
+}
+
+// Join concatenates elems with sep between them.
+func Join(elems []string, sep string) string {
+	return elems.join(sep)
+}
+
+// Simple case mapping for ASCII, Latin-1, basic Greek and basic Cyrillic.
+func __map_case(s string, up bool) string {
+	n := len(s)
+	if n == 0 {
+		return ""
+	}
+	if n <= 8 {
+		w := __load_short(str_ptr(s), n)
+		if w & __high8 == 0 {
+			// A block of 16 bytes is the smallest there is.
+			q := mem_alloc[byte](16)
+			__store64(q, __case8(w, up))
+			return str_from_raw(q, n, 16)
+		}
+	}
+	// The mappings above never change the encoded length.
+	p := mem_alloc[byte](n)
+	i := __case_ascii(p, s, up)
+	for i < n {
+		c := s[i]
+		if c < 128 {
+			x := c
+			if up {
+				if c >= 'a' && c <= 'z' {
+					x = c - 32
+				}
+			} else if c >= 'A' && c <= 'Z' {
+				x = c + 32
+			}
+			ptr_store(ptr_add(p, i), x)
+			i++
+		} else {
+			r, w := __rune_at(s, i)
+			if w == 1 {
+				ptr_store(ptr_add(p, i), c)
+			} else {
+				mapped := r
+				if up {
+					mapped = unicode.ToUpper(r)
+				} else {
+					mapped = unicode.ToLower(r)
+				}
+				_ = __put_rune(ptr_add(p, i), mapped)
+			}
+			i += w
+		}
+	}
+	return str_from_raw(p, n, n)
+}
+
+// ToUpper returns s in upper case.
+func ToUpper(s string) string {
+	return __map_case(s, true)
+}
+
+// ToLower returns s in lower case.
+func ToLower(s string) string {
+	return __map_case(s, false)
+}
+
+// EqualFold reports whether a and b are equal when case is ignored.
+func EqualFold(a string, b string) bool {
+	i := 0
+	j := 0
+	for i < len(a) && j < len(b) {
+		x, w := __rune_at(a, i)
+		y, v := __rune_at(b, j)
+		if x != y && unicode.ToLower(x) != unicode.ToLower(y) {
+			return false
+		}
+		i += w
+		j += v
+	}
+	return i == len(a) && j == len(b)
+}
+
+// ---- Builder ----
+
+// Builder builds a string piece by piece. Its zero value is ready to use.
+type Builder struct {
+	buf []byte
+}
+
+func (b mut Builder) __bytes(p rawptr[byte], n int) {
+	at := len(b.buf)
+	if at + n > list_cap(b.buf) {
+		b.buf.__grow(at + n)
+	}
+	d := list_ptr(b.buf)
+	__copy(ptr_add(d, at), p, n)
+	list_set(b.buf, d, at + n, list_cap(b.buf))
+}
+
+func (b mut Builder) __add(s string, lo int, hi int) {
+	b.__bytes(ptr_add(str_ptr(s), lo), hi - lo)
+}
+
+// WriteString appends s.
+func (b mut Builder) WriteString(s string) {
+	b.__bytes(str_ptr(s), len(s))
+}
+
+// Write appends bytes.
+func (b mut Builder) Write(p []byte) {
+	b.__bytes(list_ptr(p), len(p))
+}
+
+// WriteByte appends one byte.
+func (b mut Builder) WriteByte(c byte) {
+	b.buf.append(c)
+}
+
+// WriteRune appends r encoded as UTF-8.
+func (b mut Builder) WriteRune(r rune) {
+	var tmp [4]byte
+	p := ptr_cast[byte](ptr_of(tmp))
+	n := __put_rune(p, r)
+	b.__bytes(p, n)
+}
+
+// Grow makes room for n more bytes.
+func (b mut Builder) Grow(n int) {
+	b.buf.reserve(n)
+}
+
+// Reset empties the builder and keeps its space.
+func (b mut Builder) Reset() {
+	b.buf.clear()
+}
+
+// Len is the number of bytes written.
+func (b Builder) Len() int {
+	return len(b.buf)
+}
+
+// String copies the contents out.
+func (b Builder) String() string {
+	return __str_from_bytes(b.buf)
+}
+
+// View borrows the contents without copying.
+func (b Builder) View() &string {
+	return str_window(list_ptr(b.buf), len(b.buf))
+}
+
+// Build turns the builder into its string without copying.
+func (b own Builder) Build() string {
+	l := replace(b.buf, []byte{})
+	s := str_from_raw(list_ptr(l), len(l), list_cap(l))
+	forget(l)
+	return s
+}

@@ -1,0 +1,83 @@
+package main
+
+import "fmt"
+
+type Op enum {
+	Push(int)
+	Load(int)
+	Store(int)
+	Add
+	Sub
+	Mul
+	Less
+	JumpIfNot(int)
+	Jump(int)
+	Halt
+}
+
+func run(code []Op, limit int) int {
+	stack := make([]int, 64)
+	vars := make([]int, 8)
+	vars[2] = limit
+	sp := 0
+	pc := 0
+	for {
+		op := code[pc]
+		pc++
+		match op {
+			Push(v) => {
+				stack[sp] = v
+				sp++
+			}
+			Load(i) => {
+				stack[sp] = vars[i]
+				sp++
+			}
+			Store(i) => {
+				sp--
+				vars[i] = stack[sp]
+			}
+			Add => {
+				sp--
+				stack[sp - 1] += stack[sp]
+			}
+			Sub => {
+				sp--
+				stack[sp - 1] -= stack[sp]
+			}
+			Mul => {
+				sp--
+				stack[sp - 1] *= stack[sp]
+			}
+			Less => {
+				sp--
+				if stack[sp - 1] < stack[sp] {
+					stack[sp - 1] = 1
+				} else {
+					stack[sp - 1] = 0
+				}
+			}
+			JumpIfNot(to) => {
+				sp--
+				if stack[sp] == 0 {
+					pc = to
+				}
+			}
+			Jump(to) => pc = to
+			Halt => return vars[0]
+		}
+	}
+}
+
+func main() {
+	// for i := 0; i < limit; i++ { sum = sum * 3 + i - 1 }
+	code := []Op{
+		Push(0), Store(0), Push(0), Store(1),
+		Load(1), Load(2), Less, JumpIfNot(19),
+		Load(0), Push(3), Mul, Load(1), Add, Push(1), Sub, Store(0),
+		Load(1), Push(1), Jump(20),
+		Halt,
+		Add, Store(1), Jump(4),
+	}
+	fmt.Println(run(code, 10000000))
+}

@@ -1,0 +1,13 @@
+// error: borrow
+package main
+
+import "fmt"
+
+func main() {
+	var w_ Option[&int] = None
+	if true {
+		xs := []int{1, 2}
+		w_ = xs.first()
+	}
+	fmt.Println(w_)
+}

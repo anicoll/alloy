@@ -1,0 +1,64 @@
+package main
+
+import "fmt"
+
+type Hook struct {
+	name string
+	f    func(int) int
+}
+
+// An own func takes lists and maps of funcs with it.
+func all(fs own []func(int) int) func(int) int {
+	return own func(x int) int {
+		n := x
+		for _, f := range fs {
+			n = f(n)
+		}
+		return n
+	}
+}
+
+func named(m own map[string]func() string) func(string) string {
+	return own func(k) {
+		if Some(f) := m[k] {
+			return f()
+		}
+		return "no " + k
+	}
+}
+
+func first(o own Option[func() string]) func() string {
+	return own func() => match o {
+		Some(f) => f()
+		None => "none"
+	}
+}
+
+func main() {
+	k := 10
+	add := []func(int) int{func(x) => x + 1, own func(x) => x * k}
+	add.append(func(x) => x - 3)
+	f := all(add)
+	fmt.Println(f(1), f(2))
+
+	word := "hi".clone()
+	say := named(map[string]func() string{"a": own func() => word + "!"})
+	fmt.Println(say("a"), say("b"))
+	fmt.Println(first(Some(func() => "some"))(), first(None)())
+
+	hooks := []Hook{Hook{"twice", func(x) => 2 * x}}
+	g := own func() {
+		for _, h := range hooks {
+			fmt.Println(h.name, h.f(4))
+		}
+	}
+	g()
+	jobs := []func(){func() { fmt.Println("job") }}
+	scope {
+		go func() {
+			for _, j := range jobs {
+				j()
+			}
+		}()
+	}
+}

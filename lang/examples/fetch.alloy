@@ -1,0 +1,91 @@
+// fetch is a small HTTP client. Several URLs are fetched at once and printed
+// in the order given.
+//
+//	alloyc run fetch.alloy http://127.0.0.1:8080/keys
+//	alloyc run fetch.alloy -i -X PUT -d Ann http://127.0.0.1:8080/keys/name
+//
+// There is no TLS yet, so https URLs are refused.
+package main
+
+import (
+	"args"
+	"fmt"
+	"http"
+	"os"
+	"strings"
+	"time"
+)
+
+type options struct {
+	method  string
+	data    string
+	header  string
+	include bool
+}
+
+func fetch(c http.Client, url string, o options) Result[string] {
+	r := http.NewRequest(o.method, url)
+	if len(o.header) > 0 {
+		colon := strings.IndexByte(o.header, ':')
+		if colon < 0 {
+			return Err(errorf("-H needs \"Name: value\""))
+		}
+		r.SetHeader(o.header[:colon], strings.TrimSpace(o.header[colon + 1:]))
+	}
+	r.Body = []byte(o.data)
+	res := c.Do(r)?
+	out := strings.Builder{}
+	if o.include {
+		fmt.Fprintf(&out, "%s %d %s\n", res.Proto, res.Status, http.StatusText(res.Status))
+		fmt.Fprintf(&out, "Content-Type: %s\n\n", res.Header("Content-Type"))
+	}
+	out.Write(res.Body)
+	if res.Status >= 400 {
+		return Err(errorf("status %d: %s", res.Status, strings.TrimSpace(out.View())))
+	}
+	return Ok(out.String())
+}
+
+func main() {
+	p := args.New("fetch", "Fetch URLs over HTTP")
+	p.Usage("url...")
+	p.String("X", "", "method (GET, or POST with -d)")
+	p.String("d", "", "request body")
+	p.String("H", "", "a header, \"Name: value\"")
+	p.Bool("i", false, "show the status and content type")
+	p.Int("timeout", 30, "seconds for each URL")
+	cl := p.MustParse()
+	urls := cl.Args()
+	if len(urls) == 0 {
+		fmt.Eprintln(p.Help())
+		os.Exit(2)
+	}
+	o := options{method: cl.StringValue("X").clone(), data: cl.StringValue("d").clone(), header: cl.StringValue("H").clone(), include: cl.BoolValue("i")}
+	if len(o.method) == 0 {
+		o.method = "GET"
+		if len(o.data) > 0 {
+			o.method = "POST"
+		}
+	}
+	client := http.NewClient()
+	client.Timeout = time.Duration(cl.IntValue("timeout")) * time.Second
+	failed := false
+	scope {
+		tasks := []Task[Result[string]]{}
+		for _, u := range urls {
+			tasks.append(go fetch(client, u, o))
+		}
+		for i, t := range tasks {
+			match t.wait() {
+				Ok(text) => fmt.Print(text)
+				Err(e) => {
+					fmt.Eprintf("fetch %s: %s\n", urls[i], e.message())
+					failed = true
+				}
+			}
+		}
+	}
+	if failed {
+		os.Exit(1)
+	}
+}

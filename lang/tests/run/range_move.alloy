@@ -1,0 +1,81 @@
+// range move(xs) moves the elements out of the list.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Res struct {
+	Name string
+}
+
+func (r mut Res) drop() { fmt.Println("drop", r.Name) }
+
+type Stack []Res
+
+func mk(n int) []Res {
+	var out []Res
+	for i := range n {
+		out = append(out, Res{fmt.Sprint("r", i)})
+	}
+	return out
+}
+
+func keep(rs mut []Res, r own Res) { rs = append(rs, r) }
+
+func find(xs own []Res, name string) Option[Res] {
+	for _, x := range move(xs) {
+		if x.Name == name {
+			return Some(x)
+		}
+	}
+	return None
+}
+
+func main() {
+	var kept []Res
+	for i, r := range move(mk(4)) {
+		if i == 2 {
+			continue
+		}
+		if i%2 == 1 {
+			keep(kept, r)
+			continue
+		}
+		fmt.Println("see", r.Name)
+	}
+	fmt.Println("kept", len(kept))
+	xs := mk(4)
+	for i, r := range move(xs) {
+		fmt.Println(i, r.Name)
+		if i == 1 {
+			break
+		}
+	}
+	fmt.Println("after break")
+	if Some(r) := find(mk(3), "r1") {
+		fmt.Println("found", r.Name)
+	}
+	st := Stack(mk(1))
+	for _, r := range move(st) {
+		fmt.Println(r.Name)
+	}
+	var words []string
+	for _, w := range move(strings.Split("a b c", " ")) {
+		words = append(words, w)
+	}
+	fmt.Println(words)
+	fns := []func() int{own func() => 1, own func() => len(words)}
+	for _, f := range move(fns) {
+		fmt.Println(f())
+	}
+	for _, m := range move([][]int{{1},{2, 3}}) {
+		m.append(9)
+		fmt.Println(m)
+	}
+	for _, x := range move([]string{}) {
+		fmt.Println(x)
+	}
+	fmt.Println("end")
+}

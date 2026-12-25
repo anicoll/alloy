@@ -1,0 +1,19 @@
+package main
+
+import "fmt"
+
+func main() {
+	text := ""
+	for i := 0; i < 20000; i++ {
+		text += "plain ascii words, then é ü ñ, 日本語 and 🙂. "
+	}
+	sum := 0
+	count := 0
+	for r := 0; r < 100; r++ {
+		for i, c := range text {
+			sum += int(c) ^ i
+			count++
+		}
+	}
+	fmt.Println(len(text), count, sum)
+}

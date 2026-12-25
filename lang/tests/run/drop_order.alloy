@@ -1,0 +1,117 @@
+package main
+
+import "fmt"
+
+type Noisy struct {
+	name string
+}
+
+func (n mut Noisy) drop() {
+	fmt.Println("drop", n.name)
+}
+
+func make_(name string) Noisy {
+	return Noisy{name: name.clone()}
+}
+
+func scoped() {
+	a := make_("a")
+	b := make_("b")
+	{
+		c := make_("c")
+		fmt.Println("inner", c.name)
+	}
+	fmt.Println("outer", a.name, b.name)
+}
+
+func consume(n own Noisy) {
+	fmt.Println("consume", n.name)
+}
+
+func borrow(n Noisy) {
+	fmt.Println("borrow", n.name)
+}
+
+func branch(flag bool) {
+	d := make_("d")
+	if flag {
+		consume(d)
+	}
+	fmt.Println("after if", flag)
+}
+
+func loop() {
+	for i := 0; i < 2; i++ {
+		x := make_(fmt.Sprintf("x%d", i))
+		if i == 0 {
+			borrow(x)
+			continue
+		}
+		consume(x)
+	}
+}
+
+func reassign() {
+	v := make_("old")
+	v = make_("new")
+	fmt.Println("has", v.name)
+}
+
+func early(n int) {
+	a := make_("early-a")
+	if n > 0 {
+		return
+	}
+	b := make_("early-b")
+	borrow(b)
+	borrow(a)
+}
+
+type Pair struct {
+	left  Noisy
+	right Noisy
+}
+
+func (p mut Pair) drop() {
+	fmt.Println("drop pair")
+}
+
+func nested() {
+	p := Pair{left: make_("left"), right: make_("right")}
+	borrow(p.left)
+}
+
+func list() {
+	xs := []Noisy{}
+	xs.append(make_("l1"))
+	xs.append(make_("l2"))
+	xs.append(make_("l3"))
+	v := xs.pop()
+	fmt.Println("popped")
+}
+
+func temp() {
+	_ = make_("temp")
+	fmt.Println("after temp")
+}
+
+func main() {
+	scoped()
+	fmt.Println("--")
+	branch(true)
+	fmt.Println("--")
+	branch(false)
+	fmt.Println("--")
+	loop()
+	fmt.Println("--")
+	reassign()
+	fmt.Println("--")
+	early(1)
+	early(0)
+	fmt.Println("--")
+	nested()
+	fmt.Println("--")
+	list()
+	fmt.Println("--")
+	temp()
+}

@@ -1,0 +1,9 @@
+Circle(1) 3
+Rect(2, 3) 6
+Empty 0
+(3*x+-4) 11
+zero small-true huge-false negative other
+1 2 -1
+7 -1 -2
+2
+321

@@ -1,0 +1,100 @@
+// std functions that no other program calls: slices, maps, containers, csv,
+// json values, io and bufio.
+package main
+
+import (
+	"bufio"
+	"container/list"
+	"container/set"
+	"encoding/csv"
+	"fmt"
+	"io"
+	"json"
+	"maps"
+	"os"
+	"slices"
+)
+
+func main() Result[void] {
+	xs := []int{1, 3, 5, 7}
+	fmt.Println(slices.BinarySearchFunc(xs, 5, func(a, b) => a - b))
+	fmt.Println(slices.BinarySearchFunc(xs, 4, func(a, b) => a - b))
+	ys := slices.Clone(xs)
+	slices.Reverse(ys)
+	fmt.Println(xs, ys, slices.IsSorted(xs), slices.IsSorted(ys), slices.IsSorted([]int{}))
+	fmt.Println(slices.IndexFunc(xs, func(x) => x > 2), slices.ContainsFunc(xs, func(x) => x > 7))
+	fmt.Println(slices.MinFunc(ys, func(a, b) => a - b), slices.MinFunc([]int{}, func(a, b) => a - b))
+
+	m := map[string]int{"a": 1, "b": 2}
+	maps.Copy(m, map[string]int{"b": 3, "c": 4})
+	fmt.Println(m)
+
+	l := list.New[string]()
+	a := l.PushBack("a")
+	c := l.PushBack("c")
+	b := l.InsertAfter("b", a)
+	l.MoveToFront(c)
+	e := l.Front()
+	for Some(el) := e {
+		fmt.Print(l.Value(el).unwrap())
+		e = l.Next(el)
+	}
+	fmt.Println()
+	p := l.Prev(b)
+	fmt.Println(l.Value(p.unwrap()), l.Prev(c))
+
+	s := set.New[int]()
+	s.Add(1)
+	t := set.Of(1, 2)
+	fmt.Println(s.SubsetOf(t), t.SubsetOf(s), set.New[int]().SubsetOf(s))
+
+	r := csv.NewReader("a,b\n\"c\nd\",\"e\"\"f\"\n")
+	for {
+		rec := r.Read()?
+		match move(rec) {
+			Some(fields) => {
+				for _, x := range fields {
+					fmt.Printf("%q ", x)
+				}
+				fmt.Println()
+			}
+			None => break
+		}
+	}
+	w := csv.NewWriter(os.Stdout)
+	w.WriteAll([][]string{{"x", " y", "z,", "q\"", ""},{"\\.", "\tt", "\u00a0n", "\vv", "a\r\nb"}})?
+
+	v := json.Parse("{\"s\":\"x\",\"i\":3,\"f\":1.5,\"b\":true,\"n\":null,\"a\":[1,2]}")?
+	get := func(k string) string {
+		x := v.Get(k).unwrap()
+		return fmt.Sprint(x.AsString(), " ", x.AsInt(), " ", x.AsFloat(), " ", x.AsBool(), " ", x.IsNull(), " ", x.Len())
+	}
+	for _, k := range []string{"s", "i", "f", "b", "n", "a"} {
+		fmt.Println(k, get(k))
+	}
+	arr := v.Get("a").unwrap()
+	fmt.Println(arr.At(1), arr.At(2), arr.At(-1), v.At(0))
+	fmt.Println(json.Valid("[1,2]"), json.Valid("[1,]"), json.Valid(""), json.Valid("1 2"), json.Valid("\"\\ud800\""))
+	fmt.Println(json.Indent("{\"a\":[1,{},[]],\"b\":\"{,}\"}", ">", "  "))
+
+	f, name := os.CreateTemp("", "std*")?
+	defer os.Remove(name)
+	_ = f.WriteString("one\ntwo\nthree\n")?
+	f.Close()?
+	in := os.Open(name)?
+	sc := bufio.NewScannerFrom(in)
+	for sc.Scan() {
+		fmt.Print("[", sc.Text(), "]")
+	}
+	fmt.Println()
+	src := os.Open(name)?
+	head := make([]byte, 5)
+	fmt.Println(io.ReadFull(src, head), string(head))
+	big := make([]byte, 100)
+	fmt.Println(io.ReadFull(src, big), string(big[:9]))
+	fmt.Println(io.ReadFull(src, big))
+	again := os.Open(name)?
+	out := os.NewFile(os.Stdout.Fd())
+	fmt.Println(io.Copy(out, again))
+	return Ok()
+}

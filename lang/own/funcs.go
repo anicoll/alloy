@@ -1,0 +1,180 @@
+package own
+
+import (
+	"github.com/anicoll/alloy/lang/hir"
+	"github.com/anicoll/alloy/lang/mir"
+	"github.com/anicoll/alloy/lang/own/flow"
+	"github.com/anicoll/alloy/lang/types"
+)
+
+// Calling a closure that changes what it borrowed is an exclusive use of the
+// closure: a second call inside the first, or in another task, would hold two
+// exclusive borrows of the same variable. The type of a func value doesn't say
+// whether it is such a closure, and a func parameter is a plain shared borrow.
+// So changers finds, over the whole program, the locals that may hold or refer
+// to one. For those, own treats every shared borrow of the func value, and
+// every copy of such a borrow, as exclusive.
+//
+// Own funcs that change their captures are not included: they can be stored
+// anywhere, so they carry a busy word that is tested at run time
+// (hir.Func.Guarded).
+type changers struct {
+	p     *mir.Program
+	of    map[*mir.Func][]bool
+	again bool
+}
+
+func findChangers(p *mir.Program) *changers {
+	c := &changers{p: p, of: map[*mir.Func][]bool{}}
+	var fs []*mir.Func
+	for _, f := range p.Funcs {
+		if f.Extern || len(f.Blocks) == 0 {
+			continue
+		}
+		for i, l := range f.Locals {
+			// The env parameter of a closure stands for its captures.
+			if carriesFunc(l.Type, nil) || f.IsClosure && i == f.NParams {
+				c.of[f] = make([]bool, len(f.Locals))
+				fs = append(fs, f)
+				break
+			}
+		}
+	}
+	for c.again = true; c.again; {
+		c.again = false
+		for _, f := range fs {
+			c.scan(f)
+		}
+	}
+	return c
+}
+
+// carriesFunc reports whether a func value can be reached through a t.
+func carriesFunc(t *types.Type, seen map[*types.Type]bool) bool {
+	switch t.Kind {
+	case types.Func:
+		return true
+	case types.Ref, types.Box, types.List, types.Array, types.RawPtr:
+		return carriesFunc(t.Elem, seen)
+	case types.Tuple:
+		for _, e := range t.Elems {
+			if carriesFunc(e, seen) {
+				return true
+			}
+		}
+	case types.Struct, types.Enum:
+		if seen[t] {
+			return false
+		}
+		if seen == nil {
+			seen = map[*types.Type]bool{}
+		}
+		seen[t] = true
+		for _, a := range t.Named.Args { // fields can't hold borrowing closures
+			if carriesFunc(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *changers) mark(f *mir.Func, l mir.LocalID) {
+	if set := c.of[f]; set != nil && !set[l] {
+		set[l] = true
+		c.again = true
+	}
+}
+
+func (c *changers) scan(f *mir.Func) {
+	set := c.of[f]
+	has := func(o *mir.Operand) bool { return o.Kind != mir.OpConst && set[o.Place.Local] }
+	flow1 := func(dst mir.LocalID) {
+		if carriesFunc(f.Locals[dst].Type, nil) {
+			c.mark(f, dst)
+		}
+	}
+	task := false
+	for _, b := range f.Blocks {
+		for _, s := range b.Stmts {
+			switch s := s.(type) {
+			case *mir.Assign:
+				from := false
+				switch r := s.X.(type) {
+				case *mir.Ref:
+					from = set[r.Place.Local]
+				case *mir.Window:
+					from = set[r.Place.Local]
+				case *mir.FuncVal:
+					if r.EnvDrop == "" && r.Env.Kind != mir.OpConst {
+						from = has(&r.Env) || changesEnv(r.Env.Type)
+						if g := c.p.BySym[r.Sym]; g != nil && has(&r.Env) {
+							c.mark(g, mir.LocalID(g.NParams))
+						}
+					}
+				default:
+					flow.RvalueOperands(r, func(o *mir.Operand) { from = from || has(o) })
+				}
+				if from {
+					flow1(s.Dst.Local)
+				}
+				if in, ok := s.X.(*mir.Intrinsic); ok && in.Op == hir.PtrStore && from && in.Args[0].Kind != mir.OpConst {
+					flow1(in.Args[0].Place.Local)
+				}
+			case *mir.Call:
+				from := s.Ptr != nil && has(s.Ptr)
+				for i := range s.Args {
+					o := &s.Args[i]
+					if o.Kind == mir.OpConst {
+						if sym, ok := o.Const.(mir.FnSym); ok && task && s.Sym == "rt_task_new" {
+							if g := c.p.BySym[string(sym)]; g != nil {
+								c.mark(g, 1)
+							}
+						}
+						continue
+					}
+					if !has(o) {
+						continue
+					}
+					from = true
+					if s.Sym != "" {
+						c.argument(c.p.BySym[s.Sym], i)
+						continue
+					}
+					// Any func value of this shape may be the one called.
+					for _, g := range c.p.Funcs {
+						if g.IsClosure && i+1 < g.NParams && g.Locals[i+1].Type == f.PlaceType(o.Place) {
+							c.argument(g, i)
+						}
+					}
+				}
+				if from {
+					flow1(s.Dst.Local)
+				}
+			case *mir.Hold:
+				for i := range s.Args {
+					task = task || has(&s.Args[i])
+				}
+			}
+		}
+	}
+}
+
+func (c *changers) argument(g *mir.Func, i int) {
+	if g != nil && !g.Extern && i < g.NParams && carriesFunc(g.Locals[i+1].Type, nil) {
+		c.mark(g, mir.LocalID(i+1))
+	}
+}
+
+// changesEnv: an exclusive borrow among the captures. t is &(captures).
+func changesEnv(t *types.Type) bool {
+	if t == nil || t.Kind != types.Ref || t.Elem.Kind != types.Tuple {
+		return false
+	}
+	for _, e := range t.Elem.Elems {
+		if e.Kind == types.Ref && e.Mut {
+			return true
+		}
+	}
+	return false
+}

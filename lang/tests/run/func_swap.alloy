@@ -1,0 +1,43 @@
+package main
+
+import "fmt"
+
+type S struct {
+	f func() int
+	n int
+}
+
+func count(n int) func() int { return own func() int { n += 1; return n } }
+
+func main() {
+	d := []func() int{count(10), count(20), count(30)}
+	swap(d, 0, 2)
+	swap(d, 1, 1)
+	a := count(1)
+	b := count(2)
+	swap(a, b)
+	fmt.Println(d[0](), d[1](), d[2](), a(), b())
+	// The same through captures and parameters of a closure.
+	k := func(e mut []func() int) {
+		swap(d, 0, 1)
+		swap(e, 0, 1)
+		x := replace(d[0], count(90))
+		e.append(x)
+		d.append(e.pop().unwrap())
+		swap(d[0], e[0])
+	}
+	e := []func() int{count(3), count(4)}
+	k(e)
+	for _, f := range d {
+		fmt.Print(f(), " ")
+	}
+	for _, f := range e {
+		fmt.Print(f(), " ")
+	}
+	fmt.Println()
+	s := S{f: count(1), n: 1}
+	t := S{f: count(5), n: 2}
+	h := func(o mut S) { swap(s.f, o.f) }
+	h(t)
+	fmt.Println(s.f(), t.f())
+}

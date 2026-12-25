@@ -1,0 +1,164 @@
+// UDP, Unix sockets, timeouts, cancellation of blocked socket calls, lookup,
+// half close, a large transfer and io over files and connections.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strings"
+	"time"
+)
+
+func udp() Result[void] {
+	a := net.ListenPacket("udp", "127.0.0.1:0")?
+	b := net.ListenPacket("udp", "127.0.0.1:0")?
+	_ = b.WriteTo([]byte("ping"), a.Addr())?
+	buf := make([]byte, 64)
+	n, from := a.ReadFrom(buf)?
+	fmt.Println("udp", string(buf[:n].clone()), from == b.Addr())
+	a.SetReadTimeout(20 * time.Millisecond)
+	match a.ReadFrom(buf) {
+		Ok(_) => fmt.Println("unexpected")
+		Err(e) => fmt.Println("udp timeout", net.IsTimeout(e))
+	}
+	return Ok()
+}
+
+func lines(c own net.Conn) Result[int] {
+	r := bufio.NewReaderFrom(c.Share())
+	w := bufio.NewWriterTo(c)
+	n := 0
+	for Some(s) := r.ReadLine()? {
+		w.WriteString(strings.ToUpper(s))
+		w.WriteByte('\n')
+		w.Flush()?
+		n++
+	}
+	return Ok(n)
+}
+
+func unix(path string) Result[void] {
+	l := net.Listen("unix", path)?
+	c := net.Dial("unix", path)?
+	s := l.Accept()?
+	t := go lines(s)
+	_ = c.WriteString("one\ntwo\n")?
+	c.CloseWrite()?
+	b := io.ReadAll(c)?
+	fmt.Print(string(b))
+	fmt.Println("lines", t.wait()?)
+	return Ok()
+}
+
+func source(c own net.Conn, size int) Result[void] {
+	chunk := make([]byte, 100000)
+	for i := range chunk {
+		chunk[i] = byte(i)
+	}
+	sent := 0
+	for sent < size {
+		_ = c.Write(chunk)?
+		sent += len(chunk)
+	}
+	return Ok()
+}
+
+// A writer faster than its reader has to park until there is room.
+func large() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	c := net.Dial("tcp", l.Addr())?
+	s := l.Accept()?
+	t := go source(s, 20000000)
+	time.Sleep(20 * time.Millisecond)
+	total := 0
+	sum := 0
+	buf := make([]byte, 65536)
+	for {
+		n := c.Read(buf)?
+		if n == 0 {
+			break
+		}
+		total += n
+		sum += int(buf[0])
+	}
+	t.wait()?
+	fmt.Println("large", total, sum > 0)
+	return Ok()
+}
+
+func stuck(c net.Conn, got chan string) {
+	buf := make([]byte, 8)
+	match c.Read(buf) {
+		Ok(_) => { got <- "data" }
+		Err(e) => { got <- fmt.Sprintf("cancelled %v", net.IsCancelled(e)) }
+	}
+}
+
+func stuckWrite(c net.Conn) string {
+	buf := make([]byte, 1000000)
+	for {
+		match c.Write(buf) {
+			Ok(_) => {}
+			Err(e) => { return e.message().clone() }
+		}
+	}
+}
+
+func cancelling() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	c := net.Dial("tcp", l.Addr())?
+	s := l.Accept()?
+	r := time.WithTimeout(20 * time.Millisecond, func() bool {
+		got := make(chan string, 1)
+		stuck(c, got)
+		fmt.Println(got.recv().unwrap())
+		return true
+	})
+	fmt.Println("reader", r.is_err())
+	w := time.WithTimeout(100 * time.Millisecond, func() string {
+		return stuckWrite(c)
+	})
+	fmt.Println("writer", w.is_err())
+	c.SetWriteTimeout(20 * time.Millisecond)
+	fmt.Println(stuckWrite(c))
+	c.SetReadTimeout(20 * time.Millisecond)
+	got := make(chan string, 1)
+	stuck(c, got)
+	fmt.Println(got.recv().unwrap())
+	s.Close()
+	return Ok()
+}
+
+// The deadline and the wait happen with no other task in the program.
+func alone() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	l.SetTimeout(20 * time.Millisecond)
+	match l.Accept() {
+		Ok(_) => fmt.Println("unexpected")
+		Err(e) => fmt.Println(e.message())
+	}
+	return Ok()
+}
+
+func main() Result[void] {
+	alone()?
+	udp()?
+	dir := "/tmp/alloy_net_" + fmt.Sprint(time.Now().UnixNano())
+	os.Mkdir(dir)?
+	unix(dir + "/sock")?
+	fmt.Println("removed", !os.Exists(dir + "/sock"))
+	os.Remove(dir)?
+	large()?
+	cancelling()?
+	ips := net.LookupHost("localhost")?
+	fmt.Println("lookup", len(ips) > 0)
+	match net.Dial("tcp", "127.0.0.1:1") {
+		Ok(_) => fmt.Println("unexpected")
+		Err(e) => fmt.Println(e.message())
+	}
+	fmt.Println(net.Dial("tcp", "nonsense").is_err(), net.Dial("sctp", ":1").is_err())
+	return Ok()
+}

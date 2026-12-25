@@ -1,0 +1,55 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"bufio"
+	"strings"
+)
+
+func run() Result[void] {
+	dir := "alloy_test_dir"
+	_ = os.Remove(dir + "/a.txt")
+	_ = os.Remove(dir + "/b.txt")
+	_ = os.Remove(dir)
+	os.Mkdir(dir)?
+	path := dir + "/a.txt"
+	os.WriteTextFile(path, "one\ntwo\n")?
+	os.AppendFile(path, "three\n")?
+	text := os.ReadTextFile(path)?
+	fmt.Println(len(text), strings.Split(strings.TrimSpace(text), "\n"))
+	f := os.Create(dir + "/b.txt")?
+	w := bufio.NewWriter(f)
+	for i := 0; i < 20000; i++ {
+		w.WriteString("line\n")
+	}
+	w.Flush()?
+	info := os.Stat(dir + "/b.txt")?
+	fmt.Println(info.Size, info.IsDir)
+	names := os.ReadDir(dir)?
+	fmt.Println(names)
+	g := os.Open(path)?
+	r := bufio.NewReader(g)
+	for {
+		match r.ReadLine()? {
+			Some(line) => fmt.Println("read", line)
+			None => break
+		}
+	}
+	os.Remove(dir + "/a.txt")?
+	os.Remove(dir + "/b.txt")?
+	os.Remove(dir)?
+	fmt.Println(os.Stat(path).is_err())
+	return Ok()
+}
+
+func main() {
+	if Some(v) := os.Getenv("ALLOY_SURELY_UNSET") {
+		fmt.Println(v)
+	}
+	fmt.Println(len(os.Args()))
+	match run() {
+		Ok(_) => fmt.Println("ok")
+		Err(e) => fmt.Println(e.message())
+	}
+}

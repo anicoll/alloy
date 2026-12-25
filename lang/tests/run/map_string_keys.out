@@ -1,0 +1,10 @@
+1041
+bad 0
+520 10660 bad 0
+0 520 520 false
+map[again:x] true true false
+100 n99 Some(5490)
+10 Some([new]) false
+Some(7) false
+1500 Some(1499) 0
+Some(7) false map[:7]

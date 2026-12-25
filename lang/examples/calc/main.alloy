@@ -1,0 +1,43 @@
+// calc is a calculator you type into.
+//
+//	alloyc run calc
+//	> r = 2
+//	> pi * r ^ 2
+package main
+
+import (
+	"fmt"
+	"os"
+	"bufio"
+	"strings"
+
+	"./eval"
+	"./lexer"
+)
+
+func step(env mut eval.Env, line string) Result[void] {
+	tokens := lexer.Lex(line)?
+	name, v := env.Run(tokens)?
+	match name {
+		Some(n) => fmt.Printf("%s = %g\n", n, v)
+		None => fmt.Printf("%g\n", v)
+	}
+	return Ok()
+}
+
+func main() {
+	env := eval.NewEnv()
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		if line == "quit" {
+			break
+		}
+		if Err(e) := step(env, line) {
+			fmt.Println("error:", e)
+		}
+	}
+}

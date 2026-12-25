@@ -1,0 +1,68 @@
+package main
+
+// Numbers in decimal, through every length and next to every power of ten.
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func slow(v int) string {
+	b := []byte{}
+	m := v
+	for {
+		d := m % 10
+		if d < 0 {
+			d = -d
+		}
+		b.append(byte('0' + d))
+		m /= 10
+		if m == 0 {
+			break
+		}
+	}
+	if v < 0 {
+		b.append('-')
+	}
+	b.reverse()
+	return string(b)
+}
+
+func check(v int) {
+	want := slow(v)
+	if strconv.Itoa(v) != want || fmt.Sprintf("%d", v) != want || fmt.Sprintf("%1d", v) != want {
+		panic(want + " came out as " + strconv.Itoa(v))
+	}
+}
+
+func main() {
+	p := 1
+	for i := 0; i < 19; i++ {
+		for d := -2; d <= 2; d++ {
+			for k := 1; k < 10; k++ {
+				check(p * k + d)
+				check(-p * k + d)
+			}
+		}
+		p *= 10
+	}
+	x := 1
+	for i := 0; i < 20000; i++ {
+		x = x * 6364136223846793005 + 1442695040888963407
+		check(x >> uint(i % 64))
+		check(i * 4999)
+	}
+	least := -9223372036854775807 - 1
+	fmt.Println(least, 0, -1, uint(least), strconv.Itoa(least))
+	fmt.Printf("[%12d] [%-12d] [%012d] [%.5d]\n", -99999999, 100000000, -100000000, 42)
+	// The string can grow in the room it came with, and beyond.
+	s := strconv.Itoa(1234)
+	for i := 0; i < 3; i++ {
+		s += strconv.Itoa(-56789012)
+	}
+	fmt.Println(s, len(s))
+	b := strconv.Itoa(7)
+	c := b.clone()
+	b += "x"
+	fmt.Println(b, c)
+}

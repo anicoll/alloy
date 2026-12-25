@@ -1,0 +1,13 @@
+// error: cannot change "s" while an earlier borrow still refers to it
+package main
+import "fmt"
+type S struct{ xs []string; o Option[string] }
+func (s mut S) wipe() string { s.xs.clear()
+	s.o = None
+	return hp("ww") }
+func main() { s := S{xs: []string{hp("ab")}, o: Some(hp("kk"))}
+	match s.o { Some(v) if s.wipe() == "p" => fmt.Println(v)
+		Some(v) => fmt.Println(v)
+		None => fmt.Println("n") } }
+
+func hp(s string) string { return s + "-" }

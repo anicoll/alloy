@@ -1,0 +1,11 @@
+// error: closure
+package main
+
+func make_() func() int {
+	n := []int{1}
+	return func() int { return len(n) }
+}
+
+func main() {
+	_ = make_()
+}

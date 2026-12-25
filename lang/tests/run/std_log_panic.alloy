@@ -1,0 +1,8 @@
+// log.Panicf writes the line and panics with the same text.
+package main
+
+import "log"
+
+func main() {
+	log.Panicf("gone %d", 5)
+}

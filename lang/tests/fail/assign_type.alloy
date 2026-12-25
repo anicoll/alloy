@@ -1,0 +1,8 @@
+// error: cannot use
+package main
+
+func f(n int) {}
+
+func main() {
+	f("no")
+}

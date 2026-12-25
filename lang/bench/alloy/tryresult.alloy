@@ -1,0 +1,46 @@
+package main
+
+import "fmt"
+
+func digit(c byte) Result[int] {
+	if c < '0' || c > '9' {
+		return Err(errorf("bad digit %d", int(c)))
+	}
+	return Ok(int(c - '0'))
+}
+
+func number(s string, at int, n int) Result[int] {
+	v := 0
+	for i := at; i < at + n; i++ {
+		v = v * 10 + digit(s[i])?
+	}
+	return Ok(v)
+}
+
+func triple(s string, at int) Result[int] {
+	a := number(s, at, 3)?
+	b := number(s, at + 3, 2)?
+	c := number(s, at + 5, 4)?
+	if a + b == 123456 {
+		return Err(errorf("impossible"))
+	}
+	return Ok(a * 31 + b * 7 + c)
+}
+
+func main() {
+	text := ""
+	for i := 0; i < 10000; i++ {
+		text += "0123456789"
+	}
+	sum := 0
+	failed := 0
+	for r := 0; r < 300; r++ {
+		for at := 0; at + 9 < len(text); at += 7 {
+			match triple(text, at) {
+				Ok(v) => sum += v
+				Err(_) => failed++
+			}
+		}
+	}
+	fmt.Println(sum, failed)
+}

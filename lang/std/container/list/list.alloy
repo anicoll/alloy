@@ -1,0 +1,170 @@
+// Package list is a doubly linked list. An element is named by a handle, which
+// stops working once the element is removed.
+package list
+
+// Element is the handle of one element of a List. It means nothing to another
+// List.
+type Element struct {
+	at  int
+	gen int
+}
+
+type __Node[T any] struct {
+	value Option[T]
+	prev  int
+	next  int
+	gen   int
+}
+
+// Node 0 is the ring's head, so nothing needs a special case at the ends.
+type List[T any] struct {
+	nodes []__Node[T]
+	free  []int
+	n     int
+}
+
+// New is an empty List.
+func New[T any]() List[T] {
+	l := List[T]{nodes: []__Node[T]{}, free: []int{}, n: 0}
+	l.nodes.append(__Node[T]{value: None, prev: 0, next: 0, gen: 0})
+	return l
+}
+
+// Len is the number of elements.
+func (l List[T]) Len() int {
+	return l.n
+}
+
+func (l List[T]) __valid(e Element) bool {
+	return e.at > 0 && e.at < len(l.nodes) && l.nodes[e.at].gen == e.gen
+}
+
+func (l List[T]) __element(at int) Option[Element] {
+	if at == 0 {
+		return None
+	}
+	return Some(Element{at: at, gen: l.nodes[at].gen})
+}
+
+// Front is the first element, or None when empty.
+func (l List[T]) Front() Option[Element] {
+	return l.__element(l.nodes[0].next)
+}
+
+// Back is the last element, or None when empty.
+func (l List[T]) Back() Option[Element] {
+	return l.__element(l.nodes[0].prev)
+}
+
+// Next is the element after e: None at the back or if e was removed.
+func (l List[T]) Next(e Element) Option[Element] {
+	if !l.__valid(e) {
+		return None
+	}
+	return l.__element(l.nodes[e.at].next)
+}
+
+// Prev is the element before e: None at the front or if e was removed.
+func (l List[T]) Prev(e Element) Option[Element] {
+	if !l.__valid(e) {
+		return None
+	}
+	return l.__element(l.nodes[e.at].prev)
+}
+
+// Value borrows what e holds, or is None if e was removed.
+func (l List[T]) Value(e Element) Option[&T] {
+	if !l.__valid(e) {
+		return None
+	}
+	if Some(v) := l.nodes[e.at].value {
+		return Some(v)
+	}
+	return None
+}
+
+func (l mut List[T]) __link(at int, after int) {
+	next := l.nodes[after].next
+	l.nodes[at].prev = after
+	l.nodes[at].next = next
+	l.nodes[after].next = at
+	l.nodes[next].prev = at
+}
+
+func (l mut List[T]) __unlink(at int) {
+	p := l.nodes[at].prev
+	n := l.nodes[at].next
+	l.nodes[p].next = n
+	l.nodes[n].prev = p
+}
+
+func (l mut List[T]) __new(v own T, after int) Element {
+	at := 0
+	if Some(i) := l.free.pop() {
+		at = i
+		l.nodes[at].value = Some(v)
+	} else {
+		at = len(l.nodes)
+		l.nodes.append(__Node[T]{value: Some(v), prev: 0, next: 0, gen: 0})
+	}
+	l.__link(at, after)
+	l.n++
+	return Element{at: at, gen: l.nodes[at].gen}
+}
+
+// PushFront adds v at the front and returns its handle.
+func (l mut List[T]) PushFront(v own T) Element {
+	return l.__new(v, 0)
+}
+
+// PushBack adds v at the back and returns its handle.
+func (l mut List[T]) PushBack(v own T) Element {
+	last := l.nodes[0].prev
+	return l.__new(v, last)
+}
+
+// InsertAfter adds v after mark. It panics if mark was removed.
+func (l mut List[T]) InsertAfter(v own T, mark Element) Element {
+	if !l.__valid(mark) {
+		panic("list: the mark was removed")
+	}
+	return l.__new(v, mark.at)
+}
+
+// InsertBefore adds v before mark. It panics if mark was removed.
+func (l mut List[T]) InsertBefore(v own T, mark Element) Element {
+	if !l.__valid(mark) {
+		panic("list: the mark was removed")
+	}
+	before := l.nodes[mark.at].prev
+	return l.__new(v, before)
+}
+
+// Remove takes e out and returns its value, or None if it was removed before.
+func (l mut List[T]) Remove(e Element) Option[T] {
+	if !l.__valid(e) {
+		return None
+	}
+	l.__unlink(e.at)
+	l.n--
+	l.nodes[e.at].gen++
+	l.free.append(e.at)
+	return l.nodes[e.at].value.take()
+}
+
+// MoveToFront moves e to the front; nothing if it was removed.
+func (l mut List[T]) MoveToFront(e Element) {
+	if l.__valid(e) {
+		l.__unlink(e.at)
+		l.__link(e.at, 0)
+	}
+}
+
+// MoveToBack moves e to the back; nothing if it was removed.
+func (l mut List[T]) MoveToBack(e Element) {
+	if l.__valid(e) {
+		l.__unlink(e.at)
+		last := l.nodes[0].prev
+		l.__link(e.at, last)
+	}
+}

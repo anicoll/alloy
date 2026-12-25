@@ -1,0 +1,256 @@
+// Package bufio: buffered reading and writing of files, sockets and anything
+// else that is an io.Reader or io.Writer.
+package bufio
+
+import (
+	"io"
+	"os"
+)
+
+// Scanner reads lines, or words after SplitWords. Text borrows from the
+// scanner's buffer, so it is gone at the next Scan; clone it to keep it.
+type Scanner struct {
+	f     io.Reader
+	buf   []byte
+	pos   int
+	end   int
+	at    int
+	n     int
+	eof   bool
+	words bool
+	msg   string
+}
+
+// NewScanner returns a Scanner that reads lines from f. The caller's f stays
+// open and usable.
+func NewScanner(f os.File) Scanner {
+	return NewScannerFrom(f.Share())
+}
+
+// NewScannerFrom scans any reader, which it keeps.
+func NewScannerFrom(f own io.Reader) Scanner {
+	return Scanner{f: f, buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
+}
+
+// SplitWords makes Scan return words separated by white space instead of
+// lines.
+func (s mut Scanner) SplitWords() {
+	s.words = true
+}
+
+// __fill reads more input, first moving the unread part to the front.
+func (s mut Scanner) __fill() {
+	rest := s.end - s.pos
+	p := list_ptr(s.buf)
+	if s.pos > 0 {
+		mem_move(p, ptr_add(p, s.pos), rest)
+		s.pos = 0
+		s.end = rest
+	}
+	size := len(s.buf)
+	if rest == size {
+		s.buf.__grow(size * 2)
+		size = list_cap(s.buf)
+		// The reader may be anyone's, and sees these bytes.
+		mem_zero(ptr_add(list_ptr(s.buf), rest), size - rest)
+		list_set(s.buf, list_ptr(s.buf), size, size)
+	}
+	got := match s.f.Read(s.buf[rest:size]) {
+		Ok(n) => n
+		Err(_) => -1
+	}
+	if got <= 0 {
+		s.eof = true
+		if got < 0 {
+			s.msg = "bufio.Scanner: read failed"
+		}
+		return
+	}
+	if got > size - rest {
+		s.eof = true
+		s.msg = "bufio.Scanner: Read returned impossible count"
+		return
+	}
+	s.end = rest + got
+}
+
+func __space(c byte) bool {
+	return c == ' ' || (c >= 9 && c <= 13)
+}
+
+func (s mut Scanner) __scan_word() bool {
+	for {
+		p := list_ptr(s.buf)
+		for s.pos < s.end && __space(ptr_load(ptr_add(p, s.pos))) {
+			s.pos++
+		}
+		i := s.pos
+		for i < s.end && !__space(ptr_load(ptr_add(p, i))) {
+			i++
+		}
+		if i < s.end || (s.eof && i > s.pos) {
+			s.at = s.pos
+			s.n = i - s.pos
+			s.pos = i
+			return true
+		}
+		if s.eof {
+			s.n = 0
+			return false
+		}
+		s.__fill()
+	}
+}
+
+// Scan advances to the next line (without its "\n" or "\r\n"). It returns false
+// at end of input.
+func (s mut Scanner) Scan() bool {
+	if s.words {
+		return s.__scan_word()
+	}
+	seen := 0
+	for {
+		p := list_ptr(s.buf)
+		have := s.end - s.pos
+		if have > seen {
+			q := memchr(ptr_add(p, s.pos + seen), 10, uint(have - seen))
+			if !ptr_is_null(q) {
+				i := ptr_sub(q, p)
+				s.at = s.pos
+				s.n = i - s.pos
+				s.pos = i + 1
+				if s.n > 0 && ptr_load(ptr_add(p, i - 1)) == '\r' {
+					s.n--
+				}
+				return true
+			}
+			seen = have
+		}
+		if s.eof {
+			if have == 0 {
+				s.n = 0
+				return false
+			}
+			s.at = s.pos
+			s.n = have
+			s.pos = s.end
+			if ptr_load(ptr_add(p, s.end - 1)) == '\r' {
+				s.n--
+			}
+			return true
+		}
+		s.__fill()
+	}
+}
+
+// Text is the last line or word, borrowed from the buffer until the next Scan.
+// Clone it to keep it.
+func (s Scanner) Text() &string {
+	return str_window(ptr_add(list_ptr(s.buf), s.at), s.n)
+}
+
+// Bytes is the last line or word as bytes, borrowed from the buffer until the
+// next Scan.
+func (s Scanner) Bytes() &[]byte {
+	return window_from_raw(ptr_add(list_ptr(s.buf), s.at), s.n)
+}
+
+// Err is the read error that stopped Scan, or None at a normal end of input.
+func (s Scanner) Err() Option[error] {
+	if len(s.msg) == 0 {
+		return None
+	}
+	return Some(errorf("%s", s.msg))
+}
+
+// Reader reads lines as owned strings and reports errors.
+type Reader struct {
+	sc Scanner
+}
+
+// NewReader returns a Reader that reads from f. The caller's f stays open and
+// usable.
+func NewReader(f os.File) Reader {
+	return Reader{sc: NewScanner(f)}
+}
+
+// NewReaderFrom reads lines from any reader, which it keeps.
+func NewReaderFrom(f own io.Reader) Reader {
+	return Reader{sc: NewScannerFrom(f)}
+}
+
+// ReadLine gives the next line without its newline, or None at end of input.
+func (r mut Reader) ReadLine() Result[Option[string]] {
+	if r.sc.Scan() {
+		return Ok(Some(r.sc.Text().clone()))
+	}
+	if len(r.sc.msg) > 0 {
+		return Err(errorf("%s", r.sc.msg))
+	}
+	return Ok(None)
+}
+
+// Writer collects output and writes it in large pieces. It flushes when
+// dropped; call Flush to see errors.
+type Writer struct {
+	f   io.Writer
+	buf []byte
+}
+
+// NewWriter returns a buffered Writer on f. The caller's f stays open and
+// usable.
+func NewWriter(f os.File) Writer {
+	return NewWriterTo(f.Share())
+}
+
+// NewWriterTo buffers writes to any writer, which it keeps.
+func NewWriterTo(f own io.Writer) Writer {
+	return Writer{f: f, buf: make([]byte, 0, 65536)}
+}
+
+// Flush writes out what is buffered.
+func (w mut Writer) Flush() Result[void] {
+	if len(w.buf) == 0 {
+		return Ok()
+	}
+	_ = w.f.Write(w.buf)?
+	w.buf.clear()
+	return Ok()
+}
+
+func (w mut Writer) __put(p rawptr[byte], n int) {
+	at := len(w.buf)
+	if at + n > list_cap(w.buf) {
+		_ = w.Flush()
+		// The flush can fail and leave the data where it is.
+		at = len(w.buf)
+		if at + n > list_cap(w.buf) {
+			w.buf.reserve(n)
+		}
+	}
+	d := list_ptr(w.buf)
+	__copy(ptr_add(d, at), p, n)
+	list_set(w.buf, d, at + n, list_cap(w.buf))
+}
+
+// WriteString appends s.
+func (w mut Writer) WriteString(s string) {
+	w.__put(str_ptr(s), len(s))
+}
+
+// Write appends data to the buffer, writing it out when full.
+func (w mut Writer) Write(data []byte) {
+	w.__put(list_ptr(data), len(data))
+}
+
+// WriteByte appends one byte.
+func (w mut Writer) WriteByte(c byte) {
+	if len(w.buf) == list_cap(w.buf) {
+		_ = w.Flush()
+	}
+	w.buf.append(c)
+}
+
+func (w mut Writer) drop() {
+	_ = w.Flush()
+}

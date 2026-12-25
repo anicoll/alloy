@@ -1,0 +1,13 @@
+// error: an own func that changes what it captured can't return a borrow
+package main
+import "fmt"
+func main() {
+	xs := []string{hp("ab")}
+	f := own func(g bool) &string { if g { xs = []string{hp("nn")} }
+		return xs[0] }
+	a := f(false)
+	b := f(true)
+	fmt.Println(a, b)
+}
+
+func hp(s string) string { return s + "-" }

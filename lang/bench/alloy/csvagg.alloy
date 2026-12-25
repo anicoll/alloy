@@ -1,0 +1,77 @@
+// Parses CSV with quoted fields and sums amounts by city and category.
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Row struct {
+	name     string
+	city     string
+	category string
+	amount   float64
+}
+
+func fields(line string) []string {
+	out := []string{}
+	cur := ""
+	quoted := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if c == '"' {
+			quoted = !quoted
+		} else if c == ',' && !quoted {
+			out.append(cur)
+			cur = ""
+		} else {
+			cur += line[i:i + 1]
+		}
+	}
+	out.append(cur)
+	return out
+}
+
+func parse(text string) Result[[]Row] {
+	rows := []Row{}
+	for n, line := range strings.Split(text, "\n") {
+		if n == 0 || len(line) == 0 { continue }
+		f := fields(line)
+		if len(f) != 4 { return Err(errorf("line %d: %d fields", n + 1, len(f))) }
+		rows.append(Row{name: f[0].clone(), city: strings.ToUpper(f[1]), category: f[2].clone(), amount: strconv.ParseFloat(f[3], 64)?})
+	}
+	return Ok(rows)
+}
+
+func generate(n int) string {
+	cities := []string{"Adelaide", "Berlin", "Cape Town", "Dublin", "Edinburgh", "Fukuoka"}
+	kinds := []string{"books", "\"food, drink\"", "tools", "toys"}
+	b := strings.Builder{}
+	b.WriteString("name,city,category,amount\n")
+	x := 5
+	for i := 0; i < n; i++ {
+		x = (x * 1103515245 + 12345) % 2147483648
+		b.WriteString(fmt.Sprintf("customer %d,%s,%s,%d.%02d\n", x >> 8 & 4095, cities[(x >> 9) % 6], kinds[(x >> 15) & 3], x >> 18 & 511, (x >> 5) % 100))
+	}
+	return b.String()
+}
+
+func main() {
+	text := generate(200000)
+	total := map[string]float64{}
+	names := map[string]int{}
+	match parse(text) {
+		Err(e) => fmt.Println("error:", e)
+		Ok(rows) => {
+			for _, r := range rows {
+				total[r.city + "/" + r.category] += r.amount
+				names[r.name.clone()] += 1
+			}
+		}
+	}
+	keys := total.keys()
+	keys.sort()
+	for _, k := range keys { fmt.Printf("%-24s %12.2f\n", k, total[k].unwrap()) }
+	fmt.Println(len(names))
+}

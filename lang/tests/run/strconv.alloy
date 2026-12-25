@@ -1,0 +1,41 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func show(r Result[int]) {
+	match r {
+		Ok(v) => fmt.Println(v)
+		Err(e) => fmt.Println(e.message())
+	}
+}
+
+func main() {
+	fmt.Println(strconv.Itoa(0), strconv.Itoa(-12345), strconv.Itoa(9223372036854775807))
+	var min int = -9223372036854775807
+	min--
+	fmt.Println(strconv.Itoa(min), min)
+	show(strconv.Atoi("42"))
+	show(strconv.Atoi("-9223372036854775808"))
+	show(strconv.Atoi("9223372036854775808"))
+	show(strconv.Atoi(""))
+	show(strconv.Atoi("+7"))
+	show(strconv.Atoi("1a"))
+	show(strconv.ParseInt("ff", 16, 64))
+	show(strconv.ParseInt("0x1F", 0, 64))
+	show(strconv.ParseInt("200", 10, 8))
+	fmt.Println(strconv.FormatInt(255, 2), strconv.FormatInt(-255, 16))
+	fmt.Println(strconv.ParseFloat("2.5", 64).unwrap() * 2.0, strconv.ParseFloat("abc", 64).is_err())
+	fmt.Println(strconv.ParseBool("true").unwrap(), strconv.ParseBool("0").unwrap(), strconv.ParseBool("maybe").is_err())
+	fmt.Println(strconv.Quote("hi\n\"there\""))
+	for i := 0; i < 8; i++ {
+		x := 1
+		for j := 0; j < i; j++ {
+			x *= 10
+		}
+		fmt.Print(x - 1, " ", x, " ")
+	}
+	fmt.Println()
+}

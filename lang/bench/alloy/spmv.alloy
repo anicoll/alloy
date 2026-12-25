@@ -1,0 +1,66 @@
+// Sparse matrix times vector in compressed rows: power iteration on a graph.
+package main
+
+import (
+	"fmt"
+	"math"
+)
+
+type Sparse struct {
+	start []int // where each row begins in cols and vals, and one end
+	cols  []int32
+	vals  []float64
+}
+
+func (m Sparse) times(x []float64, y mut []float64) {
+	for row := range y {
+		sum := 0.0
+		for i := m.start[row]; i < m.start[row+1]; i++ {
+			sum += m.vals[i] * x[m.cols[i]]
+		}
+		y[row] = sum
+	}
+}
+
+func build(n int) Sparse {
+	m := Sparse{start: []int{0}}
+	seed := uint32(42)
+	for row := range n {
+		for _ := range 1 + row%16 {
+			seed = seed*1664525 + 1013904223
+			m.cols.append(int32(seed % uint32(n)))
+			m.vals.append(float64(seed>>8%100+1) / 100)
+		}
+		m.start.append(len(m.cols))
+	}
+	return m
+}
+
+func normalize(x mut []float64) float64 {
+	sum := 0.0
+	for _, v := range x {
+		sum += v * v
+	}
+	norm := math.Sqrt(sum)
+	for i := range x {
+		x[i] /= norm
+	}
+	return norm
+}
+
+func main() {
+	n := 20000
+	m := build(n)
+	x := make([]float64, n)
+	y := make([]float64, n)
+	for i := range x {
+		x[i] = 1
+	}
+	norm := 0.0
+	for _ := range 500 {
+		m.times(x, y)
+		norm = normalize(y)
+		x, y = y, x
+	}
+	fmt.Printf("%d %.6f\n", len(m.vals), norm)
+}

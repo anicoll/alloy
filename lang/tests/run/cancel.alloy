@@ -1,0 +1,45 @@
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func spin(stopped Atomic) {
+	for !cancelled() {
+		time.Sleep(time.Millisecond)
+	}
+	stopped.store(1)
+}
+
+func blocked(ch chan int, stopped Atomic) {
+	// Nobody sends: only cancellation ends this receive.
+	v := <-ch
+	if v.is_none() {
+		_ = stopped.add(10)
+	}
+}
+
+func fails() Result[int] {
+	return Err(errorf("nope"))
+}
+
+func body(ch chan int, a Atomic, b Atomic) Result[void] {
+	go spin(a)
+	go blocked(ch, b)
+	time.Sleep(5 * time.Millisecond)
+	v := fails()?
+	fmt.Println("unreachable", v)
+	return Ok()
+}
+
+func main() {
+	ch := make(chan int, 0)
+	a := atomic(0)
+	b := atomic(0)
+	match body(ch, a, b) {
+		Ok(_) => fmt.Println("ok")
+		Err(e) => fmt.Println("error", e.message())
+	}
+	fmt.Println("stopped", a.load(), b.load())
+}

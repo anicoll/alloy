@@ -1,0 +1,77 @@
+package main
+
+import "fmt"
+
+// Large values of a copy type travel as a pointer to the caller's variable
+// when nobody can write to it. Wherever somebody can, the callee must see the
+// value as it was at the call.
+
+type Big struct{ a int; b int; c int; d [4]int }
+
+func mk(n int) Big { return Big{n, n + 1, n + 2, [4]int{n, n, n, n}} }
+
+func (x Big) sum() int { return x.a + x.b + x.c + x.d[0] + x.d[3] }
+
+func both(x Big, y mut Big) int {
+	y.a = 1000
+	y.d[3] = 1000
+	return x.sum()
+}
+
+func grow(x Big, xs mut []Big) int {
+	for i := 0; i < 100; i++ { xs.append(mk(i)) }
+	xs[0].a = 7777
+	return x.sum()
+}
+
+func own1(x own Big) int {
+	y := x
+	y.b = 50
+	return x.sum() * 1000 + y.sum()
+}
+
+func bump(x mut Big) { x.a++ }
+
+func keep(x Big, n int) int {
+	if n == 0 { return x.sum() }
+	return keep(x, n - 1) + keep(mk(n), 0)
+}
+
+func viaField(p mut Pair) int { return both(p.x, p.y) + both(p.x, p.x) }
+
+type Pair struct{ x Big; y Big }
+
+func pick(xs []Big, i int) Big { return xs[i] }
+
+func again(x Big) Big { return Big{x.b, x.a, x.c, x.d} }
+
+func main() {
+	v := mk(1)
+	fmt.Println(both(v, v), v.sum())
+	xs := []Big{mk(5)}
+	fmt.Println(grow(xs[0], xs), xs[0].a, len(xs))
+	fmt.Println(own1(v), v.sum())
+	fmt.Println(keep(v, 3))
+	p := Pair{x: mk(1), y: mk(2)}
+	fmt.Println(viaField(p), p.x.a, p.y.a)
+	v = again(v)
+	v = again(again(v))
+	fmt.Println(v)
+	f := func(x Big) int { bump(v); return x.sum() - v.a }
+	w := mk(3)
+	fmt.Println(f(w), f(w))
+	g := own func(x Big, y mut Big) int { y.c = 0; return x.sum() }
+	fmt.Println(g(w, w), w)
+	h := both
+	fmt.Println(h(w, w), pick(xs, 100).sum())
+	t := go both2(w, xs)
+	w.a = -1
+	fmt.Println(t.wait(), w.a)
+	for i := 0; i < 3; i++ {
+		w = mk(i)
+		fmt.Print(both(xs[i], w), " ")
+	}
+	fmt.Println()
+}
+
+func both2(x Big, xs []Big) int { return x.sum() + len(xs) }

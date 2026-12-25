@@ -1,0 +1,63 @@
+package prelude
+
+// Decimal digits, eight at a time in one register. Text made digit by digit is
+// slow to copy afterwards: a load that spans several smaller stores has to wait
+// until all of them have reached the cache.
+
+const __ascii0 = 0x3030303030303030
+
+func __store64(p rawptr[byte], v uint64) {
+	x := v
+	mem_copy(p, ptr_cast[byte](ptr_of(x)), 8)
+}
+
+// __digits8 is the 8 digits of x < 100000000, the first one in the lowest byte.
+// It splits x into two halves of 4 digits, each into two of 2, each into two
+// digits, side by side in the lanes of one word. The multiplications by 10486
+// and 103 followed by shifts divide by 100 and 10, exactly for values this
+// small; subtracting from v << w leaves the remainder in the next lane.
+func __digits8(x uint64) uint64 {
+	a := x / 10000
+	v := x << 32 - a * (10000 << 32 - 1)
+	b := v * 10486 >> 20 & 0x0000007f0000007f
+	w := v << 16 - b * (100 << 16 - 1)
+	c := w * 103 >> 10 & 0x000f000f000f000f
+	return w << 8 - c * (10 << 8 - 1)
+}
+
+// __zeros8 is the number of leading zeros in what __digits8 returns, at most 7.
+func __zeros8(d uint64) int {
+	return int(ctz(d | 1 << 56)) >> 3
+}
+
+// __dec writes v in decimal ending just before p+end and returns the start. It
+// may write zeros before the start, so p needs room for 8, 16 or 24 digits.
+func __dec(p rawptr[byte], end int, v uint) int {
+	x := uint64(v)
+	at := end - 8
+	for x >= 100000000 {
+		q := x / 100000000
+		__store64(ptr_add(p, at), __digits8(x - q * 100000000) | __ascii0)
+		at -= 8
+		x = q
+	}
+	d := __digits8(x)
+	__store64(ptr_add(p, at), d | __ascii0)
+	return at + __zeros8(d)
+}
+
+// __put_short writes v, whose magnitude is below 100000000, at p and returns
+// its length. It needs 9 bytes of room, whatever the length.
+func __put_short(p rawptr[byte], v int) int {
+	neg := int(uint(v) >> 63)
+	ptr_store(p, byte('-'))
+	d := __digits8(uint64((v ^ -neg) + neg))
+	z := __zeros8(d)
+	__store64(ptr_add(p, neg), (d | __ascii0) >> uint(8 * z))
+	return neg + 8 - z
+}
+
+// __is_short reports whether v is right for __put_short.
+func __is_short(v int) bool {
+	return uint(v) + 99999999 < 199999999
+}

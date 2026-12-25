@@ -1,0 +1,78 @@
+// logan summarises web server logs, one task per file.
+//
+//	alloyc run logan -top 3 access.log other.log
+//
+// A line is: ip method path status bytes milliseconds
+package main
+
+import (
+	"fmt"
+	"os"
+	"args"
+	"path"
+	"sync"
+)
+
+func analyse(file string) Result[Stats] {
+	text := os.ReadTextFile(file)?
+	stats := newStats()
+	stats.addText(text)
+	return Ok(stats)
+}
+
+func analyseAll(files []string, workers int) (Stats, []string) {
+	total := newStats()
+	failures := []string{}
+	jobs := make(chan string, len(files))
+	for _, f := range files {
+		jobs <- f.clone()
+	}
+	close(jobs)
+
+	results := make(chan Report, len(files))
+	scope {
+		for w := 0; w < workers; w++ {
+			go func() {
+				for file := range jobs {
+					results <- Report{File: file.clone(), Outcome: analyse(file)}
+				}
+			}()
+		}
+	}
+	close(results)
+
+	for r := range results {
+		match r.Outcome {
+			Ok(s) => total.merge(s)
+			Err(e) => failures.append(fmt.Sprintf("%s: %s", path.Base(r.File), e.message()))
+		}
+	}
+	failures.sort()
+	return total, failures
+}
+
+func main() {
+	p := args.New("logan", "Summarise web server logs.")
+	p.Usage("file...")
+	p.Int("top", 5, "how many paths and clients to list")
+	p.Int("j", 0, "parallel tasks (0 is one per CPU)")
+	cl := p.MustParse()
+	files := cl.Args()
+	if len(files) == 0 {
+		fmt.Eprintln("logan: no files given (try --help)")
+		os.Exit(2)
+	}
+	workers := cl.IntValue("j")
+	if workers <= 0 {
+		workers = sync.NumCPU()
+	}
+
+	total, failures := analyseAll(files, workers)
+	total.print(cl.IntValue("top"))
+	for _, f := range failures {
+		fmt.Eprintln("logan:", f)
+	}
+	if len(failures) > 0 {
+		os.Exit(1)
+	}
+}

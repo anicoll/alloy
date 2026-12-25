@@ -1,0 +1,56 @@
+package main
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+func qlist(xs []string) string {
+	out := "["
+	for i, x := range xs {
+		if i > 0 {
+			out += " "
+		}
+		out += fmt.Sprintf("%q", x)
+	}
+	return out + "]"
+}
+func list(xs [](int, int)) string {
+	out := "["
+	for i, x := range xs {
+		a, b := x
+		if i > 0 {
+			out += " "
+		}
+		out += fmt.Sprintf("[%d %d]", a, b)
+	}
+	return out + "]"
+}
+func main() {
+	cs := [](string, string){("a+b*", "xxaaabbbcab"), ("(\\w+)@(\\w+)\\.com", "mail bob@example.com, amy@x.com!"), ("^abc$", "abc"), ("^abc$", "abcd"), ("a|bb|ccc", "zzcccbba"), ("abcd|b", "abcd"), ("(a*)*", "b"), ("(a|ab)(c|bcd)(d*)", "abcd"), ("x*", "abc"), ("\\bfoo\\b", "a foo foobar foo."), ("\\Bo\\B", "foo boo"), ("(?i)HeLLo", "say hello HELLO"), ("(?m)^\\d+$", "12\nab\n34\n"), ("(?s)a.b", "a\nb"), ("a.b", "a\nb"), ("[[:alpha:]]+", "12ab34cd"), ("[^a-z0-9]+", "ab, cd; 12 é! x"), ("é+", "cafééé au lait"), (".", "héllo€"), ("[α-ω]+", "abc αβγδ def"), ("a{3}", "aaaaaaa"), ("a{2,}", "a aa aaaa"), ("a{2,3}?", "aaaaaa"), ("<.*>", "<a><b>"), ("<.*?>", "<a><b>"), ("(?U)<.*>", "<a><b>"), ("(?P<year>\\d{4})-(?P<month>\\d\\d)", "on 2024-03 and 2025-12."), ("\\s*,\\s*", "a , b,c ,d"), ("", "abc"), ("b*", "abbbc"), ("(a)(b)?", "a ab"), ("[\\d\\s]+", "ab 12 34 cd"), ("\\.\\*\\+", "a.*+b"), ("\\x41\\x{42}", "AB"), ("(?:ab)+", "ababab x ab"), ("$", "ab"), ("^", "ab"), ("(?m)$", "a\nb"), ("\\$\\d+", "cost $45 and $6"), ("[]a]+", "]a]b"), ("[a-]+", "a-a b"), ("(?i)[a-z]+k", "KELVINk"), ("\\Q.*\\E+", "a.**.*"), ("(\\d+)\\.(\\d+)\\.(\\d+)\\.(\\d+)", "ip 10.0.0.1 and 192.168.1.255"), ("fo{0}o", "foo fo"), ("(|a)+b", "aab"), ("a*?b", "aaab"), ("(a+|b)*c", "aababc"), ("\\W+", "hi, there... you"), ("[^\\n]*", "a\n\nb")}
+	for _, c := range cs {
+		p, s := c
+		re := regexp.MustCompile(p)
+		fmt.Println(p, fmt.Sprintf("%q", s), re.MatchString(s))
+		if Some(idx) := re.FindStringSubmatchIndex(s) {
+			fmt.Println(" i", idx)
+		}
+		fmt.Printf(" a %s\n", list(re.FindAllStringIndex(s, -1)))
+		fmt.Printf(" r %q\n", re.ReplaceAllString(s, "<$0:$1>"))
+		fmt.Println(" s", qlist(re.Split(s, -1)))
+		long := s + strings.Repeat(" zz", 3000) + s
+		a := re.FindAllStringIndex(long, -1)
+		sum := 0
+		for _, m := range a {
+			x, y := m
+			sum += x * 3 + y
+		}
+		fmt.Println(" long", len(a), sum, re.MatchString(long))
+		far := strings.Repeat("!", 100000) + s
+		if Some(sub) := re.FindStringSubmatchIndex(far) {
+			fmt.Println(" far", sub)
+		}
+	}
+	for _, p := range []string{"(", ")", "a**", "*a", "[a", "a{2,1}", "\\k", "(?<n>a)(?<n>b)", "[z-a]", "\\"} {
+		fmt.Println(regexp.Compile(p).is_err())
+	}
+}

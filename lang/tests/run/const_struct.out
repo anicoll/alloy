@@ -1,0 +1,11 @@
+<enter 13> true (1, 2.5) Red
+<space 32> false (3, -1) Blue
+< 0> false (0, 0) Green
+{5 0} {0 0} {1 6} [{0 0} {8 8}]
+15 [[1 2 3] [4 5 6] [7 8 9]] 15 14 3
+a 1
+b 2
+File [Open Save] {1 1}
+Edit [] {0 0}
+{File [Open Save Quit] {1 1}} [Open Save] [4 8]
+32 true

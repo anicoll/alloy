@@ -1,0 +1,9 @@
+1
+14 [one two three]
+100000 false
+[a.txt b.txt]
+read one
+read two
+read three
+true
+ok

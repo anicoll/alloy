@@ -1,0 +1,70 @@
+// wordfreq prints the most common words of files, or of standard input.
+//
+//	alloyc run wordfreq.alloy file...
+package main
+
+import (
+	"fmt"
+	"os"
+	"bufio"
+	"sort"
+)
+
+type Entry struct {
+	word  string
+	count int
+}
+
+func isLetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 128
+}
+
+func addLine(line string, counts mut map[string]int, word mut []byte) {
+	for i := 0; i <= len(line); i++ {
+		if i < len(line) && isLetter(line[i]) {
+			c := line[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 32
+			}
+			word.append(c)
+		} else if len(word) > 0 {
+			counts[string(word)] += 1
+			word.clear()
+		}
+	}
+}
+
+func read(f own os.File, counts mut map[string]int) {
+	sc := bufio.NewScanner(f)
+	word := []byte{}
+	for sc.Scan() {
+		addLine(sc.Text(), counts, word)
+	}
+}
+
+func main() Result[void] {
+	args := os.Args()
+	counts := map[string]int{}
+	if len(args) == 1 {
+		read(os.Stdin(), counts)
+	} else {
+		for i := 1; i < len(args); i++ {
+			f := os.Open(args[i])?
+			read(f, counts)
+		}
+	}
+	entries := make([]Entry, 0, len(counts))
+	total := 0
+	for w, n := range counts {
+		entries.append(Entry{word: w.clone(), count: n})
+		total += n
+	}
+	sort.By(entries, func(a Entry, b Entry) bool {
+		return a.count > b.count || (a.count == b.count && a.word < b.word)
+	})
+	fmt.Printf("%d words, %d different\n", total, len(entries))
+	for i := 0; i < min(10, len(entries)); i++ {
+		fmt.Printf("%6d %s\n", entries[i].count, entries[i].word)
+	}
+	return Ok()
+}

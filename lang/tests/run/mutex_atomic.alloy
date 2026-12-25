@@ -1,0 +1,33 @@
+package main
+
+import "fmt"
+
+type Stats struct {
+	hits  int
+	names []string
+}
+
+func work(m Mutex[Stats], a Atomic, id int) {
+	for i := 0; i < 1000; i++ {
+		a.add(1)
+		m.with(func(s mut Stats) { s.hits++ })
+	}
+	m.with(func(s mut Stats) { s.names.append(fmt.Sprintf("w%d", id)) })
+}
+
+func main() {
+	m := mutex(Stats{hits: 0, names: []string{}})
+	a := atomic(0)
+	scope {
+		for i := 0; i < 8; i++ {
+			go work(m, a, i)
+		}
+	}
+	fmt.Println(a.load())
+	m.with(func(s mut Stats) {
+		s.names.sort()
+		fmt.Println(s.hits, s.names)
+	})
+	a.store(5)
+	fmt.Println(a.cas(5, 9), a.cas(5, 1), a.load())
+}

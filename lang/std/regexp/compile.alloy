@@ -1,0 +1,320 @@
+// The compiler: the tree into a program over bytes. Runes become their UTF-8
+// sequences, so no engine ever decodes text.
+package regexp
+
+const (
+	__op_byte   = iota // a byte in lo..hi
+	__op_set    // a byte in sets[x]
+	__op_split  // try x, then y
+	__op_jmp    // go to x
+	__op_save   // note the position in slot x
+	__op_assert // the assertion lo holds here
+	__op_match
+)
+
+type __Inst struct {
+	op byte
+	lo byte
+	hi byte
+	x  int32
+	y  int32
+}
+
+// A set of bytes.
+type __Set struct {
+	a uint64
+	b uint64
+	c uint64
+	d uint64
+}
+
+func (s __Set) __has(c byte) bool {
+	w := c >> 6
+	bit := uint64(1) << uint64(c & 63)
+	if w == 0 {
+		return s.a & bit != 0
+	}
+	if w == 1 {
+		return s.b & bit != 0
+	}
+	if w == 2 {
+		return s.c & bit != 0
+	}
+	return s.d & bit != 0
+}
+
+func (s mut __Set) __add(lo int, hi int) {
+	for c := lo; c <= hi; c++ {
+		bit := uint64(1) << uint64(c & 63)
+		if c < 64 {
+			s.a |= bit
+		} else if c < 128 {
+			s.b |= bit
+		} else if c < 192 {
+			s.c |= bit
+		} else {
+			s.d |= bit
+		}
+	}
+}
+
+const __max_program = 20000
+
+type __Prog struct {
+	code []__Inst
+	sets []__Set
+}
+
+func (p mut __Prog) __emit(op int, x int, y int) int {
+	p.code.append(__Inst{op: byte(op), lo: 0, hi: 0, x: int32(x), y: int32(y)})
+	return len(p.code) - 1
+}
+
+func (p mut __Prog) __range(lo int, hi int) {
+	p.code.append(__Inst{op: byte(__op_byte), lo: byte(lo), hi: byte(hi), x: 0, y: 0})
+}
+
+// A sequence of byte ranges that matches a block of runes.
+type __Seq struct {
+	n  int
+	lo [4]byte
+	hi [4]byte
+}
+
+func __utf8_of(r int, out mut [4]byte) int {
+	if r < 0x80 {
+		out[0] = byte(r)
+		return 1
+	}
+	if r < 0x800 {
+		out[0] = byte(0xc0 | r >> 6)
+		out[1] = byte(0x80 | r & 0x3f)
+		return 2
+	}
+	if r < 0x10000 {
+		out[0] = byte(0xe0 | r >> 12)
+		out[1] = byte(0x80 | (r >> 6) & 0x3f)
+		out[2] = byte(0x80 | r & 0x3f)
+		return 3
+	}
+	out[0] = byte(0xf0 | r >> 18)
+	out[1] = byte(0x80 | (r >> 12) & 0x3f)
+	out[2] = byte(0x80 | (r >> 6) & 0x3f)
+	out[3] = byte(0x80 | r & 0x3f)
+	return 4
+}
+
+// __sequences splits lo..hi until each piece is one range per byte.
+func __sequences(lo int, hi int, out mut []__Seq) {
+	if lo > hi {
+		return
+	}
+	// Surrogates are not runes.
+	if lo < 0xe000 && hi > 0xd7ff {
+		__sequences(lo, 0xd7ff, out)
+		__sequences(0xe000, hi, out)
+		return
+	}
+	bounds := [3]int{0x7f, 0x7ff, 0xffff}
+	for i := 0; i < 3; i++ {
+		b := bounds[i]
+		if lo <= b && b < hi {
+			__sequences(lo, b, out)
+			__sequences(b + 1, hi, out)
+			return
+		}
+	}
+	if hi > 0x7f {
+		for i := 1; i < 4; i++ {
+			m := (1 << (6 * i)) - 1
+			if lo & ^m != hi & ^m {
+				if lo & m != 0 {
+					__sequences(lo, lo | m, out)
+					__sequences((lo | m) + 1, hi, out)
+					return
+				}
+				if hi & m != m {
+					__sequences(lo, (hi & ^m) - 1, out)
+					__sequences(hi & ^m, hi, out)
+					return
+				}
+			}
+		}
+	}
+	var a [4]byte
+	var b [4]byte
+	n := __utf8_of(lo, a)
+	_ = __utf8_of(hi, b)
+	out.append(__Seq{n: n, lo: a, hi: b})
+}
+
+func (p mut __Prog) __class(ranges []__Range) {
+	ascii := __Set{a: 0, b: 0, c: 0, d: 0}
+	has_ascii := false
+	seqs := []__Seq{}
+	for _, r := range ranges {
+		if r.lo < 0x80 {
+			ascii.__add(r.lo, min(r.hi, 0x7f))
+			has_ascii = true
+		}
+		if r.hi >= 0x80 {
+			__sequences(max(r.lo, 0x80), r.hi, seqs)
+		}
+	}
+	count := len(seqs)
+	if has_ascii || count == 0 {
+		count++
+	}
+	jumps := []int{}
+	for i := 0; i < count; i++ {
+		split := -1
+		if i + 1 < count {
+			split = p.__emit(__op_split, len(p.code) + 1, 0)
+		}
+		if i < len(seqs) {
+			s := seqs[i]
+			for k := 0; k < s.n; k++ {
+				p.__range(int(s.lo[k]), int(s.hi[k]))
+			}
+		} else if len(ranges) == 1 && ranges[0].lo == ranges[0].hi && ranges[0].hi < 0x80 {
+			p.__range(ranges[0].lo, ranges[0].hi)
+		} else if len(ranges) == 1 && ranges[0].hi < 0x80 {
+			p.__range(ranges[0].lo, ranges[0].hi)
+		} else {
+			// An empty class gets an empty set, which matches nothing.
+			p.sets.append(ascii)
+			_ = p.__emit(__op_set, len(p.sets) - 1, 0)
+		}
+		if split >= 0 {
+			jumps.append(p.__emit(__op_jmp, 0, 0))
+			p.code[split].y = int32(len(p.code))
+		}
+	}
+	for _, j := range jumps {
+		p.code[j].x = int32(len(p.code))
+	}
+}
+
+func (p mut __Prog) __node(n __Node) Result[void] {
+	if len(p.code) > __max_program {
+		return Err(errorf("error parsing regexp: expression too large: ``"))
+	}
+	if n.kind == __class_node {
+		p.__class(n.ranges)
+	} else if n.kind == __concat_node {
+		for _, c := range n.sub {
+			p.__node(c)?
+		}
+	} else if n.kind == __alt_node {
+		jumps := []int{}
+		for i, c := range n.sub {
+			split := -1
+			if i + 1 < len(n.sub) {
+				split = p.__emit(__op_split, len(p.code) + 1, 0)
+			}
+			p.__node(c)?
+			if split >= 0 {
+				jumps.append(p.__emit(__op_jmp, 0, 0))
+				p.code[split].y = int32(len(p.code))
+			}
+		}
+		for _, j := range jumps {
+			p.code[j].x = int32(len(p.code))
+		}
+	} else if n.kind == __capture_node {
+		_ = p.__emit(__op_save, n.cap * 2, 0)
+		p.__node(n.sub[0])?
+		_ = p.__emit(__op_save, n.cap * 2 + 1, 0)
+	} else if n.kind == __assert_node {
+		at := p.__emit(__op_assert, 0, 0)
+		p.code[at].lo = byte(n.cap)
+	} else if n.kind == __star_node {
+		p.__star(n)?
+	}
+	return Ok()
+}
+
+// __choose points a split at the body and at what follows, in order of
+// preference.
+func (p mut __Prog) __choose(split int, body int, out int, greedy bool) {
+	if greedy {
+		p.code[split].x = int32(body)
+		p.code[split].y = int32(out)
+	} else {
+		p.code[split].x = int32(out)
+		p.code[split].y = int32(body)
+	}
+}
+
+// __nullable reports whether a node can match the empty string.
+func __nullable(n __Node) bool {
+	if n.kind == __class_node {
+		return false
+	}
+	if n.kind == __concat_node {
+		for _, c := range n.sub {
+			if !__nullable(c) {
+				return false
+			}
+		}
+		return true
+	}
+	if n.kind == __alt_node {
+		for _, c := range n.sub {
+			if __nullable(c) {
+				return true
+			}
+		}
+		return false
+	}
+	if n.kind == __star_node {
+		return n.min == 0 || __nullable(n.sub[0])
+	}
+	if n.kind == __capture_node {
+		return __nullable(n.sub[0])
+	}
+	return true
+}
+
+func (p mut __Prog) __star(n __Node) Result[void] {
+	lo := n.min
+	// x{n,} is n-1 copies and then x+.
+	copies := lo
+	if n.max < 0 && lo > 0 {
+		copies = lo - 1
+	}
+	for i := 0; i < copies; i++ {
+		p.__node(n.sub[0])?
+	}
+	if n.max < 0 {
+		if lo > 0 {
+			body := len(p.code)
+			p.__node(n.sub[0])?
+			split := p.__emit(__op_split, 0, 0)
+			p.__choose(split, body, len(p.code), n.greedy)
+		} else if __nullable(n.sub[0]) {
+			// (x+)?, so that a group gets its one empty match, as in Go.
+			skip := p.__emit(__op_split, 0, 0)
+			body := len(p.code)
+			p.__node(n.sub[0])?
+			split := p.__emit(__op_split, 0, 0)
+			p.__choose(split, body, len(p.code), n.greedy)
+			p.__choose(skip, body, len(p.code), n.greedy)
+		} else {
+			split := p.__emit(__op_split, 0, 0)
+			p.__node(n.sub[0])?
+			_ = p.__emit(__op_jmp, split, 0)
+			p.__choose(split, split + 1, len(p.code), n.greedy)
+		}
+		return Ok()
+	}
+	splits := []int{}
+	for i := lo; i < n.max; i++ {
+		splits.append(p.__emit(__op_split, 0, 0))
+		p.__node(n.sub[0])?
+	}
+	for _, s := range splits {
+		p.__choose(s, s + 1, len(p.code), n.greedy)
+	}
+	return Ok()
+}

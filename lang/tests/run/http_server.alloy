@@ -1,0 +1,253 @@
+// std/http against itself: routing, bodies, chunked responses, redirects,
+// connection reuse, malformed requests, limits, slow clients, cancellation and
+// graceful shutdown. Everything is on loopback.
+package main
+
+import (
+	"fmt"
+	"http"
+	"io"
+	"net"
+	"strings"
+	"time"
+)
+
+func router(hits shared[Mutex[int]]) http.Server {
+	s := http.NewServer()
+	s.MaxHeaderBytes = 2048
+	s.MaxBodyBytes = 1 << 20
+	s.ReadHeaderTimeout = 100 * time.Millisecond
+	s.ReadTimeout = 200 * time.Millisecond
+	s.Handle("GET /", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("root")
+		return Ok()
+	})
+	s.Handle("GET /users/{id}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		fmt.Fprintf(&w, "user %s q=%s", r.Param("id"), r.QueryParam("q").or("-"))
+		return Ok()
+	})
+	s.Handle("GET /users/me", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("me")
+		return Ok()
+	})
+	s.Handle("GET /files/{path...}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString(r.Param("path"))
+		return Ok()
+	})
+	s.Handle("POST /echo", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("Content-Type", r.Header("content-type"))
+		w.SetHeader("X-Bad", "a\r\nInjected: 1")
+		_ = w.Write(r.Body)?
+		return Ok()
+	})
+	s.Handle("GET /big", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		for i := 0; i < 5000; i++ {
+			fmt.Fprintf(&w, "line %d of the big response\n", i)
+		}
+		blob := make([]byte, 200000)
+		_ = w.Write(blob)?
+		w.WriteString("end")
+		return Ok()
+	})
+	s.Handle("GET /fail", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		return Err(errorf("handler failed"))
+	})
+	h := hits.clone()
+	s.Handle("GET /count", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		n := 0
+		h.get().with(func(v mut int) {
+			v++
+			n = v
+		})
+		fmt.Fprintf(&w, "%d %s", n, r.RemoteAddr)
+		return Ok()
+	})
+	s.Handle("GET /slow", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		time.Sleep(100 * time.Millisecond)
+		w.WriteString("slow done")
+		return Ok()
+	})
+	s.Handle("GET /old", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("Location", "users/9?q=moved")
+		w.WriteHeader(302)
+		return Ok()
+	})
+	s.Handle("GET /loop", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("Location", "/loop")
+		w.WriteHeader(307)
+		return Ok()
+	})
+	return s
+}
+
+// raw sends bytes as they are and gives the status lines that come back.
+func raw(addr string, data string) Result[string] {
+	c := net.Dial("tcp", addr)?
+	c.SetTimeout(3 * time.Second)
+	_ = c.WriteString(data)?
+	_ = c.CloseWrite()
+	all := string(io.ReadAll(c)?)
+	out := []string{}
+	for _, line := range strings.Split(all, "\r\n") {
+		i := strings.Index(line, "HTTP/1.1 ")
+		if i >= 0 {
+			out.append(line[i + 9:].clone())
+		}
+	}
+	return Ok(out.join("; "))
+}
+
+func show(name string, addr string, data string) {
+	match raw(addr, data) {
+		Ok(s) => fmt.Println(name, "->", s)
+		Err(e) => fmt.Println(name, "->", e.message())
+	}
+}
+
+func malformed(addr string) {
+	h := "Host: x\r\n"
+	show("both framings", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+	show("two lengths", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length: 3\r\nContent-Length: 4\r\n\r\nabcd")
+	show("signed length", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length: +3\r\n\r\nabc")
+	show("list length", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length: 3, 3\r\n\r\nabc")
+	show("odd coding", addr, "POST /echo HTTP/1.1\r\n" + h + "Transfer-Encoding: gzip, chunked\r\n\r\n")
+	show("space before colon", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length : 3\r\n\r\nabc")
+	show("folded", addr, "GET / HTTP/1.1\r\n" + h + "X-A: 1\r\n  2\r\n\r\n")
+	show("bare newline", addr, "GET / HTTP/1.1\r\n" + h + "X-A: 1\nX-B: 2\r\n\r\n")
+	show("no host", addr, "GET / HTTP/1.1\r\n\r\n")
+	show("bad version", addr, "GET / HTTP/2.0\r\n" + h + "\r\n")
+	show("bad line", addr, "GET /\r\n\r\n")
+	show("bad escape", addr, "GET /users/%zz HTTP/1.1\r\n" + h + "Connection: close\r\n\r\n")
+	show("bad chunk", addr, "POST /echo HTTP/1.1\r\n" + h + "Transfer-Encoding: chunked\r\n\r\nzz\r\n")
+	show("chunk overrun", addr, "POST /echo HTTP/1.1\r\n" + h + "Transfer-Encoding: chunked\r\n\r\n2\r\nabcd\r\n0\r\n\r\n")
+	show("huge chunk", addr, "POST /echo HTTP/1.1\r\n" + h + "Transfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n")
+	show("large body", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length: 99999999\r\n\r\n")
+	show("large head", addr, "GET / HTTP/1.1\r\n" + h + "X-Long: " + strings.Repeat("a", 5000) + "\r\n\r\n")
+	show("expect", addr, "POST /echo HTTP/1.1\r\n" + h + "Content-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\nhi")
+	show("http10", addr, "GET / HTTP/1.0\r\n\r\n")
+	show("pipelined", addr, "GET / HTTP/1.1\r\n" + h + "\r\nPOST /echo HTTP/1.1\r\n" + h + "Content-Length: 2\r\n\r\nhiGET /users/me HTTP/1.1\r\n" + h + "Connection: close\r\n\r\n")
+	show("truncated", addr, "GET / HTTP/1.1\r\nHos")
+}
+
+// A client that stops half way is given up on.
+func slow(addr string) Result[void] {
+	c := net.Dial("tcp", addr)?
+	c.SetTimeout(3 * time.Second)
+	_ = c.WriteString("GET / HTTP/1.1\r\nHo")?
+	b := string(io.ReadAll(c)?)
+	fmt.Println("slow head ->", b[:strings.Index(b, "\r\n")])
+	d := net.Dial("tcp", addr)?
+	d.SetTimeout(3 * time.Second)
+	_ = d.WriteString("POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nab")?
+	b2 := string(io.ReadAll(d)?)
+	fmt.Println("slow body ->", b2[:strings.Index(b2, "\r\n")])
+	return Ok()
+}
+
+func get(c http.Client, url string) {
+	match c.Get(url) {
+		Ok(r) => fmt.Println(r.Status, r.Text(), r.Header("Allow"))
+		Err(e) => fmt.Println(e.message())
+	}
+}
+
+func client(base string) Result[void] {
+	c := http.NewClient()
+	get(c, base)
+	get(c, base + "/users/42?q=a+b%21")
+	get(c, base + "/users/me")
+	get(c, base + "/files/a/b%20c/d")
+	get(c, base + "/nope")
+	get(c, base + "/fail")
+	get(c, base + "/old")
+	get(c, base + "/loop")
+	r := c.Get(base + "/big")?
+	fmt.Println(r.Status, len(r.Body), r.Header("transfer-encoding"), strings.HasSuffix(r.Text(), "end"))
+	p := c.Post(base + "/echo", "text/x", []byte("data"))?
+	fmt.Println(p.Status, p.Text(), p.Header("content-type"), p.Header("Injected") == "", p.Header("X-Bad") == "")
+	big := make([]byte, 1000000)
+	p2 := c.Post(base + "/echo", "application/octet-stream", big)?
+	fmt.Println(p2.Status, len(p2.Body))
+	h := c.Do(http.NewRequest("HEAD", base))?
+	fmt.Println(h.Status, len(h.Body), h.Header("content-length"))
+	put := c.Do(http.NewRequest("PUT", base + "/echo"))?
+	fmt.Println(put.Status, put.Header("allow"))
+	a := c.Get(base + "/count")?.Text()
+	b := c.Get(base + "/count")?.Text()
+	// The same connection both times: the same remote address.
+	fmt.Println("reused", a[2:] == b[2:])
+	bad := http.NewRequest("GET", base)
+	bad.SetHeader("X", "1\r\nY: 2")
+	fmt.Println(c.Do(bad).is_err(), c.Get(base + "/a b").is_err(), c.Get("ftp://x").is_err())
+	return Ok()
+}
+
+func fetch(c http.Client, url string) int {
+	return match c.Get(url) {
+		Ok(r) => r.Status
+		Err(_) => 0
+	}
+}
+
+// Fifty at once, each on its own connection.
+func many(base string) {
+	c := http.NewClient()
+	ts := []Task[int]{}
+	url := base + "/count"
+	for i := 0; i < 50; i++ {
+		ts.append(go fetch(c, url))
+	}
+	ok := 0
+	for _, t := range ts {
+		if t.wait() == 200 {
+			ok++
+		}
+	}
+	fmt.Println("concurrent", ok)
+}
+
+func serve(s http.Server, l net.Listener, stop chan bool) {
+	s.ServeUntil(l, stop).unwrap()
+}
+
+func late(base string) string {
+	c := http.NewClient()
+	return match c.Get(base + "/slow") {
+		Ok(r) => r.Text()
+		Err(e) => e.message().clone()
+	}
+}
+
+func main() Result[void] {
+	hits := shared(mutex(0))
+	s := router(hits)
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	addr := l.Addr()
+	base := "http://" + addr
+	stop := make(chan bool, 1)
+	scope {
+		go serve(s, l, stop)
+		malformed(addr)
+		slow(addr)?
+		client(base)?
+		many(base)
+		// An idle connection must not hold up the shutdown, and a request in
+		// progress must finish.
+		idle := net.Dial("tcp", addr)?
+		t := go late(base)
+		time.Sleep(30 * time.Millisecond)
+		stop <- true
+		fmt.Println(t.wait())
+		idle.SetTimeout(3 * time.Second)
+		buf := make([]byte, 10)
+		fmt.Println("idle closed", idle.Read(buf)?)
+	}
+	fmt.Println("server stopped")
+	// Cancelling the scope a server is in ends it too.
+	l2 := net.Listen("tcp", "127.0.0.1:0")?
+	r := time.WithTimeout(50 * time.Millisecond, func() bool {
+		return s.Serve(l2).is_ok()
+	})
+	fmt.Println("cancelled server", r.is_err())
+	return Ok()
+}

@@ -1,0 +1,63 @@
+package main
+
+import "fmt"
+
+func apply(f func(int) int, x int) int {
+	return f(x)
+}
+
+func counter() func() int {
+	n := 0
+	return own func() int {
+		n++
+		return n
+	}
+}
+
+func adder(k int) func(int) int {
+	return own func(x int) int { return x + k }
+}
+
+func greet(prefix own string) func(string) string {
+	return own func(name string) string {
+		return prefix + " " + name
+	}
+}
+
+func double(x int) int {
+	return x * 2
+}
+
+func compose(f func(int) int, g func(int) int, x int) int {
+	return g(f(x))
+}
+
+func main() {
+	k := 10
+	fmt.Println(apply(func(x int) int { return x * k }, 3))
+	total := 0
+	xs := []int{1, 2, 3, 4}
+	xs.each(func(x int) { total += x })
+	fmt.Println(total)
+	acc := []string{}
+	add := func(s string) { acc.append(s.clone()) }
+	add("p")
+	add("q")
+	fmt.Println(acc)
+	c := counter()
+	d := counter()
+	fmt.Println(c(), c(), c(), d())
+	a5 := adder(5)
+	fmt.Println(a5(1), apply(a5, 2), apply(double, 21))
+	hi := greet("hello")
+	fmt.Println(hi("bob"), hi("eve"))
+	fmt.Println(compose(double, a5, 1))
+	fs := []func(int) int{}
+	for i := 0; i < 3; i++ {
+		fs.append(adder(i * 100))
+	}
+	for i := 0; i < len(fs); i++ {
+		fmt.Print(fs[i](1), " ")
+	}
+	fmt.Println()
+}

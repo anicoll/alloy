@@ -1,0 +1,86 @@
+// pipeline is a chain of tasks joined by channels: a source, a set of workers
+// that factor numbers, and a collector.
+package main
+
+import "fmt"
+
+type Job struct {
+	n int
+}
+
+type Done struct {
+	worker  int
+	n       int
+	factors []int
+}
+
+func factor(n int) []int {
+	out := []int{}
+	x := n
+	for p := 2; p * p <= x; p++ {
+		for x % p == 0 {
+			out.append(p)
+			x /= p
+		}
+	}
+	if x > 1 {
+		out.append(x)
+	}
+	return out
+}
+
+func source(jobs own chan Job, first int, count int) {
+	for i := 0; i < count; i++ {
+		jobs <- Job{n: first + i}
+	}
+	close(jobs)
+}
+
+func worker(id int, jobs own chan Job, results own chan Done) int {
+	handled := 0
+	for job := range jobs {
+		results <- Done{worker: id, n: job.n, factors: factor(job.n)}
+		handled++
+	}
+	return handled
+}
+
+func main() {
+	const workers = 4
+	const count = 20000
+	jobs := make(chan Job, 64)
+	results := make(chan Done, 64)
+	go source(jobs.clone(), 2, count)
+	pool := []Task[int]{}
+	for w := 0; w < workers; w++ {
+		pool.append(go worker(w, jobs.clone(), results.clone()))
+	}
+
+	primes := 0
+	factors := 0
+	most := Done{}
+	for i := 0; i < count; i++ {
+		match <-results {
+			Some(d) => {
+				k := len(d.factors)
+				factors += k
+				if k == 1 {
+					primes++
+				}
+				if k > len(most.factors) || (k == len(most.factors) && d.n < most.n) {
+					most = move(d)
+				}
+			}
+			None => break
+		}
+	}
+
+	handled := 0
+	for i := 0; i < len(pool); i++ {
+		handled += pool[i].wait()
+	}
+	fmt.Println("handled", handled)
+	fmt.Println("primes", primes)
+	fmt.Println("prime factors", factors)
+	fmt.Println("most factors:", most.n, len(most.factors))
+}

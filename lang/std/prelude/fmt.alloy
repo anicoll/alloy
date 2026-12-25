@@ -1,0 +1,408 @@
+// The sink the compile-time fmt functions write to.
+// flags: 1 '-', 2 '0', 4 '+', 8 '#', 16 upper case, 32 quote, 64 space.
+package prelude
+
+type __Fmt struct {
+	buf []byte
+}
+
+const __digits2 = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+const __digits_lower = "0123456789abcdefghijklmnopqrstuvwxyz"
+const __digits_upper = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const __hex_lower = "0123456789abcdef"
+const __hex_upper = "0123456789ABCDEF"
+
+func __fmt_new() __Fmt {
+	return __Fmt{buf: make([]byte, 0, 64)}
+}
+
+// __bytes appends n bytes at p.
+func (f mut __Fmt) __bytes(p rawptr[byte], n int) {
+	at := len(f.buf)
+	if unlikely(at + n > list_cap(f.buf)) {
+		f.buf.__grow(at + n)
+	}
+	d := list_ptr(f.buf)
+	__copy(ptr_add(d, at), p, n)
+	list_set(f.buf, d, at + n, list_cap(f.buf))
+}
+
+func (f mut __Fmt) __fill(c byte, n int) {
+	for i := 0; i < n; i++ {
+		f.buf.append(c)
+	}
+}
+
+func (f mut __Fmt) raw(s string) {
+	f.__bytes(str_ptr(s), len(s))
+}
+
+// __pad writes a prefix (sign, 0x) and a body, padded to width runes.
+func (f mut __Fmt) __pad(pre string, p rawptr[byte], n int, runes int, width int, flags int) {
+	left := flags & 1 != 0
+	pad := width
+	if width < 0 { // from a *
+		left = true
+		pad = -width
+	}
+	pad -= len(pre) + runes
+	if pad <= 0 {
+		f.raw(pre)
+		f.__bytes(p, n)
+	} else if left {
+		f.raw(pre)
+		f.__bytes(p, n)
+		f.__fill(' ', pad)
+	} else if flags & 2 != 0 {
+		f.raw(pre)
+		f.__fill('0', pad)
+		f.__bytes(p, n)
+	} else {
+		f.__fill(' ', pad)
+		f.raw(pre)
+		f.__bytes(p, n)
+	}
+}
+
+// star checks a width or precision given as an argument for a *. As in Go one
+// that is out of range is reported in the output and left out.
+func (f mut __Fmt) star(n int, prec bool) int {
+	if prec {
+		if n < 0 || n > 1000000 {
+			f.raw("%!(BADPREC)")
+			return -1
+		}
+	} else if n < -1000000 || n > 1000000 {
+		f.raw("%!(BADWIDTH)")
+		return 0
+	}
+	return n
+}
+
+func __rune_count(p rawptr[byte], n int) int {
+	// Each byte that isn't part of a valid sequence counts as one rune, as in Go.
+	s := str_window(p, n)
+	c := 0
+	i := 0
+	for i < n {
+		_, w := __rune_at(s, i)
+		i += w
+		c++
+	}
+	return c
+}
+
+func (f mut __Fmt) str(s string, width int, prec int, flags int) {
+	if flags & 32 != 0 {
+		q := __Fmt{buf: make([]byte, 0, len(s) + 2)}
+		q.__quote(s, '"')
+		if width == 0 {
+			f.__bytes(list_ptr(q.buf), len(q.buf))
+		} else {
+			f.__pad("", list_ptr(q.buf), len(q.buf), __rune_count(list_ptr(q.buf), len(q.buf)), width, flags)
+		}
+		return
+	}
+	if width == 0 && prec < 0 {
+		f.raw(s)
+		return
+	}
+	p := str_ptr(s)
+	n := len(s)
+	if prec >= 0 {
+		seen := 0
+		for i := 0; i < n; i++ {
+			if ptr_load(ptr_add(p, i)) & 192 != 128 {
+				if seen == prec {
+					n = i
+					break
+				}
+				seen++
+			}
+		}
+	}
+	f.__pad("", p, n, __rune_count(p, n), width, flags)
+}
+
+func (f mut __Fmt) __escape(r rune, quote rune) {
+	if r == quote || r == '\\' {
+		f.buf.append('\\')
+		f.buf.append(byte(r))
+	} else if r >= 32 && r != 127 && !(r >= 128 && r < 160) {
+		f.__put(r)
+	} else if r == '\n' {
+		f.raw("\\n")
+	} else if r == '\t' {
+		f.raw("\\t")
+	} else if r == '\r' {
+		f.raw("\\r")
+	} else if r == 7 {
+		f.raw("\\a")
+	} else if r == 8 {
+		f.raw("\\b")
+	} else if r == 11 {
+		f.raw("\\v")
+	} else if r == 12 {
+		f.raw("\\f")
+	} else {
+		u := r >= 128
+		if u {
+			f.raw("\\u00")
+		} else {
+			f.raw("\\x")
+		}
+		f.buf.append(__hex_lower[(r >> 4) & 15])
+		f.buf.append(__hex_lower[r & 15])
+	}
+}
+
+func (f mut __Fmt) __quote(s string, quote rune) {
+	f.buf.append(byte(quote))
+	i := 0
+	for i < len(s) {
+		r, w := __rune_at(s, i)
+		if r == 65533 && w == 1 {
+			c := s[i]
+			f.raw("\\x")
+			f.buf.append(__hex_lower[c >> 4])
+			f.buf.append(__hex_lower[c & 15])
+		} else {
+			f.__escape(r, quote)
+		}
+		i += w
+	}
+	f.buf.append(byte(quote))
+}
+
+func (f mut __Fmt) __put(r rune) {
+	var b [4]byte
+	p := ptr_cast[byte](ptr_of(b))
+	n := __put_rune(p, r)
+	f.__bytes(p, n)
+}
+
+func __radix(p rawptr[byte], end int, v uint, base uint, upper bool) int {
+	t := str_ptr(__digits_lower)
+	if upper {
+		t = str_ptr(__digits_upper)
+	}
+	x := v
+	at := end
+	for {
+		at--
+		ptr_store(ptr_add(p, at), ptr_load(ptr_add(t, int(x % base))))
+		x /= base
+		if x == 0 {
+			return at
+		}
+	}
+}
+
+// __mag is the magnitude of a signed number.
+func __mag(v int) uint {
+	if v < 0 {
+		return uint(0) - uint(v)
+	}
+	return uint(v)
+}
+
+// __number lays a number out as Go does: zero padding is a precision that
+// counts the sign but not the base prefix.
+func (f mut __Fmt) __number(neg bool, v uint, base int, width int, prec int, flags int) {
+	var tmp [72]byte
+	p := ptr_cast[byte](ptr_of(tmp))
+	at := 0
+	if base == 10 {
+		at = __dec(p, 72, v)
+	} else {
+		at = __radix(p, 72, v, uint(base), flags & 16 != 0)
+	}
+	digits := prec
+	if prec >= 0 {
+		if prec == 0 && v == 0 {
+			f.__fill(' ', width)
+			return
+		}
+	} else if flags & 3 == 2 {
+		digits = width
+		if neg || flags & 68 != 0 {
+			digits--
+		}
+	}
+	if digits > 70 {
+		f.__long_number(neg, p, at, digits, base, width, flags)
+		return
+	}
+	for 72 - at < digits {
+		at--
+		ptr_store(ptr_add(p, at), byte('0'))
+	}
+	pre := ""
+	if neg {
+		pre = "-"
+	} else if flags & 4 != 0 {
+		pre = "+"
+	} else if flags & 64 != 0 {
+		pre = " "
+	}
+	if flags & 8 != 0 {
+		if base == 16 {
+			x := byte('x')
+			if flags & 16 != 0 {
+				x = 'X'
+			}
+			at--
+			ptr_store(ptr_add(p, at), x)
+			at--
+			ptr_store(ptr_add(p, at), byte('0'))
+		} else if base == 2 {
+			at--
+			ptr_store(ptr_add(p, at), byte('b'))
+			at--
+			ptr_store(ptr_add(p, at), byte('0'))
+		} else if base == 8 && ptr_load(ptr_add(p, at)) != '0' {
+			at--
+			ptr_store(ptr_add(p, at), byte('0'))
+		}
+	}
+	f.__pad(pre, ptr_add(p, at), 72 - at, 72 - at, width, flags & ^2)
+}
+
+// __long_number is the rest of __number for more digits than its buffer holds
+// next to a base prefix. The digits of the value end at p+72.
+func (f mut __Fmt) __long_number(neg bool, p rawptr[byte], at int, digits int, base int, width int, flags int) {
+	q := __Fmt{buf: make([]byte, 0, digits + 3)}
+	if neg {
+		q.raw("-")
+	} else if flags & 4 != 0 {
+		q.raw("+")
+	} else if flags & 64 != 0 {
+		q.raw(" ")
+	}
+	if flags & 8 != 0 {
+		if base == 16 && flags & 16 != 0 {
+			q.raw("0X")
+		} else if base == 16 {
+			q.raw("0x")
+		} else if base == 2 {
+			q.raw("0b")
+		} // the zeros are enough for base 8
+	}
+	q.__fill('0', digits - (72 - at))
+	q.__bytes(ptr_add(p, at), 72 - at)
+	f.__pad("", list_ptr(q.buf), len(q.buf), len(q.buf), width, flags & 1)
+}
+
+func (f mut __Fmt) int(v int, base int, width int, prec int, flags int) {
+	if base == 10 && width == 0 && prec < 0 && flags == 0 {
+		if likely(__is_short(v)) {
+			n := len(f.buf)
+			if unlikely(list_cap(f.buf) - n < 9) {
+				f.buf.__grow(n + 9)
+			}
+			p := list_ptr(f.buf)
+			list_set(f.buf, p, n + __put_short(ptr_add(p, n), v), list_cap(f.buf))
+			return
+		}
+		var tmp [24]byte
+		p := ptr_cast[byte](ptr_of(tmp))
+		at := __dec(p, 24, __mag(v))
+		if v < 0 {
+			at--
+			ptr_store(ptr_add(p, at), byte('-'))
+		}
+		f.__bytes(ptr_add(p, at), 24 - at)
+		return
+	}
+	f.__number(v < 0, __mag(v), base, width, prec, flags)
+}
+
+func (f mut __Fmt) uint(v uint, base int, width int, prec int, flags int) {
+	f.__number(false, v, base, width, prec, flags)
+}
+
+func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, flags int) {
+	var tmp [64]uint64
+	p := ptr_cast[byte](ptr_of(tmp))
+	pr := prec
+	if pr < 0 && (verb == 'f' || verb == 'e') {
+		pr = 6
+	}
+	if pr > 100 {
+		pr = 100
+	}
+	n := rt_fmt_float(v, verb, int32(pr), int32(bits), p)
+	pre := ""
+	at := 0
+	c := ptr_load(p)
+	if c == '-' {
+		pre = "-"
+		at = 1
+	} else if c == '+' {
+		// +Inf carries its own sign.
+		pre = "+"
+		at = 1
+	} else if flags & 4 != 0 {
+		pre = "+"
+	} else if flags & 64 != 0 {
+		pre = " "
+	}
+	fl := flags
+	d := ptr_load(ptr_add(p, at))
+	if d < '0' || d > '9' {
+		fl = flags & ^2
+	}
+	f.__pad(pre, ptr_add(p, at), n - at, n - at, width, fl)
+}
+
+// unicode writes %U: U+0041, padded with spaces only.
+func (f mut __Fmt) unicode(v uint, width int, flags int) {
+	q := __Fmt{buf: make([]byte, 0, 24)}
+	q.raw("U+")
+	q.__number(false, v, 16, 0, 4, 16)
+	f.__pad("", list_ptr(q.buf), len(q.buf), len(q.buf), width, flags & 1)
+}
+
+func (f mut __Fmt) boolean(v bool, width int, flags int) {
+	s := "false"
+	if v {
+		s = "true"
+	}
+	if width == 0 {
+		f.raw(s)
+	} else {
+		f.__pad("", str_ptr(s), len(s), len(s), width, flags)
+	}
+}
+
+func (f mut __Fmt) rune(r rune, width int, flags int) {
+	q := __Fmt{buf: make([]byte, 0, 16)}
+	if flags & 32 != 0 {
+		q.buf.append('\'')
+		q.__escape(r, '\'')
+		q.buf.append('\'')
+	} else {
+		q.__put(r)
+	}
+	f.__pad("", list_ptr(q.buf), len(q.buf), __rune_count(list_ptr(q.buf), len(q.buf)), width, flags)
+}
+
+func __fmt_stdout(f own __Fmt) {
+	rt_out_write(list_ptr(f.buf), len(f.buf))
+}
+
+func __fmt_stderr(f own __Fmt) {
+	rt_out_flush()
+	_ = rt_write(2, list_ptr(f.buf), len(f.buf))
+}
+
+func __fmt_string(f own __Fmt) string {
+	b := replace(f.buf, []byte{})
+	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
+	forget(b)
+	return s
+}
+
+func __fmt_error(f own __Fmt) error {
+	return error{msg: box(__fmt_string(f))}
+}

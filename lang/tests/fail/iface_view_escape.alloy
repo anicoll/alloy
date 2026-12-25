@@ -1,0 +1,22 @@
+// error: cannot return this borrow: it is an interface view
+package main
+
+import "fmt"
+
+type Shape interface {
+	Area() int
+}
+
+type C struct {
+	N []int
+}
+
+func (c C) Area() int { return len(c.N) }
+
+func pass(s Shape) &Shape {
+	return s
+}
+
+func main() {
+	fmt.Println(pass(C{N: []int{1}}).Area())
+}

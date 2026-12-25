@@ -1,0 +1,693 @@
+package own
+
+import (
+	"fmt"
+
+	"github.com/anicoll/alloy/lang/ast"
+	"github.com/anicoll/alloy/lang/hir"
+	"github.com/anicoll/alloy/lang/mir"
+	"github.com/anicoll/alloy/lang/own/flow"
+	"github.com/anicoll/alloy/lang/types"
+)
+
+// A loan is one borrow: the Ref or Window statement that made it, or, with
+// param >= 0, whatever a parameter already borrowed when the function began.
+type loan struct {
+	place mir.Place
+	mut   bool
+	pos   ast.Pos
+	param int         // origin loan of this parameter, else -1
+	temp  mir.LocalID // two-phase: the temp that only feeds one call, else 0
+	view  *types.Type // the interface a value is lent as: a borrow of a hidden slot of this frame, not of place
+}
+
+type borrows struct {
+	*checker
+	loans  []loan
+	site   map[*mir.Assign]int
+	relent map[*mir.Operand]int // loans made by copying a &func of a changer
+	holds  []bool               // locals that can carry loans
+	env    []bool               // raw pointers that turn back into something checked (trackRaw)
+	sticky []bool               // Hold holders: assignment never clears them
+	in     map[*mir.Block]*lstate
+}
+
+// lstate maps each local to the set of loans it carries.
+type lstate struct{ of []flow.Bits }
+
+func (s *lstate) clone() *lstate {
+	n := &lstate{make([]flow.Bits, len(s.of))}
+	for i, b := range s.of {
+		if b != nil {
+			n.of[i] = b.Clone()
+		}
+	}
+	return n
+}
+
+func (s *lstate) merge(o *lstate) bool {
+	grew := false
+	for i, b := range o.of {
+		if b != nil && s.of[i].Or(b) {
+			grew = true
+		}
+	}
+	return grew
+}
+
+func newBorrows(c *checker) *borrows {
+	f := c.f
+	b := &borrows{checker: c, site: map[*mir.Assign]int{}, relent: map[*mir.Operand]int{},
+		holds: make([]bool, len(f.Locals)), env: make([]bool, len(f.Locals)), sticky: make([]bool, len(f.Locals)),
+		in: map[*mir.Block]*lstate{}}
+	for i, l := range f.Locals {
+		b.holds[i] = l.Type.HoldsBorrow()
+	}
+	b.trackRaw()
+	for i := 1; i <= f.NParams; i++ {
+		if b.holds[i] && !ownsFuncs(f.Locals[i].Type) {
+			b.loans = append(b.loans, loan{place: mir.L(mir.LocalID(i)), param: i, pos: f.Locals[i].Pos})
+		}
+	}
+	other := otherUses(c.g, len(f.Locals))
+	for _, bl := range c.g.Order {
+		for _, s := range bl.Stmts {
+			b.relend(s)
+			switch s := s.(type) {
+			case *mir.Hold:
+				b.holds[s.Holder] = true
+				b.sticky[s.Holder] = true
+			case *mir.Call:
+				if lends(s) {
+					b.holds[s.Dst.Local] = true
+				}
+			case *mir.Assign:
+				var l loan
+				switch r := s.X.(type) {
+				case *mir.Ref:
+					l = loan{place: r.Place, mut: r.Mut}
+				case *mir.Window:
+					l = loan{place: r.Place, mut: r.Mut}
+				case *mir.Intrinsic:
+					if r.Op != hir.IfaceRef && r.Op != hir.IfaceRecast {
+						continue
+					}
+					b.site[s] = len(b.loans)
+					b.loans = append(b.loans, loan{place: mir.L(0), pos: s.Pos, param: -1, view: r.Type.Elem})
+					continue
+				default:
+					continue
+				}
+				l.pos, l.param = s.Pos, -1
+				if t := f.PlaceType(l.place); t.Kind == types.Func && c.changer(l.place) {
+					l.mut = true
+				}
+				d := s.Dst.Local
+				if l.mut && len(s.Dst.Proj) == 0 && d != 0 && f.Locals[d].Name == "" && !other[d] {
+					l.temp = d
+				}
+				b.site[s] = len(b.loans)
+				b.loans = append(b.loans, l)
+			}
+		}
+	}
+	return b
+}
+
+func (c *checker) changer(p mir.Place) bool { return c.changes != nil && c.changes[p.Local] }
+
+// relend makes a loan for each copy s makes of a borrow of a changer.
+func (b *borrows) relend(s mir.Stmt) {
+	if b.changes == nil {
+		return
+	}
+	flow.Stmt(s, func(p mir.Place, a flow.Acc, o *mir.Operand) {
+		if a != flow.Read || o == nil || !b.changer(p) {
+			return
+		}
+		if t := b.f.PlaceType(p); t.Kind == types.Ref && !t.Mut && t.Elem.Kind == types.Func {
+			b.relent[o] = len(b.loans)
+			b.loans = append(b.loans, loan{place: p.With(mir.Proj{Kind: mir.ProjDeref, Type: t.Elem}),
+				mut: true, pos: flow.Pos(s), param: -1})
+		}
+	})
+}
+
+// otherUses marks the locals that are used for anything but a direct call
+// argument.
+func otherUses(g *flow.Graph, n int) []bool {
+	other := make([]bool, n)
+	use := func(p mir.Place, a flow.Acc, _ *mir.Operand) {
+		if a != flow.Write && a != flow.Dead && a != flow.Drop || a == flow.Write && len(p.Proj) > 0 {
+			other[p.Local] = true
+		}
+	}
+	for _, b := range g.Order {
+		for _, s := range b.Stmts {
+			switch s := s.(type) {
+			case *mir.Call:
+				if s.Ptr != nil {
+					flow.Operand(s.Ptr, use)
+				}
+				for i := range s.Args {
+					if a := &s.Args[i]; a.Kind == mir.OpConst || len(a.Place.Proj) > 0 {
+						flow.Operand(a, use)
+					}
+				}
+				if len(s.Dst.Proj) > 0 {
+					other[s.Dst.Local] = true
+				}
+			case *mir.Hold:
+				for _, a := range s.Args {
+					if a.Kind != mir.OpConst {
+						other[a.Place.Local] = true
+					}
+				}
+			case *mir.Keep:
+				other[s.Local] = true
+			default:
+				flow.Stmt(s, use)
+			}
+		}
+		flow.Term(b.Term, use)
+	}
+	return other
+}
+
+// trackRaw makes raw pointers carry loans where they can turn back into
+// something checked: a func value's environment, and a closure's captures.
+func (b *borrows) trackRaw() {
+	for i, l := range b.f.Locals {
+		if l.Type.Kind == types.RawPtr && (ownsFuncs(l.Type.Elem) || refPointee(l.Type)) {
+			b.holds[i] = true
+		}
+	}
+	raw := func(id mir.LocalID) bool { return b.f.Locals[id].Type.Kind == types.RawPtr }
+	mark := func(o mir.Operand) bool {
+		if o.Kind != mir.OpConst && raw(o.Place.Local) && !b.env[o.Place.Local] {
+			b.holds[o.Place.Local], b.env[o.Place.Local] = true, true
+			return true
+		}
+		return false
+	}
+	if b.f.IsClosure && b.f.NParams > 0 {
+		b.holds[b.f.NParams], b.env[b.f.NParams] = true, true
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, bl := range b.g.Order {
+			for _, s := range bl.Stmts {
+				a, ok := s.(*mir.Assign)
+				if !ok {
+					continue
+				}
+				if fv, ok := a.X.(*mir.FuncVal); ok && mark(fv.Env) {
+					changed = true
+				}
+				// The header of a mutable window (check's mutWindow): a list that
+				// doesn't own its storage borrows what the pointer came from.
+				if in, ok := a.X.(*mir.Intrinsic); ok && windowHeader(in) && len(a.Dst.Proj) == 0 {
+					changed = mark(in.Args[0]) || changed
+					if !b.holds[a.Dst.Local] {
+						b.holds[a.Dst.Local] = true
+						changed = true
+					}
+				}
+				// Backwards from an environment pointer to what fed it.
+				if len(a.Dst.Proj) == 0 && b.env[a.Dst.Local] {
+					switch r := a.X.(type) {
+					case *mir.Use:
+						changed = mark(r.X) || changed
+					case *mir.Cast:
+						changed = mark(r.X) || changed
+					}
+				}
+				// Forwards from the closure's environment into local copies.
+				if b.f.IsClosure && len(a.Dst.Proj) == 0 && raw(a.Dst.Local) && !b.env[a.Dst.Local] {
+					var src mir.Operand
+					switch r := a.X.(type) {
+					case *mir.Use:
+						src = r.X
+					case *mir.Cast:
+						src = r.X
+					default:
+						continue
+					}
+					if src.Kind != mir.OpConst && b.env[src.Place.Local] {
+						b.holds[a.Dst.Local], b.env[a.Dst.Local] = true, true
+						changed = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// refPointee reports a raw pointer to something that holds references. replace
+// and swap are lowered to loads and stores through such pointers, which have to
+// move the borrows as an assignment would.
+func refPointee(t *types.Type) bool {
+	return t != nil && t.Kind == types.RawPtr && t.Elem != nil && hasRef(t.Elem)
+}
+
+// loaded returns the loans in what the raw pointer in o points to: what the
+// locals it may point into hold, or a parameter's own loan.
+func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
+	out := b.set()
+	set := b.operand(s, o)
+	if set == nil {
+		return out
+	}
+	set.Each(func(i int) {
+		l := &b.loans[i]
+		if l.param >= 0 {
+			out.Set(i)
+			return
+		}
+		or(out, s.of[l.place.Local])
+	})
+	return out
+}
+
+// directLoan returns the loan taken by the one statement that made the
+// reference in o, when it borrows a local's own storage.
+func (b *borrows) directLoan(o *mir.Operand) (int, bool) {
+	if o.Kind == mir.OpConst || len(o.Place.Proj) > 0 {
+		return 0, false
+	}
+	var def *mir.Assign
+	n := 0
+	for _, bl := range b.f.Blocks {
+		for _, st := range bl.Stmts {
+			if a, ok := st.(*mir.Assign); ok && len(a.Dst.Proj) == 0 && a.Dst.Local == o.Place.Local {
+				def, n = a, n+1
+			}
+		}
+	}
+	if n != 1 {
+		return 0, false
+	}
+	if r, ok := def.X.(*mir.Ref); !ok || b.throughRef(r.Place, 0) {
+		return 0, false
+	}
+	i, ok := b.site[def]
+	return i, ok
+}
+
+// windowHeader reports list_from_raw(p, n, 0) with constant cap 0.
+func windowHeader(in *mir.Intrinsic) bool {
+	if in.Op != hir.ListFromRaw || len(in.Args) != 3 || in.Args[2].Kind != mir.OpConst {
+		return false
+	}
+	n, ok := in.Args[2].Const.(int64)
+	return ok && n == 0
+}
+
+func (b *borrows) set() flow.Bits { return flow.NewBits(len(b.loans)) }
+
+func (b *borrows) entry() *lstate {
+	s := &lstate{make([]flow.Bits, len(b.f.Locals))}
+	for i, h := range b.holds {
+		if h {
+			s.of[i] = b.set()
+		}
+	}
+	for i, l := range b.loans {
+		if l.param >= 0 {
+			s.of[l.param].Set(i)
+		}
+	}
+	return s
+}
+
+// operand returns the loans the value of o carries (nil if none can).
+func (b *borrows) operand(s *lstate, o *mir.Operand) flow.Bits {
+	if o.Kind == mir.OpConst || !b.holds[o.Place.Local] {
+		return nil
+	}
+	l := o.Place.Local
+	if len(o.Place.Proj) > 0 {
+		t := b.f.PlaceType(o.Place)
+		// A part that cannot hold a borrow carries none. A closure reads its
+		// captures out of a raw environment, so those keep the loans.
+		if !t.HoldsBorrow() && !(t.Kind == types.RawPtr && b.f.IsClosure) {
+			return nil
+		}
+	}
+	if i, ok := b.relent[o]; ok {
+		n := s.of[l].Clone()
+		n.Set(i)
+		return n
+	}
+	return s.of[l]
+}
+
+func or(dst, src flow.Bits) {
+	if src != nil {
+		dst.Or(src)
+	}
+}
+
+// value returns the loans carried by an rvalue.
+func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
+	out := b.set()
+	switch r := a.X.(type) {
+	case *mir.Ref:
+		out.Set(b.site[a])
+		or(out, s.of[r.Place.Local])
+	case *mir.Window:
+		out.Set(b.site[a])
+		or(out, s.of[r.Place.Local])
+	case *mir.Intrinsic:
+		if i, ok := b.site[a]; ok {
+			out.Set(i)
+		}
+		for i := range r.Args {
+			o := &r.Args[i]
+			if r.Op == hir.PtrLoad && refPointee(b.opType(o)) {
+				or(out, b.loaded(s, o))
+				continue
+			}
+			if r.Op == hir.PtrOfPlace && a.Dst.Local != 0 && refPointee(b.f.Locals[a.Dst.Local].Type) {
+				// Only the place itself, not what it holds: a store
+				// through the pointer changes nothing else.
+				if i, ok := b.directLoan(o); ok {
+					out.Set(i)
+				} else {
+					or(out, b.operand(s, o))
+				}
+				continue
+			}
+			// A func value read through a pointer: what it borrowed where it
+			// was, not the place it was in.
+			if r.Op == hir.PtrLoad && ownsFuncs(r.Type) {
+				or(out, b.contents(s, o))
+				continue
+			}
+			// A pointer to func values that stays raw: it matters what they
+			// borrow, not where they are.
+			if (r.Op == hir.ListPtr || r.Op == hir.PtrOfPlace) && b.holds[a.Dst.Local] && !b.env[a.Dst.Local] {
+				or(out, b.contents(s, o))
+				continue
+			}
+			// ptr_of keeps loans only for environment pointers (see trackRaw).
+			if r.Op == hir.PtrOfPlace || r.Op == hir.ListPtr && b.holds[a.Dst.Local] || windowHeader(r) || r.Type != nil && r.Type.HoldsBorrow() {
+				or(out, b.operand(s, o))
+			}
+		}
+	case *mir.Discr, *mir.Len, *mir.Unary, *mir.Binary:
+	default:
+		flow.RvalueOperands(r, func(o *mir.Operand) { or(out, b.operand(s, o)) })
+	}
+	return out
+}
+
+// kill forgets the loans of places reached through the reference in l, which
+// is about to point somewhere else. The loans on what it pointed to stay.
+func (b *borrows) kill(s *lstate, l mir.LocalID, in flow.Bits) {
+	for i := range b.loans {
+		if b.loans[i].param < 0 && b.loans[i].place.Local == l && b.throughRef(b.loans[i].place, 0) {
+			for _, set := range s.of {
+				if set != nil {
+					set.Clear(i)
+				}
+			}
+			if in != nil {
+				in.Clear(i)
+			}
+		}
+	}
+}
+
+// throughRef reports whether p dereferences a reference or raw pointer at or
+// after projection n.
+func (b *borrows) throughRef(p mir.Place, n int) bool {
+	t := b.f.Locals[p.Local].Type
+	for i, j := range p.Proj {
+		if i >= n && j.Kind == mir.ProjDeref && (t.Kind == types.Ref || t.Kind == types.RawPtr) {
+			return true
+		}
+		t = j.Type
+	}
+	return false
+}
+
+// store moves incoming loans into dst.
+func (b *borrows) store(s *lstate, dst mir.Place, in flow.Bits, pos ast.Pos) {
+	l := dst.Local
+	if len(dst.Proj) == 0 {
+		b.kill(s, l, in)
+		if b.holds[l] {
+			if b.sticky[l] {
+				or(s.of[l], in)
+			} else {
+				s.of[l] = in.Clone()
+			}
+		}
+		return
+	}
+	if in.Empty() {
+		return
+	}
+	if b.throughRef(dst, 0) {
+		b.storeThrough(s, l, in, pos)
+		return
+	}
+	if b.holds[l] {
+		s.of[l].Or(in)
+	}
+}
+
+// storeThrough handles writing borrows to whatever the reference in r points
+// at. A parameter's target outlives the function, so nothing borrowed may go
+// there; a local target takes the loans on.
+func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.Pos) {
+	if !b.holds[r] {
+		return // raw pointer in std code
+	}
+	external := -1
+	var roots []mir.LocalID
+	s.of[r].Each(func(i int) {
+		if p := b.loans[i].param; p >= 0 {
+			external = p
+		} else if b.loans[i].view == nil {
+			roots = append(roots, b.loans[i].place.Local)
+		}
+	})
+	if external >= 0 {
+		what := fmt.Sprintf("through %q", b.f.Locals[external].Name)
+		if b.f.IsClosure && external == b.f.NParams {
+			what = "into a captured variable"
+		}
+		b.report(pos, "cannot store a borrowed value "+what+", which outlives this function",
+			"store a copy instead, using .clone()")
+		return
+	}
+	for _, t := range roots {
+		if b.holds[t] {
+			s.of[t].Or(in)
+		}
+	}
+	s.of[r].Or(in)
+}
+
+// apply is the transfer function of one statement.
+func (b *borrows) apply(s *lstate, st mir.Stmt) {
+	switch st := st.(type) {
+	case *mir.Assign:
+		// A value written through a raw pointer that may become an environment.
+		if in, ok := st.X.(*mir.Intrinsic); ok && in.Op == hir.PtrStore && len(in.Args) == 2 {
+			b.keeps(s, &in.Args[1], st.Pos)
+			if a := in.Args[0]; a.Kind != mir.OpConst && refPointee(b.opType(&in.Args[0])) {
+				if v := b.operand(s, &in.Args[1]); v != nil && !v.Empty() {
+					b.storeThrough(s, a.Place.Local, v, st.Pos)
+				}
+			}
+			if a := in.Args[0]; a.Kind != mir.OpConst && b.holds[a.Place.Local] {
+				or(s.of[a.Place.Local], b.operand(s, &in.Args[1]))
+			}
+		}
+		// Zeroing a task scope or defer list starts it afresh.
+		if u, ok := st.X.(*mir.Use); ok && u.X.Kind == mir.OpConst && len(st.Dst.Proj) == 0 && b.sticky[st.Dst.Local] {
+			s.of[st.Dst.Local] = b.set()
+		}
+		// A Task holds only a raw pointer, so a borrow in its result could not
+		// be followed.
+		if g, ok := st.X.(*mir.Aggregate); ok && g.Type.Kind == types.Struct && hasRef(g.Type) &&
+			len(g.Elems) == 1 && b.opType(&g.Elems[0]).Kind == types.RawPtr {
+			b.report(st.Pos, "a task cannot return a borrowed value", "return a copy made with .clone()")
+		}
+		if g, ok := st.X.(*mir.Aggregate); ok && storage(g.Type) {
+			for i := range g.Elems {
+				b.keeps(s, &g.Elems[i], st.Pos)
+			}
+		}
+		if u, ok := st.X.(*mir.Use); ok && b.intoStorage(st.Dst) {
+			b.keeps(s, &u.X, st.Pos)
+		}
+		b.store(s, st.Dst, b.value(s, st), st.Pos)
+	case *mir.Call:
+		for i := range st.Args {
+			b.keeps(s, &st.Args[i], st.Pos)
+		}
+		ops := callOperands(st)
+		all := b.set()
+		for _, o := range ops {
+			or(all, b.operand(s, o))
+		}
+		// A callee may store one argument's borrow into what another argument
+		// points to.
+		for i, o := range ops {
+			t := b.opType(o)
+			if t == nil || t.Kind != types.Ref || !t.Elem.HoldsBorrow() || !(t.Mut || t.Elem.Kind == types.Struct) {
+				continue
+			}
+			if ownsFuncs(t.Elem) && storage(t.Elem) {
+				continue // never holds a func value that borrows
+			}
+			others := b.set()
+			for j, q := range ops {
+				switch {
+				case j == i:
+				case ownsFuncs(t.Elem):
+					or(others, b.contents(s, q))
+				default:
+					or(others, b.operand(s, q))
+				}
+			}
+			if !others.Empty() && o.Kind != mir.OpConst {
+				b.storeThrough(s, o.Place.Local, others, st.Pos)
+			}
+		}
+		if t := b.f.PlaceType(st.Dst); t.HoldsBorrow() || len(st.Dst.Proj) == 0 && b.holds[st.Dst.Local] {
+			if !hasRef(t) && t.Kind != types.RawPtr {
+				// Only closures in the result. A function cannot return one
+				// that borrows its arguments, only hand back one passed in.
+				all = b.set()
+				for i := range st.Args {
+					o := &st.Args[i]
+					switch ot := b.opType(o); {
+					case ot == nil || !ot.HoldsBorrow():
+					case ot.Kind != types.Ref:
+						or(all, b.operand(s, o))
+					case ot.Mut: // replace and the like hand back what was there
+						or(all, b.contents(s, o))
+					}
+				}
+			}
+			if st.Detached {
+				all = b.carried(s, ops[0])
+			}
+			if lends(st) {
+				all = b.set()
+				or(all, b.operand(s, ops[0]))
+			}
+			b.store(s, st.Dst, all, st.Pos)
+		}
+	case *mir.Hold:
+		for i := range st.Args {
+			or(s.of[st.Holder], b.operand(s, &st.Args[i]))
+		}
+	case *mir.StorageDead:
+		b.drop(s, st.Local)
+	case *mir.Forget:
+		b.drop(s, st.Local)
+	}
+}
+
+// carried returns the loans that the local o refers to holds, without the loan
+// on that local.
+func (b *borrows) carried(s *lstate, o *mir.Operand) flow.Bits {
+	out := b.set()
+	if set := b.operand(s, o); set != nil {
+		set.Each(func(i int) {
+			l := &b.loans[i]
+			if l.param >= 0 || l.view != nil || b.throughRef(l.place, 0) {
+				out.Set(i)
+			} else {
+				or(out, s.of[l.place.Local])
+			}
+		})
+	}
+	return out
+}
+
+func (b *borrows) drop(s *lstate, l mir.LocalID) {
+	b.kill(s, l, nil)
+	if b.holds[l] {
+		s.of[l] = b.set()
+	}
+}
+
+// hasRef reports whether a value of t can contain a reference outside of a
+// func value.
+func hasRef(t *types.Type) bool {
+	switch t.Kind {
+	case types.Ref:
+		return true
+	case types.Array, types.List, types.Box:
+		return hasRef(t.Elem)
+	case types.Tuple:
+		for _, e := range t.Elems {
+			if hasRef(e) {
+				return true
+			}
+		}
+	case types.Struct, types.Enum:
+		for _, a := range t.Named.Args {
+			if hasRef(a) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func callOperands(c *mir.Call) []*mir.Operand {
+	ops := make([]*mir.Operand, 0, len(c.Args)+1)
+	if c.Ptr != nil {
+		ops = append(ops, c.Ptr)
+	}
+	for i := range c.Args {
+		ops = append(ops, &c.Args[i])
+	}
+	return ops
+}
+
+func (b *borrows) opType(o *mir.Operand) *types.Type {
+	if o.Type != nil {
+		return o.Type
+	}
+	if o.Kind != mir.OpConst {
+		return b.f.PlaceType(o.Place)
+	}
+	return nil
+}
+
+func (b *borrows) solve() {
+	b.in[b.g.Order[0]] = b.entry()
+	real := b.checker
+	b.checker = &checker{f: b.f, g: b.g, d: discard(), seen: map[string]bool{}}
+	for changed := true; changed; {
+		changed = false
+		for _, bl := range b.g.Order {
+			in := b.in[bl]
+			if in == nil {
+				continue
+			}
+			s := in.clone()
+			for _, st := range bl.Stmts {
+				b.apply(s, st)
+			}
+			for _, n := range mir.Succs(bl.Term) {
+				if t := b.in[n]; t == nil {
+					b.in[n] = s.clone()
+					changed = true
+				} else if t.merge(s) {
+					changed = true
+				}
+			}
+		}
+	}
+	b.checker = real
+}

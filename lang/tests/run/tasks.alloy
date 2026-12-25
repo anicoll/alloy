@@ -1,0 +1,65 @@
+package main
+
+import "fmt"
+
+func square(x int) int {
+	return x * x
+}
+
+func length(s string) int {
+	return len(s)
+}
+
+func fill(out mut []int, n int) {
+	for i := 0; i < n; i++ {
+		out.append(i)
+	}
+}
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	if n < 15 {
+		return fib(n - 1) + fib(n - 2)
+	}
+	a := go fib(n - 1)
+	b := fib(n - 2)
+	return a.wait() + b
+}
+
+func main() {
+	t := go square(7)
+	name := "borrowed"
+	u := go length(name)
+	fmt.Println(t.wait(), u.wait(), name)
+
+	ts := []Task[int]{}
+	for i := 0; i < 100; i++ {
+		ts.append(go square(i))
+	}
+	sum := 0
+	for i := 0; i < len(ts); i++ {
+		sum += ts[i].wait()
+	}
+	fmt.Println(sum)
+
+	data := []int{}
+	scope {
+		go fill(data, 5)
+	}
+	fmt.Println(data)
+
+	done := make(chan int, 10)
+	for i := 0; i < 10; i++ {
+		go func() {
+			done <- i * 10
+		}()
+	}
+	total := 0
+	for i := 0; i < 10; i++ {
+		total += (<-done).unwrap()
+	}
+	fmt.Println(total)
+	fmt.Println(fib(24))
+}

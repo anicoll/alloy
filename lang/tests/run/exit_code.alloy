@@ -1,0 +1,12 @@
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	fmt.Println("leaving")
+	fmt.Eprintln("to stderr", 1)
+	os.Exit(3)
+}

@@ -1,0 +1,12 @@
+// error: it has no String method
+package main
+
+import "fmt"
+
+type Shape interface{ Area() int }
+type Sq struct{ s int; l []int }
+func (s Sq) Area() int { return s.s }
+func main() {
+	xs := []Shape{Sq{1, []int{}}}
+	fmt.Println(xs)
+}

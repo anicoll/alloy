@@ -1,0 +1,176 @@
+// Package testing is what "alloyc test" runs. A test is a function
+// func TestX(t mut testing.T) in a file whose name ends in _test.alloy.
+//
+// Error and Errorf record a failure and go on. Fatal and Fatalf record it and
+// end that test at once: each test runs in a process of its own, and deferred
+// calls are not run.
+//
+// A benchmark is a function func BenchX(b mut testing.B) that does the thing
+// being timed b.N times; "alloyc test -bench ." finds b.N and prints the time of
+// one round. Give results to testing.Keep, or the optimiser may drop the work,
+// and take constant sizes through testing.Opaque, or it may do the work while
+// compiling.
+//
+//	func BenchSum(b mut testing.B) {
+//		for i := 0; i < b.N; i++ {
+//			testing.Keep(sum(testing.Opaque(1000)))
+//		}
+//	}
+package testing
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+// T is the state of one running test.
+type T struct {
+	failed bool
+}
+
+func (t mut T) __line(msg string) {
+	_ = os.Stdout().WriteString("    " + msg + "\n")
+}
+
+// Log prints msg.
+func (t mut T) Log(msg string) {
+	t.__line(msg)
+}
+
+// Error prints msg and marks the test as failed; the test goes on.
+func (t mut T) Error(msg string) {
+	t.__line(msg)
+	t.failed = true
+}
+
+// Fail marks the test as failed; the test goes on.
+func (t mut T) Fail() {
+	t.failed = true
+}
+
+// Fatal prints msg and ends the test at once as failed.
+func (t mut T) Fatal(msg string) {
+	t.__line(msg)
+	os.Exit(1)
+}
+
+// FailNow ends the test at once as failed.
+func (t mut T) FailNow() {
+	os.Exit(1)
+}
+
+// Failed reports whether the test has failed.
+func (t T) Failed() bool {
+	return t.failed
+}
+
+// __done ends a test's process with its result.
+func __done(t T) {
+	if t.failed {
+		os.Exit(1)
+	}
+}
+
+// B is the state of one running benchmark.
+type B struct {
+	// N is how many times the benchmark has to do its work.
+	N       int
+	failed  bool
+	running bool
+	since   time.Time
+	spent   time.Duration
+	bytes   int
+}
+
+// StartTimer counts the time from here. The timer runs when a benchmark starts.
+func (b mut B) StartTimer() {
+	if !b.running {
+		b.running = true
+		b.since = time.Now()
+	}
+}
+
+// StopTimer leaves what follows out of the time, such as making test data.
+func (b mut B) StopTimer() {
+	if b.running {
+		b.spent += time.Since(b.since)
+		b.running = false
+	}
+}
+
+// ResetTimer forgets the time counted so far.
+func (b mut B) ResetTimer() {
+	b.spent = 0
+	b.since = time.Now()
+}
+
+// SetBytes says how many bytes one round handles, to have MB/s printed too.
+func (b mut B) SetBytes(n int) {
+	b.bytes = n
+}
+
+// Log prints msg.
+func (b mut B) Log(msg string) {
+	_ = os.Stdout().WriteString("    " + msg + "\n")
+}
+
+// Error prints msg and marks the benchmark as failed; it goes on.
+func (b mut B) Error(msg string) {
+	b.Log(msg)
+	b.failed = true
+}
+
+// Fatal prints msg and ends the benchmark at once as failed.
+func (b mut B) Fatal(msg string) {
+	b.Log(msg)
+	os.Exit(1)
+}
+
+extern func rt_keep(p rawptr[byte])
+
+// Keep makes the optimiser treat v as used, at no other cost.
+func Keep[T any](v T) {
+	rt_keep(ptr_cast[byte](ptr_of(v)))
+}
+
+// Opaque returns v in a way the optimiser can't see through, so that work on
+// it is not done at compile time.
+func Opaque(v int) int {
+	x := v
+	rt_keep(ptr_cast[byte](ptr_of(x)))
+	return x
+}
+
+// RunBenchmark is what "alloyc test" calls: it runs f with a growing N until a
+// run takes nanos nanoseconds, then prints the time of one round.
+func RunBenchmark(name string, nanos string, f func(mut B)) {
+	target := strconv.Atoi(nanos).unwrap()
+	n := 1
+	for {
+		b := B{N: n, failed: false, running: false, since: time.Now(), spent: 0, bytes: 0}
+		b.StartTimer()
+		f(b)
+		b.StopTimer()
+		if b.failed {
+			os.Exit(1)
+		}
+		spent := int(b.spent)
+		if spent >= target || n >= 1000000000 {
+			per := float64(spent) / float64(n)
+			fmt.Printf("%s\t%d\t%.2f ns/op", name, n, per)
+			if b.bytes > 0 && spent > 0 {
+				fmt.Printf("\t%.2f MB/s", float64(b.bytes) * float64(n) * 1000.0 / float64(spent))
+			}
+			fmt.Println()
+			return
+		}
+		// Aim a little past the target, growing at most a hundredfold.
+		next := n * 100
+		if spent > 0 {
+			next = int(1.2 * float64(target) / float64(spent) * float64(n))
+		}
+		n = min(max(next, n + 1), n * 100, 1000000000)
+	}
+}

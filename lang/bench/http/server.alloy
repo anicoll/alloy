@@ -1,0 +1,30 @@
+// The server side of the comparison with goserver: see CONCURRENCY.md.
+package main
+
+import (
+	"fmt"
+	"http"
+	"os"
+)
+
+func main() Result[void] {
+	s := http.NewServer()
+	s.Handle("GET /", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("Hello, World!")
+		return Ok()
+	})
+	s.Handle("GET /users/{id}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("Content-Type", "application/json")
+		fmt.Fprintf(&w, "{\"id\":%q,\"name\":\"user-%s\",\"agent\":%q,\"tags\":[", r.Param("id"), r.Param("id"), r.Header("User-Agent"))
+		for i := 0; i < 10; i++ {
+			if i > 0 {
+				w.WriteString(",")
+			}
+			fmt.Fprintf(&w, "%d", i * i)
+		}
+		w.WriteString("]}")
+		return Ok()
+	})
+	port := os.Getenv("PORT").or("18080")
+	return s.ListenAndServe("127.0.0.1:" + port)
+}

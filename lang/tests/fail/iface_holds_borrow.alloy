@@ -1,0 +1,16 @@
+// error: can't hold a borrow
+package main
+
+import "fmt"
+
+type Shape interface{ Area() int }
+type Sq struct{ s int; l []int }
+func (s Sq) Area() int { return s.s }
+type W[T any] struct{ v T }
+func (w W[T]) Area() int { return 1 }
+func main() {
+	x := Sq{1, []int{}}
+	xs := []Sq{x}
+	var s Shape = W[Option[&Sq]]{xs.first()}
+	fmt.Println(s.Area())
+}

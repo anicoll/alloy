@@ -1,0 +1,32 @@
+package main
+
+import "fmt"
+
+type Node struct {
+	value int
+	next  Option[*Node]
+}
+
+func sum(head Option[*Node]) int {
+	total := 0
+	at := head
+	for Some(n) := at {
+		total += n.value
+		at = n.next
+	}
+	return total
+}
+
+func main() {
+	total := 0
+	for r := 0; r < 20; r++ {
+		var head Option[*Node] = None
+		for i := 0; i < 100000; i++ {
+			head = Some(&Node{value: i ^ r, next: head.take()})
+		}
+		for k := 0; k < 20; k++ {
+			total += sum(head)
+		}
+	}
+	fmt.Println(total)
+}

@@ -1,0 +1,85 @@
+// std functions that no other program calls: net, http, exec, signal, path.
+package main
+
+import (
+	"fmt"
+	"http"
+	"net"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path"
+)
+
+func conns() Result[void] {
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	c := net.Dial("tcp", l.Addr())?
+	s := l.Accept()?
+	fmt.Println(c.RemoteAddr() == l.Addr(), c.LocalAddr() == s.RemoteAddr(), s.Fd() > 2)
+	_ = c.WriteBoth([]byte("head "), []byte("body"))?
+	buf := make([]byte, 9)
+	n := 0
+	for n < 9 {
+		n += s.Read(buf[n:])?
+	}
+	fmt.Println(string(buf))
+	s.CloseRead()?
+	fmt.Println(s.Read(buf))
+	return Ok()
+}
+
+func web() Result[void] {
+	srv := http.NewServer()
+	srv.Handle("POST /in", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		fmt.Fprint(&w, r.Header("Content-Type"), " ", string(r.Body))
+		return Ok()
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	stop := make(chan bool, 1)
+	scope {
+		t := go srv.ServeUntil(l, stop)
+		res := http.Post("http://" + l.Addr() + "/in", "text/plain", []byte("hi"))?
+		fmt.Println(res.Status, res.Text())
+		client := http.NewClient()
+		again := client.Post("http://" + l.Addr() + "/in", "a/b", []byte("there"))?
+		fmt.Println(again.Status, again.Text())
+		client.CloseIdle()
+		stop <- true
+		t.wait()?
+	}
+	fmt.Println(http.QueryEscape("a b&c=d/é~-_.+"))
+	return Ok()
+}
+
+func programs() Result[void] {
+	out := exec.Run("true")?
+	fmt.Println(out.Success(), exec.Run("false")?.Success())
+	p := exec.Command("sh", "-c", "echo oops >&2; exec sleep 5").StartAll()?
+	buf := make([]byte, 5)
+	_ = p.Stderr.Read(buf)?
+	fmt.Printf("%q\n", string(buf))
+	p.Signal(15)?
+	fmt.Println(p.Wait())
+	return Ok()
+}
+
+func main() Result[void] {
+	conns()?
+	web()?
+	programs()?
+
+	signal.Ignore(os.SIGUSR1)
+	_ = exec.Run("sh", "-c", "kill -USR1 $PPID")?
+	fmt.Println("ignored")
+	signal.Reset(os.SIGUSR1)
+	q := exec.Command("sh", "-c", "kill -USR2 $$; echo no").Run()?
+	fmt.Println(q.Code, q.Signal)
+
+	for _, s := range []string{"/a", "a", "", "a/b/c", "a/b/", "/"} {
+		d, f := path.Split(s)
+		fmt.Printf("%q %v %q %q\n", s, path.IsAbs(s), d, f)
+	}
+	mode := os.Stat(".")?.Mode
+	fmt.Println(mode.IsRegular(), mode.IsDir())
+	return Ok()
+}

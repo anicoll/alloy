@@ -1,0 +1,132 @@
+// Package sync. Mutex, Atomic, channels and tasks are built in.
+package sync
+
+// NumCPU is the number of CPUs the program can use.
+func NumCPU() int {
+	return rt_num_cpus()
+}
+
+// Yield lets other tasks run.
+func Yield() {
+	rt_yield()
+}
+
+// TryParallel runs f on every item, each in its own task, and returns the
+// results in order. The first Err cancels the other tasks and is the result,
+// once they have all returned.
+func TryParallel[T any, U any](items []T, f func(T) Result[U]) Result[[]U] {
+	n := len(items)
+	slots := make([]Option[U], 0, n)
+	for i := 0; i < n; i++ {
+		slots.append(None)
+	}
+	dst := list_ptr(slots)
+	failed := atomic(0)
+	errs := make(chan error, 1)
+	scope {
+		s := scope_current()
+		for i := 0; i < n; i++ {
+			go __try_one(items, i, f, dst, failed, errs, s)
+		}
+	}
+	if failed.load() != 0 {
+		return Err((<-errs).unwrap())
+	}
+	out := make([]U, 0, n)
+	for i := 0; i < n; i++ {
+		out.append(ptr_mut(ptr_add(dst, i)).take().unwrap())
+	}
+	return Ok(out)
+}
+
+func __try_one[T any, U any](items []T, i int, f func(T) Result[U], dst rawptr[Option[U]], failed Atomic, errs chan error, s rawptr[byte]) {
+	match f(unchecked_get(items, i)) {
+		Ok(v) => ptr_store(ptr_add(dst, i), Some(v))
+		Err(e) => {
+			if failed.cas(0, 1) {
+				errs <- e
+				rt_scope_cancel(s)
+			}
+		}
+	}
+}
+
+// Semaphore bounds how many tasks are inside With or between Acquire and
+// Release.
+type Semaphore struct {
+	held chan bool
+}
+
+// NewSemaphore returns a semaphore with n permits.
+func NewSemaphore(n int) Semaphore {
+	if n < 1 {
+		panic("NewSemaphore: the limit must be at least 1")
+	}
+	return Semaphore{held: make(chan bool, n)}
+}
+
+// Acquire waits for a permit. False means the task was cancelled while waiting
+// and holds none.
+func (s Semaphore) Acquire() bool {
+	return s.held.__offer(true)
+}
+
+// Release gives back a permit taken with Acquire.
+func (s Semaphore) Release() {
+	if len(s.held) == 0 {
+		panic("Release of a Semaphore that isn't held")
+	}
+	_ = <-s.held
+}
+
+// With runs f holding a permit. False means f did not run: see Acquire.
+func (s Semaphore) With(f func()) bool {
+	if !s.Acquire() {
+		return false
+	}
+	f()
+	s.Release()
+	return true
+}
+
+type __RWBox[T any] struct {
+	lock [4]int
+	val  T
+}
+
+// RWMutex guards a value that many may read at once or one may write. Like
+// Mutex, don't lock it again from inside Read or Write.
+type RWMutex[T any] struct {
+	p rawptr[__RWBox[T]]
+}
+
+// NewRWMutex puts v behind a readers-writer lock.
+func NewRWMutex[T any](v own T) RWMutex[T] {
+	p := mem_alloc[__RWBox[T]](1)
+	var lock [4]int
+	ptr_store(p, __RWBox[T]{lock: lock, val: v})
+	return RWMutex[T]{p: p}
+}
+
+// Read runs f while holding the lock for reading and returns what f does, if
+// anything; other readers may run too.
+func [T any, U __owned] (m RWMutex[T]) Read(f func(T) U) U {
+	lock := ptr_cast[byte](m.p)
+	rt_rw_lock(lock, false)
+	defer rt_rw_unlock(lock, false)
+	return f(ptr_ref(m.p).val)
+}
+
+// Write runs f, which may change the value, while holding the lock alone, and
+// returns what f does, if anything.
+func [T any, U __owned] (m RWMutex[T]) Write(f func(mut T) U) U {
+	lock := ptr_cast[byte](m.p)
+	rt_rw_lock(lock, true)
+	defer rt_rw_unlock(lock, true)
+	return f(ptr_mut(m.p).val)
+}
+
+func (m mut RWMutex[T]) drop() {
+	drop_at(m.p)
+	mem_free(m.p, 1)
+}

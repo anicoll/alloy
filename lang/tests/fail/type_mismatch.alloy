@@ -1,0 +1,8 @@
+// error: mismatched
+package main
+
+func main() {
+	x := 1
+	y := "two"
+	_ = x + y
+}

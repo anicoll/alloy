@@ -1,0 +1,25 @@
+one two
+three
+left
+Some(bufio.Scanner: Read returned impossible count)
+one two three left Some(bufio.Scanner: Read returned impossible count)
+reader stopped
+one two
+three
+left
+Some(bufio.Scanner: Read returned impossible count)
+one two three left Some(bufio.Scanner: Read returned impossible count)
+reader stopped
+one two
+three
+left
+Some(bufio.Scanner: Read returned impossible count)
+one two three left Some(bufio.Scanner: Read returned impossible count)
+reader stopped
+one two
+three
+left
+Some(bufio.Scanner: read failed)
+one two three left Some(bufio.Scanner: read failed)
+reader stopped
+524288

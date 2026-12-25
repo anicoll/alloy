@@ -1,0 +1,135 @@
+// grep prints the lines that contain a string, searching files in parallel.
+//
+//	alloyc run grep.alloy [-n] [-i] pattern file...
+//
+// With no arguments it makes a few files and searches those.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+type Options struct {
+	pattern string
+	numbers bool
+	fold    bool
+}
+
+type Report struct {
+	lines   []string
+	problem string
+}
+
+func search(path string, opts Options, prefix bool) Report {
+	report := Report{}
+	text := match os.ReadTextFile(path) {
+		Ok(t) => t
+		Err(e) => {
+			report.problem = e.message().clone()
+			return report
+		}
+	}
+	number := 0
+	start := 0
+	for start < len(text) {
+		end := start
+		for end < len(text) && text[end] != '\n' {
+			end++
+		}
+		line := text[start:end]
+		number++
+		found := false
+		if opts.fold {
+			found = strings.Contains(strings.ToLower(line), opts.pattern)
+		} else {
+			found = strings.Contains(line, opts.pattern)
+		}
+		if found {
+			out := ""
+			if prefix {
+				out += path + ":"
+			}
+			if opts.numbers {
+				out += fmt.Sprintf("%d:", number)
+			}
+			out += line
+			report.lines.append(out)
+		}
+		start = end + 1
+	}
+	return report
+}
+
+// run searches every file and prints the results in argument order. It returns
+// the number of matching lines.
+func run(opts Options, files []string) int {
+	prefix := len(files) > 1
+	reports := parallel(files, func(path string) Report { return search(path, opts, prefix) })
+	found := 0
+	for _, r := range reports {
+		if len(r.problem) > 0 {
+			fmt.Eprintln("grep:", r.problem)
+		}
+		for _, line := range r.lines {
+			fmt.Println(line)
+			found++
+		}
+	}
+	return found
+}
+
+func demo() Result[void] {
+	contents := []string{
+		"alpha\nbeta\nGamma ray\n",
+		"nothing here\n",
+		"gamma and beta\nlast line",
+	}
+	files := []string{}
+	for i, c := range contents {
+		name := fmt.Sprintf("demo%d.txt", i)
+		os.WriteTextFile(name, c)?
+		files.append(name)
+	}
+	n := run(Options{pattern: "gamma", numbers: true, fold: true}, files)
+	fmt.Println("matches:", n)
+	m := run(Options{pattern: "beta", numbers: false, fold: false}, files)
+	fmt.Println("matches:", m)
+	for _, f := range files {
+		os.Remove(f)?
+	}
+	return Ok()
+}
+
+func main() Result[void] {
+	args := os.Args()
+	if len(args) == 1 {
+		return demo()
+	}
+	opts := Options{}
+	i := 1
+	for i < len(args) {
+		if args[i] == "-n" {
+			opts.numbers = true
+		} else if args[i] == "-i" {
+			opts.fold = true
+		} else {
+			break
+		}
+		i++
+	}
+	if len(args) - i < 2 {
+		fmt.Eprintln("usage: grep [-n] [-i] pattern file...")
+		os.Exit(2)
+	}
+	if opts.fold {
+		opts.pattern = strings.ToLower(args[i])
+	} else {
+		opts.pattern = args[i].clone()
+	}
+	if run(opts, args[i + 1:]) == 0 {
+		os.Exit(1)
+	}
+	return Ok()
+}

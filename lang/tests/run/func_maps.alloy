@@ -1,0 +1,18 @@
+package main
+
+import "fmt"
+
+func shout(s string) string { return s + "!" }
+
+func main() {
+	k := "?"
+	m := map[string]func(string) string{"a": shout}
+	m["b"] = own func(s string) string { return s + k }
+	if Some(f) := m["a"] { fmt.Println(f("x")) }
+	for key, f := range m { fmt.Println(key, f("y")) }
+	m["a"] = shout
+	old := m.remove("b")
+	fmt.Println(old.unwrap()("z"), len(m))
+	n := map[string]map[int]func() int{}
+	n["q"] = map[int]func() int{1: func() int { return 4 }}
+}

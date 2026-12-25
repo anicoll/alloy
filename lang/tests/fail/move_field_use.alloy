@@ -1,0 +1,12 @@
+// error: use of moved value "u"
+package main
+
+import "fmt"
+
+type U struct{ a string; b string }
+
+func main() {
+	u := U{"a".clone(), "b".clone()}
+	a := move(u.a)
+	fmt.Println(a, u.b)
+}
