@@ -62,6 +62,11 @@ func TestTools(t *testing.T) {
 		}, ""},
 		{"tack", "tack", []string{"bank.tack broken.tack", "nowhere.tack"}, ""},
 		{"press", "press", []string{"-out $TMP/a build press", "-out $TMP/b -drafts build press", "build nowhere"}, ""},
+		{"vault", "vault", []string{
+			"-dir $TMP/v set name Ann", "-dir $TMP/v set name Bo", "-dir $TMP/v set n 1", "-dir $TMP/v del n",
+			"-dir $TMP/v get name", "-dir $TMP/v get n", "-dir $TMP/v info", "-dir $TMP/v compact", "-dir $TMP/v info",
+			"-dir $TMP/v keys", "-dir $TMP/v what",
+		}, ""},
 		{"kv", "kv.alloy", []string{"-f $TMP/data.kv", "-f $TMP/data.kv stats", "-f $TMP/data.kv get nothing"}, "kv.in"},
 	}
 	for _, tool := range tools {

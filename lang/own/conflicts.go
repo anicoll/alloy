@@ -231,8 +231,11 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		}
 	}
 	if a == flow.Dead {
-		b.report(l.pos, fmt.Sprintf("%q does not live long enough: %s still refers to it after it is gone", src, ref),
-			fmt.Sprintf("declare %q further out, or store a copy made with .clone()", src))
+		help := fmt.Sprintf("declare %q further out, or store a copy made with .clone()", src)
+		if ref == "a running task" {
+			help = fmt.Sprintf("write go own func() { .. }() to move %q into the task, or declare it further out", src)
+		}
+		b.report(l.pos, fmt.Sprintf("%q does not live long enough: %s still refers to it after it is gone", src, ref), help)
 		return
 	}
 	var msg string
@@ -247,7 +250,7 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 	help := fmt.Sprintf("%s borrows %q on line %d%s; finish using it before this, or copy with .clone()",
 		ref, src, l.pos.Line, later)
 	if ref == "a running task" {
-		help = fmt.Sprintf("a running task borrows %q until its scope ends; give the task a copy, share it through an Atomic, Mutex or channel, or use it after a scope { } around the go statement", src)
+		help = fmt.Sprintf("a running task borrows %q until its scope ends; move it into the task with go own func() { .. }(), give the task a copy, share it through an Atomic, Mutex or channel, or use it after a scope { } around the go statement", src)
 	}
 	b.report(where.pos, msg, help)
 }

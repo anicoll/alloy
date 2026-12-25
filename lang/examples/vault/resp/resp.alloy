@@ -1,0 +1,148 @@
+// Package resp reads and writes the protocol of Redis, so that its clients work.
+package resp
+
+import (
+	"bytes"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+)
+
+const maxArgs = 1 << 16
+const maxString = 64 << 20
+const maxLine = 64 << 10
+
+// Reader takes commands from a connection.
+type Reader struct {
+	conn net.Conn
+	buf  []byte
+	at   int // what comes before has been used
+}
+
+// NewReader reads from conn, which the caller keeps.
+func NewReader(conn net.Conn) Reader {
+	return Reader{conn: conn.Share()}
+}
+
+// Next waits for a command and returns its words. It is None when the client
+// has closed the connection.
+func (r mut Reader) Next() Result[Option[[]string]] {
+	if r.at == len(r.buf) && !r.more()? {
+		return Ok(None)
+	}
+	if r.buf[r.at] != '*' {
+		return Ok(Some(strings.Fields(r.line()?))) // typed by hand
+	}
+	n := number(r.line()?, maxArgs)?
+	args := make([]string, 0, n)
+	for range n {
+		size := number(r.line()?, maxString)?
+		args.append(r.take(size)?)
+	}
+	return Ok(Some(args))
+}
+
+// Waiting reports whether a part of another command is here already.
+func (r Reader) Waiting() bool {
+	return r.at < len(r.buf)
+}
+
+// more reads what has arrived. It reports false at the end.
+func (r mut Reader) more() Result[bool] {
+	if r.at > 0 {
+		rest := []byte{}
+		rest.extend(r.buf[r.at:])
+		r.buf = rest
+		r.at = 0
+	}
+	have := len(r.buf)
+	r.buf.extend(make([]byte, max(16 << 10, have)))
+	match r.conn.Read(r.buf[have:]) {
+		Ok(n) => {
+			r.buf.truncate(have + n)
+			return Ok(n > 0)
+		}
+		Err(e) => {
+			r.buf.truncate(have)
+			return Err(e)
+		}
+	}
+}
+
+// line returns the text up to the next line end.
+func (r mut Reader) line() Result[string] {
+	seen := 0
+	for {
+		for i := r.at + seen; i < len(r.buf); i++ {
+			if r.buf[i] == '\n' {
+				line := strings.TrimSpace(string(r.buf[r.at:i])).clone()
+				r.at = i + 1
+				return Ok(line)
+			}
+		}
+		seen = len(r.buf) - r.at
+		if seen > maxLine {
+			return Err(errorf("the line is too long"))
+		}
+		if !r.more()? {
+			return Err(errorf("the connection ended in a command"))
+		}
+	}
+}
+
+// take returns the next n bytes and goes past the line end after them.
+func (r mut Reader) take(n int) Result[string] {
+	for len(r.buf) - r.at < n + 2 {
+		if !r.more()? {
+			return Err(errorf("the connection ended in a command"))
+		}
+	}
+	s := string(r.buf[r.at:r.at+n])
+	r.at += n + 2
+	return Ok(s)
+}
+
+func number(line string, limit int) Result[int] {
+	if line != "" && (line[0] == '*' || line[0] == '$') {
+		if Ok(n) := strconv.Atoi(line[1:]) {
+			if n >= 0 && n <= limit {
+				return Ok(n)
+			}
+		}
+	}
+	return Err(errorf("expected a length, not %q", line))
+}
+
+// Reply is what a command answers.
+type Reply enum {
+	Simple(string)
+	Bulk(string)
+	Number(int)
+	List([]string)
+	Missing
+	Error(string)
+}
+
+// Append writes the reply to out.
+func (r Reply) Append(out mut bytes.Buffer) {
+	match r {
+		Simple(s) => fmt.Fprintf(&out, "+%s\r\n", s)
+		Bulk(s) => bulk(out, s)
+		Number(n) => fmt.Fprintf(&out, ":%d\r\n", n)
+		List(l) => {
+			fmt.Fprintf(&out, "*%d\r\n", len(l))
+			for _, s := range l {
+				bulk(out, s)
+			}
+		}
+		Missing => _ = out.WriteString("$-1\r\n")
+		Error(s) => fmt.Fprintf(&out, "-ERR %s\r\n", strings.ReplaceAll(s, "\n", " "))
+	}
+}
+
+func bulk(out mut bytes.Buffer, s string) {
+	fmt.Fprintf(&out, "$%d\r\n", len(s))
+	_ = out.WriteString(s)
+	_ = out.WriteString("\r\n")
+}

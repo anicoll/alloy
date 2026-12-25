@@ -267,19 +267,25 @@ func (s Store) write(l mut segmentLog, b batch) Result[void] {
 	return Ok()
 }
 
-// rotate begins a new segment.
+// rotate begins a new segment. If that fails the old one stays in use.
 func (s Store) rotate(l mut segmentLog) Result[void] {
 	l.file.Sync()?
 	id := s.newNumber()
 	name := segmentPath(s.dir, id)
-	l.file = os.Create(name)?
+	file := os.Create(name)?
+	s.state.Write(func(st) Result[void] {
+		reader := os.Open(name)?
+		order := st.order.clone()
+		order.append(id)
+		writeManifest(s.dir, order)?
+		st.order = order
+		st.segments[id] = segment{file: reader, size: 0}
+		return Ok()
+	})?
+	l.file = file
 	l.id = id
 	l.size = 0
-	return s.state.Write(func(st) Result[void] {
-		st.order.append(id)
-		st.segments[id] = segment{file: os.Open(name)?, size: 0}
-		return writeManifest(s.dir, st.order)
-	})
+	return Ok()
 }
 
 func (s Store) newNumber() int {

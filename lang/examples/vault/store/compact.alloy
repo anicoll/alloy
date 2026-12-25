@@ -47,6 +47,7 @@ func (s Store) Compact() Result[bool] {
 
 	// The log is held so that no new segment gets into the manifest meanwhile.
 	s.log.with(func(_) => s.state.Write(func(st) Result[void] {
+		reader := os.Open(name)?
 		order := []int{merged}
 		order.extend(st.order[len(old):])
 		writeManifest(s.dir, order)?
@@ -62,7 +63,7 @@ func (s Store) Compact() Result[bool] {
 			}
 			at += m.from.size
 		}
-		st.segments[merged] = segment{file: os.Open(name)?, size: size}
+		st.segments[merged] = segment{file: reader, size: size}
 		for _, id := range old {
 			_ = st.segments.remove(id)
 		}
