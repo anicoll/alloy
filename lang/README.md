@@ -7,8 +7,18 @@ ahead of time through LLVM. Files end in `.alloy`; the compiler is `alloyc`.
 
 An early draft. It can build real command-line programs, but it is new: expect
 compiler bugs, missing library functions and changes to the language. Nothing is
-stable. It has been developed and tested on Linux (amd64); macOS is untested.
-It is separate from the `alloy` tool in the rest of this repository.
+stable. It is separate from the `alloy` tool in the rest of this repository.
+
+| System | State |
+| --- | --- |
+| Linux amd64 | Developed and measured here; everything is tested. |
+| Linux arm64 | The test programs and runtime tests pass under emulation (qemu), but for starting a program that doesn't exist, which qemu gets wrong. |
+| macOS arm64 | Written and compiles, but has not been run by its author. |
+| macOS amd64 | As macOS arm64, and no CI job either. |
+
+On macOS a panic prints its message and line but no stack trace, the scheduler
+sleeps and wakes through pthreads, which is slower than Linux's futex, and
+`--sanitize` and `--pgo` are untried.
 
 ## Install
 
@@ -27,7 +37,11 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 alloyc vscode                # VS Code extension; see editors/ for others
 ```
 
-`ALLOYC_CC` names another C compiler, such as `clang-18`.
+On macOS the clang of Xcode 16.3 or later is new enough
+(`xcode-select --install`).
+
+`ALLOYC_CC` names another C compiler, such as `clang-18`. It may be a script that
+runs clang with a `--target` and a sysroot: `alloyc` then builds for that system.
 
 ## Quick start
 

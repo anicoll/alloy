@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Runtime tests. usage: test/run.sh [bench|tsan]
+# To test another architecture, CC names a script that runs a cross compiler and
+# RUN what runs its programs: RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu".
 set -euo pipefail
 dir=$(cd "$(dirname "$0")" && pwd)
 rt=$(dirname "$dir")
@@ -7,12 +9,14 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 CC=${CC:-clang}
 flags=(-std=gnu11 -O3 -flto -pthread -Wall -Wextra)
-command -v ld.lld >/dev/null && flags+=(-fuse-ld=lld)
-build() { "$CC" "${flags[@]}" "$dir/$1.c" "$rt"/*.c -o "$out/$1"; }
+[[ $(uname) == Linux ]] && command -v ld.lld >/dev/null && flags+=(-fuse-ld=lld)
+build() { "$CC" "${flags[@]}" "$dir/$1.c" "$rt"/*.[cS] -o "$out/$1"; }
+RUN=${RUN:-}
+command -v timeout >/dev/null || timeout() { shift; "$@"; }  # macOS has none
 
 if [[ ${1:-} == bench ]]; then
   build bench
-  "$out/bench"
+  $RUN "$out/bench"
   exit
 fi
 if [[ ${1:-} == tsan ]]; then  # gcc: ships the TSan runtime
@@ -28,13 +32,13 @@ for t in basic tasks alloc fail float stall; do build "$t"; done
 for n in 1 2 8; do
   for t in basic tasks alloc; do
     echo "== $t (ALLOY_THREADS=$n)"
-    ALLOY_THREADS=$n timeout 120 "$out/$t"
+    ALLOY_THREADS=$n timeout 120 $RUN "$out/$t"
   done
 done
 
 for n in 1 2; do
   echo "== stall (ALLOY_THREADS=$n)"
-  ALLOY_THREADS=$n timeout 60 "$out/stall"
+  ALLOY_THREADS=$n timeout 60 $RUN "$out/stall"
 done
 
 failed=0
@@ -42,7 +46,7 @@ failed=0
 expect() {
   local mode=$1 code=$2 want=$3 rc=0
   shift 3
-  env "$@" timeout 30 "$out/fail" "$mode" >"$out/so" 2>"$out/se" || rc=$?
+  timeout 30 env "$@" $RUN "$out/fail" "$mode" >"$out/so" 2>"$out/se" || rc=$?
   if [[ $rc != "$code" || "$(cat "$out/se")" != "$want" || "$(cat "$out/so")" != before ]]; then
     echo "FAIL $mode: rc=$rc"
     cat "$out/so" "$out/se"
@@ -166,7 +170,7 @@ func main() {
 
 GOEOF
   (cd "$out/go" && GO111MODULE=off go run gen.go ../want >../in)
-  "$out/float" <"$out/in" >"$out/got"
+  $RUN "$out/float" <"$out/in" >"$out/got"
   cmp "$out/got" "$out/want" && echo "$(wc -l <"$out/want") cases identical" || failed=1
 fi
 exit $failed

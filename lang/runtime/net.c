@@ -13,7 +13,6 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <time.h>
@@ -54,11 +53,11 @@ RT_NOINLINE int64_t rt_net_write(int32_t fd, const uint8_t *a, int64_t an, const
     if (done < an && bn) {
       struct iovec v[2] = {{(void *)(a + done), (size_t)(an - done)}, {(void *)b, (size_t)bn}};
       struct msghdr m = {.msg_iov = v, .msg_iovlen = 2};
-      r = sendmsg(fd, &m, MSG_NOSIGNAL);
+      r = sendmsg(fd, &m, OS_NOSIGNAL);
     } else if (done < an) {
-      r = send(fd, a + done, (size_t)(an - done), MSG_NOSIGNAL);
+      r = send(fd, a + done, (size_t)(an - done), OS_NOSIGNAL);
     } else {
-      r = send(fd, b + (done - an), (size_t)(total - done), MSG_NOSIGNAL);
+      r = send(fd, b + (done - an), (size_t)(total - done), OS_NOSIGNAL);
     }
     if (r >= 0) {
       done += r;
@@ -104,7 +103,7 @@ static bool split_addr(const uint8_t *p, int64_t n, char *buf, size_t cap, char 
 typedef struct {
   _Atomic int refs;
   _Atomic bool done;
-  int efd, err, socktype, flags;
+  int efd[2], err, socktype, flags;
   struct addrinfo *res;
   char *host, *port;
   char text[];
@@ -113,7 +112,7 @@ typedef struct {
 static void job_unref(dns_job *j) {
   if (atomic_fetch_sub(&j->refs, 1) != 1) return;
   if (j->res) freeaddrinfo(j->res);
-  close(j->efd);
+  os_event_close(j->efd);
   free(j);
 }
 
@@ -130,7 +129,7 @@ static void *dns_main(void *arg) {
   j->err = lookup_now(j->host, j->port, j->socktype, j->flags, &j->res);
   atomic_store_explicit(&j->done, true, memory_order_release);
   uint64_t one = 1;
-  if (write(j->efd, &one, sizeof one) < 0) {
+  if (write(j->efd[1], &one, sizeof one) < 0) {
   }
   job_unref(j);
   return NULL;
@@ -152,8 +151,7 @@ static RT_NOINLINE int resolve(const char *host, const char *port, int socktype,
   j->port = memcpy(j->text + hl, port, pl);
   j->socktype = socktype;
   j->flags = flags;
-  j->efd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-  if (j->efd < 0) {
+  if (os_event(j->efd) < 0) {
     int e = errno;
     free(j);
     return -e;
@@ -172,20 +170,20 @@ static RT_NOINLINE int resolve(const char *host, const char *port, int socktype,
   }
   int out;
   for (;;) {
-    uint32_t seq = rt_io_seq(j->efd, 0);
+    uint32_t seq = rt_io_seq(j->efd[0], 0);
     if (atomic_load_explicit(&j->done, memory_order_acquire)) {
       out = j->err;
       *res = j->res;
       j->res = NULL;
       break;
     }
-    int w = rt_io_wait(j->efd, 0, seq, deadline);
+    int w = rt_io_wait(j->efd[0], 0, seq, deadline);
     if (w < 0) {
       out = w;
       break;
     }
   }
-  rt_io_forget(j->efd);
+  rt_io_forget(j->efd[0]);
   job_unref(j);
   return out;
 }
@@ -228,7 +226,7 @@ static int64_t format_addr(const struct sockaddr_storage *ss, socklen_t len, uin
 // ---- sockets ----
 
 static int new_socket(int family, int type) {
-  int fd = socket(family, type | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  int fd = os_socket(family, type);
   return fd < 0 ? -errno : fd;
 }
 
@@ -348,7 +346,7 @@ RT_NOINLINE int32_t rt_net_accept(int32_t fd, int64_t deadline) {
   for (;;) {
     if (rt_cancelled()) return -ECANCELED;  // even with a connection waiting
     uint32_t seq = rt_io_seq(fd, 0);
-    int c = accept4(fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    int c = os_accept(fd);
     if (c >= 0) {
       no_delay(c);
       return c;
@@ -402,7 +400,7 @@ static RT_NOINLINE int64_t send_to(int fd, const uint8_t *p, int64_t n, const st
                                    socklen_t len, int64_t deadline) {
   for (;;) {
     uint32_t seq = rt_io_seq(fd, 1);
-    ssize_t r = sendto(fd, p, (size_t)n, MSG_NOSIGNAL, a, len);
+    ssize_t r = sendto(fd, p, (size_t)n, OS_NOSIGNAL, a, len);
     if (r >= 0) return r;
     if (errno == EINTR) continue;
     if (errno != EAGAIN) return -errno;
@@ -482,7 +480,7 @@ static void date_fill(uint8_t *out) {
   static __thread time_t at;
   static __thread char text[32];
   struct timespec ts;
-  clock_gettime(CLOCK_REALTIME_COARSE, &ts);
+  clock_gettime(OS_REALTIME_COARSE, &ts);
   if (ts.tv_sec != at || !text[0]) {
     static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
     struct tm tm;

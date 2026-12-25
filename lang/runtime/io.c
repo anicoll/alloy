@@ -49,8 +49,7 @@ RT_NOINLINE int64_t rt_write(int32_t fd, const uint8_t *p, int64_t n) {
   }
   int64_t r = write_all(fd, p, n);
   if (guard) {
-    struct timespec zero = {0, 0};
-    if (r < 0) sigtimedwait(&pipes, NULL, &zero);
+    if (r < 0) os_take_sigpipe();
     pthread_sigmask(SIG_SETMASK, &old, NULL);
   }
   rt_block_exit();
@@ -303,7 +302,7 @@ const uint8_t *rt_getenv(const uint8_t *name, int64_t name_len, int64_t *len) {
 RT_NOINLINE int64_t rt_strerror(int32_t err, uint8_t *buf, int64_t cap) {
   if (err < 0) err = -err;
   char tmp[256];
-  const char *s = strerror_r(err, tmp, sizeof tmp);
+  const char *s = os_strerror(err, tmp, sizeof tmp);
   int64_t n = (int64_t)strlen(s);
   if (n > cap) n = cap;
   memcpy(buf, s, (size_t)n);
@@ -315,11 +314,7 @@ int64_t rt_now_ns(void) {
   clock_gettime(CLOCK_REALTIME, &ts);
   return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
-int64_t rt_mono_ns(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
-}
+int64_t rt_mono_ns(void) { return os_mono_ns(); }
 
 // rt_keep is testing.Keep: what p points to counts as read, so that a
 // benchmark's work is not optimised away. After link time inlining only the

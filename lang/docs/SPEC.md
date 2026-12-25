@@ -501,7 +501,9 @@ optimise the library like user code.
 - `unchecked_get(xs, i) &T`, `likely(b)`, `unlikely(b)`.
 - `extern func rt_...` calls the C runtime. A program can't declare an `rt_`
   name. It can declare other C functions; the compiler trusts their signatures,
-  so this is the one place where a program can break memory safety. Close a
+  so this is the one place where a program can break memory safety. Don't
+  declare one that takes `...` in C, such as `printf`: on some systems
+  (macOS on arm64) it finds its arguments elsewhere. Close a
   descriptor that `os` or `net` gave out with its `Close`, not with C's `close`:
   the scheduler must know that the number is free again.
 - `func [T any] (s mut []T) append(v own T)`: type parameters before the
@@ -520,6 +522,7 @@ sides to show what binds tighter (`a*b + c`, `x[i+1 : n]`).
 
 After the message and the line of a panic comes `stack trace:` with the Alloy
 functions it happened in, innermost first, inlined ones included, each with
-`file:line` (Linux, unless built with `--sanitize`). `ALLOY_BACKTRACE=0` in the
+`file:line` (Linux, unless built with `--sanitize`; elsewhere there is only the
+message and its line). `ALLOY_BACKTRACE=0` in the
 environment leaves it out. A tail call may leave its caller out. `-g` also
 describes variables and types for a debugger.

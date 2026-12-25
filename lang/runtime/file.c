@@ -13,7 +13,7 @@ RT_NOINLINE int64_t rt_open_file(const uint8_t *path, int64_t n, int64_t flags, 
   s[n] = 0;
   rt_before_block();
   int fd;
-  do fd = open(s, (int)flags | O_CLOEXEC, (mode_t)mode);
+  do fd = open(s, os_open_flags(flags) | O_CLOEXEC, (mode_t)mode);
   while (fd < 0 && errno == EINTR);
   int64_t r = fd < 0 ? -(int64_t)errno : fd;
   rt_after_block();

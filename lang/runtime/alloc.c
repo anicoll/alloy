@@ -33,6 +33,7 @@ struct rt_tcache {
   struct { char *next, *end; } cut[NCLASS];  // the part of a span not yet cut
 };
 RT_TLS RT_HIDDEN struct rt_tcache rt_tc;
+RT_TLS_ACCESSOR(struct rt_tcache, rt_tc)
 
 static struct {
   rt_spin lock;

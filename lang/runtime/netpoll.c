@@ -5,21 +5,24 @@
 // and a generation number discards events for a closed descriptor.
 //
 // A program that never starts a task has no scheduler to hand back to, so it
-// waits in poll() and never creates an epoll instance.
+// waits in poll() and never sets up the poller.
 #include "netpoll.h"
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
-#include <sys/eventfd.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
 #define CHUNK 1024
 #define CHUNKS 4096
 #define WAKE_KEY UINT64_MAX
+#if defined(__linux__)
+#include "netpoll_epoll.h"
+#else
+#include "netpoll_kqueue.h"
+#endif
 enum { K_UNKNOWN, K_POLLABLE, K_PLAIN };
 
 typedef struct io_waiter {
@@ -33,13 +36,12 @@ typedef struct {
   uint32_t gen;
   _Atomic uint32_t seq[2];
   _Atomic uint8_t kind;  // for rt_io_read_ready
-  bool registered;
+  uint8_t registered;    // DIR_BIT of each direction
   io_waiter *waiting[2];
 } io_desc;
 
 _Atomic int64_t rt_poll_waiters;
 static _Atomic(io_desc *) chunks[CHUNKS];
-static int epfd = -1, wakefd = -1;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 
 static io_desc *desc_of(int fd, bool make) {
@@ -56,14 +58,6 @@ static io_desc *desc_of(int fd, bool make) {
     }
   }
   return &c[fd % CHUNK];
-}
-
-static void poll_init(void) {
-  epfd = epoll_create1(EPOLL_CLOEXEC);
-  wakefd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-  struct epoll_event e = {.events = EPOLLIN, .data.u64 = WAKE_KEY};
-  if (epfd < 0 || wakefd < 0 || epoll_ctl(epfd, EPOLL_CTL_ADD, wakefd, &e) != 0)
-    rt_panic_msg("cannot create an epoll instance");
 }
 
 uint32_t rt_io_seq(int fd, int dir) {
@@ -100,20 +94,17 @@ RT_NOINLINE int rt_io_wait(int fd, int dir, uint32_t seq, int64_t deadline) {
   if (!rt_mt) return wait_alone(fd, dir, deadline);
   io_desc *d = desc_of(fd, true);
   if (!d) return -EBADF;
-  pthread_once(&once, poll_init);
+  pthread_once(&once, poll_open);
   rt_task *t = rt_current();
   io_waiter w = {.task = t};
   rt_spin_lock(&d->lock);
-  if (!d->registered) {
-    struct epoll_event e = {.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET,
-                            .data.u64 = (uint32_t)fd | (uint64_t)d->gen << 32};
-    if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &e) != 0 &&
-        (errno != EEXIST || epoll_ctl(epfd, EPOLL_CTL_MOD, fd, &e) != 0)) {
-      int err = errno;
+  if (!(d->registered & DIR_BIT(dir))) {
+    int err = poll_add(fd, dir, (uint32_t)fd | (uint64_t)d->gen << 32);
+    if (err) {
       rt_spin_unlock(&d->lock);
-      return err == EPERM ? 0 : -err;  // a regular file is always ready
+      return poll_refused(err, deadline);
     }
-    d->registered = true;
+    d->registered |= DIR_BIT(dir);
   }
   if (atomic_load_explicit(&d->seq[dir], memory_order_relaxed) != seq) {
     rt_spin_unlock(&d->lock);
@@ -179,72 +170,49 @@ void rt_io_forget(int fd) {
   atomic_store_explicit(&d->kind, K_UNKNOWN, memory_order_relaxed);
   d->gen++;
   if (d->registered) {
-    struct epoll_event e = {0};
-    epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &e);
-    d->registered = false;
+    poll_del(fd);
+    d->registered = 0;
     wake_dir(d, 0, ready_now, NULL);
     wake_dir(d, 1, ready_now, NULL);
   }
   rt_spin_unlock(&d->lock);
 }
 
-int rt_poll_wait(struct epoll_event *ev, int64_t deadline) {
+int rt_poll_wait(rt_poll_event *ev, int64_t deadline) {
   int n;
   if (deadline == 0) {
-    n = epoll_wait(epfd, ev, RT_POLL_EVENTS, 0);
+    n = poll_events(ev, 0);
   } else {
     int64_t left = -1;
     if (deadline != INT64_MAX) {
       left = deadline - rt_mono_ns();
       if (left < 0) left = 0;
     }
-    n = -1;
-#ifdef SYS_epoll_pwait2
-    static _Atomic bool no_pwait2;
-    if (!atomic_load_explicit(&no_pwait2, memory_order_relaxed)) {
-      struct timespec ts = {.tv_sec = left / 1000000000, .tv_nsec = left % 1000000000};
-      n = (int)syscall(SYS_epoll_pwait2, epfd, ev, RT_POLL_EVENTS, left < 0 ? NULL : &ts, NULL, 0);
-      if (n < 0 && errno == ENOSYS) atomic_store(&no_pwait2, true);
-      else if (n < 0) return 0;
-    }
-#endif
-    if (n < 0) {
-      int64_t ms = left < 0 ? -1 : (left + 999999) / 1000000;
-      n = epoll_wait(epfd, ev, RT_POLL_EVENTS, ms > 1000000000 ? 1000000000 : (int)ms);
-    }
+    n = poll_events(ev, left);
     for (int i = 0; i < n; i++)
-      if (ev[i].data.u64 == WAKE_KEY) {
-        uint64_t x;
-        if (read(wakefd, &x, sizeof x) < 0) {
-        }
-      }
+      if (event_key(&ev[i]) == WAKE_KEY) poll_woken();
   }
   return n < 0 ? 0 : n;
 }
 
-int rt_poll_dispatch(const struct epoll_event *ev, int n, void (*ready)(rt_task *, void *), void *ctx) {
+int rt_poll_dispatch(const rt_poll_event *ev, int n, void (*ready)(rt_task *, void *), void *ctx) {
   int woken = 0;
   for (int i = 0; i < n; i++) {
-    uint64_t key = ev[i].data.u64;
+    uint64_t key = event_key(&ev[i]);
     if (key == WAKE_KEY) continue;
     io_desc *d = desc_of((int)(uint32_t)key, false);
     if (!d) continue;
-    uint32_t m = ev[i].events;
     rt_spin_lock(&d->lock);
     if (d->gen == (uint32_t)(key >> 32)) {
-      if (m & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR)) woken += wake_dir(d, 0, ready, ctx);
-      if (m & (EPOLLOUT | EPOLLHUP | EPOLLERR)) woken += wake_dir(d, 1, ready, ctx);
+      if (event_reads(&ev[i])) woken += wake_dir(d, 0, ready, ctx);
+      if (event_writes(&ev[i])) woken += wake_dir(d, 1, ready, ctx);
     }
     rt_spin_unlock(&d->lock);
   }
   return woken;
 }
 
-void rt_poll_break(void) {
-  uint64_t one = 1;
-  if (write(wakefd, &one, sizeof one) < 0) {
-  }
-}
+void rt_poll_break(void) { poll_wake(); }
 
 RT_NOINLINE int rt_io_read_ready(int fd) {
   io_desc *d = desc_of(fd, true);
