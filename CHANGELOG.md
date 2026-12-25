@@ -31,6 +31,8 @@ promises.
 
 ### Changed
 
+- `hash/crc32` uses the processor's carry-less multiplication or CRC32
+  instructions where there are any, which is about ten times as fast on x86-64.
 - `http.Client` sends `Accept-Encoding: gzip` and decompresses such responses,
   within `MaxBodyBytes` of decompressed body. To get the body as the server
   sends it, set the request's `Accept-Encoding` yourself, to `identity` for
