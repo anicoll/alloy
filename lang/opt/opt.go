@@ -15,6 +15,7 @@ type Options struct {
 	NoHoist      bool
 	NoVersion    bool
 	NoInline     bool
+	NoDispatch   bool
 }
 
 // Run optimises p in place.
@@ -48,6 +49,13 @@ func Run(p *mir.Program, o Options) {
 		for _, f := range p.Funcs {
 			if !f.Extern && len(f.Blocks) > 0 {
 				fr.run(f)
+			}
+		}
+	}
+	if !o.NoDispatch {
+		for _, f := range p.Funcs {
+			if !f.Extern && len(f.Blocks) > 0 {
+				dispatch(f)
 			}
 		}
 	}
