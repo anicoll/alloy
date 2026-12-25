@@ -1,0 +1,8 @@
+// log.Fatalf writes the line and exits with status 1.
+package main
+
+import "log"
+
+func main() {
+	log.Fatalf("bad %d", 7)
+}

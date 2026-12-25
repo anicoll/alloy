@@ -1,0 +1,63 @@
+-1 0 1
+true true false
+5 24 7 6 18
+true false true true
+"  Hello"," héllo"," World  ",
+"  Hello"," héllo, World  ",
+
+"a","b","c",
+"Hello,","héllo,","World",
+"x--y--"
+"abcabcabc" ""
+"  HeLLo, héllo, World  " "-a-b-c-"
+"  hello, héllo, world  " "  HELLO, HÉLLO, WORLD  "
+"Hello, héllo, Worl" "Hello, héllo, World"
+"ello, héllo, World  " "  Hello, héllo, Wor"
+"bc" "abc"
+"ab" "abc"
+16 Some(seed aé世
+)
+4 rest
+0 None
+xy
+4 3 -1
+'a' true false false false 'a' 'A'
+'Z' false true false false 'z' 'Z'
+' ' false false false true ' ' ' '
+'é' true false false false 'é' 'É'
+' ' false false false true ' ' ' '
+'É' false true false false 'é' 'É'
+' ' false false false true ' ' ' '
+'3' false false false false '3' '3'
+'!' false false true false '!' '!'
+'\t' false false false true '\t' '\t'
+'_' false false true false '_' '_'
+'€' false false false false '€' '€'
+'+' false false false false '+' '+'
+' ' false false false true ' ' ' '
+'µ' true false false false 'µ' 'Μ'
+'ß' true false false false 'ß' 'ß'
+'ÿ' true false false false 'ÿ' 'Ÿ'
+'ª' false false false false 'ª' 'ª'
+'ά' true false false false 'ά' 'Ά'
+'Ά' false true false false 'ά' 'Ά'
+'έ' true false false false 'έ' 'Έ'
+'ό' true false false false 'ό' 'Ό'
+'ώ' true false false false 'ώ' 'Ώ'
+'ς' true false false false 'ς' 'Σ'
+'ϊ' true false false false 'ϊ' 'Ϊ'
+' ' false false false true ' ' ' '
+'　' false false false true '　' '　'
+'​' false false false false '​' '​'
+Ok(true) Ok(false)
+2 3 k 1 -1 (?P<k>\w)=(\d*)
+0 3 None
+[[a=1 a 1] [b=22 b 22] [c= c ]]
+[a=1 b=22] []
+$1 $1 $1 
+A=1! B=22! C=! 
+a\.b\*c\?\(d\)\[e\]\{f\}\^\$\|\\\+-
+[ aaa ] -b-c- 3
+3 abcel
+a 1 b c
+

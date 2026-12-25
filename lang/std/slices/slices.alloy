@@ -2,7 +2,12 @@
 // contains, index, map, filter and fold as methods.
 package slices
 
-// Sort sorts a list in place.
+// __less is the order Sort leaves: <, with NaNs before everything.
+func __less[T ordered](a T, b T) bool {
+	return a < b || a != a && b == b
+}
+
+// Sort sorts a list in place, NaNs first.
 func Sort[T ordered](xs mut []T) {
 	xs.sort()
 }
@@ -55,7 +60,7 @@ func SortStableFunc[T any](xs mut []T, cmp func(T, T) int) {
 // IsSorted reports whether no element is less than the one before it.
 func IsSorted[T ordered](xs []T) bool {
 	for i := 1; i < len(xs); i++ {
-		if xs[i] < xs[i - 1] {
+		if __less(xs[i], xs[i - 1]) {
 			return false
 		}
 	}
@@ -68,13 +73,13 @@ func BinarySearch[T ordered](xs []T, x T) (int, bool) {
 	hi := len(xs)
 	for lo < hi {
 		mid := int(uint(lo + hi) >> 1)
-		if xs[mid] < x {
+		if __less(xs[mid], x) {
 			lo = mid + 1
 		} else {
 			hi = mid
 		}
 	}
-	return (lo, lo < len(xs) && xs[lo] == x)
+	return (lo, lo < len(xs) && (xs[lo] == x || xs[lo] != xs[lo] && x != x))
 }
 
 // BinarySearchFunc is BinarySearch in a list ordered by cmp, which says
@@ -128,28 +133,30 @@ func Reverse[T any](xs mut []T) {
 	xs.reverse()
 }
 
-// Max is a clone of the largest element. It panics on an empty list.
+// Max is a clone of the largest element, or a NaN if there is one. It panics on an
+// empty list.
 func Max[T ordered](xs []T) T {
 	if len(xs) == 0 {
 		panic("slices.Max: empty list")
 	}
 	best := 0
 	for i := 1; i < len(xs); i++ {
-		if xs[i] > xs[best] {
+		if xs[i] > xs[best] || xs[i] != xs[i] {
 			best = i
 		}
 	}
 	return xs[best].clone()
 }
 
-// Min is a clone of the smallest element. It panics on an empty list.
+// Min is a clone of the smallest element, or a NaN if there is one. It panics on an
+// empty list.
 func Min[T ordered](xs []T) T {
 	if len(xs) == 0 {
 		panic("slices.Min: empty list")
 	}
 	best := 0
 	for i := 1; i < len(xs); i++ {
-		if xs[i] < xs[best] {
+		if xs[i] < xs[best] || xs[i] != xs[i] {
 			best = i
 		}
 	}

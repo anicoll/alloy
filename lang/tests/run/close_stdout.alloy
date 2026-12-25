@@ -1,0 +1,19 @@
+// What was printed before standard output is closed is not lost: fmt buffers
+// it, and a File made from the descriptor closes it when dropped.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func wrap() {
+	out := os.NewFile(os.Stdout.Fd())
+	_ = out.WriteString("through the file\n")
+}
+
+func main() {
+	fmt.Println("printed first")
+	wrap()
+	fmt.Println("after the close: lost, as it has nowhere to go")
+}

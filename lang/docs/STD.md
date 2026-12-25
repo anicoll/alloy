@@ -1303,7 +1303,8 @@ Post is Client.Post with a client of its own.
 func QueryEscape(s string) string
 ```
 
-QueryEscape makes a string safe to put in a query or a path segment.
+QueryEscape makes a string safe to put in a query or a path segment. A space
+becomes %20, where Go's url.QueryEscape writes +.
 
 ```
 func StatusText(code int) string
@@ -3671,8 +3672,8 @@ reverse reverses the list in place.
 func [T ordered] (s mut []T) sort()
 ```
 
-sort puts the list in ascending order. The order of equal elements is not
-kept.
+sort puts the list in ascending order, NaNs first as in Go. The order of
+equal elements is not kept.
 
 ```
 func [T any] (s mut []T) sort_by(less func(T, T) bool)
@@ -3992,7 +3993,8 @@ IsSorted reports whether no element is less than the one before it.
 func Max[T ordered](xs []T) T
 ```
 
-Max is a clone of the largest element. It panics on an empty list.
+Max is a clone of the largest element, or a NaN if there is one. It panics on an
+empty list.
 
 ```
 func MaxFunc[T any](xs []T, cmp func(T, T) int) Option[&T]
@@ -4005,7 +4007,8 @@ list.
 func Min[T ordered](xs []T) T
 ```
 
-Min is a clone of the smallest element. It panics on an empty list.
+Min is a clone of the smallest element, or a NaN if there is one. It panics on an
+empty list.
 
 ```
 func MinFunc[T any](xs []T, cmp func(T, T) int) Option[&T]
@@ -4024,7 +4027,7 @@ Reverse reverses a list in place.
 func Sort[T ordered](xs mut []T)
 ```
 
-Sort sorts a list in place.
+Sort sorts a list in place, NaNs first.
 
 ```
 func SortFunc[T any](xs mut []T, cmp func(T, T) int)
@@ -5443,8 +5446,9 @@ String is the English name of the day.
 
 ## package unicode
 
-Package unicode classifies runes. Draft 0 knows ASCII fully; of the rest it
-knows the Latin-1, Greek and Cyrillic letters.
+Package unicode classifies runes. Draft 0 knows ASCII, Latin-1 and all white
+space as Go does; of other letters only the Greek from U+0386 to U+03CE and
+the Cyrillic from U+0400 to U+045F. Punctuation is ASCII only.
 
 ```
 func IsDigit(r rune) bool

@@ -7,7 +7,10 @@
 //	}
 package csv
 
-import "os"
+import (
+	"os"
+	"unicode"
+)
 
 // Reader reads records from a string. Set its fields before the first Read.
 type Reader struct {
@@ -201,7 +204,9 @@ func __needs_quotes(field string, comma rune) bool {
 	if len(field) == 0 {
 		return false
 	}
-	if field == "\\." || field[0] == ' ' || field[0] == '\t' {
+	// As Go: a field that starts with white space is quoted.
+	first, _ := __rune_at(field, 0)
+	if field == "\\." || unicode.IsSpace(first) {
 		return true
 	}
 	for _, c := range field {

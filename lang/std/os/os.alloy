@@ -48,8 +48,16 @@ type File struct {
 
 func (f mut File) drop() {
 	if f.owned {
+		__before_close(f.fd)
 		_ = rt_close(f.fd)
 		f.owned = false
+	}
+}
+
+// __before_close writes out what fmt still holds before descriptor 1 goes.
+func __before_close(fd int32) {
+	if fd == 1 {
+		rt_out_flush()
 	}
 }
 
@@ -153,6 +161,7 @@ func (f mut File) Close() Result[void] {
 		return Ok()
 	}
 	f.owned = false
+	__before_close(f.fd)
 	r := rt_close(f.fd)
 	f.fd = -1
 	if r < 0 {

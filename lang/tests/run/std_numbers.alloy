@@ -1,0 +1,79 @@
+// std functions that no other program calls: math, time, checksums.
+package main
+
+import (
+	"crypto/md5"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"hash/crc32"
+	"math"
+	"slices"
+	"sort"
+	"time"
+)
+
+func main() {
+	for _, x := range []float64{0.0, 0.5, -0.5, 1.0, 2.0, 100.0, -8.0, 1e-300} {
+		fmt.Printf("%g: %.10g %.10g %.10g %.10g %.10g %.10g %.10g %.10g %.10g\n", x, math.Acos(x), math.Asin(x), math.Atan(x), math.Atan2(x, -1.0), math.Cbrt(x), math.Exp(x), math.Log10(x), math.Log2(x), math.Tan(x))
+	}
+	inf := math.Inf(1)
+	fmt.Println(math.IsInf(inf, 1), math.IsInf(inf, -1), math.IsInf(-inf, 0), math.IsInf(1.0, 0))
+	fmt.Println(math.Mod(7.5, 2.0), math.Mod(-7.5, 2.0), math.Mod(7.5, -2.0), math.Mod(1.0, 0.0), math.Mod(inf, 2.0), math.Mod(2.0, inf))
+	fmt.Println(math.FMA(0.1, 10.0, -1.0))
+
+	fs := []float64{3.0, -1.0, math.NaN(), 2.0, math.Inf(-1)}
+	sort.Float64s(fs)
+	fmt.Println(fs, sort.IsSorted(fs), slices.IsSorted(fs), slices.IsSorted([]float64{1.0, math.NaN()}))
+	fmt.Println(slices.BinarySearch(fs, math.NaN()))
+	fmt.Println(slices.BinarySearch(fs, 2.0))
+	fmt.Println(slices.Max(fs), slices.Min([]float64{1.0, math.NaN(), -1.0}), slices.Max([]float64{1.0, math.NaN()}))
+	big := make([]float64, 3000)
+	for i := range big {
+		big[i] = float64(i * 7919 % 3000)
+		if i % 11 == 0 {
+			big[i] = math.NaN()
+		}
+	}
+	slices.Sort(big)
+	fmt.Println(big[0], big[272], big[273], big[len(big)-1], slices.IsSorted(big))
+
+	fmt.Println(crc32.Update(crc32.Update(uint32(0), []byte("hel")), []byte("lo")), crc32.ChecksumIEEE([]byte("hello")))
+	m := md5.New()
+	_ = m.WriteString("he")
+	_ = m.WriteString("llo")
+	fmt.Println(hex.EncodeToString(m.Sum([]byte{})))
+	h := sha1.New()
+	_ = h.WriteString("hello")
+	fmt.Println(hex.EncodeToString(h.Sum([]byte("x"))))
+	for n := range 6 {
+		fmt.Print(base64.StdEncoding.EncodedLen(n), " ", base64.RawURLEncoding.EncodedLen(n), "; ")
+	}
+	fmt.Println()
+
+	for _, ns := range []int{0, 999, 1500, 90000000123, -3723000004005} {
+		d := time.Duration(ns)
+		fmt.Println(d, d.Nanoseconds(), d.Microseconds(), d.Milliseconds(), d.Seconds(), d.Minutes(), d.Hours())
+	}
+	for _, ms := range []int{0, 1, 1700000000123, -1, -1500} {
+		a := time.UnixMilli(ms).UTC()
+		b := time.UnixMicro(ms).UTC()
+		fmt.Println(a.Format(time.RFC3339Nano), a.UnixMilli(), a.UnixMicro(), b.Format(time.RFC3339Nano), b.UnixMicro(), b.UnixMilli())
+	}
+	t := time.Date(2024, time.February, 29, 23, 59, 58, 7, time.UTC)
+	u := t.Add(3 * time.Second)
+	h1, mi, s1 := t.Clock()
+	fmt.Println(h1, mi, s1, t.Day(), t.Month(), t.Nanosecond(), t.YearDay(), t.Weekday())
+	fmt.Println(t.Before(u), t.After(u), t.Equal(u), t.Compare(u), u.Compare(t), t.Compare(t), t.Equal(t.In(time.FixedZone("x", 3600))))
+	name, off := t.Zone()
+	fmt.Println(name, off, t.Location() == time.UTC)
+	name2, off2 := t.In(time.FixedZone("CET", 3600)).Zone()
+	fmt.Println(name2 != "", off2)
+	fmt.Println(time.Until(t) < 0, time.Since(t) > 0)
+	ticks := time.Tick(time.Millisecond)
+	for range 2 {
+		_ = <-ticks
+	}
+	fmt.Println("ticked")
+}
