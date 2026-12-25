@@ -247,6 +247,35 @@ and lru the last column is C++. The other 37 benchmarks compile to the same byte
   integers cluster), and hashing integers without the first XOR (some strides then need
   hundreds of probes).
 
+### Compression
+
+`compress/flate` against zlib and Go 1.27. Best of 7 runs in seconds, 2026-12-25, on a
+shared machine. The data is 4 MB of made-up log text.
+
+| Benchmark | Alloy | zlib | Go |
+|---|---|---|---|
+| deflate (level 6, 20 times) | 1.80 | 3.76 | 0.84 |
+| deflate1 (level 1, 60 times) | 1.05 | 2.10 | 1.49 |
+| inflate (100 times) | 0.62 | 1.24 | 2.19 |
+
+On 4 MB of Go source code, in MB of input a second (compression) and of output a second
+(decompression), with the size of the output:
+
+| Level | Alloy | zlib | Go |
+|---|---|---|---|
+| 1 | 254, 499 kB | 107, 493 kB | 183, 490 kB |
+| 4 | 147, 413 kB | 88, 420 kB | 145, 438 kB |
+| 6 | 75, 397 kB | 39, 397 kB | 91, 410 kB |
+| 9 | 52, 395 kB | 26, 395 kB | 25, 393 kB |
+| decompress (level 6) | 896 | 456 | 214 |
+
+- We lose to Go at level 6: by 2 times on the log text and by a fifth on the source code.
+  Go looks less hard there, and its output is 3 to 5 % larger. Its level 6 compares with our
+  level 4, which on the source code gives the same size as Go's level 6 within 1 % and is
+  faster.
+- These are DEFLATE alone. `gzip` adds `hash/crc32`, which takes eight bytes at a time
+  without carry-less multiplication, so it is slower than Go's CRC-32.
+
 ### How to measure
 
 `bench/run.sh [-n runs] [name...]` builds everything, checks that all versions
