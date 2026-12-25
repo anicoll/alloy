@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,14 @@ func TestTraceThroughCopies(t *testing.T) {
 		}
 		for _, mode := range []string{"first", "second", "zero", "negative"} {
 			_, got, code := command(dir, "", time.Minute, filepath.Join(dir, "p"), mode)
+			if runtime.GOOS != "linux" { // only the message and its line
+				_, line, _ := strings.Cut(want[mode], "p.alloy:")
+				line, _, _ = strings.Cut(line, "\n")
+				if code != 2 || !strings.HasSuffix(got, "\n    at p.alloy:"+line+"\n") {
+					t.Errorf("%v %s: status %d, stderr:\n%s\nwant line %s", flags, mode, code, got, line)
+				}
+				continue
+			}
 			if code != 2 || !strings.HasSuffix(got, want[mode]) {
 				t.Errorf("%v %s: status %d, stderr:\n%s\nwant\n%s", flags, mode, code, got, want[mode])
 			}

@@ -1,4 +1,5 @@
-// Package diag collects compiler errors.
+// Package diag collects compiler errors and warnings. Warnings (for example
+// use of a deprecated function) are reported but never fail a build.
 package diag
 
 import (
@@ -18,7 +19,8 @@ type Diag struct {
 }
 
 type List struct {
-	Diags []Diag
+	Diags    []Diag
+	Warnings []Diag
 	// Source gives the text of a file, so that the line in error can be shown.
 	Source func(file string) ([]byte, bool)
 }
@@ -28,11 +30,29 @@ func (l *List) Errorf(pos ast.Pos, format string, args ...any) *Diag {
 	return &l.Diags[len(l.Diags)-1]
 }
 
-func (l *List) HasErrors() bool { return len(l.Diags) > 0 }
+// Warnf records a warning. Identical warnings at the same position are kept
+// once: a generic function is checked once per instantiation.
+func (l *List) Warnf(pos ast.Pos, format string, args ...any) {
+	w := Diag{Pos: pos, Msg: fmt.Sprintf(format, args...)}
+	for _, d := range l.Warnings {
+		if d.Pos == w.Pos && d.Msg == w.Msg {
+			return
+		}
+	}
+	l.Warnings = append(l.Warnings, w)
+}
+
+func (l *List) HasErrors() bool   { return len(l.Diags) > 0 }
+func (l *List) HasWarnings() bool { return len(l.Warnings) > 0 }
 
 // Print writes the errors in source order without duplicates.
-func (l *List) Print(w io.Writer) {
-	ds := append([]Diag(nil), l.Diags...)
+func (l *List) Print(w io.Writer) { l.print(w, l.Diags, "error:") }
+
+// PrintWarnings writes the warnings in source order without duplicates.
+func (l *List) PrintWarnings(w io.Writer) { l.print(w, l.Warnings, "warning:") }
+
+func (l *List) print(w io.Writer, diags []Diag, kind string) {
+	ds := append([]Diag(nil), diags...)
 	sort.SliceStable(ds, func(i, j int) bool {
 		a, b := ds[i].Pos, ds[j].Pos
 		if a.File != b.File {
@@ -46,7 +66,7 @@ func (l *List) Print(w io.Writer) {
 	var last string
 	c := colours(w)
 	for _, d := range ds {
-		s := fmt.Sprintf("%s%s:%s %serror:%s %s\n", c.bold, d.Pos, c.off, c.red, c.off, d.Msg)
+		s := fmt.Sprintf("%s%s:%s %s%s%s %s\n", c.bold, d.Pos, c.off, c.red, kind, c.off, d.Msg)
 		s += l.excerpt(d.Pos, c)
 		if d.Help != "" {
 			s += "    " + c.cyan + "help:" + c.off + " " + d.Help + "\n"

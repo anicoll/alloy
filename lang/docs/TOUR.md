@@ -490,8 +490,9 @@ func main() {
 
 `args` replaces Go's `flag`. Much of Go's standard library is here under the
 same names: `fmt strings strconv os io bufio path unicode math rand time sort
-errors sync testing log` and those in the sections below. [STD.md](STD.md) lists
-everything, and `alloyc doc strings.Cut` prints one entry.
+errors sync testing log` and those in the sections below. The
+[standard library reference](std/) lists everything, and
+`alloyc doc strings.Cut` prints one entry.
 
 ```go
 package main

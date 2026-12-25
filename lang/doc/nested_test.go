@@ -28,13 +28,13 @@ func TestNestedPackages(t *testing.T) {
 	if p.Name != "heap" || p.Doc == "" || p.Lookup("Heap.Push") == nil {
 		t.Errorf("container/heap: name %q, doc %q", p.Name, p.Doc)
 	}
-	index, err := Index()
+	page, err := Page("container/heap")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"- [container/heap](#package-containerheap)", "\n## package container/heap\n"} {
-		if !strings.Contains(index, want) {
-			t.Errorf("no %q in the index", want)
+	for _, want := range []string{`title: "Package container/heap"`, "\n# Package container/heap\n"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in the page", want)
 		}
 	}
 }

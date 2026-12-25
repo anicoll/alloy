@@ -66,12 +66,20 @@ static inline ssize_t os_copy(int to, int from) {  // sendfile is for sockets on
 RT_HIDDEN int os_pipe(int fd[2]);
 RT_HIDDEN int os_socket(int family, int type);
 RT_HIDDEN int os_accept(int fd);
+RT_HIDDEN int os_listen(int fd);
+RT_HIDDEN void os_unlisten(int fd);
 RT_HIDDEN int os_event(int fd[2]);
 static inline void os_event_close(int fd[2]) {
   close(fd[0]);
   close(fd[1]);
 }
 
+static inline int os_spawn_chdir(posix_spawn_file_actions_t *fa, const char *dir) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"  // the new name needs macOS 26
+  return posix_spawn_file_actions_addchdir_np(fa, dir);
+#pragma clang diagnostic pop
+}
 static inline void os_spawn_inherit(posix_spawn_file_actions_t *fa, int fd) {
   if (fcntl(fd, F_GETFD) >= 0) posix_spawn_file_actions_addinherit_np(fa, fd);
 }

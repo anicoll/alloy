@@ -546,7 +546,7 @@ static inline void ring_push_locked(rt_worker *w, rt_task *t) {
 static struct {
   rt_task **v;
   size_t len, cap;
-  uint64_t points;
+  uint64_t points, busy;  // tasks picked; those since there last was none
 } sq;
 
 static RT_NOINLINE void sq_push(rt_task *t) {
@@ -973,7 +973,8 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
 }
 
 // The seeded scheduler's clock is virtual: the earliest sleeper wakes when
-// nothing else can run, or now and then so that a polling loop isn't stuck.
+// nothing else can run, or when something always can for long, so that a polling
+// loop isn't stuck.
 static void seeded_timer(void) {
   rt_task *t = NULL;
   rt_spin_lock(&timers.lock);
@@ -987,8 +988,16 @@ static void seeded_timer(void) {
   if (t) sq_push(t);
 }
 
+#define GRACE_MIN 10000000
+#define GRACE_MAX 100000000
+
 static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
-  if (++sq.points % 1024 == 0) seeded_timer();
+  sq.points++;
+  sq.busy = sq.len ? sq.busy + 1 : 0;
+  if (sq.busy == 1024) {
+    seeded_timer();
+    sq.busy = 0;
+  }
   while (gq.head) {  // tasks that waited for a stack
     sq_push(gq.head);
     gq.head = gq.head->qnext;
@@ -996,16 +1005,17 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
   }
   gq.tail = NULL;
   if (poll_wanted() && (!sq.len || sq.points % 64 == 0)) {
-    // Real descriptors: give them a moment before a virtual timer fires.
+    // Real descriptors: give them a moment before a virtual timer fires. macOS
+    // delivers even to this machine from a thread of the kernel's own, so what
+    // was just sent may be on its way. An event may be for nobody: look again.
     rt_poll_event ev[RT_POLL_EVENTS];
-    int n = 0;
-    if (!sq.len)
-      n = rt_poll_wait(ev, atomic_load(&timers.next) == NEVER ? NEVER : rt_mono_ns() + 10000000);
-    else
-      n = rt_poll_wait(ev, 0);
-    rt_poll_dispatch(ev, n, ready_ring, w);
-    while (!sq.len && atomic_load(&timers.next) == NEVER && atomic_load(&rt_poll_waiters))
-      rt_poll_dispatch(ev, rt_poll_wait(ev, NEVER), ready_ring, w);
+    int64_t until = 0, next = atomic_load(&timers.next);
+    if (!sq.len) {
+      int64_t gap = next - vnow;
+      until = next == NEVER ? NEVER : rt_mono_ns() + (gap < GRACE_MIN ? GRACE_MIN : gap > GRACE_MAX ? GRACE_MAX : gap);
+    }
+    do rt_poll_dispatch(ev, rt_poll_wait(ev, until), ready_ring, w);
+    while (!sq.len && (until == NEVER || rt_mono_ns() < until));
   }
   if (!sq.len) seeded_timer();
   if (!sq.len) {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,22 @@ type toolchain struct {
 	noLTO       bool
 }
 
+const minClangMajor = 18
+
+// clangMajor returns the major version from "clang --version" output, e.g.
+// "Ubuntu clang version 18.1.3" or "clang version 23.1.5".
+func clangMajor(out string) (int, bool) {
+	m := regexp.MustCompile(`(?i)clang version (\d+)`).FindStringSubmatch(out)
+	if m == nil {
+		return 0, false
+	}
+	major, err := strconv.Atoi(m[1])
+	if err != nil {
+		return 0, false
+	}
+	return major, true
+}
+
 func newToolchain(o Options) (*toolchain, error) {
 	name := os.Getenv("ALLOYC_CC")
 	if name == "" {
@@ -38,11 +55,18 @@ func newToolchain(o Options) (*toolchain, error) {
 	}
 	cc, err := exec.LookPath(name)
 	if err != nil {
-		return nil, fmt.Errorf("C compiler %q not found: alloyc needs clang (18 or later) to build programs; install it or set ALLOYC_CC", name)
+		return nil, fmt.Errorf("C compiler %q not found: alloyc needs clang %d or later to build programs; install it (e.g. sudo apt-get install clang-%d lld-%d) or set ALLOYC_CC to a clang %d or later binary", name, minClangMajor, minClangMajor, minClangMajor, minClangMajor)
 	}
 	v, err := exec.Command(cc, "--version").Output()
 	if err != nil {
 		return nil, fmt.Errorf("%s --version: %w", cc, err)
+	}
+	if major, ok := clangMajor(string(v)); !ok || major < minClangMajor {
+		found := "unknown version"
+		if ok {
+			found = fmt.Sprintf("version %d", major)
+		}
+		return nil, fmt.Errorf("%s is %s: alloyc needs clang %d or later; install clang-%d (e.g. sudo apt-get install clang-%d lld-%d) or set ALLOYC_CC to a clang %d or later binary", cc, found, minClangMajor, minClangMajor, minClangMajor, minClangMajor, minClangMajor)
 	}
 	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize, noLTO: o.NoLTO}
 	t.os, t.arch = target(t.version)

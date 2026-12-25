@@ -1,0 +1,10 @@
+[
+  {{- range $i, $p := site.RegularPages -}}
+    {{- if $i }},{{ end }}
+    {
+      "title": {{ partial "title.html" $p | jsonify }},
+      "url": {{ $p.RelPermalink | jsonify }},
+      "content": {{ $p.Plain | jsonify }}
+    }
+  {{- end }}
+]

@@ -1,7 +1,0 @@
-native shadow gap: main.go:19: identity propagation through call result assigned to r not tracked (argument seed)
-native shadow gap: main.go:27: identity propagation through call result assigned to fns not tracked (argument fn)
-native shadow gap: main.go:33: identity propagation through call result assigned to locs not tracked (argument loc)
-golife run -shadow=native: build failed: exit status 1
-# command-line-arguments
-./instrumented_0.go:73:1: missing return
-

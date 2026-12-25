@@ -1,9 +1,0 @@
-stock
- 1 new  p at main.go:11: storage #1, len 3, bytes "\x00\x00\x00"
- 2 new  p at main.go:11: storage #2, len 3, bytes "\x00\x00\x00"
- 3 new  p at main.go:11: storage #3, len 3, bytes "\x00\x00\x00"
-
-rewritten
- 1 new  p at main.go:11: storage #1, len 3, bytes "\x00\x00\x00"
- 2 new  p at main.go:11: storage #1, len 3, bytes "\x01\x01\x01", which event 1 made
- 3 new  p at main.go:11: storage #1, len 3, bytes "\x01\x01\x01", which event 2 made
