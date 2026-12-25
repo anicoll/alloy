@@ -1,0 +1,177 @@
+// Times the operations of a map by key type and size: maps [rounds [size...]].
+// Prints the best of the rounds in nanoseconds per operation.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+const OPS = 400000
+
+type Times struct {
+	grow, sized, hit, miss, bump, churn, iter, remove float64
+}
+
+func rand(x mut int) int {
+	x = (x * 6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff
+	return x >> 24
+}
+
+func per(t time.Time, n int) float64 {
+	return time.Since(t).Seconds() * 1e9 / float64(n)
+}
+
+// measure uses keys[:n] as the keys of the map and keys[n:] as absent ones. Keys
+// are looked up in a random order, through a copy that lies in that order, so
+// that the time is the map's and not that of reaching the key.
+func measure[K comparable](keys []K, sum mut int) Times {
+	n := len(keys) / 2
+	reps := max(1, OPS / n)
+	var t Times
+
+	start := time.Now()
+	for r := 0; r < reps; r++ {
+		m := map[K]int{}
+		for i := 0; i < n; i++ {
+			m[keys[i].clone()] = i
+		}
+		sum += len(m)
+	}
+	t.grow = per(start, n * reps)
+
+	start = time.Now()
+	for r := 0; r < reps; r++ {
+		m := make(map[K]int, n)
+		for i := 0; i < n; i++ {
+			m[keys[i].clone()] = i
+		}
+		sum += len(m)
+	}
+	t.sized = per(start, n * reps)
+
+	m := map[K]int{}
+	for i := 0; i < n; i++ {
+		m[keys[i].clone()] = i
+	}
+	x := 1
+	picks := min(OPS, max(n, 4096))
+	hits := make([]K, 0, picks)
+	misses := make([]K, 0, picks)
+	for i := 0; i < picks; i++ {
+		hits.append(keys[rand(x) % n].clone())
+		misses.append(keys[n + rand(x) % n].clone())
+	}
+	reps2 := OPS / picks
+
+	start = time.Now()
+	for r := 0; r < reps2; r++ {
+		for _, k := range hits {
+			if Some(v) := m.get(k) {
+				sum += v
+			}
+		}
+	}
+	t.hit = per(start, picks * reps2)
+
+	start = time.Now()
+	for r := 0; r < reps2; r++ {
+		for _, k := range misses {
+			if m.has(k) {
+				sum++
+			}
+		}
+	}
+	t.miss = per(start, picks * reps2)
+
+	start = time.Now()
+	for r := 0; r < reps2; r++ {
+		for _, k := range hits {
+			m[k] += 1
+		}
+	}
+	t.bump = per(start, picks * reps2)
+
+	// One key out, another in, at a steady size.
+	start = time.Now()
+	for r := 0; r < reps; r++ {
+		for i := 0; i < n; i++ {
+			if Some(v) := m.remove(keys[i + r % 2 * n]) {
+				sum += v
+			}
+			m[keys[i + (r + 1) % 2 * n].clone()] = i
+		}
+	}
+	t.churn = per(start, n * reps)
+
+	start = time.Now()
+	for r := 0; r < reps; r++ {
+		for _, v := range m {
+			sum += v
+		}
+	}
+	t.iter = per(start, n * reps)
+
+	start = time.Now()
+	for i := 0; i < n; i++ {
+		if Some(v) := m.remove(keys[i + reps % 2 * n]) {
+			sum += v
+		}
+	}
+	t.remove = per(start, n)
+	return t
+}
+
+func best(a Times, b Times) Times {
+	return Times{
+		grow: min(a.grow, b.grow), sized: min(a.sized, b.sized),
+		hit: min(a.hit, b.hit), miss: min(a.miss, b.miss),
+		bump: min(a.bump, b.bump), churn: min(a.churn, b.churn),
+		iter: min(a.iter, b.iter), remove: min(a.remove, b.remove),
+	}
+}
+
+func row[K comparable](name string, keys []K, rounds int, sum mut int) {
+	t := measure(keys, sum)
+	for i := 1; i < rounds; i++ {
+		t = best(t, measure(keys, sum))
+	}
+	fmt.Printf("%-6s %7d %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f\n", name, len(keys) / 2,
+		t.grow, t.sized, t.hit, t.miss, t.bump, t.churn, t.iter, t.remove)
+}
+
+func main() {
+	rounds := 5
+	if len(os.Args) > 1 {
+		rounds = strconv.Atoi(os.Args[1]).or(5)
+	}
+	sum := 0
+	fmt.Printf("%-6s %7s %7s %7s %7s %7s %7s %7s %7s %7s\n", "key", "size", "grow", "sized",
+		"hit", "miss", "bump", "churn", "iter", "remove")
+	sizes := []int{16, 1000, 50000, 500000}
+	if len(os.Args) > 2 {
+		sizes = os.Args[2:].map(func(a) => strconv.Atoi(a).or(1000))
+	}
+	for _, n := range sizes {
+		ints := []int{}
+		mixed := []string{}
+		short := []string{}
+		long := []string{}
+		for i := 0; i < 2 * n; i++ {
+			d := strconv.Itoa(i * 7919 % 10000019)
+			ints.append(i * 7919 % 10000019)
+			mixed.append("key-of-20"[:i % 10] + d)
+			long.append("a-key-that-is-too-long-to-inline-" + d)
+			short.append("word-" + d)
+		}
+		row("int", ints, rounds, sum)
+		row("short", short, rounds, sum)
+		row("mixed", mixed, rounds, sum)
+		row("long", long, rounds, sum)
+	}
+	if sum == 42 {
+		fmt.Println(sum)
+	}
+}
