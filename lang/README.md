@@ -7,7 +7,7 @@ ahead of time through LLVM. Files end in `.alloy`; the compiler is `alloyc`.
 
 An early draft. It can build real command-line programs, but it is new: expect
 compiler bugs, missing library functions and changes to the language. Nothing is
-stable. It is separate from the `alloy` tool in the rest of this repository.
+stable.
 
 | System | State |
 | --- | --- |
