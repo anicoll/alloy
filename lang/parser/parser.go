@@ -142,6 +142,10 @@ func (p *parser) ident(what string) string {
 		return p.next().text
 	}
 	p.expected(what)
+	if t := p.tok(); t.kind == tOp && keywords[t.text] {
+		p.help(p.pos(), "%s is a keyword of Alloy and can't be a name", t.text)
+		p.next()
+	}
 	return "_"
 }
 

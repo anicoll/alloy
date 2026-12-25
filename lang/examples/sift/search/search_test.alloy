@@ -1,0 +1,40 @@
+package search
+
+import (
+	"fmt"
+	"testing"
+)
+
+const poem = "one fish\ntwo fish\nRed fish\n\nblue fish, fishy fish\n"
+
+// numbers writes each line as its number and how many matches it has.
+func numbers(pattern string, opts Options, text string) string {
+	lines := New(pattern, opts).unwrap().Find(text)
+	return lines.map(func(l) => fmt.Sprintf("%d:%d", l.Number, len(l.Spans))).join(" ")
+}
+
+func TestFind(t mut testing.T) {
+	tests := [](string, Options, string){
+		("fish", Options{}, "1:1 2:1 3:1 5:3"),
+		("red", Options{}, ""),
+		("red", Options{IgnoreCase: true}, "3:1"),
+		("fish", Options{Word: true}, "1:1 2:1 3:1 5:2"),
+		("^.w", Options{}, "2:1"),
+		("^$", Options{}, "4:1"),
+		("h,", Options{Invert: true}, "1:0 2:0 3:0 4:0"),
+		(".", Options{Fixed: true}, ""),
+		(`fish\s+t`, Options{}, ""), // not across lines
+		(`y|fish$`, Options{}, "1:1 2:1 3:1 5:2"),
+	}
+	for _, (pattern, opts, want) := range tests {
+		if got := numbers(pattern, opts, poem); got != want {
+			t.Errorf("%q: got %q, want %q", pattern, got, want)
+		}
+	}
+}
+
+func TestNoNewlineAtEnd(t mut testing.T) {
+	if got := numbers("b", Options{}, "a\nb"); got != "2:1" {
+		t.Errorf("got %q", got)
+	}
+}

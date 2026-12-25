@@ -461,10 +461,18 @@ func (p *printer) stmt(s ast.Stmt, hdr bool) {
 	case *ast.RangeStmt:
 		p.label(s.Label)
 		p.ws("for ")
-		if s.Key != "" {
-			p.ws(s.Key)
-			if s.Value != "" {
-				p.ws(", ", s.Value)
+		name := func(n string, pat ast.Pattern) {
+			if pat != nil {
+				p.pattern(pat)
+			} else {
+				p.ws(n)
+			}
+		}
+		if s.Key != "" || s.KeyPat != nil {
+			name(s.Key, s.KeyPat)
+			if s.Value != "" || s.ValuePat != nil {
+				p.ws(", ")
+				name(s.Value, s.ValuePat)
 			}
 			p.ws(" := ")
 		}

@@ -1,0 +1,166 @@
+// sift searches the files below a directory for a pattern, in parallel, and
+// skips what .gitignore files, a leading dot or binary contents rule out.
+//
+//	alloyc run sift 'func \w+Error' ~/src
+//	alloyc run sift -i -g '*.go' -context 2 todo
+package main
+
+import (
+	"./glob"
+	"./search"
+	"./walk"
+	"args"
+	"fmt"
+	"os"
+	"sync"
+)
+
+// Hit is what was found in one file, ready to print.
+type Hit struct {
+	file string
+	text string
+}
+
+func searchFile(file string, s search.Searcher, style Style) Result[string] {
+	text := os.ReadTextFile(file)?
+	if search.Binary(text) {
+		return Ok("")
+	}
+	return Ok(style.render(file, text, s.Find(text)))
+}
+
+// run searches every file below roots and returns how many had a match. With
+// sorted the results are held back and come in order of their names.
+func run(roots []string, s search.Searcher, opts walk.Options, style Style, sorted bool, errs chan error) int {
+	files := make(chan string, 1024)
+	hits := make(chan Hit, 256)
+	found := 0
+	scope {
+		go func() {
+			scope {
+				for _, root := range roots {
+					go walk.Files(root, opts, files, errs)
+				}
+			}
+			close(files)
+		}()
+		go func() {
+			scope {
+				for range sync.NumCPU() {
+					go func() {
+						for file := range files {
+							match searchFile(file, s, style) {
+								Ok("") => {}
+								Ok(text) => hits <- Hit{file: file, text: text}
+								Err(e) => errs <- e
+							}
+						}
+					}()
+				}
+			}
+			close(hits)
+		}()
+
+		held := []Hit{}
+		for hit := range hits {
+			found++
+			if sorted {
+				held.append(hit)
+			} else {
+				fmt.Print(hit.text)
+			}
+		}
+		held.sort_by(func(a, b) => a.file < b.file)
+		for _, hit := range held {
+			fmt.Print(hit.text)
+		}
+	}
+	return found
+}
+
+func globs(patterns []string) Result[[]glob.Glob] {
+	return patterns.map(func(p) => glob.Compile(p)).all_ok()
+}
+
+func start() Result[int] {
+	p := args.New("sift", "Search files for a regular expression.")
+	p.Usage("pattern [path...]")
+	p.Bool("i", false, "ignore case")
+	p.Bool("F", false, "the pattern is plain text")
+	p.Bool("w", false, "match whole words only")
+	p.Bool("v", false, "print the lines that do not match")
+	p.Bool("l", false, "print only the names of files with a match")
+	p.Bool("c", false, "print how many lines match in each file")
+	p.Int("context", 0, "lines to print around each match")
+	p.Strings("g", "only files whose name matches this glob; may be repeated")
+	p.Strings("skip", "no files whose name matches this glob; may be repeated")
+	p.Bool("hidden", false, "search files and directories that begin with a dot")
+	p.Bool("no-ignore", false, "don't read .gitignore and .ignore files")
+	p.Bool("sort", false, "sort the results by file name")
+	p.String("color", "auto", "auto, always or never")
+	cl := p.MustParse()
+
+	rest := cl.Args()
+	if len(rest) == 0 {
+		return Err(errorf("no pattern given (try --help)"))
+	}
+	color := match cl.StringValue("color") {
+		"always" => true
+		"never" => false
+		"auto" => os.Stdout.IsTerminal()
+		other => return Err(errorf("-color %s: want auto, always or never", other))
+	}
+	s := search.New(rest[0], search.Options{
+		Fixed:      cl.BoolValue("F"),
+		IgnoreCase: cl.BoolValue("i"),
+		Word:       cl.BoolValue("w"),
+		Invert:     cl.BoolValue("v"),
+	})?
+	opts := walk.Options{
+		Hidden:   cl.BoolValue("hidden"),
+		NoIgnore: cl.BoolValue("no-ignore"),
+		Include:  globs(cl.StringsValue("g"))?,
+		Exclude:  globs(cl.StringsValue("skip"))?,
+	}
+	style := Style{
+		color:   color,
+		count:   cl.BoolValue("c"),
+		files:   cl.BoolValue("l"),
+		context: cl.IntValue("context"),
+	}
+
+	roots := rest[1:].clone()
+	if len(roots) == 0 {
+		roots.append(".")
+	}
+	errs := make(chan error, 16)
+	failed := false
+	found := 0
+	scope {
+		go func() {
+			for e := range errs {
+				fmt.Eprintln("sift:", e)
+				failed = true
+			}
+		}()
+		found = run(roots, s, opts, style, cl.BoolValue("sort"), errs)
+		close(errs)
+	}
+	if failed {
+		return Ok(2)
+	}
+	if found == 0 {
+		return Ok(1)
+	}
+	return Ok(0)
+}
+
+func main() {
+	match start() {
+		Ok(code) => os.Exit(code)
+		Err(e) => {
+			fmt.Eprintln("sift:", e)
+			os.Exit(2)
+		}
+	}
+}

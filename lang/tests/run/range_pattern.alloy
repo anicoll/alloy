@@ -1,0 +1,60 @@
+package main
+
+import "fmt"
+
+type User struct {
+	Name string
+	Age  int
+	Tags []string
+}
+
+type P struct {
+	X int
+	Y int
+}
+
+func main() {
+	pairs := [](string, int){("a", 1), ("b", 2)}
+	for i, (name, n) := range pairs {
+		fmt.Println(i, name, n)
+	}
+	for _, (_, (x, y)) := range [](int, (int, int)){(1, (2, 3))} {
+		x := x * 10
+		fmt.Println(x, y)
+	}
+	users := []User{{"Ann", 12, []string{"x"}},{"Bo", 40, []string{}}}
+	for _, User { Name: n, Age: a, .. } := range users {
+		if a > 30 {
+			continue
+		}
+		fmt.Println(n, a)
+	}
+	kept := []string{}
+	for i, User { Name: n, Tags: tags, .. } := range move(users) {
+		kept.append(n)
+		kept.extend(tags)
+		if i == 5 {
+			break
+		}
+	}
+	fmt.Println(kept)
+	m := map[P]string{P{1, 2}: "p"}
+	for P { x, y }, v := range m {
+		fmt.Println(x, y, v)
+	}
+	ch := make(chan (int, string), 3)
+	ch <- (1, "one")
+	ch <- (2, "two")
+	close(ch)
+	names := []string{}
+outer:
+	for (n, s) := range ch {
+		for _, (a, _) := range pairs {
+			if n == 2 && a == "b" {
+				break outer
+			}
+		}
+		names.append(s)
+	}
+	fmt.Println(names, pairs)
+}

@@ -417,10 +417,16 @@ func (p *parser) compositeLit(pos ast.Pos, typ ast.TypeExpr) ast.Expr {
 func (p *parser) match() ast.Expr {
 	m := &ast.Match{Pos: p.pos()}
 	p.next() // match
+	call := p.at("(")
 	m.X = p.header()
 	old := p.noLit
 	p.noLit = false
 	defer func() { p.noLit = old }()
+	if !p.at("{") && call {
+		p.expected("\"{\"")
+		p.help(p.pos(), "match is a keyword, not a function: match x { pattern => value }")
+		return m
+	}
 	if !p.expect("{") {
 		return m
 	}

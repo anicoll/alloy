@@ -1,0 +1,179 @@
+// Package glob matches paths against patterns the way .gitignore does: "*" and
+// "?" stay inside one path element, "**" crosses them, "[a-z]" is a class and
+// "{a,b}" stands for either.
+package glob
+
+import "strings"
+
+type step enum {
+	char(byte)
+	anyChar // ? : one byte but not a slash
+	star    // * : any bytes but no slash
+	deep    // ** : anything
+	deepDir // **/ : nothing, or whole directories
+	class(bool, [](byte, byte))
+}
+
+// Glob is a compiled pattern.
+type Glob struct {
+	branches [][]step
+}
+
+// Compile reads a pattern.
+func Compile(pattern string) Result[Glob] {
+	g := Glob{}
+	for _, p := range expand(pattern)? {
+		g.branches.append(compileOne(p)?)
+	}
+	return Ok(g)
+}
+
+// expand writes out the first {a,b} and leaves the rest to itself.
+func expand(p string) Result[[]string] {
+	open := strings.IndexByte(p, '{')
+	if open < 0 {
+		return Ok([]string{p.clone()})
+	}
+	depth := 0
+	start := open + 1
+	parts := []string{}
+	for i := open; i < len(p); i++ {
+		switch p[i] {
+		case '{':
+			depth++
+		case '}', ',':
+			if p[i] == '}' {
+				depth--
+			}
+			if depth > 1 || depth == 1 && p[i] == '}' {
+				continue
+			}
+			parts.append(p[start:i].clone())
+			start = i + 1
+			if depth == 0 {
+				all := []string{}
+				for _, part := range parts {
+					all.extend(expand(p[:open] + part + p[i+1:])?)
+				}
+				return Ok(all)
+			}
+		}
+	}
+	return Err(errorf("glob %q: missing }", p))
+}
+
+func compileOne(p string) Result[[]step] {
+	steps := []step{}
+	for i := 0; i < len(p); i++ {
+		switch p[i] {
+		case '?':
+			steps.append(anyChar)
+		case '*':
+			if strings.HasPrefix(p[i:], "**/") && (i == 0 || p[i-1] == '/') {
+				steps.append(deepDir)
+				i += 2
+			} else if strings.HasPrefix(p[i:], "**") {
+				steps.append(deep)
+				i++
+			} else {
+				steps.append(star)
+			}
+		case '[':
+			cls, n := parseClass(p[i:])?
+			steps.append(cls)
+			i += n - 1
+		case '\\':
+			i++
+			if i == len(p) {
+				return Err(errorf("glob %q: ends in a backslash", p))
+			}
+			steps.append(char(p[i]))
+		default:
+			steps.append(char(p[i]))
+		}
+	}
+	return Ok(steps)
+}
+
+// parseClass reads the "[...]" that p begins with and says how long it is.
+func parseClass(p string) Result[(step, int)] {
+	i := 1
+	negate := i < len(p) && (p[i] == '!' || p[i] == '^')
+	if negate {
+		i++
+	}
+	ranges := [](byte, byte){}
+	for first := i; i < len(p); i++ {
+		if p[i] == ']' && i > first {
+			return Ok((class(negate, ranges), i + 1))
+		}
+		lo, hi := p[i], p[i]
+		if i+2 < len(p) && p[i+1] == '-' && p[i+2] != ']' {
+			hi = p[i+2]
+			i += 2
+		}
+		ranges.append((lo, hi))
+	}
+	return Err(errorf("glob %q: missing ]", p))
+}
+
+// Match reports whether the whole path matches.
+func (g Glob) Match(path string) bool {
+	return g.branches.any(func(steps) => matchSteps(steps, path))
+}
+
+func matchSteps(steps []step, whole string) bool {
+	path := whole
+	for i, s := range steps {
+		rest := steps[i+1:]
+		match s {
+			char(c) => {
+				if path == "" || path[0] != c {
+					return false
+				}
+			}
+			anyChar => {
+				if path == "" || path[0] == '/' {
+					return false
+				}
+			}
+			class(negate, ranges) => {
+				if path == "" || path[0] == '/' {
+					return false
+				}
+				c := path[0]
+				if ranges.any(func(r) => r.0 <= c && c <= r.1) == negate {
+					return false
+				}
+			}
+			star => return matchTail(rest, path, false)
+			deep => return matchTail(rest, path, true)
+			deepDir => {
+				if matchSteps(rest, path) {
+					return true
+				}
+				for j := 0; j < len(path); j++ {
+					if path[j] == '/' && matchSteps(rest, path[j+1:]) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+		path = path[1:]
+	}
+	return path == ""
+}
+
+// matchTail tries steps on every tail of path that a star can leave.
+func matchTail(steps []step, path string, slashes bool) bool {
+	for i := 0; i <= len(path); i++ {
+		if matchSteps(steps, path[i:]) {
+			return true
+		}
+		if i < len(path) && path[i] == '/' && !slashes {
+			return false
+		}
+	}
+	return false
+}

@@ -191,3 +191,31 @@ func (f *fn) partType(t *types.Type, i int) *types.Type {
 	}
 	return t.Named.Fields[i].Type
 }
+
+// rangePatterns gives the patterns of a range loop hidden names, which are
+// taken apart at the start of the body. An element the loop owns is moved out
+// of, a borrowed one stays borrowed.
+func rangePatterns(s *ast.RangeStmt) *ast.RangeStmt {
+	r := *s
+	r.KeyPat, r.ValuePat = nil, nil
+	body := &ast.Block{Pos: s.Body.Pos}
+	name := func(n string, p ast.Pattern, hidden string) string {
+		if p == nil {
+			return n
+		}
+		body.Stmts = append(body.Stmts, &hook{func(f *fn) {
+			id := &ast.Ident{Pos: p.Position(), Name: hidden}
+			o := f.expr(id, nil)
+			if !o.isBad(f.c) && o.t != nil && o.t.Kind != types.Ref && !f.c.isCopy(o.t) {
+				o = f.expr(&ast.Call{Pos: id.Pos, Fun: &ast.Ident{Pos: id.Pos, Name: "move"}, Args: []ast.Expr{id}}, nil)
+			}
+			f.destructure(p, o, p.Position())
+		}})
+		return hidden
+	}
+	r.Key = name(s.Key, s.KeyPat, "$k")
+	r.Value = name(s.Value, s.ValuePat, "$v")
+	body.Stmts = append(body.Stmts, s.Body)
+	r.Body = body
+	return &r
+}

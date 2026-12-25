@@ -1,0 +1,41 @@
+package glob
+
+import "testing"
+
+func TestMatch(t mut testing.T) {
+	tests := [](string, string, bool){
+		("*.go", "main.go", true),
+		("*.go", "cmd/main.go", false),
+		("**/*.go", "cmd/x/main.go", true),
+		("**/*.go", "main.go", true),
+		("a/**", "a/b/c", true),
+		("a/**/z", "a/z", true),
+		("a/**/z", "a/b/c/z", true),
+		("a/**/z", "a/bz", false),
+		("?.c", "x.c", true),
+		("?.c", "/.c", false),
+		("[a-c]x", "bx", true),
+		("[!a-c]x", "bx", false),
+		("[]]", "]", true),
+		("*.{c,h}", "x.h", true),
+		("{a,b{1,2}}.t", "b2.t", true),
+		("{a,b{1,2}}.t", "b.t", false),
+		("\\*", "*", true),
+		("*a*b*c", "xxaxxbxxc", true),
+		("*a*b*c", "xxaxxcxxb", false),
+	}
+	for _, (pattern, path, want) := range tests {
+		got := Compile(pattern).unwrap().Match(path)
+		if got != want {
+			t.Errorf("%q matches %q: got %v, want %v", pattern, path, got, want)
+		}
+	}
+}
+
+func TestErrors(t mut testing.T) {
+	for _, pattern := range []string{"[a", "{a,b", "x\\"} {
+		if Compile(pattern).is_ok() {
+			t.Errorf("%q compiles", pattern)
+		}
+	}
+}

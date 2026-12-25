@@ -266,29 +266,3 @@ func Mkdir(path string) Result[void] {
 	}
 	return Ok()
 }
-
-// ReadDir lists the names in a directory, sorted.
-func ReadDir(path string) Result[[]string] {
-	buf := ptr_null[byte]()
-	cap_ := 0
-	used := rt_readdir(str_ptr(path), len(path), buf, cap_)
-	if used < 0 {
-		return Err(__os_error("readdir", path, used))
-	}
-	out := []string{}
-	start := 0
-	for i := 0; i < used; i++ {
-		if ptr_load(ptr_add(buf, i)) == 0 {
-			out.append(__str_copy(ptr_add(buf, start), i - start))
-			start = i + 1
-		}
-	}
-	if start < used {
-		out.append(__str_copy(ptr_add(buf, start), used - start))
-	}
-	if cap_ > 0 {
-		mem_free(buf, cap_)
-	}
-	out.sort()
-	return Ok(out)
-}

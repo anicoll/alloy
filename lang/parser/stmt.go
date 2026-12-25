@@ -370,6 +370,45 @@ func (p *parser) atPattern() bool {
 	return false
 }
 
+// atRangePattern reports whether the ":=" of the pattern here is followed by
+// range.
+func (p *parser) atRangePattern() bool {
+	for j := p.i; j < len(p.toks); j++ {
+		if t := p.toks[j]; t.is(":=") {
+			return j+1 < len(p.toks) && p.toks[j+1].is("range")
+		} else if t.is(";") || t.kind == tEOF {
+			return false
+		}
+	}
+	return false
+}
+
+// rangePattern parses "k, (a, b) := range x": names, tuple and struct patterns.
+func (p *parser) rangePattern() *ast.RangeStmt {
+	r := &ast.RangeStmt{}
+	one := func() (string, ast.Pattern) {
+		switch pat := p.pattern().(type) {
+		case *ast.WildPat:
+			return "_", nil
+		case *ast.BindPat:
+			return pat.Name, nil
+		case *ast.TuplePat, *ast.StructPat:
+			return "", pat
+		default:
+			p.errorf(pat.Position(), "range declares names, a struct pattern or a tuple pattern")
+			return "_", nil
+		}
+	}
+	r.Key, r.KeyPat = one()
+	if p.got(",") {
+		r.Value, r.ValuePat = one()
+	}
+	p.expect(":=")
+	p.expect("range")
+	r.X = p.header()
+	return r
+}
+
 // structName reports whether the "{" at j follows a type name.
 func (p *parser) structName(j int) bool {
 	t := p.toks[j-1]
@@ -461,6 +500,11 @@ func (p *parser) forStmt(pos ast.Pos, label string) ast.Stmt {
 	case p.at("range"):
 		p.next()
 		r := &ast.RangeStmt{Pos: pos, Label: label, X: p.header()}
+		r.Body = p.block()
+		return r
+	case p.atPattern() && p.atRangePattern():
+		r := p.rangePattern()
+		r.Pos, r.Label = pos, label
 		r.Body = p.block()
 		return r
 	case p.atPattern():

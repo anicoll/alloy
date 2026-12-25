@@ -175,6 +175,8 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 			return nil, err
 		}
 		o.testNames, o.benchNames = names, benches
+	} else if upTo == stageCheck {
+		l.libraryMain(o.Input)
 	}
 	if o.Emit == "ast" {
 		var keys []string

@@ -23,6 +23,7 @@ type kind enum {
 	boolFlag
 	intFlag
 	stringFlag
+	listFlag
 }
 
 type flag struct {
@@ -30,6 +31,7 @@ type flag struct {
 	help  string
 	value string
 	def   string
+	list  []string
 	k     kind
 }
 
@@ -78,6 +80,11 @@ func (p mut Parser) String(name string, def string, help string) {
 	p.__add(name, help, def.clone(), kind.stringFlag)
 }
 
+// Strings declares a flag that takes text and may be given several times.
+func (p mut Parser) Strings(name string, help string) {
+	p.__add(name, help, "", kind.listFlag)
+}
+
 // Help is the text printed for -h and --help.
 func (p Parser) Help() string {
 	b := strings.Builder{}
@@ -103,7 +110,7 @@ func (p Parser) Help() string {
 		head := "-" + f.name
 		match f.k {
 			intFlag => head += " int"
-			stringFlag => head += " string"
+			stringFlag | listFlag => head += " string"
 			boolFlag => {}
 		}
 		width = max(width, len(head))
@@ -115,6 +122,7 @@ func (p Parser) Help() string {
 		b.WriteString(strings.Repeat(" ", width - len(heads[i]) + 2))
 		b.WriteString(f.help)
 		match f.k {
+			listFlag => {}
 			boolFlag => {
 				if f.def == "true" {
 					b.WriteString(" (default true)")
@@ -204,7 +212,7 @@ func (p Parser) Parse(argv []string) Result[CommandLine] {
 					}
 				}
 			}
-			intFlag | stringFlag => {
+			intFlag | stringFlag | listFlag => {
 				if !given {
 					if i >= len(argv) {
 						return Err(errorf("flag -%s needs a value", name))
@@ -220,6 +228,7 @@ func (p Parser) Parse(argv []string) Result[CommandLine] {
 					return Err(errorf("flag -%s: %q is not a whole number", name, value))
 				}
 			}
+			listFlag => flags[at].list.append(value.clone())
 			_ => {}
 		}
 		flags[at].value = value
@@ -266,6 +275,17 @@ func (c CommandLine) IntValue(name string) int {
 // flag has that name.
 func (c CommandLine) StringValue(name string) &string {
 	return c.__value(name)
+}
+
+// StringsValue is every value the flag called name was given, in order. It
+// panics if no flag has that name.
+func (c CommandLine) StringsValue(name string) &[]string {
+	for _, f := range c.flags {
+		if f.name == name {
+			return f.list
+		}
+	}
+	panic("args: no flag named " + name)
 }
 
 // Args are the positional arguments.
