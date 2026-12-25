@@ -241,6 +241,7 @@ result, channel element and `own` parameter:
     an owned local struct without a `drop` method and gives up `x`: its other
     fields are dropped, and `x` can't be used again until assigned.
 12. `clone()` exists on every type whose parts can be cloned; it is generated.
+    A type can declare its own, which other packages can call too.
 13. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
     statement, or a narrower block, ends a value early.
 
@@ -391,7 +392,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   take ok_or(msg)`, and `cloned()` on an `Option[&T]`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
-  rand unicode testing json log regexp os/exec os/signal
+  rand unicode testing json log regexp os/exec os/signal crypto/tls
   crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
@@ -405,6 +406,15 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `Code` set (`Check()` makes it an error). `Cmd.Attach` shares the standard
   streams, `Start` gives pipes. Cancelling the scope kills the child of a
   blocked `Run`, `Attach` or `Wait`.
+- `crypto/tls` loads the system's OpenSSL 3 at its first use; if that fails, the
+  call returns `Err`. Programs that don't use it, or `http`'s client, don't
+  contain it. TLS 1.2 is the least, with forward secrecy and authenticated
+  encryption only; no renegotiation, compression or resumption. A client trusts
+  `Config.RootCAs`, else the system's roots, and the certificate must name
+  `Config.ServerName`, else the host dialled, as a subject alternative name. The
+  end of a connection without close_notify is an `Err` of `Read`. `http` follows
+  redirects between http and https; `Authorization` goes only to the first
+  scheme and host.
 - `time.Time` is a copy value: an instant since year 1, a monotonic reading and
   a location (`time.UTC`, `time.Local`, `time.FixedZone`). The zero value is
   year 1, UTC. `Format` and `Parse` take Go's layouts. A zone abbreviation that

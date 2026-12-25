@@ -151,8 +151,10 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 - The standard library is a subset of Go's; [docs/STD.md](docs/STD.md) lists
   all of it.
-- No TLS, no HTTP/2, no C library bindings beyond
-  `extern func`.
+- TLS (`crypto/tls`, https) needs OpenSSL 3 on the machine that runs the
+  program, loaded at its first use. No session resumption, and a server can't ask
+  clients for certificates.
+- No HTTP/2, no C library bindings beyond `extern func`.
 - Build times are clang's: a second or so for a small program.
 
 ## Working on the compiler

@@ -4,7 +4,7 @@
 //	alloyc run fetch.alloy http://127.0.0.1:8080/keys
 //	alloyc run fetch.alloy -i -X PUT -d Ann http://127.0.0.1:8080/keys/name
 //
-// There is no TLS yet, so https URLs are refused.
+// https URLs need OpenSSL 3 on the system.
 package main
 
 import (
