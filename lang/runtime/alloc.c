@@ -51,10 +51,17 @@ _Static_assert(SPANS * sizeof(span) <= SPAN, "headers fit");
 
 static _Alignas(16) char zero_block[16];
 
-// Branch-free: below 128 the classes are 16 apart, then 4 per power of two.
+// Up to 128 the classes are 16 apart, then 4 per power of two. A table finds
+// them in fewer steps than arithmetic. Most sizes are below 1 KiB, and for those
+// it takes one cache line. For a constant size nothing is left of it.
+#define C4(c, k) /* the 4 classes from c that share out (64 k, 128 k] bytes */ \
+  [4 * k + 1 ... 5 * k] = c, [5 * k + 1 ... 6 * k] = c + 1, [6 * k + 1 ... 7 * k] = c + 2, [7 * k + 1 ... 8 * k] = c + 3
+static const _Alignas(64) uint8_t class_of[SMALL_MAX / 16 + 1] = {
+    [1] = 0, 1, 2, 3, 4, 5, 6, 7,
+    C4(8, 2), C4(12, 4), C4(16, 8), C4(20, 16), C4(24, 32), C4(28, 64), C4(32, 128), C4(36, 256)};
+#undef C4
 static inline unsigned size_class(uint64_t n) {  // 1 <= n <= SMALL_MAX
-  unsigned lg = 63 - (unsigned)__builtin_clzll((n - 1) | 64);
-  return (lg - 6) * 4 + (unsigned)((n - 1) >> (lg - 2));
+  return class_of[(n + 15) / 16];
 }
 static inline uint32_t class_size(unsigned c) {
   if (c < 8) return (c + 1) * 16;
