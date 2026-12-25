@@ -877,7 +877,7 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
 			return
 		}
 		if w.__finish().is_err() {
-			w.c.Abort(w.http10)
+			w.c.Abort(false)
 			return
 		}
 		if w.close {
