@@ -25,7 +25,8 @@ func docCommand(args []string) int {
 	}
 	var p *doc.Package
 	var err error
-	if mod.IsModuleImport(what) {
+	// A "/" as well as the dot: strings.Fields and Option.map are not paths.
+	if strings.Contains(what, "/") && mod.IsModuleImport(what) {
 		if st, statErr := os.Stat(what); statErr != nil || !st.IsDir() {
 			p, symbol, err = modulePackage(what, symbol)
 		} else {

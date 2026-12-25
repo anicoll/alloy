@@ -86,7 +86,11 @@ func newFetcher() (*fetcher, error) {
 	g := &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}}
 	// An interrupt stops git and lets the caller remove what it wrote. A
 	// second one ends alloyc at once.
-	signalled, restore := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // as it is under nohup, which stays
+		signals = append(signals, syscall.SIGHUP)
+	}
+	signalled, restore := signal.NotifyContext(context.Background(), signals...)
 	context.AfterFunc(signalled, restore)
 	timed, stop := context.WithTimeoutCause(signalled, fetchTime, fmt.Errorf("fetching took longer than %s", fetchTime))
 	g.ctx, g.cancel = context.WithCancelCause(timed)
@@ -159,8 +163,12 @@ func gitEnv(prompt bool) []string {
 	}
 	env = append(env, "GIT_ALLOW_PROTOCOL="+protocols)
 	if !prompt {
-		// Not on the terminal, and not in a window either.
-		env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "GCM_INTERACTIVE=never")
+		env = append(env, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+		// With someone there, a window mustn't ask either. Without, the askpass
+		// programs are how a build machine gives its token.
+		if interactive() {
+			env = append(env, "GIT_ASKPASS=", "SSH_ASKPASS=")
+		}
 	}
 	return env
 }
@@ -208,8 +216,7 @@ func (g *fetcher) command(dir string, prompt bool, args ...string) *exec.Cmd {
 	// git starts helpers, which have to stop with it. A process group of their
 	// own would keep ssh from reading a terminal, so only without one.
 	if !interactive() {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		ownGroup(cmd)
 	}
 	return cmd
 }

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -524,6 +525,9 @@ func TestModulesSymbols(t *testing.T) {
 	f.commit("example.com/u/text", map[string]string{"alloy.mod": "module example.com/u/text\n",
 		"x.alloy": "package text\n\ntype tabwriter struct{ n int }\n\n// NewWriter is named as std's.\nfunc (l tabwriter) NewWriter() int { return l.n }\n\n// F returns three.\nfunc F() int { return tabwriter{n: 3}.NewWriter() }\n"}, "v1.0.0")
 
+	f.commit("example.com/u/atomic", map[string]string{"alloy.mod": "module example.com/u/atomic\n",
+		"x.alloy": "package Atomic\n\nfunc load() int { return 4 }\n\nfunc F() int { return load() }\n"}, "v1.0.0")
+
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{"main.alloy": `package main
 
@@ -534,6 +538,7 @@ import (
 
 	p "example.com/a/b"
 	q "example.com/a/b.c"
+	at "example.com/u/atomic"
 	"example.com/u/text"
 )
 
@@ -542,14 +547,15 @@ extern func getpid() int32
 func main() {
 	w := tabwriter.NewWriter(os.Stdout(), 0, 8, 1, 32, 0)
 	_ = w.Flush()
-	fmt.Println(p.F(), q.F(), q.D(), text.F(), getpid() > 0)
+	n := atomic(5)
+	fmt.Println(p.F(), q.F(), q.D(), text.F(), getpid() > 0, at.F(), n.load())
 }
 `})
 	r.run(app, 0, args("mod init example.com/ann/app"))
-	for _, m := range []string{"example.com/a/b", "example.com/a/b.c", "example.com/u/text", "example.com/x/ext"} {
+	for _, m := range []string{"example.com/a/b", "example.com/a/b.c", "example.com/u/text", "example.com/u/atomic", "example.com/x/ext"} {
 		r.run(app, 0, args("get "+m))
 	}
-	r.run(app, 0, args("run ."), "1 2 2 3 true")
+	r.run(app, 0, args("run ."), "1 2 2 3 true 4 5")
 	r.run(app, 0, args("build -g -O0 -o app"))
 
 	r.run(app, 0, args("doc example.com/u/text"), "F returns three.")
@@ -581,6 +587,13 @@ func main() {
 // An interrupt stops git and removes what was being fetched.
 func TestModulesInterrupt(t *testing.T) {
 	r := newRunner(t)
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		t.Run(sig.String(), func(t *testing.T) { interrupt(t, r, sig) })
+	}
+}
+
+func interrupt(t *testing.T, r runner, sig os.Signal) {
+	r.t = t
 	bin, tmp, app := t.TempDir(), t.TempDir(), t.TempDir()
 	started := filepath.Join(t.TempDir(), "started")
 	// A git that never answers.
@@ -606,7 +619,7 @@ func TestModulesInterrupt(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	began := time.Now()
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+	if err := cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
 	err := cmd.Wait()
@@ -615,5 +628,62 @@ func TestModulesInterrupt(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(tmp, "*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// GitLab keeps projects in groups and subgroups: the repository is the
+// shortest beginning of the path that is one.
+func TestModulesSubgroup(t *testing.T) {
+	f := newForge(t)
+	r := newRunner(t)
+	moduleCache(t)
+	const path = "gitlab.com/group/sub/project"
+	f.commit(path, map[string]string{"alloy.mod": "module " + path + "\n", "p.alloy": "package project\n\nfunc F() int { return 7 }\n"}, "v1.0.0")
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{"main.alloy": "package main\n\nimport (\n\t\"fmt\"\n\t\"" + path + "\"\n)\n\nfunc main() { fmt.Println(project.F()) }\n"})
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	r.run(app, 0, args("get "+path), "require "+path+" v1.0.0")
+	r.run(app, 0, args("run ."), "7")
+	r.run(app, 1, args("get gitlab.com/group/sub/nothing"),
+		"no repository answered at gitlab.com/group, gitlab.com/group/sub, gitlab.com/group/sub/nothing", "credential helper or use ssh")
+	// No more than 20 are tried.
+	long := "example.com" + strings.Repeat("/a", 30)
+	out := r.run(app, 1, args("get "+long), "no repository answered at ")
+	if strings.Contains(out, "example.com"+strings.Repeat("/a", 21)+",") {
+		t.Errorf("too many probes:\n%s", out)
+	}
+}
+
+// tidy drops a requirement whose repository is gone, and a second run finds
+// nothing more to do.
+func TestModulesTidy(t *testing.T) {
+	f := newForge(t)
+	r := newRunner(t)
+	moduleCache(t)
+	lib := func(path, version, more string) {
+		f.commit(path, map[string]string{"alloy.mod": "module " + path + "\n" + more, "x.alloy": "package x\n"}, version)
+	}
+	lib("example.com/t/c", "v1.0.0", "")
+	lib("example.com/t/c", "v1.1.0", "")
+	lib("example.com/t/b", "v1.0.0", "require example.com/t/c v1.0.0\n")
+	lib("example.com/t/gone", "v1.0.0", "")
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{"main.alloy": "package main\n\nfunc main() {}\n"})
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	// c before b: c only stays for as long as b is there.
+	for _, m := range []string{"example.com/t/c@v1.1.0", "example.com/t/b", "example.com/t/gone"} {
+		r.run(app, 0, args("get "+m))
+	}
+	if err := os.RemoveAll(filepath.Join(f.root, "example.com/t/gone")); err != nil {
+		t.Fatal(err)
+	}
+	moduleCache(t)
+	r.run(app, 0, args("mod tidy"), "dropped example.com/t/gone v1.0.0, which can't be fetched",
+		"dropped example.com/t/b v1.0.0", "dropped example.com/t/c v1.1.0")
+	if out := r.run(app, 0, args("mod tidy")); strings.Contains(out, "dropped") || strings.Contains(out, "kept") {
+		t.Errorf("a second tidy:\n%s", out)
+	}
+	if now, _ := os.ReadFile(filepath.Join(app, "alloy.mod")); strings.Contains(string(now), "require") {
+		t.Errorf("alloy.mod:\n%s", now)
 	}
 }

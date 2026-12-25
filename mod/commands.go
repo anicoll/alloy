@@ -46,6 +46,11 @@ func open(dir string) (*Project, Sums, error) {
 	return p, sums, err
 }
 
+// fetchError is that a module couldn't be had, as opposed to being wrong.
+type fetchError struct{ error }
+
+func (e *fetchError) Unwrap() error { return e.error }
+
 // store puts a downloaded module into the cache. It is compared with alloy.sum
 // first: a download that doesn't match is not kept.
 func (p *Project) store(m *found, sums Sums) error {
@@ -83,7 +88,7 @@ func (p *Project) download(g *fetcher, sums Sums, log io.Writer) (Sums, error) {
 			fmt.Fprintf(log, "alloyc: downloading %s %s\n", path, v)
 			m, err := g.get(path, v)
 			if err != nil {
-				return nil, fmt.Errorf("%s %s: %w", path, v, err)
+				return nil, &fetchError{fmt.Errorf("%s %s: %w", path, v, err)}
 			}
 			if m.version != v {
 				return nil, fmt.Errorf("%s %s: that is written %s", path, v, m.version)
@@ -263,6 +268,90 @@ func (p *Project) imports() ([]string, error) {
 	return out, err
 }
 
+// dropUnused removes the requirements of modules that nothing imports. One may
+// still be what decides the version of a module that others need, and stays:
+// dropping it would take that one back.
+func (p *Project) dropUnused(g *fetcher, sums Sums, used map[string]bool, log io.Writer) error {
+	all := slices.Clone(p.Main.File.Require)
+	drop := func(r Require, why string) {
+		p.Main.File.dropRequire(r.Path)
+		fmt.Fprintf(log, "alloyc: dropped %s %s%s\n", r.Path, r.Version, why)
+	}
+	// What is imported has to be there. Of the rest, one that can't be had any
+	// more goes: it takes no other with it.
+	var unused []Require
+	kept := p.Main.File.Format()
+	for _, r := range all {
+		if !used[r.Path] {
+			unused = append(unused, r)
+			p.Main.File.dropRequire(r.Path)
+		}
+	}
+	if _, err := p.download(g, sums, log); err != nil {
+		return err
+	}
+	only := p.Main.File.Format()
+	var gone []Require
+	for _, r := range unused {
+		if err := p.parse(only); err != nil {
+			return err
+		}
+		p.Main.File.setRequire(r.Path, r.Version)
+		_, err := p.download(g, sums, log)
+		var f *fetchError
+		switch {
+		case errors.As(err, &f) && g.stopped() == nil:
+			gone = append(gone, r)
+		case err != nil:
+			return err
+		}
+	}
+	if err := p.parse(kept); err != nil {
+		return err
+	}
+	for _, r := range gone {
+		drop(r, ", which can't be fetched")
+		unused = slices.DeleteFunc(unused, func(u Require) bool { return u.Path == r.Path })
+	}
+	// Dropping one can free another, so go round until nothing changes.
+	why := map[string]string{}
+	for again := true; again; {
+		again = false
+		for _, r := range slices.Clone(unused) {
+			if _, err := p.download(g, sums, log); err != nil {
+				return err
+			}
+			before, text := p.Modules, p.Main.File.Format()
+			p.Main.File.dropRequire(r.Path)
+			if _, err := p.download(g, sums, log); err != nil {
+				return err
+			}
+			if why[r.Path] = lowered(before, p.Modules); why[r.Path] != "" {
+				if err := p.parse(text); err != nil {
+					return err
+				}
+				continue
+			}
+			fmt.Fprintf(log, "alloyc: dropped %s %s\n", r.Path, r.Version)
+			unused = slices.DeleteFunc(unused, func(u Require) bool { return u.Path == r.Path })
+			again = true
+		}
+	}
+	for _, r := range unused {
+		fmt.Fprintf(log, "alloyc: kept %s %s, which nothing imports: without it %s\n", r.Path, r.Version, why[r.Path])
+	}
+	return nil
+}
+
+// parse replaces the main module's alloy.mod by text.
+func (p *Project) parse(text []byte) error {
+	f, err := ParseFile(FileName, text)
+	if err == nil {
+		p.Main.File = f
+	}
+	return err
+}
+
 // lowered says which module of a build is in a lower version than before.
 func lowered(before, after map[string]*Module) string {
 	var paths []string
@@ -304,29 +393,8 @@ func Tidy(dir string, log io.Writer) error {
 		return err
 	}
 	defer g.close()
-	if _, err := p.download(g, sums, log); err != nil {
+	if err := p.dropUnused(g, sums, used, log); err != nil {
 		return err
-	}
-	// A requirement nothing imports may still be what decides the version of a
-	// module that others need: dropping it would take that one back.
-	for _, r := range slices.Clone(p.Main.File.Require) {
-		if used[r.Path] {
-			continue
-		}
-		before, text := p.Modules, p.Main.File.Format()
-		p.Main.File.dropRequire(r.Path)
-		if _, err := p.download(g, sums, log); err != nil {
-			return err
-		}
-		if lower := lowered(before, p.Modules); lower != "" {
-			if p.Main.File, err = ParseFile(FileName, text); err != nil {
-				return err
-			}
-			p.Main.Path = p.Main.File.Module
-			fmt.Fprintf(log, "alloyc: kept %s %s, which nothing imports: without it %s\n", r.Path, r.Version, lower)
-			continue
-		}
-		fmt.Fprintf(log, "alloyc: dropped %s %s\n", r.Path, r.Version)
 	}
 	needed, err := p.download(g, sums, log)
 	if err != nil {

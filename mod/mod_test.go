@@ -295,3 +295,27 @@ func TestDownloadedProject(t *testing.T) {
 		}
 	}
 }
+
+// A build machine gives its token through an askpass program: without a
+// terminal those stay, and only the terminal is never asked.
+func TestAskpassWithoutATerminal(t *testing.T) {
+	if interactive() {
+		t.Skip("a terminal is there")
+	}
+	t.Setenv("GIT_ASKPASS", "/usr/bin/token")
+	t.Setenv("SSH_ASKPASS", "/usr/bin/key")
+	for _, prompt := range []bool{false, true} {
+		env := gitEnv(prompt)
+		last := map[string]string{}
+		for _, e := range env {
+			name, value, _ := strings.Cut(e, "=")
+			last[name] = value
+		}
+		if last["GIT_ASKPASS"] != "/usr/bin/token" || last["SSH_ASKPASS"] != "/usr/bin/key" {
+			t.Errorf("askpass programs are gone: %q, %q", last["GIT_ASKPASS"], last["SSH_ASKPASS"])
+		}
+		if !prompt && last["GIT_TERMINAL_PROMPT"] != "0" {
+			t.Error("git may ask on the terminal")
+		}
+	}
+}

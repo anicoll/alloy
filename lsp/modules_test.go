@@ -90,6 +90,16 @@ func TestModules(t *testing.T) {
 	if _, e := c.call("textDocument/rename", at); e == nil || !strings.Contains(js(e), "downloaded module") {
 		t.Errorf("rename: %s", js(e))
 	}
+	// What the build refuses in a dependency shows on the line that imports it.
+	local := filepath.Join(tmp, "tables")
+	write(filepath.Join(local, "alloy.mod"), "module example.com/bob/tables\n")
+	write(filepath.Join(local, "tables.alloy"), "package tables\n\nextern func abs(x int32) int32\n\nfunc Title() string { return \"t\" }\n")
+	write(filepath.Join(app, "alloy.mod"), "module example.com/ann/app\n\nrequire example.com/bob/tables v1.0.0\nreplace example.com/bob/tables => ../tables\n")
+	if d := open().diagnostics(uri); !strings.Contains(d, "4:1 in example.com/bob/tables: extern func abs: only the main module and std can call C") {
+		t.Errorf("an error of a dependency:\n%s", d)
+	}
+	write(filepath.Join(app, "alloy.mod"), "module example.com/ann/app\n\nrequire example.com/bob/tables v1.0.0\n")
+
 	// The definition's file opens without errors of its own.
 	c.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": in, "text": "package tables\n\nfunc Title() string { return \"t\" }\n"}})
 	if d := c.diagnostics(in); d != "" {

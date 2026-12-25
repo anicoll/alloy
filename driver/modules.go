@@ -1,6 +1,8 @@
 package driver
 
 import (
+	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/check"
+	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/mod"
 )
 
@@ -92,6 +95,21 @@ type importSite struct{ dir, path string }
 func prefixes(in *check.Input, keys []string) {
 	names := map[string]string{}
 	count := map[string]int{"main": 1, "fmt": 1}
+	// The prelude's types have no prefix: "Atomic.load" is a method.
+	for _, f := range in.Prelude {
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.TypeDecl:
+				count[d.Name] = 1
+			case *ast.FuncDecl:
+				if d.Recv != nil {
+					if t, ok := d.Recv.Type.(*ast.NamedType); ok {
+						count[t.Name] = 1
+					}
+				}
+			}
+		}
+	}
 	for std := range in.Std {
 		first, _, _ := strings.Cut(std, "/")
 		count[first]++
@@ -111,4 +129,54 @@ func prefixes(in *check.Input, keys []string) {
 		}
 		in.Prefixes[k] = name + "."
 	}
+}
+
+// importErrors says on the program's own import lines that there are errors in
+// a dependency, where an editor shows them: in is what loadModules filled in.
+func importErrors(in *check.Input, diags []diag.Diag) []diag.Diag {
+	of := map[string]string{} // a dependency's files -> its package
+	for key, files := range in.User {
+		for _, f := range files {
+			if in.Dependencies[key] && f != nil {
+				of[f.Path] = key
+			}
+		}
+	}
+	var leads func(from, to string, seen map[string]bool) bool
+	leads = func(from, to string, seen map[string]bool) bool {
+		if from == to {
+			return true
+		}
+		seen[from] = true
+		for _, f := range in.User[from] {
+			for _, im := range f.Imports {
+				next := in.Imports[check.Import{From: from, Path: im.Path}].Key
+				if next != "" && !seen[next] && leads(next, to, seen) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var out []diag.Diag
+	for _, d := range diags {
+		bad, ok := of[d.Pos.File]
+		if !ok {
+			continue
+		}
+		for _, from := range slices.Sorted(maps.Keys(in.User)) {
+			if in.Dependencies[from] {
+				continue
+			}
+			for _, f := range in.User[from] {
+				for _, im := range f.Imports {
+					to := in.Imports[check.Import{From: from, Path: im.Path}].Key
+					if to != "" && in.Dependencies[to] && leads(to, bad, map[string]bool{}) {
+						out = append(out, diag.Diag{Pos: im.Pos, Msg: fmt.Sprintf("in %s: %s (%s)", bad, d.Msg, d.Pos), Help: d.Help})
+					}
+				}
+			}
+		}
+	}
+	return out
 }

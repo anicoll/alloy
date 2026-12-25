@@ -54,12 +54,13 @@ module. A program imports only modules its own `alloy.mod` requires, and a
 dependency only what its own requires, so nothing works by accident.
 
 A dependency needs an `alloy.mod` whose `module` line is the path it is required
-by. On `github.com`, `gitlab.com` and `bitbucket.org` the repository is the first
-two parts of the path after the host, so a project in a GitLab subgroup can't be
-used. On other hosts it is the longest beginning of the path that `git` can
-fetch; `git` may ask for a password only for the shortest, a host and one more
-part, so a longer private repository there needs a credential helper or SSH. The
-rest of the path is the module's directory. The `/v2` of a major
+by. On `github.com` and `bitbucket.org` the repository is the first two parts of
+the path after the host. On other hosts it is the shortest beginning of the path,
+from a host and one part, that `git` can reach, trying at most 20; so GitLab's
+subgroups work, as it has no project and group of one path. These tries never ask
+for a password, so a private repository there needs a credential helper or SSH.
+The rest of the path is the module's directory.
+The `/v2` of a major
 version is not a directory: `.../v2` is found where version 1 was, and told apart
 by its tags and its `module` line.
 
@@ -103,7 +104,7 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 | `alloyc mod init PATH` | write an `alloy.mod` here |
 | `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module |
 | `alloyc mod download` | fetch everything the build needs |
-| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module |
+| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped |
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
 
 `alloyc doc PATH` documents a package of the module or of one it requires, by its
@@ -113,7 +114,8 @@ import path.
 there yet they say which command fetches it.
 
 Downloads use the `git` command, so private repositories work with its usual
-credentials. Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the
+credentials. Without a terminal, as on a build machine, `git` never asks on one,
+and still runs the `GIT_ASKPASS` or `core.askPass` program that you set. Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the
 user's cache directory, read-only. Nothing from a dependency is ever run while
 downloading or building: git hooks are off, submodules aren't fetched, and there
 are no build scripts.

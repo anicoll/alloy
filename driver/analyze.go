@@ -273,6 +273,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 			a.Diags = append(a.Diags, x)
 		}
 	}
+	a.Diags = append(a.Diags, importErrors(&z.in, a.Diags)...)
 	return a
 }
 

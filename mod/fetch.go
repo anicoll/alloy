@@ -15,35 +15,39 @@ type found struct {
 }
 
 // The hosts whose repositories are always the first two parts of the path.
-var forges = map[string]bool{"github.com": true, "gitlab.com": true, "bitbucket.org": true}
+var forges = map[string]bool{"github.com": true, "bitbucket.org": true}
+
+const maxProbes = 20
 
 // locate finds the repository that holds a module, and the module's directory
-// in it. On other hosts it is the longest beginning of the path that is a
-// repository; only the shortest may ask for a password.
+// in it. On other hosts, GitLab's with its subgroups among them, it is the
+// shortest beginning of the path that answers, and no probe asks for a
+// password.
 func (g *fetcher) locate(path string) (*repository, string, error) {
 	base, _ := splitMajor(path)
 	parts := strings.Split(base, "/")
-	longest, shortest := len(parts), 2
 	if forges[parts[0]] {
 		if len(parts) < 3 {
 			return nil, "", fmt.Errorf("a repository of %s is an owner and a name", parts[0])
 		}
-		longest, shortest = 3, 3
+		r, err := g.repository(strings.Join(parts[:3], "/"), true)
+		return r, strings.Join(parts[3:], "/"), err
 	}
-	var first error
-	for i := longest; i >= shortest; i-- {
-		r, err := g.repository(strings.Join(parts[:i], "/"), i == shortest)
+	var tried []string
+	var last error
+	for i := 2; i <= len(parts) && len(tried) < maxProbes; i++ {
+		name := strings.Join(parts[:i], "/")
+		r, err := g.repository(name, false)
 		if err == nil {
 			return r, strings.Join(parts[i:], "/"), nil
 		}
 		if stopped := g.stopped(); stopped != nil {
 			return nil, "", stopped
 		}
-		if first == nil {
-			first = err
-		}
+		tried, last = append(tried, name), err
 	}
-	return nil, "", first
+	return nil, "", fmt.Errorf("no repository answered at %s: %w\n"+
+		"For a private repository, set up a git credential helper or use ssh.", strings.Join(tried, ", "), last)
 }
 
 // tags lists the versions of the module at path that a repository has tags for,
