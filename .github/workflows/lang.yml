@@ -12,6 +12,9 @@ on:
     paths:
       - "lang/**"
       - ".github/workflows/lang.yml"
+  # Called by release.yml: a release is published only if these tests pass
+  # on the tagged commit.
+  workflow_call:
 
 permissions:
   contents: read

@@ -7,6 +7,14 @@ promises.
 
 ## [Unreleased]
 
+### Added
+
+- Pushing a `lang/vX.Y.Z` tag builds `alloyc` and publishes a GitHub
+  release with a Linux amd64 archive, checksums and notes from this file.
+  `alloyc version` now names the release, or the exact commit, however it
+  was installed, and building with a clang older than 18 says what to
+  install.
+
 ### Deprecated
 
 - `crypto/sha1.New` and `crypto/sha1.Sum` are deprecated: SHA-1 is
