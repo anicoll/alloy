@@ -1,6 +1,3 @@
-/golife
-/cmd/golife/golife
 *.test
 coverage.out
 /tmp/
-/testdata/xpkg/app_*/app_*
