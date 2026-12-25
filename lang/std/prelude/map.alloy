@@ -18,12 +18,14 @@ type __Entry[K any, V any] struct {
 
 // Map is a hash map, written map[K]V.
 type Map[K comparable, V any] struct {
-	table rawptr[uint32] // mask + 1 slots, then __far
+	table rawptr[uint32] // 2 * cap slots
 	ents  rawptr[__Entry[K, V]]
-	mask  uint64
+	mask  uint64 // slots - 1, plus FAR if an entry may be 64 or more from its home
 	n     int
 	cap   int
 }
+
+const __FAR uint64 = 1 << 63
 
 // An all-zero Map is the empty map. (A composite literal of a Map type means a
 // map literal, so it is built this way.)
@@ -61,7 +63,7 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 		if s == 0 {
 			return -1
 		}
-		if s ^ mark <= mask {
+		if uint32(s ^ mark) <= uint32(mask) {
 			i := int(s & mask) - 1
 			if m.__is(i, k) {
 				return i
@@ -75,18 +77,18 @@ func __mark(r uint64) uint64 {
 	return r & 0x3ffffff | r << 26 & 0xffffffff
 }
 
-// __far is not 0 if an entry may be 64 slots or more from its home.
-func (m Map[K, V]) __far() rawptr[uint32] {
-	return ptr_add(m.table, int(m.mask) + 1)
-}
-
 // __home is the home of the entry whose slot s is at pos.
 func (m Map[K, V]) __home(s uint64, pos uint64) uint64 {
 	mask := m.mask
-	if unlikely(mask > 0x3ffffff || ptr_load(m.__far()) != 0) {
-		return hash_of(m.__key(int(s & mask) - 1)) >> 32 & mask
+	if unlikely(mask > 0x3ffffff) { // so big, or __FAR
+		return m.__hash(int(s & mask) - 1) & mask & 0xffffffff
 	}
 	return (pos - (pos - s >> 26) & 63) & mask
+}
+
+// __hash is the r of entry i.
+func (m Map[K, V]) __hash(i int) uint64 {
+	return hash_of(m.__key(i)) >> 32
 }
 
 // __place puts entry i into the first free index slot for r.
@@ -96,8 +98,8 @@ func (m mut Map[K, V]) __place(r uint64, i int) {
 	for ptr_load(ptr_add(m.table, int(pos))) != 0 {
 		pos = (pos + 1) & mask
 	}
-	if unlikely((pos - r) & mask > 63) {
-		ptr_store(m.__far(), uint32(1))
+	if unlikely((pos - r) & mask & 0xffffffff > 63) {
+		m.mask = mask | __FAR
 	}
 	ptr_store(ptr_add(m.table, int(pos)), uint32(__mark(r) & ^mask | uint64(i + 1)))
 }
@@ -131,40 +133,19 @@ func (m mut Map[K, V]) __resize(nc int) {
 		panic("map too large") // the entry number has to fit in an index slot
 	}
 	slots := nc * 2
-	old := m.table
-	oldSlots := int(m.mask) + 1
 	if m.cap == 0 {
 		m.ents = mem_alloc[__Entry[K, V]](nc)
 	} else {
 		m.ents = mem_realloc(m.ents, m.cap, nc)
+		mem_free(m.table, m.cap * 2)
 	}
-	m.table = mem_alloc[uint32](slots + 1)
-	mem_zero(m.table, slots + 1)
+	m.table = mem_alloc[uint32](slots)
+	mem_zero(m.table, slots)
 	m.mask = uint64(slots - 1)
-	if m.cap != 0 {
-		m.__refill(old, oldSlots)
-		mem_free(old, oldSlots + 1)
+	for i := 0; i < m.n; i++ {
+		m.__place(m.__hash(i), i)
 	}
 	m.cap = nc
-}
-
-// __refill puts the entries that the index table old has into the new one.
-func (m mut Map[K, V]) __refill(old rawptr[uint32], slots int) {
-	mask := uint64(slots - 1)
-	if unlikely(m.mask > 0x3ffffff || ptr_load(ptr_add(old, slots)) != 0) {
-		for i := 0; i < m.n; i++ {
-			m.__place(hash_of(m.__key(i)) >> 32, i)
-		}
-		return
-	}
-	for pos := uint64(0); pos <= mask; pos++ {
-		s := uint64(ptr_load(ptr_add(old, int(pos))))
-		if s != 0 {
-			home := (pos - (pos - s >> 26) & 63) & mask
-			// The bits of r that a bigger index uses besides are in the mark.
-			m.__place(s & 0x3ffffff & ^mask | home, int(s & mask) - 1)
-		}
-	}
 }
 
 // __add appends an entry whose key the caller then stores; h is the hash of a
@@ -267,7 +248,7 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 	if i < 0 {
 		return None
 	}
-	mask := m.mask
+	mask := m.mask & ^__FAR
 	// Close the gap in the index by shifting later slots back.
 	hole := m.__slot_of(h >> 32, i)
 	pos := (hole + 1) & mask
@@ -290,7 +271,7 @@ func (m mut Map[K, V]) remove(k K) Option[V] {
 	m.__drop_key(i)
 	last := m.n - 1
 	if i != last {
-		at := ptr_add(m.table, int(m.__slot_of(hash_of(m.__key(last)) >> 32, last)))
+		at := ptr_add(m.table, int(m.__slot_of(m.__hash(last), last)))
 		ptr_store(at, uint32(uint64(ptr_load(at)) & ^mask | uint64(i + 1)))
 		mem_copy(e, ptr_add(m.ents, last), 1)
 	}
@@ -334,7 +315,8 @@ func (m mut Map[K, V]) clear() {
 	}
 	n := m.n
 	m.n = 0
-	mem_zero(m.table, int(m.mask) + 2)
+	mem_zero(m.table, m.cap * 2)
+	m.mask &= ^__FAR
 	if needs_drop[__Entry[K, V]]() {
 		for i := 0; i < n; i++ {
 			m.__drop_key(i)
@@ -368,9 +350,8 @@ func (m Map[K, V]) clone() Map[K, V] {
 	if m.n == 0 {
 		return out
 	}
-	size := int(m.mask) + 2
-	out.table = mem_alloc[uint32](size)
-	mem_copy(out.table, m.table, size)
+	out.table = mem_alloc[uint32](m.cap * 2)
+	mem_copy(out.table, m.table, m.cap * 2)
 	out.ents = mem_alloc[__Entry[K, V]](m.cap)
 	out.mask = m.mask
 	out.cap = m.cap
@@ -389,6 +370,6 @@ func (m mut Map[K, V]) drop() {
 		return
 	}
 	m.clear()
-	mem_free(m.table, int(m.mask) + 2)
+	mem_free(m.table, m.cap * 2)
 	mem_free(m.ents, m.cap)
 }

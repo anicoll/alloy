@@ -24,19 +24,21 @@ func per(t time.Time, n int) float64 {
 	return time.Since(t).Seconds() * 1e9 / float64(n)
 }
 
-// measure uses keys[:n] as the keys of the map and keys[n:] as absent ones. Keys
-// are looked up in a random order, through a copy that lies in that order, so
-// that the time is the map's and not that of reaching the key.
-func measure[K comparable](keys []K, sum mut int) Times {
-	n := len(keys) / 2
+// measure times maps of n keys; the others in keys are absent ones. Keys are
+// looked up in a random order, through a copy that lies in that order, so that
+// the time is the map's and not that of reaching the key. There are many keys
+// and lookups for small maps too, or the processor would learn them by heart.
+func measure[K comparable](keys []K, n int, sum mut int) Times {
+	spare := len(keys) - n
 	reps := max(1, OPS / n)
 	var t Times
 
 	start := time.Now()
 	for r := 0; r < reps; r++ {
 		m := map[K]int{}
+		from := r * n % spare
 		for i := 0; i < n; i++ {
-			m[keys[i].clone()] = i
+			m[keys[from + i].clone()] = i
 		}
 		sum += len(m)
 	}
@@ -45,8 +47,9 @@ func measure[K comparable](keys []K, sum mut int) Times {
 	start = time.Now()
 	for r := 0; r < reps; r++ {
 		m := make(map[K]int, n)
+		from := r * n % spare
 		for i := 0; i < n; i++ {
-			m[keys[i].clone()] = i
+			m[keys[from + i].clone()] = i
 		}
 		sum += len(m)
 	}
@@ -57,12 +60,12 @@ func measure[K comparable](keys []K, sum mut int) Times {
 		m[keys[i].clone()] = i
 	}
 	x := 1
-	picks := min(OPS, max(n, 4096))
+	picks := min(OPS, max(n, 100000))
 	hits := make([]K, 0, picks)
 	misses := make([]K, 0, picks)
 	for i := 0; i < picks; i++ {
 		hits.append(keys[rand(x) % n].clone())
-		misses.append(keys[n + rand(x) % n].clone())
+		misses.append(keys[n + rand(x) % spare].clone())
 	}
 	reps2 := OPS / picks
 
@@ -95,13 +98,18 @@ func measure[K comparable](keys []K, sum mut int) Times {
 	t.bump = per(start, picks * reps2)
 
 	// One key out, another in, at a steady size.
+	at := 0
 	start = time.Now()
 	for r := 0; r < reps; r++ {
 		for i := 0; i < n; i++ {
-			if Some(v) := m.remove(keys[i + r % 2 * n]) {
+			if Some(v) := m.remove(keys[at]) {
 				sum += v
 			}
-			m[keys[i + (r + 1) % 2 * n].clone()] = i
+			at++
+			if at == len(keys) {
+				at = 0
+			}
+			m[keys[(at + n - 1) % len(keys)].clone()] = i
 		}
 	}
 	t.churn = per(start, n * reps)
@@ -116,7 +124,7 @@ func measure[K comparable](keys []K, sum mut int) Times {
 
 	start = time.Now()
 	for i := 0; i < n; i++ {
-		if Some(v) := m.remove(keys[i + reps % 2 * n]) {
+		if Some(v) := m.remove(keys[(at + i) % len(keys)]) {
 			sum += v
 		}
 	}
@@ -127,18 +135,18 @@ func measure[K comparable](keys []K, sum mut int) Times {
 func best(a Times, b Times) Times {
 	return Times{
 		grow: min(a.grow, b.grow), sized: min(a.sized, b.sized),
-		hit: min(a.hit, b.hit), miss: min(a.miss, b.miss),
+		hit:  min(a.hit, b.hit), miss: min(a.miss, b.miss),
 		bump: min(a.bump, b.bump), churn: min(a.churn, b.churn),
 		iter: min(a.iter, b.iter), remove: min(a.remove, b.remove),
 	}
 }
 
-func row[K comparable](name string, keys []K, rounds int, sum mut int) {
-	t := measure(keys, sum)
+func row[K comparable](name string, keys []K, n int, rounds int, sum mut int) {
+	t := measure(keys, n, sum)
 	for i := 1; i < rounds; i++ {
-		t = best(t, measure(keys, sum))
+		t = best(t, measure(keys, n, sum))
 	}
-	fmt.Printf("%-6s %7d %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f\n", name, len(keys) / 2,
+	fmt.Printf("%-6s %7d %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f %7.1f\n", name, n,
 		t.grow, t.sized, t.hit, t.miss, t.bump, t.churn, t.iter, t.remove)
 }
 
@@ -159,17 +167,17 @@ func main() {
 		mixed := []string{}
 		short := []string{}
 		long := []string{}
-		for i := 0; i < 2 * n; i++ {
+		for i := 0; i < max(2 * n, 100000); i++ {
 			d := strconv.Itoa(i * 7919 % 10000019)
 			ints.append(i * 7919 % 10000019)
 			mixed.append("key-of-20"[:i % 10] + d)
 			long.append("a-key-that-is-too-long-to-inline-" + d)
 			short.append("word-" + d)
 		}
-		row("int", ints, rounds, sum)
-		row("short", short, rounds, sum)
-		row("mixed", mixed, rounds, sum)
-		row("long", long, rounds, sum)
+		row("int", ints, n, rounds, sum)
+		row("short", short, n, rounds, sum)
+		row("mixed", mixed, n, rounds, sum)
+		row("long", long, n, rounds, sum)
 	}
 	if sum == 42 {
 		fmt.Println(sum)
