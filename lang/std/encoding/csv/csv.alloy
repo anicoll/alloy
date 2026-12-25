@@ -7,8 +7,12 @@
 //	}
 package csv
 
-import "os"
+import (
+	"os"
+	"unicode"
+)
 
+// Reader reads records from a string. Set its fields before the first Read.
 type Reader struct {
 	data string
 	at   int
@@ -24,6 +28,7 @@ type Reader struct {
 	LazyQuotes       bool
 }
 
+// NewReader reads a copy of data, with commas between fields.
 func NewReader(data string) Reader {
 	return Reader{data: data.clone(), at: 0, line: 1, Comma: ',', Comment: 0, FieldsPerRecord: 0, TrimLeadingSpace: false, LazyQuotes: false}
 }
@@ -169,6 +174,7 @@ func (r mut Reader) Read() Result[Option[[]string]] {
 	return Ok(Some(record))
 }
 
+// ReadAll returns the records left, or the first error.
 func (r mut Reader) ReadAll() Result[[][]string] {
 	out := [][]string{}
 	for {
@@ -189,6 +195,7 @@ type Writer struct {
 	UseCRLF bool
 }
 
+// NewWriter writes records to out, keeping its own handle on the file.
 func NewWriter(out os.File) Writer {
 	return Writer{out: out.Share(), buf: []byte{}, Comma: ',', UseCRLF: false}
 }
@@ -197,7 +204,9 @@ func __needs_quotes(field string, comma rune) bool {
 	if len(field) == 0 {
 		return false
 	}
-	if field == "\\." || field[0] == ' ' || field[0] == '\t' {
+	// As Go: a field that starts with white space is quoted.
+	first, _ := __rune_at(field, 0)
+	if field == "\\." || unicode.IsSpace(first) {
 		return true
 	}
 	for _, c := range field {
@@ -214,6 +223,7 @@ func (w mut Writer) __text(s string) {
 	}
 }
 
+// Write adds a record to what Flush will write, quoting fields as needed.
 func (w mut Writer) Write(record []string) Result[void] {
 	sep := string(w.Comma)
 	for i, field := range record {
@@ -252,6 +262,7 @@ func (w mut Writer) Write(record []string) Result[void] {
 	return Ok()
 }
 
+// WriteAll writes every record and flushes.
 func (w mut Writer) WriteAll(records [][]string) Result[void] {
 	for _, r := range records {
 		w.Write(r)?
@@ -259,10 +270,12 @@ func (w mut Writer) WriteAll(records [][]string) Result[void] {
 	return w.Flush()
 }
 
+// String is what has been written and not yet flushed.
 func (w Writer) String() string {
 	return string(w.buf)
 }
 
+// Flush writes the collected records to the file; Err if that fails.
 func (w mut Writer) Flush() Result[void] {
 	_ = w.out.Write(w.buf)?
 	w.buf.clear()

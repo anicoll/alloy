@@ -355,7 +355,8 @@ These are left out on purpose.
 | slices with a capacity `xs[a:b:c]` | windows never grow |
 | `for i = range` with old variables | `for i := range` |
 | range over a function | `gen(..)` |
-| complex numbers, struct tags | nothing |
+| complex numbers | nothing |
+| struct tags | only `json` tags are read (§7) |
 | `int \| float64` and `~T` in interfaces | `number`, `ordered`, `comparable` |
 | dot and blank imports | the package's name |
 | aliases with type parameters, methods on local types | a declared type |
@@ -382,6 +383,10 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
+- `sort()` on lists, `package sort` and `slices` order NaNs before every other
+  number, as Go does; `slices.Max` and `slices.Min` give a NaN if there is one.
+- Closing standard output, or dropping a `File` made from descriptor 1 with
+  `os.NewFile`, writes out what `fmt` has buffered first.
 - `regexp` is RE2 syntax without `\p`; bytes that aren't valid UTF-8 are not
   matched by `.` or by classes.
 - `exec.Run` and `Cmd.Run` collect output; a non-zero exit is `Ok` with

@@ -4,6 +4,19 @@
 'use strict';
 const vscode = require('vscode');
 const cp = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+// The alloyc to run: the setting, else the one that installed the extension.
+function server() {
+  const set = vscode.workspace.getConfiguration('alloy').get('serverPath');
+  if (set) return set;
+  try {
+    const own = JSON.parse(fs.readFileSync(path.join(__dirname, 'server.json'), 'utf8'));
+    if (fs.existsSync(own)) return own;
+  } catch { /* installed from a file */ }
+  return 'alloyc';
+}
 
 class Client {
   constructor(command, log, onNotification) {
@@ -91,7 +104,7 @@ const symbol = (s) => {
 function activate(context) {
   const log = vscode.window.createOutputChannel('Alloy');
   const diagnostics = vscode.languages.createDiagnosticCollection('alloy');
-  const command = vscode.workspace.getConfiguration('alloy').get('serverPath', 'alloyc');
+  const command = server();
   const client = new Client(command, log, (method, params) => {
     if (method !== 'textDocument/publishDiagnostics') return;
     diagnostics.set(vscode.Uri.parse(params.uri), params.diagnostics.map((d) => {

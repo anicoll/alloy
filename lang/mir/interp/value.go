@@ -18,6 +18,7 @@ import (
 //	shared &string   header
 //	Box, Ref, RawPtr pointer
 //	func             closure
+//	String as bytes  *inline (keybytes.go)
 type value = any
 
 type cell struct{ v value }
@@ -33,6 +34,8 @@ type pointer struct {
 	cells []*cell // nil: the null pointer
 	i     int
 	life  *life
+	str   bool  // a view of a string header as bytes (keybytes.go)
+	off   int64 // the byte in it
 }
 
 func (p pointer) null() bool { return p.cells == nil }
@@ -150,6 +153,12 @@ func clone(v value) value {
 			}
 		}
 		return e
+	case *inline:
+		in := newInline()
+		for i, c := range v.c {
+			in.c[i].v = c.v
+		}
+		return in
 	}
 	return v
 }
@@ -161,6 +170,9 @@ func wipe(c *cell) {
 			wipe(m)
 		}
 		return
+	}
+	if in, ok := c.v.(*inline); ok {
+		in.kill()
 	}
 	c.v = nil
 }

@@ -5,11 +5,13 @@
 //	small := heap.Ordered[int]()
 package heap
 
+// Heap is a priority queue, made by New or Ordered.
 type Heap[T any] struct {
 	items []T
 	less  func(T, T) bool
 }
 
+// New is an empty Heap ordered by less.
 func New[T any](less own func(T, T) bool) Heap[T] {
 	return Heap[T]{items: []T{}, less: less}
 }
@@ -19,10 +21,12 @@ func Ordered[T ordered]() Heap[T] {
 	return New(func(a T, b T) bool { return a < b })
 }
 
+// Len is the number of elements.
 func (h Heap[T]) Len() int {
 	return len(h.items)
 }
 
+// Push adds v.
 func (h mut Heap[T]) Push(v own T) {
 	h.items.append(v)
 	i := len(h.items) - 1
@@ -44,11 +48,12 @@ func (h mut Heap[T]) __swap(i int, j int) {
 	ptr_store(ptr_add(p, j), a)
 }
 
-// Peek is the element Pop would return.
+// Peek borrows the element Pop would return, or is None when empty.
 func (h Heap[T]) Peek() Option[&T] {
 	return h.items.first()
 }
 
+// Pop takes the first element by less, or is None when empty.
 func (h mut Heap[T]) Pop() Option[T] {
 	n := len(h.items)
 	if n == 0 {

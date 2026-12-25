@@ -1,0 +1,8 @@
+// log.Panicln writes the line and panics with the text.
+package main
+
+import "log"
+
+func main() {
+	log.Panicln("boom", 2)
+}

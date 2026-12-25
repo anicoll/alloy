@@ -2,25 +2,25 @@
 // Mon Jan 2 15:04:05 MST 2006.
 package time
 
-const Layout = "01/02 03:04:05PM '06 -0700"
-const ANSIC = "Mon Jan _2 15:04:05 2006"
-const UnixDate = "Mon Jan _2 15:04:05 MST 2006"
-const RubyDate = "Mon Jan 02 15:04:05 -0700 2006"
-const RFC822 = "02 Jan 06 15:04 MST"
-const RFC822Z = "02 Jan 06 15:04 -0700"
-const RFC850 = "Monday, 02-Jan-06 15:04:05 MST"
-const RFC1123 = "Mon, 02 Jan 2006 15:04:05 MST"
-const RFC1123Z = "Mon, 02 Jan 2006 15:04:05 -0700"
-const RFC3339 = "2006-01-02T15:04:05Z07:00"
-const RFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00"
-const Kitchen = "3:04PM"
-const Stamp = "Jan _2 15:04:05"
-const StampMilli = "Jan _2 15:04:05.000"
-const StampMicro = "Jan _2 15:04:05.000000"
-const StampNano = "Jan _2 15:04:05.000000000"
-const DateTime = "2006-01-02 15:04:05"
-const DateOnly = "2006-01-02"
-const TimeOnly = "15:04:05"
+const Layout = "01/02 03:04:05PM '06 -0700"               // the reference time itself
+const ANSIC = "Mon Jan _2 15:04:05 2006"                  // as C's asctime
+const UnixDate = "Mon Jan _2 15:04:05 MST 2006"           // as the date command
+const RubyDate = "Mon Jan 02 15:04:05 -0700 2006"         // as Ruby
+const RFC822 = "02 Jan 06 15:04 MST"                      // RFC 822, zone by name
+const RFC822Z = "02 Jan 06 15:04 -0700"                   // RFC 822, zone as an offset
+const RFC850 = "Monday, 02-Jan-06 15:04:05 MST"           // RFC 850
+const RFC1123 = "Mon, 02 Jan 2006 15:04:05 MST"           // RFC 1123, zone by name
+const RFC1123Z = "Mon, 02 Jan 2006 15:04:05 -0700"        // RFC 1123, zone as an offset
+const RFC3339 = "2006-01-02T15:04:05Z07:00"               // RFC 3339, to the second
+const RFC3339Nano = "2006-01-02T15:04:05.999999999Z07:00" // RFC 3339 with the fraction of a second
+const Kitchen = "3:04PM"                                  // a time of day, 12 hour
+const Stamp = "Jan _2 15:04:05"                           // a log stamp
+const StampMilli = "Jan _2 15:04:05.000"                  // a log stamp, milliseconds
+const StampMicro = "Jan _2 15:04:05.000000"               // a log stamp, microseconds
+const StampNano = "Jan _2 15:04:05.000000000"             // a log stamp, nanoseconds
+const DateTime = "2006-01-02 15:04:05"                    // date and time
+const DateOnly = "2006-01-02"                             // a date
+const TimeOnly = "15:04:05"                               // a time of day
 
 // The pieces of a layout.
 const (
@@ -444,6 +444,8 @@ func (t Time) MarshalJSON() string {
 	return "\"" + t.Format(RFC3339Nano) + "\""
 }
 
+// UnmarshalJSON sets t from a quoted RFC 3339 string; null leaves it as it
+// is. Anything else is Err.
 func (t mut Time) UnmarshalJSON(data string) Result[void] {
 	n := len(data)
 	if data == "null" {

@@ -113,6 +113,8 @@ func (c Conn) Write(data []byte) Result[int] {
 	return Ok(n)
 }
 
+// WriteString sends all of s. It blocks, and returns Err on failure or when
+// the write timeout passes.
 func (c Conn) WriteString(s string) Result[int] {
 	n := rt_net_write(c.fd, str_ptr(s), len(s), str_ptr(s), 0, c.wdl)
 	if n < 0 {
@@ -137,10 +139,12 @@ func (c mut Conn) SetTimeout(d time.Duration) {
 	c.wdl = c.rdl
 }
 
+// SetReadTimeout gives reads d from now to finish. 0 removes the limit.
 func (c mut Conn) SetReadTimeout(d time.Duration) {
 	c.rdl = __at(d)
 }
 
+// SetWriteTimeout gives writes d from now to finish. 0 removes the limit.
 func (c mut Conn) SetWriteTimeout(d time.Duration) {
 	c.wdl = __at(d)
 }
@@ -163,6 +167,7 @@ func (c Conn) CloseRead() Result[void] {
 	return Ok()
 }
 
+// Close closes the connection now rather than when c is dropped.
 func (c mut Conn) Close() {
 	c.drop_now()
 }
@@ -180,10 +185,12 @@ func (c Conn) Share() Conn {
 	return Conn{fd: dup(c.fd), rdl: c.rdl, wdl: c.wdl}
 }
 
+// LocalAddr is the address of this end.
 func (c Conn) LocalAddr() string {
 	return __addr(c.fd, 0)
 }
 
+// RemoteAddr is the address of the other end.
 func (c Conn) RemoteAddr() string {
 	return __addr(c.fd, 1)
 }
@@ -214,6 +221,7 @@ func DialTimeout(network string, address string, d time.Duration) Result[Conn] {
 
 // ---- listeners ----
 
+// Listener takes incoming connections. Dropping it closes it.
 type Listener struct {
 	fd   int32
 	dl   int
@@ -248,6 +256,8 @@ func Listen(network string, address string) Result[Listener] {
 	return Ok(Listener{fd: fd, dl: 0, path: path})
 }
 
+// Accept blocks until a connection arrives. It returns Err after Shutdown or
+// when the time set by SetTimeout passes.
 func (l Listener) Accept() Result[Conn] {
 	fd := rt_net_accept(l.fd, l.dl)
 	if fd < 0 {
@@ -276,6 +286,7 @@ func (l Listener) Shutdown() {
 	_ = rt_net_shutdown(l.fd, 0)
 }
 
+// Close closes the listener now, and removes the file of a unix one.
 func (l mut Listener) Close() {
 	l.drop_now()
 }
@@ -292,6 +303,7 @@ func (l mut Listener) drop_now() {
 
 // ---- datagrams ----
 
+// PacketConn is a UDP socket. Dropping it closes it.
 type PacketConn struct {
 	fd  int32
 	rdl int
@@ -328,6 +340,7 @@ func (c PacketConn) ReadFrom(buf mut []byte) Result[(int, string)] {
 	return Ok((n, __str_copy(a, an)))
 }
 
+// WriteTo sends one datagram to "host:port".
 func (c PacketConn) WriteTo(data []byte, address string) Result[int] {
 	n := rt_net_sendto(c.fd, list_ptr(data), len(data), str_ptr(address), len(address), 0)
 	if n < 0 {
@@ -336,10 +349,12 @@ func (c PacketConn) WriteTo(data []byte, address string) Result[int] {
 	return Ok(n)
 }
 
+// SetReadTimeout gives ReadFrom d from now to finish. 0 removes the limit.
 func (c mut PacketConn) SetReadTimeout(d time.Duration) {
 	c.rdl = __at(d)
 }
 
+// Addr is the address listened on, with the port that was picked.
 func (c PacketConn) Addr() string {
 	return __addr(c.fd, 0)
 }
