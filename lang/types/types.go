@@ -205,7 +205,22 @@ func (t *Type) IsCopy() bool {
 	case Array:
 		return t.Elem.IsCopy()
 	}
-	return all(t, (*Type).IsCopy)
+	return !t.Exclusive() && all(t, (*Type).IsCopy)
+}
+
+// Exclusive reports a std type that stands for an exclusive borrow without
+// having one as a field: __Chunks[T, &mut T]. A second copy would lend the same
+// elements twice.
+func (t *Type) Exclusive() bool {
+	if t.Kind != Struct {
+		return false
+	}
+	for _, a := range t.Named.Args {
+		if a.Kind == Ref && a.Mut {
+			return true
+		}
+	}
+	return false
 }
 
 // NeedsDrop reports whether dropping a value does anything.

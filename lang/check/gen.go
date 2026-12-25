@@ -341,6 +341,9 @@ func (c *checker) whyNoClone(t *types.Type, seen map[*types.Type]bool) string {
 		if c.isIface(t) {
 			return c.ts(t) + " is an interface value; declare clone in the interface to copy it"
 		}
+		if t.Exclusive() {
+			return "it lends its elements exclusively"
+		}
 		if t.Named.DropFn != "" {
 			return c.ts(t) + " has a drop method, so it needs a clone method of its own"
 		}
