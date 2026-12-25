@@ -395,7 +395,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
   rand unicode testing json log regexp os/exec os/signal crypto/tls
   crypto/hmac crypto/sha256 crypto/sha512
-  crypto/sha1 crypto/md5 hash/crc32 encoding/hex
+  crypto/sha1 crypto/md5 compress/flate compress/gzip
+  compress/zlib hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
 - A standard-library function with a `// Deprecated: ...` comment warns at
@@ -506,7 +507,8 @@ exit, on panic, and before reading stdin when it is a terminal.
 ## 9. Low-level layer (std only)
 
 Usable only in files under `std/`. This keeps the compiler small and lets LLVM
-optimise the library like user code.
+optimise the library like user code. Names that start with `__` are also shared
+between the packages of std.
 
 - `rawptr[T]`: copy, unchecked. `ptr_load(p) T` (moves out), `ptr_store(p, v)`
   (doesn't drop the old value), `ptr_add(p, n)`, `ptr_ref(p) &T`,

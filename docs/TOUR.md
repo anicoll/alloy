@@ -986,6 +986,39 @@ func main() {
 aGVsbG8= 907060870
 ```
 
+## Compression
+
+`compress/gzip`, `compress/zlib` and `compress/flate` have Go's level
+constants (in `flate`). `Compress` and `Decompress` work on data in memory;
+`Decompress` needs the largest size you will accept, because a few bytes can
+stand for gigabytes. `NewWriter` and `NewReader` work in pieces over any
+`io.Writer` and `io.Reader`, which they keep. Call `Close` on a `Writer`: it is
+not closed when dropped.
+
+```go
+package main
+
+import (
+	"compress/flate"
+	"compress/gzip"
+	"fmt"
+	"strings"
+)
+
+func main() {
+	text := []byte(strings.Repeat("so it goes. ", 100))
+	small := gzip.Compress(text, flate.DefaultCompression).unwrap()
+	back := gzip.Decompress(small, 1 << 20).unwrap()
+	fmt.Println(len(text), len(small) < 100, len(back))
+	fmt.Println(gzip.Decompress(small, 100))
+}
+```
+
+```text
+1200 true 1200
+Err(flate: the output is larger than the limit of 100 bytes)
+```
+
 ## Containers, tables and CSV
 
 `slices`, `maps`, `bytes`, `container/heap` (a priority queue),

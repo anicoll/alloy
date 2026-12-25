@@ -1,0 +1,315 @@
+package flate
+
+// The deflater finds repeats and writes blocks into out. Its input stays with
+// the caller: __compress(src, from, to, ..) compresses src[from:to], which may
+// refer to the 32 KB before it.
+
+const __hashBits = 15
+const __maxMatch = 258
+const __maxDist = 32768
+const __maxTokens = 16384 // symbols in a block
+
+// How hard each level looks, as in zlib: a chain that has a match of good
+// bytes is cut to a quarter; a match under lazy bytes is compared with those
+// that start a byte later (levels 2 and 3 instead note the positions inside
+// matches up to that length); nice bytes are enough; chain candidates are
+// tried.
+const __good = [10]int{0, 4, 4, 4, 4, 8, 8, 8, 32, 32}
+const __lazy = [10]int{0, 0, 5, 6, 4, 16, 16, 32, 128, 258}
+const __nice = [10]int{0, 8, 16, 32, 16, 32, 128, 128, 258, 258}
+const __chain = [10]int{0, 1, 8, 32, 16, 32, 128, 256, 1024, 4096}
+
+// A token is a literal byte, or __isMatch, the length less 3 from bit 16 and
+// the distance less 1.
+const __isMatch = uint32(0x80000000)
+
+type __Deflater struct {
+	level   int
+	head    []uint32 // the last position with each hash
+	prev    []uint32 // and the one before, for each position in the window
+	offset  uint32   // the position of src[0]; 0 in head is out of reach
+	start   int      // where the block being collected begins in src
+	tokens  []uint32
+	ntokens int
+	out     []byte
+	bits    uint64
+	nbits   int
+	lfreq   []uint32 // counts, code lengths and codes of literals and lengths,
+	llen    []byte   // of distances and of code lengths
+	lcode   []uint32
+	dfreq   []uint32
+	dlen    []byte
+	dcode   []uint32
+	cfreq   []uint32
+	clen    []byte
+	ccode   []uint32
+	fixedL  []uint32 // the codes of block type 1
+	fixedD  []uint32
+	lenSym  []byte   // the symbol of each match length less 3
+	distSym []byte   // of each distance less 1, by __distSymbol
+	keys    []uint64 // for building codes
+	weight  []uint32
+	parent  []uint16
+}
+
+func __newDeflater(level int) Result[__Deflater] {
+	if level < -1 || level > 9 {
+		return Err(errorf("flate: the level must be -1 or 0 to 9, not %d", level))
+	}
+	l := match level < 0 {
+		true => 6
+		false => level
+	}
+	z := __Deflater{level: l, head: make([]uint32, 1 << __hashBits), prev: make([]uint32, __maxDist), offset: uint32(0x10000), start: 0, tokens: make([]uint32, __maxTokens), ntokens: 0, out: []byte{}, bits: 0, nbits: 0, lfreq: make([]uint32, 288), llen: make([]byte, 288), lcode: make([]uint32, 288), dfreq: make([]uint32, 30), dlen: make([]byte, 30), dcode: make([]uint32, 30), cfreq: make([]uint32, 19), clen: make([]byte, 19), ccode: make([]uint32, 19), fixedL: make([]uint32, 288), fixedD: make([]uint32, 30), lenSym: make([]byte, 256), distSym: make([]byte, 512), keys: make([]uint64, 0, 288), weight: make([]uint32, 576), parent: make([]uint16, 576)}
+	for i := 0; i < 288; i++ {
+		z.llen[i] = __fixedLength(i)
+	}
+	__codes(z.llen, z.fixedL)
+	z.llen.truncate(286)
+	for i := 0; i < 30; i++ {
+		z.dlen[i] = 5
+	}
+	__codes(z.dlen, z.fixedD)
+	for s := 0; s < 29; s++ {
+		first := int(__lengthBase[s])
+		for n := first; n < first + 1 << int(__lengthExtra[s]) && n <= __maxMatch; n++ {
+			z.lenSym[n - 3] = byte(s)
+		}
+	}
+	for s := 0; s < 30; s++ {
+		first := int(__distBase[s]) - 1
+		for d := first; d < first + 1 << int(__distExtra[s]); d++ {
+			z.distSym[__distIndex(d)] = byte(s)
+		}
+	}
+	return Ok(z)
+}
+
+// __distIndex is where distSym has a distance less 1: codes above 256 share
+// their low 7 bits' symbol.
+func __distIndex(d int) int {
+	if d < 256 {
+		return d
+	}
+	return 256 + d >> 7
+}
+
+func __load32(p rawptr[byte]) uint32 {
+	x := uint32(0)
+	mem_copy(ptr_cast[byte](ptr_of(x)), p, 4)
+	return x
+}
+
+func __hash(x uint32) int {
+	return int((x * uint32(0x9e3779b1)) >> uint32(32 - __hashBits))
+}
+
+// __extend counts how many of the first most bytes at a and b are the same,
+// given that the first n are.
+func __extend(a rawptr[byte], b rawptr[byte], known int, most int) int {
+	n := known
+	for n + 8 <= most {
+		x := __load64(ptr_add(a, n)) ^ __load64(ptr_add(b, n))
+		if x != 0 {
+			return n + (ctz(x) >> 3)
+		}
+		n += 8
+	}
+	for n < most && ptr_load(ptr_add(a, n)) == ptr_load(ptr_add(b, n)) {
+		n++
+	}
+	return n
+}
+
+// __compress adds src[from:to] to the stream. With final it ends it.
+func (z mut __Deflater) __compress(src rawptr[byte], from int, to int, final bool) {
+	if z.level == 0 {
+		z.__storedBlocks(ptr_add(src, from), to - from, final)
+		return
+	}
+	z.start = from
+	if z.level == 1 {
+		z.__fast(src, from, to)
+	} else if z.level < 4 {
+		z.__greedy(src, from, to)
+	} else {
+		z.__lazyMatch(src, from, to)
+	}
+	if z.ntokens > 0 || final {
+		z.__block(src, to, final)
+	}
+}
+
+// __literals adds src[a:b] as literals.
+func (z mut __Deflater) __literals(src rawptr[byte], from int, b int) {
+	a := from
+	for a < b {
+		n := min(b - a, __maxTokens - z.ntokens)
+		t := ptr_add(list_ptr(z.tokens), z.ntokens)
+		for i := 0; i < n; i++ {
+			ptr_store(ptr_add(t, i), uint32(ptr_load(ptr_add(src, a + i))))
+		}
+		z.ntokens += n
+		a += n
+		if z.ntokens == __maxTokens {
+			z.__block(src, a, false)
+		}
+	}
+}
+
+// __match adds a match of n bytes that ends at end.
+func (z mut __Deflater) __match(src rawptr[byte], end int, n int, dist int) {
+	z.tokens[z.ntokens] = __isMatch | uint32(n - 3) << 16 | uint32(dist - 1)
+	z.ntokens++
+	if z.ntokens == __maxTokens {
+		z.__block(src, end, false)
+	}
+}
+
+// __fast takes the first match that one look at the last position with the
+// same hash finds, and steps over data that has none faster and faster.
+func (z mut __Deflater) __fast(src rawptr[byte], from int, to int) {
+	head := list_ptr(z.head)
+	offset := z.offset
+	i := from
+	anchor := from
+	for i + 4 <= to {
+		x := __load32(ptr_add(src, i))
+		h := ptr_add(head, __hash(x))
+		cur := offset + uint32(i)
+		d := int(cur - ptr_load(h))
+		ptr_store(h, cur)
+		if uint(d - 1) < uint(min(i, __maxDist)) && __load32(ptr_add(src, i - d)) == x {
+			n := __extend(ptr_add(src, i - d), ptr_add(src, i), 4, min(__maxMatch, to - i))
+			z.__literals(src, anchor, i)
+			z.__match(src, i + n, n, d)
+			i += n
+			anchor = i
+			if i + 3 <= to {
+				ptr_store(ptr_add(head, __hash(__load32(ptr_add(src, i - 1)))), offset + uint32(i - 1))
+			}
+		} else {
+			i += 1 + (i - anchor) >> 5
+		}
+	}
+	z.__literals(src, anchor, to)
+}
+
+// __insert notes position i, which has 4 bytes, and gives the last one with
+// the same hash.
+func (z mut __Deflater) __insert(src rawptr[byte], i int) uint32 {
+	h := ptr_add(list_ptr(z.head), __hash(__load32(ptr_add(src, i))))
+	cur := z.offset + uint32(i)
+	last := ptr_load(h)
+	ptr_store(ptr_add(list_ptr(z.prev), int(cur & 32767)), last)
+	ptr_store(h, cur)
+	return last
+}
+
+// __longest follows the chain from cand for a match at i that is longer than
+// best and at most most. It gives best and 0 if there is none.
+func (z mut __Deflater) __longest(src rawptr[byte], i int, first uint32, most int, over int, depth int) (int, int) {
+	cand := first
+	best := over
+	chain := depth
+	dist := 0
+	if best >= most {
+		return best, dist
+	}
+	prev := list_ptr(z.prev)
+	p := ptr_add(src, i)
+	cur := z.offset + uint32(i)
+	reach := uint(min(i, __maxDist))
+	nice := min(__nice[z.level], most)
+	head := __load32(p)
+	// The bytes that a longer match must also have.
+	tail := __load32(ptr_add(p, best - 3))
+	for chain > 0 {
+		d := int(cur - cand)
+		if uint(d - 1) >= reach {
+			break
+		}
+		m := ptr_add(src, i - d)
+		if __load32(ptr_add(m, best - 3)) == tail && __load32(m) == head {
+			n := __extend(m, p, 4, most)
+			if n > best {
+				best = n
+				dist = d
+				if n >= nice {
+					break
+				}
+				tail = __load32(ptr_add(p, best - 3))
+			}
+		}
+		next := ptr_load(ptr_add(prev, int(cand & 32767)))
+		// An older position, or the entry is from another time round.
+		if int(cur - next) <= d {
+			break
+		}
+		cand = next
+		chain--
+	}
+	return best, dist
+}
+
+func (z mut __Deflater) __greedy(src rawptr[byte], from int, to int) {
+	chain := __chain[z.level]
+	short := __lazy[z.level]
+	i := from
+	anchor := from
+	for i + 4 <= to {
+		cand := z.__insert(src, i)
+		n, dist := z.__longest(src, i, cand, min(__maxMatch, to - i), 3, chain)
+		if dist == 0 {
+			i++
+			continue
+		}
+		z.__literals(src, anchor, i)
+		z.__match(src, i + n, n, dist)
+		if n <= short {
+			for j := i + 1; j < i + n && j + 4 <= to; j++ {
+				_ = z.__insert(src, j)
+			}
+		}
+		i += n
+		anchor = i
+	}
+	z.__literals(src, anchor, to)
+}
+
+func (z mut __Deflater) __lazyMatch(src rawptr[byte], from int, to int) {
+	chain := __chain[z.level]
+	good := __good[z.level]
+	lazy := __lazy[z.level]
+	i := from
+	anchor := from
+	for i + 4 <= to {
+		cand := z.__insert(src, i)
+		n, dist := z.__longest(src, i, cand, min(__maxMatch, to - i), 3, chain)
+		if dist == 0 {
+			i++
+			continue
+		}
+		seen := i + 1 // the first position not noted yet
+		// Is there a longer one a byte later?
+		for n < lazy && i + 5 <= to {
+			later := z.__insert(src, i + 1)
+			seen = i + 2
+			n2, dist2 := z.__longest(src, i + 1, later, min(__maxMatch, to - i - 1), n, match n >= good { true => chain >> 2, false => chain })
+			if dist2 == 0 {
+				break
+			}
+			i++
+			n = n2
+			dist = dist2
+		}
+		z.__literals(src, anchor, i)
+		z.__match(src, i + n, n, dist)
+		for j := seen; j < i + n && j + 4 <= to; j++ {
+			_ = z.__insert(src, j)
+		}
+		i += n
+		anchor = i
+	}
+	z.__literals(src, anchor, to)
+}

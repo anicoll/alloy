@@ -9,6 +9,9 @@ promises.
 
 ### Added
 
+- `compress/flate`, `compress/gzip` and `compress/zlib`: streaming readers and
+  writers, and `Compress` and `Decompress` for data in memory. `Decompress`
+  takes the largest size that the result may have.
 - `crypto/hmac`, with a comparison whose time doesn't depend on the contents,
   and `crypto/sha512` (SHA-512 and SHA-384). The digests of `crypto/sha256`,
   `crypto/sha1` and `crypto/md5` got `Size` and `BlockSize` methods.
