@@ -111,14 +111,16 @@ void rt_out_flush_waiting(void) {
 }
 
 // From a panic or the overflow handler: take the lock if it is free soon,
-// flush either way. Never parks.
-void rt_out_flush_panic(void) {
+// flush either way. Never parks. Whoever came to wait for the lock meanwhile is
+// only woken if the program goes on, as a signal handler couldn't.
+void rt_out_flush_panic(bool goes_on) {
   _Atomic uint64_t *w = (_Atomic uint64_t *)&out_lock;
   for (int i = 0; i < 1000; i++) {
     uint64_t e = 0;
     if (atomic_compare_exchange_strong(w, &e, 1)) {
       flush_locked();
-      atomic_store(w, 0);
+      if (goes_on) rt_mutex_release(w);
+      else atomic_store(w, 0);
       return;
     }
     sched_yield();

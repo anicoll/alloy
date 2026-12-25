@@ -34,8 +34,12 @@ static void begin(struct msg *m, bool fatal) {
   m->guarded = !fatal && rt_panic_guarded(&first);
   if (!first) rt_panic_unwind();
   // If the program ends, only the first panic reports: later ones wait here.
-  while (atomic_flag_test_and_set_explicit(&panicking, memory_order_acquire)) usleep(100);
-  rt_out_flush_panic();
+  if (atomic_flag_test_and_set_explicit(&panicking, memory_order_acquire)) {
+    rt_block_enter();  // standard error may be stuck, but others can run
+    while (atomic_flag_test_and_set_explicit(&panicking, memory_order_acquire)) usleep(100);
+    rt_block_exit();
+  }
+  rt_out_flush_panic(m->guarded);
   m->n = 0;
   puts_(m, "panic: ");
 }

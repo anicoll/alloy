@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -330,5 +332,181 @@ func handlerPanics(t *testing.T, bin, threads string) {
 	if t.Failed() {
 		s := log.String()
 		t.Log(fmt.Sprintf("%.6000s", s))
+	}
+}
+
+const busyServer = `package main
+
+import (
+	"fmt"
+	"http"
+	"net"
+	"strings"
+	"time"
+)
+
+func at(xs []int, i int) int {
+	return xs[i]
+}
+
+func chatter(stop Atomic) {
+	for stop.load() == 0 {
+		fmt.Println(strings.Repeat(".", 3000))
+		time.Sleep(10 * time.Microsecond)
+	}
+}
+
+func main() Result[void] {
+	s := http.NewServer()
+	s.Handle("GET /ok", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("fine")
+		return Ok()
+	})
+	s.Handle("GET /slow", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		time.Sleep(200 * time.Millisecond)
+		w.WriteString("fine")
+		return Ok()
+	})
+	s.Handle("GET /bad", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString(fmt.Sprint(at([]int{1}, 1)))
+		return Ok()
+	})
+	s.Handle("GET /late", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("some")
+		w.Flush()?
+		panic("late")
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	fmt.Println(l.Addr())
+	stop := atomic(0)
+	scope {
+		if len(os.Args()) > 1 {
+			for i := 0; i < 8; i++ {
+				_ = go chatter(stop)
+			}
+		}
+		s.Serve(l)?
+	}
+	return Ok()
+}
+`
+
+// startBusy runs the server; it returns its address and what follows on its
+// standard output.
+func startBusy(t *testing.T, stderr io.Writer, env string, args ...string) (string, *bufio.Reader) {
+	bin := buildAlloy(t, strings.Replace(busyServer, `"net"`, "\"net\"\n\t\"os\"", 1))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = append(cmd.Environ(), env)
+	cmd.Stderr = stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		cmd.Wait()
+	})
+	out := bufio.NewReader(pipe)
+	addr, err := out.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(addr), out
+}
+
+func statusOf(addr, path string) string {
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	r, err := client.Get("http://" + addr + path)
+	if err != nil {
+		return err.Error()
+	}
+	defer r.Body.Close()
+	if _, err := io.ReadAll(r.Body); err != nil {
+		return err.Error()
+	}
+	return fmt.Sprint(r.StatusCode)
+}
+
+// Panics flush standard output while other tasks wait to write to it.
+func TestPanicWhileOthersPrint(t *testing.T) {
+	addr, out := startBusy(t, io.Discard, "ALLOY_BACKTRACE=0", "chatter")
+	go func() { // a little slower than the writers
+		b := make([]byte, 4096)
+		for {
+			if _, err := out.Read(b); err != nil {
+				return
+			}
+			time.Sleep(20 * time.Microsecond)
+		}
+	}()
+	for i := range 60 {
+		if s := statusOf(addr, "/bad"); s != "500" {
+			t.Fatalf("request %d: %s", i, s)
+		}
+	}
+	if s := statusOf(addr, "/ok"); s != "200" {
+		t.Fatal(s)
+	}
+}
+
+// A handler runs on its connection's stack: as many can be in progress as there
+// can be connections.
+func TestHandlersNeedNoStack(t *testing.T) {
+	addr, _ := startBusy(t, io.Discard, "ALLOY_MAX_STACKS=40")
+	var wg sync.WaitGroup
+	for range 60 {
+		wg.Go(func() {
+			if s := statusOf(addr, "/slow"); s != "200" {
+				t.Error(s)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// Nobody reads standard error: panics wait, other requests don't.
+func TestPanicReportStuck(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	addr, _ := startBusy(t, w, "ALLOY_THREADS=2")
+	w.Close()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 200 {
+				_ = statusOf(addr, "/bad")
+			}
+		})
+	}
+	time.Sleep(2 * time.Second)
+	for range 5 {
+		if s := statusOf(addr, "/ok"); s != "200" {
+			t.Error(s)
+		}
+	}
+	go io.Copy(io.Discard, r)
+	wg.Wait()
+}
+
+// The end of the connection ends an HTTP/1.0 response, so a cut one must not
+// end like that.
+func TestCutResponseHTTP10(t *testing.T) {
+	addr, _ := startBusy(t, io.Discard, "ALLOY_BACKTRACE=0")
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(20 * time.Second))
+	io.WriteString(c, "GET /late HTTP/1.0\r\n\r\n")
+	if b, err := io.ReadAll(c); err == nil {
+		t.Errorf("a clean end after %q", b)
 	}
 }

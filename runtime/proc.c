@@ -235,7 +235,7 @@ static void set_handlers(uint64_t mask, void (*h)(int)) {
     if (!(mask >> sig & 1) || native == SIGKILL || native == SIGSTOP || os_is_fault(native)) continue;
     struct sigaction sa = {0};
     sa.sa_handler = h;
-    sa.sa_flags = SA_RESTART;
+    sa.sa_flags = SA_RESTART | SA_ONSTACK;  // rt_guard counts on it
     sigemptyset(&sa.sa_mask);
     sigaction(native, &sa, NULL);
   }

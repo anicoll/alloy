@@ -13,7 +13,7 @@ static void poll_open(void) {
     EV_SET(&e, wakefd[0], EVFILT_READ, EV_ADD, 0, 0, (void *)WAKE_KEY);
     if (kevent(kq, &e, 1, NULL, 0, NULL) == 0) return;
   }
-  rt_panic_msg("cannot create a kqueue");
+  rt_fatal("cannot create a kqueue");
 }
 
 // Each direction is a filter of its own, and a pipe has only one.

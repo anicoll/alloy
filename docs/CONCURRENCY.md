@@ -139,7 +139,8 @@ This keeps one bad request from stopping the others. It is no substitute for
 returning `Err`, because nothing is unwound:
 
 - `defer` and `drop` don't run. Memory, files and sockets that the request owned
-  are leaked, so a server that panics often grows. A permit taken with
+  are leaked, and so is the stack of a generator that was not at its end, so a
+  server that panics often grows. A permit taken with
   `Semaphore.Acquire` is not given back; one taken by `With` is.
 - A `Mutex` or `RWMutex` that was locked for changing at that moment stays
   unusable, because its value may be half changed. Every later use panics with
@@ -150,6 +151,9 @@ returning `Err`, because nothing is unwound:
   or `Atomic`.
 - A generator that has yielded inside `Mutex.with` when the request ends leaves
   the lock held.
+- A `Task` handle that the handler gave away, through a channel say, has no result
+  to give if that task panics. Whoever waits for it panics too, which outside a
+  handler ends the program.
 - The request ends only once its tasks do. One that never blocks or checks
   `cancelled()` holds it up.
 

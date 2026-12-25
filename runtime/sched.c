@@ -509,7 +509,7 @@ static void on_segv(int sig, siginfo_t *si, void *uc) {
   rt_worker *w = self_w();
   uint8_t *a = si->si_addr;
   if (w && w->guard_lo && a >= w->guard_lo && a < w->guard_lo + GUARD_SIZE) {
-    rt_out_flush_panic();
+    rt_out_flush_panic(false);
     static const char m[] = "panic: stack overflow\n";
     rt_write(2, (const uint8_t *)m, sizeof m - 1);
     _exit(2);
@@ -1141,8 +1141,7 @@ typedef struct rt_coro {
   rt_held *held;          // locks taken in here
   bool done;
   bool died;     // by a panic
-  bool guarded;  // a panic ends here: see rt_guard
-  rt_task *task; // of a guarded call, the one that made it
+  rt_task *task; // of a guarded call (see rt_guard), the one that made it
 #ifdef RT_TSAN
   void *fiber, *ret_fiber;
 #endif
@@ -1179,7 +1178,8 @@ static void coro_switch_back(rt_coro *c) {
   __tsan_switch_to_fiber(c->ret_fiber, 0);
 #endif
 #ifdef RT_ASAN
-  __sanitizer_start_switch_fiber(c->done ? NULL : &c->fake, c->ret_lo, c->ret_len);
+  // To ASan a guarded call never left the stack it is on.
+  if (!c->task) __sanitizer_start_switch_fiber(c->done ? NULL : &c->fake, c->ret_lo, c->ret_len);
 #endif
   rt_ctx_switch(&c->sp, c->ret_sp);
 #ifdef RT_ASAN
@@ -1190,7 +1190,7 @@ static void coro_switch_back(rt_coro *c) {
 static void coro_main(void *arg) {
   rt_coro *c = arg;
 #ifdef RT_ASAN
-  __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
+  if (!c->task) __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
 #endif
   c->entry(c->arg);
   c->done = true;
@@ -1247,7 +1247,7 @@ bool rt_coro_resume(void *co) {
   if (!c->done) return true;
   stack_put(self_w(), c->stack);
   c->stack = NULL;
-  if (RT_UNLIKELY(c->died) && !c->guarded) unwind(t);
+  if (RT_UNLIKELY(c->died)) unwind(t);
   return false;
 }
 
@@ -1270,11 +1270,13 @@ void rt_coro_free(void *co) {
 }
 
 // ---- panics that end one call, not the program ----
-// rt_guard runs a function on a stack of its own, as a coroutine that never
-// yields. A panic under it, also in a task started there, ends just that call:
+// rt_guard runs a function as a coroutine that never yields. Its stack is the
+// rest of the one it is called on, so it needs no memory, and leaving it part way
+// is only a switch back. A panic under it, also in a task started there, ends just that call:
 // nothing is unwound and no drop or defer runs. The tasks of the call are
 // cancelled and waited for, since they may hold pointers into its stacks, and
-// then the stacks are abandoned. Locks it held are poisoned.
+// then the stacks are abandoned. Locks it held are poisoned. A generator that is
+// suspended then keeps its stack: it may belong to someone else by now.
 //
 // The panic ends each stack from the inside out: a coroutine makes its resumer
 // panic, and a task the owner of its scope, which sees DIED when it joins.
@@ -1340,18 +1342,51 @@ static RT_NOINLINE _Noreturn void die(void) {
 
 // Calls fn(arg); false if it panicked. Then what fn could change is unspecified,
 // except behind a lock.
-bool rt_guard(void *fn, void *arg) {
-  rt_coro c = {.entry = (rt_entry1_fn)fn, .arg = arg, .guarded = true};
+#if defined(RT_TSAN) || defined(RT_ASAN)
+#define SWITCH_ROOM (32 * 1024)
+#else
+#define SWITCH_ROOM 512
+#endif
+
+RT_NOINLINE bool rt_guard(void *fn, void *arg) {
   rt_task *t = rt_current();
+  rt_coro c = {.entry = (rt_entry1_fn)fn, .arg = arg, .task = t, .outer = t->co};
   if (RT_UNLIKELY(!RT_GUARDS())) atomic_store(&rt_guards, true);
-  rt_coro *outer = t->region;
-  c.task = t;
-  t->region = &c;
-  rt_coro_resume(&c);
-  t->region = outer;
+  rt_coro *region = t->region;
+  c.base.parent = t->cur_scope;
+  t->region = t->co = &c;
+  t->cur_scope = &c.base;
+  uint8_t *sp;
+#ifdef __x86_64__
+  __asm__("movq %%rsp, %0" : "=r"(sp));
+#else
+  __asm__("mov %0, sp" : "=r"(sp));
+#endif
+  // Room for what the switch saves, and here for the sanitizer's calls before it.
+  // No signal gets in the way: their handlers have a stack of their own.
+  sp -= SWITCH_ROOM;
+  c.sp = ctx_make(sp - (uintptr_t)sp % 16, coro_main, &c);
 #ifdef RT_TSAN
+  c.fiber = __tsan_create_fiber(0);
+  c.ret_fiber = __tsan_get_current_fiber();
+  t->fiber = c.fiber;
+  __tsan_switch_to_fiber(c.fiber, 0);
+#endif
+  rt_ctx_switch(&c.ret_sp, c.sp);
+#ifdef RT_TSAN
+  t->fiber = c.ret_fiber;
   __tsan_destroy_fiber(c.fiber);
 #endif
+#ifdef RT_ASAN
+  if (c.died) {  // the frames left behind have redzones
+    uint8_t *lo = t->guard + GUARD_SIZE;
+    __asan_unpoison_memory_region(lo, (size_t)(sp - lo));
+  }
+#endif
+  coro_unlink(&c);
+  t->cur_scope = c.base.parent;
+  t->co = c.outer;
+  t->region = region;
   return !c.died;
 }
 

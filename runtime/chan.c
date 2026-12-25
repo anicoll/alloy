@@ -536,15 +536,16 @@ __attribute__((always_inline)) inline void rt_mutex_lock(void *m) {
   lock_slow(w);
 }
 
-__attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
+__attribute__((always_inline)) inline void rt_mutex_release(void *m) {
   _Atomic uint64_t *w = m;
   uint64_t e = LOCKED;
-  if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
-                                                        memory_order_relaxed))) {
-    rt_sched_point();
-    return;
-  }
-  unlock_slow(w);
+  if (RT_UNLIKELY(!atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
+                                                           memory_order_relaxed)))
+    unlock_slow(w);
+}
+
+__attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
+  rt_mutex_release(m);
   rt_sched_point();
 }
 

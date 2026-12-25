@@ -96,7 +96,8 @@ extern RT_HIDDEN _Atomic bool rt_guards;  // there has been one
 RT_HIDDEN bool rt_panic_guarded(bool *first);
 RT_HIDDEN _Noreturn void rt_panic_unwind(void);
 // Best-effort flush for the panic paths: never blocks.
-void rt_out_flush_panic(void);
+void rt_out_flush_panic(bool goes_on);
+void rt_mutex_release(void *m);  // unlock that is no scheduling point
 void rt_out_flush_waiting(void);
 void rt_print_trace(void);
 // Around a system call that may block the thread: the monitor gets another

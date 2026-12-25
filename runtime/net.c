@@ -364,6 +364,13 @@ RT_NOINLINE int32_t rt_net_shutdown(int32_t fd, int32_t how) {
   return shutdown(fd, how) != 0 ? -errno : 0;
 }
 
+// Closing fd will reset the connection, so that the peer sees an error and not
+// the end of the data.
+RT_NOINLINE void rt_net_reset_on_close(int32_t fd) {
+  struct linger now = {.l_onoff = 1, .l_linger = 0};
+  setsockopt(fd, SOL_SOCKET, SO_LINGER, &now, sizeof now);
+}
+
 // Ends accepting: every rt_net_accept, also one that waits, gives -EINVAL.
 RT_NOINLINE void rt_net_unlisten(int32_t fd) {
   os_unlisten(fd);

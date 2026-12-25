@@ -7,6 +7,7 @@ import (
 )
 
 extern func rt_net_alive(fd int32) bool
+extern func rt_net_reset_on_close(fd int32)
 
 // __Stream is a connection, encrypted or not. It is an interface value, so a
 // program that serves plain HTTP only has no TLS code in it.
@@ -42,6 +43,7 @@ func (c __Plain) Alive() bool {
 }
 
 func (c mut __Plain) Abort() {
+	rt_net_reset_on_close(c.Fd())
 	c.Close()
 }
 
