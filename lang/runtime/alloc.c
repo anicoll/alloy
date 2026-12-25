@@ -85,10 +85,10 @@ static RT_COLD void oom(void) { rt_panic_msg("out of memory"); }
 // 128 KiB, so a loop that makes and drops two lists of 80 KB paid for two system
 // calls and fresh pages every round. It raises that limit to twice the largest
 // block it has seen mapped and freed, and maps only larger ones from then on.
-// Showing it one block of a megabyte does that without fixing the limits, which
+// Showing it one block of 256 KiB does that without fixing the limits, which
 // mallopt would. Another malloc doesn't mind.
 static RT_COLD void raise_limits(void) {
-  void *volatile p = malloc((size_t)1 << 20);  // volatile: or the pair is optimised away
+  void *volatile p = malloc((size_t)1 << 18);  // volatile: or the pair is optimised away
   free(p);
 }
 
