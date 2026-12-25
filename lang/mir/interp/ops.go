@@ -181,6 +181,10 @@ func (m *machine) binary(r *mir.Binary, x, y value) value {
 	a, ok := x.(int64)
 	b, ok2 := y.(int64)
 	if !ok || !ok2 {
+		// The table an interface value would have, or null.
+		if p, null := y.(pointer); ok && null && p.null() && (r.Op == "==" || r.Op == "!=") {
+			return b2i(r.Op == "!=")
+		}
 		if p, ok := x.(pointer); ok {
 			q, ok := y.(pointer)
 			if ok && (r.Op == "==" || r.Op == "!=") {
@@ -750,6 +754,23 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 		}
 		pair := &agg{[]*cell{{p}, {num(1) + 1}}}
 		set(pointer{cells: []*cell{{pair}}, life: fr.lives[s.Dst.Local]})
+	case hir.IfaceTypeID, hir.IfaceRecast:
+		self, ok := m.deref(ptr(0)).v.(*agg)
+		if !ok {
+			m.fail("look inside an interface value that is gone")
+		}
+		vt, ok := self.c[1].v.(int64)
+		if !ok {
+			m.fail("look inside an interface value that is gone")
+		}
+		if r.Op == hir.IfaceTypeID {
+			set(m.p.VTables[vt-1].ID)
+			return
+		}
+		pair := &agg{[]*cell{{self.c[0].v}, {num(1)}}}
+		set(pointer{cells: []*cell{{pair}}, life: fr.lives[s.Dst.Local]})
+	case hir.VTablePtr:
+		set(num(0) + 1)
 	case hir.IfaceMethod:
 		self, ok := m.deref(ptr(0)).v.(*agg)
 		if !ok {
