@@ -23,8 +23,8 @@ export PATH=/usr/lib/llvm-18/bin:$PATH
 git clone https://github.com/anicoll/alloy
 cd alloy/lang
 go install ./cmd/alloyc     # puts alloyc in $(go env GOPATH)/bin
-alloyc vscode                # VS Code extension; see editors/ for others
 export PATH="$(go env GOPATH)/bin:$PATH"
+alloyc vscode                # VS Code extension; see editors/ for others
 ```
 
 `ALLOYC_CC` names another C compiler, such as `clang-18`.
