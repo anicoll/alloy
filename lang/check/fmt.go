@@ -379,6 +379,7 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 	w, p := f.widthOf(sp, pos)
 	flags := func(extra int) *opd { return f.smallInt(sp.flags|extra, pos) }
 	str := func(s *opd) {
+		s = f.asString(s)
 		if sp.verb != 'q' && sp.width == 0 && sp.prec < 0 && sp.widthOp == nil && sp.precOp == nil {
 			f.sinkCall(sink, "raw", pos, s)
 			return

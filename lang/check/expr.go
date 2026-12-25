@@ -1149,8 +1149,16 @@ func (f *fn) concat(x, y *opd, pos ast.Pos) *opd {
 			return f.moveOf(s)
 		})
 	}
-	call := f.preludeCall(pos, concats[len(parts)], parts...)
-	call.t = c.tString
+	// Of a type like `type ID string` the sum has that type too.
+	t, args := c.tString, make([]*opd, len(parts))
+	for i, p := range parts {
+		if p.t != nil {
+			t = f.noRef0(p.t)
+		}
+		args[i] = f.asString(p)
+	}
+	call := f.preludeCall(pos, concats[len(parts)], args...)
+	call.t = t
 	if !call.isBad(c) {
 		call.parts = parts
 	}

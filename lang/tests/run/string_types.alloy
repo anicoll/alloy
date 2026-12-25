@@ -1,0 +1,48 @@
+// Types declared as string: compared, printed, joined, hashed and written as JSON.
+package main
+
+import "fmt"
+import "json"
+
+type ID string
+type Role string
+
+const Admin Role = "admin"
+
+type U struct {
+	ID   ID
+	Role Role
+	Tags []ID
+}
+
+func (r Role) Up() string { return string(r) + "!" }
+
+func main() {
+	a := ID("x")
+	b := a.clone()
+	fmt.Println(a, a == b, a < b, a != "y", a + "z", len(a), a[0])
+	fmt.Printf("%s|%q|%5s|%v\n", a, a, a, []ID{"p", "q"})
+	u := U{"u1", Admin, []ID{"t"}}
+	fmt.Println(u, u.Role == Admin, u.Role.Up())
+	s := json.Encode(u)
+	fmt.Println(s, json.Decode[U](s).unwrap())
+	m := map[ID]int{"k": 1}
+	m[a.clone()] = 2
+	m["x"] += 5
+	fmt.Println(m, m["x"], m[a], m.has("k"))
+	switch u.Role {
+	case Admin:
+		fmt.Println("adm")
+	default:
+		fmt.Println("no")
+	}
+	x := match u.Role { "admin" => 1, _ => 2 }
+	fmt.Println(x)
+	a += "tail"
+	a = a + "q"
+	a = a + b
+	fmt.Println(a, a)
+	xs := []ID{"q", "b"}
+	xs.sort()
+	fmt.Println(xs, xs.contains("q"), xs.index("q"))
+}
