@@ -102,6 +102,7 @@ func (e *fn) scan() {
 	e.mutable = map[mir.LocalID]bool{}
 	e.written = map[mir.LocalID]bool{}
 	sets := map[mir.LocalID]int{}
+	e.sets = sets
 	for _, b := range e.f.Blocks {
 		for _, s := range b.Stmts {
 			switch s := s.(type) {

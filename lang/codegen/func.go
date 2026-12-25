@@ -32,6 +32,9 @@ type fn struct {
 	escaped map[mir.LocalID]bool // address held as a raw pointer
 	points  []blockKind          // where each pointer local points
 	kind    map[string]blockKind // of LLVM pointers, where known
+
+	sets     map[mir.LocalID]int // whole assignments of each local
+	products map[mir.LocalID]product
 }
 
 func (e *fn) tmp() string {
@@ -254,6 +257,7 @@ func (g *gen) function(f *mir.Func) {
 	latches := e.latches()
 	for _, b := range f.Blocks {
 		e.begin(fmt.Sprintf("bb%d", b.ID))
+		clear(e.products)
 		for _, s := range b.Stmts {
 			e.source(stmtPos(s))
 			e.lifetimeStart(s)
