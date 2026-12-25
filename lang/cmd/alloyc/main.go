@@ -21,6 +21,7 @@ usage:
   alloyc fmt   [-w] [-check] [paths...]           format source
   alloyc lsp                                      language server for editors
   alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
+  alloyc vscode                                   install the VS Code extension
   alloyc version
   alloyc help
 
@@ -64,6 +65,8 @@ func run(args []string) int {
 		return docCommand(args[1:])
 	case "lsp":
 		return lspCmd(args[1:])
+	case "vscode":
+		return vscodeCmd(args[1:])
 	case "new":
 		return newCmd(args[1:])
 	case "version", "--version", "-version":

@@ -7,17 +7,20 @@ put it on your `PATH` first.
 
 ## VS Code
 
-[vscode/](vscode/) is an extension in plain JavaScript with no dependencies, so
-there is nothing to build. To install it, link the folder into the extensions
-directory and restart VS Code:
-
 ```sh
-ln -s "$PWD/lang/editors/vscode" ~/.vscode/extensions/alloy.alloy-lang-0.1.0
+alloyc vscode                 # or -code cursor, -code codium
 ```
 
-(For a remote or container session the directory is
-`~/.vscode-server/extensions`.) If `alloyc` isn't on the path VS Code sees, set
-`alloy.serverPath` in the settings.
+then reload the window. The extension runs the `alloyc` that installed it; the
+setting `alloy.serverPath` names another one. After updating `alloyc` in the
+same place, reload the window; to update the extension too, run the command
+again.
+
+Without a `code` command, `alloyc vscode -o alloy.vsix` writes the extension to
+a file for "Extensions: Install from VSIX...". In a remote or container window,
+run either in that window's terminal.
+
+The extension, [vscode/](vscode/), is plain JavaScript with no dependencies.
 
 ## Vim and Neovim
 
