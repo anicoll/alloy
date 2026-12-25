@@ -133,8 +133,8 @@ func (v *versioner) run() *mir.Block {
 	}
 	// left: i + k. right: r, without i.
 	op := cond.Op
-	left, ok1 := v.form(cond.X, 0)
-	right, ok2 := v.form(cond.Y, 0)
+	left, ok1 := v.side(cond.X)
+	right, ok2 := v.side(cond.Y)
 	if !ok1 || !ok2 {
 		return nil
 	}
@@ -171,7 +171,7 @@ func (v *versioner) run() *mir.Block {
 			}
 			drop[s] = true
 			r := rangeCheck{at, c.Len, c.Slice}
-			if !slices.ContainsFunc(checks, func(q rangeCheck) bool { return sameCheck(q, r) }) {
+			if !slices.ContainsFunc(checks, func(q rangeCheck) bool { return v.sameCheck(q, r) }) {
 				checks = append(checks, r)
 			}
 		}
@@ -402,6 +402,15 @@ func (v *versioner) counter(cond *mir.Binary) bool {
 	return true
 }
 
+// side is form for one side of the header's test, which may read an element:
+// the header has just checked its index.
+func (v *versioner) side(o mir.Operand) (linear, bool) {
+	if o.Kind != mir.OpConst && len(o.Place.Proj) != 0 && isInt64(o.Type) && v.stableIn(true, o, 0) {
+		return linear{terms: []linearTerm{{o: o}}}, true
+	}
+	return v.form(o, 0)
+}
+
 // form writes o as scale*i + terms, for a round before the counter changes.
 func (v *versioner) form(o mir.Operand, depth int) (linear, bool) {
 	none := linear{}
@@ -541,8 +550,16 @@ func (v *versioner) unchanged(p mir.Place, depth int) bool {
 	return true
 }
 
-func sameCheck(a, b rangeCheck) bool {
+func (v *versioner) sameCheck(a, b rangeCheck) bool {
 	same := func(x, y mir.Operand) bool {
+		if x.Kind != mir.OpConst && y.Kind != mir.OpConst && len(x.Place.Proj)+len(y.Place.Proj) == 0 {
+			// Each access has a temporary of its own for the length.
+			p, ok1 := v.h.src[x.Place.Local].(*mir.Len)
+			q, ok2 := v.h.src[y.Place.Local].(*mir.Len)
+			if ok1 && ok2 && v.h.assigned[x.Place.Local] && v.h.assigned[y.Place.Local] {
+				return key(v.h.resolve(p.Place)) == key(v.h.resolve(q.Place))
+			}
+		}
 		if x.Kind == mir.OpConst || y.Kind == mir.OpConst {
 			return x.Kind == y.Kind && x.Const == y.Const
 		}
@@ -625,6 +642,15 @@ func (v *versioner) emit(x mir.Rvalue, t *types.Type) mir.Operand {
 
 // value computes a stable operand in the range test.
 func (v *versioner) value(o mir.Operand) mir.Operand {
+	if o.Kind != mir.OpConst && len(o.Place.Proj) != 0 {
+		o.Place.Proj = slices.Clone(o.Place.Proj)
+		for i, j := range o.Place.Proj {
+			if j.Kind == mir.ProjIndex {
+				o.Place.Proj[i].Idx = v.value(j.Idx)
+			}
+		}
+		return o
+	}
 	if o.Kind == mir.OpConst || !v.h.assigned[o.Place.Local] {
 		return o
 	}

@@ -68,7 +68,7 @@ func (g countedGen) loop(name string) string {
 	k := g.of("", "", "+k", "-k", "+1", "-1", "+k-m")
 	var head string
 	if g.pct(70) {
-		bound := g.of("hi", "hi", "hi-k", "len(xs)", "len(ys)", "len(xs)-1", "len(xs)-k", "g.w", "h[0]", "h[k]", "len(c[m])", "len(xs)/2", "hi*s", "9")
+		bound := g.of("hi", "hi", "hi-k", "len(xs)", "len(ys)", "len(xs)-1", "len(xs)-k", "g.w", "h[0]", "h[k]", "c[m][k]", "h[k]-k", "len(c[m])", "len(xs)/2", "hi*s", "9")
 		cond := "i" + k + g.of(" < ", " < ", " <= ") + bound
 		if g.pct(10) {
 			cond = bound + " > i" + k
@@ -220,6 +220,9 @@ func TestCountedLimits(t *testing.T) {
 		{"i := lo; i < hi; i++", "acc += xs[k]\nif i == m {\nk += 100\n}"},
 		{"i := lo; i < hi; i++", "if i%4 != 2 {\nacc += xs[i+k]\n}"}, // not in the first round
 		{"i := lo; i < hi; i++", "if i%4 != 2 {\nacc += c[m][i]\n}"},
+		{"i := lo; i < h[k]; i++", "acc += xs[i]"},
+		{"i := lo; i < h[k]; i++", "acc += xs[i]\nif i == m {\nh[k] = s\n}"},
+		{"i := lo; i+1 <= c[1][k+1]; i++", "xs[i] += 1\nif i == m {\nc[1][k+1] = s\n}"},
 	}
 	calls := []struct{ f, n, w, lo, hi, k, m, s int }{
 		{0, 7, 0, 0, high, high - 6, 0, 0}, // i+k wraps where i passes the last index
@@ -266,6 +269,17 @@ func TestCountedLimits(t *testing.T) {
 		{10, 9, 0, 2, 9, 0, 1 << 40, 0},
 		{10, 9, 0, 2, 9, 0, -1, 0},
 		{10, 9, 0, 2, 3, 0, 1 << 40, 0},
+		{11, 9, 8, 0, 0, 0, 0, 0},
+		{11, 9, 10, 0, 0, 0, 0, 0},
+		{11, 9, 8, 0, 0, 2, 0, 0},
+		{11, 9, 8, 0, 0, low, 0, 0},
+		{11, 9, high, 0, 0, 0, 0, 0},
+		{12, 9, 8, 0, 0, 0, 5, 4},
+		{12, 9, 8, 0, 0, 0, 5, 20},
+		{12, 9, 8, 0, 0, 0, 99, 0},
+		{13, 9, 0, 0, 0, 2, 3, 9},
+		{13, 9, 0, 0, 0, 1, 3, 9},
+		{13, 9, 0, 0, 0, 3, 3, 9},
 	}
 	var fs []string
 	for i, l := range loops {

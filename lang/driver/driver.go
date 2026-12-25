@@ -33,6 +33,8 @@ type Options struct {
 	PGO string
 	// NoMIROpt skips Alloy's own optimiser, to tell its bugs from codegen's.
 	NoMIROpt bool
+	// noVersion leaves loops without their copy, for tests of the other passes.
+	noVersion bool
 	// NoLTO links the runtime as ordinary objects, which builds faster.
 	NoLTO bool
 

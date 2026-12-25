@@ -80,7 +80,7 @@ func f(g mut G) {
 				t.Fatal(err)
 			}
 			var out, errs bytes.Buffer
-			if err := Build(Options{Input: file, Opt: 3, Emit: "mir-opt", Stdout: &out, Stderr: &errs}); err != nil {
+			if err := Build(Options{Input: file, Opt: 3, Emit: "mir-opt", noVersion: true, Stdout: &out, Stderr: &errs}); err != nil {
 				t.Fatalf("%v\n%s", err, errs.String())
 			}
 			text := out.String()
