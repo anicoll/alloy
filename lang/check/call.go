@@ -379,6 +379,7 @@ func (f *fn) preludeCall(pos ast.Pos, name string, args ...*opd) *opd {
 func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args []arg, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	c := f.c
 	name := fo.d.Name
+	f.warnDeprecated(fo, pos)
 	c.noteFunc(fo, pos)
 	spread := len(args) > 0 && args[len(args)-1].spread
 	if n := len(fo.params) - 1; n >= 0 && fo.params[n].Variadic {

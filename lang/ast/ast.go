@@ -68,6 +68,7 @@ type FuncDecl struct {
 	Params     []Param
 	Result     TypeExpr // nil if none; several results are a *TupleType
 	Body       *Block   // nil if Extern
+	Doc        string   // the // comment lines directly above the declaration, joined by newlines
 }
 
 type TypeDecl struct {
@@ -76,6 +77,7 @@ type TypeDecl struct {
 	TypeParams []TypeParam
 	Type       TypeExpr // *StructType, *EnumType, *InterfaceType or any other type
 	Alias      bool     // type A = B
+	Doc        string   // the // comment lines directly above the declaration, joined by newlines
 }
 
 // ConstDecl is one name of a const declaration. In a group, an omitted value
@@ -86,6 +88,7 @@ type ConstDecl struct {
 	Type  TypeExpr // may be nil
 	Value Expr
 	Iota  int
+	Doc   string // the // comment lines directly above the declaration, joined by newlines
 }
 
 func (*FuncDecl) declNode()  {}

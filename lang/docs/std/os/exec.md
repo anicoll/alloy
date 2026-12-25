@@ -1,0 +1,150 @@
+---
+title: "Package os/exec"
+description: "Package exec runs other programs."
+---
+
+# Package os/exec
+
+Package exec runs other programs.
+
+
+```go
+out := exec.Run("git", "status")?        // captured output and exit code
+```
+
+
+```go
+cmd := exec.Command("sort", "-r")
+cmd.Stdin = "a\nb\n"
+out := cmd.Run()?
+```
+
+
+```go
+p := exec.Command("tail", "-f", path).Start()?   // streaming
+sc := bufio.NewScanner(p.Stdout)
+```
+
+## Functions
+
+```
+func Command(name string, args ...string) Cmd
+```
+
+Command is a Cmd for a program and its arguments. Nothing runs yet.
+
+```
+func LookPath(name string) Result[string]
+```
+
+LookPath finds a program as Run would.
+
+```
+func Run(name string, args ...string) Result[Output]
+```
+
+Run is Command(name, args...).Run().
+
+## Types
+
+### Cmd
+
+```
+type Cmd struct {
+	Path string
+	Args []string
+	Dir string
+	Env []string
+	Stdin string
+	MergeStderr bool
+}
+```
+
+Cmd describes a program to run. Make one with Command and set the fields.
+
+```
+func (c Cmd) Attach() Result[int]
+```
+
+Attach runs the program on this program's own standard streams, as for an
+editor or a build step, and returns its exit status.
+
+```
+func (c Cmd) Run() Result[Output]
+```
+
+Run runs the program to completion and collects what it wrote. A non-zero
+exit status is not an error: see Output.Code and Check. In a cancelled scope
+the program is killed.
+
+```
+func (c Cmd) Start() Result[Process]
+```
+
+Start runs the program in the background. Read Stdout to the end before Wait,
+or a program with much to say never finishes.
+
+```
+func (c Cmd) StartAll() Result[Process]
+```
+
+StartAll is Start with standard error on a pipe too.
+
+### Output
+
+```
+type Output struct {
+	Stdout string
+	Stderr string
+	Code int
+	Signal int
+}
+```
+
+Output is what a program that Run ran wrote, and how it ended.
+
+```
+func (o own Output) Check() Result[Output]
+```
+
+Check turns a failed exit status into an error carrying standard error.
+
+```
+func (o Output) Success() bool
+```
+
+Success reports whether the exit status was 0.
+
+### Process
+
+```
+type Process struct {
+	Pid int
+	Stdin os.File
+	Stdout os.File
+	Stderr os.File
+	// unexported fields
+}
+```
+
+A Process is a started program. Stdin and Stdout are pipes to it; its
+standard error is this program's unless PipeStderr asked for it.
+
+```
+func (p Process) Kill() Result[void]
+```
+
+Kill sends SIGKILL. After Wait it does nothing.
+
+```
+func (p Process) Signal(sig int) Result[void]
+```
+
+Signal sends a signal to the program; Err if that fails. After Wait it does
+nothing.
+
+```
+func (p mut Process) Wait() Result[int]
+```
+
+Wait closes Stdin, waits for the program and returns its exit status.

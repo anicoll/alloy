@@ -205,6 +205,7 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	}
 	t.phase("parse")
 	hp := check.Check(&l.in, &l.d)
+	l.d.PrintWarnings(o.Stderr)
 	if l.failed(o) || hp == nil {
 		return nil, ErrDiagnostics
 	}

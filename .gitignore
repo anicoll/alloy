@@ -1,6 +1,8 @@
-/golife
-/cmd/golife/golife
 *.test
 coverage.out
 /tmp/
-/testdata/xpkg/app_*/app_*
+
+# Hugo build output
+website/public/
+website/resources/
+.hugo_build.lock

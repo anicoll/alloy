@@ -1,0 +1,19 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	xs := []int{3, 1, 2}
+	xs.sort()
+	fmt.Println(xs, len(xs))
+	counts := map[string]int{}
+	for _, w := range strings.Fields("a b a c a") {
+		counts[w] += 1
+	}
+	fmt.Println(counts.get_or("a", 0), counts.get_or("b", 0), counts.get_or("c", 0))
+	parts := strings.Split("one,two,three", ",")
+	fmt.Println(parts, strings.Join(parts, "|"))
+}

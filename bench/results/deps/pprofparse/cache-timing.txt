@@ -1,4 +1,0 @@
-cold: scope     all  (4227 function(s) in 91 package(s))
-cold: cache     0 hit(s), 91 miss(es) in 780ms; analyser memory (runtime Sys) 544.2 MiB
-warm: scope     all  (4227 function(s) in 91 package(s))
-warm: cache     91 hit(s), 0 miss(es) in 41ms; analyser memory (runtime Sys) 419.1 MiB

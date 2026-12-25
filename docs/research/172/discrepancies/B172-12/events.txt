@@ -1,9 +1,0 @@
-stock
- 1 keep motd at main.go:17: storage #1, len 11, bytes "first va"
- 2 new  d at main.go:13: storage #2, len 6, bytes "second"
- 3 read motd at main.go:18: storage #1, len 11, bytes "first va"
-
-rewritten
- 1 keep motd at main.go:17: storage #1, len 11, bytes "first va"
- 2 new  d at main.go:13: storage #1, len 6, bytes "second"
- 3 read motd at main.go:18: storage #1, len 11, bytes "secondva", MADE AGAIN WHILE KEPT by event 2

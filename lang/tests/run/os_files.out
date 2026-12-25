@@ -1,6 +1,6 @@
 Ok(c.go)
 g.txt 5 false -rwxr-xr-x -rwxr-xr-x true
-drwx------ Lrwxrwxrwx
+drwx------ true
  true
 /a true
 /a/b true
