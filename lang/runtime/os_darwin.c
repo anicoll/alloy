@@ -107,6 +107,24 @@ static int prepare_socket(int fd) {
 int os_socket(int family, int type) { return prepare_socket(socket(family, type, 0)); }
 int os_accept(int fd) { return prepare_socket(accept(fd, NULL, NULL)); }
 
+// shutdown does nothing to a listener here. Its descriptor is made another name
+// of a socket that doesn't listen, which closes the listener. That socket exists
+// from the first listen on, because by the end there may be no descriptor left.
+static int deaf = -1;
+
+int os_listen(int fd) {
+  static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+  pthread_mutex_lock(&mu);
+  if (deaf < 0) deaf = os_socket(AF_UNIX, SOCK_STREAM);
+  bool ok = deaf >= 0;
+  pthread_mutex_unlock(&mu);
+  return ok ? listen(fd, SOMAXCONN) : -1;
+}
+
+void os_unlisten(int fd) {
+  if (dup2(deaf, fd) == fd) fcntl(fd, F_SETFD, FD_CLOEXEC);
+}
+
 // ---- children ----
 
 int os_child_open(pid_t pid) {

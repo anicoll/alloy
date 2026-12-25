@@ -103,6 +103,10 @@ static inline int os_socket(int family, int type) {
 }
 static inline int os_accept(int fd) { return accept4(fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC); }
 
+static inline int os_listen(int fd) { return listen(fd, SOMAXCONN); }
+// Ends listening and refuses who wants to connect: accept gives EINVAL.
+static inline void os_unlisten(int fd) { shutdown(fd, SHUT_RD); }
+
 // Something to wait for that another thread signals: fd[0] becomes readable
 // when 8 bytes are written to fd[1]. They may be the same.
 static inline int os_event(int fd[2]) { return fd[0] = fd[1] = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); }
@@ -110,6 +114,9 @@ static inline void os_event_close(int fd[2]) { close(fd[0]); }
 
 // ---- children ----
 
+static inline int os_spawn_chdir(posix_spawn_file_actions_t *fa, const char *dir) {
+  return posix_spawn_file_actions_addchdir_np(fa, dir);
+}
 static inline void os_spawn_inherit(posix_spawn_file_actions_t *fa, int fd) { (void)fa, (void)fd; }
 
 // A descriptor for waiting for a child's end, or -1: then waitpid will do.

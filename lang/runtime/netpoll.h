@@ -31,6 +31,8 @@ uint32_t rt_io_seq(int fd, int dir);
 int rt_io_wait(int fd, int dir, uint32_t seq, int64_t deadline);
 // Before fd is closed, or once it is no longer of interest.
 void rt_io_forget(int fd);
+// After fd has come to mean something else: whoever waits for it tries again.
+void rt_io_replaced(int fd);
 // For descriptors that can't be made non-blocking (stdin, inherited pipes):
 // waits until a read would not block. 0 at once for regular files.
 int rt_io_read_ready(int fd);

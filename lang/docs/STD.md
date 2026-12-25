@@ -2291,8 +2291,9 @@ SetTimeout limits how long Accept calls wait, from now.
 func (l Listener) Shutdown()
 ```
 
-Shutdown makes Accept fail, including one another task is in. The socket is
-closed when the listener is dropped.
+Shutdown makes Accept fail, including one another task is in, and refuses new
+connections. The socket is closed when the listener is dropped. Ask for Addr
+before: on macOS it is gone afterwards.
 
 ```
 type PacketConn struct { /* unexported fields */ }
