@@ -1,0 +1,18 @@
+true true true
+head body
+Ok(0)
+200 text/plain hi
+200 a/b there
+a%20b%26c%3Dd%2F%C3%A9~-_.%2B
+true false
+"oops\n"
+Ok(143)
+ignored
+140 12
+"/a" true "/" "a"
+"a" false "" "a"
+"" false "" ""
+"a/b/c" false "a/b/" "c"
+"a/b/" false "a/b/" ""
+"/" true "/" ""
+false true

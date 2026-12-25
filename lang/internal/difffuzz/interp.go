@@ -14,7 +14,8 @@ import (
 var interpreted, skipped atomic.Int64
 
 // interpretCheck runs the program's MIR with ownership checked at run time and
-// compares with Go. A program that panics is compared by the builds only.
+// compares with Go. Of a program that panics the output is compared by the builds
+// only, as it may be cut off anywhere; what it did until then is checked here.
 func interpretCheck(src string, noOpt bool, want RunResult, cpu string) (fail *Failure) {
 	var msg bytes.Buffer
 	defer func() {
@@ -31,11 +32,12 @@ func interpretCheck(src string, noOpt bool, want RunResult, cpu string) (fail *F
 	case errors.Is(err, interp.ErrUnsupported):
 		skipped.Add(1)
 		return nil
-	case want.Code != 0:
-		skipped.Add(1)
-		return nil
 	case err != nil:
 		return &Failure{"interp", fmt.Sprintf("no MIR optimiser %v: %v", noOpt, err)}
+	}
+	if want.Code != 0 && got.Exit != 0 {
+		skipped.Add(1)
+		return nil
 	}
 	interpreted.Add(1)
 	if got.Exit != want.Code || got.Stdout != want.Out {

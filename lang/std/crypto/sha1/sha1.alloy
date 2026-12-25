@@ -1,8 +1,8 @@
 // Package sha1 implements SHA-1. It is broken as a security measure.
 package sha1
 
-const Size = 20
-const BlockSize = 64
+const Size = 20      // bytes in a digest
+const BlockSize = 64 // bytes hashed at a time
 
 // A Digest is a SHA-1 computation in progress.
 type Digest struct {
@@ -12,6 +12,7 @@ type Digest struct {
 	total uint64
 }
 
+// New is a Digest with nothing written yet.
 func New() Digest {
 	var block [64]byte
 	return Digest{h: [5]uint32{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0}, block: block, n: 0, total: 0}
@@ -43,11 +44,13 @@ func (d mut Digest) __write(p rawptr[byte], len_ int) {
 	}
 }
 
+// Write adds data to what is hashed. It never returns Err.
 func (d mut Digest) Write(data []byte) Result[int] {
 	d.__write(list_ptr(data), len(data))
 	return Ok(len(data))
 }
 
+// WriteString adds s to what is hashed. It never returns Err.
 func (d mut Digest) WriteString(s string) Result[int] {
 	d.__write(str_ptr(s), len(s))
 	return Ok(len(s))

@@ -23,6 +23,7 @@ const __pipe_err = 4
 const __null_in = 8
 const __merge_err = 16
 
+// Cmd describes a program to run. Make one with Command and set the fields.
 type Cmd struct {
 	// The program, looked up on PATH when it has no slash.
 	Path string
@@ -37,10 +38,12 @@ type Cmd struct {
 	MergeStderr bool
 }
 
+// Command is a Cmd for a program and its arguments. Nothing runs yet.
 func Command(name string, args ...string) Cmd {
 	return Cmd{Path: name.clone(), Args: args.clone()}
 }
 
+// Output is what a program that Run ran wrote, and how it ended.
 type Output struct {
 	Stdout string
 	Stderr string
@@ -49,6 +52,7 @@ type Output struct {
 	Signal int
 }
 
+// Success reports whether the exit status was 0.
 func (o Output) Success() bool {
 	return o.Code == 0
 }
@@ -229,7 +233,8 @@ func (p mut Process) Wait() Result[int] {
 	return Ok(code)
 }
 
-// Signal sends a signal; Kill sends SIGKILL. After Wait they do nothing.
+// Signal sends a signal to the program; Err if that fails. After Wait it does
+// nothing.
 func (p Process) Signal(sig int) Result[void] {
 	if !p.waited && rt_kill(p.Pid, sig) < 0 {
 		return Err(errorf("exec: cannot signal process %d", p.Pid))
@@ -237,6 +242,7 @@ func (p Process) Signal(sig int) Result[void] {
 	return Ok()
 }
 
+// Kill sends SIGKILL. After Wait it does nothing.
 func (p Process) Kill() Result[void] {
 	return p.Signal(9)
 }

@@ -2,7 +2,8 @@
 // that a lookup reads no further block and inserting a short key allocates
 // nothing. The key field of an entry is 24 bytes and holds either an ordinary
 // string header {ptr, len, cap}, or the key's bytes with 128 + length in the
-// last byte. The last byte of a header is the top byte of cap, always 0.
+// last byte and 0 in what is between. The last byte of a header is the top byte of
+// cap, always 0.
 //
 // All keys of 23 bytes or less are stored inline. Entries move by plain copy,
 // so nothing may keep the address of an inline key while its map can change; a
@@ -37,6 +38,11 @@ func __key_put(e rawptr[byte], s string) {
 		return
 	}
 	p := str_ptr(s)
+	// Every byte gets a value, the unused ones 0: __key_is and __key_inline
+	// read whole words.
+	w := ptr_cast[uint64](e)
+	ptr_store(ptr_add(w, 1), uint64(0))
+	ptr_store(ptr_add(w, 2), uint64(128 | n) << 56)
 	if n >= 16 {
 		mem_copy(e, p, 16)
 		mem_copy(ptr_add(e, n - 8), ptr_add(p, n - 8), 8)
@@ -44,16 +50,19 @@ func __key_put(e rawptr[byte], s string) {
 		mem_copy(e, p, 8)
 		mem_copy(ptr_add(e, n - 8), ptr_add(p, n - 8), 8)
 	} else if n >= 4 {
+		ptr_store(w, uint64(0))
 		mem_copy(e, p, 4)
 		mem_copy(ptr_add(e, n - 4), ptr_add(p, n - 4), 4)
-	} else if n > 0 {
-		b := ptr_load(ptr_add(p, n >> 1))
-		c := ptr_load(ptr_add(p, n - 1))
-		ptr_store(e, ptr_load(p))
-		ptr_store(ptr_add(e, n >> 1), b)
-		ptr_store(ptr_add(e, n - 1), c)
+	} else {
+		ptr_store(w, uint64(0))
+		if n > 0 {
+			b := ptr_load(ptr_add(p, n >> 1))
+			c := ptr_load(ptr_add(p, n - 1))
+			ptr_store(e, ptr_load(p))
+			ptr_store(ptr_add(e, n >> 1), b)
+			ptr_store(ptr_add(e, n - 1), c)
+		}
 	}
-	ptr_store(ptr_add(e, 23), byte(128 | n))
 }
 
 // __key_is compares the key stored at e with s. For the usual 4 to 16 bytes it

@@ -2,6 +2,7 @@ package path
 
 import "os"
 
+// IsAbs reports whether p starts at the root.
 func IsAbs(p string) bool {
 	return len(p) > 0 && p[0] == '/'
 }

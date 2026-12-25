@@ -9,9 +9,10 @@ package tabwriter
 
 import "os"
 
-const AlignRight uint = 4
-const Debug uint = 32
+const AlignRight uint = 4 // flag: pad cells on the left
+const Debug uint = 32     // flag: print '|' between columns
 
+// Writer collects text; Format or Flush lines its columns up.
 type Writer struct {
 	out      os.File
 	text     []byte
@@ -22,6 +23,8 @@ type Writer struct {
 	flags    uint
 }
 
+// NewWriter writes to out, as Go's tabwriter.NewWriter does. A negative size
+// panics.
 func NewWriter(out os.File, minwidth int, tabwidth int, padding int, padchar byte, flags uint) Writer {
 	if minwidth < 0 || tabwidth < 0 || padding < 0 {
 		panic("negative minwidth, tabwidth, or padding")
@@ -29,11 +32,13 @@ func NewWriter(out os.File, minwidth int, tabwidth int, padding int, padchar byt
 	return Writer{out: out.Share(), text: []byte{}, minwidth: minwidth, tabwidth: tabwidth, padding: padding, padchar: padchar, flags: flags}
 }
 
+// Write collects p. It never returns Err.
 func (w mut Writer) Write(p []byte) Result[int] {
 	w.text.extend(p)
 	return Ok(len(p))
 }
 
+// WriteString collects s. It never returns Err.
 func (w mut Writer) WriteString(s string) Result[int] {
 	for i := 0; i < len(s); i++ {
 		w.text.append(s[i])

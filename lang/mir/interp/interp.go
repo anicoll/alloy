@@ -280,6 +280,9 @@ func (p pointer) what() string {
 }
 
 func (m *machine) elem(p pointer, i int64) *cell {
+	if p.str {
+		p = m.text(p)
+	}
 	p.i += int(i)
 	return m.deref(p)
 }
@@ -397,16 +400,7 @@ func (m *machine) set(fr *frame, p mir.Place, v value) {
 		return
 	}
 	c := m.place(fr, p)
-	if a, ok := v.(*agg); ok {
-		if old, ok := c.v.(*agg); ok && len(old.c) == len(a.c) {
-			// Keep the cells: pointers to fields stay valid.
-			for i := range a.c {
-				old.c[i].v = a.c[i].v
-			}
-			return
-		}
-	}
-	c.v = v
+	put(c, v)
 }
 
 // drop runs the drop glue of a value of type t.
@@ -421,6 +415,9 @@ func (m *machine) drop(t *types.Type, c *cell, what string) {
 	case types.String, types.List:
 		h, ok := c.v.(header)
 		if !ok {
+			if _, ok := c.v.(*inline); ok {
+				m.fail("drop of %s, whose bytes are the text of a key and not a string", what)
+			}
 			m.unsupported("list %T", c.v)
 		}
 		// The elements go whatever the capacity: a list the optimiser put in

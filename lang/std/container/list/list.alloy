@@ -2,6 +2,8 @@
 // stops working once the element is removed.
 package list
 
+// Element is the handle of one element of a List. It means nothing to another
+// List.
 type Element struct {
 	at  int
 	gen int
@@ -21,12 +23,14 @@ type List[T any] struct {
 	n     int
 }
 
+// New is an empty List.
 func New[T any]() List[T] {
 	l := List[T]{nodes: []__Node[T]{}, free: []int{}, n: 0}
 	l.nodes.append(__Node[T]{value: None, prev: 0, next: 0, gen: 0})
 	return l
 }
 
+// Len is the number of elements.
 func (l List[T]) Len() int {
 	return l.n
 }
@@ -42,14 +46,17 @@ func (l List[T]) __element(at int) Option[Element] {
 	return Some(Element{at: at, gen: l.nodes[at].gen})
 }
 
+// Front is the first element, or None when empty.
 func (l List[T]) Front() Option[Element] {
 	return l.__element(l.nodes[0].next)
 }
 
+// Back is the last element, or None when empty.
 func (l List[T]) Back() Option[Element] {
 	return l.__element(l.nodes[0].prev)
 }
 
+// Next is the element after e: None at the back or if e was removed.
 func (l List[T]) Next(e Element) Option[Element] {
 	if !l.__valid(e) {
 		return None
@@ -57,6 +64,7 @@ func (l List[T]) Next(e Element) Option[Element] {
 	return l.__element(l.nodes[e.at].next)
 }
 
+// Prev is the element before e: None at the front or if e was removed.
 func (l List[T]) Prev(e Element) Option[Element] {
 	if !l.__valid(e) {
 		return None
@@ -64,6 +72,7 @@ func (l List[T]) Prev(e Element) Option[Element] {
 	return l.__element(l.nodes[e.at].prev)
 }
 
+// Value borrows what e holds, or is None if e was removed.
 func (l List[T]) Value(e Element) Option[&T] {
 	if !l.__valid(e) {
 		return None
@@ -103,16 +112,18 @@ func (l mut List[T]) __new(v own T, after int) Element {
 	return Element{at: at, gen: l.nodes[at].gen}
 }
 
+// PushFront adds v at the front and returns its handle.
 func (l mut List[T]) PushFront(v own T) Element {
 	return l.__new(v, 0)
 }
 
+// PushBack adds v at the back and returns its handle.
 func (l mut List[T]) PushBack(v own T) Element {
 	last := l.nodes[0].prev
 	return l.__new(v, last)
 }
 
-// InsertAfter and InsertBefore panic on a removed mark.
+// InsertAfter adds v after mark. It panics if mark was removed.
 func (l mut List[T]) InsertAfter(v own T, mark Element) Element {
 	if !l.__valid(mark) {
 		panic("list: the mark was removed")
@@ -120,6 +131,7 @@ func (l mut List[T]) InsertAfter(v own T, mark Element) Element {
 	return l.__new(v, mark.at)
 }
 
+// InsertBefore adds v before mark. It panics if mark was removed.
 func (l mut List[T]) InsertBefore(v own T, mark Element) Element {
 	if !l.__valid(mark) {
 		panic("list: the mark was removed")
@@ -128,6 +140,7 @@ func (l mut List[T]) InsertBefore(v own T, mark Element) Element {
 	return l.__new(v, before)
 }
 
+// Remove takes e out and returns its value, or None if it was removed before.
 func (l mut List[T]) Remove(e Element) Option[T] {
 	if !l.__valid(e) {
 		return None
@@ -139,6 +152,7 @@ func (l mut List[T]) Remove(e Element) Option[T] {
 	return l.nodes[e.at].value.take()
 }
 
+// MoveToFront moves e to the front; nothing if it was removed.
 func (l mut List[T]) MoveToFront(e Element) {
 	if l.__valid(e) {
 		l.__unlink(e.at)
@@ -146,6 +160,7 @@ func (l mut List[T]) MoveToFront(e Element) {
 	}
 }
 
+// MoveToBack moves e to the back; nothing if it was removed.
 func (l mut List[T]) MoveToBack(e Element) {
 	if l.__valid(e) {
 		l.__unlink(e.at)

@@ -28,6 +28,8 @@ func __value(c byte) int {
 	return -1
 }
 
+// DecodeString is the bytes that s spells, two digits each, in either case.
+// An odd length or another character is Err.
 func DecodeString(s string) Result[[]byte] {
 	n := len(s)
 	out := make([]byte, 0, n / 2)
