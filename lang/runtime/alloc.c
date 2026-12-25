@@ -14,7 +14,7 @@
 #include <sys/mman.h>
 
 #define SMALL_MAX 32768
-#define NCLASS 40  // 8 classes of 16 up to 128, then 4 per power of two
+#define NCLASS 60  // 8 classes of 16 up to 128, then 4 per power of two, from 1 KiB on 8
 #define SPAN ((size_t)64 * 1024)
 #define REGION ((size_t)4 * 1024 * 1024)  // and aligned to it
 #define SPANS (REGION / SPAN)
@@ -52,20 +52,26 @@ _Static_assert(SPANS * sizeof(span) <= SPAN, "headers fit");
 
 static _Alignas(16) char zero_block[16];
 
-// Up to 128 the classes are 16 apart, then 4 per power of two. A table finds
+// Up to 128 the classes are 16 apart, then 4 per power of two, and 8 from 1 KiB
+// on, where a quarter lost is worth more than a few half-used spans. A table finds
 // them in fewer steps than arithmetic. Most sizes are below 1 KiB, and for those
 // it takes one cache line. For a constant size nothing is left of it.
 #define C4(c, k) /* the 4 classes from c that share out (64 k, 128 k] bytes */ \
   [4 * k + 1 ... 5 * k] = c, [5 * k + 1 ... 6 * k] = c + 1, [6 * k + 1 ... 7 * k] = c + 2, [7 * k + 1 ... 8 * k] = c + 3
+#define C8(c, k) /* 8 classes for the same */ \
+  [8 * k + 1 ... 9 * k] = c, [9 * k + 1 ... 10 * k] = c + 1, [10 * k + 1 ... 11 * k] = c + 2, [11 * k + 1 ... 12 * k] = c + 3, \
+  [12 * k + 1 ... 13 * k] = c + 4, [13 * k + 1 ... 14 * k] = c + 5, [14 * k + 1 ... 15 * k] = c + 6, [15 * k + 1 ... 16 * k] = c + 7
 static const _Alignas(64) uint8_t class_of[SMALL_MAX / 16 + 1] = {
     [1] = 0, 1, 2, 3, 4, 5, 6, 7,
-    C4(8, 2), C4(12, 4), C4(16, 8), C4(20, 16), C4(24, 32), C4(28, 64), C4(32, 128), C4(36, 256)};
+    C4(8, 2), C4(12, 4), C4(16, 8), C8(20, 8), C8(28, 16), C8(36, 32), C8(44, 64), C8(52, 128)};
 #undef C4
+#undef C8
 static inline unsigned size_class(uint64_t n) {  // 1 <= n <= SMALL_MAX
   return class_of[(n + 15) / 16];
 }
 static inline uint32_t class_size(unsigned c) {
   if (c < 8) return (c + 1) * 16;
+  if (c >= 20) return (9 + (c - 20) % 8) << (7 + (c - 20) / 8);
   unsigned lg = 7 + (c - 8) / 4;
   return (1u << lg) + ((c - 8) % 4 + 1) * (1u << (lg - 2));
 }
@@ -305,7 +311,7 @@ static RT_NOINLINE void *refill(unsigned c) {
   if (tc->cut[c].next == tc->cut[c].end) {
     span *s = new_span();
     // Spans begin at the same place in the cache: start each class elsewhere.
-    size_t skip = size <= 4096 ? 128 * c : 0;
+    size_t skip = size <= 4096 ? 128 * (c % 32) : 0;
     char *from = span_mem(s) + skip;
     s->next = NULL;
     s->seen = 0;
