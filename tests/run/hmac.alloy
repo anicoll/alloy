@@ -1,0 +1,86 @@
+// HMAC with the inputs of RFC 4231 (SHA-2) and RFC 2202 (MD5, SHA-1). The
+// expected tags are those of Go's crypto/hmac.
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+func rep(b byte, n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = b
+	}
+	return out
+}
+
+func show[H hmac.Hash](name string, h own H, key []byte, data []byte) {
+	m := hmac.New(h, key)
+	_ = m.Write(data)
+	fmt.Println(name, hex.EncodeToString(m.Sum([]byte{})))
+}
+
+func seq() []byte {
+	out := make([]byte, 25)
+	for i := range out {
+		out[i] = byte(i + 1)
+	}
+	return out
+}
+
+func sha2[H hmac.Hash](name string, h H) {
+	big := []byte("Test Using Larger Than Block-Size Key - Hash Key First")
+	long := []byte("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.")
+	show(name, h.clone(), rep(0x0b, 20), []byte("Hi There"))
+	show(name, h.clone(), []byte("Jefe"), []byte("what do ya want for nothing?"))
+	show(name, h.clone(), rep(0xaa, 20), rep(0xdd, 50))
+	show(name, h.clone(), seq(), rep(0xcd, 50))
+	show(name, h.clone(), rep(0x0c, 20), []byte("Test With Truncation"))
+	show(name, h.clone(), rep(0xaa, 131), big)
+	show(name, h.clone(), rep(0xaa, 131), long)
+}
+
+func old[H hmac.Hash](name string, h H, n int) {
+	big := []byte("Test Using Larger Than Block-Size Key - Hash Key First")
+	long := []byte("Test Using Larger Than Block-Size Key and Larger Than One Block-Size Data")
+	show(name, h.clone(), rep(0x0b, n), []byte("Hi There"))
+	show(name, h.clone(), []byte("Jefe"), []byte("what do ya want for nothing?"))
+	show(name, h.clone(), rep(0xaa, n), rep(0xdd, 50))
+	show(name, h.clone(), seq(), rep(0xcd, 50))
+	show(name, h.clone(), rep(0x0c, n), []byte("Test With Truncation"))
+	show(name, h.clone(), rep(0xaa, 80), big)
+	show(name, h.clone(), rep(0xaa, 80), long)
+}
+
+func main() {
+	sha2("sha256", sha256.New())
+	sha2("sha384", sha512.New384())
+	sha2("sha512", sha512.New())
+	old("md5", md5.New(), 16)
+	old("sha1", sha1.New(), 20)
+
+	a := []byte(strings.Repeat("abcdefghij", 3))
+	b := a.clone()
+	first := a.clone()
+	first[0] ^= 1
+	last := a.clone()
+	last[29] ^= 1
+	fmt.Println(hmac.Equal(a, b), hmac.Equal(a, first), hmac.Equal(a, last), hmac.Equal(a, b[:29]), hmac.Equal([]byte{}, []byte{}))
+
+	// Pieces, Reset and Sum in the middle give the same tags.
+	m := hmac.New(sha256.New(), []byte("key"))
+	_ = m.WriteString("hello ")
+	_ = m.Sum([]byte{})
+	_ = m.WriteString("world")
+	one := m.Sum([]byte{})
+	m.Reset()
+	_ = m.Write([]byte("hello world"))
+	fmt.Println(hmac.Equal(one, m.Sum([]byte{})))
+}

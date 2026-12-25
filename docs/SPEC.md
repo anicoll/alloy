@@ -394,7 +394,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
   rand unicode testing json log regexp os/exec os/signal crypto/tls
-  crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex
+  crypto/hmac crypto/sha256 crypto/sha512
+  crypto/sha1 crypto/md5 hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
 - A standard-library function with a `// Deprecated: ...` comment warns at

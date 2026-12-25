@@ -1,0 +1,192 @@
+// Package sha512 implements SHA-512 and SHA-384, which is SHA-512 with other
+// starting values and a shorter digest.
+package sha512
+
+const Size = 64       // bytes in a SHA-512 digest
+const Size384 = 48    // bytes in a SHA-384 digest
+const BlockSize = 128 // bytes hashed at a time
+
+const __k = [80]uint64{0x428a2f98d728ae22, 0x7137449123ef65cd, 0xb5c0fbcfec4d3b2f, 0xe9b5dba58189dbbc, 0x3956c25bf348b538, 0x59f111f1b605d019, 0x923f82a4af194f9b, 0xab1c5ed5da6d8118, 0xd807aa98a3030242, 0x12835b0145706fbe, 0x243185be4ee4b28c, 0x550c7dc3d5ffb4e2, 0x72be5d74f27b896f, 0x80deb1fe3b1696b1, 0x9bdc06a725c71235, 0xc19bf174cf692694, 0xe49b69c19ef14ad2, 0xefbe4786384f25e3, 0x0fc19dc68b8cd5b5, 0x240ca1cc77ac9c65, 0x2de92c6f592b0275, 0x4a7484aa6ea6e483, 0x5cb0a9dcbd41fbd4, 0x76f988da831153b5, 0x983e5152ee66dfab, 0xa831c66d2db43210, 0xb00327c898fb213f, 0xbf597fc7beef0ee4, 0xc6e00bf33da88fc2, 0xd5a79147930aa725, 0x06ca6351e003826f, 0x142929670a0e6e70, 0x27b70a8546d22ffc, 0x2e1b21385c26c926, 0x4d2c6dfc5ac42aed, 0x53380d139d95b3df, 0x650a73548baf63de, 0x766a0abb3c77b2a8, 0x81c2c92e47edaee6, 0x92722c851482353b, 0xa2bfe8a14cf10364, 0xa81a664bbc423001, 0xc24b8b70d0f89791, 0xc76c51a30654be30, 0xd192e819d6ef5218, 0xd69906245565a910, 0xf40e35855771202a, 0x106aa07032bbd1b8, 0x19a4c116b8d2d0c8, 0x1e376c085141ab53, 0x2748774cdf8eeb99, 0x34b0bcb5e19b48a8, 0x391c0cb3c5c95a63, 0x4ed8aa4ae3418acb, 0x5b9cca4f7763e373, 0x682e6ff3d6b2b8a3, 0x748f82ee5defb2fc, 0x78a5636f43172f60, 0x84c87814a1f0ab72, 0x8cc702081a6439ec, 0x90befffa23631e28, 0xa4506cebde82bde9, 0xbef9a3f7b2c67915, 0xc67178f2e372532b, 0xca273eceea26619c, 0xd186b8c721c0c207, 0xeada7dd6cde0eb1e, 0xf57d4f7fee6ed178, 0x06f067aa72176fba, 0x0a637dc5a2c898a6, 0x113f9804bef90dae, 0x1b710b35131c471b, 0x28db77f523047d84, 0x32caab7b40c72493, 0x3c9ebe0a15c9bebc, 0x431d67c49c100d4c, 0x4cc5d4becb3e42b6, 0x597f299cfc657e2a, 0x5fcb6fab3ad6faec, 0x6c44198c4a475817}
+
+// A Digest is a SHA-512 or SHA-384 computation in progress.
+type Digest struct {
+	h     [8]uint64
+	block [128]byte
+	n     int // bytes in block
+	size  int // bytes in the digest
+	total uint64
+}
+
+// New is a SHA-512 Digest with nothing written yet.
+func New() Digest {
+	var block [128]byte
+	return Digest{h: [8]uint64{0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1, 0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179}, block: block, n: 0, size: Size, total: 0}
+}
+
+// New384 is a SHA-384 Digest with nothing written yet.
+func New384() Digest {
+	var block [128]byte
+	return Digest{h: [8]uint64{0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17, 0x152fecd8f70e5939, 0x67332667ffc00b31, 0x8eb44a8768581511, 0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4}, block: block, n: 0, size: Size384, total: 0}
+}
+
+func (d mut Digest) __write(p rawptr[byte], len_ int) {
+	d.total += uint64(len_)
+	i := 0
+	if d.n > 0 {
+		for d.n < 128 && i < len_ {
+			d.block[d.n] = ptr_load(ptr_add(p, i))
+			d.n++
+			i++
+		}
+		if d.n < 128 {
+			return
+		}
+		__compress(d.h, ptr_cast[byte](ptr_of(d.block)))
+		d.n = 0
+	}
+	for len_ - i >= 128 {
+		__compress(d.h, ptr_add(p, i))
+		i += 128
+	}
+	for i < len_ {
+		d.block[d.n] = ptr_load(ptr_add(p, i))
+		d.n++
+		i++
+	}
+}
+
+// Write adds data to what is hashed. It never returns Err.
+func (d mut Digest) Write(data []byte) Result[int] {
+	d.__write(list_ptr(data), len(data))
+	return Ok(len(data))
+}
+
+// WriteString adds s to what is hashed. It never returns Err.
+func (d mut Digest) WriteString(s string) Result[int] {
+	d.__write(str_ptr(s), len(s))
+	return Ok(len(s))
+}
+
+// Size is the number of bytes in the digest: 64, or 48 for SHA-384.
+func (d Digest) Size() int {
+	return d.size
+}
+
+// BlockSize is the number of bytes hashed at a time.
+func (d Digest) BlockSize() int {
+	return BlockSize
+}
+
+func (d Digest) __final(out mut [64]byte) {
+	// Work on a copy, so more may be written afterwards.
+	c := Digest{h: d.h, block: d.block, n: d.n, size: d.size, total: d.total}
+	var pad [144]byte
+	pad[0] = 0x80
+	// The message ends with its length in bits, in 16 bytes.
+	gap := (111 - c.n + 128) % 128 + 1
+	hi := c.total >> 61
+	lo := c.total << 3
+	for i := 0; i < 8; i++ {
+		pad[gap + i] = byte(hi >> uint64(56 - 8 * i))
+		pad[gap + 8 + i] = byte(lo >> uint64(56 - 8 * i))
+	}
+	c.__write(ptr_cast[byte](ptr_of(pad)), gap + 16)
+	for i := 0; i < 64; i++ {
+		out[i] = byte(c.h[i / 8] >> uint64(56 - 8 * (i % 8)))
+	}
+}
+
+// Sum appends the digest of what was written to b.
+func (d Digest) Sum(b []byte) []byte {
+	var out [64]byte
+	d.__final(out)
+	r := b.clone()
+	for i := 0; i < d.size; i++ {
+		r.append(out[i])
+	}
+	return r
+}
+
+// Sum512 is the SHA-512 digest of data.
+func Sum512(data []byte) [64]byte {
+	d := New()
+	d.__write(list_ptr(data), len(data))
+	var out [64]byte
+	d.__final(out)
+	return out
+}
+
+// Sum384 is the SHA-384 digest of data.
+func Sum384(data []byte) [48]byte {
+	d := New384()
+	d.__write(list_ptr(data), len(data))
+	var out [64]byte
+	d.__final(out)
+	var short [48]byte
+	for i := 0; i < 48; i++ {
+		short[i] = out[i]
+	}
+	return short
+}
+
+func __be(p rawptr[byte], i int) uint64 {
+	x := uint64(0)
+	mem_copy(ptr_cast[byte](ptr_of(x)), ptr_add(p, i), 8)
+	return bswap(x)
+}
+
+func __compress(h mut [8]uint64, p rawptr[byte]) {
+	var w [80]uint64
+	for i := 0; i < 16; i++ {
+		w[i] = __be(p, 8 * i)
+	}
+	for i := 16; i < 80; i++ {
+		x := w[i - 15]
+		y := w[i - 2]
+		s0 := rotl(x, 63) ^ rotl(x, 56) ^ x >> 7
+		s1 := rotl(y, 45) ^ rotl(y, 3) ^ y >> 6
+		w[i] = w[i - 16] + s0 + w[i - 7] + s1
+	}
+	a := h[0]
+	b := h[1]
+	c := h[2]
+	d := h[3]
+	e := h[4]
+	f := h[5]
+	g := h[6]
+	k := h[7]
+	for i := 0; i < 80; i += 8 {
+		t0 := k + (rotl(e, 50) ^ rotl(e, 46) ^ rotl(e, 23)) + (g ^ e & (f ^ g)) + __k[i + 0] + w[i + 0]
+		d += t0
+		k = t0 + (rotl(a, 36) ^ rotl(a, 30) ^ rotl(a, 25)) + (a & b | c & (a | b))
+		t1 := g + (rotl(d, 50) ^ rotl(d, 46) ^ rotl(d, 23)) + (f ^ d & (e ^ f)) + __k[i + 1] + w[i + 1]
+		c += t1
+		g = t1 + (rotl(k, 36) ^ rotl(k, 30) ^ rotl(k, 25)) + (k & a | b & (k | a))
+		t2 := f + (rotl(c, 50) ^ rotl(c, 46) ^ rotl(c, 23)) + (e ^ c & (d ^ e)) + __k[i + 2] + w[i + 2]
+		b += t2
+		f = t2 + (rotl(g, 36) ^ rotl(g, 30) ^ rotl(g, 25)) + (g & k | a & (g | k))
+		t3 := e + (rotl(b, 50) ^ rotl(b, 46) ^ rotl(b, 23)) + (d ^ b & (c ^ d)) + __k[i + 3] + w[i + 3]
+		a += t3
+		e = t3 + (rotl(f, 36) ^ rotl(f, 30) ^ rotl(f, 25)) + (f & g | k & (f | g))
+		t4 := d + (rotl(a, 50) ^ rotl(a, 46) ^ rotl(a, 23)) + (c ^ a & (b ^ c)) + __k[i + 4] + w[i + 4]
+		k += t4
+		d = t4 + (rotl(e, 36) ^ rotl(e, 30) ^ rotl(e, 25)) + (e & f | g & (e | f))
+		t5 := c + (rotl(k, 50) ^ rotl(k, 46) ^ rotl(k, 23)) + (b ^ k & (a ^ b)) + __k[i + 5] + w[i + 5]
+		g += t5
+		c = t5 + (rotl(d, 36) ^ rotl(d, 30) ^ rotl(d, 25)) + (d & e | f & (d | e))
+		t6 := b + (rotl(g, 50) ^ rotl(g, 46) ^ rotl(g, 23)) + (a ^ g & (k ^ a)) + __k[i + 6] + w[i + 6]
+		f += t6
+		b = t6 + (rotl(c, 36) ^ rotl(c, 30) ^ rotl(c, 25)) + (c & d | e & (c | d))
+		t7 := a + (rotl(f, 50) ^ rotl(f, 46) ^ rotl(f, 23)) + (k ^ f & (g ^ k)) + __k[i + 7] + w[i + 7]
+		e += t7
+		a = t7 + (rotl(b, 36) ^ rotl(b, 30) ^ rotl(b, 25)) + (b & c | d & (b | c))
+	}
+	h[0] += a
+	h[1] += b
+	h[2] += c
+	h[3] += d
+	h[4] += e
+	h[5] += f
+	h[6] += g
+	h[7] += k
+}
