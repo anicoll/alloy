@@ -186,6 +186,17 @@ void rt_io_forget(int fd) {
   rt_spin_unlock(&d->lock);
 }
 
+void rt_io_replaced(int fd) {
+  io_desc *d = desc_of(fd, false);
+  if (!d) return;
+  rt_spin_lock(&d->lock);
+  if (d->registered) poll_del(fd);
+  d->registered = 0;
+  wake_dir(d, 0, ready_now, NULL);
+  wake_dir(d, 1, ready_now, NULL);
+  rt_spin_unlock(&d->lock);
+}
+
 int rt_poll_wait(rt_poll_event *ev, int64_t deadline) {
   int n;
   if (deadline == 0) {

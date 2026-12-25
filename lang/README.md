@@ -6,42 +6,63 @@ ahead of time through LLVM. Files end in `.alloy`; the compiler is `alloyc`.
 ## Status
 
 An early draft. It can build real command-line programs, but it is new: expect
-compiler bugs, missing library functions and changes to the language. Nothing is
-stable.
+compiler bugs, missing library functions and changes to the language. What may
+change, how a change is announced, and how to update code is in
+[docs/STABILITY.md](docs/STABILITY.md); releases are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 | System | State |
 | --- | --- |
 | Linux amd64 | Developed and measured here; everything is tested. |
-| Linux arm64 | The test programs and runtime tests pass under emulation (qemu), but for starting a program that doesn't exist, which qemu gets wrong. |
-| macOS arm64 | Written and compiles, but has not been run by its author. |
-| macOS amd64 | As macOS arm64, and no CI job either. |
+| Linux arm64 | The programs, library and runtime tests run in CI. |
+| macOS arm64 | As Linux arm64, with Apple's clang. |
+| macOS amd64 | Written, but nothing has run it. |
 
-On macOS a panic prints its message and line but no stack trace, the scheduler
-sleeps and wakes through pthreads, which is slower than Linux's futex, and
-`--sanitize` and `--pgo` are untried.
+On macOS a panic prints its message and line but no stack trace, and the
+scheduler sleeps and wakes through pthreads, which is slower than Linux's futex.
+`--sanitize=thread` is tested there; `--sanitize=address` and `--pgo` are not.
 
 ## Install
 
-You need Go 1.27 or later and clang 18 or later. With `ld.lld` on the `PATH`
-programs are also optimised at link time.
+Download a prebuilt `alloyc` from the
+[releases page](https://github.com/anicoll/alloy/releases) (Linux amd64 for
+now). Verify it against `checksums.txt`, then put `alloyc` on your `PATH`:
 
 ```sh
-# Ubuntu 24.04
-sudo apt-get install clang-18 lld-18
-export PATH=/usr/lib/llvm-18/bin:$PATH
-
-git clone https://github.com/anicoll/alloy
-cd alloy/lang
-go install ./cmd/alloyc     # puts alloyc in $(go env GOPATH)/bin
-export PATH="$(go env GOPATH)/bin:$PATH"
-alloyc vscode                # VS Code extension; see editors/ for others
+tar -xzf alloyc-<version>-linux-amd64.tar.gz
+sudo install -m 0755 alloyc /usr/local/bin/
 ```
 
-On macOS the clang of Xcode 16.3 or later is new enough
-(`xcode-select --install`).
+Every way of installing `alloyc` still needs clang 18 or later to compile
+programs; on Ubuntu:
 
-`ALLOYC_CC` names another C compiler, such as `clang-18`. It may be a script that
-runs clang with a `--target` and a sysroot: `alloyc` then builds for that system.
+```sh
+sudo apt-get install clang-18 lld-18
+export PATH=/usr/lib/llvm-18/bin:$PATH
+```
+
+With `ld.lld` on the `PATH` programs are also optimised at link time. On macOS the
+clang of Xcode 16.3 or later is new enough (`xcode-select --install`).
+
+Or build it with Go 1.27 or later:
+
+```sh
+go install github.com/anicoll/alloy/lang/cmd/alloyc@latest
+export PATH="$(go env GOPATH)/bin:$PATH"
+```
+
+Or from a clone, to work on the compiler:
+
+```sh
+git clone https://github.com/anicoll/alloy
+cd alloy/lang
+go install ./cmd/alloyc
+```
+
+`alloyc version` names the release, or the exact commit, however it was
+installed. `ALLOYC_CC` names another C compiler, such as `clang-18`. It may be a
+script that runs clang with a `--target` and a sysroot: `alloyc` then builds for
+that system.
 
 ## Quick start
 
@@ -100,7 +121,7 @@ Hello, world!
 | `alloyc test [-v] [-run name] [-bench name] [dir or dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
-| `alloyc doc [pkg[.Symbol] or dir [Symbol]]` | documentation from comments; the whole standard library is in [docs/STD.md](docs/STD.md) |
+| `alloyc doc [pkg[.Symbol] or dir [Symbol]]` | documentation from comments; the whole standard library is in [docs/std/](docs/std/) |
 | `alloyc version`, `alloyc help` | |
 
 `-O0` and `-O1` build faster. An unchanged program isn't built twice.
@@ -131,6 +152,8 @@ gdb -x lang/editors/gdb/alloy.py ./app    # strings and lists print as values
 
 ## Learn
 
+- [Online docs](https://anicoll.github.io/alloy/): the tour, spec and
+  standard library reference, built from `docs/` by Hugo.
 - [docs/TOUR.md](docs/TOUR.md): the language for Go programmers.
 - [docs/SPEC.md](docs/SPEC.md): the definition.
 - [examples](examples): command-line tools: a CSV query tool (`csvq`), a
@@ -149,7 +172,7 @@ alloyc run examples/logan examples/testdata/logan.a.log
 
 ## Limits
 
-- The standard library is a subset of Go's; [docs/STD.md](docs/STD.md) lists
+- The standard library is a subset of Go's; [docs/std/](docs/std/) lists
   all of it.
 - TLS (`crypto/tls`, https) needs OpenSSL 3 on the machine that runs the
   program, loaded at its first use. No session resumption, and a server can't ask

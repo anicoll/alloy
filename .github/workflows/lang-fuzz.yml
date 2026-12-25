@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           ALLOY_MUTATE=all go test -count=1 -timeout 40m -v -run '^TestMutations$' ./own
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: lang-fuzz-${{ matrix.suite }}-${{ github.run_number }}

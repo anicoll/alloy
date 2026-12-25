@@ -236,7 +236,7 @@ static void no_delay(int fd) {
 }
 
 static RT_NOINLINE int bind_listen(int fd, const struct sockaddr *a, socklen_t len, bool stream) {
-  if (bind(fd, a, len) != 0 || (stream && listen(fd, SOMAXCONN) != 0)) {
+  if (bind(fd, a, len) != 0 || (stream && os_listen(fd) != 0)) {
     int e = errno;
     close(fd);
     return -e;
@@ -362,6 +362,12 @@ RT_NOINLINE int32_t rt_net_accept(int32_t fd, int64_t deadline) {
 // how: 0 reading, 1 writing, 2 both.
 RT_NOINLINE int32_t rt_net_shutdown(int32_t fd, int32_t how) {
   return shutdown(fd, how) != 0 ? -errno : 0;
+}
+
+// Ends accepting: every rt_net_accept, also one that waits, gives -EINVAL.
+RT_NOINLINE void rt_net_unlisten(int32_t fd) {
+  os_unlisten(fd);
+  rt_io_replaced(fd);
 }
 
 // Whether an idle connection is still worth reusing: nothing to read and not

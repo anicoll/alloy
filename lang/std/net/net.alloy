@@ -19,6 +19,7 @@ extern func rt_net_listen(kind int32, addr rawptr[byte], n int) int32
 extern func rt_net_dial(kind int32, addr rawptr[byte], n int, deadline int) int32
 extern func rt_net_accept(fd int32, deadline int) int32
 extern func rt_net_shutdown(fd int32, how int32) int32
+extern func rt_net_unlisten(fd int32)
 extern func rt_net_addr(fd int32, peer int32, out rawptr[byte], cap int) int
 extern func rt_net_recvfrom(fd int32, p rawptr[byte], n int, addr rawptr[byte], cap int, addrLen mut int, deadline int) int
 extern func rt_net_sendto(fd int32, p rawptr[byte], n int, addr rawptr[byte], an int, deadline int) int
@@ -280,10 +281,11 @@ func (l Listener) Addr() string {
 	return __addr(l.fd, 0)
 }
 
-// Shutdown makes Accept fail, including one another task is in. The socket is
-// closed when the listener is dropped.
+// Shutdown makes Accept fail, including one another task is in, and refuses new
+// connections. The socket is closed when the listener is dropped. Ask for Addr
+// before: on macOS it is gone afterwards.
 func (l Listener) Shutdown() {
-	_ = rt_net_shutdown(l.fd, 0)
+	rt_net_unlisten(l.fd)
 }
 
 // Close closes the listener now, and removes the file of a unix one.

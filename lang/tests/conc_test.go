@@ -46,6 +46,7 @@ func TestSchedules(t *testing.T) {
 			continue
 		}
 		t.Run(filepath.Base(base(src)), func(t *testing.T) {
+			needs(t, text)
 			t.Parallel()
 			bin := filepath.Join(t.TempDir(), "prog")
 			abs, err := filepath.Abs(src)

@@ -19,18 +19,89 @@ import (
 	"github.com/anicoll/alloy/lang/parser"
 )
 
-const version = "0.1.0"
+// version is the fallback for a plain "go build" from a clone, where no
+// release information is embedded. Release builds stamp releaseVersion with
+// -ldflags -X main.releaseVersion=<version> (see .github/workflows/release.yml);
+// a "go install ...@vX.Y.Z" build reports the module version instead.
+var version = "0.1.0"
+var releaseVersion string
 
 func versionLine() string {
-	rev := ""
-	if info, ok := debug.ReadBuildInfo(); ok {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return formatVersion(releaseVersion, nil)
+	}
+	return formatVersion(releaseVersion, info)
+}
+
+// formatVersion picks the most specific version available: the release
+// stamp, then an exact module release (go install ...@vX.Y.Z), then the
+// commit of a pseudo-version (go install ...@<commit>) or a local build
+// (vcs.revision), then the fallback.
+func formatVersion(stamped string, info *debug.BuildInfo) string {
+	if stamped != "" {
+		return "alloyc version " + strings.TrimPrefix(stamped, "v")
+	}
+	if info != nil {
+		if v := strings.TrimPrefix(info.Main.Version, "v"); isReleaseVersion(v) {
+			return "alloyc version " + v
+		}
+		if hash := commitHash(info.Main.Version); hash != "" {
+			return "alloyc version " + version + " (" + hash + ")"
+		}
 		for _, s := range info.Settings {
-			if s.Key == "vcs.revision" && len(s.Value) >= 12 {
-				rev = " (" + s.Value[:12] + ")"
+			if s.Key == "vcs.revision" && len(s.Value) >= 7 {
+				rev := s.Value
+				if len(rev) > 12 {
+					rev = rev[:12]
+				}
+				return "alloyc version " + version + " (" + rev + ")"
 			}
 		}
 	}
-	return "alloyc version " + version + rev
+	return "alloyc version " + version
+}
+
+// isReleaseVersion reports whether v is exactly X.Y.Z, a release tag, as
+// opposed to a pseudo-version or "(devel)".
+func isReleaseVersion(v string) bool {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+		for _, c := range p {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// commitHash extracts the commit from a pseudo-version such as
+// v0.0.0-20260101000000-abcdef0123456, or "" if v is not one.
+func commitHash(v string) string {
+	i := strings.LastIndexByte(v, '-')
+	if i < 0 {
+		return ""
+	}
+	hash := v[i+1:]
+	if len(hash) < 7 {
+		return ""
+	}
+	for _, c := range hash {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return ""
+		}
+	}
+	if len(hash) > 12 {
+		hash = hash[:12]
+	}
+	return hash
 }
 
 // flags makes the flag set of one command; it prints help on -h.

@@ -72,7 +72,7 @@ RT_NOINLINE int64_t rt_spawn(const uint8_t *argv, int64_t argv_len, const uint8_
     if (flags & PIPE_ERR) posix_spawn_file_actions_adddup2(&fa, err[1], 2);
     else if (flags & MERGE_ERR) posix_spawn_file_actions_adddup2(&fa, 1, 2);
     else os_spawn_inherit(&fa, 2);
-    if (cwd) rc = posix_spawn_file_actions_addchdir_np(&fa, cwd);
+    if (cwd) rc = os_spawn_chdir(&fa, cwd);
   }
   if (!rc) {
     // The child starts with default signal handling and nothing blocked.

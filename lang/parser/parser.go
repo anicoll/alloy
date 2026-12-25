@@ -3,6 +3,7 @@ package parser
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/anicoll/alloy/lang/ast"
 	"github.com/anicoll/alloy/lang/diag"
@@ -58,7 +59,39 @@ func ParseFile(path string, src []byte, d *diag.List) *ast.File {
 	if p.nerr >= maxErrors {
 		p.i = len(p.toks) - 1
 	}
-	return p.file()
+	f := p.file()
+	attachDocs(f, src)
+	return f
+}
+
+// attachDocs fills the Doc of each top-level declaration with the // comment
+// lines directly above it, as the doc tool shows them. A blank line ends the
+// block, so a comment about the file at large is not attached to the first
+// declaration. Only line comments count; block comments are not documentation.
+func attachDocs(f *ast.File, src []byte) {
+	lines := strings.Split(string(src), "\n")
+	docAbove := func(line int) string {
+		first := line - 1
+		for first > 0 && strings.HasPrefix(strings.TrimSpace(lines[first-1]), "//") {
+			first--
+		}
+		var out []string
+		for _, l := range lines[first : line-1] {
+			l = strings.TrimPrefix(strings.TrimSpace(l), "//")
+			out = append(out, strings.TrimRight(strings.TrimPrefix(l, " "), " \r"))
+		}
+		return strings.Join(out, "\n")
+	}
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			d.Doc = docAbove(d.Pos.Line)
+		case *ast.TypeDecl:
+			d.Doc = docAbove(d.Pos.Line)
+		case *ast.ConstDecl:
+			d.Doc = docAbove(d.Pos.Line)
+		}
+	}
 }
 
 // ---- token helpers ----

@@ -1,3 +1,0 @@
-workload=mutablecache go=go1.27.5 gomaxprocs=6 gogc=default slots=1024 valueLen=64
-stock        n=200000  11.395ms  17551612 ops/s  checksum=8421376  heapAlloc=2180520B allocs/op=1.00 bytes/op=64.4
-hand-reuse   n=200000  4.263ms  46920106 ops/s  checksum=8421376  heapAlloc=238704B allocs/op=0.01 bytes/op=0.3

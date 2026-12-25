@@ -171,8 +171,10 @@ twentieth of an `epoll_wait`.
 `ALLOY_SCHED_SEED=n` runs all tasks on one thread and picks the next one at
 random from the seed, also switching at random at spawns, waits, channel and
 lock operations. The same seed gives the same schedule. Timers use a virtual
-clock: they fire when nothing else can run (and now and then otherwise), so
-`time.Since` doesn't see the sleep. Limits: `Atomic` operations are not switch
+clock: they fire when nothing else can run (and now and then if something always
+can), so `time.Since` doesn't see the sleep. A run that waits for a socket or a
+pipe too gives it up to 0.1 s before a timer fires, and depends on when data
+arrives, so there the same seed can give another schedule. Limits: `Atomic` operations are not switch
 points, a loop that makes no runtime call never switches, and a blocking read
 that needs another task to run hangs.
 

@@ -1,0 +1,17 @@
+// A writer whose flushes fail once wrote out of bounds.
+package main
+
+import "bufio"
+import "fmt"
+import "os"
+
+func main() { f := os.OpenAppend("/dev/full").unwrap()
+	w := bufio.NewWriter(f)
+	s := make([]byte, 60000)
+	w.Write(s)
+	w.Write(s)
+	w.Write(s)
+	b := make([]byte, 1000)
+	for range 200 { w.Write(b) }
+	for range 200 { w.WriteByte(3) }
+	fmt.Println("ok") }
