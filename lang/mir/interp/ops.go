@@ -184,7 +184,7 @@ func (m *machine) binary(r *mir.Binary, x, y value) value {
 		if p, ok := x.(pointer); ok {
 			q, ok := y.(pointer)
 			if ok && (r.Op == "==" || r.Op == "!=") {
-				same := p.null() && q.null() || !p.null() && !q.null() && p.life == q.life && p.i == q.i && &p.cells[0] == &q.cells[0]
+				same := p.null() && q.null() || !p.null() && !q.null() && p.life == q.life && p.i == q.i && p.off == q.off && &p.cells[0] == &q.cells[0]
 				return b2i(same == (r.Op == "=="))
 			}
 		}
@@ -310,6 +310,9 @@ func (m *machine) cast(x value, from, to *types.Type) value {
 		return x
 	case to.Kind == types.RawPtr || to.Kind == types.Box || to.Kind == types.Ref:
 		if h, ok := x.(header); ok {
+			if isPair(to) {
+				return h // &[]byte as &string and back: still {ptr, len}
+			}
 			return h.data
 		}
 		p, ok := x.(pointer)
@@ -318,6 +321,9 @@ func (m *machine) cast(x value, from, to *types.Type) value {
 		}
 		if from.Elem != nil && from.Elem.Kind == types.Array && !p.null() && to.Elem != from.Elem {
 			return m.reuse(p, from.Elem, to.Elem)
+		}
+		if !p.null() {
+			return m.recast(p, from.Elem, to.Elem)
 		}
 		return p
 	}
@@ -506,6 +512,11 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 		if isVoid(t) {
 			return
 		}
+		if p := ptr(0); p.str && t.IsInt() {
+			n, _ := sizeOf(t)
+			set(wrap(m.loadKey(p, n), t))
+			return
+		}
 		c := m.deref(ptr(0))
 		if c.v == nil {
 			m.fail("ptr_load of a slot with no value, in %s", m.where())
@@ -517,23 +528,24 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 		if isVoid(r.Args[1].Type) {
 			return
 		}
-		c := m.deref(ptr(0))
-		if a, ok := args[1].(*agg); ok {
-			if old, ok := c.v.(*agg); ok && len(old.c) == len(a.c) {
-				for i := range a.c {
-					old.c[i].v = a.c[i].v
-				}
-				return
-			}
+		if p, x := ptr(0), r.Args[1].Type; p.str && x.IsInt() {
+			n, _ := sizeOf(x)
+			m.storeKey(p, n, num(1))
+			return
 		}
-		c.v = args[1]
+		put(m.deref(ptr(0)), args[1])
 	case hir.PtrAdd:
 		p := ptr(0)
 		if n := num(1); n != 0 {
 			if p.null() {
 				m.fail("arithmetic on a null pointer")
 			}
-			p.i += int(n)
+			if p.str {
+				size, _ := sizeOf(elem())
+				p.off += n * size
+			} else {
+				p.i += int(n)
+			}
 		}
 		set(p)
 	case hir.PtrSub:
@@ -605,7 +617,7 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 	case hir.MemZero:
 		p := ptr(0)
 		for i := range num(1) {
-			m.elem(p, i).v = zeroValue(elem())
+			put(m.elem(p, i), zeroValue(elem()))
 		}
 	case hir.ListPtr, hir.StrPtr:
 		set(listCell().data)
@@ -620,7 +632,11 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 		}
 		m.deref(p).v = header{ptr(1), num(2), num(3)}
 	case hir.WindowRaw, hir.StrWindow:
-		m.window(fr, s.Dst, ptr(0), num(1))
+		p := ptr(0)
+		if p.str {
+			p = m.text(p)
+		}
+		m.window(fr, s.Dst, p, num(1))
 	case hir.Len:
 		switch v := args[0].(type) {
 		case header:
@@ -753,6 +769,10 @@ func (m *machine) copyCells(dst, src pointer, n int64, elem *types.Type) {
 	if n == 0 {
 		return
 	}
+	if dst.str || src.str {
+		m.copyKey(dst, src, n)
+		return
+	}
 	if first := m.deref(dst); n > 1 && len(dst.cells) == 1 {
 		if _, isInt := first.v.(int64); isInt || first.v == nil {
 			var v uint64
@@ -772,7 +792,7 @@ func (m *machine) copyCells(dst, src pointer, n int64, elem *types.Type) {
 		tmp[i] = clone(m.elem(src, i).v)
 	}
 	for i := range n {
-		m.elem(dst, i).v = tmp[i]
+		put(m.elem(dst, i), tmp[i])
 	}
 }
 
