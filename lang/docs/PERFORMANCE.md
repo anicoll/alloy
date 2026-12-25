@@ -31,8 +31,13 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   index of every round is in range; if so the copy runs, otherwise the loop as
   written, which panics where it must. The bounds, offsets, factors and lengths must not
   change in the loop, the counter only by a constant at the end of a round. An index looked
-  up in a list (`x[cols[i]]`) keeps its check, and so do checks inside functions the
-  loop calls, such as `img.at(x, y)`: those are inlined only later, by LLVM.
+  up in a list (`x[cols[i]]`) keeps its check.
+- **Small functions with a check are copied into loops first** (`opt/inline.go`), so that the
+  checks inside `img.at(x, y)` or `grid.set(x, y, v)` count as the loop's own. This holds for
+  functions of up to 40 statements that check a bound or return an `int` (`g.idx(x, y)`), without
+  loops, drops or other calls, and which don't store through one borrow while they have another.
+  LLVM inlines the rest: for arithmetic on floats and for closures ours gained nothing, or lost.
+  Stack traces still show the function, its line and the line of the call.
 - **No gather instructions** on x86. LLVM vectorises lookups such as `t[idx[i]]` and strides
   with them, and they are slow on many CPUs: such loops took 2 to 5 times as long as without.
 - **Numbers and headers never alias** (`codegen/alias.go`). Storing into a list

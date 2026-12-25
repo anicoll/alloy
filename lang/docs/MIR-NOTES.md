@@ -68,3 +68,15 @@ in CONTRACTS.md. own, opt and codegen rely on these.
   them into a Panic without a message to the user at compile time.
 - ScopeCurrent never reaches MIR: it becomes a Cast of the `ptr_of` of the
   innermost scope local, or a null constant.
+
+## Copies made by opt/inline.go
+
+- `ast.Pos.In` is nil on code of the function itself. On a statement or local that came from
+  another function it names that function and the position of the call, which may lie in a copy too.
+  Passes that move or duplicate statements keep the whole `Pos`; codegen makes `inlinedAt`
+  debug locations from it.
+- A shared or mutable borrow parameter of the callee has no local in the copy if the borrow was
+  made only for the call: its uses name the borrowed place instead.
+- `noalias` of the callee's parameters isn't carried over. The inliner only takes callees where it
+  says nothing: those that store nothing through a borrow, and those with one parameter that
+  leads to memory. Allowing more needs alias scopes per copy.

@@ -41,7 +41,6 @@ func inlineCalls(p *mir.Program) {
 
 const (
 	maxInlineSize  = 40   // statements of a callee
-	maxChainSize   = 80   // of a function without loops that others may copy in turn
 	maxInlineTotal = 1500 // copied into one function
 )
 
@@ -76,13 +75,14 @@ func (in *inliner) visit(f *mir.Func) {
 		}
 	}
 	in.into(f)
-	if s := measure(f); s != nil {
+	if s := in.measure(f, false); s != nil {
 		in.small[f] = s
 	}
 }
 
-// measure returns nil if f is not to be copied.
-func measure(f *mir.Func) *shape {
+// measure returns nil if f is not to be copied. With calls set, a call that
+// can be replaced counts as what replaces it; else there may be none.
+func (in *inliner) measure(f *mir.Func, calls bool) *shape {
 	s := &shape{changed: make([]bool, len(f.Locals)), value: make([]bool, len(f.Locals))}
 	if f.Cold || f.Locals[0].Type.Kind == types.Never {
 		return nil
@@ -136,6 +136,13 @@ func measure(f *mir.Func) *shape {
 				s.size++
 			case *mir.NonZero:
 				s.size++
+			case *mir.Call:
+				g := in.small[in.p.BySym[st.Sym]]
+				if g == nil || !calls {
+					return nil
+				}
+				checks = true
+				s.size += g.size
 			case *mir.StorageDead, *mir.Keep, *mir.Forget:
 			default:
 				return nil
@@ -190,27 +197,12 @@ func throughRaw(f *mir.Func, p mir.Place) bool {
 	return false
 }
 
-// leafAfter: every call f makes can be replaced, so that f may then be copied
-// into a loop itself.
-func (in *inliner) leafAfter(f *mir.Func) bool {
-	for _, b := range f.Blocks {
-		for _, s := range b.Stmts {
-			if c, ok := s.(*mir.Call); ok && in.small[in.p.BySym[c.Sym]] == nil {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 // into replaces calls in f.
 func (in *inliner) into(f *mir.Func) {
 	g := flow.NewGraph(f)
 	hot := map[*mir.Block]bool{}
 	loops := false
-	total := 0
 	for _, b := range g.Order {
-		total += len(b.Stmts)
 		if b.Loop {
 			loops = true
 			if l := naturalLoop(g, b); l != nil {
@@ -221,7 +213,7 @@ func (in *inliner) into(f *mir.Func) {
 		}
 	}
 	// A function without loops is worth it if it can then be copied itself.
-	all := !loops && !f.IsClosure && total <= maxChainSize && in.leafAfter(f)
+	all := !loops && !f.IsClosure && in.measure(f, true) != nil
 	budget := maxInlineTotal
 	in.uses = make([]int, len(f.Locals))
 	for _, b := range f.Blocks {
