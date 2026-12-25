@@ -52,6 +52,14 @@ func TestTools(t *testing.T) {
 			"-kind nothing",
 			"-len 2",
 		}, ""},
+		{"sift", "sift", []string{
+			"-sort login.*500 logan.b.log logan.a.log tree",
+			"-sort -c -hidden -no-ignore e tree doc.md",
+			"-sort -color always -context 1 -g *.csv -i b[aeiou] .",
+			"nowhere tree",
+			"-sort ( tree",
+			"x missing",
+		}, ""},
 		{"kv", "kv.alloy", []string{"-f $TMP/data.kv", "-f $TMP/data.kv stats", "-f $TMP/data.kv get nothing"}, "kv.in"},
 	}
 	for _, tool := range tools {
