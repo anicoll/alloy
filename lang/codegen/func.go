@@ -29,9 +29,11 @@ type fn struct {
 	written map[mir.LocalID]bool // assigned, whole or in part
 	starts  map[any][]mir.LocalID
 	marked  map[mir.LocalID]bool // has lifetime markers
-	escaped map[mir.LocalID]bool // address held as a raw pointer
-	points  []blockKind          // where each pointer local points
-	kind    map[string]blockKind // of LLVM pointers, where known
+	// temporaries without a StorageDead, which end in a Forget
+	forgotten map[mir.LocalID]bool
+	escaped   map[mir.LocalID]bool // address held as a raw pointer
+	points    []blockKind          // where each pointer local points
+	kind      map[string]blockKind // of LLVM pointers, where known
 }
 
 func (e *fn) tmp() string {
@@ -493,7 +495,11 @@ func (e *fn) stmt(s mir.Stmt) {
 		x := e.operand(s.X)
 		bad := e.val("icmp eq %s %s, 0", e.g.regTy(s.X.Type), x)
 		e.check(bad, fmt.Sprintf("call void %s(%s)", e.g.rt("rt_panic_div"), e.where(s.Pos)))
-	case *mir.Forget, *mir.Hold, *mir.Keep:
+	case *mir.Forget:
+		if e.forgotten[s.Local] && e.marked[s.Local] {
+			e.lifetime("end", s.Local)
+		}
+	case *mir.Hold, *mir.Keep:
 	default:
 		e.g.errorf("%s: unknown statement %T", e.f.Sym, s)
 	}

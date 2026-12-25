@@ -87,9 +87,10 @@ type variable struct {
 	noUse bool // no complaint when unused
 	// For func values: what is known about the closure.
 	clo     cloKind
-	borrows bool // holds a closure that borrows
-	window  bool // holds xs[a:b]
-	recast  bool // a &mut Iface made from a value of another interface
+	borrows bool   // holds a closure that borrows
+	window  bool   // holds xs[a:b]
+	recast  bool   // a &mut Iface made from a value of another interface
+	whole   string // a pattern binding: the owned local it is a part of
 }
 
 type cloKind int
@@ -137,6 +138,7 @@ type opd struct {
 	recast  bool   // see variable.recast
 	parts   []*opd // of a concatenation that is a single __str_concat call
 
+	whole   string   // see variable.whole
 	noValue *ast.Pos // for a match without a value: the arm that has none
 }
 
@@ -329,7 +331,7 @@ func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
 		return f.localValue(v, pos)
 	}
 	o := &opd{x: &hir.Var{T: ht(v.local.Type, pos), Local: v.local}, t: v.t, pos: pos, name: v.name, place: true,
-		ro: v.ro, up: v.up, v: v, clo: v.clo, borrows: v.borrows, window: v.window, recast: v.recast, fparam: v.param, bindUp: v.up}
+		ro: v.ro, up: v.up, v: v, clo: v.clo, borrows: v.borrows, window: v.window, recast: v.recast, fparam: v.param, bindUp: v.up, whole: v.whole}
 	if v.byRef {
 		o.x = &hir.Deref{T: ht(v.t, pos), X: o.x}
 	}
@@ -566,12 +568,15 @@ func (f *fn) cantMove(o *opd, what string) {
 			help += ", or move(" + o.text() + ") to take it and give up the rest of " + rootName(o.name)
 		}
 	}
+	if o.whole != "" {
+		help += ", or match on move(" + o.whole + ") to take its parts"
+	}
 	if o.name == "" {
 		help = "write .clone() to get a copy of your own"
 	}
 	switch {
 	case o.v != nil && o.v.fn != nil && o.v.fn.parent != nil && o.v.fn.caps != nil && f.isCapture(o.v):
-		f.errf(o.pos, "%s was captured by this closure, which only borrows it; it can't be moved out%s", o.text(), what).Help = help
+		f.errf(o.pos, "%s was captured by this closure, which only borrows it; it can't be moved out%s", o.text(), strings.Replace(what, " the ", " in the ", 1)).Help = help
 	case o.t.Kind == types.Func:
 		f.errf(o.pos, "%s can't be moved out of the place that owns it%s", o.text(), what).Help = "call it there, or pass it to a parameter that borrows"
 	default:
@@ -703,7 +708,7 @@ func (f *fn) deref(o *opd) *opd {
 	c := f.c
 	switch {
 	case o.t.Kind == types.Ref:
-		r := &opd{x: &hir.Deref{T: ht(o.t.Elem, o.pos), X: o.x}, t: o.t.Elem, pos: o.pos, name: o.name, place: true, fparam: o.fparam, clo: o.clo, window: o.window, recast: o.recast}
+		r := &opd{x: &hir.Deref{T: ht(o.t.Elem, o.pos), X: o.x}, t: o.t.Elem, pos: o.pos, name: o.name, place: true, fparam: o.fparam, clo: o.clo, window: o.window, recast: o.recast, whole: o.whole}
 		switch {
 		case o.t.Mut && o.place && o.v == nil:
 			r.ro, r.up = o.ro, o.up

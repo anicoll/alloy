@@ -167,7 +167,7 @@ func (e *fn) scan() {
 }
 
 // lifetimes places llvm.lifetime markers on large locals that die with
-// StorageDead. A start goes before a mention that every path reaches dead; a
+// StorageDead, or are temporaries that end in a Forget. A start goes before a mention that every path reaches dead; a
 // local mentioned where paths disagree gets no markers at all.
 func (e *fn) lifetimes() {
 	const dead, live, mixed = 1, 2, 3
@@ -175,13 +175,27 @@ func (e *fn) lifetimes() {
 	e.starts = map[any][]mir.LocalID{}
 	var cand []mir.LocalID
 	seen := map[mir.LocalID]bool{}
+	add := func(l mir.LocalID) {
+		if int(l) > e.f.NParams && !seen[l] {
+			seen[l] = true
+			if t := e.f.Locals[l].Type; !isVoid(t) && e.g.size(t) >= 16 {
+				cand = append(cand, l)
+			}
+		}
+	}
 	for _, b := range e.f.Blocks {
 		for _, s := range b.Stmts {
-			if d, ok := s.(*mir.StorageDead); ok && int(d.Local) > e.f.NParams && !seen[d.Local] {
-				seen[d.Local] = true
-				if t := e.f.Locals[d.Local].Type; !isVoid(t) && e.g.size(t) > 16 {
-					cand = append(cand, d.Local)
-				}
+			if d, ok := s.(*mir.StorageDead); ok {
+				add(d.Local)
+			}
+		}
+	}
+	e.forgotten = map[mir.LocalID]bool{}
+	for _, b := range e.f.Blocks {
+		for _, s := range b.Stmts {
+			if d, ok := s.(*mir.Forget); ok && !seen[d.Local] {
+				add(d.Local)
+				e.forgotten[d.Local] = true
 			}
 		}
 	}
@@ -195,11 +209,17 @@ func (e *fn) lifetimes() {
 		flow := func(b *mir.Block, record bool) int {
 			st := in[b]
 			visit := func(n any) {
-				if d, isDead := n.(*mir.StorageDead); isDead {
+				switch d := n.(type) {
+				case *mir.StorageDead:
 					if d.Local == l {
 						st = dead
 					}
 					return
+				case *mir.Forget:
+					if d.Local == l && e.forgotten[l] {
+						st = dead
+						return
+					}
 				}
 				m := false
 				uses(n, func(x mir.LocalID) { m = m || x == l })
@@ -208,6 +228,7 @@ func (e *fn) lifetimes() {
 				}
 				if record && st == dead {
 					at = append(at, n)
+					ok = ok && (!e.forgotten[l] || setsWhole(n, l))
 				}
 				if record && st == mixed {
 					ok = false
@@ -247,6 +268,17 @@ func (e *fn) lifetimes() {
 			}
 		}
 	}
+}
+
+// setsWhole reports whether a statement gives all of l a new value.
+func setsWhole(n any, l mir.LocalID) bool {
+	switch s := n.(type) {
+	case *mir.Assign:
+		return s.Dst.Local == l && len(s.Dst.Proj) == 0
+	case *mir.Call:
+		return s.Dst.Local == l && len(s.Dst.Proj) == 0
+	}
+	return false
 }
 
 func (e *fn) lifetimeStart(n any) {

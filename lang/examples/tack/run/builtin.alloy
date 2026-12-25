@@ -1,0 +1,107 @@
+package run
+
+import (
+	"../syntax"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// Builtin is a function written in Alloy.
+type Builtin enum {
+	Print
+	Len
+	Push
+	Pop
+	Keys
+	Remove
+	Str
+	Num
+	Floor
+	Range
+	Split
+	Join
+	Type
+	Sort
+}
+
+const builtins = [](string, Builtin){
+	("print", Print), ("len", Len), ("push", Push), ("pop", Pop), ("keys", Keys),
+	("remove", Remove), ("str", Str), ("num", Num), ("floor", Floor), ("range", Range),
+	("split", Split), ("join", Join), ("type", Type), ("sort", Sort),
+}
+
+// Names are the globals every script starts with.
+func Names() []string {
+	return builtins.map(func(b) => b.0.clone())
+}
+
+func (m mut Machine) builtin(f Builtin, args own []Value, line int) Result[Value] {
+	if f == Builtin.Print {
+		text := args.map(func(a) => a.String()).join(" ") + "\n"
+		_ = m.out.Write([]byte(text))?
+		return Ok(Nil)
+	}
+	kinds := args.map(func(a) => a.kind()).join(", ")
+	// Arguments that are missing read as nil.
+	for len(args) < 3 {
+		args.append(Nil)
+	}
+	return match (f, args[0], args[1]) {
+		(Len, Text(s), Nil) => Ok(Number(float64(len(s.get()))))
+		(Len, List(l), Nil) => Ok(Number(float64(l.get().with(func(l) => len(l)))))
+		(Len, Map(m), Nil) => Ok(Number(float64(m.get().with(func(m) => len(m)))))
+		(Push, List(l), item) => {
+			l.get().with(func(l) { l.append(item.clone()) })
+			Ok(Nil)
+		}
+		(Pop, List(l), Nil) => Ok(l.get().with(func(l) => l.pop()).or(Nil))
+		(Keys, Map(m), Nil) => Ok(newList(m.get().with(func(m) => m.keys()).map(func(k) => newText(k.clone()))))
+		(Remove, Map(m), Text(k)) => Ok(m.get().with(func(m) => m.remove(k.get())).or(Nil))
+		(Str, v, Nil) => Ok(newText(v.String()))
+		(Num, Text(s), Nil) => match strconv.ParseFloat(strings.TrimSpace(s.get()), 64) {
+			Ok(n) => Ok(Number(n))
+			Err(_) => Ok(Nil)
+		}
+		(Floor, Number(n), Nil) => Ok(Number(math.Floor(n)))
+		(Range, Number(n), Nil) => {
+			items := make([]Value, 0, int(n))
+			for i := range int(n) {
+				items.append(Number(float64(i)))
+			}
+			Ok(newList(items))
+		}
+		(Split, Text(s), Text(sep)) => Ok(newList(strings.Split(s.get(), sep.get()).map(func(p) => newText(p.clone()))))
+		(Join, List(l), Text(sep)) => Ok(newText(l.get().get().map(func(v) => v.String()).join(sep.get())))
+		(Type, v, Nil) => Ok(newText(v.kind()))
+		(Sort, List(l), less) => m.sort(l.get().get(), less, line)
+		_ => Err(errorf("line %d: %s doesn't work on (%s)", line, strings.ToLower(fmt.Sprint(f)), kinds))
+	}
+}
+
+// sort returns the items in order: that of less, a function of two items, or
+// that of numbers and strings if less is nil.
+func (m mut Machine) sort(items own []Value, less Value, line int) Result[Value] {
+	var failed Option[error] = None
+	items.sort_by(func(a, b) {
+		if failed.is_some() {
+			return false
+		}
+		r := match less {
+			Nil => binary(syntax.Op.Lt, a, b, line)
+			_ => m.call(less, []Value{a.clone(), b.clone()}, line)
+		}
+		match move(r) {
+			Ok(v) => return v.truthy()
+			Err(e) => {
+				failed = Some(e)
+				return false
+			}
+		}
+	})
+	if Some(e) := move(failed) {
+		return Err(e)
+	}
+	return Ok(newList(items))
+}

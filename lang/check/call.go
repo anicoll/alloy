@@ -688,6 +688,9 @@ func (f *fn) conversion(te ast.TypeExpr, args []arg, pos ast.Pos) *opd {
 		// Go's conversions don't type their operand: a match keeps its own type.
 		want = nil
 	}
+	if _, ok := args[0].e.(*ast.Call); ok && args[0].o == nil && t.IsNumber() {
+		want = nil // nor does a call: float64(m.with(func(l) => len(l)))
+	}
 	o := f.argOpd(&args[0], want)
 	if o.isBad(c) {
 		return o

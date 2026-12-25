@@ -1,0 +1,340 @@
+package run
+
+import (
+	"../syntax"
+	"fmt"
+	"io"
+	"math"
+)
+
+// Machine runs scripts. Its globals stay between them.
+type Machine struct {
+	globals []Value
+	names   []string
+	stack   []Value // the slots of every function that is running
+	depth   int
+	out     io.Writer
+}
+
+const maxDepth = 5000
+
+// flow says what comes after a statement.
+type flow enum {
+	next
+	leave // break
+	again // continue
+	done(Value)
+}
+
+// New returns a machine whose scripts print to out.
+func New(out own io.Writer) Machine {
+	return Machine{
+		globals: builtins.map(func(b) => Native(b.1)),
+		names:   Names(),
+		out:     out,
+	}
+}
+
+// Run parses and runs a script.
+func (m mut Machine) Run(src string) Result[void] {
+	syntax.Script{Main: code, Globals: names} := syntax.Parse(src, m.names)?
+	for len(m.globals) < len(names) {
+		m.globals.append(Nil)
+	}
+	m.names = names
+	m.stack.clear()
+	m.depth = 0
+	_ = m.enter(Closure{code: code}, 0)?
+	return Ok()
+}
+
+// enter runs a function whose arguments are on the stack from base on.
+func (m mut Machine) enter(f Closure, base int) Result[Value] {
+	code := f.code.get()
+	for slot, isShared := range code.Shared {
+		if slot >= code.Params {
+			m.stack.append(Nil)
+		} else if isShared {
+			v := replace(m.stack[base+slot], Nil)
+			m.stack[base+slot] = Cell(shared(mutex(v)))
+		}
+	}
+	m.depth++
+	end := m.block(code.Body, f, base)?
+	m.depth--
+	m.stack.truncate(base)
+	return match move(end) {
+		done(v) => Ok(v)
+		_ => Ok(Nil)
+	}
+}
+
+func (m mut Machine) block(body []syntax.Stmt, f Closure, base int) Result[flow] {
+	for _, s := range body {
+		match m.exec(s, f, base)? {
+			next => {}
+			end => return Ok(end)
+		}
+	}
+	return Ok(next)
+}
+
+func (m mut Machine) exec(s syntax.Stmt, f Closure, base int) Result[flow] {
+	match s {
+		Eval(e) => _ = m.eval(e, f, base)?
+		Declare(slot, e) => {
+			// The variable exists before its value, which may be a function that
+			// refers to it.
+			if f.code.get().Shared[slot] {
+				cell := shared(mutex(Value.Nil))
+				m.stack[base+slot] = Cell(cell.clone())
+				cell.get().set(m.eval(e, f, base)?)
+			} else {
+				m.stack[base+slot] = m.eval(e, f, base)?
+			}
+		}
+		SetLocal(slot, e) => {
+			v := m.eval(e, f, base)?
+			match m.stack[base+slot] {
+				Cell(c) => c.get().set(v)
+				_ => m.stack[base+slot] = v
+			}
+		}
+		SetCaptured(i, e) => f.captured[i].get().set(m.eval(e, f, base)?)
+		SetGlobal(i, e) => m.globals[i] = m.eval(e, f, base)?
+		SetIndex(object, key, value, line) => {
+			o := m.eval(object, f, base)?
+			k := m.eval(key, f, base)?
+			setIndex(o, k, m.eval(value, f, base)?, line)?
+		}
+		If(cond, then, other) => {
+			if m.eval(cond, f, base)?.truthy() {
+				return m.block(then, f, base)
+			}
+			return m.block(other, f, base)
+		}
+		While(cond, body) => {
+			for m.eval(cond, f, base)?.truthy() {
+				match m.block(body, f, base)? {
+					next | again => {}
+					leave => break
+					done(v) => return Ok(done(v))
+				}
+			}
+		}
+		For(slot, over, body, line) => return m.forLoop(slot, m.eval(over, f, base)?, body, line, f, base)
+		Return(e) => return Ok(done(m.eval(e, f, base)?))
+		Break => return Ok(leave)
+		Continue => return Ok(again)
+	}
+	return Ok(next)
+}
+
+// forLoop goes through the elements a list has at the start, or a map's keys.
+func (m mut Machine) forLoop(slot int, over own Value, body []syntax.Stmt, line int, f Closure, base int) Result[flow] {
+	items := match over {
+		List(l) => l.get().get()
+		Map(kv) => kv.get().with(func(kv) => kv.keys()).map(func(k) => newText(k.clone()))
+		_ => return Err(errorf("line %d: can't go through a %s", line, over.kind()))
+	}
+	isShared := f.code.get().Shared[slot]
+	for _, item := range move(items) {
+		if isShared {
+			m.stack[base+slot] = Cell(shared(mutex(item)))
+		} else {
+			m.stack[base+slot] = item
+		}
+		match m.block(body, f, base)? {
+			next | again => {}
+			leave => break
+			done(v) => return Ok(done(v))
+		}
+	}
+	return Ok(next)
+}
+
+func (m mut Machine) eval(e syntax.Expr, f Closure, base int) Result[Value] {
+	return match e {
+		Nil => Ok(Nil)
+		Bool(b) => Ok(Bool(b))
+		Number(n) => Ok(Number(n))
+		Text(s) => Ok(Text(s.clone()))
+		List(items) => {
+			values := make([]Value, 0, len(items))
+			for _, item := range items {
+				values.append(m.eval(item, f, base)?)
+			}
+			Ok(newList(values))
+		}
+		Map(pairs) => {
+			values := map[string]Value{}
+			for _, (key, value) := range pairs {
+				k := m.eval(key, f, base)?
+				values[k.String()] = m.eval(value, f, base)?
+			}
+			Ok(Map(shared(mutex(values))))
+		}
+		Func(code) => Ok(Func(shared(Closure{code: code.clone(), captured: m.captures(code.get(), f, base)})))
+		Local(slot) => match m.stack[base+slot] {
+			Cell(c) => Ok(c.get().get())
+			v => Ok(v.clone())
+		}
+		Captured(i) => Ok(f.captured[i].get().get())
+		Global(i) => Ok(m.globals[i].clone())
+		Binary(op, a, b, line) => {
+			x := m.eval(a, f, base)?
+			binary(op, x, m.eval(b, f, base)?, line)
+		}
+		Negate(a, line) => match m.eval(a, f, base)? {
+			Number(n) => Ok(Number(-n))
+			v => Err(errorf("line %d: can't negate a %s", line, v.kind()))
+		}
+		Not(a) => Ok(Bool(!m.eval(a, f, base)?.truthy()))
+		And(a, b) => {
+			x := m.eval(a, f, base)?
+			if x.truthy() {
+				m.eval(b, f, base)
+			} else {
+				Ok(x)
+			}
+		}
+		Or(a, b) => {
+			x := m.eval(a, f, base)?
+			if x.truthy() {
+				Ok(x)
+			} else {
+				m.eval(b, f, base)
+			}
+		}
+		Index(object, key, line) => {
+			o := m.eval(object, f, base)?
+			index(o, m.eval(key, f, base)?, line)
+		}
+		Call(callee, args, line) => {
+			g := m.eval(callee, f, base)?
+			if Func(c) := g {
+				start := len(m.stack)
+				for _, a := range args {
+					v := m.eval(a, f, base)?
+					m.stack.append(v)
+				}
+				return m.start(c.get(), len(args), start, line)
+			}
+			values := make([]Value, 0, len(args))
+			for _, a := range args {
+				values.append(m.eval(a, f, base)?)
+			}
+			m.call(g, values, line)
+		}
+	}
+}
+
+// start enters a function after a look at the number of arguments.
+func (m mut Machine) start(c Closure, args int, base int, line int) Result[Value] {
+	code := c.code.get()
+	if args != code.Params {
+		return Err(errorf("line %d: %s takes %d arguments, got %d", line, code.Name, code.Params, args))
+	}
+	if m.depth == maxDepth {
+		return Err(errorf("line %d: calls are nested too deeply", line))
+	}
+	return m.enter(c, base)
+}
+
+// call calls any value with arguments that aren't on the stack yet.
+func (m mut Machine) call(g Value, args own []Value, line int) Result[Value] {
+	match g {
+		Func(c) => {
+			base := len(m.stack)
+			n := len(args)
+			for _, a := range move(args) {
+				m.stack.append(a)
+			}
+			return m.start(c.get(), n, base, line)
+		}
+		Native(b) => return m.builtin(b, args, line)
+		_ => return Err(errorf("line %d: can't call a %s", line, g.kind()))
+	}
+}
+
+func (m Machine) captures(code syntax.Function, f Closure, base int) []shared[Mutex[Value]] {
+	return code.Captures.map(func(c) => match c {
+		FromCapture(i) => f.captured[i].clone()
+		FromSlot(slot) => match m.stack[base+slot] {
+			Cell(cell) => cell.clone()
+			_ => panic("a captured variable is not in a cell")
+		}
+	})
+}
+
+func binary(op syntax.Op, a Value, b Value, line int) Result[Value] {
+	if Number(x) := a {
+		if Number(y) := b {
+			return Ok(match op {
+				Add => Number(x + y)
+				Sub => Number(x - y)
+				Mul => Number(x * y)
+				Div => Number(x / y)
+				Mod => Number(math.Mod(x, y))
+				Eq => Bool(x == y)
+				Ne => Bool(x != y)
+				Lt => Bool(x < y)
+				Le => Bool(x <= y)
+				Gt => Bool(x > y)
+				Ge => Bool(x >= y)
+			})
+		}
+	}
+	return match (op, a, b) {
+		(Eq, _, _) => Ok(Bool(a.equals(b)))
+		(Ne, _, _) => Ok(Bool(!a.equals(b)))
+		(Add, Text(x), _) => Ok(newText(x.get() + b.String()))
+		(Lt, Text(x), Text(y)) => Ok(Bool(x.get() < y.get()))
+		(Gt, Text(x), Text(y)) => Ok(Bool(x.get() > y.get()))
+		(Add, List(x), List(y)) => {
+			all := x.get().get()
+			all.extend(y.get().get())
+			Ok(newList(all))
+		}
+		_ => Err(errorf("line %d: %v doesn't work on a %s and a %s", line, op, a.kind(), b.kind()))
+	}
+}
+
+func index(object Value, key Value, line int) Result[Value] {
+	return match (object, key) {
+		(List(l), Number(n)) => {
+			l.get().with(func(l) => l.get(int(n)).cloned()).ok_or(fmt.Sprintf("line %d: the list has no element %g", line, n))
+		}
+		(Map(kv), Text(k)) => Ok(kv.get().with(func(kv) => kv.get(k.get()).cloned()).or(Nil))
+		(Text(s), Number(n)) => {
+			i := int(n)
+			if i < 0 || i >= len(s.get()) {
+				return Err(errorf("line %d: the string has no byte %d", line, i))
+			}
+			Ok(newText(s.get()[i:i+1].clone()))
+		}
+		_ => Err(errorf("line %d: can't look up a %s in a %s", line, key.kind(), object.kind()))
+	}
+}
+
+func setIndex(object Value, key Value, value own Value, line int) Result[void] {
+	match (object, key) {
+		(List(l), Number(n)) => {
+			i := int(n)
+			v := value
+			return l.get().with(func(l) {
+				if i < 0 || i >= len(l) {
+					return Err(errorf("line %d: the list has no element %d", line, i))
+				}
+				l[i] = replace(v, Nil)
+				return Ok()
+			})
+		}
+		(Map(kv), Text(k)) => {
+			v := value
+			kv.get().with(func(kv) { kv[k.get().clone()] = replace(v, Nil) })
+			return Ok()
+		}
+		_ => return Err(errorf("line %d: can't set a %s in a %s", line, key.kind(), object.kind()))
+	}
+}

@@ -126,7 +126,7 @@ func (f *fn) compare(op string, x, y *opd, pos ast.Pos) *opd {
 			case types.Box:
 				r.help(f, "compare what is in the boxes: *a == *b")
 			case types.List:
-				r.help(f, "compare the lengths and then the elements")
+				r.help(f, "use slices.Equal(a, b)")
 			}
 			return r
 		}

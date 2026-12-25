@@ -1,0 +1,123 @@
+// Package run executes scripts.
+package run
+
+import (
+	"../syntax"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Value is what a script computes with. Lists, maps and captured variables are
+// shared by everything that refers to them, and freed with the last one.
+type Value enum {
+	Nil
+	Bool(bool)
+	Number(float64)
+	Text(shared[string])
+	List(shared[Mutex[[]Value]])
+	Map(shared[Mutex[map[string]Value]])
+	Func(shared[Closure])
+	Native(Builtin)
+	Cell(shared[Mutex[Value]]) // only in a slot: a variable that was captured
+}
+
+// Closure is a function with the variables it captured.
+type Closure struct {
+	code     shared[syntax.Function]
+	captured []shared[Mutex[Value]]
+}
+
+func newList(items own []Value) Value {
+	return List(shared(mutex(items)))
+}
+
+func newText(s own string) Value {
+	return Text(shared(s))
+}
+
+func (v Value) truthy() bool {
+	return match v {
+		Nil => false
+		Bool(b) => b
+		_ => true
+	}
+}
+
+func (v Value) kind() string {
+	return match v {
+		Nil => "nil"
+		Bool(_) => "bool"
+		Number(_) => "number"
+		Text(_) => "string"
+		List(_) => "list"
+		Map(_) => "map"
+		Func(_) | Native(_) => "function"
+		Cell(_) => "variable"
+	}
+}
+
+// equals compares numbers, strings and truth values by what they are, the rest
+// by whether they are the same one.
+func (v Value) equals(w Value) bool {
+	return match (v, w) {
+		(Nil, Nil) => true
+		(Bool(a), Bool(b)) => a == b
+		(Number(a), Number(b)) => a == b
+		(Text(a), Text(b)) => a.get() == b.get()
+		(List(a), List(b)) => a.same(b)
+		(Map(a), Map(b)) => a.same(b)
+		(Func(a), Func(b)) => a.same(b)
+		(Native(a), Native(b)) => a == b
+		_ => false
+	}
+}
+
+// String is the value as print shows it.
+func (v Value) String() string {
+	b := strings.Builder{}
+	v.write(b, 0)
+	return b.Build()
+}
+
+// write adds the value to b; strings inside lists and maps get quotes.
+func (v Value) write(b mut strings.Builder, depth int) {
+	if depth > 20 { // a list may contain itself
+		b.WriteString("..")
+		return
+	}
+	match v {
+		Nil => b.WriteString("nil")
+		Bool(x) => fmt.Fprint(&b, x)
+		Number(n) => b.WriteString(strconv.FormatFloat(n, 'f', -1, 64))
+		Text(s) if depth == 0 => b.WriteString(s.get())
+		Text(s) => b.WriteString(strconv.Quote(s.get()))
+		List(l) => {
+			b.WriteByte('[')
+			for i, item := range l.get().get() {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				item.write(b, depth+1)
+			}
+			b.WriteByte(']')
+		}
+		Map(m) => {
+			b.WriteByte('{')
+			first := true
+			for key, item := range m.get().get() {
+				if !first {
+					b.WriteString(", ")
+				}
+				first = false
+				b.WriteString(key)
+				b.WriteString(": ")
+				item.write(b, depth+1)
+			}
+			b.WriteByte('}')
+		}
+		Func(f) => fmt.Fprintf(&b, "<fn %s>", f.get().code.get().Name)
+		Native(f) => fmt.Fprintf(&b, "<fn %v>", f)
+		Cell(c) => c.get().get().write(b, depth)
+	}
+}

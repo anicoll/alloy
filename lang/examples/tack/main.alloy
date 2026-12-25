@@ -1,0 +1,48 @@
+// tack runs scripts in a small language with closures, lists and maps.
+//
+//	alloyc run tack fib.tack
+//	alloyc run tack            # type statements, one a line
+//
+//	fn counter() { let n = 0; ... }
+package main
+
+import (
+	"./run"
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+)
+
+func repl(m mut run.Machine) {
+	sc := bufio.NewScanner(os.Stdin)
+	pending := ""
+	fmt.Print("> ")
+	for sc.Scan() {
+		pending += sc.Text() + "\n"
+		// A line that leaves a brace open goes on.
+		if strings.Count(pending, "{") > strings.Count(pending, "}") {
+			fmt.Print(". ")
+			continue
+		}
+		if Err(e) := m.Run(pending) {
+			fmt.Println(e)
+		}
+		pending = ""
+		fmt.Print("> ")
+	}
+	fmt.Println()
+}
+
+func main() Result[void] {
+	m := run.New(os.Stdout)
+	args := os.Args[1:]
+	if len(args) == 0 {
+		repl(m)
+		return Ok()
+	}
+	for _, file := range args {
+		m.Run(os.ReadTextFile(file)?).context(file)?
+	}
+	return Ok()
+}

@@ -13,6 +13,8 @@ type matchSrc struct {
 	move bool   // a value whose parts bindings can take
 	ro   string // for a place: why it can't be changed, "" if it can
 	up   func()
+	// The local that owns the place, which move(..) could take apart.
+	whole string
 }
 
 // subject checks the X of a match.
@@ -44,7 +46,11 @@ func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, mat
 	if !o.place {
 		return o.x, o.t, matchSrc{move: true}
 	}
-	return o.x, o.t, matchSrc{ro: o.ro, up: o.up}
+	src := matchSrc{ro: o.ro, up: o.up}
+	if o.v != nil && o.v.owned && !o.v.byRef && !f.isCapture(o.v) {
+		src.whole = o.name
+	}
+	return o.x, o.t, src
 }
 
 func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
@@ -382,7 +388,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 		return h
 	}
 	if t.Kind == types.Ref || t.Kind == types.Box {
-		in := matchSrc{ro: src.ro, up: src.up}
+		in := matchSrc{ro: src.ro, up: src.up, whole: src.whole}
 		if t.Kind == types.Ref && !t.Mut {
 			in = matchSrc{ro: "it's a read-only borrow"}
 		}
@@ -517,6 +523,7 @@ func (f *fn) bindPattern(b *ast.BindPat, t *types.Type, src matchSrc) hir.Pat {
 	h := &hir.BindPat{Mode: hir.BindCopy}
 	v := f.declare(b.Name, t, b.Pos)
 	v.noUse = true
+	v.whole = src.whole
 	h.Local = v.local
 	set := func(t *types.Type, m hir.BindMode) {
 		v.t, v.local.Type, h.Mode = t, t, m

@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/anicoll/alloy/lang/mir"
 	"github.com/anicoll/alloy/lang/types"
@@ -20,13 +21,17 @@ func (e *fn) drop(p mir.Place) {
 
 // glue starts a generated function; body writes it.
 func (g *gen) glue(name, linkage, params string, body func(e *fn)) string {
+	return g.glueAttr(name, linkage, params, "", body)
+}
+
+func (g *gen) glueAttr(name, linkage, params, extra string, body func(e *fn)) string {
 	if !g.helpers[name] {
 		g.helpers[name] = true
 		g.queue = append(g.queue, func() {
 			e := &fn{g: g, f: &mir.Func{Sym: name}, kind: map[string]blockKind{}}
 			body(e)
 			attr, text := g.glueDebug(e.head.String() + e.body.String() + e.cold.String())
-			fmt.Fprintf(&g.out, "\ndefine internal %svoid %s(%s) #0%s {\nentry:\n%s}\n", linkage, name, params, attr, text)
+			fmt.Fprintf(&g.out, "\ndefine internal %svoid %s(%s) #0%s%s {\nentry:\n%s}\n", linkage, name, params, extra, attr, text)
 		})
 	}
 	return name
@@ -159,20 +164,65 @@ func (e *fn) dropBody(t *types.Type, p string) {
 			})
 			return
 		}
-		tag := e.val("load %s, ptr %s, align %d%s", l.tag, p, l.tagSize, g.tagRange(l.tag, len(t.Named.Variants)))
+		var owners []int // the variants with something to drop
 		for i, v := range t.Named.Variants {
-			need := false
 			for _, m := range v.Types {
-				need = need || !isVoid(m) && m.NeedsDrop()
-			}
-			if need {
-				e.when(e.val("icmp eq %s %s, %d", l.tag, tag, wrapTag(l.tag, i)), func() {
-					body, size, _ := g.fieldsOf(v.Types)
-					e.dropMembers(body, v.Types, e.payload(l, p, size))
-				})
+				if !isVoid(m) && m.NeedsDrop() {
+					owners = append(owners, i)
+					break
+				}
 			}
 		}
+		e.dropVariants(t, p, owners)
 	}
+}
+
+// dropVariants drops what the current variant of an enum owns. With several
+// candidates only a look at the tag is left to be inlined where a value dies:
+// many values are of a variant that owns nothing.
+func (e *fn) dropVariants(t *types.Type, p string, owners []int) {
+	g := e.g
+	l := g.layoutOf(t)
+	load := func(e *fn, p string) string {
+		return e.val("load %s, ptr %s, align %d%s", l.tag, p, l.tagSize, g.tagRange(l.tag, len(t.Named.Variants)))
+	}
+	drop := func(e *fn, p string, i int) {
+		ts := t.Named.Variants[i].Types
+		body, size, _ := g.fieldsOf(ts)
+		e.dropMembers(body, ts, e.payload(l, p, size))
+	}
+	is := func(tag string, i int) string { return e.val("icmp eq %s %s, %d", l.tag, tag, wrapTag(l.tag, i)) }
+	if len(owners) == 0 {
+		return
+	}
+	tag := load(e, p)
+	some := is(tag, owners[0])
+	if len(owners) == 1 {
+		e.when(some, func() { drop(e, p, owners[0]) })
+		return
+	}
+	for _, i := range owners[1:] {
+		some = e.val("or i1 %s, %s", some, is(tag, i))
+	}
+	owned := g.glueAttr("@"+quote("dropowned."+t.String()), "fastcc ", "ptr noundef nonnull %p", " noinline", func(e *fn) {
+		tag := load(e, "%p")
+		done := e.label("done")
+		var labels []string
+		var cases strings.Builder
+		for _, i := range owners {
+			labels = append(labels, e.label("own"))
+			fmt.Fprintf(&cases, " %s %d, label %%%s", l.tag, wrapTag(l.tag, i), labels[len(labels)-1])
+		}
+		e.ins("switch %s %s, label %%%s [%s ]", l.tag, tag, done, cases.String())
+		for k, i := range owners {
+			e.begin(labels[k])
+			drop(e, "%p", i)
+			e.ins("br label %%%s", done)
+		}
+		e.begin(done)
+		e.ins("ret void")
+	})
+	e.when(some, func() { e.ins("call fastcc void %s(ptr %s)", owned, p) })
 }
 
 // mainWrapper is alloy_main: call main, report an Err.
