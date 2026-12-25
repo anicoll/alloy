@@ -39,6 +39,10 @@ promises.
   yourself, to `identity` for example. A response that says it is gzip and
   isn't, or is damaged, is now an Err; the body of a redirect that is followed
   is not looked at.
+- On Linux, task and generator stacks ask for small pages
+  (`MADV_NOHUGEPAGE`), so a blocked task on a kernel with multi-size THP
+  enabled holds 4 KiB instead of 16 KiB. No change on macOS, and no
+  measured slowdown.
 - The language is at the top of the repository instead of in `lang/`. To
   update a clone, pull and run `go install ./cmd/alloyc` at its top. Without
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.
