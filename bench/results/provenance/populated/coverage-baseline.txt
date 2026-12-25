@@ -1,5 +1,0 @@
-Profile (50 samples, 62059 alloc objects, 1023544 alloc bytes)
-unmatched                objects=62059 bytes=1023544
-  runtime                objects=26 bytes=18768
-  other                  objects=62033 bytes=1004776
-Allocated-byte coverage         0.0% (bytes)

@@ -1,6 +1,0 @@
-golife reuse: 1 transformed, 1 rejected (stock garbage collector retained; no memory is freed)
-TRANSFORMED /home/anicoll/dev/alloy-wt/cov-stages/bench/httpreq/main.go:34:15 in handle (body): buffer reused across iterations; ASSUMES io.Reader/io.Writer implementations do not retain the byte slice they are given (documented contract, not proved)
-            analyser: iteration_candidate 
-REJECTED    /home/anicoll/dev/alloy-wt/cov-stages/bench/httpreq/main.go:66:15 in buildRequests (body): passed as a variadic argument
-            analyser: unknown not_in_loop, no_blockers, terminal_release_point, interface_box, store_escape
-overlay: /home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/httpreq/gen-legacy/overlay.json  (go build -overlay /home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/httpreq/gen-legacy/overlay.json)

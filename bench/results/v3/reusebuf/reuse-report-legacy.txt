@@ -1,6 +1,0 @@
-golife reuse: 1 transformed, 1 rejected (stock garbage collector retained; no memory is freed)
-TRANSFORMED /home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:30:17 in process (buffer): buffer reused across iterations; zeroing elided (fully overwritten by the next copy)
-            analyser: iteration_candidate 
-REJECTED    /home/anicoll/dev/alloy-wt/cov-stages/bench/reusebuf/main.go:56:12 in buildMessages (m): assigned to another variable
-            analyser: unknown not_in_loop, no_blockers, terminal_release_point, store_escape
-overlay: /home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/reusebuf/gen-legacy/overlay.json  (go build -overlay /home/anicoll/dev/alloy-wt/cov-stages/bench/results/v3/reusebuf/gen-legacy/overlay.json)
