@@ -448,7 +448,7 @@ func (p mut parser) function(name string) Result[Expr] {
 		params++
 	}
 	body := p.block()?
-	funcScope{shared: slots, captures: captures, ..} := p.scopes.pop().unwrap()
+	funcScope { shared: slots, captures: captures, .. } := p.scopes.pop().unwrap()
 	return Ok(Func(shared(Function{
 		Name:     name.clone(),
 		Params:   params,

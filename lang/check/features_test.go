@@ -161,7 +161,7 @@ func init() {
 	f()`, `f is already declared in this block`)
 	reject(`	ys := []int{1}
 	func f() []int { return move(ys) }
-	fmt.Println(f())`, `ys was captured by this closure, which only borrows it; it can't be moved out move`)
+	fmt.Println(f())`, `ys was captured by this closure, which only borrows it, but move needs to own it`)
 	reject(`func g(p int) { func f() { p = 1 }; f() }
 func main() { g(1) }`, `can't assign to p: a parameter can't be assigned to`)
 	reject(`	n := 0

@@ -66,7 +66,7 @@ func (m mut Machine) builtin(f Builtin, args own []Value, line int) Result[Value
 		}
 		(Floor, Number(n), Nil) => Ok(Number(math.Floor(n)))
 		(Range, Number(n), Nil) => {
-			items := make([]Value, 0, int(n))
+			items := make([]Value, 0, max(int(n), 0))
 			for i := range int(n) {
 				items.append(Number(float64(i)))
 			}

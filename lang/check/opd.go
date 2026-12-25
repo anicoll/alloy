@@ -576,7 +576,7 @@ func (f *fn) cantMove(o *opd, what string) {
 	}
 	switch {
 	case o.v != nil && o.v.fn != nil && o.v.fn.parent != nil && o.v.fn.caps != nil && f.isCapture(o.v):
-		f.errf(o.pos, "%s was captured by this closure, which only borrows it; it can't be moved out%s", o.text(), strings.Replace(what, " the ", " in the ", 1)).Help = help
+		f.errf(o.pos, "%s was captured by this closure, which only borrows it, but%s needs to own it", o.text(), orDefault(what, " this")).Help = help
 	case o.t.Kind == types.Func:
 		f.errf(o.pos, "%s can't be moved out of the place that owns it%s", o.text(), what).Help = "call it there, or pass it to a parameter that borrows"
 	default:

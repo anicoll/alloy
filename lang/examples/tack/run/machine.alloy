@@ -37,7 +37,7 @@ func New(out own io.Writer) Machine {
 
 // Run parses and runs a script.
 func (m mut Machine) Run(src string) Result[void] {
-	syntax.Script{Main: code, Globals: names} := syntax.Parse(src, m.names)?
+	syntax.Script { Main: code, Globals: names } := syntax.Parse(src, m.names)?
 	for len(m.globals) < len(names) {
 		m.globals.append(Nil)
 	}

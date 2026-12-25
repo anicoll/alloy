@@ -1,9 +1,7 @@
 // tack runs scripts in a small language with closures, lists and maps.
 //
-//	alloyc run tack fib.tack
-//	alloyc run tack            # type statements, one a line
-//
-//	fn counter() { let n = 0; ... }
+//	alloyc run tack testdata/bank.tack
+//	alloyc run tack                      # type statements, one a line
 package main
 
 import (

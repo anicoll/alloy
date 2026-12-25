@@ -23,6 +23,7 @@ func TestScripts(t mut testing.T) {
 		("print(1 + 2 * 3, 7 % 4, -2 / 4)", "7 3 -0.5\n"),
 		("print(\"a\" + 1, \"b\" < \"c\", [1, \"x\", nil], {\"k\": [true]})", "a1 true [1, \"x\", nil] {k: [true]}\n"),
 		("let x = 1\nif x > 1 { print(\"big\") } else if x == 1 { print(\"one\") } else { print(\"small\") }", "one\n"),
+		("print(range(-1), range(2))", "[] [0, 1]\n"),
 		("let n = 0\nwhile true {\n n = n + 1\n if n == 2 { continue }\n if n > 3 { break }\n print(n)\n}", "1\n3\n"),
 		("for i in range(3) { print(i) }\nfor k in {\"a\": 1, \"b\": 2} { print(k) }", "0\n1\n2\na\nb\n"),
 		("fn fact(n) { if n < 2 { return 1 }\n return n * fact(n - 1) }\nprint(fact(10))", "3628800\n"),

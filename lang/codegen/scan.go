@@ -167,8 +167,9 @@ func (e *fn) scan() {
 }
 
 // lifetimes places llvm.lifetime markers on large locals that die with
-// StorageDead, or are temporaries that end in a Forget. A start goes before a mention that every path reaches dead; a
-// local mentioned where paths disagree gets no markers at all.
+// StorageDead, or are temporaries that end in a Forget. A start goes before a
+// mention that every path reaches dead; a local mentioned where paths disagree
+// gets no markers at all.
 func (e *fn) lifetimes() {
 	const dead, live, mixed = 1, 2, 3
 	e.marked = map[mir.LocalID]bool{}
