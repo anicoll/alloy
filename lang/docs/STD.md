@@ -3393,7 +3393,7 @@ next runs the body to its next yield. None means it has returned.
 
 ```
 type Map[K comparable, V any] struct {
-	table rawptr[uint64]
+	table rawptr[uint32]
 	ents rawptr[__Entry[K, V]]
 	mask uint64
 	n int

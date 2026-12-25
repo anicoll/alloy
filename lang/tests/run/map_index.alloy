@@ -1,0 +1,145 @@
+package main
+
+import "fmt"
+
+// Checks maps against a plain list of keys and values while they grow, shrink,
+// are cleared and copied: with keys around the lengths at which they are stored
+// or hashed another way, and with keys that all have the same hash, whose
+// entries end up far from their place in the index.
+
+func rand(x mut int) int {
+	x = (x * 1103515245 + 12345) % 2147483648
+	return x >> 8
+}
+
+type Model[K comparable] struct {
+	keys []K
+	vals []int
+}
+
+func (m Model[K]) find(k K) int {
+	for i, o := range m.keys {
+		if o == k {
+			return i
+		}
+	}
+	return -1
+}
+
+func same[K comparable](m map[K]int, model Model[K]) bool {
+	if len(m) != len(model.keys) {
+		return false
+	}
+	i := 0
+	for k, v := range m {
+		if k != model.keys[i] || v != model.vals[i] {
+			return false
+		}
+		i++
+	}
+	for i, k := range model.keys {
+		if m.get_or(k, -1) != model.vals[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func try[K comparable](name string, keys []K) {
+	m := map[K]int{}
+	model := Model[K]{}
+	x := 7
+	bad := 0
+	far := 0
+	for step := 0; step < 3000; step++ {
+		k := &keys[rand(x) % len(keys)]
+		at := model.find(*k)
+		if m.has(*k) != (at >= 0) {
+			bad++
+		}
+		// Grow at first, then shrink, in turns.
+		if rand(x) % 10 < 8 - step / 500 % 2 * 5 {
+			m[*k] += step
+			if at < 0 {
+				model.keys.append(k.clone())
+				model.vals.append(step)
+			} else {
+				model.vals[at] += step
+			}
+		} else {
+			v := m.remove(*k)
+			if v.is_some() != (at >= 0) {
+				bad++
+			}
+			if at >= 0 {
+				if v.unwrap() != model.vals[at] {
+					bad++
+				}
+				// The last entry takes the place of the removed one.
+				lastKey := model.keys.pop().unwrap()
+				lastVal := model.vals.pop().unwrap()
+				if at < len(model.keys) {
+					model.keys[at] = lastKey
+					model.vals[at] = lastVal
+				}
+			}
+		}
+		far = max(far, len(m))
+		if step % 250 == 0 && !same(m, model) {
+			bad++
+		}
+		if step == 1700 {
+			c := m.clone()
+			if !same(c, model) {
+				bad++
+			}
+			m.clear()
+			if len(m) != 0 || m.has(*k) {
+				bad++
+			}
+			m = c
+		}
+	}
+	if !same(m, model) {
+		bad++
+	}
+	fmt.Println(name, far > len(keys) / 2, bad)
+}
+
+func pad(i int, n int) string {
+	s := fmt.Sprint(i)
+	for len(s) < n {
+		s += "."
+	}
+	return s
+}
+
+func main() {
+	ints := []int{}
+	for i := 0; i < 300; i++ {
+		ints.append(i * 65536)
+	}
+	try("int", ints)
+	for _, n := range []int{0, 7, 8, 9, 16, 17, 22, 23, 24, 40} {
+		keys := []string{}
+		for i := 0; i < 300; i++ {
+			keys.append(pad(i, n))
+		}
+		try(fmt.Sprint("string ", n), keys)
+	}
+	some := []string{""}
+	for i := 0; i < 40; i++ {
+		some.append(pad(i, i))
+	}
+	try("empty and short", some)
+	// These 8 bytes of a 16-byte key make its hash 0 whatever the others are.
+	clash := []string{}
+	for i := 0; i < 300; i++ {
+		if i % 4 == 0 {
+			clash.append(fmt.Sprint("other", i))
+		} else {
+			clash.append("\xd1\x7e\x03\xe7" + pad(i, 4) + "\xdb\x28\xb4\xa0" + pad(i, 4))
+		}
+	}
+	try("same hash", clash)
+}
